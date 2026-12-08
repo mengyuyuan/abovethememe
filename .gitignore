@@ -1,0 +1,28 @@
+# Gradle & Forge build outputs
+.gradle/
+build/
+out/
+*.class
+
+# Runtime, GameTest & external compat mod jars
+run/
+run-compat-gametest/
+compat-mods/
+logs/
+dist/
+
+# Runtime generated Author's Brush files
+oob_manuscripts/
+oob_world_codex.txt
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+*.log
+*.hprof
+.DS_Store
+Thumbs.db

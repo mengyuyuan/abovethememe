@@ -1,0 +1,234 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'org.spongepowered.mixin' version '0.7.38'
+    id 'idea'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "${mod_id}-MC${minecraft_version}-Forge"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+jarJar.enable()
+
+def loadCompatMods = !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
+
+repositories {
+    mavenCentral()
+    if (loadCompatMods) {
+        flatDir {
+            dirs 'compat-mods'
+        }
+    }
+}
+
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'info'
+            property 'forge.enabledGameTestNamespaces', mod_id
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {
+            jvmArgs '-Xmx8G'
+        }
+        server {
+            args '--nogui'
+            jvmArgs '-Xmx2G'
+        }
+        gameTestServer {
+            workingDirectory project.file('run-compat-gametest')
+            jvmArgs '-Xmx4G'
+        }
+        data {
+            workingDirectory project.file('run-data')
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/').absolutePath, '--existing', file('src/main/resources/').absolutePath
+        }
+    }
+}
+
+sourceSets.main.resources {
+    srcDir 'src/generated/resources'
+}
+
+if (project.hasProperty('compatExtremeTest')) {
+    sourceSets.main.java.srcDir('src/compatTest/java')
+    sourceSets.main.resources.srcDir('src/compatTest/resources')
+}
+
+mixin {
+    add sourceSets.main, 'abovethememe.refmap.json'
+    config 'abovethememe.mixins.json'
+}
+
+tasks.named('compileJava', JavaCompile) {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xmaxerrs', '1000']
+    outputs.files(
+            layout.buildDirectory.file('tmp/compileJava/compileJava-refmap.json'),
+            layout.buildDirectory.file('tmp/compileJava/compileJava-mappings.tsrg')
+    ).withPropertyName('mixinAnnotationProcessorOutputs')
+    outputs.cacheIf('MixinGradle requires fresh annotation processing for JAR injection') { false }
+}
+
+tasks.withType(ProcessResources).configureEach {
+    filteringCharset = 'UTF-8'
+}
+
+var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            forge_version          : forge_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/sources/modMetadata')
+}
+
+sourceSets.main.resources.srcDir generateModMetadata
+tasks.named('processResources') { dependsOn generateModMetadata }
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    compileOnly(annotationProcessor('io.github.llamalad7:mixinextras-common:0.4.1'))
+    implementation(jarJar('io.github.llamalad7:mixinextras-forge:0.4.1')) {
+        jarJar.ranged(it, '[0.4.1,)')
+        jarJar.pin(it, '0.4.1')
+    }
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation files(sourceSets.main.compileClasspath)
+
+    if (loadCompatMods) {
+        localRuntime fg.deobf('compat:geckolib:4.8.6')
+        localRuntime fg.deobf('compat:spore:2.2.0j')
+        localRuntime fg.deobf('compat:sculkhorde:0.12.7')
+        localRuntime fg.deobf('compat:mutationcraft:1.2')
+        localRuntime fg.deobf('compat:phayriosisreborn:B.0.1')
+        localRuntime fg.deobf('compat:srpsystem:1.0.0')
+        localRuntime fg.deobf('compat:citadel:2.6.1')
+        localRuntime fg.deobf('compat:alexsmobs:1.22.9')
+        localRuntime fg.deobf('compat:iceandfire:2.1.13')
+        localRuntime fg.deobf('compat:legendarymonsters:2.0.6')
+        localRuntime fg.deobf('compat:lionfishapi:3.0')
+        localRuntime fg.deobf('compat:curios:5.14.1')
+        localRuntime fg.deobf('compat:playeranimator:1.0.2')
+        localRuntime fg.deobf('compat:arcanevortex:0.7.10')
+        localRuntime fg.deobf('compat:reavaritia:1.4.4')
+        localRuntime fg.deobf('compat:cataclysm:3.31')
+        localRuntime fg.deobf('compat:witherstormmod:4.2.1')
+        localRuntime fg.deobf('compat:celestisynth:1.3.4')
+    }
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    maxHeapSize = '1536m'
+}
+
+tasks.withType(Jar).configureEach {
+    exclude 'com/abovethememe/gametest/**'
+    exclude 'data/abovethememe/structures/arena.nbt'
+    manifest.attributes(
+            'Specification-Title': mod_id,
+            'Specification-Version': '1',
+            'Implementation-Title': project.name,
+            'Implementation-Version': project.version,
+            'MixinConfigs': 'abovethememe.mixins.json'
+    )
+}
+
+tasks.named('jar', Jar).configure {
+    archiveClassifier.set('slim')
+}
+
+tasks.named('jarJar') {
+    archiveClassifier.set('')
+}
+
+def stageExtremeCompatMods = tasks.register('stageExtremeCompatMods') {
+    doLast {
+        def runDir = project.file('run-compat-gametest')
+        def modsDir = new File(runDir, 'mods')
+        modsDir.mkdirs()
+
+        def eulaFile = new File(runDir, 'eula.txt')
+        eulaFile.setText('eula=true\n', 'UTF-8')
+
+        def propsFile = new File(runDir, 'server.properties')
+        if (!propsFile.exists()) {
+            propsFile.setText(
+                    'level-type=minecraft:flat\n' +
+                    'level-seed=0\n' +
+                    'generate-structures=false\n' +
+                    'online-mode=false\n' +
+                    'server-ip=127.0.0.1\n' +
+                    'spawn-protection=0\n' +
+                    'max-tick-time=-1\n' +
+                    'difficulty=normal\n' +
+                    'level-name=world\n', 'UTF-8')
+        }
+
+        // Mod JARs are supplied via fg.deobf localRuntime on classpath; keep mods/ empty to avoid duplicate un-remapped jars
+        modsDir.listFiles()?.each { if (it.name.endsWith('.jar')) it.delete() }
+    }
+}
+
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn stageExtremeCompatMods
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (gradle.startParameter.offline || graph.hasTask(':runGameTestServer')) {
+        tasks.matching { it.name == 'downloadAssets' || it.name == 'downloadMCMeta' }.configureEach {
+            enabled = false
+        }
+        def target = layout.buildDirectory.file('downloadMCMeta/version.json').get().asFile
+        if (!target.exists()) {
+            def cached = new File(gradle.gradleUserHomeDir, "caches/forge_gradle/minecraft_repo/versions/${minecraft_version}/version.json")
+            if (cached.exists()) {
+                target.parentFile.mkdirs()
+                target.bytes = cached.bytes
+            }
+        }
+    }
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('jarJar')
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
