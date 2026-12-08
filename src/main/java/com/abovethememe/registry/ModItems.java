@@ -1,0 +1,46 @@
+package com.abovethememe.registry;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.item.AuthorBrushItem;
+import com.abovethememe.item.BitterPotatoAshItem;
+import com.abovethememe.item.BitterPotatoItem;
+import com.abovethememe.item.ConceptKnifeItem;
+import com.abovethememe.item.ContainmentBoxItem;
+import com.abovethememe.item.JsonTraitPaperItem;
+import com.abovethememe.item.KindnessSwordItem;
+import com.abovethememe.item.MadubiaoBadgeItem;
+import com.abovethememe.item.ManuscriptPageItem;
+import com.abovethememe.item.MinedEntityBlockItem;
+import com.abovethememe.item.OobArchiveBookItem;
+import com.abovethememe.item.SeveredHealthBarItem;
+import com.abovethememe.item.SeveredHudBarItem;
+import net.minecraft.world.item.Item;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+public class ModItems {
+    public static final DeferredRegister<Item> ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, AboveTheMemeMod.MOD_ID);
+
+    public static final RegistryObject<Item> KINDNESS_SWORD = ITEMS.register("kindness_sword", KindnessSwordItem::new);
+    public static final RegistryObject<Item> CONTAINMENT_BOX = ITEMS.register("containment_box", ContainmentBoxItem::new);
+    public static final RegistryObject<Item> CONCEPT_KNIFE = ITEMS.register("concept_knife", ConceptKnifeItem::new);
+    public static final RegistryObject<Item> AUTHOR_BRUSH = ITEMS.register("author_brush", AuthorBrushItem::new);
+    public static final RegistryObject<Item> MANUSCRIPT_PAGE = ITEMS.register("manuscript_page", ManuscriptPageItem::new);
+    public static final RegistryObject<Item> SEVERED_HEALTH_BAR = ITEMS.register("severed_health_bar", SeveredHealthBarItem::new);
+    public static final RegistryObject<Item> SEVERED_HUD_BAR = ITEMS.register("severed_hud_bar", SeveredHudBarItem::new);
+    public static final RegistryObject<Item> JSON_TRAIT_PAPER = ITEMS.register("json_trait_paper", JsonTraitPaperItem::new);
+    public static final RegistryObject<Item> OOB_ARCHIVE_BOOK = ITEMS.register("oob_archive_book", OobArchiveBookItem::new);
+    public static final RegistryObject<Item> MINED_ENTITY_BLOCK = ITEMS.register("mined_entity_block", MinedEntityBlockItem::new);
+    public static final RegistryObject<Item> MADUBIAO_BADGE = ITEMS.register("madubiao_badge", MadubiaoBadgeItem::new);
+    public static final RegistryObject<Item> BITTER_POTATO = ITEMS.register("bitter_potato", () -> new BitterPotatoItem(0));
+    public static final RegistryObject<Item> COOKED_BITTER_POTATO = ITEMS.register("cooked_bitter_potato", () -> new BitterPotatoItem(1));
+    public static final RegistryObject<Item> CHARRED_BITTER_POTATO = ITEMS.register("charred_bitter_potato", () -> new BitterPotatoItem(2));
+    public static final RegistryObject<Item> BITTER_POTATO_ASH = ITEMS.register("bitter_potato_ash", BitterPotatoAshItem::new);
+
+    public static void register(IEventBus modEventBus) {
+        ITEMS.register(modEventBus);
+    }
+}

@@ -1,0 +1,38 @@
+package com.abovethememe.registry;
+
+import com.abovethememe.AboveTheMemeMod;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.RegistryObject;
+
+public class ModCreativeTabs {
+    public static final DeferredRegister<CreativeModeTab> TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, AboveTheMemeMod.MOD_ID);
+
+    public static final RegistryObject<CreativeModeTab> MAIN_TAB = TABS.register("main",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup." + AboveTheMemeMod.MOD_ID + ".main"))
+                    .icon(() -> new ItemStack(ModItems.KINDNESS_SWORD.get()))
+                    .displayItems((params, output) -> {
+                        output.accept(ModItems.KINDNESS_SWORD.get());
+                        output.accept(ModItems.CONTAINMENT_BOX.get());
+                        output.accept(ModItems.CONCEPT_KNIFE.get());
+                        output.accept(ModItems.AUTHOR_BRUSH.get());
+                        output.accept(ModItems.MANUSCRIPT_PAGE.get());
+                        output.accept(ModItems.MADUBIAO_BADGE.get());
+                        output.accept(ModItems.BITTER_POTATO.get());
+                        output.accept(ModItems.SEVERED_HEALTH_BAR.get());
+                        output.accept(ModItems.JSON_TRAIT_PAPER.get());
+                        output.accept(ModItems.OOB_ARCHIVE_BOOK.get());
+                        output.accept(ModItems.MINED_ENTITY_BLOCK.get());
+                    })
+                    .build());
+
+    public static void register(IEventBus modEventBus) {
+        TABS.register(modEventBus);
+    }
+}

@@ -1,0 +1,379 @@
+package com.abovethememe.client.gui;
+
+import com.abovethememe.client.gui.OobArchiveRepository.ArchiveBlock;
+import com.abovethememe.client.gui.OobArchiveRepository.ArchiveEntry;
+import com.abovethememe.client.gui.OobArchiveRepository.BlockKind;
+import com.abovethememe.client.gui.OobArchiveRepository.TruthLayer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
+
+import java.util.List;
+
+/**
+ * OOB-CN Headquarters Anomaly Archive Terminal GUI.
+ */
+public class OobArchiveScreen extends Screen {
+
+    private static final int COL_BG = 0xEE070707;
+    private static final int COL_NAVY = 0xFF0A0A0A;
+    private static final int COL_PANEL = 0xFF0F0F0F;
+    private static final int COL_SURFACE = 0xFF141414;
+    private static final int COL_BORDER = 0xFF2C2C2C;
+    private static final int COL_TEXT = 0xFFE4E0D6;
+    private static final int COL_MUTED = 0xFF8A8478;
+    private static final int COL_AMBER = 0xFFC9A853;
+    private static final int COL_CONCEPT = 0xFF9B8ABF;
+    private static final int COL_DANGER = 0xFFC06056;
+    private static final int COL_SUCCESS = 0xFF7DAB7A;
+
+    private List<ArchiveEntry> entries = OobArchiveRepository.getEntries();
+    private int selectedIndex = 1; // Default directly to OOB-概念刀
+    private TruthLayer activeLayer = TruthLayer.SURFACE;
+    private int scrollPx = 0;
+    private int maxScrollPx = 0;
+
+    private boolean clearanceUnlocked = false;
+    private long decryptStartMs = 0L;
+
+    // Layout rects cached each frame for accurate mouse hit-testing
+    private int frameL, frameT, frameR, frameB;
+    private int sideL, sideT, sideR, sideB;
+    private int mainL, mainR, tabT, tabB, viewT, viewB;
+    private int verifyBtnX, verifyBtnY, verifyBtnW, verifyBtnH;
+    private int closeBtnX, closeBtnY, closeBtnW, closeBtnH;
+
+    public OobArchiveScreen() {
+        super(Component.translatable("gui.abovethememe.oob_archive.title"));
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    private void computeLayout() {
+        int pad = Math.max(10, Math.min(22, Math.min(width, height) / 22));
+        frameL = pad;
+        frameT = pad;
+        frameR = Math.max(frameL + 320, width - pad);
+        frameB = Math.max(frameT + 220, height - pad);
+
+        int sideW = Math.max(108, Math.min(156, (frameR - frameL) / 4));
+        sideL = frameL + 8;
+        sideT = frameT + 30;
+        sideR = sideL + sideW;
+        sideB = frameB - 20;
+
+        mainL = sideR + 8;
+        mainR = frameR - 8;
+        tabT = frameT + 78;
+        tabB = tabT + 18;
+        viewT = tabB + 4;
+        viewB = frameB - 20;
+
+        closeBtnW = 40;
+        closeBtnH = 16;
+        closeBtnX = frameR - closeBtnW - 8;
+        closeBtnY = frameT + 5;
+
+        verifyBtnW = 128;
+        verifyBtnH = 16;
+        verifyBtnX = closeBtnX - verifyBtnW - 6;
+        verifyBtnY = frameT + 5;
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(g);
+        this.entries = OobArchiveRepository.getEntries();
+        computeLayout();
+
+        ArchiveEntry entry = entries.get(Mth.clamp(selectedIndex, 0, entries.size() - 1));
+        long now = System.currentTimeMillis();
+        float decryptProgress = 1.0f;
+        if (clearanceUnlocked && decryptStartMs > 0L) {
+            decryptProgress = Mth.clamp((now - decryptStartMs) / 450.0f, 0.0f, 1.0f);
+        }
+
+        // Outer OOB Terminal Shell
+        g.fill(frameL, frameT, frameR, frameB, COL_BG);
+        drawBorder(g, frameL, frameT, frameR, frameB, COL_BORDER);
+        g.fill(frameL + 1, frameT + 1, frameR - 1, frameT + 2, 0x33C9A853);
+
+        // Top Bar
+        g.fill(frameL + 1, frameT + 1, frameR - 1, frameT + 25, COL_NAVY);
+        g.fill(frameL + 1, frameT + 25, frameR - 1, frameT + 26, COL_BORDER);
+        g.drawString(font, "OOB-CN 异常项目档案终端", frameL + 10, frameT + 9, COL_AMBER, false);
+
+        int titleEnd = frameL + 14 + font.width("OOB-CN 异常项目档案终端");
+        if (verifyBtnX - titleEnd > 110) {
+            float breath = 0.65f + 0.35f * Mth.sin(now * 0.0018f);
+            int dotCol = ((int) (breath * 255) << 24) | (clearanceUnlocked ? 0x9B8ABF : 0x7DAB7A);
+            g.fill(titleEnd + 6, frameT + 11, titleEnd + 10, frameT + 15, dotCol);
+            g.drawString(font, "AI【小时】在线", titleEnd + 14, frameT + 9, COL_MUTED, false);
+        }
+
+        // Verify Clearance / Close buttons
+        boolean hoverVerify = inRect(mouseX, mouseY, verifyBtnX, verifyBtnY, verifyBtnW, verifyBtnH);
+        int vBg = clearanceUnlocked ? 0x339B8ABF : (hoverVerify ? 0x33C9A853 : COL_SURFACE);
+        int vBorder = clearanceUnlocked ? COL_CONCEPT : COL_AMBER;
+        g.fill(verifyBtnX, verifyBtnY, verifyBtnX + verifyBtnW, verifyBtnY + verifyBtnH, vBg);
+        drawBorder(g, verifyBtnX, verifyBtnY, verifyBtnX + verifyBtnW, verifyBtnY + verifyBtnH, vBorder);
+        String vLabel = clearanceUnlocked
+                ? (decryptProgress < 1.0f ? "核验解密中 " + Math.round(decryptProgress * 100) + "%" : "✓ O4 权限已核验")
+                : "核验权限 · 解密涂黑档";
+        g.drawCenteredString(font, vLabel, verifyBtnX + verifyBtnW / 2, verifyBtnY + 4, clearanceUnlocked ? COL_CONCEPT : COL_AMBER);
+
+        boolean hoverClose = inRect(mouseX, mouseY, closeBtnX, closeBtnY, closeBtnW, closeBtnH);
+        g.fill(closeBtnX, closeBtnY, closeBtnX + closeBtnW, closeBtnY + closeBtnH, hoverClose ? 0x44C06056 : COL_SURFACE);
+        drawBorder(g, closeBtnX, closeBtnY, closeBtnX + closeBtnW, closeBtnY + closeBtnH, hoverClose ? COL_DANGER : COL_BORDER);
+        g.drawCenteredString(font, "关闭", closeBtnX + closeBtnW / 2, closeBtnY + 4, COL_TEXT);
+
+        // Left Sidebar (Archive List)
+        g.fill(sideL, sideT, sideR, sideB, COL_PANEL);
+        drawBorder(g, sideL, sideT, sideR, sideB, COL_BORDER);
+        int sy = sideT + 5;
+        for (int i = 0; i < entries.size(); i++) {
+            ArchiveEntry item = entries.get(i);
+            int rowH = 28;
+            boolean sel = i == selectedIndex;
+            boolean hov = inRect(mouseX, mouseY, sideL + 2, sy, sideR - sideL - 4, rowH);
+            if (sel) {
+                g.fill(sideL + 2, sy, sideR - 2, sy + rowH, 0x22C9A853);
+                g.fill(sideL + 2, sy, sideL + 4, sy + rowH, COL_AMBER);
+            } else if (hov) {
+                g.fill(sideL + 2, sy, sideR - 2, sy + rowH, 0x14C9A853);
+            }
+            g.fill(sideL + 6, sy + 5, sideL + 8, sy + rowH - 5, 0xFF000000 | item.tierColorRgb());
+            g.drawString(font, font.plainSubstrByWidth(item.code(), sideR - sideL - 18), sideL + 12, sy + 4,
+                    sel ? COL_AMBER : COL_TEXT, false);
+            g.drawString(font, font.plainSubstrByWidth(item.title(), sideR - sideL - 18), sideL + 12, sy + 15,
+                    COL_MUTED, false);
+            sy += rowH + 3;
+        }
+
+        // Right Classification Header Card
+        int headT = frameT + 30;
+        int headB = headT + 44;
+        g.fill(mainL, headT, mainR, headB, COL_PANEL);
+        drawBorder(g, mainL, headT, mainR, headB, COL_BORDER);
+        int tierCol = 0xFF000000 | entry.tierColorRgb();
+        String badgeTxt = " " + entry.tierLabel() + " ";
+        int badgeW = font.width(badgeTxt) + 4;
+        g.fill(mainR - badgeW - 6, headT + 5, mainR - 6, headT + 17, 0x33000000 | entry.tierColorRgb());
+        drawBorder(g, mainR - badgeW - 6, headT + 5, mainR - 6, headT + 17, tierCol);
+        g.drawString(font, badgeTxt, mainR - badgeW - 4, headT + 7, COL_TEXT, false);
+
+        String fullTitle = entry.code() + "  ——  " + entry.title();
+        g.drawString(font, font.plainSubstrByWidth(fullTitle, mainR - mainL - badgeW - 18), mainL + 8, headT + 7, COL_TEXT, false);
+        String meta = "信息深度：" + entry.infoDepth() + "   |   密级：" + entry.clearanceLabel();
+        g.drawString(font, font.plainSubstrByWidth(meta, mainR - mainL - 16), mainL + 8, headT + 20, COL_AMBER, false);
+        g.drawString(font, font.plainSubstrByWidth("判定依据：" + entry.judgeBasis(), mainR - mainL - 16), mainL + 8, headT + 32, COL_MUTED, false);
+
+        // 4 Truth-Layer Tabs
+        TruthLayer[] layers = TruthLayer.values();
+        int totalTabW = mainR - mainL;
+        int oneTabW = totalTabW / layers.length;
+        for (int i = 0; i < layers.length; i++) {
+            int tx0 = mainL + i * oneTabW;
+            int tx1 = (i == layers.length - 1) ? mainR : (tx0 + oneTabW);
+            boolean active = layers[i] == activeLayer;
+            boolean hov = inRect(mouseX, mouseY, tx0, tabT, tx1 - tx0, tabB - tabT);
+            g.fill(tx0, tabT, tx1, tabB, active ? 0x1BC9A853 : (hov ? 0x10C9A853 : COL_SURFACE));
+            g.fill(tx0, tabB - (active ? 2 : 1), tx1, tabB, active ? COL_AMBER : COL_BORDER);
+            g.drawCenteredString(font, layers[i].label(), (tx0 + tx1) / 2, tabT + 5,
+                    active ? COL_AMBER : (hov ? COL_TEXT : COL_MUTED));
+        }
+
+        // Reading Viewport + Subtle CRT Scanline Drift
+        g.fill(mainL, viewT, mainR, viewB, COL_PANEL);
+        drawBorder(g, mainL, viewT, mainR, viewB, COL_BORDER);
+        renderReadingContent(g, entry.getLayerBlocks(activeLayer), decryptProgress);
+
+        // Faint drifting CRT amber scan band inside viewport
+        int scanH = Math.max(1, viewB - viewT - 2);
+        int scanY = viewT + 1 + (int) ((now / 38L) % scanH);
+        g.fill(mainL + 1, scanY, mainR - 1, Math.min(viewB - 1, scanY + 2), 0x0DC9A853);
+
+        // Bottom Status Strip
+        g.fill(frameL + 1, frameB - 17, frameR - 1, frameB - 1, COL_NAVY);
+        g.fill(frameL + 1, frameB - 18, frameR - 1, frameB - 17, COL_BORDER);
+        g.drawString(font, "STATUS: SECURE  ·  OOB-CN HEADQUARTERS  ·  鼠标滚轮翻阅档案正文  ·  ESC 退出",
+                frameL + 10, frameB - 13, COL_MUTED, false);
+
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    private void renderReadingContent(GuiGraphics g, List<ArchiveBlock> blocks, float decryptProgress) {
+        int textLeft = mainL + 10;
+        int textWidth = Math.max(80, mainR - mainL - 26);
+        int viewH = Math.max(20, viewB - viewT - 8);
+
+        g.enableScissor(mainL + 2, viewT + 2, mainR - 8, viewB - 2);
+        int y = viewT + 8 - scrollPx;
+        int contentStart = y;
+        try {
+            for (ArchiveBlock block : blocks) {
+                if (block.kind() == BlockKind.DIVIDER) {
+                    g.fill(textLeft, y + 3, textLeft + textWidth, y + 4, COL_BORDER);
+                    y += 10;
+                    continue;
+                }
+
+                if (block.redacted() && (!clearanceUnlocked || decryptProgress < 0.99f)) {
+                    int boxH = 22;
+                    g.fill(textLeft, y, textLeft + textWidth, y + boxH, 0xFF050505);
+                    drawBorder(g, textLeft, y, textLeft + textWidth, y + boxH, COL_DANGER);
+                    if (!clearanceUnlocked) {
+                        g.fill(textLeft + 6, y + 6, textLeft + Math.min(textWidth - 10, 140), y + 15, 0xFF000000);
+                        g.drawString(font, "██████████  [保密协议等级不符 · 点击上方核验权限解密]", textLeft + 8, y + 7, COL_DANGER, false);
+                    } else {
+                        int barW = Math.round((textWidth - 4) * decryptProgress);
+                        g.fill(textLeft + 2, y + 2, textLeft + 2 + barW, y + boxH - 2, 0x449B8ABF);
+                        g.drawString(font, "AI【小时】权限解密校验中… " + Math.round(decryptProgress * 100) + "%", textLeft + 8, y + 7, COL_CONCEPT, false);
+                    }
+                    y += boxH + 6;
+                    continue;
+                }
+
+                switch (block.kind()) {
+                    case HEADING -> {
+                        g.drawString(font, block.text(), textLeft, y, COL_AMBER, false);
+                        g.fill(textLeft, y + 10, textLeft + Math.min(textWidth, font.width(block.text()) + 16), y + 11, 0x66C9A853);
+                        y += 16;
+                    }
+                    case NOTE -> {
+                        int borderCol = block.redacted() ? COL_CONCEPT : COL_BORDER;
+                        int txtCol = block.redacted() ? COL_CONCEPT : COL_MUTED;
+                        List<FormattedCharSequence> lines = font.split(Component.literal(block.text()), textWidth - 10);
+                        int blockH = lines.size() * 11;
+                        g.fill(textLeft + 1, y, textLeft + 3, y + blockH, borderCol);
+                        for (FormattedCharSequence line : lines) {
+                            g.drawString(font, line, textLeft + 9, y, txtCol, false);
+                            y += 11;
+                        }
+                        y += 5;
+                    }
+                    case BULLET -> {
+                        List<FormattedCharSequence> lines = font.split(Component.literal("· " + block.text()), textWidth);
+                        int txtCol = block.redacted() ? 0xFFD9C7FF : COL_TEXT;
+                        for (FormattedCharSequence line : lines) {
+                            g.drawString(font, line, textLeft, y, txtCol, false);
+                            y += 11;
+                        }
+                        y += 3;
+                    }
+                    case PARAGRAPH -> {
+                        List<FormattedCharSequence> lines = font.split(Component.literal(block.text()), textWidth);
+                        if (block.redacted()) {
+                            g.fill(textLeft + 1, y, textLeft + 3, y + lines.size() * 11, COL_CONCEPT);
+                        }
+                        int xOff = block.redacted() ? textLeft + 8 : textLeft;
+                        int txtCol = block.redacted() ? 0xFFE5DCFF : COL_TEXT;
+                        for (FormattedCharSequence line : lines) {
+                            g.drawString(font, line, xOff, y, txtCol, false);
+                            y += 11;
+                        }
+                        y += 5;
+                    }
+                }
+            }
+        } finally {
+            g.disableScissor();
+        }
+
+        int totalHeight = y - contentStart;
+        maxScrollPx = Math.max(0, totalHeight - viewH);
+        scrollPx = Mth.clamp(scrollPx, 0, maxScrollPx);
+
+        if (maxScrollPx > 0) {
+            int barX0 = mainR - 6;
+            int barX1 = mainR - 3;
+            int trackT = viewT + 4;
+            int trackB = viewB - 4;
+            int trackH = Math.max(10, trackB - trackT);
+            g.fill(barX0, trackT, barX1, trackB, 0x442C2C2C);
+            int thumbH = Math.max(16, (int) (trackH * (viewH / (float) totalHeight)));
+            int thumbY = trackT + Math.round((trackH - thumbH) * (scrollPx / (float) maxScrollPx));
+            g.fill(barX0, thumbY, barX1, thumbY + thumbH, COL_AMBER);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        if (inRect(mouseX, mouseY, closeBtnX, closeBtnY, closeBtnW, closeBtnH)) {
+            Minecraft.getInstance().setScreen(null);
+            return true;
+        }
+        if (inRect(mouseX, mouseY, verifyBtnX, verifyBtnY, verifyBtnW, verifyBtnH)) {
+            if (!clearanceUnlocked) {
+                clearanceUnlocked = true;
+                decryptStartMs = System.currentTimeMillis();
+                if (Minecraft.getInstance().player != null) {
+                    Minecraft.getInstance().player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.3f);
+                }
+            }
+            return true;
+        }
+
+        // Sidebar clicks
+        int sy = sideT + 5;
+        for (int i = 0; i < entries.size(); i++) {
+            int rowH = 28;
+            if (inRect(mouseX, mouseY, sideL + 2, sy, sideR - sideL - 4, rowH)) {
+                selectedIndex = i;
+                scrollPx = 0;
+                if (Minecraft.getInstance().player != null) {
+                    Minecraft.getInstance().player.playSound(SoundEvents.BOOK_PAGE_TURN, 0.65f, 1.1f);
+                }
+                return true;
+            }
+            sy += rowH + 3;
+        }
+
+        // Layer tab clicks
+        TruthLayer[] layers = TruthLayer.values();
+        int oneTabW = (mainR - mainL) / layers.length;
+        for (int i = 0; i < layers.length; i++) {
+            int tx0 = mainL + i * oneTabW;
+            int tx1 = (i == layers.length - 1) ? mainR : (tx0 + oneTabW);
+            if (inRect(mouseX, mouseY, tx0, tabT, tx1 - tx0, tabB - tabT)) {
+                activeLayer = layers[i];
+                scrollPx = 0;
+                if (Minecraft.getInstance().player != null) {
+                    Minecraft.getInstance().player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.5f, 1.25f);
+                }
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (maxScrollPx > 0) {
+            scrollPx = Mth.clamp(scrollPx - (int) Math.round(delta * 20.0), 0, maxScrollPx);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    private static void drawBorder(GuiGraphics g, int x0, int y0, int x1, int y1, int col) {
+        g.fill(x0, y0, x1, y0 + 1, col);
+        g.fill(x0, y1 - 1, x1, y1, col);
+        g.fill(x0, y0, x0 + 1, y1, col);
+        g.fill(x1 - 1, y0, x1, y1, col);
+    }
+
+    private static boolean inRect(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+}

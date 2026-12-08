@@ -1,0 +1,151 @@
+package com.abovethememe.network;
+
+import com.abovethememe.AboveTheMemeMod;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
+
+import java.util.Optional;
+
+public class ModNetwork {
+    private static final String PROTOCOL_VERSION = "1";
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
+            () -> PROTOCOL_VERSION,
+            PROTOCOL_VERSION::equals,
+            PROTOCOL_VERSION::equals
+    );
+
+    private static int nextId = 0;
+
+    public static void register() {
+        CHANNEL.registerMessage(nextId(), SyncKindnessPacket.class,
+                SyncKindnessPacket::encode, SyncKindnessPacket::decode, SyncKindnessPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), MonologueToastPacket.class,
+                MonologueToastPacket::encode, MonologueToastPacket::decode, MonologueToastPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), SeverSyncPacket.class,
+                SeverSyncPacket::encode, SeverSyncPacket::decode, SeverSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), BossBarSplitPacket.class,
+                BossBarSplitPacket::encode, BossBarSplitPacket::decode, BossBarSplitPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), ConceptActionPacket.class,
+                ConceptActionPacket::encode, ConceptActionPacket::decode, ConceptActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), SeverDeathPacket.class,
+                SeverDeathPacket::encode, SeverDeathPacket::decode, SeverDeathPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), RealityBreakPacket.class,
+                RealityBreakPacket::encode, RealityBreakPacket::decode, RealityBreakPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), DesktopWalkStatePacket.class,
+                DesktopWalkStatePacket::encode, DesktopWalkStatePacket::decode, DesktopWalkStatePacket::handle,
+                Optional.empty());
+        CHANNEL.registerMessage(nextId(), DesktopCounterAttackPacket.class,
+                DesktopCounterAttackPacket::encode, DesktopCounterAttackPacket::decode, DesktopCounterAttackPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), ConceptSlashPacket.class,
+                ConceptSlashPacket::encode, ConceptSlashPacket::decode, ConceptSlashPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), DesktopActionPacket.class,
+                DesktopActionPacket::encode, DesktopActionPacket::decode, DesktopActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), DesktopMobSyncPacket.class,
+                DesktopMobSyncPacket::encode, DesktopMobSyncPacket::decode, DesktopMobSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), OpenTraitSeverScreenPacket.class,
+                OpenTraitSeverScreenPacket::encode, OpenTraitSeverScreenPacket::decode, OpenTraitSeverScreenPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), SeverTraitRequestPacket.class,
+                SeverTraitRequestPacket::encode, SeverTraitRequestPacket::decode, SeverTraitRequestPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), SkyTearSyncPacket.class,
+                SkyTearSyncPacket::encode, SkyTearSyncPacket::decode, SkyTearSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), SyncBlockSeverPacket.class,
+                SyncBlockSeverPacket::encode, SyncBlockSeverPacket::decode, SyncBlockSeverPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), CastStolenSkillPacket.class,
+                CastStolenSkillPacket::encode, CastStolenSkillPacket::decode, CastStolenSkillPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), MineEntityTickPacket.class,
+                MineEntityTickPacket::encode, MineEntityTickPacket::decode, MineEntityTickPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), SyncBlockUiGraftPacket.class,
+                SyncBlockUiGraftPacket::encode, SyncBlockUiGraftPacket::decode, SyncBlockUiGraftPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), UpdateMinedEntityBlockPacket.class,
+                UpdateMinedEntityBlockPacket::encode, UpdateMinedEntityBlockPacket::decode, UpdateMinedEntityBlockPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), SyncMadubiaoPacket.class,
+                SyncMadubiaoPacket::encode, SyncMadubiaoPacket::decode, SyncMadubiaoPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), PlayEerieHorseSoundPacket.class,
+                PlayEerieHorseSoundPacket::encode, PlayEerieHorseSoundPacket::decode, PlayEerieHorseSoundPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), SyncBitterMelancholyPacket.class,
+                SyncBitterMelancholyPacket::encode, SyncBitterMelancholyPacket::decode, SyncBitterMelancholyPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), DesktopRoomPresencePacket.class,
+                DesktopRoomPresencePacket::encode, DesktopRoomPresencePacket::decode, DesktopRoomPresencePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), DesktopLayoutSyncPacket.class,
+                DesktopLayoutSyncPacket::encode, DesktopLayoutSyncPacket::decode, DesktopLayoutSyncPacket::handle,
+                Optional.empty());
+        CHANNEL.registerMessage(nextId(), DesktopPeerSyncPacket.class,
+                DesktopPeerSyncPacket::encode, DesktopPeerSyncPacket::decode, DesktopPeerSyncPacket::handle,
+                Optional.empty());
+        CHANNEL.registerMessage(nextId(), DesktopSnapshotChunkPacket.class,
+                DesktopSnapshotChunkPacket::encode, DesktopSnapshotChunkPacket::decode, DesktopSnapshotChunkPacket::handle,
+                Optional.empty());
+        CHANNEL.registerMessage(nextId(), SyncWorldConceptPacket.class,
+                SyncWorldConceptPacket::encode, SyncWorldConceptPacket::decode, SyncWorldConceptPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), AuthorBrushSyncPacket.class,
+                AuthorBrushSyncPacket::encode, AuthorBrushSyncPacket::decode, AuthorBrushSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), AuthorBrushActionPacket.class,
+                AuthorBrushActionPacket::encode, AuthorBrushActionPacket::decode, AuthorBrushActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), StorySubtitlePacket.class,
+                StorySubtitlePacket::encode, StorySubtitlePacket::decode, StorySubtitlePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), AuthorFeatureSyncPacket.class,
+                AuthorFeatureSyncPacket::encode, AuthorFeatureSyncPacket::decode, AuthorFeatureSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), AuthorFeatureActionPacket.class,
+                AuthorFeatureActionPacket::encode, AuthorFeatureActionPacket::decode, AuthorFeatureActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), WorldCodexSyncPacket.class,
+                WorldCodexSyncPacket::encode, WorldCodexSyncPacket::decode, WorldCodexSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), WorldCodexActionPacket.class,
+                WorldCodexActionPacket::encode, WorldCodexActionPacket::decode, WorldCodexActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), AuthorCalligraphyVfxPacket.class,
+                AuthorCalligraphyVfxPacket::encode, AuthorCalligraphyVfxPacket::decode, AuthorCalligraphyVfxPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+    }
+
+    public static int nextId() {
+        return nextId++;
+    }
+
+    public static void sendToPlayer(ServerPlayer player, Object packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    public static void sendToTracking(Entity entity, Object packet) {
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity), packet);
+    }
+
+    public static void sendToServer(Object packet) {
+        CHANNEL.sendToServer(packet);
+    }
+}

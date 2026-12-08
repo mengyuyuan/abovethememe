@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "abovethememe:block/mined_entity_block"
+    }
+  }
+}

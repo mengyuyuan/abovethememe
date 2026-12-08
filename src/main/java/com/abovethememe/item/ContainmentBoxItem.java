@@ -1,0 +1,501 @@
+package com.abovethememe.item;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.kindness.IKindnessCapability;
+import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
+import com.abovethememe.capability.madubiao.IMadubiaoCapability;
+import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
+import com.abovethememe.config.ServerConfig;
+import com.abovethememe.core.bitter.BitterPotatoManager;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.kindness.KindnessManager;
+import com.abovethememe.core.madubiao.MadubiaoManager;
+import com.abovethememe.entity.KindnessSwordEntity;
+import com.abovethememe.util.EntityUtils;
+import com.abovethememe.world.BitterPotatoWorldData;
+import com.abovethememe.world.KindnessWorldData;
+import com.abovethememe.world.MadubiaoWorldData;
+import com.abovethememe.registry.ModItems;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.SlotAccess;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.item.ItemExpireEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+public class ContainmentBoxItem extends Item {
+    public static final String TAG_HAS_SWORD = "has_kindness_sword";
+    public static final String TAG_SEALED_ANOMALY = "sealed_anomaly";
+    public static final String TAG_BITTER_COOK_STAGE = "bitter_cook_stage";
+    public static final String SEALED_KINDNESS = "kindness_sword";
+    public static final String SEALED_MADUBIAO = "madubiao";
+    public static final String SEALED_BITTER_POTATO = "bitter_potato";
+
+    public ContainmentBoxItem() {
+        super(new Properties().stacksTo(1).rarity(Rarity.UNCOMMON));
+    }
+
+    public static String getSealedType(ItemStack stack) {
+        if (stack == null || !stack.hasTag()) {
+            return "";
+        }
+        CompoundTag tag = stack.getTag();
+        String explicit = tag.getString(TAG_SEALED_ANOMALY);
+        if (!explicit.isEmpty()) {
+            return explicit;
+        }
+        return tag.getBoolean(TAG_HAS_SWORD) ? SEALED_KINDNESS : "";
+    }
+
+    public static boolean isSealed(ItemStack stack) {
+        return !getSealedType(stack).isEmpty();
+    }
+
+    public static void sealKindnessSword(ItemStack stack) {
+        CompoundTag tag = stack.getOrCreateTag();
+        tag.putBoolean(TAG_HAS_SWORD, true);
+        tag.putString(TAG_SEALED_ANOMALY, SEALED_KINDNESS);
+    }
+
+    public static void sealMadubiao(ItemStack stack) {
+        CompoundTag tag = stack.getOrCreateTag();
+        tag.putBoolean(TAG_HAS_SWORD, false);
+        tag.putString(TAG_SEALED_ANOMALY, SEALED_MADUBIAO);
+    }
+
+    public static void sealBitterPotato(ItemStack stack) {
+        sealBitterPotato(stack, 0);
+    }
+
+    public static void sealBitterPotato(ItemStack stack, int cookStage) {
+        CompoundTag tag = stack.getOrCreateTag();
+        tag.putBoolean(TAG_HAS_SWORD, false);
+        tag.putString(TAG_SEALED_ANOMALY, SEALED_BITTER_POTATO);
+        tag.putInt(TAG_BITTER_COOK_STAGE, Mth.clamp(cookStage, 0, 2));
+    }
+
+    public static int getSealedBitterCookStage(ItemStack stack) {
+        if (stack == null || !stack.hasTag()) {
+            return 0;
+        }
+        return Mth.clamp(stack.getTag().getInt(TAG_BITTER_COOK_STAGE), 0, 2);
+    }
+
+    public static void clearSeal(ItemStack stack) {
+        CompoundTag tag = stack.getOrCreateTag();
+        tag.putBoolean(TAG_HAS_SWORD, false);
+        tag.remove(TAG_SEALED_ANOMALY);
+        tag.remove(TAG_BITTER_COOK_STAGE);
+    }
+
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (level.isClientSide || !(level instanceof ServerLevel serverLevel) || !(player instanceof ServerPlayer sp)) {
+            return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
+        }
+
+        String sealedType = getSealedType(stack);
+        if (sealedType.isEmpty()) {
+            // 1. Priority check: aimed ground Bitter Potato OR Madubiao Badge ItemEntity within 5.5 blocks (touch-free!)
+            Vec3 eye = sp.getEyePosition();
+            Vec3 look = sp.getLookAngle().normalize();
+            AABB box = sp.getBoundingBox().expandTowards(look.scale(5.5)).inflate(1.2);
+            ItemEntity aimedGroundAnomaly = null;
+            double bestGroundDist = Double.MAX_VALUE;
+            for (ItemEntity ie : serverLevel.getEntitiesOfClass(ItemEntity.class, box)) {
+                Item groundItem = ie.getItem().getItem();
+                if (ie.isAlive() && (groundItem instanceof BitterPotatoItem || groundItem instanceof MadubiaoBadgeItem)
+                        && ie.getBoundingBox().inflate(0.55).clip(eye, eye.add(look.scale(5.5))).isPresent()) {
+                    double d = ie.distanceToSqr(sp);
+                    if (d < bestGroundDist) {
+                        bestGroundDist = d;
+                        aimedGroundAnomaly = ie;
+                    }
+                }
+            }
+            if (aimedGroundAnomaly != null) {
+                ItemEntity sealEnt = aimedGroundAnomaly;
+                boolean isMadubiao = sealEnt.getItem().getItem() instanceof MadubiaoBadgeItem;
+                if (isMadubiao) {
+                    MadubiaoManager.withSuppressWander(sealEnt::discard);
+                    sealMadubiao(stack);
+                    MadubiaoWorldData.get(serverLevel.getServer()).setContained();
+                } else {
+                    int cookStage = ((BitterPotatoItem) sealEnt.getItem().getItem()).getCookStage();
+                    BitterPotatoManager.withSuppressRegrow(sealEnt::discard);
+                    sealBitterPotato(stack, cookStage);
+                    BitterPotatoWorldData.get(serverLevel.getServer()).setContained();
+                }
+                serverLevel.sendParticles(ParticleTypes.END_ROD, sealEnt.getX(), sealEnt.getY() + 0.35, sealEnt.getZ(),
+                        16, 0.25, 0.25, 0.25, 0.03);
+                serverLevel.playSound(null, sealEnt.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID
+                        + (isMadubiao ? ".containment.sealed_madubiao" : ".containment.sealed_bitter_potato"))
+                        .withStyle(ChatFormatting.AQUA), true);
+                return InteractionResultHolder.success(stack);
+            }
+
+            // 2. Check aimed planted/flying KindnessSwordEntity directly within 5.5 blocks
+            KindnessSwordEntity aimedSword = null;
+            double bestDist = Double.MAX_VALUE;
+            for (KindnessSwordEntity sw : serverLevel.getEntitiesOfClass(KindnessSwordEntity.class, box)) {
+                if (sw.getBoundingBox().inflate(0.6).clip(eye, eye.add(look.scale(5.5))).isPresent()) {
+                    double d = sw.distanceToSqr(sp);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        aimedSword = sw;
+                    }
+                }
+            }
+            if (aimedSword != null) {
+                serverLevel.sendParticles(ParticleTypes.END_ROD, aimedSword.getX(), aimedSword.getY() + 0.8, aimedSword.getZ(),
+                        20, 0.35, 0.5, 0.35, 0.05);
+                serverLevel.playSound(null, aimedSword.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.4f);
+                KindnessManager.containGroundSword(serverLevel, aimedSword);
+                sealKindnessSword(stack);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed")
+                        .withStyle(ChatFormatting.AQUA), true);
+                return InteractionResultHolder.success(stack);
+            }
+
+            // 3. Check aimed bound host (mob/boss/player carrying the floating Sword of Kindness)
+            LivingEntity aimedHost = null;
+            LivingEntity aimedMadubiaoHost = null;
+            double bestHostDist = Double.MAX_VALUE;
+            Vec3 reachEnd = eye.add(look.scale(6.0));
+            for (Entity candidate : serverLevel.getEntities(sp, sp.getBoundingBox().expandTowards(look.scale(6.0)).inflate(1.2))) {
+                LivingEntity living = EntityUtils.unwrapLiving(candidate);
+                if (living == null || living == sp || !living.isAlive()) {
+                    continue;
+                }
+                if (candidate.getBoundingBox().inflate(0.55).clip(eye, reachEnd).isEmpty()) {
+                    continue;
+                }
+                boolean isHost = KindnessCapabilityProvider.get(living).map(IKindnessCapability::isSwordHost).orElse(false);
+                if (isHost) {
+                    double d = living.distanceToSqr(sp);
+                    if (d < bestHostDist) {
+                        bestHostDist = d;
+                        aimedHost = living;
+                    }
+                } else if (aimedMadubiaoHost == null
+                        && MadubiaoCapabilityProvider.get(living).map(IMadubiaoCapability::hasBadge).orElse(false)) {
+                    aimedMadubiaoHost = living;
+                }
+            }
+            if (aimedHost != null && KindnessManager.containSwordFromHost(serverLevel, aimedHost)) {
+                sealKindnessSword(stack);
+                sp.displayClientMessage(Component.translatable(
+                        "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_from_host",
+                        aimedHost.getDisplayName()).withStyle(ChatFormatting.AQUA), true);
+                return InteractionResultHolder.success(stack);
+            }
+
+            // 4. Player's own bound Sword of Kindness
+            if (KindnessManager.containSwordFromPlayer(sp)) {
+                sealKindnessSword(stack);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed")
+                        .withStyle(ChatFormatting.AQUA), true);
+                return InteractionResultHolder.success(stack);
+            }
+
+            // 5. Fallback to inventory Madubiao badge or Bitter Potato
+            for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
+                ItemStack inv = sp.getInventory().getItem(i);
+                if (inv.getItem() instanceof MadubiaoBadgeItem) {
+                    inv.shrink(1);
+                    sealMadubiao(stack);
+                    MadubiaoWorldData.get(serverLevel.getServer()).setContained();
+                    serverLevel.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.3, 0.4, 0.3, 0.04);
+                    serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_madubiao")
+                            .withStyle(ChatFormatting.AQUA), true);
+                    return InteractionResultHolder.success(stack);
+                }
+                if (inv.getItem() instanceof BitterPotatoItem bpItem) {
+                    int cookStage = bpItem.getCookStage();
+                    inv.shrink(1);
+                    sealBitterPotato(stack, cookStage);
+                    BitterPotatoWorldData.get(serverLevel.getServer()).setContained();
+                    serverLevel.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.3, 0.4, 0.3, 0.04);
+                    serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_bitter_potato")
+                            .withStyle(ChatFormatting.AQUA), true);
+                    return InteractionResultHolder.success(stack);
+                }
+            }
+
+            // 6. Hint for attached Madubiao host or Concept Knife rejection
+            if (aimedMadubiaoHost != null) {
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.yank_madubiao_first")
+                        .withStyle(ChatFormatting.GOLD), true);
+                return InteractionResultHolder.pass(stack);
+            }
+            InteractionHand otherHand = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            boolean hasAuthorBrush = sp.getItemInHand(otherHand).getItem() instanceof AuthorBrushItem
+                    || sp.getInventory().items.stream().anyMatch(s -> s.getItem() instanceof AuthorBrushItem)
+                    || !serverLevel.getEntitiesOfClass(ItemEntity.class, box,
+                            ie -> ie.isAlive() && ie.getItem().getItem() instanceof AuthorBrushItem
+                                    && ie.getBoundingBox().inflate(0.55).clip(eye, eye.add(look.scale(5.5))).isPresent()).isEmpty();
+            if (hasAuthorBrush) {
+                Vec3 inkPos = eye.add(look.scale(1.1));
+                serverLevel.sendParticles(ParticleTypes.SQUID_INK, inkPos.x, inkPos.y, inkPos.z, 26, 0.32, 0.32, 0.32, 0.08);
+                serverLevel.sendParticles(ParticleTypes.END_ROD, inkPos.x, inkPos.y, inkPos.z, 8, 0.25, 0.25, 0.25, 0.04);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundSource.PLAYERS, 0.85f, 0.75f);
+                sp.getCooldowns().addCooldown(this, 20);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.reject_author_brush")
+                        .withStyle(ChatFormatting.DARK_RED), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            boolean hasConceptKnife = ConceptBladeAttachment.isConceptBlade(sp.getItemInHand(otherHand))
+                    || sp.getInventory().items.stream().anyMatch(s -> s.getItem() instanceof ConceptKnifeItem);
+            if (hasConceptKnife) {
+                Vec3 sparkPos = eye.add(look.scale(1.1));
+                serverLevel.sendParticles(ParticleTypes.PORTAL, sparkPos.x, sparkPos.y, sparkPos.z, 24, 0.3, 0.3, 0.3, 0.12);
+                serverLevel.sendParticles(ParticleTypes.END_ROD, sparkPos.x, sparkPos.y, sparkPos.z, 10, 0.25, 0.25, 0.25, 0.05);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.45f, 1.6f);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8f, 0.75f);
+                sp.getCooldowns().addCooldown(this, 20);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.reject_concept_knife")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.empty")
+                    .withStyle(ChatFormatting.GRAY), true);
+            return InteractionResultHolder.pass(stack);
+        } else if (SEALED_MADUBIAO.equals(sealedType)) {
+            MadubiaoWorldData mData = MadubiaoWorldData.get(serverLevel.getServer());
+            if (mData.getState() != MadubiaoWorldData.AnomalyState.CONTAINED && !sp.getAbilities().instabuild) {
+                clearSeal(stack);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7f, 1.5f);
+                sp.displayClientMessage(Component.translatable(
+                        "message." + AboveTheMemeMod.MOD_ID + ".containment.unique_already_exists")
+                        .withStyle(ChatFormatting.GOLD), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            clearSeal(stack);
+            if (sp.isShiftKeyDown()) {
+                mData.setWandering(serverLevel.getGameTime() + 20L);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.HORSE_ANGRY, SoundSource.NEUTRAL, 0.9f, 0.75f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_madubiao_wild")
+                        .withStyle(ChatFormatting.GOLD), true);
+            } else {
+                ItemStack badge = MadubiaoBadgeItem.createFresh();
+                if (!sp.getInventory().add(badge)) {
+                    sp.drop(badge, false);
+                }
+                mData.setHeldAsItem();
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.85f, 1.3f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_madubiao_hand")
+                        .withStyle(ChatFormatting.GOLD), true);
+            }
+            return InteractionResultHolder.success(stack);
+        } else if (SEALED_BITTER_POTATO.equals(sealedType)) {
+            BitterPotatoWorldData bpData = BitterPotatoWorldData.get(serverLevel.getServer());
+            if (bpData.getState() != BitterPotatoWorldData.PotatoState.CONTAINED && !sp.getAbilities().instabuild) {
+                clearSeal(stack);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7f, 1.5f);
+                sp.displayClientMessage(Component.translatable(
+                        "message." + AboveTheMemeMod.MOD_ID + ".containment.unique_already_exists")
+                        .withStyle(ChatFormatting.GOLD), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            int cookStage = getSealedBitterCookStage(stack);
+            clearSeal(stack);
+            if (sp.isShiftKeyDown()) {
+                bpData.setSeekingRoots(serverLevel.getGameTime() + 20L);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.GHAST_AMBIENT, SoundSource.AMBIENT, 0.4f, 0.6f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_bitter_potato_wild")
+                        .withStyle(ChatFormatting.GRAY), true);
+            } else {
+                Item potatoItem = switch (cookStage) {
+                    case 1 -> ModItems.COOKED_BITTER_POTATO.get();
+                    case 2 -> ModItems.CHARRED_BITTER_POTATO.get();
+                    default -> ModItems.BITTER_POTATO.get();
+                };
+                ItemStack potato = new ItemStack(potatoItem);
+                if (!sp.getInventory().add(potato)) {
+                    sp.drop(potato, false);
+                }
+                bpData.setActiveItem();
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.85f, 1.2f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_bitter_potato_hand")
+                        .withStyle(ChatFormatting.GRAY), true);
+            }
+            return InteractionResultHolder.success(stack);
+        } else {
+            KindnessWorldData worldData = KindnessWorldData.get(serverLevel.getServer());
+            if (ServerConfig.UNIQUE_WORLD_SWORD.get()
+                    && worldData.getState() != KindnessWorldData.SwordState.CONTAINED
+                    && !sp.getAbilities().instabuild) {
+                clearSeal(stack);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7f, 1.5f);
+                sp.displayClientMessage(Component.translatable(
+                        "message." + AboveTheMemeMod.MOD_ID + ".containment.unique_already_exists")
+                        .withStyle(ChatFormatting.GOLD), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            BlockPos dropPos = sp.blockPosition().relative(sp.getDirection(), 2);
+            clearSeal(stack);
+            KindnessManager.releaseSwordFromBox(serverLevel, sp, dropPos);
+            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released")
+                    .withStyle(ChatFormatting.GOLD), true);
+            return InteractionResultHolder.success(stack);
+        }
+    }
+
+    @Override
+    public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
+        if (action == ClickAction.SECONDARY && !isSealed(stack)) {
+            if (other.getItem() instanceof MadubiaoBadgeItem) {
+                if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+                    sealMadubiao(stack);
+                    other.shrink(1);
+                    MadubiaoWorldData.get(sl.getServer()).setContained();
+                    sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                    if (player instanceof ServerPlayer sp) {
+                        sp.displayClientMessage(Component.translatable(
+                                "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_madubiao")
+                                .withStyle(ChatFormatting.AQUA), true);
+                    }
+                }
+                return true;
+            }
+            if (other.getItem() instanceof BitterPotatoItem bpItem) {
+                if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+                    sealBitterPotato(stack, bpItem.getCookStage());
+                    other.shrink(1);
+                    BitterPotatoWorldData.get(sl.getServer()).setContained();
+                    sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                    if (player instanceof ServerPlayer sp) {
+                        sp.displayClientMessage(Component.translatable(
+                                "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_bitter_potato")
+                                .withStyle(ChatFormatting.AQUA), true);
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
+        if (!level.isClientSide && entity instanceof ServerPlayer sp && level instanceof ServerLevel sl
+                && SEALED_BITTER_POTATO.equals(getSealedType(stack))) {
+            if ((sp.tickCount + slotId) % 240 == 0) {
+                sl.playSound(null, sp.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 0.22f, 1.25f);
+                if (isSelected && sl.random.nextFloat() < 0.35f) {
+                    sp.displayClientMessage(Component.translatable(
+                            "message." + AboveTheMemeMod.MOD_ID + ".containment.bitter_heartbeat")
+                            .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), true);
+                }
+            }
+        }
+    }
+
+    @Override
+    public boolean isFoil(ItemStack stack) {
+        return isSealed(stack);
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+        String sealedType = getSealedType(stack);
+        String key = switch (sealedType) {
+            case SEALED_KINDNESS -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed";
+            case SEALED_MADUBIAO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_madubiao";
+            case SEALED_BITTER_POTATO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_bitter_potato";
+            default -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.empty";
+        };
+        tooltip.add(Component.translatable(key).withStyle(!sealedType.isEmpty() ? ChatFormatting.AQUA : ChatFormatting.GRAY));
+    }
+
+    @Override
+    public boolean onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
+        if (!entity.level().isClientSide && entity.level() instanceof ServerLevel sl && !entity.isRemoved() && isSealed(stack)) {
+            if (entity.getY() <= sl.getMinBuildHeight() - 16) {
+                handleSealedBoxDestroyed(sl, stack, entity.blockPosition());
+                entity.discard();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void handleSealedBoxDestroyed(ServerLevel sl, ItemStack stack, BlockPos pos) {
+        String sealedType = getSealedType(stack);
+        if (sealedType.isEmpty()) {
+            return;
+        }
+        clearSeal(stack);
+        if (SEALED_KINDNESS.equals(sealedType)) {
+            KindnessWorldData kw = KindnessWorldData.get(sl.getServer());
+            if (kw.getState() == KindnessWorldData.SwordState.CONTAINED) {
+                kw.setDormant();
+            }
+        } else if (SEALED_MADUBIAO.equals(sealedType)) {
+            MadubiaoWorldData mw = MadubiaoWorldData.get(sl.getServer());
+            if (mw.getState() == MadubiaoWorldData.AnomalyState.CONTAINED) {
+                mw.setWandering(sl.getServer().overworld().getGameTime() + ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get());
+            }
+        } else if (SEALED_BITTER_POTATO.equals(sealedType)) {
+            BitterPotatoWorldData bw = BitterPotatoWorldData.get(sl.getServer());
+            if (bw.getState() == BitterPotatoWorldData.PotatoState.CONTAINED) {
+                bw.setActiveItem();
+                BitterPotatoManager.handleDestroyedOrBurned(sl, pos, true);
+            }
+        }
+    }
+
+    @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
+    public static final class Events {
+        @SubscribeEvent
+        public static void onItemExpire(ItemExpireEvent event) {
+            ItemEntity ent = event.getEntity();
+            if (ent.level() instanceof ServerLevel sl && ent.getItem().getItem() instanceof ContainmentBoxItem
+                    && isSealed(ent.getItem())) {
+                handleSealedBoxDestroyed(sl, ent.getItem(), ent.blockPosition());
+            }
+        }
+
+        @SubscribeEvent
+        public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
+            if (event.getLevel() instanceof ServerLevel sl
+                    && event.getEntity() instanceof ItemEntity ent
+                    && ent.getItem().getItem() instanceof ContainmentBoxItem
+                    && isSealed(ent.getItem())
+                    && ent.getRemovalReason() == Entity.RemovalReason.KILLED) {
+                handleSealedBoxDestroyed(sl, ent.getItem(), ent.blockPosition());
+            }
+        }
+    }
+}

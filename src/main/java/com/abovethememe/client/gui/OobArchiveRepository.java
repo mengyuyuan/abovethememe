@@ -1,0 +1,492 @@
+package com.abovethememe.client.gui;
+
+import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
+import com.abovethememe.world.AuthorManuscriptWorldData.CustomAnomalyArchiveRecord;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Canonical OOB-CN Headquarters Archive Data Repository.
+ */
+public final class OobArchiveRepository {
+
+    public enum TruthLayer {
+        SURFACE("表象层"),
+        COGNITION("认知层"),
+        DECONSTRUCTION("解构层"),
+        TRUTH("真相层");
+
+        private final String label;
+
+        TruthLayer(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    public enum BlockKind {
+        HEADING,
+        PARAGRAPH,
+        NOTE,
+        BULLET,
+        DIVIDER
+    }
+
+    public record ArchiveBlock(BlockKind kind, String text, boolean redacted) {
+        public static ArchiveBlock heading(String text) {
+            return new ArchiveBlock(BlockKind.HEADING, text, false);
+        }
+
+        public static ArchiveBlock para(String text) {
+            return new ArchiveBlock(BlockKind.PARAGRAPH, text, false);
+        }
+
+        public static ArchiveBlock note(String text) {
+            return new ArchiveBlock(BlockKind.NOTE, text, false);
+        }
+
+        public static ArchiveBlock bullet(String text) {
+            return new ArchiveBlock(BlockKind.BULLET, text, false);
+        }
+
+        public static ArchiveBlock divider() {
+            return new ArchiveBlock(BlockKind.DIVIDER, "", false);
+        }
+
+        public static ArchiveBlock secretNote(String text) {
+            return new ArchiveBlock(BlockKind.NOTE, text, true);
+        }
+
+        public static ArchiveBlock secretPara(String text) {
+            return new ArchiveBlock(BlockKind.PARAGRAPH, text, true);
+        }
+    }
+
+    public record ArchiveEntry(
+            String id,
+            String code,
+            String title,
+            String tierLabel,
+            int tierColorRgb,
+            String infoDepth,
+            String clearanceLabel,
+            String judgeBasis,
+            Map<TruthLayer, List<ArchiveBlock>> layers
+    ) {
+        public List<ArchiveBlock> getLayerBlocks(TruthLayer layer) {
+            return layers.getOrDefault(layer, List.of());
+        }
+    }
+
+    private static final List<ArchiveEntry> ENTRIES = buildEntries();
+    private static volatile List<ArchiveEntry> DYNAMIC_ENTRIES = List.of();
+
+    private OobArchiveRepository() {
+    }
+
+    public static void setDynamicCustomEntries(List<CustomAnomalyArchiveRecord> records) {
+        if (records == null || records.isEmpty()) {
+            DYNAMIC_ENTRIES = List.of();
+            return;
+        }
+        List<ArchiveEntry> built = new ArrayList<>(records.size());
+        for (CustomAnomalyArchiveRecord r : records) {
+            Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+            map.put(TruthLayer.SURFACE, List.of(
+                    ArchiveBlock.heading("表象观测记录 · " + r.code()),
+                    ArchiveBlock.para(r.surfaceText()),
+                    ArchiveBlock.bullet("载体物品：" + r.itemId()),
+                    ArchiveBlock.bullet("设定权能：" + String.join(" / ", AuthorAnnotationManager.describeFlags(r.flags())))
+            ));
+            map.put(TruthLayer.COGNITION, List.of(
+                    ArchiveBlock.heading("认知层 · 执笔人批注契约"),
+                    ArchiveBlock.bullet(r.script().isBlank() ? "持有或使用该器物即可触发所书写的朱批规则。" : ("绑定触发剧本：「" + r.script() + "」"))
+            ));
+            map.put(TruthLayer.DECONSTRUCTION, List.of(
+                    ArchiveBlock.heading("解构层 · 执笔造物印记"),
+                    ArchiveBlock.note("由【MEME-005 作者之笔】在当前世界亲自编撰写入，支持通过跨存档手稿剪贴板搬运至其他宇宙。")
+            ));
+            map.put(TruthLayer.TRUTH, List.of(
+                    ArchiveBlock.heading("真相层 · 新增在案异常"),
+                    ArchiveBlock.secretPara(r.truthText())
+            ));
+            built.add(new ArchiveEntry(
+                    "custom_" + r.code(),
+                    r.code(),
+                    r.title(),
+                    r.tierLabel(),
+                    r.tierColorRgb(),
+                    "执笔自创",
+                    "自创档案级",
+                    r.surfaceText(),
+                    map
+            ));
+        }
+        DYNAMIC_ENTRIES = List.copyOf(built);
+    }
+
+    public static List<ArchiveEntry> getEntries() {
+        if (DYNAMIC_ENTRIES.isEmpty()) {
+            return ENTRIES;
+        }
+        List<ArchiveEntry> merged = new ArrayList<>(ENTRIES.size() + DYNAMIC_ENTRIES.size());
+        merged.addAll(ENTRIES);
+        merged.addAll(DYNAMIC_ENTRIES);
+        return merged;
+    }
+
+    private static List<ArchiveEntry> buildEntries() {
+        List<ArchiveEntry> list = new ArrayList<>();
+        list.add(buildOverviewEntry());
+        list.add(buildConceptKnifeEntry());
+        list.add(buildKindnessSwordEntry());
+        list.add(buildContainmentBoxEntry());
+        list.add(buildMadubiaoEntry());
+        list.add(buildBitterPotatoEntry());
+        list.add(buildAuthorBrushEntry());
+        list.add(buildConceptSampleEntry());
+        list.add(buildConceptGraftProtocolEntry());
+        list.add(buildEndstreamIndexEntry());
+        return List.copyOf(list);
+    }
+
+    private static ArchiveEntry buildOverviewEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("OOB-CN 总部定位"),
+                ArchiveBlock.para("OOB-CN 是直属国家安全委员会的总部（Headquarters），负责全球异常收容物的研究、编目、管控与模因风险隔离。"),
+                ArchiveBlock.note("（档案系统 AI【小时】提示：所有前端读出仅代表当前观测员密级可见文本，严禁超越权限复制底层记录。）"),
+                ArchiveBlock.heading("支柱一：五大存在等级体系"),
+                ArchiveBlock.bullet("1 级 · 安稳级（STABLE / 安全）：规律已被完全掌握，可安全利用，无直接危险性，是已被驯化的工具。"),
+                ArchiveBlock.bullet("2 级 · 凶险级（PERILOUS / 危险）：规律未完全掌握，存在明确而直接的物理危害，是失控的工具。"),
+                ArchiveBlock.bullet("3 级 · 异能级（MYSTIC / 神话）：拥有意志、法则或法术般特殊能力，自身即现实规则的管理者。"),
+                ArchiveBlock.bullet("4 级 · 定律级（LAW / 规则）：不以常规物理解释为前提，是驱使万物运作的强制底层命令。"),
+                ArchiveBlock.bullet("5 级 · 元理级（META / 概念）：凌驾于一切之上，思想与定义本身，“规则”的编写器。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("支柱二：信息深度（1 — 10+ 级）"),
+                ArchiveBlock.para("决定收容物在概念对抗中的绝对优先级：同等级收容物之间，信息深度较低者无法对抗信息深度较高者。"),
+                ArchiveBlock.bullet("1 级 单一特性  |  2 级 复合特性  |  3 级 条件触发  |  4 级 传播感染"),
+                ArchiveBlock.bullet("5 级 自成规则  |  6 级 闭环系统  |  7 级 完整世界  |  8 级 跨维度作用"),
+                ArchiveBlock.bullet("9 级 底层定义（改写本宇宙概念）  |  10 级 元定义（修改“定义”本身）  |  10+ 无限信息（元理级专属）"),
+                ArchiveBlock.divider(),
+                ArchiveBlock.heading("支柱三与四：真实程度 & 档案密级"),
+                ArchiveBlock.bullet("四层真实程度：表象层（外观与危害）→ 认知层（过滤后的利用法）→ 解构层（来源与假定理论）→ 真相层（为何存在）。"),
+                ArchiveBlock.bullet("五级密级：公开级（PUBLIC）→ 内部级（INTERNAL）→ 行为记录级（BEHAVIORAL）→ 来源分析级（SOURCE）→ 本质研判级（ESSENCE）。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("元分类本质研判"),
+                ArchiveBlock.para("在总部高阶研判视角中，“安全”与“危险”本质相同——都是可被穷举与观测的宇宙代码。"),
+                ArchiveBlock.bullet("“神话 / 异能”是宇宙代码的管理者。"),
+                ArchiveBlock.bullet("“规则 / 定律”是代码的运行机制本身。"),
+                ArchiveBlock.secretNote("“概念 / 元理”则是代码的直接编写员。如果一个‘代码编写员’落入单一个体手中，而他开始把世界规则切成碎片……——【小时】")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.heading("关于【模因之上】观测域"),
+                ArchiveBlock.secretPara("当某个方块沙盒世界与 OOB 总部数据库发生概念共鸣时，原属于不同维度（寄生虫、真菌、幽匿、巨龙、泰坦乃至窗外操作系统）的规则代码被允许在同一把名为「刀」的元理裁纸刀下解构重组。"),
+                ArchiveBlock.secretNote("档案长批注：不要试图统计当前究竟切下了多少条法则。记住，观测行为本身也在切开被观测者的定义边界。")
+        ));
+        return new ArchiveEntry(
+                "overview", "OOB-CN 总纲", "异常项目档案总则",
+                "本质研判", 0xC9A853, "档案系统", "公开 — 本质研判",
+                "OOB-CN 总部最高档案架构标准与四柱分级说明", map
+        );
+    }
+
+    private static ArchiveEntry buildConceptKnifeEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("1. 基础信息"),
+                ArchiveBlock.bullet("编号：OOB-概念刀 ——【定义切割者】"),
+                ArchiveBlock.note("（注：该编号由收容物自行定义。任何试图为其分配数字编号的行为均告失败——数字会在记录介质上自行分解为无法辨认的笔划。）"),
+                ArchiveBlock.bullet("等级：元理级 / 概念（Conceptual）   |   信息深度：10+ 级（无限信息）"),
+                ArchiveBlock.para("判定依据：该物体的切割对象并非物质或能量，而是“定义”本身。它通过修改目标物概念边界内的“连续性”语义来实现切割。其效果覆盖物理实体、时空结构、次元壁垒、现实与虚构的界限，乃至“可切割”这一概念本身。"),
+                ArchiveBlock.heading("2. 描述（表象层）"),
+                ArchiveBlock.para("OOB-概念刀的外观不具备恒定形态。根据 47 名观察者独立提交的素描报告，其最常呈现的形象是一把刃长 15 厘米左右的单刃刀，但无人能就刀柄材质（骨骼、黑木或不存在）、刃身颜色（哑光黑、水银色或自身后方的背景色）达成一致。"),
+                ArchiveBlock.para("唯一稳定的视觉特征是一道沿刀刃中轴线流动的、比绝对黑色更暗的线状结构——研究员██称之为“没有厚度的裂隙”。握持者均报告称它不具备重量，但每次挥动时，手腕会感受到“一个完整的句子从中间被撕开时产生的反作用力”。"),
+                ArchiveBlock.note("OOB-概念刀不能被“放在”桌面上。它只能被“握持”或“不存在于当前坐标系”。（档案管理员注：此条描述已录入 7 次，每次录入后自动浮现，来源不明。）")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("特性一：“物之切离”（认知层 | 信息深度 3 级）"),
+                ArchiveBlock.para("触发条件：握持者主观认定某实体或非实体属于一个“概念上的完整单元”，并以刃部划过其占据的空间。目标物的“连续性”定义在切割轨迹上被撤销，分离后的两部分成为彼此毫无关联的独立存在。"),
+                ArchiveBlock.bullet("实验记录 E-01：切割一只活体小鼠，分离后的头与躯干各自存活 2 小时 17 分钟，表现为完全独立的代谢与神经反射，互不感知。"),
+                ArchiveBlock.bullet("实验记录（语义切离）：切割研究员 K███ 的“愧疚感”。切割后他能完整叙述肇事逃逸的全部经过，却再不认为“愧疚”与自己有任何关联；面部肌肉仍会不自主做出悲伤表情，本人将其解释为“某种面部痉挛”。"),
+                ArchiveBlock.divider(),
+                ArchiveBlock.heading("特性二：“时之切离”（认知层 | 信息深度 8 级）"),
+                ArchiveBlock.para("触发条件：将刃部对准一段连续的时间进程纵向劈砍，目标时间段从因果链中切离。世界线自动弥合切口，被切下的一段坍缩为可触碰的“时间切片”。"),
+                ArchiveBlock.bullet("实验 T-03：切除 2023 年 11 月 7 日 14 时 03 分 12 秒至 17 秒的 5 秒区间。全基地原子钟群同步跳过 5 秒；一名初级研究员自此每天清晨醒来都发现牙刷是湿的。"),
+                ArchiveBlock.divider(),
+                ArchiveBlock.heading("沙盒实战交互：如何触发各项切离"),
+                ArchiveBlock.bullet("万物借形与附着：在工作台与任意物品合成、背包右键点物或铁砧改名含“刀”，可附着概念；单独放入合成格无损拆回。"),
+                ArchiveBlock.bullet("左键腰斩 / 右键解构 / 长按破壁：左键腰斩最大生命并落血条；短按右键对准生物/方块/物品/自身打开解构台；长按右键蓄力≥1 秒切开 Windows 桌面裂缝（真之切离）。"),
+                ArchiveBlock.bullet("快捷键体系：[X] 自身 / [Shift+X] 副手  |  [Z] 时停 / [Shift+Z] 倒流 2 秒  |  [C] 瞬移 / [Shift+C] 护盾(看天撕裂)  |  [B] 覆写 / [Shift+B] 净化  |  [G/V] 绝技。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("特性三：“真之切离”（解构层 | 信息深度 9 级）"),
+                ArchiveBlock.para("将刃部刺入任一叙事媒介并横向切割，可切开“虚构世界”与“现实”之间的边界。被切离的虚构元素将在现实获得实体，原始叙事文本平滑改写自身以掩盖空缺。"),
+                ArchiveBlock.bullet("实验 N-01：切割初版《爱丽丝梦游仙境》中的柴郡猫后，一只能够渐隐渐现的猫科实体出现在实验室；所有存世副本关于柴郡猫的段落同步变成“一只始终在场的、不笑的猫”。"),
+                ArchiveBlock.secretNote("实验 N-01 监控补充：那只猫在深夜会对空无一人的墙角咧开嘴，唇语分析结果为：“请你把我放回去。”"),
+                ArchiveBlock.divider(),
+                ArchiveBlock.heading("特性四：“自我定义” & 不可逆代价"),
+                ArchiveBlock.para("反复使用 OOB-概念刀会不可逆地消耗握持者的“定义感”："),
+                ArchiveBlock.bullet("使用 1 次后：接下来 24 小时难以分辨镜中的自己与镜像。"),
+                ArchiveBlock.secretPara("使用 7 次后：██████████（数据被概念污染）。后续访谈中，该研究员坚称“昨天”与“明天”是同一天，“自己”与“早餐吃的煎蛋”是同一个体。"),
+                ArchiveBlock.secretPara("使用超过 12 次：彻底丧失对一切边界的判断，失去移动能力（因无法区分移动与静止）。在最终平静之前，所有对象脸上无一例外会出现一个与实验 N-01 柴郡猫吻合度 100% 的微笑。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.heading("信息深度挖掘（密级：本质研判级 ESSENCE）"),
+                ArchiveBlock.secretPara("来源：2034 年 3 月，发现于古印度那烂陀寺遗址，埋葬在一尊被齐腰“切断”的文殊菩萨石像内部。考古学家耗时 11 个月确认：没有任何同时期文献或壁画显示这尊石像曾有过腰部以下的部分——是那把刀切掉了雕塑的下半部分，连同它曾经存在过的事实。"),
+                ArchiveBlock.heading("隐藏规则与未解之谜"),
+                ArchiveBlock.bullet("隐藏规则 1：“切割”的定义权完全属于 OOB-概念刀。使用者不能定义什么是切割，只能决定切割什么。"),
+                ArchiveBlock.bullet("隐藏规则 2：被切割的两部分总保留着形而上的对称性——完全的分离或许从未真正实现。"),
+                ArchiveBlock.secretNote("未解之谜：为什么一个“切割一切”的概念会凝固成“刀”的形态？它是否在更早的时候，切掉了自己“从刀变成不是刀”的可能性？既然万物皆可一分为二，它是否就是“一”的第一次分裂？")
+        ));
+        return new ArchiveEntry(
+                "concept_knife", "OOB-概念刀", "定义切割者",
+                "元理/概念", 0x9B8ABF, "10+ 级（无限）", "本质研判级",
+                "切割对象为“定义”与“连续性”本身，跨越物理、时空与叙事次元", map
+        );
+    }
+
+    private static ArchiveEntry buildKindnessSwordEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("1. 基础信息与表象描述"),
+                ArchiveBlock.bullet("编号：OOB-善良之剑   |   等级：定律级 / 凶险级   |   信息深度：6 级"),
+                ArchiveBlock.para("外观看似一柄极度锋锐、通体散发圣金微光的礼仪长剑，常规测力计甚至会读出 +99999 的虚幻破坏力阈值；但在实际物理碰撞中，它对一切活体生物造成的直接伤害恒定为 0.0。"),
+                ArchiveBlock.note("（档案系统 AI【小时】提示：任何对它‘仁慈’的错觉，本身就是第一阶段认知感染。）")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("2. 模因特性与感化机制"),
+                ArchiveBlock.bullet("致命吸引与绑定：此剑极度锋利却不伤人，它会自主搜寻周围“最恶（罪恶值最高）”的个体产生致命吸引力，使其不顾一切想要握持这把剑，甚至无法丢弃。"),
+                ArchiveBlock.bullet("模因传染与极端奉献：被剑刃触碰或砍中的生物不会受伤，反而会即时回复生命，并被强制感染【善良模因】——拥有超出常人的自愈能力、停止一切敌意，并按三阶段向外界不断掉落自身携带的珍贵资源与战利品，直到榨干自我。"),
+                ArchiveBlock.bullet("插地自主镇守：在沙盒环境中右键地面可将剑插入大地静候；若附近出现极恶目标，它会自行拔地升空追击感化。"),
+                ArchiveBlock.heading("3. 收容与剥离方法"),
+                ArchiveBlock.bullet("物理封存：使用制式【OOB-异常收容盒】对其右键即可切断宿主绑定并封存本体；所有异常在 100% 完全异化前均可借收容或概念刀消除，一旦进入完全异化（100%）即彻底不可逆，收容仅能阻断后续扩散。"),
+                ArchiveBlock.bullet("概念剥离：目标完全异化前，使用【OOB-概念刀】右键被感化者（或按 [X] 打开自身面板），可直接将置顶的「善良模因感染」词条一刀切除治愈。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("模因文本污染记录"),
+                ArchiveBlock.para("在长期持有 OOB-善良之剑的实验人员提交的报告末尾，常出现笔迹完全一致、语气温柔却不合逻辑的附加批注："),
+                ArchiveBlock.secretNote("“奇怪……明明拿着武器，却突然觉得眼前这只苦力怕眼神好孤独。它看起来好痛，把我的背包也全部分给它一点吧……”"),
+                ArchiveBlock.secretPara("已确认：感染进入 Stage 3 且奉献耗尽后，宿主会在毫无痛苦的幸福感中将生命全部奉献给世界（判定为过度善良死）。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.heading("真相层推演"),
+                ArchiveBlock.secretPara("OOB-善良之剑并非武器，而是一个强行把“绝对利他”写成强制物理定律的伦理过滤器。在它看来，阻止痛苦最彻底的方式，是剥夺一切生物伤害他者的可能，直到所有个体互相奉献至彻底静止。")
+        ));
+        return new ArchiveEntry(
+                "kindness_sword", "OOB-善良之剑", "绝对奉献律",
+                "定律/凶险", 0xC06056, "6 级（闭环）", "行为记录级",
+                "对最恶者产生强制绑定并传播不可违逆的零伤害善意传染闭环", map
+        );
+    }
+
+    private static ArchiveEntry buildContainmentBoxEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("标准模因隔离收容箱"),
+                ArchiveBlock.bullet("编号：OOB-异常收容盒   |   等级：安稳级（STABLE）   |   信息深度：3 级"),
+                ArchiveBlock.para("由铁锭骨架、双层铅玻璃与红石模因阻断衬纸构成的制式便携收容容器，专门用于切断 OOB-善良之剑 对宿主的强绑定场与周边罪恶雷达。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("现场收容规程"),
+                ArchiveBlock.bullet("收容插地态/飞行态目标：持空置收容盒对准 5.5 格内的 OOB-善良之剑右键，盒内阻断衬纸瞬间锁死其模因场并收入箱中。"),
+                ArchiveBlock.bullet("剥离自身绑定：当玩家自身已被迫绑定成为宿主且剑在背包内时，直接右键空置收容盒即可安全剥离并封存。"),
+                ArchiveBlock.bullet("重新释放：封存状态下再次右键地面，会将项目安全释放至前方 2 格空地。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("【小时】维护备注：箱体内部的纸片层其实涂抹了微量的定义阻隔墨水。注意——严禁尝试将【OOB-概念刀】塞进普通收容盒，它根本不承认‘盒子内部’和‘盒子外部’的拓扑隔离。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("标准收容盒本身并不是什么神迹，它只是总部数十年间在数百起失败收容后，用最低廉的材料凑出的刚好能堵住认知漏洞的补丁。")
+        ));
+        return new ArchiveEntry(
+                "containment_box", "OOB-异常收容盒", "制式模因阻断箱",
+                "安稳级", 0x7DAB7A, "3 级（条件）", "内部级",
+                "规律已被总部完全掌握，可安全用于收容与转移特定绑定型收容物", map
+        );
+    }
+
+    private static ArchiveEntry buildMadubiaoEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("OOB-马騳骉（皮肉马化徽章）"),
+                ArchiveBlock.bullet("编号：MEME-003   |   等级：异能级 / 自发迁徙模因   |   信息深度：5 级"),
+                ArchiveBlock.para("一枚暗铜铸就、边缘渗出暗红丝缕的马形徽章。未处于收容状态时会自动附着在生态中任意非马生物皮肉上并持续推进「马 → 騳 → 骉」异化。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("阶段症状与拔出收容规程"),
+                ArchiveBlock.bullet("认知盲区：一阶与二阶期间，宿主本人既看不见胸前嵌入的徽章，也听不见自己喉间漏出的双音诡异马鸣；仅有旁观者能够清楚看见逐渐长出的抽搐马耳、黑蹄、马尾与面庞马影。"),
+                ArchiveBlock.bullet("三日化马：玩家需历经完整 3 个 Minecraft 游戏日（60 分钟）彻底化马，普通生物则仅需 3 分钟。化马完成后敌意清零、可套鞍骑乘，而徽章会自行脱落并随机跃迁到下一只附近生物身上。"),
+                ArchiveBlock.bullet("连点拔出与不可逆规则：在彻底化马前（一阶、二阶），旁观者空手快速连点右键 7 次可拔出徽章消除异化（6 秒内须封入【异常收容盒】），也可用【OOB-概念刀】切下剥离；一旦进入三阶完全化马，异化即彻底不可逆，无法再消除还原。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("现场回收日志 M-03：目击证人称那头本来能顶着满甲屠杀三名调查员的异化巨怪，耳朵突然诡异地往左弹了一下，发出两声重叠的低沉马嘶。等我们反应过来时，一只棕色骏马正安静地在战场上啃草，而那枚铜章已经悄悄贴到旁边的村民胸口上了。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("它并不需要吞噬宿主的灵魂，只需要说服世界和宿主周围的眼睛：‘看，它不过是一匹温顺的马罢了。’当整个群落都被说服后，原本那名‘骑士’就会空出手去寻找下一位愿意长出耳朵的人。")
+        ));
+        return new ArchiveEntry(
+                "madubiao", "MEME-003 马騳骉", "跃迁马化徽章",
+                "异能级", 0xB87A3D, "5 级（自成规则）", "行为记录级",
+                "融入皮肉的认知盲区马形徽章，化马完成后自动迁徙至下一宿主", map
+        );
+    }
+
+    private static ArchiveEntry buildBitterPotatoEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("OOB-苦闷马铃薯（苦痛根系再生体）"),
+                ArchiveBlock.bullet("编号：MEME-004   |   等级：凶险级（PERILOUS / D 级）   |   信息深度：4 级（传播）"),
+                ArchiveBlock.para("一颗比普通土豆略大的灰褐色畸形块茎，表皮自然长着一对低垂眉毛与向下瘪起的嘴角，呈极度忧伤欲哭的面容。表面极端干燥且彻底疏水——即便在水中浸泡一整天，捞出时表皮仍滴水不沾。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("异常特性与收容规程"),
+                ArchiveBlock.bullet("毁坏无效与根系跃迁：可被煮熟或碳烤，但无法煮烂；一旦被彻底烧成灰、销毁或遭到食用，它会立即随机寄生并重新生长在附近的马铃薯作物根系之中。"),
+                ArchiveBlock.bullet("切勿食用与不可逆规则：食用者会迅速陷入无法排解的苦不堪言与极度忧郁（满进度约七十二小时）。在 100% 完全异化前仍可用【OOB-概念刀】切离拯救；一旦完全异化即彻底不可逆，最终抑郁而终。"),
+                ArchiveBlock.bullet("无接触收容规范：遵守“不碰、不吃、不犹豫”三原则——徒手触碰会触发莫名鼻酸与迟缓，夜深人静时会发出猫叫或婴儿般的轻微哭泣。请直接用空置【OOB-异常收容盒】对准地面土豆右键无接触封入。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("现场回收日志 M-04（城东农贸市场 · 报案人：王秀英）：土豆堆最底翻出的那颗东西‘不吃水’，夜里会在摊位后头呜呜叹气。外勤员戴着银灰网格手套把它装进银海绵凹槽收容箱的瞬间还是眼眶发红——返程车上隔着金属壁，手心能摸到一阵极其微弱的震动。不是震动，是心跳。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("它既不渴望报复谁，也没有任何捕食机制。它只是把某种找不到出口、干枯又沉重的悲伤凝结成了块茎的形状——所以水渗不进去，火烧不绝根，谁吃掉它，谁就得替它把那份苦哭完。")
+        ));
+        return new ArchiveEntry(
+                "bitter_potato", "MEME-004 苦闷马铃薯", "苦痛根系块茎",
+                "凶险级", 0x7A6F5D, "4 级（根系再生）", "行为记录级",
+                "不吃水、烧不死、食之令人极度忧郁直至抑郁而终的奇异块茎", map
+        );
+    }
+
+    private static ArchiveEntry buildConceptSampleEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("概念切割产生物：血条与特性切片"),
+                ArchiveBlock.para("经由 OOB-概念刀从生物、方块、流体与器物上强行剥离的“概念部件”会坍缩为实体的【被切下的半截血条】与【特性样本纸】。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("样本利用与跨载体嫁接规程"),
+                ArchiveBlock.bullet("血条切片：右键吸收等额临时最大生命上限（60s）；潜行右键其他生物可强行贴合加血。"),
+                ArchiveBlock.bullet("特性样本纸（生物/Mod 机制/主动技/方块）：右键自己永久贴附生效（按 [X] 可随时无损切回成纸）；潜行右键生物强制移植。"),
+                ArchiveBlock.bullet("任意物品嫁接：在工作台、2×2 合成格、背包内直接持纸右键点击目标物品，或通过铁砧合并，可将任意特性永久赋予到木棍、武器或防具上！")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("观测记录 S-09：当我们把从虚空基岩切下来的‘绝对不可破坏’贴在一根普通木棍上，并用它切出某种寄群感染体的原生孢子囊后，研究组一致决定不再追问‘这东西到底还算不算木棍’。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("万物都是属性、规则与表象的临时拼接体——既然它们能被定义拼在一起，自然就能被拆成一条条纸片贴在任何地方。")
+        ));
+        return new ArchiveEntry(
+                "concept_samples", "OOB-样本切片库", "血条 / 特性纸 / 嫁接",
+                "异能级", 0xB8923C, "5 级（自成规则）", "内部级",
+                "由定义切割衍生的概念载体，支持跨物种与跨物品永久重装", map
+        );
+    }
+
+    private static ArchiveEntry buildConceptGraftProtocolEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("概念重组：实体方块化与方块功能跨物嫁接"),
+                ArchiveBlock.para("本规程记录【OOB-概念刀】扩展应用后观测到的三大核心重组现象：万物实体方块化挖掘、万能方块 UI/HUD 跨体嫁接，以及真实生物/器物机制的物理还原。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("一、实体方块化与 3D 模型方块"),
+                ArchiveBlock.bullet("把从方块切下的【方块硬度概念】贴给自己或生物后，该生命体将进入‘可挖掘态’——工具与空手均可长按左键对其打出真实裂纹（潜行低头长按左键可自挖），挖满后掉落带有原外观、护甲与完整实体 NBT 的 3D 实体方块。"),
+                ArchiveBlock.bullet("摆下的实体方块会继承所贴材质方块的真实硬度、音效、光照与红石输出；直接右键雕像即可打开外观设置面板（自由缩放 0.25x–4.00x、隐藏/全局隐藏底座、调整朝向）。被挖下的生物已完全化为方块：持【OOB-概念刀】右键切掉它的「方块化特性」可回收材质硬度纸并使其重回活体，活着带方块特性的生物也能被直接剥离成纸。"),
+                ArchiveBlock.heading("二、万能方块 UI / 物理法则嫁接"),
+                ArchiveBlock.bullet("从工作台、熔炉、箱子或任意 Mod 机器切出【方块 UI 核心】，对着空气右键可在‘独立虚拟本体模式’与‘远程链接原址模式’间切换，再潜行右键贴到普通泥土/石头上即刻生效。"),
+                ArchiveBlock.bullet("被嫁接的方块将显示 OOB 全息边框与顶部实时 HUD（含储物、燃烧、FE 能量与流体状态），且破坏/爆炸时会自动掉出内部物品并防止活塞推动造成幽灵异常。"),
+                ArchiveBlock.heading("三、真实机制还原与界面检索"),
+                ArchiveBlock.bullet("无鞘翅真滑翔：剥离鞘翅权能后空中按空格即可直接张翼滑翔并支持烟花加速；可食用化：将食物机制贴给木棍或武器后支持长按咀嚼动画与碎屑粒子；作物催化纸贴给方块可催熟周边农作物并周期掉落果实。"),
+                ArchiveBlock.bullet("解构面板支持顶部【全部 / 属性 / 技能·生态 / 方块·UI / 模组】标签筛选与关键词搜索；拥有多个 [G] 主动技时可用 [V] 或 [Shift+G] 快速循环切换。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("【小时】实验记录：我们曾把一只村民（已贴满红石与黑曜石硬度）挖成方块当成城堡大门红石开关，直到他在夜里被不知情的守卫潜行右键放了出来。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("当‘界面’、‘碰撞体’、‘可消化性’与‘生物自身’都能被写成一张可撕贴的索引表时，方块与生命体之间早已没有本体论上的边界。")
+        ));
+        return new ArchiveEntry(
+                "concept_graft_protocol", "OOB-重组协议", "实体方块 / UI嫁接 / 真实机制",
+                "定律级", 0x55B8D9, "7 级（世界底层重写）", "绝密级",
+                "针对实体物质态转化与方块功能跨宿主迁移的实操准则", map
+        );
+    }
+
+    private static ArchiveEntry buildAuthorBrushEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("表象观测记录 · MEME-005"),
+                ArchiveBlock.para("一支长约 22 厘米的古朴紫竹狼毫毛笔，青玉笔斗有极细的暗纹微裂，笔尖始终悬着一滴既不坠落也不干涸的浓黑墨汁，微光下隐约映出一线朱砂红。"),
+                ArchiveBlock.bullet("异常附带现象：无论将其置于桌面、箱中或随身携带，周围纸张与终端运行日志文件末尾都会自发渗出一行精确描述现场的实时记录。"),
+                ArchiveBlock.bullet("标准操作：左键轻挥可将准星生物/Boss/物体强制「收录入志」并浓墨涂销空中弹幕；右键展开【OOB-现实稿纸终端】。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("认知层 · 实录篡改、故事续写与世界法则总账"),
+                ArchiveBlock.bullet("【改过去（日志篡改）】：支持修改/涂黑 9 类实时世界日志（环境、实体、生成、伤害、死亡、仇恨、物品、爆炸与异常感染），并在服务端硬盘维护无锁文件 logs/oob_reality.log，可用系统记事本随时 Ctrl+S 热同步改写现实。"),
+                ArchiveBlock.bullet("【写未来（中文故事分幕）】：支持包含先后时序与代词指代（“它/随后/三秒后”）的连贯中文剧本，自动分幕演化天象、生物变形与忠诚召唤、时空冻结、地形筑墙与局部现实法则区；亦可潜行右键对任意普通道具写下朱批注脚赋予真实战斗权能。"),
+                ArchiveBlock.bullet("【重写世界法（全 Mod 规则总账）】：自动扫描原版与所有已加载模组注册的全部 GameRules，并可直接覆写刷怪权限、地形侵蚀、感染扩散、演化阶段、昼夜天象、全局重力/伤害与全界混战，并在日志实时吐出 [LAW_OVERRIDE] 冲突驳回实录。"),
+                ArchiveBlock.bullet("【六大元理神权拓展】：① 现实底稿局部 Ctrl+Z 撤回（复原炸坑/建筑与阵亡生物 + 章节书签） ② 因果重写引擎（全服 IF->THEN 因果律） ③ 人物草稿页收纳与人设/弹幕/掉落改写 + 无限箱/不可破坏/剧本触发方块批注 ④ 实时动态合成表/全局掉落/村民交易改写 ⑤ 聊天栏点击涂黑死亡/爆炸直接回溯 + 跨存档手稿剪贴板 ⑥ 手搓新在案收容物与全模组生物 NBT/阶段后台编辑。"),
+                ArchiveBlock.note("拒封性确认：任何普通【异常收容盒】对其均告失效——“盒子本身只是我写下的两个字，如何装得住执笔人？”")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("解构层 · 叙事张力与不可逆法则边界"),
+                ArchiveBlock.bullet("叙事张力（0–100）：每次增删现实日志或撰写真实故事都会推高张力；张力达 75 时视野边缘泛起墨痕噪点，满 100 时触发 15 秒笔锋枯竭与逻辑自洽修正。"),
+                ArchiveBlock.bullet("对 MEME-001/003/004 统一铁律：未满 100% 的异化日志可被删除改写；一旦达到 100% 完全异化，该行会被标记朱红 [LOCKED] 禁止涂改（除非服务端显式开启破例权限）。"),
+                ArchiveBlock.secretNote("【小时】交叉观测：当它与 MEME-002【OOB-概念刀】正面相向时，两大 10+ 元理体互不承认对方的底层修改权，概念刀至多切下作者之笔外层裹着的【宣纸朱批框】。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.heading("真相层 · 观测日志即宇宙本身"),
+                ArchiveBlock.secretPara("不要再争论它是‘修改了物理定律’，还是‘修改了记录物理定律的文件’。当一个沙盒宇宙只能通过日志证明某件事确实发生过、只能通过法则列表决定下一步被允许什么时，实录日志本身就是现实的第一性原理。"),
+                ArchiveBlock.secretNote("获取线索：以原版【书与笔】写下“修改现实”或“重写日志”并署名成书，翻阅瞬间墨水将会溢出。")
+        ));
+        return new ArchiveEntry(
+                "author_brush", "MEME-005", "OOB-作者之笔",
+                "元理级（META）", 0xC83E37, "10+ 级（无限信息）", "绝密级（执笔人档案）",
+                "直接篡改世界运行日志、续写分幕故事并总管全模组法则的最高叙事编写器", map
+        );
+    }
+
+    private static ArchiveEntry buildEndstreamIndexEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("OOB-CN 终流待归档异常项目总录"),
+                ArchiveBlock.para("本目录收录总部档案库《终流》批次中已完成初筛登记的全部在案异常项目简报。"),
+                ArchiveBlock.bullet("OOB-玉净瓶：琉璃瓶内盛日光（磨骨肉）、月光（蚀魂魄）、星光（解真灵）三种神水，三水合一可转死为生。"),
+                ArchiveBlock.bullet("OOB-尼采的手指：枯朽褐色人类手指，可消除收容物感染症状并短暂压制收容物特性；完全异化后失效。"),
+                ArchiveBlock.bullet("OOB-共享单车：黄色单车，车身叠加无数不可触碰的闪烁蓝色人影；【已被证实可用 OOB-概念刀从人影中切出完整的人】。"),
+                ArchiveBlock.bullet("OOB-酆都印：九条烛龙盘踞的黑玉四方印，自动择善主，掌生死轮回、册封鬼仙与调动阴兵。"),
+                ArchiveBlock.bullet("OOB-作者之笔：古朴毛笔，可直接修改当前所处现实。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("日常系与精神系在案异常"),
+                ArchiveBlock.bullet("OOB-打不碎的鸡蛋（一对）：绝对不可破坏与留痕，各自含入口中可跨越一切维度与距离进行量子通讯。"),
+                ArchiveBlock.bullet("OOB-马騳骉：融入皮肉且佩戴者无法察觉（他人可见）的马形徽章，意志薄弱者三日彻底化马。"),
+                ArchiveBlock.bullet("OOB-苦闷马铃薯：带忧伤人脸、毁坏/食用后必在附近马铃薯根系再生，食用者会陷入极度苦闷直到抑郁而终。"),
+                ArchiveBlock.bullet("OOB-鲁迅的八字胡：黏于人中使佩戴者文思泉涌并精准批判万事万物缺陷；停止抽烟则自动脱落。"),
+                ArchiveBlock.bullet("OOB-睡梦枕 / 迷惑菇 / 奇异脖事：深度满额八小时强体质眠枕 / 让人归大自然的粉紫鲜菇 / 会传染的摇头 RNA 逆转录病毒。"),
+                ArchiveBlock.bullet("OOB-艾姆纹身贴 / 荣格的痛苦 / 灭火器 / 未来之眼 / 愚者：痛觉转狂喜心形贴、集体无意识阴影审讯光球与命运嘲弄器。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("交叉实验：OOB-共享单车 × OOB-概念刀"),
+                ArchiveBlock.secretPara("据目前唯一从蓝影中成功剥离出的幸存者口述：他当时只是骑上了一辆没锁的黄色单车，随后意识瞬间被压进车身光影中。多亏研判员使用 OOB-概念刀沿光影重叠面将其边界切离，才重新拼出一个完整的‘人’。"),
+                ArchiveBlock.secretNote("【小时】批注：如果那辆单车被切开了，切下来的究竟是‘一个人’，还是‘他曾骑过单车的这件事’？")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.heading("待扩充接入沙盒名单"),
+                ArchiveBlock.secretPara("OOB-尼采的手指（反模因消毒与特性压制）、OOB-玉净瓶（三水转生）与 OOB-共享单车（概念刀联动救援事件）已被列入总部下一批沙盒具象化候选名单。")
+        ));
+        return new ArchiveEntry(
+                "endstream_index", "OOB-终流索引", "在案收容物名录",
+                "待复核", 0x8A8478, "1 — 10 级混编", "来源分析级",
+                "来自 OOB-CN 总部《终流》登记名录的已观测异常汇编", map
+        );
+    }
+}
