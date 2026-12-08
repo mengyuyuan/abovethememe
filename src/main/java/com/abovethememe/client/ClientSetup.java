@@ -1,0 +1,154 @@
+package com.abovethememe.client;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.client.render.MinedEntityBlockRenderer;
+import com.abovethememe.client.shader.ModShaders;
+import com.abovethememe.client.slice.SlicedBlockRenderer;
+import com.abovethememe.registry.ModBlockEntities;
+import com.abovethememe.registry.ModEntities;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RegisterShadersEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.glfw.GLFW;
+
+import java.io.IOException;
+
+@Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+public class ClientSetup {
+
+    public static final KeyMapping KEY_CAST_STOLEN_SKILL = new KeyMapping(
+            "key.abovethememe.cast_stolen_skill",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_G,
+            "key.categories.abovethememe"
+    );
+
+    public static final KeyMapping KEY_CYCLE_STOLEN_SKILL = new KeyMapping(
+            "key.abovethememe.cycle_stolen_skill",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_V,
+            "key.categories.abovethememe"
+    );
+
+    public static final KeyMapping KEY_OPEN_DISSECT_PANEL = new KeyMapping(
+            "key.abovethememe.open_dissect_panel",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_X,
+            "key.categories.abovethememe"
+    );
+
+    public static final KeyMapping KEY_TIME_CUT = new KeyMapping(
+            "key.abovethememe.time_cut",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_Z,
+            "key.categories.abovethememe"
+    );
+
+    public static final KeyMapping KEY_SPACE_CUT = new KeyMapping(
+            "key.abovethememe.space_cut",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_C,
+            "key.categories.abovethememe"
+    );
+
+    public static final KeyMapping KEY_CONCEPT_UTILITY = new KeyMapping(
+            "key.abovethememe.concept_utility",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_B,
+            "key.categories.abovethememe"
+    );
+
+    @SubscribeEvent
+    public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(KEY_CAST_STOLEN_SKILL);
+        event.register(KEY_CYCLE_STOLEN_SKILL);
+        event.register(KEY_OPEN_DISSECT_PANEL);
+        event.register(KEY_TIME_CUT);
+        event.register(KEY_SPACE_CUT);
+        event.register(KEY_CONCEPT_UTILITY);
+    }
+
+    @SubscribeEvent
+    public static void onRegisterTooltipComponents(RegisterClientTooltipComponentFactoriesEvent event) {
+        event.register(com.abovethememe.client.gui.OobTooltipHeaderComponent.Data.class,
+                com.abovethememe.client.gui.OobTooltipHeaderComponent.Renderer::new);
+        event.register(com.abovethememe.client.gui.ConceptDissectPromptComponent.Data.class,
+                com.abovethememe.client.gui.ConceptDissectPromptComponent.Renderer::new);
+        event.register(com.abovethememe.client.gui.ConceptDissectPromptComponent.ModifierBarData.class,
+                com.abovethememe.client.gui.ConceptDissectPromptComponent.ModifierBarRenderer::new);
+    }
+
+    @SubscribeEvent
+    public static void onRegisterShaders(RegisterShadersEvent event) throws IOException {
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "desktop_rift_portal"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.desktopRiftPortal = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "world_rift_hole"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.worldRiftHole = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "world_rift_edge"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.worldRiftEdge = shader
+        );
+    }
+
+    @SubscribeEvent
+    public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(ModEntities.KINDNESS_SWORD.get(), KindnessSwordEntityRenderer::new);
+        event.registerEntityRenderer(ModEntities.SPATIAL_RIFT.get(), SpatialRiftRenderer::new);
+        event.registerEntityRenderer(ModEntities.SLICED_BLOCK.get(), SlicedBlockRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntities.MINED_ENTITY_BLOCK_ENTITY.get(), MinedEntityBlockRenderer::new);
+    }
+
+    @SubscribeEvent
+    @SuppressWarnings({"unchecked", "rawtypes", "deprecation"})
+    public static void onAddLayers(EntityRenderersEvent.AddLayers event) {
+        for (String skin : event.getSkins()) {
+            try {
+                EntityRenderer<? extends net.minecraft.world.entity.player.Player> skinRenderer = event.getSkin(skin);
+                if (skinRenderer instanceof LivingEntityRenderer livingRenderer) {
+                    addLayerSafe(livingRenderer);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        for (EntityType<?> type : ForgeRegistries.ENTITY_TYPES.getValues()) {
+            try {
+                EntityRenderer<?> renderer = event.getRenderer((EntityType) type);
+                if (renderer instanceof LivingEntityRenderer livingRenderer) {
+                    addLayerSafe(livingRenderer);
+                }
+            } catch (Exception ignored) {
+                // Ignore non-living entity types
+            }
+        }
+    }
+
+    private static <T extends LivingEntity, M extends EntityModel<T>> void addLayerSafe(LivingEntityRenderer<T, M> renderer) {
+        renderer.addLayer(new FloatingSwordLayer<>(renderer));
+        renderer.addLayer(new MadubiaoVisualLayer<>(renderer));
+    }
+}

@@ -1,0 +1,232 @@
+package com.abovethememe.mixin;
+
+import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
+import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
+import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(Entity.class)
+public abstract class EntityMixin {
+
+    @Shadow
+    public float fallDistance;
+
+    @Unique
+    private float abovethememe$savedWaterFallDist = -1.0f;
+
+    @Unique
+    private int abovethememe$waterFallDepth = 0;
+
+    @WrapOperation(
+            method = {"baseTick", "lavaHurt"},
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;fireImmune()Z")
+    )
+    private boolean abovethememe$bypassFireImmuneCheck(Entity instance, Operation<Boolean> original) {
+        if (instance instanceof LivingEntity living && SeveredCapabilityProvider.get(living)
+                .map(cap -> cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES))
+                .orElse(false)) {
+            return false;
+        }
+        return original.call(instance);
+    }
+
+    @Inject(method = "fireImmune", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$overrideFireImmune(CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this instanceof LivingEntity living) {
+            SeveredCapabilityProvider.get(living).ifPresent(cap -> {
+                if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+                    cir.setReturnValue(false);
+                } else if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+                    var flags = cap.getBorrowedImmunityFlags();
+                    if (flags.isEmpty() || flags.contains("fire")) {
+                        cir.setReturnValue(true);
+                    }
+                }
+            });
+        }
+    }
+
+    @Inject(method = "isNoGravity", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$overrideNoGravity(CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this instanceof LivingEntity living) {
+            SeveredCapabilityProvider.get(living).ifPresent(cap -> {
+                if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS)) {
+                    cir.setReturnValue(false);
+                } else if (cap.getNoGravityOverrideTicks() > 0 || cap.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS)) {
+                    cir.setReturnValue(true);
+                }
+            });
+        }
+    }
+
+    @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$bypassCobwebStuck(BlockState state, Vec3 multiplier, CallbackInfo ci) {
+        if ((Object) this instanceof LivingEntity living && state.is(Blocks.COBWEB)
+                && EntityBlockMiningHandler.hasBlockSpecial(living, "cobweb")) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "isInvulnerableTo", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$overrideInvulnerable(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                && !(living instanceof Player p && (p.isCreative() || p.isSpectator()))) {
+            SeveredCapabilityProvider.get(living).ifPresent(cap -> {
+                if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+                    cir.setReturnValue(false);
+                }
+            });
+        }
+    }
+
+    @Inject(method = "lavaHurt()V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severLavaBurn(CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        AABB box = self.getBoundingBox().inflate(0.05);
+        if (BlockMechanicManager.hasFlagInBox(self.level(), box, BlockMechanicManager.BLOCK_BURN)) {
+            ci.cancel();
+            return;
+        }
+        if (self instanceof ItemEntity && BlockMechanicManager.hasFlagInBox(self.level(), box, BlockMechanicManager.BLOCK_LAVA_DESTROY_ITEMS)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extinguishFire()V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severWaterExtinguishSound(CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        AABB box = self.getBoundingBox().inflate(0.05);
+        if (self.isInWaterRainOrBubble()
+                && (BlockMechanicManager.hasFlagInBox(self.level(), box, BlockMechanicManager.BLOCK_WATER_EXTINGUISH)
+                || BlockMechanicManager.hasGraftFlagInBox(self.level(), box, BlockMechanicManager.GRAFT_BURN))) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "clearFire()V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severWaterExtinguish(CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        if (!self.isInWater() || self.fireImmune() || !self.isAlive()) {
+            return;
+        }
+        if (self instanceof LivingEntity le && LivingLiquefactionHandler.getLiquidForm(le) == LivingLiquefactionHandler.LIQUID_WATER) {
+            return;
+        }
+        AABB box = self.getBoundingBox().inflate(0.05);
+        if (BlockMechanicManager.hasFlagInBox(self.level(), box, BlockMechanicManager.BLOCK_WATER_EXTINGUISH)
+                || BlockMechanicManager.hasGraftFlagInBox(self.level(), box, BlockMechanicManager.GRAFT_BURN)) {
+            ci.cancel();
+        }
+    }
+
+    @Unique
+    private void abovethememe$pushWaterFallGuard() {
+        Entity self = (Entity) (Object) this;
+        if (this.abovethememe$waterFallDepth == 0) {
+            if (this.fallDistance > 0.0f
+                    && BlockMechanicManager.hasFlagInBox(self.level(), self.getBoundingBox().inflate(0.05), BlockMechanicManager.BLOCK_WATER_CUSHION)) {
+                this.abovethememe$savedWaterFallDist = this.fallDistance;
+            } else {
+                this.abovethememe$savedWaterFallDist = -1.0f;
+            }
+        }
+        this.abovethememe$waterFallDepth++;
+    }
+
+    @Unique
+    private void abovethememe$popWaterFallGuard() {
+        if (this.abovethememe$savedWaterFallDist > 0.0f) {
+            this.fallDistance = Math.max(this.fallDistance, this.abovethememe$savedWaterFallDist);
+        }
+        this.abovethememe$waterFallDepth = Math.max(0, this.abovethememe$waterFallDepth - 1);
+        if (this.abovethememe$waterFallDepth == 0) {
+            this.abovethememe$savedWaterFallDist = -1.0f;
+        }
+    }
+
+    @Inject(method = "updateInWaterStateAndDoFluidPushing()Z", at = @At("HEAD"))
+    private void abovethememe$preFluidPush(CallbackInfoReturnable<Boolean> cir) {
+        abovethememe$pushWaterFallGuard();
+    }
+
+    @Inject(method = "updateInWaterStateAndDoFluidPushing()Z", at = @At("RETURN"))
+    private void abovethememe$postFluidPush(CallbackInfoReturnable<Boolean> cir) {
+        abovethememe$popWaterFallGuard();
+    }
+
+    @Inject(method = "updateInWaterStateAndDoWaterCurrentPushing()V", at = @At("HEAD"))
+    private void abovethememe$preWaterCurrentPush(CallbackInfo ci) {
+        abovethememe$pushWaterFallGuard();
+    }
+
+    @Inject(method = "updateInWaterStateAndDoWaterCurrentPushing()V", at = @At("RETURN"))
+    private void abovethememe$postWaterCurrentPush(CallbackInfo ci) {
+        abovethememe$popWaterFallGuard();
+    }
+
+    @Inject(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$liquidPassThroughPush(Entity other, CallbackInfo ci) {
+        if (((Object) this instanceof LivingEntity selfLiving && LivingLiquefactionHandler.isActivelyLiquefied(selfLiving))
+                || (other instanceof LivingEntity otherLiving && LivingLiquefactionHandler.isActivelyLiquefied(otherLiving))) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "getBlockSpeedFactor", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severHoneySpeedFactor(CallbackInfoReturnable<Float> cir) {
+        Entity self = (Entity) (Object) this;
+        BlockPos below = BlockPos.containing(self.getX(), self.getBoundingBox().minY - 0.5000001, self.getZ());
+        if (BlockMechanicManager.hasFlag(self.level(), below, BlockMechanicManager.BLOCK_STICKY)
+                || BlockMechanicManager.hasFlag(self.level(), self.getOnPos(), BlockMechanicManager.BLOCK_STICKY)
+                || BlockMechanicManager.hasFlag(self.level(), self.blockPosition(), BlockMechanicManager.BLOCK_STICKY)) {
+            cir.setReturnValue(1.0f);
+            return;
+        }
+        // Severing Soul Sand BLOCK_SPECIAL removes Soul Sand slowdown
+        if ((self.level().getBlockState(below).getBlock() instanceof net.minecraft.world.level.block.SoulSandBlock
+                && BlockMechanicManager.hasFlag(self.level(), below, BlockMechanicManager.BLOCK_SPECIAL))
+                || (self.level().getBlockState(self.getOnPos()).getBlock() instanceof net.minecraft.world.level.block.SoulSandBlock
+                && BlockMechanicManager.hasFlag(self.level(), self.getOnPos(), BlockMechanicManager.BLOCK_SPECIAL))) {
+            cir.setReturnValue(1.0f);
+        }
+    }
+
+    @Inject(method = "getBlockJumpFactor", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severHoneyJumpFactor(CallbackInfoReturnable<Float> cir) {
+        Entity self = (Entity) (Object) this;
+        BlockPos below = BlockPos.containing(self.getX(), self.getBoundingBox().minY - 0.5000001, self.getZ());
+        if (BlockMechanicManager.hasFlag(self.level(), below, BlockMechanicManager.BLOCK_STICKY)
+                || BlockMechanicManager.hasFlag(self.level(), self.getOnPos(), BlockMechanicManager.BLOCK_STICKY)
+                || BlockMechanicManager.hasFlag(self.level(), self.blockPosition(), BlockMechanicManager.BLOCK_STICKY)) {
+            cir.setReturnValue(1.0f);
+        }
+    }
+
+    @Inject(method = "playStepSound", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severStepSound(net.minecraft.core.BlockPos pos, BlockState state, CallbackInfo ci) {
+        if (EntityConceptRulesHandler.isSilentFootstepsActive((Entity) (Object) this)) {
+            ci.cancel();
+        }
+    }
+}

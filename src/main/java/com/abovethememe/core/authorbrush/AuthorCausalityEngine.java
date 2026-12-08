@@ -1,0 +1,355 @@
+package com.abovethememe.core.authorbrush;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.world.AuthorManuscriptWorldData;
+import com.abovethememe.world.AuthorManuscriptWorldData.CausalityRule;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingHealEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * System 2 — Causality Rewriting Engine ("因果重写引擎 · 全服 IF -> THEN 现实铁律").
+ * Zero overhead when no causality rules are registered.
+ */
+@Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
+public final class AuthorCausalityEngine {
+
+    public static final String TRIG_EXPLOSION = "EXPLOSION";
+    public static final String TRIG_MOB_HURT_PLAYER = "MOB_HURT_PLAYER";
+    public static final String TRIG_ENTITY_HEAL = "ENTITY_HEAL";
+    public static final String TRIG_BLOCK_BREAK = "BLOCK_BREAK";
+    public static final String TRIG_ENTITY_DEATH = "ENTITY_DEATH";
+    public static final String TRIG_PROJECTILE_LAUNCH = "PROJECTILE_LAUNCH";
+
+    public static final String ACT_CANCEL_FIREWORK_LOOT = "CANCEL_FIREWORK_LOOT";
+    public static final String ACT_DAMAGE_TO_HEAL = "DAMAGE_TO_HEAL";
+    public static final String ACT_THORNS_REFLECT = "THORNS_REFLECT";
+    public static final String ACT_CANCEL_DENY = "CANCEL_DENY";
+    public static final String ACT_BONUS_DROP = "BONUS_DROP";
+    public static final String ACT_MORPH_ENTITY = "MORPH_ENTITY";
+    public static final String ACT_REPLACE_PROJECTILE = "REPLACE_PROJECTILE";
+    public static final String ACT_TELEPORT_SAFE_HOME = "TELEPORT_SAFE_HOME";
+
+    public record CausalityPreset(String name, String triggerType, String targetFilter, String actionType, String actionParam) {}
+
+    public static final List<CausalityPreset> PRESETS = List.of(
+            new CausalityPreset("苦力怕自爆改放烟花送钻石", TRIG_EXPLOSION, "minecraft:creeper", ACT_CANCEL_FIREWORK_LOOT, "minecraft:diamond"),
+            new CausalityPreset("一切敌怪攻击改为治疗玩家", TRIG_MOB_HURT_PLAYER, "hostile", ACT_DAMAGE_TO_HEAL, ""),
+            new CausalityPreset("敌怪打玩家100%反伤回自身", TRIG_MOB_HURT_PLAYER, "hostile", ACT_THORNS_REFLECT, ""),
+            new CausalityPreset("禁止一切 Boss/怪物回血", TRIG_ENTITY_HEAL, "hostile", ACT_CANCEL_DENY, ""),
+            new CausalityPreset("挖掘石头额外掉落金粒", TRIG_BLOCK_BREAK, "minecraft:stone", ACT_BONUS_DROP, "minecraft:gold_nugget"),
+            new CausalityPreset("敌方发射弹幕全变为鸡蛋", TRIG_PROJECTILE_LAUNCH, "hostile", ACT_REPLACE_PROJECTILE, "minecraft:egg")
+    );
+
+    private static final ThreadLocal<Boolean> IN_CAUSALITY = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    private AuthorCausalityEngine() {
+    }
+
+    public static CausalityRule addRule(MinecraftServer server, String name, String triggerType,
+                                        String targetFilter, String actionType, String actionParam) {
+        String id = "cause_" + UUID.randomUUID().toString().substring(0, 6);
+        CausalityRule rule = new CausalityRule(
+                id,
+                name.isBlank() ? (triggerType + " -> " + actionType) : name.trim(),
+                triggerType.trim().toUpperCase(Locale.ROOT),
+                targetFilter.isBlank() ? "*" : targetFilter.trim(),
+                actionType.trim().toUpperCase(Locale.ROOT),
+                actionParam == null ? "" : actionParam.trim(),
+                true
+        );
+        AuthorManuscriptWorldData.get(server).addCausalityRule(rule);
+        return rule;
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onExplosionStart(ExplosionEvent.Start event) {
+        if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getLevel() instanceof ServerLevel sl)) {
+            return;
+        }
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
+        if (rules.isEmpty()) {
+            return;
+        }
+        Entity exploder = event.getExplosion().getExploder();
+        for (CausalityRule r : rules) {
+            if (!r.enabled() || !TRIG_EXPLOSION.equals(r.triggerType())) {
+                continue;
+            }
+            if (!matchesEntityFilter(r.targetFilter(), exploder)) {
+                continue;
+            }
+            IN_CAUSALITY.set(Boolean.TRUE);
+            try {
+                event.setCanceled(true);
+                Vec3 p = event.getExplosion().getPosition();
+                if (ACT_CANCEL_FIREWORK_LOOT.equals(r.actionType())) {
+                    sl.addFreshEntity(new FireworkRocketEntity(sl, p.x, p.y + 0.5, p.z, new ItemStack(Items.FIREWORK_ROCKET)));
+                    ItemStack drop = AuthorEconomyManager.resolveStackFromText(r.actionParam().isEmpty() ? "minecraft:diamond" : r.actionParam());
+                    if (!drop.isEmpty()) {
+                        sl.addFreshEntity(new ItemEntity(sl, p.x, p.y + 0.5, p.z, drop));
+                    }
+                }
+                if (exploder != null && !(exploder instanceof Player)) {
+                    exploder.discard();
+                }
+                sl.sendParticles(ParticleTypes.SQUID_INK, p.x, p.y + 0.5, p.z, 16, 0.4, 0.4, 0.4, 0.04);
+                RealityLogLedger.recordLawOverride(sl, "CAUSALITY", "abovethememe", r.name());
+            } finally {
+                IN_CAUSALITY.set(Boolean.FALSE);
+            }
+            return;
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingHurt(LivingHurtEvent event) {
+        if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getEntity() instanceof Player victim)
+                || !(victim.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
+        if (rules.isEmpty()) {
+            return;
+        }
+        Entity attacker = event.getSource().getEntity();
+        for (CausalityRule r : rules) {
+            if (!r.enabled() || !TRIG_MOB_HURT_PLAYER.equals(r.triggerType())) {
+                continue;
+            }
+            if (!matchesEntityFilter(r.targetFilter(), attacker)) {
+                continue;
+            }
+            IN_CAUSALITY.set(Boolean.TRUE);
+            try {
+                float amt = event.getAmount();
+                if (ACT_DAMAGE_TO_HEAL.equals(r.actionType())) {
+                    event.setCanceled(true);
+                    victim.heal(Math.max(1.0f, amt));
+                    sl.sendParticles(ParticleTypes.HEART, victim.getX(), victim.getY() + 1.2, victim.getZ(), 6, 0.3, 0.3, 0.3, 0.02);
+                    return;
+                } else if (ACT_THORNS_REFLECT.equals(r.actionType())) {
+                    event.setCanceled(true);
+                    if (attacker instanceof LivingEntity le && le != victim) {
+                        le.hurt(sl.damageSources().magic(), Math.max(2.0f, amt * 1.5f));
+                    }
+                    return;
+                } else if (ACT_TELEPORT_SAFE_HOME.equals(r.actionType()) && victim instanceof net.minecraft.server.level.ServerPlayer sp) {
+                    event.setCanceled(true);
+                    var respawn = sp.getRespawnPosition();
+                    if (respawn != null) {
+                        sp.teleportTo(respawn.getX() + 0.5, respawn.getY() + 0.5, respawn.getZ() + 0.5);
+                    }
+                    return;
+                } else if (ACT_CANCEL_DENY.equals(r.actionType())) {
+                    event.setCanceled(true);
+                    return;
+                }
+            } finally {
+                IN_CAUSALITY.set(Boolean.FALSE);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingHeal(LivingHealEvent event) {
+        if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getEntity().level() instanceof ServerLevel sl)) {
+            return;
+        }
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
+        if (rules.isEmpty()) {
+            return;
+        }
+        LivingEntity target = event.getEntity();
+        for (CausalityRule r : rules) {
+            if (!r.enabled() || !TRIG_ENTITY_HEAL.equals(r.triggerType())) {
+                continue;
+            }
+            if (matchesEntityFilter(r.targetFilter(), target) && ACT_CANCEL_DENY.equals(r.actionType())) {
+                event.setCanceled(true);
+                return;
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.NORMAL)
+    public static void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getLevel() instanceof ServerLevel sl)) {
+            return;
+        }
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
+        if (rules.isEmpty()) {
+            return;
+        }
+        Block blk = event.getState().getBlock();
+        ResourceLocation rl = ForgeRegistries.BLOCKS.getKey(blk);
+        String blkId = rl != null ? rl.toString() : "";
+        String ns = rl != null ? rl.getNamespace() : "";
+        String name = blk.getName().getString();
+
+        for (CausalityRule r : rules) {
+            if (!r.enabled() || !TRIG_BLOCK_BREAK.equals(r.triggerType())) {
+                continue;
+            }
+            if (!AuthorEconomyManager.matchesTarget(r.targetFilter(), blkId, ns, name, false)) {
+                continue;
+            }
+            IN_CAUSALITY.set(Boolean.TRUE);
+            try {
+                if (ACT_CANCEL_DENY.equals(r.actionType())) {
+                    event.setCanceled(true);
+                    return;
+                } else if (ACT_BONUS_DROP.equals(r.actionType())) {
+                    ItemStack drop = AuthorEconomyManager.resolveStackFromText(r.actionParam());
+                    if (!drop.isEmpty()) {
+                        Block.popResource(sl, event.getPos(), drop);
+                    }
+                }
+            } finally {
+                IN_CAUSALITY.set(Boolean.FALSE);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onProjectileJoin(EntityJoinLevelEvent event) {
+        if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getLevel() instanceof ServerLevel sl)) {
+            return;
+        }
+        if (!(event.getEntity() instanceof Projectile proj) || proj.getOwner() instanceof Player) {
+            return;
+        }
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
+        if (rules.isEmpty()) {
+            return;
+        }
+        Entity owner = proj.getOwner();
+        for (CausalityRule r : rules) {
+            if (!r.enabled() || !TRIG_PROJECTILE_LAUNCH.equals(r.triggerType())) {
+                continue;
+            }
+            if (!matchesEntityFilter(r.targetFilter(), owner)) {
+                continue;
+            }
+            if (ACT_CANCEL_DENY.equals(r.actionType())) {
+                event.setCanceled(true);
+                return;
+            } else if (ACT_REPLACE_PROJECTILE.equals(r.actionType())) {
+                ResourceLocation curKey = ForgeRegistries.ENTITY_TYPES.getKey(proj.getType());
+                EntityType<?> replType = StoryDictionary.resolveEntityType(r.actionParam().isEmpty() ? "minecraft:egg" : r.actionParam());
+                ResourceLocation replKey = replType != null ? ForgeRegistries.ENTITY_TYPES.getKey(replType) : null;
+                if (replType != null && (curKey == null || !curKey.equals(replKey))) {
+                    IN_CAUSALITY.set(Boolean.TRUE);
+                    try {
+                        event.setCanceled(true);
+                        Entity replacement = replType.create(sl);
+                        if (replacement != null) {
+                            replacement.moveTo(proj.getX(), proj.getY(), proj.getZ(), proj.getYRot(), proj.getXRot());
+                            replacement.setDeltaMovement(proj.getDeltaMovement());
+                            if (replacement instanceof Projectile rp) {
+                                rp.setOwner(owner);
+                            }
+                            sl.addFreshEntity(replacement);
+                        }
+                    } finally {
+                        IN_CAUSALITY.set(Boolean.FALSE);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onLivingDeath(LivingDeathEvent event) {
+        if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getEntity().level() instanceof ServerLevel sl)) {
+            return;
+        }
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
+        if (rules.isEmpty()) {
+            return;
+        }
+        LivingEntity victim = event.getEntity();
+        for (CausalityRule r : rules) {
+            if (!r.enabled() || !TRIG_ENTITY_DEATH.equals(r.triggerType())) {
+                continue;
+            }
+            if (!matchesEntityFilter(r.targetFilter(), victim)) {
+                continue;
+            }
+            IN_CAUSALITY.set(Boolean.TRUE);
+            try {
+                if (ACT_CANCEL_DENY.equals(r.actionType())) {
+                    event.setCanceled(true);
+                    victim.setHealth(Math.max(2.0f, victim.getMaxHealth() * 0.5f));
+                    return;
+                } else if (ACT_BONUS_DROP.equals(r.actionType())) {
+                    ItemStack drop = AuthorEconomyManager.resolveStackFromText(r.actionParam());
+                    if (!drop.isEmpty()) {
+                        sl.addFreshEntity(new ItemEntity(sl, victim.getX(), victim.getY() + 0.4, victim.getZ(), drop));
+                    }
+                } else if (ACT_MORPH_ENTITY.equals(r.actionType()) && !(victim instanceof Player)) {
+                    EntityType<?> targetType = StoryDictionary.resolveEntityType(r.actionParam());
+                    if (targetType != null) {
+                        Entity reborn = targetType.create(sl);
+                        if (reborn != null) {
+                            reborn.moveTo(victim.getX(), victim.getY(), victim.getZ(), victim.getYRot(), 0.0f);
+                            sl.addFreshEntity(reborn);
+                        }
+                    }
+                }
+            } finally {
+                IN_CAUSALITY.set(Boolean.FALSE);
+            }
+        }
+    }
+
+    public static boolean matchesEntityFilter(String filter, @javax.annotation.Nullable Entity entity) {
+        if (filter == null || filter.isBlank() || "*".equals(filter.trim())) {
+            return true;
+        }
+        if (entity == null) {
+            return false;
+        }
+        String f = filter.trim();
+        if ("hostile".equalsIgnoreCase(f) || "敌对".equals(f) || "怪物".equals(f)) {
+            return entity instanceof Enemy;
+        }
+        if ("player".equalsIgnoreCase(f) || "玩家".equals(f)) {
+            return entity instanceof Player;
+        }
+        ResourceLocation key = ForgeRegistries.ENTITY_TYPES.getKey(entity.getType());
+        String fullId = key != null ? key.toString() : "";
+        String ns = key != null ? key.getNamespace() : "";
+        return AuthorEconomyManager.matchesTarget(f, fullId, ns, entity.getName().getString(), true);
+    }
+}

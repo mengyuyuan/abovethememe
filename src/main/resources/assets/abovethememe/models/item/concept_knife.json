@@ -1,0 +1,33 @@
+{
+  "parent": "minecraft:item/handheld",
+  "render_type": "minecraft:translucent",
+  "textures": {
+    "layer0": "abovethememe:item/concept_knife"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [0, -90, 55],
+      "translation": [0, 3.2, 0.6],
+      "scale": [0.68, 0.68, 0.68]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [0, 90, -55],
+      "translation": [0, 3.2, 0.6],
+      "scale": [0.68, 0.68, 0.68]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, -90, 28],
+      "translation": [1.13, 3.0, 1.13],
+      "scale": [0.62, 0.62, 0.62]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, 90, -28],
+      "translation": [1.13, 3.0, 1.13],
+      "scale": [0.62, 0.62, 0.62]
+    },
+    "ground": {
+      "translation": [0, 2.0, 0],
+      "scale": [0.48, 0.48, 0.48]
+    }
+  }
+}

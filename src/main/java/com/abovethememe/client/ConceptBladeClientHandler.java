@@ -1,0 +1,334 @@
+package com.abovethememe.client;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.client.desktop.DesktopWalkController;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
+import com.abovethememe.item.AuthorBrushItem;
+import com.abovethememe.item.ConceptKnifeItem;
+import com.abovethememe.item.JsonTraitPaperItem;
+import com.abovethememe.network.AuthorBrushActionPacket;
+import com.abovethememe.network.AuthorFeatureActionPacket;
+import com.abovethememe.network.CastStolenSkillPacket;
+import com.abovethememe.network.ConceptActionPacket;
+import com.abovethememe.network.MineEntityTickPacket;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.util.EntityUtils;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.glfw.GLFW;
+
+@Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
+public final class ConceptBladeClientHandler {
+    private static int attachedChargeTicks = 0;
+    private static int minePulseCooldown = 0;
+    private static boolean prevJumpDown = false;
+    private static long skillCooldownUntilMs = 0L;
+
+    public enum ActiveAnomaly {
+        CONCEPT_KNIFE,
+        AUTHOR_BRUSH,
+        NONE
+    }
+
+    private static final long[] LAST_KEY_TRIGGER_MS = new long[6];
+
+    private ConceptBladeClientHandler() {
+    }
+
+    public static ActiveAnomaly resolveActiveAnomaly(Player player) {
+        if (player == null) {
+            return ActiveAnomaly.NONE;
+        }
+        ItemStack main = player.getMainHandItem();
+        if (ConceptBladeAttachment.isConceptBlade(main)) {
+            return ActiveAnomaly.CONCEPT_KNIFE;
+        }
+        if (main.getItem() instanceof AuthorBrushItem) {
+            return ActiveAnomaly.AUTHOR_BRUSH;
+        }
+        ItemStack off = player.getOffhandItem();
+        if (ConceptBladeAttachment.isConceptBlade(off)) {
+            return ActiveAnomaly.CONCEPT_KNIFE;
+        }
+        if (off.getItem() instanceof AuthorBrushItem) {
+            return ActiveAnomaly.AUTHOR_BRUSH;
+        }
+        return ConceptKnifeDispatcher.hasConceptKnifeInInventory(player)
+                ? ActiveAnomaly.CONCEPT_KNIFE
+                : ActiveAnomaly.NONE;
+    }
+
+    public static int getAttachedChargeTicks() {
+        return attachedChargeTicks;
+    }
+
+    public static float getSkillCooldownFraction() {
+        long rem = skillCooldownUntilMs - System.currentTimeMillis();
+        return rem > 0L ? Math.min(1.0f, rem / 1000.0f) : 0.0f;
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onKeyInput(InputEvent.Key event) {
+        if (event.getAction() != GLFW.GLFW_PRESS) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null || mc.isPaused() || DesktopWalkController.isActive()) {
+            return;
+        }
+        InputConstants.Key pressedKey = InputConstants.getKey(event.getKey(), event.getScanCode());
+        boolean shift = mc.player.isShiftKeyDown() || Screen.hasShiftDown();
+
+        if (ClientSetup.KEY_CAST_STOLEN_SKILL.isActiveAndMatches(pressedKey)) {
+            if (claimKeyWindow(0)) {
+                handleCastStolenKey(mc.player, shift);
+                while (ClientSetup.KEY_CAST_STOLEN_SKILL.consumeClick()) {}
+            }
+        } else if (ClientSetup.KEY_CYCLE_STOLEN_SKILL.isActiveAndMatches(pressedKey)) {
+            if (claimKeyWindow(1)) {
+                handleCycleStolenKey(mc.player);
+                while (ClientSetup.KEY_CYCLE_STOLEN_SKILL.consumeClick()) {}
+            }
+        } else if (ClientSetup.KEY_OPEN_DISSECT_PANEL.isActiveAndMatches(pressedKey)) {
+            if (claimKeyWindow(2)) {
+                handleOpenDissectKey(mc.player, shift);
+                while (ClientSetup.KEY_OPEN_DISSECT_PANEL.consumeClick()) {}
+            }
+        } else if (ClientSetup.KEY_TIME_CUT.isActiveAndMatches(pressedKey)) {
+            if (claimKeyWindow(3)) {
+                handleTimeCutKey(mc.player, shift);
+                while (ClientSetup.KEY_TIME_CUT.consumeClick()) {}
+            }
+        } else if (ClientSetup.KEY_SPACE_CUT.isActiveAndMatches(pressedKey)) {
+            if (claimKeyWindow(4)) {
+                handleSpaceCutKey(mc.player, shift);
+                while (ClientSetup.KEY_SPACE_CUT.consumeClick()) {}
+            }
+        } else if (ClientSetup.KEY_CONCEPT_UTILITY.isActiveAndMatches(pressedKey)) {
+            if (claimKeyWindow(5)) {
+                handleUtilityKey(mc.player, shift);
+                while (ClientSetup.KEY_CONCEPT_UTILITY.consumeClick()) {}
+            }
+        }
+    }
+
+    private static boolean claimKeyWindow(int idx) {
+        long now = System.currentTimeMillis();
+        if (now - LAST_KEY_TRIGGER_MS[idx] < 60L) {
+            return false;
+        }
+        LAST_KEY_TRIGGER_MS[idx] = now;
+        return true;
+    }
+
+    private static void handleCastStolenKey(Player player, boolean shift) {
+        ActiveAnomaly active = resolveActiveAnomaly(player);
+        if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+            ModNetwork.sendToServer(new AuthorBrushActionPacket(
+                    AuthorBrushActionPacket.Action.OPEN_CODEX_TERMINAL, 0, "", ""));
+            return;
+        }
+        ModNetwork.sendToServer(new CastStolenSkillPacket(shift));
+        if (!shift) {
+            skillCooldownUntilMs = System.currentTimeMillis() + 1000L;
+        }
+    }
+
+    private static void handleCycleStolenKey(Player player) {
+        if (resolveActiveAnomaly(player) == ActiveAnomaly.AUTHOR_BRUSH) {
+            ModNetwork.sendToServer(new AuthorBrushActionPacket(
+                    AuthorBrushActionPacket.Action.CYCLE_CALLIGRAPHY_SPELL, 0, "", ""));
+            return;
+        }
+        ModNetwork.sendToServer(new CastStolenSkillPacket(true));
+    }
+
+    private static void handleOpenDissectKey(Player player, boolean shift) {
+        ActiveAnomaly active = resolveActiveAnomaly(player);
+        if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+            ModNetwork.sendToServer(new AuthorFeatureActionPacket(
+                    AuthorFeatureActionPacket.Action.QUICK_INSPECT_TARGET, 0, "", ""));
+            return;
+        }
+        if (active == ActiveAnomaly.CONCEPT_KNIFE) {
+            ItemStack off = player.getOffhandItem();
+            boolean dissectOffhand = shift && !off.isEmpty()
+                    && !(off.getItem() instanceof ConceptKnifeItem)
+                    && !(off.getItem() instanceof JsonTraitPaperItem);
+            ModNetwork.sendToServer(new ConceptActionPacket(
+                    dissectOffhand ? ConceptActionPacket.Action.OPEN_OFFHAND_DISSECT : ConceptActionPacket.Action.OPEN_SELF_DISSECT));
+        }
+    }
+
+    private static void handleTimeCutKey(Player player, boolean shift) {
+        ActiveAnomaly active = resolveActiveAnomaly(player);
+        if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+            if (shift) {
+                ModNetwork.sendToServer(new AuthorFeatureActionPacket(
+                        AuthorFeatureActionPacket.Action.QUICK_UNDO_REGION, 56, "", ""));
+            }
+            return;
+        }
+        if (active == ActiveAnomaly.CONCEPT_KNIFE) {
+            ModNetwork.sendToServer(new ConceptActionPacket(
+                    shift ? ConceptActionPacket.Action.TIME_REWIND : ConceptActionPacket.Action.TIME_FREEZE));
+        }
+    }
+
+    private static void handleSpaceCutKey(Player player, boolean shift) {
+        ActiveAnomaly active = resolveActiveAnomaly(player);
+        if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+            ModNetwork.sendToServer(new AuthorFeatureActionPacket(
+                    AuthorFeatureActionPacket.Action.QUICK_CAPTURE_ENTITY, 0, "", ""));
+            return;
+        }
+        if (active == ActiveAnomaly.CONCEPT_KNIFE) {
+            ConceptActionPacket.Action spAct = shift
+                    ? (player.getXRot() < -50.0f ? ConceptActionPacket.Action.SKY_TEAR : ConceptActionPacket.Action.RIFT_SHIELD)
+                    : ConceptActionPacket.Action.SPACE_WARP;
+            ModNetwork.sendToServer(new ConceptActionPacket(spAct));
+        }
+    }
+
+    private static void handleUtilityKey(Player player, boolean shift) {
+        if (resolveActiveAnomaly(player) == ActiveAnomaly.CONCEPT_KNIFE) {
+            ModNetwork.sendToServer(new ConceptActionPacket(
+                    shift ? ConceptActionPacket.Action.SEVER_UI_CURSE : ConceptActionPacket.Action.TOGGLE_OVERRIDE_SILENCE));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null || DesktopWalkController.isActive()) {
+            drainConceptKeyClicks();
+            attachedChargeTicks = 0;
+            prevJumpDown = false;
+            return;
+        }
+        if (!mc.isPaused()) {
+            SeveredCapabilityProvider.get(mc.player).ifPresent(ISeveredCapability::tickBorrowedTraits);
+            boolean shift = mc.player.isShiftKeyDown() || Screen.hasShiftDown();
+            while (ClientSetup.KEY_CAST_STOLEN_SKILL.consumeClick()) {
+                if (claimKeyWindow(0)) handleCastStolenKey(mc.player, shift);
+            }
+            while (ClientSetup.KEY_CYCLE_STOLEN_SKILL.consumeClick()) {
+                if (claimKeyWindow(1)) handleCycleStolenKey(mc.player);
+            }
+            while (ClientSetup.KEY_OPEN_DISSECT_PANEL.consumeClick()) {
+                if (claimKeyWindow(2)) handleOpenDissectKey(mc.player, shift);
+            }
+            while (ClientSetup.KEY_TIME_CUT.consumeClick()) {
+                if (claimKeyWindow(3)) handleTimeCutKey(mc.player, shift);
+            }
+            while (ClientSetup.KEY_SPACE_CUT.consumeClick()) {
+                if (claimKeyWindow(4)) handleSpaceCutKey(mc.player, shift);
+            }
+            while (ClientSetup.KEY_CONCEPT_UTILITY.consumeClick()) {
+                if (claimKeyWindow(5)) handleUtilityKey(mc.player, shift);
+            }
+            if (minePulseCooldown > 0) {
+                minePulseCooldown--;
+            }
+            if (mc.options.keyAttack.isDown() && minePulseCooldown <= 0
+                    && EntityBlockMiningHandler.canMineEntityWith(mc.player, mc.player.getMainHandItem())) {
+                LivingEntity target = EntityUtils.unwrapLiving(mc.crosshairPickEntity);
+                if (target != null && SeveredCapabilityProvider.get(target)
+                        .map(c -> c.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS)).orElse(false)) {
+                    mc.player.swing(InteractionHand.MAIN_HAND);
+                    ModNetwork.sendToServer(new MineEntityTickPacket(target.getId(), false));
+                    minePulseCooldown = 3;
+                } else if (mc.player.isShiftKeyDown() && mc.player.getXRot() > 45.0f
+                        && SeveredCapabilityProvider.get(mc.player)
+                        .map(c -> c.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS)).orElse(false)) {
+                    mc.player.swing(InteractionHand.MAIN_HAND);
+                    ModNetwork.sendToServer(new MineEntityTickPacket(mc.player.getId(), true));
+                    minePulseCooldown = 3;
+                }
+            }
+            boolean jumpDown = mc.options.keyJump.isDown();
+            if (jumpDown && !prevJumpDown
+                    && !mc.player.onGround()
+                    && !mc.player.isFallFlying()
+                    && !mc.player.isInWater()
+                    && !mc.player.getAbilities().flying
+                    && !mc.player.hasEffect(MobEffects.LEVITATION)
+                    && ModMechanicSeverHandler.hasActiveSkillOrGrafted(mc.player, "skill:elytra")) {
+                if (mc.player.tryToStartFallFlying()) {
+                    mc.player.connection.send(new ServerboundPlayerCommandPacket(
+                            mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+                }
+            }
+            prevJumpDown = jumpDown;
+            if (ConceptBladeAttachment.isAttached(mc.player.getMainHandItem())) {
+                boolean useDown = mc.options.keyUse.isDown();
+                boolean canCharge = mc.player.isShiftKeyDown() && mc.player.getOffhandItem().isEmpty();
+                if (!canCharge) {
+                    attachedChargeTicks = 0;
+                } else if (useDown) {
+                    attachedChargeTicks++;
+                } else if (attachedChargeTicks > 0) {
+                    if (attachedChargeTicks >= ConceptKnifeItem.REALITY_BREAK_CHARGE_TICKS) {
+                        ModNetwork.sendToServer(new ConceptActionPacket(ConceptActionPacket.Action.REALITY_BREAK));
+                    } else if (attachedChargeTicks <= 5 && mc.crosshairPickEntity == null) {
+                        ModNetwork.sendToServer(new ConceptActionPacket(ConceptActionPacket.Action.RIGHT_AIR));
+                    }
+                    attachedChargeTicks = 0;
+                }
+            } else {
+                attachedChargeTicks = 0;
+            }
+        } else {
+            prevJumpDown = false;
+        }
+    }
+
+    private static void drainConceptKeyClicks() {
+        while (ClientSetup.KEY_CAST_STOLEN_SKILL.consumeClick()) {}
+        while (ClientSetup.KEY_CYCLE_STOLEN_SKILL.consumeClick()) {}
+        while (ClientSetup.KEY_OPEN_DISSECT_PANEL.consumeClick()) {}
+        while (ClientSetup.KEY_TIME_CUT.consumeClick()) {}
+        while (ClientSetup.KEY_SPACE_CUT.consumeClick()) {}
+        while (ClientSetup.KEY_CONCEPT_UTILITY.consumeClick()) {}
+    }
+
+    @SubscribeEvent
+    public static void onAttackBlockWhileSelfMining(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isAttack()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || !mc.player.isShiftKeyDown() || mc.player.getXRot() <= 45.0f) {
+            return;
+        }
+        if (mc.crosshairPickEntity != null || !EntityBlockMiningHandler.canMineEntityWith(mc.player, mc.player.getMainHandItem())) {
+            return;
+        }
+        if (SeveredCapabilityProvider.get(mc.player)
+                .map(c -> c.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS)).orElse(false)) {
+            event.setCanceled(true);
+            event.setSwingHand(true);
+        }
+    }
+}
