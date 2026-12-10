@@ -4,6 +4,7 @@ import com.abovethememe.client.ClientHooks;
 import com.abovethememe.core.conceptknife.SharedDesktopRoomManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkDirection;
@@ -50,21 +51,25 @@ public class DesktopLayoutSyncPacket {
             buf.writeFloat(w.right());
             buf.writeFloat(w.top());
             buf.writeFloat(w.bottom());
-            buf.writeUtf(w.label() == null ? "" : w.label(), 32);
+            buf.writeUtf(PacketWireUtil.clampUtf(w.label(), 32), 32);
         }
     }
 
+    private static float sanitizeFloat(float raw, float min, float max, float fallback) {
+        return Float.isFinite(raw) ? Mth.clamp(raw, min, max) : fallback;
+    }
+
     public static DesktopLayoutSyncPacket decode(FriendlyByteBuf buf) {
-        float taskbar = buf.readFloat();
+        float taskbar = sanitizeFloat(buf.readFloat(), 0.02f, 0.16f, 0.052f);
         boolean snap = buf.readBoolean();
         int rawCount = Math.max(0, Math.min(10, buf.readVarInt()));
         List<WindowRect> list = new ArrayList<>(rawCount);
         for (int i = 0; i < rawCount; i++) {
             list.add(new WindowRect(
-                    buf.readFloat(),
-                    buf.readFloat(),
-                    buf.readFloat(),
-                    buf.readFloat(),
+                    sanitizeFloat(buf.readFloat(), 0.0f, 1.0f, 0.0f),
+                    sanitizeFloat(buf.readFloat(), 0.0f, 1.0f, 1.0f),
+                    sanitizeFloat(buf.readFloat(), 0.0f, 1.0f, 0.0f),
+                    sanitizeFloat(buf.readFloat(), 0.0f, 1.0f, 1.0f),
                     buf.readUtf(32)
             ));
         }

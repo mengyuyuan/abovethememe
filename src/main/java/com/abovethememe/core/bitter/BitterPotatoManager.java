@@ -89,11 +89,18 @@ public final class BitterPotatoManager {
         }
     }
 
-    public static boolean isWorldContained(@Nullable ServerLevel level) {
-        return level != null && (BitterPotatoWorldData.get(level.getServer()).getState() == BitterPotatoWorldData.PotatoState.CONTAINED
-                || com.abovethememe.core.conceptknife.WorldConceptSavedData.isContagionSevered(
+    public static boolean isTrulyContained(@Nullable ServerLevel level) {
+        return level != null && BitterPotatoWorldData.get(level.getServer()).getState() == BitterPotatoWorldData.PotatoState.CONTAINED;
+    }
+
+    public static boolean isSpreadOrContagionBlocked() {
+        return com.abovethememe.core.conceptknife.WorldConceptSavedData.isContagionSevered(
                 com.abovethememe.core.conceptknife.WorldContagionRuleHandler.KEY_MEME_CONTAGION)
-                || com.abovethememe.core.authorbrush.AuthorWorldLawManager.isModInfectionSpreadBlocked());
+                || com.abovethememe.core.authorbrush.AuthorWorldLawManager.isModInfectionSpreadBlocked();
+    }
+
+    public static boolean isWorldContained(@Nullable ServerLevel level) {
+        return level != null && (isTrulyContained(level) || isSpreadOrContagionBlocked());
     }
 
     public static boolean isEligibleTarget(@Nullable LivingEntity entity) {
@@ -130,7 +137,7 @@ public final class BitterPotatoManager {
         if (level == null || !isEligibleTarget(target)) {
             return false;
         }
-        if (target instanceof Player p && (p.isCreative() || p.isSpectator())) {
+        if (target instanceof Player p && p.isSpectator()) {
             return false;
         }
         IBitterMelancholyCapability cap = BitterMelancholyCapabilityProvider.get(target).orElse(null);
@@ -187,8 +194,20 @@ public final class BitterPotatoManager {
         afflictEntity(level, eater, initial);
     }
 
+    public static void handlePotatoItemDestroyed(ServerLevel level, BlockPos origin) {
+        handleDestroyedOrBurned(level, origin, true);
+    }
+
     public static void handleDestroyedOrBurned(ServerLevel level, BlockPos origin, boolean ashParticles) {
-        if (level == null || suppressRegrowOnContain || isWorldContained(level)) {
+        if (level == null || suppressRegrowOnContain || isTrulyContained(level)) {
+            return;
+        }
+        BitterPotatoWorldData worldData = BitterPotatoWorldData.get(level.getServer());
+        if (worldData.getState() == BitterPotatoWorldData.PotatoState.ACTIVE_ITEM) {
+            long delay = isSpreadOrContagionBlocked() ? 400L : 20L;
+            worldData.setSeekingRoots(level.getServer().overworld().getGameTime() + delay);
+        }
+        if (isSpreadOrContagionBlocked()) {
             return;
         }
         if (ashParticles) {
@@ -244,7 +263,8 @@ public final class BitterPotatoManager {
             spawnAshTrail(level, Vec3.atCenterOf(origin), Vec3.atCenterOf(chosen));
             return true;
         }
-        worldData.setSeekingRoots(level.getServer().overworld().getGameTime() + 400L);
+        ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
+        worldData.setSeekingRoots((ow != null ? ow.getGameTime() : level.getGameTime()) + 400L);
         return false;
     }
 
@@ -289,7 +309,9 @@ public final class BitterPotatoManager {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onBlockBreak(BlockEvent.BreakEvent event) {
-        if (!(event.getLevel() instanceof ServerLevel level)) {
+        if (!(event.getLevel() instanceof ServerLevel level)
+                || !ServerConfig.BITTER_POTATO_ENABLED.get()
+                || isWorldContained(level)) {
             return;
         }
         BlockState state = event.getState();
@@ -330,6 +352,9 @@ public final class BitterPotatoManager {
             return;
         }
         MinecraftServer server = event.getServer();
+        if (server == null || server.overworld() == null) {
+            return;
+        }
         if (server.getTickCount() % 40 != 0) {
             return;
         }
@@ -345,6 +370,7 @@ public final class BitterPotatoManager {
             }
             ServerLevel sl = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimRl));
             if (sl == null) {
+                worldData.setSeekingRoots(server.overworld().getGameTime() + 400L);
                 return;
             }
             BlockPos rootPos = worldData.getRootPos();
@@ -386,22 +412,27 @@ public final class BitterPotatoManager {
         if (entity.level().isClientSide || !(entity.level() instanceof ServerLevel level)) {
             return;
         }
+        if (entity instanceof Player && entity.isAlive()
+                && entity.getPersistentData().getBoolean(BitterMelancholyCapabilityEvents.TAG_DIED_OF_MELANCHOLY)) {
+            entity.getPersistentData().remove(BitterMelancholyCapabilityEvents.TAG_DIED_OF_MELANCHOLY);
+        }
         IBitterMelancholyCapability cap = BitterMelancholyCapabilityProvider.get(entity).orElse(null);
         if (cap == null || (!cap.isAfflicted() && cap.getProgress() <= 0.0f && !cap.isFullyTransformed())) {
             return;
         }
 
         int idOff = Math.abs(entity.getId());
-        if (entity instanceof Player p && (p.isCreative() || p.isSpectator())) {
+        if (entity instanceof Player p && p.isSpectator()) {
             removeMelancholyAttributes(entity);
             return;
         }
-        if (cap.isAfflicted() && !cap.isFullyTransformed()) {
+        if (cap.isAfflicted() && !cap.isFullyTransformed() && !isWorldContained(level)) {
             float step = entity instanceof Player
                     ? (100.0f / Math.max(200, ServerConfig.BITTER_POTATO_PLAYER_TRANSFORM_TICKS.get()))
                     : (100.0f / Math.max(100, ServerConfig.BITTER_POTATO_MOB_TRANSFORM_TICKS.get()));
             int prevStage = cap.getStage();
-            float next = cap.getProgress() + step;
+            double spreadRate = Math.max(0.0, com.abovethememe.core.authorbrush.AuthorWorldLawManager.getInfectionSpreadRate());
+            float next = cap.getProgress() + (float) (step * spreadRate);
             cap.setProgress(next);
             int newStage = cap.getStage();
             if (newStage != prevStage || (entity.tickCount + idOff) % 20 == 0) {
@@ -443,7 +474,7 @@ public final class BitterPotatoManager {
                 mob.setTarget(null);
                 mob.getNavigation().stop();
             }
-            if (!(entity instanceof Player p && (p.isCreative() || p.isSpectator()))) {
+            if (!(entity instanceof Player p && p.isSpectator())) {
                 cap.setDespairTicks(cap.getDespairTicks() + 1);
                 if ((entity.tickCount + idOff) % 40 == 0) {
                     DamageSource src = ModDamageTypes.bitterMelancholy(level);
@@ -454,12 +485,12 @@ public final class BitterPotatoManager {
                     if (entity instanceof Player) {
                         entity.invulnerableTime = 0;
                         float lethalAmt = (effPool - dmg <= 0.0f) ? Math.max(dmg, effPool + 4.0f) : dmg;
-                        entity.hurt(src, lethalAmt);
-                        if (effPool - dmg <= 0.0f && entity.isAlive()
+                        ModMechanicSeverHandler.executeConceptBypassHit(
+                                entity, src, lethalAmt,
+                                () -> entity.hurt(src, lethalAmt), true);
+                        if (effPool - dmg <= 0.0f && entity.isAlive() && !entity.isRemoved()
                                 && (entity.getHealth() + entity.getAbsorptionAmount()) >= effPool) {
-                            entity.setAbsorptionAmount(0.0f);
-                            entity.setHealth(0.0f);
-                            entity.die(src);
+                            ModMechanicSeverHandler.forceConceptKill(entity, src);
                         }
                     } else {
                         boolean hurt = entity.hurt(src, dmg);

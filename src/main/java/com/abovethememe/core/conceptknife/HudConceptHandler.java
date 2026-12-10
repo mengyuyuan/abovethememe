@@ -65,6 +65,7 @@ public final class HudConceptHandler {
     private static final String TAG_HUD_OFFENSE_CD = "abovethememe:hud_offense_cd";
     public static final String TAG_MOB_GAMEMODE = "abovethememe:mob_gamemode";
     public static final String TAG_MOB_GAMEMODE_UNTIL = "abovethememe:mob_gamemode_until";
+    public static final String TAG_GAMEMODE_CORE_SPECTATOR = "abovethememe:gamemode_core_spectator";
 
     private static final ThreadLocal<Boolean> INTERNAL_GAMEMODE_CHANGE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
@@ -423,6 +424,10 @@ public final class HudConceptHandler {
     }
 
     public static boolean applyHudItemToSelf(ServerLevel sl, ServerPlayer sp, ItemStack stack) {
+        return stitchHudItemToPlayer(sl, sp, stack, false);
+    }
+
+    public static boolean stitchHudItemToPlayer(ServerLevel sl, ServerPlayer sp, ItemStack stack, boolean stealth) {
         CompoundTag tag = stack.getTag();
         if (tag == null) return false;
         ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
@@ -436,13 +441,17 @@ public final class HudConceptHandler {
                 int food = tag.getInt(SeveredHudBarItem.TAG_FOOD_LEVEL);
                 sp.getFoodData().setFoodLevel(Math.min(20, Math.max(sp.getFoodData().getFoodLevel(), food)));
                 sp.getFoodData().setExhaustion(0.0f);
-                sp.displayClientMessage(Component.literal("✦ 已将「饥饿条」缝回身体！").withStyle(ChatFormatting.GOLD), true);
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将「饥饿条」缝回身体！").withStyle(ChatFormatting.GOLD), true);
+                }
             }
             case SeveredHudBarItem.TYPE_AIR -> {
                 cap.getSeveredKeys().remove(KEY_HUD_AIR);
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_AIR, sp.getUUID());
                 sp.setAirSupply(Math.max(100, tag.getInt(SeveredHudBarItem.TAG_AIR_SUPPLY)));
-                sp.displayClientMessage(Component.literal("✦ 已将「氧气条」缝回身体！").withStyle(ChatFormatting.AQUA), true);
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将「氧气条」缝回身体！").withStyle(ChatFormatting.AQUA), true);
+                }
             }
             case SeveredHudBarItem.TYPE_XP -> {
                 cap.getSeveredKeys().remove(KEY_HUD_XP);
@@ -461,7 +470,9 @@ public final class HudConceptHandler {
                     sp.setExperiencePoints(rem);
                     sp.totalExperience = combined > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) combined;
                 }
-                sp.displayClientMessage(Component.literal("✦ 已将「经验条 (Lv." + lvl + ")」缝回身体！").withStyle(ChatFormatting.GREEN), true);
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将「经验条 (Lv." + lvl + ")」缝回身体！").withStyle(ChatFormatting.GREEN), true);
+                }
             }
             case SeveredHudBarItem.TYPE_HOTBAR_SLOT -> {
                 int slotIdx = Math.max(0, Math.min(8, tag.getInt(SeveredHudBarItem.TAG_SLOT_INDEX)));
@@ -477,8 +488,10 @@ public final class HudConceptHandler {
                         }
                     }
                 }
-                sp.displayClientMessage(Component.literal("✦ 已将快捷栏第 #" + (slotIdx + 1) + " 格与口袋物品缝回！")
-                        .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将快捷栏第 #" + (slotIdx + 1) + " 格与口袋物品缝回！")
+                            .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                }
             }
             case SeveredHudBarItem.TYPE_GAMEMODE -> {
                 String modeName = tag.getString(SeveredHudBarItem.TAG_GAMEMODE);
@@ -491,30 +504,44 @@ public final class HudConceptHandler {
                 } finally {
                     INTERNAL_GAMEMODE_CHANGE.set(Boolean.FALSE);
                 }
-                sp.displayClientMessage(Component.literal("✦ 已将【" + SeveredHudBarItem.formatGameModeChinese(restored.getName()) + "】缝回自身！")
-                        .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
+                if (restored == GameType.SPECTATOR) {
+                    sp.getPersistentData().putBoolean(TAG_GAMEMODE_CORE_SPECTATOR, true);
+                } else {
+                    sp.getPersistentData().remove(TAG_GAMEMODE_CORE_SPECTATOR);
+                }
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将【" + SeveredHudBarItem.formatGameModeChinese(restored.getName()) + "】缝回自身！")
+                            .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
+                }
             }
             case SeveredHudBarItem.TYPE_BACKPACK -> {
                 cap.getSeveredKeys().remove(KEY_HUD_BACKPACK);
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_BACKPACK, sp.getUUID());
                 unpackInventoryItems(sl, sp, tag.getList(SeveredHudBarItem.TAG_PACKED_ITEMS, Tag.TAG_COMPOUND));
-                sp.displayClientMessage(Component.literal("✦ 已将 27 格主背包与封存物品无缝拼回！")
-                        .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), true);
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将 27 格主背包与封存物品无缝拼回！")
+                            .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), true);
+                }
             }
             case SeveredHudBarItem.TYPE_HOTBAR_ALL -> {
                 cap.getSeveredKeys().remove(KEY_HUD_HOTBAR_ALL);
                 for (String sk : SLOT_KEYS) cap.getSeveredKeys().remove(sk);
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_HOTBAR_ALL, sp.getUUID());
                 unpackInventoryItems(sl, sp, tag.getList(SeveredHudBarItem.TAG_PACKED_ITEMS, Tag.TAG_COMPOUND));
-                sp.displayClientMessage(Component.literal("✦ 已将整条 9 格快捷物品栏缝回身体！")
-                        .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
+                if (!stealth) {
+                    sp.displayClientMessage(Component.literal("✦ 已将整条 9 格快捷物品栏缝回身体！")
+                            .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
+                }
             }
             default -> {
                 return false;
             }
         }
         ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-        sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.3f);
+        sp.inventoryMenu.broadcastChanges();
+        if (!stealth) {
+            sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.3f);
+        }
         return true;
     }
 
@@ -535,13 +562,32 @@ public final class HudConceptHandler {
 
     public static boolean applyHudItemToTarget(ServerLevel sl, ServerPlayer actor, LivingEntity target, ItemStack stack) {
         String type = SeveredHudBarItem.getHudType(stack);
+        boolean canUnlockCoreSpectator = SeveredHudBarItem.TYPE_GAMEMODE.equals(type)
+                && target instanceof ServerPlayer stp
+                && stp.isSpectator()
+                && (stp.getPersistentData().getBoolean(TAG_GAMEMODE_CORE_SPECTATOR)
+                || SeveredCapabilityProvider.get(stp).map(c -> c.hasSeveredKey(KEY_HUD_GAMEMODE)).orElse(false));
+        if (target instanceof ServerPlayer tp && (!tp.isSpectator() || canUnlockCoreSpectator)) {
+            boolean isInventoryHud = SeveredHudBarItem.TYPE_BACKPACK.equals(type)
+                    || SeveredHudBarItem.TYPE_HOTBAR_ALL.equals(type)
+                    || SeveredHudBarItem.TYPE_HOTBAR_SLOT.equals(type);
+            if (actor.isShiftKeyDown() || isInventoryHud) {
+                if (stitchHudItemToPlayer(sl, tp, stack, true)) {
+                    actor.displayClientMessage(Component.literal("✦ 已悄悄将「" + stack.getHoverName().getString()
+                                    + "」缝还给「" + tp.getDisplayName().getString() + "」！（对方无察觉）")
+                            .withStyle(ChatFormatting.AQUA), true);
+                    return true;
+                }
+                return false;
+            }
+        }
         if (SeveredHudBarItem.TYPE_GAMEMODE.equals(type)) {
-            if (!ConceptKnifeDispatcher.canConceptKnifeCut(actor, target)) {
+            if (!canUnlockCoreSpectator && !ConceptKnifeDispatcher.canConceptKnifeCut(actor, target)) {
                 return false;
             }
             String modeName = stack.hasTag() ? stack.getTag().getString(SeveredHudBarItem.TAG_GAMEMODE) : "survival";
-            unlockOwnerKeyAlways(sl, stack, KEY_HUD_GAMEMODE);
             if (target instanceof ServerPlayer tp) {
+                unlockOwnerKeyAlways(sl, stack, KEY_HUD_GAMEMODE);
                 GameType gt = GameType.byName(modeName, GameType.SURVIVAL);
                 SeveredCapabilityProvider.get(tp).ifPresent(tcap -> {
                     tcap.getSeveredKeys().remove(KEY_HUD_GAMEMODE);
@@ -552,6 +598,11 @@ public final class HudConceptHandler {
                     tp.setGameMode(gt);
                 } finally {
                     INTERNAL_GAMEMODE_CHANGE.set(Boolean.FALSE);
+                }
+                if (gt == GameType.SPECTATOR) {
+                    tp.getPersistentData().putBoolean(TAG_GAMEMODE_CORE_SPECTATOR, true);
+                } else {
+                    tp.getPersistentData().remove(TAG_GAMEMODE_CORE_SPECTATOR);
                 }
             } else {
                 CompoundTag pdata = target.getPersistentData();
@@ -607,8 +658,10 @@ public final class HudConceptHandler {
                 CompoundTag tag = stack.getTag();
                 int lvl = tag != null ? tag.getInt(SeveredHudBarItem.TAG_XP_LEVEL) : 0;
                 float burstDmg = lvl <= 0 ? 2.0f : Math.max(8.0f, Math.min(80.0f, 8.0f + lvl * 1.5f));
-                cap.setBypassDamageCapUntilTick(sl.getGameTime() + 4L);
-                target.hurt(sl.damageSources().indirectMagic(actor, actor), burstDmg);
+                var xpSrc = sl.damageSources().indirectMagic(actor, actor);
+                ModMechanicSeverHandler.executeConceptBypassHit(
+                        target, xpSrc, burstDmg,
+                        () -> target.hurt(xpSrc, burstDmg), true);
                 sl.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
                         28, 0.4, 0.5, 0.4, 0.15);
                 actor.displayClientMessage(Component.literal("✦ 经验过载冲击对目标造成 " + String.format("%.1f", burstDmg) + " 点概念伤害！")

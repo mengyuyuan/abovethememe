@@ -5,6 +5,7 @@ import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.item.KindnessSwordItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -30,8 +31,9 @@ public class MetaTooltipHandler {
         ItemStack stack = event.getItemStack();
         List<Component> lines = event.getToolTip();
 
-        // Concept [刀] attachment tooltip applies regardless of Kindness Sword state
-        if (ConceptBladeAttachment.isAttached(stack) && !lines.isEmpty()) {
+        // Concept [刀] attachment tooltip only shows when viewer has Concept Knife / Concept Blade in inventory
+        if (ConceptBladeAttachment.isAttached(stack) && !lines.isEmpty()
+                && ConceptItemGrafting.canViewerSeeItemModifications(event.getEntity())) {
             lines.set(0, lines.get(0).copy()
                     .append(Component.literal(" ·「刀」").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)));
             lines.add(1, Component.translatable("tooltip." + AboveTheMemeMod.MOD_ID + ".concept_blade.attached")

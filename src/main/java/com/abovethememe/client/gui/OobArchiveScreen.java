@@ -36,6 +36,8 @@ public class OobArchiveScreen extends Screen {
     private TruthLayer activeLayer = TruthLayer.SURFACE;
     private int scrollPx = 0;
     private int maxScrollPx = 0;
+    private int sidebarScrollPx = 0;
+    private int maxSidebarScrollPx = 0;
 
     private boolean clearanceUnlocked = false;
     private long decryptStartMs = 0L;
@@ -93,7 +95,11 @@ public class OobArchiveScreen extends Screen {
         this.entries = OobArchiveRepository.getEntries();
         computeLayout();
 
-        ArchiveEntry entry = entries.get(Mth.clamp(selectedIndex, 0, entries.size() - 1));
+        if (entries.isEmpty()) {
+            return;
+        }
+        selectedIndex = Mth.clamp(selectedIndex, 0, entries.size() - 1);
+        ArchiveEntry entry = entries.get(selectedIndex);
         long now = System.currentTimeMillis();
         float decryptProgress = 1.0f;
         if (clearanceUnlocked && decryptStartMs > 0L) {
@@ -137,24 +143,41 @@ public class OobArchiveScreen extends Screen {
         // Left Sidebar (Archive List)
         g.fill(sideL, sideT, sideR, sideB, COL_PANEL);
         drawBorder(g, sideL, sideT, sideR, sideB, COL_BORDER);
-        int sy = sideT + 5;
-        for (int i = 0; i < entries.size(); i++) {
-            ArchiveEntry item = entries.get(i);
-            int rowH = 28;
-            boolean sel = i == selectedIndex;
-            boolean hov = inRect(mouseX, mouseY, sideL + 2, sy, sideR - sideL - 4, rowH);
-            if (sel) {
-                g.fill(sideL + 2, sy, sideR - 2, sy + rowH, 0x22C9A853);
-                g.fill(sideL + 2, sy, sideL + 4, sy + rowH, COL_AMBER);
-            } else if (hov) {
-                g.fill(sideL + 2, sy, sideR - 2, sy + rowH, 0x14C9A853);
+        int rowH = 28;
+        int totalSideH = Math.max(0, entries.size() * (rowH + 3) + 7);
+        int sideVisH = Math.max(1, sideB - sideT - 2);
+        maxSidebarScrollPx = Math.max(0, totalSideH - sideVisH);
+        sidebarScrollPx = Mth.clamp(sidebarScrollPx, 0, maxSidebarScrollPx);
+
+        boolean cursorInSidebar = inRect(mouseX, mouseY, sideL + 1, sideT + 1, sideR - sideL - 2, sideB - sideT - 2);
+        g.enableScissor(sideL + 1, sideT + 1, sideR - 1, sideB - 1);
+        try {
+            int sy = sideT + 5 - sidebarScrollPx;
+            for (int i = 0; i < entries.size(); i++) {
+                ArchiveEntry item = entries.get(i);
+                boolean sel = i == selectedIndex;
+                boolean hov = cursorInSidebar && inRect(mouseX, mouseY, sideL + 2, sy, sideR - sideL - 4, rowH);
+                if (sel) {
+                    g.fill(sideL + 2, sy, sideR - 2, sy + rowH, 0x22C9A853);
+                    g.fill(sideL + 2, sy, sideL + 4, sy + rowH, COL_AMBER);
+                } else if (hov) {
+                    g.fill(sideL + 2, sy, sideR - 2, sy + rowH, 0x14C9A853);
+                }
+                g.fill(sideL + 6, sy + 5, sideL + 8, sy + rowH - 5, 0xFF000000 | item.tierColorRgb());
+                g.drawString(font, font.plainSubstrByWidth(item.code(), sideR - sideL - 18), sideL + 12, sy + 4,
+                        sel ? COL_AMBER : COL_TEXT, false);
+                g.drawString(font, font.plainSubstrByWidth(item.title(), sideR - sideL - 18), sideL + 12, sy + 15,
+                        COL_MUTED, false);
+                sy += rowH + 3;
             }
-            g.fill(sideL + 6, sy + 5, sideL + 8, sy + rowH - 5, 0xFF000000 | item.tierColorRgb());
-            g.drawString(font, font.plainSubstrByWidth(item.code(), sideR - sideL - 18), sideL + 12, sy + 4,
-                    sel ? COL_AMBER : COL_TEXT, false);
-            g.drawString(font, font.plainSubstrByWidth(item.title(), sideR - sideL - 18), sideL + 12, sy + 15,
-                    COL_MUTED, false);
-            sy += rowH + 3;
+        } finally {
+            g.disableScissor();
+        }
+        if (maxSidebarScrollPx > 0) {
+            int barH = Math.max(12, sideVisH * sideVisH / Math.max(1, totalSideH));
+            int barY = sideT + 1 + (int) ((sideVisH - barH) * (sidebarScrollPx / (float) maxSidebarScrollPx));
+            g.fill(sideR - 4, sideT + 2, sideR - 2, sideB - 2, 0x33C9A853);
+            g.fill(sideR - 4, barY, sideR - 2, barY + barH, COL_AMBER);
         }
 
         // Right Classification Header Card
@@ -269,7 +292,8 @@ public class OobArchiveScreen extends Screen {
                         y += 3;
                     }
                     case PARAGRAPH -> {
-                        List<FormattedCharSequence> lines = font.split(Component.literal(block.text()), textWidth);
+                        int wrapW = block.redacted() ? Math.max(40, textWidth - 8) : textWidth;
+                        List<FormattedCharSequence> lines = font.split(Component.literal(block.text()), wrapW);
                         if (block.redacted()) {
                             g.fill(textLeft + 1, y, textLeft + 3, y + lines.size() * 11, COL_CONCEPT);
                         }
@@ -325,18 +349,20 @@ public class OobArchiveScreen extends Screen {
         }
 
         // Sidebar clicks
-        int sy = sideT + 5;
-        for (int i = 0; i < entries.size(); i++) {
+        if (inRect(mouseX, mouseY, sideL + 1, sideT + 1, sideR - sideL - 2, sideB - sideT - 2)) {
+            int sy = sideT + 5 - sidebarScrollPx;
             int rowH = 28;
-            if (inRect(mouseX, mouseY, sideL + 2, sy, sideR - sideL - 4, rowH)) {
-                selectedIndex = i;
-                scrollPx = 0;
-                if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().player.playSound(SoundEvents.BOOK_PAGE_TURN, 0.65f, 1.1f);
+            for (int i = 0; i < entries.size(); i++) {
+                if (inRect(mouseX, mouseY, sideL + 2, sy, sideR - sideL - 4, rowH)) {
+                    selectedIndex = i;
+                    scrollPx = 0;
+                    if (Minecraft.getInstance().player != null) {
+                        Minecraft.getInstance().player.playSound(SoundEvents.BOOK_PAGE_TURN, 0.65f, 1.1f);
+                    }
+                    return true;
                 }
-                return true;
+                sy += rowH + 3;
             }
-            sy += rowH + 3;
         }
 
         // Layer tab clicks
@@ -359,6 +385,10 @@ public class OobArchiveScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (inRect(mouseX, mouseY, sideL, sideT, sideR - sideL, sideB - sideT) && maxSidebarScrollPx > 0) {
+            sidebarScrollPx = Mth.clamp(sidebarScrollPx - (int) Math.round(delta * 20.0), 0, maxSidebarScrollPx);
+            return true;
+        }
         if (maxScrollPx > 0) {
             scrollPx = Mth.clamp(scrollPx - (int) Math.round(delta * 20.0), 0, maxScrollPx);
             return true;

@@ -1,0 +1,19 @@
+{
+  "type": "abovethememe:abyssal_ocean",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "minecraft:deep_ocean",
+      "lakes": false,
+      "features": false,
+      "structure_overrides": [],
+      "layers": [
+        { "block": "minecraft:bedrock", "height": 1 },
+        { "block": "minecraft:deepslate", "height": 4 },
+        { "block": "minecraft:gravel", "height": 2 },
+        { "block": "minecraft:sand", "height": 1 },
+        { "block": "minecraft:water", "height": 64 }
+      ]
+    }
+  }
+}

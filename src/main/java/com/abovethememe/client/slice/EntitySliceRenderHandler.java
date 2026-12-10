@@ -6,18 +6,28 @@ import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
+import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
+import com.abovethememe.core.conceptknife.ModEntityDeepInspector;
+import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
+import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -26,9 +36,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.AnimationState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -36,6 +48,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -53,11 +66,19 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
 public class EntitySliceRenderHandler {
@@ -76,59 +97,90 @@ public class EntitySliceRenderHandler {
     private static final ThreadLocal<Integer> DISGUISE_LIQUID_FORM = ThreadLocal.withInitial(() -> LivingLiquefactionHandler.LIQUID_NONE);
     private static final ThreadLocal<Deque<PushedPose>> PUSHED_PRE_TRANSFORM = ThreadLocal.withInitial(ArrayDeque::new);
     private static final Map<String, LivingEntity> DISGUISE_PROXIES = new HashMap<>();
+    private static final Map<String, Long> FAILED_DISGUISE_KEYS = new HashMap<>();
+    private static final Set<String> LOGGED_DISGUISE_ERRORS = new HashSet<>();
+    private static final ConcurrentHashMap<Class<?>, List<Field>> ANIM_STATE_FIELDS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Class<?>, List<Field>> CITADEL_CHAIN_FIELDS = new ConcurrentHashMap<>();
     private static final Map<Integer, Float> LAST_MINE_PROGRESS = new HashMap<>();
     private static final Map<Integer, Long> MINE_HIT_MS = new HashMap<>();
     private static final Map<Integer, Long> MELT_START_MS = new HashMap<>();
     private static final Map<Integer, Deque<LiquidTrailDrop>> LIQUID_TRAILS = new HashMap<>();
     private static Level cachedLevel;
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    public static void onRenderLivingPre(RenderLivingEvent.Pre event) {
-        if (IS_CLIP_PASS.get()) {
-            return;
-        }
-        LivingEntity entity = event.getEntity();
-        ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
-        if (cap == null) {
-            return;
-        }
+    private record ResolvedRenderState(
+            String disguiseId,
+            net.minecraft.nbt.CompoundTag disguiseNbt,
+            String explicitCacheKey,
+            String failureKey,
+            boolean hasDisguise,
+            boolean splitHalf,
+            boolean severedTexture,
+            int liquidForm,
+            boolean activelyLiquid,
+            boolean obsidianCrust,
+            float customScale,
+            boolean hasCustomScale,
+            float mineProg
+    ) {
+    }
 
+    private static void resetLevelCacheIfNeeded(Entity entity) {
         if (entity.level() != cachedLevel) {
             DISGUISE_PROXIES.clear();
+            FAILED_DISGUISE_KEYS.clear();
             LAST_MINE_PROGRESS.clear();
             MINE_HIT_MS.clear();
             MELT_START_MS.clear();
             LIQUID_TRAILS.clear();
             cachedLevel = entity.level();
         }
+    }
 
+    private static boolean isInternalWitherStormNonBody(Entity entity) {
+        ResourceLocation selfRl = ForgeRegistries.ENTITY_TYPES.getKey(entity.getType());
+        if (selfRl == null || !"witherstormmod".equals(selfRl.getNamespace())) {
+            return false;
+        }
+        String p = selfRl.getPath();
+        return "block_cluster".equals(p) || p.startsWith("wither_storm_");
+    }
+
+    private static ResolvedRenderState resolveRenderState(LivingEntity entity, ISeveredCapability cap, boolean trackMineProgress) {
         float mineProg = cap.getEntityMineProgress();
-        if (mineProg > 0.01f) {
-            if (LAST_MINE_PROGRESS.size() >= 256 && !LAST_MINE_PROGRESS.containsKey(entity.getId())) {
-                LAST_MINE_PROGRESS.clear();
-                MINE_HIT_MS.clear();
+        if (trackMineProgress) {
+            if (mineProg > 0.01f) {
+                if (LAST_MINE_PROGRESS.size() >= 256 && !LAST_MINE_PROGRESS.containsKey(entity.getId())) {
+                    LAST_MINE_PROGRESS.clear();
+                    MINE_HIT_MS.clear();
+                }
+                float prevProg = LAST_MINE_PROGRESS.getOrDefault(entity.getId(), 0.0f);
+                if (mineProg > prevProg + 0.005f) {
+                    MINE_HIT_MS.put(entity.getId(), System.currentTimeMillis());
+                }
+                LAST_MINE_PROGRESS.put(entity.getId(), mineProg);
+            } else {
+                LAST_MINE_PROGRESS.remove(entity.getId());
+                MINE_HIT_MS.remove(entity.getId());
             }
-            float prevProg = LAST_MINE_PROGRESS.getOrDefault(entity.getId(), 0.0f);
-            if (mineProg > prevProg + 0.005f) {
-                MINE_HIT_MS.put(entity.getId(), System.currentTimeMillis());
-            }
-            LAST_MINE_PROGRESS.put(entity.getId(), mineProg);
-        } else {
-            LAST_MINE_PROGRESS.remove(entity.getId());
-            MINE_HIT_MS.remove(entity.getId());
         }
 
         String disguiseId = cap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)
                 ? cap.getBorrowedDisguiseEntityId() : "";
         net.minecraft.nbt.CompoundTag disguiseNbt = cap.getBorrowedDisguiseNbt();
+        if (disguiseId.isEmpty()) {
+            net.minecraft.nbt.CompoundTag itemDisguise = com.abovethememe.core.conceptknife.ConceptItemGrafting.getGraftedDisguiseInfo(entity);
+            if (itemDisguise != null) {
+                disguiseId = itemDisguise.getString(com.abovethememe.item.JsonTraitPaperItem.TAG_ENTITY_TYPE);
+                disguiseNbt = itemDisguise.getCompound(com.abovethememe.item.JsonTraitPaperItem.TAG_APPEARANCE_NBT);
+            }
+        }
         String explicitCacheKey = null;
         if (disguiseId.isEmpty()) {
             IMadubiaoCapability mCap = MadubiaoCapabilityProvider.get(entity).orElse(null);
             if (mCap != null && mCap.isFullyTransformed()) {
                 disguiseId = "minecraft:horse";
                 explicitCacheKey = "minecraft:horse#v" + mCap.getHorseVariant() + "#s" + (mCap.isSaddled() ? 1 : 0);
-                if (!DISGUISE_PROXIES.containsKey(explicitCacheKey)) {
+                if (!DISGUISE_PROXIES.containsKey(entity.getId() + "|" + explicitCacheKey)) {
                     net.minecraft.nbt.CompoundTag horseTag = new net.minecraft.nbt.CompoundTag();
                     horseTag.putInt("Variant", mCap.getHorseVariant());
                     horseTag.putBoolean("Tame", true);
@@ -142,10 +194,15 @@ public class EntitySliceRenderHandler {
                 }
             }
         }
-        boolean hasDisguise = !disguiseId.isEmpty();
+        String failureKey = disguiseId.isEmpty() ? ""
+                : entity.getId() + "|" + (explicitCacheKey != null ? explicitCacheKey
+                : (disguiseId + "#" + java.util.Objects.hashCode(disguiseNbt)));
+        Long retryAfter = failureKey.isEmpty() ? null : FAILED_DISGUISE_KEYS.get(failureKey);
+        boolean disguiseBackedOff = retryAfter != null && System.currentTimeMillis() < retryAfter;
+        boolean hasDisguise = !disguiseId.isEmpty() && !disguiseBackedOff;
         boolean splitHalf = cap.getSliceHalfSign() != 0;
         boolean severedTexture = cap.hasSeveredTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE);
-        boolean suppressLiquidVisual = entity.isPassenger() || entity.isSleeping()
+        boolean suppressLiquidVisual = entity.isPassenger() || LivingLiquefactionHandler.isEntitySleepingSafe(entity)
                 || entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon;
         int liquidForm = suppressLiquidVisual ? LivingLiquefactionHandler.LIQUID_NONE : LivingLiquefactionHandler.getLiquidForm(cap);
         boolean activelyLiquid = liquidForm != LivingLiquefactionHandler.LIQUID_NONE && cap.getLiquidSolidifyTicks() <= 0;
@@ -154,153 +211,333 @@ public class EntitySliceRenderHandler {
             MELT_START_MS.remove(entity.getId());
             LIQUID_TRAILS.remove(entity.getId());
         }
+        float rawScale = cap.getCustomScaleFactor();
+        float customScale = Float.isFinite(rawScale) && rawScale > 0.0f ? Mth.clamp(rawScale, 0.20f, 5.0f) : 1.0f;
+        boolean hasCustomScale = !activelyLiquid && Math.abs(customScale - 1.0f) > 0.01f;
+        return new ResolvedRenderState(disguiseId, disguiseNbt, explicitCacheKey, failureKey, hasDisguise,
+                splitHalf, severedTexture, liquidForm, activelyLiquid, obsidianCrust, customScale, hasCustomScale, mineProg);
+    }
 
-        if (!hasDisguise && !splitHalf && !severedTexture && !activelyLiquid) {
-            if (mineProg > 0.01f) {
-                event.getPoseStack().pushPose();
-                applyMineShakeTransform(entity, mineProg, event.getPoseStack());
-                PUSHED_PRE_TRANSFORM.get().push(new PushedPose(event.getPoseStack(), entity.getId()));
+    /**
+     * Universal dispatcher hook for GeckoLib (GeoEntityRenderer), WitherStormRenderer, Citadel,
+     * and any modded EntityRenderer that does not extend vanilla LivingEntityRenderer.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static boolean tryInterceptNonLivingRenderer(EntityRenderer<?> rawBaseRenderer, Entity rawEntity,
+                                                        float yaw, float partialTicks,
+                                                        PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        if (IS_CLIP_PASS.get() || !(rawEntity instanceof LivingEntity entity) || isInternalWitherStormNonBody(entity)) {
+            return false;
+        }
+        if (rawBaseRenderer instanceof LivingEntityRenderer<?, ?>) {
+            return false;
+        }
+        EntityRenderer<? super LivingEntity> baseRenderer = (EntityRenderer<? super LivingEntity>) rawBaseRenderer;
+        ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
+        if (cap == null) {
+            return false;
+        }
+        resetLevelCacheIfNeeded(entity);
+        ResolvedRenderState st = resolveRenderState(entity, cap, true);
+        boolean hasGlass = BlockPhysicsTraitHandler.isEntityBodyInvisible(entity);
+        boolean hasBeacon = cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL) && cap.hasBorrowedBlockSpecial("beacon");
+        if (!st.hasDisguise() && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()
+                && !st.hasCustomScale() && !st.obsidianCrust() && st.mineProg() <= 0.01f && !hasGlass && !hasBeacon) {
+            return false;
+        }
+        LivingEntity disguiseProxy = st.hasDisguise()
+                ? getOrCreateDisguiseProxy(entity, st.disguiseId(), st.disguiseNbt(), st.explicitCacheKey()) : null;
+        if (disguiseProxy == null && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()
+                && !st.hasCustomScale() && !st.obsidianCrust() && st.mineProg() <= 0.01f && !hasGlass && !hasBeacon) {
+            return false;
+        }
+
+        poseStack.pushPose();
+        try {
+            float meltProgress = st.activelyLiquid() ? getMeltProgress(entity) : 0.0f;
+            boolean disguiseIsLivingRenderer = disguiseProxy != null
+                    && Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(disguiseProxy) instanceof LivingEntityRenderer<?, ?>;
+            boolean applyBodyLiquidSquash = st.activelyLiquid() && !st.hasCustomScale() && !disguiseIsLivingRenderer;
+            poseStack.pushPose();
+            try {
+                if (st.hasCustomScale()) {
+                    poseStack.scale(st.customScale(), st.customScale(), st.customScale());
+                } else if (applyBodyLiquidSquash) {
+                    applyLiquidSquashTransform(entity, st.liquidForm(), partialTicks, poseStack);
+                }
+                if (st.mineProg() > 0.01f) {
+                    applyMineShakeTransform(entity, st.mineProg(), poseStack);
+                }
+                executeCustomEntityRenderPass(entity, cap, st, disguiseProxy, baseRenderer, yaw, partialTicks,
+                        poseStack, bufferSource, packedLight, meltProgress, st.hasCustomScale());
+            } finally {
+                poseStack.popPose();
+            }
+            renderPostBodyOverlays(entity, cap, st.liquidForm(), st.activelyLiquid(), st.obsidianCrust(),
+                    st.mineProg(), meltProgress, partialTicks, poseStack, bufferSource, packedLight);
+        } finally {
+            poseStack.popPose();
+        }
+        return true;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = false)
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void onRenderLivingPre(RenderLivingEvent.Pre event) {
+        if (IS_CLIP_PASS.get() || event.isCanceled()) {
+            return;
+        }
+        LivingEntity entity = event.getEntity();
+        ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
+        if (cap == null) {
+            return;
+        }
+        resetLevelCacheIfNeeded(entity);
+        if (isInternalWitherStormNonBody(entity)) {
+            return;
+        }
+        ResolvedRenderState st = resolveRenderState(entity, cap, true);
+
+        if (!st.hasDisguise() && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()) {
+            if (st.mineProg() > 0.01f) {
+                pushPreMineShake(entity, st.mineProg(), event.getPoseStack());
             }
             return;
         }
 
-        LivingEntity disguiseProxy = hasDisguise
-                ? getOrCreateDisguiseProxy(entity, disguiseId, disguiseNbt, explicitCacheKey) : null;
-        if (disguiseProxy == null && !splitHalf && !severedTexture && !activelyLiquid) {
-            if (mineProg > 0.01f) {
-                event.getPoseStack().pushPose();
-                applyMineShakeTransform(entity, mineProg, event.getPoseStack());
-                PUSHED_PRE_TRANSFORM.get().push(new PushedPose(event.getPoseStack(), entity.getId()));
+        LivingEntity disguiseProxy = st.hasDisguise()
+                ? getOrCreateDisguiseProxy(entity, st.disguiseId(), st.disguiseNbt(), st.explicitCacheKey()) : null;
+        if (disguiseProxy == null && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()) {
+            if (st.mineProg() > 0.01f) {
+                pushPreMineShake(entity, st.mineProg(), event.getPoseStack());
             }
             return;
         }
 
         event.setCanceled(true);
         boolean pushedLocalTransform = false;
-        if (mineProg > 0.01f) {
+        if (st.mineProg() > 0.01f || (disguiseProxy != null && st.hasCustomScale())) {
             event.getPoseStack().pushPose();
-            applyMineShakeTransform(entity, mineProg, event.getPoseStack());
             pushedLocalTransform = true;
+            if (disguiseProxy != null && st.hasCustomScale()) {
+                event.getPoseStack().scale(st.customScale(), st.customScale(), st.customScale());
+            }
+            if (st.mineProg() > 0.01f) {
+                applyMineShakeTransform(entity, st.mineProg(), event.getPoseStack());
+            }
         }
-        float meltProgress = activelyLiquid ? getMeltProgress(entity) : 0.0f;
+        float meltProgress = st.activelyLiquid() ? getMeltProgress(entity) : 0.0f;
         try {
             float pt = event.getPartialTick();
-            boolean renderMobMesh = !activelyLiquid || meltProgress < 0.98f;
-            if (renderMobMesh) {
-                MultiBufferSource targetSource = event.getMultiBufferSource();
-                if (activelyLiquid) {
-                    targetSource = new LiquidBodyMultiBufferSource(
-                            targetSource, liquidForm, entity.tickCount + pt, entity.getId(), 1.0f - meltProgress);
-                } else if (severedTexture && disguiseProxy == null) {
-                    final RenderType missingRt = RenderType.entityTranslucent(MissingTextureAtlasSprite.getLocation());
-                    targetSource = rt -> rt.format() == DefaultVertexFormat.NEW_ENTITY
-                            ? event.getMultiBufferSource().getBuffer(missingRt)
-                            : event.getMultiBufferSource().getBuffer(rt);
-                }
-
-                LivingEntity renderEntity = disguiseProxy != null ? disguiseProxy : entity;
-                if (disguiseProxy != null) {
-                    syncDisguiseState(entity, disguiseProxy);
-                }
-
-                if (!splitHalf) {
-                    IS_CLIP_PASS.set(true);
-                    DISGUISE_LIQUID_FORM.set(activelyLiquid ? liquidForm : LivingLiquefactionHandler.LIQUID_NONE);
-                    try {
-                        float yaw = Mth.lerp(pt, renderEntity.yRotO, renderEntity.getYRot());
-                        EntityRenderer renderer = disguiseProxy != null
-                                ? Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(renderEntity)
-                                : event.getRenderer();
-                        renderer.render(renderEntity, yaw, pt, copyPoseStack(event.getPoseStack()), targetSource, event.getPackedLight());
-                    } catch (Throwable ignored) {
-                        // Guard against exotic modded boss renderers outside normal world context
-                    } finally {
-                        DISGUISE_LIQUID_FORM.set(LivingLiquefactionHandler.LIQUID_NONE);
-                        IS_CLIP_PASS.set(false);
-                    }
-                } else {
-                    // Transform the entity center & cut normal into exact PoseStack space used by ModelPart vertices
-                    Matrix4f basePose = event.getPoseStack().last().pose();
-                    Matrix3f baseNorm = event.getPoseStack().last().normal();
-
-                    float centerY = activelyLiquid
-                            ? renderEntity.getType().getHeight() * Mth.lerp(meltProgress, 0.5f, 0.02f)
-                            : renderEntity.getBbHeight() * 0.5f;
-                    Vector4f viewCenter = basePose.transform(new Vector4f(0.0f, centerY, 0.0f, 1.0f));
-                    Vector3f viewNormal = baseNorm.transform(new Vector3f(
-                            cap.getSliceNormalX(), cap.getSliceNormalY(), cap.getSliceNormalZ()
-                    ));
-                    if (viewNormal.lengthSquared() < 1e-6f) {
-                        viewNormal.set(1.0f, 0.0f, 0.0f);
-                    } else {
-                        viewNormal.normalize();
-                    }
-                    float d = -(viewNormal.x * viewCenter.x + viewNormal.y * viewCenter.y + viewNormal.z * viewCenter.z);
-
-                    ClippingMultiBufferSource clippedBuffer = new ClippingMultiBufferSource(
-                            targetSource, viewNormal.x, viewNormal.y, viewNormal.z, d, cap.getSliceHalfSign());
-
-                    IS_CLIP_PASS.set(true);
-                    DISGUISE_LIQUID_FORM.set(activelyLiquid ? liquidForm : LivingLiquefactionHandler.LIQUID_NONE);
-                    try {
-                        float yaw = Mth.lerp(pt, renderEntity.yRotO, renderEntity.getYRot());
-                        EntityRenderer renderer = disguiseProxy != null
-                                ? Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(renderEntity)
-                                : event.getRenderer();
-                        renderer.render(renderEntity, yaw, pt, copyPoseStack(event.getPoseStack()), clippedBuffer, event.getPackedLight());
-                    } catch (Throwable ignored) {
-                    } finally {
-                        DISGUISE_LIQUID_FORM.set(LivingLiquefactionHandler.LIQUID_NONE);
-                        IS_CLIP_PASS.set(false);
-                    }
-
-                    List<float[]> segments = clippedBuffer.getCutSegments();
-                    if (!segments.isEmpty()) {
-                        renderCutCapAndSear(event.getMultiBufferSource(), segments, viewNormal, cap.getSliceHalfSign());
-                    }
-                }
-            }
+            float yaw = disguiseProxy != null
+                    ? Mth.lerp(pt, disguiseProxy.yRotO, disguiseProxy.getYRot())
+                    : Mth.lerp(pt, entity.yRotO, entity.getYRot());
+            executeCustomEntityRenderPass(entity, cap, st, disguiseProxy, event.getRenderer(), yaw, pt,
+                    event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight(), meltProgress,
+                    disguiseProxy != null && st.hasCustomScale());
         } finally {
             if (pushedLocalTransform) {
                 event.getPoseStack().popPose();
             }
         }
+        renderPostBodyOverlays(entity, cap, st.liquidForm(), st.activelyLiquid(), st.obsidianCrust(),
+                st.mineProg(), meltProgress, event.getPartialTick(), event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+    }
 
-        if (activelyLiquid) {
-            renderLiquidPuddleSurface(entity, cap, liquidForm, meltProgress, event.getPartialTick(),
-                    event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
-        } else if (BlockPhysicsTraitHandler.isEntityBodyInvisible(entity)) {
-            renderGlassBodyShell(entity, event.getPartialTick(),
-                    event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void executeCustomEntityRenderPass(LivingEntity entity, ISeveredCapability cap, ResolvedRenderState st,
+                                                      LivingEntity disguiseProxy, EntityRenderer originalRenderer,
+                                                      float passedYaw, float pt, PoseStack poseStack,
+                                                      MultiBufferSource origSource, int packedLight, float meltProgress,
+                                                      boolean poseAlreadyScaled) {
+        boolean renderMobMesh = !st.activelyLiquid() || meltProgress < 0.98f;
+        if (!renderMobMesh) {
+            return;
         }
-        if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL) && cap.hasBorrowedBlockSpecial("beacon")) {
-            renderBeaconBeam(entity, event.getPartialTick(), event.getPoseStack(), event.getMultiBufferSource());
+        MultiBufferSource targetSource = origSource;
+        if (st.activelyLiquid()) {
+            targetSource = new LiquidBodyMultiBufferSource(
+                    targetSource, st.liquidForm(), entity.tickCount + pt, entity.getId(), 1.0f - meltProgress);
+        } else if (st.severedTexture() && disguiseProxy == null) {
+            final RenderType missingRt = RenderType.entityTranslucent(MissingTextureAtlasSprite.getLocation());
+            targetSource = rt -> rt.format() == DefaultVertexFormat.NEW_ENTITY
+                    ? origSource.getBuffer(missingRt)
+                    : origSource.getBuffer(rt);
         }
-        if (obsidianCrust) {
-            renderObsidianCrustShell(entity, event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+
+        LivingEntity renderEntity = disguiseProxy != null ? disguiseProxy : entity;
+        if (disguiseProxy != null) {
+            syncDisguiseState(entity, disguiseProxy);
         }
-        if (mineProg > 0.01f) {
-            renderCrackShell(entity, mineProg, event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+        EntityRenderer renderer = disguiseProxy != null
+                ? Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(renderEntity)
+                : originalRenderer;
+        float renderYaw = disguiseProxy != null
+                ? Mth.lerp(pt, renderEntity.yRotO, renderEntity.getYRot())
+                : passedYaw;
+
+        if (!st.splitHalf()) {
+            IS_CLIP_PASS.set(true);
+            DISGUISE_LIQUID_FORM.set(st.activelyLiquid() ? st.liquidForm() : LivingLiquefactionHandler.LIQUID_NONE);
+            try {
+                renderer.render(renderEntity, renderYaw, pt, copyPoseStack(poseStack), targetSource, packedLight);
+            } catch (Throwable err) {
+                if (disguiseProxy != null) {
+                    handleDisguiseRenderFailure(st.failureKey(), st.disguiseId(), err);
+                    try {
+                        MultiBufferSource fbSource = st.activelyLiquid()
+                                ? new LiquidBodyMultiBufferSource(origSource, st.liquidForm(), entity.tickCount + pt, entity.getId(), 1.0f - meltProgress)
+                                : origSource;
+                        PoseStack fbPose = copyPoseStack(poseStack);
+                        if (poseAlreadyScaled && st.hasCustomScale()) {
+                            float inv = 1.0f / Math.max(0.05f, st.customScale());
+                            fbPose.scale(inv, inv, inv);
+                        }
+                        originalRenderer.render(entity, Mth.lerp(pt, entity.yRotO, entity.getYRot()), pt,
+                                fbPose, fbSource, packedLight);
+                    } catch (Throwable ignoredFallback) {
+                    }
+                }
+            } finally {
+                DISGUISE_LIQUID_FORM.set(LivingLiquefactionHandler.LIQUID_NONE);
+                IS_CLIP_PASS.set(false);
+            }
+            return;
+        }
+
+        Matrix4f basePose = poseStack.last().pose();
+        Matrix3f baseNorm = poseStack.last().normal();
+        float centerY;
+        if (st.activelyLiquid()) {
+            float unscaledH = EntityConceptRulesHandler.getUnscaledHeight(renderEntity);
+            centerY = (poseAlreadyScaled ? unscaledH : Math.max(0.25f, unscaledH * st.customScale()))
+                    * Mth.lerp(meltProgress, 0.5f, 0.02f);
+        } else if (poseAlreadyScaled) {
+            centerY = (disguiseProxy != null
+                    ? renderEntity.getBbHeight()
+                    : EntityConceptRulesHandler.getUnscaledHeight(renderEntity)) * 0.5f;
+        } else {
+            centerY = renderEntity.getBbHeight() * 0.5f;
+        }
+        Vector4f viewCenter = basePose.transform(new Vector4f(0.0f, centerY, 0.0f, 1.0f));
+        Vector3f viewNormal = baseNorm.transform(new Vector3f(
+                cap.getSliceNormalX(), cap.getSliceNormalY(), cap.getSliceNormalZ()
+        ));
+        if (viewNormal.lengthSquared() < 1e-6f) {
+            viewNormal.set(1.0f, 0.0f, 0.0f);
+        } else {
+            viewNormal.normalize();
+        }
+        float d = -(viewNormal.x * viewCenter.x + viewNormal.y * viewCenter.y + viewNormal.z * viewCenter.z);
+
+        ClippingMultiBufferSource clippedBuffer = new ClippingMultiBufferSource(
+                targetSource, viewNormal.x, viewNormal.y, viewNormal.z, d, cap.getSliceHalfSign());
+
+        IS_CLIP_PASS.set(true);
+        DISGUISE_LIQUID_FORM.set(st.activelyLiquid() ? st.liquidForm() : LivingLiquefactionHandler.LIQUID_NONE);
+        try {
+            renderer.render(renderEntity, renderYaw, pt, copyPoseStack(poseStack), clippedBuffer, packedLight);
+        } catch (Throwable err) {
+            if (disguiseProxy != null) {
+                handleDisguiseRenderFailure(st.failureKey(), st.disguiseId(), err);
+                try {
+                    PoseStack fbPose = copyPoseStack(poseStack);
+                    if (poseAlreadyScaled && st.hasCustomScale()) {
+                        float inv = 1.0f / Math.max(0.05f, st.customScale());
+                        fbPose.scale(inv, inv, inv);
+                    }
+                    originalRenderer.render(entity, Mth.lerp(pt, entity.yRotO, entity.getYRot()), pt,
+                            fbPose, origSource, packedLight);
+                } catch (Throwable ignoredFallback) {
+                }
+            }
+        } finally {
+            DISGUISE_LIQUID_FORM.set(LivingLiquefactionHandler.LIQUID_NONE);
+            IS_CLIP_PASS.set(false);
+        }
+
+        List<float[]> segments = clippedBuffer.getCutSegments();
+        if (!segments.isEmpty()) {
+            renderCutCapAndSear(origSource, segments, viewNormal, cap.getSliceHalfSign());
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    private static void handleDisguiseRenderFailure(String failureKey, String disguiseId, Throwable err) {
+        if (!failureKey.isEmpty()) {
+            FAILED_DISGUISE_KEYS.put(failureKey, System.currentTimeMillis() + 10_000L);
+            DISGUISE_PROXIES.remove(failureKey);
+        }
+        if (LOGGED_DISGUISE_ERRORS.add(disguiseId)) {
+            AboveTheMemeMod.LOGGER.warn("Disguise proxy renderer failed for {} (falling back safely): {}",
+                    disguiseId, err.toString());
+        }
+    }
+
+    private static void renderPostBodyOverlays(LivingEntity entity, ISeveredCapability cap,
+                                               int liquidForm, boolean activelyLiquid, boolean obsidianCrust,
+                                               float mineProg, float meltProgress, float partialTick,
+                                               PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        if (activelyLiquid) {
+            renderLiquidPuddleSurface(entity, cap, liquidForm, meltProgress, partialTick,
+                    poseStack, bufferSource, packedLight);
+        } else if (BlockPhysicsTraitHandler.isEntityBodyInvisible(entity)) {
+            renderGlassBodyShell(entity, partialTick, poseStack, bufferSource, packedLight);
+        }
+        if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL) && cap.hasBorrowedBlockSpecial("beacon")) {
+            renderBeaconBeam(entity, partialTick, poseStack, bufferSource);
+        }
+        if (obsidianCrust) {
+            renderObsidianCrustShell(entity, poseStack, bufferSource, packedLight);
+        }
+        if (mineProg > 0.01f) {
+            renderCrackShell(entity, mineProg, poseStack, bufferSource, packedLight);
+        }
+    }
+
+    private static void pushPreMineShake(LivingEntity entity, float mineProg, PoseStack poseStack) {
+        poseStack.pushPose();
+        try {
+            applyMineShakeTransform(entity, mineProg, poseStack);
+            PUSHED_PRE_TRANSFORM.get().push(new PushedPose(poseStack, entity.getId()));
+        } catch (Throwable t) {
+            try {
+                poseStack.popPose();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
     public static void onRenderLivingPost(RenderLivingEvent.Post event) {
         if (IS_CLIP_PASS.get()) {
             return;
         }
         LivingEntity entity = event.getEntity();
         Deque<PushedPose> preStack = PUSHED_PRE_TRANSFORM.get();
-        if (!preStack.isEmpty() && preStack.peek().stack() == event.getPoseStack()
-                && preStack.peek().entityId() == entity.getId()) {
-            preStack.pop();
-            event.getPoseStack().popPose();
+        boolean hasMatch = false;
+        for (PushedPose candidate : preStack) {
+            if (candidate.stack() == event.getPoseStack() && candidate.entityId() == entity.getId()) {
+                hasMatch = true;
+                break;
+            }
+        }
+        if (hasMatch) {
+            while (!preStack.isEmpty()) {
+                PushedPose popped = preStack.pop();
+                try {
+                    popped.stack().popPose();
+                } catch (Throwable ignored) {
+                }
+                if (popped.stack() == event.getPoseStack() && popped.entityId() == entity.getId()) {
+                    break;
+                }
+            }
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
         if (cap == null) {
             return;
         }
-        boolean suppressLiquidVisual = entity.isPassenger() || entity.isSleeping()
+        boolean suppressLiquidVisual = entity.isPassenger() || LivingLiquefactionHandler.isEntitySleepingSafe(entity)
                 || entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon;
         int liquidForm = suppressLiquidVisual ? LivingLiquefactionHandler.LIQUID_NONE : LivingLiquefactionHandler.getLiquidForm(cap);
         if (liquidForm != LivingLiquefactionHandler.LIQUID_NONE && cap.getLiquidSolidifyTicks() <= 0) {
@@ -349,6 +586,7 @@ public class EntitySliceRenderHandler {
 
     private static void clearClientCaches() {
         DISGUISE_PROXIES.clear();
+        FAILED_DISGUISE_KEYS.clear();
         LAST_MINE_PROGRESS.clear();
         MINE_HIT_MS.clear();
         MELT_START_MS.clear();
@@ -361,7 +599,14 @@ public class EntitySliceRenderHandler {
     @SubscribeEvent
     public static void onLiquidBucketTooltip(ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
-        if (LivingLiquefactionHandler.isLiquidMobBucket(stack)) {
+        if (LivingLiquefactionHandler.isLiquidPlayerBucket(stack)) {
+            String pName = stack.getTag().getString(LivingLiquefactionHandler.TAG_LIQUID_PLAYER_NAME);
+            boolean lava = stack.is(Items.LAVA_BUCKET);
+            String typeLabel = lava ? "熔岩态" : "水态";
+            event.getToolTip().add(Component.literal("内含" + typeLabel + "液化玩家 ["
+                            + (pName.isEmpty() ? "未知玩家" : pName) + "] · 无法挣脱 · 右键方块倒出")
+                    .withStyle(lava ? ChatFormatting.GOLD : ChatFormatting.AQUA));
+        } else if (LivingLiquefactionHandler.isLiquidMobBucket(stack)) {
             String mobName = stack.getTag().getString(LivingLiquefactionHandler.TAG_LIQUID_MOB_NAME);
             boolean lava = stack.is(Items.LAVA_BUCKET);
             String typeLabel = lava ? "熔岩态" : "水态";
@@ -389,7 +634,7 @@ public class EntitySliceRenderHandler {
         if (overrideForm != LivingLiquefactionHandler.LIQUID_NONE) {
             return overrideForm;
         }
-        if (entity.isPassenger() || entity.isSleeping()
+        if (entity.isPassenger() || LivingLiquefactionHandler.isEntitySleepingSafe(entity)
                 || entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon) {
             return LivingLiquefactionHandler.LIQUID_NONE;
         }
@@ -457,8 +702,9 @@ public class EntitySliceRenderHandler {
         float t = entity.tickCount + partialTick;
         float idPhase = (entity.getId() & 63) * 0.63f;
         float e = meltProgress * meltProgress * (3.0f - 2.0f * meltProgress);
-        float origW = Math.max(0.45f, entity.getType().getWidth());
-        float fullR = Mth.clamp(origW * 1.48f, 0.98f, 2.20f);
+        float scale = Mth.clamp(cap.getCustomScaleFactor(), EntityConceptRulesHandler.MIN_SCALE, EntityConceptRulesHandler.MAX_SCALE);
+        float origW = Math.max(0.45f, Math.max(entity.getType().getWidth() * scale, entity.getBbWidth() * 0.65f));
+        float fullR = Mth.clamp(origW * 1.48f, 0.55f, 3.60f);
         float spread = Mth.lerp(e, 0.28f, 1.0f);
         float splash = t < 10.0f
                 ? 1.0f + 0.14f * Mth.sin(t * 0.65f) * (1.0f - t / 10.0f)
@@ -1219,6 +1465,9 @@ public class EntitySliceRenderHandler {
         TextureAtlasSprite sprite = Minecraft.getInstance()
                 .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
                 .apply(ResourceLocation.tryBuild("minecraft", "block/obsidian"));
+        if (sprite == null) {
+            return;
+        }
         float hw = Math.max(0.32f, entity.getBbWidth() * 0.5f) + 0.03f;
         float h = Math.max(0.55f, entity.getBbHeight()) + 0.03f;
         float u0 = sprite.getU0();
@@ -1380,15 +1629,91 @@ public class EntitySliceRenderHandler {
     private static LivingEntity getOrCreateDisguiseProxy(LivingEntity holder, String disguiseId,
                                                         net.minecraft.nbt.CompoundTag nbt, String explicitCacheKey) {
         if ("minecraft:player".equals(disguiseId)) {
-            return null;
+            if (!(holder.level() instanceof ClientLevel clientLevel)) {
+                return null;
+            }
+            String uuidStr = nbt != null ? nbt.getString("abovethememe:player_uuid") : "";
+            String playerName = nbt != null ? nbt.getString("abovethememe:player_name") : "";
+            if (holder instanceof Player hp && !uuidStr.isEmpty() && uuidStr.equals(hp.getUUID().toString())) {
+                return null;
+            }
+            UUID profileUuid = null;
+            try {
+                if (!uuidStr.isEmpty()) {
+                    profileUuid = UUID.fromString(uuidStr);
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+            if (profileUuid == null) {
+                profileUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + (playerName.isEmpty() ? "Steve" : playerName))
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            String safeName = playerName.isEmpty() ? "Steve" : playerName;
+            String pKey = holder.getId() + "|player|" + profileUuid + "|" + safeName + "#" + java.util.Objects.hashCode(nbt);
+            LivingEntity cached = DISGUISE_PROXIES.get(pKey);
+            if (cached != null && cached.level() == holder.level()) {
+                return cached;
+            }
+            try {
+                ClientPacketListener conn = Minecraft.getInstance().getConnection();
+                PlayerInfo online = conn != null ? conn.getPlayerInfo(profileUuid) : null;
+                if (online == null && conn != null && !playerName.isEmpty()) {
+                    online = conn.getPlayerInfo(playerName);
+                }
+                GameProfile profile = online != null ? online.getProfile() : new GameProfile(profileUuid, safeName);
+                RemotePlayer remote = new RemotePlayer(clientLevel, profile);
+                remote.setId(-(Math.abs(pKey.hashCode()) % 1_000_000 + 1000));
+                if (nbt != null && !nbt.isEmpty()) {
+                    try {
+                        net.minecraft.nbt.CompoundTag copy = new net.minecraft.nbt.CompoundTag();
+                        remote.saveWithoutId(copy);
+                        if (nbt.contains("ArmorItems")) {
+                            copy.put("ArmorItems", nbt.get("ArmorItems").copy());
+                        }
+                        if (nbt.contains("HandItems")) {
+                            copy.put("HandItems", nbt.get("HandItems").copy());
+                        }
+                        remote.load(copy);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (DISGUISE_PROXIES.size() >= 128) {
+                    DISGUISE_PROXIES.clear();
+                }
+                DISGUISE_PROXIES.put(pKey, remote);
+                return remote;
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
         ResourceLocation selfKey = ForgeRegistries.ENTITY_TYPES.getKey(holder.getType());
-        if (selfKey != null && selfKey.toString().equals(disguiseId)) {
+        if (selfKey != null && selfKey.toString().equals(disguiseId) && (nbt == null || nbt.isEmpty())) {
             return null;
         }
-        String cacheKey = explicitCacheKey != null
+        if (disguiseId.startsWith("witherstormmod:") && !"witherstormmod:wither_storm".equals(disguiseId)
+                && !"witherstormmod:withered_symbiont".equals(disguiseId) && !disguiseId.contains("sickened")) {
+            String fallbackKey = holder.getId() + "|safe_proxy:" + disguiseId;
+            LivingEntity cached = DISGUISE_PROXIES.get(fallbackKey);
+            if (cached != null && cached.level() == holder.level()) {
+                return cached;
+            }
+            try {
+                Entity created = EntityType.WITHER.create(holder.level());
+                if (created instanceof LivingEntity living) {
+                    living.setId(-(Math.abs(fallbackKey.hashCode()) % 1_000_000 + 1000));
+                    if (DISGUISE_PROXIES.size() >= 128) {
+                        DISGUISE_PROXIES.clear();
+                    }
+                    DISGUISE_PROXIES.put(fallbackKey, living);
+                    return living;
+                }
+            } catch (Throwable ignored) {
+            }
+            return null;
+        }
+        String cacheKey = holder.getId() + "|" + (explicitCacheKey != null
                 ? explicitCacheKey
-                : (disguiseId + "#" + (nbt == null ? "" : nbt.toString()));
+                : (disguiseId + "#" + java.util.Objects.hashCode(nbt)));
         LivingEntity cached = DISGUISE_PROXIES.get(cacheKey);
         if (cached != null && cached.level() == holder.level()) {
             return cached;
@@ -1401,6 +1726,7 @@ public class EntitySliceRenderHandler {
         try {
             Entity created = type.create(holder.level());
             if (created instanceof LivingEntity living) {
+                living.setId(-(Math.abs(cacheKey.hashCode()) % 1_000_000 + 1000));
                 if (nbt != null && !nbt.isEmpty()) {
                     try {
                         net.minecraft.nbt.CompoundTag base = new net.minecraft.nbt.CompoundTag();
@@ -1434,7 +1760,7 @@ public class EntitySliceRenderHandler {
                     living.refreshDimensions();
                     com.abovethememe.client.render.MinedEntityBlockRenderer.syncPrevProgressFields(living);
                 }
-                if (DISGUISE_PROXIES.size() >= 64) {
+                if (DISGUISE_PROXIES.size() >= 128) {
                     DISGUISE_PROXIES.clear();
                 }
                 DISGUISE_PROXIES.put(cacheKey, living);
@@ -1450,6 +1776,10 @@ public class EntitySliceRenderHandler {
         dst.xo = src.xo;
         dst.yo = src.yo;
         dst.zo = src.zo;
+        dst.xOld = src.xOld;
+        dst.yOld = src.yOld;
+        dst.zOld = src.zOld;
+        dst.setDeltaMovement(src.getDeltaMovement());
         dst.tickCount = src.tickCount;
         dst.setYRot(src.getYRot());
         dst.yRotO = src.yRotO;
@@ -1460,7 +1790,12 @@ public class EntitySliceRenderHandler {
         dst.yHeadRot = src.yHeadRot;
         dst.yHeadRotO = src.yHeadRotO;
         dst.hurtTime = src.hurtTime;
+        dst.hurtDuration = src.hurtDuration;
+        dst.deathTime = src.deathTime;
         dst.setShiftKeyDown(src.isShiftKeyDown());
+        dst.setSprinting(src.isSprinting());
+        dst.setSwimming(src.isSwimming());
+        dst.setPose(src.getPose());
         dst.swinging = src.swinging;
         dst.swingTime = src.swingTime;
         dst.attackAnim = src.attackAnim;
@@ -1473,6 +1808,61 @@ public class EntitySliceRenderHandler {
         if (lastSyncTick != src.tickCount) {
             dst.getPersistentData().putInt("abovethememe:last_walk_sync", src.tickCount);
             dst.walkAnimation.update(walkSpd, 0.4f);
+            tickDisguiseAnimations(src, dst, walkSpd);
+        }
+    }
+
+    private static void tickDisguiseAnimations(LivingEntity src, LivingEntity dst, float walkSpd) {
+        com.abovethememe.client.render.MinedEntityBlockRenderer.syncPrevProgressFields(dst);
+        List<Field> animFields = ANIM_STATE_FIELDS.computeIfAbsent(dst.getClass(), cls -> {
+            List<Field> found = new ArrayList<>();
+            for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (AnimationState.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        found.add(f);
+                    }
+                }
+            }
+            return found;
+        });
+        for (Field f : animFields) {
+            try {
+                if (!(f.get(dst) instanceof AnimationState state)) {
+                    continue;
+                }
+                String fn = f.getName().toLowerCase(java.util.Locale.ROOT);
+                if (fn.contains("walk") || fn.contains("move") || fn.contains("run") || fn.contains("fly")) {
+                    state.animateWhen(walkSpd > 0.04f, dst.tickCount);
+                } else if (fn.contains("attack") || fn.contains("bite") || fn.contains("swing") || fn.contains("roar")) {
+                    state.animateWhen(src.swinging, dst.tickCount);
+                } else if (fn.contains("idle")) {
+                    state.startIfStopped(dst.tickCount);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        List<Field> chainFields = CITADEL_CHAIN_FIELDS.computeIfAbsent(dst.getClass(), cls -> {
+            List<Field> found = new ArrayList<>();
+            for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if ("com.github.alexthe666.citadel.client.model.ChainBuffer".equals(f.getType().getName())) {
+                        f.setAccessible(true);
+                        found.add(f);
+                    }
+                }
+            }
+            return found;
+        });
+        for (Field cf : chainFields) {
+            try {
+                Object cb = cf.get(dst);
+                if (cb != null) {
+                    Method calc = cb.getClass().getMethod("calculateChainSwingBuffer", float.class, int.class, float.class, LivingEntity.class);
+                    calc.invoke(cb, 45.0f, 8, 2.0f, dst);
+                }
+            } catch (Throwable ignored) {
+            }
         }
     }
 

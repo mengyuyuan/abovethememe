@@ -35,6 +35,7 @@ public final class AuthorBrushClientCache {
     private static int cooldownSeconds = 0;
     private static boolean canOpenLocalLog = false;
     private static String realityLogPath = "";
+    private static boolean hasBrushForDeath = false;
 
     private static List<CausalityRule> causalityRules = Collections.emptyList();
     private static List<AuthorFeatureSyncPacket.BookmarkView> bookmarks = Collections.emptyList();
@@ -64,7 +65,26 @@ public final class AuthorBrushClientCache {
     private static long subtitleExpireMs = 0L;
     private static long subtitleStartMs = 0L;
 
+    static {
+        com.abovethememe.core.authorbrush.AuthorBlockAnnotationManager.setClientIndestructiblePredicate(
+                AuthorBrushClientCache::isClientIndestructible);
+    }
+
     private AuthorBrushClientCache() {
+    }
+
+    public static boolean isClientIndestructible(net.minecraft.core.BlockPos pos) {
+        if (pos == null || blockAnnotations.isEmpty()) {
+            return false;
+        }
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        for (var ann : blockAnnotations) {
+            if (ann.x() == x && ann.y() == y && ann.z() == z
+                    && com.abovethememe.core.authorbrush.AuthorBlockAnnotationManager.MODE_INDESTRUCTIBLE.equals(ann.mode())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @SubscribeEvent
@@ -78,6 +98,7 @@ public final class AuthorBrushClientCache {
         cooldownSeconds = 0;
         canOpenLocalLog = false;
         realityLogPath = "";
+        hasBrushForDeath = false;
         causalityRules = Collections.emptyList();
         bookmarks = Collections.emptyList();
         blockAnnotations = Collections.emptyList();
@@ -105,7 +126,16 @@ public final class AuthorBrushClientCache {
         OobArchiveRepository.setDynamicCustomEntries(List.of());
     }
 
+    @SubscribeEvent
+    public static void onClientClone(ClientPlayerNetworkEvent.Clone event) {
+        hasBrushForDeath = false;
+    }
+
     public static void updateFromPacket(AuthorBrushSyncPacket pkt) {
+        hasBrushForDeath = pkt.hasBrushForDeath();
+        if (pkt.openMode() == -2) {
+            return;
+        }
         envLine = pkt.envLine();
         worldLaws = new LinkedHashMap<>(pkt.worldLaws());
         gameRules = List.copyOf(pkt.gameRules());
@@ -118,6 +148,9 @@ public final class AuthorBrushClientCache {
     }
 
     public static void updateFeaturesFromPacket(AuthorFeatureSyncPacket pkt) {
+        if (pkt == null || pkt.isCorruptFallback()) {
+            return;
+        }
         causalityRules = List.copyOf(pkt.causalityRules());
         bookmarks = List.copyOf(pkt.bookmarks());
         blockAnnotations = List.copyOf(pkt.blockAnnotations());
@@ -177,6 +210,7 @@ public final class AuthorBrushClientCache {
     public static int getCooldownSeconds() { return cooldownSeconds; }
     public static boolean canOpenLocalLog() { return canOpenLocalLog; }
     public static String getRealityLogPath() { return realityLogPath; }
+    public static boolean hasBrushForDeath() { return hasBrushForDeath; }
 
     public static List<CausalityRule> getCausalityRules() { return causalityRules; }
     public static List<AuthorFeatureSyncPacket.BookmarkView> getBookmarks() { return bookmarks; }

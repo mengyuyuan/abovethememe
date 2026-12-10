@@ -5,6 +5,8 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import javax.annotation.Nullable;
@@ -95,13 +97,15 @@ public class AuthorRealityWorldData extends SavedData {
         }
 
         public static RealityZoneData fromTag(CompoundTag t) {
+            double x = t.getDouble("x"), y = t.getDouble("y"), z = t.getDouble("z");
+            double r = t.contains("r") ? t.getDouble("r") : 24.0;
             return new RealityZoneData(
                     t.getString("id"),
                     t.getString("dim"),
-                    t.getDouble("x"),
-                    t.getDouble("y"),
-                    t.getDouble("z"),
-                    t.contains("r") ? t.getDouble("r") : 24.0,
+                    Double.isFinite(x) ? x : 0.0,
+                    Double.isFinite(y) ? y : 64.0,
+                    Double.isFinite(z) ? z : 0.0,
+                    Double.isFinite(r) ? Math.max(1.0, Math.min(512.0, r)) : 24.0,
                     t.getString("rule"),
                     t.getString("label"),
                     t.hasUUID("owner") ? t.getUUID("owner") : null
@@ -152,8 +156,18 @@ public class AuthorRealityWorldData extends SavedData {
     private final List<RealityZoneData> zones = new ArrayList<>();
     private final Map<UUID, PlayerNarrativeState> playerStates = new LinkedHashMap<>();
 
-    public static AuthorRealityWorldData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
+    public static AuthorRealityWorldData get(@Nullable MinecraftServer server) {
+        if (server == null) {
+            return new AuthorRealityWorldData();
+        }
+        ServerLevel overworld = server.overworld();
+        if (overworld == null) {
+            overworld = server.getLevel(Level.OVERWORLD);
+        }
+        if (overworld == null) {
+            return new AuthorRealityWorldData();
+        }
+        return overworld.getDataStorage().computeIfAbsent(
                 AuthorRealityWorldData::load,
                 AuthorRealityWorldData::new,
                 DATA_NAME
@@ -201,6 +215,9 @@ public class AuthorRealityWorldData extends SavedData {
     }
 
     public void setInfectionSpreadRate(double infectionSpreadRate) {
+        if (!Double.isFinite(infectionSpreadRate)) {
+            return;
+        }
         this.infectionSpreadRate = Math.max(0.0, Math.min(5.0, infectionSpreadRate));
         setDirty();
     }
@@ -219,6 +236,9 @@ public class AuthorRealityWorldData extends SavedData {
     }
 
     public void setGlobalDamageScale(double globalDamageScale) {
+        if (!Double.isFinite(globalDamageScale)) {
+            return;
+        }
         this.globalDamageScale = Math.max(0.0, Math.min(10.0, globalDamageScale));
         setDirty();
     }
@@ -228,6 +248,9 @@ public class AuthorRealityWorldData extends SavedData {
     }
 
     public void setGlobalGravityScale(double globalGravityScale) {
+        if (!Double.isFinite(globalGravityScale)) {
+            return;
+        }
         this.globalGravityScale = Math.max(0.05, Math.min(4.0, globalGravityScale));
         setDirty();
     }
@@ -249,7 +272,7 @@ public class AuthorRealityWorldData extends SavedData {
         if (ns == null || ns.isEmpty()) {
             return false;
         }
-        return blockedSpawnNamespaces.contains("all_hostile") || blockedSpawnNamespaces.contains(ns.toLowerCase(Locale.ROOT));
+        return blockedSpawnNamespaces.contains(ns.toLowerCase(Locale.ROOT));
     }
 
     public void setSpawnNamespaceBlocked(String ns, boolean blocked) {
@@ -334,10 +357,13 @@ public class AuthorRealityWorldData extends SavedData {
         lockWeather = WeatherLock.parse(tag.getString("lockWeather"));
         modTerrainGriefDisabled = tag.getBoolean("modTerrainGriefDisabled");
         modInfectionSpreadDisabled = tag.getBoolean("modInfectionSpreadDisabled");
-        infectionSpreadRate = tag.contains("infectionSpreadRate") ? tag.getDouble("infectionSpreadRate") : 1.0;
+        double rawSpread = tag.contains("infectionSpreadRate") ? tag.getDouble("infectionSpreadRate") : 1.0;
+        infectionSpreadRate = Double.isFinite(rawSpread) ? Math.max(0.0, Math.min(5.0, rawSpread)) : 1.0;
         modEvolutionLocked = tag.getBoolean("modEvolutionLocked");
-        globalDamageScale = tag.contains("globalDamageScale") ? tag.getDouble("globalDamageScale") : 1.0;
-        globalGravityScale = tag.contains("globalGravityScale") ? tag.getDouble("globalGravityScale") : 1.0;
+        double rawDmg = tag.contains("globalDamageScale") ? tag.getDouble("globalDamageScale") : 1.0;
+        globalDamageScale = Double.isFinite(rawDmg) ? Math.max(0.0, Math.min(10.0, rawDmg)) : 1.0;
+        double rawGrav = tag.contains("globalGravityScale") ? tag.getDouble("globalGravityScale") : 1.0;
+        globalGravityScale = Double.isFinite(rawGrav) ? Math.max(0.05, Math.min(4.0, rawGrav)) : 1.0;
         aiAggressionMode = AiAggressionMode.parse(tag.getString("aiAggressionMode"));
         blockedSpawnNamespaces.clear();
         if (tag.contains("blockedSpawnNamespaces", Tag.TAG_LIST)) {

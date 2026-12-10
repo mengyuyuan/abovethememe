@@ -59,11 +59,23 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
         if (renderType.mode() != VertexFormat.Mode.QUADS
                 || renderType.format() != DefaultVertexFormat.NEW_ENTITY
                 || sprite == null) {
-            return delegate.getBuffer(renderType);
+            return sprite != null ? NO_OP_CONSUMER : delegate.getBuffer(renderType);
         }
         VertexConsumer inner = delegate.getBuffer(RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS));
         return new LiquidVertexConsumer(inner, liquidForm, animTime, entityId, alphaScale, sprite);
     }
+
+    private static final VertexConsumer NO_OP_CONSUMER = new VertexConsumer() {
+        @Override public VertexConsumer vertex(double x, double y, double z) { return this; }
+        @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
+        @Override public VertexConsumer uv(float u, float v) { return this; }
+        @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+        @Override public VertexConsumer uv2(int u, int v) { return this; }
+        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
+        @Override public void endVertex() {}
+        @Override public void defaultColor(int r, int g, int b, int a) {}
+        @Override public void unsetDefaultColor() {}
+    };
 
     private static final class LiquidVertexConsumer implements VertexConsumer {
         private final VertexConsumer delegate;
@@ -224,12 +236,11 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
 
         @Override
         public void defaultColor(int r, int g, int b, int a) {
-            delegate.defaultColor(r, g, b, a);
+            // Do not forward defaultColor onto shared BufferBuilder because emitLiquidQuad emits explicit vertex colors
         }
 
         @Override
         public void unsetDefaultColor() {
-            delegate.unsetDefaultColor();
         }
     }
 }

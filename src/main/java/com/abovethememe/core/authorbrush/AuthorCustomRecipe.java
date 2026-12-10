@@ -97,43 +97,85 @@ public class AuthorCustomRecipe extends CustomRecipe {
             }
             return true;
         } else {
-            // Shaped 3x3 or grid-sized check (supports up to 3x3 padded list)
-            int w = inv.getWidth();
-            int h = inv.getHeight();
-            int nonEmptyNeeded = 0;
-            for (String ing : recipe.ingredients()) {
-                if (ing != null && !ing.isBlank()) {
-                    nonEmptyNeeded++;
-                }
+            if (matchesShapedLayout(inv, recipe.ingredients(), 3)) {
+                return true;
             }
-            if (nonEmptyNeeded == 0) {
-                return false;
+            if (recipe.ingredients().size() == 4 && matchesShapedLayout(inv, recipe.ingredients(), 2)) {
+                return true;
             }
-            int nonEmptyPresent = 0;
-            for (int i = 0; i < inv.getContainerSize(); i++) {
-                if (!inv.getItem(i).isEmpty()) {
-                    nonEmptyPresent++;
-                }
+            return false;
+        }
+    }
+
+    private static boolean matchesShapedLayout(CraftingContainer inv, List<String> ingredients, int patGridW) {
+        int maxCells = patGridW * 3;
+        int minR = Integer.MAX_VALUE, maxR = -1;
+        int minC = Integer.MAX_VALUE, maxC = -1;
+        int nonEmptyNeeded = 0;
+        int limit = Math.min(ingredients.size(), maxCells);
+        for (int idx = 0; idx < limit; idx++) {
+            String raw = ingredients.get(idx);
+            if (raw != null && !raw.isBlank()) {
+                int r = idx / patGridW;
+                int c = idx % patGridW;
+                minR = Math.min(minR, r);
+                maxR = Math.max(maxR, r);
+                minC = Math.min(minC, c);
+                maxC = Math.max(maxC, c);
+                nonEmptyNeeded++;
             }
-            if (nonEmptyPresent != nonEmptyNeeded) {
-                return false;
+        }
+        if (nonEmptyNeeded == 0) {
+            return false;
+        }
+        int nonEmptyPresent = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            if (!inv.getItem(i).isEmpty()) {
+                nonEmptyPresent++;
             }
-            // Match exact 3x3 grid slots when crafting grid is 3x3 (or compact offset inside 2x2/3x3)
-            for (int row = 0; row < h; row++) {
-                for (int col = 0; col < w; col++) {
-                    int invIdx = row * w + col;
-                    int recIdx = row * 3 + col;
-                    String req = recIdx < recipe.ingredients().size() ? recipe.ingredients().get(recIdx).trim() : "";
-                    ItemStack st = inv.getItem(invIdx);
-                    if (req.isEmpty()) {
-                        if (!st.isEmpty()) return false;
-                    } else {
-                        if (st.isEmpty() || !matchesIngredient(st, req)) return false;
+        }
+        if (nonEmptyPresent != nonEmptyNeeded) {
+            return false;
+        }
+        int patH = maxR - minR + 1;
+        int patW = maxC - minC + 1;
+        int w = inv.getWidth();
+        int h = inv.getHeight();
+        if (patW > w || patH > h) {
+            return false;
+        }
+        for (int offY = 0; offY <= h - patH; offY++) {
+            for (int offX = 0; offX <= w - patW; offX++) {
+                boolean allMatch = true;
+                for (int row = 0; row < h && allMatch; row++) {
+                    for (int col = 0; col < w; col++) {
+                        String req = "";
+                        if (row >= offY && row < offY + patH && col >= offX && col < offX + patW) {
+                            int pr = minR + (row - offY);
+                            int pc = minC + (col - offX);
+                            int idx = pr * patGridW + pc;
+                            if (idx < limit && ingredients.get(idx) != null) {
+                                req = ingredients.get(idx).trim();
+                            }
+                        }
+                        ItemStack st = inv.getItem(row * w + col);
+                        if (req.isEmpty()) {
+                            if (!st.isEmpty()) {
+                                allMatch = false;
+                                break;
+                            }
+                        } else if (st.isEmpty() || !matchesIngredient(st, req)) {
+                            allMatch = false;
+                            break;
+                        }
                     }
                 }
+                if (allMatch) {
+                    return true;
+                }
             }
-            return true;
         }
+        return false;
     }
 
     private static boolean matchesIngredient(ItemStack stack, String req) {

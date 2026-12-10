@@ -26,6 +26,7 @@ import com.abovethememe.core.bitter.BitterPotatoManager;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockSliceProcessor;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.DynamicModBehaviorSniffer;
@@ -62,6 +63,7 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -1398,8 +1400,34 @@ public final class ExtremeModCompatGameTest {
                 "Remote-linked Stone failed to proxy original Crafting Table UI!");
         player.closeContainer();
 
+        // 6. Food Trait Grafting onto Block (KIND_ITEM_FOOD & edible_block -> GRAFT_EDIBLE)
+        BlockPos edibleStonePos = chestPos.offset(3, 0, 0);
+        level.setBlock(edibleStonePos, Blocks.STONE.defaultBlockState(), 3);
+        net.minecraft.nbt.ListTag foodEffs = new net.minecraft.nbt.ListTag();
+        foodEffs.add(new MobEffectInstance(MobEffects.REGENERATION, 80, 0).save(new net.minecraft.nbt.CompoundTag()));
+        ItemStack foodPaper = JsonTraitPaperItem.createItemFoodPaper(6, 0.8f, foodEffs, "金苹果");
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, foodPaper);
+        var graftFoodRes = foodPaper.useOn(new net.minecraft.world.item.context.UseOnContext(
+                player, InteractionHand.MAIN_HAND,
+                new net.minecraft.world.phys.BlockHitResult(
+                        net.minecraft.world.phys.Vec3.atCenterOf(edibleStonePos),
+                        net.minecraft.core.Direction.UP, edibleStonePos, false)));
+        player.setShiftKeyDown(false);
+        h.assertTrue(graftFoodRes.consumesAction(), "Food paper must graft onto Stone block");
+        h.assertTrue(BlockMechanicManager.hasGraftFlag(level, edibleStonePos, BlockMechanicManager.GRAFT_EDIBLE),
+                "Stone block must carry GRAFT_EDIBLE flag after food paper graft");
+        for (int i = 0; i < 6; i++) {
+            h.assertTrue(BlockMechanicManager.consumeGraftedEdibleBite(level, player, edibleStonePos),
+                    "Consuming grafted edible block bite " + (i + 1) + " failed");
+        }
+        h.assertTrue(player.hasEffect(MobEffects.REGENERATION), "Eating grafted food block must apply potion effects");
+        h.assertTrue(level.getBlockState(edibleStonePos).isAir()
+                        && !BlockMechanicManager.hasGraftFlag(level, edibleStonePos, BlockMechanicManager.GRAFT_EDIBLE),
+                "Final bite must consume the grafted edible block and clear GRAFT_EDIBLE");
+
         // Cleanup
-        for (BlockPos p : List.of(benchPos, dirtPos, furnacePos, cobblePos, chestPos, planksPos, remoteStonePos)) {
+        for (BlockPos p : List.of(benchPos, dirtPos, furnacePos, cobblePos, chestPos, planksPos, remoteStonePos, edibleStonePos)) {
             BlockMechanicManager.clearBlockMask(level, p);
             com.abovethememe.core.conceptknife.BlockUiGraftManager.clearGraft(level, p);
             level.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
@@ -1530,7 +1558,40 @@ public final class ExtremeModCompatGameTest {
         h.assertTrue("arcanevortex:van_sh".equals(OobFrameConcept.resolveGraftedModFrameSource(legacyWoodSword)),
                 "Backward-compat fallback did not resolve arcanevortex:van_sh from item_power+frame graft");
 
-        AboveTheMemeMod.LOGGER.info("COMPAT_THESEUS_AVARITIA_SEVER_PASS vanShNeutralized=true infinityNeutralized=true graftedStickProxy=true");
+        // 4. Verify Concept / Anomaly damage & kill bypasses full ArcaneVortex Theseus Armor protection
+        var helm = ForgeRegistries.ITEMS.getValue(new ResourceLocation("arcanevortex", "van_sh_helmet"));
+        var chest = ForgeRegistries.ITEMS.getValue(new ResourceLocation("arcanevortex", "van_sh_chestplate"));
+        var legs = ForgeRegistries.ITEMS.getValue(new ResourceLocation("arcanevortex", "van_sh_leggings"));
+        var boots = ForgeRegistries.ITEMS.getValue(new ResourceLocation("arcanevortex", "van_sh_boots"));
+        h.assertTrue(helm != null && chest != null && legs != null && boots != null,
+                "ArcaneVortex Theseus armor items not loaded in compat test");
+        ServerPlayer armoredVictim = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "TheseusVictim"));
+        armoredVictim.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        armoredVictim.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5);
+        armoredVictim.setHealth(armoredVictim.getMaxHealth());
+        armoredVictim.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(helm));
+        armoredVictim.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(chest));
+        armoredVictim.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(legs));
+        armoredVictim.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new ItemStack(boots));
+        armoredVictim.getInventory().armor.forEach(st -> st.inventoryTick(level, armoredVictim, 0, false));
+        armoredVictim.tick();
+
+        float beforeHitHp = armoredVictim.getHealth();
+        ModMechanicSeverHandler.executeConceptBypassHit(
+                armoredVictim, level.damageSources().magic(), 6.0f,
+                () -> armoredVictim.hurt(level.damageSources().magic(), 6.0f), true);
+        h.assertTrue(armoredVictim.getHealth() < beforeHitHp,
+                "executeConceptBypassHit did not damage Theseus-armored player: before=" + beforeHitHp
+                        + " after=" + armoredVictim.getHealth());
+
+        ModMechanicSeverHandler.forceConceptKill(armoredVictim, level.damageSources().magic());
+        h.assertTrue(!armoredVictim.isAlive() || armoredVictim.isDeadOrDying() || armoredVictim.getHealth() <= 0.0f,
+                "forceConceptKill failed to kill Theseus-armored player: hp=" + armoredVictim.getHealth());
+        armoredVictim.tick();
+        h.assertTrue(!armoredVictim.isAlive() || armoredVictim.isDeadOrDying() || armoredVictim.getHealth() <= 0.0f,
+                "Theseus protection resurrected killed player after tick: hp=" + armoredVictim.getHealth());
+
+        AboveTheMemeMod.LOGGER.info("COMPAT_THESEUS_AVARITIA_SEVER_PASS vanShNeutralized=true infinityNeutralized=true graftedStickProxy=true theseusBypassKill=true");
         h.succeed();
     }
 
@@ -2141,6 +2202,36 @@ public final class ExtremeModCompatGameTest {
                 host,
                 new com.abovethememe.network.DesktopSnapshotChunkPacket(1, 0, 99, new byte[10]));
         h.assertTrue(badChunkRejected, "Relay must reject out-of-bounds snapshot totalChunks > MAX_CHUNKS");
+
+        boolean c0 = com.abovethememe.core.conceptknife.SharedDesktopRoomManager.relaySnapshotChunk(
+                host,
+                new com.abovethememe.network.DesktopSnapshotChunkPacket(42, 0, 2, new byte[]{1, 2, 3, 4}));
+        boolean c1 = com.abovethememe.core.conceptknife.SharedDesktopRoomManager.relaySnapshotChunk(
+                host,
+                new com.abovethememe.network.DesktopSnapshotChunkPacket(42, 1, 2, new byte[]{5, 6, 7, 8}));
+        h.assertTrue(c0 && c1
+                        && com.abovethememe.core.conceptknife.SharedDesktopRoomManager.hasCachedSnapshotForHost(host.getUUID()),
+                "Completed multi-chunk snapshot frame must cache latest frame in RAM for instant visitor replay");
+
+        ServerPlayer replayVisitor = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "ReplayVisitor"));
+        replayVisitor.moveTo(visPos.getX() + 0.5, visPos.getY(), visPos.getZ() + 0.5);
+        ConceptKnifeDispatcher.enterDesktopWalkFromPortal(replayVisitor, rift);
+        h.assertTrue(com.abovethememe.core.conceptknife.SharedDesktopRoomManager.getRemoteVisitorCount(host.getUUID()) == 2
+                        && com.abovethememe.core.conceptknife.SharedDesktopRoomManager.hasCachedSnapshotForHost(host.getUUID()),
+                "Joining a 2nd visitor must preserve cached live frame for immediate replay");
+        ConceptKnifeDispatcher.forceExitDesktopWalk(replayVisitor, true);
+        h.assertTrue(com.abovethememe.core.conceptknife.SharedDesktopRoomManager.getRemoteVisitorCount(host.getUUID()) == 1,
+                "Exiting 2nd visitor must leave 1st visitor active");
+
+        try {
+            Thread.sleep(220L);
+        } catch (InterruptedException ignored) {
+        }
+        boolean clearOk = com.abovethememe.core.conceptknife.SharedDesktopRoomManager.relaySnapshotChunk(
+                host,
+                new com.abovethememe.network.DesktopSnapshotChunkPacket(43, 0, 0, new byte[0]));
+        h.assertTrue(clearOk && !com.abovethememe.core.conceptknife.SharedDesktopRoomManager.hasCachedSnapshotForHost(host.getUUID()),
+                "Clear signal (totalChunks=0) must immediately clear cached snapshot frame");
 
         // 4. Host disconnect recalls visitor back cleanly
         com.abovethememe.core.conceptknife.SharedDesktopRoomManager.onHostLoggedOut(host);
@@ -3784,12 +3875,17 @@ public final class ExtremeModCompatGameTest {
                 false, new net.minecraft.nbt.CompoundTag(), level.dimension().location().toString(), base.asLong());
         ItemStack portalPaper = JsonTraitPaperItem.createGenericConceptPaper(ISeveredCapability.TRAIT_BLOCK_SPECIAL, "portal_pair", "任意门", "portal");
         Zombie testMob = new Zombie(EntityType.ZOMBIE, level);
-        h.assertTrue(JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, testMob, uiPaper) == null,
-                "KIND_BLOCK_UI paper must never fall through applyPaperPermanentlyToEntity onto a mob");
-        h.assertTrue(JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, testMob, portalPaper) == null,
-                "portal_pair paper must never fall through applyPaperPermanentlyToEntity onto a mob");
-        h.assertTrue(!ConceptItemGrafting.canGraft(new ItemStack(Items.STICK), portalPaper),
-                "ConceptItemGrafting.canGraft must reject KIND_CONCEPT_RULE papers");
+        h.assertTrue(JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, testMob, uiPaper) != null
+                        && testMob.getPersistentData().contains(
+                        com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI),
+                "KIND_BLOCK_UI paper must graft entity UI via applyPaperPermanentlyToEntity");
+        h.assertTrue(JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, testMob, portalPaper) != null
+                        && SeveredCapabilityProvider.get(testMob)
+                        .map(c -> c.getBorrowedActiveSkills().stream().anyMatch(s -> s.startsWith("portal_pair_player|")))
+                        .orElse(false),
+                "portal_pair paper must graft portal_pair_player via applyPaperPermanentlyToEntity");
+        h.assertTrue(ConceptItemGrafting.canGraft(new ItemStack(Items.STICK), portalPaper),
+                "ConceptItemGrafting.canGraft must now accept concept rule papers like portal_pair on items");
         testMob.discard();
 
         level.setWeatherParameters(6000, 0, true, false);
@@ -3886,11 +3982,13 @@ public final class ExtremeModCompatGameTest {
         player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
         h.assertTrue(ConceptKnifeDispatcher.canConceptKnifeCut(null, player),
                 "Concept Knife cuts through Creative protection (concept > invincibility)");
-        h.assertTrue(!ConceptKnifeDispatcher.canPlayerConceptAttack(null, player),
-                "Passive concept attacks must still respect Creative protection");
+        h.assertTrue(ConceptKnifeDispatcher.canPlayerConceptAttack(null, player),
+                "OOB anomalies and concept effects must also affect Creative players");
         player.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
         h.assertTrue(!ConceptKnifeDispatcher.canConceptKnifeCut(null, player),
                 "Spectator players remain protected from Concept Knife");
+        h.assertTrue(!ConceptKnifeDispatcher.canPlayerConceptAttack(null, player),
+                "Spectator players remain protected from concept effects");
         player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
 
         KindnessManager.bindSwordToEntity(player, null);
@@ -3898,6 +3996,111 @@ public final class ExtremeModCompatGameTest {
         KindnessManager.cureKindness(level, player);
         h.assertTrue(!KindnessManager.hasSwordInInventory(player),
                 "cureKindness must remove KindnessSwordItem from player inventory");
+
+        // Stealth return: backpack/hunger HUD items + cut health bar stitch-back
+        player.getInventory().clearContent();
+        player.getInventory().setItem(12, new ItemStack(Items.APPLE, 4));
+        ISeveredCapability stealthCap = SeveredCapabilityProvider.get(player).orElseThrow();
+        ItemStack stolenBp = com.abovethememe.core.conceptknife.HudConceptHandler.severHudTrait(
+                level, player, stealthCap, com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_BACKPACK);
+        ItemStack stolenHunger = com.abovethememe.core.conceptknife.HudConceptHandler.severHudTrait(
+                level, player, stealthCap, com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_HUNGER);
+        h.assertTrue(!stolenBp.isEmpty() && !stolenHunger.isEmpty()
+                        && stealthCap.hasSeveredKey(com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_BACKPACK)
+                        && stealthCap.hasSeveredKey(com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_HUNGER),
+                "Expected backpack and hunger bar to be severed");
+        player.setShiftKeyDown(true);
+        h.assertTrue(com.abovethememe.core.conceptknife.HudConceptHandler.applyHudItemToTarget(level, player, player, stolenBp),
+                "Stealth return of severed backpack failed");
+        h.assertTrue(com.abovethememe.core.conceptknife.HudConceptHandler.applyHudItemToTarget(level, player, player, stolenHunger),
+                "Stealth return of severed hunger bar failed");
+        player.setShiftKeyDown(false);
+        h.assertTrue(!stealthCap.hasSeveredKey(com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_BACKPACK)
+                        && !stealthCap.hasSeveredKey(com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_HUNGER)
+                        && player.getInventory().getItem(12).is(Items.APPLE)
+                        && player.getInventory().getItem(12).getCount() == 4,
+                "Stealth HUD return must unlock backpack & hunger and restore packed apples");
+        float cutHp = ConceptKnifeDispatcher.cutEntityHealthBar(
+                player, player, ConceptKnifeDispatcher.BorrowedForm.DEFAULT, 0.5f, false, false);
+        h.assertTrue(cutHp > 0.0f && stealthCap.getMaxHealthCutFactor() < 0.99,
+                "cutEntityHealthBar must reduce maxHealthCutFactor");
+        float restoredHp = ConceptKnifeDispatcher.restoreHealthBarCut(player, cutHp);
+        h.assertTrue(restoredHp > 0.0f && stealthCap.getMaxHealthCutFactor() >= 0.995,
+                "restoreHealthBarCut must stitch back severed max health factor");
+
+        // Player-target interaction audit regressions:
+        h.assertTrue(!ServerConfig.RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS.get(),
+                "respectVanillaPvpForConceptEffects must default to false so OOB effects work on players");
+
+        ServerPlayer targetPeer = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "PeerTargetQA"));
+        BlockPos peerPos = h.absolutePos(new BlockPos(5, 2, 5));
+        targetPeer.moveTo(peerPos.getX() + 0.5, peerPos.getY(), peerPos.getZ() + 0.5);
+        targetPeer.setGameMode(GameType.SURVIVAL);
+        targetPeer.setHealth(targetPeer.getMaxHealth());
+        targetPeer.getInventory().clearContent();
+
+        // 1) Universal player targeting: respawn_bind can bind onto another Survival player, and Spectator always rejects with CONSUME
+        ItemStack bindPaper = JsonTraitPaperItem.createGenericConceptPaper(
+                0, "respawn_bind", "灵魂重生锚", "Tester");
+        bindPaper.setCount(2);
+        var bindRes = bindPaper.interactLivingEntity(player, targetPeer, InteractionHand.MAIN_HAND);
+        h.assertTrue(bindRes == net.minecraft.world.InteractionResult.SUCCESS
+                        && targetPeer.getUUID().equals(SeveredCapabilityProvider.get(player).map(ISeveredCapability::getRespawnAnchorEntityUuid).orElse(null)),
+                "respawn_bind on another player must succeed and bind respawn anchor, got=" + bindRes);
+        SeveredCapabilityProvider.get(player).ifPresent(c -> c.setRespawnAnchorEntityUuid(null));
+        targetPeer.setGameMode(GameType.SPECTATOR);
+        var bindSpecRes = bindPaper.interactLivingEntity(player, targetPeer, InteractionHand.MAIN_HAND);
+        h.assertTrue(bindSpecRes == net.minecraft.world.InteractionResult.CONSUME,
+                "respawn_bind on Spectator must return CONSUME (never PASS), got=" + bindSpecRes);
+        targetPeer.setGameMode(GameType.SURVIVAL);
+
+        ItemStack bitterPotato = new ItemStack(ModItems.BITTER_POTATO.get());
+        targetPeer.setGameMode(GameType.SPECTATOR);
+        var bpSpecRes = bitterPotato.interactLivingEntity(player, targetPeer, InteractionHand.MAIN_HAND);
+        h.assertTrue(bpSpecRes == net.minecraft.world.InteractionResult.CONSUME,
+                "BitterPotato on Spectator must return CONSUME (never PASS), got=" + bpSpecRes);
+
+        ItemStack badge = MadubiaoBadgeItem.createFresh();
+        var badgeSpecRes = badge.interactLivingEntity(player, targetPeer, InteractionHand.MAIN_HAND);
+        h.assertTrue(badgeSpecRes == net.minecraft.world.InteractionResult.CONSUME,
+                "MadubiaoBadge on Spectator must return CONSUME (never PASS), got=" + badgeSpecRes);
+
+        targetPeer.setGameMode(GameType.SURVIVAL);
+
+        // 2) Spectator GameMode core unlock: pasting SPECTATOR core sets tag, SURVIVAL core restores SURVIVAL
+        ItemStack specCore = com.abovethememe.item.SeveredHudBarItem.createGameMode("PeerTargetQA", GameType.SPECTATOR);
+        h.assertTrue(HudConceptHandler.applyHudItemToTarget(level, player, targetPeer, specCore),
+                "Pasting SPECTATOR GameMode core onto Survival peer must succeed");
+        h.assertTrue(targetPeer.isSpectator()
+                        && targetPeer.getPersistentData().getBoolean(HudConceptHandler.TAG_GAMEMODE_CORE_SPECTATOR),
+                "Peer turned Spectator by core must carry TAG_GAMEMODE_CORE_SPECTATOR");
+        var specHudRes = com.abovethememe.item.SeveredHudBarItem.createHunger("Tester", 10)
+                .interactLivingEntity(player, targetPeer, InteractionHand.MAIN_HAND);
+        h.assertTrue(specHudRes == net.minecraft.world.InteractionResult.CONSUME,
+                "Non-gamemode HUD bar on Spectator must return CONSUME (never PASS), got=" + specHudRes);
+        ItemStack survCore = com.abovethememe.item.SeveredHudBarItem.createGameMode("PeerTargetQA", GameType.SURVIVAL);
+        h.assertTrue(HudConceptHandler.applyHudItemToTarget(level, player, targetPeer, survCore),
+                "Pasting SURVIVAL GameMode core back onto core-Spectator peer must unlock & succeed");
+        h.assertTrue(!targetPeer.isSpectator()
+                        && !targetPeer.getPersistentData().getBoolean(HudConceptHandler.TAG_GAMEMODE_CORE_SPECTATOR),
+                "Restoring SURVIVAL core must restore Survival mode and clear TAG_GAMEMODE_CORE_SPECTATOR");
+
+        // 3) Kindness Meme bio passive paper infects Player targets directly
+        boolean prevExemptFake = ServerConfig.EXEMPT_FAKE_PLAYERS.get();
+        ServerConfig.EXEMPT_FAKE_PLAYERS.set(false);
+        try {
+            ItemStack kindPaper = JsonTraitPaperItem.createBioPassivePaper(NativeMobMechanicEngine.BIO_KINDNESS_MEME, "Evangelist");
+            var kindRes = kindPaper.interactLivingEntity(player, targetPeer, InteractionHand.MAIN_HAND);
+            h.assertTrue(kindRes.consumesAction()
+                            && KindnessCapabilityProvider.get(targetPeer).map(IKindnessCapability::isInfected).orElse(false),
+                    "BIO_KINDNESS_MEME paper must directly infect another Player target");
+            KindnessManager.cureKindness(level, targetPeer);
+        } finally {
+            ServerConfig.EXEMPT_FAKE_PLAYERS.set(prevExemptFake);
+        }
+
+        player.getInventory().clearContent();
+        targetPeer.getInventory().clearContent();
 
         AboveTheMemeMod.LOGGER.info("AUDIT_REGRESSION_SUITE_PASS");
         h.succeed();
@@ -4097,9 +4300,11 @@ public final class ExtremeModCompatGameTest {
         h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(hostStick, buffPaper)
                         && ConceptItemGrafting.hasLegacyBuffSpecial(hostStick),
                 "skill:buff paper grafted onto Stick must reach hasLegacyBuffSpecial");
-        h.assertTrue(!ConceptItemGrafting.canGraft(new ItemStack(Items.STICK),
-                        JsonTraitPaperItem.createTraitPaper(ISeveredCapability.TRAIT_MODEL_TEXTURE, "牛", null)),
-                "canGraft must reject pure-no-op skin papers on items");
+        ItemStack skinHelm = new ItemStack(Items.IRON_HELMET);
+        ItemStack cowSkinPaper = JsonTraitPaperItem.createTraitPaper(ISeveredCapability.TRAIT_MODEL_TEXTURE, "牛", null);
+        h.assertTrue(ConceptItemGrafting.canGraft(skinHelm, cowSkinPaper)
+                        && ConceptItemGrafting.graftTraitOntoItem(skinHelm, cowSkinPaper),
+                "canGraft must allow grafting skin/model papers onto wearable/held items");
 
         // 5. Block source severing: Light exact level, Sand fluid rejection, Ladder & Sponge & TNT SPECIAL sync, Cactus side hurt, Enclosed Blast
         BlockPos glowPos = base.offset(0, 1, 0);
@@ -4698,6 +4903,7 @@ public final class ExtremeModCompatGameTest {
         Zombie dummy = null;
         ItemEntity droppedIe = null;
         ItemEntity selfDrop = null;
+        ItemEntity bucketDrop = null;
         try {
             // 1. Mine hardness-bearing player into a live block ItemEntity
             victimCap.addBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS, ISeveredCapability.PERMANENT_DURATION);
@@ -4753,6 +4959,17 @@ public final class ExtremeModCompatGameTest {
                             && victim.distanceToSqr(miner.position()) < 1.0,
                     "Blockified player must ride along with carrier player!");
 
+            // Verify carried blockified player CANNOT struggle free by holding Shift
+            victim.setShiftKeyDown(true);
+            for (int t = 0; t < 75; t++) {
+                com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.tickAll(level.getServer());
+            }
+            victim.setShiftKeyDown(false);
+            h.assertTrue(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerBlockified(victim)
+                            && rec.struggleTicks == 0
+                            && rec.hostKind == com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.HostKind.CARRIER_PLAYER,
+                    "Carried blockified player must NOT be able to struggle free while held by another player!");
+
             // 4. Placing MinedEntityBlock anchors victim inside the placed block
             var blockState = com.abovethememe.registry.ModBlocks.MINED_ENTITY_BLOCK.get().defaultBlockState();
             level.setBlock(placePos, blockState, 3);
@@ -4795,6 +5012,70 @@ public final class ExtremeModCompatGameTest {
             h.assertTrue(!com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerBlockified(victim)
                             && (selfDrop.isRemoved() || !selfDrop.isAlive()),
                     "Holding Shift struggle must free self-mined player and destroy host item (no dupe)!");
+            victim.setShiftKeyDown(false);
+
+            // 7. Liquefied player bucket capture, carrier tracking, no-struggle lock (carried + dropped), and pour release
+            victim.moveTo(startPos.getX() + 0.5, startPos.getY(), startPos.getZ() + 0.5);
+            victimCap.addBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL, ISeveredCapability.PERMANENT_DURATION);
+            victimCap.addBorrowedBlockSpecial("fluid_flow_water", "minecraft:water");
+            victimCap.setLiquidSolidifyTicks(0);
+            h.assertTrue(LivingLiquefactionHandler.isActivelyLiquefied(victim),
+                    "Player must become actively liquefied before bucket scoop!");
+
+            ItemStack playerBucket = LivingLiquefactionHandler.tryScoopLiquefiedPlayer(level, victim, miner);
+            h.assertTrue(LivingLiquefactionHandler.isLiquidPlayerBucket(playerBucket),
+                    "Scooping liquefied player must produce a liquid player bucket!");
+            miner.getInventory().setItem(0, playerBucket);
+            miner.setPos(carrierPos.getX() + 0.5, carrierPos.getY(), carrierPos.getZ() + 0.5);
+            com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.tickAll(level.getServer());
+
+            var bRec = com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.getRecord(victim.getUUID());
+            h.assertTrue(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerBucketed(victim)
+                            && com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerCaptive(victim)
+                            && victim.isInvisible() && victim.noPhysics
+                            && bRec != null && victim.distanceToSqr(miner.position()) < 1.0,
+                    "Bucketed liquid player must stay invisible, captive, and ride inside carrier inventory!");
+
+            level.setBlock(placePos, Blocks.STONE.defaultBlockState(), 3);
+            var bBreakEvt = new net.minecraftforge.event.level.BlockEvent.BreakEvent(
+                    level, placePos, Blocks.STONE.defaultBlockState(), victim);
+            MinecraftForge.EVENT_BUS.post(bBreakEvt);
+            h.assertTrue(bBreakEvt.isCanceled(), "Bucketed player must not break blocks!");
+            level.setBlock(placePos, Blocks.AIR.defaultBlockState(), 3);
+
+            // Hold Shift 75 ticks while carried in bucket -> cannot struggle free
+            victim.setShiftKeyDown(true);
+            for (int t = 0; t < 75; t++) {
+                com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.tickAll(level.getServer());
+            }
+            h.assertTrue(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerBucketed(victim)
+                            && bRec.struggleTicks == 0,
+                    "Bucketed player must NOT struggle free while carried!");
+
+            // Drop bucket as ItemEntity and hold Shift 75 ticks -> still cannot struggle free
+            miner.getInventory().setItem(0, ItemStack.EMPTY);
+            bucketDrop = new ItemEntity(level, movedPos.getX() + 0.5, movedPos.getY() + 0.3, movedPos.getZ() + 0.5, playerBucket);
+            level.addFreshEntity(bucketDrop);
+            for (int t = 0; t < 75; t++) {
+                com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.tickAll(level.getServer());
+            }
+            victim.setShiftKeyDown(false);
+            h.assertTrue(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerBucketed(victim)
+                            && bRec.struggleTicks == 0
+                            && victim.distanceToSqr(movedPos.getX() + 0.5, movedPos.getY() + 0.3, movedPos.getZ() + 0.5) < 1.0,
+                    "Bucketed player must NOT struggle free even when bucket is dropped as ItemEntity!");
+
+            // Pour out bucketed player at placePos -> freed cleanly and still actively liquefied
+            boolean pouredOk = LivingLiquefactionHandler.tryPourLiquefiedPlayer(
+                    level, playerBucket, new net.minecraft.world.phys.Vec3(placePos.getX() + 0.5, placePos.getY() + 0.05, placePos.getZ() + 0.5), miner);
+            h.assertTrue(pouredOk
+                            && !com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerCaptive(victim)
+                            && !victim.isInvisible()
+                            && !victim.noPhysics
+                            && LivingLiquefactionHandler.isActivelyLiquefied(victim)
+                            && victim.distanceToSqr(placePos.getX() + 0.5, placePos.getY() + 0.05, placePos.getZ() + 0.5) < 1.0
+                            && (bucketDrop.isRemoved() || !bucketDrop.isAlive()),
+                    "Pouring bucketed player must free player at target spot while keeping active liquefaction!");
 
             AboveTheMemeMod.LOGGER.info("MINED_PLAYER_LIVING_BLOCK_PASS");
             h.succeed();
@@ -4802,7 +5083,8 @@ public final class ExtremeModCompatGameTest {
             if (dummy != null) dummy.discard();
             if (droppedIe != null && droppedIe.isAlive()) droppedIe.discard();
             if (selfDrop != null && selfDrop.isAlive()) selfDrop.discard();
-            if (com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerBlockified(victim)) {
+            if (bucketDrop != null && bucketDrop.isAlive()) bucketDrop.discard();
+            if (com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerCaptive(victim)) {
                 com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.releasePlayer(
                         level.getServer(), victim.getUUID(), level, startPos.getX() + 0.5, startPos.getY(), startPos.getZ() + 0.5, true, null);
             }
@@ -4812,6 +5094,8 @@ public final class ExtremeModCompatGameTest {
             victim.getInventory().clearContent();
             victimCap.getSeveredKeys().clear();
             victimCap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS);
+            victimCap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL);
+            victimCap.getBorrowedBlockSpecials().clear();
         }
     }
 
@@ -5373,12 +5657,12 @@ public final class ExtremeModCompatGameTest {
             player.setItemInHand(InteractionHand.MAIN_HAND, brush);
             h.assertTrue(AuthorCalligraphySpell.getSelected(brush) == AuthorCalligraphySpell.BANISH,
                     "Default calligraphy spell must be BANISH");
-            AuthorCalligraphySpell.setSelected(brush, AuthorCalligraphySpell.BANISH.next());
-            h.assertTrue(AuthorCalligraphySpell.getSelected(brush) == AuthorCalligraphySpell.MOUNTAIN,
-                    "Cycling spell must select MOUNTAIN");
-            AuthorCalligraphySpell.setSelected(brush, AuthorCalligraphySpell.MOUNTAIN.next());
-            h.assertTrue(AuthorCalligraphySpell.getSelected(brush) == AuthorCalligraphySpell.BANISH,
-                    "Second cycle must return to BANISH");
+            AuthorCalligraphySpell cursor = AuthorCalligraphySpell.getSelected(brush);
+            for (int i = 0; i < AuthorCalligraphySpell.values().length; i++) {
+                cursor = cursor.next();
+            }
+            h.assertTrue(cursor == AuthorCalligraphySpell.BANISH,
+                    "Cycling through all " + AuthorCalligraphySpell.values().length + " calligraphy spells must wrap back to BANISH");
 
             // 1. Test 「放逐」(Black-Hole Rift Banish)
             BlockPos arenaBase = h.absolutePos(new BlockPos(8, 2, 8));
@@ -5434,12 +5718,1857 @@ public final class ExtremeModCompatGameTest {
             h.assertTrue(undoRes.blocksRestored() >= 5000,
                     "AuthorRollbackManager must be able to undo placed natural mountain blocks, restored=" + undoRes.blocksRestored());
 
+            // 3. Test 「放逐」(BANISH) + 「山」(MOUNTAIN) directly on Survival & Creative ServerPlayer targets!
+            ServerPlayer survivalPeer = new net.minecraftforge.common.util.FakePlayer(
+                    level, new GameProfile(UUID.randomUUID(), "BanishSurvQA")) {
+                @Override
+                public boolean isInvulnerableTo(DamageSource source) {
+                    return this.isSpectator() || ((this.isCreative() || this.getAbilities().invulnerable)
+                            && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY));
+                }
+            };
+            clearTestSpawnInvulnerable(survivalPeer);
+            survivalPeer.setGameMode(GameType.SURVIVAL);
+            survivalPeer.setHealth(survivalPeer.getMaxHealth());
+            survivalPeer.moveTo(arenaBase.getX() + 0.5, arenaBase.getY(), arenaBase.getZ() + 0.5);
+            net.minecraft.world.phys.Vec3 survOrigin = survivalPeer.position();
+            boolean survBanish = AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.BANISH, survivalPeer);
+            h.assertTrue(survBanish, "BANISH cast must start on Survival ServerPlayer");
+            for (int t = 0; t < 95; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+            }
+            h.assertTrue(survivalPeer.position().distanceTo(survOrigin) >= 100.0,
+                    "BANISH must teleport Survival ServerPlayer far away (>=100 blocks), dist="
+                            + survivalPeer.position().distanceTo(survOrigin));
+            h.assertTrue(survivalPeer.isDeadOrDying() || survivalPeer.getHealth() < survivalPeer.getMaxHealth(),
+                    "BANISH implosion must also damage Survival ServerPlayer");
+
+            ServerPlayer creativePeer = new net.minecraftforge.common.util.FakePlayer(
+                    level, new GameProfile(UUID.randomUUID(), "BanishCreaQA")) {
+                @Override
+                public boolean isInvulnerableTo(DamageSource source) {
+                    return this.isSpectator() || ((this.isCreative() || this.getAbilities().invulnerable)
+                            && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY));
+                }
+            };
+            clearTestSpawnInvulnerable(creativePeer);
+            creativePeer.setGameMode(GameType.CREATIVE);
+            creativePeer.setHealth(creativePeer.getMaxHealth());
+            creativePeer.moveTo(arenaBase.getX() + 0.5, arenaBase.getY(), arenaBase.getZ() + 0.5);
+            net.minecraft.world.phys.Vec3 creaOrigin = creativePeer.position();
+            boolean creaBanish = AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.BANISH, creativePeer);
+            h.assertTrue(creaBanish, "BANISH cast must start on Creative ServerPlayer");
+            for (int t = 0; t < 95; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+            }
+            h.assertTrue(creativePeer.position().distanceTo(creaOrigin) >= 100.0,
+                    "BANISH must teleport Creative ServerPlayer far away (>=100 blocks), dist="
+                            + creativePeer.position().distanceTo(creaOrigin));
+            h.assertTrue(creativePeer.isDeadOrDying() || creativePeer.getHealth() < creativePeer.getMaxHealth(),
+                    "BANISH implosion must also damage Creative ServerPlayer");
+
+            ServerPlayer mountainPeer = new net.minecraftforge.common.util.FakePlayer(
+                    level, new GameProfile(UUID.randomUUID(), "MountainSurvQA")) {
+                @Override
+                public boolean isInvulnerableTo(DamageSource source) {
+                    return this.isSpectator() || ((this.isCreative() || this.getAbilities().invulnerable)
+                            && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY));
+                }
+            };
+            clearTestSpawnInvulnerable(mountainPeer);
+            mountainPeer.setGameMode(GameType.SURVIVAL);
+            mountainPeer.setHealth(mountainPeer.getMaxHealth());
+            mountainPeer.moveTo(mPos.getX() + 0.5, mPos.getY(), mPos.getZ() + 0.5);
+            boolean survMountain = AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.MOUNTAIN, mountainPeer);
+            h.assertTrue(survMountain, "MOUNTAIN cast must start on Survival ServerPlayer");
+            for (int t = 0; t < 80; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+            }
+            h.assertTrue(mountainPeer.isDeadOrDying() || mountainPeer.getHealth() < mountainPeer.getMaxHealth(),
+                    "MOUNTAIN impact must damage Survival ServerPlayer underneath (no 0-damage bug!)");
+            AuthorRollbackManager.undoRegion(level, mPos, 56, 60, player);
+
+            // 4. Test long-range (128+ blocks) 「山」 targeting without explicitTarget & distant Shift+Z rollback
+            Zombie distantMountainTarget = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 8);
+            distantMountainTarget.setHealth(distantMountainTarget.getMaxHealth());
+            distantMountainTarget.moveTo(mPos.getX() + 0.5, mPos.getY(), mPos.getZ() + 0.5);
+            int distPlayerX = mPos.getX() - 128;
+            level.getChunk(distPlayerX >> 4, mPos.getZ() >> 4);
+            player.moveTo(distPlayerX, mPos.getY() + 6.0, mPos.getZ() + 0.5);
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    distantMountainTarget.getEyePosition());
+
+            boolean distantMountainStarted = AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.MOUNTAIN);
+            h.assertTrue(distantMountainStarted,
+                    "MOUNTAIN calligraphy cast must start from 128+ blocks away");
+            for (int t = 0; t < 80; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+            }
+            int distantSolidBlocks = 0;
+            for (int dx = -23; dx <= 23; dx++) {
+                for (int dz = -23; dz <= 23; dz++) {
+                    for (int dy = 0; dy <= 42; dy++) {
+                        var st = level.getBlockState(mPos.offset(dx, dy, dz));
+                        if (!st.isAir() && !st.is(net.minecraft.world.level.block.Blocks.BARRIER)) {
+                            distantSolidBlocks++;
+                        }
+                    }
+                }
+            }
+            h.assertTrue(distantSolidBlocks >= 5000,
+                    "128-block distant MOUNTAIN must solidify full mountain at target, got=" + distantSolidBlocks);
+            h.assertTrue(distantMountainTarget.isDeadOrDying() || distantMountainTarget.getHealth() < distantMountainTarget.getMaxHealth(),
+                    "128-block distant MOUNTAIN must crush target underneath");
+            var distantUndo = AuthorRollbackManager.undoRegion(level, player.blockPosition(), 32, 60, player);
+            h.assertTrue(distantUndo.blocksRestored() >= 5000,
+                    "Shift+Z undoRegion from 128+ blocks away must roll back the distant mountain, restored="
+                            + distantUndo.blocksRestored());
+            distantMountainTarget.discard();
+
             h.succeed();
         } finally {
             AuthorCalligraphyManager.clearAll();
             AuthorRollbackManager.clearAll();
             if (banishTarget != null && !banishTarget.isRemoved()) banishTarget.discard();
             if (mountainTarget != null && !mountainTarget.isRemoved()) mountainTarget.discard();
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", timeoutTicks = 220, batch = "calligraphy_spells")
+    public static void authorBrushElementalCalligraphySpells(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = tester(h);
+        BlockPos base = h.absolutePos(new BlockPos(8, 2, 8));
+        com.abovethememe.core.authorbrush.VoidPrisonManager.clearRuntime();
+        com.abovethememe.core.authorbrush.CalligraphyDeathLedger.clearRuntime();
+        com.abovethememe.core.authorbrush.AuthorElementalSpellManager.clearAll();
+        try {
+            ItemStack brush = new ItemStack(ModItems.AUTHOR_BRUSH.get());
+            player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+            player.moveTo(base.getX() - 4.5, base.getY(), base.getZ() + 0.5, -90.0f, 0.0f);
+
+            h.assertTrue(level.getServer().getLevel(com.abovethememe.core.authorbrush.AbyssalOceanManager.ABYSSAL_OCEAN_KEY) != null,
+                    "abovethememe:abyssal_ocean dimension must load cleanly on server");
+
+            h.assertTrue(AuthorCalligraphySpell.WATER.requiresLivingTarget(), "WATER must require a crosshair target");
+            h.assertTrue(AuthorCalligraphySpell.LIGHTNING.requiresLivingTarget(), "LIGHTNING must require a crosshair target");
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    player.getEyePosition().add(0.0, 25.0, 0.0));
+            h.assertFalse(AuthorCalligraphyManager.startCalligraphyCast(
+                            player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.WATER),
+                    "WATER without crosshair target must be rejected outside abyssal_ocean");
+            h.assertFalse(AuthorCalligraphyManager.startCalligraphyCast(
+                            player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.LIGHTNING),
+                    "LIGHTNING without crosshair target must be rejected");
+
+            // 1. WATER: seamless ocean chasm drags crosshair target(s) into Void-lethal abyssal_ocean WITHOUT dragging caster
+            Zombie waterTarget = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 8);
+            waterTarget.setHealth(waterTarget.getMaxHealth());
+            waterTarget.setAirSupply(30);
+            Zombie waterBystander = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 16);
+            waterBystander.setHealth(waterBystander.getMaxHealth());
+            boolean bystanderPulledInward = false;
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, waterTarget.getEyePosition());
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.WATER, waterTarget), "WATER cast must start");
+            for (int t = 0; t < 44; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AbyssalOceanManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+                if (waterBystander.getDeltaMovement().z < -0.15) {
+                    bystanderPulledInward = true;
+                }
+            }
+            h.assertTrue(player.level() == level, "WATER must NEVER drag the caster into abyssal_ocean");
+            h.assertTrue(bystanderPulledInward,
+                    "WATER Overworld vortex must physically pull nearby bystanders inside 14m toward the chasm");
+            h.assertTrue(waterTarget.getAirSupply() <= 0, "WATER domain must drain underwater oxygen");
+            h.assertTrue(waterTarget.isDeadOrDying() || waterTarget.isRemoved(),
+                    "WATER target execution must fatally crush and kill crosshair target");
+            h.assertTrue(!level.getBlockState(base).is(net.minecraft.world.level.block.Blocks.WATER),
+                    "WATER VFX must never place vanilla Blocks.WATER");
+            waterTarget.discard();
+            waterBystander.discard();
+
+            // Direct Void-hazard check inside abyssal_ocean: any non-creative mob inside dies immediately
+            ServerLevel abyssOcean = level.getServer().getLevel(com.abovethememe.core.authorbrush.AbyssalOceanManager.ABYSSAL_OCEAN_KEY);
+            h.assertTrue(abyssOcean != null, "abyssal_ocean level must exist");
+            int oceanCx = (base.getX() + 8) >> 4;
+            int oceanCz = (base.getZ() + 8) >> 4;
+            BlockPos voidPos = new BlockPos(base.getX() + 8, (int) com.abovethememe.core.authorbrush.AbyssalOceanManager.ABYSSAL_SUBMERGE_Y, base.getZ() + 8);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    abyssOcean.setChunkForced(oceanCx + dx, oceanCz + dz, true);
+                    abyssOcean.getChunk(oceanCx + dx, oceanCz + dz);
+                }
+            }
+            for (int ct = 0; ct < 40 && !abyssOcean.isPositionEntityTicking(voidPos); ct++) {
+                while (abyssOcean.getChunkSource().pollTask()) {}
+                abyssOcean.getChunkSource().tick(() -> true, false);
+                abyssOcean.tick(() -> true);
+                if (!abyssOcean.isPositionEntityTicking(voidPos)) {
+                    try { Thread.sleep(10L); } catch (InterruptedException ignored) {}
+                }
+            }
+            Zombie voidTestMob = EntityType.ZOMBIE.create(abyssOcean);
+            h.assertTrue(voidTestMob != null, "Must create test zombie inside abyssal_ocean");
+            voidTestMob.moveTo(base.getX() + 8.5, com.abovethememe.core.authorbrush.AbyssalOceanManager.ABYSSAL_SUBMERGE_Y, base.getZ() + 8.5);
+            abyssOcean.addFreshEntity(voidTestMob);
+            abyssOcean.tick(() -> true);
+            com.abovethememe.core.authorbrush.AbyssalOceanManager.tickServer(level.getServer());
+            h.assertTrue(voidTestMob.isDeadOrDying() || voidTestMob.isRemoved(),
+                    "Any living mob entering abyssal_ocean must die immediately like the Void");
+            voidTestMob.discard();
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    abyssOcean.setChunkForced(oceanCx + dx, oceanCz + dz, false);
+                }
+            }
+
+            // 2. WIND: massive AOE hurricane flays & kills all mobs in the downwind corridor
+            Zombie windTarget = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 8);
+            windTarget.setHealth(windTarget.getMaxHealth());
+            Zombie windTargetAoe = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 15, 2, 11);
+            windTargetAoe.setHealth(windTargetAoe.getMaxHealth());
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, windTarget.getEyePosition());
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.WIND, windTarget), "WIND cast must start");
+            double maxWindSpeed = 0.0;
+            for (int t = 0; t < 130; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+                if (windTarget.isAlive()) {
+                    maxWindSpeed = Math.max(maxWindSpeed, windTarget.getDeltaMovement().length());
+                }
+            }
+            h.assertTrue(maxWindSpeed > 0.3,
+                    "WIND hurricane must apply real downwind/upward velocity (> 0.3) before killing targets");
+            h.assertTrue(windTarget.isDeadOrDying() || windTarget.isRemoved(),
+                    "WIND hurricane must progressively strip and kill primary target");
+            h.assertTrue(windTargetAoe.isDeadOrDying() || windTargetAoe.isRemoved(),
+                    "WIND AOE hurricane must catch and kill multiple targets downwind");
+            windTarget.discard();
+            windTargetAoe.discard();
+
+            // 3. FIRE: ignites even fire-immune Blaze & burns blocks in place to ash
+            h.assertFalse(AuthorCalligraphySpell.FIRE.requiresLivingTarget(),
+                    "FIRE spell must support block/ground targets in addition to living entities");
+            net.minecraft.world.entity.monster.Blaze blazeTarget = h.spawnWithNoFreeWill(EntityType.BLAZE, 8, 2, 8);
+            blazeTarget.setHealth(blazeTarget.getMaxHealth());
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.FIRE, blazeTarget), "FIRE cast must start");
+            for (int t = 0; t < 130; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+            }
+            h.assertTrue(blazeTarget.isDeadOrDying() || blazeTarget.isRemoved(),
+                    "FIRE ash incineration must burn even fire-immune targets to ash");
+            blazeTarget.discard();
+
+            BlockPos fireBlockPos = base.offset(4, 1, 1);
+            level.setBlock(fireBlockPos, net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState(), 3);
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    net.minecraft.world.phys.Vec3.atCenterOf(fireBlockPos));
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.FIRE), "FIRE block cast must start");
+            for (int t = 0; t < 120; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+            }
+            h.assertTrue(level.getBlockState(fireBlockPos).isAir(),
+                    "FIRE cast aimed at blocks must incinerate blocks in place to ash");
+
+            // 4. IMPRISON: blocks teleportTo, randomTeleport, EnderPearl & /tp, and clamps escape back inside
+            ServerPlayer prisonerPlayer = new net.minecraftforge.common.util.FakePlayer(
+                    level, new GameProfile(UUID.randomUUID(), "VoidPrisonQA"));
+            clearTestSpawnInvulnerable(prisonerPlayer);
+            prisonerPlayer.setGameMode(GameType.SURVIVAL);
+            prisonerPlayer.moveTo(base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.IMPRISON, prisonerPlayer), "IMPRISON cast must start");
+            for (int t = 0; t < 28; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.VoidPrisonManager.tickPrisons(level.getServer());
+            }
+            h.assertTrue(com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(prisonerPlayer.getUUID()),
+                    "Target must be registered in permanent VoidPrisonManager");
+            var prisonRec = com.abovethememe.core.authorbrush.VoidPrisonManager.getPrison(prisonerPlayer.getUUID());
+            h.assertTrue(prisonRec != null && Math.abs(prisonRec.radius() * 2.0 - prisonRec.height()) < 0.01,
+                    "Void Prison must form a strict 6-face cube (width == height)");
+            double farX = base.getX() + 120.0;
+            prisonerPlayer.teleportTo(level, farX, base.getY() + 10.0, base.getZ() + 120.0, 0f, 0f);
+            h.assertTrue(prisonerPlayer.position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(base)) < 10.0,
+                    "Void Prison must block ServerPlayer.teleportTo escapes");
+            boolean randOk = prisonerPlayer.randomTeleport(farX, base.getY(), base.getZ() + 80.0, false);
+            h.assertFalse(randOk, "Void Prison must block randomTeleport");
+            var dummyPearl = new net.minecraft.world.entity.projectile.ThrownEnderpearl(level, prisonerPlayer);
+            var pearlEv = new net.minecraftforge.event.entity.EntityTeleportEvent.EnderPearl(
+                    prisonerPlayer, farX, base.getY(), base.getZ() + 60.0, dummyPearl, 5.0f,
+                    net.minecraft.world.phys.BlockHitResult.miss(
+                            new net.minecraft.world.phys.Vec3(farX, base.getY(), base.getZ() + 60.0),
+                            net.minecraft.core.Direction.UP,
+                            BlockPos.containing(farX, base.getY(), base.getZ() + 60.0)));
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(pearlEv);
+            h.assertTrue(pearlEv.isCanceled(), "Void Prison must cancel EnderPearl teleport event");
+            dummyPearl.discard();
+            var tpCmdEv = new net.minecraftforge.event.entity.EntityTeleportEvent.TeleportCommand(
+                    prisonerPlayer, farX, base.getY(), base.getZ() + 60.0);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(tpCmdEv);
+            h.assertTrue(tpCmdEv.isCanceled(), "Void Prison must cancel /tp TeleportCommand event");
+            // Simulate raw movement breach -> server tick must clamp back inside with elastic rebound
+            prisonerPlayer.setPos(farX, base.getY() + 25.0, base.getZ() + 40.0);
+            com.abovethememe.core.authorbrush.VoidPrisonManager.tickPrisons(level.getServer());
+            h.assertTrue(prisonerPlayer.position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(base)) < 10.0,
+                    "Void Prison tick must clamp escaped prisoners back inside");
+            h.assertTrue(prisonerPlayer.getDeltaMovement().x < -0.1 && prisonerPlayer.getDeltaMovement().z < -0.1,
+                    "Void Prison wall breach must apply elastic inward rebound velocity");
+
+            // 4a. Death / Respawn must NOT release an imprisoned player
+            prisonerPlayer.setPos(farX, base.getY() + 20.0, base.getZ() + 100.0);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.entity.player.PlayerEvent.PlayerRespawnEvent(prisonerPlayer, false));
+            h.assertTrue(com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(prisonerPlayer.getUUID()),
+                    "Void Prison must persist through player death/respawn");
+            h.assertTrue(prisonerPlayer.position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(base)) < 10.0,
+                    "PlayerRespawnEvent must immediately pull imprisoned player back inside the cube");
+
+            // 4b. Outbound ranged attacks, projectiles, aggro, and tethered sub-entities are sealed inside the cube
+            Skeleton prisonerMob = h.spawnWithNoFreeWill(EntityType.SKELETON, 6, 2, 6);
+            prisonerMob.invulnerableTime = 0;
+            com.abovethememe.core.authorbrush.VoidPrisonManager.imprison(level, player, prisonerMob, 777L);
+            Zombie outsideVictim = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 20, 2, 6);
+            outsideVictim.invulnerableTime = 0;
+            outsideVictim.setHealth(outsideVictim.getMaxHealth());
+
+            prisonerMob.setTarget(outsideVictim);
+            com.abovethememe.core.authorbrush.VoidPrisonManager.tickPrisons(level.getServer());
+            h.assertTrue(prisonerMob.getTarget() == null,
+                    "Imprisoned mob must not keep aggro target outside Void Prison");
+
+            boolean hurtOutside = outsideVictim.hurt(level.damageSources().mobAttack(prisonerMob), 6.0f);
+            h.assertFalse(hurtOutside, "Imprisoned mob must not deal damage outside Void Prison");
+            h.assertTrue(outsideVictim.getHealth() >= outsideVictim.getMaxHealth() - 0.01f,
+                    "External victim health must remain untouched after blocked outbound attack");
+
+            var outArrow = new net.minecraft.world.entity.projectile.Arrow(level, prisonerMob);
+            outArrow.setPos(prisonerMob.getX(), prisonerMob.getY() + 1.0, prisonerMob.getZ());
+            level.addFreshEntity(outArrow);
+            outArrow.setPos(outsideVictim.getX(), outsideVictim.getY() + 1.0, outsideVictim.getZ());
+            com.abovethememe.core.authorbrush.VoidPrisonManager.tickPrisons(level.getServer());
+            h.assertTrue(!outArrow.isAlive() || outArrow.isRemoved(),
+                    "Outbound projectile fired by imprisoned entity must be destroyed at/beyond cube boundary");
+
+            EvokerFangs outFangs = new EvokerFangs(level, outsideVictim.getX(), outsideVictim.getY(), outsideVictim.getZ(),
+                    0f, 0, prisonerMob);
+            boolean fangsAdded = level.addFreshEntity(outFangs);
+            h.assertFalse(fangsAdded && outFangs.isAlive() && !outFangs.isRemoved(),
+                    "EvokerFangs owned by imprisoned mob must be blocked from spawning outside cube");
+
+            var subMob = new net.minecraft.world.entity.monster.Silverfish(EntityType.SILVERFISH, level);
+            subMob.setPos(prisonerMob.getX(), prisonerMob.getY(), prisonerMob.getZ());
+            level.addFreshEntity(subMob);
+            subMob.setPos(outsideVictim.getX(), outsideVictim.getY() + 2.0, outsideVictim.getZ());
+            com.abovethememe.core.authorbrush.VoidPrisonManager.tickPrisons(level.getServer());
+            h.assertTrue(subMob.position().distanceTo(prisonerMob.position()) < 10.0,
+                    "Tethered/sub-entity spawned inside Void Prison must be clamped back inside if moving out");
+            subMob.discard();
+            outsideVictim.discard();
+            com.abovethememe.core.authorbrush.VoidPrisonManager.release(level.getServer(), prisonerMob.getUUID());
+            prisonerMob.discard();
+
+            // 4c. Meta-Principle (元理级) anomalies CAN shatter one's own Void Prison
+            h.assertTrue(com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(prisonerPlayer.getUUID()),
+                    "prisonerPlayer must still be imprisoned before Meta-Principle breakout");
+            prisonerPlayer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            prisonerPlayer.getPersistentData().remove("abovethememe:air_slash_cd");
+            ConceptKnifeDispatcher.handleAirLeftClick(prisonerPlayer);
+            h.assertFalse(com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(prisonerPlayer.getUUID()),
+                    "OOB-ConceptKnife (元理级) must break own Void Prison");
+
+            com.abovethememe.core.authorbrush.VoidPrisonManager.imprison(level, player, prisonerPlayer, 888L);
+            h.assertTrue(com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(prisonerPlayer.getUUID()),
+                    "prisonerPlayer must be re-imprisoned before custom Meta anomaly test");
+            ItemStack metaCustom = new ItemStack(net.minecraft.world.item.Items.AMETHYST_SHARD);
+            net.minecraft.nbt.CompoundTag caTag = new net.minecraft.nbt.CompoundTag();
+            caTag.putString("code", "OOB-META-TEST");
+            caTag.putString("title", "破界秘钥");
+            caTag.putString("tier", "元理级");
+            metaCustom.getOrCreateTag().put(AuthorAnnotationManager.TAG_CUSTOM_ANOMALY, caTag);
+            prisonerPlayer.setItemInHand(InteractionHand.MAIN_HAND, metaCustom);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickItem(
+                            prisonerPlayer, InteractionHand.MAIN_HAND));
+            h.assertFalse(com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(prisonerPlayer.getUUID()),
+                    "Custom Meta-Principle (元理级) anomaly item must break Void Prison on use");
+
+            com.abovethememe.core.authorbrush.VoidPrisonManager.release(level.getServer(), prisonerPlayer.getUUID());
+
+            // 5. LIGHTNING: cloud lightning dragon slams, blasts nearby mobs, carves crater & kills target
+            BlockPos zapFloor = base.below();
+            level.setBlock(zapFloor, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+            Zombie zapTarget = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 8);
+            zapTarget.setHealth(zapTarget.getMaxHealth());
+            Zombie zapBystander = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 12, 2, 8);
+            zapBystander.invulnerableTime = 0;
+            zapBystander.setHealth(zapBystander.getMaxHealth());
+            float zapBystanderStartHp = zapBystander.getHealth();
+            double maxBlastSpeed = 0.0;
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.LIGHTNING, zapTarget), "LIGHTNING cast must start");
+            for (int t = 0; t < 68; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+                maxBlastSpeed = Math.max(maxBlastSpeed, zapBystander.getDeltaMovement().length());
+            }
+            h.assertTrue(zapTarget.isDeadOrDying() || zapTarget.isRemoved(),
+                    "Lightning Dragon dive must kill target on impact");
+            h.assertTrue(zapBystander.getHealth() < zapBystanderStartHp && maxBlastSpeed > 0.35,
+                    "LIGHTNING radial blast must damage and launch nearby bystander mobs outward");
+            h.assertTrue(level.getBlockState(zapFloor).isAir(),
+                    "LIGHTNING impact must carve a real ground crater block at the strike site");
+            var lightningUndo = AuthorRollbackManager.undoRegion(level, zapFloor, 8, 120, null);
+            h.assertTrue(lightningUndo.blocksRestored() > 0 && !level.getBlockState(zapFloor).isAir(),
+                    "AuthorRollbackManager must roll back LIGHTNING crater blocks");
+            zapTarget.discard();
+            zapBystander.discard();
+
+            // 6. DEATH: kills Creeper, disintegrates Stone block to Air, and casts cleanly on Sky
+            net.minecraft.world.entity.monster.Creeper creeper = h.spawnWithNoFreeWill(EntityType.CREEPER, 8, 2, 8);
+            creeper.setHealth(creeper.getMaxHealth());
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.DEATH, creeper), "DEATH entity cast must start");
+            for (int t = 0; t < 105; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+            }
+            h.assertTrue(creeper.isDeadOrDying() || creeper.isRemoved(),
+                    "DEATH calligraphy must end Creeper lifespan");
+            creeper.discard();
+
+            BlockPos stonePos = base.offset(3, 1, 0);
+            level.setBlock(stonePos, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    net.minecraft.world.phys.Vec3.atCenterOf(stonePos));
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.DEATH), "DEATH block cast must start");
+            for (int t = 0; t < 60; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+            }
+            h.assertTrue(level.getBlockState(stonePos).isAir(), "DEATH aimed at block must turn block to ash/air");
+
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    player.getEyePosition().add(0.0, 40.0, 0.0));
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.DEATH), "DEATH sky cast must start");
+            for (int t = 0; t < 28; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+            }
+
+            // DEATH fallback when target died mid-writing: still emits ash-to-brush VFX cleanly
+            var missingTargetDeath = new com.abovethememe.core.authorbrush.AuthorElementalSpellManager.DeathTargetInfo(
+                    com.abovethememe.core.authorbrush.AuthorElementalSpellManager.DeathMode.ENTITY,
+                    null, null, null, "@raw:DeadMidCast 寿尽", "DeadMidCast 寿尽");
+            h.assertTrue(com.abovethememe.core.authorbrush.AuthorElementalSpellManager.beginElementalEffect(
+                            level, player, null, AuthorCalligraphySpell.DEATH,
+                            player.getUUID(), null, net.minecraft.world.phys.Vec3.atCenterOf(base), base, 991L, missingTargetDeath),
+                    "DEATH must still emit VFX even if entity died before writing completed");
+
+            // 7. LIFE: resurrects dead sheep recorded in past 30 minutes
+            net.minecraft.world.entity.animal.Sheep deadSheep = h.spawnWithNoFreeWill(EntityType.SHEEP, 10, 2, 8);
+            deadSheep.setCustomName(net.minecraft.network.chat.Component.literal("CalligraphyReviveSheep"));
+            com.abovethememe.core.authorbrush.CalligraphyDeathLedger.recordDeath(level, deadSheep, System.currentTimeMillis());
+            deadSheep.discard();
+
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    net.minecraft.world.phys.Vec3.atBottomCenterOf(base.offset(2, 0, 0)));
+            h.assertTrue(AuthorCalligraphyManager.startCalligraphyCast(
+                    player, InteractionHand.MAIN_HAND, AuthorCalligraphySpell.LIFE), "LIFE cast must start");
+            for (int t = 0; t < 105; t++) {
+                AuthorCalligraphyManager.tickServer(level.getServer());
+                com.abovethememe.core.authorbrush.AuthorElementalSpellManager.tickServer(level.getServer());
+            }
+            var revivedList = level.getEntitiesOfClass(
+                    net.minecraft.world.entity.animal.Sheep.class,
+                    new net.minecraft.world.phys.AABB(base).inflate(com.abovethememe.core.authorbrush.CalligraphyDeathLedger.RESURRECT_RADIUS),
+                    s -> s.hasCustomName() && "CalligraphyReviveSheep".equals(s.getCustomName().getString()) && s.isAlive());
+            h.assertFalse(revivedList.isEmpty(), "LIFE must reconstruct dead sheep recorded within 30 real minutes");
+            revivedList.forEach(net.minecraft.world.entity.Entity::discard);
+
+            h.succeed();
+        } finally {
+            com.abovethememe.core.authorbrush.VoidPrisonManager.clearRuntime();
+            com.abovethememe.core.authorbrush.CalligraphyDeathLedger.clearRuntime();
+            com.abovethememe.core.authorbrush.AuthorElementalSpellManager.clearAll();
+            AuthorCalligraphyManager.clearAll();
+            AuthorRollbackManager.clearAll();
+            player.getInventory().clearContent();
+        }
+    }
+
+    private static void clearTestSpawnInvulnerable(ServerPlayer sp) {
+        for (String fieldName : new String[]{"spawnInvulnerableTime", "f_8920_"}) {
+            try {
+                var f = ServerPlayer.class.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                f.setInt(sp, 0);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @GameTest(template = "arena", batch = "stealth_and_voice_isolated", timeoutTicks = 100)
+    public static void stealthItemModificationAndReveal(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = tester(h);
+        player.getInventory().clearContent();
+        try {
+            // Build enchanted diamond sword, sever Sharpness III & attack_damage, and graft apple food + attack bonus
+            ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
+            sword.enchant(net.minecraft.world.item.enchantment.Enchantments.SHARPNESS, 3);
+            ItemStack enchPaper = ItemMechanicInspector.severItemTrait(
+                    sword, OpenTraitSeverScreenPacket.KIND_ITEM_ENCHANT, 3, "minecraft:sharpness");
+            h.assertTrue(!enchPaper.isEmpty(), "Sharpness III must sever cleanly from Diamond Sword");
+            ItemStack attrPaper = ItemMechanicInspector.severItemTrait(
+                    sword, OpenTraitSeverScreenPacket.KIND_ITEM_ATTR, 0, "mainhand|minecraft:generic.attack_damage");
+            h.assertTrue(!attrPaper.isEmpty(), "attack_damage must sever cleanly from Diamond Sword");
+            ItemStack applePaper = JsonTraitPaperItem.createItemFoodPaper(4, 0.3f, new net.minecraft.nbt.ListTag(), "Apple");
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(sword, applePaper),
+                    "Apple food paper must graft onto modified sword");
+
+            // Also test [刀] attachment on a normal Wooden Pickaxe
+            ItemStack pick = new ItemStack(Items.WOODEN_PICKAXE);
+            ConceptBladeAttachment.attach(pick);
+            h.assertTrue(ConceptBladeAttachment.isAttached(pick), "Concept blade should attach onto wooden pickaxe");
+
+            // Native OOB item distinction
+            h.assertTrue(!OobFrameConcept.isNativeOobItem(sword), "Modified vanilla sword must NOT be a native OOB item");
+            h.assertTrue(!OobFrameConcept.isNativeOobItem(pick), "Blade-attached pickaxe must NOT be a native OOB item");
+            h.assertTrue(OobFrameConcept.isNativeOobItem(new ItemStack(ModItems.CONCEPT_KNIFE.get())),
+                    "Concept Knife must remain a native OOB item");
+
+            // 1. Without Concept Knife in hands/cursor: modified sword looks 100% unmodified
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            h.assertTrue(!ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Empty-handed player must NOT see item modifications");
+
+            java.util.List<Component> hiddenLines = sword.getTooltipLines(player, net.minecraft.world.item.TooltipFlag.Default.NORMAL);
+            StringBuilder hiddenJoined = new StringBuilder();
+            for (Component c : hiddenLines) {
+                hiddenJoined.append(c.getString()).append('\n');
+            }
+            String hiddenText = hiddenJoined.toString();
+            String sharpName = net.minecraft.world.item.enchantment.Enchantments.SHARPNESS.getFullname(3).getString();
+            h.assertTrue(hiddenText.contains(sharpName),
+                    "Stealth tooltip without Concept Knife must still show original Sharpness III, got:\n" + hiddenText);
+            h.assertTrue(!hiddenText.contains("概念赋予") && !hiddenText.contains("✖"),
+                    "Stealth tooltip without Concept Knife must NOT show OOB sever/graft lines, got:\n" + hiddenText);
+
+            java.util.List<Component> hiddenPickLines = pick.getTooltipLines(player, net.minecraft.world.item.TooltipFlag.Default.NORMAL);
+            StringBuilder hiddenPickJoined = new StringBuilder();
+            for (Component c : hiddenPickLines) {
+                hiddenPickJoined.append(c.getString()).append('\n');
+            }
+            h.assertTrue(!hiddenPickJoined.toString().contains("概念") && !hiddenPickJoined.toString().contains("刀"),
+                    "Stealth pickaxe tooltip without Concept Knife must hide blade attachment, got:\n" + hiddenPickJoined);
+
+            // 2. Carrying Concept Knife or blade-attached item in a non-hotbar backpack slot: true modified state reveals immediately!
+            player.getInventory().setItem(20, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            h.assertTrue(ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Player carrying Concept Knife in backpack slot MUST see item modifications");
+
+            java.util.List<Component> bagRevealedLines = sword.getTooltipLines(player, net.minecraft.world.item.TooltipFlag.Default.NORMAL);
+            StringBuilder bagRevealedJoined = new StringBuilder();
+            for (Component c : bagRevealedLines) {
+                bagRevealedJoined.append(c.getString()).append('\n');
+            }
+            String bagRevealedText = bagRevealedJoined.toString();
+            h.assertTrue(!bagRevealedText.contains(sharpName),
+                    "Revealed tooltip with Concept Knife in backpack must show Sharpness III was removed");
+            h.assertTrue(bagRevealedText.contains("概念赋予"),
+                    "Revealed tooltip with Concept Knife in backpack must show grafted concept line, got:\n" + bagRevealedText);
+
+            player.getInventory().setItem(20, ItemStack.EMPTY);
+            h.assertTrue(!ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Player after removing Concept Knife from backpack must NOT see item modifications");
+
+            player.getInventory().setItem(25, pick.copy());
+            h.assertTrue(ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Player carrying blade-attached item in backpack slot MUST see item modifications");
+            player.getInventory().setItem(25, ItemStack.EMPTY);
+            h.assertTrue(!ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Player after removing blade-attached item from backpack must NOT see item modifications");
+
+            // 3. Holding Concept Knife in mainhand (and offhand): true modified state reveals immediately!
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            h.assertTrue(ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Player holding Concept Knife in main hand MUST see item modifications");
+
+            java.util.List<Component> revealedLines = sword.getTooltipLines(player, net.minecraft.world.item.TooltipFlag.Default.NORMAL);
+            StringBuilder revealedJoined = new StringBuilder();
+            for (Component c : revealedLines) {
+                revealedJoined.append(c.getString()).append('\n');
+            }
+            String revealedText = revealedJoined.toString();
+            h.assertTrue(!revealedText.contains(sharpName),
+                    "Revealed tooltip with Concept Knife must show Sharpness III was removed");
+            h.assertTrue(revealedText.contains("概念赋予"),
+                    "Revealed tooltip with Concept Knife must show grafted concept line, got:\n" + revealedText);
+
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            h.assertTrue(ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "Player holding Concept Knife in offhand MUST also see item modifications");
+
+            h.succeed();
+        } finally {
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        }
+    }
+
+    @GameTest(template = "arena", batch = "stealth_and_voice_isolated", timeoutTicks = 100)
+    public static void creatureVoiceSeverAndUsage(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = tester(h);
+        ISeveredCapability pCap = SeveredCapabilityProvider.get(player).orElseThrow();
+        pCap.setGraftedSoundId("");
+        pCap.getBorrowedActiveSkills().removeIf(s -> s.startsWith("voice_mimic|"));
+        player.getInventory().clearContent();
+
+        net.minecraft.world.entity.animal.Pig pig = EntityType.PIG.create(level);
+        net.minecraft.world.entity.monster.EnderMan enderman = EntityType.ENDERMAN.create(level);
+        net.minecraft.world.entity.monster.Creeper creeper = EntityType.CREEPER.create(level);
+        BlockPos trapPos = h.absolutePos(new BlockPos(5, 2, 5));
+        try {
+            h.assertTrue(pig != null && enderman != null && creeper != null, "Mobs must instantiate");
+            BlockPos spawn = h.absolutePos(new BlockPos(4, 2, 4));
+            pig.moveTo(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5);
+            level.addFreshEntity(pig);
+
+            // 1. Dynamic signature voice resolution (NOT note_block.harp fallback!)
+            String pigSound = EntityConceptRulesHandler.resolveEntitySignatureSound(pig);
+            String endermanSound = EntityConceptRulesHandler.resolveEntitySignatureSound(enderman);
+            String creeperSound = EntityConceptRulesHandler.resolveEntitySignatureSound(creeper);
+            h.assertTrue("minecraft:entity.pig.ambient".equals(pigSound), "Pig signature sound mismatch: " + pigSound);
+            h.assertTrue("minecraft:entity.enderman.scream".equals(endermanSound), "Enderman signature sound mismatch: " + endermanSound);
+            h.assertTrue("minecraft:entity.creeper.primed".equals(creeperSound), "Creeper signature sound mismatch: " + creeperSound);
+
+            // 2. Sever voice from Pig -> Pig silenced & drops real sound paper
+            ISeveredCapability pigCap = SeveredCapabilityProvider.get(pig).orElseThrow();
+            h.assertTrue(ModMechanicInspector.severBioPassive(level, pig, pigCap, EntityConceptRulesHandler.BIO_VOICE, player),
+                    "Severing BIO_VOICE from Pig must succeed");
+            h.assertTrue(pig.isSilent() && pigCap.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_VOICE),
+                    "Pig must be silenced after BIO_VOICE sever");
+
+            ItemStack pigPaper = ItemStack.EMPTY;
+            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                ItemStack st = player.getInventory().getItem(i);
+                if (st.getItem() instanceof JsonTraitPaperItem && st.hasTag()
+                        && "sound:minecraft:entity.pig.ambient".equals(st.getTag().getString(JsonTraitPaperItem.TAG_KEY_ID))) {
+                    pigPaper = st.copy();
+                    break;
+                }
+            }
+            h.assertTrue(!pigPaper.isEmpty(), "Severing Pig voice must drop sound:minecraft:entity.pig.ambient paper");
+
+            // 3. Apply Pig sound paper onto self -> grants graftedSoundId + [G] voice_mimic active skill
+            player.setItemInHand(InteractionHand.MAIN_HAND, pigPaper.copy());
+            var selfUseRes = pigPaper.copy().use(level, player, InteractionHand.MAIN_HAND);
+            h.assertTrue(selfUseRes.getResult().consumesAction(), "Sound paper use() on self must succeed");
+            h.assertTrue("minecraft:entity.pig.ambient".equals(pCap.getGraftedSoundId()),
+                    "Self use must store graftedSoundId, got=" + pCap.getGraftedSoundId());
+            String voiceSkill = pCap.getBorrowedActiveSkills().stream()
+                    .filter(s -> s.startsWith("voice_mimic|"))
+                    .findFirst()
+                    .orElse("");
+            h.assertTrue(!voiceSkill.isEmpty(), "Self sound paper use must register voice_mimic [G] active skill");
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level, player, voiceSkill),
+                    "Casting voice_mimic [G] active skill must succeed");
+
+            // 4. Paste another voice onto muted Pig -> un-mutes & replaces voice
+            ItemStack cowPaper = JsonTraitPaperItem.createSoundConceptPaper("minecraft:entity.cow.ambient", "Cow");
+            player.setItemInHand(InteractionHand.MAIN_HAND, cowPaper);
+            var mobRes = cowPaper.interactLivingEntity(player, pig, InteractionHand.MAIN_HAND);
+            h.assertTrue(mobRes.consumesAction(), "Applying sound paper onto Pig must succeed");
+            h.assertTrue(!pig.isSilent() && !pigCap.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_VOICE),
+                    "Applying sound paper onto muted Pig must un-mute Pig");
+            h.assertTrue("minecraft:entity.cow.ambient".equals(pigCap.getGraftedSoundId()),
+                    "Muted Pig must receive Cow graftedSoundId, got=" + pigCap.getGraftedSoundId());
+
+            // 5. Plain right-click (NO Shift needed!) on a block grafts GRAFT_SOUND_TRAP
+            level.setBlock(trapPos, Blocks.STONE.defaultBlockState(), 3);
+            BlockMechanicManager.clearBlockMask(level, trapPos);
+            ItemStack creeperPaper = JsonTraitPaperItem.createSoundConceptPaper("minecraft:entity.creeper.primed", "Creeper");
+            player.setShiftKeyDown(false);
+            player.setItemInHand(InteractionHand.MAIN_HAND, creeperPaper);
+            var blockHit = new net.minecraft.world.phys.BlockHitResult(
+                    net.minecraft.world.phys.Vec3.atCenterOf(trapPos), net.minecraft.core.Direction.UP, trapPos, false);
+            var blockUseRes = creeperPaper.useOn(new net.minecraft.world.item.context.UseOnContext(
+                    level, player, InteractionHand.MAIN_HAND, creeperPaper, blockHit));
+            h.assertTrue(blockUseRes.consumesAction(), "Sound paper plain useOn block (without Shift) must succeed");
+            h.assertTrue(BlockMechanicManager.hasGraftFlag(level, trapPos, BlockMechanicManager.GRAFT_SOUND_TRAP)
+                            && "minecraft:entity.creeper.primed".equals(BlockMechanicManager.getBlockSoundTrap(level, trapPos)),
+                    "Block must receive GRAFT_SOUND_TRAP with Creeper sound");
+
+            // 6. Graft sound paper onto a Stick -> getGraftedSoundId returns the grafted sound
+            ItemStack stick = new ItemStack(Items.STICK);
+            ItemStack endermanPaper = JsonTraitPaperItem.createSoundConceptPaper("minecraft:entity.enderman.scream", "Enderman");
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(stick, endermanPaper),
+                    "Sound paper must be graftable onto items like Stick");
+            h.assertTrue("minecraft:entity.enderman.scream".equals(ConceptItemGrafting.getGraftedSoundId(stick)),
+                    "Stick must expose grafted Enderman sound ID");
+
+            h.succeed();
+        } finally {
+            pCap.setGraftedSoundId("");
+            pCap.getBorrowedActiveSkills().removeIf(s -> s.startsWith("voice_mimic|"));
+            BlockMechanicManager.clearBlockMask(level, trapPos);
+            level.setBlock(trapPos, Blocks.AIR.defaultBlockState(), 3);
+            if (!pig.isRemoved()) pig.discard();
+            player.setShiftKeyDown(false);
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", batch = "witherstorm_stability_isolated", timeoutTicks = 120)
+    public static void witherStormSeverAndHighFreqUsageStability(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = tester(h);
+        player.getInventory().clearContent();
+
+        EntityType<?> wsType = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.tryBuild("witherstormmod", "wither_storm"));
+        h.assertTrue(wsType != null, "Missing witherstormmod:wither_storm entity type");
+        Mob storm = (Mob) wsType.create(level);
+        h.assertTrue(storm != null, "Failed to instantiate WitherStormEntity");
+        BlockPos wsPos = h.absolutePos(new BlockPos(5, 3, 5));
+        storm.moveTo(wsPos.getX() + 0.5, wsPos.getY(), wsPos.getZ() + 0.5);
+        storm.setPersistenceRequired();
+        level.addFreshEntity(storm);
+
+        Zombie dummy = EntityType.ZOMBIE.create(level);
+        h.assertTrue(dummy != null, "Zombie dummy must instantiate");
+        BlockPos zPos = h.absolutePos(new BlockPos(8, 2, 8));
+        dummy.moveTo(zPos.getX() + 0.5, zPos.getY(), zPos.getZ() + 0.5);
+        dummy.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0);
+        dummy.setHealth(500.0f);
+        level.addFreshEntity(dummy);
+
+        try {
+            ISeveredCapability wsCap = SeveredCapabilityProvider.get(storm).orElseThrow();
+            h.assertTrue(ModMechanicInspector.severNativeOnHit(level, storm, wsCap, "witherstormmod:wither_storm", player),
+                    "Severing KIND_NATIVE_ON_HIT from Wither Storm must succeed");
+            h.assertTrue(ModMechanicInspector.severBioPassive(level, storm, wsCap, NativeMobMechanicEngine.BIO_WITHER_STORM_DEVOUR, player),
+                    "Severing BIO_WITHER_STORM_DEVOUR from Wither Storm must succeed");
+            h.assertTrue(ModMechanicInspector.severBioPassive(level, storm, wsCap, NativeMobMechanicEngine.BIO_WITHER_STORM_TRACTOR, player),
+                    "Severing BIO_WITHER_STORM_TRACTOR from Wither Storm must succeed");
+            h.assertTrue(ModMechanicInspector.severNativeActiveSkill(level, storm, wsCap,
+                    "wither_storm_flaming_skull|witherstormmod:flaming_wither_skull|凋灵风暴·烈焰凋灵之首齐射", player),
+                    "Severing flaming skull skill from Wither Storm must succeed");
+
+            // 1. High-frequency native-on-hit (20x): must hit cleanly without instantiating extra WitherStormEntities
+            for (int i = 0; i < 20; i++) {
+                h.assertTrue(NativeMobMechanicEngine.executeNativeOnHit(level, player, dummy, "witherstormmod:wither_storm"),
+                        "executeNativeOnHit for witherstormmod:wither_storm must succeed cleanly on iter=" + i);
+            }
+            int stormCount = 0;
+            for (Entity e : level.getEntities(dummy, dummy.getBoundingBox().inflate(96.0))) {
+                if (e.getType() == wsType) {
+                    stormCount++;
+                }
+            }
+            h.assertTrue(stormCount == 1, "High-freq executeNativeOnHit must not spawn/leak extra WitherStormEntity, count=" + stormCount);
+
+            // 2. High-frequency [G] skill casts (10x each), including legacy mod_proj/block_cluster & summon_ally/segment
+            String[] specs = {
+                    "wither_storm_devour|witherstormmod:wither_storm|凋灵风暴·方块簇吞噬轰击",
+                    "wither_storm_tractor|witherstormmod:wither_storm|凋灵风暴·牵引光束",
+                    "wither_storm_flaming_skull|witherstormmod:flaming_wither_skull|凋灵风暴·烈焰凋灵之首齐射",
+                    "mod_proj|witherstormmod:block_cluster|实战捕获弹幕:block_cluster",
+                    "summon_ally|witherstormmod:wither_storm_segment|实战捕获召唤:wither_storm_segment"
+            };
+            EntityType<?> clusterType = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.tryBuild("witherstormmod", "block_cluster"));
+            EntityType<?> segmentType = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.tryBuild("witherstormmod", "wither_storm_segment"));
+            for (int round = 0; round < 10; round++) {
+                for (String spec : specs) {
+                    player.getPersistentData().remove("abovethememe:native_skill_cd");
+                    boolean ok = NativeMobMechanicEngine.castSkillSpec(level, player, spec);
+                    if (!spec.startsWith("summon_ally|") || round < 4) {
+                        h.assertTrue(ok, "High-freq Wither Storm skill failed at round=" + round + " spec=" + spec);
+                    }
+                }
+                for (Entity nearby : level.getEntities(player, player.getBoundingBox().inflate(48.0))) {
+                    if ((clusterType != null && nearby.getType() == clusterType)
+                            || (segmentType != null && nearby.getType() == segmentType)) {
+                        h.fail("Forbidden unstable Wither Storm internal entity spawned: "
+                                + ForgeRegistries.ENTITY_TYPES.getKey(nearby.getType()));
+                    }
+                }
+            }
+
+            // 3. DynamicModBehaviorSniffer filters legacy unsafe Wither Storm internals while keeping flaming skull
+            DynamicModBehaviorSniffer.recordObservedProjectile(storm, "witherstormmod:block_cluster");
+            DynamicModBehaviorSniffer.recordObservedSummon(storm, "witherstormmod:wither_storm_segment");
+            var obsEntries = DynamicModBehaviorSniffer.collectObservedEntries(storm, wsCap);
+            h.assertTrue(obsEntries.stream().noneMatch(e -> e.keyId().contains("block_cluster") || e.keyId().contains("wither_storm_segment")),
+                    "DynamicModBehaviorSniffer must reject block_cluster and wither_storm_segment");
+
+            // 4. extractSafeAppearanceNbt keeps Phase while stripping heavy Wither Storm sub-tags
+            storm.getClass().getMethod("setPhase", int.class).invoke(storm, 4);
+            var safeApp = JsonTraitPaperItem.extractSafeAppearanceNbt(storm);
+            h.assertTrue(safeApp.getInt("Phase") >= 4, "extractSafeAppearanceNbt must retain Phase >= 4");
+            h.assertTrue(!safeApp.contains("Heads") && !safeApp.contains("PlayDeadManager") && !safeApp.contains("EvolutionProfiler"),
+                    "extractSafeAppearanceNbt must strip heavy Wither Storm sub-tags, got=" + safeApp.getAllKeys());
+
+            h.succeed();
+        } catch (Throwable t) {
+            h.fail("Unexpected exception in Wither Storm stability test: " + t.getMessage());
+        } finally {
+            for (Entity extra : level.getEntities(player, player.getBoundingBox().inflate(96.0))) {
+                if (extra == player) {
+                    continue;
+                }
+                ResourceLocation eid = ForgeRegistries.ENTITY_TYPES.getKey(extra.getType());
+                if ((eid != null && "witherstormmod".equals(eid.getNamespace()))
+                        || extra.getPersistentData().hasUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER)
+                        || extra instanceof net.minecraft.world.entity.projectile.Projectile) {
+                    extra.discard();
+                }
+            }
+            if (!storm.isRemoved()) storm.discard();
+            if (!dummy.isRemoved()) dummy.discard();
+            player.getPersistentData().remove("abovethememe:native_skill_cd");
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", timeoutTicks = 200)
+    public static void severedCreatureSkillsRealUseTest(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "SkillFixTester"));
+        BlockPos pPos = h.absolutePos(new BlockPos(4, 2, 4));
+        player.moveTo(pPos.getX() + 0.5, pPos.getY(), pPos.getZ() + 0.5, 0.0f, 0.0f);
+        player.getInventory().clearContent();
+        player.getPersistentData().remove("abovethememe:native_skill_cd");
+
+        // Ensure arena is free of stray enemies so castShulkerBullets has no target initially
+        for (Entity stray : level.getEntities(player, player.getBoundingBox().inflate(32.0))) {
+            if (stray != player && !(stray instanceof net.minecraft.world.entity.player.Player)) {
+                stray.discard();
+            }
+        }
+
+        net.minecraft.world.entity.animal.Pig pig = new net.minecraft.world.entity.animal.Pig(EntityType.PIG, level);
+        net.minecraft.world.entity.monster.Zombie zombie = new net.minecraft.world.entity.monster.Zombie(EntityType.ZOMBIE, level);
+        try {
+            // 1. Failed skill (no target for shulker_bullet) must NOT waste cooldown
+            boolean shulkerFail = NativeMobMechanicEngine.castSkillSpec(level, player, "shulker_bullet|minecraft:shulker|潜影追踪弹");
+            h.assertTrue(!shulkerFail && !player.getPersistentData().contains("abovethememe:native_skill_cd"),
+                    "Failed castShulkerBullets must return false without wasting TAG_SKILL_COOLDOWN");
+
+            // 2. Shift + WitherSkull -> dangerous blue skull; Shift + BlazeFireball -> LargeFireball
+            player.setShiftKeyDown(true);
+            player.getPersistentData().remove("abovethememe:native_skill_cd");
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level, player, "wither_skull|minecraft:wither|凋灵之首"),
+                    "Shift + wither_skull cast must succeed");
+            boolean foundBlueSkull = level.getEntitiesOfClass(net.minecraft.world.entity.projectile.WitherSkull.class,
+                    player.getBoundingBox().inflate(12.0), s -> s.isDangerous()).size() > 0;
+            h.assertTrue(foundBlueSkull, "Shift + wither_skull must spawn a dangerous blue WitherSkull");
+
+            player.getPersistentData().remove("abovethememe:native_skill_cd");
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level, player, "blaze_fireball|minecraft:blaze|烈焰火球"),
+                    "Shift + blaze_fireball cast must succeed");
+            boolean foundLargeFireball = level.getEntitiesOfClass(net.minecraft.world.entity.projectile.LargeFireball.class,
+                    player.getBoundingBox().inflate(12.0)).size() > 0;
+            h.assertTrue(foundLargeFireball, "Shift + blaze_fireball must spawn a LargeFireball");
+            player.setShiftKeyDown(false);
+
+            // 3. Ranged proxy on CrossbowAttackMob (Pillager) must shoot real AbstractArrow, NOT fallback to SmallFireball
+            for (Entity oldProj : level.getEntitiesOfClass(net.minecraft.world.entity.projectile.Projectile.class,
+                    player.getBoundingBox().inflate(24.0))) {
+                oldProj.discard();
+            }
+            player.getPersistentData().remove("abovethememe:native_skill_cd");
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level, player, "ranged|minecraft:pillager|掠夺者弩箭"),
+                    "ranged|minecraft:pillager must succeed");
+            boolean foundArrow = level.getEntitiesOfClass(net.minecraft.world.entity.projectile.AbstractArrow.class,
+                    player.getBoundingBox().inflate(16.0), a -> a.getOwner() == player).size() > 0;
+            boolean fallbackFireball = level.getEntitiesOfClass(net.minecraft.world.entity.projectile.SmallFireball.class,
+                    player.getBoundingBox().inflate(16.0), f -> f.getOwner() == player).size() > 0;
+            h.assertTrue(foundArrow && !fallbackFireball,
+                    "Pillager ranged proxy must shoot real AbstractArrow (foundArrow=" + foundArrow
+                            + ", fallbackFireball=" + fallbackFireball + ")");
+
+            // 4. Applying active skill paper onto another Mob (Pig) must actually cast combat skills
+            pig.moveTo(pPos.getX() + 0.5, pPos.getY(), pPos.getZ() + 0.5);
+            zombie.moveTo(pPos.getX() + 6.5, pPos.getY(), pPos.getZ() + 0.5);
+            level.addFreshEntity(pig);
+            level.addFreshEntity(zombie);
+            ItemStack blazePaper = JsonTraitPaperItem.createNativeSkillPaper("blaze_fireball|minecraft:blaze|烈焰火球齐射", "Blaze");
+            JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, pig, blazePaper);
+            ISeveredCapability pigCap = SeveredCapabilityProvider.get(pig).orElseThrow();
+            h.assertTrue(pigCap.getBorrowedActiveSkills().stream().anyMatch(s -> s.startsWith("blaze_fireball|")),
+                    "Pig must receive blaze_fireball borrowedActiveSkill");
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpecByMob(level, pig, zombie, "blaze_fireball|minecraft:blaze|烈焰火球齐射"),
+                    "castSkillSpecByMob on Pig must succeed");
+            boolean mobShotFireball = level.getEntitiesOfClass(net.minecraft.world.entity.projectile.SmallFireball.class,
+                    pig.getBoundingBox().inflate(16.0), f -> f.getOwner() == pig).size() > 0;
+            h.assertTrue(mobShotFireball, "Pig must actually spawn SmallFireball owned by Pig");
+
+            // 5. DynamicModBehaviorSniffer observed species effect applied via executeNativeOnHit
+            // Note: vanilla Zombie (UNDEAD) is immune to POISON, so verify with SLOWNESS/WEAKNESS which applies to all mobs
+            zombie.setHealth(zombie.getMaxHealth());
+            DynamicModBehaviorSniffer.recordSpeciesObservedEffect("minecraft:husk", "minecraft:weakness");
+            boolean onHitOk = NativeMobMechanicEngine.executeNativeOnHit(level, player, zombie, "minecraft:husk");
+            h.assertTrue(onHitOk && zombie.hasEffect(MobEffects.WEAKNESS),
+                    "executeNativeOnHit must apply species-observed weakness effect to victim");
+
+            // 6. Legacy KIND_MOD_GOAL resolves to real castable skill on both entity and grafted item
+            ItemStack legacyGoalPaper = JsonTraitPaperItem.createModGoalPaper(
+                    "goal:com.example.FakeLaserGoal", "幻影激光", "TestBoss");
+            ISeveredCapability playerCap = SeveredCapabilityProvider.get(player).orElseThrow();
+            playerCap.getBorrowedActiveSkills().clear();
+            JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, player, legacyGoalPaper);
+            h.assertTrue(playerCap.getBorrowedActiveSkills().stream().anyMatch(s -> s.startsWith("obliterator_laser|")),
+                    "Legacy KIND_MOD_GOAL applied to entity must resolve to real active skill (obliterator_laser)");
+
+            ItemStack wandStick = new ItemStack(Items.STICK);
+            h.assertTrue(ConceptItemGrafting.canGraft(wandStick, legacyGoalPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(wandStick, legacyGoalPaper),
+                    "Legacy KIND_MOD_GOAL paper must be graftable onto items");
+            h.assertTrue(ConceptItemGrafting.getGraftedActiveSkills(wandStick).stream().anyMatch(s -> s.startsWith("obliterator_laser|")),
+                    "Grafted legacy KIND_MOD_GOAL paper must populate grafted active skills");
+
+            // 7. Multi-skill grafted item honors [V] activeSkillIndex on right-click
+            playerCap.getBorrowedActiveSkills().clear();
+            ItemStack multiWand = new ItemStack(Items.STICK);
+            ConceptItemGrafting.graftTraitOntoItem(multiWand,
+                    JsonTraitPaperItem.createNativeSkillPaper("snow_volley|minecraft:snow_golem|雪球三连发", "SnowGolem"));
+            ConceptItemGrafting.graftTraitOntoItem(multiWand,
+                    JsonTraitPaperItem.createNativeSkillPaper("evoker_fangs|minecraft:evoker|唤魔尖牙", "Evoker"));
+            player.setItemInHand(InteractionHand.MAIN_HAND, multiWand);
+            playerCap.setActiveSkillIndex(1); // select evoker_fangs
+            player.getPersistentData().remove("abovethememe:native_skill_cd");
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickItem(player, InteractionHand.MAIN_HAND));
+            boolean fangsSpawned = level.getEntitiesOfClass(net.minecraft.world.entity.projectile.EvokerFangs.class,
+                    player.getBoundingBox().inflate(20.0)).size() > 0;
+            h.assertTrue(fangsSpawned, "Right-clicking multi-skill grafted item must cast selected index (evoker_fangs)");
+
+            h.succeed();
+        } finally {
+            for (Entity cleanup : level.getEntities(player, player.getBoundingBox().inflate(32.0))) {
+                if (cleanup != player && !(cleanup instanceof net.minecraft.world.entity.player.Player)) {
+                    cleanup.discard();
+                }
+            }
+            if (!pig.isRemoved()) pig.discard();
+            if (!zombie.isRemoved()) zombie.discard();
+            player.getPersistentData().remove("abovethememe:native_skill_cd");
+            player.setShiftKeyDown(false);
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", timeoutTicks = 200)
+    public static void universalItemGraftAndBlockItemSeverTest(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "UniversalGraftTester"));
+        BlockPos base = h.absolutePos(new BlockPos(3, 2, 3));
+        player.moveTo(base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
+        player.getInventory().clearContent();
+
+        net.minecraft.world.entity.monster.Zombie victim = new net.minecraft.world.entity.monster.Zombie(EntityType.ZOMBIE, level);
+        BlockPos airSandPos = base.offset(3, 4, 0);
+        BlockPos airLogPos = base.offset(4, 4, 0);
+        BlockPos uiLogPos = base.offset(5, 0, 0);
+        try {
+            // 1. Severing Sand BlockItem in inventory exposes block_gravity:sand & strips gravity on placement
+            ItemStack sandStack = new ItemStack(Items.SAND);
+            var sandEntries = ItemMechanicInspector.collectItemEntries(sandStack);
+            h.assertTrue(sandEntries.stream().anyMatch(e -> "block_gravity:sand".equals(e.keyId())),
+                    "Sand BlockItem must expose block_gravity:sand in inventory dissection");
+            ItemStack gravityPaper = ItemMechanicInspector.severItemTrait(
+                    sandStack, OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL, 0, "block_gravity:sand");
+            h.assertTrue(!gravityPaper.isEmpty() && "gravity:sand".equals(
+                            gravityPaper.getOrCreateTag().getString(JsonTraitPaperItem.TAG_KEY_ID)),
+                    "Severing block_gravity:sand from Sand BlockItem must yield gravity:sand paper");
+            level.setBlock(airSandPos.below(), Blocks.AIR.defaultBlockState(), 3);
+            player.setItemInHand(InteractionHand.MAIN_HAND, sandStack);
+            level.setBlock(airSandPos, Blocks.SAND.defaultBlockState(), 3);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent(
+                    net.minecraftforge.common.util.BlockSnapshot.create(level.dimension(), level, airSandPos),
+                    Blocks.AIR.defaultBlockState(), player));
+            h.assertTrue(BlockMechanicManager.hasFlag(level, airSandPos, BlockMechanicManager.BLOCK_GRAVITY),
+                    "Placed gravity-severed Sand BlockItem must retain BLOCK_GRAVITY");
+
+            // 2. Severing Crafting Table BlockItem in inventory exposes block_ui & yields KIND_BLOCK_UI paper
+            ItemStack benchStack = new ItemStack(Items.CRAFTING_TABLE);
+            h.assertTrue(ItemMechanicInspector.collectItemEntries(benchStack).stream().anyMatch(e -> "block_ui".equals(e.keyId())),
+                    "Crafting Table BlockItem must expose block_ui in inventory dissection");
+            ItemStack uiPaper = ItemMechanicInspector.severItemTrait(
+                    benchStack, OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL, 0, "block_ui");
+            h.assertTrue(!uiPaper.isEmpty() && JsonTraitPaperItem.KIND_BLOCK_UI.equals(
+                            uiPaper.getOrCreateTag().getString(JsonTraitPaperItem.TAG_PAPER_KIND)),
+                    "Severing block_ui from Crafting Table BlockItem must yield KIND_BLOCK_UI paper");
+
+            // 3. Grafting gravity:sand paper onto Oak Log Item -> placing Oak Log in mid-air makes it really fall!
+            ItemStack oakLog = new ItemStack(Items.OAK_LOG);
+            h.assertTrue(ConceptItemGrafting.canGraft(oakLog, gravityPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(oakLog, gravityPaper),
+                    "gravity:sand paper must be craftable/graftable onto Oak Log ItemStack");
+            level.setBlock(airLogPos.below(), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(airLogPos.below(2), Blocks.AIR.defaultBlockState(), 3);
+            player.setItemInHand(InteractionHand.MAIN_HAND, oakLog);
+            level.setBlock(airLogPos, Blocks.OAK_LOG.defaultBlockState(), 3);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent(
+                    net.minecraftforge.common.util.BlockSnapshot.create(level.dimension(), level, airLogPos),
+                    Blocks.AIR.defaultBlockState(), player));
+            boolean oakLogFell = level.getEntitiesOfClass(net.minecraft.world.entity.item.FallingBlockEntity.class,
+                    new net.minecraft.world.phys.AABB(airLogPos).inflate(3.0),
+                    fb -> fb.getBlockState().is(Blocks.OAK_LOG)).size() > 0;
+            h.assertTrue(oakLogFell, "Placing Oak Log grafted with gravity:sand in mid-air must spawn real FallingBlockEntity");
+
+            // 4. Grafting KIND_BLOCK_UI onto Oak Log Item -> placing transfers real UI onto placed block
+            ItemStack uiLog = new ItemStack(Items.OAK_LOG);
+            h.assertTrue(ConceptItemGrafting.canGraft(uiLog, uiPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(uiLog, uiPaper),
+                    "KIND_BLOCK_UI paper must be graftable onto Oak Log ItemStack");
+            player.setItemInHand(InteractionHand.MAIN_HAND, uiLog);
+            level.setBlock(uiLogPos, Blocks.OAK_LOG.defaultBlockState(), 3);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent(
+                    net.minecraftforge.common.util.BlockSnapshot.create(level.dimension(), level, uiLogPos),
+                    Blocks.AIR.defaultBlockState(), player));
+            h.assertTrue(com.abovethememe.core.conceptknife.BlockUiGraftManager.getServerGraft(level, uiLogPos) != null,
+                    "Placing Oak Log grafted with KIND_BLOCK_UI must register real BlockUiGraftManager record");
+
+            // 5. Heavy anvil gravity grafted onto Stick -> slams victim downward on attack
+            ItemStack gravStick = new ItemStack(Items.STICK);
+            ItemStack anvilPaper = JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_PHYSICS, "gravity:anvil", "重压重力下落（铁砧）", "Anvil");
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(gravStick, anvilPaper),
+                    "gravity:anvil paper must graft onto Stick");
+            victim.moveTo(base.getX() + 1.5, base.getY() + 1.0, base.getZ() + 0.5);
+            victim.setHealth(victim.getMaxHealth());
+            level.addFreshEntity(victim);
+            player.setItemInHand(InteractionHand.MAIN_HAND, gravStick);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingHurtEvent(
+                    victim, level.damageSources().playerAttack(player), 4.0f));
+            h.assertTrue(victim.getDeltaMovement().y < -1.0,
+                    "Attacking with gravity:anvil grafted stick must slam victim downward, dy=" + victim.getDeltaMovement().y);
+
+            // 6. Zero-G TRAIT_PHYSICS grafted onto Stick -> dropped ItemEntity actually floats with isNoGravity()
+            ItemStack zeroGStick = new ItemStack(Items.STICK);
+            ItemStack physicsPaper = JsonTraitPaperItem.createTraitPaper(ISeveredCapability.TRAIT_PHYSICS, "Slime", null);
+            h.assertTrue(ConceptItemGrafting.canGraft(zeroGStick, physicsPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(zeroGStick, physicsPaper),
+                    "TRAIT_PHYSICS paper must graft onto Stick");
+            ItemEntity zeroGDrop = new ItemEntity(level, base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5, zeroGStick);
+            level.addFreshEntity(zeroGDrop);
+            h.assertTrue(zeroGDrop.isNoGravity(), "Dropped ItemEntity grafted with TRAIT_PHYSICS must have isNoGravity == true");
+            zeroGDrop.discard();
+
+            // 7. TRAIT_MODEL_TEXTURE grafted onto armor equips real disguise on wearer
+            ItemStack pigHelm = new ItemStack(Items.IRON_HELMET);
+            ItemStack pigSkinPaper = JsonTraitPaperItem.createTraitPaper(ISeveredCapability.TRAIT_MODEL_TEXTURE, "Pig", null);
+            pigSkinPaper.getOrCreateTag().putString(JsonTraitPaperItem.TAG_ENTITY_TYPE, "minecraft:pig");
+            h.assertTrue(ConceptItemGrafting.canGraft(pigHelm, pigSkinPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(pigHelm, pigSkinPaper),
+                    "TRAIT_MODEL_TEXTURE must graft onto Iron Helmet");
+            player.setItemSlot(EquipmentSlot.HEAD, pigHelm);
+            var disguiseTag = ConceptItemGrafting.getGraftedDisguiseInfo(player);
+            h.assertTrue(disguiseTag != null && "minecraft:pig".equals(disguiseTag.getString(JsonTraitPaperItem.TAG_ENTITY_TYPE)),
+                    "Wearing Helmet grafted with Pig skin must resolve disguise minecraft:pig");
+
+            // 8. TRAIT_LOOT_TABLE grafted onto Sword spawns real bonus loot drops on kill
+            ItemStack lootSword = new ItemStack(Items.WOODEN_SWORD);
+            ItemStack lootPaper = JsonTraitPaperItem.createTraitPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, "Iron Golem",
+                    ResourceLocation.tryBuild("minecraft", "entities/iron_golem"));
+            h.assertTrue(ConceptItemGrafting.canGraft(lootSword, lootPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(lootSword, lootPaper),
+                    "TRAIT_LOOT_TABLE must graft onto Wooden Sword");
+            player.setItemInHand(InteractionHand.MAIN_HAND, lootSword);
+            java.util.List<ItemEntity> drops = new java.util.ArrayList<>();
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingDropsEvent(
+                    victim, level.damageSources().playerAttack(player), drops, 0, true));
+            h.assertTrue(!drops.isEmpty(), "Killing with TRAIT_LOOT_TABLE grafted sword must generate bonus LootTable drops");
+
+            // 9. Weather, Transparency, Scale & TimeStop concept rules all graft cleanly and execute real effects
+            ItemStack ruleStick = new ItemStack(Items.STICK);
+            ItemStack thunderPaper = JsonTraitPaperItem.createGenericConceptPaper(ISeveredCapability.TRAIT_BLOCK_SPECIAL, "weather:thunder", "雷暴", "Cloud");
+            ItemStack transPaper = JsonTraitPaperItem.createGenericConceptPaper(ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_transparent", "透明", "Glass");
+            ItemStack tsPaper = JsonTraitPaperItem.createGenericConceptPaper(ISeveredCapability.TRAIT_BLOCK_SPECIAL, "world:time_stop", "时停", "Clock");
+            ItemStack scalePaper = JsonTraitPaperItem.createScaleConceptPaper(2.25f, "Giant");
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(ruleStick, thunderPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(ruleStick, transPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(ruleStick, tsPaper)
+                            && ConceptItemGrafting.graftTraitOntoItem(ruleStick, scalePaper),
+                    "Weather, Transparency, TimeStop, and Scale concept rules must all graft cleanly onto Stick");
+            player.setItemInHand(InteractionHand.MAIN_HAND, ruleStick);
+            h.assertTrue("thunder".equals(ConceptItemGrafting.getGraftedWeatherMode(player)),
+                    "Holding weather:thunder grafted Stick must return thunder weather mode");
+            h.assertTrue(NativeMobMechanicEngine.hasBioPassiveOrGrafted(player, EntityConceptRulesHandler.BIO_TRANSPARENT_BODY),
+                    "Holding block_transparent grafted Stick must activate transparent body passive");
+            int tsBefore = WorldConceptSavedData.get(level.getServer()).getTimeStopZones().size();
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickItem(player, InteractionHand.MAIN_HAND));
+            int tsAfter = WorldConceptSavedData.get(level.getServer()).getTimeStopZones().size();
+            h.assertTrue(tsAfter > tsBefore, "Right-clicking world:time_stop grafted Stick must create a real TimeStopZone");
+
+            // 10. Slime landing bounce (both BIO_SLIME_BOUNCE and block bounce_slime on normal blocks, creative/short drop, sneak suppress, and block graft)
+            ItemStack slimeBoots = new ItemStack(Items.LEATHER_BOOTS);
+            ItemStack bioSlimePaper = JsonTraitPaperItem.createBioPassivePaper(NativeMobMechanicEngine.BIO_SLIME_BOUNCE, "Slime");
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(slimeBoots, bioSlimePaper),
+                    "bio:slime_bounce paper must graft onto Leather Boots");
+            player.setItemSlot(EquipmentSlot.FEET, slimeBoots);
+            player.setShiftKeyDown(false);
+            player.setDeltaMovement(0.0, -0.60, 0.0);
+            Blocks.STONE.updateEntityAfterFallOn(level, player);
+            h.assertTrue(player.getDeltaMovement().y > 0.40,
+                    "Entity wearing/holding slime bounce must bounce on normal Stone updateEntityAfterFallOn, vy=" + player.getDeltaMovement().y);
+
+            // Sneaking suppresses bounce while still cancelling fall damage
+            player.setShiftKeyDown(true);
+            player.setDeltaMovement(0.0, -0.60, 0.0);
+            Blocks.STONE.updateEntityAfterFallOn(level, player);
+            h.assertTrue(Math.abs(player.getDeltaMovement().y) < 1e-4,
+                    "Sneaking must suppress bounce in updateEntityAfterFallOn, vy=" + player.getDeltaMovement().y);
+            player.setShiftKeyDown(false);
+
+            // LivingFallEvent (both short 2f fall & tall 10f fall) must cancel fall dmg and preserve bounce velocity
+            player.setDeltaMovement(0.0, -0.60, 0.0);
+            var fallEv = new net.minecraftforge.event.entity.living.LivingFallEvent(player, 10.0f, 1.0f);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(fallEv);
+            h.assertTrue(fallEv.isCanceled() && player.getDeltaMovement().y > 0.40,
+                    "LivingFallEvent with BIO_SLIME_BOUNCE must cancel damage and bounce, canceled="
+                            + fallEv.isCanceled() + " vy=" + player.getDeltaMovement().y);
+            Blocks.STONE.updateEntityAfterFallOn(level, player);
+            h.assertTrue(player.getDeltaMovement().y > 0.40,
+                    "Block.updateEntityAfterFallOn after LivingFallEvent must NOT wipe bounce velocity to 0, vy=" + player.getDeltaMovement().y);
+
+            // Pasting bio:slime_bounce onto Oak Log -> placed Oak Log has GRAFT_BOUNCE and bounces ordinary mobs
+            player.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
+            ItemStack slimeLog = new ItemStack(Items.OAK_LOG);
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(slimeLog, bioSlimePaper),
+                    "bio:slime_bounce must graft onto Oak Log");
+            player.setItemInHand(InteractionHand.MAIN_HAND, slimeLog);
+            level.setBlock(uiLogPos, Blocks.OAK_LOG.defaultBlockState(), 3);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent(
+                    net.minecraftforge.common.util.BlockSnapshot.create(level.dimension(), level, uiLogPos),
+                    Blocks.AIR.defaultBlockState(), player));
+            h.assertTrue(BlockMechanicManager.hasGraftFlag(level, uiLogPos, BlockMechanicManager.GRAFT_BOUNCE),
+                    "Placed Oak Log grafted with bio:slime_bounce must acquire GRAFT_BOUNCE");
+            victim.moveTo(uiLogPos.getX() + 0.5, uiLogPos.getY() + 1.0, uiLogPos.getZ() + 0.5);
+            victim.setDeltaMovement(0.0, -0.60, 0.0);
+            Blocks.OAK_LOG.updateEntityAfterFallOn(level, victim);
+            h.assertTrue(victim.getDeltaMovement().y > 0.40,
+                    "Ordinary mob landing on GRAFT_BOUNCE Oak Log must bounce in updateEntityAfterFallOn, vy=" + victim.getDeltaMovement().y);
+
+            h.succeed();
+        } finally {
+            for (Entity cleanup : level.getEntities(player, player.getBoundingBox().inflate(24.0))) {
+                if (cleanup != player && !(cleanup instanceof net.minecraft.world.entity.player.Player)) {
+                    cleanup.discard();
+                }
+            }
+            if (!victim.isRemoved()) victim.discard();
+            BlockMechanicManager.clearBlockMask(level, airSandPos);
+            BlockMechanicManager.clearBlockMask(level, airLogPos);
+            BlockMechanicManager.clearBlockMask(level, uiLogPos);
+            com.abovethememe.core.conceptknife.BlockUiGraftManager.clearGraft(level, uiLogPos);
+            level.setBlock(airSandPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(airLogPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(uiLogPos, Blocks.AIR.defaultBlockState(), 3);
+            WorldConceptSavedData.get(level.getServer()).getTimeStopZones().clear();
+            player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+            player.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
+            player.setShiftKeyDown(false);
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", batch = "crash_audit_isolated", timeoutTicks = 120)
+    public static void crashAuditRegressionTest(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        net.minecraft.server.MinecraftServer server = level.getServer();
+        ServerPlayer player = tester(h);
+        player.getInventory().clearContent();
+        com.abovethememe.core.authorbrush.StoryDirectorScheduler.clearAllStories();
+        Zombie zombie = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 4, 2, 4);
+        try {
+            // 1. SpaceTimeSeverHandler SkyTear + SilenceZone expiry must remove cleanly without UnsupportedOperationException
+            com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.addSkyTear(level, player.position(), false);
+            com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.addSilenceZone(level, player.position());
+            h.assertTrue(com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.getActiveSkyTearCount() >= 1
+                            && com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.getActiveSilenceZoneCount() >= 1,
+                    "SkyTear and SilenceZone must register");
+            for (int t = 0; t < 410; t++) {
+                com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.tickZones(server);
+            }
+            h.assertTrue(com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.getActiveSkyTearCount() == 0
+                            && com.abovethememe.core.conceptknife.SpaceTimeSeverHandler.getActiveSilenceZoneCount() == 0,
+                    "SkyTear and SilenceZone expiry must cleanly remove all entries without COWIterator exception");
+
+            // 2. Natural-language economy story ("合成" / "挖...掉...") must NOT crash on namespaced colons
+            com.abovethememe.core.authorbrush.StoryDirectorScheduler.enqueueStory(
+                    player, "以后两个泥土可以合成钻石，以后挖石头必掉钻石");
+            com.abovethememe.core.authorbrush.StoryDirectorScheduler.tickStoriesForTest(server, 60);
+            var customRecipes = com.abovethememe.core.authorbrush.AuthorEconomyManager.getActiveRecipes(level);
+            h.assertTrue(!customRecipes.isEmpty(), "NL recipe story must succeed cleanly and register recipe");
+            var dropRules = com.abovethememe.world.AuthorManuscriptWorldData.get(server).getDropOverrides();
+            h.assertTrue(!dropRules.isEmpty(), "NL block drop story must succeed cleanly and register drop rule");
+
+            // 3. AuthorNbtAndAnomalyManager NaN / Infinity / ListTag overwrite rejection + player absorption clamping
+            h.assertTrue(!AuthorNbtAndAnomalyManager.editEntityNbtField(level, zombie, "Health", "NaN", player),
+                    "NaN Health NBT edit must be rejected");
+            h.assertTrue(!AuthorNbtAndAnomalyManager.editEntityNbtField(level, zombie, "Health", "Infinity", player),
+                    "Infinity Health NBT edit must be rejected");
+            h.assertTrue(!AuthorNbtAndAnomalyManager.editEntityNbtField(level, zombie, "Pos", "bad_string", player),
+                    "Overwriting ListTag (Pos) with string must be rejected");
+            h.assertTrue(AuthorNbtAndAnomalyManager.editEntityNbtField(level, player, "AbsorptionAmount", "99999999", player),
+                    "Player AbsorptionAmount edit should succeed while clamping safely");
+            h.assertTrue(player.getAbsorptionAmount() >= 0.0f && player.getAbsorptionAmount() <= 100.0f,
+                    "Player AbsorptionAmount must clamp <= 100 to prevent client HUD freeze, got=" + player.getAbsorptionAmount());
+
+            // 4. Giant/overflow teleport coordinates in story must NOT crash or send player to Infinity
+            BlockPos safeOrigin = h.absolutePos(new BlockPos(2, 2, 2));
+            player.moveTo(safeOrigin.getX() + 0.5, safeOrigin.getY(), safeOrigin.getZ() + 0.5);
+            String hugeCoord = "9".repeat(330);
+            com.abovethememe.core.authorbrush.StoryDirectorScheduler.enqueueStory(
+                    player, "传送到 " + hugeCoord + " 64 0");
+            com.abovethememe.core.authorbrush.StoryDirectorScheduler.tickStoriesForTest(server, 20);
+            h.assertTrue(Double.isFinite(player.getX()) && Math.abs(player.getX()) <= 30_000_000.0,
+                    "Teleport with overflow coords must keep player at finite bounded X");
+
+            h.succeed();
+        } finally {
+            com.abovethememe.core.authorbrush.StoryDirectorScheduler.clearAllStories();
+            if (!zombie.isRemoved()) zombie.discard();
+            player.setAbsorptionAmount(0.0f);
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", timeoutTicks = 240)
+    public static void universalAllTraitsOnPlayersTest(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer caster = tester(h);
+        ServerPlayer targetPeer = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "UniversalTargetQA"));
+        BlockPos pos = h.absolutePos(new BlockPos(5, 2, 5));
+        targetPeer.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        targetPeer.setGameMode(GameType.SURVIVAL);
+        targetPeer.setHealth(targetPeer.getMaxHealth());
+        targetPeer.getInventory().clearContent();
+        targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS);
+        targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI);
+        targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_GRAFTED_LOOT_TABLE);
+        targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_PLAYER_PORTAL_ANCHOR);
+
+        Zombie victim = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 6, 2, 5);
+        victim.getAttribute(Attributes.MAX_HEALTH).setBaseValue(60.0);
+        victim.setHealth(60.0f);
+        try {
+            // 1. item_power:arcanevortex:van_sh -> grants skill & real kill on cast
+            ItemStack vanShPaper = JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_power:arcanevortex:van_sh", "VanSh权能", "Tester");
+            vanShPaper.getOrCreateTag().putString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID, "arcanevortex:van_sh");
+            h.assertTrue(vanShPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "item_power paper must paste onto target player");
+            targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+            h.assertTrue(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.castSkillSpec(
+                            level, targetPeer, "item_power_cast|arcanevortex:van_sh|VanSh权能"),
+                    "item_power_cast skill must execute");
+            h.assertTrue(!victim.isAlive() || victim.getHealth() < 60.0f,
+                    "item_power_cast on target player must deal real VanSh damage/kill");
+
+            // 2. KIND_ITEM_UNBREAKABLE -> repairs damaged weapon in hand
+            ItemStack unbreakPaper = JsonTraitPaperItem.createItemUnbreakablePaper("Netherite");
+            h.assertTrue(unbreakPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "unbreakable paper must paste onto player");
+            ItemStack damagedSword = new ItemStack(Items.DIAMOND_SWORD);
+            damagedSword.setDamageValue(20);
+            targetPeer.setItemInHand(InteractionHand.MAIN_HAND, damagedSword);
+            targetPeer.tickCount = 10 - (targetPeer.getId() % 10);
+            MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent(targetPeer));
+            h.assertTrue(damagedSword.getDamageValue() < 20, "BIO_ITEM_UNBREAKABLE must repair held damaged gear");
+
+            // 3. item_prop:fire_resistant -> extinguishes fire
+            ItemStack fireResPaper = JsonTraitPaperItem.createItemSpecialPaper("item_prop:fire_resistant", "防火", "Blaze");
+            h.assertTrue(fireResPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "fire_resistant paper must paste onto player");
+            targetPeer.setSecondsOnFire(5);
+            MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent(targetPeer));
+            h.assertTrue(targetPeer.getRemainingFireTicks() <= 0, "BIO_ITEM_FIRE_RESISTANT must clear fire on player");
+
+            // 4. item_prop:burn_time:1600 -> auto-smelts Raw Iron in offhand
+            ItemStack fuelPaper = JsonTraitPaperItem.createItemSpecialPaper("item_prop:burn_time:1600", "燃料", "Coal");
+            h.assertTrue(fuelPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "fuel paper must paste onto player");
+            targetPeer.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.RAW_IRON, 1));
+            targetPeer.tickCount = 30 - (targetPeer.getId() % 30);
+            MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent(targetPeer));
+            h.assertTrue(targetPeer.getOffhandItem().isEmpty() && targetPeer.getInventory().countItem(Items.IRON_INGOT) >= 1,
+                    "BIO_ITEM_FUEL must auto-smelt offhand Raw Iron into Iron Ingot");
+
+            // 5. food_always_eat -> eats at full hunger & grants Absorption
+            ItemStack alwaysEatPaper = JsonTraitPaperItem.createItemSpecialPaper("food_always_eat", "随时可食", "Apple");
+            h.assertTrue(alwaysEatPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "food_always_eat paper must paste onto player");
+            targetPeer.getFoodData().setFoodLevel(20);
+            targetPeer.setAbsorptionAmount(0.0f);
+            targetPeer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.APPLE, 2));
+            MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickItem(targetPeer, InteractionHand.MAIN_HAND));
+            h.assertTrue(targetPeer.isUsingItem(), "BIO_ALWAYS_EAT must start using non-always-eat food at full hunger");
+            ItemStack eatingBefore = targetPeer.getUseItem().copy();
+            ItemStack eatenResult = targetPeer.getUseItem().finishUsingItem(level, targetPeer);
+            eatenResult = net.minecraftforge.event.ForgeEventFactory.onItemUseFinish(
+                    targetPeer, eatingBefore, 0, eatenResult);
+            targetPeer.setItemInHand(InteractionHand.MAIN_HAND, eatenResult);
+            targetPeer.stopUsingItem();
+            h.assertTrue(targetPeer.getMainHandItem().getCount() == 1 && targetPeer.getAbsorptionAmount() >= 2.0f,
+                    "BIO_ALWAYS_EAT must allow eating at full hunger and grant Absorption");
+
+            // 6. pearl:teleport -> launches real ThrownEnderpearl
+            ItemStack pearlPaper = JsonTraitPaperItem.createItemSpecialPaper("pearl:teleport", "末影瞬移", "Pearl");
+            h.assertTrue(pearlPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "pearl:teleport paper must paste onto player");
+            targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+            h.assertTrue(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.castSkillSpec(
+                    level, targetPeer, "pearl_teleport|minecraft:ender_pearl|末影瞬移"), "pearl_teleport must execute");
+            h.assertTrue(!level.getEntitiesOfClass(net.minecraft.world.entity.projectile.ThrownEnderpearl.class,
+                    targetPeer.getBoundingBox().inflate(12.0)).isEmpty(), "pearl_teleport must spawn ThrownEnderpearl");
+
+            // 7. KIND_BLOCK_UI -> pastes onto player & opens menu
+            ItemStack uiPaper = JsonTraitPaperItem.createBlockUiPaper(
+                    "minecraft:crafting_table", "工作台", new net.minecraft.nbt.CompoundTag(),
+                    false, new net.minecraft.nbt.CompoundTag(), "", 0L);
+            h.assertTrue(uiPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "KIND_BLOCK_UI must paste onto target player");
+            targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+            h.assertTrue(com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.openEntityGraftedUi(
+                    level, caster, targetPeer), "Opening grafted UI from target player must succeed");
+            caster.closeContainer();
+
+            // 8. gravity:anvil -> LivingFallEvent triggers real AoE slam
+            ItemStack gravPaper = JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_PHYSICS, "gravity:anvil", "铁砧重力", "Anvil");
+            h.assertTrue(gravPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "gravity:anvil paper must paste onto target player");
+            Zombie slamVictim = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 5, 2, 5);
+            slamVictim.moveTo(targetPeer.getX() + 1.0, targetPeer.getY(), targetPeer.getZ());
+            MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingFallEvent(
+                    targetPeer, 5.0f, 1.0f));
+            h.assertTrue(slamVictim.getHealth() < slamVictim.getMaxHealth(),
+                    "BIO_GRAVITY_SLAM fall slam must damage nearby enemy");
+            slamVictim.discard();
+
+            // 9. portal_pair + world:time_stop -> portable portal & portable time-stop dome
+            ItemStack portalPaper = JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_BLOCK_SPECIAL, "portal_pair", "空间门", "Portal");
+            h.assertTrue(portalPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "portal_pair must paste onto target player");
+            targetPeer.setShiftKeyDown(true);
+            targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+            h.assertTrue(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.castSkillSpec(
+                    level, targetPeer, "portal_pair_player|minecraft:obsidian|随身空间门"), "portal_pair anchor set must succeed");
+            targetPeer.setShiftKeyDown(false);
+            h.assertTrue(targetPeer.getPersistentData().contains(
+                    com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_PLAYER_PORTAL_ANCHOR),
+                    "portal_pair must store TAG_PLAYER_PORTAL_ANCHOR on player");
+
+            ItemStack tsPaper = JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_BLOCK_SPECIAL, "world:time_stop", "时停", "Clock");
+            h.assertTrue(tsPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "world:time_stop must paste onto target player");
+            int tsBefore = WorldConceptSavedData.get(level.getServer()).getTimeStopZones().size();
+            targetPeer.getPersistentData().remove(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+            h.assertTrue(com.abovethememe.core.conceptknife.NativeMobMechanicEngine.castSkillSpec(
+                    level, targetPeer, "time_stop_dome|minecraft:clock|时停"), "time_stop_dome must succeed");
+            h.assertTrue(WorldConceptSavedData.get(level.getServer()).getTimeStopZones().size() > tsBefore,
+                    "time_stop_dome on player must create real TimeStopZone");
+
+            // 10. world rule + contagion rule + loot_table on player
+            ItemStack virusPaper = JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_IMMUNITIES, "rule:world_virus", "全局病毒抑制", "World");
+            h.assertTrue(virusPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "rule:world_virus must paste onto target player");
+            targetPeer.addEffect(new MobEffectInstance(MobEffects.WITHER, 100, 1));
+            targetPeer.tickCount = 10 - (targetPeer.getId() % 10);
+            MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent(targetPeer));
+            h.assertTrue(!targetPeer.hasEffect(MobEffects.WITHER), "BIO_RULE_CONTAGION_IMMUNE must purge harmful effects");
+
+            ItemStack lootPaper = JsonTraitPaperItem.createTraitPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, "Iron Golem",
+                    ResourceLocation.fromNamespaceAndPath("minecraft", "entities/iron_golem"));
+            h.assertTrue(lootPaper.interactLivingEntity(caster, targetPeer, InteractionHand.MAIN_HAND)
+                    == net.minecraft.world.InteractionResult.SUCCESS, "TRAIT_LOOT_TABLE must paste onto target player");
+            h.assertTrue("minecraft:entities/iron_golem".equals(targetPeer.getPersistentData()
+                    .getString(com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.TAG_GRAFTED_LOOT_TABLE)),
+                    "TRAIT_LOOT_TABLE must store loot table on target player");
+
+            AboveTheMemeMod.LOGGER.info("UNIVERSAL_ALL_TRAITS_ON_PLAYERS_PASS");
+            h.succeed();
+        } finally {
+            if (!victim.isRemoved()) victim.discard();
+            targetPeer.setShiftKeyDown(false);
+            targetPeer.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", batch = "concept_knife_overhaul_isolated", timeoutTicks = 260)
+    public static void conceptKnifeOverhaulAndRealModVfxTest(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = tester(h);
+        ServerPlayer creativeTheseusVictim = FakePlayerFactory.get(
+                level, new GameProfile(UUID.randomUUID(), "ConceptExecVictimQA"));
+        clearTestSpawnInvulnerable(creativeTheseusVictim);
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 4));
+        player.getInventory().clearContent();
+        player.setGameMode(GameType.SURVIVAL);
+        player.moveTo(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5, -90.0f, 0.0f);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+
+        Zombie lawVictim = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 4);
+        Zombie highHpVictim = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 10, 2, 4);
+        Zombie aoeFreezeA = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 11, 2, 5);
+        Zombie aoeFreezeB = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 12, 2, 3);
+        Zombie warpPathMob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 14, 2, 4);
+        List<Entity> vfxBefore = new ArrayList<>(level.getEntitiesOfClass(Entity.class,
+                new AABB(origin).inflate(40.0), e -> e != player));
+        try {
+            // 1. Real Mod Boss VFX Skill Engine spawns real entities (Cataclysm / Legendary Monsters / Ice & Fire)
+            String[] modBossIds = new String[]{
+                    "cataclysm:ignis",
+                    "cataclysm:the_harbinger",
+                    "cataclysm:the_leviathan",
+                    "cataclysm:ender_guardian",
+                    "legendary_monsters:the_obliterator",
+                    "iceandfire:fire_dragon",
+                    "iceandfire:ice_dragon",
+                    "iceandfire:lightning_dragon",
+                    "iceandfire:hydra"
+            };
+            for (String bossId : modBossIds) {
+                ResourceLocation rl = ResourceLocation.tryParse(bossId);
+                if (rl != null && ForgeRegistries.ENTITY_TYPES.containsKey(rl)) {
+                    Entity dummy = ForgeRegistries.ENTITY_TYPES.getValue(rl).create(level);
+                    if (dummy instanceof LivingEntity le) {
+                        String spec = NativeMobMechanicEngine.detectNativeActiveSkill(le);
+                        h.assertTrue(spec.startsWith("mod_vfx|"),
+                                "detectNativeActiveSkill must prioritize mod_vfx for " + bossId + ", got=" + spec);
+                        le.discard();
+                    }
+                    player.getPersistentData().remove(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+                    h.assertTrue(com.abovethememe.core.conceptknife.RealModVfxSkillEngine.castSignatureModBossVfx(
+                                    level, player, lawVictim, bossId,
+                                    player.getEyePosition(), new net.minecraft.world.phys.Vec3(1.0, 0.0, 0.0)),
+                            "RealModVfxSkillEngine must spawn authentic attack entity for " + bossId);
+                }
+            }
+            List<Entity> modSpawnedVfx = level.getEntitiesOfClass(Entity.class,
+                    new AABB(origin).inflate(48.0),
+                    e -> !vfxBefore.contains(e) && e != player && !(e instanceof net.minecraft.world.entity.player.Player));
+            boolean hasRealCompatVfxEntity = modSpawnedVfx.stream().anyMatch(e -> {
+                ResourceLocation k = ForgeRegistries.ENTITY_TYPES.getKey(e.getType());
+                return k != null && ("cataclysm".equals(k.getNamespace())
+                        || "legendary_monsters".equals(k.getNamespace())
+                        || "iceandfire".equals(k.getNamespace()));
+            });
+            h.assertTrue(hasRealCompatVfxEntity,
+                    "Level must contain live spawned Cataclysm/Legendary/Ice&Fire VFX attack entities!");
+            modSpawnedVfx.forEach(Entity::discard);
+
+            // 2. Shift + Left Click Meta Execution kills high-HP mob AND Creative/Theseus-armored player in 1 strike
+            highHpVictim.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0);
+            highHpVictim.setHealth(500.0f);
+            player.setShiftKeyDown(true);
+            ConceptKnifeDispatcher.handleEntityLeftClick(player, highHpVictim);
+            h.assertTrue(!highHpVictim.isAlive() || highHpVictim.isDeadOrDying() || highHpVictim.getHealth() <= 0.0f,
+                    "Shift+LeftClick Concept Execution must kill 500HP mob in one strike");
+
+            creativeTheseusVictim.setGameMode(GameType.CREATIVE);
+            creativeTheseusVictim.moveTo(origin.getX() + 6.5, origin.getY(), origin.getZ() + 0.5);
+            creativeTheseusVictim.setHealth(creativeTheseusVictim.getMaxHealth());
+            var helm = ForgeRegistries.ITEMS.getValue(ResourceLocation.fromNamespaceAndPath("arcanevortex", "van_sh_helmet"));
+            var chest = ForgeRegistries.ITEMS.getValue(ResourceLocation.fromNamespaceAndPath("arcanevortex", "van_sh_chestplate"));
+            var legs = ForgeRegistries.ITEMS.getValue(ResourceLocation.fromNamespaceAndPath("arcanevortex", "van_sh_leggings"));
+            var boots = ForgeRegistries.ITEMS.getValue(ResourceLocation.fromNamespaceAndPath("arcanevortex", "van_sh_boots"));
+            if (helm != null && chest != null && legs != null && boots != null) {
+                creativeTheseusVictim.setItemSlot(EquipmentSlot.HEAD, new ItemStack(helm));
+                creativeTheseusVictim.setItemSlot(EquipmentSlot.CHEST, new ItemStack(chest));
+                creativeTheseusVictim.setItemSlot(EquipmentSlot.LEGS, new ItemStack(legs));
+                creativeTheseusVictim.setItemSlot(EquipmentSlot.FEET, new ItemStack(boots));
+            }
+            ConceptKnifeDispatcher.handleEntityLeftClick(player, creativeTheseusVictim);
+            h.assertTrue(creativeTheseusVictim.isDeadOrDying() || creativeTheseusVictim.getHealth() <= 0.0f,
+                    "Shift+LeftClick Concept Execution must kill Creative+Theseus player in one strike");
+            creativeTheseusVictim.setHealth(creativeTheseusVictim.getMaxHealth());
+            creativeTheseusVictim.setGameMode(GameType.SURVIVAL);
+            creativeTheseusVictim.getInventory().clearContent();
+            player.setShiftKeyDown(false);
+
+            // 3. Z Time-Severance AoE Freeze + C Space-Fold Iaido Dash
+            aoeFreezeA.setHealth(aoeFreezeA.getMaxHealth());
+            aoeFreezeB.setHealth(aoeFreezeB.getMaxHealth());
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, aoeFreezeA.getEyePosition());
+            player.getPersistentData().remove("abovethememe:cd_freeze");
+            ConceptKnifeDispatcher.triggerTimeFreeze(player);
+            int frozenA = SeveredCapabilityProvider.get(aoeFreezeA).map(ISeveredCapability::getTimeFreezeTicks).orElse(0);
+            int frozenB = SeveredCapabilityProvider.get(aoeFreezeB).map(ISeveredCapability::getTimeFreezeTicks).orElse(0);
+            h.assertTrue(frozenA > 0 && frozenB > 0,
+                    "Z Time-Severance Wave must freeze both aimed and nearby mobs in 10m AoE");
+
+            SeveredCapabilityProvider.get(warpPathMob).ifPresent(c -> {
+                c.setTimeFreezeTicks(0);
+                c.setNoGravityOverrideTicks(0);
+            });
+            warpPathMob.invulnerableTime = 0;
+            warpPathMob.setHealth(warpPathMob.getMaxHealth());
+            float warpBeforeHp = warpPathMob.getHealth();
+            player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                    warpPathMob.position().add(2.0, 1.0, 0.0));
+            player.getPersistentData().remove("abovethememe:cd_warp");
+            ConceptKnifeDispatcher.triggerSpaceWarp(player);
+            h.assertTrue(warpPathMob.getHealth() < warpBeforeHp,
+                    "C Space-Fold Iaido Dash must cleave enemies along the warp path");
+
+            // 4. Deep Combat-Law Concept Severing (Attack / Defense / Invuln) & Paper Grafting
+            SeveredCapabilityProvider.get(aoeFreezeA).ifPresent(c -> {
+                c.setTimeFreezeTicks(0);
+                c.setDelayedBurstDamage(0.0f);
+            });
+            SeveredCapabilityProvider.get(aoeFreezeB).ifPresent(c -> {
+                c.setTimeFreezeTicks(0);
+                c.setDelayedBurstDamage(0.0f);
+            });
+            SeveredCapabilityProvider.get(lawVictim).ifPresent(c -> {
+                c.setTimeFreezeTicks(0);
+                c.setDelayedBurstDamage(0.0f);
+                c.setNoGravityOverrideTicks(0);
+            });
+            lawVictim.invulnerableTime = 0;
+            lawVictim.setHealth(lawVictim.getMaxHealth());
+            player.moveTo(lawVictim.getX() - 2.0, lawVictim.getY(), lawVictim.getZ(), -90.0f, 0.0f);
+            ConceptKnifeDispatcher.openTraitDissectionScreen(player, lawVictim);
+
+            // Sever Attack -> 0 damage dealt by lawVictim
+            ConceptKnifeDispatcher.handleTraitSeverRequest(player, new com.abovethememe.network.SeverTraitRequestPacket(
+                    lawVictim.getId(), com.abovethememe.network.SeverTraitRequestPacket.ACTION_BIO_PASSIVE, 0, "combat_law:attack", 0.0f));
+            var lawCap = SeveredCapabilityProvider.get(lawVictim).orElseThrow();
+            h.assertTrue(lawCap.hasSeveredKey(EntityConceptRulesHandler.KEY_SEVERED_ATTACK),
+                    "Severing combat_law:attack must mark KEY_SEVERED_ATTACK");
+            float preAtkHp = aoeFreezeA.getHealth();
+            aoeFreezeA.invulnerableTime = 0;
+            boolean dmgResult = aoeFreezeA.hurt(level.damageSources().mobAttack(lawVictim), 8.0f);
+            h.assertFalse(dmgResult && aoeFreezeA.getHealth() < preAtkHp - 0.01f,
+                    "Entity with KEY_SEVERED_ATTACK must deal 0 damage");
+
+            // Sever Defense -> 2.5x damage taken
+            ConceptKnifeDispatcher.handleTraitSeverRequest(player, new com.abovethememe.network.SeverTraitRequestPacket(
+                    lawVictim.getId(), com.abovethememe.network.SeverTraitRequestPacket.ACTION_BIO_PASSIVE, 0, "combat_law:defense", 0.0f));
+            h.assertTrue(lawCap.hasSeveredKey(EntityConceptRulesHandler.KEY_SEVERED_DEFENSE),
+                    "Severing combat_law:defense must mark KEY_SEVERED_DEFENSE");
+            lawVictim.invulnerableTime = 0;
+            float beforeDefHp = lawVictim.getHealth();
+            lawVictim.hurt(level.damageSources().generic(), 4.0f);
+            h.assertTrue(beforeDefHp - lawVictim.getHealth() >= 9.9f,
+                    "Entity with KEY_SEVERED_DEFENSE must suffer 2.5x amplified damage, took="
+                            + (beforeDefHp - lawVictim.getHealth()));
+
+            // Sever Invulnerability -> i-frames forced to 0 on tick & hurt
+            lawVictim.setHealth(20.0f);
+            ConceptKnifeDispatcher.handleTraitSeverRequest(player, new com.abovethememe.network.SeverTraitRequestPacket(
+                    lawVictim.getId(), com.abovethememe.network.SeverTraitRequestPacket.ACTION_BIO_PASSIVE, 0, "combat_law:invuln", 0.0f));
+            h.assertTrue(lawCap.hasSeveredKey(EntityConceptRulesHandler.KEY_SEVERED_INVULN),
+                    "Severing combat_law:invuln must mark KEY_SEVERED_INVULN");
+            lawVictim.invulnerableTime = 20;
+            lawVictim.hurt(level.damageSources().generic(), 2.0f);
+            h.assertTrue(lawVictim.invulnerableTime == 0,
+                    "Entity with KEY_SEVERED_INVULN must keep invulnerableTime == 0 after hurt, got=" + lawVictim.invulnerableTime);
+
+            // Pasting extracted combat-law papers onto player gives real surge/aegis/i-frame extension
+            ServerPlayer conceptLawPlayer = FakePlayerFactory.get(
+                    level, new GameProfile(UUID.randomUUID(), "ConceptLawPlayerQA"));
+            clearTestSpawnInvulnerable(conceptLawPlayer);
+            conceptLawPlayer.setGameMode(GameType.SURVIVAL);
+            conceptLawPlayer.moveTo(origin.getX() + 7.5, origin.getY(), origin.getZ() + 0.5);
+            conceptLawPlayer.setHealth(conceptLawPlayer.getMaxHealth());
+            ItemStack atkPaper = JsonTraitPaperItem.createBioPassivePaper(EntityConceptRulesHandler.BIO_CONCEPT_ATTACK_SURGE, "Mob");
+            ItemStack defPaper = JsonTraitPaperItem.createBioPassivePaper(EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS, "Mob");
+            ItemStack ifrPaper = JsonTraitPaperItem.createBioPassivePaper(EntityConceptRulesHandler.BIO_CONCEPT_INVULN_FRAME, "Mob");
+            atkPaper.interactLivingEntity(player, conceptLawPlayer, InteractionHand.MAIN_HAND);
+            defPaper.interactLivingEntity(player, conceptLawPlayer, InteractionHand.MAIN_HAND);
+            ifrPaper.interactLivingEntity(player, conceptLawPlayer, InteractionHand.MAIN_HAND);
+
+            aoeFreezeB.invulnerableTime = 0;
+            float surgeBefore = aoeFreezeB.getHealth();
+            aoeFreezeB.hurt(level.damageSources().playerAttack(conceptLawPlayer), 5.0f);
+            h.assertTrue(surgeBefore - aoeFreezeB.getHealth() >= 8.5f,
+                    "BIO_CONCEPT_ATTACK_SURGE must boost player damage by 1.8x, took=" + (surgeBefore - aoeFreezeB.getHealth()));
+
+            var playerLawCap = SeveredCapabilityProvider.get(conceptLawPlayer).orElseThrow();
+            h.assertTrue(playerLawCap.getBorrowedBioPassives().contains(EntityConceptRulesHandler.BIO_CONCEPT_ATTACK_SURGE)
+                            && playerLawCap.getBorrowedBioPassives().contains(EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS)
+                            && playerLawCap.getBorrowedBioPassives().contains(EntityConceptRulesHandler.BIO_CONCEPT_INVULN_FRAME),
+                    "All three combat-law concept papers must bind to player capability");
+
+            // Note: Forge FakePlayer overrides isInvulnerableTo() -> true, so real LivingHurtEvent reduction/i-frames are verified on a living Zombie
+            ItemStack defPaperMob = JsonTraitPaperItem.createBioPassivePaper(EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS, "Mob");
+            ItemStack ifrPaperMob = JsonTraitPaperItem.createBioPassivePaper(EntityConceptRulesHandler.BIO_CONCEPT_INVULN_FRAME, "Mob");
+            defPaperMob.interactLivingEntity(player, aoeFreezeA, InteractionHand.MAIN_HAND);
+            ifrPaperMob.interactLivingEntity(player, aoeFreezeA, InteractionHand.MAIN_HAND);
+            aoeFreezeA.invulnerableTime = 0;
+            aoeFreezeA.setHealth(20.0f);
+            aoeFreezeA.hurt(level.damageSources().generic(), 10.0f);
+            float aegisTook = 20.0f - aoeFreezeA.getHealth();
+            h.assertTrue(aegisTook >= 3.0f && aegisTook <= 4.1f && aoeFreezeA.invulnerableTime >= 35,
+                    "BIO_CONCEPT_DEFENSE_AEGIS + INVULN_FRAME must reduce 10.0 dmg to ~4.0 (0.4x) and extend invulnerableTime >= 35, took="
+                            + aegisTook + ", iframes=" + aoeFreezeA.invulnerableTime);
+
+            SeveredCapabilityProvider.get(conceptLawPlayer).ifPresent(c -> c.getBorrowedBioPassives().clear());
+            conceptLawPlayer.getInventory().clearContent();
+            AboveTheMemeMod.LOGGER.info("CONCEPT_KNIFE_OVERHAUL_REAL_VFX_PASS");
+            h.succeed();
+        } finally {
+            if (!lawVictim.isRemoved()) lawVictim.discard();
+            if (!highHpVictim.isRemoved()) highHpVictim.discard();
+            if (!aoeFreezeA.isRemoved()) aoeFreezeA.discard();
+            if (!aoeFreezeB.isRemoved()) aoeFreezeB.discard();
+            if (!warpPathMob.isRemoved()) warpPathMob.discard();
+            for (Entity leftover : level.getEntitiesOfClass(Entity.class,
+                    new AABB(origin).inflate(48.0), e -> !(e instanceof net.minecraft.world.entity.player.Player))) {
+                leftover.discard();
+            }
+            creativeTheseusVictim.setHealth(creativeTheseusVictim.getMaxHealth());
+            creativeTheseusVictim.getInventory().clearContent();
+            SeveredCapabilityProvider.get(creativeTheseusVictim).ifPresent(c -> {
+                c.getSeveredKeys().clear();
+                c.getBorrowedBioPassives().clear();
+            });
+            player.setShiftKeyDown(false);
+            player.getInventory().clearContent();
+        }
+    }
+
+    @GameTest(template = "arena", batch = "universal_mod_adapt_isolated", timeoutTicks = 260)
+    public static void universalAllModSkillNbtAndGiantBossTest(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerPlayer player = tester(h);
+        ServerPlayer graftPlayer = FakePlayerFactory.get(
+                level, new GameProfile(UUID.randomUUID(), "UniversalNbtPlayerQA"));
+        clearTestSpawnInvulnerable(graftPlayer);
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 4));
+        player.getInventory().clearContent();
+        player.setGameMode(GameType.SURVIVAL);
+        player.moveTo(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5, -90.0f, 0.0f);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+
+        Mob storm = null;
+        Mob customNbtMob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, 8, 2, 4);
+        try {
+            // 1. Universal auto-adaptation across multiple non-hardcoded loaded mods
+            String[] modNamespaces = {"witherstormmod", "spore", "sculkhorde", "phayriosisreborn", "alexsmobs", "celestisynth"};
+            int autoModsAdapted = 0;
+            for (String ns : modNamespaces) {
+                EntityType<?> chosenMobType = null;
+                if ("witherstormmod".equals(ns)) {
+                    chosenMobType = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.fromNamespaceAndPath("witherstormmod", "withered_symbiont"));
+                } else {
+                    for (EntityType<?> t : ForgeRegistries.ENTITY_TYPES.getValues()) {
+                        ResourceLocation k = ForgeRegistries.ENTITY_TYPES.getKey(t);
+                        if (k == null || !ns.equals(k.getNamespace())
+                                || t.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
+                            continue;
+                        }
+                        Entity sample = null;
+                        try {
+                            sample = t.create(level);
+                            if (sample instanceof LivingEntity le && com.abovethememe.core.conceptknife.RealModVfxSkillEngine.hasAutoModVfx(le)) {
+                                chosenMobType = t;
+                                break;
+                            }
+                        } catch (Throwable ignored) {
+                        } finally {
+                            if (sample != null) sample.discard();
+                        }
+                    }
+                }
+                if (chosenMobType != null) {
+                    Entity probe = chosenMobType.create(level);
+                    if (probe instanceof LivingEntity le) {
+                        String spec = NativeMobMechanicEngine.detectNativeActiveSkill(le);
+                        boolean adapted = spec.startsWith("mod_vfx|");
+                        if (adapted) {
+                            player.getPersistentData().remove(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+                            boolean castOk = NativeMobMechanicEngine.castSkillSpec(level, player, spec);
+                            if (castOk) {
+                                autoModsAdapted++;
+                            }
+                        }
+                        le.discard();
+                    } else if (probe != null) {
+                        probe.discard();
+                    }
+                }
+            }
+            h.assertTrue(autoModsAdapted >= 4,
+                    "Universal auto-adaptation must discover & cast authentic attack entities across >= 4 loaded mods, got=" + autoModsAdapted);
+
+            // 2. Arbitrary Custom Mod NBT & nested ForgeData auto-discovery, severing, player adaptation, and item grafting
+            customNbtMob.getPersistentData().putInt("CustomManaFlux", 12);
+            customNbtMob.getPersistentData().putInt("AbyssalRage", 9);
+            net.minecraft.nbt.CompoundTag nestedTag = new net.minecraft.nbt.CompoundTag();
+            nestedTag.putInt("FrostCarapace", 6);
+            customNbtMob.getPersistentData().put("ModMeta", nestedTag);
+
+            var mobCap = SeveredCapabilityProvider.get(customNbtMob).orElseThrow();
+            var entries = ModMechanicInspector.collectModTraitEntries(customNbtMob, mobCap);
+            h.assertTrue(entries.stream().anyMatch(e -> "CustomManaFlux".equals(e.keyId()))
+                            && entries.stream().anyMatch(e -> "AbyssalRage".equals(e.keyId()))
+                            && entries.stream().anyMatch(e -> "ModMeta.FrostCarapace".equals(e.keyId())),
+                    "ModMechanicInspector must auto-discover arbitrary custom & nested mod NBT keys");
+
+            graftPlayer.setGameMode(GameType.SURVIVAL);
+            graftPlayer.moveTo(origin.getX() + 4.5, origin.getY(), origin.getZ() + 0.5);
+            graftPlayer.setHealth(graftPlayer.getMaxHealth());
+
+            h.assertTrue(ModMechanicInspector.severModNbtKey(level, customNbtMob, mobCap, "CustomManaFlux", graftPlayer),
+                    "severModNbtKey(CustomManaFlux) must succeed");
+            h.assertTrue(ModMechanicInspector.severModNbtKey(level, customNbtMob, mobCap, "AbyssalRage", graftPlayer),
+                    "severModNbtKey(AbyssalRage) must succeed");
+            h.assertTrue(ModMechanicInspector.severModNbtKey(level, customNbtMob, mobCap, "ModMeta.FrostCarapace", graftPlayer),
+                    "severModNbtKey(ModMeta.FrostCarapace) must succeed");
+
+            h.assertTrue(customNbtMob.getPersistentData().getDouble("CustomManaFlux") == 0.0,
+                    "Severing CustomManaFlux must zero source value");
+            h.assertTrue(customNbtMob.getPersistentData().getCompound("ModMeta").getDouble("FrostCarapace") == 0.0,
+                    "Severing nested ModMeta.FrostCarapace must zero nested source value");
+
+            for (int i = 0; i < graftPlayer.getInventory().getContainerSize(); i++) {
+                ItemStack st = graftPlayer.getInventory().getItem(i);
+                if (st.getItem() instanceof JsonTraitPaperItem) {
+                    JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, graftPlayer, st);
+                }
+            }
+            var gpCap = SeveredCapabilityProvider.get(graftPlayer).orElseThrow();
+            h.assertTrue(gpCap.getBorrowedEnergyPerTick() >= 40
+                            && gpCap.getBorrowedBioPassives().contains(EntityConceptRulesHandler.BIO_CONCEPT_ATTACK_SURGE)
+                            && graftPlayer.getAbsorptionAmount() >= 6.0f,
+                    "Pasting Mana/Rage/Carapace mod NBT papers onto player must grant energy regen, attack surge, and absorption shield");
+
+            ItemStack manaPaper = JsonTraitPaperItem.createModNbtPaper("CustomManaFlux", 12.0, "CustomBoss", null, "testmod");
+            ItemStack rageSword = new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(rageSword, manaPaper),
+                    "ConceptItemGrafting must accept universal KIND_MOD_NBT paper onto Diamond Sword");
+            h.assertTrue(ConceptItemGrafting.getGraftedActiveSkills(rageSword).stream().anyMatch(s -> s.startsWith("energy_arc|")),
+                    "Grafted Diamond Sword must carry CustomManaFlux energy_arc skill");
+
+            // 3. Appearance extraction for players retains real UUID + Name, and same-species / player-to-player skin & beneficial mod_mech paste work
+            net.minecraft.nbt.CompoundTag pApp = JsonTraitPaperItem.extractSafeAppearanceNbt(graftPlayer);
+            h.assertTrue(graftPlayer.getUUID().toString().equals(pApp.getString("abovethememe:player_uuid"))
+                            && "UniversalNbtPlayerQA".equals(pApp.getString("abovethememe:player_name")),
+                    "extractSafeAppearanceNbt(Player) must embed player_uuid and player_name for genuine player skin disguises");
+
+            ResourceLocation playerTypeId = ResourceLocation.fromNamespaceAndPath("minecraft", "player");
+            ItemStack otherPlayerSkinPaper = JsonTraitPaperItem.createModelTexturePaper(
+                    playerTypeId, graftPlayer.getGameProfile().getName(), pApp);
+            JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, player, otherPlayerSkinPaper.copy());
+            var pCap = SeveredCapabilityProvider.get(player).orElseThrow();
+            h.assertTrue(pCap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)
+                            && "minecraft:player".equals(pCap.getBorrowedDisguiseEntityId())
+                            && graftPlayer.getUUID().toString().equals(
+                                    pCap.getBorrowedDisguiseNbt().getString("abovethememe:player_uuid")),
+                    "Pasting Player B's skin paper onto Player A must bind Player B's disguise instead of self-reverting");
+
+            net.minecraft.nbt.CompoundTag selfApp = JsonTraitPaperItem.extractSafeAppearanceNbt(player);
+            ItemStack selfPlayerSkinPaper = JsonTraitPaperItem.createModelTexturePaper(
+                    playerTypeId, player.getGameProfile().getName(), selfApp);
+            JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, player, selfPlayerSkinPaper.copy());
+            h.assertTrue(!pCap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE),
+                    "Pasting Player A's own skin paper onto Player A must revert TRAIT_MODEL_TEXTURE");
+
+            ResourceLocation zombieTypeId = ResourceLocation.fromNamespaceAndPath("minecraft", "zombie");
+            net.minecraft.nbt.CompoundTag variantNbt = new net.minecraft.nbt.CompoundTag();
+            variantNbt.putBoolean("IsBaby", true);
+            ItemStack variantZombiePaper = JsonTraitPaperItem.createModelTexturePaper(
+                    zombieTypeId, "BabyZombie", variantNbt);
+            JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, customNbtMob, variantZombiePaper.copy());
+            h.assertTrue(mobCap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)
+                            && mobCap.getBorrowedDisguiseNbt().getBoolean("IsBaby"),
+                    "Pasting a same-species variant paper with non-empty appearance NBT must preserve disguise");
+
+            ItemStack emptyZombiePaper = JsonTraitPaperItem.createModelTexturePaper(zombieTypeId, "Zombie", null);
+            JsonTraitPaperItem.applyPaperPermanentlyToEntity(level, customNbtMob, emptyZombiePaper.copy());
+            h.assertTrue(!mobCap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE),
+                    "Pasting a same-species paper with empty appearance NBT must revert TRAIT_MODEL_TEXTURE");
+
+            h.assertTrue(JsonTraitPaperItem.isBeneficialOrCooperativePaper(
+                            JsonTraitPaperItem.createModMechanicPaper(ISeveredCapability.TRAIT_DAMAGE_CAP, "damage_cap", "Boss"))
+                            && JsonTraitPaperItem.isBeneficialOrCooperativePaper(
+                                    JsonTraitPaperItem.createModMechanicPaper(ISeveredCapability.TRAIT_REGEN_COLONY, "regen_colony", "Boss"))
+                            && JsonTraitPaperItem.isBeneficialOrCooperativePaper(
+                                    JsonTraitPaperItem.createModMechanicPaper(ISeveredCapability.TRAIT_REBIRTH_SUMMON, "rebirth_summon", "Boss"))
+                            && !JsonTraitPaperItem.isBeneficialOrCooperativePaper(
+                                    JsonTraitPaperItem.createModMechanicPaper(ISeveredCapability.TRAIT_INFECTION_AURA, "infection", "Boss")),
+                    "Beneficial KIND_MOD_MECH papers must be classified as cooperative while hostile ones remain blocked");
+
+            // 4. Giant / Wither Storm Phase 5 long-range (51m+ sky) lock & 1-strike erasure
+            EntityType<?> wsType = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.fromNamespaceAndPath("witherstormmod", "wither_storm"));
+            if (wsType != null) {
+                storm = (Mob) wsType.create(level);
+                h.assertTrue(storm != null, "WitherStormEntity must instantiate");
+                storm.moveTo(origin.getX() + 0.5, origin.getY() + 52.0, origin.getZ() + 0.5);
+                storm.setPersistenceRequired();
+                level.addFreshEntity(storm);
+                storm.getClass().getMethod("setPhase", int.class).invoke(storm, 5);
+
+                player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, storm.getBoundingBox().getCenter());
+                LivingEntity longAimed = ConceptKnifeDispatcher.findAimedGiantLiving(level, player, 96.0);
+                h.assertTrue(longAimed == storm,
+                        "findAimedGiantLiving(96m) must lock onto Phase 5 Wither Storm in the sky (51m+), got=" + longAimed);
+
+                player.setShiftKeyDown(true);
+                ConceptKnifeDispatcher.handleAirLeftClick(player);
+                h.assertTrue(storm.isRemoved() || storm.isDeadOrDying() || storm.getHealth() <= 0.0f,
+                        "Shift+LeftClick at 52m must erase Phase 5 Wither Storm cleanly in one strike, hp="
+                                + storm.getHealth() + ", removed=" + storm.isRemoved());
+            }
+
+            AboveTheMemeMod.LOGGER.info("UNIVERSAL_MOD_SKILL_NBT_GIANT_BOSS_PASS");
+            h.succeed();
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        } finally {
+            if (storm != null && !storm.isRemoved()) {
+                try {
+                    storm.getClass().getMethod("removeSegments").invoke(storm);
+                } catch (Throwable ignored) {
+                }
+                storm.discard();
+            }
+            if (!customNbtMob.isRemoved()) customNbtMob.discard();
+            for (Entity leftover : level.getEntitiesOfClass(Entity.class,
+                    new AABB(origin).inflate(96.0), e -> !(e instanceof net.minecraft.world.entity.player.Player))) {
+                leftover.discard();
+            }
+            SeveredCapabilityProvider.get(graftPlayer).ifPresent(c -> {
+                c.getBorrowedBioPassives().clear();
+                c.setBorrowedEnergyPerTick(0);
+            });
+            graftPlayer.setAbsorptionAmount(0.0f);
+            graftPlayer.getInventory().clearContent();
+            player.setShiftKeyDown(false);
+            SeveredCapabilityProvider.get(player).ifPresent(c -> c.removeBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE));
             player.getInventory().clearContent();
         }
     }

@@ -49,9 +49,9 @@ public final class DesktopVfxRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
             int segs = 20;
@@ -79,6 +79,9 @@ public final class DesktopVfxRenderer {
 
             BufferUploader.drawWithShader(bb.end());
         } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -103,9 +106,9 @@ public final class DesktopVfxRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
             int segs = 12;
@@ -136,6 +139,9 @@ public final class DesktopVfxRenderer {
 
             BufferUploader.drawWithShader(bb.end());
         } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -158,9 +164,9 @@ public final class DesktopVfxRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             int segs = 28;
             for (int i = 0; i < segs; i++) {
@@ -177,6 +183,9 @@ public final class DesktopVfxRenderer {
             }
             BufferUploader.drawWithShader(bb.end());
         } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -192,9 +201,9 @@ public final class DesktopVfxRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             bb.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
 
             // Dark abyss core
@@ -235,6 +244,9 @@ public final class DesktopVfxRenderer {
             }
             BufferUploader.drawWithShader(bb.end());
         } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -249,9 +261,9 @@ public final class DesktopVfxRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             for (DesktopSandboxState.DustParticle p : particles) {
                 float ratio = p.life / (float) Math.max(1, p.maxLife);
@@ -270,6 +282,9 @@ public final class DesktopVfxRenderer {
             }
             BufferUploader.drawWithShader(bb.end());
         } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -286,9 +301,9 @@ public final class DesktopVfxRenderer {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
+            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             try {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
-                BufferBuilder bb = Tesselator.getInstance().getBuilder();
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                 for (int i = 0; i < sz - 1; i++) {
                     DesktopSandboxState.CursorTrailPoint p0 = trail.get(i);
@@ -318,6 +333,9 @@ public final class DesktopVfxRenderer {
                 }
                 BufferUploader.drawWithShader(bb.end());
             } finally {
+                if (bb.building()) {
+                    bb.discard();
+                }
                 RenderSystem.enableCull();
                 RenderSystem.defaultBlendFunc();
                 RenderSystem.disableBlend();

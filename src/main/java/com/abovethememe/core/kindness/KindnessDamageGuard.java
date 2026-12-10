@@ -187,11 +187,19 @@ public class KindnessDamageGuard {
             cap.setProtectHurtUntilTick(level.getGameTime() + 2);
             boolean newlyInfected = !cap.isInfected();
             if (newlyInfected) {
-                KindnessManager.infectEntity(target, attacker);
+                boolean directSwordHit = attacker != null && attacker.getMainHandItem().getItem() instanceof KindnessSwordItem;
+                KindnessManager.infectEntity(target, attacker, directSwordHit);
             } else {
-                cap.setKindnessProgress(cap.getKindnessProgress() + 8.0f);
+                int prevStage = cap.getStage();
+                boolean wasLocked = cap.isFullyTransformed() || cap.getKindnessProgress() >= 100.0f;
+                double spreadRate = Math.max(0.0, com.abovethememe.core.authorbrush.AuthorWorldLawManager.getInfectionSpreadRate());
+                cap.setKindnessProgress(cap.getKindnessProgress() + (float) (8.0 * spreadRate));
                 KindnessCapabilityProvider.syncToPersistentData(target, cap);
                 KindnessManager.syncEntity(target);
+                if (cap.getStage() != prevStage || (!wasLocked && cap.isFullyTransformed())) {
+                    com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                            level, target, "OOB-Kindness", cap.getStage(), cap.getKindnessProgress());
+                }
             }
         });
 

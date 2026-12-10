@@ -6,6 +6,7 @@ import com.abovethememe.network.DesktopLayoutSyncPacket;
 import com.abovethememe.network.DesktopPeerSyncPacket;
 import com.abovethememe.network.DesktopSnapshotChunkPacket;
 import com.abovethememe.network.ModNetwork;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -13,17 +14,20 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.glfw.GLFWVidMode;
 
 import javax.annotation.Nullable;
 import javax.imageio.IIOImage;
@@ -31,12 +35,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
-import java.awt.Graphics2D;
-import java.awt.GraphicsEnvironment;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.Robot;
-import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -45,6 +43,7 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -85,6 +84,7 @@ public final class ClientSharedDesktopState {
         return t;
     });
 
+    private static volatile boolean inDesktopSession = false;
     private static volatile boolean visitingRemote = false;
     @Nullable
     private static volatile UUID currentHostUuid = null;
@@ -97,18 +97,25 @@ public final class ClientSharedDesktopState {
     private static final ConcurrentHashMap<UUID, RemotePeer> REMOTE_PEERS = new ConcurrentHashMap<>();
 
     // Chunk reassembly on visitor client
+    private static boolean hasAssemblingFrame = false;
     private static int assemblingFrameId = -1;
     private static int assemblingTotalChunks = 0;
     private static byte[][] assemblingChunks = null;
     private static int assemblingReceivedCount = 0;
+    private static boolean hasCompletedFrame = false;
+    private static int lastCompletedFrameId = 0;
+    private static boolean hasUploadedFrame = false;
+    private static int lastUploadedFrameId = 0;
+
+    private record PendingFrame(int frameId, NativeImage image) {}
 
     // Off-thread decoded snapshot waiting to be uploaded on GL render thread
-    private static final AtomicReference<NativeImage> PENDING_DECODED_IMAGE = new AtomicReference<>(null);
+    private static final AtomicReference<PendingFrame> PENDING_DECODED_IMAGE = new AtomicReference<>(null);
     private static final AtomicBoolean CLEAR_TEXTURE_PENDING = new AtomicBoolean(false);
     @Nullable
     private static DynamicTexture remoteDesktopTexture = null;
 
-    // Host capture throttling
+    // Host capture throttling & consent
     private static final AtomicBoolean CAPTURE_IN_FLIGHT = new AtomicBoolean(false);
     private static final AtomicInteger HOST_FRAME_ID = new AtomicInteger(1);
     private static long lastHostCaptureMs = 0L;
@@ -116,11 +123,41 @@ public final class ClientSharedDesktopState {
     private static boolean prevHostSnapConfig = false;
     private static int layoutTickCounter = 0;
 
+    private static volatile boolean sessionShareAllowed = false;
+    private static volatile boolean consentPromptSentForVisit = false;
+    private static volatile boolean forceNextCapture = false;
+    private static volatile long lastFrameSignature = 0L;
+    private static volatile long lastFrameSentMs = 0L;
+    private static volatile int lastCapturedW = 0;
+    private static volatile int lastCapturedH = 0;
+    private static volatile int lastCapturedBytes = 0;
+
     private ClientSharedDesktopState() {
     }
 
     public static boolean isVisitingRemote() {
         return visitingRemote;
+    }
+
+    @Nullable
+    public static UUID getCurrentHostUuid() {
+        return currentHostUuid;
+    }
+
+    public static void syncHostCaptureExclusion() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null) {
+            return;
+        }
+        long glfwHandle = mc.getWindow().getWindow();
+        if (glfwHandle == 0L) {
+            return;
+        }
+        boolean shouldExcludeHostOverlay = DesktopWalkController.isActive()
+                && !visitingRemote
+                && remoteVisitorCountOnMyDesktop > 0
+                && isRealDesktopSharingActive();
+        WindowTransparencyHelper.setExcludeFromCapture(glfwHandle, shouldExcludeHostOverlay);
     }
 
     public static String getCurrentHostName() {
@@ -141,6 +178,82 @@ public final class ClientSharedDesktopState {
 
     public static int getRemoteVisitorCountOnMyDesktop() {
         return remoteVisitorCountOnMyDesktop;
+    }
+
+    public static boolean isPersistentSharingEnabled() {
+        return ClientConfig.SPEC.isLoaded() && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
+    }
+
+    public static boolean isSessionSharingEnabled() {
+        return sessionShareAllowed;
+    }
+
+    public static boolean isRealDesktopSharingActive() {
+        return isPersistentSharingEnabled() || sessionShareAllowed;
+    }
+
+    public static int getLastCapturedWidth() {
+        return lastCapturedW;
+    }
+
+    public static int getLastCapturedHeight() {
+        return lastCapturedH;
+    }
+
+    public static int getLastCapturedBytes() {
+        return lastCapturedBytes;
+    }
+
+    public static void enableSessionSharing() {
+        sessionShareAllowed = true;
+        lastHostCaptureMs = 0L;
+        lastFrameSignature = 0L;
+        forceNextCapture = true;
+        syncHostCaptureExclusion();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && remoteVisitorCountOnMyDesktop > 0) {
+            sendLocalLayoutToServer(mc, true);
+        }
+    }
+
+    public static void setPersistentSharing(boolean enabled) {
+        if (ClientConfig.SPEC.isLoaded()) {
+            ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.set(enabled);
+            try {
+                ClientConfig.SPEC.save();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (enabled) {
+            lastHostCaptureMs = 0L;
+            lastFrameSignature = 0L;
+            forceNextCapture = true;
+            syncHostCaptureExclusion();
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null && remoteVisitorCountOnMyDesktop > 0) {
+                sendLocalLayoutToServer(mc, true);
+            }
+        } else {
+            sessionShareAllowed = false;
+            lastFrameSignature = 0L;
+            forceNextCapture = false;
+            syncHostCaptureExclusion();
+            notifySnapshotSharingDisabled();
+        }
+    }
+
+    public static void disableAllSharing() {
+        setPersistentSharing(false);
+        syncHostCaptureExclusion();
+    }
+
+    public static boolean toggleEffectiveSharing() {
+        if (isRealDesktopSharingActive()) {
+            disableAllSharing();
+            return false;
+        }
+        enableSessionSharing();
+        return true;
     }
 
     public static Collection<RemotePeer> getRemotePeers() {
@@ -176,19 +289,26 @@ public final class ClientSharedDesktopState {
     }
 
     public static void onEnterDesktopSession(@Nullable UUID hostUuid, String hostName, boolean isRemote) {
+        if (inDesktopSession && visitingRemote == isRemote && Objects.equals(currentHostUuid, hostUuid)) {
+            if (hostName != null && !hostName.isEmpty()) {
+                currentHostName = hostName;
+            }
+            return;
+        }
+        inDesktopSession = true;
         visitingRemote = isRemote;
         currentHostUuid = hostUuid;
         currentHostName = hostName == null ? "" : hostName;
         lastPeerStepMs = 0L;
         REMOTE_PEERS.clear();
-        if (!isRemote) {
-            hostSnapshotActive = false;
-            REMOTE_WINDOWS.clear();
-            clearSnapshotBuffers();
-        }
+        hostSnapshotActive = false;
+        REMOTE_WINDOWS.clear();
+        clearSnapshotBuffers();
+        syncHostCaptureExclusion();
     }
 
     public static void onExitDesktopWalk() {
+        inDesktopSession = false;
         visitingRemote = false;
         currentHostUuid = null;
         currentHostName = "";
@@ -197,13 +317,40 @@ public final class ClientSharedDesktopState {
         REMOTE_PEERS.clear();
         REMOTE_WINDOWS.clear();
         clearSnapshotBuffers();
+        Minecraft mc = Minecraft.getInstance();
+        long handle = mc != null && mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+        if (handle != 0L) {
+            WindowTransparencyHelper.setExcludeFromCapture(handle, false);
+        }
     }
 
     public static void onRoomPresenceSync(@Nullable UUID hostUuid, int visitorCount, String hostName, boolean snapshotActive) {
+        onRoomPresenceSync(hostUuid, visitorCount, hostName, snapshotActive, "");
+    }
+
+    public static void onRoomPresenceSync(@Nullable UUID hostUuid, int visitorCount, String hostName,
+                                          boolean snapshotActive, String lastVisitorName) {
         Minecraft mc = Minecraft.getInstance();
         UUID selfUuid = mc.player != null ? mc.player.getUUID() : null;
         if (selfUuid != null && hostUuid != null && selfUuid.equals(hostUuid)) {
-            remoteVisitorCountOnMyDesktop = Math.max(0, visitorCount);
+            int prevCount = remoteVisitorCountOnMyDesktop;
+            int nextCount = Math.max(0, visitorCount);
+            remoteVisitorCountOnMyDesktop = nextCount;
+            if (nextCount == 0) {
+                sessionShareAllowed = false;
+                consentPromptSentForVisit = false;
+                forceNextCapture = false;
+                lastFrameSignature = 0L;
+                syncHostCaptureExclusion();
+            } else if (nextCount > prevCount) {
+                lastHostCaptureMs = 0L;
+                lastFrameSignature = 0L;
+                forceNextCapture = true;
+                if (!isRealDesktopSharingActive() && !consentPromptSentForVisit) {
+                    consentPromptSentForVisit = true;
+                    sendHostConsentPrompt(mc, lastVisitorName);
+                }
+            }
             return;
         }
         if (visitingRemote && (currentHostUuid == null || hostUuid == null || currentHostUuid.equals(hostUuid))) {
@@ -215,6 +362,46 @@ public final class ClientSharedDesktopState {
             }
             hostSnapshotActive = snapshotActive;
         }
+    }
+
+    private static void sendHostConsentPrompt(Minecraft mc, String lastVisitorName) {
+        if (mc.player == null) {
+            return;
+        }
+        String who = (lastVisitorName != null && !lastVisitorName.isBlank()) ? lastVisitorName : "访客玩家";
+        mc.player.displayClientMessage(
+                Component.literal("✦ [OOB 桌面裂隙] ")
+                        .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+                        .append(Component.literal(who + " 已进入你的桌面空间（当前仅显示脱敏布局）。")
+                                .withStyle(ChatFormatting.WHITE)),
+                false
+        );
+        MutableComponent btnSession = Component.literal("[✓ 本次允许共享真实桌面]")
+                .withStyle(style -> style.withColor(ChatFormatting.GREEN)
+                        .withBold(true)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share session"))
+                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                                Component.literal("仅本次访客期间向进入你裂缝的玩家实时传输真实桌面画面；访客全部离开后自动关闭。"))));
+        MutableComponent btnPermanent = Component.literal("[★ 永久开启共享]")
+                .withStyle(style -> style.withColor(ChatFormatting.GOLD)
+                        .withBold(true)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share on"))
+                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                                Component.literal("写入客户端配置，后续访客进入你裂缝时自动看到你的真实桌面（可随时用 /oobdesktop share off 关闭）。"))));
+        MutableComponent btnDeny = Component.literal("[✕ 保持脱敏]")
+                .withStyle(style -> style.withColor(ChatFormatting.GRAY)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share off"))
+                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                                Component.literal("不共享真实屏幕，仅让对方看到脱敏窗口轮廓。"))));
+        mc.player.displayClientMessage(
+                Component.literal("  ")
+                        .append(btnSession)
+                        .append(Component.literal("  "))
+                        .append(btnPermanent)
+                        .append(Component.literal("  "))
+                        .append(btnDeny),
+                false
+        );
     }
 
     public static void notifySnapshotSharingDisabled() {
@@ -262,14 +449,24 @@ public final class ClientSharedDesktopState {
         if (!visitingRemote) {
             return;
         }
-        if (pkt.totalChunks() <= 0) {
-            hostSnapshotActive = false;
-            clearSnapshotBuffers();
+        if (pkt.totalChunks() <= 0 || pkt.totalChunks() > DesktopSnapshotChunkPacket.MAX_CHUNKS) {
+            if (pkt.totalChunks() <= 0 && (!hasCompletedFrame || (pkt.frameId() - lastCompletedFrameId) > 0)) {
+                hostSnapshotActive = false;
+                clearSnapshotBuffers();
+            }
             return;
         }
-        if (pkt.frameId() != assemblingFrameId || pkt.totalChunks() != assemblingTotalChunks || assemblingChunks == null) {
+        if (hasCompletedFrame && (pkt.frameId() - lastCompletedFrameId) <= 0) {
+            return;
+        }
+        if (hasAssemblingFrame && (pkt.frameId() - assemblingFrameId) < 0) {
+            return;
+        }
+        if (!hasAssemblingFrame || pkt.frameId() != assemblingFrameId
+                || pkt.totalChunks() != assemblingTotalChunks || assemblingChunks == null) {
+            hasAssemblingFrame = true;
             assemblingFrameId = pkt.frameId();
-            assemblingTotalChunks = Math.min(DesktopSnapshotChunkPacket.MAX_CHUNKS, pkt.totalChunks());
+            assemblingTotalChunks = pkt.totalChunks();
             assemblingChunks = new byte[assemblingTotalChunks][];
             assemblingReceivedCount = 0;
         }
@@ -289,6 +486,18 @@ public final class ClientSharedDesktopState {
                     return;
                 }
                 totalBytes += chunk.length;
+                if (totalBytes > 4 * 1024 * 1024) {
+                    hasAssemblingFrame = false;
+                    assemblingChunks = null;
+                    assemblingReceivedCount = 0;
+                    return;
+                }
+            }
+            if (totalBytes <= 0) {
+                hasAssemblingFrame = false;
+                assemblingChunks = null;
+                assemblingReceivedCount = 0;
+                return;
             }
             byte[] fullBytes = new byte[totalBytes];
             int offset = 0;
@@ -296,6 +505,10 @@ public final class ClientSharedDesktopState {
                 System.arraycopy(chunk, 0, fullBytes, offset, chunk.length);
                 offset += chunk.length;
             }
+            final int completedFrameId = assemblingFrameId;
+            lastCompletedFrameId = completedFrameId;
+            hasCompletedFrame = true;
+            hasAssemblingFrame = false;
             assemblingChunks = null;
             assemblingReceivedCount = 0;
             hostSnapshotActive = true;
@@ -303,9 +516,18 @@ public final class ClientSharedDesktopState {
             SHARE_EXECUTOR.submit(() -> {
                 NativeImage decoded = decodeJpegToNativeImage(fullBytes);
                 if (decoded != null && visitingRemote) {
-                    NativeImage old = PENDING_DECODED_IMAGE.getAndSet(decoded);
-                    if (old != null) {
-                        old.close();
+                    PendingFrame next = new PendingFrame(completedFrameId, decoded);
+                    PendingFrame prev = PENDING_DECODED_IMAGE.getAndSet(next);
+                    if (prev != null) {
+                        if ((prev.frameId() - completedFrameId) > 0) {
+                            if (PENDING_DECODED_IMAGE.compareAndSet(next, prev)) {
+                                next.image().close();
+                            } else {
+                                prev.image().close();
+                            }
+                        } else {
+                            prev.image().close();
+                        }
                     }
                 } else if (decoded != null) {
                     decoded.close();
@@ -323,10 +545,16 @@ public final class ClientSharedDesktopState {
             }
             int w = img.getWidth();
             int h = img.getHeight();
+            if (w <= 0 || h <= 0 || w > 2560 || h > 2560) {
+                return null;
+            }
+            int[] pixels = new int[w * h];
+            img.getRGB(0, 0, w, h, pixels, 0, w);
             NativeImage nativeImg = new NativeImage(NativeImage.Format.RGBA, w, h, false);
             for (int y = 0; y < h; y++) {
+                int row = y * w;
                 for (int x = 0; x < w; x++) {
-                    int rgb = img.getRGB(x, y);
+                    int rgb = pixels[row + x];
                     int r = (rgb >>> 16) & 0xFF;
                     int g = (rgb >>> 8) & 0xFF;
                     int b = rgb & 0xFF;
@@ -340,13 +568,18 @@ public final class ClientSharedDesktopState {
     }
 
     private static void clearSnapshotBuffers() {
+        hasAssemblingFrame = false;
         assemblingFrameId = -1;
         assemblingTotalChunks = 0;
         assemblingChunks = null;
         assemblingReceivedCount = 0;
-        NativeImage pending = PENDING_DECODED_IMAGE.getAndSet(null);
+        hasCompletedFrame = false;
+        lastCompletedFrameId = 0;
+        hasUploadedFrame = false;
+        lastUploadedFrameId = 0;
+        PendingFrame pending = PENDING_DECODED_IMAGE.getAndSet(null);
         if (pending != null) {
-            pending.close();
+            pending.image().close();
         }
         CLEAR_TEXTURE_PENDING.set(true);
         releaseRemoteTextureNow();
@@ -377,20 +610,26 @@ public final class ClientSharedDesktopState {
             remoteDesktopTexture.close();
             remoteDesktopTexture = null;
         }
-        NativeImage pending = PENDING_DECODED_IMAGE.getAndSet(null);
+        PendingFrame pending = PENDING_DECODED_IMAGE.getAndSet(null);
         if (pending != null) {
-            if (remoteDesktopTexture != null) {
-                remoteDesktopTexture.close();
+            if (hasUploadedFrame && (pending.frameId() - lastUploadedFrameId) <= 0) {
+                pending.image().close();
+            } else {
+                lastUploadedFrameId = pending.frameId();
+                hasUploadedFrame = true;
+                if (remoteDesktopTexture != null) {
+                    remoteDesktopTexture.close();
+                }
+                remoteDesktopTexture = new DynamicTexture(pending.image());
+                remoteDesktopTexture.setFilter(true, false);
             }
-            remoteDesktopTexture = new DynamicTexture(pending);
         }
 
         // Solid dark terminal background so visitor's own Windows desktop never bleeds through
         drawQuadColor(0.0f, 0.0f, fbW, fbH, 8, 12, 22, 255);
 
         if (hostSnapshotActive && remoteDesktopTexture != null) {
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableBlend();
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
             RenderSystem.setShaderTexture(0, remoteDesktopTexture.getId());
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -402,8 +641,8 @@ public final class ClientSharedDesktopState {
             bb.vertex(0.0f, 0.0f, 0.0f).uv(0.0f, 0.0f).endVertex();
             BufferUploader.drawWithShader(bb.end());
 
-            // Subtle contrast glaze so avatars/blocks stay crisp
-            drawQuadColor(0.0f, 0.0f, fbW, fbH, 6, 10, 18, 46);
+            // Subtle contrast glaze keeping destination alpha strictly 1.0
+            drawQuadColor(0.0f, 0.0f, fbW, fbH, 6, 10, 18, 12, true);
             return;
         }
 
@@ -467,13 +706,28 @@ public final class ClientSharedDesktopState {
     }
 
     private static void drawQuadColor(float x0, float y0, float x1, float y1, int r, int g, int b, int a) {
+        drawQuadColor(x0, y0, x1, y1, r, g, b, a, false);
+    }
+
+    private static void drawQuadColor(float x0, float y0, float x1, float y1, int r, int g, int b, int a, boolean preserveDestAlpha) {
         RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
+        if (preserveDestAlpha) {
+            RenderSystem.blendFuncSeparate(
+                    GlStateManager.SourceFactor.SRC_ALPHA,
+                    GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                    GlStateManager.SourceFactor.ZERO,
+                    GlStateManager.DestFactor.ONE);
+        } else {
+            RenderSystem.defaultBlendFunc();
+        }
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
         bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         addRect(bb, x0, y1 > y0 ? y0 : y1, x1, y1 > y0 ? y1 : y0, r, g, b, a);
         BufferUploader.drawWithShader(bb.end());
+        if (preserveDestAlpha) {
+            RenderSystem.defaultBlendFunc();
+        }
     }
 
     @SubscribeEvent
@@ -485,13 +739,14 @@ public final class ClientSharedDesktopState {
         if (mc.player == null || mc.level == null) {
             return;
         }
+        syncHostCaptureExclusion();
         if (remoteVisitorCountOnMyDesktop <= 0) {
-            prevHostSnapConfig = ClientConfig.SPEC.isLoaded() && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
+            prevHostSnapConfig = isRealDesktopSharingActive();
             layoutTickCounter = 0;
             return;
         }
 
-        boolean snapEnabled = ClientConfig.SPEC.isLoaded() && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
+        boolean snapEnabled = isRealDesktopSharingActive();
         if (prevHostSnapConfig && !snapEnabled) {
             notifySnapshotSharingDisabled();
         }
@@ -503,48 +758,11 @@ public final class ClientSharedDesktopState {
 
         if (snapEnabled) {
             long now = System.currentTimeMillis();
-            if (now - lastHostCaptureMs >= 1500L && !CAPTURE_IN_FLIGHT.getAndSet(true)) {
+            if ((forceNextCapture || now - lastHostCaptureMs >= 280L) && !CAPTURE_IN_FLIGHT.getAndSet(true)) {
                 lastHostCaptureMs = now;
                 scheduleSnapshotCapture(mc);
             }
         }
-    }
-
-    private static int[] resolveMonitorRect(Minecraft mc) {
-        int monX = WindowTransparencyHelper.getMonitorOriginX();
-        int monY = WindowTransparencyHelper.getMonitorOriginY();
-        int screenW = WindowTransparencyHelper.getMonitorScreenW();
-        int screenH = WindowTransparencyHelper.getMonitorScreenH();
-
-        if (!DesktopWalkController.isActive() && mc.getWindow() != null) {
-            long handle = mc.getWindow().getWindow();
-            long monitor = handle != 0L ? GLFW.glfwGetWindowMonitor(handle) : 0L;
-            if (monitor == 0L) {
-                monitor = GLFW.glfwGetPrimaryMonitor();
-            }
-            if (monitor != 0L) {
-                int[] mx = new int[1], my = new int[1];
-                GLFW.glfwGetMonitorPos(monitor, mx, my);
-                GLFWVidMode mode = GLFW.glfwGetVideoMode(monitor);
-                if (mode != null && mode.width() > 0 && mode.height() > 0) {
-                    monX = mx[0];
-                    monY = my[0];
-                    screenW = mode.width();
-                    screenH = mode.height();
-                }
-            }
-        }
-        if (screenW <= 0 || screenH <= 0) {
-            try {
-                java.awt.Dimension d = Toolkit.getDefaultToolkit().getScreenSize();
-                screenW = Math.max(64, d.width);
-                screenH = Math.max(64, d.height);
-            } catch (Throwable ignored) {
-                screenW = 1920;
-                screenH = 1080;
-            }
-        }
-        return new int[]{monX, monY, screenW, screenH};
     }
 
     private static void sendLocalLayoutToServer(Minecraft mc, boolean snapEnabled) {
@@ -553,7 +771,7 @@ public final class ClientSharedDesktopState {
         }
         int guiW = Math.max(1, mc.getWindow().getGuiScaledWidth());
         int guiH = Math.max(1, mc.getWindow().getGuiScaledHeight());
-        int[] mon = resolveMonitorRect(mc);
+        int[] mon = Win32DesktopCapture.resolveActiveMonitorGdiRect(mc.getWindow().getWindow());
         int monX = mon[0];
         int monY = mon[1];
         int screenW = mon[2];
@@ -582,41 +800,55 @@ public final class ClientSharedDesktopState {
     }
 
     private static void scheduleSnapshotCapture(Minecraft mc) {
-        int[] mon = resolveMonitorRect(mc);
-        final Rectangle screenRect = new Rectangle(mon[0], mon[1], mon[2], mon[3]);
+        syncHostCaptureExclusion();
+        long glfwHandle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+        int[] mon = Win32DesktopCapture.resolveActiveMonitorGdiRect(glfwHandle);
+        final int monX = mon[0];
+        final int monY = mon[1];
+        final int srcW = mon[2];
+        final int srcH = mon[3];
+        final boolean forceSend = forceNextCapture;
+
         SHARE_EXECUTOR.submit(() -> {
             try {
-                if (GraphicsEnvironment.isHeadless() || remoteVisitorCountOnMyDesktop <= 0) {
+                if (remoteVisitorCountOnMyDesktop <= 0) {
                     return;
                 }
-                Robot robot = new Robot();
-                BufferedImage raw = robot.createScreenCapture(screenRect);
-                int srcW = Math.max(1, raw.getWidth());
-                int srcH = Math.max(1, raw.getHeight());
-                float scale = Math.min(1.0f, Math.min(960.0f / srcW, 540.0f / srcH));
-                int dstW = Math.max(64, Math.round(srcW * scale));
-                int dstH = Math.max(64, Math.round(srcH * scale));
-                BufferedImage scaled = new BufferedImage(dstW, dstH, BufferedImage.TYPE_INT_RGB);
-                Graphics2D g2 = scaled.createGraphics();
-                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                g2.drawImage(raw, 0, 0, dstW, dstH, null);
-                g2.dispose();
+                BufferedImage scaled = Win32DesktopCapture.captureScaledRgb(monX, monY, srcW, srcH, 1280, 720);
+                if (scaled == null) {
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                long sig = Win32DesktopCapture.computeFrameSignature(scaled);
+                if (!forceSend && sig == lastFrameSignature && (now - lastFrameSentMs) < 2500L) {
+                    return;
+                }
 
-                byte[] jpegBytes = encodeJpeg(scaled, 0.55f);
-                if (jpegBytes != null && jpegBytes.length > DesktopSnapshotChunkPacket.MAX_CHUNKS * DesktopSnapshotChunkPacket.MAX_CHUNK_BYTES) {
-                    jpegBytes = encodeJpeg(scaled, 0.36f);
+                int maxPayloadBytes = DesktopSnapshotChunkPacket.MAX_CHUNKS * DesktopSnapshotChunkPacket.MAX_CHUNK_BYTES;
+                byte[] jpegBytes = encodeJpeg(scaled, 0.68f);
+                if (jpegBytes != null && jpegBytes.length > maxPayloadBytes) {
+                    jpegBytes = encodeJpeg(scaled, 0.52f);
                 }
-                if (jpegBytes == null || jpegBytes.length == 0
-                        || jpegBytes.length > DesktopSnapshotChunkPacket.MAX_CHUNKS * DesktopSnapshotChunkPacket.MAX_CHUNK_BYTES) {
+                if (jpegBytes != null && jpegBytes.length > maxPayloadBytes) {
+                    jpegBytes = encodeJpeg(scaled, 0.38f);
+                }
+                if (jpegBytes == null || jpegBytes.length == 0 || jpegBytes.length > maxPayloadBytes) {
                     return;
                 }
+
+                lastFrameSignature = sig;
+                lastFrameSentMs = now;
+                forceNextCapture = false;
+                lastCapturedW = scaled.getWidth();
+                lastCapturedH = scaled.getHeight();
+                lastCapturedBytes = jpegBytes.length;
+
                 final byte[] payload = jpegBytes;
                 final int frameId = HOST_FRAME_ID.incrementAndGet();
                 final int chunkSize = DesktopSnapshotChunkPacket.MAX_CHUNK_BYTES;
                 final int total = (payload.length + chunkSize - 1) / chunkSize;
                 mc.execute(() -> {
-                    if (mc.player == null || remoteVisitorCountOnMyDesktop <= 0
-                            || !ClientConfig.SPEC.isLoaded() || !ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get()) {
+                    if (mc.player == null || remoteVisitorCountOnMyDesktop <= 0 || !isRealDesktopSharingActive()) {
                         return;
                     }
                     for (int i = 0; i < total; i++) {
@@ -665,6 +897,7 @@ public final class ClientSharedDesktopState {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        inDesktopSession = false;
         visitingRemote = false;
         currentHostUuid = null;
         currentHostName = "";
@@ -672,12 +905,21 @@ public final class ClientSharedDesktopState {
         remoteVisitorCountOnMyDesktop = 0;
         remoteTaskbarRatio = 0.052f;
         lastPeerStepMs = 0L;
+        sessionShareAllowed = false;
+        consentPromptSentForVisit = false;
+        forceNextCapture = false;
+        lastFrameSignature = 0L;
+        lastFrameSentMs = 0L;
+        lastCapturedW = 0;
+        lastCapturedH = 0;
+        lastCapturedBytes = 0;
         REMOTE_PEERS.clear();
         REMOTE_WINDOWS.clear();
         clearSnapshotBuffers();
-        if (remoteDesktopTexture != null) {
-            remoteDesktopTexture.close();
-            remoteDesktopTexture = null;
+        Minecraft mc = Minecraft.getInstance();
+        long handle = mc != null && mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+        if (handle != 0L) {
+            WindowTransparencyHelper.setExcludeFromCapture(handle, false);
         }
     }
 }

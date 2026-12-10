@@ -7,6 +7,7 @@ import com.abovethememe.core.kindness.KindnessDamageGuard;
 import com.abovethememe.core.kindness.KindnessManager;
 import com.abovethememe.entity.KindnessSwordEntity;
 import com.abovethememe.network.ConceptSlashPacket;
+import com.abovethememe.network.CreativeSealContainmentPacket;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.MonologueToastPacket;
 import com.abovethememe.registry.ModEntities;
@@ -26,9 +27,14 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.SlotAccess;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
@@ -84,6 +90,12 @@ public class KindnessSwordItem extends Item {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        if (player.isShiftKeyDown() && !KindnessManager.isBoundBySword(player)) {
+            if (!level.isClientSide && level instanceof ServerLevel) {
+                KindnessManager.bindSwordToEntity(player, null);
+            }
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
+        }
         return InteractionResultHolder.pass(player.getItemInHand(hand));
     }
 
@@ -202,6 +214,94 @@ public class KindnessSwordItem extends Item {
     @Override
     public boolean onDroppedByPlayer(ItemStack item, Player player) {
         return !com.abovethememe.core.kindness.KindnessManager.isBoundBySword(player);
+    }
+
+    @Override
+    public boolean onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
+        Level level = entity.level();
+        if (!level.isClientSide && level instanceof ServerLevel sl && !entity.isRemoved()) {
+            if (entity.getY() < level.getMinBuildHeight() - 16) {
+                KindnessWorldData worldData = KindnessWorldData.get(sl.getServer());
+                if (worldData.getState() == KindnessWorldData.SwordState.HELD_BY_PLAYER) {
+                    worldData.setDormant();
+                }
+                entity.discard();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void onDestroyed(ItemEntity itemEntity, DamageSource damageSource) {
+        if (!itemEntity.level().isClientSide && itemEntity.level() instanceof ServerLevel sl) {
+            KindnessWorldData worldData = KindnessWorldData.get(sl.getServer());
+            if (worldData.getState() == KindnessWorldData.SwordState.HELD_BY_PLAYER) {
+                worldData.setDormant();
+            }
+        }
+    }
+
+    @Override
+    public boolean overrideStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player) {
+        if (action == ClickAction.SECONDARY) {
+            ItemStack other = slot.getItem();
+            if (other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
+                if (!player.level().isClientSide || player.getAbilities().instabuild) {
+                    ContainmentBoxItem.sealKindnessSword(other);
+                    stack.shrink(1);
+                }
+                if (player.level().isClientSide && player.getAbilities().instabuild) {
+                    ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                            CreativeSealContainmentPacket.AnomalyType.KINDNESS));
+                } else if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+                    if (KindnessManager.isBoundBySword(player) && player instanceof ServerPlayer sp) {
+                        KindnessManager.containSwordFromPlayer(sp);
+                    } else {
+                        KindnessManager.unbindPreviousWorldSwordHolder(sl.getServer(), null);
+                    }
+                    KindnessWorldData.get(sl.getServer()).setContained();
+                    sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                    if (player instanceof ServerPlayer sp) {
+                        sp.displayClientMessage(Component.translatable(
+                                "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed")
+                                .withStyle(ChatFormatting.AQUA), true);
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
+        if (action == ClickAction.SECONDARY
+                && other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
+            if (!player.level().isClientSide || player.getAbilities().instabuild) {
+                ContainmentBoxItem.sealKindnessSword(other);
+                stack.shrink(1);
+            }
+            if (player.level().isClientSide && player.getAbilities().instabuild) {
+                ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                        CreativeSealContainmentPacket.AnomalyType.KINDNESS));
+            } else if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+                if (KindnessManager.isBoundBySword(player) && player instanceof ServerPlayer sp) {
+                    KindnessManager.containSwordFromPlayer(sp);
+                } else {
+                    KindnessManager.unbindPreviousWorldSwordHolder(sl.getServer(), null);
+                }
+                KindnessWorldData.get(sl.getServer()).setContained();
+                sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                if (player instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(Component.translatable(
+                            "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed")
+                            .withStyle(ChatFormatting.AQUA), true);
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     @Override

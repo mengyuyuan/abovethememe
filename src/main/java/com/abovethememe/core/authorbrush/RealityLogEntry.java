@@ -129,9 +129,9 @@ public class RealityLogEntry {
 
         public void write(FriendlyByteBuf buf) {
             buf.writeInt(id);
-            buf.writeUtf(categoryName, 32);
-            buf.writeUtf(timestamp, 24);
-            buf.writeUtf(text, 512);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(categoryName, 32), 32);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(timestamp, 24), 24);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(text, 512), 512);
             buf.writeBoolean(locked);
             buf.writeBoolean(redacted);
         }

@@ -4,8 +4,11 @@ import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
+import com.abovethememe.core.conceptknife.OobFrameConcept;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
@@ -16,26 +19,79 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.common.ToolAction;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import javax.annotation.Nullable;
+import java.util.List;
+
 @Mixin(ItemStack.class)
 public abstract class ItemStackMixin {
+
+    @Unique
+    private static final ThreadLocal<Boolean> ABOVE_IN_STEALTH_TOOLTIP = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    @Unique
+    private static final ThreadLocal<Boolean> ABOVE_IN_STEALTH_FOIL = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    @Inject(method = "getTooltipLines", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$stealthModifiedTooltip(@Nullable Player pPlayer, TooltipFlag pIsAdvanced,
+                                                   CallbackInfoReturnable<List<Component>> cir) {
+        if (Boolean.TRUE.equals(ABOVE_IN_STEALTH_TOOLTIP.get())) {
+            return;
+        }
+        ItemStack self = (ItemStack) (Object) this;
+        if (ConceptItemGrafting.isStealthModifiedItem(self)
+                && !ConceptItemGrafting.canViewerSeeItemModifications(pPlayer)) {
+            ABOVE_IN_STEALTH_TOOLTIP.set(Boolean.TRUE);
+            try {
+                ItemStack disguise = ConceptItemGrafting.createStealthTooltipCopy(self);
+                cir.setReturnValue(disguise.getTooltipLines(pPlayer, pIsAdvanced));
+            } finally {
+                ABOVE_IN_STEALTH_TOOLTIP.set(Boolean.FALSE);
+            }
+        }
+    }
 
     @Inject(method = "hasFoil", at = @At("HEAD"), cancellable = true)
     private void abovethememe$conceptBladeGlint(CallbackInfoReturnable<Boolean> cir) {
         ItemStack self = (ItemStack) (Object) this;
-        if (ConceptBladeAttachment.isAttached(self) || ConceptItemGrafting.hasGraftedFoil(self)) {
+        if (ConceptItemGrafting.hasGraftedFoil(self)) {
             cir.setReturnValue(true);
-        } else if (ItemMechanicInspector.isFoilSevered(self) || ItemMechanicInspector.isSpecialSevered(self)) {
+            return;
+        }
+        if (ItemMechanicInspector.isFoilSevered(self)) {
             cir.setReturnValue(false);
+            return;
+        }
+        if (FMLEnvironment.dist == Dist.CLIENT
+                && Boolean.FALSE.equals(ABOVE_IN_STEALTH_FOIL.get())
+                && !OobFrameConcept.isNativeOobItem(self)
+                && self.hasTag()
+                && (self.getTag().getBoolean(ItemMechanicInspector.TAG_ORIG_ENCHS_SAVED) || ConceptBladeAttachment.isAttached(self))
+                && !ConceptItemGrafting.canActiveClientSeeItemModifications()) {
+            ABOVE_IN_STEALTH_FOIL.set(Boolean.TRUE);
+            try {
+                ItemStack disguise = ConceptItemGrafting.createStealthTooltipCopy(self);
+                cir.setReturnValue(self.getItem().isFoil(disguise));
+            } finally {
+                ABOVE_IN_STEALTH_FOIL.set(Boolean.FALSE);
+            }
+            return;
+        }
+        if (ConceptBladeAttachment.isAttached(self)) {
+            cir.setReturnValue(true);
         }
     }
 
@@ -61,9 +117,13 @@ public abstract class ItemStackMixin {
             cir.setReturnValue(InteractionResultHolder.consume(self));
             return;
         }
-        if (!ConceptItemGrafting.hasGraftedFood(self)
+        boolean foodPriority = ConceptItemGrafting.shouldGraftedFoodTakePriority(self, player);
+        if (foodPriority) {
+            ConceptItemGrafting.markActiveGraftedFoodUse(player, self);
+        }
+        if (!foodPriority
                 && !ConceptItemGrafting.isInItemPowerProxy()
-                && (ConceptItemGrafting.hasGraftedItemPower(self) || ConceptItemGrafting.hasLegacyBuffSpecial(self))) {
+                && ConceptItemGrafting.hasGraftedItemPower(self)) {
             InteractionResultHolder<ItemStack> res = ConceptItemGrafting.executeGraftedUse(level, player, hand, self);
             if (res.getResult().consumesAction() || player.isUsingItem()) {
                 cir.setReturnValue(res);
@@ -71,7 +131,8 @@ public abstract class ItemStackMixin {
             }
         }
         if (self.isEdible() && !ItemMechanicInspector.isFoodSevered(self)) {
-            if (ConceptItemGrafting.hasGraftedAlwaysEat(self)) {
+            if (ConceptItemGrafting.hasGraftedAlwaysEat(self)
+                    || (!ItemMechanicInspector.isAlwaysEatSevered(self) && !ConceptItemGrafting.getGraftedEffectSpecs(self).isEmpty())) {
                 player.startUsingItem(hand);
                 cir.setReturnValue(InteractionResultHolder.consume(self));
                 return;
@@ -140,7 +201,11 @@ public abstract class ItemStackMixin {
     @Inject(method = "releaseUsing", at = @At("HEAD"), cancellable = true)
     private void abovethememe$blockSeveredReleaseUsing(Level level, LivingEntity entity, int timeLeft, CallbackInfo ci) {
         ItemStack self = (ItemStack) (Object) this;
-        if (!ConceptItemGrafting.isInItemPowerProxy()
+        boolean foodPriority = !ConceptItemGrafting.hasActiveProxyUse(self)
+                && ConceptItemGrafting.shouldGraftedFoodTakePriority(self, entity);
+        ConceptItemGrafting.clearActiveGraftedFoodUse(entity);
+        if (!foodPriority
+                && !ConceptItemGrafting.isInItemPowerProxy()
                 && ConceptItemGrafting.hasGraftedItemPower(self)
                 && ConceptItemGrafting.getGraftedProxyUseDuration(self) > 0) {
             ConceptItemGrafting.executeGraftedReleaseUsing(level, entity, self, timeLeft);
@@ -155,7 +220,9 @@ public abstract class ItemStackMixin {
     @Inject(method = "onUseTick", at = @At("HEAD"), cancellable = true)
     private void abovethememe$blockSeveredUseTick(Level level, LivingEntity entity, int remainingTicks, CallbackInfo ci) {
         ItemStack self = (ItemStack) (Object) this;
-        if (!ConceptItemGrafting.hasGraftedFood(self)
+        boolean foodPriority = !ConceptItemGrafting.hasActiveProxyUse(self)
+                && ConceptItemGrafting.shouldGraftedFoodTakePriority(self, entity);
+        if (!foodPriority
                 && !ConceptItemGrafting.isInItemPowerProxy()
                 && ConceptItemGrafting.hasGraftedItemPower(self)
                 && ConceptItemGrafting.getGraftedProxyUseDuration(self) > 0) {
@@ -197,15 +264,74 @@ public abstract class ItemStackMixin {
     @Inject(method = "getDestroySpeed", at = @At("HEAD"), cancellable = true)
     private void abovethememe$neutralizeSeveredDestroySpeed(BlockState state, CallbackInfoReturnable<Float> cir) {
         ItemStack self = (ItemStack) (Object) this;
-        if (ItemMechanicInspector.isSpecialSevered(self)) {
-            cir.setReturnValue(1.0f);
+        boolean severed = ItemMechanicInspector.isSpecialSevered(self);
+        float proxySpeed = 1.0f;
+        if (!ConceptItemGrafting.isInItemPowerProxy() && ConceptItemGrafting.hasGraftedItemPower(self)) {
+            proxySpeed = ConceptItemGrafting.executeGraftedGetDestroySpeed(self, state);
+        }
+        if (severed) {
+            cir.setReturnValue(proxySpeed > 1.0f ? proxySpeed : 1.0f);
+            return;
+        }
+        if (proxySpeed > 1.0f) {
+            float nativeSpeed = self.getItem().getDestroySpeed(self, state);
+            if (proxySpeed > nativeSpeed) {
+                cir.setReturnValue(proxySpeed);
+            }
         }
     }
 
     @Inject(method = "isCorrectToolForDrops", at = @At("HEAD"), cancellable = true)
     private void abovethememe$neutralizeSeveredCorrectTool(BlockState state, CallbackInfoReturnable<Boolean> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (!ConceptItemGrafting.isInItemPowerProxy()
+                && ConceptItemGrafting.hasGraftedItemPower(self)
+                && ConceptItemGrafting.executeGraftedIsCorrectToolForDrops(self, state)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (ItemMechanicInspector.isSpecialSevered(self)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "mineBlock", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockOrProxyMineBlock(Level level, BlockState state, BlockPos pos, Player player, CallbackInfo ci) {
+        ItemStack self = (ItemStack) (Object) this;
+        if (!ConceptItemGrafting.isInItemPowerProxy() && ConceptItemGrafting.hasGraftedItemPower(self)) {
+            ConceptItemGrafting.executeGraftedMineBlock(level, state, pos, player, self);
+        }
+        if (ItemMechanicInspector.isSpecialSevered(self)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "canPerformAction", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
+    private void abovethememe$blockOrProxyCanPerformAction(ToolAction toolAction, CallbackInfoReturnable<Boolean> cir) {
+        ItemStack self = (ItemStack) (Object) this;
+        if (!ConceptItemGrafting.isInItemPowerProxy()
+                && ConceptItemGrafting.hasGraftedItemPower(self)
+                && ConceptItemGrafting.executeGraftedCanPerformAction(self, toolAction)) {
+            cir.setReturnValue(true);
+            return;
+        }
+        if (ItemMechanicInspector.isSpecialSevered(self)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "onArmorTick", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
+    private void abovethememe$blockSeveredArmorTick(Level level, Player player, CallbackInfo ci) {
+        ItemStack self = (ItemStack) (Object) this;
+        if (ItemMechanicInspector.isSpecialSevered(self)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "isEdible", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockSeveredIsEdible(CallbackInfoReturnable<Boolean> cir) {
+        ItemStack self = (ItemStack) (Object) this;
+        if (ItemMechanicInspector.isFoodSevered(self) && !ConceptItemGrafting.hasGraftedFood(self)) {
             cir.setReturnValue(false);
         }
     }
@@ -222,6 +348,15 @@ public abstract class ItemStackMixin {
     @Inject(method = "getUseAnimation", at = @At("HEAD"), cancellable = true)
     private void abovethememe$graftedFoodUseAnim(CallbackInfoReturnable<UseAnim> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (ConceptItemGrafting.hasActiveProxyUse(self)
+                && !ConceptItemGrafting.isInItemPowerProxy()
+                && ConceptItemGrafting.hasGraftedItemPower(self)) {
+            UseAnim anim = ConceptItemGrafting.getGraftedProxyUseAnim(self);
+            if (anim != UseAnim.NONE) {
+                cir.setReturnValue(anim);
+                return;
+            }
+        }
         if (ConceptItemGrafting.hasGraftedFood(self) || AuthorAnnotationManager.isEdibleOverride(self)) {
             cir.setReturnValue(UseAnim.EAT);
         } else if (!ConceptItemGrafting.isInItemPowerProxy()
@@ -236,6 +371,15 @@ public abstract class ItemStackMixin {
     @Inject(method = "getUseDuration", at = @At("HEAD"), cancellable = true)
     private void abovethememe$graftedFoodUseDuration(CallbackInfoReturnable<Integer> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (ConceptItemGrafting.hasActiveProxyUse(self)
+                && !ConceptItemGrafting.isInItemPowerProxy()
+                && ConceptItemGrafting.hasGraftedItemPower(self)) {
+            int dur = ConceptItemGrafting.getGraftedProxyUseDuration(self);
+            if (dur > 0) {
+                cir.setReturnValue(dur);
+                return;
+            }
+        }
         if (ConceptItemGrafting.hasGraftedFood(self) || AuthorAnnotationManager.isEdibleOverride(self)) {
             cir.setReturnValue(24);
         } else if (!ConceptItemGrafting.isInItemPowerProxy()
@@ -251,12 +395,21 @@ public abstract class ItemStackMixin {
     private void abovethememe$graftedFoodFinishUse(Level level, LivingEntity entity, CallbackInfoReturnable<ItemStack> cir) {
         ItemStack self = (ItemStack) (Object) this;
         if (AuthorAnnotationManager.isEdibleOverride(self)) {
+            if (!level.isClientSide) {
+                ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, entity, self);
+            }
             cir.setReturnValue(AuthorAnnotationManager.finishEatingAnnotatedItem(level, entity, self));
             return;
         }
-        if (ConceptItemGrafting.hasGraftedFood(self) && entity instanceof Player player) {
+        if (!ConceptItemGrafting.hasActiveProxyUse(self)
+                && ConceptItemGrafting.shouldGraftedFoodTakePriority(self, entity)
+                && entity instanceof Player player) {
+            ConceptItemGrafting.clearActiveGraftedFoodUse(entity);
             cir.setReturnValue(ConceptItemGrafting.finishEatingGraftedFood(level, player, self));
-        } else if (!ConceptItemGrafting.isInItemPowerProxy()
+            return;
+        }
+        ConceptItemGrafting.clearActiveGraftedFoodUse(entity);
+        if (!ConceptItemGrafting.isInItemPowerProxy()
                 && ConceptItemGrafting.hasGraftedItemPower(self)
                 && ConceptItemGrafting.getGraftedProxyUseDuration(self) > 0) {
             cir.setReturnValue(ConceptItemGrafting.executeGraftedFinishUsing(level, entity, self));

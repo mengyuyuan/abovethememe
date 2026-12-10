@@ -1,9 +1,11 @@
 package com.abovethememe.client;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.client.gui.OobTooltipRenderer;
 import com.abovethememe.client.render.MinedEntityBlockRenderer;
 import com.abovethememe.client.shader.ModShaders;
 import com.abovethememe.client.slice.SlicedBlockRenderer;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.registry.ModBlockEntities;
 import com.abovethememe.registry.ModEntities;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -75,6 +77,7 @@ public class ClientSetup {
 
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        ConceptItemGrafting.setClientViewerCheck(OobTooltipRenderer::canClientSeeItemModifications);
         event.register(KEY_CAST_STOLEN_SKILL);
         event.register(KEY_CYCLE_STOLEN_SKILL);
         event.register(KEY_OPEN_DISSECT_PANEL);
@@ -112,6 +115,66 @@ public class ClientSetup {
                         ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "world_rift_edge"),
                         DefaultVertexFormat.POSITION_TEX),
                 shader -> ModShaders.worldRiftEdge = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "ocean_submerge_post"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.oceanSubmergePost = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "entity_elemental_dissolve"),
+                        DefaultVertexFormat.NEW_ENTITY),
+                shader -> ModShaders.entityElementalDissolve = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "void_cube_barrier"),
+                        DefaultVertexFormat.POSITION_COLOR_TEX),
+                shader -> ModShaders.voidCubeBarrier = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "sky_wither_dome"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.skyWitherDome = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "volumetric_ribbon_glow"),
+                        DefaultVertexFormat.POSITION_COLOR_TEX),
+                shader -> ModShaders.volumetricRibbonGlow = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "storm_cloud_canopy"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.stormCloudCanopy = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "lightning_dragon"),
+                        DefaultVertexFormat.NEW_ENTITY),
+                shader -> ModShaders.lightningDragon = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "water_domain_surface"),
+                        DefaultVertexFormat.POSITION_COLOR_TEX),
+                shader -> ModShaders.waterDomainSurface = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "volumetric_fire_shell"),
+                        DefaultVertexFormat.POSITION_COLOR_TEX),
+                shader -> ModShaders.volumetricFireShell = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "concept_space_slash"),
+                        DefaultVertexFormat.POSITION_COLOR_TEX),
+                shader -> ModShaders.conceptSpaceSlash = shader
         );
     }
 

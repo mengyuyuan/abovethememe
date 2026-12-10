@@ -2,6 +2,7 @@ package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.config.ServerConfig;
+import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.network.AuthorCalligraphyVfxPacket;
 import com.abovethememe.network.ModNetwork;
@@ -32,6 +33,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -47,6 +49,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -68,7 +71,10 @@ public final class AuthorCalligraphyManager {
     private static final int MOUNTAIN_FALL_TICKS = 54;
     private static final int MOUNTAIN_START_HEIGHT = 72;
     private static final double SPELL_RANGE = 64.0;
+    public static final double MOUNTAIN_SPELL_RANGE = 220.0;
+    private static final double MOUNTAIN_BROADCAST_RADIUS = 288.0;
     private static final long CAST_COOLDOWN_TICKS = 22L;
+    private static final long MOUNTAIN_COOLDOWN_TICKS = 10L;
 
     private enum CastStage {
         WRITING,
@@ -83,6 +89,8 @@ public final class AuthorCalligraphyManager {
         final boolean bypassPlayerEffects;
         @Nullable
         final UUID targetUuid;
+        @Nullable
+        final WeakReference<LivingEntity> targetRef;
         final String targetName;
         final long seed;
 
@@ -99,12 +107,14 @@ public final class AuthorCalligraphyManager {
         double fallStartY;
         boolean savedNoGravity = false;
         boolean capturedNoGravity = false;
+        AuthorElementalSpellManager.DeathTargetInfo deathInfo = AuthorElementalSpellManager.DeathTargetInfo.NONE;
 
         ActiveCast(AuthorCalligraphySpell spell,
                    ResourceKey<Level> dimension,
                    UUID casterUuid,
                    boolean bypassPlayerEffects,
                    @Nullable UUID targetUuid,
+                   @Nullable LivingEntity targetRef,
                    String targetName,
                    long seed,
                    Vec3 writeOrigin,
@@ -117,6 +127,7 @@ public final class AuthorCalligraphyManager {
             this.casterUuid = casterUuid;
             this.bypassPlayerEffects = bypassPlayerEffects;
             this.targetUuid = targetUuid;
+            this.targetRef = targetRef != null ? new WeakReference<>(targetRef) : null;
             this.targetName = targetName;
             this.seed = seed;
             this.writeTicks = spell.writeDurationTicks();
@@ -207,6 +218,11 @@ public final class AuthorCalligraphyManager {
     }
 
     public static boolean startCalligraphyCast(ServerPlayer actor, InteractionHand hand, AuthorCalligraphySpell spell) {
+        return startCalligraphyCast(actor, hand, spell, null);
+    }
+
+    public static boolean startCalligraphyCast(ServerPlayer actor, InteractionHand hand,
+                                             AuthorCalligraphySpell spell, @Nullable LivingEntity explicitTarget) {
         if (actor == null || actor.level().isClientSide || !(actor.level() instanceof ServerLevel sl)) {
             return false;
         }
@@ -214,18 +230,38 @@ public final class AuthorCalligraphyManager {
         if (!ServerConfig.AUTHOR_BRUSH_ENABLED.get() || !RealityLogRewriter.hasPermission(server, actor)) {
             return false;
         }
+        if (VoidPrisonManager.isImprisoned(actor.getUUID())) {
+            if (!(actor instanceof FakePlayer)) {
+                actor.displayClientMessage(Component.literal("✦ 你正处于「囚禁」虚空牢笼封锁中，作者之笔言出法随被隔绝！")
+                        .withStyle(ChatFormatting.AQUA), true);
+            }
+            return false;
+        }
 
-        boolean isTestFake = actor instanceof FakePlayer;
+        boolean enforceMultiplayerFakeLimits = (server.isDedicatedServer() || server.isPublished())
+                && ServerConfig.AUTHOR_BRUSH_REQUIRE_OP_IN_MULTIPLAYER.get();
+        boolean isTestFake = (actor instanceof FakePlayer) && !enforceMultiplayerFakeLimits;
         long now = sl.getGameTime();
+        long cooldownTicks = (spell == AuthorCalligraphySpell.MOUNTAIN) ? MOUNTAIN_COOLDOWN_TICKS : CAST_COOLDOWN_TICKS;
         if (!isTestFake) {
             Long prev = LAST_CAST_GAME_TIME.get(actor.getUUID());
-            if (prev != null && (now - prev) < CAST_COOLDOWN_TICKS) {
+            if (prev != null && (now - prev) < cooldownTicks) {
                 return false;
             }
         }
 
-        LivingEntity aimed = findAimedLivingGenerous(sl, actor, SPELL_RANGE);
-        if (spell.requiresLivingTarget() && aimed == null) {
+        double spellReach = (spell == AuthorCalligraphySpell.MOUNTAIN) ? MOUNTAIN_SPELL_RANGE : SPELL_RANGE;
+        LivingEntity aimed = null;
+        if (explicitTarget != null && explicitTarget != actor && explicitTarget.isAlive()
+                && ConceptKnifeDispatcher.canPlayerConceptAttack(actor, explicitTarget)) {
+            aimed = explicitTarget;
+        }
+        if (aimed == null) {
+            aimed = findAimedLivingGenerous(sl, actor, spellReach);
+        }
+        boolean inAbyssalWaterRecast = spell == AuthorCalligraphySpell.WATER
+                && sl.dimension().equals(AbyssalOceanManager.ABYSSAL_OCEAN_KEY);
+        if (spell.requiresLivingTarget() && aimed == null && !inAbyssalWaterRecast) {
             actor.displayClientMessage(
                     Component.literal("⚠ 请先将准星瞄准一个生物，再右键凌空书写「" + spell.glyph() + "」")
                             .withStyle(ChatFormatting.YELLOW),
@@ -233,23 +269,50 @@ public final class AuthorCalligraphyManager {
             return false;
         }
 
+        AuthorElementalSpellManager.DeathTargetInfo deathInfo = AuthorElementalSpellManager.DeathTargetInfo.NONE;
+        if (spell == AuthorCalligraphySpell.DEATH) {
+            deathInfo = AuthorElementalSpellManager.resolveDeathTarget(sl, actor, aimed);
+            if (aimed == null && deathInfo.entity() != null) {
+                aimed = deathInfo.entity();
+            }
+        }
+
         BlockPos impactPos;
         Vec3 targetAnchor;
         if (aimed != null) {
             targetAnchor = aimed.position().add(0.0, aimed.getBbHeight() * 0.5, 0.0);
             impactPos = snapToGround(sl, aimed.blockPosition(), 10);
+        } else if (deathInfo.blockPos() != null) {
+            impactPos = deathInfo.blockPos();
+            targetAnchor = Vec3.atCenterOf(impactPos);
+        } else if (spell == AuthorCalligraphySpell.MOUNTAIN) {
+            BlockPos loadedHit = pickLoadedBlockOrFluid(sl, actor, spellReach);
+            if (loadedHit != null) {
+                impactPos = sl.getBlockState(loadedHit).getCollisionShape(sl, loadedHit).isEmpty()
+                        ? snapToGround(sl, loadedHit, 12)
+                        : loadedHit.above();
+            } else {
+                impactPos = resolveDistantMountainFallback(sl, actor);
+            }
+            targetAnchor = Vec3.atBottomCenterOf(impactPos);
         } else {
-            HitResult hit = actor.pick(SPELL_RANGE, 0.0f, false);
+            HitResult hit = actor.pick(spellReach, 0.0f, false);
             if (hit instanceof BlockHitResult bhr && hit.getType() == HitResult.Type.BLOCK) {
                 BlockPos hitBp = bhr.getBlockPos();
-                impactPos = sl.getBlockState(hitBp).getCollisionShape(sl, hitBp).isEmpty()
-                        ? snapToGround(sl, hitBp, 12)
-                        : hitBp.above();
+                if (spell == AuthorCalligraphySpell.FIRE) {
+                    impactPos = hitBp;
+                    targetAnchor = Vec3.atCenterOf(impactPos);
+                } else {
+                    impactPos = sl.getBlockState(hitBp).getCollisionShape(sl, hitBp).isEmpty()
+                            ? snapToGround(sl, hitBp, 12)
+                            : hitBp.above();
+                    targetAnchor = Vec3.atBottomCenterOf(impactPos);
+                }
             } else {
                 Vec3 ahead = actor.getEyePosition().add(actor.getLookAngle().normalize().scale(14.0));
                 impactPos = snapToGround(sl, BlockPos.containing(ahead), 20);
+                targetAnchor = Vec3.atBottomCenterOf(impactPos);
             }
-            targetAnchor = Vec3.atBottomCenterOf(impactPos);
         }
 
         if (!isTestFake && !RealityLogRewriter.consumeTension(actor, 12)) {
@@ -272,6 +335,7 @@ public final class AuthorCalligraphyManager {
                 actor.getUUID(),
                 isTestFake,
                 aimed != null ? aimed.getUUID() : null,
+                aimed,
                 targetName,
                 seed,
                 writeOrigin,
@@ -280,6 +344,7 @@ public final class AuthorCalligraphyManager {
                 impactPos.immutable(),
                 AuthorCalligraphySpell.pickRandomMountainTheme(seed)
         );
+        cast.deathInfo = deathInfo;
 
         synchronized (AuthorCalligraphyManager.class) {
             ACTIVE_CASTS.add(cast);
@@ -297,7 +362,8 @@ public final class AuthorCalligraphyManager {
                 writeOrigin.x, writeOrigin.y, writeOrigin.z,
                 (float) look.x, (float) look.y, (float) look.z,
                 cast.writeTicks,
-                seed
+                seed,
+                deathInfo.wireCustomText()
         ));
         return true;
     }
@@ -344,38 +410,46 @@ public final class AuthorCalligraphyManager {
     private static boolean advanceCast(ServerLevel sl, ActiveCast cast) {
         cast.stageTick++;
         ServerPlayer actor = sl.getServer().getPlayerList().getPlayer(cast.casterUuid);
-        LivingEntity target = resolveTarget(sl, cast.targetUuid);
+        LivingEntity target = resolveTarget(sl, cast.targetUuid, cast.targetRef);
 
         switch (cast.stage) {
             case WRITING -> {
                 if (target != null && target.isAlive()) {
                     cast.trackedPos = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
                     cast.impactPos = snapToGround(sl, target.blockPosition(), 10);
-                    if (cast.stageTick % 3 == 0) {
+                    if (cast.spell.isClassicSpell() && cast.stageTick % 3 == 0) {
                         sl.sendParticles(
                                 cast.spell == AuthorCalligraphySpell.BANISH ? ParticleTypes.REVERSE_PORTAL : ParticleTypes.FLAME,
                                 target.getX(), target.getY() + 0.15, target.getZ(),
                                 5, 0.45, 0.1, 0.45, 0.02);
                     }
                 }
-                // Ink sparkles along mid-air glyph plane
-                float prog = Math.min(1.0f, cast.stageTick / (float) Math.max(1, cast.writeTicks));
-                AuthorCalligraphySpell.StrokeSample sample = cast.spell.sampleAt(prog);
-                Vec3 right = cast.lookVec.cross(new Vec3(0, 1, 0));
-                if (right.lengthSqr() < 1e-4) right = new Vec3(1, 0, 0);
-                right = right.normalize();
-                Vec3 up = right.cross(cast.lookVec).normalize();
-                Vec3 penPos = cast.writeOrigin.add(right.scale(sample.x() * 0.72)).add(up.scale(sample.y() * 0.72));
-                if (sample.penDown()) {
-                    sl.sendParticles(ParticleTypes.SQUID_INK, penPos.x, penPos.y, penPos.z, 2, 0.03, 0.03, 0.03, 0.01);
-                    sl.sendParticles(ParticleTypes.END_ROD, penPos.x, penPos.y, penPos.z, 1, 0.02, 0.02, 0.02, 0.005);
+                if (cast.spell.isClassicSpell()) {
+                    // Ink sparkles along mid-air glyph plane for classic spells
+                    float prog = Math.min(1.0f, cast.stageTick / (float) Math.max(1, cast.writeTicks));
+                    AuthorCalligraphySpell.StrokeSample sample = cast.spell.sampleAt(prog);
+                    Vec3 right = cast.lookVec.cross(new Vec3(0, 1, 0));
+                    if (right.lengthSqr() < 1e-4) right = new Vec3(1, 0, 0);
+                    right = right.normalize();
+                    Vec3 up = right.cross(cast.lookVec).normalize();
+                    Vec3 penPos = cast.writeOrigin.add(right.scale(sample.x() * 0.72)).add(up.scale(sample.y() * 0.72));
+                    if (sample.penDown()) {
+                        sl.sendParticles(ParticleTypes.SQUID_INK, penPos.x, penPos.y, penPos.z, 2, 0.03, 0.03, 0.03, 0.01);
+                        sl.sendParticles(ParticleTypes.END_ROD, penPos.x, penPos.y, penPos.z, 1, 0.02, 0.02, 0.02, 0.005);
+                    }
                 }
 
                 if (cast.stageTick >= cast.writeTicks) {
                     if (cast.spell == AuthorCalligraphySpell.BANISH) {
                         beginBanishRift(sl, actor, target, cast);
-                    } else {
+                    } else if (cast.spell == AuthorCalligraphySpell.MOUNTAIN) {
                         beginFallingMountain(sl, actor, target, cast);
+                    } else {
+                        AuthorElementalSpellManager.beginElementalEffect(
+                                sl, actor, target, cast.spell,
+                                cast.casterUuid, cast.targetUuid,
+                                cast.trackedPos, cast.impactPos, cast.seed, cast.deathInfo);
+                        return true;
                     }
                 }
                 return false;
@@ -389,7 +463,9 @@ public final class AuthorCalligraphyManager {
                     Vec3 delta = riftCenter.subtract(curCenter);
                     double dist = delta.length();
 
-                    if (!(target instanceof ServerPlayer tp && tp.getAbilities().instabuild)) {
+                    boolean canPullTarget = !(target instanceof ServerPlayer tp
+                            && (!ConceptKnifeDispatcher.canPlayerConceptAttack(actor, tp)));
+                    if (canPullTarget) {
                         if (!cast.capturedNoGravity) {
                             Boolean prevNg = BANISH_SAVED_NOGRAVITY.putIfAbsent(target.getUUID(), target.isNoGravity());
                             cast.savedNoGravity = prevNg != null ? prevNg : target.isNoGravity();
@@ -401,19 +477,39 @@ public final class AuthorCalligraphyManager {
                         Vec3 swirl = horiz.lengthSqr() > 1e-4
                                 ? new Vec3(-horiz.z, 0.0, horiz.x).normalize().scale(0.42 * (1.0 - frac * 0.65))
                                 : Vec3.ZERO;
+                        double nx;
+                        double ny;
+                        double nz;
+                        Vec3 nextMotion;
                         if (dist > 0.45) {
                             Vec3 step = pull.add(swirl);
-                            target.setDeltaMovement(step);
-                            target.setPos(target.getX() + step.x * 0.55,
-                                    target.getY() + step.y * 0.55,
-                                    target.getZ() + step.z * 0.55);
+                            nextMotion = step;
+                            nx = target.getX() + step.x * 0.55;
+                            ny = target.getY() + step.y * 0.55;
+                            nz = target.getZ() + step.z * 0.55;
                         } else {
-                            target.setDeltaMovement(Vec3.ZERO);
-                            target.setPos(riftCenter.x, riftCenter.y - target.getBbHeight() * 0.5, riftCenter.z);
+                            nextMotion = Vec3.ZERO;
+                            nx = riftCenter.x;
+                            ny = riftCenter.y - target.getBbHeight() * 0.5;
+                            nz = riftCenter.z;
                         }
-                        target.fallDistance = 0.0f;
-                        target.hurtMarked = true;
-                        target.setYRot(target.getYRot() + 34.0f);
+                        float nextYaw = target.getYRot() + 34.0f;
+                        if (target instanceof ServerPlayer tp) {
+                            if (tp.connection != null && !(tp instanceof FakePlayer)) {
+                                tp.connection.teleport(nx, ny, nz, nextYaw, tp.getXRot());
+                            } else {
+                                tp.moveTo(nx, ny, nz, nextYaw, tp.getXRot());
+                            }
+                            tp.setDeltaMovement(Vec3.ZERO);
+                            tp.fallDistance = 0.0f;
+                            tp.hurtMarked = true;
+                        } else {
+                            target.setDeltaMovement(nextMotion);
+                            target.setPos(nx, ny, nz);
+                            target.setYRot(nextYaw);
+                            target.fallDistance = 0.0f;
+                            target.hurtMarked = true;
+                        }
                         if (target instanceof Mob mob) {
                             mob.setTarget(null);
                             mob.getNavigation().stop();
@@ -423,18 +519,37 @@ public final class AuthorCalligraphyManager {
                     sl.sendParticles(ParticleTypes.SQUID_INK, curCenter.x, curCenter.y, curCenter.z, 5, 0.45, 0.45, 0.45, 0.05);
                 }
 
-                // Battlefield gravitational wind gently dragging bystanders toward the singularity funnel
+                // Battlefield gravitational wind dragging bystanders, items & projectiles into the singularity funnel
                 if (cast.stageTick % 2 == 0) {
                     AABB windBox = new AABB(
                             cast.riftX - 18.0, Math.max(sl.getMinBuildHeight(), cast.riftY - 22.0), cast.riftZ - 18.0,
                             cast.riftX + 18.0, cast.riftY + 8.0, cast.riftZ + 18.0);
-                    for (LivingEntity mob : sl.getEntitiesOfClass(LivingEntity.class, windBox)) {
-                        if (mob == actor || mob == target || !mob.isAlive() || mob instanceof Player) {
+                    for (Entity e : sl.getEntities(actor, windBox)) {
+                        if (!e.isAlive() || e.isRemoved() || e == actor || e == target
+                                || VoidPrisonManager.isImprisoned(e.getUUID())) {
                             continue;
                         }
-                        Vec3 toRift = riftCenter.subtract(mob.position()).normalize();
-                        mob.push(toRift.x * 0.09, 0.05 + frac * 0.05, toRift.z * 0.09);
-                        mob.hurtMarked = true;
+                        Vec3 rel = riftCenter.subtract(e.position());
+                        double hDist = Math.sqrt(rel.x * rel.x + rel.z * rel.z);
+                        Vec3 inHoriz = hDist > 0.25 ? new Vec3(rel.x / hDist, 0.0, rel.z / hDist) : Vec3.ZERO;
+                        Vec3 tanSwirl = new Vec3(-inHoriz.z, 0.0, inHoriz.x);
+                        LivingEntity mob = EntityUtils.unwrapLiving(e);
+                        if (mob != null && mob != actor && mob != target) {
+                            if (mob instanceof Player tp && !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, tp)) {
+                                continue;
+                            }
+                            Vec3 drag = inHoriz.scale(0.24).add(tanSwirl.scale(0.12)).add(0.0, 0.13 + frac * 0.08, 0.0);
+                            mob.setDeltaMovement(mob.getDeltaMovement().scale(0.60).add(drag));
+                            mob.hurtMarked = true;
+                            mob.fallDistance = 0.0f;
+                        } else if (e instanceof net.minecraft.world.entity.item.ItemEntity
+                                || e instanceof net.minecraft.world.entity.projectile.Projectile) {
+                            Vec3 toRift = rel.lengthSqr() > 0.04 ? rel.normalize() : Vec3.ZERO;
+                            e.setDeltaMovement(e.getDeltaMovement().scale(0.55)
+                                    .add(toRift.scale(0.32))
+                                    .add(tanSwirl.scale(0.14)));
+                            e.hurtMarked = true;
+                        }
                     }
                 }
 
@@ -540,6 +655,28 @@ public final class AuthorCalligraphyManager {
                 cast.seed
         ));
 
+        // Implosion shockwave knocking nearby bystanders outward
+        AABB implodeBox = new AABB(
+                cast.riftX - 12.0, Math.max(sl.getMinBuildHeight(), cast.riftY - 16.0), cast.riftZ - 12.0,
+                cast.riftX + 12.0, cast.riftY + 12.0, cast.riftZ + 12.0);
+        Vec3 riftVec = new Vec3(cast.riftX, cast.riftY, cast.riftZ);
+        for (Entity e : sl.getEntities(actor, implodeBox)) {
+            LivingEntity le = EntityUtils.unwrapLiving(e);
+            if (le == null || le == actor || le == target || !le.isAlive()
+                    || VoidPrisonManager.isImprisoned(le.getUUID())
+                    || le.distanceToSqr(riftVec) > 12.0 * 12.0) {
+                continue;
+            }
+            if (le instanceof Player tp && !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, tp)) {
+                continue;
+            }
+            Vec3 out = le.position().subtract(riftVec);
+            Vec3 horiz = new Vec3(out.x, 0.0, out.z);
+            Vec3 dir = horiz.lengthSqr() > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
+            le.setDeltaMovement(dir.x * 0.65, Math.max(le.getDeltaMovement().y, 0.32), dir.z * 0.65);
+            le.hurtMarked = true;
+        }
+
         boolean otherCastHoldsTarget = false;
         if (cast.targetUuid != null) {
             synchronized (AuthorCalligraphyManager.class) {
@@ -556,17 +693,40 @@ public final class AuthorCalligraphyManager {
                 if (!otherCastHoldsTarget) {
                     restoreBanishNoGravity(tp);
                 }
-                if (!tp.getAbilities().instabuild) {
-                    BlockPos safeDest = findSafeBanishTeleport(sl, tp.blockPosition(), 48.0, 72.0);
-                    if (safeDest != null) {
+                if (ConceptKnifeDispatcher.canPlayerConceptAttack(actor, tp)) {
+                    BlockPos safeDest = findOrPrepareSafeBanishTeleport(sl, tp.blockPosition(), 160.0, 360.0);
+                    sl.sendParticles(ParticleTypes.REVERSE_PORTAL, tp.getX(), tp.getY() + 0.9, tp.getZ(), 28, 0.4, 0.6, 0.4, 0.14);
+                    sl.playSound(null, tp.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.1f, 0.6f);
+                    if (tp.connection != null && !(tp instanceof FakePlayer)) {
                         tp.teleportTo(sl, safeDest.getX() + 0.5, safeDest.getY(), safeDest.getZ() + 0.5, tp.getYRot(), tp.getXRot());
                     } else {
-                        tp.push((sl.getRandom().nextDouble() - 0.5) * 1.4, 0.45, (sl.getRandom().nextDouble() - 0.5) * 1.4);
-                        tp.hurtMarked = true;
+                        tp.moveTo(safeDest.getX() + 0.5, safeDest.getY(), safeDest.getZ() + 0.5, tp.getYRot(), tp.getXRot());
                     }
+                    tp.setDeltaMovement(Vec3.ZERO);
+                    tp.fallDistance = 0.0f;
+                    tp.hurtMarked = true;
+                    sl.sendParticles(ParticleTypes.REVERSE_PORTAL, safeDest.getX() + 0.5, safeDest.getY() + 0.9, safeDest.getZ() + 0.5,
+                            36, 0.5, 0.8, 0.5, 0.16);
+                    sl.playSound(null, safeDest, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.1f, 0.55f);
                     tp.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 80, 0));
                     tp.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0));
-                    tp.hurt(sl.damageSources().magic(), 12.0f);
+                    ModMechanicSeverHandler.executeConceptBypassHit(
+                            tp,
+                            sl.damageSources().magic(),
+                            12.0f,
+                            () -> tp.hurt(sl.damageSources().magic(), 12.0f),
+                            true
+                    );
+                    if (!(tp instanceof FakePlayer)) {
+                        tp.displayClientMessage(Component.literal("✦ 你被作者之笔「放逐」至远方裂隙 ("
+                                        + safeDest.getX() + ", " + safeDest.getY() + ", " + safeDest.getZ() + ")！")
+                                .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                    }
+                    if (actor != null && !(actor instanceof FakePlayer)) {
+                        actor.displayClientMessage(Component.literal("✦ 「放逐」完成 · 已将「" + tp.getDisplayName().getString()
+                                        + "」放逐至 (" + safeDest.getX() + ", " + safeDest.getY() + ", " + safeDest.getZ() + ")！")
+                                .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                    }
                 }
             } else {
                 if (!otherCastHoldsTarget) {
@@ -606,7 +766,7 @@ public final class AuthorCalligraphyManager {
                 cast.targetUuid != null ? List.of(cast.targetUuid) : List.of(),
                 new CompoundTag()
         );
-        if (actor != null && !(actor instanceof FakePlayer)) {
+        if (actor != null && !(actor instanceof FakePlayer) && !(target instanceof ServerPlayer)) {
             actor.displayClientMessage(
                     Component.literal("✦ 「放逐」完成 · 目标已被黑洞裂缝吞噬")
                             .withStyle(ChatFormatting.LIGHT_PURPLE),
@@ -627,8 +787,12 @@ public final class AuthorCalligraphyManager {
         sl.playSound(null, cast.impactPos, SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 1.75f, 0.44f);
         sl.playSound(null, cast.impactPos, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 1.55f, 0.60f);
         sl.playSound(null, cast.impactPos, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 1.35f, 0.55f);
+        if (actor != null && !(actor instanceof FakePlayer) && actor.serverLevel() == sl
+                && actor.position().distanceToSqr(Vec3.atCenterOf(cast.impactPos)) > 36.0 * 36.0) {
+            sl.playSound(null, actor.blockPosition(), SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 0.85f, 0.55f);
+        }
 
-        broadcastNearby(sl, Vec3.atCenterOf(cast.impactPos), new AuthorCalligraphyVfxPacket(
+        broadcastNearby(sl, Vec3.atCenterOf(cast.impactPos), MOUNTAIN_BROADCAST_RADIUS, cast.casterUuid, new AuthorCalligraphyVfxPacket(
                 AuthorCalligraphyVfxPacket.PHASE_FALLING_MOUNTAIN,
                 cast.spell.ordinal(),
                 cast.casterUuid,
@@ -720,7 +884,8 @@ public final class AuthorCalligraphyManager {
                 }
                 if (sl.getBlockState(footBp).getCollisionShape(sl, footBp).isEmpty()
                         && sl.getBlockState(footBp.above()).getCollisionShape(sl, footBp.above()).isEmpty()) {
-                    actor.teleportTo(sl, actor.getX(), footBp.getY() + 0.1, actor.getZ(), actor.getYRot(), actor.getXRot());
+                    com.abovethememe.network.ModNetwork.safeTeleport(
+                            actor, sl, actor.getX(), footBp.getY() + 0.1, actor.getZ(), actor.getYRot(), actor.getXRot());
                     actor.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 80, 0));
                 }
             }
@@ -739,15 +904,23 @@ public final class AuthorCalligraphyManager {
                 crushTargets.add(living);
             }
         }
+        if (cast.targetRef != null) {
+            LivingEntity tracked = cast.targetRef.get();
+            if (tracked != null && tracked != actor && tracked.level() == sl && tracked.isAlive()
+                    && crushBox.contains(tracked.position())) {
+                crushTargets.add(tracked);
+            }
+        }
         for (LivingEntity living : crushTargets) {
-            if (living instanceof Player p && (p.getAbilities().instabuild || p.isSpectator())) {
+            if (!ConceptKnifeDispatcher.canPlayerConceptAttack(actor, living)) {
                 continue;
             }
-            ModMechanicSeverHandler.executeDamageCapBypassHit(
+            ModMechanicSeverHandler.executeConceptBypassHit(
                     living,
                     sl.damageSources().fallingBlock(actor),
                     120.0f,
-                    () -> false
+                    () -> living.hurt(sl.damageSources().fallingBlock(actor), 120.0f),
+                    true
             );
             if (living.isAlive()) {
                 living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160, 4));
@@ -766,7 +939,7 @@ public final class AuthorCalligraphyManager {
             }
         }
         for (LivingEntity living : blastTargets) {
-            if (living instanceof Player p && (p.getAbilities().instabuild || p.isSpectator())) {
+            if (!ConceptKnifeDispatcher.canPlayerConceptAttack(actor, living)) {
                 continue;
             }
             double distSq = living.position().distanceToSqr(cVec);
@@ -778,7 +951,13 @@ public final class AuthorCalligraphyManager {
                     living.push(dir.x * 1.75, 0.85, dir.z * 1.75);
                     living.hurtMarked = true;
                 }
-                living.hurt(sl.damageSources().fallingBlock(actor), 14.0f);
+                ModMechanicSeverHandler.executeConceptBypassHit(
+                        living,
+                        sl.damageSources().fallingBlock(actor),
+                        14.0f,
+                        () -> living.hurt(sl.damageSources().fallingBlock(actor), 14.0f),
+                        true
+                );
             }
         }
 
@@ -798,7 +977,13 @@ public final class AuthorCalligraphyManager {
         sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, center.getX() + 0.5, center.getY() + 2.5, center.getZ() + 0.5,
                 110, 18.0, 3.0, 18.0, 0.14);
 
-        broadcastNearby(sl, Vec3.atCenterOf(center), new AuthorCalligraphyVfxPacket(
+        if (actor != null && !(actor instanceof FakePlayer) && actor.serverLevel() == sl
+                && actor.position().distanceToSqr(Vec3.atCenterOf(center)) > 36.0 * 36.0) {
+            sl.playSound(null, actor.blockPosition(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.95f, 0.45f);
+            sl.playSound(null, actor.blockPosition(), SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 0.85f, 0.55f);
+        }
+
+        broadcastNearby(sl, Vec3.atCenterOf(center), MOUNTAIN_BROADCAST_RADIUS, cast.casterUuid, new AuthorCalligraphyVfxPacket(
                 AuthorCalligraphyVfxPacket.PHASE_MOUNTAIN_IMPACT,
                 cast.spell.ordinal(),
                 cast.casterUuid,
@@ -827,12 +1012,26 @@ public final class AuthorCalligraphyManager {
     }
 
     @Nullable
-    private static LivingEntity resolveTarget(ServerLevel sl, @Nullable UUID uuid) {
-        if (uuid == null) {
-            return null;
+    private static LivingEntity resolveTarget(ServerLevel sl, @Nullable UUID uuid,
+                                              @Nullable WeakReference<LivingEntity> fallbackRef) {
+        if (uuid != null) {
+            Entity e = sl.getEntity(uuid);
+            LivingEntity unwrapped = EntityUtils.unwrapLiving(e);
+            if (unwrapped != null) {
+                return unwrapped;
+            }
+            ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(uuid);
+            if (sp != null && sp.level() == sl) {
+                return sp;
+            }
         }
-        Entity e = sl.getEntity(uuid);
-        return EntityUtils.unwrapLiving(e);
+        if (fallbackRef != null) {
+            LivingEntity ref = fallbackRef.get();
+            if (ref != null && ref.level() == sl && !ref.isRemoved()) {
+                return ref;
+            }
+        }
+        return null;
     }
 
     @Nullable
@@ -841,11 +1040,13 @@ public final class AuthorCalligraphyManager {
         Vec3 look = player.getLookAngle().normalize();
         Vec3 end = eye.add(look.scale(range));
         AABB box = player.getBoundingBox().expandTowards(look.scale(range)).inflate(1.8);
+        ServerPlayer sp = player instanceof ServerPlayer s ? s : null;
         LivingEntity best = null;
         double bestDist = Double.MAX_VALUE;
         for (Entity e : level.getEntities(player, box)) {
             LivingEntity living = EntityUtils.unwrapLiving(e);
-            if (living == null || living == player || !living.isAlive()) {
+            if (living == null || living == player || !living.isAlive()
+                    || !ConceptKnifeDispatcher.canPlayerConceptAttack(sp, living)) {
                 continue;
             }
             if (e.getBoundingBox().inflate(0.65).clip(eye, end).isPresent()) {
@@ -892,45 +1093,190 @@ public final class AuthorCalligraphyManager {
         return false;
     }
 
-    @Nullable
-    private static BlockPos findSafeBanishTeleport(ServerLevel sl, BlockPos origin, double minDist, double maxDist) {
+    private static BlockPos findOrPrepareSafeBanishTeleport(ServerLevel sl, BlockPos origin, double minDist, double maxDist) {
+        var border = sl.getWorldBorder();
+        int minX = Mth.floor(border.getMinX()) + 4;
+        int maxX = Mth.floor(border.getMaxX()) - 4;
+        int minZ = Mth.floor(border.getMinZ()) + 4;
+        int maxZ = Mth.floor(border.getMaxZ()) - 4;
         int minY = sl.getMinBuildHeight() + 2;
-        int ceilingCap = sl.dimensionType().hasCeiling() ? 122 : sl.getMaxBuildHeight() - 3;
-        for (int attempt = 0; attempt < 8; attempt++) {
+        boolean hasCeiling = sl.dimensionType().hasCeiling();
+        int ceilingCap = hasCeiling ? 120 : sl.getMaxBuildHeight() - 3;
+
+        for (int attempt = 0; attempt < 12; attempt++) {
             double ang = sl.getRandom().nextDouble() * Math.PI * 2.0;
             double dist = minDist + sl.getRandom().nextDouble() * (maxDist - minDist);
-            int tx = Mth.floor(origin.getX() + Math.cos(ang) * dist);
-            int tz = Mth.floor(origin.getZ() + Math.sin(ang) * dist);
-            int startY = Math.min(ceilingCap, Math.max(minY + 1, origin.getY() + 12));
-            BlockPos probe = new BlockPos(tx, startY, tz);
-            if (!sl.isLoaded(probe)) {
+            int tx = Mth.clamp(Mth.floor(origin.getX() + Math.cos(ang) * dist), minX, maxX);
+            int tz = Mth.clamp(Mth.floor(origin.getZ() + Math.sin(ang) * dist), minZ, maxZ);
+            if (!sl.hasChunk(tx >> 4, tz >> 4)) {
                 continue;
             }
-            BlockPos g = snapToGround(sl, probe, 32);
+            BlockPos safe = probeSafeBanishColumn(sl, origin, tx, tz, minY, ceilingCap, hasCeiling);
+            if (safe != null) {
+                return safe;
+            }
+        }
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            double ang = sl.getRandom().nextDouble() * Math.PI * 2.0;
+            double dist = minDist + sl.getRandom().nextDouble() * (maxDist - minDist);
+            int tx = Mth.clamp(Mth.floor(origin.getX() + Math.cos(ang) * dist), minX, maxX);
+            int tz = Mth.clamp(Mth.floor(origin.getZ() + Math.sin(ang) * dist), minZ, maxZ);
+            sl.getChunk(tx >> 4, tz >> 4);
+            BlockPos safe = probeSafeBanishColumn(sl, origin, tx, tz, minY, ceilingCap, hasCeiling);
+            if (safe != null) {
+                return safe;
+            }
+        }
+
+        double fallbackAng = sl.getRandom().nextDouble() * Math.PI * 2.0;
+        double fallbackDist = Math.max(minDist, 180.0);
+        int fx = Mth.clamp(Mth.floor(origin.getX() + Math.cos(fallbackAng) * fallbackDist), minX, maxX);
+        int fz = Mth.clamp(Mth.floor(origin.getZ() + Math.sin(fallbackAng) * fallbackDist), minZ, maxZ);
+        sl.getChunk(fx >> 4, fz >> 4);
+        int fy = Mth.clamp(
+                hasCeiling ? origin.getY() : sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, fx, fz),
+                minY + 2,
+                ceilingCap - 2);
+        BlockPos landing = new BlockPos(fx, fy, fz);
+        if (sl.getBlockState(landing.below()).getCollisionShape(sl, landing.below()).isEmpty()
+                || !sl.getFluidState(landing.below()).isEmpty()) {
+            sl.setBlock(landing.below(), Blocks.OBSIDIAN.defaultBlockState(), 3);
+        }
+        if (!sl.getBlockState(landing).getCollisionShape(sl, landing).isEmpty() || !sl.getFluidState(landing).isEmpty()) {
+            sl.setBlock(landing, Blocks.AIR.defaultBlockState(), 3);
+        }
+        if (!sl.getBlockState(landing.above()).getCollisionShape(sl, landing.above()).isEmpty() || !sl.getFluidState(landing.above()).isEmpty()) {
+            sl.setBlock(landing.above(), Blocks.AIR.defaultBlockState(), 3);
+        }
+        return landing;
+    }
+
+    @Nullable
+    private static BlockPos probeSafeBanishColumn(ServerLevel sl, BlockPos origin, int tx, int tz,
+                                                  int minY, int ceilingCap, boolean hasCeiling) {
+        BlockPos g;
+        if (!hasCeiling) {
+            int topY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
+            if (topY <= minY || topY >= ceilingCap) {
+                return null;
+            }
+            g = new BlockPos(tx, topY, tz);
+        } else {
+            int startY = Mth.clamp(origin.getY() + 12, minY + 1, ceilingCap);
+            g = snapToGround(sl, new BlockPos(tx, startY, tz), 48);
             if (g.getY() <= minY || g.getY() >= ceilingCap) {
+                return null;
+            }
+        }
+        BlockPos below = g.below();
+        if (sl.getBlockState(below).getCollisionShape(sl, below).isEmpty()) {
+            return null;
+        }
+        if (sl.getFluidState(below).is(FluidTags.LAVA) || sl.getFluidState(g).is(FluidTags.LAVA)
+                || !sl.getFluidState(below).isEmpty() || !sl.getFluidState(g).isEmpty()) {
+            return null;
+        }
+        if (sl.getBlockState(g).getCollisionShape(sl, g).isEmpty()
+                && sl.getBlockState(g.above()).getCollisionShape(sl, g.above()).isEmpty()) {
+            return g;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static BlockPos pickLoadedBlockOrFluid(ServerLevel sl, Player actor, double maxDist) {
+        Vec3 eye = actor.getEyePosition();
+        Vec3 look = actor.getLookAngle();
+        if (look.lengthSqr() < 1e-6) {
+            return null;
+        }
+        Vec3 dir = look.normalize();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int lastChunkX = Integer.MIN_VALUE;
+        int lastChunkZ = Integer.MIN_VALUE;
+        for (double d = 1.0; d <= maxDist; d += 0.5) {
+            Vec3 p = eye.add(dir.scale(d));
+            cursor.set(Mth.floor(p.x), Mth.floor(p.y), Mth.floor(p.z));
+            if (cursor.getY() < sl.getMinBuildHeight() || cursor.getY() >= sl.getMaxBuildHeight()) {
                 continue;
             }
-            BlockPos below = g.below();
-            if (sl.getBlockState(below).getCollisionShape(sl, below).isEmpty()) {
-                continue;
+            int cx = cursor.getX() >> 4;
+            int cz = cursor.getZ() >> 4;
+            if (cx != lastChunkX || cz != lastChunkZ) {
+                if (!sl.hasChunk(cx, cz)) {
+                    return null;
+                }
+                lastChunkX = cx;
+                lastChunkZ = cz;
             }
-            if (sl.getFluidState(below).is(FluidTags.LAVA) || sl.getFluidState(g).is(FluidTags.LAVA)) {
-                continue;
-            }
-            if (sl.getBlockState(g).getCollisionShape(sl, g).isEmpty()
-                    && sl.getBlockState(g.above()).getCollisionShape(sl, g.above()).isEmpty()) {
-                return g;
+            BlockState st = sl.getBlockState(cursor);
+            if (!st.isAir() && (!st.getCollisionShape(sl, cursor).isEmpty() || !st.getFluidState().isEmpty())) {
+                return cursor.immutable();
             }
         }
         return null;
     }
 
-    private static void broadcastNearby(ServerLevel sl, Vec3 origin, AuthorCalligraphyVfxPacket packet) {
+    private static BlockPos clampMountainToLoadedChunk(ServerLevel sl, Player actor, BlockPos candidate) {
+        if (sl.isLoaded(candidate)) {
+            return candidate;
+        }
+        Vec3 start = actor.position();
+        Vec3 target = Vec3.atCenterOf(candidate);
+        Vec3 delta = target.subtract(start);
+        double total = delta.length();
+        if (total < 1.0) {
+            return actor.blockPosition();
+        }
+        Vec3 dir = delta.scale(1.0 / total);
+        for (double dist = total - 12.0; dist >= 12.0; dist -= 12.0) {
+            BlockPos stepBp = BlockPos.containing(start.add(dir.scale(dist)));
+            if (sl.isLoaded(stepBp)) {
+                return stepBp;
+            }
+        }
+        return actor.blockPosition();
+    }
+
+    private static BlockPos resolveDistantMountainFallback(ServerLevel sl, Player actor) {
+        Vec3 eye = actor.getEyePosition();
+        Vec3 look = actor.getLookAngle().normalize();
+        Vec3 projected;
+        if (look.y < -0.05) {
+            double planeY = actor.getY() - 2.0;
+            double t = Mth.clamp((planeY - eye.y) / look.y, 32.0, 180.0);
+            projected = eye.add(look.scale(t));
+        } else {
+            Vec3 horiz = new Vec3(look.x, 0.0, look.z);
+            Vec3 dir = horiz.lengthSqr() > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
+            projected = actor.position().add(dir.scale(72.0));
+        }
+        BlockPos clamped = clampMountainToLoadedChunk(sl, actor, BlockPos.containing(projected));
+        int minY = sl.getMinBuildHeight() + 1;
+        int maxY = sl.dimensionType().hasCeiling() ? 122 : sl.getMaxBuildHeight() - 2;
+        if (!sl.dimensionType().hasCeiling()) {
+            int topY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, clamped.getX(), clamped.getZ());
+            if (topY > minY && topY < maxY) {
+                return new BlockPos(clamped.getX(), topY, clamped.getZ());
+            }
+        }
+        return snapToGround(sl, clamped, 64);
+    }
+
+    public static void broadcastNearby(ServerLevel sl, Vec3 origin, AuthorCalligraphyVfxPacket packet) {
+        broadcastNearby(sl, origin, 160.0, null, packet);
+    }
+
+    public static void broadcastNearby(ServerLevel sl, Vec3 origin, double radius,
+                                       @Nullable UUID alwaysIncludeUuid, AuthorCalligraphyVfxPacket packet) {
+        double rSq = radius * radius;
         for (ServerPlayer sp : sl.players()) {
             if (sp instanceof FakePlayer) {
                 continue;
             }
-            if (sp.distanceToSqr(origin) <= 160.0 * 160.0) {
+            if ((alwaysIncludeUuid != null && alwaysIncludeUuid.equals(sp.getUUID()))
+                    || sp.distanceToSqr(origin) <= rSq) {
                 ModNetwork.sendToPlayer(sp, packet);
             }
         }

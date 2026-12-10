@@ -30,6 +30,8 @@ public record WorldCodexActionPacket(
         String textA,
         String textB
 ) {
+    public static final int MAX_WIRE_BYTES = PacketWireUtil.MAX_C2S_COMPRESSED_BYTES;
+
     public enum Action {
         APPLY_CHAPTER,
         UNDO_CODEX,
@@ -42,27 +44,28 @@ public record WorldCodexActionPacket(
         IMPORT_CLIPBOARD
     }
 
-    private static String clamp(String s, int max) {
-        if (s == null) return "";
-        return s.length() <= max ? s : s.substring(0, max);
+    public static byte[] encodeCompressedPair(@Nullable String rawA, @Nullable String rawB) {
+        return PacketWireUtil.encodeCompressedPair(rawA, rawB);
+    }
+
+    public static String[] decodeCompressedPair(@Nullable byte[] compressed) {
+        return PacketWireUtil.decodeCompressedPair(compressed);
     }
 
     public static void encode(WorldCodexActionPacket msg, FriendlyByteBuf buf) {
         buf.writeEnum(msg.action);
         buf.writeInt(msg.chapterIdx);
         buf.writeInt(msg.targetEntityId);
-        buf.writeUtf(clamp(msg.textA, 30000), 32000);
-        buf.writeUtf(clamp(msg.textB, 30000), 32000);
+        buf.writeByteArray(PacketWireUtil.encodeCompressedPair(msg.textA, msg.textB));
     }
 
     public static WorldCodexActionPacket decode(FriendlyByteBuf buf) {
-        return new WorldCodexActionPacket(
-                buf.readEnum(Action.class),
-                buf.readInt(),
-                buf.readInt(),
-                buf.readUtf(32000),
-                buf.readUtf(32000)
-        );
+        Action act = buf.readEnum(Action.class);
+        int chIdx = buf.readInt();
+        int entId = buf.readInt();
+        byte[] payload = buf.readByteArray(MAX_WIRE_BYTES);
+        String[] pair = PacketWireUtil.decodeCompressedPair(payload);
+        return new WorldCodexActionPacket(act, chIdx, entId, pair[0], pair[1]);
     }
 
     public static void handle(WorldCodexActionPacket msg, Supplier<NetworkEvent.Context> ctx) {
@@ -82,15 +85,20 @@ public record WorldCodexActionPacket(
 
             switch (msg.action) {
                 case APPLY_CHAPTER -> {
-                    var res = WorldCodexEngine.applyChapterText(sl, sp, msg.chapterIdx, msg.textA, msg.textB, inspectedEntity);
-                    if (res.applied() > 0) {
-                        feedback = "✦ 已编译落笔 " + res.applied() + " 项现实改写"
-                                + (res.errors() > 0 ? " (" + res.errors() + " 行跳过)" : "");
-                        sp.displayClientMessage(Component.literal(feedback).withStyle(ChatFormatting.GOLD), true);
-                    } else if (res.errors() > 0 && !res.messages().isEmpty()) {
-                        feedback = "⚠ " + res.messages().get(0);
-                    } else {
-                        feedback = "未检测到规则变化";
+                    try {
+                        var res = WorldCodexEngine.applyChapterText(sl, sp, msg.chapterIdx, msg.textA, msg.textB, inspectedEntity);
+                        if (res.applied() > 0) {
+                            feedback = "✦ 已编译落笔 " + res.applied() + " 项现实改写"
+                                    + (res.errors() > 0 ? " (" + res.errors() + " 行跳过)" : "");
+                            sp.displayClientMessage(Component.literal(feedback).withStyle(ChatFormatting.GOLD), true);
+                        } else if (res.errors() > 0 && !res.messages().isEmpty()) {
+                            feedback = "⚠ " + res.messages().get(0);
+                        } else {
+                            feedback = "未检测到规则变化";
+                        }
+                    } catch (RuntimeException ex) {
+                        com.abovethememe.AboveTheMemeMod.LOGGER.warn("[WorldCodexActionPacket] Failed applying chapter {}", msg.chapterIdx, ex);
+                        feedback = "⚠ 法典编译异常：" + (ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
                     }
                 }
                 case UNDO_CODEX -> {
@@ -133,13 +141,14 @@ public record WorldCodexActionPacket(
         if (entityId > 0) {
             Entity byId = sl.getEntity(entityId);
             LivingEntity u = EntityUtils.unwrapLiving(byId);
-            if (u != null && u != sp && !(u instanceof net.minecraft.world.entity.player.Player) && u.isAlive()
+            if (u != null && u != sp && u.isAlive()
+                    && !(u instanceof net.minecraft.world.entity.player.Player tp && tp.isSpectator())
                     && u.distanceToSqr(sp) <= 32.0 * 32.0) {
                 return u;
             }
         }
         LivingEntity aimed = AuthorBrushItem.findAimedLiving(sl, sp, 24.0);
-        return (aimed instanceof net.minecraft.world.entity.player.Player) ? null : aimed;
+        return (aimed instanceof net.minecraft.world.entity.player.Player tp && tp.isSpectator()) ? null : aimed;
     }
 
     @Nullable

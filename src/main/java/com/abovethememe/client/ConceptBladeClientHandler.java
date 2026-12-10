@@ -3,6 +3,7 @@ package com.abovethememe.client;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.client.desktop.ClientSharedDesktopState;
 import com.abovethememe.client.desktop.DesktopWalkController;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
@@ -41,6 +42,7 @@ public final class ConceptBladeClientHandler {
     private static int minePulseCooldown = 0;
     private static boolean prevJumpDown = false;
     private static long skillCooldownUntilMs = 0L;
+    private static long suppressSocialScreenUntilMs = 0L;
 
     public enum ActiveAnomaly {
         CONCEPT_KNIFE,
@@ -48,9 +50,18 @@ public final class ConceptBladeClientHandler {
         NONE
     }
 
-    private static final long[] LAST_KEY_TRIGGER_MS = new long[6];
+    private static final long[] LAST_KEY_TRIGGER_MS = new long[7];
 
     private ConceptBladeClientHandler() {
+    }
+
+    @SubscribeEvent
+    public static void onClientLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        attachedChargeTicks = 0;
+        minePulseCooldown = 0;
+        prevJumpDown = false;
+        skillCooldownUntilMs = 0L;
+        java.util.Arrays.fill(LAST_KEY_TRIGGER_MS, 0L);
     }
 
     public static ActiveAnomaly resolveActiveAnomaly(Player player) {
@@ -78,6 +89,14 @@ public final class ConceptBladeClientHandler {
 
     public static int getAttachedChargeTicks() {
         return attachedChargeTicks;
+    }
+
+    public static void suppressSocialScreenForDesktopShare() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options != null) {
+            while (mc.options.keySocialInteractions.consumeClick()) {}
+        }
+        suppressSocialScreenUntilMs = System.currentTimeMillis() + 200L;
     }
 
     public static float getSkillCooldownFraction() {
@@ -127,6 +146,15 @@ public final class ConceptBladeClientHandler {
                 handleUtilityKey(mc.player, shift);
                 while (ClientSetup.KEY_CONCEPT_UTILITY.consumeClick()) {}
             }
+        } else if (event.getKey() == GLFW.GLFW_KEY_P && !shift
+                && ClientSharedDesktopState.getRemoteVisitorCountOnMyDesktop() > 0) {
+            suppressSocialScreenForDesktopShare();
+            if (claimKeyWindow(6)) {
+                boolean enabled = ClientSharedDesktopState.toggleEffectiveSharing();
+                mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        enabled ? "✦ [OOB 桌面共享] 已开启实时桌面画面共享" : "✦ [OOB 桌面共享] 已关闭实时桌面画面共享")
+                        .withStyle(enabled ? net.minecraft.ChatFormatting.GREEN : net.minecraft.ChatFormatting.GRAY), true);
+            }
         }
     }
 
@@ -141,15 +169,17 @@ public final class ConceptBladeClientHandler {
 
     private static void handleCastStolenKey(Player player, boolean shift) {
         ActiveAnomaly active = resolveActiveAnomaly(player);
-        if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+        if (active == ActiveAnomaly.AUTHOR_BRUSH && !shift) {
             ModNetwork.sendToServer(new AuthorBrushActionPacket(
                     AuthorBrushActionPacket.Action.OPEN_CODEX_TERMINAL, 0, "", ""));
             return;
         }
-        ModNetwork.sendToServer(new CastStolenSkillPacket(shift));
-        if (!shift) {
-            skillCooldownUntilMs = System.currentTimeMillis() + 1000L;
+        if (active != ActiveAnomaly.AUTHOR_BRUSH && shift) {
+            ModNetwork.sendToServer(new CastStolenSkillPacket(true));
+            return;
         }
+        ModNetwork.sendToServer(new CastStolenSkillPacket(false));
+        skillCooldownUntilMs = System.currentTimeMillis() + 1000L;
     }
 
     private static void handleCycleStolenKey(Player player) {
@@ -221,6 +251,13 @@ public final class ConceptBladeClientHandler {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        if (System.currentTimeMillis() <= suppressSocialScreenUntilMs) {
+            while (mc.options.keySocialInteractions.consumeClick()) {}
+            if (mc.screen instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
+                mc.setScreen(null);
+                suppressSocialScreenUntilMs = 0L;
+            }
+        }
         if (mc.player == null || mc.screen != null || DesktopWalkController.isActive()) {
             drainConceptKeyClicks();
             attachedChargeTicks = 0;
@@ -311,6 +348,15 @@ public final class ConceptBladeClientHandler {
         while (ClientSetup.KEY_TIME_CUT.consumeClick()) {}
         while (ClientSetup.KEY_SPACE_CUT.consumeClick()) {}
         while (ClientSetup.KEY_CONCEPT_UTILITY.consumeClick()) {}
+    }
+
+    @SubscribeEvent
+    public static void onSocialScreenOpening(net.minecraftforge.client.event.ScreenEvent.Opening event) {
+        if (System.currentTimeMillis() <= suppressSocialScreenUntilMs
+                && event.getNewScreen() instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
+            suppressSocialScreenUntilMs = 0L;
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

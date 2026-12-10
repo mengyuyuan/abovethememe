@@ -2,13 +2,16 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.sin.SinScoreTracker;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
+import com.abovethememe.util.EntityUtils;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -16,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -24,6 +28,7 @@ import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -31,7 +36,14 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Runtime combat behavior sniffer: observes projectiles fired, minions summoned, and harmful effects applied
@@ -44,19 +56,169 @@ public final class DynamicModBehaviorSniffer {
     public static final String TAG_OBS_SUMMON = "abovethememe:obs_summon";
     public static final String TAG_OBS_EFFECT = "abovethememe:obs_effect";
 
+    private static final int MAX_SPECIES_CACHE = 256;
+    private static final int MAX_ENTRIES_PER_SPECIES = 3;
+    private static final Map<String, List<String>> SPECIES_OBSERVED_PROJS = new ConcurrentHashMap<>();
+    private static final Map<String, List<String>> SPECIES_OBSERVED_EFFECTS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Integer> CONCEPT_KNIFE_CAST_DEPTH = ThreadLocal.withInitial(() -> 0);
+
     private DynamicModBehaviorSniffer() {
     }
 
+    public static void beginConceptKnifeCast() {
+        CONCEPT_KNIFE_CAST_DEPTH.set(CONCEPT_KNIFE_CAST_DEPTH.get() + 1);
+    }
+
+    public static void endConceptKnifeCast() {
+        int next = CONCEPT_KNIFE_CAST_DEPTH.get() - 1;
+        if (next <= 0) {
+            CONCEPT_KNIFE_CAST_DEPTH.remove();
+        } else {
+            CONCEPT_KNIFE_CAST_DEPTH.set(next);
+        }
+    }
+
+    public static boolean isConceptKnifeCastInProgress() {
+        return CONCEPT_KNIFE_CAST_DEPTH.get() > 0;
+    }
+
+    public static void clearSpeciesCaches() {
+        SPECIES_OBSERVED_PROJS.clear();
+        SPECIES_OBSERVED_EFFECTS.clear();
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        clearSpeciesCaches();
+        RealModVfxSkillEngine.clearRuntimeCaches();
+    }
+
+    private static boolean isAllowedObservedProjectileId(@Nullable String projId) {
+        if (projId == null || projId.isEmpty()) {
+            return false;
+        }
+        return isAllowedObservedProjectile(ResourceLocation.tryParse(projId));
+    }
+
+    private static boolean isAllowedObservedProjectile(@Nullable ResourceLocation rl) {
+        if (rl == null || AboveTheMemeMod.MOD_ID.equals(rl.getNamespace())) {
+            return false;
+        }
+        String full = rl.toString();
+        if (NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(full)) {
+            return false;
+        }
+        return !RealModVfxSkillEngine.isExcludedMiscPath(rl.getPath().toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isBorrowedOrConceptCast(@Nullable LivingEntity entity) {
+        if (isConceptKnifeCastInProgress() || entity == null || entity instanceof Player) {
+            return true;
+        }
+        CompoundTag pd = entity.getPersistentData();
+        if (pd.hasUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER) || pd.getBoolean("abovethememe:no_boss_dupe")) {
+            return true;
+        }
+        return entity.level() != null && pd.getLong("abovethememe:mob_skill_cd") >= entity.level().getGameTime() + 59L;
+    }
+
     public static void recordObservedProjectile(@Nullable LivingEntity owner, @Nullable String projId) {
+        if (isBorrowedOrConceptCast(owner) || !isAllowedObservedProjectileId(projId)) {
+            return;
+        }
         recordEntry(owner, TAG_OBS_PROJ, projId);
+        ResourceLocation ownerId = ForgeRegistries.ENTITY_TYPES.getKey(owner.getType());
+        if (ownerId != null) {
+            recordSpeciesObservedProjectile(ownerId.toString(), projId);
+        }
     }
 
     public static void recordObservedSummon(@Nullable LivingEntity owner, @Nullable String mobId) {
+        if (isBorrowedOrConceptCast(owner) || mobId == null || mobId.isEmpty()
+                || NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(mobId)) {
+            return;
+        }
+        ResourceLocation rl = ResourceLocation.tryParse(mobId);
+        if (rl == null || AboveTheMemeMod.MOD_ID.equals(rl.getNamespace())
+                || RealModVfxSkillEngine.isExcludedMiscPath(rl.getPath().toLowerCase(Locale.ROOT))) {
+            return;
+        }
         recordEntry(owner, TAG_OBS_SUMMON, mobId);
     }
 
     public static void recordObservedEffect(@Nullable LivingEntity owner, @Nullable String effectId) {
+        if (isBorrowedOrConceptCast(owner) || effectId == null || effectId.isEmpty()) {
+            return;
+        }
         recordEntry(owner, TAG_OBS_EFFECT, effectId);
+        ResourceLocation ownerId = ForgeRegistries.ENTITY_TYPES.getKey(owner.getType());
+        if (ownerId != null) {
+            recordSpeciesObservedEffect(ownerId.toString(), effectId);
+        }
+    }
+
+    public static void recordSpeciesObservedProjectile(@Nullable String entityTypeId, @Nullable String projId) {
+        if (entityTypeId == null || entityTypeId.isEmpty() || !isAllowedObservedProjectileId(projId)) {
+            return;
+        }
+        recordSpeciesEntry(SPECIES_OBSERVED_PROJS, entityTypeId, projId);
+    }
+
+    public static void recordSpeciesObservedEffect(@Nullable String entityTypeId, @Nullable String effectId) {
+        if (entityTypeId == null || entityTypeId.isEmpty() || effectId == null || effectId.isEmpty()) {
+            return;
+        }
+        recordSpeciesEntry(SPECIES_OBSERVED_EFFECTS, entityTypeId, effectId);
+    }
+
+    private static void recordSpeciesEntry(Map<String, List<String>> cache, String entityTypeId, String value) {
+        if (!cache.containsKey(entityTypeId) && cache.size() >= MAX_SPECIES_CACHE) {
+            var it = cache.keySet().iterator();
+            if (it.hasNext()) {
+                cache.remove(it.next());
+            }
+        }
+        List<String> list = cache.computeIfAbsent(entityTypeId, k -> new CopyOnWriteArrayList<>());
+        if (list.contains(value)) {
+            return;
+        }
+        if (list.size() >= MAX_ENTRIES_PER_SPECIES) {
+            list.remove(0);
+        }
+        list.add(value);
+    }
+
+    public static List<String> getObservedProjectilesFor(@Nullable LivingEntity target) {
+        Set<String> out = new LinkedHashSet<>();
+        if (target != null) {
+            ListTag projs = target.getPersistentData().getList(TAG_OBS_PROJ, Tag.TAG_STRING);
+            for (int i = 0; i < projs.size(); i++) {
+                String p = projs.getString(i);
+                if (isAllowedObservedProjectileId(p)) {
+                    out.add(p);
+                }
+            }
+            ResourceLocation tid = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
+            if (tid != null) {
+                List<String> cached = SPECIES_OBSERVED_PROJS.get(tid.toString());
+                if (cached != null) {
+                    for (String p : cached) {
+                        if (isAllowedObservedProjectileId(p)) {
+                            out.add(p);
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    public static List<String> getObservedEffectsForType(@Nullable String entityTypeId) {
+        if (entityTypeId == null || entityTypeId.isEmpty()) {
+            return List.of();
+        }
+        List<String> cached = SPECIES_OBSERVED_EFFECTS.get(entityTypeId);
+        return cached == null || cached.isEmpty() ? List.of() : List.copyOf(cached);
     }
 
     private static void recordEntry(@Nullable LivingEntity entity, String tagKey, @Nullable String value) {
@@ -79,13 +241,14 @@ public final class DynamicModBehaviorSniffer {
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onEntityJoinSniff(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide || event.isCanceled() || event.loadedFromDisk()) {
+        if (event.getLevel().isClientSide || event.isCanceled() || event.loadedFromDisk()
+                || isConceptKnifeCastInProgress()) {
             return;
         }
         Entity ent = event.getEntity();
-        if (ent instanceof Projectile proj && proj.getOwner() instanceof LivingEntity owner && !(owner instanceof Player)) {
+        if (ent instanceof Projectile proj && proj.getOwner() instanceof LivingEntity owner && !isBorrowedOrConceptCast(owner)) {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(proj.getType());
-            if (id != null && !AboveTheMemeMod.MOD_ID.equals(id.getNamespace())) {
+            if (isAllowedObservedProjectile(id)) {
                 recordObservedProjectile(owner, id.toString());
             }
             return;
@@ -95,62 +258,162 @@ public final class DynamicModBehaviorSniffer {
                 return;
             }
             ResourceLocation childId = ForgeRegistries.ENTITY_TYPES.getKey(child.getType());
-            if (childId == null || "minecraft".equals(childId.getNamespace()) || AboveTheMemeMod.MOD_ID.equals(childId.getNamespace())) {
+            if (childId == null || AboveTheMemeMod.MOD_ID.equals(childId.getNamespace())
+                    || NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(childId.toString())
+                    || RealModVfxSkillEngine.isExcludedMiscPath(childId.getPath().toLowerCase(Locale.ROOT))) {
                 return;
             }
-            for (Mob summoner : event.getLevel().getEntitiesOfClass(Mob.class, child.getBoundingBox().inflate(10.0))) {
-                if (summoner == child || summoner.tickCount <= 20) {
-                    continue;
-                }
-                ResourceLocation sId = ForgeRegistries.ENTITY_TYPES.getKey(summoner.getType());
-                if (sId != null && sId.getNamespace().equals(childId.getNamespace())
-                        && child.getMaxHealth() <= summoner.getMaxHealth()) {
-                    if (!sId.equals(childId) || child.getMaxHealth() < summoner.getMaxHealth()) {
-                        recordObservedSummon(summoner, childId.toString());
-                        break;
-                    }
+            Mob summoner = resolveSummonOwner(child);
+            if (summoner != null && summoner != child && summoner.isAlive() && !isBorrowedOrConceptCast(summoner)) {
+                ResourceLocation summonerId = ForgeRegistries.ENTITY_TYPES.getKey(summoner.getType());
+                if (!"minecraft".equals(childId.getNamespace())
+                        || (summonerId != null && !"minecraft".equals(summonerId.getNamespace()))) {
+                    recordObservedSummon(summoner, childId.toString());
                 }
             }
             return;
         }
-        // Sniff non-Projectile custom modded attack/effect entities (e.g. Flame Strike, Death Laser Beam, Abyss Blast, Block Cluster)
+        // Sniff non-Projectile custom modded attack/effect entities only when an explicit owner reference exists
         if (!(ent instanceof LivingEntity) && !(ent instanceof ItemEntity) && !(ent instanceof ExperienceOrb)
                 && !(ent instanceof FallingBlockEntity) && !(ent instanceof AbstractMinecart) && !(ent instanceof Boat)) {
             ResourceLocation atkId = ForgeRegistries.ENTITY_TYPES.getKey(ent.getType());
-            if (atkId == null || "minecraft".equals(atkId.getNamespace()) || AboveTheMemeMod.MOD_ID.equals(atkId.getNamespace())) {
+            if (atkId == null || "minecraft".equals(atkId.getNamespace()) || !isAllowedObservedProjectile(atkId)) {
                 return;
             }
-            for (Mob owner : event.getLevel().getEntitiesOfClass(Mob.class, ent.getBoundingBox().inflate(14.0))) {
-                if (!owner.isAlive() || owner.tickCount <= 5) {
-                    continue;
+            Mob directOwner = resolveCustomAttackOwner(ent);
+            if (directOwner != null && directOwner.isAlive() && !isBorrowedOrConceptCast(directOwner)) {
+                recordObservedProjectile(directOwner, atkId.toString());
+            }
+        }
+    }
+
+    @Nullable
+    private static Mob resolveSummonOwner(Mob child) {
+        if (child instanceof OwnableEntity own) {
+            LivingEntity owner = own.getOwner();
+            if (owner instanceof Mob m) {
+                return m;
+            }
+            UUID uid = own.getOwnerUUID();
+            if (uid != null && child.level() instanceof ServerLevel sl && sl.getEntity(uid) instanceof Mob m) {
+                return m;
+            }
+        }
+        return resolveMobOwnerReflective(child,
+                List.of("getOwner", "getSummoner", "getMaster", "getCaster"),
+                List.of("getOwnerUUID", "getSummonerUUID", "getCasterUUID"),
+                List.of());
+    }
+
+    @Nullable
+    private static Mob resolveCustomAttackOwner(Entity ent) {
+        return resolveMobOwnerReflective(ent,
+                List.of("getOwner", "getCaster", "getShooter", "getCreatorEntity", "m_19749_"),
+                List.of("getOwnerUUID", "getCasterUUID", "getCreatorEntityUUID"),
+                List.of("getCasterID"));
+    }
+
+    @Nullable
+    private static Mob resolveMobOwnerReflective(Entity ent, List<String> entityGetters,
+                                                 List<String> uuidGetters, List<String> idGetters) {
+        for (String methodName : entityGetters) {
+            try {
+                java.lang.reflect.Method m = ent.getClass().getMethod(methodName);
+                Object res = m.invoke(ent);
+                if (res instanceof Mob mOwner) {
+                    return mOwner;
                 }
-                ResourceLocation ownerId = ForgeRegistries.ENTITY_TYPES.getKey(owner.getType());
-                if (ownerId != null && ownerId.getNamespace().equals(atkId.getNamespace())) {
-                    recordObservedProjectile(owner, atkId.toString());
-                    break;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (ent.level() instanceof ServerLevel sl) {
+            for (String methodName : uuidGetters) {
+                try {
+                    java.lang.reflect.Method um = ent.getClass().getMethod(methodName);
+                    Object res = um.invoke(ent);
+                    if (res instanceof UUID ownerUid && sl.getEntity(ownerUid) instanceof Mob mOwner) {
+                        return mOwner;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            for (String methodName : idGetters) {
+                try {
+                    java.lang.reflect.Method im = ent.getClass().getMethod(methodName);
+                    Object res = im.invoke(ent);
+                    if (res instanceof Number num && sl.getEntity(num.intValue()) instanceof Mob mOwner) {
+                        return mOwner;
+                    }
+                } catch (Throwable ignored) {
                 }
             }
         }
+        return null;
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onMobEffectAddedSniff(MobEffectEvent.Added event) {
         LivingEntity victim = event.getEntity();
-        if (victim.level().isClientSide) {
+        if (victim.level().isClientSide || isConceptKnifeCastInProgress()) {
             return;
         }
         MobEffectInstance inst = event.getEffectInstance();
-        if (inst == null || inst.getEffect().getCategory() != MobEffectCategory.HARMFUL) {
+        if (inst == null) {
             return;
         }
-        LivingEntity attacker = victim.getLastHurtByMob();
-        if (attacker != null && !(attacker instanceof Player)
-                && (victim.tickCount - victim.getLastHurtByMobTimestamp()) <= 10) {
-            ResourceLocation effId = ForgeRegistries.MOB_EFFECTS.getKey(inst.getEffect());
-            if (effId != null) {
-                recordObservedEffect(attacker, effId.toString());
-            }
+        MobEffectCategory cat = inst.getEffect().getCategory();
+        if (cat != MobEffectCategory.HARMFUL && cat != MobEffectCategory.BENEFICIAL) {
+            return;
         }
+        Entity rawSource = event.getEffectSource();
+        LivingEntity attacker = null;
+        if (cat == MobEffectCategory.BENEFICIAL) {
+            ResourceLocation victimId = ForgeRegistries.ENTITY_TYPES.getKey(victim.getType());
+            if (victimId == null || "minecraft".equals(victimId.getNamespace())
+                    || AboveTheMemeMod.MOD_ID.equals(victimId.getNamespace())
+                    || isBorrowedOrConceptCast(victim)) {
+                return;
+            }
+            if (rawSource != null) {
+                LivingEntity unwrapped = rawSource instanceof Projectile proj
+                        ? (proj.getOwner() instanceof LivingEntity o ? o : null)
+                        : EntityUtils.unwrapLiving(rawSource);
+                if (unwrapped != victim) {
+                    return;
+                }
+            }
+            attacker = victim;
+        } else if (rawSource != null) {
+            if (rawSource instanceof Projectile proj) {
+                if (proj.getOwner() instanceof LivingEntity owner) {
+                    attacker = owner;
+                }
+            } else {
+                attacker = EntityUtils.unwrapLiving(rawSource);
+            }
+            if (attacker == null || attacker == victim || isBorrowedOrConceptCast(attacker)) {
+                return;
+            }
+        } else {
+            LivingEntity lastHurt = victim.getLastHurtByMob();
+            if (lastHurt == null || lastHurt == victim || isBorrowedOrConceptCast(lastHurt)
+                    || (victim.tickCount - victim.getLastHurtByMobTimestamp()) > 2) {
+                return;
+            }
+            attacker = lastHurt;
+        }
+        ResourceLocation effId = ForgeRegistries.MOB_EFFECTS.getKey(inst.getEffect());
+        if (effId == null) {
+            return;
+        }
+        String effStr = effId.toString();
+        ISeveredCapability attackerCap = SeveredCapabilityProvider.get(attacker).orElse(null);
+        if (attackerCap != null && (attackerCap.hasSeveredKey("obs_eff:" + effStr)
+                || attackerCap.getBorrowedPermanentEffects().containsKey(effStr)
+                || effStr.equals(attackerCap.getBorrowedInfectionEffectId()))) {
+            return;
+        }
+        recordObservedEffect(attacker, effStr);
     }
 
     public static List<OpenTraitSeverScreenPacket.TraitEntry> collectObservedEntries(LivingEntity target,
@@ -158,9 +421,8 @@ public final class DynamicModBehaviorSniffer {
         List<OpenTraitSeverScreenPacket.TraitEntry> out = new ArrayList<>();
         CompoundTag data = target.getPersistentData();
 
-        ListTag projs = data.getList(TAG_OBS_PROJ, Tag.TAG_STRING);
-        for (int i = 0; i < projs.size(); i++) {
-            String projId = projs.getString(i);
+        List<String> mergedProjs = getObservedProjectilesFor(target);
+        for (String projId : mergedProjs) {
             String shortName = projId.contains(":") ? projId.substring(projId.indexOf(':') + 1) : projId;
             String spec = "mod_proj|" + projId + "|实战捕获弹幕:" + shortName;
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -174,6 +436,9 @@ public final class DynamicModBehaviorSniffer {
         ListTag summons = data.getList(TAG_OBS_SUMMON, Tag.TAG_STRING);
         for (int i = 0; i < summons.size(); i++) {
             String mobId = summons.getString(i);
+            if (NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(mobId)) {
+                continue;
+            }
             String shortName = mobId.contains(":") ? mobId.substring(mobId.indexOf(':') + 1) : mobId;
             String spec = "summon_ally|" + mobId + "|实战捕获召唤:" + shortName;
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -184,9 +449,19 @@ public final class DynamicModBehaviorSniffer {
             ));
         }
 
+        Set<String> mergedEffects = new LinkedHashSet<>();
         ListTag effects = data.getList(TAG_OBS_EFFECT, Tag.TAG_STRING);
         for (int i = 0; i < effects.size(); i++) {
             String effId = effects.getString(i);
+            if (effId != null && !effId.isEmpty()) {
+                mergedEffects.add(effId);
+            }
+        }
+        ResourceLocation tid = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
+        if (tid != null) {
+            mergedEffects.addAll(getObservedEffectsForType(tid.toString()));
+        }
+        for (String effId : mergedEffects) {
             ResourceLocation rl = ResourceLocation.tryParse(effId);
             MobEffect eff = rl != null ? ForgeRegistries.MOB_EFFECTS.getValue(rl) : null;
             String effName = eff != null ? eff.getDisplayName().getString() : effId;
@@ -194,7 +469,7 @@ public final class DynamicModBehaviorSniffer {
                     OpenTraitSeverScreenPacket.KIND_ACTIVE_EFFECT, 1, effId,
                     "[实战捕获·毒效] " + effName,
                     "偷取该生物攻击时给敌人挂过的真实状态效果",
-                    false
+                    cap != null && cap.hasSeveredKey("obs_eff:" + effId)
             ));
         }
 

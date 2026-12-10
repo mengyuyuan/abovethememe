@@ -16,6 +16,7 @@
     "CreeperMixin",
     "EndCrystalMixin",
     "EndPortalBlockMixin",
+    "EnderDragonMixin",
     "EnderManMixin",
     "EntityMixin",
     "FallingBlockEntityMixin",
@@ -34,6 +35,8 @@
     "NetherPortalBlockMixin",
     "PhantomSweepAttackGoalMixin",
     "PlayerMixin",
+    "RangedAttributeMixin",
+    "RedStoneWireBlockMixin",
     "RespawnAnchorBlockMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerLevelMixin",
@@ -47,8 +50,11 @@
     "SpongeBlockMixin",
     "TheEndGatewayBlockEntityMixin",
     "TntBlockMixin",
+    "VibrationSystemListenerMixin",
     "WaterAnimalMixin",
-    "WebBlockMixin"
+    "WebBlockMixin",
+    "WitherBossMixin",
+    "WitherSkeletonMixin"
   ],
   "client": [
     "client.WindowMixin",

@@ -131,13 +131,33 @@ public final class OobArchiveRepository {
     }
 
     public static List<ArchiveEntry> getEntries() {
-        if (DYNAMIC_ENTRIES.isEmpty()) {
-            return ENTRIES;
-        }
         List<ArchiveEntry> merged = new ArrayList<>(ENTRIES.size() + DYNAMIC_ENTRIES.size());
-        merged.addAll(ENTRIES);
-        merged.addAll(DYNAMIC_ENTRIES);
+        for (ArchiveEntry entry : ENTRIES) {
+            if ("madubiao".equals(entry.id())) {
+                merged.add(buildMadubiaoEntry());
+            } else {
+                merged.add(entry);
+            }
+        }
+        if (!DYNAMIC_ENTRIES.isEmpty()) {
+            merged.addAll(DYNAMIC_ENTRIES);
+        }
         return merged;
+    }
+
+    private static String formatTicksDurationZh(int ticks) {
+        int safeTicks = Math.max(1, ticks);
+        if (safeTicks % 1200 == 0) {
+            return (safeTicks / 1200) + " 分钟";
+        }
+        double sec = safeTicks / 20.0;
+        if (sec >= 60.0) {
+            return String.format(java.util.Locale.ROOT, "%.1f 分钟", sec / 60.0);
+        }
+        if (safeTicks % 20 == 0) {
+            return (safeTicks / 20) + " 秒";
+        }
+        return String.format(java.util.Locale.ROOT, "%.1f 秒", sec);
     }
 
     private static List<ArchiveEntry> buildEntries() {
@@ -223,7 +243,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.divider(),
                 ArchiveBlock.heading("沙盒实战交互：如何触发各项切离"),
                 ArchiveBlock.bullet("万物借形与附着：在工作台与任意物品合成、背包右键点物或铁砧改名含“刀”，可附着概念；单独放入合成格无损拆回。"),
-                ArchiveBlock.bullet("左键腰斩 / 右键解构 / 长按破壁：左键腰斩最大生命并落血条；短按右键对准生物/方块/物品/自身打开解构台；长按右键蓄力≥1 秒切开 Windows 桌面裂缝（真之切离）。"),
+                ArchiveBlock.bullet("左键腰斩 / 右键解构 / [X] 自剖 / 长按破壁：左键腰斩最大生命并落血条；短按右键对准生物/方块/物品/自身打开解构台；按 [X] 对自身进行概念剖解（含安全切离自身异常状态）；Shift + 空副手 + 长按右键 1.5 秒切开 Windows 桌面裂缝（真之切离）。"),
                 ArchiveBlock.bullet("快捷键体系：[X] 自身 / [Shift+X] 副手  |  [Z] 时停 / [Shift+Z] 倒流 2 秒  |  [C] 瞬移 / [Shift+C] 护盾(看天撕裂)  |  [B] 覆写 / [Shift+B] 净化  |  [G/V] 绝技。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
@@ -296,7 +316,7 @@ public final class OobArchiveRepository {
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("现场收容规程"),
-                ArchiveBlock.bullet("收容插地态/飞行态目标：持空置收容盒对准 5.5 格内的 OOB-善良之剑右键，盒内阻断衬纸瞬间锁死其模因场并收入箱中。"),
+                ArchiveBlock.bullet("三大异常收容范围：持空置【OOB-异常收容盒】对准 5.5 格内的插地态/飞行态 MEME-001【OOB-善良之剑】右键可直接封入（亦可收容被切离拔出的 MEME-003【OOB-马騳骉】徽章及地面上的 MEME-004【OOB-苦闷马铃薯】，并在背包内右键未绑定善良之剑直接封入）。"),
                 ArchiveBlock.bullet("剥离自身绑定：当玩家自身已被迫绑定成为宿主且剑在背包内时，直接右键空置收容盒即可安全剥离并封存。"),
                 ArchiveBlock.bullet("重新释放：封存状态下再次右键地面，会将项目安全释放至前方 2 格空地。")
         ));
@@ -314,6 +334,15 @@ public final class OobArchiveRepository {
     }
 
     private static ArchiveEntry buildMadubiaoEntry() {
+        boolean loaded = com.abovethememe.config.ServerConfig.SPEC.isLoaded();
+        int playerTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_PLAYER_TRANSFORM_TICKS.get() : 300;
+        int mobTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_MOB_TRANSFORM_TICKS.get() : 300;
+        int extractClicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_EXTRACT_CLICKS.get() : 7;
+        int embedTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() : 40;
+        String playerDur = formatTicksDurationZh(playerTicks);
+        String mobDur = formatTicksDurationZh(mobTicks);
+        String embedDur = formatTicksDurationZh(embedTicks);
+
         Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
         map.put(TruthLayer.SURFACE, List.of(
                 ArchiveBlock.heading("OOB-马騳骉（皮肉马化徽章）"),
@@ -323,8 +352,8 @@ public final class OobArchiveRepository {
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("阶段症状与拔出收容规程"),
                 ArchiveBlock.bullet("认知盲区：一阶与二阶期间，宿主本人既看不见胸前嵌入的徽章，也听不见自己喉间漏出的双音诡异马鸣；仅有旁观者能够清楚看见逐渐长出的抽搐马耳、黑蹄、马尾与面庞马影。"),
-                ArchiveBlock.bullet("三日化马：玩家需历经完整 3 个 Minecraft 游戏日（60 分钟）彻底化马，普通生物则仅需 3 分钟。化马完成后敌意清零、可套鞍骑乘，而徽章会自行脱落并随机跃迁到下一只附近生物身上。"),
-                ArchiveBlock.bullet("连点拔出与不可逆规则：在彻底化马前（一阶、二阶），旁观者空手快速连点右键 7 次可拔出徽章消除异化（6 秒内须封入【异常收容盒】），也可用【OOB-概念刀】切下剥离；一旦进入三阶完全化马，异化即彻底不可逆，无法再消除还原。")
+                ArchiveBlock.bullet("化马进程：当前规则下，玩家约需 " + playerDur + " 彻底化马，普通生物约需 " + mobDur + "。化马完成后敌意清零、可套鞍骑乘，而徽章会自行脱落并随机跃迁到下一只附近生物身上。"),
+                ArchiveBlock.bullet("连点拔出与不可逆规则：在彻底化马前（一阶、二阶），旁观者空手快速连点右键 " + extractClicks + " 次可拔出徽章消除异化（徒手持有未封印徽章约 " + embedDur + " 会自行嵌入皮肉，拔出后请尽快封入【异常收容盒】），也可用【OOB-概念刀】切下剥离；一旦进入三阶完全化马，异化即彻底不可逆，无法再消除还原。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.secretNote("现场回收日志 M-03：目击证人称那头本来能顶着满甲屠杀三名调查员的异化巨怪，耳朵突然诡异地往左弹了一下，发出两声重叠的低沉马嘶。等我们反应过来时，一只棕色骏马正安静地在战场上啃草，而那枚铜章已经悄悄贴到旁边的村民胸口上了。")
@@ -374,7 +403,7 @@ public final class OobArchiveRepository {
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("样本利用与跨载体嫁接规程"),
                 ArchiveBlock.bullet("血条切片：右键吸收等额临时最大生命上限（60s）；潜行右键其他生物可强行贴合加血。"),
-                ArchiveBlock.bullet("特性样本纸（生物/Mod 机制/主动技/方块）：右键自己永久贴附生效（按 [X] 可随时无损切回成纸）；潜行右键生物强制移植。"),
+                ArchiveBlock.bullet("特性样本纸（生物/Mod 机制/主动技/方块）：右键生物强制移植；潜行右键对自身永久贴附生效（按 [X] 可随时无损切回成纸）。"),
                 ArchiveBlock.bullet("任意物品嫁接：在工作台、2×2 合成格、背包内直接持纸右键点击目标物品，或通过铁砧合并，可将任意特性永久赋予到木棍、武器或防具上！")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
@@ -399,9 +428,9 @@ public final class OobArchiveRepository {
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("一、实体方块化与 3D 模型方块"),
                 ArchiveBlock.bullet("把从方块切下的【方块硬度概念】贴给自己或生物后，该生命体将进入‘可挖掘态’——工具与空手均可长按左键对其打出真实裂纹（潜行低头长按左键可自挖），挖满后掉落带有原外观、护甲与完整实体 NBT 的 3D 实体方块。"),
-                ArchiveBlock.bullet("摆下的实体方块会继承所贴材质方块的真实硬度、音效、光照与红石输出；直接右键雕像即可打开外观设置面板（自由缩放 0.25x–4.00x、隐藏/全局隐藏底座、调整朝向）。被挖下的生物已完全化为方块：持【OOB-概念刀】右键切掉它的「方块化特性」可回收材质硬度纸并使其重回活体，活着带方块特性的生物也能被直接剥离成纸。"),
+                ArchiveBlock.bullet("摆下的实体方块会继承所贴材质方块的真实硬度、音效、光照与红石输出；直接右键雕像可打开外观设置面板（自由缩放 0.25x–4.00x、隐藏/全局隐藏底座、调整朝向），潜行右键可直接将其放归为活体生物。持【OOB-概念刀】右键切掉「方块化特性」亦可回收材质硬度纸并使其重回活体，活着带方块特性的生物也能被直接剥离成纸。"),
                 ArchiveBlock.heading("二、万能方块 UI / 物理法则嫁接"),
-                ArchiveBlock.bullet("从工作台、熔炉、箱子或任意 Mod 机器切出【方块 UI 核心】，对着空气右键可在‘独立虚拟本体模式’与‘远程链接原址模式’间切换，再潜行右键贴到普通泥土/石头上即刻生效。"),
+                ArchiveBlock.bullet("从工作台、熔炉、箱子或任意 Mod 机器切出【方块 UI 核心】：直接右键将随身便携 UI 贴附到自身，潜行右键空气可在‘独立虚拟本体模式’与‘远程链接原址模式’间切换，潜行右键方块即可将其贴到普通泥土/石头上生效。"),
                 ArchiveBlock.bullet("被嫁接的方块将显示 OOB 全息边框与顶部实时 HUD（含储物、燃烧、FE 能量与流体状态），且破坏/爆炸时会自动掉出内部物品并防止活塞推动造成幽灵异常。"),
                 ArchiveBlock.heading("三、真实机制还原与界面检索"),
                 ArchiveBlock.bullet("无鞘翅真滑翔：剥离鞘翅权能后空中按空格即可直接张翼滑翔并支持烟花加速；可食用化：将食物机制贴给木棍或武器后支持长按咀嚼动画与碎屑粒子；作物催化纸贴给方块可催熟周边农作物并周期掉落果实。"),
@@ -426,7 +455,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("表象观测记录 · MEME-005"),
                 ArchiveBlock.para("一支长约 22 厘米的古朴紫竹狼毫毛笔，青玉笔斗有极细的暗纹微裂，笔尖始终悬着一滴既不坠落也不干涸的浓黑墨汁，微光下隐约映出一线朱砂红。"),
                 ArchiveBlock.bullet("异常附带现象：无论将其置于桌面、箱中或随身携带，周围纸张与终端运行日志文件末尾都会自发渗出一行精确描述现场的实时记录。"),
-                ArchiveBlock.bullet("标准操作：左键轻挥可将准星生物/Boss/物体强制「收录入志」并浓墨涂销空中弹幕；右键展开【OOB-现实稿纸终端】。")
+                ArchiveBlock.bullet("标准操作：左键轻挥可将准星生物/Boss/物体强制「收录入志」并浓墨涂销空中弹幕；持笔按 [G] 或潜行右键展开【OOB-现实稿纸终端】。")
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("认知层 · 实录篡改、故事续写与世界法则总账"),

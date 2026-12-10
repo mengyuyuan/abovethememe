@@ -58,7 +58,18 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class AuthorBrushEvents {
 
     public static final String TAG_KEEP_BRUSH_ON_RESPAWN = "abovethememe:keep_author_brush_respawn";
+    public static final String TAG_SAVED_BRUSH_NBT = "abovethememe:saved_author_brush_nbt";
+    public static final String TAG_SAVED_BRUSH_LIST = "abovethememe:saved_author_brushes_nbt";
     private static final Map<UUID, Long> SWEEP_COOLDOWN_TICK = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Boolean> DEFER_RESPAWN_BRUSH_RESTORE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    public static void setDeferRespawnBrushRestore(boolean defer) {
+        DEFER_RESPAWN_BRUSH_RESTORE.set(defer);
+    }
+
+    public static boolean isDeferRespawnBrushRestore() {
+        return Boolean.TRUE.equals(DEFER_RESPAWN_BRUSH_RESTORE.get());
+    }
 
     private AuthorBrushEvents() {
     }
@@ -241,38 +252,65 @@ public final class AuthorBrushEvents {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onLivingDrops(LivingDropsEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            ListTag brushList = player.getPersistentData().contains(TAG_SAVED_BRUSH_LIST, Tag.TAG_LIST)
+                    ? player.getPersistentData().getList(TAG_SAVED_BRUSH_LIST, Tag.TAG_COMPOUND)
+                    : new ListTag();
+            boolean savedBrush = false;
             Iterator<ItemEntity> it = event.getDrops().iterator();
             while (it.hasNext()) {
                 ItemStack st = it.next().getItem();
                 if (st.getItem() instanceof AuthorBrushItem) {
+                    CompoundTag saved = st.save(new CompoundTag());
+                    if (!savedBrush && !player.getPersistentData().contains(TAG_SAVED_BRUSH_NBT, Tag.TAG_COMPOUND)) {
+                        player.getPersistentData().put(TAG_SAVED_BRUSH_NBT, saved.copy());
+                    }
+                    brushList.add(saved);
+                    savedBrush = true;
                     it.remove();
                     player.getPersistentData().putBoolean(TAG_KEEP_BRUSH_ON_RESPAWN, true);
                 }
+            }
+            if (savedBrush) {
+                player.getPersistentData().put(TAG_SAVED_BRUSH_LIST, brushList);
+                ModNetwork.sendToPlayer(player, com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(true));
             }
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer sp)) {
-            return;
-        }
         if (!ServerConfig.AUTHOR_BRUSH_ENABLED.get()) {
             return;
         }
-        ItemStack brush = sp.getItemInHand(event.getHand());
+        Player player = event.getEntity();
+        ItemStack brush = player.getItemInHand(event.getHand());
         if (!(brush.getItem() instanceof AuthorBrushItem)) {
+            return;
+        }
+        LivingEntity living = EntityUtils.unwrapLiving(event.getTarget());
+        if (event.getLevel().isClientSide) {
+            if (!player.isShiftKeyDown() || (living != null && living != player && living.isAlive())) {
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                event.setCanceled(true);
+            }
+            return;
+        }
+        if (!(player instanceof ServerPlayer sp)) {
             return;
         }
         if (!sp.isShiftKeyDown()) {
             boolean castOk = AuthorCalligraphyManager.startCalligraphyCast(
-                    sp, event.getHand(), AuthorCalligraphySpell.getSelected(brush));
+                    sp, event.getHand(), AuthorCalligraphySpell.getSelected(brush), living);
             event.setCancellationResult(castOk ? InteractionResult.CONSUME : InteractionResult.FAIL);
             event.setCanceled(true);
             return;
         }
-        LivingEntity living = EntityUtils.unwrapLiving(event.getTarget());
         if (living == null || living == sp || !living.isAlive()) {
+            return;
+        }
+        if (!RealityLogRewriter.hasPermission(sp.serverLevel().getServer(), sp)) {
+            event.setCancellationResult(InteractionResult.FAIL);
+            event.setCanceled(true);
             return;
         }
         RealityLogLedger.catalogEntity(sp.serverLevel(), living, sp);
@@ -300,6 +338,11 @@ public final class AuthorBrushEvents {
         if (AuthorBrushItem.findAimedLiving(sp.serverLevel(), sp, 12.0) != null) {
             return;
         }
+        if (!RealityLogRewriter.hasPermission(sp.serverLevel().getServer(), sp)) {
+            event.setCancellationResult(InteractionResult.FAIL);
+            event.setCanceled(true);
+            return;
+        }
         sp.serverLevel().playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.85f, 1.08f);
         WorldCodexNetworkHelper.openCodex(sp, 2, null, event.getPos());
         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -316,12 +359,85 @@ public final class AuthorBrushEvents {
     }
 
     @SubscribeEvent
-    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer sp && sp.getPersistentData().getBoolean(TAG_KEEP_BRUSH_ON_RESPAWN)) {
-            sp.getPersistentData().remove(TAG_KEEP_BRUSH_ON_RESPAWN);
-            if (!AuthorBrushItem.hasAuthorBrushInInventory(sp)) {
-                sp.getInventory().add(new ItemStack(ModItems.AUTHOR_BRUSH.get()));
+    public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
+            AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
+            AuthorBrushNetworkHelper.sendFeatureSync(sp, -1, null, null);
+            WorldCodexNetworkHelper.sendCodex(sp, 0, null, null, false, "");
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() != null) {
+            SWEEP_COOLDOWN_TICK.remove(event.getEntity().getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (event.isWasDeath()) {
+            CompoundTag oldPd = event.getOriginal().getPersistentData();
+            CompoundTag newPd = event.getEntity().getPersistentData();
+            if (oldPd.getBoolean(TAG_KEEP_BRUSH_ON_RESPAWN)) {
+                newPd.putBoolean(TAG_KEEP_BRUSH_ON_RESPAWN, true);
             }
+            if (oldPd.contains(TAG_SAVED_BRUSH_NBT, Tag.TAG_COMPOUND)) {
+                newPd.put(TAG_SAVED_BRUSH_NBT, oldPd.getCompound(TAG_SAVED_BRUSH_NBT).copy());
+            }
+            if (oldPd.contains(TAG_SAVED_BRUSH_LIST, Tag.TAG_LIST)) {
+                newPd.put(TAG_SAVED_BRUSH_LIST, oldPd.getList(TAG_SAVED_BRUSH_LIST, Tag.TAG_COMPOUND).copy());
+            }
+        }
+    }
+
+    public static void restoreSavedBrushes(ServerPlayer sp, CompoundTag sourcePd) {
+        boolean restoredAny = false;
+        if (sourcePd.contains(TAG_SAVED_BRUSH_LIST, Tag.TAG_LIST)) {
+            ListTag list = sourcePd.getList(TAG_SAVED_BRUSH_LIST, Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) {
+                ItemStack st = ItemStack.of(list.getCompound(i));
+                if (!st.isEmpty() && st.getItem() instanceof AuthorBrushItem) {
+                    if (!sp.getInventory().add(st)) {
+                        sp.drop(st, false);
+                    }
+                    restoredAny = true;
+                }
+            }
+        }
+        if (!restoredAny && sourcePd.contains(TAG_SAVED_BRUSH_NBT, Tag.TAG_COMPOUND)) {
+            ItemStack st = ItemStack.of(sourcePd.getCompound(TAG_SAVED_BRUSH_NBT));
+            if (!st.isEmpty() && st.getItem() instanceof AuthorBrushItem) {
+                if (!sp.getInventory().add(st)) {
+                    sp.drop(st, false);
+                }
+                restoredAny = true;
+            }
+        }
+        if (!restoredAny && !AuthorBrushItem.hasAuthorBrushInInventory(sp)) {
+            ItemStack fallback = new ItemStack(ModItems.AUTHOR_BRUSH.get());
+            if (!sp.getInventory().add(fallback)) {
+                sp.drop(fallback, false);
+            }
+        }
+        sourcePd.remove(TAG_KEEP_BRUSH_ON_RESPAWN);
+        sourcePd.remove(TAG_SAVED_BRUSH_NBT);
+        sourcePd.remove(TAG_SAVED_BRUSH_LIST);
+    }
+
+    @SubscribeEvent
+    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (isDeferRespawnBrushRestore()) {
+            return;
+        }
+        if (event.getEntity() instanceof ServerPlayer sp) {
+            CompoundTag pd = sp.getPersistentData();
+            if (pd.getBoolean(TAG_KEEP_BRUSH_ON_RESPAWN)
+                    || pd.contains(TAG_SAVED_BRUSH_LIST, Tag.TAG_LIST)
+                    || pd.contains(TAG_SAVED_BRUSH_NBT, Tag.TAG_COMPOUND)) {
+                restoreSavedBrushes(sp, pd);
+            }
+            ModNetwork.sendToPlayer(sp, com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(false));
         }
     }
 }

@@ -105,21 +105,29 @@ public final class MadubiaoManager {
     }
 
     public static void handleBadgeItemDestroyed(ServerLevel level, BlockPos pos) {
-        if (level == null || suppressWanderOnContain || isWorldContained(level)) {
+        if (level == null || suppressWanderOnContain || isTrulyContained(level)) {
             return;
         }
         MadubiaoWorldData worldData = MadubiaoWorldData.get(level.getServer());
         if (worldData.getState() == MadubiaoWorldData.AnomalyState.HELD_AS_ITEM) {
-            long nextTick = level.getServer().overworld().getGameTime() + ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get();
+            ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
+            long nextTick = (ow != null ? ow.getGameTime() : level.getGameTime()) + ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get();
             worldData.setWandering(nextTick);
         }
     }
 
-    public static boolean isWorldContained(@Nullable ServerLevel level) {
-        return level != null && (MadubiaoWorldData.get(level.getServer()).getState() == MadubiaoWorldData.AnomalyState.CONTAINED
-                || com.abovethememe.core.conceptknife.WorldConceptSavedData.isContagionSevered(
+    public static boolean isTrulyContained(@Nullable ServerLevel level) {
+        return level != null && MadubiaoWorldData.get(level.getServer()).getState() == MadubiaoWorldData.AnomalyState.CONTAINED;
+    }
+
+    public static boolean isSpreadOrContagionBlocked() {
+        return com.abovethememe.core.conceptknife.WorldConceptSavedData.isContagionSevered(
                 com.abovethememe.core.conceptknife.WorldContagionRuleHandler.KEY_MEME_CONTAGION)
-                || com.abovethememe.core.authorbrush.AuthorWorldLawManager.isModInfectionSpreadBlocked());
+                || com.abovethememe.core.authorbrush.AuthorWorldLawManager.isModInfectionSpreadBlocked();
+    }
+
+    public static boolean isWorldContained(@Nullable ServerLevel level) {
+        return level != null && (isTrulyContained(level) || isSpreadOrContagionBlocked());
     }
 
     public static boolean isEquineEntity(@Nullable Entity entity) {
@@ -134,7 +142,7 @@ public final class MadubiaoManager {
             return false;
         }
         if (entity instanceof Player p) {
-            if (p.isCreative() || p.isSpectator()) {
+            if (p.isSpectator()) {
                 return false;
             }
             if (ServerConfig.EXEMPT_FAKE_PLAYERS.get() && p instanceof FakePlayer) {
@@ -171,7 +179,7 @@ public final class MadubiaoManager {
     }
 
     public static int pickVariantForEntity(LivingEntity entity) {
-        int h = Math.abs(entity.getUUID().hashCode());
+        int h = entity.getUUID().hashCode() & 0x7FFFFFFF;
         int coat = h % 7;          // vanilla horse coats 0..6
         int markings = (h >> 4) % 5; // vanilla markings 0..4
         return (coat & 0xFF) | ((markings & 0xFF) << 8);
@@ -198,6 +206,8 @@ public final class MadubiaoManager {
         cap.setMigrationDelayTicks(0);
         MadubiaoCapabilityProvider.syncToPersistentData(target, cap);
         syncEntity(target);
+        com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                level, target, "OOB-Madubiao", cap.getStage(), cap.getProgress());
 
         MadubiaoWorldData worldData = MadubiaoWorldData.get(level.getServer());
         if (worldData.getState() != MadubiaoWorldData.AnomalyState.CONTAINED) {
@@ -211,6 +221,16 @@ public final class MadubiaoManager {
                     .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), true);
         }
         playEerieHorseSoundForObservers(level, target, 0, 0.72f, 0.55f);
+        return true;
+    }
+
+    public static boolean attachBadgeFromItem(ServerLevel level, LivingEntity target, boolean silentToSelf) {
+        if (level == null || !attachBadgeToEntity(target, silentToSelf)) {
+            return false;
+        }
+        MadubiaoWorldData worldData = MadubiaoWorldData.get(level.getServer());
+        worldData.setAttachedToHost(target.getUUID(), level.dimension().location().toString(),
+                target instanceof Player, target.blockPosition());
         return true;
     }
 
@@ -241,6 +261,7 @@ public final class MadubiaoManager {
         if (tug.lengthSqr() > 0.01) {
             Vec3 d = tug.normalize().scale(0.14);
             target.push(d.x, 0.08, d.z);
+            target.hurtMarked = true;
         }
 
         if (next < required) {
@@ -266,6 +287,8 @@ public final class MadubiaoManager {
         }
         MadubiaoCapabilityProvider.syncToPersistentData(target, cap);
         syncEntity(target);
+        com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                level, target, "OOB-Madubiao", cap.getStage(), cap.getProgress());
 
         ItemStack badge = MadubiaoBadgeItem.createFresh();
         if (!extractor.getInventory().add(badge)) {
@@ -280,8 +303,9 @@ public final class MadubiaoManager {
         level.sendParticles(BRONZE_SIGIL_DUST, cx, cy, cz, 14, 0.3, 0.3, 0.3, 0.06);
         level.playSound(null, target.blockPosition(), SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.PLAYERS, 1.0f, 0.85f);
         playEerieHorseSoundForObservers(level, target, 3, 0.74f, 0.9f);
+        int embedSec = Math.max(1, (ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() + 19) / 20);
         extractor.displayClientMessage(Component.translatable(
-                "message." + AboveTheMemeMod.MOD_ID + ".madubiao.extracted_urgent")
+                "message." + AboveTheMemeMod.MOD_ID + ".madubiao.extracted_urgent", embedSec)
                 .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
         return true;
     }
@@ -293,7 +317,7 @@ public final class MadubiaoManager {
             cap.setHorseVariant(pickVariantForEntity(entity));
         }
         if (cap.hasBadge()) {
-            cap.setMigrationDelayTicks(60);
+            cap.setMigrationDelayTicks(20);
         }
         if (entity instanceof Mob mob) {
             mob.setTarget(null);
@@ -353,7 +377,8 @@ public final class MadubiaoManager {
             attachBadgeToEntity(nextTarget, true);
         } else {
             long delay = ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get();
-            MadubiaoWorldData.get(level.getServer()).setWandering(level.getGameTime() + delay);
+            ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
+            MadubiaoWorldData.get(level.getServer()).setWandering((ow != null ? ow.getGameTime() : level.getGameTime()) + delay);
         }
     }
 
@@ -374,7 +399,8 @@ public final class MadubiaoManager {
         if (hadBadge) {
             MadubiaoWorldData worldData = MadubiaoWorldData.get(level.getServer());
             if (entity.getUUID().equals(worldData.getHostUuid()) && worldData.getState() == MadubiaoWorldData.AnomalyState.ATTACHED_TO_HOST) {
-                worldData.setWandering(level.getGameTime() + ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get());
+                ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
+                worldData.setWandering((ow != null ? ow.getGameTime() : level.getGameTime()) + ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get());
             }
         }
         return true;
@@ -448,8 +474,11 @@ public final class MadubiaoManager {
             return;
         }
         MinecraftServer server = event.getServer();
+        if (server == null || server.overworld() == null) {
+            return;
+        }
         int ticks = server.getTickCount();
-        if (ticks % 40 != 0) {
+        if (ticks % 20 != 0) {
             return;
         }
         MadubiaoWorldData worldData = MadubiaoWorldData.get(server);
@@ -476,6 +505,9 @@ public final class MadubiaoManager {
                 return;
             }
             if (!host.isAlive() || host.isRemoved()) {
+                if (worldData.isHostPlayer() && host instanceof ServerPlayer) {
+                    return;
+                }
                 worldData.setWandering(server.overworld().getGameTime() + ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get());
                 return;
             }
@@ -518,7 +550,7 @@ public final class MadubiaoManager {
         }
         ServerLevel sl = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimRl));
         if (sl == null) {
-            return false;
+            return true;
         }
         return sl.isLoaded(BlockPos.of(worldData.getLastKnownPos()));
     }
@@ -554,21 +586,22 @@ public final class MadubiaoManager {
 
         // Progression toward complete horse transformation
         if (cap.hasBadge() && !cap.isFullyTransformed() && !isWorldContained(level)) {
-            if (entity instanceof Player p && (p.isCreative() || p.isSpectator())) {
-                // Pause progression in creative/spectator
+            if (entity instanceof Player p && p.isSpectator()) {
+                // Pause progression in spectator
             } else {
                 float baseStep = entity instanceof Player
-                        ? (100.0f / Math.max(200, ServerConfig.MADUBIAO_PLAYER_TRANSFORM_TICKS.get()))
-                        : (100.0f / Math.max(100, ServerConfig.MADUBIAO_MOB_TRANSFORM_TICKS.get()));
+                        ? (100.0f / Math.max(40, ServerConfig.MADUBIAO_PLAYER_TRANSFORM_TICKS.get()))
+                        : (100.0f / Math.max(40, ServerConfig.MADUBIAO_MOB_TRANSFORM_TICKS.get()));
                 float willpowerFactor = computeWillpowerRateMultiplier(entity);
-                float nextProg = cap.getProgress() + baseStep * willpowerFactor;
+                double spreadRate = Math.max(0.0, com.abovethememe.core.authorbrush.AuthorWorldLawManager.getInfectionSpreadRate());
+                float nextProg = cap.getProgress() + (float) (baseStep * willpowerFactor * spreadRate);
                 int prevStage = cap.getStage();
                 if (nextProg >= 100.0f) {
                     forceFinishTransformation(level, entity, cap);
                 } else {
                     cap.setProgress(nextProg);
                     int newStage = cap.getStage();
-                    if (newStage != prevStage || (entity.tickCount + idOff) % 20 == 0) {
+                    if (newStage != prevStage || (entity.tickCount + idOff) % 5 == 0) {
                         MadubiaoCapabilityProvider.syncToPersistentData(entity, cap);
                         syncEntity(entity);
                     }
@@ -602,6 +635,9 @@ public final class MadubiaoManager {
         }
 
         if (cap.isFullyTransformed()) {
+            if (!(entity instanceof Player) && Math.abs(entity.getBbWidth() - 1.3964844f) > 0.1f) {
+                entity.refreshDimensions();
+            }
             if (entity instanceof Mob mob && (mob.getTarget() != null || !mob.getNavigation().isDone())) {
                 if (!entity.isVehicle()) {
                     mob.setTarget(null);
@@ -638,8 +674,6 @@ public final class MadubiaoManager {
         if (entity instanceof Player p) {
             if (p.getFoodData().getFoodLevel() <= 6 || p.getHealth() < p.getMaxHealth() * 0.4f) {
                 mul *= 1.5f;
-            } else if (p.getFoodData().getFoodLevel() >= 19 && p.getFoodData().getSaturationLevel() > 4.0f) {
-                mul *= 0.8f;
             }
         } else {
             if (SinScoreTracker.isBossEntity(entity)) {
@@ -671,7 +705,8 @@ public final class MadubiaoManager {
         double baseSpeed = mount.getAttribute(Attributes.MOVEMENT_SPEED) != null
                 ? mount.getAttributeValue(Attributes.MOVEMENT_SPEED)
                 : 0.25;
-        double speed = Math.max(0.28, baseSpeed * 1.15);
+        double rawSpeed = baseSpeed * 1.15;
+        double speed = Double.isFinite(rawSpeed) ? Math.max(0.28, rawSpeed) : 0.28;
         double vx = (strafe * cos - forward * sin) * speed;
         double vz = (forward * cos + strafe * sin) * speed;
         Vec3 cur = mount.getDeltaMovement();
@@ -702,14 +737,12 @@ public final class MadubiaoManager {
 
     @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.getLevel().isClientSide || event.getHand() != InteractionHand.MAIN_HAND) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
-        if (!(event.getEntity() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) {
-            return;
-        }
+        Player actorPlayer = event.getEntity();
         LivingEntity target = EntityUtils.unwrapLiving(event.getTarget());
-        if (target == null || target == player || !target.isAlive()) {
+        if (actorPlayer == null || target == null || target == actorPlayer || !target.isAlive()) {
             return;
         }
         IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(target).orElse(null);
@@ -717,9 +750,21 @@ public final class MadubiaoManager {
             return;
         }
 
-        ItemStack held = player.getMainHandItem();
+        ItemStack held = actorPlayer.getMainHandItem();
         if (held.getItem() instanceof ConceptKnifeItem || held.getItem() instanceof ContainmentBoxItem
                 || held.getItem() instanceof MadubiaoBadgeItem) {
+            return;
+        }
+        if (event.getLevel().isClientSide) {
+            boolean saddleReady = held.is(Items.SADDLE) && cap.isFullyTransformed() && !cap.isSaddled();
+            boolean bareHandReady = held.isEmpty() && (cap.hasBadge() || cap.isFullyTransformed());
+            if (saddleReady || bareHandReady) {
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                event.setCanceled(true);
+            }
+            return;
+        }
+        if (!(actorPlayer instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
 
@@ -782,7 +827,8 @@ public final class MadubiaoManager {
         if (event.getEntity().level().isClientSide) {
             return;
         }
-        if (event.getSource().getEntity() instanceof LivingEntity attacker) {
+        LivingEntity attacker = EntityUtils.unwrapLiving(event.getSource().getEntity());
+        if (attacker != null) {
             IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(attacker).orElse(null);
             if (cap != null && cap.isFullyTransformed()) {
                 event.setCanceled(true);
@@ -795,7 +841,8 @@ public final class MadubiaoManager {
         if (event.getEntity().level().isClientSide) {
             return;
         }
-        if (event.getSource().getEntity() instanceof LivingEntity attacker) {
+        LivingEntity attacker = EntityUtils.unwrapLiving(event.getSource().getEntity());
+        if (attacker != null) {
             IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(attacker).orElse(null);
             if (cap != null && cap.isFullyTransformed()) {
                 event.setAmount(0.0f);

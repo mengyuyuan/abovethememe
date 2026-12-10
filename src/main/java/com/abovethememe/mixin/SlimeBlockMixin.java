@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
@@ -30,7 +31,9 @@ public abstract class SlimeBlockMixin {
         if (BlockMechanicManager.hasFlag(level, below, BlockMechanicManager.BLOCK_BOUNCE)
                 || BlockMechanicManager.hasFlag(level, sup, BlockMechanicManager.BLOCK_BOUNCE)
                 || BlockMechanicManager.hasFlag(level, entity.blockPosition().below(), BlockMechanicManager.BLOCK_BOUNCE)) {
-            entity.setDeltaMovement(entity.getDeltaMovement().multiply(1.0D, 0.0D, 1.0D));
+            if (!BlockPhysicsTraitHandler.handleCustomEntityBounceAfterFallOn(level, entity)) {
+                entity.setDeltaMovement(entity.getDeltaMovement().multiply(1.0D, 0.0D, 1.0D));
+            }
             ci.cancel();
         }
     }

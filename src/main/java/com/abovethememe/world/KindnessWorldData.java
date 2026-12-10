@@ -31,10 +31,16 @@ public class KindnessWorldData extends SavedData {
     private boolean hasLastKnownPos = false;
     private boolean hostIsPlayer = false;
 
-    public static KindnessWorldData get(MinecraftServer server) {
+    public static KindnessWorldData get(@Nullable MinecraftServer server) {
+        if (server == null) {
+            return new KindnessWorldData();
+        }
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) {
             overworld = server.overworld();
+        }
+        if (overworld == null) {
+            return new KindnessWorldData();
         }
         return overworld.getDataStorage().computeIfAbsent(KindnessWorldData::load, KindnessWorldData::new, DATA_NAME);
     }

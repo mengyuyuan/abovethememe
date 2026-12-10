@@ -71,7 +71,7 @@ public class SeverTraitRequestPacket {
         buf.writeBlockPos(msg.targetPos);
         buf.writeInt(msg.actionKind);
         buf.writeInt(msg.intParam);
-        buf.writeUtf(msg.strParam, 256);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strParam, 256), 256);
         buf.writeFloat(msg.floatParam);
     }
 
@@ -90,7 +90,11 @@ public class SeverTraitRequestPacket {
     public static void handle(SeverTraitRequestPacket msg, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer sp = ctx.get().getSender();
-            if (sp != null && sp.isAlive() && !sp.isSpectator() && Float.isFinite(msg.floatParam())) {
+            if (sp != null && sp.isAlive() && !sp.isSpectator()
+                    && msg.targetMode() >= OpenTraitSeverScreenPacket.MODE_ENTITY
+                    && msg.targetMode() <= OpenTraitSeverScreenPacket.MODE_WORLD
+                    && Float.isFinite(msg.floatParam())
+                    && (msg.actionKind() != ACTION_HEALTH_BAR || msg.floatParam() > 0.0f)) {
                 ConceptKnifeDispatcher.handleTraitSeverRequest(sp, msg);
             }
         });

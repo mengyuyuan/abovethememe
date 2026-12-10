@@ -129,6 +129,14 @@ public final class AuthorFourthWallManager {
                     ListTag dr = new ListTag();
                     for (var d : data.getDropOverrides()) dr.add(d.toTag());
                     root.put("dropOverrides", dr);
+
+                    ListTag sp = new ListTag();
+                    for (var s : data.getSpeciesRules().values()) sp.add(s.toTag());
+                    root.put("speciesRules", sp);
+
+                    ListTag ba = new ListTag();
+                    for (var b : data.getBlockAnnotations().values()) ba.add(b.toTag());
+                    root.put("blockAnnotations", ba);
                 }
                 ListTag an = new ListTag();
                 for (var a : data.getCustomAnomalies()) an.add(a.toTag());
@@ -200,6 +208,21 @@ public final class AuthorFourthWallManager {
                     ListTag an = root.getList("customAnomalies", Tag.TAG_COMPOUND);
                     for (int i = 0; i < an.size(); i++) {
                         data.addOrUpdateCustomAnomaly(AuthorManuscriptWorldData.CustomAnomalyArchiveRecord.fromTag(an.getCompound(i)));
+                        imported++;
+                    }
+                }
+                if (root.contains("speciesRules", Tag.TAG_LIST)) {
+                    ListTag sp = root.getList("speciesRules", Tag.TAG_COMPOUND);
+                    for (int i = 0; i < sp.size(); i++) {
+                        var sr = AuthorManuscriptWorldData.SpeciesRule.fromTag(sp.getCompound(i));
+                        AuthorSpeciesRuleManager.putAndApplySpeciesRule(server, sr);
+                        imported++;
+                    }
+                }
+                if (root.contains("blockAnnotations", Tag.TAG_LIST)) {
+                    ListTag ba = root.getList("blockAnnotations", Tag.TAG_COMPOUND);
+                    for (int i = 0; i < ba.size(); i++) {
+                        data.putBlockAnnotation(AuthorManuscriptWorldData.BlockAnnotation.fromTag(ba.getCompound(i)));
                         imported++;
                     }
                 }

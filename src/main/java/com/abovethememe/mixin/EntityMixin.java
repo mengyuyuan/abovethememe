@@ -2,6 +2,7 @@ package com.abovethememe.mixin;
 
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
@@ -54,29 +55,53 @@ public abstract class EntityMixin {
     @Inject(method = "fireImmune", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideFireImmune(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof LivingEntity living) {
-            SeveredCapabilityProvider.get(living).ifPresent(cap -> {
-                if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
-                    cir.setReturnValue(false);
-                } else if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
-                    var flags = cap.getBorrowedImmunityFlags();
-                    if (flags.isEmpty() || flags.contains("fire")) {
-                        cir.setReturnValue(true);
-                    }
+            ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
+            if (cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+                cir.setReturnValue(false);
+                return;
+            }
+            if (cap != null && cap.hasBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+                var flags = cap.getBorrowedImmunityFlags();
+                if (flags.contains("fire")) {
+                    cir.setReturnValue(true);
+                    return;
                 }
-            });
+            }
+            for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+                net.minecraft.world.item.ItemStack st = living.getItemBySlot(slot);
+                if (!st.isEmpty() && com.abovethememe.core.conceptknife.ConceptItemGrafting.hasGraftedImmunityFlag(st, "fire")) {
+                    cir.setReturnValue(true);
+                    return;
+                }
+            }
         }
     }
 
     @Inject(method = "isNoGravity", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideNoGravity(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof LivingEntity living) {
-            SeveredCapabilityProvider.get(living).ifPresent(cap -> {
+            boolean hasGraftedZeroG = false;
+            for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+                net.minecraft.world.item.ItemStack st = living.getItemBySlot(slot);
+                if (!st.isEmpty() && com.abovethememe.core.conceptknife.ConceptItemGrafting.hasGraftedZeroGravityPhysics(st)) {
+                    hasGraftedZeroG = true;
+                    break;
+                }
+            }
+            ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
+            if (cap != null) {
+                if (cap.getNoGravityOverrideTicks() > 0
+                        || cap.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS)
+                        || hasGraftedZeroG) {
+                    cir.setReturnValue(true);
+                    return;
+                }
                 if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS)) {
                     cir.setReturnValue(false);
-                } else if (cap.getNoGravityOverrideTicks() > 0 || cap.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS)) {
-                    cir.setReturnValue(true);
                 }
-            });
+            } else if (hasGraftedZeroG) {
+                cir.setReturnValue(true);
+            }
         }
     }
 
@@ -90,8 +115,10 @@ public abstract class EntityMixin {
 
     @Inject(method = "isInvulnerableTo", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideInvulnerable(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
-        if ((Object) this instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
-                && !(living instanceof Player p && (p.isCreative() || p.isSpectator()))) {
+        if ((Object) this instanceof LivingEntity living && living.isAlive() && !living.isRemoved()) {
+            if (living instanceof Player p && (p.isSpectator() || p.isCreative() || p.getAbilities().invulnerable)) {
+                return;
+            }
             SeveredCapabilityProvider.get(living).ifPresent(cap -> {
                 if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
                     cir.setReturnValue(false);
@@ -196,6 +223,9 @@ public abstract class EntityMixin {
     @Inject(method = "getBlockSpeedFactor", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severHoneySpeedFactor(CallbackInfoReturnable<Float> cir) {
         Entity self = (Entity) (Object) this;
+        if (self.level() == null) {
+            return;
+        }
         BlockPos below = BlockPos.containing(self.getX(), self.getBoundingBox().minY - 0.5000001, self.getZ());
         if (BlockMechanicManager.hasFlag(self.level(), below, BlockMechanicManager.BLOCK_STICKY)
                 || BlockMechanicManager.hasFlag(self.level(), self.getOnPos(), BlockMechanicManager.BLOCK_STICKY)
@@ -215,6 +245,9 @@ public abstract class EntityMixin {
     @Inject(method = "getBlockJumpFactor", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severHoneyJumpFactor(CallbackInfoReturnable<Float> cir) {
         Entity self = (Entity) (Object) this;
+        if (self.level() == null) {
+            return;
+        }
         BlockPos below = BlockPos.containing(self.getX(), self.getBoundingBox().minY - 0.5000001, self.getZ());
         if (BlockMechanicManager.hasFlag(self.level(), below, BlockMechanicManager.BLOCK_STICKY)
                 || BlockMechanicManager.hasFlag(self.level(), self.getOnPos(), BlockMechanicManager.BLOCK_STICKY)
@@ -223,10 +256,75 @@ public abstract class EntityMixin {
         }
     }
 
+    @Inject(method = "walkingStepSound", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severWalkingStepSound(net.minecraft.core.BlockPos pos, BlockState state, CallbackInfo ci) {
+        if (EntityConceptRulesHandler.isSilentFootstepsActive((Entity) (Object) this)) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "playStepSound", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severStepSound(net.minecraft.core.BlockPos pos, BlockState state, CallbackInfo ci) {
         if (EntityConceptRulesHandler.isSilentFootstepsActive((Entity) (Object) this)) {
             ci.cancel();
+        }
+    }
+
+    @Inject(method = "teleportTo(DDD)V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonTeleportPos(double x, double y, double z, CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        if (self.level() == null) {
+            return;
+        }
+        if (VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z, self.level().dimension())) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonTeleportLevel(net.minecraft.server.level.ServerLevel level,
+                                                       double x, double y, double z,
+                                                       java.util.Set<net.minecraft.world.entity.RelativeMovement> rel,
+                                                       float yRot, float xRot,
+                                                       CallbackInfoReturnable<Boolean> cir) {
+        Entity self = (Entity) (Object) this;
+        if (level == null && self.level() == null) {
+            return;
+        }
+        double destX = rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.X) ? self.getX() + x : x;
+        double destY = rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Y) ? self.getY() + y : y;
+        double destZ = rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Z) ? self.getZ() + z : z;
+        if (VoidPrisonManager.shouldBlockDirectTeleport(self, destX, destY, destZ,
+                level != null ? level.dimension() : self.level().dimension())) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "changeDimension(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraftforge/common/util/ITeleporter;)Lnet/minecraft/world/entity/Entity;",
+            at = @At("HEAD"), cancellable = true, remap = false, require = 0)
+    private void abovethememe$blockPrisonChangeDim(net.minecraft.server.level.ServerLevel dest,
+                                                   net.minecraftforge.common.util.ITeleporter teleporter,
+                                                   CallbackInfoReturnable<Entity> cir) {
+        Entity self = (Entity) (Object) this;
+        if (self.level() != null && !self.level().isClientSide && self.isAlive() && !VoidPrisonManager.isInternalClamp()
+                && VoidPrisonManager.isImprisoned(self.getUUID())) {
+            cir.setReturnValue(null);
+        }
+    }
+
+    @Inject(method = "canChangeDimensions()Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonCanChangeDim(CallbackInfoReturnable<Boolean> cir) {
+        Entity self = (Entity) (Object) this;
+        if (self.level() != null && !self.level().isClientSide && self.isAlive() && !VoidPrisonManager.isInternalClamp()
+                && VoidPrisonManager.isImprisoned(self.getUUID())) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "setPos(DDD)V", at = @At("TAIL"))
+    private void abovethememe$clampPrisonSetPos(double x, double y, double z, CallbackInfo ci) {
+        if (VoidPrisonManager.hasActivePrisons()) {
+            VoidPrisonManager.onEntitySetPos((Entity) (Object) this, x, y, z);
         }
     }
 }

@@ -1,18 +1,22 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.HudConceptHandler;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerPlayer.class)
@@ -38,6 +42,68 @@ public abstract class ServerPlayerMixin {
                     ConceptKnifeDispatcher.syncAndPersist(self, cap);
                 }
             });
+        }
+    }
+
+    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDFF)V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonPlayerTeleportTo(net.minecraft.server.level.ServerLevel level,
+                                                          double x, double y, double z,
+                                                          float yaw, float pitch,
+                                                          org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        ServerPlayer self = (ServerPlayer) (Object) this;
+        if ((level != null || self.level() != null)
+                && VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z, level != null ? level.dimension() : self.level().dimension())) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "teleportTo(DDD)V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonPlayerTeleportPos(double x, double y, double z,
+                                                           org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        ServerPlayer self = (ServerPlayer) (Object) this;
+        if (self.level() != null && VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z, self.level().dimension())) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonPlayerTeleportRel(net.minecraft.server.level.ServerLevel level,
+                                                           double x, double y, double z,
+                                                           java.util.Set<RelativeMovement> rel,
+                                                           float yRot, float xRot,
+                                                           CallbackInfoReturnable<Boolean> cir) {
+        ServerPlayer self = (ServerPlayer) (Object) this;
+        if (level == null && self.level() == null) {
+            return;
+        }
+        double destX = rel != null && rel.contains(RelativeMovement.X) ? self.getX() + x : x;
+        double destY = rel != null && rel.contains(RelativeMovement.Y) ? self.getY() + y : y;
+        double destZ = rel != null && rel.contains(RelativeMovement.Z) ? self.getZ() + z : z;
+        if (VoidPrisonManager.shouldBlockDirectTeleport(self, destX, destY, destZ,
+                level != null ? level.dimension() : self.level().dimension())) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "setCamera", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonSpectateCamera(Entity entity, CallbackInfo ci) {
+        ServerPlayer self = (ServerPlayer) (Object) this;
+        if (self.level() != null && !self.level().isClientSide && entity != null && entity != self
+                && VoidPrisonManager.isImprisoned(self.getUUID())
+                && !VoidPrisonManager.isEntityInsidePrison(self.getUUID(), entity)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "changeDimension(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraftforge/common/util/ITeleporter;)Lnet/minecraft/world/entity/Entity;",
+            at = @At("HEAD"), cancellable = true, remap = false, require = 0)
+    private void abovethememe$blockPrisonPlayerChangeDim(net.minecraft.server.level.ServerLevel dest,
+                                                         net.minecraftforge.common.util.ITeleporter teleporter,
+                                                         CallbackInfoReturnable<net.minecraft.world.entity.Entity> cir) {
+        ServerPlayer self = (ServerPlayer) (Object) this;
+        if (self.level() != null && !self.level().isClientSide && self.isAlive() && !VoidPrisonManager.isInternalClamp()
+                && VoidPrisonManager.isImprisoned(self.getUUID())) {
+            cir.setReturnValue(null);
         }
     }
 }

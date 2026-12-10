@@ -34,7 +34,28 @@ public final class EntitySliceProcessor {
 
     public static void handleLivingPhysicalSplit(ServerLevel level, ServerPlayer player, LivingEntity target,
                                                  ISeveredCapability cap, ConceptKnifeDispatcher.BorrowedForm form) {
-        if (target instanceof Player || (Entity) target instanceof net.minecraftforge.entity.PartEntity<?> || !target.isAlive()) {
+        if ((Entity) target instanceof net.minecraftforge.entity.PartEntity<?> || !target.isAlive()) {
+            return;
+        }
+        if (target instanceof Player tp) {
+            if (tp.isSpectator()) {
+                return;
+            }
+            int maxDepth = ServerConfig.ENTITY_MAX_SPLIT_DEPTH.get();
+            if (cap.getSplitDepth() >= maxDepth) {
+                tp.setLastHurtByPlayer(player);
+                ModMechanicSeverHandler.forceConceptKill(tp, level.damageSources().playerAttack(player));
+                level.sendParticles(ParticleTypes.END_ROD, tp.getX(), tp.getY() + tp.getBbHeight() * 0.5, tp.getZ(), 24, 0.4, 0.5, 0.4, 0.08);
+                level.playSound(null, tp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.0f, 1.6f);
+                return;
+            }
+            Vec3 cutNormal = BlockSliceProcessor.computeCutNormal(player, form);
+            cap.setSplitDepth(cap.getSplitDepth() + 1);
+            cap.setSliceHalfSign(1);
+            cap.setSliceNormal((float) cutNormal.x, (float) cutNormal.y, (float) cutNormal.z);
+            halveAttackDamage(tp);
+            SeveredCapabilityProvider.syncToPersistentData(tp, cap);
+            ConceptKnifeDispatcher.syncSever(tp);
             return;
         }
         if (SinScoreTracker.isBossEntity(target) || target.getMaxHealth() >= 200.0f) {
@@ -45,17 +66,8 @@ public final class EntitySliceProcessor {
         int maxDepth = ServerConfig.ENTITY_MAX_SPLIT_DEPTH.get();
         if (cap.getSplitDepth() >= maxDepth) {
             // Concept sliced too thin -> instant evaporation
-            cap.setBypassDamageCapUntilTick(level.getGameTime() + 2);
-            target.getPersistentData().putBoolean("abovethememe:sever_killed", true);
             target.setLastHurtByPlayer(player);
-            boolean wasAlive = target.isAlive();
-            target.setHealth(0.0f);
-            if (wasAlive) {
-                target.die(level.damageSources().playerAttack(player));
-            }
-            if (target.isAlive() || target.getHealth() > 0.0f) {
-                target.getPersistentData().remove("abovethememe:sever_killed");
-            }
+            ModMechanicSeverHandler.forceConceptKill(target, level.damageSources().playerAttack(player));
             level.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(), 24, 0.4, 0.5, 0.4, 0.08);
             level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.0f, 1.6f);
             return;

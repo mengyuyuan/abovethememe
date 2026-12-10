@@ -99,7 +99,18 @@ public final class OobTooltipRenderer {
         return activeTooltipStack;
     }
 
+    public static boolean canClientSeeItemModifications() {
+        Minecraft mc = Minecraft.getInstance();
+        return ConceptItemGrafting.canViewerSeeItemModifications(mc.player);
+    }
+
     public static boolean isOobStyled(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        if (!OobFrameConcept.isNativeOobItem(stack) && !canClientSeeItemModifications()) {
+            return false;
+        }
         return OobFrameConcept.resolveFrameStyle(stack) != null;
     }
 
@@ -426,10 +437,17 @@ public final class OobTooltipRenderer {
         }
 
         if (item instanceof MadubiaoBadgeItem) {
+            boolean loaded = com.abovethememe.config.ServerConfig.SPEC.isLoaded();
+            int pTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_PLAYER_TRANSFORM_TICKS.get() : 300;
+            int mTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_MOB_TRANSFORM_TICKS.get() : 300;
+            int bTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() : 40;
+            String pDur = (pTicks >= 1200 && pTicks % 1200 == 0) ? ((pTicks / 1200) + " 分钟") : (Math.max(1, (pTicks + 19) / 20) + " 秒");
+            String mDur = (mTicks >= 1200 && mTicks % 1200 == 0) ? ((mTicks / 1200) + " 分钟") : (Math.max(1, (mTicks + 19) / 20) + " 秒");
+            int bareSec = Math.max(1, (bTicks + 19) / 20);
             addWrapped(elements, font, wrapW, "■ 模因异化规程", OOB_SECTION);
             addWrapped(elements, font, wrapW, "• 认知盲区：融入皮肉后佩戴者自身无法看到胸前徽章、耳朵、蹄爪与马嘶幻听，旁观者清晰可见。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 野生跃迁：未收容时会自动生长在其他生物身上；将一名宿主彻底化马（玩家 3 游戏日 / 生物 3 分钟）后，徽章脱离并随机跳向附近下一个目标。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 拔出与收容：旁观玩家连续快速徒手右键宿主的身体（默认 7 下）可将其从皮肉强行拔出；切勿久握空手（6 秒后将直接融入掌心），请立刻右键【异常收容盒】封存！", OOB_DANGER);
+            addWrapped(elements, font, wrapW, "• 野生跃迁：未收容时会自动生长在其他生物身上；将一名宿主彻底化马（玩家 " + pDur + " / 生物 " + mDur + "）后，徽章脱离并随机跳向附近下一个目标。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 拔出与收容：旁观玩家连续快速徒手右键宿主的身体（默认 7 下）可将其从皮肉强行拔出；切勿久握空手（" + bareSec + " 秒后将直接融入掌心），请立刻右键【异常收容盒】封存！", OOB_DANGER);
         }
 
         if (item instanceof BitterPotatoItem) {
@@ -443,9 +461,9 @@ public final class OobTooltipRenderer {
         if (item instanceof AuthorBrushItem) {
             addWrapped(elements, font, wrapW, "■ 宇宙法典 · 规则文本化双向引擎", OOB_SECTION);
             addWrapped(elements, font, wrapW, "• 左键挥毫「收录入志」：将生物/Boss/掉落物写入实时实录，并浓墨涂销 ████ 前方敌方弹幕（聊天栏死亡/爆炸可点击涂黑直接回溯）。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 右键展开【OOB-宇宙法典终端】：将物理重力、全服生物族群规则、合成/掉落/物品方块、全Mod规则、因果律与事件实录全部转为可编辑中文法典，支持实时差分改写与一键撤回。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• [G] 或潜行+右键展开【OOB-宇宙法典终端】（右键挥毫施法）：将物理重力、全服生物族群规则、合成/掉落/物品方块、全Mod规则、因果律与事件实录全部转为可编辑中文法典，支持实时差分改写与一键撤回。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 电脑文件热同步：单人模式下自动把法典同步至桌面 OOB_宇宙法典.txt 与游戏目录 oob_world_codex.txt，用记事本/VSCode Ctrl+S 即可热修改整个游戏规则。", OOB_CONCEPT);
-            addWrapped(elements, font, wrapW, "• 快捷手势：[Shift+Z]局部Ctrl+Z撤回 ｜ [C]收录生物进手稿页 ｜ [X]直达生物法则/NBT ｜ 潜行+右键生物/方块直达对应章节，副手持物写朱批。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 快捷手势：[G] 直达宇宙法典 ｜ [Shift+Z] 局部撤回 ｜ [C] 收录进手稿页 ｜ [X] 直达生物NBT ｜ 潜行+右键生物/方块直达对应章节，副手持物写朱批。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 不可逆铁律与元理拒封：默认不可改写已 100% 完全异化 [LOCKED] 目标，且普通【异常收容盒】无法封存本笔。", OOB_DANGER);
         }
 
@@ -457,22 +475,22 @@ public final class OobTooltipRenderer {
 
         if (item instanceof SeveredHealthBarItem) {
             addWrapped(elements, font, wrapW, "■ 血条用法", OOB_SECTION);
-            addWrapped(elements, font, wrapW, "• 右键自己：吸收等额临时最大生命上限（60 秒）。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 潜行 + 右键生物：将该截真实血量上限强行贴附嫁接给目标生物！", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 右键自己：永久吸收等额最大生命上限（无上限，死亡保留）。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 潜行 + 右键生物：将该截真实血量上限永久贴附嫁接给目标生物！", OOB_BODY);
         }
 
         if (item instanceof JsonTraitPaperItem) {
             addWrapped(elements, font, wrapW, "■ 特性纸用法", OOB_SECTION);
             addWrapped(elements, font, wrapW, "• 右键空气/自己：将该特性、生物被动、主动绝技或 Mod 法则【永久】铭刻到自己身上（死亡重进保留，按 X 随时剥回）。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 潜行 + 右键其他生物：把这张特性纸强行缝合到该生物身上。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 方块特性纸与 [方块UI] 纸：潜行右键世界任意普通方块，即可把硬度/光照/防爆/红石/完整功能UI与HUD嫁接到该普通方块上（方块UI纸对空气右键可切换远程链接模式）。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 普通右键生物（或潜行 + 右键其他玩家）：把这张特性纸强行缝合/贴附到目标身上。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 方块特性纸与 [方块UI] 纸：潜行右键世界任意方块，即可把硬度/光照/防爆/红石/完整功能UI与HUD嫁接上去；[方块UI] 纸对空气普通右键可装备到自身，潜行+右键空气切换远程链接模式。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 跨载体嫁接：在工作台/2×2合成格与任意物品合成、或在背包中持纸右键点击目标物品、或在铁砧合并，即可把能力永久赋予该物品！", OOB_CONCEPT);
         }
 
         if (item instanceof MinedEntityBlockItem) {
             addWrapped(elements, font, wrapW, "■ 实体方块用法", OOB_SECTION);
-            addWrapped(elements, font, wrapW, "• 右键摆放在地面即变为对应生物/玩家外形的 3D 实体方块雕塑；摆好后右键可 45° 旋转朝向。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 对已摆放的怪物方块【潜行+右键】可将其重新释放回世界。", OOB_CONCEPT);
+            addWrapped(elements, font, wrapW, "• 右键摆放在地面即变为对应生物/玩家外形的 3D 实体方块雕塑；摆好后右键打开外观设置面板（缩放、隐藏底座、45° 旋转）。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 对已摆放的怪物方块【潜行+右键】或用【OOB-概念刀】剥离，可将其重新释放回世界。", OOB_CONCEPT);
         }
 
         if (ConceptItemGrafting.hasAnyGraft(stack)) {

@@ -3,6 +3,7 @@ package com.abovethememe.mixin;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
@@ -67,6 +68,15 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
                 boolean hasPhys = SeveredCapabilityProvider.get(player)
                         .map(c -> c.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS))
                         .orElse(false);
+                if (!hasPhys) {
+                    for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+                        ItemStack st = player.getItemBySlot(slot);
+                        if (!st.isEmpty() && ConceptItemGrafting.hasGraftedZeroGravityPhysics(st)) {
+                            hasPhys = true;
+                            break;
+                        }
+                    }
+                }
                 if (hasPhys) {
                     player.fallDistance = 0.0f;
                     if (player.level().isClientSide) {
@@ -204,14 +214,14 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
             ci.cancel();
             return;
         }
-        if (newHealth < this.getHealth() && SeveredCapabilityProvider.get(self).map(c -> c.getDesktopWalkTicks() > 0).orElse(false)) {
-            ci.cancel();
-            return;
-        }
         boolean allowSeverBypass = SeveredCapabilityProvider.get(self)
                 .map(cap -> self.level().getGameTime() <= cap.getBypassDamageCapUntilTick())
                 .orElse(false);
         if (allowSeverBypass) {
+            return;
+        }
+        if (newHealth < this.getHealth() && SeveredCapabilityProvider.get(self).map(c -> c.getDesktopWalkTicks() > 0).orElse(false)) {
+            ci.cancel();
             return;
         }
         if (newHealth < this.getHealth()) {
@@ -270,7 +280,11 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
     @Inject(method = "addEatEffect(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)V",
             at = @At("HEAD"), cancellable = true)
     private void abovethememe$filterSeveredFoodEffects(ItemStack stack, Level level, LivingEntity living, CallbackInfo ci) {
+        boolean hasGraftedEffs = !ConceptItemGrafting.getGraftedEffectSpecs(stack).isEmpty();
         if (!ItemMechanicInspector.hasSeveredFoodEffects(stack)) {
+            if (hasGraftedEffs && !level.isClientSide && stack.isEdible()) {
+                ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, living, stack);
+            }
             return;
         }
         ci.cancel();
@@ -278,20 +292,31 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
             return;
         }
         FoodProperties food = stack.getFoodProperties(living);
-        if (food == null) {
-            return;
+        if (food != null) {
+            java.util.Set<Integer> severedIdx = ItemMechanicInspector.getSeveredFoodEffectIndices(stack);
+            var list = food.getEffects();
+            for (int i = 0; i < list.size(); i++) {
+                if (severedIdx.contains(i)) {
+                    continue;
+                }
+                var pair = list.get(i);
+                MobEffectInstance inst = pair.getFirst();
+                if (inst != null && level.random.nextFloat() < pair.getSecond()) {
+                    living.addEffect(new MobEffectInstance(inst));
+                }
+            }
         }
-        java.util.Set<Integer> severedIdx = ItemMechanicInspector.getSeveredFoodEffectIndices(stack);
-        var list = food.getEffects();
-        for (int i = 0; i < list.size(); i++) {
-            if (severedIdx.contains(i)) {
-                continue;
-            }
-            var pair = list.get(i);
-            MobEffectInstance inst = pair.getFirst();
-            if (inst != null && level.random.nextFloat() < pair.getSecond()) {
-                living.addEffect(new MobEffectInstance(inst));
-            }
+        if (hasGraftedEffs) {
+            ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, living, stack);
+        }
+    }
+
+    @Inject(method = "randomTeleport(DDDZ)Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonRandomTeleport(double x, double y, double z, boolean showParticles,
+                                                        CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (self.level() != null && VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z, self.level().dimension())) {
+            cir.setReturnValue(false);
         }
     }
 }

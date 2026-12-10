@@ -25,31 +25,31 @@ public class SyncWorldConceptPacket {
     }
 
     public static void encode(SyncWorldConceptPacket msg, FriendlyByteBuf buf) {
-        int pCount = Math.min(64, msg.portals.size());
+        int pCount = msg.portals == null ? 0 : Math.min(64, msg.portals.size());
         buf.writeVarInt(pCount);
         for (int i = 0; i < pCount; i++) {
             var p = msg.portals.get(i);
-            buf.writeUtf(p.dimA(), 256);
+            buf.writeUtf(PacketWireUtil.clampUtf(p.dimA(), 256), 256);
             buf.writeLong(p.posA());
-            buf.writeUtf(p.dimB(), 256);
+            buf.writeUtf(PacketWireUtil.clampUtf(p.dimB(), 256), 256);
             buf.writeLong(p.posB());
         }
-        int tCount = Math.min(32, msg.timeStops.size());
+        int tCount = msg.timeStops == null ? 0 : Math.min(32, msg.timeStops.size());
         buf.writeVarInt(tCount);
         for (int i = 0; i < tCount; i++) {
             var z = msg.timeStops.get(i);
-            buf.writeUtf(z.dim(), 256);
+            buf.writeUtf(PacketWireUtil.clampUtf(z.dim(), 256), 256);
             buf.writeDouble(z.x());
             buf.writeDouble(z.y());
             buf.writeDouble(z.z());
             buf.writeFloat(z.radius());
             buf.writeVarInt(z.remainingTicks());
         }
-        int cCount = Math.min(64, msg.clouds.size());
+        int cCount = msg.clouds == null ? 0 : Math.min(64, msg.clouds.size());
         buf.writeVarInt(cCount);
         for (int i = 0; i < cCount; i++) {
             var c = msg.clouds.get(i);
-            buf.writeUtf(c.dim(), 256);
+            buf.writeUtf(PacketWireUtil.clampUtf(c.dim(), 256), 256);
             buf.writeLong(c.pos());
             buf.writeBoolean(c.thunder());
         }

@@ -7,6 +7,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 
+import javax.annotation.Nullable;
+
 public class BitterPotatoWorldData extends SavedData {
     private static final String DATA_NAME = "abovethememe_bitter_potato";
 
@@ -23,10 +25,16 @@ public class BitterPotatoWorldData extends SavedData {
     private long rootPosLong = 0L;
     private long nextScanTick = 0L;
 
-    public static BitterPotatoWorldData get(MinecraftServer server) {
+    public static BitterPotatoWorldData get(@Nullable MinecraftServer server) {
+        if (server == null) {
+            return new BitterPotatoWorldData();
+        }
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) {
             overworld = server.overworld();
+        }
+        if (overworld == null) {
+            return new BitterPotatoWorldData();
         }
         return overworld.getDataStorage().computeIfAbsent(BitterPotatoWorldData::load, BitterPotatoWorldData::new, DATA_NAME);
     }

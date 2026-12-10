@@ -11,7 +11,10 @@ import com.abovethememe.util.EntityUtils;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.BlockSource;
 import net.minecraft.core.Direction;
+import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
+import net.minecraft.core.dispenser.DispenseItemBehavior;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
@@ -25,28 +28,28 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.AbstractArrow;
-import net.minecraft.world.entity.projectile.FireworkRocketEntity;
-import net.minecraft.world.entity.projectile.SmallFireball;
-import net.minecraft.world.entity.projectile.Snowball;
-import net.minecraft.world.entity.projectile.ThrownEgg;
-import net.minecraft.world.entity.projectile.ThrownPotion;
+import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
@@ -56,7 +59,6 @@ import net.minecraft.world.inventory.GrindstoneMenu;
 import net.minecraft.world.inventory.LoomMenu;
 import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ArmorItem;
-import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -65,27 +67,53 @@ import net.minecraft.world.item.ProjectileWeaponItem;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.TieredItem;
 import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BaseFireBlock;
+import net.minecraft.world.level.block.BeetrootBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BucketPickup;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.CocoaBlock;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.DispenserBlock;
+import net.minecraft.world.level.block.DropperBlock;
 import net.minecraft.world.level.block.FrostedIceBlock;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.MagmaBlock;
+import net.minecraft.world.level.block.NetherWartBlock;
+import net.minecraft.world.level.block.NoteBlock;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.SweetBerryBushBlock;
+import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.DispenserBlockEntity;
+import net.minecraft.world.level.block.entity.DropperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.portal.PortalInfo;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.util.ITeleporter;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -106,6 +134,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Real Block Embodiment & Entity-Mining Engine:
@@ -155,31 +184,54 @@ public final class EntityBlockMiningHandler {
     }
 
     public static ItemStack resolveCropDrop(@Nullable String blockId) {
-        if (blockId == null || blockId.isEmpty()) {
-            return new ItemStack(Items.WHEAT);
-        }
-        String low = blockId.toLowerCase(Locale.ROOT);
-        if (low.contains("wheat")) return new ItemStack(Items.WHEAT);
-        if (low.contains("carrot")) return new ItemStack(Items.CARROT);
-        if (low.contains("potato")) return new ItemStack(Items.POTATO);
-        if (low.contains("beetroot")) return new ItemStack(Items.BEETROOT);
-        if (low.contains("sweet_berry") || low.contains("berry")) return new ItemStack(Items.SWEET_BERRIES);
-        if (low.contains("melon")) return new ItemStack(Items.MELON_SLICE);
-        if (low.contains("pumpkin")) return new ItemStack(Items.PUMPKIN);
-        if (low.contains("sugar_cane") || low.contains("reeds")) return new ItemStack(Items.SUGAR_CANE);
-        if (low.contains("cactus")) return new ItemStack(Items.CACTUS);
-        if (low.contains("bamboo")) return new ItemStack(Items.BAMBOO);
-        if (low.contains("nether_wart")) return new ItemStack(Items.NETHER_WART);
-        if (low.contains("cocoa")) return new ItemStack(Items.COCOA_BEANS);
-        if (low.contains("sapling") || low.contains("leaves")) return new ItemStack(Items.APPLE);
-        if (low.contains("brown_mushroom")) return new ItemStack(Items.BROWN_MUSHROOM);
-        if (low.contains("mushroom")) return new ItemStack(Items.RED_MUSHROOM);
-        ResourceLocation rl = ResourceLocation.tryParse(blockId);
+        var srv = ServerLifecycleHooks.getCurrentServer();
+        return resolveCropDrop(srv != null ? srv.overworld() : null, blockId);
+    }
+
+    public static ItemStack resolveCropDrop(@Nullable ServerLevel sl, @Nullable String blockId) {
+        ResourceLocation rl = (blockId != null && !blockId.isEmpty()) ? ResourceLocation.tryParse(blockId) : null;
         Block b = rl != null ? ForgeRegistries.BLOCKS.getValue(rl) : null;
-        if (b != null && b.asItem() != Items.AIR) {
-            return new ItemStack(b.asItem());
+        if (b == null || b == Blocks.AIR) {
+            return ItemStack.EMPTY;
         }
-        return new ItemStack(Items.WHEAT);
+        BlockState mature = b.defaultBlockState();
+        if (b instanceof CropBlock crop) {
+            mature = crop.getStateForAge(crop.getMaxAge());
+        } else if (b instanceof NetherWartBlock && mature.hasProperty(NetherWartBlock.AGE)) {
+            mature = mature.setValue(NetherWartBlock.AGE, NetherWartBlock.MAX_AGE);
+        } else if (b instanceof CocoaBlock && mature.hasProperty(CocoaBlock.AGE)) {
+            mature = mature.setValue(CocoaBlock.AGE, CocoaBlock.MAX_AGE);
+        } else if (b instanceof SweetBerryBushBlock && mature.hasProperty(SweetBerryBushBlock.AGE)) {
+            mature = mature.setValue(SweetBerryBushBlock.AGE, SweetBerryBushBlock.MAX_AGE);
+        }
+        if (sl != null && sl.getServer() != null) {
+            ResourceLocation lootId = b.getLootTable();
+            if (lootId != null) {
+                LootTable table = sl.getServer().getLootData().getLootTable(lootId);
+                LootParams params = new LootParams.Builder(sl)
+                        .withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+                        .withParameter(LootContextParams.BLOCK_STATE, mature)
+                        .withParameter(LootContextParams.TOOL, ItemStack.EMPTY)
+                        .create(LootContextParamSets.BLOCK);
+                List<ItemStack> drops = table.getRandomItems(params);
+                ItemStack first = ItemStack.EMPTY;
+                for (ItemStack drop : drops) {
+                    if (drop.isEmpty()) {
+                        continue;
+                    }
+                    if (first.isEmpty()) {
+                        first = drop;
+                    }
+                    if (!drop.is(Items.WHEAT_SEEDS) && !drop.is(Items.BEETROOT_SEEDS)) {
+                        return drop;
+                    }
+                }
+                if (!first.isEmpty()) {
+                    return first;
+                }
+            }
+        }
+        return b.asItem() != Items.AIR ? new ItemStack(b.asItem()) : ItemStack.EMPTY;
     }
 
     public static boolean hasBlockSpecial(LivingEntity entity, String kind) {
@@ -353,7 +405,7 @@ public final class EntityBlockMiningHandler {
         if (!target.isAlive() || target.isRemoved()) {
             return false;
         }
-        if (target instanceof Player tp && PlayerBlockCaptivityManager.isPlayerBlockified(tp)) {
+        if (target instanceof Player tp && PlayerBlockCaptivityManager.isPlayerCaptive(tp)) {
             return false;
         }
         if (miner != null && target instanceof net.minecraft.world.entity.OwnableEntity own
@@ -432,7 +484,7 @@ public final class EntityBlockMiningHandler {
     }
 
     public static void completeEntityMining(ServerLevel level, LivingEntity target, @Nullable ServerPlayer miner) {
-        if (target instanceof Player tp && PlayerBlockCaptivityManager.isPlayerBlockified(tp)) {
+        if (target instanceof Player tp && PlayerBlockCaptivityManager.isPlayerCaptive(tp)) {
             return;
         }
         LAST_MINE_TICK.remove(target);
@@ -490,7 +542,14 @@ public final class EntityBlockMiningHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEntityInteractBlockTraits(PlayerInteractEvent.EntityInteract event) {
-        tryHandleEntityBlockInteract(event, EntityUtils.unwrapLiving(event.getTarget()));
+        Player player = event.getEntity();
+        LivingEntity target = EntityUtils.unwrapLiving(event.getTarget());
+        if (!player.level().isClientSide && event.getHand() == InteractionHand.MAIN_HAND
+                && target != null && target.isAlive()
+                && player.getMainHandItem().getItem() instanceof com.abovethememe.item.JsonTraitPaperItem) {
+            capturePendingPaperMetadata(target, player.getMainHandItem(), player.level().getGameTime());
+        }
+        tryHandleEntityBlockInteract(event, target);
     }
 
     static boolean tryHandleEntityBlockInteract(PlayerInteractEvent event, @javax.annotation.Nullable LivingEntity target) {
@@ -498,11 +557,33 @@ public final class EntityBlockMiningHandler {
         if (event.getHand() != InteractionHand.MAIN_HAND || ConceptKnifeDispatcher.isUsingConceptKnife(player)) {
             return false;
         }
-        if (!(player instanceof ServerPlayer sp) || target == null || !target.isAlive()) {
+        if (target == null || !target.isAlive()) {
+            return false;
+        }
+        ItemStack held = player.getMainHandItem();
+        if (player.level().isClientSide) {
+            if (held.is(Items.BONE_MEAL) && hasBlockSpecial(target, "plant_growth")) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                return true;
+            }
+            if (held.isEmpty() && (hasBlockSpecial(target, "edible_block")
+                    || hasBlockSpecial(target, "chest") || hasBlockSpecial(target, "hopper")
+                    || hasBlockSpecial(target, "ender_chest") || hasBlockSpecial(target, "crafting_table")
+                    || hasBlockSpecial(target, "anvil") || hasBlockSpecial(target, "stonecutter")
+                    || hasBlockSpecial(target, "enchanting_table") || hasBlockSpecial(target, "grindstone")
+                    || hasBlockSpecial(target, "loom")
+                    || SeveredCapabilityProvider.get(target).map(c -> c.getBorrowedActiveSkills().stream().anyMatch(s -> s.startsWith("open_grafted_ui|"))).orElse(false))) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                return true;
+            }
+            return false;
+        }
+        if (!(player instanceof ServerPlayer sp)) {
             return false;
         }
         ServerLevel sl = sp.serverLevel();
-        ItemStack held = sp.getMainHandItem();
 
         // A. Bone Meal on a plant-trait entity -> instant growth & crop harvest!
         if (held.is(Items.BONE_MEAL) && hasBlockSpecial(target, "plant_growth")) {
@@ -512,8 +593,8 @@ public final class EntityBlockMiningHandler {
             return true;
         }
 
-        // B. Empty-hand / non-tool right-click on an edible-block entity -> take a bite!
-        if ((held.isEmpty() || !held.isEdible()) && !held.is(Items.BONE_MEAL) && hasBlockSpecial(target, "edible_block")) {
+        // B. Empty-hand right-click on an edible-block entity -> take a bite!
+        if (held.isEmpty() && hasBlockSpecial(target, "edible_block")) {
             triggerEdibleBite(sl, sp, target);
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
@@ -570,6 +651,12 @@ public final class EntityBlockMiningHandler {
                 event.setCancellationResult(InteractionResult.SUCCESS);
                 return true;
             }
+            if (target.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI, net.minecraft.nbt.Tag.TAG_COMPOUND)
+                    && PlayerUniversalTraitHandler.openEntityGraftedUi(sl, sp, target)) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                return true;
+            }
         }
         return false;
     }
@@ -580,6 +667,9 @@ public final class EntityBlockMiningHandler {
             return;
         }
         ItemStack held = event.getItemStack();
+        if (held.getItem() instanceof com.abovethememe.item.JsonTraitPaperItem) {
+            capturePendingPaperMetadata(sp, held, sp.serverLevel().getGameTime());
+        }
         if (sp.isShiftKeyDown() && held.is(Items.BONE_MEAL) && hasBlockSpecial(sp, "plant_growth")) {
             triggerBoneMealGrowth(sp.serverLevel(), sp, sp, held);
             event.setCanceled(true);
@@ -607,8 +697,14 @@ public final class EntityBlockMiningHandler {
             boneMeal.shrink(1);
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
-        String blockId = cap != null ? cap.getBorrowedBlockSpecialSourceId("plant_growth") : "minecraft:wheat";
-        ItemStack crop = resolveCropDrop(blockId);
+        String blockId = resolveBlockSpecialSourceId(target, cap, "plant_growth");
+        if (blockId.isEmpty()) {
+            blockId = "minecraft:wheat";
+        }
+        ItemStack crop = resolveCropDrop(sl, blockId);
+        if (crop.isEmpty()) {
+            crop = new ItemStack(Items.WHEAT);
+        }
         int count = 2 + sl.random.nextInt(3);
         crop.setCount(count);
 
@@ -624,18 +720,125 @@ public final class EntityBlockMiningHandler {
                 + "」结出了 " + crop.getHoverName().getString() + " x" + count + "！").withStyle(ChatFormatting.GREEN), true);
     }
 
+    private static final String TAG_EDIBLE_BITES_LEFT = "abovethememe:edible_bites_left";
+    private static final String TAG_PORTABLE_BED_CD = "abovethememe:portable_bed_cd";
+    private static final String TAG_BEACON_LEVELS = "abovethememe:beacon_levels";
+    private static final String TAG_BEACON_PRIMARY = "abovethememe:beacon_primary";
+    private static final String TAG_BEACON_SECONDARY = "abovethememe:beacon_secondary";
+    private static final String TAG_PENDING_BEACON_TICK = "abovethememe:pending_beacon_tick";
+    private static final String TAG_PENDING_BEACON_LEVELS = "abovethememe:pending_beacon_levels";
+    private static final String TAG_PENDING_BEACON_PRIMARY = "abovethememe:pending_beacon_primary";
+    private static final String TAG_PENDING_BEACON_SECONDARY = "abovethememe:pending_beacon_secondary";
+    private static final java.lang.reflect.Method DISPENSER_GET_METHOD = resolveDispenserGetMethod();
+
+    private static void capturePendingPaperMetadata(LivingEntity target, ItemStack paper, long gameTime) {
+        CompoundTag tag = paper.getTag();
+        if (tag == null) {
+            return;
+        }
+        int traitBit = tag.getInt(com.abovethememe.item.JsonTraitPaperItem.TAG_TRAIT_BIT);
+        if (traitBit != ISeveredCapability.TRAIT_BLOCK_SPECIAL) {
+            return;
+        }
+        String keyId = tag.getString(com.abovethememe.item.JsonTraitPaperItem.TAG_KEY_ID);
+        if ("beacon".equals(keyId)) {
+            CompoundTag pData = target.getPersistentData();
+            pData.putLong(TAG_PENDING_BEACON_TICK, gameTime + 2L);
+            pData.putInt(TAG_PENDING_BEACON_LEVELS, Math.max(0, tag.getInt("beacon_levels")));
+            pData.putInt(TAG_PENDING_BEACON_PRIMARY, tag.contains("beacon_primary", Tag.TAG_INT) ? tag.getInt("beacon_primary") : -1);
+            pData.putInt(TAG_PENDING_BEACON_SECONDARY, tag.contains("beacon_secondary", Tag.TAG_INT) ? tag.getInt("beacon_secondary") : -1);
+        }
+    }
+
+    private static java.lang.reflect.Method resolveDispenserGetMethod() {
+        for (String name : new String[]{"m_7216_", "getDispenseMethod"}) {
+            try {
+                java.lang.reflect.Method m = DispenserBlock.class.getDeclaredMethod(name, ItemStack.class);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static DispenseItemBehavior resolveDispenseBehavior(DispenserBlock block, ItemStack stack) {
+        if (DISPENSER_GET_METHOD != null) {
+            try {
+                Object res = DISPENSER_GET_METHOD.invoke(block, stack);
+                if (res instanceof DispenseItemBehavior behavior) {
+                    return behavior;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new DefaultDispenseItemBehavior();
+    }
+
     public static void triggerEdibleBite(ServerLevel sl, ServerPlayer eater, LivingEntity foodEntity) {
+        if (!eater.canEat(false)) {
+            eater.displayClientMessage(Component.literal("🍰 当前饱食度已满，暂时吃不下！")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return;
+        }
         ISeveredCapability cap = SeveredCapabilityProvider.get(foodEntity).orElse(null);
-        String srcBlock = cap != null ? cap.getBorrowedBlockSpecialSourceId("edible_block") : "";
+        String srcBlock = resolveBlockSpecialSourceId(foodEntity, cap, "edible_block");
         String low = srcBlock.toLowerCase(Locale.ROOT);
-        int nutrition = low.contains("cake") ? 4 : (low.contains("honey") || low.contains("bee") ? 6 : 5);
-        float sat = low.contains("honey") || low.contains("bee") ? 0.9f : 0.7f;
-        ItemStack particleItem = resolveCropDrop(srcBlock.isEmpty() ? "minecraft:cake" : srcBlock);
+        ItemStack particleItem = low.contains("cake") || srcBlock.isEmpty()
+                ? new ItemStack(Items.CAKE)
+                : resolveCropDrop(sl, srcBlock);
         if (particleItem.isEmpty()) {
             particleItem = new ItemStack(Items.CAKE);
         }
 
+        int maxBites = 4;
+        int nutrition = 2;
+        float sat = 0.1f;
+        if (low.contains("cake") || srcBlock.isEmpty()) {
+            maxBites = 7;
+            nutrition = 2;
+            sat = 0.1f;
+        } else if (low.contains("sweet_berry")) {
+            maxBites = 4;
+            nutrition = 2;
+            sat = 0.1f;
+        } else if (low.contains("melon")) {
+            maxBites = 9;
+            nutrition = 2;
+            sat = 0.3f;
+        } else if (low.contains("hay")) {
+            maxBites = 9;
+            nutrition = 1;
+            sat = 0.2f;
+        } else if (particleItem.isEdible() && particleItem.getFoodProperties(eater) != null) {
+            var fp = particleItem.getFoodProperties(eater);
+            nutrition = Math.max(1, fp.getNutrition());
+            sat = Math.max(0.05f, fp.getSaturationModifier());
+        }
+
+        Block srcBlockObj = null;
+        if (!srcBlock.isEmpty()) {
+            ResourceLocation srcRl = ResourceLocation.tryParse(srcBlock);
+            if (srcRl != null) {
+                srcBlockObj = ForgeRegistries.BLOCKS.getValue(srcRl);
+            }
+        }
+        String foodLabel = (srcBlockObj != null && srcBlockObj != Blocks.AIR)
+                ? srcBlockObj.getName().getString()
+                : (low.contains("cake") || srcBlock.isEmpty() ? "蛋糕切片" : particleItem.getHoverName().getString());
+
+        CompoundTag pData = foodEntity.getPersistentData();
+        int bitesLeft = pData.contains(TAG_EDIBLE_BITES_LEFT, Tag.TAG_INT)
+                ? pData.getInt(TAG_EDIBLE_BITES_LEFT)
+                : maxBites;
+        if (bitesLeft <= 0) {
+            bitesLeft = maxBites;
+        }
+
+        bitesLeft--;
         eater.getFoodData().eat(nutrition, sat);
+        eater.awardStat(Stats.EAT_CAKE_SLICE);
+        sl.gameEvent(eater, GameEvent.EAT, foodEntity.blockPosition());
         if (eater != foodEntity) {
             foodEntity.hurt(sl.damageSources().generic(), 1.0f);
         }
@@ -643,9 +846,42 @@ public final class EntityBlockMiningHandler {
                 foodEntity.getX(), foodEntity.getY() + foodEntity.getBbHeight() * 0.6, foodEntity.getZ(),
                 10, 0.25, 0.25, 0.25, 0.06);
         sl.playSound(null, foodEntity.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 1.0f, 1.0f);
+
+        if (bitesLeft > 0) {
+            pData.putInt(TAG_EDIBLE_BITES_LEFT, bitesLeft);
+        } else {
+            pData.remove(TAG_EDIBLE_BITES_LEFT);
+            if (cap != null && cap.hasBorrowedBlockSpecial("edible_block")) {
+                cap.removeBorrowedBlockSpecial("edible_block");
+                for (String s : List.copyOf(cap.getBorrowedActiveSkills())) {
+                    if (s.startsWith("eat_self_bite|")) {
+                        cap.removeBorrowedActiveSkill(s);
+                    }
+                }
+                if (cap.getBorrowedBlockSpecials().isEmpty()) {
+                    cap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL);
+                }
+                SeveredCapabilityProvider.syncToPersistentData(foodEntity, cap);
+                ConceptKnifeDispatcher.syncSever(foodEntity);
+            } else {
+                for (EquipmentSlot slot : EquipmentSlot.values()) {
+                    ItemStack slotStack = foodEntity.getItemBySlot(slot);
+                    if (!slotStack.isEmpty() && ConceptItemGrafting.hasGraftedBlockSpecial(slotStack, "edible_block")) {
+                        if (slotStack.isDamageableItem()) {
+                            slotStack.hurtAndBreak(Math.max(1, slotStack.getMaxDamage() / 4), foodEntity,
+                                    le -> le.broadcastBreakEvent(slot));
+                        } else {
+                            slotStack.shrink(1);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
         String msg = eater == foodEntity
-                ? "🍰 从自己身上掰下一块吃掉了（+" + nutrition + " 饱食度）！"
-                : "🍰 咬了一口「" + foodEntity.getDisplayName().getString() + "」（+" + nutrition + " 饱食度）！";
+                ? "🍰 吃下 1 份「" + foodLabel + "」（+" + nutrition + " 饱食度，剩余 " + bitesLeft + " 份）"
+                : "🍰 咬了一口「" + foodEntity.getDisplayName().getString() + "」的" + foodLabel + "（+" + nutrition + " 饱食度，剩余 " + bitesLeft + " 份）";
         eater.displayClientMessage(Component.literal(msg).withStyle(ChatFormatting.GOLD), true);
     }
 
@@ -766,197 +1002,250 @@ public final class EntityBlockMiningHandler {
 
     public static boolean usePortableBed(ServerLevel sl, ServerPlayer sp) {
         if (!sl.dimensionType().bedWorks()) {
-            Vec3 eye = sp.getEyePosition();
-            Vec3 look = sp.getLookAngle().normalize();
-            Vec3 target = eye.add(look.scale(4.0));
-            if (sp.isShiftKeyDown()) {
-                if (!sp.mayBuild() || !sl.mayInteract(sp, BlockPos.containing(target))) {
-                    return false;
-                }
-                sl.explode(sp, target.x, target.y, target.z, 4.5f, true, Level.ExplosionInteraction.BLOCK);
-                return true;
+            if (!sp.isShiftKeyDown()) {
+                sp.displayClientMessage(Component.literal("🛏 非自然维度无法设置重生点（潜行按 G 将在当前位置触发原版「刻意的游戏设计」爆炸！）")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return false;
             }
-            sp.displayClientMessage(Component.literal("🛏 非主世界无法入睡（潜行按 G 可在前方触发「刻意的游戏设计」床爆炸！）")
-                    .withStyle(ChatFormatting.YELLOW), true);
-            return false;
-        }
-        sp.setRespawnPosition(sl.dimension(), sp.blockPosition(), sp.getYRot(), true, false);
-        sp.heal(6.0f);
-        if (sl.isNight() || sl.isThundering()) {
-            long time = sl.getDayTime();
-            long nextDay = ((time / 24000L) + 1L) * 24000L;
-            sl.setDayTime(nextDay);
-            if (sl.isRaining() || sl.isThundering()) {
-                sl.setWeatherParameters(6000, 0, false, false);
+            BlockPos pos = sp.blockPosition();
+            if (!sp.mayBuild() || !sl.mayInteract(sp, pos)) {
+                return false;
             }
-            sp.displayClientMessage(Component.literal("🛏 随身睡眠完成：已设重生点并跳过黑夜！").withStyle(ChatFormatting.AQUA), true);
-        } else {
-            sp.displayClientMessage(Component.literal("🛏 已将当前位置设为你的重生点！").withStyle(ChatFormatting.GREEN), true);
+            long now = sl.getGameTime();
+            long cdEnd = sp.getPersistentData().getLong(TAG_PORTABLE_BED_CD);
+            if (!sp.isCreative() && now < cdEnd) {
+                long sec = Math.max(1L, (cdEnd - now + 19L) / 20L);
+                sp.displayClientMessage(Component.literal("🛏 便携床爆炸冷却中（剩余 " + sec + "s）")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return false;
+            }
+            if (!sp.isCreative()) {
+                sp.getPersistentData().putLong(TAG_PORTABLE_BED_CD, now + 200L);
+            }
+            Vec3 center = Vec3.atCenterOf(pos);
+            sl.explode(null, sl.damageSources().badRespawnPointExplosion(center), null,
+                    center.x, center.y, center.z, 5.0F, true, Level.ExplosionInteraction.BLOCK);
+            return true;
         }
-        sl.playSound(null, sp.blockPosition(), SoundEvents.WOOL_PLACE, SoundSource.PLAYERS, 1.0f, 1.1f);
+        sp.setRespawnPosition(sl.dimension(), sp.blockPosition(), sp.getYRot(), true, true);
+        sl.playSound(null, sp.blockPosition(), SoundEvents.WOOL_PLACE, SoundSource.PLAYERS, 1.0f, 1.0f);
         return true;
     }
 
     public static boolean firePortableDispenser(ServerLevel sl, ServerPlayer sp) {
-        Vec3 eye = sp.getEyePosition();
-        Vec3 look = sp.getLookAngle().normalize();
-        for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
-            ItemStack st = sp.getInventory().getItem(i);
-            if (st.isEmpty()) {
-                continue;
-            }
-            if (st.getItem() instanceof ArrowItem arrowItem) {
-                AbstractArrow arrow = arrowItem.createArrow(sl, st, sp);
-                arrow.setPos(eye.x + look.x * 0.8, eye.y + look.y * 0.8, eye.z + look.z * 0.8);
-                arrow.shoot(look.x, look.y, look.z, 2.2f, 1.0f);
-                arrow.setBaseDamage(3.5);
-                sl.addFreshEntity(arrow);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_LAUNCH, SoundSource.PLAYERS, 1.0f, 1.0f);
-                return true;
-            }
-            if (st.is(Items.FIRE_CHARGE)) {
-                SmallFireball fb = new SmallFireball(sl, sp, look.x, look.y, look.z);
-                fb.setPos(eye.x + look.x * 0.9, eye.y + look.y * 0.9, eye.z + look.z * 0.9);
-                sl.addFreshEntity(fb);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
-                return true;
-            }
-            if (st.is(Items.SNOWBALL)) {
-                Snowball sb = new Snowball(sl, sp);
-                sb.setItem(st);
-                sb.setPos(eye.x + look.x * 0.8, eye.y + look.y * 0.8, eye.z + look.z * 0.8);
-                sb.shoot(look.x, look.y, look.z, 1.6f, 1.0f);
-                sl.addFreshEntity(sb);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_LAUNCH, SoundSource.PLAYERS, 1.0f, 1.2f);
-                return true;
-            }
-            if (st.is(Items.EGG)) {
-                ThrownEgg egg = new ThrownEgg(sl, sp);
-                egg.setItem(st);
-                egg.setPos(eye.x + look.x * 0.8, eye.y + look.y * 0.8, eye.z + look.z * 0.8);
-                egg.shoot(look.x, look.y, look.z, 1.6f, 1.0f);
-                sl.addFreshEntity(egg);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_LAUNCH, SoundSource.PLAYERS, 1.0f, 1.2f);
-                return true;
-            }
-            if (st.is(Items.SPLASH_POTION) || st.is(Items.LINGERING_POTION)) {
-                ThrownPotion pot = new ThrownPotion(sl, sp);
-                pot.setItem(st);
-                pot.setPos(eye.x + look.x * 0.8, eye.y + look.y * 0.8, eye.z + look.z * 0.8);
-                pot.shoot(look.x, look.y, look.z, 1.2f, 1.5f);
-                sl.addFreshEntity(pot);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.SPLASH_POTION_THROW, SoundSource.PLAYERS, 1.0f, 1.0f);
-                return true;
-            }
-            if (st.is(Items.TNT)) {
-                PrimedTnt tnt = new PrimedTnt(sl, eye.x + look.x, eye.y + look.y, eye.z + look.z, sp);
-                tnt.setDeltaMovement(look.scale(1.15));
-                tnt.setFuse(50);
-                sl.addFreshEntity(tnt);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.TNT_PRIMED, SoundSource.PLAYERS, 1.0f, 1.0f);
-                return true;
-            }
-            if (st.is(Items.FIREWORK_ROCKET)) {
-                FireworkRocketEntity fw = new FireworkRocketEntity(sl, st.copyWithCount(1), sp,
-                        eye.x + look.x, eye.y + look.y, eye.z + look.z, true);
-                fw.shoot(look.x, look.y, look.z, 1.5f, 1.0f);
-                sl.addFreshEntity(fw);
-                if (!sp.isCreative()) st.shrink(1);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 1.0f, 1.0f);
-                return true;
-            }
-        }
-        sp.displayClientMessage(Component.literal("🏹 背包内没有可发射弹药（支持箭/火焰弹/雪球/鸡蛋/药水/TNT/烟花）！")
-                .withStyle(ChatFormatting.YELLOW), true);
-        return false;
-    }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
+        String srcBlock = resolveBlockSpecialSourceId(sp, cap, "dispenser");
+        boolean isDropper = srcBlock.toLowerCase(Locale.ROOT).contains("dropper");
+        DispenserBlock dispenserBlock = (DispenserBlock) (isDropper ? Blocks.DROPPER : Blocks.DISPENSER);
 
-    public static boolean playPortableNoteBlock(ServerLevel sl, ServerPlayer sp) {
-        int note = Math.max(0, Math.min(24, Math.round((90.0f - sp.getXRot()) / 180.0f * 24.0f)));
-        float pitch = (float) Math.pow(2.0, (note - 12) / 12.0);
-        sl.playSound(null, sp.blockPosition(), SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.RECORDS, 1.8f, pitch);
-        sl.sendParticles(ParticleTypes.NOTE, sp.getX(), sp.getY() + 1.8, sp.getZ(), 10, 1.0, 0.4, 1.0, note / 24.0);
-        sp.heal(2.0f);
-        for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(7.0), e -> e != sp && e.isAlive())) {
-            if (e instanceof Player ally) {
-                ally.heal(3.0f);
-                ally.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 100, 0, true, false));
-            } else if (e instanceof Enemy) {
-                Vec3 push = e.position().subtract(sp.position()).normalize().scale(1.1);
-                e.push(push.x, 0.35, push.z);
-                e.hurt(sl.damageSources().magic(), 4.0f);
-            }
-        }
-        return true;
-    }
+        int chosenSlot = -1;
+        boolean useOffhand = false;
+        ItemStack offhand = sp.getOffhandItem();
+        int selectedSlot = sp.getInventory().selected;
 
-    public static boolean ringPortableBell(ServerLevel sl, ServerPlayer sp) {
-        sl.playSound(null, sp.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 2.0f, 1.0f);
-        sl.sendParticles(ParticleTypes.SONIC_BOOM, sp.getX(), sp.getY() + 1.2, sp.getZ(), 1, 0, 0, 0, 0);
-        int found = 0;
-        for (Mob m : sl.getEntitiesOfClass(Mob.class, sp.getBoundingBox().inflate(32.0), m -> m.isAlive() && m instanceof Enemy)) {
-            m.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0, true, false));
-            found++;
-        }
-        sp.displayClientMessage(Component.literal("🔔 钟声回响：高亮标注了 32 格内 " + found + " 个敌对目标！").withStyle(ChatFormatting.GOLD), true);
-        return true;
-    }
-
-    public static boolean usePortablePortal(ServerLevel sl, ServerPlayer sp) {
-        if (sp.isShiftKeyDown()) {
-            ResourceKey<Level> targetDim = sl.dimension() == Level.NETHER ? Level.OVERWORLD : Level.NETHER;
-            ServerLevel destLevel = sl.getServer().getLevel(targetDim);
-            if (destLevel == null) {
-                return false;
-            }
-            double scale = targetDim == Level.NETHER ? 0.125 : 8.0;
-            var border = destLevel.getWorldBorder();
-            int tx = (int) Math.round(net.minecraft.util.Mth.clamp(sp.getX() * scale, border.getMinX() + 8.0, border.getMaxX() - 8.0));
-            int tz = (int) Math.round(net.minecraft.util.Mth.clamp(sp.getZ() * scale, border.getMinZ() + 8.0, border.getMaxZ() - 8.0));
-            int ty = targetDim == Level.NETHER ? 72 : Math.max(66, Math.min(200, (int) sp.getY()));
-            BlockPos foot = new BlockPos(tx, ty - 1, tz);
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    BlockPos floorPos = foot.offset(dx, 0, dz);
-                    if (sp.mayBuild() && destLevel.mayInteract(sp, floorPos)) {
-                        if (destLevel.getBlockState(floorPos).isAir() || !destLevel.getFluidState(floorPos).isEmpty()) {
-                            destLevel.setBlockAndUpdate(floorPos, Blocks.OBSIDIAN.defaultBlockState());
+        if (!isDropper) {
+            if (!offhand.isEmpty() && !(offhand.getItem() instanceof KindnessSwordItem)
+                    && resolveDispenseBehavior(dispenserBlock, offhand).getClass() != DefaultDispenseItemBehavior.class) {
+                useOffhand = true;
+            } else {
+                for (int i = 9; i < sp.getInventory().items.size(); i++) {
+                    ItemStack st = sp.getInventory().items.get(i);
+                    if (!st.isEmpty() && !(st.getItem() instanceof KindnessSwordItem)
+                            && resolveDispenseBehavior(dispenserBlock, st).getClass() != DefaultDispenseItemBehavior.class) {
+                        chosenSlot = i;
+                        break;
+                    }
+                }
+                if (chosenSlot < 0) {
+                    for (int i = 0; i < 9; i++) {
+                        if (i == selectedSlot) {
+                            continue;
                         }
-                        for (int h = 1; h <= 2; h++) {
-                            BlockPos clearPos = floorPos.above(h);
-                            BlockState existing = destLevel.getBlockState(clearPos);
-                            if (!existing.isAir() && existing.getDestroySpeed(destLevel, clearPos) >= 0.0f
-                                    && destLevel.getBlockEntity(clearPos) == null) {
-                                destLevel.setBlockAndUpdate(clearPos, Blocks.AIR.defaultBlockState());
-                            }
+                        ItemStack st = sp.getInventory().items.get(i);
+                        if (!st.isEmpty() && !(st.getItem() instanceof KindnessSwordItem)
+                                && resolveDispenseBehavior(dispenserBlock, st).getClass() != DefaultDispenseItemBehavior.class) {
+                            chosenSlot = i;
+                            break;
                         }
                     }
                 }
             }
-            sp.teleportTo(destLevel, tx + 0.5, ty, tz + 0.5, sp.getYRot(), sp.getXRot());
-            destLevel.playSound(null, foot.above(), SoundEvents.PORTAL_TRAVEL, SoundSource.PLAYERS, 0.8f, 1.0f);
+        }
+        if (!useOffhand && chosenSlot < 0) {
+            if (!offhand.isEmpty() && !(offhand.getItem() instanceof KindnessSwordItem)) {
+                useOffhand = true;
+            } else {
+                for (int i = 9; i < sp.getInventory().items.size(); i++) {
+                    ItemStack st = sp.getInventory().items.get(i);
+                    if (!st.isEmpty() && !(st.getItem() instanceof KindnessSwordItem)) {
+                        chosenSlot = i;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!useOffhand && chosenSlot < 0) {
+            sp.displayClientMessage(Component.literal(isDropper
+                            ? "📦 副手或背包内没有可投掷的物品！"
+                            : "🏹 副手或背包内没有可发射的物品！")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return false;
+        }
+
+        BlockPos origin = BlockPos.containing(sp.getEyePosition());
+        Direction facing = Direction.orderedByNearest(sp)[0];
+        if (!sp.mayBuild() || !sl.mayInteract(sp, origin.relative(facing))) {
+            return false;
+        }
+        BlockState virtualState = dispenserBlock.defaultBlockState().setValue(DispenserBlock.FACING, facing);
+        DispenserBlockEntity virtualEntity = isDropper
+                ? new DropperBlockEntity(origin, virtualState)
+                : new DispenserBlockEntity(origin, virtualState);
+        virtualEntity.setLevel(sl);
+
+        BlockSource source = new BlockSource() {
+            @Override public double x() { return origin.getX() + 0.5; }
+            @Override public double y() { return origin.getY() + 0.5; }
+            @Override public double z() { return origin.getZ() + 0.5; }
+            @Override public BlockPos getPos() { return origin; }
+            @Override public BlockState getBlockState() { return virtualState; }
+            @SuppressWarnings("unchecked")
+            @Override public <T extends BlockEntity> T getEntity() { return (T) virtualEntity; }
+            @Override public ServerLevel getLevel() { return sl; }
+        };
+
+        ItemStack original = useOffhand ? sp.getOffhandItem() : sp.getInventory().items.get(chosenSlot);
+        ItemStack working = sp.isCreative() ? original.copyWithCount(1) : original.copy();
+        DispenseItemBehavior behavior = resolveDispenseBehavior(dispenserBlock, working);
+        final ItemStack remaining;
+        try {
+            remaining = behavior.dispense(source, working);
+        } catch (Throwable t) {
+            AboveTheMemeMod.LOGGER.warn("Portable dispenser failed for item {}", working.getItem(), t);
+            return false;
+        }
+
+        if (!sp.isCreative()) {
+            if (useOffhand) {
+                sp.setItemInHand(InteractionHand.OFF_HAND, remaining);
+            } else {
+                sp.getInventory().setItem(chosenSlot, remaining);
+            }
+            for (int k = 0; k < virtualEntity.getContainerSize(); k++) {
+                ItemStack extra = virtualEntity.getItem(k);
+                if (!extra.isEmpty()) {
+                    virtualEntity.setItem(k, ItemStack.EMPTY);
+                    if (!sp.getInventory().add(extra)) {
+                        sp.drop(extra, false);
+                    }
+                }
+            }
+        }
+        sl.gameEvent(sp, GameEvent.BLOCK_ACTIVATE, origin);
+        return true;
+    }
+
+    public static boolean playPortableNoteBlock(ServerLevel sl, ServerPlayer sp) {
+        int note = Mth.clamp(Math.round((90.0f - sp.getXRot()) / 180.0f * 24.0f), 0, 24);
+        BlockState below = sl.getBlockState(sp.blockPosition().below());
+        NoteBlockInstrument instrument = below.instrument();
+        float pitch = instrument.isTunable() ? NoteBlock.getPitchFromNote(note) : 1.0F;
+        sl.playSeededSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                instrument.getSoundEvent(), SoundSource.RECORDS, 3.0F, pitch, sl.random.nextLong());
+        sl.sendParticles(ParticleTypes.NOTE, sp.getX(), sp.getY() + sp.getBbHeight() + 0.2, sp.getZ(),
+                1, 0.0, 0.0, 0.0, note / 24.0);
+        sl.gameEvent(sp, GameEvent.NOTE_BLOCK_PLAY, sp.blockPosition());
+        return true;
+    }
+
+    public static boolean ringPortableBell(ServerLevel sl, ServerPlayer sp) {
+        BlockPos pos = sp.blockPosition();
+        sl.playSound(null, pos, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 2.0F, 1.0F);
+        sl.gameEvent(sp, GameEvent.BLOCK_CHANGE, pos);
+
+        long gameTime = sl.getGameTime();
+        for (Villager villager : sl.getEntitiesOfClass(Villager.class, sp.getBoundingBox().inflate(32.0), LivingEntity::isAlive)) {
+            if (pos.closerToCenterThan(villager.position(), 32.0)) {
+                villager.getBrain().setMemory(MemoryModuleType.HEARD_BELL_TIME, gameTime);
+            }
+        }
+
+        List<LivingEntity> candidates = sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(48.0),
+                m -> m != sp && m.isAlive() && (m instanceof Raider || m.getType().is(EntityTypeTags.RAIDERS)));
+        boolean anyWithinResonance = false;
+        for (LivingEntity raider : candidates) {
+            if (pos.closerToCenterThan(raider.position(), 32.0)) {
+                anyWithinResonance = true;
+                break;
+            }
+        }
+
+        int highlighted = 0;
+        if (anyWithinResonance) {
+            sl.playSound(null, pos, SoundEvents.BELL_RESONATE, SoundSource.BLOCKS, 1.0F, 1.0F);
+            for (LivingEntity raider : candidates) {
+                if (pos.closerToCenterThan(raider.position(), 48.0)) {
+                    raider.addEffect(new MobEffectInstance(MobEffects.GLOWING, 60, 0, true, false));
+                    highlighted++;
+                }
+            }
+        }
+
+        sp.displayClientMessage(Component.literal(highlighted > 0
+                        ? "🔔 钟声共鸣：高亮了 48 格内 " + highlighted + " 名袭击者！"
+                        : "🔔 钟声清脆地敲响了。")
+                .withStyle(ChatFormatting.GOLD), true);
+        return true;
+    }
+
+    public static boolean usePortablePortal(ServerLevel sl, ServerPlayer sp) {
+        ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
+        String srcBlock = resolveBlockSpecialSourceId(sp, cap, "portal");
+        String low = srcBlock.toLowerCase(Locale.ROOT);
+        boolean isEndPortal = low.contains("end_portal") || low.contains("end_gateway");
+
+        if (isEndPortal) {
+            ResourceKey<Level> targetDim = sl.dimension() == Level.END ? Level.OVERWORLD : Level.END;
+            ServerLevel destLevel = sl.getServer().getLevel(targetDim);
+            if (destLevel == null) {
+                return false;
+            }
+            if (targetDim == Level.END) {
+                sp.changeDimension(destLevel);
+            } else {
+                BlockPos respawnPos = sp.getRespawnDimension() == Level.OVERWORLD ? sp.getRespawnPosition() : null;
+                Optional<Vec3> safeRespawn = respawnPos != null
+                        ? Player.findRespawnPositionAndUseSpawnBlock(destLevel, respawnPos, sp.getRespawnAngle(), sp.isRespawnForced(), false)
+                        : Optional.empty();
+                BlockPos shared = destLevel.getSharedSpawnPos();
+                int topY = destLevel.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, shared.getX(), shared.getZ());
+                Vec3 destVec = safeRespawn.orElse(new Vec3(
+                        shared.getX() + 0.5,
+                        Math.max(destLevel.getMinBuildHeight() + 1, topY),
+                        shared.getZ() + 0.5));
+                sp.changeDimension(destLevel, new ITeleporter() {
+                    @Override
+                    public boolean isVanilla() {
+                        return false;
+                    }
+
+                    @Override
+                    public PortalInfo getPortalInfo(Entity entity, ServerLevel dest, Function<ServerLevel, PortalInfo> defaultPortalInfo) {
+                        return new PortalInfo(destVec, Vec3.ZERO, entity.getYRot(), entity.getXRot());
+                    }
+                });
+            }
+            sp.level().playSound(null, sp.blockPosition(), SoundEvents.PORTAL_TRAVEL, SoundSource.PLAYERS, 0.8f, 1.0f);
             return true;
         }
-        Vec3 eye = sp.getEyePosition();
-        Vec3 look = sp.getLookAngle().normalize();
-        BlockHitResult hit = sl.clip(new ClipContext(eye, eye.add(look.scale(18.0)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, sp));
-        Vec3 dest = hit.getType() == HitResult.Type.BLOCK
-                ? Vec3.atBottomCenterOf(hit.getBlockPos().relative(hit.getDirection()))
-                : eye.add(look.scale(14.0));
-        BlockPos feetPos = BlockPos.containing(dest);
-        if (!sl.getBlockState(feetPos.above()).getCollisionShape(sl, feetPos.above()).isEmpty()) {
-            dest = dest.subtract(look.scale(1.0));
+
+        ResourceKey<Level> targetDim = sl.dimension() == Level.NETHER ? Level.OVERWORLD : Level.NETHER;
+        ServerLevel destLevel = sl.getServer().getLevel(targetDim);
+        if (destLevel == null) {
+            return false;
         }
-        sl.sendParticles(ParticleTypes.PORTAL, sp.getX(), sp.getY() + 1.0, sp.getZ(), 20, 0.3, 0.6, 0.3, 0.1);
-        sp.teleportTo(sl, dest.x, dest.y, dest.z, sp.getYRot(), sp.getXRot());
-        sp.fallDistance = 0.0f;
-        sl.playSound(null, BlockPos.containing(dest), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.9f, 1.1f);
+        sp.changeDimension(destLevel, destLevel.getPortalForcer());
+        sp.level().playSound(null, sp.blockPosition(), SoundEvents.PORTAL_TRAVEL, SoundSource.PLAYERS, 0.8f, 1.0f);
         return true;
     }
 
@@ -981,15 +1270,20 @@ public final class EntityBlockMiningHandler {
                 event.setDamageMultiplier(0.25f);
             }
         }
-        if (dist > 1.2f && hasBlockSpecial(entity, "slime") && !entity.isShiftKeyDown()) {
+        boolean hasSlimeBounce = hasBlockSpecial(entity, "slime")
+                || NativeMobMechanicEngine.hasBioPassiveOrGrafted(entity, NativeMobMechanicEngine.BIO_SLIME_BOUNCE);
+        if (hasSlimeBounce) {
             event.setCanceled(true);
-            double bounceY = Math.min(1.45, Math.max(0.48, Math.sqrt(dist) * 0.34));
-            Vec3 v = entity.getDeltaMovement();
-            entity.setDeltaMovement(v.x, bounceY, v.z);
-            entity.hurtMarked = true;
-            entity.fallDistance = 0.0f;
-            sl.playSound(null, entity.blockPosition(), SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, 1.0f, 1.0f);
-            sl.sendParticles(ParticleTypes.ITEM_SLIME, entity.getX(), entity.getY() + 0.1, entity.getZ(), 14, 0.35, 0.08, 0.35, 0.05);
+            event.setDamageMultiplier(0.0f);
+            if (dist > 1.2f && !entity.isShiftKeyDown()) {
+                double bounceY = Math.min(1.55, Math.max(0.48, Math.sqrt(dist) * 0.34));
+                Vec3 v = entity.getDeltaMovement();
+                entity.setDeltaMovement(v.x, bounceY, v.z);
+                entity.hurtMarked = true;
+                entity.fallDistance = 0.0f;
+                sl.playSound(null, entity.blockPosition(), SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, 1.0f, 1.0f);
+                sl.sendParticles(ParticleTypes.ITEM_SLIME, entity.getX(), entity.getY() + 0.1, entity.getZ(), 14, 0.35, 0.08, 0.35, 0.05);
+            }
         }
     }
 
@@ -1015,9 +1309,29 @@ public final class EntityBlockMiningHandler {
             }
         }
 
+        CompoundTag pData = entity.getPersistentData();
+        long gameTime = sl.getGameTime();
+        if (cap != null && pData.contains(TAG_PENDING_BEACON_TICK, Tag.TAG_LONG)) {
+            long exp = pData.getLong(TAG_PENDING_BEACON_TICK);
+            if (gameTime <= exp && cap.hasBorrowedBlockSpecial("beacon")) {
+                pData.putInt(TAG_BEACON_LEVELS, pData.getInt(TAG_PENDING_BEACON_LEVELS));
+                pData.putInt(TAG_BEACON_PRIMARY, pData.getInt(TAG_PENDING_BEACON_PRIMARY));
+                pData.putInt(TAG_BEACON_SECONDARY, pData.getInt(TAG_PENDING_BEACON_SECONDARY));
+                pData.remove(TAG_PENDING_BEACON_TICK);
+                pData.remove(TAG_PENDING_BEACON_LEVELS);
+                pData.remove(TAG_PENDING_BEACON_PRIMARY);
+                pData.remove(TAG_PENDING_BEACON_SECONDARY);
+            } else if (gameTime > exp) {
+                pData.remove(TAG_PENDING_BEACON_TICK);
+                pData.remove(TAG_PENDING_BEACON_LEVELS);
+                pData.remove(TAG_PENDING_BEACON_PRIMARY);
+                pData.remove(TAG_PENDING_BEACON_SECONDARY);
+            }
+        }
+
         // A. FE Energy Generation every tick when borrowedEnergyPerTick > 0
         if (cap != null && cap.getBorrowedEnergyPerTick() > 0) {
-            cap.setBorrowedEnergyStored(cap.getBorrowedEnergyStored() + cap.getBorrowedEnergyPerTick());
+            cap.setBorrowedEnergyStored(Math.min(200_000, cap.getBorrowedEnergyStored() + cap.getBorrowedEnergyPerTick()));
         }
 
         // B. Light & Redstone world projection every 4 ticks
@@ -1025,9 +1339,14 @@ public final class EntityBlockMiningHandler {
             boolean hasLight = ModMechanicSeverHandler.hasActiveTraitOrGrafted(entity, ISeveredCapability.TRAIT_BLOCK_LIGHT);
             int lightLvl = 0;
             if (hasLight) {
-                lightLvl = cap != null
+                int capLight = cap != null && cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_LIGHT)
                         ? net.minecraft.util.Mth.clamp((int) Math.round(cap.getBorrowedCustomAttributes().getOrDefault("block:light", 15.0)), 1, 15)
-                        : 15;
+                        : 0;
+                int graftedLight = ConceptItemGrafting.getGraftedBlockLightLevel(entity);
+                lightLvl = Math.max(capLight, graftedLight);
+                if (lightLvl <= 0) {
+                    lightLvl = 15;
+                }
             }
             BlockMechanicManager.updateEntityDynamicLight(sl, entity, lightLvl);
 
@@ -1036,10 +1355,11 @@ public final class EntityBlockMiningHandler {
         }
 
         // C. FE Power Distribution (adjacent machines/cables + player inventory FE items) every 5 ticks
-        if (cap != null && (cap.getBorrowedEnergyStored() > 0 || cap.getBorrowedEnergyPerTick() > 0)
-                && (entity.tickCount + entity.getId()) % 5 == 0) {
+        if ((entity.tickCount + entity.getId()) % 5 == 0
+                && ((cap != null && (cap.getBorrowedEnergyStored() > 0 || cap.getBorrowedEnergyPerTick() > 0))
+                || hasGraftedEnergyGen(entity))) {
             distributeEnergy(sl, entity, cap);
-            if (entity instanceof ServerPlayer sp && (sp.tickCount + sp.getId()) % 20 == 0) {
+            if (cap != null && entity instanceof ServerPlayer sp && (sp.tickCount + sp.getId()) % 20 == 0) {
                 CompoundTag syncTag = cap.serializeNBT();
                 syncTag.remove("borrowedContainerTag");
                 ModNetwork.sendToPlayer(sp, new SeverSyncPacket(sp.getId(), syncTag));
@@ -1082,10 +1402,11 @@ public final class EntityBlockMiningHandler {
             }
             if (hasBlockSpecial(entity, "cobweb")) {
                 boolean hostileHolder = entity instanceof Enemy;
+                ServerPlayer spEntity = entity instanceof ServerPlayer sp ? sp : null;
                 for (LivingEntity other : sl.getEntitiesOfClass(LivingEntity.class, entity.getBoundingBox().inflate(2.0),
                         m -> m != entity && m.isAlive() && !entity.isAlliedTo(m)
-                                && (hostileHolder ? !(m instanceof Enemy) && !(m instanceof Player p && (p.isCreative() || p.isSpectator()))
-                                : (m instanceof Enemy)))) {
+                                && (hostileHolder ? !(m instanceof Enemy) && (!(m instanceof Player p) || ConceptKnifeDispatcher.canPlayerConceptAttack(null, p))
+                                : (m instanceof Enemy || (m instanceof Player && ConceptKnifeDispatcher.canPlayerConceptAttack(spEntity, m)))))) {
                     Vec3 v = other.getDeltaMovement();
                     other.setDeltaMovement(v.x * 0.25, Math.min(v.y, 0.05) * 0.2, v.z * 0.25);
                     other.hurtMarked = true;
@@ -1093,15 +1414,16 @@ public final class EntityBlockMiningHandler {
             }
             if (hasBlockSpecial(entity, "honey")) {
                 boolean hostileHolder = entity instanceof Enemy;
+                ServerPlayer spEntity = entity instanceof ServerPlayer sp ? sp : null;
                 for (LivingEntity other : sl.getEntitiesOfClass(LivingEntity.class, entity.getBoundingBox().inflate(2.0),
                         m -> m != entity && m.isAlive() && !entity.isAlliedTo(m)
-                                && (hostileHolder ? !(m instanceof Enemy) && !(m instanceof Player p && (p.isCreative() || p.isSpectator()))
-                                : (m instanceof Enemy)))) {
+                                && (hostileHolder ? !(m instanceof Enemy) && (!(m instanceof Player p) || ConceptKnifeDispatcher.canPlayerConceptAttack(null, p))
+                                : (m instanceof Enemy || (m instanceof Player && ConceptKnifeDispatcher.canPlayerConceptAttack(spEntity, m)))))) {
                     other.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 2, true, false));
-                    if (other.getDeltaMovement().y > 0.05) {
-                        other.setDeltaMovement(other.getDeltaMovement().x * 0.4, 0.0, other.getDeltaMovement().z * 0.4);
-                        other.hurtMarked = true;
-                    }
+                    Vec3 v = other.getDeltaMovement();
+                    double ny = v.y > 0.05 ? 0.0 : (v.y < -0.13 ? -0.05 : v.y);
+                    other.setDeltaMovement(v.x * 0.4, ny, v.z * 0.4);
+                    other.hurtMarked = true;
                 }
             }
         }
@@ -1116,36 +1438,24 @@ public final class EntityBlockMiningHandler {
                 sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, entity.getX(), entity.getY() + entity.getBbHeight(),
                         entity.getZ(), 3, 0.35, 0.25, 0.35, 0.02);
                 // Every ~24s in sunlight, produce 1 natural fruit/crop item!
-                if ((entity.tickCount + entity.getId()) % 480 == 0 && cap != null) {
-                    ItemStack fruit = resolveCropDrop(cap.getBorrowedBlockSpecialSourceId("plant_growth"));
-                    sl.addFreshEntity(new ItemEntity(sl, entity.getX(), entity.getY() + 0.5, entity.getZ(), fruit));
+                if ((entity.tickCount + entity.getId()) % 480 == 0) {
+                    ItemStack fruit = resolveCropDrop(sl, resolveBlockSpecialSourceId(entity, cap, "plant_growth"));
+                    if (!fruit.isEmpty()) {
+                        sl.addFreshEntity(new ItemEntity(sl, entity.getX(), entity.getY() + 0.5, entity.getZ(), fruit));
+                    }
                 }
             }
 
             if (hasBlockSpecial(entity, "beacon")) {
-                sl.sendParticles(ParticleTypes.END_ROD, entity.getX(), entity.getY() + 2.2, entity.getZ(), 4, 0.1, 1.5, 0.1, 0.01);
-                if (entity instanceof Enemy) {
-                    for (Mob allyMob : sl.getEntitiesOfClass(Mob.class, entity.getBoundingBox().inflate(16.0),
-                            m -> m.isAlive() && m instanceof Enemy)) {
-                        allyMob.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 100, 0, true, false));
-                        allyMob.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, true, false));
-                    }
-                } else {
-                    for (Player ally : sl.getEntitiesOfClass(Player.class, entity.getBoundingBox().inflate(16.0), Entity::isAlive)) {
-                        ally.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 100, 0, true, false));
-                        ally.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, true, false));
-                        if (ally.isInWater()) {
-                            ally.addEffect(new MobEffectInstance(MobEffects.CONDUIT_POWER, 100, 0, true, false));
-                        }
-                    }
-                }
+                tickBeaconOrConduitAura(sl, entity, cap);
             }
 
             if (hasBlockSpecial(entity, "furnace")) {
+                RecipeType<? extends AbstractCookingRecipe> recipeType = resolveFurnaceRecipeType(entity, cap);
                 if (entity instanceof ServerPlayer sp) {
-                    smeltOneInventoryItem(sl, sp);
+                    smeltOneInventoryItem(sl, sp, recipeType);
                 } else {
-                    smeltGroundItemsForMob(sl, entity);
+                    smeltGroundItemsForMob(sl, entity, recipeType);
                 }
             }
         }
@@ -1162,15 +1472,110 @@ public final class EntityBlockMiningHandler {
         }
     }
 
-    private static void distributeEnergy(ServerLevel sl, LivingEntity entity, ISeveredCapability cap) {
-        int stored = cap.getBorrowedEnergyStored();
-        if (stored <= 0) {
+    private static void tickBeaconOrConduitAura(ServerLevel sl, LivingEntity entity, @Nullable ISeveredCapability cap) {
+        String beaconSrc = resolveBlockSpecialSourceId(entity, cap, "beacon");
+        boolean isConduit = beaconSrc.toLowerCase(Locale.ROOT).contains("conduit");
+        if (isConduit) {
+            sl.sendParticles(ParticleTypes.NAUTILUS, entity.getX(), entity.getY() + 2.2, entity.getZ(), 4, 0.1, 1.5, 0.1, 0.01);
+            for (Player ally : sl.getEntitiesOfClass(Player.class, entity.getBoundingBox().inflate(16.0), Entity::isAlive)) {
+                if (ally.isInWaterOrRain()) {
+                    ally.addEffect(new MobEffectInstance(MobEffects.CONDUIT_POWER, 100, 0, true, false));
+                }
+            }
             return;
         }
-        // 1. Push FE into adjacent machines/batteries/cables
+
+        CompoundTag pData = entity.getPersistentData();
+        int levels = pData.getInt(TAG_BEACON_LEVELS);
+        int primaryId = pData.contains(TAG_BEACON_PRIMARY, Tag.TAG_INT) ? pData.getInt(TAG_BEACON_PRIMARY) : -1;
+        int secondaryId = pData.contains(TAG_BEACON_SECONDARY, Tag.TAG_INT) ? pData.getInt(TAG_BEACON_SECONDARY) : -1;
+        if (levels <= 0) {
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                ItemStack st = entity.getItemBySlot(slot);
+                if (st.isEmpty() || !st.hasTag()) {
+                    continue;
+                }
+                ListTag list = ConceptItemGrafting.getGraftedTraitsTag(st);
+                for (int i = 0; i < list.size(); i++) {
+                    CompoundTag entry = list.getCompound(i);
+                    if (!"beacon".equals(entry.getString("keyId")) || !entry.contains("paperTag", Tag.TAG_COMPOUND)) {
+                        continue;
+                    }
+                    CompoundTag pt = entry.getCompound("paperTag");
+                    int l = pt.getInt("beacon_levels");
+                    if (l > levels) {
+                        levels = l;
+                        primaryId = pt.contains("beacon_primary", Tag.TAG_INT) ? pt.getInt("beacon_primary") : -1;
+                        secondaryId = pt.contains("beacon_secondary", Tag.TAG_INT) ? pt.getInt("beacon_secondary") : -1;
+                    }
+                }
+            }
+        }
+        MobEffect primary = (levels > 0 && primaryId >= 0) ? MobEffect.byId(primaryId) : null;
+        MobEffect secondary = (levels > 0 && secondaryId >= 0) ? MobEffect.byId(secondaryId) : null;
+        sl.sendParticles(ParticleTypes.END_ROD, entity.getX(), entity.getY() + 2.2, entity.getZ(), 4, 0.1, 1.5, 0.1, 0.01);
+        if (levels > 0 && (primary != null || secondary != null)) {
+            double range = 10.0 + levels * 10.0;
+            int duration = (9 + levels * 2) * 20;
+            int primaryAmp = (levels >= 4 && primary != null && primary == secondary) ? 1 : 0;
+            AABB box = entity.getBoundingBox().inflate(range);
+            if (entity instanceof Enemy) {
+                for (Mob allyMob : sl.getEntitiesOfClass(Mob.class, box, m -> m.isAlive() && m instanceof Enemy)) {
+                    if (primary != null) {
+                        allyMob.addEffect(new MobEffectInstance(primary, duration, primaryAmp, true, true));
+                    }
+                    if (levels >= 4 && secondary != null && secondary != primary) {
+                        allyMob.addEffect(new MobEffectInstance(secondary, duration, 0, true, true));
+                    }
+                }
+            } else {
+                for (Player ally : sl.getEntitiesOfClass(Player.class, box, Entity::isAlive)) {
+                    if (primary != null) {
+                        ally.addEffect(new MobEffectInstance(primary, duration, primaryAmp, true, true));
+                    }
+                    if (levels >= 4 && secondary != null && secondary != primary) {
+                        ally.addEffect(new MobEffectInstance(secondary, duration, 0, true, true));
+                    }
+                }
+            }
+        } else if (entity instanceof Enemy) {
+            for (Mob allyMob : sl.getEntitiesOfClass(Mob.class, entity.getBoundingBox().inflate(16.0),
+                    m -> m.isAlive() && m instanceof Enemy)) {
+                allyMob.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 100, 0, true, false));
+                allyMob.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, true, false));
+            }
+        } else {
+            for (Player ally : sl.getEntitiesOfClass(Player.class, entity.getBoundingBox().inflate(16.0), Entity::isAlive)) {
+                ally.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 100, 0, true, false));
+                ally.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, true, false));
+            }
+        }
+    }
+
+    private static boolean hasGraftedEnergyGen(LivingEntity entity) {
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            ItemStack st = entity.getItemBySlot(slot);
+            if (st.isEmpty() || !st.hasTag()) {
+                continue;
+            }
+            ListTag list = ConceptItemGrafting.getGraftedTraitsTag(st);
+            for (int i = 0; i < list.size(); i++) {
+                if ("energy_gen".equals(list.getCompound(i).getString("keyId"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int transferToAdjacentAndInventory(ServerLevel sl, LivingEntity entity, int budget) {
+        if (budget <= 0) {
+            return 0;
+        }
+        int remaining = budget;
         BlockPos center = entity.blockPosition();
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, 1, 1))) {
-            if (stored <= 0) {
+            if (remaining <= 0) {
                 break;
             }
             BlockEntity be = sl.getBlockEntity(p);
@@ -1182,19 +1587,17 @@ public final class EntityBlockMiningHandler {
                 if (opt.isPresent()) {
                     var storage = opt.orElseThrow(IllegalStateException::new);
                     if (storage.canReceive()) {
-                        int sent = storage.receiveEnergy(Math.min(stored, 2000), false);
+                        int sent = storage.receiveEnergy(Math.min(remaining, 2000), false);
                         if (sent > 0) {
-                            stored -= sent;
+                            remaining -= sent;
                             break;
                         }
                     }
                 }
             }
         }
-
-        // 2. Charge FE items in player inventory
-        if (stored > 0 && entity instanceof ServerPlayer sp) {
-            for (int i = 0; i < sp.getInventory().getContainerSize() && stored > 0; i++) {
+        if (remaining > 0 && entity instanceof ServerPlayer sp) {
+            for (int i = 0; i < sp.getInventory().getContainerSize() && remaining > 0; i++) {
                 ItemStack st = sp.getInventory().getItem(i);
                 if (st.isEmpty()) {
                     continue;
@@ -1203,13 +1606,44 @@ public final class EntityBlockMiningHandler {
                 if (opt.isPresent()) {
                     var storage = opt.orElseThrow(IllegalStateException::new);
                     if (storage.canReceive()) {
-                        int sent = storage.receiveEnergy(Math.min(stored, 1000), false);
-                        stored -= sent;
+                        int sent = storage.receiveEnergy(Math.min(remaining, 1000), false);
+                        remaining -= sent;
                     }
                 }
             }
         }
-        cap.setBorrowedEnergyStored(stored);
+        return budget - remaining;
+    }
+
+    private static void distributeEnergy(ServerLevel sl, LivingEntity entity, @Nullable ISeveredCapability cap) {
+        if (cap != null && cap.getBorrowedEnergyStored() > 0) {
+            int stored = cap.getBorrowedEnergyStored();
+            int spent = transferToAdjacentAndInventory(sl, entity, stored);
+            if (spent > 0) {
+                cap.setBorrowedEnergyStored(Math.max(0, stored - spent));
+            }
+        }
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            ItemStack st = entity.getItemBySlot(slot);
+            if (st.isEmpty() || !st.hasTag()) {
+                continue;
+            }
+            ListTag list = ConceptItemGrafting.getGraftedTraitsTag(st);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                if (!"energy_gen".equals(entry.getString("keyId"))) {
+                    continue;
+                }
+                int rate = 80;
+                if (entry.contains("paperTag", Tag.TAG_COMPOUND)) {
+                    CompoundTag pt = entry.getCompound("paperTag");
+                    if (pt.contains(com.abovethememe.item.JsonTraitPaperItem.TAG_BLOCK_FE_RATE, Tag.TAG_INT)) {
+                        rate = Mth.clamp(pt.getInt(com.abovethememe.item.JsonTraitPaperItem.TAG_BLOCK_FE_RATE), 20, 500);
+                    }
+                }
+                transferToAdjacentAndInventory(sl, entity, rate * 5);
+            }
+        }
     }
 
     private static void drainNearbyWater(ServerLevel sl, LivingEntity entity) {
@@ -1269,15 +1703,35 @@ public final class EntityBlockMiningHandler {
         }
     }
 
-    private static void smeltGroundItemsForMob(ServerLevel sl, LivingEntity entity) {
+    private static String resolveBlockSpecialSourceId(LivingEntity entity, @Nullable ISeveredCapability cap, String specialKind) {
+        String src = cap != null ? cap.getBorrowedBlockSpecialSourceId(specialKind) : "";
+        if (src == null || src.isEmpty()) {
+            src = ConceptItemGrafting.getGraftedBlockSourceId(entity, specialKind);
+        }
+        return src != null ? src : "";
+    }
+
+    private static RecipeType<? extends AbstractCookingRecipe> resolveFurnaceRecipeType(LivingEntity entity, @Nullable ISeveredCapability cap) {
+        String src = resolveBlockSpecialSourceId(entity, cap, "furnace");
+        String low = src.toLowerCase(Locale.ROOT);
+        if (low.contains("blast_furnace")) {
+            return RecipeType.BLASTING;
+        }
+        if (low.contains("smoker")) {
+            return RecipeType.SMOKING;
+        }
+        return RecipeType.SMELTING;
+    }
+
+    private static void smeltGroundItemsForMob(ServerLevel sl, LivingEntity entity, RecipeType<? extends AbstractCookingRecipe> recipeType) {
         for (ItemEntity ie : sl.getEntitiesOfClass(ItemEntity.class, entity.getBoundingBox().inflate(2.5), e -> e.isAlive())) {
             ItemStack st = ie.getItem();
             if (st.isEmpty() || st.isDamageableItem() || st.isEnchanted()
                     || st.getItem() instanceof ArmorItem || st.getItem() instanceof TieredItem) {
                 continue;
             }
-            Optional<SmeltingRecipe> match = sl.getRecipeManager()
-                    .getRecipeFor(RecipeType.SMELTING, new SimpleContainer(st.copyWithCount(1)), sl);
+            Optional<? extends AbstractCookingRecipe> match = sl.getRecipeManager()
+                    .getRecipeFor(recipeType, new SimpleContainer(st.copyWithCount(1)), sl);
             if (match.isPresent()) {
                 ItemStack res = match.get().assemble(new SimpleContainer(st.copyWithCount(1)), sl.registryAccess());
                 if (!res.isEmpty()) {
@@ -1296,15 +1750,15 @@ public final class EntityBlockMiningHandler {
         }
     }
 
-    private static void smeltOneInventoryItem(ServerLevel sl, ServerPlayer sp) {
+    private static void smeltOneInventoryItem(ServerLevel sl, ServerPlayer sp, RecipeType<? extends AbstractCookingRecipe> recipeType) {
         for (int i = 0; i < 36; i++) {
             ItemStack st = sp.getInventory().getItem(i);
             if (st.isEmpty() || st.isDamageableItem() || st.isEnchanted()
                     || st.getItem() instanceof ArmorItem || st.getItem() instanceof TieredItem) {
                 continue;
             }
-            Optional<SmeltingRecipe> match = sl.getRecipeManager()
-                    .getRecipeFor(RecipeType.SMELTING, new SimpleContainer(st.copyWithCount(1)), sl);
+            Optional<? extends AbstractCookingRecipe> match = sl.getRecipeManager()
+                    .getRecipeFor(recipeType, new SimpleContainer(st.copyWithCount(1)), sl);
             if (match.isPresent()) {
                 ItemStack res = match.get().assemble(new SimpleContainer(st.copyWithCount(1)), sl.registryAccess());
                 if (!res.isEmpty()) {

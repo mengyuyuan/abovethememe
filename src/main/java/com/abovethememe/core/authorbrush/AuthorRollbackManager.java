@@ -3,6 +3,7 @@ package com.abovethememe.core.authorbrush;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.item.AuthorBrushItem;
+import com.abovethememe.network.ModNetwork;
 import com.abovethememe.world.AuthorManuscriptWorldData;
 import com.abovethememe.world.AuthorManuscriptWorldData.ChapterBookmark;
 import com.abovethememe.world.AuthorManuscriptWorldData.SavedBlockSnapshot;
@@ -322,7 +323,11 @@ public final class AuthorRollbackManager {
             playerUuid = sp.getUUID();
         } else {
             snap = new CompoundTag();
-            victim.saveWithoutId(snap);
+            try {
+                victim.saveWithoutId(snap);
+            } catch (Throwable ignored) {
+                snap = new CompoundTag();
+            }
             snap.remove("UUID");
             snap.remove("HurtTime");
             snap.remove("DeathTime");
@@ -378,7 +383,7 @@ public final class AuthorRollbackManager {
         BlockBatchRecord matchedBatch = null;
         Deque<BlockBatchRecord> bq = BATCH_HISTORY.get(dim);
         if (bq != null) {
-            long horizMaxSq = (long) Math.max(clampedR + 40, 104);
+            long horizMaxSq = (long) Math.max(clampedR + 40, 260);
             horizMaxSq *= horizMaxSq;
             synchronized (bq) {
                 Iterator<BlockBatchRecord> bit = bq.descendingIterator();
@@ -464,7 +469,7 @@ public final class AuthorRollbackManager {
                 if (rec.redacted || !rec.dimId.equals(dim) || rec.gameTime < minTick) {
                     continue;
                 }
-                if (rec.pos.distanceToSqr(centerVec) <= rSq && rec.playerUuid == null && rec.entityTag != null) {
+                if (rec.pos.distanceToSqr(centerVec) <= rSq && (rec.playerUuid != null || rec.entityTag != null)) {
                     deathCandidates.add(rec);
                 }
             }
@@ -521,7 +526,38 @@ public final class AuthorRollbackManager {
         int revivedEntities = 0;
         synchronized (DEATH_HISTORY) {
             for (EntityDeathRecord rec : deathCandidates) {
-                if (!rec.redacted && reviveRecordedEntity(level, rec)) {
+                if (rec.redacted) {
+                    continue;
+                }
+                if (rec.playerUuid != null) {
+                    ServerPlayer deadP = level.getServer().getPlayerList().getPlayer(rec.playerUuid);
+                    if (deadP != null && deadP.isDeadOrDying()) {
+                        if (RealityLogRewriter.tryRewritePlayerDeathAndRevive(actor, deadP)) {
+                            rec.redacted = true;
+                            revivedEntities++;
+                        }
+                    } else if (deadP != null) {
+                        if (deadP.isSpectator() && level.getServer().isHardcore()) {
+                            deadP.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                        }
+                        if (!deadP.isSpectator()) {
+                            neutralizeHazardsAround(level, BlockPos.containing(rec.pos));
+                            if (!VoidPrisonManager.isImprisoned(deadP.getUUID()) && deadP.level() == level) {
+                                ModNetwork.safeTeleport(deadP, level, rec.pos.x, rec.pos.y + 0.5, rec.pos.z,
+                                        deadP.getYRot(), deadP.getXRot());
+                                deadP.setDeltaMovement(Vec3.ZERO);
+                                deadP.fallDistance = 0.0f;
+                                deadP.hurtMarked = true;
+                            }
+                            deadP.clearFire();
+                            deadP.setHealth(deadP.getMaxHealth());
+                            deadP.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                                    net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 80, 3, false, false));
+                            rec.redacted = true;
+                            revivedEntities++;
+                        }
+                    }
+                } else if (reviveRecordedEntity(level, rec)) {
                     rec.redacted = true;
                     revivedEntities++;
                 }
@@ -562,15 +598,27 @@ public final class AuthorRollbackManager {
             if (matchedDeath.playerUuid != null) {
                 ServerPlayer deadP = actor.getServer().getPlayerList().getPlayer(matchedDeath.playerUuid);
                 if (deadP != null && deadP.isDeadOrDying()) {
-                    if (RealityLogRewriter.tryRewriteOwnDeathAndRevive(deadP)) {
+                    if (RealityLogRewriter.tryRewritePlayerDeathAndRevive(actor, deadP)) {
                         matchedDeath.redacted = true;
                         return true;
                     }
                 } else if (deadP != null) {
                     if (!RealityLogRewriter.consumeTension(actor, 20)) return false;
+                    if (deadP.isSpectator() && targetLevel.getServer().isHardcore()) {
+                        deadP.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                    }
                     neutralizeHazardsAround(targetLevel, BlockPos.containing(matchedDeath.pos));
-                    deadP.teleportTo(targetLevel, matchedDeath.pos.x, matchedDeath.pos.y + 0.5, matchedDeath.pos.z,
-                            deadP.getYRot(), deadP.getXRot());
+                    if (!VoidPrisonManager.isImprisoned(deadP.getUUID())) {
+                        ModNetwork.safeTeleport(deadP, targetLevel, matchedDeath.pos.x, matchedDeath.pos.y + 0.5, matchedDeath.pos.z,
+                                deadP.getYRot(), deadP.getXRot());
+                        deadP.setDeltaMovement(Vec3.ZERO);
+                        deadP.fallDistance = 0.0f;
+                        deadP.hurtMarked = true;
+                    }
+                    deadP.clearFire();
+                    deadP.invulnerableTime = 60;
+                    deadP.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                            net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 80, 3, false, false));
                     deadP.setHealth(deadP.getMaxHealth());
                     matchedDeath.redacted = true;
                     actor.getServer().getPlayerList().broadcastSystemMessage(
@@ -682,7 +730,10 @@ public final class AuthorRollbackManager {
             if (e instanceof LivingEntity living) {
                 CompoundTag nbt = rec.entityTag.copy();
                 nbt.remove("UUID");
-                living.load(nbt);
+                try {
+                    living.load(nbt);
+                } catch (Throwable ignored) {
+                }
                 living.moveTo(rec.pos.x, rec.pos.y + 0.1, rec.pos.z, 0.0f, 0.0f);
                 living.setHealth(living.getMaxHealth());
                 living.clearFire();
@@ -692,6 +743,8 @@ public final class AuthorRollbackManager {
                     level.sendParticles(ParticleTypes.SQUID_INK, rec.pos.x, rec.pos.y + 0.8, rec.pos.z,
                             20, 0.4, 0.5, 0.4, 0.05);
                 }
+            } else if (e != null) {
+                e.discard();
             }
         });
         return ok[0];

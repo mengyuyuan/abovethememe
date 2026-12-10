@@ -37,7 +37,7 @@ public class DesktopWalkStatePacket {
         buf.writeBoolean(msg.active);
         buf.writeVarInt(msg.durationTicks);
         buf.writeUUID(msg.hostUuid);
-        buf.writeUtf(msg.hostName, 64);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.hostName, 64), 64);
         buf.writeBoolean(msg.visitingRemote);
     }
 

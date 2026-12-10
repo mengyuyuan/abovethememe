@@ -78,25 +78,37 @@ public final class KindnessSwordVisualHandler {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
             BufferBuilder bb = Tesselator.getInstance().getBuilder();
-            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            try {
+                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
-            // Outer golden sacred halo ring
-            pose.pushPose();
-            pose.mulPose(Axis.ZP.rotationDegrees(spinSlow * sideSign));
-            Matrix4f outerMat = pose.last().pose();
-            emitAdditiveRing(bb, outerMat, 28, 0.142f, 0.158f, 255, 224, 102, Math.round(115 * pulse));
-            emitCardinalDiamonds(bb, outerMat, 0.150f, 0.020f, 255, 250, 210, Math.round(165 * pulse));
-            pose.popPose();
+                // Outer golden sacred halo ring
+                pose.pushPose();
+                try {
+                    pose.mulPose(Axis.ZP.rotationDegrees(spinSlow * sideSign));
+                    Matrix4f outerMat = pose.last().pose();
+                    emitAdditiveRing(bb, outerMat, 28, 0.142f, 0.158f, 255, 224, 102, Math.round(115 * pulse));
+                    emitCardinalDiamonds(bb, outerMat, 0.150f, 0.020f, 255, 250, 210, Math.round(165 * pulse));
+                } finally {
+                    pose.popPose();
+                }
 
-            // Inner counter-rotating ivory-gold astral ring + star flare
-            pose.pushPose();
-            pose.mulPose(Axis.ZP.rotationDegrees(spinCounter * sideSign));
-            Matrix4f innerMat = pose.last().pose();
-            emitAdditiveRing(bb, innerMat, 24, 0.096f, 0.106f, 255, 248, 200, Math.round(105 * pulse));
-            emitStarFlare(bb, innerMat, 0.068f * pulse, 0.011f, 255, 255, 240, Math.round(160 * pulse));
-            pose.popPose();
+                // Inner counter-rotating ivory-gold astral ring + star flare
+                pose.pushPose();
+                try {
+                    pose.mulPose(Axis.ZP.rotationDegrees(spinCounter * sideSign));
+                    Matrix4f innerMat = pose.last().pose();
+                    emitAdditiveRing(bb, innerMat, 24, 0.096f, 0.106f, 255, 248, 200, Math.round(105 * pulse));
+                    emitStarFlare(bb, innerMat, 0.068f * pulse, 0.011f, 255, 255, 240, Math.round(160 * pulse));
+                } finally {
+                    pose.popPose();
+                }
 
-            BufferUploader.drawWithShader(bb.end());
+                BufferUploader.drawWithShader(bb.end());
+            } finally {
+                if (bb.building()) {
+                    bb.discard();
+                }
+            }
         } finally {
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -159,7 +171,7 @@ public final class KindnessSwordVisualHandler {
         Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
         if (player == null || mc.level == null || mc.screen != null
-                || player.isCreative() || player.isSpectator() || DesktopWalkController.isActive()) {
+                || player.isSpectator() || DesktopWalkController.isActive()) {
             return;
         }
         IKindnessCapability cap = KindnessCapabilityProvider.get(player).orElse(null);

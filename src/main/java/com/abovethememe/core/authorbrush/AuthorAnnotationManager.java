@@ -5,6 +5,7 @@ import com.abovethememe.config.ServerConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -23,9 +24,12 @@ import net.minecraft.world.food.FoodData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.ArrowLooseEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -71,9 +75,15 @@ public final class AuthorAnnotationManager {
     public static final int FLAG_SCRIPT_ITEM = 1 << 10;
     public static final int FLAG_CUSTOM_ANOMALY = 1 << 11;
 
+    private record InfiniteUseSnap(net.minecraft.world.InteractionHand hand, int slot, ItemStack stack, int origCount, int totalMatching, long gameTime) {}
+
+    public static final String TAG_SOULBOUND_VAULT = "abovethememe:soulbound_vault";
     private static final Map<UUID, Long> LIGHTNING_COOLDOWN_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> SCRIPT_COOLDOWN_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, List<ItemStack>> SOULBOUND_RESPAWN_VAULT = new ConcurrentHashMap<>();
+    private static final Map<UUID, InfiniteUseSnap> INFINITE_BLOCK_SNAPS = new ConcurrentHashMap<>();
+    private static final Map<UUID, InfiniteUseSnap> PENDING_INFINITE_CONSUMABLES = new ConcurrentHashMap<>();
+    private static final Map<UUID, InfiniteUseSnap> PENDING_INFINITE_ARROWS = new ConcurrentHashMap<>();
 
     private AuthorAnnotationManager() {
     }
@@ -83,6 +93,9 @@ public final class AuthorAnnotationManager {
         LIGHTNING_COOLDOWN_TICK.clear();
         SCRIPT_COOLDOWN_TICK.clear();
         SOULBOUND_RESPAWN_VAULT.clear();
+        INFINITE_BLOCK_SNAPS.clear();
+        PENDING_INFINITE_CONSUMABLES.clear();
+        PENDING_INFINITE_ARROWS.clear();
     }
 
     @SubscribeEvent
@@ -90,6 +103,9 @@ public final class AuthorAnnotationManager {
         LIGHTNING_COOLDOWN_TICK.clear();
         SCRIPT_COOLDOWN_TICK.clear();
         SOULBOUND_RESPAWN_VAULT.clear();
+        INFINITE_BLOCK_SNAPS.clear();
+        PENDING_INFINITE_CONSUMABLES.clear();
+        PENDING_INFINITE_ARROWS.clear();
     }
 
     @SubscribeEvent
@@ -97,6 +113,9 @@ public final class AuthorAnnotationManager {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
             LIGHTNING_COOLDOWN_TICK.remove(sp.getUUID());
             SCRIPT_COOLDOWN_TICK.remove(sp.getUUID());
+            INFINITE_BLOCK_SNAPS.remove(sp.getUUID());
+            PENDING_INFINITE_CONSUMABLES.remove(sp.getUUID());
+            PENDING_INFINITE_ARROWS.remove(sp.getUUID());
         }
     }
 
@@ -294,19 +313,289 @@ public final class AuthorAnnotationManager {
         event.setCanceled(true);
     }
 
+    private static boolean isInfiniteVanillaConsumable(ItemStack stack) {
+        if (stack.isEmpty() || !isInfinite(stack) || stack.getItem() instanceof net.minecraft.world.item.BlockItem) {
+            return false;
+        }
+        net.minecraft.world.item.Item item = stack.getItem();
+        return item.isEdible()
+                || item instanceof net.minecraft.world.item.PotionItem
+                || item instanceof net.minecraft.world.item.EnderpearlItem
+                || item instanceof net.minecraft.world.item.SnowballItem
+                || item instanceof net.minecraft.world.item.EggItem
+                || item instanceof net.minecraft.world.item.BoneMealItem
+                || item instanceof net.minecraft.world.item.SpawnEggItem
+                || item instanceof net.minecraft.world.item.ExperienceBottleItem
+                || item instanceof net.minecraft.world.item.FireworkRocketItem
+                || item instanceof net.minecraft.world.item.ArrowItem
+                || item instanceof net.minecraft.world.item.MilkBucketItem
+                || item instanceof net.minecraft.world.item.BowlFoodItem
+                || (item instanceof net.minecraft.world.item.BucketItem bucket
+                        && bucket.getFluid() != net.minecraft.world.level.material.Fluids.EMPTY);
+    }
+
+    private static int countMatchingInPlayer(ServerPlayer sp, ItemStack template) {
+        if (sp == null || template.isEmpty()) {
+            return 0;
+        }
+        int total = 0;
+        for (ItemStack st : sp.getInventory().items) {
+            if (ItemStack.isSameItemSameTags(st, template)) total += st.getCount();
+        }
+        for (ItemStack st : sp.getInventory().offhand) {
+            if (ItemStack.isSameItemSameTags(st, template)) total += st.getCount();
+        }
+        for (ItemStack st : sp.getInventory().armor) {
+            if (ItemStack.isSameItemSameTags(st, template)) total += st.getCount();
+        }
+        if (sp.containerMenu != null) {
+            ItemStack carried = sp.containerMenu.getCarried();
+            if (ItemStack.isSameItemSameTags(carried, template)) total += carried.getCount();
+        }
+        return total;
+    }
+
+    private static int resolveHandSlot(ServerPlayer sp, net.minecraft.world.InteractionHand hand) {
+        return hand == net.minecraft.world.InteractionHand.OFF_HAND ? -106 : sp.getInventory().selected;
+    }
+
+    private static ItemStack getSlotItem(ServerPlayer sp, int slot) {
+        if (slot == -106) {
+            return sp.getOffhandItem();
+        }
+        if (slot >= 0 && slot < sp.getInventory().items.size()) {
+            return sp.getInventory().getItem(slot);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private static void setSlotItem(ServerPlayer sp, int slot, ItemStack stack) {
+        if (slot == -106) {
+            sp.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, stack);
+        } else if (slot >= 0 && slot < sp.getInventory().items.size()) {
+            sp.getInventory().setItem(slot, stack);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onRightClickBlockInfiniteSnapshot(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer sp) || sp.getAbilities().instabuild) {
+            return;
+        }
+        ItemStack stack = event.getItemStack();
+        if (stack.isEmpty()) {
+            return;
+        }
+        long now = sp.serverLevel().getGameTime();
+        int slot = resolveHandSlot(sp, event.getHand());
+        if (stack.getItem() instanceof net.minecraft.world.item.BlockItem) {
+            INFINITE_BLOCK_SNAPS.put(sp.getUUID(), new InfiniteUseSnap(
+                    event.getHand(), slot, stack.copy(), stack.getCount(), countMatchingInPlayer(sp, stack), now));
+        } else if (isInfiniteVanillaConsumable(stack)) {
+            PENDING_INFINITE_CONSUMABLES.put(sp.getUUID(), new InfiniteUseSnap(
+                    event.getHand(), slot, stack.copy(), stack.getCount(), countMatchingInPlayer(sp, stack), now));
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onEntityInteractInfiniteSnapshot(PlayerInteractEvent.EntityInteract event) {
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer sp) || sp.getAbilities().instabuild) {
+            return;
+        }
+        ItemStack stack = event.getItemStack();
+        if (isInfiniteVanillaConsumable(stack)) {
+            PENDING_INFINITE_CONSUMABLES.put(sp.getUUID(), new InfiniteUseSnap(
+                    event.getHand(), resolveHandSlot(sp, event.getHand()), stack.copy(), stack.getCount(),
+                    countMatchingInPlayer(sp, stack), sp.serverLevel().getGameTime()));
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onRightClickItemInfiniteSnapshot(PlayerInteractEvent.RightClickItem event) {
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer sp) || sp.getAbilities().instabuild) {
+            return;
+        }
+        ItemStack stack = event.getItemStack();
+        if (isInfiniteVanillaConsumable(stack)) {
+            PENDING_INFINITE_CONSUMABLES.put(sp.getUUID(), new InfiniteUseSnap(
+                    event.getHand(), resolveHandSlot(sp, event.getHand()), stack.copy(), stack.getCount(),
+                    countMatchingInPlayer(sp, stack), sp.serverLevel().getGameTime()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onItemTossClearPendingInfinite(net.minecraftforge.event.entity.item.ItemTossEvent event) {
+        if (!(event.getPlayer() instanceof ServerPlayer sp) || sp.level().isClientSide) {
+            return;
+        }
+        ItemStack tossed = event.getEntity().getItem();
+        if (tossed.isEmpty()) {
+            return;
+        }
+        InfiniteUseSnap cons = PENDING_INFINITE_CONSUMABLES.get(sp.getUUID());
+        if (cons != null && ItemStack.isSameItemSameTags(cons.stack(), tossed)) {
+            PENDING_INFINITE_CONSUMABLES.remove(sp.getUUID());
+        }
+        InfiniteUseSnap blk = INFINITE_BLOCK_SNAPS.get(sp.getUUID());
+        if (blk != null && ItemStack.isSameItemSameTags(blk.stack(), tossed)) {
+            INFINITE_BLOCK_SNAPS.remove(sp.getUUID());
+        }
+        InfiniteUseSnap arrow = PENDING_INFINITE_ARROWS.get(sp.getUUID());
+        if (arrow != null && ItemStack.isSameItemSameTags(arrow.stack(), tossed)) {
+            PENDING_INFINITE_ARROWS.remove(sp.getUUID());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onLivingUseItemFinishInfinite(LivingEntityUseItemEvent.Finish event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp) || sp.level().isClientSide || sp.getAbilities().instabuild) {
+            return;
+        }
+        ItemStack stack = event.getItem();
+        if (isInfiniteVanillaConsumable(stack)) {
+            event.setResultStack(stack.copy());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onArrowLooseInfiniteSnapshot(ArrowLooseEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp) || sp.level().isClientSide || sp.getAbilities().instabuild) {
+            return;
+        }
+        ItemStack ammo = sp.getProjectile(event.getBow());
+        if (!ammo.isEmpty() && isInfinite(ammo)) {
+            int slotIdx = -1;
+            if (ItemStack.isSameItemSameTags(sp.getOffhandItem(), ammo)) {
+                slotIdx = 40;
+            } else {
+                for (int i = 0; i < sp.getInventory().items.size(); i++) {
+                    if (sp.getInventory().items.get(i) == ammo) {
+                        slotIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (slotIdx >= 0) {
+                PENDING_INFINITE_ARROWS.put(sp.getUUID(), new InfiniteUseSnap(
+                        net.minecraft.world.InteractionHand.MAIN_HAND, slotIdx, ammo.copy(),
+                        ammo.getCount(), countMatchingInPlayer(sp, ammo), sp.serverLevel().getGameTime()));
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTickRestoreInfinite(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || event.player.level().isClientSide
+                || !(event.player instanceof ServerPlayer sp) || sp.getAbilities().instabuild) {
+            return;
+        }
+        long now = sp.serverLevel().getGameTime();
+        InfiniteUseSnap cons = PENDING_INFINITE_CONSUMABLES.remove(sp.getUUID());
+        if (cons != null && Math.abs(now - cons.gameTime()) <= 2L
+                && (cons.slot() == -106 || (cons.slot() >= 0 && cons.slot() < sp.getInventory().items.size()))) {
+            int countMatching = countMatchingInPlayer(sp, cons.stack());
+            int missing = cons.totalMatching() - countMatching;
+            if (missing > 0) {
+                ItemStack cur = getSlotItem(sp, cons.slot());
+                if (cur.isEmpty() || cur.is(net.minecraft.world.item.Items.GLASS_BOTTLE)
+                        || cur.is(net.minecraft.world.item.Items.BOWL)
+                        || (cur.is(net.minecraft.world.item.Items.BUCKET)
+                                && (cons.stack().getItem() instanceof net.minecraft.world.item.MilkBucketItem
+                                        || cons.stack().getItem() instanceof net.minecraft.world.item.BucketItem))) {
+                    ItemStack restored = cons.stack().copy();
+                    restored.setCount(Math.min(cons.origCount(), missing));
+                    setSlotItem(sp, cons.slot(), restored);
+                } else if (ItemStack.isSameItemSameTags(cur, cons.stack()) && cur.getCount() < cons.origCount()) {
+                    cur.setCount(Math.min(cons.origCount(), cur.getCount() + missing));
+                }
+            }
+        }
+        InfiniteUseSnap arrow = PENDING_INFINITE_ARROWS.remove(sp.getUUID());
+        if (arrow != null && Math.abs(now - arrow.gameTime()) <= 2L && arrow.slot() >= 0) {
+            ItemStack cur = arrow.slot() == 40 ? sp.getOffhandItem() : sp.getInventory().getItem(arrow.slot());
+            if (cur.isEmpty()) {
+                if (arrow.slot() == 40) {
+                    sp.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, arrow.stack().copy());
+                } else {
+                    sp.getInventory().setItem(arrow.slot(), arrow.stack().copy());
+                }
+            } else if (ItemStack.isSameItemSameTags(cur, arrow.stack()) && cur.getCount() < arrow.origCount()) {
+                cur.setCount(arrow.origCount());
+            }
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onBlockPlaceInfinite(BlockEvent.EntityPlaceEvent event) {
         if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer sp) || sp.getAbilities().instabuild) {
             return;
         }
         net.minecraft.world.level.block.Block placedBlock = event.getPlacedBlock().getBlock();
+        InfiniteUseSnap snap = INFINITE_BLOCK_SNAPS.remove(sp.getUUID());
+        if (snap != null && Math.abs(sp.serverLevel().getGameTime() - snap.gameTime()) <= 2L
+                && snap.stack().getItem() instanceof net.minecraft.world.item.BlockItem bi
+                && (bi.getBlock() == placedBlock || placedBlock.asItem() == bi)) {
+            if (!isInfinite(snap.stack())) {
+                return;
+            }
+            ItemStack curHand = getSlotItem(sp, snap.slot());
+            if (curHand.isEmpty() || (curHand.is(net.minecraft.world.item.Items.BUCKET)
+                    && snap.stack().getItem() instanceof net.minecraft.world.item.SolidBucketItem)) {
+                setSlotItem(sp, snap.slot(), snap.stack().copy());
+            } else if (ItemStack.isSameItemSameTags(curHand, snap.stack()) && curHand.getCount() < snap.origCount()) {
+                curHand.setCount(snap.origCount());
+            }
+            return;
+        }
         ItemStack main = sp.getMainHandItem();
         ItemStack off = sp.getOffhandItem();
-        if (isInfinite(main) && main.getItem() instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() == placedBlock) {
-            if (main.getCount() < main.getMaxStackSize()) main.grow(1);
-        } else if (isInfinite(off) && off.getItem() instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() == placedBlock) {
+        boolean mainMatchesPlaced = main.getItem() instanceof net.minecraft.world.item.BlockItem mbi
+                && (mbi.getBlock() == placedBlock || placedBlock.asItem() == mbi);
+        if (mainMatchesPlaced) {
+            if (isInfinite(main) && main.getCount() < main.getMaxStackSize()) {
+                main.grow(1);
+            }
+        } else if (isInfinite(off) && off.getItem() instanceof net.minecraft.world.item.BlockItem obi
+                && (obi.getBlock() == placedBlock || placedBlock.asItem() == obi)) {
             if (off.getCount() < off.getMaxStackSize()) off.grow(1);
         }
+    }
+
+    public static void rescueSoulboundFromVoid(ServerLevel sl, ItemEntity ie) {
+        if (ie == null || !ie.isAlive() || !isSoulbound(ie.getItem())) {
+            return;
+        }
+        UUID owner = getOwnerUuid(ie.getItem());
+        if (owner != null && sl.getServer() != null) {
+            ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(owner);
+            if (sp != null && sp.isAlive()) {
+                ItemStack copy = ie.getItem().copy();
+                int before = copy.getCount();
+                sp.getInventory().add(copy);
+                if (copy.isEmpty()) {
+                    ie.discard();
+                    return;
+                } else if (copy.getCount() < before) {
+                    ie.setItem(copy);
+                }
+            }
+        }
+        net.minecraft.core.BlockPos bp = ie.blockPosition();
+        int surfY = sl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bp.getX(), bp.getZ());
+        double destX = ie.getX();
+        double destZ = ie.getZ();
+        double destY;
+        if (surfY > sl.getMinBuildHeight() + 1) {
+            destY = surfY + 0.75;
+        } else {
+            net.minecraft.core.BlockPos spawn = sl.getSharedSpawnPos();
+            destX = spawn.getX() + 0.5;
+            destZ = spawn.getZ() + 0.5;
+            int spawnSurf = sl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ());
+            destY = Math.max(sl.getMinBuildHeight() + 64, spawnSurf + 0.75);
+        }
+        ie.setDeltaMovement(Vec3.ZERO);
+        ie.teleportTo(destX, destY, destZ);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -315,25 +604,86 @@ public final class AuthorAnnotationManager {
             return;
         }
         List<ItemStack> keep = new ArrayList<>();
+        boolean savedBrush = false;
+        boolean savedKnife = false;
         Iterator<ItemEntity> it = event.getDrops().iterator();
         while (it.hasNext()) {
             ItemEntity ie = it.next();
-            if (isSoulbound(ie.getItem())) {
-                keep.add(ie.getItem().copy());
+            ItemStack dropStack = ie.getItem();
+            if (isSoulbound(dropStack)) {
+                if (dropStack.getItem() instanceof com.abovethememe.item.AuthorBrushItem) {
+                    savedBrush = true;
+                }
+                if (dropStack.getItem() instanceof com.abovethememe.item.ConceptKnifeItem
+                        || com.abovethememe.core.conceptknife.ConceptBladeAttachment.isAttached(dropStack)) {
+                    savedKnife = true;
+                }
+                keep.add(dropStack.copy());
                 it.remove();
             }
         }
         if (!keep.isEmpty()) {
             SOULBOUND_RESPAWN_VAULT.computeIfAbsent(sp.getUUID(), k -> new ArrayList<>()).addAll(keep);
+            ListTag vaultTag = sp.getPersistentData().contains(TAG_SOULBOUND_VAULT, Tag.TAG_LIST)
+                    ? sp.getPersistentData().getList(TAG_SOULBOUND_VAULT, Tag.TAG_COMPOUND)
+                    : new ListTag();
+            for (ItemStack st : keep) {
+                vaultTag.add(st.save(new CompoundTag()));
+            }
+            sp.getPersistentData().put(TAG_SOULBOUND_VAULT, vaultTag);
+            if (savedBrush) {
+                sp.getPersistentData().putBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN, true);
+                com.abovethememe.network.ModNetwork.sendToPlayer(sp,
+                        com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(true));
+            }
+            if (savedKnife) {
+                sp.getPersistentData().putBoolean(
+                        com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.TAG_KEEP_KNIFE_ON_RESPAWN, true);
+                com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.sendDeathKnifeStatus(sp, true);
+            }
         }
     }
 
     @SubscribeEvent
+    public static void onPlayerCloneSoulbound(PlayerEvent.Clone event) {
+        if (event.isWasDeath() && event.getOriginal().getPersistentData().contains(TAG_SOULBOUND_VAULT, Tag.TAG_LIST)) {
+            event.getEntity().getPersistentData().put(
+                    TAG_SOULBOUND_VAULT,
+                    event.getOriginal().getPersistentData().getList(TAG_SOULBOUND_VAULT, Tag.TAG_COMPOUND).copy());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedInSoulbound(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide && sp.isAlive() && !sp.isDeadOrDying()) {
+            restoreSoulboundVault(sp);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onPlayerRespawnSoulbound(PlayerEvent.PlayerRespawnEvent event) {
+        if (AuthorBrushEvents.isDeferRespawnBrushRestore()) {
+            return;
+        }
         if (!(event.getEntity() instanceof ServerPlayer sp) || sp.level().isClientSide) {
             return;
         }
+        restoreSoulboundVault(sp);
+    }
+
+    public static void restoreSoulboundVault(ServerPlayer sp) {
         List<ItemStack> kept = SOULBOUND_RESPAWN_VAULT.remove(sp.getUUID());
+        if ((kept == null || kept.isEmpty()) && sp.getPersistentData().contains(TAG_SOULBOUND_VAULT, Tag.TAG_LIST)) {
+            ListTag vaultTag = sp.getPersistentData().getList(TAG_SOULBOUND_VAULT, Tag.TAG_COMPOUND);
+            kept = new ArrayList<>();
+            for (int i = 0; i < vaultTag.size(); i++) {
+                ItemStack loaded = ItemStack.of(vaultTag.getCompound(i));
+                if (!loaded.isEmpty()) {
+                    kept.add(loaded);
+                }
+            }
+        }
+        sp.getPersistentData().remove(TAG_SOULBOUND_VAULT);
         if (kept != null && !kept.isEmpty()) {
             for (ItemStack st : kept) {
                 if (!sp.getInventory().add(st)) {
@@ -371,8 +721,12 @@ public final class AuthorAnnotationManager {
                     UUID owner = getOwnerUuid(ie.getItem());
                     if (owner == null || owner.equals(sp.getUUID())) {
                         ItemStack copy = ie.getItem().copy();
-                        if (sp.getInventory().add(copy)) {
+                        int before = copy.getCount();
+                        sp.getInventory().add(copy);
+                        if (copy.isEmpty()) {
                             ie.discard();
+                        } else if (copy.getCount() < before) {
+                            ie.setItem(copy);
                         }
                     }
                 }
@@ -395,7 +749,10 @@ public final class AuthorAnnotationManager {
             return;
         }
         if ((flags & FLAG_PIERCE) != 0) {
-            event.setAmount(event.getAmount() * 1.30f + 2.0f);
+            double scaled = (double) event.getAmount() * 1.30 + 2.0;
+            if (Double.isFinite(scaled)) {
+                event.setAmount((float) Math.min(Float.MAX_VALUE, Math.max(0.0, scaled)));
+            }
         }
         if ((flags & FLAG_FLAME) != 0) {
             victim.setSecondsOnFire(6);

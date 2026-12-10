@@ -15,7 +15,7 @@ public record StorySubtitlePacket(
         boolean spawnInkStroke
 ) {
     public static void encode(StorySubtitlePacket msg, FriendlyByteBuf buf) {
-        buf.writeUtf(msg.subtitle == null ? "" : msg.subtitle, 256);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.subtitle, 256), 256);
         buf.writeInt(msg.durationTicks);
         buf.writeDouble(msg.x);
         buf.writeDouble(msg.y);

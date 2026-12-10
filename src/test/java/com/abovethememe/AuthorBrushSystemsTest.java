@@ -2,14 +2,20 @@ package com.abovethememe;
 
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import com.abovethememe.core.authorbrush.AuthorCalligraphySpell;
+import com.abovethememe.core.authorbrush.AuthorElementalSpellManager;
+import com.abovethememe.core.authorbrush.CalligraphyDeathLedger;
 import com.abovethememe.core.authorbrush.StoryDictionary;
 import com.abovethememe.core.authorbrush.StoryScriptCompiler;
 import com.abovethememe.core.authorbrush.StoryScriptCompiler.ActionKind;
 import com.abovethememe.core.authorbrush.WorldCodexEngine;
+import com.abovethememe.network.AuthorCalligraphyVfxPacket;
 import com.abovethememe.world.AuthorManuscriptWorldData;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
@@ -202,16 +208,36 @@ class AuthorBrushSystemsTest {
 
     @Test
     void testCalligraphySpellCyclingStrokesAndMountainBlueprint() {
-        // 1. Spell enum cycling & NBT tag round-trip
-        assertEquals(AuthorCalligraphySpell.MOUNTAIN, AuthorCalligraphySpell.BANISH.next());
-        assertEquals(AuthorCalligraphySpell.BANISH, AuthorCalligraphySpell.MOUNTAIN.next());
+        // 1. Spell enum cycling & NBT tag round-trip across all 9 spells
+        AuthorCalligraphySpell[] expectedOrder = {
+                AuthorCalligraphySpell.BANISH,
+                AuthorCalligraphySpell.MOUNTAIN,
+                AuthorCalligraphySpell.WATER,
+                AuthorCalligraphySpell.WIND,
+                AuthorCalligraphySpell.FIRE,
+                AuthorCalligraphySpell.IMPRISON,
+                AuthorCalligraphySpell.LIGHTNING,
+                AuthorCalligraphySpell.DEATH,
+                AuthorCalligraphySpell.LIFE
+        };
+        assertEquals(expectedOrder.length, AuthorCalligraphySpell.values().length);
+        for (int i = 0; i < expectedOrder.length; i++) {
+            assertEquals(expectedOrder[(i + 1) % expectedOrder.length], expectedOrder[i].next());
+        }
 
         CompoundTag tag = new CompoundTag();
         assertEquals(AuthorCalligraphySpell.BANISH, AuthorCalligraphySpell.fromTag(tag));
-        AuthorCalligraphySpell.writeToTag(tag, AuthorCalligraphySpell.MOUNTAIN);
-        assertEquals(AuthorCalligraphySpell.MOUNTAIN, AuthorCalligraphySpell.fromTag(tag));
+        AuthorCalligraphySpell.writeToTag(tag, AuthorCalligraphySpell.IMPRISON);
+        assertEquals(AuthorCalligraphySpell.IMPRISON, AuthorCalligraphySpell.fromTag(tag));
         assertEquals(AuthorCalligraphySpell.BANISH, AuthorCalligraphySpell.byId("banish"));
         assertEquals(AuthorCalligraphySpell.MOUNTAIN, AuthorCalligraphySpell.byId("\u5c71"));
+        assertEquals(AuthorCalligraphySpell.WATER, AuthorCalligraphySpell.byId("\u6c34"));
+        assertEquals(AuthorCalligraphySpell.WIND, AuthorCalligraphySpell.byId("\u98ce"));
+        assertEquals(AuthorCalligraphySpell.FIRE, AuthorCalligraphySpell.byId("\u706b"));
+        assertEquals(AuthorCalligraphySpell.IMPRISON, AuthorCalligraphySpell.byId("\u56da\u7981"));
+        assertEquals(AuthorCalligraphySpell.LIGHTNING, AuthorCalligraphySpell.byId("\u7535"));
+        assertEquals(AuthorCalligraphySpell.DEATH, AuthorCalligraphySpell.byId("\u6b7b"));
+        assertEquals(AuthorCalligraphySpell.LIFE, AuthorCalligraphySpell.byId("\u751f"));
 
         // 2. Stroke timeline continuity & bounds for every calligraphy spell
         for (AuthorCalligraphySpell spell : AuthorCalligraphySpell.values()) {
@@ -268,5 +294,46 @@ class AuthorBrushSystemsTest {
         wildA.forEach(s -> setA.add(s.material()));
         wildB.forEach(s -> setB.add(s.material()));
         assertNotEquals(setA, setB, "Wild random crag should roll varied block palettes across seeds");
+    }
+
+    @Test
+    void testElementalCalligraphyPacketDeathTextAnd30MinLedger() {
+        assertEquals("Steve \u5bff\u5c3d", AuthorElementalSpellManager.formatDeathText("Steve", false));
+        assertEquals("\u82e6\u529b\u6015 \u5bff\u5c3d", AuthorElementalSpellManager.formatDeathText("\u82e6\u529b\u6015", false));
+        assertEquals("\u5929\u7a79 \u5bff\u5c3d", AuthorElementalSpellManager.formatDeathText("ignored", true));
+        assertEquals("\u5929\u7a79 \u5bff\u5c3d", AuthorElementalSpellManager.formatDeathText(" ", false));
+
+        ResourceLocation overworld = ResourceLocation.tryBuild("minecraft", "overworld");
+        ResourceLocation nether = ResourceLocation.tryBuild("minecraft", "the_nether");
+        long t0 = 1_700_000_000_000L;
+        var rec = new CalligraphyDeathLedger.DeathRecord(
+                UUID.randomUUID(), "minecraft:sheep", false, null, "Sheep",
+                overworld, 10.0, 64.0, -5.0, 0.9f, 1.3f, t0, new CompoundTag());
+
+        // Inside 30 real minutes & 28 blocks
+        assertTrue(CalligraphyDeathLedger.isRecordEligible(rec, overworld, 0.0, 64.0, 0.0,
+                CalligraphyDeathLedger.RESURRECT_RADIUS, t0 + 29L * 60L * 1000L));
+        // Past 30 real minutes
+        assertFalse(CalligraphyDeathLedger.isRecordEligible(rec, overworld, 0.0, 64.0, 0.0,
+                CalligraphyDeathLedger.RESURRECT_RADIUS, t0 + CalligraphyDeathLedger.RETENTION_WINDOW_MS + 1L));
+        // Too far away (> 28 blocks)
+        assertFalse(CalligraphyDeathLedger.isRecordEligible(rec, overworld, 60.0, 64.0, 0.0,
+                CalligraphyDeathLedger.RESURRECT_RADIUS, t0 + 5000L));
+        // Wrong dimension
+        assertFalse(CalligraphyDeathLedger.isRecordEligible(rec, nether, 10.0, 64.0, -5.0,
+                CalligraphyDeathLedger.RESURRECT_RADIUS, t0 + 5000L));
+
+        // Packet wire round-trip with dynamic calligraphy customText
+        UUID caster = UUID.randomUUID();
+        var pkt = new AuthorCalligraphyVfxPacket(
+                AuthorCalligraphyVfxPacket.PHASE_WRITING,
+                AuthorCalligraphySpell.DEATH.ordinal(),
+                caster, 42, 1.5, 65.0, -2.5,
+                0.5f, 0.0f, 0.86f, 22, 9999L, "@entity:\u82e6\u529b\u6015");
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        AuthorCalligraphyVfxPacket.encode(pkt, buf);
+        AuthorCalligraphyVfxPacket decoded = AuthorCalligraphyVfxPacket.decode(buf);
+        assertEquals(pkt, decoded);
+        buf.release();
     }
 }

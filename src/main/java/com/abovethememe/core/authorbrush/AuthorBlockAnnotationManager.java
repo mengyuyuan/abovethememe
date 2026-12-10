@@ -24,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -34,6 +35,8 @@ import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -55,9 +58,16 @@ public final class AuthorBlockAnnotationManager {
     public static final String MODE_INFINITE_CONTAINER = "INFINITE_CONTAINER";
 
     private static final Map<String, Long> TRIGGER_COOLDOWN_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_WALK_BLOCK_POS = new ConcurrentHashMap<>();
     private static volatile boolean maybeHasAnnotations = true;
+    @Nullable
+    private static volatile java.util.function.Predicate<BlockPos> clientIndestructibleCheck;
 
     private AuthorBlockAnnotationManager() {
+    }
+
+    public static void setClientIndestructiblePredicate(@Nullable java.util.function.Predicate<BlockPos> pred) {
+        clientIndestructibleCheck = pred;
     }
 
     public static void notifyAnnotationsChanged(boolean hasAny) {
@@ -67,17 +77,33 @@ public final class AuthorBlockAnnotationManager {
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         TRIGGER_COOLDOWN_TICK.clear();
+        LAST_WALK_BLOCK_POS.clear();
         maybeHasAnnotations = !AuthorManuscriptWorldData.get(event.getServer()).getBlockAnnotations().isEmpty();
     }
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         TRIGGER_COOLDOWN_TICK.clear();
+        LAST_WALK_BLOCK_POS.clear();
         maybeHasAnnotations = false;
     }
 
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() != null) {
+            LAST_WALK_BLOCK_POS.remove(event.getEntity().getUUID());
+        }
+    }
+
     public static boolean isIndestructible(@Nullable BlockGetter getter, @Nullable BlockPos pos) {
-        if (!maybeHasAnnotations || pos == null || !(getter instanceof Level level) || level.isClientSide || level.getServer() == null) {
+        if (pos == null || !(getter instanceof Level level)) {
+            return false;
+        }
+        if (level.isClientSide) {
+            var pred = clientIndestructibleCheck;
+            return pred != null && pred.test(pos);
+        }
+        if (!maybeHasAnnotations || level.getServer() == null) {
             return false;
         }
         BlockAnnotation ann = AuthorManuscriptWorldData.get(level.getServer())
@@ -101,6 +127,20 @@ public final class AuthorBlockAnnotationManager {
                         entry.putInt("Slot", i);
                         st.save(entry);
                         template.add(entry);
+                    }
+                }
+            } else if (be != null) {
+                IItemHandler handler = be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+                if (handler != null) {
+                    template = new ListTag();
+                    for (int i = 0; i < handler.getSlots(); i++) {
+                        ItemStack st = handler.getStackInSlot(i);
+                        if (!st.isEmpty()) {
+                            CompoundTag entry = new CompoundTag();
+                            entry.putInt("Slot", i);
+                            st.save(entry);
+                            template.add(entry);
+                        }
                     }
                 }
             }
@@ -179,14 +219,14 @@ public final class AuthorBlockAnnotationManager {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
         Player p = event.getEntity();
-        if (p.level().isClientSide || !(p.level() instanceof ServerLevel sl)) {
+        if (p == null || p.level() == null) {
             return;
         }
         if (p.getMainHandItem().getItem() instanceof AuthorBrushItem) {
             return;
         }
         BlockPos pos = event.getPosition().orElse(null);
-        if (pos != null && isIndestructible(sl, pos)) {
+        if (pos != null && isIndestructible(p.level(), pos)) {
             event.setNewSpeed(0.0f);
             event.setCanceled(true);
         }
@@ -240,7 +280,14 @@ public final class AuthorBlockAnnotationManager {
     @SubscribeEvent
     public static void onPlayerTickWalkTrigger(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.player.level().isClientSide
-                || !(event.player instanceof ServerPlayer sp) || (sp.tickCount % 4 != 0)) {
+                || !(event.player instanceof ServerPlayer sp)) {
+            return;
+        }
+        BlockPos feet = sp.blockPosition();
+        long packedFeet = feet.asLong();
+        Long prev = LAST_WALK_BLOCK_POS.put(sp.getUUID(), packedFeet);
+        boolean posChanged = prev == null || prev != packedFeet;
+        if (!posChanged && (sp.tickCount % 4 != 0)) {
             return;
         }
         AuthorManuscriptWorldData data = AuthorManuscriptWorldData.get(sp.server);
@@ -248,7 +295,6 @@ public final class AuthorBlockAnnotationManager {
             return;
         }
         String dim = sp.serverLevel().dimension().location().toString();
-        BlockPos feet = sp.blockPosition();
         BlockPos below = feet.below();
         BlockAnnotation ann = data.getBlockAnnotation(dim, feet);
         BlockPos hitPos = feet;
@@ -257,7 +303,7 @@ public final class AuthorBlockAnnotationManager {
             hitPos = below;
         }
         if (ann != null && MODE_SCRIPT_TRIGGER.equals(ann.mode())) {
-            triggerBlockScript(sp.serverLevel(), hitPos, ann, sp);
+            handleWalkOnBlock(sp.serverLevel(), hitPos, sp);
         }
     }
 
@@ -296,6 +342,33 @@ public final class AuthorBlockAnnotationManager {
                 }
                 if (changed) {
                     cont.setChanged();
+                }
+            } else if (be != null) {
+                IItemHandler handler = be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
+                if (handler != null) {
+                    ListTag tpl = ann.containerTemplate();
+                    boolean changed = false;
+                    for (int i = 0; i < tpl.size(); i++) {
+                        CompoundTag entry = tpl.getCompound(i);
+                        int slot = entry.getInt("Slot");
+                        if (slot >= 0 && slot < handler.getSlots() && handler.getStackInSlot(slot).isEmpty()) {
+                            ItemStack restored = ItemStack.of(entry);
+                            if (!restored.isEmpty()) {
+                                if (handler instanceof IItemHandlerModifiable modHandler) {
+                                    modHandler.setStackInSlot(slot, restored);
+                                    changed = true;
+                                } else {
+                                    ItemStack rem = handler.insertItem(slot, restored, false);
+                                    if (rem.getCount() < restored.getCount()) {
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (changed) {
+                        be.setChanged();
+                    }
                 }
             }
         }

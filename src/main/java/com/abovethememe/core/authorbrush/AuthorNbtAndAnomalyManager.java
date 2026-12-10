@@ -1,6 +1,7 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.world.AuthorManuscriptWorldData;
 import com.abovethememe.world.AuthorManuscriptWorldData.CustomAnomalyArchiveRecord;
@@ -12,6 +13,7 @@ import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.LongTag;
+import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.ShortTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
@@ -39,9 +41,9 @@ public final class AuthorNbtAndAnomalyManager {
 
     public record NbtFieldView(String path, String typeTag, String value) {
         public void write(FriendlyByteBuf buf) {
-            buf.writeUtf(path, 96);
-            buf.writeUtf(typeTag, 16);
-            buf.writeUtf(value, 160);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(path, 96), 96);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(typeTag, 16), 16);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(value, 160), 160);
         }
 
         public static NbtFieldView read(FriendlyByteBuf buf) {
@@ -106,11 +108,17 @@ public final class AuthorNbtAndAnomalyManager {
 
     public static boolean editEntityNbtField(ServerLevel level, LivingEntity entity, String path,
                                              String newValue, @Nullable ServerPlayer actor) {
-        if (entity == null || entity instanceof net.minecraft.world.entity.player.Player
-                || path == null || path.isBlank()) {
+        if (entity == null || path == null || path.isBlank() || newValue == null) {
             return false;
         }
-        if (RealityLogRewriter.isLockedAnomalyTarget(entity)) {
+        if (entity instanceof ServerPlayer targetPlayer) {
+            return editPlayerSafeField(level, targetPlayer, path, newValue, actor);
+        }
+        if (entity instanceof net.minecraft.world.entity.player.Player) {
+            return false;
+        }
+        if (RealityLogRewriter.isLockedAnomalyTarget(entity)
+                && !com.abovethememe.config.ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.get()) {
             return false;
         }
         if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) {
@@ -118,6 +126,7 @@ public final class AuthorNbtAndAnomalyManager {
         }
         CompoundTag full = new CompoundTag();
         entity.saveWithoutId(full);
+        CompoundTag backup = full.copy();
 
         CompoundTag container = full;
         String key = path.trim();
@@ -134,11 +143,34 @@ public final class AuthorNbtAndAnomalyManager {
         if (parsed == null) {
             return false;
         }
+        if ("AbsorptionAmount".equalsIgnoreCase(key) && parsed instanceof NumericTag nt) {
+            float abs = nt.getAsFloat();
+            if (!Float.isFinite(abs)) {
+                return false;
+            }
+            parsed = FloatTag.valueOf(Math.max(0.0f, Math.min(1000.0f, abs)));
+        } else if ("Health".equalsIgnoreCase(key) && parsed instanceof NumericTag nt) {
+            if (!Float.isFinite(nt.getAsFloat())) {
+                return false;
+            }
+        }
         container.put(key, parsed);
-        entity.load(full);
-        entity.refreshDimensions();
-        if ("Health".equals(key) && parsed instanceof net.minecraft.nbt.NumericTag nt) {
-            entity.setHealth(nt.getAsFloat());
+        try {
+            entity.load(full);
+            entity.refreshDimensions();
+        } catch (Throwable t) {
+            try {
+                entity.load(backup);
+                entity.refreshDimensions();
+            } catch (Throwable ignored) {
+            }
+            return false;
+        }
+        if ("Health".equals(key) && parsed instanceof NumericTag nt) {
+            float hp = nt.getAsFloat();
+            if (Float.isFinite(hp)) {
+                entity.setHealth(Math.max(0.0f, hp));
+            }
         }
         level.sendParticles(ParticleTypes.SQUID_INK, entity.getX(), entity.getY() + entity.getBbHeight() * 0.5, entity.getZ(),
                 14, 0.35, 0.45, 0.35, 0.04);
@@ -146,6 +178,113 @@ public final class AuthorNbtAndAnomalyManager {
                 "宇宙后台改写 " + entity.getName().getString() + " " + path + "=" + newValue,
                 false, level.dimension().location().toString(), entity.blockPosition(),
                 java.util.List.of(entity.getUUID()), new CompoundTag());
+        return true;
+    }
+
+    private static boolean editPlayerSafeField(ServerLevel level, ServerPlayer target, String path,
+                                               String newValue, @Nullable ServerPlayer actor) {
+        if (RealityLogRewriter.isLockedAnomalyTarget(target)
+                && !com.abovethememe.config.ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.get()) {
+            return false;
+        }
+        String key = path.trim();
+        String trimmedVal = newValue.trim();
+        boolean updated = false;
+        if (key.startsWith("ForgeData.")) {
+            String fdKey = key.substring("ForgeData.".length());
+            if (fdKey.isEmpty() || fdKey.startsWith("abovethememe:")) {
+                return false;
+            }
+            CompoundTag fd = target.getPersistentData();
+            Tag parsed = parseTagMatchingType(fd.get(fdKey), trimmedVal);
+            if (parsed == null) {
+                return false;
+            }
+            if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) {
+                return false;
+            }
+            fd.put(fdKey, parsed);
+            updated = true;
+        } else {
+            String lower = key.toLowerCase(Locale.ROOT);
+            try {
+                if ("health".equals(lower)) {
+                    float hp = Float.parseFloat(trimmedVal);
+                    if (!Float.isFinite(hp)) return false;
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    float clampedHp = Math.max(0.0f, Math.min(target.getMaxHealth(), hp));
+                    if (clampedHp <= 0.0f) {
+                        ModMechanicSeverHandler.forceConceptKill(target, level.damageSources().genericKill());
+                    } else {
+                        ModMechanicSeverHandler.runWithArcaneBypass(target, () -> {
+                            target.setHealth(clampedHp);
+                            if (ModMechanicSeverHandler.isArcaneProtectedPlayer(target)) {
+                                ModMechanicSeverHandler.suppressArcaneProtection(target, 100L, clampedHp, false);
+                            }
+                        });
+                    }
+                    updated = true;
+                } else if ("fire".equals(lower)) {
+                    int fireTicks = Integer.parseInt(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setRemainingFireTicks(Math.max(0, fireTicks));
+                    updated = true;
+                } else if ("air".equals(lower)) {
+                    int air = Integer.parseInt(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setAirSupply(Math.max(0, Math.min(target.getMaxAirSupply(), air)));
+                    updated = true;
+                } else if ("foodlevel".equals(lower)) {
+                    int food = Integer.parseInt(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.getFoodData().setFoodLevel(Math.max(0, Math.min(20, food)));
+                    updated = true;
+                } else if ("absorptionamount".equals(lower)) {
+                    float abs = Float.parseFloat(trimmedVal);
+                    if (!Float.isFinite(abs)) return false;
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setAbsorptionAmount(Math.max(0.0f, Math.min(100.0f, abs)));
+                    updated = true;
+                } else if ("nogravity".equals(lower)) {
+                    boolean ng = Boolean.parseBoolean(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setNoGravity(ng);
+                    updated = true;
+                } else if ("invulnerable".equals(lower)) {
+                    boolean inv = Boolean.parseBoolean(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setInvulnerable(inv);
+                    updated = true;
+                } else if ("glowing".equals(lower)) {
+                    boolean glow = Boolean.parseBoolean(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setGlowingTag(glow);
+                    updated = true;
+                } else if ("silent".equals(lower)) {
+                    boolean silent = Boolean.parseBoolean(trimmedVal);
+                    if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    target.setSilent(silent);
+                    updated = true;
+                }
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+        }
+        if (!updated) {
+            if (actor != null) {
+                actor.displayClientMessage(Component.literal(
+                        "✦ 在线玩家仅支持安全字段改写 (Health/Fire/Air/FoodLevel/AbsorptionAmount/NoGravity/Invulnerable/Glowing/Silent/ForgeData.*)")
+                        .withStyle(ChatFormatting.YELLOW), true);
+            }
+            return false;
+        }
+        target.refreshDimensions();
+        level.sendParticles(ParticleTypes.SQUID_INK, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
+                14, 0.35, 0.45, 0.35, 0.04);
+        RealityLogLedger.appendEntry(RealityLogEntry.Category.STORY,
+                "宇宙后台改写玩家 " + target.getName().getString() + " " + path + "=" + newValue,
+                false, level.dimension().location().toString(), target.blockPosition(),
+                java.util.List.of(target.getUUID()), new CompoundTag());
         return true;
     }
 
@@ -232,6 +371,9 @@ public final class AuthorNbtAndAnomalyManager {
 
     @Nullable
     private static Tag parseTagMatchingType(@Nullable Tag existing, String raw) {
+        if (existing != null && !(existing instanceof NumericTag) && !(existing instanceof StringTag)) {
+            return null;
+        }
         try {
             if (existing instanceof ByteTag) {
                 if ("true".equalsIgnoreCase(raw)) return ByteTag.valueOf((byte) 1);
@@ -241,8 +383,14 @@ public final class AuthorNbtAndAnomalyManager {
             if (existing instanceof ShortTag) return ShortTag.valueOf(Short.parseShort(raw));
             if (existing instanceof IntTag) return IntTag.valueOf(Integer.parseInt(raw));
             if (existing instanceof LongTag) return LongTag.valueOf(Long.parseLong(raw));
-            if (existing instanceof FloatTag) return FloatTag.valueOf(Float.parseFloat(raw));
-            if (existing instanceof DoubleTag) return DoubleTag.valueOf(Double.parseDouble(raw));
+            if (existing instanceof FloatTag) {
+                float f = Float.parseFloat(raw);
+                return Float.isFinite(f) ? FloatTag.valueOf(f) : null;
+            }
+            if (existing instanceof DoubleTag) {
+                double d = Double.parseDouble(raw);
+                return Double.isFinite(d) ? DoubleTag.valueOf(d) : null;
+            }
             if (existing instanceof StringTag) return StringTag.valueOf(raw);
             // Infer for new ForgeData / custom keys
             if ("true".equalsIgnoreCase(raw) || "false".equalsIgnoreCase(raw)) {
@@ -252,7 +400,8 @@ public final class AuthorNbtAndAnomalyManager {
                 return IntTag.valueOf(Integer.parseInt(raw));
             }
             if (raw.matches("-?\\d+\\.\\d+")) {
-                return DoubleTag.valueOf(Double.parseDouble(raw));
+                double d = Double.parseDouble(raw);
+                return Double.isFinite(d) ? DoubleTag.valueOf(d) : null;
             }
             return StringTag.valueOf(raw);
         } catch (NumberFormatException ignored) {

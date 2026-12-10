@@ -119,7 +119,7 @@ public final class RealityZoneManager {
             return;
         }
         Entity atk = event.getSource().getEntity();
-        if (atk instanceof Mob && findZoneAt(sl, victim.getX(), victim.getY(), victim.getZ(), "PEACEFUL") != null) {
+        if (atk instanceof LivingEntity && findZoneAt(sl, victim.getX(), victim.getY(), victim.getZ(), "PEACEFUL") != null) {
             event.setCanceled(true);
         }
     }
@@ -187,7 +187,7 @@ public final class RealityZoneManager {
                     for (int dz = -6; dz <= 6; dz += 2) {
                         for (int dy = -2; dy <= 3; dy++) {
                             BlockPos p = center.offset(dx, dy, dz);
-                            if (sl.getBlockState(p).getBlock() instanceof BaseFireBlock) {
+                            if (sl.isLoaded(p) && sl.getBlockState(p).getBlock() instanceof BaseFireBlock) {
                                 sl.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
                             }
                         }

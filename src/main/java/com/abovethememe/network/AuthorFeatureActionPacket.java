@@ -11,6 +11,7 @@ import com.abovethememe.core.authorbrush.AuthorFourthWallManager;
 import com.abovethememe.core.authorbrush.AuthorNbtAndAnomalyManager;
 import com.abovethememe.core.authorbrush.AuthorRollbackManager;
 import com.abovethememe.core.authorbrush.RealityLogRewriter;
+import com.abovethememe.core.authorbrush.WorldCodexEngine;
 import com.abovethememe.core.authorbrush.WorldCodexFileSync;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.util.EntityUtils;
@@ -81,15 +82,11 @@ public record AuthorFeatureActionPacket(
     public static void encode(AuthorFeatureActionPacket msg, FriendlyByteBuf buf) {
         buf.writeEnum(msg.action);
         buf.writeInt(msg.intParam);
-        buf.writeUtf(safe(msg.strA), 1024);
-        buf.writeUtf(safe(msg.strB), 1024);
-        buf.writeUtf(safe(msg.strC), 1024);
-        buf.writeUtf(safe(msg.strD), 1024);
-        buf.writeUtf(safe(msg.strE), 1024);
-    }
-
-    private static String safe(String s) {
-        return s == null ? "" : s;
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strA, 1024), 1024);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strB, 1024), 1024);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strC, 1024), 1024);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strD, 1024), 1024);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strE, 1024), 1024);
     }
 
     public static AuthorFeatureActionPacket decode(FriendlyByteBuf buf) {
@@ -197,13 +194,23 @@ public record AuthorFeatureActionPacket(
                 }
                 case ADD_CUSTOM_RECIPE -> {
                     ItemStack result = AuthorEconomyManager.resolveStackFromText(msg.strC);
-                    if (!result.isEmpty() && RealityLogRewriter.consumeTension(sp, 14)) {
-                        boolean shapeless = !"SHAPED".equalsIgnoreCase(msg.strD);
-                        List<String> ings = new ArrayList<>();
-                        for (String tok : msg.strB.split("[,，;；]+")) {
-                            ings.add(tok.trim());
+                    boolean shapeless = !"SHAPED".equalsIgnoreCase(msg.strD);
+                    List<String> ings = new ArrayList<>();
+                    boolean hasRealIngredient = false;
+                    for (String tok : msg.strB.split("[,，;；]+")) {
+                        String t = tok.trim();
+                        if (WorldCodexEngine.isBlankRecipeSlotToken(t)) {
+                            if (!shapeless) {
+                                ings.add("");
+                            }
+                        } else {
+                            ings.add(t);
+                            hasRealIngredient = true;
                         }
+                    }
+                    if (!result.isEmpty() && hasRealIngredient && RealityLogRewriter.consumeTension(sp, 14)) {
                         var rec = AuthorEconomyManager.addCustomRecipe(server, msg.strA.isBlank() ? result.getHoverName().getString() : msg.strA, shapeless, ings, result);
+                        WorldCodexFileSync.markDirty();
                         AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
                         sp.displayClientMessage(Component.literal("✦ [配方改写] 已注册全服合成配方：「" + rec.name() + "」")
                                 .withStyle(ChatFormatting.GOLD), true);
@@ -229,6 +236,7 @@ public record AuthorFeatureActionPacket(
                         }
                         boolean replace = Boolean.parseBoolean(msg.strE);
                         AuthorEconomyManager.addDropOverride(server, msg.strA, msg.strB, drop, chance, replace);
+                        WorldCodexFileSync.markDirty();
                         sp.displayClientMessage(Component.literal("✦ [掉落改写] 已写入掉落律：" + msg.strB + " -> " + drop.getHoverName().getString())
                                 .withStyle(ChatFormatting.GOLD), true);
                     }
@@ -314,12 +322,14 @@ public record AuthorFeatureActionPacket(
         if (entityId > 0) {
             Entity byId = sl.getEntity(entityId);
             LivingEntity u = EntityUtils.unwrapLiving(byId);
-            if (u != null && u != sp && !(u instanceof net.minecraft.world.entity.player.Player) && u.distanceToSqr(sp) <= 32.0 * 32.0) {
+            if (u != null && u != sp && u.isAlive()
+                    && !(u instanceof net.minecraft.world.entity.player.Player tp && tp.isSpectator())
+                    && u.distanceToSqr(sp) <= 32.0 * 32.0) {
                 return u;
             }
         }
         LivingEntity aimed = AuthorBrushItem.findAimedLiving(sl, sp, 24.0);
-        return (aimed instanceof net.minecraft.world.entity.player.Player) ? null : aimed;
+        return (aimed instanceof net.minecraft.world.entity.player.Player tp && tp.isSpectator()) ? null : aimed;
     }
 
     @javax.annotation.Nullable

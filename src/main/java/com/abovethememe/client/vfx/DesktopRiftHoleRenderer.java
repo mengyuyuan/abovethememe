@@ -85,17 +85,18 @@ public class DesktopRiftHoleRenderer {
 
         PoseStack mv = RenderSystem.getModelViewStack();
         mv.pushPose();
-        mv.setIdentity();
-        mv.mulPoseMatrix(LAST_CAMERA_VIEW);
-        RenderSystem.applyModelViewMatrix();
-
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthFunc(GL11.GL_LEQUAL);
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-
-        ShaderInstance holeShader = ModShaders.worldRiftHole;
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         try {
+            mv.setIdentity();
+            mv.mulPoseMatrix(LAST_CAMERA_VIEW);
+            RenderSystem.applyModelViewMatrix();
+
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+
+            ShaderInstance holeShader = ModShaders.worldRiftHole;
             PoseStack localPose = new PoseStack();
             if (holeShader != null) {
                 RenderSystem.disableBlend();
@@ -113,22 +114,26 @@ public class DesktopRiftHoleRenderer {
                     double rz = Mth.lerp(pt, rift.zo, rift.getZ()) - cam.z;
 
                     localPose.pushPose();
-                    localPose.translate(rx, ry, rz);
-                    localPose.mulPose(Axis.YP.rotationDegrees(-rift.getRiftYaw()));
-                    Matrix4f mat = localPose.last().pose();
+                    try {
+                        localPose.translate(rx, ry, rz);
+                        localPose.mulPose(Axis.YP.rotationDegrees(-rift.getRiftYaw()));
+                        Matrix4f mat = localPose.last().pose();
 
-                    holeShader.safeGetUniform("RiftTime").set(time * 0.08f);
-                    holeShader.safeGetUniform("OpenProgress").set(scale);
+                        holeShader.safeGetUniform("RiftTime").set(time * 0.08f);
+                        holeShader.safeGetUniform("OpenProgress").set(scale);
 
-                    BufferBuilder bb = Tesselator.getInstance().getBuilder();
-                    bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                    bb.vertex(mat, -quadHalfW, yMin, 0.0f).uv(0.0f, 1.0f).endVertex();
-                    bb.vertex(mat, quadHalfW, yMin, 0.0f).uv(1.0f, 1.0f).endVertex();
-                    bb.vertex(mat, quadHalfW, yMax, 0.0f).uv(1.0f, 0.0f).endVertex();
-                    bb.vertex(mat, -quadHalfW, yMax, 0.0f).uv(0.0f, 0.0f).endVertex();
-                    BufferUploader.drawWithShader(bb.end());
-
-                    localPose.popPose();
+                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                        bb.vertex(mat, -quadHalfW, yMin, 0.0f).uv(0.0f, 1.0f).endVertex();
+                        bb.vertex(mat, quadHalfW, yMin, 0.0f).uv(1.0f, 1.0f).endVertex();
+                        bb.vertex(mat, quadHalfW, yMax, 0.0f).uv(1.0f, 0.0f).endVertex();
+                        bb.vertex(mat, -quadHalfW, yMax, 0.0f).uv(0.0f, 0.0f).endVertex();
+                        BufferUploader.drawWithShader(bb.end());
+                    } finally {
+                        if (bb.building()) {
+                            bb.discard();
+                        }
+                        localPose.popPose();
+                    }
                 }
             } else {
                 // Keep alpha=255 in shader so position_color.fsh does NOT discard, and zero out RGBA via blend equation!
@@ -140,7 +145,6 @@ public class DesktopRiftHoleRenderer {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
                 RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
 
-                BufferBuilder bb = Tesselator.getInstance().getBuilder();
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
                 for (SpatialRiftEntity rift : portals) {
@@ -153,29 +157,35 @@ public class DesktopRiftHoleRenderer {
                     double rz = Mth.lerp(pt, rift.zo, rift.getZ()) - cam.z;
 
                     localPose.pushPose();
-                    localPose.translate(rx, ry, rz);
-                    localPose.mulPose(Axis.YP.rotationDegrees(-rift.getRiftYaw()));
-                    Matrix4f mat = localPose.last().pose();
+                    try {
+                        localPose.translate(rx, ry, rz);
+                        localPose.mulPose(Axis.YP.rotationDegrees(-rift.getRiftYaw()));
+                        Matrix4f mat = localPose.last().pose();
 
-                    for (int i = 0; i < SpatialRiftRenderer.SLICES; i++) {
-                        float y0 = (i / (float) SpatialRiftRenderer.SLICES) * height;
-                        float y1 = ((i + 1) / (float) SpatialRiftRenderer.SLICES) * height;
-                        float cx0 = SpatialRiftRenderer.shiftXAt(i, time);
-                        float cx1 = SpatialRiftRenderer.shiftXAt(i + 1, time);
-                        float w0 = SpatialRiftRenderer.halfWidthAt(i, holeHalfW, time);
-                        float w1 = SpatialRiftRenderer.halfWidthAt(i + 1, holeHalfW, time);
+                        for (int i = 0; i < SpatialRiftRenderer.SLICES; i++) {
+                            float y0 = (i / (float) SpatialRiftRenderer.SLICES) * height;
+                            float y1 = ((i + 1) / (float) SpatialRiftRenderer.SLICES) * height;
+                            float cx0 = SpatialRiftRenderer.shiftXAt(i, time);
+                            float cx1 = SpatialRiftRenderer.shiftXAt(i + 1, time);
+                            float w0 = SpatialRiftRenderer.halfWidthAt(i, holeHalfW, time);
+                            float w1 = SpatialRiftRenderer.halfWidthAt(i + 1, holeHalfW, time);
 
-                        bb.vertex(mat, cx0 - w0, y0, 0.0f).color(0, 0, 0, 255).endVertex();
-                        bb.vertex(mat, cx0 + w0, y0, 0.0f).color(0, 0, 0, 255).endVertex();
-                        bb.vertex(mat, cx1 + w1, y1, 0.0f).color(0, 0, 0, 255).endVertex();
-                        bb.vertex(mat, cx1 - w1, y1, 0.0f).color(0, 0, 0, 255).endVertex();
+                            bb.vertex(mat, cx0 - w0, y0, 0.0f).color(0, 0, 0, 255).endVertex();
+                            bb.vertex(mat, cx0 + w0, y0, 0.0f).color(0, 0, 0, 255).endVertex();
+                            bb.vertex(mat, cx1 + w1, y1, 0.0f).color(0, 0, 0, 255).endVertex();
+                            bb.vertex(mat, cx1 - w1, y1, 0.0f).color(0, 0, 0, 255).endVertex();
+                        }
+                    } finally {
+                        localPose.popPose();
                     }
-                    localPose.popPose();
                 }
 
                 BufferUploader.drawWithShader(bb.end());
             }
         } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
             mv.popPose();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.restoreProjectionMatrix();

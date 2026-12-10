@@ -39,11 +39,15 @@ public final class WorldCodexNetworkHelper {
         if (server == null) {
             return;
         }
-        WorldCodexFileSync.writeSnapshot(server);
+        if (com.abovethememe.config.ServerConfig.AUTHOR_BRUSH_ENABLE_EXTERNAL_LOG_SYNC.get()
+                && (!server.isDedicatedServer() || com.abovethememe.config.ServerConfig.AUTHOR_BRUSH_ALLOW_DEDICATED_FILE_WATCH.get())) {
+            WorldCodexFileSync.markDirty();
+        }
 
         AuthorRealityWorldData real = AuthorRealityWorldData.get(server);
         AuthorRealityWorldData.PlayerNarrativeState st = real.getOrCreatePlayerState(player.getUUID());
-        long now = server.overworld().getGameTime();
+        net.minecraft.server.level.ServerLevel ow = server.overworld();
+        long now = ow != null ? ow.getGameTime() : player.serverLevel().getGameTime();
         int cdSec = now < st.getExhaustionEndTick()
                 ? (int) Math.max(1L, (st.getExhaustionEndTick() - now + 19L) / 20L) : 0;
 
@@ -56,7 +60,7 @@ public final class WorldCodexNetworkHelper {
                     bm.id(), bm.name(), bm.centerX(), bm.centerY(), bm.centerZ(), bm.radius(), bm.blocks().size()));
         }
 
-        boolean canOpen = !server.isDedicatedServer();
+        boolean canOpen = !server.isDedicatedServer() && server.isSingleplayerOwner(player.getGameProfile());
         Path desktopPath = WorldCodexFileSync.resolveDesktopCodexPath(server);
         Path targetPath = desktopPath != null ? desktopPath : WorldCodexFileSync.resolveGameCodexPath(server);
         String codexPath = canOpen && targetPath != null ? targetPath.toAbsolutePath().toString() : "";
@@ -70,7 +74,7 @@ public final class WorldCodexNetworkHelper {
 
         ModNetwork.sendToPlayer(player, new WorldCodexSyncPacket(
                 Arrays.asList(chArr),
-                Math.max(0, Math.min(WorldCodexEngine.CHAPTER_COUNT - 1, focusChapter)),
+                focusChapter < 0 ? -1 : Math.min(WorldCodexEngine.CHAPTER_COUNT - 1, focusChapter),
                 entId,
                 entName,
                 blkSummary,

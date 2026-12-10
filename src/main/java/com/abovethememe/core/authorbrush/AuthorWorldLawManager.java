@@ -69,8 +69,8 @@ public final class AuthorWorldLawManager {
 
     public record GameRuleEntry(String name, String value, boolean isBoolean) {
         public void write(FriendlyByteBuf buf) {
-            buf.writeUtf(name, 128);
-            buf.writeUtf(value, 64);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(name, 128), 128);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(value, 64), 64);
             buf.writeBoolean(isBoolean);
         }
 
@@ -118,7 +118,7 @@ public final class AuthorWorldLawManager {
 
     public static boolean isModInfectionSpreadBlocked() {
         MinecraftServer srv = ServerLifecycleHooks.getCurrentServer();
-        if (srv == null) {
+        if (srv == null || srv.overworld() == null) {
             return false;
         }
         return AuthorRealityWorldData.get(srv).isModInfectionSpreadDisabled();
@@ -126,7 +126,7 @@ public final class AuthorWorldLawManager {
 
     public static double getInfectionSpreadRate() {
         MinecraftServer srv = ServerLifecycleHooks.getCurrentServer();
-        if (srv == null) {
+        if (srv == null || srv.overworld() == null) {
             return 1.0;
         }
         return AuthorRealityWorldData.get(srv).getInfectionSpreadRate();
@@ -180,6 +180,11 @@ public final class AuthorWorldLawManager {
                 if (key.getId().equalsIgnoreCase(target)) {
                     try {
                         int n = Integer.parseInt(val);
+                        if ("randomTickSpeed".equalsIgnoreCase(key.getId())) {
+                            n = net.minecraft.util.Mth.clamp(n, 0, 4096);
+                        } else if ("spawnRadius".equalsIgnoreCase(key.getId())) {
+                            n = net.minecraft.util.Mth.clamp(n, 0, 1024);
+                        }
                         rules.getRule(key).set(n, server);
                         updated.set(true);
                     } catch (NumberFormatException ignored) {
@@ -203,60 +208,59 @@ public final class AuthorWorldLawManager {
         if (event.phase != TickEvent.Phase.END || event.level.isClientSide || !(event.level instanceof ServerLevel sl)) {
             return;
         }
-        if (sl.dimension() != net.minecraft.world.level.Level.OVERWORLD) {
-            return;
-        }
         MinecraftServer server = sl.getServer();
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
 
-        // 1. Time Lock
-        AuthorRealityWorldData.TimeLock timeLock = data.getLockTime();
-        if (timeLock != AuthorRealityWorldData.TimeLock.NONE) {
-            long targetDay = timeLock == AuthorRealityWorldData.TimeLock.DAY ? 6000L : 18000L;
-            long curMod = sl.getDayTime() % 24000L;
-            if (Math.abs(curMod - targetDay) > 40L && Math.abs(curMod - targetDay) < 23960L) {
-                if (lastObservedDayTime != Long.MIN_VALUE && Math.abs(curMod - lastObservedDayTime) > 40L) {
-                    RealityLogLedger.recordLawOverride(sl, "lock_time=" + timeLock.name(), "world/mod", "attempt to alter time");
+        if (sl.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+            // 1. Time Lock
+            AuthorRealityWorldData.TimeLock timeLock = data.getLockTime();
+            if (timeLock != AuthorRealityWorldData.TimeLock.NONE) {
+                long targetDay = timeLock == AuthorRealityWorldData.TimeLock.DAY ? 6000L : 18000L;
+                long curMod = sl.getDayTime() % 24000L;
+                if (Math.abs(curMod - targetDay) > 40L && Math.abs(curMod - targetDay) < 23960L) {
+                    if (lastObservedDayTime != Long.MIN_VALUE && Math.abs(curMod - lastObservedDayTime) > 40L) {
+                        RealityLogLedger.recordLawOverride(sl, "lock_time=" + timeLock.name(), "world/mod", "attempt to alter time");
+                    }
+                    long baseDay = (sl.getDayTime() / 24000L) * 24000L;
+                    sl.setDayTime(baseDay + targetDay);
                 }
-                long baseDay = (sl.getDayTime() / 24000L) * 24000L;
-                sl.setDayTime(baseDay + targetDay);
+                lastObservedDayTime = sl.getDayTime() % 24000L;
+            } else {
+                lastObservedDayTime = Long.MIN_VALUE;
             }
-            lastObservedDayTime = sl.getDayTime() % 24000L;
-        } else {
-            lastObservedDayTime = Long.MIN_VALUE;
+
+            // 2. Weather Lock
+            AuthorRealityWorldData.WeatherLock weatherLock = data.getLockWeather();
+            if (weatherLock != AuthorRealityWorldData.WeatherLock.NONE) {
+                boolean wantRain = weatherLock == AuthorRealityWorldData.WeatherLock.RAIN || weatherLock == AuthorRealityWorldData.WeatherLock.THUNDER;
+                boolean wantThunder = weatherLock == AuthorRealityWorldData.WeatherLock.THUNDER;
+                if (sl.isRaining() != wantRain || sl.isThundering() != wantThunder) {
+                    if (lastObservedRain != null && (sl.isRaining() != lastObservedRain || sl.isThundering() != Boolean.TRUE.equals(lastObservedThunder))) {
+                        RealityLogLedger.recordLawOverride(sl, "lock_weather=" + weatherLock.name(), "world/mod", "attempt to alter weather");
+                    }
+                    if (weatherLock == AuthorRealityWorldData.WeatherLock.CLEAR) {
+                        sl.setWeatherParameters(6000, 0, false, false);
+                        sl.setRainLevel(0.0f);
+                        sl.setThunderLevel(0.0f);
+                    } else if (weatherLock == AuthorRealityWorldData.WeatherLock.RAIN) {
+                        sl.setWeatherParameters(0, 6000, true, false);
+                        sl.setRainLevel(1.0f);
+                        sl.setThunderLevel(0.0f);
+                    } else {
+                        sl.setWeatherParameters(0, 6000, true, true);
+                        sl.setRainLevel(1.0f);
+                        sl.setThunderLevel(1.0f);
+                    }
+                }
+                lastObservedRain = wantRain;
+                lastObservedThunder = wantThunder;
+            } else {
+                lastObservedRain = null;
+                lastObservedThunder = null;
+            }
         }
 
-        // 2. Weather Lock
-        AuthorRealityWorldData.WeatherLock weatherLock = data.getLockWeather();
-        if (weatherLock != AuthorRealityWorldData.WeatherLock.NONE) {
-            boolean wantRain = weatherLock == AuthorRealityWorldData.WeatherLock.RAIN || weatherLock == AuthorRealityWorldData.WeatherLock.THUNDER;
-            boolean wantThunder = weatherLock == AuthorRealityWorldData.WeatherLock.THUNDER;
-            if (sl.isRaining() != wantRain || sl.isThundering() != wantThunder) {
-                if (lastObservedRain != null && (sl.isRaining() != lastObservedRain || sl.isThundering() != Boolean.TRUE.equals(lastObservedThunder))) {
-                    RealityLogLedger.recordLawOverride(sl, "lock_weather=" + weatherLock.name(), "world/mod", "attempt to alter weather");
-                }
-                if (weatherLock == AuthorRealityWorldData.WeatherLock.CLEAR) {
-                    sl.setWeatherParameters(6000, 0, false, false);
-                    sl.setRainLevel(0.0f);
-                    sl.setThunderLevel(0.0f);
-                } else if (weatherLock == AuthorRealityWorldData.WeatherLock.RAIN) {
-                    sl.setWeatherParameters(0, 6000, true, false);
-                    sl.setRainLevel(1.0f);
-                    sl.setThunderLevel(0.0f);
-                } else {
-                    sl.setWeatherParameters(0, 6000, true, true);
-                    sl.setRainLevel(1.0f);
-                    sl.setThunderLevel(1.0f);
-                }
-            }
-            lastObservedRain = wantRain;
-            lastObservedThunder = wantThunder;
-        } else {
-            lastObservedRain = null;
-            lastObservedThunder = null;
-        }
-
-        // 3. Periodic Evolution Lock & CHAOS AI Brawl (every 20/40 ticks)
+        // 3. Periodic Evolution Lock & CHAOS AI Brawl across all loaded dimensions (every 20/40 ticks)
         long gameTime = sl.getGameTime();
         if (data.isModEvolutionLocked() && gameTime % 40L == 0L) {
             enforceModEvolutionLock(sl);
@@ -353,6 +357,10 @@ public final class AuthorWorldLawManager {
         }
     }
 
+    public static boolean isHostileEntity(@Nullable Entity entity) {
+        return entity != null && (entity instanceof Enemy || entity.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMobFinalizeSpawn(MobSpawnEvent.FinalizeSpawn event) {
         if (AUTHOR_SPAWNING.get() || event.getLevel().isClientSide() || !(event.getLevel() instanceof ServerLevel sl)) {
@@ -365,7 +373,7 @@ public final class AuthorWorldLawManager {
             return;
         }
         String ns = id.getNamespace();
-        boolean blockAllHostile = data.getBlockedSpawnNamespaces().contains("all_hostile") && mob instanceof Enemy;
+        boolean blockAllHostile = data.getBlockedSpawnNamespaces().contains("all_hostile") && isHostileEntity(mob);
         if (data.isSpawnNamespaceBlocked(ns) || blockAllHostile) {
             event.setSpawnCancelled(true);
             event.setCanceled(true);
@@ -388,7 +396,7 @@ public final class AuthorWorldLawManager {
         }
         AuthorRealityWorldData data = AuthorRealityWorldData.get(sl.getServer());
         String ns = id.getNamespace();
-        boolean blockAllHostile = data.getBlockedSpawnNamespaces().contains("all_hostile") && ent instanceof Enemy;
+        boolean blockAllHostile = data.getBlockedSpawnNamespaces().contains("all_hostile") && isHostileEntity(ent);
         if ((ent instanceof LivingEntity) && (data.isSpawnNamespaceBlocked(ns) || blockAllHostile)) {
             event.setCanceled(true);
             RealityLogLedger.recordLawOverride(sl, "mod_spawn:" + (blockAllHostile ? "all_hostile" : ns) + "=false", ns, "spawn " + id.getPath());
@@ -420,12 +428,12 @@ public final class AuthorWorldLawManager {
         if (!data.isModTerrainGriefDisabled()) {
             return;
         }
-        Entity src = event.getExplosion().getDirectSourceEntity() != null
-                ? event.getExplosion().getDirectSourceEntity()
-                : event.getExplosion().getIndirectSourceEntity();
-        if (src instanceof Player) {
+        Entity directSrc = event.getExplosion().getDirectSourceEntity();
+        Entity indirectSrc = event.getExplosion().getIndirectSourceEntity();
+        if (directSrc instanceof Player || indirectSrc instanceof Player) {
             return;
         }
+        Entity src = directSrc != null ? directSrc : indirectSrc;
         if (!event.getAffectedBlocks().isEmpty()) {
             event.getAffectedBlocks().clear();
             String ns = src != null && ForgeRegistries.ENTITY_TYPES.getKey(src.getType()) != null
@@ -476,8 +484,37 @@ public final class AuthorWorldLawManager {
         if (!AuthorRealityWorldData.get(sl.getServer()).isModInfectionSpreadDisabled()) {
             return;
         }
-        ResourceLocation outId = ForgeRegistries.ENTITY_TYPES.getKey(event.getOutcome());
+        var outcome = event.getOutcome();
+        ResourceLocation outId = ForgeRegistries.ENTITY_TYPES.getKey(outcome);
         String ns = outId != null ? outId.getNamespace() : "mod";
+        boolean isInfectionOutcome = outcome == net.minecraft.world.entity.EntityType.ZOMBIE_VILLAGER
+                || outcome == net.minecraft.world.entity.EntityType.ZOMBIFIED_PIGLIN
+                || outcome == net.minecraft.world.entity.EntityType.ZOGLIN
+                || outcome == net.minecraft.world.entity.EntityType.DROWNED
+                || outcome == net.minecraft.world.entity.EntityType.HUSK
+                || outcome == net.minecraft.world.entity.EntityType.STRAY
+                || outcome == net.minecraft.world.entity.EntityType.WITHER_SKELETON
+                || outcome == net.minecraft.world.entity.EntityType.WITCH;
+        boolean hasInfectionBuff = false;
+        for (var inst : event.getEntity().getActiveEffects()) {
+            ResourceLocation effId = ForgeRegistries.MOB_EFFECTS.getKey(inst.getEffect());
+            if (effId != null && (WorldContagionRuleHandler.isViralOrInfectionEffect(inst.getEffect(), effId)
+                    || WorldContagionRuleHandler.isParasitismEffect(inst.getEffect(), effId))) {
+                hasInfectionBuff = true;
+                break;
+            }
+        }
+        boolean isModParasiteOrSculk = com.abovethememe.core.conceptknife.ModMechanicInspector.isParasiteOrFungalOrSculk(event.getEntity());
+        if (!isModParasiteOrSculk && outId != null) {
+            String outStr = outId.toString().toLowerCase(Locale.ROOT);
+            isModParasiteOrSculk = outStr.contains("parasit") || outStr.contains("infect")
+                    || outStr.contains("fungal") || outStr.contains("spore")
+                    || outStr.contains("sculk") || outStr.contains("assimilat")
+                    || outStr.contains("plague") || outStr.contains("virus");
+        }
+        if (!isInfectionOutcome && !hasInfectionBuff && !isModParasiteOrSculk) {
+            return;
+        }
         event.setCanceled(true);
         RealityLogLedger.recordLawOverride(sl, "mod_infection_spread=false", ns, "host conversion");
     }
@@ -493,7 +530,10 @@ public final class AuthorWorldLawManager {
                 event.setCanceled(true);
                 RealityLogLedger.recordLawOverride(sl, "global_damage_scale=0.0", "combat", "hurt event");
             } else {
-                event.setAmount((float) (event.getAmount() * scale));
+                double scaled = (double) event.getAmount() * scale;
+                if (Double.isFinite(scaled)) {
+                    event.setAmount((float) Math.min(Float.MAX_VALUE, Math.max(0.0, scaled)));
+                }
             }
         }
     }

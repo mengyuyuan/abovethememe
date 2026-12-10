@@ -222,7 +222,12 @@ public class DesktopWalkController {
             return;
         }
         ClientSharedDesktopState.onEnterDesktopSession(hostUuid, hostName, visitingRemote);
-        WindowTransparencyHelper.enterFullDesktopOverlay();
+        if (!visitingRemote) {
+            DesktopTearPass.captureLocalWalkFallbackIfNeeded();
+        } else {
+            DesktopTearPass.releaseLocalWalkFallbackTexture();
+        }
+        WindowTransparencyHelper.enterFullDesktopOverlay(visitingRemote);
         active = true;
         unlimitedStay = durationTicks <= 0;
         maxTicks = unlimitedStay ? 72000 : Math.max(60, durationTicks);
@@ -250,8 +255,13 @@ public class DesktopWalkController {
     }
 
     public static void exitDesktopWalk(boolean notifyServer) {
-        WindowTransparencyHelper.exitFullDesktopOverlay();
         Minecraft mc = Minecraft.getInstance();
+        long handle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+        if (handle != 0L) {
+            WindowTransparencyHelper.setExcludeFromCapture(handle, false);
+        }
+        WindowTransparencyHelper.exitFullDesktopOverlay();
+        DesktopTearPass.releaseLocalWalkFallbackTexture();
         if (mc.player != null) {
             mc.player.walkAnimation.setSpeed(0.0f);
         }
@@ -284,7 +294,12 @@ public class DesktopWalkController {
         } else {
             remainingTicks = ticks;
             if (isActive) {
-                ClientSharedDesktopState.onEnterDesktopSession(hostUuid, hostName, visitingRemote);
+                boolean sameSession = ClientSharedDesktopState.isVisitingRemote() == visitingRemote
+                        && java.util.Objects.equals(ClientSharedDesktopState.getCurrentHostUuid(), hostUuid);
+                if (!sameSession) {
+                    ClientSharedDesktopState.onEnterDesktopSession(hostUuid, hostName, visitingRemote);
+                    WindowTransparencyHelper.enterFullDesktopOverlay(visitingRemote);
+                }
             }
         }
     }
@@ -292,6 +307,11 @@ public class DesktopWalkController {
     @SubscribeEvent
     public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         exitDesktopWalk(false);
+        Minecraft mc = Minecraft.getInstance();
+        long handle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+        if (handle != 0L) {
+            WindowTransparencyHelper.setExcludeFromCapture(handle, false);
+        }
         DesktopTearPass.clear();
     }
 
@@ -379,6 +399,10 @@ public class DesktopWalkController {
             DesktopSandboxState.removeBlockAt(mouseGuiX, mouseGuiY);
         } else if (key == GLFW.GLFW_KEY_C) {
             DesktopSandboxState.clearBlocks();
+        } else if (key == GLFW.GLFW_KEY_P && !ClientSharedDesktopState.isVisitingRemote()) {
+            com.abovethememe.client.ConceptBladeClientHandler.suppressSocialScreenForDesktopShare();
+            boolean nowOn = ClientSharedDesktopState.toggleEffectiveSharing();
+            playDesktopSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.55f, nowOn ? 1.4f : 0.8f);
         } else if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_R) {
             triggerReturnToGame();
         }
@@ -1080,8 +1104,7 @@ public class DesktopWalkController {
         boolean insidePortal = DesktopSandboxState.isPortalMode()
                 && mouseGuiX >= px0 && mouseGuiX <= px1 && mouseGuiY >= py0 && mouseGuiY <= py1;
 
-        boolean onVoidVortex = !DesktopSandboxState.MOBS.isEmpty()
-                && mouseGuiX >= 10.0f && mouseGuiX <= 62.0f
+        boolean onVoidVortex = mouseGuiX >= 10.0f && mouseGuiX <= 62.0f
                 && mouseGuiY >= floorY - 52.0f && mouseGuiY <= floorY;
 
         if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && event.getAction() == GLFW.GLFW_PRESS) {
@@ -1379,8 +1402,8 @@ public class DesktopWalkController {
             g.renderItem(proj.icon, Math.round(proj.x) - 8, Math.round(proj.y) - 8);
         }
 
-        // 5. Sleek Void Vortex in bottom-left corner (only fades in when yanked mobs exist!)
-        if (!DesktopSandboxState.MOBS.isEmpty()) {
+        // 5. Sleek Void Vortex in bottom-left corner (always visible & clickable)
+        {
             float vx = 36.0f;
             float vy = floorY - 26.0f;
             boolean pulse = now - DesktopSandboxState.binPulseMs < 350L;
@@ -1477,24 +1500,41 @@ public class DesktopWalkController {
 
         // 13. Minimalist Auto-Fading Top Whisper Hint & Room Status Badge
         renderWhisperHint(g, mc, guiW, now);
-        renderSharedRoomBadge(g, mc);
+        renderSharedRoomBadge(g, mc, guiW);
     }
 
-    private static void renderSharedRoomBadge(GuiGraphics g, Minecraft mc) {
+    private static void renderSharedRoomBadge(GuiGraphics g, Minecraft mc, int guiW) {
         if (ClientSharedDesktopState.isVisitingRemote()) {
             String hostName = ClientSharedDesktopState.getCurrentHostName();
             boolean realSnap = ClientSharedDesktopState.isHostSnapshotActive();
-            Component badge = Component.translatable(
-                    "hud." + AboveTheMemeMod.MOD_ID + (realSnap ? ".desktop_room.visiting_live" : ".desktop_room.visiting_layout"),
-                    hostName);
+            boolean hasTex = ClientSharedDesktopState.hasRenderableRemoteSnapshot();
+            String key;
+            if (hasTex) {
+                key = "hud." + AboveTheMemeMod.MOD_ID + ".desktop_room.visiting_live";
+            } else if (realSnap) {
+                key = "hud." + AboveTheMemeMod.MOD_ID + ".desktop_room.visiting_syncing";
+            } else {
+                key = "hud." + AboveTheMemeMod.MOD_ID + ".desktop_room.visiting_layout";
+            }
+            Component badge = Component.translatable(key, hostName);
             int bw = mc.font.width(badge) + 14;
             int by = DesktopSandboxState.isCollapsedMode() ? 28 : 8;
             g.fill(8, by, 8 + bw, by + 14, 0x99081020);
-            g.fill(8, by, 8 + bw, by + 1, realSnap ? 0xDDFFAA44 : 0xDD66EEFF);
-            g.drawString(mc.font, badge, 15, by + 3, realSnap ? 0xFFFFDD88 : 0xFFAAEFFF, false);
+            g.fill(8, by, 8 + bw, by + 1, hasTex ? 0xDDFFAA44 : 0xDD66EEFF);
+            g.drawString(mc.font, badge, 15, by + 3, hasTex ? 0xFFFFDD88 : 0xFFAAEFFF, false);
+
+            if (!realSnap) {
+                Component tip = Component.translatable("hud." + AboveTheMemeMod.MOD_ID + ".desktop_room.visiting_layout_tip", hostName);
+                int tw = mc.font.width(tip) + 16;
+                int tx = (guiW - tw) / 2;
+                int ty = by + 18;
+                g.fill(tx, ty, tx + tw, ty + 14, 0x99081224);
+                g.fill(tx, ty, tx + tw, ty + 1, 0xAA66EEFF);
+                g.drawCenteredString(mc.font, tip, guiW / 2, ty + 3, 0xFFBBEFFF);
+            }
         } else if (ClientSharedDesktopState.getRemoteVisitorCountOnMyDesktop() > 0) {
             int count = ClientSharedDesktopState.getRemoteVisitorCountOnMyDesktop();
-            boolean snapOn = ClientConfig.SPEC.isLoaded() && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
+            boolean snapOn = ClientSharedDesktopState.isRealDesktopSharingActive();
             Component badge = Component.translatable(
                     "hud." + AboveTheMemeMod.MOD_ID + (snapOn ? ".desktop_room.hosting_live" : ".desktop_room.hosting_layout"),
                     count);

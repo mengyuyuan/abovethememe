@@ -1,8 +1,15 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
+import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
+import com.abovethememe.core.conceptknife.WorldConceptHandler;
+import com.abovethememe.core.conceptknife.WorldConceptSavedData;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.player.Player;
@@ -12,12 +19,48 @@ import net.minecraft.world.inventory.MerchantMenu;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerGamePacketListenerImplMixin {
 
     @Shadow
     public ServerPlayer player;
+
+    @Shadow
+    private int aboveGroundTickCount;
+
+    @Shadow
+    private boolean clientIsFloating;
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void abovethememe$resetFloatingTickForModStates(CallbackInfo ci) {
+        if (this.player == null || this.player.isRemoved()) {
+            return;
+        }
+        if (this.aboveGroundTickCount <= 0 && !this.clientIsFloating) {
+            return;
+        }
+        ServerLevel sl = this.player.serverLevel();
+        boolean lowGrav = WorldConceptSavedData.hasAnyLowGravityDim()
+                && WorldConceptSavedData.get(sl.getServer()).isLowGravityDim(sl.dimension().location().toString());
+        boolean exempt = this.player.isNoGravity()
+                || PlayerBlockCaptivityManager.isPlayerCaptive(this.player)
+                || VoidPrisonManager.isImprisoned(this.player.getUUID())
+                || WorldConceptHandler.isInsideActiveTimeStop(sl, this.player)
+                || lowGrav
+                || SeveredCapabilityProvider.get(this.player).map(c ->
+                        c.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS)
+                                || c.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS)
+                                || c.getNoGravityOverrideTicks() > 0
+                                || c.getDesktopWalkTicks() > 0
+                                || c.getTimeFreezeTicks() > 0).orElse(false);
+        if (exempt) {
+            this.aboveGroundTickCount = 0;
+            this.clientIsFloating = false;
+        }
+    }
 
     @WrapOperation(
             method = {
@@ -55,5 +98,25 @@ public abstract class ServerGamePacketListenerImplMixin {
             return BlockUiGraftManager.isProxiedAnchorValid(actor);
         }
         return original.call(menu, actor);
+    }
+
+    @org.spongepowered.asm.mixin.injection.Inject(
+            method = "teleport(DDDFFLjava/util/Set;)V",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void abovethememe$blockPrisonPacketTeleport(double x, double y, double z,
+                                                        float yRot, float xRot,
+                                                        java.util.Set<net.minecraft.world.entity.RelativeMovement> rel,
+                                                        org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if (this.player != null) {
+            double absX = (rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.X)) ? this.player.getX() + x : x;
+            double absY = (rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Y)) ? this.player.getY() + y : y;
+            double absZ = (rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Z)) ? this.player.getZ() + z : z;
+            if (VoidPrisonManager.shouldBlockDirectTeleport(
+                    this.player, absX, absY, absZ, this.player.level().dimension())) {
+                ci.cancel();
+            }
+        }
     }
 }

@@ -83,7 +83,8 @@ public abstract class TntBlockMixin {
             method = "onCaughtFire(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;Lnet/minecraft/world/entity/LivingEntity;)V",
             at = @At("HEAD"),
             cancellable = true,
-            remap = false
+            remap = false,
+            require = 0
     )
     private void abovethememe$severTntIgnite(BlockState state, Level world, BlockPos pos,
                                              @Nullable Direction face, @Nullable LivingEntity igniter, CallbackInfo ci) {

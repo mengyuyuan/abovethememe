@@ -5,6 +5,7 @@ import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.core.kindness.KindnessManager;
+import com.abovethememe.core.kindness.KindnessStageHandler;
 import com.abovethememe.core.sin.SinScoreTracker;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
@@ -24,9 +25,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -34,6 +38,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -52,14 +57,39 @@ public final class ModMechanicInspector {
 
     private static final List<String> INFECTION_KEYWORDS = List.of(
             "infect", "mycel", "spore", "sculk", "corrod", "parasit", "assim",
-            "bleed", "madness", "marker", "rot", "plague", "boom", "nude",
-            "chorus", "phayr", "mutat", "reborn", "wither"
+            "plague", "phayr", "mutat", "wither"
+    );
+
+    private static final List<String> SRP_INFECTION_KEYWORDS = List.of(
+            "boom", "nude", "marker", "reborn", "bleed"
+    );
+
+    private static final Set<String> PARASITE_FUNGAL_SCULK_NAMESPACES = Set.of(
+            "spore", "srpsystem", "sculkhorde", "phayriosisreborn", "mutationcraft", "srparasites"
     );
 
     private static final List<String> INTERESTING_NBT_KEYWORDS = List.of(
             "evo", "kill", "mutat", "adapt", "phase", "stage", "shield",
             "colony", "biomass", "starv", "infect", "titan", "rage",
-            "charge", "corrupt", "assim", "energy", "power", "variant"
+            "charge", "corrupt", "assim", "energy", "power", "variant",
+            "mana", "magic", "arcane", "flux", "frost", "flame", "fire",
+            "venom", "poison", "toxic", "acid", "armor", "absorb", "fury",
+            "wrath", "soul", "tier", "rank", "level", "regen", "speed", "scale"
+    );
+
+    private static final Set<String> VANILLA_NBT_BOILERPLATE = Set.of(
+            "pos", "motion", "rotation", "uuid", "health", "hurttime", "age", "brain",
+            "memories", "inventory", "armoritems", "handitems", "attributes", "activeeffects",
+            "deathtime", "fire", "air", "falldistance", "onground", "portalcooldown",
+            "lefthanded", "persistencerequired", "canpickuploot", "absorptionamount",
+            "hurtbytimestamp", "armordropchances", "handdropchances", "forgecaps", "forgedata",
+            "heads", "playdeadmanager", "evolutionprofiler", "segments", "bowels",
+            "invulnerable", "customname", "customnamevisible", "silent", "nogravity",
+            "glowing", "ticksfrozen", "hasvisualfire", "sleepticks", "angryat", "angertime",
+            "owner", "trusted", "offers", "gossips", "loottable", "loottableseed",
+            "deathloottable", "deathloottableseed", "dimension", "passengers", "leash",
+            "spawnedfromspawner", "inlove", "forcedage", "canbreakdoors", "drownedconversiontime",
+            "inwatertime", "hasbeentraded", "lastposechangetick", "bukkit.updatelevel"
     );
 
     private ModMechanicInspector() {
@@ -71,24 +101,22 @@ public final class ModMechanicInspector {
         String path = typeId != null ? typeId.getPath().toLowerCase(Locale.ROOT) : "";
 
         boolean modded = !"minecraft".equals(ns);
-        if (ns.contains("spore") || path.contains("fung") || path.contains("mycel")) {
+        if ("spore".equals(ns)) {
             return "真菌菌群";
         }
-        if (ns.contains("srp") || ns.contains("parasit") || ns.contains("mutation") || ns.contains("phayriosis")
-                || path.contains("parasit") || path.contains("assimilat") || path.contains("infected")) {
+        if ("srpsystem".equals(ns) || "srparasites".equals(ns) || "phayriosisreborn".equals(ns) || "mutationcraft".equals(ns)) {
             return "寄群寄生";
         }
-        if (ns.contains("sculk") || path.contains("sculk")) {
+        if ("sculkhorde".equals(ns)) {
             return "幽匿群落";
-        }
-        if (modded && (ns.contains("titan") || path.contains("titan") || path.contains("coloss")
-                || target.getMaxHealth() >= 500.0f || target.getBbHeight() >= 4.0f)) {
-            return "泰坦巨神";
         }
         if (ModEntityDeepInspector.isWitherStorm(target)) {
             return "凋灵风暴";
         }
-        if (SinScoreTracker.isBossEntity(target) || ns.contains("legendary") || ns.contains("iceandfire")) {
+        if (modded && (ns.contains("titan") || NativeMobMechanicEngine.hasWordToken(path, "titan"))) {
+            return "泰坦巨神";
+        }
+        if (SinScoreTracker.isBossEntity(target) || "legendary_monsters".equals(ns) || "iceandfire".equals(ns) || "cataclysm".equals(ns)) {
             return "传奇首领";
         }
         return !modded ? "原版强敌" : ns;
@@ -99,14 +127,12 @@ public final class ModMechanicInspector {
         if (typeId == null) {
             return false;
         }
-        String full = typeId.toString().toLowerCase(Locale.ROOT);
-        if (full.contains("spore") || full.contains("srp") || full.contains("parasit")
-                || full.contains("phayriosis") || full.contains("mutationcraft")
-                || full.contains("sculk") || full.contains("assimilat") || full.contains("infected")) {
+        String ns = typeId.getNamespace().toLowerCase(Locale.ROOT);
+        if (PARASITE_FUNGAL_SCULK_NAMESPACES.contains(ns)) {
             return true;
         }
         CompoundTag pData = target.getPersistentData();
-        return pData.contains("srpsystem:colony") || pData.contains("Colony") || pData.contains("srp_colony");
+        return pData.contains("srpsystem:colony") || pData.contains("srp_colony") || pData.contains("Colony");
     }
 
     public static String findModInfectionEffect(LivingEntity target) {
@@ -115,20 +141,15 @@ public final class ModMechanicInspector {
         boolean modded = !"minecraft".equals(ns);
 
         if (modded) {
-            String fallbackInNamespace = "";
+            boolean isSrp = "srpsystem".equals(ns) || "srparasites".equals(ns);
             for (Map.Entry<net.minecraft.resources.ResourceKey<MobEffect>, MobEffect> entry : ForgeRegistries.MOB_EFFECTS.getEntries()) {
                 ResourceLocation id = entry.getKey().location();
                 MobEffect eff = entry.getValue();
                 if (eff == null || eff.getCategory() != MobEffectCategory.HARMFUL) {
                     continue;
                 }
-                boolean matchNs = id.getNamespace().equals(ns)
-                        || ("srpsystem".equals(id.getNamespace()) && isParasiteOrFungalOrSculk(target));
-                if (!matchNs) {
+                if (!id.getNamespace().equals(ns)) {
                     continue;
-                }
-                if (fallbackInNamespace.isEmpty()) {
-                    fallbackInNamespace = id.toString();
                 }
                 String path = id.getPath().toLowerCase(Locale.ROOT);
                 for (String kw : INFECTION_KEYWORDS) {
@@ -136,13 +157,16 @@ public final class ModMechanicInspector {
                         return id.toString();
                     }
                 }
-            }
-            if (!fallbackInNamespace.isEmpty()) {
-                return fallbackInNamespace;
+                if (isSrp) {
+                    for (String kw : SRP_INFECTION_KEYWORDS) {
+                        if (path.contains(kw)) {
+                            return id.toString();
+                        }
+                    }
+                }
             }
         }
-        if (isParasiteOrFungalOrSculk(target)
-                || target instanceof net.minecraft.world.entity.boss.wither.WitherBoss
+        if (target instanceof net.minecraft.world.entity.boss.wither.WitherBoss
                 || target instanceof net.minecraft.world.entity.monster.WitherSkeleton) {
             return "minecraft:wither";
         }
@@ -156,24 +180,27 @@ public final class ModMechanicInspector {
         String ns = typeId != null ? typeId.getNamespace() : "minecraft";
         String path = typeId != null ? typeId.getPath().toLowerCase(Locale.ROOT) : "";
         boolean modded = !"minecraft".equals(ns);
-        boolean isBoss = SinScoreTracker.isBossEntity(target);
         boolean bioHorde = isParasiteOrFungalOrSculk(target);
-        boolean isTitan = modded && (ns.contains("titan") || path.contains("titan") || path.contains("coloss")
-                || target.getMaxHealth() >= 500.0f || target.getBbHeight() >= 4.0f);
-        boolean moddedHighTier = modded && (isBoss || bioHorde || isTitan || target.getMaxHealth() >= 80.0f);
+        boolean isTitan = modded && (ns.contains("titan") || NativeMobMechanicEngine.hasWordToken(path, "titan"));
         String arch = detectModArchetypeLabel(target);
 
         CompoundTag nbtSnapshot = snapshotSafeNbt(target);
         boolean hasColonyTag = target.getPersistentData().contains("srpsystem:colony")
                 || nbtSnapshot.contains("srpsystem:colony")
-                || target.getAbsorptionAmount() > 0.0f;
+                || target.getPersistentData().contains("srp_colony")
+                || target.getPersistentData().contains("Colony");
 
         // -1. MEME-001 Sword of Kindness Meme Infection / Sword Host Binding
         IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
-        if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
-            String kTitle = (kCap.isSwordHost() ? "[模因绑定·MEME-001] 善良之剑宿主感染" : "[模因污染·MEME-001] 善良模因感染")
+        boolean kAscInterruptible = kCap != null && KindnessStageHandler.isAscensionInterruptible(target);
+        if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) || kAscInterruptible)) {
+            String kTitle = kAscInterruptible
+                    ? "[模因污染·MEME-001] 善良过载飞升倒计时 (Stage 3)"
+                    : (kCap.isSwordHost() ? "[模因绑定·MEME-001] 善良之剑宿主感染" : "[模因污染·MEME-001] 善良模因感染")
                     + " (Stage " + kCap.getStage() + ")";
-            String kDetail = "感化进度 " + Math.round(kCap.getKindnessProgress())
+            String kDetail = kAscInterruptible
+                    ? "过载飞升倒计时中 · 可切下强行打断飞升并使异化进度回落"
+                    : "感化进度 " + Math.round(kCap.getKindnessProgress())
                     + "% · 完全异化前可切下剥离并消除，贴给他人或武器可主动传播善良模因";
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
@@ -253,15 +280,14 @@ public final class ModMechanicInspector {
 
         String secondarySkill = NativeMobMechanicEngine.detectSecondaryActiveSkill(target);
         if (!secondarySkill.isEmpty()) {
-            String secTitlePrefix = secondarySkill.startsWith("wither_storm_tractor|") ? "[专属绝技·按G] " : "[领域绝技·按G] ";
             String secDetail = secondarySkill.startsWith("wither_storm_tractor|")
-                    ? "贴于自身或武器按 [G] 释放真实紫色牵引光束，拉扯并碾压视野内敌人（潜行抛飞）！"
-                    : "贴于自身或武器按 [G] 展开持续 12 秒的寄群腐化领域！";
+                    ? "贴于自身或武器按 [G] 释放真实牵引光束拉扯视野内实体！"
+                    : "切下贴于自身或武器后，按 [G] 释放第二真实本源绝技！";
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL,
                     0,
                     secondarySkill,
-                    secTitlePrefix + NativeMobMechanicEngine.extractSkillLabel(secondarySkill),
+                    "[专属绝技·按G] " + NativeMobMechanicEngine.extractSkillLabel(secondarySkill),
                     secDetail,
                     cap != null && cap.hasSeveredKey("active_skill:" + secondarySkill)
             ));
@@ -301,19 +327,19 @@ public final class ModMechanicInspector {
                 "切下后夺取对方体型纸并缩放自身（如巨人→微小，猪→巨人），贴给任意生物真放大/缩小碰撞箱与步高！",
                 cap != null && cap.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_SCALE)
         ));
-        if (target instanceof Mob) {
+        if (target instanceof Mob || target instanceof Player) {
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                     EntityConceptRulesHandler.BIO_HOSTILITY,
                     "[仇恨法则 #11] 敌意与仇恨磁铁 (Hostility)",
-                    "切下令其永远温顺不再索敌；获得的「敌意与仇恨磁铁」纸贴给任意生物可引爆群怪/BOSS互相残杀！",
+                    "切下令其永远温顺不再索敌（对玩家施加虚弱安抚）；获得的「敌意与仇恨磁铁」纸贴给任意生物可引爆群怪/BOSS互相残杀！",
                     cap != null && cap.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_HOSTILITY)
             ));
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                     EntityConceptRulesHandler.BIO_VOICE,
                     "[声学法则 #13] 特色生物鸣叫 (Signature Voice)",
-                    "切下令生物彻底哑巴；获得的「声音纸」可贴给方块/箱子做发声吓人陷阱！",
+                    "切下令目标彻底静音；获得的「声音纸」可贴自身(按G主动发声)/贴生物替换叫声/点方块做声音陷阱/贴物品右键或攻击发声！",
                     cap != null && cap.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_VOICE)
             ));
             boolean hasEquip = false;
@@ -328,7 +354,7 @@ public final class ModMechanicInspector {
                         OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                         EntityConceptRulesHandler.BIO_FORCE_DROP,
                         "[掉落法则 #15] 装备不掉落锁定 (Keep Gear)",
-                        "切下破除该生物的装备保护锁使其死后 100% 爆出穿戴装备；得到的「死亡不掉落法则」纸可贴身保物！",
+                        "切下破除该目标的装备保护锁使其死后爆出穿戴装备；得到的「死亡不掉落法则」纸可贴身保物！",
                         cap != null && cap.hasSeveredKey("rule:drop_lock")
                 ));
             }
@@ -379,12 +405,16 @@ public final class ModMechanicInspector {
 
         String sigInfect = ModEntityDeepInspector.findMatchedSignatureEffect(target);
         String infectId = bioHorde ? findModInfectionEffect(target) : sigInfect;
+        if (infectId.isEmpty() && (target instanceof net.minecraft.world.entity.boss.wither.WitherBoss
+                || target instanceof net.minecraft.world.entity.monster.WitherSkeleton)) {
+            infectId = "minecraft:wither";
+        }
         boolean infectAlready = cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA);
-        if (bioHorde || !infectId.isEmpty() || infectAlready) {
-            String resolvedId = infectId.isEmpty() ? "minecraft:wither" : infectId;
-            ResourceLocation effRl = ResourceLocation.tryParse(resolvedId);
+        if (!infectId.isEmpty() || infectAlready) {
+            String resolvedId = infectId;
+            ResourceLocation effRl = resolvedId.isEmpty() ? null : ResourceLocation.tryParse(resolvedId);
             MobEffect eff = effRl != null ? ForgeRegistries.MOB_EFFECTS.getValue(effRl) : null;
-            String effName = eff != null ? eff.getDisplayName().getString() : resolvedId;
+            String effName = eff != null ? eff.getDisplayName().getString() : (resolvedId.isEmpty() ? "感染效果" : resolvedId);
             String infectTitle;
             String infectDetail;
             if (bioHorde) {
@@ -464,19 +494,20 @@ public final class ModMechanicInspector {
             }
         }
 
-        // 3. Dynamic Modded AI Goals across ALL GoalSelectors (including WitherStorm headGoalSelectors & subclass selectors, up to 8)
+        // 3. Dynamic Modded AI Goals across ALL GoalSelectors & Brain behaviors (up to 8)
         if (target instanceof Mob mob) {
             Set<String> seenGoalClasses = new HashSet<>();
             for (GoalSelector selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
                 collectGoalsFromSelector(selector, cap, seenGoalClasses, out, 8);
             }
+            collectBrainBehaviors(mob, cap, seenGoalClasses, out, 8);
         }
 
-        // 4. Deep Live SynchedEntityData States + Interesting NBT Fields (only for modded entities!)
+        // 4. Deep Live SynchedEntityData States + Universal Custom Mod NBT Fields
         if (modded) {
             int stateCount = 0;
             for (ModEntityDeepInspector.SynchedEntry se : ModEntityDeepInspector.inspectSynchedData(target, cap)) {
-                if (stateCount >= 6) {
+                if (stateCount >= 8) {
                     break;
                 }
                 boolean already = cap != null && cap.hasSeveredKey(se.key());
@@ -490,23 +521,23 @@ public final class ModMechanicInspector {
                 ));
                 stateCount++;
             }
-            int nbtCount = 0;
-            for (String key : collectInterestingNbtKeys(target, nbtSnapshot)) {
-                if (nbtCount >= 3) {
-                    break;
-                }
-                String valStr = formatNbtValue(nbtSnapshot, target.getPersistentData(), key);
-                boolean already = cap != null && cap.hasSeveredKey("nbt:" + key);
-                out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                        OpenTraitSeverScreenPacket.KIND_MOD_NBT_TRAIT,
-                        0,
-                        key,
-                        "[模组数据] " + key,
-                        "当前值: " + valStr + "（切下压制并转化为护盾/进化/充能机制）",
-                        already
-                ));
-                nbtCount++;
+        }
+        int nbtCount = 0;
+        for (String key : collectInterestingNbtKeys(target, modded ? nbtSnapshot : null, modded)) {
+            if (nbtCount >= 8) {
+                break;
             }
+            String valStr = formatNbtValue(modded ? nbtSnapshot : null, target.getPersistentData(), key);
+            boolean already = cap != null && cap.hasSeveredKey("nbt:" + key);
+            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_MOD_NBT_TRAIT,
+                    0,
+                    key,
+                    "[模组数据] " + key,
+                    "当前值: " + valStr + "（切下压制并智能转化为增益/进化/法术）",
+                    already
+            ));
+            nbtCount++;
         }
 
         return out;
@@ -536,10 +567,14 @@ public final class ModMechanicInspector {
             if (className.startsWith("net.minecraft.") || className.startsWith("com.abovethememe.")) {
                 continue;
             }
+            String simple = extractReadableGoalSimpleName(wg.getGoal().getClass(), className);
+            String goalProbe = (simple + " " + className).toLowerCase(Locale.ROOT);
+            if (isAmbientOrBasicAiGoal(goalProbe)) {
+                continue;
+            }
             if (!seenClasses.add(className)) {
                 continue;
             }
-            String simple = extractReadableGoalSimpleName(wg.getGoal().getClass(), className);
             String label = classifyGoalLabel(simple);
             boolean already = cap != null && cap.hasSeveredKey("goal:" + className);
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -547,11 +582,57 @@ public final class ModMechanicInspector {
                     0,
                     className,
                     "[技能AI] " + label + " (" + simple + ")",
-                    "物理剥离此技能AI使目标失能，并转化为可按 [G] 释放的真实主动战技！",
+                    "物理剥离此技能AI使目标失能；若对应真实可释放的弹幕或原生招式则同时析出战技纸。",
                     already
             ));
             existingCount++;
         }
+    }
+
+    private static void collectBrainBehaviors(Mob mob, @Nullable ISeveredCapability cap,
+                                              Set<String> seenClasses,
+                                              List<OpenTraitSeverScreenPacket.TraitEntry> out, int limit) {
+        long existingCount = out.stream().filter(e -> e.kind() == OpenTraitSeverScreenPacket.KIND_MOD_AI_GOAL).count();
+        if (existingCount >= limit) {
+            return;
+        }
+        for (String className : ModEntityDeepInspector.collectBrainBehaviorClassNames(mob)) {
+            if (existingCount >= limit) {
+                break;
+            }
+            if (className == null || className.isEmpty()
+                    || className.startsWith("net.minecraft.") || className.startsWith("com.abovethememe.")) {
+                continue;
+            }
+            int lastDot = className.lastIndexOf('.');
+            String tail = lastDot >= 0 ? className.substring(lastDot + 1) : className;
+            int dollar = tail.indexOf('$');
+            String simple = dollar >= 0 && dollar + 1 < tail.length() ? tail.substring(dollar + 1) : tail;
+            String probe = (simple + " " + className).toLowerCase(Locale.ROOT);
+            if (isAmbientOrBasicAiGoal(probe) || !seenClasses.add(className)) {
+                continue;
+            }
+            String label = classifyGoalLabel(simple);
+            boolean already = cap != null && cap.hasSeveredKey("goal:" + className);
+            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_MOD_AI_GOAL,
+                    0,
+                    className,
+                    "[技能AI] " + label + " (" + simple + ")",
+                    "物理剥离此技能AI使目标失能；若对应真实可释放的弹幕或原生招式则同时析出战技纸。",
+                    already
+            ));
+            existingCount++;
+        }
+    }
+
+    private static boolean isAmbientOrBasicAiGoal(String lower) {
+        return lower.contains("float") || lower.contains("swim") || lower.contains("stroll")
+                || lower.contains("wander") || lower.contains("randomlook") || lower.contains("lookat")
+                || lower.contains("panic") || lower.contains("breed") || lower.contains("tempt")
+                || lower.contains("followparent") || lower.contains("followowner")
+                || lower.contains("avoidentity") || lower.contains("hurtbytarget")
+                || lower.contains("nearestattackabletarget") || lower.contains("restrictsun");
     }
 
     private static String extractReadableGoalSimpleName(Class<?> goalClass, String fullName) {
@@ -618,62 +699,122 @@ public final class ModMechanicInspector {
         return "专属战技";
     }
 
-    public static String mapGoalToActiveSkillSpec(LivingEntity target, String goalClassName, String simpleName) {
-        ResourceLocation typeId = target != null ? ForgeRegistries.ENTITY_TYPES.getKey(target.getType()) : null;
-        String typeStr = typeId != null ? typeId.toString() : "minecraft:zombie";
-        String ns = typeId != null ? typeId.getNamespace() : "minecraft";
+    public static String mapGoalToActiveSkillSpec(@Nullable LivingEntity target, String goalClassName, String simpleName) {
+        if (target == null || goalClassName == null || goalClassName.isEmpty()) {
+            return "";
+        }
+        ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
+        if (typeId == null) {
+            return "";
+        }
+        String typeStr = typeId.toString();
+        String ns = typeId.getNamespace();
         String lower = goalClassName.toLowerCase(Locale.ROOT);
         String shortLabel = (simpleName == null || simpleName.isEmpty()) ? classifyGoalLabel(lower) : simpleName;
 
-        if (lower.contains("tractor") || (ModEntityDeepInspector.isWitherStorm(target) && lower.contains("pull"))) {
-            return "wither_storm_tractor|" + typeStr + "|牵引光束:" + shortLabel;
+        boolean isWitherStorm = ModEntityDeepInspector.isWitherStorm(target);
+        if (isWitherStorm) {
+            if (lower.contains("tractor") || lower.contains("pull")) {
+                return "wither_storm_tractor|" + typeStr + "|牵引光束:" + shortLabel;
+            }
+            if (lower.contains("cluster") || lower.contains("devour")) {
+                return "wither_storm_devour|" + typeStr + "|地形吞噬:" + shortLabel;
+            }
         }
-        if (lower.contains("cluster") || lower.contains("devour")) {
-            return "wither_storm_devour|" + typeStr + "|地形吞噬:" + shortLabel;
+
+        if (lower.contains("nearestattackabletarget") || lower.contains("hurtbytarget")
+                || lower.contains("targetselector")) {
+            return "";
         }
-        if (lower.contains("skull") || lower.contains("fireball") || lower.contains("missile") || lower.contains("bullet")
-                || lower.contains("laser") || lower.contains("beam") || lower.contains("ranged") || lower.contains("acid")
-                || lower.contains("spit") || lower.contains("shoot") || lower.contains("breath") || lower.contains("proj")) {
+
+        boolean isNonProjSpecial = lower.contains("tractor") || lower.contains("cluster") || lower.contains("devour")
+                || lower.contains("teleport") || lower.contains("blink")
+                || lower.contains("swell") || lower.contains("explod") || lower.contains("deton")
+                || lower.contains("summon") || lower.contains("spawn")
+                || lower.contains("grab") || lower.contains("pull")
+                || lower.contains("break") || lower.contains("grief") || lower.contains("consume")
+                || lower.contains("buff") || lower.contains("ally") || lower.contains("call");
+
+        if (!isNonProjSpecial && !"minecraft".equals(ns) && !com.abovethememe.AboveTheMemeMod.MOD_ID.equals(ns)
+                && !goalClassName.startsWith("com.abovethememe.")) {
+            ResourceLocation goalAtk = RealModVfxSkillEngine.discoverGoalAttackEntity(goalClassName, ns);
+            if (goalAtk != null) {
+                return "mod_vfx_entity|" + goalAtk + "|真技:" + shortLabel;
+            }
+        }
+
+        boolean isCombatOrAttackGoal = "iceandfire".equals(ns)
+                || lower.contains("attack") || lower.contains("combat") || lower.contains("melee")
+                || lower.contains("strike") || lower.contains("slash") || lower.contains("cleave")
+                || lower.contains("breath") || lower.contains("fire") || lower.contains("ice")
+                || lower.contains("lightning") || lower.contains("shoot") || lower.contains("cast")
+                || lower.contains("spell") || lower.contains("laser") || lower.contains("beam")
+                || lower.contains("ranged") || lower.contains("magic") || lower.contains("ability")
+                || lower.contains("skill") || lower.contains("charge") || lower.contains("vortex")
+                || lower.contains("smash") || lower.contains("stomp") || lower.contains("slam")
+                || lower.contains("roar") || lower.contains("howl") || lower.contains("throw")
+                || lower.contains("drop") || lower.contains("bite") || lower.contains("blow")
+                || lower.contains("leap") || lower.contains("pounce") || lower.contains("rush")
+                || lower.contains("spin") || lower.contains("shock") || lower.contains("wave")
+                || lower.contains("spit") || lower.contains("acid") || lower.contains("bomb");
+        if (!isNonProjSpecial && isCombatOrAttackGoal
+                && (RealModVfxSkillEngine.hasSignatureModVfx(typeId) || RealModVfxSkillEngine.hasAutoModVfx(target))) {
+            if ("iceandfire".equals(ns) && typeId.getPath().toLowerCase(Locale.ROOT).endsWith("_dragon") && lower.contains("breath")) {
+                return "dragon_breath|" + typeStr + "|真龙吐息:" + shortLabel;
+            }
+            return "mod_vfx|" + typeStr + "|真技:" + shortLabel;
+        }
+
+        boolean isRangedGoal = lower.contains("skull") || lower.contains("fireball") || lower.contains("missile")
+                || lower.contains("bullet") || lower.contains("laser") || lower.contains("beam")
+                || lower.contains("ranged") || lower.contains("acid") || lower.contains("spit")
+                || lower.contains("shoot") || lower.contains("breath") || lower.contains("proj");
+        if (isRangedGoal) {
             if (target instanceof net.minecraft.world.entity.monster.RangedAttackMob) {
                 return "ranged|" + typeStr + "|远程弹幕:" + shortLabel;
             }
             if (!"minecraft".equals(ns) && !com.abovethememe.AboveTheMemeMod.MOD_ID.equals(ns)) {
+                List<String> observedProjs = DynamicModBehaviorSniffer.getObservedProjectilesFor(target);
+                if (!observedProjs.isEmpty()) {
+                    return "mod_proj|" + observedProjs.get(0) + "|实测弹幕:" + shortLabel;
+                }
                 ResourceLocation proj = ModEntityDeepInspector.findBestEntityProjectile(target);
                 if (proj != null) {
                     return "mod_proj|" + proj + "|模组弹幕:" + shortLabel;
                 }
             }
-            if (lower.contains("laser") || lower.contains("beam")) {
-                return "obliterator_laser|" + typeStr + "|聚能射线:" + shortLabel;
-            }
-            return "hydra_acid|" + typeStr + "|毒液喷吐:" + shortLabel;
+            return "";
         }
-        if (lower.contains("vortex") || lower.contains("smash") || lower.contains("stomp") || lower.contains("slam")) {
-            return "titan_smash|" + typeStr + "|震地打击:" + shortLabel;
-        }
+
         if (lower.contains("teleport") || lower.contains("blink")) {
             return "enderman_tp|" + typeStr + "|空间瞬移:" + shortLabel;
         }
-        if (lower.contains("swell") || lower.contains("explod") || lower.contains("deton") || lower.contains("bomb")) {
+        if (lower.contains("swell") || lower.contains("explod") || lower.contains("deton")) {
             return "creeper_blast|" + typeStr + "|蓄爆冲击:" + shortLabel;
         }
-        if (lower.contains("leap") || lower.contains("jump") || lower.contains("pounce") || lower.contains("charge")
-                || lower.contains("dash") || lower.contains("ram")) {
+        if (lower.contains("ram")) {
             return "ram_charge|" + typeStr + "|飞扑猛击:" + shortLabel;
         }
-        if (lower.contains("summon") || lower.contains("spawn")) {
-            return "summon_ally|" + typeStr + "|召唤仆从:" + shortLabel;
-        }
-        if (lower.contains("grab") || lower.contains("pull") || lower.contains("throw") || lower.contains("drop")) {
-            return "telekinetic_fling|" + typeStr + "|抓取摔投:" + shortLabel;
-        }
-        if (lower.contains("break") || lower.contains("blow") || lower.contains("grief") || lower.contains("consume") || lower.contains("bite")) {
-            return "terrain_chomp|" + typeStr + "|碎岩吞噬:" + shortLabel;
-        }
-        if (lower.contains("buff") || lower.contains("ally") || lower.contains("call") || lower.contains("roar") || lower.contains("howl")) {
+        if (lower.contains("roar")) {
             return "ravager_roar|" + typeStr + "|战吼震荡:" + shortLabel;
         }
-        return "ram_charge|" + typeStr + "|战技突袭:" + shortLabel;
+        if (lower.contains("summon") || lower.contains("spawn")) {
+            net.minecraft.nbt.ListTag summons = target.getPersistentData().getList(
+                    DynamicModBehaviorSniffer.TAG_OBS_SUMMON, Tag.TAG_STRING);
+            for (int i = 0; i < summons.size(); i++) {
+                String minionId = summons.getString(i);
+                if (!minionId.isEmpty() && !minionId.equals(typeStr)
+                        && !NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(minionId)) {
+                    return "summon_ally|" + minionId + "|召唤仆从:" + shortLabel;
+                }
+            }
+            return "";
+        }
+        return "";
+    }
+
+    public static String resolveLegacyModGoalSpec(String skillKey, String label) {
+        return "";
     }
 
     public static boolean severModMechanic(ServerLevel level, LivingEntity target, ISeveredCapability cap,
@@ -691,9 +832,11 @@ public final class ModMechanicInspector {
             target.getPersistentData().remove("srp_colony");
             target.getPersistentData().remove("Colony");
         }
-        String resolvedKey = keyId;
-        if (traitBit == ISeveredCapability.TRAIT_INFECTION_AURA && (resolvedKey == null || resolvedKey.isEmpty())) {
-            resolvedKey = findModInfectionEffect(target);
+        String resolvedKey = keyId == null ? "" : keyId;
+        if (traitBit == ISeveredCapability.TRAIT_INFECTION_AURA && resolvedKey.isEmpty()) {
+            resolvedKey = isParasiteOrFungalOrSculk(target)
+                    ? findModInfectionEffect(target)
+                    : ModEntityDeepInspector.findMatchedSignatureEffect(target);
         }
         ItemStack paper = JsonTraitPaperItem.createModMechanicPaper(traitBit, resolvedKey, target.getDisplayName().getString());
         giveOrDrop(level, target, receiver, paper);
@@ -751,8 +894,13 @@ public final class ModMechanicInspector {
         int dollar = rawTail.indexOf('$');
         String simple = dollar >= 0 && dollar + 1 < rawTail.length() ? rawTail.substring(dollar + 1) : rawTail;
         String skillSpec = mapGoalToActiveSkillSpec(target, goalClassName, simple);
-        ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skillSpec, target.getDisplayName().getString());
-        giveOrDrop(level, target, receiver, paper);
+        if (!skillSpec.isEmpty()) {
+            ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skillSpec, target.getDisplayName().getString());
+            giveOrDrop(level, target, receiver, paper);
+        } else if (receiver != null) {
+            receiver.displayClientMessage(Component.literal("✦ 已物理剥离技能AI：" + simple)
+                    .withStyle(ChatFormatting.AQUA), true);
+        }
         emitSeverParticles(level, target);
         return true;
     }
@@ -761,6 +909,72 @@ public final class ModMechanicInspector {
         boolean removed = false;
         for (GoalSelector selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
             removed |= stripFromSelector(selector, goalClassName);
+        }
+        removed |= stripBrainBehavior(mob, goalClassName);
+        return removed;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static boolean stripBrainBehavior(Mob mob, String behaviorClassName) {
+        if (mob == null || behaviorClassName == null || behaviorClassName.isEmpty()) {
+            return false;
+        }
+        Brain<?> brain;
+        try {
+            brain = mob.getBrain();
+        } catch (Throwable t) {
+            return false;
+        }
+        if (brain == null) {
+            return false;
+        }
+        boolean removed = false;
+        for (Field f : Brain.class.getDeclaredFields()) {
+            if (!Map.class.isAssignableFrom(f.getType())) {
+                continue;
+            }
+            try {
+                f.setAccessible(true);
+                Object val = f.get(brain);
+                if (!(val instanceof Map<?, ?> outer)) {
+                    continue;
+                }
+                for (Object outerVal : outer.values()) {
+                    if (outerVal instanceof Map<?, ?> inner) {
+                        for (Object innerVal : inner.values()) {
+                            if (innerVal instanceof java.util.Collection<?> col) {
+                                removed |= removeBehaviorFromCollection(mob, col, behaviorClassName);
+                            }
+                        }
+                    } else if (outerVal instanceof java.util.Collection<?> col) {
+                        removed |= removeBehaviorFromCollection(mob, col, behaviorClassName);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return removed;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static boolean removeBehaviorFromCollection(Mob mob, java.util.Collection<?> col, String behaviorClassName) {
+        boolean removed = false;
+        var it = col.iterator();
+        while (it.hasNext()) {
+            Object elem = it.next();
+            if (elem != null && behaviorClassName.equals(elem.getClass().getName())) {
+                if (elem instanceof BehaviorControl bc && mob.level() instanceof ServerLevel sl) {
+                    try {
+                        bc.doStop(sl, mob, sl.getGameTime());
+                    } catch (Throwable ignored) {
+                    }
+                }
+                try {
+                    it.remove();
+                    removed = true;
+                } catch (UnsupportedOperationException ignored) {
+                }
+            }
         }
         return removed;
     }
@@ -796,9 +1010,15 @@ public final class ModMechanicInspector {
                 return false;
             }
             double numericVal = ModEntityDeepInspector.readSynchedNumericValue(target, nbtKey);
-            ModEntityDeepInspector.suppressSynchedField(target, nbtKey);
+            Tag rawSynchedTag = ModEntityDeepInspector.readSynchedRawTag(target, nbtKey);
+            if (!ModEntityDeepInspector.suppressSynchedField(target, nbtKey)) {
+                return false;
+            }
             cap.addSeveredKey(nbtKey);
-            ItemStack paper = JsonTraitPaperItem.createModNbtPaper(nbtKey, numericVal, target.getDisplayName().getString());
+            ResourceLocation srcTypeId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
+            String srcNs = srcTypeId != null ? srcTypeId.getNamespace() : "minecraft";
+            ItemStack paper = JsonTraitPaperItem.createModNbtPaper(
+                    nbtKey, numericVal, target.getDisplayName().getString(), rawSynchedTag, srcNs);
             giveOrDrop(level, target, receiver, paper);
             emitSeverParticles(level, target);
             return true;
@@ -808,19 +1028,20 @@ public final class ModMechanicInspector {
             return false;
         }
         CompoundTag snap = snapshotSafeNbt(target);
-        double numericVal = extractNumericValue(snap, target.getPersistentData(), nbtKey);
-        // Safely zero/clear from PersistentData ONLY (never call entity.load())
-        CompoundTag pData = target.getPersistentData();
-        if (pData.contains(nbtKey)) {
-            Tag existing = pData.get(nbtKey);
-            if (existing instanceof NumericTag) {
-                pData.putDouble(nbtKey, 0.0);
-            } else {
-                pData.remove(nbtKey);
-            }
+        Tag rawTag = findTagByPath(target.getPersistentData(), nbtKey);
+        if (rawTag == null) {
+            rawTag = findTagByPath(snap, nbtKey);
         }
+        double numericVal = extractNumericValue(snap, target.getPersistentData(), nbtKey);
+        // Safely zero/clear from PersistentData ONLY (never call entity.load()) + suppress matching mod fields reflectively
+        suppressPersistentTagByPath(target.getPersistentData(), nbtKey);
+        String leafKey = nbtKey.contains(".") ? nbtKey.substring(nbtKey.lastIndexOf('.') + 1) : nbtKey;
+        ModEntityDeepInspector.tryReflectivelySuppressNbtField(target, leafKey);
         cap.addSeveredKey(key);
-        ItemStack paper = JsonTraitPaperItem.createModNbtPaper(nbtKey, numericVal, target.getDisplayName().getString());
+        ResourceLocation srcTypeId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
+        String srcNs = srcTypeId != null ? srcTypeId.getNamespace() : "minecraft";
+        ItemStack paper = JsonTraitPaperItem.createModNbtPaper(
+                nbtKey, numericVal, target.getDisplayName().getString(), rawTag, srcNs);
         giveOrDrop(level, target, receiver, paper);
         emitSeverParticles(level, target);
         return true;
@@ -885,6 +1106,22 @@ public final class ModMechanicInspector {
             stripMatchingGoalClasses(mob, "Swell");
         } else if (skillSpec.startsWith("enderman_tp|")) {
             stripMatchingGoalClasses(mob, "LookForPlayer", "Teleport");
+        } else if (skillSpec.startsWith("wither_storm_flaming_skull|")) {
+            stripMatchingGoalClasses(mob, false, "WitherSkull", "FlamingWitherSkull", "Shoot");
+        } else if (skillSpec.startsWith("wither_storm_tractor|")) {
+            stripMatchingGoalClasses(mob, false, "Tractor");
+        } else if (skillSpec.startsWith("wither_storm_devour|")) {
+            stripMatchingGoalClasses(mob, false, "Cluster", "Devour", "Consume");
+        } else if (skillSpec.startsWith("ghast_fireball|")) {
+            stripMatchingGoalClasses(mob, "GhastShoot", "Fireball");
+        } else if (skillSpec.startsWith("gorgon_petrify|")) {
+            stripMatchingGoalClasses(mob, "Gorgon", "Petrify", "Gaze");
+        } else if (skillSpec.startsWith("dragon_breath|") || skillSpec.startsWith("dragon_charge|")) {
+            stripMatchingGoalClasses(mob, "Dragon", "Breath", "Charge", "Fireball");
+        } else if (skillSpec.startsWith("ravager_roar|") || skillSpec.startsWith("ram_charge|")) {
+            stripMatchingGoalClasses(mob, "Ram", "Charge", "Roar");
+        } else if (skillSpec.startsWith("summon_ally|")) {
+            stripMatchingGoalClasses(mob, "Summon", "Spawn", "Call", "Reinforce");
         } else if (skillSpec.startsWith("ranged|") || skillSpec.startsWith("blaze_fireball|")
                 || skillSpec.startsWith("wither_skull|") || skillSpec.startsWith("shulker_bullet|")
                 || skillSpec.startsWith("witch_rain|") || skillSpec.startsWith("guardian_laser|")
@@ -893,10 +1130,21 @@ public final class ModMechanicInspector {
             stripMatchingGoalClasses(mob, "Ranged", "Bow", "Crossbow", "Shoot", "AttackSpell",
                     "CastingSpell", "SummonSpell", "Fangs", "Fireball", "ShulkerAttack",
                     "GuardianAttack", "BlazeAttack", "Sonic");
+        } else if (skillSpec.startsWith("mod_vfx|") || skillSpec.startsWith("mod_vfx_entity|")) {
+            stripMatchingGoalClasses(mob, true, "Attack", "Ranged", "Shoot", "Spell", "Breath",
+                    "Beam", "Laser", "Charge", "Projectile", "Fireball", "Strike", "Burst", "Roar");
         }
     }
 
     private static void stripMatchingGoalClasses(Mob mob, String... tokens) {
+        stripMatchingGoalClasses(mob, false, tokens);
+    }
+
+    private static void stripMatchingGoalClasses(Mob mob, boolean excludeMelee, String... tokens) {
+        String[] lowerTokens = new String[tokens.length];
+        for (int i = 0; i < tokens.length; i++) {
+            lowerTokens[i] = tokens[i].toLowerCase(Locale.ROOT);
+        }
         for (GoalSelector selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
             List<WrappedGoal> snapshot;
             try {
@@ -908,15 +1156,32 @@ public final class ModMechanicInspector {
                 if (wg == null || wg.getGoal() == null) {
                     continue;
                 }
-                String clsName = wg.getGoal().getClass().getName();
-                for (String tok : tokens) {
-                    if (clsName.contains(tok)) {
-                        try {
-                            wg.stop();
-                            selector.removeGoal(wg.getGoal());
-                        } catch (Throwable ignored) {
+                Class<?> goalCls = wg.getGoal().getClass();
+                String simple = goalCls.getSimpleName();
+                if (excludeMelee && (simple.contains("Melee") || "MeleeAttackGoal".equals(simple)
+                        || goalCls.getName().toLowerCase(Locale.ROOT).contains("melee"))) {
+                    continue;
+                }
+                boolean matched = false;
+                for (Class<?> c = goalCls;
+                     c != null && c != Object.class && !"net.minecraft.world.entity.ai.goal.Goal".equals(c.getName());
+                     c = c.getSuperclass()) {
+                    String lowerCls = c.getName().toLowerCase(Locale.ROOT);
+                    for (String tok : lowerTokens) {
+                        if (lowerCls.contains(tok)) {
+                            matched = true;
+                            break;
                         }
+                    }
+                    if (matched) {
                         break;
+                    }
+                }
+                if (matched) {
+                    try {
+                        wg.stop();
+                        selector.removeGoal(wg.getGoal());
+                    } catch (Throwable ignored) {
                     }
                 }
             }
@@ -930,6 +1195,13 @@ public final class ModMechanicInspector {
         }
         if (NativeMobMechanicEngine.BIO_KINDNESS_MEME.equals(passiveSpec)) {
             IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
+            if (kCap != null && KindnessStageHandler.isAscensionInterruptible(target)) {
+                if (!KindnessStageHandler.interruptAscension(level, target, kCap)) {
+                    return false;
+                }
+                emitSeverParticles(level, target);
+                return true;
+            }
             if (kCap == null || kCap.isFullyTransformed() || (!kCap.isInfected() && !kCap.isSwordHost())) {
                 if (kCap != null && kCap.isFullyTransformed() && receiver != null) {
                     receiver.displayClientMessage(Component.translatable(
@@ -991,20 +1263,28 @@ public final class ModMechanicInspector {
                 return false;
             }
             cap.addSeveredKey(sk);
+            float realH = EntityConceptRulesHandler.computeRealEntityHeight(target);
             float payload = EntityConceptRulesHandler.computeSeveredScalePayload(target);
             float remain = EntityConceptRulesHandler.computeSourceRemainingScale(target);
             EntityConceptRulesHandler.applyCustomScale(target, remain);
-            giveOrDrop(level, target, receiver, JsonTraitPaperItem.createScaleConceptPaper(payload, target.getDisplayName().getString()));
+            giveOrDrop(level, target, receiver, JsonTraitPaperItem.createScaleConceptPaper(payload, realH, target.getDisplayName().getString()));
             emitSeverParticles(level, target);
             return true;
         }
         if (EntityConceptRulesHandler.BIO_HOSTILITY.equals(passiveSpec)) {
             String hk = "bio:" + EntityConceptRulesHandler.BIO_HOSTILITY;
-            if (!(target instanceof Mob mob) || cap.hasSeveredKey(hk)) {
+            if (cap.hasSeveredKey(hk)) {
+                return false;
+            }
+            if (target instanceof Mob mob) {
+                EntityConceptRulesHandler.pacifyEntityPermanently(mob);
+            } else if (target instanceof Player pl) {
+                pl.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.WEAKNESS, 600, 1));
+            } else {
                 return false;
             }
             cap.addSeveredKey(hk);
-            EntityConceptRulesHandler.pacifyEntityPermanently(mob);
             giveOrDrop(level, target, receiver, JsonTraitPaperItem.createGenericConceptPaper(
                     ISeveredCapability.TRAIT_AI_GOALS, EntityConceptRulesHandler.BIO_HATRED_MAGNET,
                     "敌意与仇恨磁铁 (Hostility)", target.getDisplayName().getString()));
@@ -1026,23 +1306,25 @@ public final class ModMechanicInspector {
         }
         if (EntityConceptRulesHandler.BIO_VOICE.equals(passiveSpec)) {
             String vk = "bio:" + EntityConceptRulesHandler.BIO_VOICE;
-            if (!(target instanceof Mob mob) || cap.hasSeveredKey(vk)) {
+            if (cap.hasSeveredKey(vk)) {
                 return false;
             }
             cap.addSeveredKey(vk);
-            mob.setSilent(true);
+            target.setSilent(true);
             String snd = EntityConceptRulesHandler.resolveEntitySignatureSound(target);
             giveOrDrop(level, target, receiver, JsonTraitPaperItem.createSoundConceptPaper(snd, target.getDisplayName().getString()));
             emitSeverParticles(level, target);
             return true;
         }
         if (EntityConceptRulesHandler.BIO_FORCE_DROP.equals(passiveSpec)) {
-            if (!(target instanceof Mob mob) || cap.hasSeveredKey("rule:drop_lock")) {
+            if (cap.hasSeveredKey("rule:drop_lock")) {
                 return false;
             }
             cap.addSeveredKey("rule:drop_lock");
-            for (EquipmentSlot s : EquipmentSlot.values()) {
-                mob.setDropChance(s, 2.0f);
+            if (target instanceof Mob mob) {
+                for (EquipmentSlot s : EquipmentSlot.values()) {
+                    mob.setDropChance(s, 2.0f);
+                }
             }
             giveOrDrop(level, target, receiver, JsonTraitPaperItem.createGenericConceptPaper(
                     ISeveredCapability.TRAIT_LOOT_TABLE, EntityConceptRulesHandler.BIO_KEEP_INVENTORY,
@@ -1055,10 +1337,20 @@ public final class ModMechanicInspector {
             return false;
         }
         cap.addSeveredKey(key);
-        if (NativeMobMechanicEngine.BIO_FLIGHT.equals(passiveSpec) && target instanceof Mob mob) {
-            mob.setNoGravity(false);
-            var dm = mob.getDeltaMovement();
-            mob.setDeltaMovement(dm.x, Math.min(dm.y, -0.2), dm.z);
+        if (NativeMobMechanicEngine.BIO_FLIGHT.equals(passiveSpec)) {
+            if (target instanceof Mob mob) {
+                mob.setNoGravity(false);
+                var dm = mob.getDeltaMovement();
+                mob.setDeltaMovement(dm.x, Math.min(dm.y, -0.2), dm.z);
+            } else if (target instanceof ServerPlayer tp) {
+                tp.getAbilities().flying = false;
+                tp.getAbilities().mayfly = false;
+                tp.onUpdateAbilities();
+                tp.getPersistentData().putBoolean("abovethememe:severed_flight", true);
+                var dm = tp.getDeltaMovement();
+                tp.setDeltaMovement(dm.x, Math.min(dm.y, -0.35), dm.z);
+                tp.hurtMarked = true;
+            }
         } else if (NativeMobMechanicEngine.BIO_SHEEP_WOOL.equals(passiveSpec)
                 && target instanceof net.minecraft.world.entity.animal.Sheep sheep) {
             sheep.setSheared(true);
@@ -1071,6 +1363,15 @@ public final class ModMechanicInspector {
             ch.eggTime = 6000;
         }
         ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(passiveSpec, target.getDisplayName().getString());
+        if (NativeMobMechanicEngine.BIO_VILLAGER_TRADE.equals(passiveSpec)
+                && target instanceof net.minecraft.world.item.trading.Merchant merchant) {
+            net.minecraft.world.item.trading.MerchantOffers realOffers = merchant.getOffers();
+            if (realOffers != null && !realOffers.isEmpty()) {
+                paper.getOrCreateTag().put(NativeMobMechanicEngine.TAG_VILLAGER_OFFERS, realOffers.createTag());
+                paper.getOrCreateTag().putInt(NativeMobMechanicEngine.TAG_VILLAGER_XP, merchant.getVillagerXp());
+                realOffers.clear();
+            }
+        }
         giveOrDrop(level, target, receiver, paper);
         emitSeverParticles(level, target);
         return true;
@@ -1104,44 +1405,146 @@ public final class ModMechanicInspector {
         return nbt;
     }
 
-    private static List<String> collectInterestingNbtKeys(LivingEntity target, CompoundTag snap) {
-        List<String> keys = new ArrayList<>();
+    private static List<String> collectInterestingNbtKeys(LivingEntity target, @Nullable CompoundTag snap, boolean includeEntityRoot) {
+        List<String> keywordPriority = new ArrayList<>();
+        List<String> autoNonZero = new ArrayList<>();
+        List<String> autoOther = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        scanCompoundForInteresting(snap, seen, keys);
-        scanCompoundForInteresting(target.getPersistentData(), seen, keys);
-        return keys;
+        scanCompoundAdaptive(target.getPersistentData(), "", 0, seen, keywordPriority, autoNonZero, autoOther);
+        if (includeEntityRoot && snap != null) {
+            scanCompoundAdaptive(snap, "", 0, seen, keywordPriority, autoNonZero, autoOther);
+        }
+        List<String> merged = new ArrayList<>(keywordPriority.size() + autoNonZero.size() + autoOther.size());
+        merged.addAll(keywordPriority);
+        merged.addAll(autoNonZero);
+        merged.addAll(autoOther);
+        return merged;
     }
 
-    private static void scanCompoundForInteresting(CompoundTag tag, Set<String> seen, List<String> out) {
-        if (tag == null) {
+    private static void scanCompoundAdaptive(@Nullable CompoundTag tag, String prefix, int depth, Set<String> seen,
+                                             List<String> keywordPriority, List<String> autoNonZero, List<String> autoOther) {
+        if (tag == null || depth > 2) {
             return;
         }
         for (String key : tag.getAllKeys()) {
-            if (key.startsWith("abovethememe:") || "Health".equals(key) || "HurtTime".equals(key) || "Age".equals(key)) {
+            if (key.startsWith("abovethememe:") || "abovethememe".equals(key)) {
                 continue;
             }
             String lower = key.toLowerCase(Locale.ROOT);
+            if (VANILLA_NBT_BOILERPLATE.contains(lower)
+                    || lower.endsWith("posx") || lower.endsWith("posy") || lower.endsWith("posz")
+                    || lower.endsWith("areax") || lower.endsWith("areay") || lower.endsWith("areaz")
+                    || lower.endsWith("sleepingx") || lower.endsWith("sleepingy") || lower.endsWith("sleepingz")
+                    || lower.endsWith("_x") || lower.endsWith("_y") || lower.endsWith("_z")
+                    || lower.contains("uuid") || (lower.contains("time") && !lower.contains("cooldown"))
+                    || lower.contains("seed")) {
+                continue;
+            }
+            Tag val = tag.get(key);
+            if (val == null) {
+                continue;
+            }
+            String fullPath = prefix.isEmpty() ? key : (prefix + "." + key);
+            if (val instanceof CompoundTag nested) {
+                scanCompoundAdaptive(nested, fullPath, depth + 1, seen, keywordPriority, autoNonZero, autoOther);
+                continue;
+            }
+            boolean validScalar = (val instanceof NumericTag)
+                    || (val instanceof net.minecraft.nbt.StringTag st && !st.getAsString().isEmpty() && st.getAsString().length() <= 32);
+            if (!validScalar || !seen.add(fullPath)) {
+                continue;
+            }
+            boolean isKeyword = false;
             for (String kw : INTERESTING_NBT_KEYWORDS) {
                 if (lower.contains(kw)) {
-                    if (seen.add(key)) {
-                        out.add(key);
-                    }
+                    isKeyword = true;
                     break;
                 }
+            }
+            boolean nonZero = val instanceof NumericTag num
+                    ? Math.abs(num.getAsDouble()) > 1e-4
+                    : true;
+            if (isKeyword) {
+                keywordPriority.add(fullPath);
+            } else if (nonZero) {
+                autoNonZero.add(fullPath);
+            } else {
+                autoOther.add(fullPath);
             }
         }
     }
 
-    private static double extractNumericValue(CompoundTag snap, CompoundTag pData, String key) {
-        Tag t = pData.contains(key) ? pData.get(key) : snap.get(key);
-        if (t instanceof NumericTag num) {
-            return Math.max(1.0, Math.min(20.0, num.getAsDouble()));
+    @Nullable
+    private static Tag findTagByPath(@Nullable CompoundTag root, @Nullable String path) {
+        if (root == null || path == null || path.isEmpty()) {
+            return null;
         }
-        return 2.0;
+        if (root.contains(path)) {
+            return root.get(path);
+        }
+        int dot = path.indexOf('.');
+        if (dot <= 0) {
+            return null;
+        }
+        CompoundTag cur = root;
+        String[] parts = path.split("\\.");
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (!cur.contains(parts[i], Tag.TAG_COMPOUND)) {
+                return null;
+            }
+            cur = cur.getCompound(parts[i]);
+        }
+        return cur.get(parts[parts.length - 1]);
     }
 
-    private static String formatNbtValue(CompoundTag snap, CompoundTag pData, String key) {
-        Tag t = pData.contains(key) ? pData.get(key) : snap.get(key);
+    public static void suppressPersistentTagByPath(CompoundTag root, String path) {
+        if (root == null || path == null || path.isEmpty()) {
+            return;
+        }
+        if (root.contains(path)) {
+            Tag existing = root.get(path);
+            if (existing instanceof NumericTag) {
+                root.putDouble(path, 0.0);
+            } else {
+                root.remove(path);
+            }
+            return;
+        }
+        String[] parts = path.split("\\.");
+        CompoundTag cur = root;
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (!cur.contains(parts[i], Tag.TAG_COMPOUND)) {
+                return;
+            }
+            cur = cur.getCompound(parts[i]);
+        }
+        String leaf = parts[parts.length - 1];
+        if (cur.contains(leaf)) {
+            Tag existing = cur.get(leaf);
+            if (existing instanceof NumericTag) {
+                cur.putDouble(leaf, 0.0);
+            } else {
+                cur.remove(leaf);
+            }
+        }
+    }
+
+    private static double extractNumericValue(@Nullable CompoundTag snap, CompoundTag pData, String key) {
+        Tag t = findTagByPath(pData, key);
+        if (t == null) {
+            t = findTagByPath(snap, key);
+        }
+        if (t instanceof NumericTag num) {
+            return Math.max(1.0, Math.min(20.0, Math.abs(num.getAsDouble())));
+        }
+        return 4.0;
+    }
+
+    private static String formatNbtValue(@Nullable CompoundTag snap, CompoundTag pData, String key) {
+        Tag t = findTagByPath(pData, key);
+        if (t == null) {
+            t = findTagByPath(snap, key);
+        }
         if (t == null) {
             return "true";
         }

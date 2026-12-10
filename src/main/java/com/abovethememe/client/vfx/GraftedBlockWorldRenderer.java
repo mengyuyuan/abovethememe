@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
@@ -86,90 +87,103 @@ public final class GraftedBlockWorldRenderer {
         Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
-        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        try {
+            poseStack.translate(-cam.x, -cam.y, -cam.z);
 
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
+            MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
 
-        if (solidStage) {
+            if (solidStage) {
+                if (!physMap.isEmpty() || !maskMap.isEmpty()) {
+                    collectTransparencySwappedBlocks(level, player, physMap, maskMap);
+                    if (!OPAQUE_LIST_SCRATCH.isEmpty()) {
+                        Matrix4f mat = poseStack.last().pose();
+                        Matrix3f norm = poseStack.last().normal();
+                        VertexConsumer vcSolid = buf.getBuffer(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
+                        TextureAtlasSprite frostedSprite = mc.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                                .apply(net.minecraft.resources.ResourceLocation.tryBuild("minecraft", "block/white_wool"));
+                        for (BlockPos pos : OPAQUE_LIST_SCRATCH) {
+                            float x0 = pos.getX() + 0.001f;
+                            float y0 = pos.getY() + 0.001f;
+                            float z0 = pos.getZ() + 0.001f;
+                            float x1 = pos.getX() + 0.999f;
+                            float y1 = pos.getY() + 0.999f;
+                            float z1 = pos.getZ() + 0.999f;
+                            int light = sampleLiquidLight(level, pos);
+                            for (Direction dir : ALL_DIRS) {
+                                MUT_SAMPLE.setWithOffset(pos, dir);
+                                if (shouldCullOpaqueFace(level, MUT_SAMPLE)) {
+                                    continue;
+                                }
+                                emitBlockBoxFace(vcSolid, mat, norm, light, 240, 245, 250, 255, x0, y0, z0, x1, y1, z1, dir, frostedSprite);
+                            }
+                        }
+                        buf.endBatch(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
+                    }
+                }
+                return;
+            }
+
+            boolean holdingConcept = isHoldingConceptTool(player);
+            double maxDistSq = holdingConcept ? (24.0 * 24.0) : (12.0 * 12.0);
+            float alpha = holdingConcept ? 0.68f : 0.30f;
+
+            // 1. Live sloped, rippling, animated flowing-liquid block rendering + Transparent swapped overlays in a single entityTranslucent batch
+            VertexConsumer translucentVc = null;
+            if (!physMap.isEmpty()) {
+                float partialTick = event.getPartialTick();
+                translucentVc = renderFlowingGraftedBlocks(mc, level, player, physMap, poseStack, buf, translucentVc, partialTick);
+            }
             if (!physMap.isEmpty() || !maskMap.isEmpty()) {
                 collectTransparencySwappedBlocks(level, player, physMap, maskMap);
-                if (!OPAQUE_LIST_SCRATCH.isEmpty()) {
-                    Matrix4f mat = poseStack.last().pose();
-                    Matrix3f norm = poseStack.last().normal();
-                    VertexConsumer vcSolid = buf.getBuffer(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
-                    TextureAtlasSprite frostedSprite = mc.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                            .apply(net.minecraft.resources.ResourceLocation.tryBuild("minecraft", "block/white_wool"));
-                    for (BlockPos pos : OPAQUE_LIST_SCRATCH) {
-                        float x0 = pos.getX() + 0.001f;
-                        float y0 = pos.getY() + 0.001f;
-                        float z0 = pos.getZ() + 0.001f;
-                        float x1 = pos.getX() + 0.999f;
-                        float y1 = pos.getY() + 0.999f;
-                        float z1 = pos.getZ() + 0.999f;
-                        int light = sampleLiquidLight(level, pos);
-                        for (Direction dir : ALL_DIRS) {
-                            MUT_SAMPLE.setWithOffset(pos, dir);
-                            if (shouldCullOpaqueFace(level, MUT_SAMPLE)) {
-                                continue;
-                            }
-                            emitBlockBoxFace(vcSolid, mat, norm, light, 240, 245, 250, 255, x0, y0, z0, x1, y1, z1, dir, frostedSprite);
-                        }
-                    }
-                    buf.endBatch(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
+                translucentVc = renderTransparentSwappedBlocks(mc, level, poseStack, buf, translucentVc);
+            }
+            if (translucentVc != null) {
+                buf.endBatch(RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS));
+            }
+
+            // 2. Wireframe indicators for UI/physical block grafts (only when holding a concept tool to avoid spoiling hidden traps)
+            if (!holdingConcept) {
+                return;
+            }
+            VertexConsumer lineVc = null;
+
+            for (Map.Entry<Long, BlockUiGraftManager.ClientUiGraftInfo> e : uiMap.entrySet()) {
+                BlockPos pos = BlockPos.of(e.getKey());
+                if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) > maxDistSq) {
+                    continue;
                 }
+                if (lineVc == null) {
+                    lineVc = buf.getBuffer(RenderType.lines());
+                }
+                boolean remote = e.getValue().remoteLink();
+                float r = remote ? 0.67f : 0.33f;
+                float g = remote ? 0.47f : 0.93f;
+                float b = 1.0f;
+                LevelRenderer.renderLineBox(poseStack, lineVc, new AABB(pos).inflate(0.004), r, g, b, alpha);
             }
-            poseStack.popPose();
-            return;
-        }
 
-        boolean holdingConcept = isHoldingConceptTool(player);
-        double maxDistSq = holdingConcept ? (24.0 * 24.0) : (12.0 * 12.0);
-        float alpha = holdingConcept ? 0.68f : 0.30f;
-
-        // 1. Live sloped, rippling, animated flowing-liquid block rendering + Transparent swapped overlays in a single entityTranslucent batch
-        VertexConsumer translucentVc = null;
-        if (!physMap.isEmpty()) {
-            float partialTick = event.getPartialTick();
-            translucentVc = renderFlowingGraftedBlocks(mc, level, player, physMap, poseStack, buf, translucentVc, partialTick);
-        }
-        if (!physMap.isEmpty() || !maskMap.isEmpty()) {
-            collectTransparencySwappedBlocks(level, player, physMap, maskMap);
-            translucentVc = renderTransparentSwappedBlocks(mc, level, poseStack, buf, translucentVc);
-        }
-        if (translucentVc != null) {
-            buf.endBatch(RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS));
-        }
-
-        // 2. Wireframe indicators for UI/physical block grafts (only when holding a concept tool to avoid spoiling hidden traps)
-        if (!holdingConcept) {
-            poseStack.popPose();
-            return;
-        }
-        VertexConsumer lineVc = null;
-
-        for (Map.Entry<Long, BlockUiGraftManager.ClientUiGraftInfo> e : uiMap.entrySet()) {
-            BlockPos pos = BlockPos.of(e.getKey());
-            if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) > maxDistSq) {
-                continue;
-            }
-            if (lineVc == null) {
-                lineVc = buf.getBuffer(RenderType.lines());
-            }
-            boolean remote = e.getValue().remoteLink();
-            float r = remote ? 0.67f : 0.33f;
-            float g = remote ? 0.47f : 0.93f;
-            float b = 1.0f;
-            LevelRenderer.renderLineBox(poseStack, lineVc, new AABB(pos).inflate(0.004), r, g, b, alpha);
-        }
-
-        for (Map.Entry<Long, BlockMechanicManager.GraftEntry> e : physMap.entrySet()) {
-            int gm = e.getValue().graftMask();
-            if (gm == 0) {
-                continue;
-            }
-            BlockPos pos = BlockPos.of(e.getKey());
-            if ((gm & (BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA)) != 0) {
-                if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_FLOW_CLONE)) {
+            for (Map.Entry<Long, BlockMechanicManager.GraftEntry> e : physMap.entrySet()) {
+                int gm = e.getValue().graftMask();
+                if (gm == 0) {
+                    continue;
+                }
+                BlockPos pos = BlockPos.of(e.getKey());
+                if ((gm & (BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA)) != 0) {
+                    if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_FLOW_CLONE)) {
+                        continue;
+                    }
+                    if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) > maxDistSq) {
+                        continue;
+                    }
+                    if (lineVc == null) {
+                        lineVc = buf.getBuffer(RenderType.lines());
+                    }
+                    boolean isLavaFlow = (gm & BlockMechanicManager.GRAFT_FLOW_LAVA) != 0;
+                    float fh = BlockMechanicManager.getFluidVisualHeight(level, pos);
+                    AABB flowBox = new AABB(pos.getX(), pos.getY(), pos.getZ(),
+                            pos.getX() + 1.0, pos.getY() + fh, pos.getZ() + 1.0).inflate(0.004);
+                    LevelRenderer.renderLineBox(poseStack, lineVc, flowBox,
+                            isLavaFlow ? 1.0f : 0.30f, isLavaFlow ? 0.55f : 0.85f, isLavaFlow ? 0.20f : 1.0f, 0.38f);
                     continue;
                 }
                 if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) > maxDistSq) {
@@ -178,33 +192,22 @@ public final class GraftedBlockWorldRenderer {
                 if (lineVc == null) {
                     lineVc = buf.getBuffer(RenderType.lines());
                 }
-                boolean isLavaFlow = (gm & BlockMechanicManager.GRAFT_FLOW_LAVA) != 0;
-                float fh = BlockMechanicManager.getFluidVisualHeight(level, pos);
-                AABB flowBox = new AABB(pos.getX(), pos.getY(), pos.getZ(),
-                        pos.getX() + 1.0, pos.getY() + fh, pos.getZ() + 1.0).inflate(0.004);
-                LevelRenderer.renderLineBox(poseStack, lineVc, flowBox,
-                        isLavaFlow ? 1.0f : 0.30f, isLavaFlow ? 0.55f : 0.85f, isLavaFlow ? 0.20f : 1.0f, 0.38f);
-                continue;
+                boolean hasUi = uiMap.containsKey(e.getKey());
+                double inf = hasUi ? 0.009 : 0.004;
+                boolean isPlant = (gm & BlockMechanicManager.GRAFT_PLANT_GROWTH) != 0;
+                float r = isPlant ? 0.35f : 1.0f;
+                float g = isPlant ? 0.95f : 0.80f;
+                float b = isPlant ? 0.55f : 0.25f;
+                LevelRenderer.renderLineBox(poseStack, lineVc, new AABB(pos).inflate(inf), r, g, b, alpha);
             }
-            if (pos.distToCenterSqr(player.getX(), player.getY(), player.getZ()) > maxDistSq) {
-                continue;
-            }
-            if (lineVc == null) {
-                lineVc = buf.getBuffer(RenderType.lines());
-            }
-            boolean hasUi = uiMap.containsKey(e.getKey());
-            double inf = hasUi ? 0.009 : 0.004;
-            boolean isPlant = (gm & BlockMechanicManager.GRAFT_PLANT_GROWTH) != 0;
-            float r = isPlant ? 0.35f : 1.0f;
-            float g = isPlant ? 0.95f : 0.80f;
-            float b = isPlant ? 0.55f : 0.25f;
-            LevelRenderer.renderLineBox(poseStack, lineVc, new AABB(pos).inflate(inf), r, g, b, alpha);
-        }
 
-        if (lineVc != null) {
-            buf.endBatch(RenderType.lines());
+            if (lineVc != null) {
+                buf.endBatch(RenderType.lines());
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            poseStack.popPose();
         }
-        poseStack.popPose();
     }
 
     @javax.annotation.Nullable
@@ -293,6 +296,9 @@ public final class GraftedBlockWorldRenderer {
                     int rgba = resolveAuthenticLiquidColorPacked(sat.tintColor(), isLava);
                     int r = (rgba >> 16) & 0xFF, g = (rgba >> 8) & 0xFF, b = rgba & 0xFF, a = (rgba >>> 24) & 0xFF;
                     TextureAtlasSprite s = sat.sprite();
+                    if (s == null) {
+                        continue;
+                    }
                     float yBotFace = y0 + 0.002f - i * 0.001f;
                     emitQuadUV(vc, mat, norm, light, r, g, b, a,
                             x0, yBotFace, z1, x0, yBotFace, z0, x1, yBotFace, z0, x1, yBotFace, z1,
@@ -402,7 +408,10 @@ public final class GraftedBlockWorldRenderer {
     private static void emitBlockBoxFace(VertexConsumer vc, Matrix4f mat, Matrix3f norm, int light,
                                          int r, int g, int b, int a,
                                          float x0, float y0, float z0, float x1, float y1, float z1,
-                                         Direction dir, TextureAtlasSprite sp) {
+                                         Direction dir, @javax.annotation.Nullable TextureAtlasSprite sp) {
+        if (sp == null) {
+            return;
+        }
         float u0 = sp.getU0(), u1 = sp.getU1(), v0 = sp.getV0(), v1 = sp.getV1();
         switch (dir) {
             case UP -> emitQuadUV(vc, mat, norm, light, r, g, b, a,
@@ -427,22 +436,44 @@ public final class GraftedBlockWorldRenderer {
                                                           BlockState state, Direction face) {
         FACE_SAMPLE_RAND.setSeed(pos.asLong() ^ (face == null ? 7L : face.ordinal()));
         BakedModel model = mc.getBlockRenderer().getBlockModel(state);
-        List<BakedQuad> quads = model.getQuads(state, face, FACE_SAMPLE_RAND, ModelData.EMPTY, null);
-        if (quads.isEmpty() && face != Direction.UP) {
-            quads = model.getQuads(state, Direction.UP, FACE_SAMPLE_RAND, ModelData.EMPTY, null);
+        List<BakedQuad> quads = List.of();
+        try {
+            quads = model.getQuads(state, face, FACE_SAMPLE_RAND, ModelData.EMPTY, null);
+            if ((quads == null || quads.isEmpty()) && face != Direction.UP) {
+                quads = model.getQuads(state, Direction.UP, FACE_SAMPLE_RAND, ModelData.EMPTY, null);
+            }
+            if (quads == null || quads.isEmpty()) {
+                quads = model.getQuads(state, null, FACE_SAMPLE_RAND, ModelData.EMPTY, null);
+            }
+        } catch (Throwable ignored) {
+            quads = List.of();
         }
-        if (quads.isEmpty()) {
-            quads = model.getQuads(state, null, FACE_SAMPLE_RAND, ModelData.EMPTY, null);
-        }
-        if (!quads.isEmpty()) {
+        if (quads != null && !quads.isEmpty()) {
             List<SpriteAndTint> result = new java.util.ArrayList<>(quads.size());
             for (BakedQuad quad : quads) {
+                if (quad == null) {
+                    continue;
+                }
+                TextureAtlasSprite qs = quad.getSprite();
+                if (qs == null) {
+                    continue;
+                }
                 int tint = quad.isTinted() ? mc.getBlockColors().getColor(state, level, pos, quad.getTintIndex()) : -1;
-                result.add(new SpriteAndTint(quad.getSprite(), tint));
+                result.add(new SpriteAndTint(qs, tint));
             }
-            return result;
+            if (!result.isEmpty()) {
+                return result;
+            }
         }
-        return java.util.List.of(new SpriteAndTint(model.getParticleIcon(ModelData.EMPTY), -1));
+        TextureAtlasSprite particle = null;
+        try {
+            particle = model.getParticleIcon(ModelData.EMPTY);
+        } catch (Throwable ignored) {
+        }
+        if (particle == null) {
+            particle = mc.getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(MissingTextureAtlasSprite.getLocation());
+        }
+        return java.util.List.of(new SpriteAndTint(particle, -1));
     }
 
     private static int resolveAuthenticLiquidColorPacked(int rawTint, boolean isLava) {
@@ -515,7 +546,10 @@ public final class GraftedBlockWorldRenderer {
                                              int r, int g, int b, int a,
                                              float x0, float y0, float z0, float x1, float z1,
                                              float h00, float h01, float h11, float h10,
-                                             TextureAtlasSprite sprite, Vec3 flowDir, float scroll) {
+                                             @javax.annotation.Nullable TextureAtlasSprite sprite, Vec3 flowDir, float scroll) {
+        if (sprite == null) {
+            return;
+        }
         float bu0 = sprite.getU0();
         float bu1 = sprite.getU1();
         float bv0 = sprite.getV0();
@@ -613,8 +647,11 @@ public final class GraftedBlockWorldRenderer {
                                                     int light, int r, int g, int b, int a,
                                                     float sx0, float baseY, float sz0, float sx1, float sz1,
                                                     float yTop0, float yTop1, float yBot,
-                                                    TextureAtlasSprite sprite, float scroll,
+                                                    @javax.annotation.Nullable TextureAtlasSprite sprite, float scroll,
                                                     float nx, float ny, float nz) {
+        if (sprite == null) {
+            return;
+        }
         float u0 = sprite.getU0();
         float u1 = sprite.getU1();
         float v0 = sprite.getV0();

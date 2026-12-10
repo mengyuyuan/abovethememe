@@ -34,6 +34,7 @@ public class ServerConfig {
     public static final ForgeConfigSpec.BooleanValue SLICE_KEEP_SCULPTURE_HALF_BLOCKS;
     public static final ForgeConfigSpec.IntValue ENTITY_MAX_SPLIT_DEPTH;
     public static final ForgeConfigSpec.IntValue DESKTOP_WALK_MAX_SEC;
+    public static final ForgeConfigSpec.BooleanValue RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS;
 
     // MEME-003: OOB-Madubiao Horse Badge
     public static final ForgeConfigSpec.BooleanValue MADUBIAO_ENABLED;
@@ -147,6 +148,9 @@ public class ServerConfig {
         DESKTOP_WALK_MAX_SEC = builder
                 .comment("Max seconds a player can remain outside the game window in Desktop Walk state (0 = unlimited stay until player returns).")
                 .defineInRange("desktopWalkMaxSec", 0, 0, 600);
+        RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS = builder
+                .comment("When true, Concept Knife and OOB anomaly effects against other players respect vanilla server PvP and scoreboard team friendlyFire rules. Default false so OOB traits/anomalies work on other non-Spectator players regardless of PvP settings.")
+                .define("respectVanillaPvpForConceptEffects", false);
         builder.pop();
 
         builder.push("meme003_madubiao");
@@ -154,14 +158,14 @@ public class ServerConfig {
                 .comment("Enable OOB-Madubiao autonomous world sprouting and host migration when uncontained.")
                 .define("madubiaoEnabled", true);
         MADUBIAO_PLAYER_TRANSFORM_TICKS = builder
-                .comment("Ticks required for a badged player to fully transform into a horse (default 72000 = 3 Minecraft days = 60 minutes).")
-                .defineInRange("madubiaoPlayerTransformTicks", 72000, 200, 720000);
+                .comment("Ticks required for a badged player to fully transform into a horse (default 24000 = 1 MC day / 20 minutes).")
+                .defineInRange("madubiaoPlayerTransformTicks", 24000, 40, 72000);
         MADUBIAO_MOB_TRANSFORM_TICKS = builder
                 .comment("Ticks required for a badged non-player entity to fully transform into a horse (default 3600 = 3 minutes).")
-                .defineInRange("madubiaoMobTransformTicks", 3600, 100, 72000);
+                .defineInRange("madubiaoMobTransformTicks", 3600, 40, 72000);
         MADUBIAO_SPROUT_INTERVAL_TICKS = builder
-                .comment("Cooldown ticks between wandering autonomous sprouting checks when no active host holds the badge.")
-                .defineInRange("madubiaoSproutIntervalTicks", 600, 40, 24000);
+                .comment("Cooldown ticks between wandering autonomous sprouting checks when no active host holds the badge (default 600 = 30 seconds).")
+                .defineInRange("madubiaoSproutIntervalTicks", 600, 20, 3600);
         MADUBIAO_MIGRATION_RADIUS = builder
                 .comment("Search radius in blocks for the badge to randomly migrate onto a new untransformed creature after finishing a host.")
                 .defineInRange("madubiaoMigrationRadius", 40.0, 8.0, 96.0);
@@ -170,7 +174,7 @@ public class ServerConfig {
                 .defineInRange("madubiaoExtractClicks", 7, 3, 20);
         MADUBIAO_BARE_HAND_EMBED_TICKS = builder
                 .comment("Ticks before an unsealed Madubiao Badge held in hand embeds itself into the holder's flesh (default 120 = 6 seconds).")
-                .defineInRange("madubiaoBareHandEmbedTicks", 120, 20, 1200);
+                .defineInRange("madubiaoBareHandEmbedTicks", 120, 10, 1200);
         builder.pop();
 
         builder.push("meme004_bitter_potato");

@@ -3,6 +3,7 @@ package com.abovethememe.core.sin;
 import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
+import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -15,7 +16,12 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.common.util.FakePlayer;
 
+import java.lang.reflect.Field;
+import java.util.concurrent.ConcurrentHashMap;
+
 public final class SinScoreTracker {
+    private static final ConcurrentHashMap<Class<?>, Boolean> BOSS_EVENT_FIELD_CACHE = new ConcurrentHashMap<>();
+
     private SinScoreTracker() {
     }
 
@@ -29,7 +35,7 @@ public final class SinScoreTracker {
         if (entity instanceof FakePlayer && (!ServerConfig.SPEC.isLoaded() || ServerConfig.EXEMPT_FAKE_PLAYERS.get())) {
             return true;
         }
-        if (entity instanceof Player player && (player.isCreative() || player.isSpectator())) {
+        if (entity instanceof Player player && player.isSpectator()) {
             return true;
         }
         if (!entity.isPickable() && entity.isInvulnerable()) {
@@ -41,10 +47,32 @@ public final class SinScoreTracker {
     }
 
     public static boolean isBossEntity(LivingEntity entity) {
+        if (entity == null) {
+            return false;
+        }
         if (entity.getType().is(Tags.EntityTypes.BOSSES)) {
             return true;
         }
+        if (!(entity instanceof Player) && hasServerBossEventField(entity.getClass())) {
+            return true;
+        }
         return !entity.canChangeDimensions() && !(entity instanceof Player);
+    }
+
+    private static boolean hasServerBossEventField(Class<?> root) {
+        return BOSS_EVENT_FIELD_CACHE.computeIfAbsent(root, cls -> {
+            for (Class<?> c = cls; c != null && c != Object.class && !c.getName().startsWith("net.minecraft."); c = c.getSuperclass()) {
+                try {
+                    for (Field f : c.getDeclaredFields()) {
+                        if (ServerBossEvent.class.isAssignableFrom(f.getType())) {
+                            return true;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return false;
+        });
     }
 
     public static double computeInnateSin(boolean isHostile, double maxHealth, double attackDamage, boolean isBoss, int extraModifierCount) {

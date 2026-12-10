@@ -43,16 +43,40 @@ public final class SharedDesktopRoomManager {
         @Nullable
         DesktopLayoutSyncPacket lastLayout;
         boolean hostSnapshotActive = false;
+        String lastVisitorName = "";
         long lastLayoutRelayMs = 0L;
         long lastClearRelayMs = 0L;
         long lastSnapshotRelayMs = 0L;
         int lastSnapshotFrameId = -1;
+        int throttledFrameId = -1;
         int lastSnapshotTotalChunks = 0;
         final Set<Integer> relayedChunks = ConcurrentHashMap.newKeySet();
+
+        // Latest completed snapshot chunks held strictly in RAM while remote visitors are present
+        int assemblingFrameId = -1;
+        int assemblingTotal = 0;
+        @Nullable
+        byte[][] assemblingChunks = null;
+        int assemblingCount = 0;
+        int cachedFrameId = -1;
+        int cachedFrameTotal = 0;
+        @Nullable
+        byte[][] cachedFrameChunks = null;
 
         HostDesktopRoom(UUID hostUuid, String hostName) {
             this.hostUuid = hostUuid;
             this.hostName = hostName;
+        }
+
+        void clearCachedSnapshots() {
+            assemblingFrameId = -1;
+            throttledFrameId = -1;
+            assemblingTotal = 0;
+            assemblingChunks = null;
+            assemblingCount = 0;
+            cachedFrameId = -1;
+            cachedFrameTotal = 0;
+            cachedFrameChunks = null;
         }
 
         boolean hasMembersInRift(UUID riftId) {
@@ -95,6 +119,9 @@ public final class SharedDesktopRoomManager {
         HostDesktopRoom room = ROOMS_BY_HOST.computeIfAbsent(hostUuid,
                 id -> new HostDesktopRoom(id, host.getName().getString()));
         room.hostName = host.getName().getString();
+        if (!player.getUUID().equals(hostUuid)) {
+            room.lastVisitorName = player.getName().getString();
+        }
         if (rift != null) {
             room.memberRiftUuids.put(player.getUUID(), rift.getUUID());
         } else {
@@ -109,6 +136,19 @@ public final class SharedDesktopRoomManager {
 
         if (!player.getUUID().equals(hostUuid) && room.lastLayout != null) {
             safeSend(player, room.lastLayout);
+        }
+        if (!player.getUUID().equals(hostUuid) && room.hostSnapshotActive && room.cachedFrameChunks != null) {
+            byte[][] cached = room.cachedFrameChunks;
+            int fid = room.cachedFrameId;
+            int total = room.cachedFrameTotal;
+            if (cached != null && total == cached.length && total > 0) {
+                for (int i = 0; i < total; i++) {
+                    byte[] part = cached[i];
+                    if (part != null) {
+                        safeSend(player, new DesktopSnapshotChunkPacket(fid, i, total, part));
+                    }
+                }
+            }
         }
         if (rift != null) {
             updateRiftLabel(rift, room);
@@ -129,6 +169,11 @@ public final class SharedDesktopRoomManager {
         room.memberRiftUuids.remove(playerUuid);
         room.playerRefs.remove(playerUuid);
         room.lastPeerRelayMs.remove(playerUuid);
+        if (room.remoteVisitorCount() == 0) {
+            room.clearCachedSnapshots();
+            room.hostSnapshotActive = false;
+            room.lastVisitorName = "";
+        }
 
         DesktopPeerSyncPacket leavePkt = new DesktopPeerSyncPacket(
                 playerUuid, player.getName().getString(), true,
@@ -180,6 +225,9 @@ public final class SharedDesktopRoomManager {
         room.memberRiftUuids.clear();
         room.playerRefs.clear();
         room.lastPeerRelayMs.clear();
+        room.clearCachedSnapshots();
+        room.hostSnapshotActive = false;
+        room.lastVisitorName = "";
         ROOMS_BY_HOST.remove(hostUuid, room);
     }
 
@@ -230,6 +278,11 @@ public final class SharedDesktopRoomManager {
     public static int getRemoteVisitorCount(UUID hostUuid) {
         HostDesktopRoom room = hostUuid != null ? ROOMS_BY_HOST.get(hostUuid) : null;
         return room != null ? room.remoteVisitorCount() : 0;
+    }
+
+    public static boolean hasCachedSnapshotForHost(@Nullable UUID hostUuid) {
+        HostDesktopRoom room = hostUuid != null ? ROOMS_BY_HOST.get(hostUuid) : null;
+        return room != null && room.hostSnapshotActive && room.cachedFrameChunks != null;
     }
 
     public static void refreshRiftLabelIfPresent(SpatialRiftEntity rift) {
@@ -350,10 +403,11 @@ public final class SharedDesktopRoomManager {
         }
         long nowMs = System.currentTimeMillis();
         if (total == 0) {
-            if (bytes.length > 0 || nowMs - room.lastClearRelayMs < 800L) {
+            if (bytes.length > 0 || nowMs - room.lastClearRelayMs < 200L) {
                 return false;
             }
             room.lastClearRelayMs = nowMs;
+            room.clearCachedSnapshots();
             // Immediate clear signal when host disables snapshot sharing
             if (room.hostSnapshotActive) {
                 room.hostSnapshotActive = false;
@@ -369,18 +423,42 @@ public final class SharedDesktopRoomManager {
         if (idx < 0 || idx >= total) {
             return false;
         }
+        if (msg.frameId() == room.throttledFrameId) {
+            return false;
+        }
         if (msg.frameId() != room.lastSnapshotFrameId) {
-            if (nowMs - room.lastSnapshotRelayMs < 800L) {
+            if (nowMs - room.lastSnapshotRelayMs < 200L) {
+                room.throttledFrameId = msg.frameId();
                 return false;
             }
+            room.throttledFrameId = -1;
             room.lastSnapshotFrameId = msg.frameId();
             room.lastSnapshotTotalChunks = total;
             room.relayedChunks.clear();
             room.relayedChunks.add(idx);
             room.lastSnapshotRelayMs = nowMs;
+
+            room.assemblingFrameId = msg.frameId();
+            room.assemblingTotal = total;
+            room.assemblingChunks = new byte[total][];
+            room.assemblingCount = 0;
         } else {
             if (total != room.lastSnapshotTotalChunks || !room.relayedChunks.add(idx)) {
                 return false;
+            }
+        }
+        if (room.assemblingFrameId == msg.frameId() && room.assemblingChunks != null
+                && total == room.assemblingTotal && idx >= 0 && idx < total) {
+            if (room.assemblingChunks[idx] == null) {
+                room.assemblingCount++;
+            }
+            room.assemblingChunks[idx] = bytes.clone();
+            if (room.assemblingCount >= room.assemblingTotal) {
+                room.cachedFrameId = room.assemblingFrameId;
+                room.cachedFrameTotal = room.assemblingTotal;
+                room.cachedFrameChunks = room.assemblingChunks;
+                room.assemblingChunks = null;
+                room.assemblingCount = 0;
             }
         }
         if (!room.hostSnapshotActive) {
@@ -398,7 +476,7 @@ public final class SharedDesktopRoomManager {
     private static void syncPresence(HostDesktopRoom room, @Nullable MinecraftServer server) {
         int remoteCount = room.remoteVisitorCount();
         DesktopRoomPresencePacket hostPkt = new DesktopRoomPresencePacket(
-                room.hostUuid, remoteCount, room.hostName, room.hostSnapshotActive);
+                room.hostUuid, remoteCount, room.hostName, room.hostSnapshotActive, room.lastVisitorName);
         safeSend(resolvePlayer(server, room, room.hostUuid), hostPkt);
 
         for (UUID memberId : room.members) {
@@ -452,6 +530,18 @@ public final class SharedDesktopRoomManager {
 
     private static float sanitizeRange(float v, float min, float max, float fallback) {
         return Float.isFinite(v) ? Mth.clamp(v, min, max) : fallback;
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
+            if (ROOMS_BY_HOST.containsKey(sp.getUUID())) {
+                onHostLoggedOut(sp);
+            }
+            if (PLAYER_TO_HOST.containsKey(sp.getUUID())) {
+                leaveRoom(sp, sp.getServer());
+            }
+        }
     }
 
     @SubscribeEvent

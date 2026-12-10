@@ -35,6 +35,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * System 4 — World Economy & Rules Rewriter:
@@ -46,6 +48,8 @@ import java.util.UUID;
 public final class AuthorEconomyManager {
 
     private static volatile List<CustomAuthorRecipe> clientRecipes = List.of();
+
+    private static final Pattern TRAILING_COUNT_PATTERN = Pattern.compile("^(.+?)\\s*[xX×*]\\s*(\\d+)$");
 
     private AuthorEconomyManager() {
     }
@@ -63,9 +67,9 @@ public final class AuthorEconomyManager {
 
     public static List<CustomAuthorRecipe> getAllKnownRecipesForAssemble() {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server != null) {
+        if (server != null && server.isSameThread()) {
             try {
-                return AuthorManuscriptWorldData.get(server).getCustomRecipes();
+                return List.copyOf(AuthorManuscriptWorldData.get(server).getCustomRecipes());
             } catch (Throwable ignored) {
             }
         }
@@ -227,27 +231,54 @@ public final class AuthorEconomyManager {
         return false;
     }
 
+    @Nullable
+    private static Item resolveDirectItem(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        Item item = StoryDictionary.resolveItem(raw);
+        if (item != null) {
+            return item;
+        }
+        ResourceLocation rl = ResourceLocation.tryParse(raw);
+        if (rl != null && ForgeRegistries.ITEMS.containsKey(rl)) {
+            return ForgeRegistries.ITEMS.getValue(rl);
+        }
+        return null;
+    }
+
     public static ItemStack resolveStackFromText(String text) {
         if (text == null || text.isBlank()) {
             return ItemStack.EMPTY;
         }
         String t = text.trim();
+        Item direct = resolveDirectItem(t);
+        if (direct != null) {
+            return new ItemStack(direct, 1);
+        }
         int count = 1;
-        String[] parts = t.split("\\s*x\\s*", 2);
-        String itemName = parts[0].trim();
-        if (parts.length == 2) {
+        String itemName = t;
+        Matcher countMatcher = TRAILING_COUNT_PATTERN.matcher(t);
+        if (countMatcher.matches()) {
+            itemName = countMatcher.group(1).trim();
             try {
-                count = Math.max(1, Math.min(64, Integer.parseInt(parts[1].trim())));
+                count = Math.max(1, Math.min(64, Integer.parseInt(countMatcher.group(2))));
             } catch (NumberFormatException ignored) {
             }
-        }
-        Item item = StoryDictionary.resolveItem(itemName);
-        if (item == null) {
-            ResourceLocation rl = ResourceLocation.tryParse(itemName);
-            if (rl != null && ForgeRegistries.ITEMS.containsKey(rl)) {
-                item = ForgeRegistries.ITEMS.getValue(rl);
+        } else {
+            int lastColon = itemName.lastIndexOf(':');
+            if (lastColon > 0 && lastColon + 1 < itemName.length()) {
+                String tail = itemName.substring(lastColon + 1).trim();
+                if (tail.matches("\\d+")) {
+                    try {
+                        count = Math.max(1, Math.min(64, Integer.parseInt(tail)));
+                        itemName = itemName.substring(0, lastColon).trim();
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
             }
         }
+        Item item = resolveDirectItem(itemName);
         return item != null ? new ItemStack(item, count) : ItemStack.EMPTY;
     }
 

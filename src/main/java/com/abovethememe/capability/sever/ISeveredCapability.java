@@ -206,6 +206,9 @@ public interface ISeveredCapability {
     String getGraftedSoundId();
     void setGraftedSoundId(String soundId);
 
+    CompoundTag getBorrowedVillagerOffers();
+    void setBorrowedVillagerOffers(CompoundTag offersTag);
+
     int getStarvationDrainTicks();
     void setStarvationDrainTicks(int ticks);
 

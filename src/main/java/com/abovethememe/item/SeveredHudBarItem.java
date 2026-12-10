@@ -232,12 +232,16 @@ public class SeveredHudBarItem extends Item {
             return InteractionResult.sidedSuccess(player.level().isClientSide);
         }
         if (HudConceptHandler.applyHudItemToTarget(sl, sp, target, stack)) {
-            if (!sp.isCreative() || TYPE_GAMEMODE.equals(getHudType(stack))) {
+            String type = getHudType(stack);
+            boolean hasStoredPayload = TYPE_XP.equals(type) || TYPE_HOTBAR_SLOT.equals(type)
+                    || TYPE_GAMEMODE.equals(type) || TYPE_BACKPACK.equals(type) || TYPE_HOTBAR_ALL.equals(type);
+            if (!sp.isCreative() || hasStoredPayload) {
                 stack.shrink(1);
             }
             return InteractionResult.SUCCESS;
         }
-        return InteractionResult.PASS;
+        sp.displayClientMessage(Component.literal("✦ 无法将该规则条贴给该目标！").withStyle(ChatFormatting.RED), true);
+        return InteractionResult.CONSUME;
     }
 
     @Override
@@ -274,6 +278,7 @@ public class SeveredHudBarItem extends Item {
                 tooltip.add(Component.literal("✦ 对生物右键：贴上「极度饥饿溃蚀」（对玩家同步猛掉饱食度）").withStyle(ChatFormatting.LIGHT_PURPLE));
             }
         }
+        tooltip.add(Component.literal("✦ 潜行对玩家右键：悄悄缝还给对方（无声无粒子，对方无察觉）").withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.literal("[" + AboveTheMemeMod.MOD_ID + " · HUD 概念裁切物]").withStyle(ChatFormatting.DARK_GRAY));
     }
 }

@@ -27,7 +27,7 @@ public class BossBarSplitPacket {
 
     public static void encode(BossBarSplitPacket msg, FriendlyByteBuf buf) {
         buf.writeInt(msg.entityId);
-        buf.writeUtf(msg.bossName, 128);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.bossName, 128), 128);
         buf.writeFloat(msg.cutRatio);
         buf.writeFloat(msg.severedHp);
         buf.writeFloat(msg.remainingMaxHp);

@@ -25,6 +25,29 @@ public class DeathScreenSlashHandler {
     private static boolean dragging = false;
     private static double startX, startY, endX, endY;
     private static long flashStartMs = 0L;
+    private static volatile boolean hasKnifeForDeath = false;
+
+    public static void setHasKnifeForDeath(boolean available) {
+        hasKnifeForDeath = available;
+    }
+
+    @SubscribeEvent
+    public static void onClientLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        dragging = false;
+        startX = 0.0;
+        startY = 0.0;
+        endX = 0.0;
+        endY = 0.0;
+        flashStartMs = 0L;
+        hasKnifeForDeath = false;
+    }
+
+    @SubscribeEvent
+    public static void onClientPlayerClone(net.minecraftforge.client.event.ClientPlayerNetworkEvent.Clone event) {
+        dragging = false;
+        flashStartMs = 0L;
+        hasKnifeForDeath = false;
+    }
 
     @SubscribeEvent
     public static void onClientLeftClickEmpty(PlayerInteractEvent.LeftClickEmpty event) {
@@ -60,7 +83,7 @@ public class DeathScreenSlashHandler {
         if (mc.player == null) {
             return;
         }
-        if (AuthorBrushItem.hasAuthorBrushInInventory(mc.player)) {
+        if (AuthorBrushItem.hasAuthorBrushInInventory(mc.player) || AuthorBrushClientCache.hasBrushForDeath()) {
             int midX = screen.width / 2;
             int btnW = 196, btnH = 20;
             int bx = midX - btnW / 2, by = screen.height / 4 + 122;
@@ -72,7 +95,7 @@ public class DeathScreenSlashHandler {
                 return;
             }
         }
-        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player)) {
+        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player) && !hasKnifeForDeath) {
             return;
         }
         dragging = true;
@@ -124,7 +147,7 @@ public class DeathScreenSlashHandler {
         long now = System.currentTimeMillis();
         int midX = screen.width / 2;
 
-        if (AuthorBrushItem.hasAuthorBrushInInventory(mc.player)) {
+        if (AuthorBrushItem.hasAuthorBrushInInventory(mc.player) || AuthorBrushClientCache.hasBrushForDeath()) {
             // Animated vermilion brush redaction stroke across death cause text
             float sweep = Math.min(1.0f, ((now % 2400L) / 900.0f));
             int strikeX0 = midX - 96;
@@ -150,7 +173,7 @@ public class DeathScreenSlashHandler {
             g.drawCenteredString(mc.font, btnTxt, midX, by + 6, 0xFFA82E26);
         }
 
-        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player)) {
+        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player) && !hasKnifeForDeath) {
             return;
         }
 

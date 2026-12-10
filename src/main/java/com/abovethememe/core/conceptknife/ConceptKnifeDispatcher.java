@@ -7,12 +7,18 @@ import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.kindness.KindnessManager;
+import com.abovethememe.core.kindness.KindnessStageHandler;
 import com.abovethememe.world.KindnessWorldData;
 import com.abovethememe.entity.SpatialRiftEntity;
 import com.abovethememe.item.AuthorBrushItem;
+import com.abovethememe.item.BitterPotatoItem;
 import com.abovethememe.item.ConceptKnifeItem;
+import com.abovethememe.item.ContainmentBoxItem;
 import com.abovethememe.item.JsonTraitPaperItem;
+import com.abovethememe.item.KindnessSwordItem;
+import com.abovethememe.item.MadubiaoBadgeItem;
 import com.abovethememe.item.SeveredHealthBarItem;
+import com.abovethememe.item.SeveredHudBarItem;
 import com.abovethememe.network.BossBarSplitPacket;
 import com.abovethememe.network.ConceptSlashPacket;
 import com.abovethememe.network.DesktopActionPacket;
@@ -44,6 +50,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.FlyingMob;
@@ -126,8 +133,9 @@ public class ConceptKnifeDispatcher {
     private static final String TAG_DEATH_X = "abovethememe:death_x";
     private static final String TAG_DEATH_Y = "abovethememe:death_y";
     private static final String TAG_DEATH_Z = "abovethememe:death_z";
-    private static final String TAG_KEEP_KNIFE_ON_RESPAWN = "abovethememe:keep_knife_respawn";
+    public static final String TAG_KEEP_KNIFE_ON_RESPAWN = "abovethememe:keep_knife_respawn";
     private static final String TAG_KEPT_BLADE_STACKS = "abovethememe:kept_blade_stacks";
+    public static final String TAG_DEATH_KNIFE_AVAILABLE = "abovethememe:death_knife_available";
     private static final String TAG_HEALTH_BAR_CD = "abovethememe:health_bar_cd";
 
     private record ExternalDissectSession(int rawSlotIdx, net.minecraft.world.Container container,
@@ -245,7 +253,20 @@ public class ConceptKnifeDispatcher {
                         || (cap.getPersonalCloudMode() != null && !cap.getPersonalCloudMode().isEmpty())
                         || cap.getLiquidSolidifyTicks() > 0
                         || !cap.getBorrowedTraits().isEmpty()
-                        || cap.getMaxHealthCutFactor() < 0.999) {
+                        || cap.getNoGravityOverrideTicks() > 0
+                        || cap.getPhaseWalkTicks() > 0
+                        || cap.getHalfDeadTicks() > 0
+                        || !cap.getCarriedBlockStateId().isEmpty()
+                        || !cap.getBorrowedBlockId().isEmpty()
+                        || cap.getEntityMineProgress() > 0.0f
+                        || !cap.getGraftedSoundId().isEmpty()
+                        || cap.getMaxHealthCutFactor() < 0.999
+                        || !cap.getBorrowedCustomAttributes().isEmpty()
+                        || !cap.getBorrowedPermanentEffects().isEmpty()
+                        || !cap.getBorrowedSkillKeys().isEmpty()
+                        || !cap.getBorrowedActiveSkills().isEmpty()
+                        || !cap.getBorrowedNativeOnHitEntities().isEmpty()
+                        || !cap.getBorrowedFactionNamespaces().isEmpty()) {
                     net.minecraft.nbt.CompoundTag tag = cap.serializeNBT();
                     tag.remove("borrowedContainerTag");
                     ModNetwork.sendToPlayer(sp, new SeverSyncPacket(living.getId(), tag));
@@ -275,9 +296,11 @@ public class ConceptKnifeDispatcher {
             return;
         }
         if (event.getHand() == InteractionHand.MAIN_HAND) {
+            boolean holdingPaper = p.getMainHandItem().getItem() instanceof JsonTraitPaperItem
+                    || p.getOffhandItem().getItem() instanceof JsonTraitPaperItem;
             boolean mainIsStandaloneKnife = p.getMainHandItem().getItem() instanceof ConceptKnifeItem;
             boolean mainIsAttached = ConceptBladeAttachment.isAttached(p.getMainHandItem());
-            boolean overrideOnly = isConceptOverrideOnlyActive(p);
+            boolean overrideOnly = !holdingPaper && isConceptOverrideOnlyActive(p);
             boolean shouldDissectEntity = (mainIsStandaloneKnife && !p.isShiftKeyDown())
                     || ((mainIsAttached || overrideOnly) && p.isShiftKeyDown());
             if (shouldDissectEntity) {
@@ -301,9 +324,9 @@ public class ConceptKnifeDispatcher {
         }
 
         if (event.getTarget() != target || EntityUtils.isModelDeadCorpse(target)) {
-            if (held.is(Items.BUCKET) && target instanceof Mob mob
+            if (held.is(Items.BUCKET)
                     && !LivingLiquefactionHandler.shouldYieldToConceptKnife(p)
-                    && LivingLiquefactionHandler.tryHandleBucketScoop(event, mob)) {
+                    && LivingLiquefactionHandler.tryHandleBucketScoop(event, target)) {
                 return;
             }
             if (event.getHand() == InteractionHand.MAIN_HAND && !isUsingConceptKnife(p)) {
@@ -318,9 +341,11 @@ public class ConceptKnifeDispatcher {
             return;
         }
         Player p = event.getEntity();
+        boolean holdingPaper = p.getMainHandItem().getItem() instanceof JsonTraitPaperItem
+                || p.getOffhandItem().getItem() instanceof JsonTraitPaperItem;
         boolean mainIsStandaloneKnife = p.getMainHandItem().getItem() instanceof ConceptKnifeItem;
         boolean mainIsAttached = ConceptBladeAttachment.isAttached(p.getMainHandItem());
-        boolean overrideOnly = isConceptOverrideOnlyActive(p);
+        boolean overrideOnly = !holdingPaper && isConceptOverrideOnlyActive(p);
         boolean shouldDissectEntity = (mainIsStandaloneKnife && !p.isShiftKeyDown())
                 || ((mainIsAttached || overrideOnly) && p.isShiftKeyDown());
         if (shouldDissectEntity) {
@@ -335,29 +360,125 @@ public class ConceptKnifeDispatcher {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onStealthSlipItemToPlayer(PlayerInteractEvent.EntityInteract event) {
+        if (event.isCanceled() || event.getHand() != InteractionHand.MAIN_HAND) {
+            return;
+        }
+        Player actorPlayer = event.getEntity();
+        if (actorPlayer == null || !actorPlayer.isShiftKeyDown()) {
+            return;
+        }
+        if (!(event.getTarget() instanceof Player recipientPlayer) || recipientPlayer == actorPlayer
+                || !recipientPlayer.isAlive() || recipientPlayer.isSpectator()) {
+            return;
+        }
+        if (!hasConceptKnifeInInventory(actorPlayer)) {
+            return;
+        }
+        ItemStack held = actorPlayer.getMainHandItem();
+        if (held.isEmpty() || ConceptBladeAttachment.isAttached(held)
+                || held.getItem() instanceof ConceptKnifeItem
+                || held.getItem() instanceof JsonTraitPaperItem
+                || held.getItem() instanceof SeveredHudBarItem
+                || held.getItem() instanceof SeveredHealthBarItem
+                || held.getItem() instanceof MadubiaoBadgeItem
+                || held.getItem() instanceof BitterPotatoItem
+                || held.getItem() instanceof KindnessSwordItem
+                || held.getItem() instanceof ContainmentBoxItem
+                || held.getItem() instanceof AuthorBrushItem) {
+            return;
+        }
+        if (actorPlayer.level().isClientSide) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            return;
+        }
+        if (!(actorPlayer instanceof ServerPlayer actor) || !(recipientPlayer instanceof ServerPlayer recipient)) {
+            return;
+        }
+        String itemName = held.getHoverName().getString();
+        ItemStack toSlip = held.copy();
+        EquipmentSlot eqSlot = LivingEntity.getEquipmentSlotForItem(toSlip);
+        if (eqSlot.getType() == EquipmentSlot.Type.ARMOR && recipient.getItemBySlot(eqSlot).isEmpty()) {
+            recipient.setItemSlot(eqSlot, toSlip.split(1));
+        }
+        var inv = recipient.getInventory();
+        for (int s = 0; s < 36 && !toSlip.isEmpty(); s++) {
+            if (HudConceptHandler.isInventorySlotSevered(recipient, s)) {
+                continue;
+            }
+            ItemStack existing = inv.getItem(s);
+            if (!existing.isEmpty() && ItemStack.isSameItemSameTags(existing, toSlip)
+                    && existing.getCount() < existing.getMaxStackSize()) {
+                int add = Math.min(toSlip.getCount(), existing.getMaxStackSize() - existing.getCount());
+                existing.grow(add);
+                toSlip.shrink(add);
+            }
+        }
+        for (int s = 0; s < 36 && !toSlip.isEmpty(); s++) {
+            if (HudConceptHandler.isInventorySlotSevered(recipient, s)) {
+                continue;
+            }
+            if (inv.getItem(s).isEmpty()) {
+                inv.setItem(s, toSlip.copy());
+                toSlip.setCount(0);
+                break;
+            }
+        }
+        int slippedCount = held.getCount() - toSlip.getCount();
+        if (slippedCount > 0) {
+            held.shrink(slippedCount);
+            recipient.inventoryMenu.broadcastChanges();
+            actor.inventoryMenu.broadcastChanges();
+            actor.displayClientMessage(Component.literal("✦ 已悄悄将「" + itemName + " x" + slippedCount + "」塞回「"
+                            + recipient.getDisplayName().getString() + "」的背包/装备栏！（对方无察觉）")
+                    .withStyle(ChatFormatting.AQUA), true);
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
-        if (!(event.getEntity() instanceof ServerPlayer sp)
-                || sp.getMainHandItem().getItem() instanceof ConceptKnifeItem) {
+        Player p = event.getEntity();
+        if (p.getMainHandItem().getItem() instanceof ConceptKnifeItem) {
+            if (!p.isShiftKeyDown()) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                if (p instanceof ServerPlayer sp) {
+                    openBlockDissectionScreen(sp, event.getPos());
+                }
+            } else {
+                event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+            }
             return;
         }
-        if (ConceptBladeAttachment.isAttached(sp.getMainHandItem())) {
-            if (sp.isShiftKeyDown()) {
-                event.setCanceled(true);
-                event.setCancellationResult(InteractionResult.CONSUME);
-                if (!sp.getOffhandItem().isEmpty() && !(sp.getOffhandItem().getItem() instanceof ConceptKnifeItem)) {
-                    openOffhandDissection(sp);
+        if (ConceptBladeAttachment.isAttached(p.getMainHandItem())) {
+            if (p.isShiftKeyDown()) {
+                if (!p.getOffhandItem().isEmpty() && isDissectableItemStack(p.getOffhandItem())) {
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.CONSUME);
+                    if (p instanceof ServerPlayer sp) {
+                        openOffhandDissection(sp);
+                    }
+                } else {
+                    event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
                 }
             }
             return;
         }
-        if (isConceptOverrideOnlyActive(sp) && sp.isShiftKeyDown()) {
+        boolean holdingPaper = p.getMainHandItem().getItem() instanceof JsonTraitPaperItem
+                || p.getOffhandItem().getItem() instanceof JsonTraitPaperItem;
+        if (!holdingPaper && isConceptOverrideOnlyActive(p) && p.isShiftKeyDown()) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
-            handleRightClick(sp);
+            if (p instanceof ServerPlayer sp) {
+                openBlockDissectionScreen(sp, event.getPos());
+            }
         }
     }
 
@@ -380,7 +501,9 @@ public class ConceptKnifeDispatcher {
             }
             return;
         }
-        if (isConceptOverrideOnlyActive(sp) && sp.isShiftKeyDown()) {
+        boolean holdingPaper = sp.getMainHandItem().getItem() instanceof JsonTraitPaperItem
+                || sp.getOffhandItem().getItem() instanceof JsonTraitPaperItem;
+        if (!holdingPaper && isConceptOverrideOnlyActive(sp) && sp.isShiftKeyDown()) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
             handleRightClick(sp);
@@ -446,7 +569,7 @@ public class ConceptKnifeDispatcher {
 
     /**
      * Concept Knife direct cuts slice through Creative / invulnerable protection (concept > invincibility),
-     * while still respecting Spectator mode and server PvP rules against other players.
+     * while still respecting Spectator mode and (optionally) server PvP rules against other players.
      */
     public static boolean canConceptKnifeCut(@Nullable ServerPlayer actor, @Nullable LivingEntity target) {
         if (target == null || !target.isAlive() || target.isRemoved()) {
@@ -456,7 +579,8 @@ public class ConceptKnifeDispatcher {
             if (tp.isSpectator()) {
                 return false;
             }
-            if (actor != null && actor != tp && !actor.canHarmPlayer(tp)) {
+            if (actor != null && actor != tp && ServerConfig.RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS.get()
+                    && !actor.canHarmPlayer(tp)) {
                 return false;
             }
         }
@@ -468,10 +592,11 @@ public class ConceptKnifeDispatcher {
             return false;
         }
         if (target instanceof Player tp) {
-            if (tp.isSpectator() || tp.isCreative() || tp.getAbilities().invulnerable) {
+            if (tp.isSpectator()) {
                 return false;
             }
-            if (actor != null && actor != tp && !actor.canHarmPlayer(tp)) {
+            if (actor != null && actor != tp && ServerConfig.RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS.get()
+                    && !actor.canHarmPlayer(tp)) {
                 return false;
             }
         }
@@ -485,63 +610,83 @@ public class ConceptKnifeDispatcher {
         ServerLevel level = player.serverLevel();
         BorrowedForm form = detectForm(player);
         double reach = switch (form) {
-            case LONG_REACH -> 12.0;
-            case PROJECTILE_RAY -> 18.0;
-            case BARE_HAND -> 4.5;
-            default -> 6.5;
+            case LONG_REACH -> 20.0;
+            case PROJECTILE_RAY -> 26.0;
+            case BARE_HAND -> 7.0;
+            default -> 14.0;
         };
+
+        if (com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(player, "OOB-概念刀")) {
+            emitSlashVisual(level, player, reach);
+            return;
+        }
 
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         Vec3 end = eye.add(look.scale(reach));
 
-        // 1. Check raycast for entities (including ItemEntity, EndCrystal, LivingEntity), excluding spectators
-        AABB searchBox = player.getBoundingBox().expandTowards(look.scale(reach)).inflate(form == BorrowedForm.PAPER_WIDE ? 3.5 : 1.5);
+        // 1. Wide spatial slash cleave + direct raycast priority
+        AABB searchBox = player.getBoundingBox().expandTowards(look.scale(reach)).inflate(form == BorrowedForm.PAPER_WIDE ? 4.5 : 3.2);
         List<Entity> hits = level.getEntities(player, searchBox, e -> e.isAlive() && e != player
                 && !(e instanceof Player p && p.isSpectator()));
 
-        if (form == BorrowedForm.PAPER_WIDE) {
-            // Wide cleave hits up to 5 targets in a 160-degree cone (concept slashes cleave through obstacles)
-            int cleaved = 0;
-            double minCos = Math.cos(Math.toRadians(80.0));
-            for (Entity cand : hits) {
-                Vec3 dir = cand.position().add(0, cand.getBbHeight() * 0.5, 0).subtract(eye);
-                if (dir.length() <= reach && look.dot(dir.normalize()) >= minCos) {
-                    if (dispatchLeftClickTarget(player, cand, form)) {
-                        cleaved++;
-                    }
-                    if (cleaved >= 5) {
-                        break;
-                    }
+        int cleaved = 0;
+        Entity primaryDirect = null;
+        double bestDist = reach + 1.0;
+        for (Entity cand : hits) {
+            AABB box = cand.getBoundingBox().inflate(0.65);
+            if (box.clip(eye, end).isPresent()) {
+                double d = cand.distanceTo(player);
+                if (d < bestDist) {
+                    bestDist = d;
+                    primaryDirect = cand;
                 }
             }
-            if (cleaved > 0) {
-                emitSlashVisual(level, player, reach);
-                return;
-            }
-        } else {
-            Entity best = null;
-            double bestDist = reach + 1.0;
-            for (Entity cand : hits) {
-                AABB box = cand.getBoundingBox().inflate(0.5);
-                if (box.clip(eye, end).isPresent()) {
-                    double d = cand.distanceTo(player);
-                    if (d < bestDist) {
-                        bestDist = d;
-                        best = cand;
-                    }
-                }
-            }
-            if (best != null) {
-                dispatchLeftClickTarget(player, best, form);
-                emitSlashVisual(level, player, reach);
+        }
+        if (primaryDirect != null && dispatchLeftClickTarget(player, primaryDirect, form)) {
+            cleaved++;
+        } else if (primaryDirect == null) {
+            // Direct crosshair hit on giant / super-boss up to 96m takes priority over ambient cone debris/projectiles
+            LivingEntity giantTarget = findAimedGiantLiving(level, player, 96.0);
+            if (giantTarget != null && dispatchLeftClickTarget(player, giantTarget, form)) {
+                Vec3 mid = eye.add(look.scale(Math.min(18.0, Math.max(4.0, giantTarget.distanceTo(player) * 0.4))));
+                ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                        mid.x, mid.y, mid.z,
+                        (float) look.x, (float) look.y, (float) look.z,
+                        0.0f, 1.0f, 0.0f,
+                        7.5f, 0xFFFF44CC, ConceptSlashPacket.STYLE_WORLD_LAW_CUT
+                ));
                 return;
             }
         }
 
+        double minCos = Math.cos(Math.toRadians(form == BorrowedForm.PAPER_WIDE ? 85.0 : 60.0));
+        int maxTargets = form == BorrowedForm.PAPER_WIDE ? 8 : 6;
+        for (Entity cand : hits) {
+            if (cand == primaryDirect || cleaved >= maxTargets) {
+                continue;
+            }
+            Vec3 dir = cand.position().add(0, cand.getBbHeight() * 0.5, 0).subtract(eye);
+            if (dir.length() <= reach && dir.lengthSqr() > 1e-4 && look.dot(dir.normalize()) >= minCos) {
+                if (dispatchLeftClickTarget(player, cand, form)) {
+                    cleaved++;
+                }
+            }
+        }
+
         // 2. If sneaking with no target in front, sever player UI curses & cooldowns
-        if (player.isShiftKeyDown()) {
+        if (player.isShiftKeyDown() && cleaved == 0) {
             severPlayerUiCurseAndCooldown(player);
+        }
+
+        if (cleaved > 0) {
+            emitSlashVisual(level, player, reach);
+            return;
+        }
+
+        if (com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakPrisonByMetaRay(player, reach, "OOB-概念刀")) {
+            emitSlashVisual(level, player, reach);
+            return;
         }
 
         // 3. Slice nearby enemy projectiles
@@ -557,7 +702,7 @@ public class ConceptKnifeDispatcher {
     public static void handleEntityLeftClick(ServerPlayer player, Entity rawTarget) {
         BorrowedForm form = detectForm(player);
         dispatchLeftClickTarget(player, rawTarget, form);
-        emitSlashVisual(player.serverLevel(), player, 5.0);
+        emitSlashVisual(player.serverLevel(), player, 10.0);
     }
 
     private static boolean dispatchLeftClickTarget(ServerPlayer player, Entity rawTarget, BorrowedForm form) {
@@ -596,7 +741,27 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void bisectAndSeverLiving(ServerPlayer player, LivingEntity target, BorrowedForm form) {
-        cutEntityHealthBar(player, target, form, 0.5f, true, true);
+        boolean metaExecute = player.isShiftKeyDown();
+        target.invulnerableTime = 0;
+        float cutFrac = metaExecute ? 1.0f : 0.5f;
+        float cutHp = cutEntityHealthBar(player, target, form, cutFrac, true, true);
+        if (cutHp > 0.0f) {
+            Vec3 look = player.getLookAngle().normalize();
+            float rad = Math.max(2.6f, target.getBbWidth() * 2.4f);
+            ModNetwork.sendToTracking(target, new ConceptSlashPacket(
+                    target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
+                    (float) look.x, 0.0f, (float) look.z,
+                    0.0f, 1.0f, 0.0f,
+                    metaExecute ? rad * 1.45f : rad,
+                    metaExecute ? 0xFFFF3366 : 0xFF77EEFF,
+                    ConceptSlashPacket.STYLE_BISECT_EXECUTION
+            ));
+            if (metaExecute) {
+                player.serverLevel().playSound(null, target.blockPosition(), SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.1f, 1.55f);
+                player.displayClientMessage(Component.literal("✦ [概念抹杀·绝斩] 已一刀切断「"
+                        + target.getDisplayName().getString() + "」的存在线！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+            }
+        }
     }
 
     public static float cutEntityHealthBar(ServerPlayer player, LivingEntity target, BorrowedForm form,
@@ -655,8 +820,18 @@ public class ConceptKnifeDispatcher {
             }
         }
 
-        target.setLastHurtByPlayer(player);
-        target.setHealth(afterHp);
+        final float finalAfterHp = afterHp;
+        ModMechanicSeverHandler.runWithArcaneBypass(target, () -> {
+            target.setLastHurtByPlayer(player);
+            if (finalAfterHp <= 0.0f) {
+                ModMechanicSeverHandler.forceConceptKill(target, level.damageSources().playerAttack(player));
+            } else {
+                target.setHealth(finalAfterHp);
+                if (target instanceof Player tp && ModMechanicSeverHandler.isArcaneProtectedPlayer(tp)) {
+                    ModMechanicSeverHandler.suppressArcaneProtection(tp, 100L, finalAfterHp, false);
+                }
+            }
+        });
 
         float afterMaxNow = Math.max(1.0f, target.getMaxHealth());
         float realCutHp = Math.max(1.0f, Math.max(beforeHp - afterHp, beforeMax - afterMaxNow));
@@ -673,10 +848,6 @@ public class ConceptKnifeDispatcher {
         ModNetwork.sendToTracking(target, new BossBarSplitPacket(
                 target.getId(), target.getDisplayName().getString(), clampedFrac, realCutHp, afterMaxNow, barColor
         ));
-
-        if (afterHp <= 0.0f && target.isAlive()) {
-            target.die(level.damageSources().playerAttack(player));
-        }
 
         if (allowAutoPeel && cap != null && (form == BorrowedForm.SHEARS_PRECISE || level.random.nextFloat() < 0.75f)) {
             int chosen = nextAvailableTraitBit(cap);
@@ -708,6 +879,38 @@ public class ConceptKnifeDispatcher {
         return realCutHp;
     }
 
+    public static float restoreHealthBarCut(LivingEntity target, float restoreHp) {
+        if (target == null || !target.isAlive() || restoreHp <= 0.0f) {
+            return 0.0f;
+        }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
+        if (cap == null || cap.getMaxHealthCutFactor() >= 0.999) {
+            return 0.0f;
+        }
+        AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
+        if (maxHpAttr == null) {
+            return 0.0f;
+        }
+        double curFactor = Math.max(0.005, cap.getMaxHealthCutFactor());
+        float curMax = Math.max(1.0f, target.getMaxHealth());
+        double origMax = Math.max(curMax, curMax / curFactor);
+        double missingHp = Math.max(0.0, origMax - curMax);
+        float usedForCut = (float) Math.min(restoreHp, missingHp);
+        double nextFactor = Math.min(1.0, (curMax + usedForCut) / Math.max(1.0, origMax));
+        if (nextFactor >= 0.995) {
+            nextFactor = 1.0;
+            maxHpAttr.removeModifier(BISECT_HP_UUID);
+        } else {
+            maxHpAttr.removeModifier(BISECT_HP_UUID);
+            maxHpAttr.addTransientModifier(new AttributeModifier(
+                    BISECT_HP_UUID, "Concept Knife Bisect", nextFactor - 1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
+        }
+        cap.setMaxHealthCutFactor(nextFactor);
+        syncAndPersist(target, cap);
+        target.heal(usedForCut);
+        return usedForCut;
+    }
+
     private static int nextAvailableTraitBit(ISeveredCapability cap) {
         int[] order = {
                 ISeveredCapability.TRAIT_IMMUNITIES,
@@ -737,15 +940,15 @@ public class ConceptKnifeDispatcher {
             double stolenAtk = 0.0;
             AttributeInstance atkAttr = target.getAttribute(Attributes.ATTACK_DAMAGE);
             if (atkAttr != null) {
-                stolenAtk = Math.max(2.0, atkAttr.getValue());
+                stolenAtk = Math.max(0.0, atkAttr.getValue());
                 if (atkAttr.getModifier(SEVER_ATK_UUID) == null) {
                     atkAttr.addTransientModifier(new AttributeModifier(SEVER_ATK_UUID, "Severed Attack", -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
                 }
             }
-            double stolenArmor = 4.0;
+            double stolenArmor = 0.0;
             AttributeInstance armor = target.getAttribute(Attributes.ARMOR);
             if (armor != null) {
-                stolenArmor = Math.max(4.0, armor.getValue());
+                stolenArmor = Math.max(0.0, armor.getValue());
                 if (armor.getModifier(SEVER_ARMOR_UUID) == null) {
                     armor.addTransientModifier(new AttributeModifier(SEVER_ARMOR_UUID, "Severed Armor", -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
                 }
@@ -758,10 +961,10 @@ public class ConceptKnifeDispatcher {
             if (kb != null && kb.getModifier(SEVER_KB_UUID) == null) {
                 kb.addTransientModifier(new AttributeModifier(SEVER_KB_UUID, "Severed KnockbackRes", -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
             }
-            double stolenSpeed = 0.03;
+            double stolenSpeed = 0.0;
             AttributeInstance speed = target.getAttribute(Attributes.MOVEMENT_SPEED);
             if (speed != null) {
-                stolenSpeed = Math.max(0.03, speed.getValue() * 0.65);
+                stolenSpeed = Math.max(0.0, speed.getValue() * 0.65);
                 if (speed.getModifier(SEVER_SPEED_UUID) == null) {
                     double speedDelta = target instanceof Player ? -0.80 : -1.0;
                     speed.addTransientModifier(new AttributeModifier(SEVER_SPEED_UUID, "Severed Speed", speedDelta, AttributeModifier.Operation.MULTIPLY_TOTAL));
@@ -772,6 +975,10 @@ public class ConceptKnifeDispatcher {
                 follow.addTransientModifier(new AttributeModifier(SEVER_FOLLOW_UUID, "Severed Follow", -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
             }
             paper = JsonTraitPaperItem.createStatTraitPaper(target.getDisplayName().getString(), stolenAtk, stolenArmor, stolenSpeed);
+            CompoundTag statTag = paper.getOrCreateTag();
+            statTag.putDouble(JsonTraitPaperItem.TAG_STEAL_ATK, Math.max(0.0, Math.min(200.0, stolenAtk)));
+            statTag.putDouble(JsonTraitPaperItem.TAG_STEAL_ARMOR, Math.max(0.0, Math.min(40.0, stolenArmor)));
+            statTag.putDouble(JsonTraitPaperItem.TAG_STEAL_SPEED, Math.max(0.0, Math.min(0.18, stolenSpeed)));
         } else if (chosen == ISeveredCapability.TRAIT_MODEL_TEXTURE) {
             ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
             paper = JsonTraitPaperItem.createModelTexturePaper(
@@ -798,17 +1005,27 @@ public class ConceptKnifeDispatcher {
                             ISeveredCapability.TRAIT_PHYSICS, "physics_gravity",
                             "重力概念 (Gravity)", target.getDisplayName().getString());
                 }
+                if (target instanceof Player pl) {
+                    if (wasFlier) {
+                        pl.getAbilities().flying = false;
+                        pl.getAbilities().mayfly = false;
+                        pl.onUpdateAbilities();
+                        pl.getPersistentData().putBoolean("abovethememe:severed_flight", true);
+                        Vec3 dv = pl.getDeltaMovement();
+                        pl.setDeltaMovement(dv.x, -0.35, dv.z);
+                        pl.hurtMarked = true;
+                    } else {
+                        pl.getPersistentData().remove("abovethememe:severed_flight");
+                        AttributeInstance grav = pl.getAttribute(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get());
+                        if (grav != null && grav.getModifier(SpaceTimeSeverHandler.PLAYER_ZERO_G_UUID) == null) {
+                            grav.addTransientModifier(new AttributeModifier(
+                                    SpaceTimeSeverHandler.PLAYER_ZERO_G_UUID, "Concept Knife ZeroG", -0.92, AttributeModifier.Operation.MULTIPLY_TOTAL));
+                        }
+                    }
+                }
             } else {
                 ResourceLocation lootId = target instanceof Mob mob ? mob.getLootTable() : target.getType().getDefaultLootTable();
                 paper = JsonTraitPaperItem.createTraitPaper(chosen, target.getDisplayName().getString(), lootId);
-            }
-        }
-
-        if (chosen == ISeveredCapability.TRAIT_PHYSICS && target instanceof Player) {
-            AttributeInstance grav = target.getAttribute(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get());
-            if (grav != null && grav.getModifier(SpaceTimeSeverHandler.PLAYER_ZERO_G_UUID) == null) {
-                grav.addTransientModifier(new AttributeModifier(
-                        SpaceTimeSeverHandler.PLAYER_ZERO_G_UUID, "Concept Knife ZeroG", -0.92, AttributeModifier.Operation.MULTIPLY_TOTAL));
             }
         }
         giveOrDrop(level, target, receiver, paper);
@@ -834,6 +1051,11 @@ public class ConceptKnifeDispatcher {
                 }
             }
         } else if (traitBit == ISeveredCapability.TRAIT_PHYSICS) {
+            target.getPersistentData().remove("abovethememe:severed_flight");
+            if (target instanceof Player pl && pl.isCreative()) {
+                pl.getAbilities().mayfly = true;
+                pl.onUpdateAbilities();
+            }
             AttributeInstance grav = target.getAttribute(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get());
             if (grav != null) {
                 grav.removeModifier(SpaceTimeSeverHandler.PLAYER_ZERO_G_UUID);
@@ -841,6 +1063,58 @@ public class ConceptKnifeDispatcher {
         }
         SeveredCapabilityProvider.syncToPersistentData(target, cap);
         syncSever(target);
+    }
+
+    public static void reapplySeveredTransientAttributes(LivingEntity target) {
+        if (target == null || target.level().isClientSide) {
+            return;
+        }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
+        if (cap == null) {
+            return;
+        }
+        double cutFactor = cap.getMaxHealthCutFactor();
+        AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
+        if (maxHpAttr != null && cutFactor < 0.999) {
+            maxHpAttr.removeModifier(BISECT_HP_UUID);
+            maxHpAttr.addTransientModifier(new AttributeModifier(
+                    BISECT_HP_UUID, "Concept Knife Bisect", Math.max(-0.995, cutFactor - 1.0), AttributeModifier.Operation.MULTIPLY_TOTAL));
+            if (target.getHealth() > target.getMaxHealth()) {
+                target.setHealth(target.getMaxHealth());
+            }
+        }
+        if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_ATTRIBUTES)) {
+            double speedDelta = target instanceof Player ? -0.80 : -1.0;
+            reapplyTransientZeroMod(target.getAttribute(Attributes.ATTACK_DAMAGE), SEVER_ATK_UUID, "Severed Attack", -1.0);
+            reapplyTransientZeroMod(target.getAttribute(Attributes.ARMOR), SEVER_ARMOR_UUID, "Severed Armor", -1.0);
+            reapplyTransientZeroMod(target.getAttribute(Attributes.ARMOR_TOUGHNESS), SEVER_TOUGH_UUID, "Severed Toughness", -1.0);
+            reapplyTransientZeroMod(target.getAttribute(Attributes.KNOCKBACK_RESISTANCE), SEVER_KB_UUID, "Severed KnockbackRes", -1.0);
+            reapplyTransientZeroMod(target.getAttribute(Attributes.MOVEMENT_SPEED), SEVER_SPEED_UUID, "Severed Speed", speedDelta);
+            reapplyTransientZeroMod(target.getAttribute(Attributes.FOLLOW_RANGE), SEVER_FOLLOW_UUID, "Severed Follow", -1.0);
+        }
+        if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS) && target instanceof Player pl
+                && !pl.getPersistentData().getBoolean("abovethememe:severed_flight")) {
+            reapplyTransientZeroMod(pl.getAttribute(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get()),
+                    SpaceTimeSeverHandler.PLAYER_ZERO_G_UUID, "Concept Knife ZeroG", -0.92);
+        }
+        for (String key : cap.getSeveredKeys()) {
+            if (key.startsWith("attr:")) {
+                ResourceLocation id = ResourceLocation.tryParse(key.substring(5));
+                net.minecraft.world.entity.ai.attributes.Attribute attr = id != null
+                        ? ForgeRegistries.ATTRIBUTES.getValue(id) : null;
+                if (attr != null && target.getAttributes().hasAttribute(attr)) {
+                    UUID modUuid = UUID.nameUUIDFromBytes(
+                            ("abovethememe:sever_mod_attr:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    reapplyTransientZeroMod(target.getAttribute(attr), modUuid, "Severed Mod Attribute", -1.0);
+                }
+            }
+        }
+    }
+
+    private static void reapplyTransientZeroMod(@Nullable AttributeInstance inst, UUID id, String name, double amount) {
+        if (inst != null && inst.getModifier(id) == null) {
+            inst.addTransientModifier(new AttributeModifier(id, name, amount, AttributeModifier.Operation.MULTIPLY_TOTAL));
+        }
     }
 
     private static void giveOrDrop(ServerLevel level, LivingEntity source, @Nullable ServerPlayer receiver, ItemStack item) {
@@ -883,39 +1157,72 @@ public class ConceptKnifeDispatcher {
         level.addFreshEntity(drop);
     }
 
+    private static boolean safeCanBeAffected(LivingEntity target, MobEffectInstance eff) {
+        try {
+            return target.canBeAffected(eff);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static boolean safeIsInvulnerableTo(LivingEntity target, net.minecraft.world.damagesource.DamageSource source) {
+        try {
+            return target.isInvulnerableTo(source);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static String detectEntityImmunityFlags(LivingEntity target) {
         if (target == null) {
             return "none";
         }
         List<String> flags = new ArrayList<>();
-        if (target.fireImmune()) {
+        if (target.fireImmune() || safeIsInvulnerableTo(target, target.damageSources().inFire())) {
             flags.add("fire");
         }
-        if (target.getMobType() == MobType.UNDEAD || target instanceof Spider) {
+        if (target.getMobType() == MobType.UNDEAD || target instanceof Spider
+                || target instanceof WitherBoss || target instanceof EnderDragon
+                || !safeCanBeAffected(target, new MobEffectInstance(MobEffects.POISON, 20))) {
             flags.add("poison");
         }
-        if (target instanceof WitherBoss || target instanceof WitherSkeleton) {
+        if (target instanceof WitherBoss || target instanceof WitherSkeleton || target instanceof EnderDragon
+                || !safeCanBeAffected(target, new MobEffectInstance(MobEffects.WITHER, 20))) {
             flags.add("wither");
         }
-        if (target.canBreatheUnderwater() || target instanceof Drowned || target instanceof Guardian || target instanceof WaterAnimal) {
+        if (target.canBreatheUnderwater() || target instanceof Drowned
+                || target instanceof Guardian || target instanceof WaterAnimal
+                || safeIsInvulnerableTo(target, target.damageSources().drown())) {
             flags.add("drown");
         }
-        if (target instanceof IronGolem || target instanceof SnowGolem || target instanceof Blaze
+        if (target.getType().is(net.minecraft.tags.EntityTypeTags.FALL_DAMAGE_IMMUNE)
+                || target instanceof IronGolem || target instanceof SnowGolem || target instanceof Blaze
                 || target instanceof Chicken || target instanceof Cat || target instanceof FlyingMob
-                || target.getAttributes().hasAttribute(Attributes.FLYING_SPEED)) {
+                || target instanceof EnderDragon
+                || target instanceof net.minecraft.world.entity.monster.MagmaCube
+                || target.getAttributes().hasAttribute(Attributes.FLYING_SPEED)
+                || safeIsInvulnerableTo(target, target.damageSources().fall())) {
             flags.add("fall");
         }
-        if (target instanceof Witch || target instanceof Evoker) {
+        if (target instanceof Witch || safeIsInvulnerableTo(target, target.damageSources().magic())) {
             flags.add("magic");
         }
-        if (target instanceof Stray || target instanceof SnowGolem || target instanceof PolarBear || target instanceof Warden) {
+        if (target.getType().is(net.minecraft.tags.EntityTypeTags.FREEZE_IMMUNE_ENTITY_TYPES)
+                || target instanceof Stray || target instanceof SnowGolem || target instanceof PolarBear
+                || safeIsInvulnerableTo(target, target.damageSources().freeze())) {
             flags.add("freeze");
         }
-        if (target instanceof Warden || target instanceof IronGolem || target instanceof Ravager) {
+        if (target instanceof Warden || target instanceof IronGolem
+                || (target.getAttributes().hasAttribute(Attributes.KNOCKBACK_RESISTANCE)
+                && target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) >= 0.99)) {
             flags.add("knockback");
         }
-        if (target instanceof WitherBoss || target instanceof EnderDragon) {
+        if (!(target instanceof WitherBoss) && !(target instanceof EnderDragon)
+                && safeIsInvulnerableTo(target, target.damageSources().explosion(null, null))) {
             flags.add("explosion");
+        }
+        if (safeIsInvulnerableTo(target, target.damageSources().arrow(null, null))) {
+            flags.add("projectile");
         }
         return flags.isEmpty() ? "none" : String.join(",", flags);
     }
@@ -936,6 +1243,7 @@ public class ConceptKnifeDispatcher {
                 case "freeze" -> names.add("免冻伤");
                 case "knockback" -> names.add("完全抗击退");
                 case "explosion" -> names.add("防爆");
+                case "projectile" -> names.add("防弹射物");
                 default -> {
                 }
             }
@@ -960,18 +1268,37 @@ public class ConceptKnifeDispatcher {
             appendBorrowedTraitEntries(cap, entries);
         }
 
+        // 0a-2. Core Combat-Law Concepts (Attack / Defense / Invulnerability)
+        entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0, "combat_law:attack",
+                "[概念法则] 攻击概念 (Attack Power)",
+                "切下令目标一切攻击伤害归零（无法造伤）；贴给自身/武器获得 +80% 伤害增幅！",
+                cap != null && cap.hasSeveredKey(EntityConceptRulesHandler.KEY_SEVERED_ATTACK)));
+        entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0, "combat_law:defense",
+                "[概念法则] 防御概念 (Defense Shield)",
+                "切下令目标承受 2.5 倍伤害并丧失抗性/吸收盾；贴给自身/护甲减伤 60%！",
+                cap != null && cap.hasSeveredKey(EntityConceptRulesHandler.KEY_SEVERED_DEFENSE)));
+        entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0, "combat_law:invuln",
+                "[概念法则] 无敌帧概念 (I-Frames)",
+                "切下令目标永久丧失受击无敌帧与伤害上限；贴给自身/护甲大幅延长无敌帧！",
+                cap != null && cap.hasSeveredKey(EntityConceptRulesHandler.KEY_SEVERED_INVULN)));
+
         // 0b. Universal Modded Mechanics, Attributes, AI Goals & NBT Laws!
         entries.addAll(ModMechanicInspector.collectModTraitEntries(target, cap));
 
         // 1. 6 Core Entity JSON Traits
         String detectedImmFlags = detectEntityImmunityFlags(target);
+        boolean playerCreativeInvuln = target instanceof Player p && (p.isCreative() || p.getAbilities().invulnerable);
         boolean showImm = !"none".equals(detectedImmFlags)
                 || target.isInvulnerable()
+                || playerCreativeInvuln
                 || com.abovethememe.core.sin.SinScoreTracker.isBossEntity(target)
                 || (cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES));
         if (showImm) {
             String immDetail = describeImmunityFlags(detectedImmFlags)
-                    + (target.isInvulnerable() ? " · 无敌帧/护盾" : "");
+                    + ((target.isInvulnerable() || playerCreativeInvuln) ? " · 无敌帧/护盾" : "");
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_CORE_JSON, ISeveredCapability.TRAIT_IMMUNITIES, "",
                     "免疫判定 (Immunities)", immDetail,
@@ -1049,9 +1376,18 @@ public class ConceptKnifeDispatcher {
                     "[HUD 规则] 实体化饥饿条", "剥离或强贴饥饿条",
                     cap != null && cap.hasSeveredKey(HudConceptHandler.KEY_HUD_HUNGER)));
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_HUD_TRAIT, 0, HudConceptHandler.KEY_HUD_AIR,
+                    "[HUD 规则] 实体化氧气条", "剥离目标氧气条或将旱地窒息状态强贴给目标",
+                    cap != null && cap.hasSeveredKey(HudConceptHandler.KEY_HUD_AIR)));
+            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_HUD_TRAIT, 0, HudConceptHandler.KEY_HUD_XP,
                     "[HUD 规则] 实体化经验条", "剥离封存所有经验值",
                     cap != null && cap.hasSeveredKey(HudConceptHandler.KEY_HUD_XP)));
+            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_HUD_TRAIT, 0, HudConceptHandler.KEY_HUD_HOTBAR_SLOT,
+                    "[物品栏概念] 当前手持快捷栏格 (#" + (tp.getInventory().selected + 1) + ")",
+                    "直接切下目标当前选中的单个快捷栏格及其中物品，并将该格物理锁死！",
+                    cap != null && cap.hasSeveredKey(HudConceptHandler.SLOT_KEYS[Math.max(0, Math.min(8, tp.getInventory().selected))])));
         }
 
         // 3. Real Equipped Gear / Held Weapons
@@ -1116,10 +1452,15 @@ public class ConceptKnifeDispatcher {
         ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = new ArrayList<>();
         IKindnessCapability kCap = KindnessCapabilityProvider.get(sp).orElse(null);
-        if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
-            String kTitle = "[模因污染·MEME-001] 善良模因" + (kCap.isSwordHost() ? "宿主绑定" : "感染")
+        boolean kAscInterruptible = kCap != null && KindnessStageHandler.isAscensionInterruptible(sp);
+        if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) || kAscInterruptible)) {
+            String kTitle = kAscInterruptible
+                    ? "[模因污染·MEME-001] 善良过载飞升倒计时 (Stage 3)"
+                    : "[模因污染·MEME-001] 善良模因" + (kCap.isSwordHost() ? "宿主绑定" : "感染")
                     + " (Stage " + kCap.getStage() + ")";
-            String kDetail = "进度 " + Math.round(kCap.getKindnessProgress())
+            String kDetail = kAscInterruptible
+                    ? "过载飞升倒计时中 · 可切下强行打断飞升并使异化进度回落"
+                    : "进度 " + Math.round(kCap.getKindnessProgress())
                     + "%（完全异化前可切下剥离并消除）";
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "kindness_meme:self",
@@ -1284,7 +1625,7 @@ public class ConceptKnifeDispatcher {
         }
         for (var e : cap.getBorrowedCustomAttributes().entrySet()) {
             String attrKey = e.getKey();
-            if (attrKey.startsWith("core:")) {
+            if (attrKey.startsWith("core:") || "block:light".equals(attrKey)) {
                 continue;
             }
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -1407,10 +1748,6 @@ public class ConceptKnifeDispatcher {
                 && "phase_ghost|minecraft:vex|相位穿墙虚化".equals(spec)) {
             return true;
         }
-        if (cap.getBorrowedSkillKeys().contains("skill:buff")
-                && "concept_surge|minecraft:nether_star|异界权能共鸣爆发".equals(spec)) {
-            return true;
-        }
         var passives = cap.getBorrowedBioPassives();
         if (passives.contains(NativeMobMechanicEngine.BIO_CHICKEN_EGG)
                 && "lay_egg|minecraft:chicken|鸡·产蛋/投蛋".equals(spec)) return true;
@@ -1429,7 +1766,24 @@ public class ConceptKnifeDispatcher {
                 return true;
             }
         }
-        return false;
+        if (spec.startsWith("item_power_cast|")) {
+            String rest = spec.substring("item_power_cast|".length());
+            int bar = rest.indexOf('|');
+            String itemId = bar >= 0 ? rest.substring(0, bar) : rest;
+            if (!itemId.isEmpty() && cap.getBorrowedSkillKeys().contains("item_power:" + itemId)) {
+                return true;
+            }
+        }
+        if (spec.startsWith("contagion_pulse|")) {
+            String rest = spec.substring("contagion_pulse|".length());
+            int bar = rest.indexOf('|');
+            String ruleKey = bar >= 0 ? rest.substring(0, bar) : rest;
+            if (!ruleKey.isEmpty() && passives.contains(PlayerUniversalTraitHandler.BIO_RULE_CONTAGION_PREFIX + ruleKey)) {
+                return true;
+            }
+        }
+        return spec.startsWith("voice_mimic|")
+                && cap.getGraftedSoundId() != null && !cap.getGraftedSoundId().isEmpty();
     }
 
     private static boolean isSingleCoreTraitBit(int bits) {
@@ -1481,7 +1835,8 @@ public class ConceptKnifeDispatcher {
                 severBorrowedTrait(level, sp, sp, e.keyId());
             }
             IKindnessCapability kCap = KindnessCapabilityProvider.get(sp).orElse(null);
-            if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
+            if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost()))
+                    || KindnessStageHandler.isAscensionInterruptible(sp))) {
                 severBorrowedTrait(level, sp, sp, "kindness_meme:self");
             }
             var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(sp).orElse(null);
@@ -1708,11 +2063,40 @@ public class ConceptKnifeDispatcher {
 
         Entity raw = level.getEntity(msg.entityId());
         LivingEntity target = EntityUtils.unwrapLiving(raw);
-        if (target == null || target == sp || !target.isAlive() || target.distanceToSqr(sp) > 10.0 * 10.0) {
+        if (target == null || target == sp || !target.isAlive()) {
             return;
         }
-        if (target.distanceToSqr(sp) > 16.0 && !sp.hasLineOfSight(target)) {
+        Vec3 eyePos = sp.getEyePosition();
+        Vec3 closestAimPt = findClosestBoxPoint(eyePos, target.getBoundingBox());
+        double edgeDistSq = eyePos.distanceToSqr(closestAimPt);
+        if (target.isMultipartEntity() && target.getParts() != null) {
+            for (var part : target.getParts()) {
+                if (part != null) {
+                    Vec3 partPt = findClosestBoxPoint(eyePos, part.getBoundingBox());
+                    double partDistSq = eyePos.distanceToSqr(partPt);
+                    if (partDistSq < edgeDistSq) {
+                        edgeDistSq = partDistSq;
+                        closestAimPt = partPt;
+                    }
+                }
+            }
+        }
+        double maxDissectReach = com.abovethememe.core.sin.SinScoreTracker.isBossEntity(target)
+                || target.getBbHeight() >= 4.0f || target.getBbWidth() >= 4.0f || target.isMultipartEntity()
+                ? 96.0 : 12.0;
+        if (edgeDistSq > maxDissectReach * maxDissectReach) {
             return;
+        }
+        if (edgeDistSq > 16.0 && !sp.hasLineOfSight(target)
+                && !ModEntityDeepInspector.isWitherStorm(target)) {
+            var clipHit = level.clip(new net.minecraft.world.level.ClipContext(
+                    eyePos, closestAimPt,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, sp));
+            if (clipHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    && clipHit.getLocation().distanceToSqr(eyePos) + 1.0 < edgeDistSq) {
+                return;
+            }
         }
         if (target instanceof net.minecraft.world.entity.decoration.ArmorStand
                 || target instanceof net.minecraft.world.entity.npc.AbstractVillager) {
@@ -1729,16 +2113,21 @@ public class ConceptKnifeDispatcher {
         if (WorldConceptHandler.isInsideActiveTimeStop(level, sp)) {
             return;
         }
-        if (target instanceof ServerPlayer otherPlayer) {
-            if (otherPlayer.isSpectator() || !level.getServer().isPvpAllowed()) {
-                return;
-            }
+        if (target instanceof ServerPlayer otherPlayer && !canConceptKnifeCut(sp, otherPlayer)) {
+            sp.displayClientMessage(Component.literal("✦ 目标玩家处于旁观或受服务器 PvP 保护状态，无法解构！")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
         }
 
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
+        boolean isCombatLawSever = msg.actionKind() == SeverTraitRequestPacket.ACTION_BIO_PASSIVE
+                && ("combat_law:attack".equals(msg.strParam())
+                        || "combat_law:defense".equals(msg.strParam())
+                        || "combat_law:invuln".equals(msg.strParam()));
 
         // Validate entity sever action against freshly collected server-authoritative entries
-        if (msg.actionKind() >= SeverTraitRequestPacket.ACTION_MOD_MECHANIC
+        if (!isCombatLawSever
+                && msg.actionKind() >= SeverTraitRequestPacket.ACTION_MOD_MECHANIC
                 && msg.actionKind() <= SeverTraitRequestPacket.ACTION_FACTION_AFFINITY
                 && msg.actionKind() != SeverTraitRequestPacket.ACTION_SELF_BORROWED
                 && msg.actionKind() != SeverTraitRequestPacket.ACTION_BLOCK_TRAIT) {
@@ -1849,7 +2238,12 @@ public class ConceptKnifeDispatcher {
             }
             case SeverTraitRequestPacket.ACTION_SELF_BORROWED -> severBorrowedTrait(level, sp, target, msg.strParam());
             case SeverTraitRequestPacket.ACTION_BIO_PASSIVE -> {
-                if (cap != null && ModMechanicInspector.severBioPassive(level, target, cap, msg.strParam(), sp)) {
+                if ("combat_law:attack".equals(msg.strParam()) || "combat_law:defense".equals(msg.strParam()) || "combat_law:invuln".equals(msg.strParam())) {
+                    if (cap != null && severCombatLawConcept(level, target, cap, msg.strParam(), sp)) {
+                        SeveredCapabilityProvider.syncToPersistentData(target, cap);
+                        syncSever(target);
+                    }
+                } else if (cap != null && ModMechanicInspector.severBioPassive(level, target, cap, msg.strParam(), sp)) {
                     SeveredCapabilityProvider.syncToPersistentData(target, cap);
                     syncSever(target);
                 }
@@ -1867,11 +2261,17 @@ public class ConceptKnifeDispatcher {
         if (target.isAlive()) {
             Vec3 slashNorm = BlockSliceProcessor.computeCutNormal(sp, form);
             Vec3 lookDir = sp.getLookAngle().normalize();
+            int ruleColor = switch (msg.strParam()) {
+                case "combat_law:attack" -> 0xFFFF2244;
+                case "combat_law:defense" -> 0xFFFFBB22;
+                case "combat_law:invuln" -> 0xFFCC44FF;
+                default -> 0xFF66EEFF;
+            };
             ModNetwork.sendToTracking(target, new ConceptSlashPacket(
                     target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
                     (float) lookDir.x, (float) lookDir.y, (float) lookDir.z,
                     (float) slashNorm.x, (float) slashNorm.y, (float) slashNorm.z,
-                    Math.max(2.0f, target.getBbWidth() * 1.8f), 0xFF66EEFF
+                    Math.max(2.8f, target.getBbWidth() * 2.2f), ruleColor, ConceptSlashPacket.STYLE_RULE_SEVER
             ));
             level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.45f);
             openTraitDissectionScreen(sp, target);
@@ -1910,7 +2310,9 @@ public class ConceptKnifeDispatcher {
         ItemStack backPaper = ItemStack.EMPTY;
         if ("kindness_meme:self".equals(keySpec)) {
             IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
-            if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
+            if (kCap != null && KindnessStageHandler.isAscensionInterruptible(target)) {
+                KindnessStageHandler.interruptAscension(level, target, kCap);
+            } else if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
                 if (KindnessManager.cureKindness(level, target)) {
                     backPaper = JsonTraitPaperItem.createBioPassivePaper(
                             NativeMobMechanicEngine.BIO_KINDNESS_MEME, srcName);
@@ -2055,16 +2457,24 @@ public class ConceptKnifeDispatcher {
             String skillKey = keySpec.substring(6);
             if (cap.getBorrowedSkillKeys().contains(skillKey)) {
                 cap.removeBorrowedSkillKey(skillKey);
-                if ("skill:buff".equals(skillKey)) {
-                    cap.removeBorrowedActiveSkill("concept_surge|minecraft:nether_star|异界权能共鸣爆发");
+                if (skillKey.startsWith("item_power:")) {
+                    String itemIdStr = skillKey.substring("item_power:".length());
+                    cap.getBorrowedActiveSkills().removeIf(s -> s.startsWith("item_power_cast|" + itemIdStr + "|"));
+                    CompoundTag savedPower = PlayerUniversalTraitHandler.consumeStoredItemPower(target, itemIdStr);
+                    ResourceLocation srcRl = ResourceLocation.tryParse(itemIdStr);
+                    CompoundTag srcNbt = savedPower != null && savedPower.contains("itemNbt", Tag.TAG_COMPOUND)
+                            ? savedPower.getCompound("itemNbt") : null;
+                    String powerLabel = savedPower != null && !savedPower.getString("label").isEmpty()
+                            ? savedPower.getString("label") : itemIdStr;
+                    backPaper = JsonTraitPaperItem.createItemSpecialPaper(skillKey, powerLabel, srcName, srcRl, srcNbt);
+                } else {
+                    String skillLabel = switch (skillKey) {
+                        case "skill:totem" -> "不死图腾替死机制";
+                        case "skill:elytra" -> "鞘翅浮空滑翔翼";
+                        default -> skillKey;
+                    };
+                    backPaper = JsonTraitPaperItem.createItemSpecialPaper(skillKey, skillLabel, srcName);
                 }
-                String skillLabel = switch (skillKey) {
-                    case "skill:totem" -> "不死图腾替死机制";
-                    case "skill:elytra" -> "鞘翅浮空滑翔翼";
-                    case "skill:buff" -> "异界权能共鸣";
-                    default -> skillKey;
-                };
-                backPaper = JsonTraitPaperItem.createItemSpecialPaper(skillKey, skillLabel, srcName);
             }
         } else if (keySpec.startsWith("native_hit:")) {
             String entId = keySpec.substring(11);
@@ -2076,7 +2486,16 @@ public class ConceptKnifeDispatcher {
             String spec = keySpec.substring(13);
             if (cap.getBorrowedActiveSkills().contains(spec) && !isAutoBundledActiveSkill(cap, spec)) {
                 cap.removeBorrowedActiveSkill(spec);
-                backPaper = JsonTraitPaperItem.createNativeSkillPaper(spec, srcName);
+                if (spec.startsWith("open_grafted_ui|")
+                        && target.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI, Tag.TAG_COMPOUND)) {
+                    CompoundTag uiTag = target.getPersistentData()
+                            .getCompound(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI).copy();
+                    target.getPersistentData().remove(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI);
+                    backPaper = new ItemStack(ModItems.JSON_TRAIT_PAPER.get());
+                    backPaper.setTag(uiTag);
+                } else {
+                    backPaper = JsonTraitPaperItem.createNativeSkillPaper(spec, srcName);
+                }
             }
         } else if (keySpec.startsWith("bio:")) {
             String bio = keySpec.substring(4);
@@ -2100,9 +2519,29 @@ public class ConceptKnifeDispatcher {
                     cap.removeBorrowedActiveSkill("wither_storm_tractor|witherstormmod:wither_storm|凋灵风暴·牵引光束");
                 } else if (NativeMobMechanicEngine.BIO_WITHER_STORM_DEVOUR.equals(bio)) {
                     cap.removeBorrowedActiveSkill("wither_storm_devour|witherstormmod:wither_storm|凋灵风暴·方块簇吞噬轰击");
+                } else if (bio.startsWith(PlayerUniversalTraitHandler.BIO_RULE_CONTAGION_PREFIX)) {
+                    String ruleKey = bio.substring(PlayerUniversalTraitHandler.BIO_RULE_CONTAGION_PREFIX.length());
+                    if (!ruleKey.isEmpty()) {
+                        cap.getBorrowedActiveSkills().removeIf(s -> s.startsWith("contagion_pulse|" + ruleKey + "|"));
+                    }
                 }
                 NativeMobMechanicEngine.refreshEvolutionAttributes(target);
                 backPaper = createConceptOrBioPaper(bio, srcName);
+                if (PlayerUniversalTraitHandler.BIO_GRAVITY_SLAM.equals(bio)) {
+                    String gravKey = target.getPersistentData().getString(PlayerUniversalTraitHandler.TAG_GRAVITY_SLAM_KEY);
+                    target.getPersistentData().remove(PlayerUniversalTraitHandler.TAG_GRAVITY_SLAM_KEY);
+                    if (gravKey.startsWith("gravity:") && !backPaper.isEmpty()) {
+                        backPaper.getOrCreateTag().putString(JsonTraitPaperItem.TAG_KEY_ID, gravKey);
+                    }
+                }
+                if (NativeMobMechanicEngine.BIO_VILLAGER_TRADE.equals(bio)) {
+                    CompoundTag savedOffers = cap.getBorrowedVillagerOffers();
+                    if (savedOffers != null && !savedOffers.isEmpty() && !backPaper.isEmpty()) {
+                        backPaper.getOrCreateTag().put("villager_offers", savedOffers.copy());
+                    }
+                    cap.setBorrowedVillagerOffers(new CompoundTag());
+                    NativeMobMechanicEngine.invalidatePortableMerchantCache(target.getUUID());
+                }
             }
         } else if (keySpec.startsWith("faction:")) {
             String faction = keySpec.substring(8);
@@ -2113,9 +2552,19 @@ public class ConceptKnifeDispatcher {
         } else if ("self:scale".equals(keySpec)) {
             float sc = cap.getCustomScaleFactor();
             if (Math.abs(sc - 1.0f) > 0.01f) {
+                float currentH = EntityConceptRulesHandler.computeRealEntityHeight(target);
                 EntityConceptRulesHandler.applyCustomScale(target, 1.0f);
-                if (!cap.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_SCALE)) {
-                    backPaper = JsonTraitPaperItem.createScaleConceptPaper(sc, srcName);
+                float after = cap.getCustomScaleFactor();
+                if (Math.abs(after - 1.0f) > 0.01f) {
+                    if (receiver != null) {
+                        receiver.displayClientMessage(Component.literal("✦ 头顶空间不足，无法还原体型并剥离体型概念！")
+                                .withStyle(ChatFormatting.YELLOW), true);
+                    }
+                    return;
+                }
+                boolean wasSelfSevered = cap.getSeveredKeys().remove("bio:" + EntityConceptRulesHandler.BIO_SCALE);
+                if (!wasSelfSevered) {
+                    backPaper = JsonTraitPaperItem.createScaleConceptPaper(sc, currentH, srcName);
                 }
             }
         } else if ("self:cloud".equals(keySpec)) {
@@ -2140,6 +2589,7 @@ public class ConceptKnifeDispatcher {
             String sid = cap.getGraftedSoundId();
             if (sid != null && !sid.isEmpty()) {
                 cap.setGraftedSoundId("");
+                cap.getBorrowedActiveSkills().removeIf(s -> s.startsWith("voice_mimic|"));
                 backPaper = JsonTraitPaperItem.createSoundConceptPaper(sid, srcName);
             }
         }
@@ -2155,6 +2605,11 @@ public class ConceptKnifeDispatcher {
     }
 
     private static ItemStack createConceptOrBioPaper(String bio, String srcName) {
+        if (bio != null && bio.startsWith(PlayerUniversalTraitHandler.BIO_RULE_CONTAGION_PREFIX)) {
+            String ruleKey = bio.substring(PlayerUniversalTraitHandler.BIO_RULE_CONTAGION_PREFIX.length());
+            return JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, ruleKey, describeContagionRuleLabel(ruleKey), srcName);
+        }
         return switch (bio == null ? "" : bio) {
             case EntityConceptRulesHandler.BIO_CLIMATE_NETHER -> JsonTraitPaperItem.createGenericConceptPaper(
                     ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_nether", "下界炽热蒸发气候 (Nether Heat)", srcName);
@@ -2174,7 +2629,62 @@ public class ConceptKnifeDispatcher {
                     ISeveredCapability.TRAIT_LOOT_TABLE, EntityConceptRulesHandler.BIO_FORCE_DROP, "死亡全爆出法则 (Force Drop)", srcName);
             case EntityConceptRulesHandler.BIO_HEAVY_GRAVITY -> JsonTraitPaperItem.createGenericConceptPaper(
                     ISeveredCapability.TRAIT_PHYSICS, "physics_gravity", "重力概念 (Gravity)", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_NO_MOB_SPAWN -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_MOB_SPAWNING, "自然刷怪法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_NO_INSOMNIA -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_INSOMNIA, "失眠幻翼法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_FAST_GROWTH -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_RANDOM_TICK_SPEED, "世界演化刻速法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_BONUS_DROPS -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_MOB_LOOT, "生物击杀掉落法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_ANTI_GRIEF_AURA -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_MOB_GRIEFING, "生物破坏地形法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_TILE_FORTUNE -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_TILE_DROPS, "挖掘方块掉落法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_NATURAL_REGEN -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_NATURAL_REGEN, "饱食自然回血法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_SOLAR_RADIANCE -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_SUN_DAY, "白昼烈日法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_LUNAR_SHADOW -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_LOOT_TABLE, WorldConceptHandler.KEY_MOON_NIGHT, "幽暗夜月法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_RULE_CONTAGION_IMMUNE -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_IMMUNITIES, WorldContagionRuleHandler.KEY_WORLD_VIRUS, "万毒不侵·全局传染免疫法则", srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_UNBREAKABLE -> JsonTraitPaperItem.createItemUnbreakablePaper(srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_FRAGILE -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_prop:fragile", "脆裂诅咒（易伤折损）", srcName);
+            case PlayerUniversalTraitHandler.BIO_ALWAYS_EAT -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "food_always_eat", "无限食欲（随时进食转化护盾）", srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_FOIL -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_prop:foil", "附魔辉光身躯（经验加成+幸运）", srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_FIRE_RESISTANT -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_prop:fire_resistant", "防火耐岩浆体质", srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_STACK_MAGNET -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_prop:max_stack:64", "高堆叠吸物磁场", srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_STACK_HEAVY -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_prop:max_stack:1", "独一排斥重击体", srcName);
+            case PlayerUniversalTraitHandler.BIO_ITEM_FUEL -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "item_prop:burn_time:1600", "熔炉燃魂体（随身熔炼+引燃攻击）", srcName);
+            case PlayerUniversalTraitHandler.BIO_PEARL_RECOIL -> JsonTraitPaperItem.createItemSpecialPaper(
+                    "pearl:recoil", "末影空间反伤（受击反震）", srcName);
+            case PlayerUniversalTraitHandler.BIO_GRAVITY_SLAM -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_PHYSICS, "gravity:anvil", "重力坍缩体质（坠地重砸冲击）", srcName);
             default -> JsonTraitPaperItem.createBioPassivePaper(bio, srcName);
+        };
+    }
+
+    private static String describeContagionRuleLabel(String key) {
+        return switch (key == null ? "" : key) {
+            case WorldContagionRuleHandler.KEY_WORLD_VIRUS -> "全局病毒与瘟疫法则";
+            case WorldContagionRuleHandler.KEY_WORLD_PARASITISM -> "生物寄生与破体夺舍法则";
+            case WorldContagionRuleHandler.KEY_ZOMBIE_INFECTION -> "尸化传染转化法则";
+            case WorldContagionRuleHandler.KEY_MEME_CONTAGION -> "模因全球感染法则";
+            case WorldContagionRuleHandler.KEY_INF_SCULKHORDE -> "幽匿虫巢全球蔓生法则";
+            case WorldContagionRuleHandler.KEY_INF_SPORE -> "孢子真菌侵染法则";
+            case WorldContagionRuleHandler.KEY_INF_PHAYRIOSIS -> "寄生噬变演化法则";
+            case WorldContagionRuleHandler.KEY_INF_SRPSYSTEM -> "SRP 寄生群落传染法则";
+            case WorldContagionRuleHandler.KEY_INF_MUTATIONCRAFT -> "突变异变狂潮法则";
+            case WorldContagionRuleHandler.KEY_INF_WITHERSTORM -> "凋灵枯萎瘟疫法则";
+            default -> "世界传染法则";
         };
     }
 
@@ -2182,6 +2692,8 @@ public class ConceptKnifeDispatcher {
         return target instanceof FlyingMob
                 || target.getAttributes().hasAttribute(Attributes.FLYING_SPEED)
                 || target.isNoGravity()
+                || (target instanceof Player pl && (pl.getAbilities().flying || pl.getAbilities().mayfly))
+                || NativeMobMechanicEngine.hasBioPassiveOrGrafted(target, NativeMobMechanicEngine.BIO_FLIGHT)
                 || target.hasEffect(net.minecraft.world.effect.MobEffects.LEVITATION);
     }
 
@@ -2199,8 +2711,11 @@ public class ConceptKnifeDispatcher {
             }
         }
 
-        // 2. Aimed LivingEntity within 8.0m -> Entity Trait Dissection GUI
+        // 2. Aimed LivingEntity within 8.0m (or giant/boss within 96.0m) -> Entity Trait Dissection GUI
         LivingEntity aimed = findAimedLiving(level, player, 8.0);
+        if (aimed == null) {
+            aimed = findAimedGiantLiving(level, player, 96.0);
+        }
         if (aimed != null) {
             openTraitDissectionScreen(player, aimed);
             return;
@@ -2261,6 +2776,10 @@ public class ConceptKnifeDispatcher {
             return;
         }
 
+        if (com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(player, "OOB-概念刀")) {
+            return;
+        }
+
         // 6. Open air (nothing aimed) -> remind [X] keybind or look up at sky
         player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.no_dissect_target")
                 .withStyle(ChatFormatting.GRAY), true);
@@ -2307,34 +2826,74 @@ public class ConceptKnifeDispatcher {
             return;
         }
         ServerLevel level = player.serverLevel();
-        LivingEntity aimed = findAimedLiving(level, player, 16.0);
+        LivingEntity aimed = findAimedLiving(level, player, 24.0);
         if (aimed == null) {
             player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.no_time_target")
                     .withStyle(ChatFormatting.GRAY), true);
             return;
         }
         int freezeTicks = ServerConfig.TIME_FREEZE_DURATION_SEC.get() * 20;
-        SeveredCapabilityProvider.get(aimed).ifPresent(cap -> {
-            cap.setTimeFreezeTicks(freezeTicks);
-            cap.setNoGravityOverrideTicks(freezeTicks);
-            SeveredCapabilityProvider.syncToPersistentData(aimed, cap);
-            syncSever(aimed);
-        });
+        AABB zoneBox = aimed.getBoundingBox().inflate(10.0);
+        int frozenCount = 0;
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, zoneBox,
+                ent -> ent.isAlive() && ent != player && (ent == aimed || canConceptKnifeCut(player, ent)))) {
+            SeveredCapabilityProvider.get(e).ifPresent(cap -> {
+                cap.setTimeFreezeTicks(freezeTicks);
+                cap.setNoGravityOverrideTicks(freezeTicks);
+                SeveredCapabilityProvider.syncToPersistentData(e, cap);
+                syncSever(e);
+            });
+            frozenCount++;
+        }
+        for (Projectile proj : level.getEntitiesOfClass(Projectile.class, zoneBox, Entity::isAlive)) {
+            proj.setNoGravity(true);
+            proj.setDeltaMovement(Vec3.ZERO);
+            proj.hurtMarked = true;
+        }
+        Vec3 look = player.getLookAngle().normalize();
+        ModNetwork.sendToTracking(aimed, new ConceptSlashPacket(
+                aimed.getX(), aimed.getY() + aimed.getBbHeight() * 0.5, aimed.getZ(),
+                (float) look.x, 0.0f, (float) look.z,
+                0.0f, 1.0f, 0.0f,
+                Math.max(4.8f, aimed.getBbWidth() * 2.5f), 0xFF44FFEE,
+                ConceptSlashPacket.STYLE_TIME_FREEZE
+        ));
         level.sendParticles(ParticleTypes.END_ROD, aimed.getX(), aimed.getY() + aimed.getBbHeight() * 0.5, aimed.getZ(), 24, 0.5, 0.7, 0.5, 0.05);
         level.playSound(null, aimed.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.0f, 1.6f);
-        player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.time_freeze",
-                aimed.getDisplayName(), ServerConfig.TIME_FREEZE_DURATION_SEC.get()).withStyle(ChatFormatting.AQUA), true);
+        if (frozenCount > 1) {
+            player.displayClientMessage(Component.literal("⏱ [时间概念斩断] 已冻结「"
+                    + aimed.getDisplayName().getString() + "」等 " + frozenCount + " 个目标！")
+                    .withStyle(ChatFormatting.AQUA), true);
+        } else {
+            player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.time_freeze",
+                    aimed.getDisplayName(), ServerConfig.TIME_FREEZE_DURATION_SEC.get()).withStyle(ChatFormatting.AQUA), true);
+        }
     }
 
     public static void triggerTimeRewind(ServerPlayer player) {
-        SpaceTimeSeverHandler.rewindPlayerTwoSeconds(player);
+        Vec3 beforePos = player.position();
+        Vec3 look = player.getLookAngle().normalize();
+        if (SpaceTimeSeverHandler.rewindPlayerTwoSeconds(player)) {
+            ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                    beforePos.x, beforePos.y + 1.0, beforePos.z,
+                    (float) look.x, 0.0f, (float) look.z, 0.0f, 1.0f, 0.0f,
+                    3.8f, 0xFF99EEFF, ConceptSlashPacket.STYLE_TIME_FREEZE
+            ));
+            ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                    player.getX(), player.getY() + 1.0, player.getZ(),
+                    (float) look.x, 0.0f, (float) look.z, 0.0f, 1.0f, 0.0f,
+                    4.2f, 0xFF44FFEE, ConceptSlashPacket.STYLE_TIME_FREEZE
+            ));
+        }
     }
 
     public static void triggerSpaceWarp(ServerPlayer player) {
         if (!consumeActionCooldown(player, "abovethememe:cd_warp", 12)) {
             return;
         }
+        com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(player, "OOB-概念刀·空间裁切");
         ServerLevel level = player.serverLevel();
+        Vec3 startPos = player.position();
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         BlockHitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(24.0)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
@@ -2356,9 +2915,30 @@ public class ConceptKnifeDispatcher {
             }
         }
         dest = Vec3.atBottomCenterOf(destPos);
+        ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                startPos.x, startPos.y + 1.1, startPos.z,
+                (float) look.x, (float) look.y, (float) look.z, 0.0f, 1.0f, 0.0f,
+                4.0f, 0xFFBB66FF, ConceptSlashPacket.STYLE_SPACE_FOLD
+        ));
+        // Iaido path slash across entities along the spatial fold corridor
+        AABB pathBox = new AABB(startPos, dest).inflate(2.5);
+        int pathHits = 0;
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, pathBox,
+                ent -> ent != player && ent.isAlive() && canConceptKnifeCut(player, ent))) {
+            cutEntityHealthBar(player, e, detectForm(player), 0.35f, false, false);
+            pathHits++;
+            if (pathHits >= 4) {
+                break;
+            }
+        }
         level.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 1.0, player.getZ(), 20, 0.3, 0.6, 0.3, 0.1);
         player.teleportTo(level, dest.x, dest.y, dest.z, player.getYRot(), player.getXRot());
         player.fallDistance = 0.0f;
+        ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                dest.x, dest.y + 1.1, dest.z,
+                (float) look.x, (float) look.y, (float) look.z, 0.0f, 1.0f, 0.0f,
+                4.4f, 0xFF66EEFF, ConceptSlashPacket.STYLE_SPACE_FOLD
+        ));
         level.sendParticles(ParticleTypes.END_ROD, dest.x, dest.y + 1.0, dest.z, 20, 0.3, 0.6, 0.3, 0.1);
         level.playSound(null, BlockPos.containing(dest), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.0f, 1.4f);
     }
@@ -2401,6 +2981,13 @@ public class ConceptKnifeDispatcher {
         ServerLevel level = player.serverLevel();
         boolean sunMode = level.isNight();
         SpaceTimeSeverHandler.addSkyTear(level, player.position(), sunMode);
+        Vec3 look = player.getLookAngle().normalize();
+        ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                player.getX(), player.getY() + 16.0, player.getZ(),
+                (float) look.x, 0.0f, (float) look.z, 0.0f, 1.0f, 0.0f,
+                14.0f, sunMode ? 0xFFFFDD66 : 0xFF9966FF,
+                ConceptSlashPacket.STYLE_WORLD_LAW_CUT
+        ));
         level.sendParticles(ParticleTypes.END_ROD, player.getX(), player.getY() + 10.0, player.getZ(), 35, 3.0, 0.5, 3.0, 0.08);
         level.playSound(null, player.blockPosition(), SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 0.9f, 1.5f);
         player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.sky_tear")
@@ -2421,6 +3008,12 @@ public class ConceptKnifeDispatcher {
                     next ? "ON" : "OFF").withStyle(next ? ChatFormatting.GREEN : ChatFormatting.RED), true);
         });
         SpaceTimeSeverHandler.addSilenceZone(level, player.position());
+        Vec3 look = player.getLookAngle().normalize();
+        ModNetwork.sendToTracking(player, new ConceptSlashPacket(
+                player.getX(), player.getY() + 1.2, player.getZ(),
+                (float) look.x, 0.0f, (float) look.z, 0.0f, 1.0f, 0.0f,
+                9.0f, 0xFFFF4488, ConceptSlashPacket.STYLE_WORLD_LAW_CUT
+        ));
         level.sendParticles(ParticleTypes.SONIC_BOOM, player.getX(), player.getY() + 1.0, player.getZ(), 1, 0, 0, 0, 0);
     }
 
@@ -2428,6 +3021,7 @@ public class ConceptKnifeDispatcher {
         if (!consumeActionCooldown(player, "abovethememe:cd_uisever", 20)) {
             return;
         }
+        com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(player, "OOB-概念刀");
         List<MobEffectInstance> bad = new ArrayList<>();
         for (MobEffectInstance inst : player.getActiveEffects()) {
             if (inst.getEffect().getCategory() == MobEffectCategory.HARMFUL) {
@@ -2452,6 +3046,7 @@ public class ConceptKnifeDispatcher {
         if (!consumeActionCooldown(player, "abovethememe:cd_rbreak", 20)) {
             return;
         }
+        com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(player, "OOB-概念刀");
         ServerLevel level = player.serverLevel();
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
@@ -2459,12 +3054,16 @@ public class ConceptKnifeDispatcher {
         if (right.lengthSqr() > 1e-4) {
             right = right.normalize();
         }
-        // Temporarily freeze / exile hostile mobs in the right half of the player's view
+        // Temporarily freeze / exile hostile mobs or rival players in the right half of the player's view
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(24.0),
-                ent -> ent != player && ent.isAlive() && !(ent instanceof Player))) {
+                ent -> ent != player && ent.isAlive() && canConceptKnifeCut(player, ent))) {
             Vec3 dir = e.position().subtract(eye);
             if (dir.dot(look) > 0.0 && dir.dot(right) >= 0.0) {
-                SeveredCapabilityProvider.get(e).ifPresent(cap -> cap.setTimeFreezeTicks(80));
+                SeveredCapabilityProvider.get(e).ifPresent(cap -> {
+                    cap.setTimeFreezeTicks(80);
+                    SeveredCapabilityProvider.syncToPersistentData(e, cap);
+                    syncSever(e);
+                });
             }
         }
 
@@ -2769,6 +3368,11 @@ public class ConceptKnifeDispatcher {
     }
 
     @SubscribeEvent
+    public static void onContainerClose(net.minecraftforge.event.entity.player.PlayerContainerEvent.Close event) {
+        EXTERNAL_DISSECT_SESSIONS.remove(event.getEntity().getUUID());
+    }
+
+    @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         EXTERNAL_DISSECT_SESSIONS.remove(event.getEntity().getUUID());
         if (event.getEntity() instanceof ServerPlayer sp) {
@@ -2804,7 +3408,7 @@ public class ConceptKnifeDispatcher {
         }
         ServerLevel level = player.serverLevel();
         LivingEntity target = level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(24.0),
-                        e -> e != player && e.isAlive() && !(e instanceof Player))
+                        e -> e != player && e.isAlive() && canConceptKnifeCut(player, e))
                 .stream()
                 .min(java.util.Comparator.comparingDouble(player::distanceToSqr))
                 .orElse(null);
@@ -2814,7 +3418,9 @@ public class ConceptKnifeDispatcher {
         if (throwTnt) {
             level.sendParticles(ParticleTypes.EXPLOSION, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(), 2, 0.2, 0.2, 0.2, 0.0);
             level.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.8f, 1.3f);
-            target.hurt(level.damageSources().playerAttack(player), 16.0f);
+            ModMechanicSeverHandler.executeConceptBypassHit(
+                    target, level.damageSources().playerAttack(player), 16.0f,
+                    () -> target.hurt(level.damageSources().playerAttack(player), 16.0f), true);
         } else {
             bisectAndSeverLiving(player, target, detectForm(player));
         }
@@ -2838,7 +3444,7 @@ public class ConceptKnifeDispatcher {
                         1.0f, 0.0f, 0.0f, 0.5f, 0.86f, 0.0f, 7.5f, 0xFFFF55FF
                 ));
                 for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(10.0),
-                        ent -> ent != player && ent.isAlive() && !(ent instanceof Player))) {
+                        ent -> ent != player && ent.isAlive() && canConceptKnifeCut(player, ent))) {
                     bisectAndSeverLiving(player, e, BorrowedForm.PAPER_WIDE);
                     Vec3 away = e.position().subtract(player.position());
                     Vec3 dir = away.lengthSqr() < 1e-4 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(away.x, 0.0, away.z).normalize();
@@ -2870,16 +3476,19 @@ public class ConceptKnifeDispatcher {
                 float impulse = Math.max(0.5f, Math.min(2.2f, safePower));
                 int tossed = 0;
                 for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(18.0),
-                        ent -> ent != player && ent.isAlive() && !(ent instanceof Player))) {
+                        ent -> ent != player && ent.isAlive() && canConceptKnifeCut(player, ent))) {
                     double dx = (level.random.nextDouble() - 0.5) * 1.8 * impulse;
                     double dz = (level.random.nextDouble() - 0.5) * 1.8 * impulse;
                     e.setDeltaMovement(dx, 0.55 * impulse, dz);
                     e.hurtMarked = true;
-                    e.hurt(level.damageSources().playerAttack(player), 5.0f * impulse);
+                    ModMechanicSeverHandler.executeConceptBypassHit(
+                            e, level.damageSources().playerAttack(player), 5.0f * impulse,
+                            () -> e.hurt(level.damageSources().playerAttack(player), 5.0f * impulse), true);
                     tossed++;
                 }
                 for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(16.0))) {
                     item.setDeltaMovement((level.random.nextDouble() - 0.5) * 0.8 * impulse, 0.45 * impulse, (level.random.nextDouble() - 0.5) * 0.8 * impulse);
+                    item.hurtMarked = true;
                 }
                 if (tossed > 0) {
                     level.playSound(null, player.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.65f, 1.2f);
@@ -2889,7 +3498,7 @@ public class ConceptKnifeDispatcher {
             }
             case SPLIT_WINDOW -> {
                 for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(18.0),
-                        ent -> ent != player && ent.isAlive() && !(ent instanceof Player))) {
+                        ent -> ent != player && ent.isAlive() && canConceptKnifeCut(player, ent))) {
                     SeveredCapabilityProvider.get(e).ifPresent(cap -> {
                         cap.setTimeFreezeTicks(100);
                         cap.setNoGravityOverrideTicks(100);
@@ -2907,12 +3516,24 @@ public class ConceptKnifeDispatcher {
             }
             case YANK_MOB -> {
                 LivingEntity target = level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(24.0),
-                                e -> e != player && e.isAlive() && !(e instanceof Player))
+                                e -> e != player && e.isAlive() && canConceptKnifeCut(player, e))
                         .stream()
                         .min(java.util.Comparator.comparingDouble(player::distanceToSqr))
                         .orElse(null);
                 if (target != null) {
                     player.getPersistentData().putUUID("abovethememe:desktop_yanked_uuid", target.getUUID());
+                    net.minecraft.nbt.ListTag yankedList = player.getPersistentData().getList("abovethememe:desktop_yanked_uuids", net.minecraft.nbt.Tag.TAG_STRING);
+                    String targetStr = target.getUUID().toString();
+                    for (int yi = yankedList.size() - 1; yi >= 0; yi--) {
+                        if (targetStr.equals(yankedList.getString(yi))) {
+                            yankedList.remove(yi);
+                        }
+                    }
+                    while (yankedList.size() >= 4) {
+                        yankedList.remove(0);
+                    }
+                    yankedList.add(net.minecraft.nbt.StringTag.valueOf(targetStr));
+                    player.getPersistentData().put("abovethememe:desktop_yanked_uuids", yankedList);
                     SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                         cap.setTimeFreezeTicks(240);
                         cap.setNoGravityOverrideTicks(240);
@@ -2930,15 +3551,35 @@ public class ConceptKnifeDispatcher {
                 Entity found = level.getEntity(entityId);
                 boolean isYanked = found != null && player.getPersistentData().hasUUID("abovethememe:desktop_yanked_uuid")
                         && found.getUUID().equals(player.getPersistentData().getUUID("abovethememe:desktop_yanked_uuid"));
-                if (found instanceof LivingEntity target && target.isAlive() && !(target instanceof Player)
+                if (!isYanked && found != null && player.getPersistentData().contains("abovethememe:desktop_yanked_uuids", net.minecraft.nbt.Tag.TAG_LIST)) {
+                    net.minecraft.nbt.ListTag yankedList = player.getPersistentData().getList("abovethememe:desktop_yanked_uuids", net.minecraft.nbt.Tag.TAG_STRING);
+                    String fStr = found.getUUID().toString();
+                    for (int yi = 0; yi < yankedList.size(); yi++) {
+                        if (fStr.equals(yankedList.getString(yi))) {
+                            isYanked = true;
+                            break;
+                        }
+                    }
+                }
+                if (found instanceof LivingEntity target && target != player && target.isAlive()
+                        && canConceptKnifeCut(player, target)
                         && !(target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null && !own.getOwnerUUID().equals(player.getUUID()))
                         && (isYanked || (target.distanceToSqr(player) <= 24.0 * 24.0 && player.hasLineOfSight(target)))) {
-                    player.getPersistentData().remove("abovethememe:desktop_yanked_uuid");
-                    SeveredCapabilityProvider.get(target).ifPresent(cap -> cap.setBypassDamageCapUntilTick(level.getGameTime() + 4));
-                    target.getPersistentData().putBoolean("abovethememe:sever_killed", true);
+                    if (player.getPersistentData().hasUUID("abovethememe:desktop_yanked_uuid")
+                            && target.getUUID().equals(player.getPersistentData().getUUID("abovethememe:desktop_yanked_uuid"))) {
+                        player.getPersistentData().remove("abovethememe:desktop_yanked_uuid");
+                    }
+                    if (player.getPersistentData().contains("abovethememe:desktop_yanked_uuids", net.minecraft.nbt.Tag.TAG_LIST)) {
+                        net.minecraft.nbt.ListTag yankedList = player.getPersistentData().getList("abovethememe:desktop_yanked_uuids", net.minecraft.nbt.Tag.TAG_STRING);
+                        String tStr = target.getUUID().toString();
+                        for (int yi = yankedList.size() - 1; yi >= 0; yi--) {
+                            if (tStr.equals(yankedList.getString(yi))) {
+                                yankedList.remove(yi);
+                            }
+                        }
+                    }
                     target.setLastHurtByPlayer(player);
-                    target.setHealth(0.0f);
-                    target.die(level.damageSources().playerAttack(player));
+                    ModMechanicSeverHandler.forceConceptKill(target, level.damageSources().playerAttack(player));
                     if (target.getHealth() > 0.0f) {
                         target.getPersistentData().remove("abovethememe:sever_killed");
                     } else {
@@ -2967,6 +3608,41 @@ public class ConceptKnifeDispatcher {
         }
     }
 
+    private static Vec3 findClosestBoxPoint(Vec3 eyePos, AABB box) {
+        return new Vec3(
+                net.minecraft.util.Mth.clamp(eyePos.x, box.minX, box.maxX),
+                net.minecraft.util.Mth.clamp(eyePos.y, box.minY, box.maxY),
+                net.minecraft.util.Mth.clamp(eyePos.z, box.minZ, box.maxZ)
+        );
+    }
+
+    private static java.util.Optional<Vec3> clipEntityOrParts(Entity e, LivingEntity liv, Vec3 eye, Vec3 end, double inflate) {
+        java.util.Optional<Vec3> direct = e.getBoundingBox().inflate(inflate).clip(eye, end);
+        if (direct.isPresent()) {
+            return direct;
+        }
+        if (liv.isMultipartEntity() && liv.getParts() != null) {
+            Vec3 bestHit = null;
+            double bestSq = Double.MAX_VALUE;
+            for (var part : liv.getParts()) {
+                if (part != null) {
+                    java.util.Optional<Vec3> pHit = part.getBoundingBox().inflate(inflate).clip(eye, end);
+                    if (pHit.isPresent()) {
+                        double sq = eye.distanceToSqr(pHit.get());
+                        if (sq < bestSq) {
+                            bestSq = sq;
+                            bestHit = pHit.get();
+                        }
+                    }
+                }
+            }
+            if (bestHit != null) {
+                return java.util.Optional.of(bestHit);
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     @Nullable
     public static LivingEntity findAimedLiving(ServerLevel level, ServerPlayer player, double maxRange) {
         Vec3 eye = player.getEyePosition();
@@ -2977,9 +3653,42 @@ public class ConceptKnifeDispatcher {
         double bestDist = maxRange + 1.0;
         for (Entity e : level.getEntities(player, box, ent -> ent.isAlive() && ent != player)) {
             LivingEntity liv = EntityUtils.unwrapLiving(e);
-            if (liv != null && canConceptKnifeCut(player, liv)
-                    && e.getBoundingBox().inflate(0.5).clip(eye, end).isPresent()) {
-                double d = e.distanceTo(player);
+            if (liv != null && canConceptKnifeCut(player, liv)) {
+                java.util.Optional<Vec3> hit = clipEntityOrParts(e, liv, eye, end, 0.5);
+                if (hit.isPresent()) {
+                    double d = hit.get().distanceTo(eye);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        best = liv;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    public static LivingEntity findAimedGiantLiving(ServerLevel level, ServerPlayer player, double maxRange) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().normalize();
+        Vec3 end = eye.add(look.scale(maxRange));
+        AABB box = player.getBoundingBox().expandTowards(look.scale(maxRange)).inflate(6.0);
+        LivingEntity best = null;
+        double bestDist = maxRange + 1.0;
+        for (Entity e : level.getEntities(player, box, ent -> ent.isAlive() && ent != player)) {
+            LivingEntity liv = EntityUtils.unwrapLiving(e);
+            if (liv == null || !canConceptKnifeCut(player, liv)) {
+                continue;
+            }
+            boolean isGiantOrBoss = liv.getBbWidth() >= 3.5f || liv.getBbHeight() >= 3.5f
+                    || liv.getMaxHealth() >= 200.0f || liv.isMultipartEntity()
+                    || ModEntityDeepInspector.isWitherStorm(liv);
+            if (!isGiantOrBoss) {
+                continue;
+            }
+            java.util.Optional<Vec3> hit = clipEntityOrParts(e, liv, eye, end, 1.8);
+            if (hit.isPresent()) {
+                double d = hit.get().distanceTo(eye);
                 if (d < bestDist) {
                     bestDist = d;
                     best = liv;
@@ -2989,19 +3698,60 @@ public class ConceptKnifeDispatcher {
         return best;
     }
 
+    private static boolean severCombatLawConcept(ServerLevel level, LivingEntity target, ISeveredCapability cap,
+                                                 String lawId, @Nullable ServerPlayer receiver) {
+        String key;
+        String bioId;
+        String title;
+        switch (lawId) {
+            case "combat_law:attack" -> {
+                key = EntityConceptRulesHandler.KEY_SEVERED_ATTACK;
+                bioId = EntityConceptRulesHandler.BIO_CONCEPT_ATTACK_SURGE;
+                title = "攻击概念已被抹除 · 攻击力增幅纸";
+            }
+            case "combat_law:defense" -> {
+                key = EntityConceptRulesHandler.KEY_SEVERED_DEFENSE;
+                bioId = EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS;
+                title = "防御概念已被抹除 · 概念护壁纸";
+                target.setAbsorptionAmount(0.0f);
+                target.removeEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+            }
+            case "combat_law:invuln" -> {
+                key = EntityConceptRulesHandler.KEY_SEVERED_INVULN;
+                bioId = EntityConceptRulesHandler.BIO_CONCEPT_INVULN_FRAME;
+                title = "无敌帧概念已被抹除 · 无敌帧延长纸";
+                target.invulnerableTime = 0;
+                target.setInvulnerable(false);
+            }
+            default -> {
+                return false;
+            }
+        }
+        if (cap.hasSeveredKey(key)) {
+            return false;
+        }
+        cap.addSeveredKey(key);
+        ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(bioId, target.getDisplayName().getString());
+        paper.getOrCreateTag().putString(JsonTraitPaperItem.TAG_DISPLAY_LABEL, title);
+        giveOrDrop(level, target, receiver, paper);
+        return true;
+    }
+
     private static void emitSlashVisual(ServerLevel level, ServerPlayer player, double reach) {
         Vec3 look = player.getLookAngle().normalize();
-        Vec3 p = player.getEyePosition().add(look.scale(Math.min(2.6, reach * 0.45)));
+        Vec3 p = player.getEyePosition().add(look.scale(Math.min(3.8, reach * 0.45)));
         Vec3 normal = BlockSliceProcessor.computeCutNormal(player, detectForm(player));
+        boolean metaExec = player.isShiftKeyDown();
         ModNetwork.sendToTracking(player, new ConceptSlashPacket(
                 p.x, p.y, p.z,
                 (float) look.x, (float) look.y, (float) look.z,
                 (float) normal.x, (float) normal.y, (float) normal.z,
-                (float) Math.min(4.8, Math.max(2.0, reach * 0.45)),
-                0xFF99EEFF
+                (float) Math.min(9.5, Math.max(4.2, reach * 0.55)),
+                metaExec ? 0xFFFF4477 : 0xFF66EEFF,
+                metaExec ? ConceptSlashPacket.STYLE_BISECT_EXECUTION : ConceptSlashPacket.STYLE_SPATIAL_CLEAVE
         ));
-        level.sendParticles(ParticleTypes.SWEEP_ATTACK, p.x, p.y, p.z, 1, 0, 0, 0, 0);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.8f, 1.7f);
+        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.9f, metaExec ? 1.25f : 1.7f);
+        level.playSound(null, player.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.45f, 1.85f);
     }
 
     // Track death position & allow DeathScreen "You Died!" slash revival
@@ -3019,23 +3769,63 @@ public class ConceptKnifeDispatcher {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void sendDeathKnifeStatus(ServerPlayer player, boolean available) {
+        if (player == null || player.level().isClientSide) {
+            return;
+        }
+        CompoundTag tag = SeveredCapabilityProvider.get(player)
+                .map(ISeveredCapability::serializeNBT)
+                .orElse(null);
+        if (tag == null) {
+            tag = new CompoundTag();
+            tag.putBoolean("abovethememe:death_knife_only", true);
+        } else {
+            tag.remove("borrowedContainerTag");
+        }
+        tag.putBoolean(TAG_DEATH_KNIFE_AVAILABLE, available);
+        ModNetwork.sendToPlayer(player, new SeverSyncPacket(player.getId(), tag));
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
+            boolean savedKnife = sp.isDeadOrDying() && (hasConceptKnifeInInventory(sp)
+                    || sp.getPersistentData().getBoolean(TAG_KEEP_KNIFE_ON_RESPAWN)
+                    || sp.getPersistentData().contains(TAG_KEPT_BLADE_STACKS, Tag.TAG_LIST)
+                    || sp.getPersistentData().getBoolean(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE));
+            sendDeathKnifeStatus(sp, savedKnife);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH, receiveCanceled = true)
     public static void onLivingDrops(LivingDropsEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ListTag keptList = new ListTag();
-            Iterator<ItemEntity> it = event.getDrops().iterator();
-            while (it.hasNext()) {
-                ItemStack st = it.next().getItem();
-                if (ConceptBladeAttachment.isConceptBlade(st)) {
-                    keptList.add(st.save(new CompoundTag()));
-                    it.remove();
-                    player.getPersistentData().putBoolean(TAG_KEEP_KNIFE_ON_RESPAWN, true);
+            if (!event.isCanceled()) {
+                Iterator<ItemEntity> it = event.getDrops().iterator();
+                while (it.hasNext()) {
+                    ItemStack st = it.next().getItem();
+                    if (ConceptBladeAttachment.isConceptBlade(st)) {
+                        keptList.add(st.save(new CompoundTag()));
+                        it.remove();
+                        player.getPersistentData().putBoolean(TAG_KEEP_KNIFE_ON_RESPAWN, true);
+                    }
+                }
+                if (!keptList.isEmpty()) {
+                    player.getPersistentData().put(TAG_KEPT_BLADE_STACKS, keptList);
                 }
             }
-            if (!keptList.isEmpty()) {
-                player.getPersistentData().put(TAG_KEPT_BLADE_STACKS, keptList);
+            if (hasConceptKnifeInInventory(player)
+                    || player.getPersistentData().getBoolean(TAG_KEEP_KNIFE_ON_RESPAWN)
+                    || !keptList.isEmpty()
+                    || player.getPersistentData().getBoolean(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE)) {
+                sendDeathKnifeStatus(player, true);
             }
-        } else {
+            if (!event.isCanceled()
+                    && SeveredCapabilityProvider.get(player).map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_LOOT_TABLE)).orElse(false)) {
+                event.getDrops().clear();
+            }
+        } else if (!event.isCanceled()) {
             LivingEntity victim = event.getEntity();
             if (SeveredCapabilityProvider.get(victim).map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_LOOT_TABLE)).orElse(false)) {
                 event.getDrops().clear();
@@ -3053,6 +3843,7 @@ public class ConceptKnifeDispatcher {
                 sp.getPersistentData().remove(TAG_KEEP_KNIFE_ON_RESPAWN);
                 if (keptInvKnife) {
                     sp.getPersistentData().remove(TAG_KEPT_BLADE_STACKS);
+                    sendDeathKnifeStatus(sp, false);
                     return;
                 }
                 if (sp.getPersistentData().contains(TAG_KEPT_BLADE_STACKS, Tag.TAG_LIST)) {
@@ -3068,6 +3859,7 @@ public class ConceptKnifeDispatcher {
                     sp.getInventory().add(new ItemStack(ModItems.CONCEPT_KNIFE.get()));
                 }
             }
+            sendDeathKnifeStatus(sp, false);
         }
     }
 
@@ -3087,32 +3879,9 @@ public class ConceptKnifeDispatcher {
             return;
         }
 
-        String dimStr = player.getPersistentData().getString(TAG_DEATH_DIM);
-        double dx = player.getPersistentData().getDouble(TAG_DEATH_X);
-        double dy = player.getPersistentData().getDouble(TAG_DEATH_Y);
-        double dz = player.getPersistentData().getDouble(TAG_DEATH_Z);
-        float yRot = player.getYRot();
-        float xRot = player.getXRot();
-
-        EntityConceptRulesHandler.markSkipLivingAnchorOnce(player.getUUID());
-        ServerPlayer revived;
-        try {
-            revived = player.server.getPlayerList().respawn(player, false);
-        } finally {
-            EntityConceptRulesHandler.clearSkipLivingAnchorOnce(player.getUUID());
-        }
-        player.connection.player = revived;
-
-        ResourceLocation parsedDim = dimStr.isEmpty() ? null : ResourceLocation.tryParse(dimStr);
-        ResourceKey<Level> targetDim = parsedDim == null ? Level.OVERWORLD
-                : ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, parsedDim);
-        ServerLevel destLevel = revived.server.getLevel(targetDim);
-        if (destLevel == null) {
-            destLevel = revived.server.overworld();
-        }
-        if (dx != 0.0 || dy != 0.0 || dz != 0.0) {
-            revived.teleportTo(destLevel, dx, dy, dz, yRot, xRot);
-        }
+        InPlaceReviveHelper.DeathOrigin origin = InPlaceReviveHelper.resolveDeathOrigin(player);
+        ServerPlayer revived = InPlaceReviveHelper.respawnInPlace(player, origin, true);
+        ServerLevel destLevel = origin.level();
 
         revived.getPersistentData().remove(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE);
         if (!hasConceptKnifeInInventory(revived)) {
@@ -3126,6 +3895,7 @@ public class ConceptKnifeDispatcher {
             SeveredCapabilityProvider.syncToPersistentData(revived, newCap);
             syncSever(revived);
         });
+        sendDeathKnifeStatus(revived, false);
         revived.setHealth(Math.max(1.0f, revived.getMaxHealth() * 0.5f));
         destLevel.sendParticles(ParticleTypes.END_ROD, revived.getX(), revived.getY() + 1.0, revived.getZ(), 40, 0.6, 0.9, 0.6, 0.12);
         destLevel.playSound(null, revived.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 1.0f, 1.4f);

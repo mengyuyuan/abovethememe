@@ -4,6 +4,7 @@ import com.abovethememe.client.ClientHooks;
 import com.abovethememe.core.conceptknife.SharedDesktopRoomManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkDirection;
@@ -54,7 +55,7 @@ public class DesktopPeerSyncPacket {
 
     public static void encode(DesktopPeerSyncPacket msg, FriendlyByteBuf buf) {
         buf.writeUUID(msg.peerUuid);
-        buf.writeUtf(msg.peerName, 64);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.peerName, 64), 64);
         buf.writeBoolean(msg.leaving);
         buf.writeFloat(msg.nx);
         buf.writeFloat(msg.ny);
@@ -65,18 +66,22 @@ public class DesktopPeerSyncPacket {
         buf.writeFloat(msg.slashProgress);
     }
 
+    private static float sanitizeFloat(float raw, float min, float max, float fallback) {
+        return Float.isFinite(raw) ? Mth.clamp(raw, min, max) : fallback;
+    }
+
     public static DesktopPeerSyncPacket decode(FriendlyByteBuf buf) {
         return new DesktopPeerSyncPacket(
                 buf.readUUID(),
                 buf.readUtf(64),
                 buf.readBoolean(),
-                buf.readFloat(),
-                buf.readFloat(),
-                buf.readFloat(),
-                buf.readFloat(),
+                sanitizeFloat(buf.readFloat(), -0.25f, 1.25f, 0.5f),
+                sanitizeFloat(buf.readFloat(), -0.25f, 1.25f, 0.8f),
+                sanitizeFloat(buf.readFloat(), -1.0f, 1.0f, 0.0f),
+                sanitizeFloat(buf.readFloat(), -1.0f, 1.0f, 0.0f),
                 buf.readBoolean(),
                 buf.readBoolean(),
-                buf.readFloat()
+                sanitizeFloat(buf.readFloat(), 0.0f, 1.0f, 0.0f)
         );
     }
 

@@ -33,14 +33,21 @@ public abstract class LevelMixin {
 
     @Inject(method = "getBlockEntity", at = @At("RETURN"), cancellable = true)
     private void abovethememe$resolveVirtualBlockEntity(BlockPos pos, CallbackInfoReturnable<BlockEntity> cir) {
-        if (cir.getReturnValue() == null && BlockUiGraftManager.hasAnyVirtualBe()) {
-            Level self = (Level) (Object) this;
-            if (self instanceof ServerLevel sl && !sl.getServer().isSameThread()) {
+        if (cir.getReturnValue() == null) {
+            BlockEntity portable = BlockUiGraftManager.getTickingPortableBe();
+            if (portable != null && portable.getBlockPos().equals(pos)) {
+                cir.setReturnValue(portable);
                 return;
             }
-            BlockEntity vbe = BlockUiGraftManager.getVirtualBlockEntity(self, pos);
-            if (vbe != null) {
-                cir.setReturnValue(vbe);
+            if (BlockUiGraftManager.hasAnyVirtualBe()) {
+                Level self = (Level) (Object) this;
+                if (self instanceof ServerLevel sl && !sl.getServer().isSameThread()) {
+                    return;
+                }
+                BlockEntity vbe = BlockUiGraftManager.getVirtualBlockEntity(self, pos);
+                if (vbe != null) {
+                    cir.setReturnValue(vbe);
+                }
             }
         }
     }

@@ -11,6 +11,26 @@ public final class ModShaders {
     public static ShaderInstance worldRiftHole;
     @Nullable
     public static ShaderInstance worldRiftEdge;
+    @Nullable
+    public static ShaderInstance oceanSubmergePost;
+    @Nullable
+    public static ShaderInstance entityElementalDissolve;
+    @Nullable
+    public static ShaderInstance voidCubeBarrier;
+    @Nullable
+    public static ShaderInstance skyWitherDome;
+    @Nullable
+    public static ShaderInstance volumetricRibbonGlow;
+    @Nullable
+    public static ShaderInstance stormCloudCanopy;
+    @Nullable
+    public static ShaderInstance lightningDragon;
+    @Nullable
+    public static ShaderInstance waterDomainSurface;
+    @Nullable
+    public static ShaderInstance volumetricFireShell;
+    @Nullable
+    public static ShaderInstance conceptSpaceSlash;
 
     private ModShaders() {
     }

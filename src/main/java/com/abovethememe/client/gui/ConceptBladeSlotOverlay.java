@@ -127,9 +127,10 @@ public final class ConceptBladeSlotOverlay {
 
         GuiGraphics g = event.getGuiGraphics();
         PoseStack pose = g.pose();
+        boolean canSeeMods = OobTooltipRenderer.canClientSeeItemModifications();
         for (int i = 0; i < 9; i++) {
             ItemStack st = player.getInventory().getItem(i);
-            if (ConceptBladeAttachment.isAttached(st)) {
+            if (canSeeMods && ConceptBladeAttachment.isAttached(st)) {
                 pose.pushPose();
                 pose.translate(0.0f, 0.0f, 260.0f);
                 drawGlassBladeCorner(g, startX + i * 20, y);
@@ -149,6 +150,7 @@ public final class ConceptBladeSlotOverlay {
         Player player = mc.player;
         int left = screen.getGuiLeft();
         int top = screen.getGuiTop();
+        boolean canSeeMods = OobTooltipRenderer.canClientSeeItemModifications();
         for (Slot slot : screen.getMenu().slots) {
             if (!slot.isActive()) {
                 continue;
@@ -170,7 +172,7 @@ public final class ConceptBladeSlotOverlay {
                 continue;
             }
             ItemStack st = slot.getItem();
-            if (ConceptBladeAttachment.isAttached(st)) {
+            if (canSeeMods && ConceptBladeAttachment.isAttached(st)) {
                 pose.pushPose();
                 pose.translate(0.0f, 0.0f, 260.0f);
                 drawGlassBladeCorner(g, left + slot.x, top + slot.y);

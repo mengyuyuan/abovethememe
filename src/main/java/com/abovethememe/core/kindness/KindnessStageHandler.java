@@ -6,6 +6,7 @@ import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.sin.SinScoreTracker;
 import com.abovethememe.item.BitterPotatoAshItem;
 import com.abovethememe.item.BitterPotatoItem;
@@ -73,6 +74,31 @@ public final class KindnessStageHandler {
         pd.remove(TAG_MOB_BLISS_TICKS);
     }
 
+    public static boolean isAscensionInterruptible(@javax.annotation.Nullable LivingEntity entity) {
+        return entity != null && entity.getPersistentData().getInt(TAG_ASCENSION_COUNTDOWN) > 0;
+    }
+
+    public static boolean interruptAscension(ServerLevel level, LivingEntity entity, IKindnessCapability cap) {
+        if (level == null || entity == null || cap == null || !isAscensionInterruptible(entity)) {
+            return false;
+        }
+        cap.setFullyTransformed(false);
+        cap.setKindnessProgress(75.0f);
+        clearAscensionState(entity);
+        KindnessCapabilityProvider.syncToPersistentData(entity, cap);
+        KindnessManager.syncEntity(entity);
+        com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                level, entity, "OOB-Kindness", cap.getStage(), cap.getKindnessProgress());
+        level.playSound(null, entity.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
+                SoundSource.PLAYERS, 0.9f, 0.75f);
+        if (entity instanceof ServerPlayer sp) {
+            sp.displayClientMessage(Component.translatable(
+                    "message." + AboveTheMemeMod.MOD_ID + ".kindness.ascension_interrupted")
+                    .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD), true);
+        }
+        return true;
+    }
+
     public static void tickInfectedEntity(ServerLevel level, LivingEntity entity, IKindnessCapability cap) {
         if (!entity.isAlive() || entity.isRemoved()) {
             return;
@@ -101,8 +127,10 @@ public final class KindnessStageHandler {
             return;
         }
         int prevStage = cap.getStage();
-        // Progress grows smoothly: +1.2 per second (+0.06 per tick)
-        cap.setKindnessProgress(cap.getKindnessProgress() + 0.06f);
+        boolean wasLocked = cap.isFullyTransformed() || cap.getKindnessProgress() >= 100.0f;
+        // Progress grows smoothly: +1.2 per second (+0.06 per tick), scaled by World Law spread_rate
+        double spreadRate = Math.max(0.0, com.abovethememe.core.authorbrush.AuthorWorldLawManager.getInfectionSpreadRate());
+        cap.setKindnessProgress(cap.getKindnessProgress() + (float) (0.06 * spreadRate));
         int stage = cap.getStage();
 
         if (entity instanceof Player player) {
@@ -110,14 +138,20 @@ public final class KindnessStageHandler {
         } else {
             tickInfectedMob(level, entity, cap, stage);
         }
+        stage = cap.getStage();
 
+        if (stage != prevStage || (!wasLocked && cap.isFullyTransformed())) {
+            com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                    level, entity, "OOB-Kindness", stage, cap.getKindnessProgress());
+        }
         if (stage != prevStage) {
             KindnessCapabilityProvider.syncToPersistentData(entity, cap);
             KindnessManager.syncEntity(entity);
             if (entity instanceof ServerPlayer sp) {
                 ModNetwork.sendToPlayer(sp, new MonologueToastPacket("message." + AboveTheMemeMod.MOD_ID + ".monologue.stage" + stage));
             }
-        } else if (entity instanceof ServerPlayer && (entity.tickCount + entity.getId()) % 20 == 0) {
+        } else if ((!wasLocked && cap.isFullyTransformed())
+                || (entity instanceof ServerPlayer && (entity.tickCount + entity.getId()) % 20 == 0)) {
             KindnessCapabilityProvider.syncToPersistentData(entity, cap);
             KindnessManager.syncEntity(entity);
         }
@@ -131,12 +165,24 @@ public final class KindnessStageHandler {
             ModNetwork.sendToPlayer(sp, new MonologueToastPacket("message." + AboveTheMemeMod.MOD_ID + ".monologue.stage" + stage));
         }
 
-        if (player.isCreative() || player.isSpectator()) {
+        if (player.isSpectator()) {
             clearAscensionState(player);
             return;
         }
 
-        // Stage 2+: every 60 ticks (3s), forcibly share 10% current HP while respecting min health floor
+        // Stage 2+: +25% speed attribute & golden ring particles + forcibly share 10% current HP while respecting min health floor
+        if (stage >= 2) {
+            ensureSpeedBoost(player);
+            if ((player.tickCount + idOffset) % 10 == 0) {
+                double angle = (player.tickCount * 0.35) % (Math.PI * 2);
+                double r = Math.max(0.6, player.getBbWidth() * 0.8);
+                level.sendParticles(ParticleTypes.WAX_ON,
+                        player.getX() + Math.cos(angle) * r,
+                        player.getY() + player.getBbHeight() * 0.7,
+                        player.getZ() + Math.sin(angle) * r,
+                        1, 0.0, 0.0, 0.0, 0.0);
+            }
+        }
         if (stage >= 2 && (player.tickCount + idOffset) % 60 == 0) {
             double floor = ServerConfig.PLAYER_MIN_HEALTH_FLOOR.get();
             if (player.getHealth() > floor + 0.5f) {
@@ -154,10 +200,28 @@ public final class KindnessStageHandler {
             }
         }
 
-        // Stage 3: passive 1 HP/s self-heal + every 8s (160 ticks) toss alms/XP + 10s interruptible Over-Kindness ascension
+        // Stage 3: passive 1 HP/s self-heal + 8-block healing/cleanse aura + every 8s (160 ticks) toss alms/XP + 10s interruptible Over-Kindness ascension
         if (stage >= 3) {
-            if ((player.tickCount + idOffset) % 20 == 0 && player.getHealth() < player.getMaxHealth()) {
-                player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + 1.0f));
+            if ((player.tickCount + idOffset) % 20 == 0) {
+                if (player.getHealth() < player.getMaxHealth()) {
+                    player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + 1.0f));
+                }
+                AABB auraBox = player.getBoundingBox().inflate(8.0);
+                for (LivingEntity ally : level.getEntitiesOfClass(LivingEntity.class, auraBox,
+                        e -> e != player && e.isAlive() && isFriendlyOrKind(e))) {
+                    if (ally.getHealth() < ally.getMaxHealth()) {
+                        ally.setHealth(Math.min(ally.getMaxHealth(), ally.getHealth() + 2.0f));
+                    }
+                    List<MobEffectInstance> toRemove = new ArrayList<>();
+                    for (MobEffectInstance inst : ally.getActiveEffects()) {
+                        if (inst.getEffect().getCategory() == MobEffectCategory.HARMFUL) {
+                            toRemove.add(inst);
+                        }
+                    }
+                    for (MobEffectInstance bad : toRemove) {
+                        ally.removeEffect(bad.getEffect());
+                    }
+                }
             }
             if ((player.tickCount + idOffset) % 160 == 0) {
                 tossConsumableAlms(level, player, cap);
@@ -206,9 +270,6 @@ public final class KindnessStageHandler {
                         clearAscensionState(player);
                         triggerOverKindnessDeath(level, player, cap);
                         cap.setAscendedOnce(true);
-                        if (!cap.isFullyTransformed()) {
-                            cap.setKindnessProgress(25.0f);
-                        }
                         cap.setAllowOverKindnessDeath(false);
                         KindnessCapabilityProvider.syncToPersistentData(player, cap);
                     }
@@ -350,7 +411,8 @@ public final class KindnessStageHandler {
             Player nearestPlayer = level.getNearestPlayer(entity, 28.0);
             if (nearestPlayer != null && !nearestPlayer.isSpectator()) {
                 KindnessLootDispenser.tossResourcesToPlayer(level, entity, nearestPlayer);
-                cap.setKindnessProgress(cap.getKindnessProgress() + 8.0f);
+                double spreadRate = Math.max(0.0, com.abovethememe.core.authorbrush.AuthorWorldLawManager.getInfectionSpreadRate());
+                cap.setKindnessProgress(cap.getKindnessProgress() + (float) (8.0 * spreadRate));
                 if (cap.getDevotionDropsLeft() > 0) {
                     cap.setDevotionDropsLeft(cap.getDevotionDropsLeft() - 1);
                 }
@@ -404,10 +466,12 @@ public final class KindnessStageHandler {
 
     public static void triggerOverKindnessDeath(ServerLevel level, LivingEntity entity, IKindnessCapability cap) {
         cap.setAllowOverKindnessDeath(true);
-        entity.hurt(ModDamageTypes.overKindness(level), Float.MAX_VALUE);
-        if (entity.isAlive()) {
-            entity.setHealth(0.0f);
-            entity.die(ModDamageTypes.overKindness(level));
+        var okSrc = ModDamageTypes.overKindness(level);
+        ModMechanicSeverHandler.executeConceptBypassHit(
+                entity, okSrc, Float.MAX_VALUE,
+                () -> entity.hurt(okSrc, Float.MAX_VALUE), true);
+        if (entity.isAlive() && !entity.isRemoved()) {
+            ModMechanicSeverHandler.forceConceptKill(entity, okSrc);
         }
         level.sendParticles(ParticleTypes.END_ROD, entity.getX(), entity.getY() + 1.0, entity.getZ(), 40, 0.8, 1.0, 0.8, 0.12);
     }

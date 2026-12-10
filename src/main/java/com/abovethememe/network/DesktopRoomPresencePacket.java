@@ -16,19 +16,27 @@ public class DesktopRoomPresencePacket {
     private final int remoteVisitorCount;
     private final String hostName;
     private final boolean hostSnapshotActive;
+    private final String lastVisitorName;
 
     public DesktopRoomPresencePacket(UUID hostUuid, int remoteVisitorCount, String hostName, boolean hostSnapshotActive) {
+        this(hostUuid, remoteVisitorCount, hostName, hostSnapshotActive, "");
+    }
+
+    public DesktopRoomPresencePacket(UUID hostUuid, int remoteVisitorCount, String hostName,
+                                     boolean hostSnapshotActive, String lastVisitorName) {
         this.hostUuid = hostUuid == null ? EMPTY_UUID : hostUuid;
         this.remoteVisitorCount = remoteVisitorCount;
         this.hostName = hostName == null ? "" : hostName;
         this.hostSnapshotActive = hostSnapshotActive;
+        this.lastVisitorName = lastVisitorName == null ? "" : lastVisitorName;
     }
 
     public static void encode(DesktopRoomPresencePacket msg, FriendlyByteBuf buf) {
         buf.writeUUID(msg.hostUuid);
         buf.writeVarInt(msg.remoteVisitorCount);
-        buf.writeUtf(msg.hostName, 64);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.hostName, 64), 64);
         buf.writeBoolean(msg.hostSnapshotActive);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.lastVisitorName, 64), 64);
     }
 
     public static DesktopRoomPresencePacket decode(FriendlyByteBuf buf) {
@@ -36,13 +44,15 @@ public class DesktopRoomPresencePacket {
                 buf.readUUID(),
                 buf.readVarInt(),
                 buf.readUtf(64),
-                buf.readBoolean()
+                buf.readBoolean(),
+                buf.readUtf(64)
         );
     }
 
     public static void handle(DesktopRoomPresencePacket msg, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                ClientHooks.syncDesktopRoomPresence(msg.hostUuid, msg.remoteVisitorCount, msg.hostName, msg.hostSnapshotActive)
+                ClientHooks.syncDesktopRoomPresence(msg.hostUuid, msg.remoteVisitorCount, msg.hostName,
+                        msg.hostSnapshotActive, msg.lastVisitorName)
         ));
         ctx.get().setPacketHandled(true);
     }

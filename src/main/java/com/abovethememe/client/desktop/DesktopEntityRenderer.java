@@ -1,5 +1,6 @@
 package com.abovethememe.client.desktop;
 
+import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -80,9 +81,21 @@ public final class DesktopEntityRenderer {
         player.attackAnim = swing;
         player.oAttackAnim = Math.max(0.0f, swing - 0.15f);
 
+        Minecraft mc = Minecraft.getInstance();
+        g.flush();
+        GuiGraphics isolatedG = new GuiGraphics(mc, g.bufferSource());
+        isolatedG.pose().last().pose().set(g.pose().last().pose());
+        isolatedG.pose().last().normal().set(g.pose().last().normal());
         try {
-            InventoryScreen.renderEntityInInventory(g, drawX, drawY, scale, poseRot, camRot, player);
+            InventoryScreen.renderEntityInInventory(isolatedG, drawX, drawY, scale, poseRot, camRot, player);
+        } catch (Throwable ignored) {
         } finally {
+            try {
+                isolatedG.flush();
+            } catch (Throwable ignoredFlush) {
+            }
+            mc.getEntityRenderDispatcher().setRenderShadow(true);
+            Lighting.setupFor3DItems();
             player.yBodyRot = prevBody;
             player.yBodyRotO = prevBodyO;
             player.setYRot(prevYaw);
@@ -139,9 +152,21 @@ public final class DesktopEntityRenderer {
             remotePlayer.attackAnim = slashProgress;
             remotePlayer.oAttackAnim = Math.max(0.0f, slashProgress - 0.15f);
 
+            Minecraft mc = Minecraft.getInstance();
+            g.flush();
+            GuiGraphics isolatedG = new GuiGraphics(mc, g.bufferSource());
+            isolatedG.pose().last().pose().set(g.pose().last().pose());
+            isolatedG.pose().last().normal().set(g.pose().last().normal());
             try {
-                InventoryScreen.renderEntityInInventory(g, drawX, drawY, scale, poseRot, camRot, remotePlayer);
+                InventoryScreen.renderEntityInInventory(isolatedG, drawX, drawY, scale, poseRot, camRot, remotePlayer);
+            } catch (Throwable ignored) {
             } finally {
+                try {
+                    isolatedG.flush();
+                } catch (Throwable ignoredFlush) {
+                }
+                mc.getEntityRenderDispatcher().setRenderShadow(true);
+                Lighting.setupFor3DItems();
                 remotePlayer.yBodyRot = prevBody;
                 remotePlayer.yBodyRotO = prevBodyO;
                 remotePlayer.setYRot(prevYaw);
@@ -202,10 +227,24 @@ public final class DesktopEntityRenderer {
         entity.walkAnimation.setSpeed(mob.onGround && Math.abs(mob.vx) > 0.25f ? 0.75f : 0.15f);
         entity.walkAnimation.update(0.55f, 0.35f);
 
+        boolean mobFailed = false;
+        Minecraft mc = Minecraft.getInstance();
+        g.flush();
+        GuiGraphics isolatedG = new GuiGraphics(mc, g.bufferSource());
+        isolatedG.pose().last().pose().set(g.pose().last().pose());
+        isolatedG.pose().last().normal().set(g.pose().last().normal());
         try {
             InventoryScreen.renderEntityInInventory(
-                    g, Math.round(mob.x), Math.round(mob.y), scale, poseRot, camRot, entity);
+                    isolatedG, Math.round(mob.x), Math.round(mob.y), scale, poseRot, camRot, entity);
+        } catch (Throwable ignored) {
+            mobFailed = true;
         } finally {
+            try {
+                isolatedG.flush();
+            } catch (Throwable ignoredFlush) {
+            }
+            mc.getEntityRenderDispatcher().setRenderShadow(true);
+            Lighting.setupFor3DItems();
             entity.yBodyRot = prevBody;
             entity.yBodyRotO = prevBodyO;
             entity.setYRot(prevYaw);
@@ -213,6 +252,14 @@ public final class DesktopEntityRenderer {
             entity.yHeadRot = prevHead;
             entity.yHeadRotO = prevHeadO;
             entity.setInvisible(prevInv);
+        }
+        if (mobFailed) {
+            int mx = Math.round(mob.x);
+            int my = Math.round(mob.y);
+            int hw = Math.max(6, Math.round(scale * 0.28f));
+            int h = Math.max(16, Math.round(scale * 1.35f));
+            g.fill(mx - hw, my - h, mx + hw, my, 0xCCFF4477);
+            g.fill(mx - hw + 1, my - h + 1, mx + hw - 1, my - 1, 0xCC220B1C);
         }
     }
 
@@ -227,15 +274,22 @@ public final class DesktopEntityRenderer {
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
-        int segs = 16;
-        for (int i = 0; i < segs; i++) {
-            float a0 = (i / (float) segs) * Mth.TWO_PI;
-            float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
-            bb.vertex(mat, cx, cy, 0.0f).color(4, 6, 14, centerA).endVertex();
-            bb.vertex(mat, cx + Mth.cos(a0) * rx, cy + Mth.sin(a0) * ry, 0.0f).color(4, 6, 14, 0).endVertex();
-            bb.vertex(mat, cx + Mth.cos(a1) * rx, cy + Mth.sin(a1) * ry, 0.0f).color(4, 6, 14, 0).endVertex();
+        try {
+            bb.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+            int segs = 16;
+            for (int i = 0; i < segs; i++) {
+                float a0 = (i / (float) segs) * Mth.TWO_PI;
+                float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
+                bb.vertex(mat, cx, cy, 0.0f).color(4, 6, 14, centerA).endVertex();
+                bb.vertex(mat, cx + Mth.cos(a0) * rx, cy + Mth.sin(a0) * ry, 0.0f).color(4, 6, 14, 0).endVertex();
+                bb.vertex(mat, cx + Mth.cos(a1) * rx, cy + Mth.sin(a1) * ry, 0.0f).color(4, 6, 14, 0).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
+            RenderSystem.disableBlend();
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 }

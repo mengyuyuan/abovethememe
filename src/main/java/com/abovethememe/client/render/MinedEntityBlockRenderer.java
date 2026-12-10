@@ -4,6 +4,7 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.block.MinedEntityBlockEntity;
 import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
+import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
 import com.abovethememe.item.MinedEntityBlockItem;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -242,8 +243,11 @@ public class MinedEntityBlockRenderer implements BlockEntityRenderer<MinedEntity
             poseStack.translate(0.5, baseYOffset, 0.5);
             poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - facingYaw));
             poseStack.scale(effectiveScale, effectiveScale, effectiveScale);
+            PoseStack renderPose = new PoseStack();
+            renderPose.last().pose().set(poseStack.last().pose());
+            renderPose.last().normal().set(poseStack.last().normal());
             dispatcher.setRenderShadow(false);
-            dispatcher.render(renderTarget, 0.0, 0.0, 0.0, 0.0f, 1.0f, poseStack, buffer, packedLight);
+            dispatcher.render(renderTarget, 0.0, 0.0, 0.0, 0.0f, 1.0f, renderPose, buffer, packedLight);
         } catch (Throwable ignored) {
             // Safe fallback on any exotic modded entity renderer edge cases
         } finally {
@@ -297,7 +301,16 @@ public class MinedEntityBlockRenderer implements BlockEntityRenderer<MinedEntity
             return ENTITY_CACHE.computeIfAbsent(cacheKey, k -> new RemotePlayer(level, profile));
         }
 
-        String cacheKey = entityType + ":" + (appearanceNbt != null ? appearanceNbt.toString() : "");
+        if (NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(entityType)) {
+            return ENTITY_CACHE.computeIfAbsent("safe_proxy:" + entityType, k -> {
+                try {
+                    return EntityType.WITHER.create(level);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            });
+        }
+        String cacheKey = entityType + ":" + (appearanceNbt != null ? Objects.hashCode(appearanceNbt) : 0);
         return ENTITY_CACHE.computeIfAbsent(cacheKey, k -> {
             ResourceLocation rl = ResourceLocation.tryParse(entityType);
             EntityType<?> type = rl != null ? ForgeRegistries.ENTITY_TYPES.getValue(rl) : null;

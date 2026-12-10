@@ -233,7 +233,7 @@ public class ConceptKnifeHudOverlay {
             boolean hasMulti = activeSkills.size() > 1;
             String nextLine = hasMulti
                     ? ("下一项: " + NativeMobMechanicEngine.extractSkillLabel(activeSkills.get((idx + 1) % activeSkills.size()))
-                        + " · [" + kCycle + "/Shift+" + kCast + "]切换")
+                        + " · [" + kCycle + "]切换")
                     : "";
             int kw = Math.max(mc.font.width(skillText), mc.font.width(nextLine)) + 14;
             int kh = hasMulti ? 26 : 16;
@@ -304,7 +304,7 @@ public class ConceptKnifeHudOverlay {
 
         // 6. FE Power Generator Capsule
         if (cap != null && (cap.getBorrowedEnergyPerTick() > 0 || cap.getBorrowedEnergyStored() > 0)) {
-            String feText = "⚡ " + cap.getBorrowedEnergyStored() + " / 100000 FE (+" + cap.getBorrowedEnergyPerTick() + "/t)";
+            String feText = "⚡ " + cap.getBorrowedEnergyStored() + " / 200000 FE (+" + cap.getBorrowedEnergyPerTick() + "/t)";
             int fw = mc.font.width(feText) + 14;
             int fx = sw - fw - 10;
             g.fill(fx, nextRightY, fx + fw, nextRightY + 15, 0x77101E28);
@@ -405,10 +405,10 @@ public class ConceptKnifeHudOverlay {
         // 8. Host notification pill when remote players are inside your opened Desktop Rift
         int remoteVisitors = ClientSharedDesktopState.getRemoteVisitorCountOnMyDesktop();
         if (remoteVisitors > 0) {
-            boolean snapOn = ClientConfig.SPEC.isLoaded() && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
+            boolean snapOn = ClientSharedDesktopState.isRealDesktopSharingActive();
             String alert = snapOn
-                    ? ("● [共享真实桌面中] 当前有 " + remoteVisitors + " 位玩家在你的桌面 · 砍毁裂缝或关设置即中断")
-                    : ("✦ [桌面投影开放中] 当前有 " + remoteVisitors + " 位玩家在你的桌面布局空间");
+                    ? ("● [共享真实桌面中] 当前有 " + remoteVisitors + " 位访客 · /oobdesktop share off 或砍毁裂缝立即停止")
+                    : ("✦ [桌面投影开放中] 当前有 " + remoteVisitors + " 位访客 · 聊天点同意或 /oobdesktop share on 共享真实屏幕");
             int aw = mc.font.width(alert) + 18;
             int ax = (sw - aw) / 2;
             int ay = topHudDrawn ? 46 : 10;
@@ -441,6 +441,9 @@ public class ConceptKnifeHudOverlay {
         }
         if ((m & BlockMechanicManager.GRAFT_PLANT_GROWTH) != 0) {
             tags.add("作物催化");
+        }
+        if ((m & BlockMechanicManager.GRAFT_EDIBLE) != 0) {
+            tags.add("可啃食(右键开吃)");
         }
         return String.join(" / ", tags);
     }

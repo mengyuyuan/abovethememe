@@ -176,7 +176,8 @@ public final class StorySubtitleOverlay {
 
         // Active Calligraphy Spell Pill
         int ly = py + 23;
-        String spellLine = "✦ 字诀：【" + activeSpell.glyph() + "】" + activeSpell.title();
+        String spellLine = "✦ 字诀 (" + (activeSpell.ordinal() + 1) + "/" + AuthorCalligraphySpell.values().length
+                + ")：【" + activeSpell.glyph() + "】" + activeSpell.title();
         g.drawString(mc.font, mc.font.plainSubstrByWidth(spellLine, textMaxW), px + 7, ly + 1,
                 0xFF000000 | (activeSpell.primaryGlowColor() & 0xFFFFFF), false);
         ly += 12;

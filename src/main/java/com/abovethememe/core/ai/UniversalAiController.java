@@ -177,6 +177,7 @@ public class UniversalAiController {
             entity.yHeadRot = yaw;
             Vec3 dir = new Vec3(diff.x, 0.0, diff.z).normalize().scale(strength);
             entity.addDeltaMovement(dir);
+            entity.hurtMarked = true;
         }
     }
 }

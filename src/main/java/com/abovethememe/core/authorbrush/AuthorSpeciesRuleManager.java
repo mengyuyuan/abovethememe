@@ -63,28 +63,32 @@ public final class AuthorSpeciesRuleManager {
     }
 
     public static void applyAttributesToLiving(LivingEntity le, SpeciesRule rule) {
-        if (rule.maxHpOverride() > 0.0f) {
+        float maxHp = rule.maxHpOverride();
+        if (Float.isFinite(maxHp) && maxHp > 0.0f) {
+            float clampedHp = Math.min(1.0E30f, maxHp);
             AttributeInstance inst = le.getAttribute(Attributes.MAX_HEALTH);
             if (inst != null) {
                 double prevMax = inst.getBaseValue();
-                inst.setBaseValue(rule.maxHpOverride());
-                if (rule.maxHpOverride() > prevMax && le.isAlive()) {
-                    le.setHealth(rule.maxHpOverride());
-                } else if (le.getHealth() > rule.maxHpOverride()) {
-                    le.setHealth(rule.maxHpOverride());
+                inst.setBaseValue(clampedHp);
+                if (clampedHp > prevMax && le.isAlive()) {
+                    le.setHealth(clampedHp);
+                } else if (le.getHealth() > clampedHp) {
+                    le.setHealth(clampedHp);
                 }
             }
         }
-        if (rule.speedOverride() > 0.0) {
+        double speed = rule.speedOverride();
+        if (Double.isFinite(speed) && speed > 0.0) {
             AttributeInstance inst = le.getAttribute(Attributes.MOVEMENT_SPEED);
             if (inst != null) {
-                inst.setBaseValue(rule.speedOverride());
+                inst.setBaseValue(Math.min(4.0, speed));
             }
         }
-        if (rule.attackOverride() > 0.0) {
+        double atk = rule.attackOverride();
+        if (Double.isFinite(atk) && atk >= 0.0) {
             AttributeInstance inst = le.getAttribute(Attributes.ATTACK_DAMAGE);
             if (inst != null) {
-                inst.setBaseValue(rule.attackOverride());
+                inst.setBaseValue(Math.min(10_000.0, atk));
             }
         }
         if (le instanceof Mob mob && ("ALLY".equals(rule.role()) || "BACKGROUND".equals(rule.role()))) {
@@ -95,7 +99,7 @@ public final class AuthorSpeciesRuleManager {
 
     @Nullable
     public static SpeciesRule getRuleForEntity(@Nullable Entity entity) {
-        if (entity == null || entity instanceof Player || entity.level().isClientSide
+        if (entity == null || entity.level().isClientSide
                 || !(entity.level() instanceof ServerLevel sl)) {
             return null;
         }
@@ -187,7 +191,7 @@ public final class AuthorSpeciesRuleManager {
                 if (cur == null || !cur.isAlive()) {
                     AABB box = mob.getBoundingBox().inflate(18.0);
                     List<Mob> enemies = mob.level().getEntitiesOfClass(Mob.class, box, m ->
-                            m != mob && m.isAlive() && m instanceof Enemy
+                            m != mob && m.isAlive() && AuthorWorldLawManager.isHostileEntity(m)
                                     && !isPacifiedOrAlly(m) && !AuthorEntityProfileManager.isPacifiedOrAlly(m));
                     if (!enemies.isEmpty()) {
                         mob.setTarget(enemies.get(0));
@@ -256,7 +260,7 @@ public final class AuthorSpeciesRuleManager {
             sl.addFreshEntity(new FireworkRocketEntity(sl, p.x, p.y + 0.5, p.z, new ItemStack(Items.FIREWORK_ROCKET)));
             sl.addFreshEntity(new ItemEntity(sl, p.x, p.y + 0.5, p.z, new ItemStack(Items.DIAMOND)));
         }
-        if (exploder != null && !(exploder instanceof Player)) {
+        if (exploder != null && !(exploder instanceof LivingEntity)) {
             exploder.discard();
         }
         sl.sendParticles(ParticleTypes.SQUID_INK, event.getExplosion().getPosition().x,
