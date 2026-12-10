@@ -36,6 +36,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -113,6 +114,7 @@ public final class WorldCodexEngine {
             AuthorSpeciesRuleManager.putAndApplySpeciesRule(server, rule);
         }
         WorldCodexFileSync.markDirty();
+        com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
         if (actor != null) {
             actor.displayClientMessage(Component.literal("✦ [法典撤回] 已还原至上一版宇宙法典状态！").withStyle(ChatFormatting.GOLD), true);
         }
@@ -203,9 +205,21 @@ public final class WorldCodexEngine {
                     ItemStack out = ItemStack.of(r.resultStackTag());
                     String resId = ForgeRegistries.ITEMS.getKey(out.getItem()) != null
                             ? ForgeRegistries.ITEMS.getKey(out.getItem()).toString() : "minecraft:air";
-                    sb.append("[合成] ").append(String.join(" + ", r.ingredients()))
+                    List<String> displayIngs = new ArrayList<>(r.ingredients().size());
+                    for (String ing : r.ingredients()) {
+                        if (!r.shapeless() && isBlankRecipeSlotToken(ing)) {
+                            displayIngs.add("_");
+                        } else if (ing != null && !ing.isBlank()) {
+                            displayIngs.add(ing.trim());
+                        }
+                    }
+                    sb.append("[合成] ").append(String.join(" + ", displayIngs))
                             .append(" -> ").append(resId).append(" x").append(Math.max(1, out.getCount()))
-                            .append(" | 名称=").append(r.name()).append('\n');
+                            .append(" | 名称=").append(r.name());
+                    if (!r.shapeless()) {
+                        sb.append(" | 有序=是");
+                    }
+                    sb.append('\n');
                 }
                 for (DropOverrideRule dr : man.getDropOverrides()) {
                     ItemStack drop = ItemStack.of(dr.dropStackTag());
@@ -214,7 +228,29 @@ public final class WorldCodexEngine {
                     String kind = "BLOCK".equalsIgnoreCase(dr.targetType()) ? "方块" : "生物";
                     sb.append("[掉落:").append(kind).append("] ").append(dr.targetId())
                             .append(" -> ").append(dropId).append(" x").append(Math.max(1, drop.getCount()))
-                            .append(" | 替换原掉落=").append(dr.replaceExisting() ? "是" : "否").append('\n');
+                            .append(" | 替换原掉落=").append(dr.replaceExisting() ? "是" : "否");
+                    if (dr.chance() < 0.999f) {
+                        sb.append(String.format(Locale.ROOT, " | 概率=%.2f", dr.chance()));
+                    }
+                    sb.append('\n');
+                }
+                if (inspectedEntity instanceof net.minecraft.world.entity.npc.AbstractVillager villager) {
+                    var offers = villager.getOffers();
+                    for (int i = 0; i < Math.min(8, offers.size()); i++) {
+                        var offer = offers.get(i);
+                        ItemStack a = offer.getBaseCostA();
+                        ItemStack b = offer.getCostB();
+                        ItemStack res = offer.getResult();
+                        String aId = ForgeRegistries.ITEMS.getKey(a.getItem()) != null
+                                ? ForgeRegistries.ITEMS.getKey(a.getItem()).toString() : "minecraft:emerald";
+                        String rId = ForgeRegistries.ITEMS.getKey(res.getItem()) != null
+                                ? ForgeRegistries.ITEMS.getKey(res.getItem()).toString() : "minecraft:diamond";
+                        sb.append("[村民交易] ").append(aId).append(" x").append(Math.max(1, a.getCount()));
+                        if (!b.isEmpty() && ForgeRegistries.ITEMS.getKey(b.getItem()) != null) {
+                            sb.append(" + ").append(ForgeRegistries.ITEMS.getKey(b.getItem())).append(" x").append(Math.max(1, b.getCount()));
+                        }
+                        sb.append(" -> ").append(rId).append(" x").append(Math.max(1, res.getCount())).append('\n');
+                    }
                 }
                 ItemStack offStack = findNonBrushHandItem(actor);
                 if (!offStack.isEmpty()) {
@@ -227,13 +263,26 @@ public final class WorldCodexEngine {
                     }
                     String customCode = offStack.hasTag() && offStack.getTag().contains(AuthorAnnotationManager.TAG_CUSTOM_ANOMALY)
                             ? offStack.getTag().getCompound(AuthorAnnotationManager.TAG_CUSTOM_ANOMALY).getString("code") : "";
+                    String surfDesc = "", truthDesc = "";
+                    if (!customCode.isEmpty()) {
+                        for (var anom : man.getCustomAnomalies()) {
+                            if (customCode.equalsIgnoreCase(anom.code())) {
+                                surfDesc = anom.surfaceText();
+                                truthDesc = anom.truthText();
+                                break;
+                            }
+                        }
+                    }
                     sb.append("[副手物品] ").append(offStack.getHoverName().getString())
                             .append(" | 可食用=").append((f & AuthorAnnotationManager.FLAG_EDIBLE) != 0 ? "是" : "否")
                             .append(" | 永不消耗=").append((f & AuthorAnnotationManager.FLAG_INFINITE) != 0 ? "是" : "否")
                             .append(" | 归位防毁=").append((f & AuthorAnnotationManager.FLAG_SOULBOUND) != 0 ? "是" : "否")
                             .append(" | 词条=").append(String.join(",", extra))
                             .append(" | 剧本=").append(AuthorAnnotationManager.getBoundScript(offStack))
-                            .append(" | 收容物编号=").append(customCode).append('\n');
+                            .append(" | 收容物编号=").append(customCode);
+                    if (!surfDesc.isEmpty()) sb.append(" | 表面=").append(surfDesc);
+                    if (!truthDesc.isEmpty()) sb.append(" | 真相=").append(truthDesc);
+                    sb.append('\n');
                 }
                 String dim = level.dimension().location().toString();
                 if (inspectedBlock != null && man.getBlockAnnotation(dim, inspectedBlock) == null) {
@@ -250,7 +299,11 @@ public final class WorldCodexEngine {
                 }
             }
             case 3 -> {
-                sb.append("# 禁刷怪模组与全部原版 / Mod GameRules 总账：\n");
+                sb.append("# 禁刷怪模组、局部法域与全部原版 / Mod GameRules 总账：\n");
+                for (var z : real.getZones()) {
+                    sb.append(String.format(Locale.ROOT, "[法域] %s | 类型=%s | 标签=%s | 坐标=%d,%d,%d\n",
+                            z.id(), z.ruleType(), z.label(), (int) Math.round(z.x()), (int) Math.round(z.y()), (int) Math.round(z.z())));
+                }
                 for (String ns : real.getBlockedSpawnNamespaces()) {
                     sb.append("[禁刷怪] ").append(ns).append('\n');
                 }
@@ -316,6 +369,7 @@ public final class WorldCodexEngine {
         }
         if (anyChange) {
             WorldCodexFileSync.markDirty();
+            com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
         }
         return new ApplyResult(totalApplied, totalErrors, msgs);
     }
@@ -409,22 +463,41 @@ public final class WorldCodexEngine {
                 }
             }
             case 2 -> {
+                List<CustomAuthorRecipe> existingRecipes = man.getCustomRecipes();
+                boolean[] claimedRecipes = new boolean[existingRecipes.size()];
                 List<CustomAuthorRecipe> newRecipes = new ArrayList<>();
+                List<DropOverrideRule> existingDrops = man.getDropOverrides();
+                boolean[] claimedDrops = new boolean[existingDrops.size()];
                 List<DropOverrideRule> newDrops = new ArrayList<>();
+                Set<Long> keptBlockPositions = new LinkedHashSet<>();
+                List<net.minecraft.world.item.trading.MerchantOffer> parsedOffers = new ArrayList<>();
+                boolean sawTradeLine = false;
+                String dimStr = sl.dimension().location().toString();
                 for (String line : lines) {
                     if (line.startsWith("[合成]")) {
                         CustomAuthorRecipe rec = parseRecipeLine(line);
-                        if (rec != null) newRecipes.add(rec);
-                        else {
+                        if (rec != null) {
+                            newRecipes.add(preserveUnchangedRecipeMeta(rec, existingRecipes, claimedRecipes));
+                        } else {
                             errors++;
                             msgs.add("合成行格式有误: " + line);
                         }
                     } else if (line.startsWith("[掉落:")) {
                         DropOverrideRule dr = parseDropLine(line);
-                        if (dr != null) newDrops.add(dr);
-                        else {
+                        if (dr != null) {
+                            newDrops.add(preserveUnchangedDropMeta(dr, existingDrops, claimedDrops));
+                        } else {
                             errors++;
                             msgs.add("掉落行格式有误: " + line);
+                        }
+                    } else if (line.startsWith("[村民交易]")) {
+                        sawTradeLine = true;
+                        net.minecraft.world.item.trading.MerchantOffer offer = parseVillagerTradeLine(line);
+                        if (offer != null) {
+                            parsedOffers.add(offer);
+                        } else {
+                            errors++;
+                            msgs.add("村民交易格式错误: " + line);
                         }
                     } else if (line.startsWith("[副手物品]")) {
                         if (applyOffhandItemLine(server, actor, line)) applied++;
@@ -433,8 +506,15 @@ public final class WorldCodexEngine {
                             msgs.add("副手无可用物品或格式错误: " + line);
                         }
                     } else if (line.startsWith("[方块]")) {
-                        if (applyBlockLine(sl, actor, line)) applied++;
-                        else {
+                        BlockLineResult blkRes = applyBlockLineTracked(sl, actor, line);
+                        if (blkRes.valid()) {
+                            if (blkRes.keptPosLong() != null) {
+                                keptBlockPositions.add(blkRes.keptPosLong());
+                            }
+                            if (blkRes.changed()) {
+                                applied++;
+                            }
+                        } else {
                             errors++;
                             msgs.add("方块批注格式错误: " + line);
                         }
@@ -442,6 +522,26 @@ public final class WorldCodexEngine {
                         errors++;
                         msgs.add("未识别章节三指令: " + line);
                     }
+                }
+                List<BlockPos> removedBlockPos = new ArrayList<>();
+                for (var ba : man.getBlockAnnotations().values()) {
+                    if (dimStr.equals(ba.dim()) && !keptBlockPositions.contains(ba.pos().asLong())) {
+                        removedBlockPos.add(ba.pos());
+                    }
+                }
+                for (BlockPos rp : removedBlockPos) {
+                    man.removeBlockAnnotation(dimStr, rp);
+                    applied++;
+                }
+                if (!removedBlockPos.isEmpty()) {
+                    com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
+                }
+                if (inspectedEntity instanceof net.minecraft.world.entity.npc.AbstractVillager villager
+                        && (sawTradeLine || (prevChapterText != null && prevChapterText.contains("[村民交易]")))) {
+                    var offers = villager.getOffers();
+                    offers.clear();
+                    offers.addAll(parsedOffers);
+                    applied++;
                 }
                 if (man.getCustomRecipes().size() != newRecipes.size() || !recipesMatch(man.getCustomRecipes(), newRecipes)) {
                     man.getCustomRecipes().clear();
@@ -456,8 +556,13 @@ public final class WorldCodexEngine {
             }
             case 3 -> {
                 Set<String> newBlocked = new LinkedHashSet<>();
+                Set<String> keptZones = new LinkedHashSet<>();
+                boolean hasPrevZones = !real.getZones().isEmpty();
                 for (String line : lines) {
-                    if (line.startsWith("[禁刷怪]")) {
+                    if (line.startsWith("[法域]")) {
+                        String zid = line.substring("[法域]".length()).split("\\|")[0].trim();
+                        if (!zid.isEmpty()) keptZones.add(zid);
+                    } else if (line.startsWith("[禁刷怪]")) {
                         String ns = line.substring("[禁刷怪]".length()).trim().toLowerCase(Locale.ROOT);
                         if (!ns.isEmpty()) newBlocked.add(ns);
                     } else if (line.startsWith("[规则]")) {
@@ -468,6 +573,18 @@ public final class WorldCodexEngine {
                     } else {
                         errors++;
                         msgs.add("未识别章节四规则: " + line);
+                    }
+                }
+                if (hasPrevZones) {
+                    List<String> toRemoveZ = new ArrayList<>();
+                    for (var z : real.getZones()) {
+                        if (!keptZones.contains(z.id())) {
+                            toRemoveZ.add(z.id());
+                        }
+                    }
+                    for (String zid : toRemoveZ) {
+                        real.removeZone(zid);
+                        applied++;
                     }
                 }
                 if (!newBlocked.equals(real.getBlockedSpawnNamespaces())) {
@@ -508,20 +625,22 @@ public final class WorldCodexEngine {
                     if (!nextSet.contains(pl)) {
                         Matcher em = EVENT_ID_PATTERN.matcher(pl);
                         if (em.find()) {
-                            int eid = Integer.parseInt(em.group(1));
-                            if (actor != null && AuthorRollbackManager.redactChatEvent(actor, eid)) {
+                            int eid = parsePositiveIntOrMinusOne(em.group(1));
+                            if (eid > 0 && actor != null && AuthorRollbackManager.redactChatEvent(actor, eid)) {
                                 applied++;
                             }
                             continue;
                         }
                         Matcher lm = LOG_ID_PATTERN.matcher(pl);
                         if (lm.find()) {
-                            int logId = Integer.parseInt(lm.group(1));
-                            String sameIdModified = findLineByLogId(lines, logId);
-                            if (sameIdModified == null) {
-                                if (RealityLogRewriter.applyRedact(server, actor, logId)) applied++;
-                            } else {
-                                if (RealityLogRewriter.applyEdit(server, actor, logId, sameIdModified)) applied++;
+                            int logId = parsePositiveIntOrMinusOne(lm.group(1));
+                            if (logId > 0) {
+                                String sameIdModified = findLineByLogId(lines, logId);
+                                if (sameIdModified == null) {
+                                    if (RealityLogRewriter.applyRedact(server, actor, logId)) applied++;
+                                } else {
+                                    if (RealityLogRewriter.applyEdit(server, actor, logId, sameIdModified)) applied++;
+                                }
                             }
                         }
                     }
@@ -530,10 +649,12 @@ public final class WorldCodexEngine {
                 for (String nl : lines) {
                     Matcher lm = LOG_ID_PATTERN.matcher(nl);
                     if (lm.find()) {
-                        int logId = Integer.parseInt(lm.group(1));
-                        var entry = RealityLogLedger.findById(logId);
-                        if (entry != null && !entry.formattedLine().trim().equals(nl.trim())) {
-                            if (RealityLogRewriter.applyEdit(server, actor, logId, nl)) applied++;
+                        int logId = parsePositiveIntOrMinusOne(lm.group(1));
+                        if (logId > 0) {
+                            var entry = RealityLogLedger.findById(logId);
+                            if (entry != null && !entry.formattedLine().trim().equals(nl.trim())) {
+                                if (RealityLogRewriter.applyEdit(server, actor, logId, nl)) applied++;
+                            }
                         }
                     }
                 }
@@ -544,6 +665,14 @@ public final class WorldCodexEngine {
             AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
         }
         return new ApplyResult(applied, errors, msgs);
+    }
+
+    private static int parsePositiveIntOrMinusOne(String raw) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
     }
 
     // ==================== Forward/Reverse Helpers ====================
@@ -566,7 +695,11 @@ public final class WorldCodexEngine {
             case "天气锁定" -> { real.setLockWeather(AuthorRealityWorldData.WeatherLock.parse(v)); return true; }
             case "世界时间" -> {
                 long t = (long) parseDouble(v, -1);
-                if (t >= 0) { sl.setDayTime(t); return true; }
+                if (t >= 0) {
+                    long baseDay = (sl.getDayTime() / 24000L) * 24000L;
+                    sl.setDayTime(baseDay + Math.floorMod(t, 24000L));
+                    return true;
+                }
                 return false;
             }
             case "当前天气" -> {
@@ -640,9 +773,18 @@ public final class WorldCodexEngine {
             if (kv == null) continue;
             String k = kv[0], v = kv[1];
             switch (k) {
-                case "生命上限", "生命" -> maxHp = (float) parseDouble(v, -1);
-                case "移速", "速度" -> speed = parseDouble(v, -1);
-                case "攻击", "伤害" -> atk = parseDouble(v, -1);
+                case "生命上限", "生命" -> {
+                    double raw = parseDouble(v, -1);
+                    if (Double.isFinite(raw) && raw > 0.0) maxHp = (float) Math.min(1.0E30D, raw);
+                }
+                case "移速", "速度" -> {
+                    double raw = parseDouble(v, -1);
+                    if (Double.isFinite(raw) && raw > 0.0) speed = Math.min(4.0, raw);
+                }
+                case "攻击", "伤害" -> {
+                    double raw = parseDouble(v, -1);
+                    if (Double.isFinite(raw) && raw >= 0.0) atk = Math.min(10_000.0, raw);
+                }
                 case "阵营" -> {
                     if (v.contains("盟友") || "ALLY".equalsIgnoreCase(v)) role = "ALLY";
                     else if (v.contains("背景") || v.contains("和平") || "BACKGROUND".equalsIgnoreCase(v)) role = "BACKGROUND";
@@ -650,8 +792,9 @@ public final class WorldCodexEngine {
                 }
                 case "日晒自燃", "自燃" -> sunBurn = parseBool(v, true) ? "DEFAULT" : "OFF";
                 case "爆炸" -> {
-                    if (v.contains("禁")) exp = "DISABLE";
-                    else if (v.contains("烟花")) exp = "FIREWORK_LOOT";
+                    String uv = v.trim().toUpperCase(java.util.Locale.ROOT);
+                    if (v.contains("禁") || "DISABLE".equals(uv) || "CANCEL".equals(uv)) exp = "DISABLE";
+                    else if (v.contains("烟花") || "FIREWORK_LOOT".equals(uv)) exp = "FIREWORK_LOOT";
                     else exp = "DEFAULT";
                 }
                 case "弹幕" -> proj = v.trim();
@@ -671,12 +814,18 @@ public final class WorldCodexEngine {
             switch (kv[0]) {
                 case "生命" -> {
                     String[] hpParts = kv[1].split("/");
-                    float newHp = (float) parseDouble(hpParts[0], -1);
-                    if (hpParts.length == 2 && entity.getAttribute(Attributes.MAX_HEALTH) != null) {
+                    if (hpParts.length == 0) break;
+                    double rawHp = parseDouble(hpParts[0], -1);
+                    float newHp = Double.isFinite(rawHp) ? (float) Math.min(1.0E30D, rawHp) : -1.0f;
+                    if (hpParts.length >= 2 && entity.getAttribute(Attributes.MAX_HEALTH) != null) {
                         double max = parseDouble(hpParts[1], -1);
-                        if (max > 0) entity.getAttribute(Attributes.MAX_HEALTH).setBaseValue(max);
+                        if (Double.isFinite(max) && max > 0.0) {
+                            entity.getAttribute(Attributes.MAX_HEALTH).setBaseValue(Math.min(1.0E30D, max));
+                        }
                     }
-                    if (newHp > 0) entity.setHealth(Math.min(entity.getMaxHealth(), newHp));
+                    if (Float.isFinite(newHp) && newHp > 0.0f) {
+                        entity.setHealth(Math.min(entity.getMaxHealth(), newHp));
+                    }
                 }
                 case "阵营" -> role = (kv[1].contains("盟友") || "ALLY".equalsIgnoreCase(kv[1])) ? "ALLY"
                         : (kv[1].contains("背景") || "BACKGROUND".equalsIgnoreCase(kv[1]) ? "BACKGROUND" : "DEFAULT");
@@ -690,11 +839,23 @@ public final class WorldCodexEngine {
         return true;
     }
 
+    public static boolean isBlankRecipeSlotToken(@Nullable String tok) {
+        if (tok == null) return true;
+        String t = tok.trim();
+        return t.isEmpty()
+                || "_".equals(t)
+                || "空".equals(t)
+                || "none".equalsIgnoreCase(t)
+                || "air".equalsIgnoreCase(t)
+                || "minecraft:air".equalsIgnoreCase(t);
+    }
+
     @Nullable
     public static CustomAuthorRecipe parseRecipeLine(String line) {
         if (!line.startsWith("[合成]")) return null;
         String body = line.substring("[合成]".length()).trim();
         String[] mainAndMeta = body.split("\\|");
+        if (mainAndMeta.length == 0) return null;
         String core = mainAndMeta[0].trim();
         int arrow = core.indexOf("->");
         if (arrow < 0) return null;
@@ -703,21 +864,38 @@ public final class WorldCodexEngine {
         ItemStack res = AuthorEconomyManager.resolveStackFromText(right);
         if (res.isEmpty()) return null;
 
+        String name = res.getHoverName().getString();
+        boolean shapeless = true;
+        for (int i = 1; i < mainAndMeta.length; i++) {
+            String[] kv = splitKv(mainAndMeta[i].trim());
+            if (kv == null) continue;
+            if ("名称".equals(kv[0]) && !kv[1].isEmpty()) {
+                name = kv[1];
+            } else if ("有序".equals(kv[0]) || "shaped".equalsIgnoreCase(kv[0])) {
+                shapeless = !parseBool(kv[1], false);
+            } else if ("无序".equals(kv[0]) || "shapeless".equalsIgnoreCase(kv[0])) {
+                shapeless = parseBool(kv[1], true);
+            }
+        }
+
         List<String> ings = new ArrayList<>();
+        boolean hasRealIngredient = false;
         for (String tok : left.split("[+,，]+")) {
             String t = tok.trim();
-            if (!t.isEmpty()) ings.add(t);
+            if (isBlankRecipeSlotToken(t)) {
+                if (!shapeless) {
+                    ings.add("");
+                }
+            } else {
+                ings.add(t);
+                hasRealIngredient = true;
+            }
         }
-        if (ings.isEmpty()) return null;
+        if (ings.isEmpty() || !hasRealIngredient) return null;
 
-        String name = res.getHoverName().getString();
-        if (mainAndMeta.length > 1) {
-            String[] kv = splitKv(mainAndMeta[1].trim());
-            if (kv != null && "名称".equals(kv[0]) && !kv[1].isEmpty()) name = kv[1];
-        }
         CompoundTag outTag = new CompoundTag();
         res.save(outTag);
-        return new CustomAuthorRecipe("rec_" + Math.abs((left + "->" + right).hashCode()), name, true, ings, outTag);
+        return new CustomAuthorRecipe("rec_" + Math.abs((left + "->" + right).hashCode()), name, shapeless, ings, outTag);
     }
 
     @Nullable
@@ -730,6 +908,7 @@ public final class WorldCodexEngine {
 
         String body = line.substring(endBracket + 1).trim();
         String[] mainAndMeta = body.split("\\|");
+        if (mainAndMeta.length == 0) return null;
         int arrow = mainAndMeta[0].indexOf("->");
         if (arrow < 0) return null;
         String target = mainAndMeta[0].substring(0, arrow).trim();
@@ -738,14 +917,44 @@ public final class WorldCodexEngine {
         if (target.isEmpty() || drop.isEmpty()) return null;
 
         boolean replace = true;
-        if (mainAndMeta.length > 1) {
-            String[] kv = splitKv(mainAndMeta[1].trim());
-            if (kv != null && kv[0].contains("替换")) replace = parseBool(kv[1], true);
+        float chance = 1.0f;
+        for (int i = 1; i < mainAndMeta.length; i++) {
+            String[] kv = splitKv(mainAndMeta[i].trim());
+            if (kv == null) continue;
+            if (kv[0].contains("替换")) {
+                replace = parseBool(kv[1], true);
+            } else if (kv[0].contains("概率") || "chance".equalsIgnoreCase(kv[0])) {
+                String val = kv[1].trim();
+                boolean pct = val.endsWith("%");
+                double parsedChance = parseDouble(pct ? val.substring(0, val.length() - 1) : val, 1.0);
+                if (Double.isFinite(parsedChance)) {
+                    if (pct || parsedChance > 1.0) parsedChance /= 100.0;
+                    chance = (float) Math.max(0.01, Math.min(1.0, parsedChance));
+                }
+            }
         }
         CompoundTag dropTag = new CompoundTag();
         drop.save(dropTag);
         return new DropOverrideRule("drop_" + Math.abs((targetType + target + dropTxt).hashCode()),
-                targetType, target, dropTag, 1.0f, replace);
+                targetType, target, dropTag, chance, replace);
+    }
+
+    @Nullable
+    public static net.minecraft.world.item.trading.MerchantOffer parseVillagerTradeLine(String line) {
+        if (!line.startsWith("[村民交易]")) return null;
+        String body = line.substring("[村民交易]".length()).trim();
+        int arrow = body.indexOf("->");
+        if (arrow < 0) return null;
+        String left = body.substring(0, arrow).trim();
+        String right = body.substring(arrow + 2).trim();
+        String[] costs = left.split("\\+", 2);
+        ItemStack costA = AuthorEconomyManager.resolveStackFromText(costs[0].trim());
+        ItemStack costB = costs.length > 1 ? AuthorEconomyManager.resolveStackFromText(costs[1].trim()) : ItemStack.EMPTY;
+        ItemStack result = AuthorEconomyManager.resolveStackFromText(right);
+        if (costA.isEmpty() || result.isEmpty()) {
+            return null;
+        }
+        return new net.minecraft.world.item.trading.MerchantOffer(costA, costB, result, 64, 5, 0.05f);
     }
 
     private static boolean applyOffhandItemLine(MinecraftServer server, @Nullable ServerPlayer actor, String line) {
@@ -759,7 +968,7 @@ public final class WorldCodexEngine {
 
         String[] segs = line.substring("[副手物品]".length()).split("\\|");
         boolean edible = false, infinite = false, soulbound = false;
-        String extraNotes = "", script = "", anomCode = "";
+        String extraNotes = "", script = "", anomCode = "", surfaceDesc = "", truthDesc = "";
         for (int i = 1; i < segs.length; i++) {
             String[] kv = splitKv(segs[i].trim());
             if (kv == null) continue;
@@ -770,6 +979,8 @@ public final class WorldCodexEngine {
                 case "词条" -> extraNotes = kv[1];
                 case "剧本" -> script = kv[1];
                 case "收容物编号" -> anomCode = kv[1];
+                case "表面", "表面描述" -> surfaceDesc = kv[1];
+                case "真相", "真相描述" -> truthDesc = kv[1];
             }
         }
         List<String> noteParts = new ArrayList<>();
@@ -781,23 +992,28 @@ public final class WorldCodexEngine {
 
         if (!anomCode.isBlank()) {
             AuthorNbtAndAnomalyManager.forgeCustomAnomaly(sp, anomCode, target.getHoverName().getString(),
-                    "元理级", combined, script, "", "");
+                    "元理级", combined, script, surfaceDesc, truthDesc);
         } else {
             AuthorAnnotationManager.applyExtendedAnnotation(target, combined, script, sp.getUUID());
         }
         return true;
     }
 
-    private static boolean applyBlockLine(ServerLevel sl, @Nullable ServerPlayer actor, String line) {
+    private record BlockLineResult(boolean valid, @Nullable Long keptPosLong, boolean changed) {}
+
+    private static BlockLineResult applyBlockLineTracked(ServerLevel sl, @Nullable ServerPlayer actor, String line) {
         String[] segs = line.substring("[方块]".length()).split("\\|");
-        if (segs.length == 0) return false;
+        if (segs.length == 0) return new BlockLineResult(false, null, false);
         String[] coords = segs[0].trim().split(",");
-        if (coords.length != 3) return false;
+        if (coords.length != 3) return new BlockLineResult(false, null, false);
         BlockPos pos;
         try {
             pos = new BlockPos(Integer.parseInt(coords[0].trim()), Integer.parseInt(coords[1].trim()), Integer.parseInt(coords[2].trim()));
         } catch (NumberFormatException e) {
-            return false;
+            return new BlockLineResult(false, null, false);
+        }
+        if (!sl.isInWorldBounds(pos)) {
+            return new BlockLineResult(false, null, false);
         }
         String mode = "正常", param = "";
         for (int i = 1; i < segs.length; i++) {
@@ -807,9 +1023,15 @@ public final class WorldCodexEngine {
             else if ("参数".equals(kv[0])) param = kv[1];
         }
         String dim = sl.dimension().location().toString();
-        if (mode.contains("正常") || "NORMAL".equalsIgnoreCase(mode)) {
-            AuthorManuscriptWorldData.get(sl.getServer()).removeBlockAnnotation(dim, pos);
-            return true;
+        AuthorManuscriptWorldData man = AuthorManuscriptWorldData.get(sl.getServer());
+        var existing = man.getBlockAnnotation(dim, pos);
+        if (mode.contains("正常") || "NORMAL".equalsIgnoreCase(mode) || "CLEAR".equalsIgnoreCase(mode) || mode.contains("清除")) {
+            if (existing != null) {
+                man.removeBlockAnnotation(dim, pos);
+                com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(sl.getServer());
+                return new BlockLineResult(true, null, true);
+            }
+            return new BlockLineResult(true, null, false);
         }
         String normMode = AuthorBlockAnnotationManager.MODE_INDESTRUCTIBLE;
         if (mode.contains("剧本") || AuthorBlockAnnotationManager.MODE_SCRIPT_TRIGGER.equalsIgnoreCase(mode)) {
@@ -817,8 +1039,18 @@ public final class WorldCodexEngine {
         } else if (mode.contains("无限") || mode.contains("补货") || AuthorBlockAnnotationManager.MODE_INFINITE_CONTAINER.equalsIgnoreCase(mode)) {
             normMode = AuthorBlockAnnotationManager.MODE_INFINITE_CONTAINER;
         }
+        boolean unchanged = existing != null
+                && normMode.equals(existing.mode())
+                && Objects.equals(param, existing.scriptOrLabel());
+        if (!sl.isLoaded(pos)) {
+            return new BlockLineResult(true, pos.asLong(), false);
+        }
+        if (unchanged) {
+            return new BlockLineResult(true, pos.asLong(), false);
+        }
         AuthorBlockAnnotationManager.annotateBlock(sl, pos, normMode, param, actor);
-        return true;
+        com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(sl.getServer());
+        return new BlockLineResult(true, pos.asLong(), true);
     }
 
     @Nullable
@@ -868,8 +1100,9 @@ public final class WorldCodexEngine {
             boolean ok = switch (chapterIdx) {
                 case 0 -> splitKv(line) != null;
                 case 1 -> line.startsWith("[生物]") || line.startsWith("[个体]") || line.startsWith("[NBT]");
-                case 2 -> line.startsWith("[合成]") || line.startsWith("[掉落:") || line.startsWith("[副手物品]") || line.startsWith("[方块]");
-                case 3 -> line.startsWith("[禁刷怪]") || line.startsWith("[规则]");
+                case 2 -> line.startsWith("[合成]") || line.startsWith("[掉落:")
+                        || line.startsWith("[村民交易]") || line.startsWith("[副手物品]") || line.startsWith("[方块]");
+                case 3 -> line.startsWith("[法域]") || line.startsWith("[禁刷怪]") || line.startsWith("[规则]");
                 case 4 -> line.startsWith("[因果]") && line.contains("->");
                 case 5 -> LOG_ID_PATTERN.matcher(line).find() || EVENT_ID_PATTERN.matcher(line).find();
                 default -> false;
@@ -899,10 +1132,11 @@ public final class WorldCodexEngine {
                     new CodexSnippet("封禁高难怪回血", "[生物] 监守者 | 禁回血=是 | 攻击=2.0", "削弱或禁用指定模组/原版怪回血")
             );
             case 2 -> List.of(
-                    new CodexSnippet("自定义合成：土变钻", "[合成] minecraft:dirt + minecraft:dirt -> minecraft:diamond x2 | 名称=点土成钻", "工作台 2 个泥土立刻合出 2 颗钻石"),
-                    new CodexSnippet("石头改掉金粒", "[掉落:方块] 石头 -> 金粒 x2 | 替换原掉落=否", "挖石头额外掉落金粒"),
+                    new CodexSnippet("自定义合成：土变钻", "[合成] minecraft:dirt + minecraft:dirt -> minecraft:diamond x2 | 名称=点土成钻 | 有序=否", "工作台 2 个泥土立刻合出 2 颗钻石"),
+                    new CodexSnippet("石头改掉金粒", "[掉落:方块] 石头 -> 金粒 x2 | 替换原掉落=否 | 概率=0.50", "挖石头 50% 概率额外掉落金粒"),
+                    new CodexSnippet("改写锁定的村民交易", "[村民交易] minecraft:dirt x1 -> minecraft:diamond x64", "直接重写当前查看村民的交易条目"),
                     new CodexSnippet("副手万物可吃+不消耗", "[副手物品] 改写 | 可食用=是 | 永不消耗=是 | 归位防毁=是 | 词条=引雷 吸血", "直接赋予副手物品吃下/无限/防毁与战斗词条"),
-                    new CodexSnippet("签发新在案收容物", "[副手物品] 自创 | 可食用=是 | 归位防毁=是 | 词条=不朽 | 剧本=三道天雷劈下 | 收容物编号=OOB-999", "将副手物品签发为新收容物并登录档案书")
+                    new CodexSnippet("签发新在案收容物", "[副手物品] 自创 | 可食用=是 | 归位防毁=是 | 词条=不朽 | 剧本=三道天雷劈下 | 收容物编号=OOB-999 | 表面=平平无奇的奇物 | 真相=其实只是作者批注", "将副手物品签发为新收容物并登录档案书")
             );
             case 3 -> List.of(
                     new CodexSnippet("禁止 Spore 孢子刷怪", "[禁刷怪] spore", "全局禁刷特定 Mod 生物"),
@@ -912,6 +1146,9 @@ public final class WorldCodexEngine {
             case 4 -> List.of(
                     new CodexSnippet("怪打我反而回血", "[因果] 受伤转治疗 | 当 怪打我(hostile) -> 改为治疗() | 启用=是", "任何敌怪打玩家改为治疗"),
                     new CodexSnippet("敌怪全额反伤", "[因果] 绝对反伤 | 当 怪打我(hostile) -> 全额反伤() | 启用=是", "受击反弹 150% 伤害给攻击者"),
+                    new CodexSnippet("受击天雷反劈攻击者", "[因果] 受击天雷 | 当 怪打我(hostile) -> 受击天雷() | 启用=是", "攻击你的敌怪立刻被天雷劈下"),
+                    new CodexSnippet("击杀敌怪自动回血", "[因果] 击杀回血 | 当 死亡(hostile) -> 击杀回血(6) | 启用=是", "每击杀一只敌怪自动回复 6 点生命"),
+                    new CodexSnippet("受击自动安全回家", "[因果] 受击归巢 | 当 怪打我(hostile) -> 安全回家() | 启用=是", "被敌怪打到时立刻传送回安全重生点"),
                     new CodexSnippet("禁止一切怪物回血", "[因果] 禁怪自愈 | 当 怪回血(hostile) -> 强行驳回() | 启用=是", "所有敌怪 Boss 无法回血"),
                     new CodexSnippet("敌弹幕全变鸡蛋", "[因果] 弹幕化蛋 | 当 发弹幕(hostile) -> 替换弹幕(minecraft:egg) | 启用=是", "远程弹幕全转为鸡蛋")
             );
@@ -1022,6 +1259,9 @@ public final class WorldCodexEngine {
             case "追加掉落" -> AuthorCausalityEngine.ACT_BONUS_DROP;
             case "替换弹幕" -> AuthorCausalityEngine.ACT_REPLACE_PROJECTILE;
             case "改死后变形" -> AuthorCausalityEngine.ACT_MORPH_ENTITY;
+            case "受击天雷" -> AuthorCausalityEngine.ACT_LIGHTNING_STRIKE;
+            case "击杀回血" -> AuthorCausalityEngine.ACT_KILL_HEAL;
+            case "安全回家" -> AuthorCausalityEngine.ACT_TELEPORT_SAFE_HOME;
             default -> a.toUpperCase(Locale.ROOT);
         };
     }
@@ -1058,10 +1298,55 @@ public final class WorldCodexEngine {
         return false;
     }
 
+    private static CustomAuthorRecipe preserveUnchangedRecipeMeta(CustomAuthorRecipe parsed,
+                                                                    List<CustomAuthorRecipe> existing,
+                                                                    boolean[] claimed) {
+        ItemStack parsedOut = ItemStack.of(parsed.resultStackTag());
+        for (int i = 0; i < existing.size(); i++) {
+            if (claimed[i]) continue;
+            CustomAuthorRecipe old = existing.get(i);
+            if (!old.ingredients().equals(parsed.ingredients()) || !old.name().equals(parsed.name())) {
+                continue;
+            }
+            ItemStack oldOut = ItemStack.of(old.resultStackTag());
+            if (oldOut.getItem() == parsedOut.getItem() && oldOut.getCount() == parsedOut.getCount()) {
+                claimed[i] = true;
+                return new CustomAuthorRecipe(
+                        old.id(), parsed.name(), parsed.shapeless(), parsed.ingredients(), old.resultStackTag().copy());
+            }
+        }
+        return parsed;
+    }
+
+    private static DropOverrideRule preserveUnchangedDropMeta(DropOverrideRule parsed,
+                                                              List<DropOverrideRule> existing,
+                                                              boolean[] claimed) {
+        ItemStack parsedDrop = ItemStack.of(parsed.dropStackTag());
+        for (int i = 0; i < existing.size(); i++) {
+            if (claimed[i]) continue;
+            DropOverrideRule old = existing.get(i);
+            if (!old.targetType().equalsIgnoreCase(parsed.targetType())
+                    || !old.targetId().equals(parsed.targetId())
+                    || old.replaceExisting() != parsed.replaceExisting()) {
+                continue;
+            }
+            ItemStack oldDrop = ItemStack.of(old.dropStackTag());
+            if (oldDrop.getItem() == parsedDrop.getItem() && oldDrop.getCount() == parsedDrop.getCount()) {
+                claimed[i] = true;
+                return new DropOverrideRule(
+                        old.id(), parsed.targetType(), parsed.targetId(),
+                        old.dropStackTag().copy(), parsed.chance(), parsed.replaceExisting());
+            }
+        }
+        return parsed;
+    }
+
     private static boolean recipesMatch(List<CustomAuthorRecipe> a, List<CustomAuthorRecipe> b) {
         if (a.size() != b.size()) return false;
         for (int i = 0; i < a.size(); i++) {
-            if (!a.get(i).ingredients().equals(b.get(i).ingredients())
+            if (!a.get(i).name().equals(b.get(i).name())
+                    || a.get(i).shapeless() != b.get(i).shapeless()
+                    || !a.get(i).ingredients().equals(b.get(i).ingredients())
                     || !a.get(i).resultStackTag().equals(b.get(i).resultStackTag())) return false;
         }
         return true;
@@ -1070,8 +1355,10 @@ public final class WorldCodexEngine {
     private static boolean dropsMatch(List<DropOverrideRule> a, List<DropOverrideRule> b) {
         if (a.size() != b.size()) return false;
         for (int i = 0; i < a.size(); i++) {
-            if (!a.get(i).targetId().equals(b.get(i).targetId())
+            if (!a.get(i).targetType().equalsIgnoreCase(b.get(i).targetType())
+                    || !a.get(i).targetId().equals(b.get(i).targetId())
                     || !a.get(i).dropStackTag().equals(b.get(i).dropStackTag())
+                    || Float.compare(a.get(i).chance(), b.get(i).chance()) != 0
                     || a.get(i).replaceExisting() != b.get(i).replaceExisting()) return false;
         }
         return true;
@@ -1103,9 +1390,13 @@ public final class WorldCodexEngine {
     }
 
     private static double parseDouble(String s, double fallback) {
+        if (s == null) return fallback;
         try {
             Matcher m = Pattern.compile("(-?\\d+(?:\\.\\d+)?)").matcher(s);
-            if (m.find()) return Double.parseDouble(m.group(1));
+            if (m.find()) {
+                double parsed = Double.parseDouble(m.group(1));
+                return Double.isFinite(parsed) ? parsed : fallback;
+            }
         } catch (NumberFormatException ignored) {
         }
         return fallback;

@@ -90,9 +90,10 @@ public class SpaceTimeSeverHandler {
             SKY_TEARS.remove(0);
         }
         SKY_TEARS.add(new SkyTearZone(level.dimension(), center, sunMode, 400)); // 20s
+        String dimId = level.dimension().location().toString();
         for (ServerPlayer sp : level.players()) {
             if (sp.position().distanceToSqr(center) <= 96.0 * 96.0) {
-                ModNetwork.sendToPlayer(sp, new SkyTearSyncPacket(center.x, center.y, center.z, sunMode, 400));
+                ModNetwork.sendToPlayer(sp, new SkyTearSyncPacket(center.x, center.y, center.z, sunMode, 400, dimId));
             }
         }
     }
@@ -102,6 +103,46 @@ public class SpaceTimeSeverHandler {
             SILENCE_ZONES.remove(0);
         }
         SILENCE_ZONES.add(new SilenceZone(level.dimension(), center, 200)); // 10s
+    }
+
+    public static int getActiveSkyTearCount() {
+        return SKY_TEARS.size();
+    }
+
+    public static int getActiveSilenceZoneCount() {
+        return SILENCE_ZONES.size();
+    }
+
+    public static void tickZones(@javax.annotation.Nullable net.minecraft.server.MinecraftServer server) {
+        if (server == null) {
+            return;
+        }
+        // Tick sky tear zones (CopyOnWriteArrayList cannot use Iterator.remove())
+        SKY_TEARS.removeIf(zone -> {
+            zone.remainingTicks--;
+            ServerLevel level = server.getLevel(zone.dimension);
+            if (level != null && zone.remainingTicks % 10 == 0) {
+                if (zone.sunMode) {
+                    AABB box = new AABB(zone.center.x - 16, zone.center.y - 8, zone.center.z - 16,
+                            zone.center.x + 16, zone.center.y + 16, zone.center.z + 16);
+                    for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
+                        if (e.getMobType() == MobType.UNDEAD && e.isAlive()) {
+                            e.setSecondsOnFire(4);
+                        }
+                    }
+                    level.sendParticles(ParticleTypes.END_ROD, zone.center.x, zone.center.y + 10.0, zone.center.z, 6, 6.0, 0.5, 6.0, 0.01);
+                } else {
+                    level.sendParticles(ParticleTypes.PORTAL, zone.center.x, zone.center.y + 10.0, zone.center.z, 8, 6.0, 0.5, 6.0, 0.02);
+                }
+            }
+            return zone.remainingTicks <= 0;
+        });
+
+        // Tick silence zones
+        SILENCE_ZONES.removeIf(zone -> {
+            zone.remainingTicks--;
+            return zone.remainingTicks <= 0;
+        });
     }
 
     @SubscribeEvent
@@ -214,40 +255,7 @@ public class SpaceTimeSeverHandler {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        // Tick sky tear zones
-        Iterator<SkyTearZone> skyIt = SKY_TEARS.iterator();
-        while (skyIt.hasNext()) {
-            SkyTearZone zone = skyIt.next();
-            zone.remainingTicks--;
-            ServerLevel level = event.getServer().getLevel(zone.dimension);
-            if (level != null && zone.remainingTicks % 10 == 0) {
-                if (zone.sunMode) {
-                    AABB box = new AABB(zone.center.x - 16, zone.center.y - 8, zone.center.z - 16,
-                            zone.center.x + 16, zone.center.y + 16, zone.center.z + 16);
-                    for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
-                        if (e.getMobType() == MobType.UNDEAD && e.isAlive()) {
-                            e.setSecondsOnFire(4);
-                        }
-                    }
-                    level.sendParticles(ParticleTypes.END_ROD, zone.center.x, zone.center.y + 10.0, zone.center.z, 6, 6.0, 0.5, 6.0, 0.01);
-                } else {
-                    level.sendParticles(ParticleTypes.PORTAL, zone.center.x, zone.center.y + 10.0, zone.center.z, 8, 6.0, 0.5, 6.0, 0.02);
-                }
-            }
-            if (zone.remainingTicks <= 0) {
-                skyIt.remove();
-            }
-        }
-
-        // Tick silence zones
-        Iterator<SilenceZone> silIt = SILENCE_ZONES.iterator();
-        while (silIt.hasNext()) {
-            SilenceZone zone = silIt.next();
-            zone.remainingTicks--;
-            if (zone.remainingTicks <= 0) {
-                silIt.remove();
-            }
-        }
+        tickZones(event.getServer());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -279,20 +287,52 @@ public class SpaceTimeSeverHandler {
         if (entity instanceof ServerPlayer sp && cap.getTimeFreezeTicks() > 0) {
             int next = cap.getTimeFreezeTicks() - 1;
             cap.setTimeFreezeTicks(next);
+            net.minecraft.nbt.CompoundTag pd = sp.getPersistentData();
             if (next == 0) {
+                pd.remove("abovethememe:single_tf_active");
+                pd.remove("abovethememe:single_tf_px");
+                pd.remove("abovethememe:single_tf_py");
+                pd.remove("abovethememe:single_tf_pz");
                 WorldConceptHandler.detonateTimeStopBurst(sl, sp, cap);
                 SeveredCapabilityProvider.syncToPersistentData(sp, cap);
                 ConceptKnifeDispatcher.syncSever(sp);
             } else {
+                if (!WorldConceptHandler.isInsideActiveTimeStop(sl, sp) && !sp.isPassenger()) {
+                    if (!pd.getBoolean("abovethememe:single_tf_active")) {
+                        pd.putBoolean("abovethememe:single_tf_active", true);
+                        pd.putDouble("abovethememe:single_tf_px", sp.getX());
+                        pd.putDouble("abovethememe:single_tf_py", sp.getY());
+                        pd.putDouble("abovethememe:single_tf_pz", sp.getZ());
+                    } else {
+                        double px = pd.getDouble("abovethememe:single_tf_px");
+                        double py = pd.getDouble("abovethememe:single_tf_py");
+                        double pz = pd.getDouble("abovethememe:single_tf_pz");
+                        if (sp.distanceToSqr(px, py, pz) > 0.01) {
+                            if (sp.connection != null && !(sp instanceof net.minecraftforge.common.util.FakePlayer)) {
+                                sp.connection.teleport(px, py, pz, sp.getYRot(), sp.getXRot());
+                            } else {
+                                sp.moveTo(px, py, pz, sp.getYRot(), sp.getXRot());
+                            }
+                        }
+                    }
+                }
                 sp.setDeltaMovement(0.0, 0.0, 0.0);
+                sp.fallDistance = 0.0f;
                 sp.hurtMarked = true;
             }
+        } else if (entity instanceof ServerPlayer sp && sp.getPersistentData().getBoolean("abovethememe:single_tf_active")) {
+            net.minecraft.nbt.CompoundTag pd = sp.getPersistentData();
+            pd.remove("abovethememe:single_tf_active");
+            pd.remove("abovethememe:single_tf_px");
+            pd.remove("abovethememe:single_tf_py");
+            pd.remove("abovethememe:single_tf_pz");
         }
 
         if (cap.getNoGravityOverrideTicks() > 0) {
             cap.setNoGravityOverrideTicks(cap.getNoGravityOverrideTicks() - 1);
             if (cap.getNoGravityOverrideTicks() > 0 && !entity.isNoGravity()) {
                 entity.addDeltaMovement(new Vec3(0.0, 0.04, 0.0));
+                entity.hurtMarked = true;
             }
         }
 
@@ -305,15 +345,31 @@ public class SpaceTimeSeverHandler {
             }
         }
 
-        // Real TRAIT_AI_GOALS paralysis on victim: scrub aggro & halt pathfinding
-        if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_AI_GOALS) && entity instanceof Mob mob) {
-            mob.setTarget(null);
-            mob.getNavigation().stop();
-            Vec3 vel = mob.getDeltaMovement();
-            mob.setDeltaMovement(vel.x * 0.15, vel.y, vel.z * 0.15);
-            if ((entity.tickCount + entity.getId()) % 12 == 0) {
-                sl.sendParticles(ParticleTypes.ENCHANT, mob.getX(), mob.getY() + mob.getBbHeight() + 0.15, mob.getZ(),
-                        3, 0.25, 0.1, 0.25, 0.02);
+        // Real TRAIT_AI_GOALS paralysis on victim: scrub aggro & halt pathfinding on mobs, or stun/slow players
+        if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_AI_GOALS)) {
+            if (entity instanceof Mob mob) {
+                mob.setTarget(null);
+                mob.getNavigation().stop();
+                var brain = mob.getBrain();
+                brain.eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET);
+                brain.eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ANGRY_AT);
+                brain.eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.NEAREST_ATTACKABLE);
+                Vec3 vel = mob.getDeltaMovement();
+                mob.setDeltaMovement(vel.x * 0.15, vel.y, vel.z * 0.15);
+                if ((entity.tickCount + entity.getId()) % 12 == 0) {
+                    sl.sendParticles(ParticleTypes.ENCHANT, mob.getX(), mob.getY() + mob.getBbHeight() + 0.15, mob.getZ(),
+                            3, 0.25, 0.1, 0.25, 0.02);
+                }
+            } else if (entity instanceof ServerPlayer sp && !sp.isSpectator()) {
+                sp.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN, 40, 4, true, false));
+                Vec3 vel = sp.getDeltaMovement();
+                sp.setDeltaMovement(vel.x * 0.15, vel.y, vel.z * 0.15);
+                sp.hurtMarked = true;
+                if ((sp.tickCount + sp.getId()) % 12 == 0) {
+                    sl.sendParticles(ParticleTypes.ENCHANT, sp.getX(), sp.getY() + sp.getBbHeight() + 0.15, sp.getZ(),
+                            3, 0.25, 0.1, 0.25, 0.02);
+                }
             }
         }
 
@@ -328,28 +384,42 @@ public class SpaceTimeSeverHandler {
                 Vec3 v = entity.getDeltaMovement();
                 entity.setDeltaMovement(v.x, 0.06, v.z);
                 entity.hurtMarked = true;
-            } else if (cap.getBorrowedBioPassives().contains(EntityConceptRulesHandler.BIO_HEAVY_GRAVITY)) {
+            } else if (NativeMobMechanicEngine.hasBioPassiveOrGrafted(entity, cap, EntityConceptRulesHandler.BIO_HEAVY_GRAVITY)) {
                 entity.setNoGravity(false);
                 entity.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0.0, -0.35, 0.0));
                 entity.hurtMarked = true;
             }
         } else {
-            // Real TRAIT_PHYSICS disruption on victim: flying mobs plummet, grounded mobs float upward, players enter zero-G drift!
-            if (entity instanceof Player) {
+            // Real TRAIT_PHYSICS disruption on victim: flying mobs plummet, grounded mobs float upward, players enter zero-G drift (or lose flight)!
+            if (entity instanceof Player pl) {
                 AttributeInstance grav = entity.getAttribute(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get());
                 if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS)) {
-                    if (grav != null && grav.getModifier(PLAYER_ZERO_G_UUID) == null) {
-                        grav.addTransientModifier(new AttributeModifier(
-                                PLAYER_ZERO_G_UUID, "Concept Knife ZeroG", -0.92, AttributeModifier.Operation.MULTIPLY_TOTAL));
-                    }
-                    entity.fallDistance = 0.0f;
-                    if (!entity.isShiftKeyDown() && !entity.onGround()) {
-                        entity.addDeltaMovement(new Vec3(0.0, 0.022, 0.0));
+                    if (pl.getPersistentData().getBoolean("abovethememe:severed_flight")) {
+                        if (grav != null && grav.getModifier(PLAYER_ZERO_G_UUID) != null) {
+                            grav.removeModifier(PLAYER_ZERO_G_UUID);
+                        }
+                        if (!pl.isSpectator() && !pl.onGround()) {
+                            pl.addDeltaMovement(new Vec3(0.0, -0.18, 0.0));
+                            pl.hurtMarked = true;
+                        }
+                    } else {
+                        if (grav != null && grav.getModifier(PLAYER_ZERO_G_UUID) == null) {
+                            grav.addTransientModifier(new AttributeModifier(
+                                    PLAYER_ZERO_G_UUID, "Concept Knife ZeroG", -0.92, AttributeModifier.Operation.MULTIPLY_TOTAL));
+                        }
+                        entity.fallDistance = 0.0f;
+                        if (!entity.isShiftKeyDown() && !entity.onGround()) {
+                            entity.addDeltaMovement(new Vec3(0.0, 0.022, 0.0));
+                            entity.hurtMarked = true;
+                        }
                     }
                 } else if (grav != null && grav.getModifier(PLAYER_ZERO_G_UUID) != null) {
                     grav.removeModifier(PLAYER_ZERO_G_UUID);
                 }
             } else if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS)) {
+                if (entity instanceof Mob mob && mob.isNoGravity()) {
+                    mob.setNoGravity(false);
+                }
                 boolean isFlier = entity instanceof FlyingMob
                         || entity.getAttributes().hasAttribute(Attributes.FLYING_SPEED);
                 if (isFlier) {
@@ -359,38 +429,31 @@ public class SpaceTimeSeverHandler {
                 }
             }
 
-            if (cap.getBorrowedBioPassives().contains(EntityConceptRulesHandler.BIO_HEAVY_GRAVITY)) {
+            if (NativeMobMechanicEngine.hasBioPassiveOrGrafted(entity, cap, EntityConceptRulesHandler.BIO_HEAVY_GRAVITY)) {
                 entity.setNoGravity(false);
                 entity.removeEffect(net.minecraft.world.effect.MobEffects.LEVITATION);
                 if (entity instanceof FlyingMob || entity.getAttributes().hasAttribute(Attributes.FLYING_SPEED) || !entity.onGround()) {
                     entity.addDeltaMovement(new Vec3(0.0, -0.18, 0.0));
                     entity.hurtMarked = true;
                 }
-                if (entity instanceof Player p && !p.isCreative() && !p.isSpectator() && p.getAbilities().flying) {
+                if (entity instanceof Player p && !p.isSpectator() && p.getAbilities().flying) {
                     p.getAbilities().flying = false;
                     p.onUpdateAbilities();
                 }
             }
         }
 
-        // Piercing fire/lava damage when TRAIT_IMMUNITIES is severed (burns through fireImmune() and damage-capped bosses)
+        // Piercing fire/lava damage when TRAIT_IMMUNITIES is severed (burns through fireImmune(), Creative, and damage-capped bosses)
         if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)
-                && !(entity instanceof Player p && (p.isCreative() || p.isSpectator() || p.getAbilities().invulnerable))
+                && !(entity instanceof Player p && p.isSpectator())
                 && (entity.tickCount + entity.getId()) % 10 == 0) {
             boolean inLava = entity.isInLava();
             if (entity.getRemainingFireTicks() > 0 || inLava) {
                 float burnDmg = inLava ? 4.0f : 1.0f;
-                cap.setBypassDamageCapUntilTick(sl.getGameTime() + 2);
                 net.minecraft.world.damagesource.DamageSource burnSrc = inLava ? sl.damageSources().lava() : sl.damageSources().onFire();
-                float hpBefore = entity.getHealth();
-                entity.hurt(burnSrc, burnDmg);
-                if (entity.isAlive() && !entity.isRemoved() && entity.getHealth() >= hpBefore) {
-                    float nextHp = Math.max(0.0f, hpBefore - burnDmg);
-                    entity.setHealth(nextHp);
-                    if (nextHp <= 0.0f) {
-                        entity.die(burnSrc);
-                    }
-                }
+                ModMechanicSeverHandler.executeConceptBypassHit(
+                        entity, burnSrc, burnDmg,
+                        () -> entity.hurt(burnSrc, burnDmg), true);
                 sl.sendParticles(ParticleTypes.FLAME, entity.getX(), entity.getY() + entity.getBbHeight() * 0.5, entity.getZ(), 4, 0.25, 0.25, 0.25, 0.02);
             }
         }
@@ -411,13 +474,8 @@ public class SpaceTimeSeverHandler {
         }
 
         if (!(entity instanceof ServerPlayer)) {
-            long hbExpire = entity.getPersistentData().getLong(SeveredHealthBarItem.TAG_EXPIRE_TICK);
-            if (hbExpire > 0 && sl.getGameTime() >= hbExpire) {
+            if (entity.getPersistentData().contains(SeveredHealthBarItem.TAG_EXPIRE_TICK)) {
                 entity.getPersistentData().remove(SeveredHealthBarItem.TAG_EXPIRE_TICK);
-                AttributeInstance attr = entity.getAttribute(Attributes.MAX_HEALTH);
-                if (attr != null) {
-                    attr.removeModifier(SeveredHealthBarItem.BONUS_HP_UUID);
-                }
             }
         }
         if (entity instanceof ServerPlayer player) {
@@ -428,14 +486,8 @@ public class SpaceTimeSeverHandler {
                     sl.dimension().location().toString()
             ));
 
-            // Manage temporary health bar feast expiration
-            long hbExpire = player.getPersistentData().getLong(SeveredHealthBarItem.TAG_EXPIRE_TICK);
-            if (hbExpire > 0 && sl.getGameTime() >= hbExpire) {
+            if (player.getPersistentData().contains(SeveredHealthBarItem.TAG_EXPIRE_TICK)) {
                 player.getPersistentData().remove(SeveredHealthBarItem.TAG_EXPIRE_TICK);
-                AttributeInstance attr = player.getAttribute(Attributes.MAX_HEALTH);
-                if (attr != null) {
-                    attr.removeModifier(SeveredHealthBarItem.BONUS_HP_UUID);
-                }
             }
 
             // Manage temporary borrowed JSON stats expiration
@@ -519,14 +571,18 @@ public class SpaceTimeSeverHandler {
 
     @SubscribeEvent
     public static void onEntitySize(EntityEvent.Size event) {
-        if (!(event.getEntity() instanceof Player player) || player.level() == null) {
+        if (!(event.getEntity() instanceof Player player) || player.level() == null || player.getInventory() == null) {
             return;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(player).orElse(null);
-        if (cap == null || !cap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)) {
-            return;
+        String disguiseId = (cap != null && cap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE))
+                ? cap.getBorrowedDisguiseEntityId() : "";
+        if (disguiseId == null || disguiseId.isEmpty()) {
+            net.minecraft.nbt.CompoundTag itemDisguise = ConceptItemGrafting.getGraftedDisguiseInfo(player);
+            if (itemDisguise != null) {
+                disguiseId = itemDisguise.getString(com.abovethememe.item.JsonTraitPaperItem.TAG_ENTITY_TYPE);
+            }
         }
-        String disguiseId = cap.getBorrowedDisguiseEntityId();
         if (disguiseId == null || disguiseId.isEmpty()) {
             return;
         }

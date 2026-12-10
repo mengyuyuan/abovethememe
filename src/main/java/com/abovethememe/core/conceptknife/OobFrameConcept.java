@@ -15,6 +15,7 @@ import com.abovethememe.item.ManuscriptPageItem;
 import com.abovethememe.item.MinedEntityBlockItem;
 import com.abovethememe.item.OobArchiveBookItem;
 import com.abovethememe.item.SeveredHealthBarItem;
+import com.abovethememe.item.SeveredHudBarItem;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -60,7 +61,8 @@ public final class OobFrameConcept {
     public static final int FX_SKILL = 1 << 2;
     public static final int FX_TITAN = 1 << 3;
 
-    private static final java.util.WeakHashMap<LivingEntity, Float> PENDING_RIFT_TRUE_BONUS = new java.util.WeakHashMap<>();
+    private static final java.util.Map<LivingEntity, Float> PENDING_RIFT_TRUE_BONUS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     public enum FrameStyle {
         RIFT_META("frame:rift_meta", "元理裂隙框", "攻击附带 +15% 无视护甲概念穿透伤害", 0x9B8ABF),
@@ -180,6 +182,28 @@ public final class OobFrameConcept {
         return rl != null && !"minecraft".equals(rl.getNamespace()) && !AboveTheMemeMod.MOD_ID.equals(rl.getNamespace());
     }
 
+    public static boolean isNativeOobItem(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        if (stack.hasTag() && stack.getTag().contains(AuthorAnnotationManager.TAG_CUSTOM_ANOMALY)) {
+            return true;
+        }
+        Item item = stack.getItem();
+        return item instanceof ConceptKnifeItem
+                || item instanceof KindnessSwordItem
+                || item instanceof ContainmentBoxItem
+                || item instanceof OobArchiveBookItem
+                || item instanceof MadubiaoBadgeItem
+                || item instanceof BitterPotatoItem
+                || item instanceof AuthorBrushItem
+                || item instanceof ManuscriptPageItem
+                || item instanceof JsonTraitPaperItem
+                || item instanceof SeveredHealthBarItem
+                || item instanceof SeveredHudBarItem
+                || item instanceof MinedEntityBlockItem;
+    }
+
     @Nullable
     public static FrameStyle resolveFrameStyle(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
@@ -227,6 +251,7 @@ public final class OobFrameConcept {
             return FrameStyle.AUTHOR_MANUSCRIPT;
         }
         if (item instanceof JsonTraitPaperItem || item instanceof SeveredHealthBarItem
+                || item instanceof SeveredHudBarItem
                 || item instanceof MinedEntityBlockItem || ConceptItemGrafting.hasAnyGraft(stack)) {
             return FrameStyle.SAMPLE_SLICE;
         }
@@ -318,10 +343,12 @@ public final class OobFrameConcept {
         return flags;
     }
 
-    private static int classifyKeyFlags(int traitBit, String keyId, String kind) {
+    public static int classifyKeyFlags(int traitBit, String keyId, String kind) {
         int fx = 0;
         String low = keyId == null ? "" : keyId.toLowerCase(Locale.ROOT);
-        if (low.contains("fire") || low.contains("flame") || low.contains("lava") || low.contains("magma") || low.contains("dragon_breath")) {
+        String sanitized = low.replace("iceandfire:", "");
+        if (sanitized.contains("fire") || sanitized.contains("flame") || sanitized.contains("lava")
+                || sanitized.contains("magma") || sanitized.contains("dragon_breath")) {
             fx |= FX_FIRE;
         }
         if ((traitBit & ISeveredCapability.TRAIT_INFECTION_AURA) != 0
@@ -394,8 +421,11 @@ public final class OobFrameConcept {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingHurt(LivingHurtEvent event) {
+        if (event.isCanceled()) {
+            return;
+        }
         LivingEntity victim = event.getEntity();
         if (victim.level().isClientSide || !(victim.level() instanceof ServerLevel sl)) {
             return;
@@ -432,7 +462,7 @@ public final class OobFrameConcept {
             if (mCap != null && !mCap.isFullyTransformed()) {
                 if (!mCap.hasBadge() && com.abovethememe.core.madubiao.MadubiaoManager.isEligibleTarget(victim)) {
                     com.abovethememe.core.madubiao.MadubiaoManager.attachBadgeToEntity(victim, true);
-                } else {
+                } else if (mCap.hasBadge()) {
                     float next = mCap.getProgress() + 10.0f;
                     if (next >= 100.0f) {
                         com.abovethememe.core.madubiao.MadubiaoManager.forceFinishTransformation(sl, victim, mCap);
@@ -446,11 +476,14 @@ public final class OobFrameConcept {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGH)
+    @SubscribeEvent(priority = EventPriority.HIGH, receiveCanceled = true)
     public static void onLivingDamageRiftMeta(LivingDamageEvent event) {
         LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide) {
+            return;
+        }
         Float bonus = PENDING_RIFT_TRUE_BONUS.remove(victim);
-        if (bonus != null && bonus > 0.0f && !victim.level().isClientSide && !event.isCanceled()) {
+        if (bonus != null && bonus > 0.0f && !event.isCanceled()) {
             event.setAmount(event.getAmount() + bonus);
         }
     }
@@ -458,10 +491,10 @@ public final class OobFrameConcept {
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
         LivingEntity victim = event.getEntity();
-        PENDING_RIFT_TRUE_BONUS.remove(victim);
         if (victim.level().isClientSide || !(victim.level() instanceof ServerLevel sl)) {
             return;
         }
+        PENDING_RIFT_TRUE_BONUS.remove(victim);
         if (event.getSource().getEntity() instanceof LivingEntity killer && hasActiveFrame(killer, FrameStyle.ARCHIVE_TERMINAL)) {
             ExperienceOrb.award(sl, victim.position(), 6);
         }

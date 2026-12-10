@@ -3,6 +3,7 @@ package com.abovethememe.network;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -40,7 +41,11 @@ public class DesktopActionPacket {
     }
 
     public static DesktopActionPacket decode(FriendlyByteBuf buf) {
-        return new DesktopActionPacket(buf.readEnum(Action.class), buf.readVarInt(), buf.readFloat());
+        Action action = buf.readEnum(Action.class);
+        int entityId = buf.readVarInt();
+        float rawPower = buf.readFloat();
+        float power = Float.isFinite(rawPower) ? Mth.clamp(rawPower, 0.0f, 10.0f) : 1.0f;
+        return new DesktopActionPacket(action, entityId, power);
     }
 
     public static void handle(DesktopActionPacket msg, Supplier<NetworkEvent.Context> ctx) {

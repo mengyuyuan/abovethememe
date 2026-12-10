@@ -3,6 +3,8 @@ package com.abovethememe.item;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.madubiao.MadubiaoManager;
+import com.abovethememe.network.CreativeSealContainmentPacket;
+import com.abovethememe.network.ModNetwork;
 import com.abovethememe.registry.ModItems;
 import com.abovethememe.world.MadubiaoWorldData;
 import net.minecraft.ChatFormatting;
@@ -15,6 +17,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.SlotAccess;
@@ -53,7 +56,7 @@ public class MadubiaoBadgeItem extends Item {
         if (level.isClientSide || !(level instanceof ServerLevel serverLevel) || !(entity instanceof ServerPlayer sp)) {
             return;
         }
-        if (sp.isCreative() || sp.isSpectator() || MadubiaoManager.isWorldContained(serverLevel)) {
+        if (sp.isSpectator() || MadubiaoManager.isWorldContained(serverLevel)) {
             return;
         }
         boolean inHands = isSelected || sp.getOffhandItem() == stack;
@@ -71,9 +74,13 @@ public class MadubiaoBadgeItem extends Item {
             return;
         }
         tag.putInt(TAG_EMBED_TICKS, ticks);
-        int warnPeriod = inHands ? 20 : 60;
+        int warnPeriod = 20;
         if (ticks % warnPeriod == 0) {
-            int remSec = Math.max(1, (limit - ticks + 19) / 20);
+            int remTicks = Math.max(1, limit - ticks);
+            if (!inHands) {
+                remTicks *= 3;
+            }
+            int remSec = Math.max(1, (remTicks + 19) / 20);
             sp.displayClientMessage(Component.translatable(
                     "message." + AboveTheMemeMod.MOD_ID + ".madubiao.bare_hand_warning", remSec)
                     .withStyle(ChatFormatting.RED), true);
@@ -84,7 +91,7 @@ public class MadubiaoBadgeItem extends Item {
     public boolean onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
         Level level = entity.level();
         if (!level.isClientSide && level instanceof ServerLevel sl && !entity.isRemoved()) {
-            if (entity.isOnFire() || entity.isInLava() || entity.getY() < level.getMinBuildHeight() + 2) {
+            if (entity.isOnFire() || entity.isInLava() || entity.getY() < level.getMinBuildHeight() - 16) {
                 MadubiaoManager.handleBadgeItemDestroyed(sl, entity.blockPosition());
                 entity.discard();
                 return true;
@@ -97,28 +104,34 @@ public class MadubiaoBadgeItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!level.isClientSide && level instanceof ServerLevel sl) {
-            if (MadubiaoManager.isEligibleTarget(player) && MadubiaoManager.attachBadgeToEntity(player, false)) {
+            if (MadubiaoManager.isEligibleTarget(player) && MadubiaoManager.attachBadgeFromItem(sl, player, false)) {
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }
                 sl.playSound(null, player.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 0.7f, 0.85f);
                 return InteractionResultHolder.consume(stack);
             }
+            if (player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(Component.literal("✦ 徽章已嵌入或目标已化马").withStyle(ChatFormatting.GOLD), true);
+            }
+            return InteractionResultHolder.pass(stack);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }
 
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity interactionTarget, InteractionHand hand) {
-        if (interactionTarget instanceof Player tp && (tp.isSpectator() || tp.isCreative())) {
-            return InteractionResult.PASS;
+        if (interactionTarget instanceof Player tp && tp.isSpectator()) {
+            return InteractionResult.CONSUME;
         }
-        if (!player.level().isClientSide && interactionTarget.level() instanceof ServerLevel) {
+        if (!player.level().isClientSide && interactionTarget.level() instanceof ServerLevel sl) {
             if (player instanceof ServerPlayer sp
-                    && !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.canPlayerConceptAttack(sp, interactionTarget)) {
-                return InteractionResult.PASS;
+                    && !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.canConceptKnifeCut(sp, interactionTarget)) {
+                sp.displayClientMessage(Component.literal("✦ 目标处于受保护或关PvP状态，无法植入马騳骉徽章！")
+                        .withStyle(ChatFormatting.RED), true);
+                return InteractionResult.CONSUME;
             }
-            if (MadubiaoManager.isEligibleTarget(interactionTarget) && MadubiaoManager.attachBadgeToEntity(interactionTarget, true)) {
+            if (MadubiaoManager.isEligibleTarget(interactionTarget) && MadubiaoManager.attachBadgeFromItem(sl, interactionTarget, true)) {
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }
@@ -129,8 +142,19 @@ public class MadubiaoBadgeItem extends Item {
                 }
                 return InteractionResult.CONSUME;
             }
+            if (player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(Component.literal("✦ 徽章已嵌入或目标已化马").withStyle(ChatFormatting.GOLD), true);
+            }
+            return InteractionResult.CONSUME;
         }
         return InteractionResult.sidedSuccess(player.level().isClientSide);
+    }
+
+    @Override
+    public void onDestroyed(ItemEntity itemEntity, DamageSource damageSource) {
+        if (!itemEntity.level().isClientSide && itemEntity.level() instanceof ServerLevel sl) {
+            MadubiaoManager.handleBadgeItemDestroyed(sl, itemEntity.blockPosition());
+        }
     }
 
     @Override
@@ -140,9 +164,14 @@ public class MadubiaoBadgeItem extends Item {
         }
         ItemStack other = slot.getItem();
         if (other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
-            if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+            if (!player.level().isClientSide || player.getAbilities().instabuild) {
                 ContainmentBoxItem.sealMadubiao(other);
                 stack.shrink(1);
+            }
+            if (player.level().isClientSide && player.getAbilities().instabuild) {
+                ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                        CreativeSealContainmentPacket.AnomalyType.MADUBIAO));
+            } else if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
                 MadubiaoWorldData.get(sl.getServer()).setContained();
                 sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
                 if (player instanceof ServerPlayer sp) {
@@ -159,11 +188,21 @@ public class MadubiaoBadgeItem extends Item {
     @Override
     public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
         if (action == ClickAction.SECONDARY && other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
-            if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+            if (!player.level().isClientSide || player.getAbilities().instabuild) {
                 ContainmentBoxItem.sealMadubiao(other);
                 stack.shrink(1);
+            }
+            if (player.level().isClientSide && player.getAbilities().instabuild) {
+                ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                        CreativeSealContainmentPacket.AnomalyType.MADUBIAO));
+            } else if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
                 MadubiaoWorldData.get(sl.getServer()).setContained();
                 sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                if (player instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(Component.translatable(
+                            "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_madubiao")
+                            .withStyle(ChatFormatting.AQUA), true);
+                }
             }
             return true;
         }

@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 
 public class DesktopSnapshotChunkPacket {
     public static final int MAX_CHUNK_BYTES = 16384;
-    public static final int MAX_CHUNKS = 8;
+    public static final int MAX_CHUNKS = 16;
 
     private final int frameId;
     private final int chunkIndex;
@@ -36,7 +36,10 @@ public class DesktopSnapshotChunkPacket {
         buf.writeVarInt(msg.frameId);
         buf.writeVarInt(msg.chunkIndex);
         buf.writeVarInt(msg.totalChunks);
-        buf.writeByteArray(msg.data);
+        byte[] clamped = msg.data.length <= MAX_CHUNK_BYTES
+                ? msg.data
+                : java.util.Arrays.copyOf(msg.data, MAX_CHUNK_BYTES);
+        buf.writeByteArray(clamped);
     }
 
     public static DesktopSnapshotChunkPacket decode(FriendlyByteBuf buf) {

@@ -47,21 +47,37 @@ public class AuthorManuscriptScreen extends Screen {
             new PhraseChip("+副手神级附魔", "给副手加上锋利10和抢夺5和经验修补和引雷不朽"),
             new PhraseChip("+建避难所", "在我面前建个黑曜石小屋"),
             new PhraseChip("+开死亡不掉落", "开启死亡不掉落"),
-            new PhraseChip("+夷为平地", "把前方夷为平地")
+            new PhraseChip("+夷为平地", "把前方夷为平地"),
+            new PhraseChip("+改写村民交易", "把面前的村民交易改为1个泥土换64个钻石")
     );
 
-    private record LawPreset(String label, String hint, boolean isCausality, int causalityIdx, String storyScript) {}
+    private record LawPreset(String label, String hint, boolean isCausality, int causalityIdx,
+                             String triggerType, String actionType, String storyScript) {}
 
     private static final List<LawPreset> LAW_PRESETS = List.of(
-            new LawPreset("苦力怕自爆 → 放烟花掉钻石", "取消爆炸破坏，改为烟花与钻石掉落", true, 0, ""),
-            new LawPreset("怪物打我 → 变成回血", "敌怪攻击玩家时反向治疗玩家", true, 1, ""),
-            new LawPreset("怪物打我 → 100%反伤回自身", "敌怪对玩家的伤害全额反弹给自身", true, 2, ""),
-            new LawPreset("禁止一切怪物 / Boss 回血", "锁死敌对生物治疗再生机制", true, 3, ""),
-            new LawPreset("全服僵尸 → 友军 + 不怕太阳 + 掉钻石", "修改全服僵尸族群设定（可在源码第贰章查看）", false, -1, "让僵尸变成友军且不再怕太阳且必掉钻石"),
-            new LawPreset("两个泥土 → 合成一颗钻石", "动态新增工作台合成配方", false, -1, "以后两个泥土可以合成钻石"),
-            new LawPreset("挖掘石头 → 必掉钻石", "改写全服石头掉落表", false, -1, "以后挖石头必掉钻石"),
-            new LawPreset("禁止真菌与幽匿刷怪", "封锁 Spore / SculkHorde 模组刷怪", false, -1, "从此真菌与幽匿不再于此界滋生")
+            new LawPreset("苦力怕自爆 → 放烟花掉钻石", "取消爆炸破坏，改为烟花与钻石掉落", true, 0,
+                    AuthorCausalityEngine.TRIG_EXPLOSION, AuthorCausalityEngine.ACT_CANCEL_FIREWORK_LOOT, ""),
+            new LawPreset("怪物打我 → 变成回血", "敌怪攻击玩家时反向治疗玩家", true, 1,
+                    AuthorCausalityEngine.TRIG_MOB_HURT_PLAYER, AuthorCausalityEngine.ACT_DAMAGE_TO_HEAL, ""),
+            new LawPreset("怪物打我 → 100%反伤回自身", "敌怪对玩家的伤害全额反弹给自身", true, 2,
+                    AuthorCausalityEngine.TRIG_MOB_HURT_PLAYER, AuthorCausalityEngine.ACT_THORNS_REFLECT, ""),
+            new LawPreset("禁止一切怪物 / Boss 回血", "锁死敌对生物治疗再生机制", true, 6,
+                    AuthorCausalityEngine.TRIG_ENTITY_HEAL, AuthorCausalityEngine.ACT_CANCEL_DENY, ""),
+            new LawPreset("全服僵尸 → 友军 + 不怕太阳 + 掉钻石", "修改全服僵尸族群设定（可在源码第贰章查看）", false, -1, "", "", "让僵尸变成友军且不再怕太阳且必掉钻石"),
+            new LawPreset("两个泥土 → 合成一颗钻石", "动态新增工作台合成配方", false, -1, "", "", "以后两个泥土可以合成钻石"),
+            new LawPreset("挖掘石头 → 必掉钻石", "改写全服石头掉落表", false, -1, "", "", "以后挖石头必掉钻石"),
+            new LawPreset("禁止真菌与幽匿刷怪", "封锁 Spore / SculkHorde 模组刷怪", false, -1, "", "", "从此真菌与幽匿不再于此界滋生")
     );
+
+    private static AuthorCausalityEngine.CausalityPreset resolveCausalityPreset(LawPreset lp) {
+        for (var p : AuthorCausalityEngine.PRESETS) {
+            if (p.triggerType().equals(lp.triggerType()) && p.actionType().equals(lp.actionType())) {
+                return p;
+            }
+        }
+        int safeIdx = Math.max(0, Math.min(AuthorCausalityEngine.PRESETS.size() - 1, lp.causalityIdx()));
+        return AuthorCausalityEngine.PRESETS.get(safeIdx);
+    }
 
     private static final String[] SHORT_CH_NAMES = {
             "壹·物理自然", "贰·生物族群", "叁·物品经济", "肆·Mod总账", "伍·因果剧本", "陆·世界实录"
@@ -97,6 +113,7 @@ public class AuthorManuscriptScreen extends Screen {
 
     // Mode 2 state (言出法随)
     private AuthorUiStyle.CodexTextArea storyBox;
+    private String storyDraft = "";
     private List<StoryScriptCompiler.StoryBeat> compiledPreview = List.of();
     private int storyMainX, storyMainW, phraseStripY, phraseStripBottomY;
     private int storySideX, storySideR, storyTplTop, storyTplBot;
@@ -158,15 +175,30 @@ public class AuthorManuscriptScreen extends Screen {
     public void reloadCodexFromCache(int focusChapter) {
         if (focusChapter >= 0 && focusChapter < WorldCodexEngine.CHAPTER_COUNT) {
             this.activeChapter = focusChapter;
+            syncChaptersFromCache(true);
+        } else {
+            for (int i = 0; i < WorldCodexEngine.CHAPTER_COUNT; i++) {
+                String oldBase = baselineChapters[i];
+                String latest = AuthorBrushClientCache.getCodexChapter(i);
+                baselineChapters[i] = latest;
+                if (workingChapters[i] == null || workingChapters[i].isEmpty()
+                        || Objects.equals(oldBase, workingChapters[i])) {
+                    workingChapters[i] = latest;
+                }
+            }
         }
-        syncChaptersFromCache(true);
         if (codexBox != null && activeMode == 3) {
-            codexBox.setValue(workingChapters[activeChapter]);
-            liveValidation = WorldCodexEngine.validateChapterText(activeChapter, workingChapters[activeChapter]);
+            String target = workingChapters[activeChapter] != null ? workingChapters[activeChapter] : "";
+            if (!Objects.equals(codexBox.getValue(), target)) {
+                codexBox.setValue(target);
+            }
+            liveValidation = WorldCodexEngine.validateChapterText(activeChapter, target);
             recomputeSearchMatches(false);
         }
-        if (minecraft != null && activeMode == 3) {
+        if (focusChapter >= 0 && minecraft != null && activeMode == 3) {
             rebuildWidgetsForMode();
+        } else if (activeMode == 3) {
+            updateDirtyVisuals();
         }
     }
 
@@ -229,6 +261,9 @@ public class AuthorManuscriptScreen extends Screen {
     }
 
     private void rebuildWidgetsForMode() {
+        if (storyBox != null) {
+            storyDraft = storyBox.getValue();
+        }
         clearWidgets();
         styledButtons.clear();
         btnRevertChapter = null;
@@ -458,7 +493,7 @@ public class AuthorManuscriptScreen extends Screen {
                         actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 28, actH, "满血", p.amber(), false,
                                 () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(
                                         AuthorBrushActionPacket.Action.EDIT_LOG, e.id(),
-                                        patchLogToken(e.text(), "hp=", "9999.0"), "")),
+                                        patchLogToken(e.text(), "hp=", "FULL"), "")),
                                 List.of(Component.literal("把该实体生命直接补满").withStyle(ChatFormatting.GOLD)), p);
                         actRight -= 3;
                         actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 26, actH, "1血", p.vermilion(), false,
@@ -638,7 +673,7 @@ public class AuthorManuscriptScreen extends Screen {
             AuthorUiStyle.drawBorder(g, presetL + 5, py, rightEdge, py + 17, hov ? p.accent() : p.borderSubtle());
             int btnEnd = addCardBtn(g, mouseX, mouseY, visualLawHits, rightEdge - 2, py + 2, 34, 13, "+启用", p.jade(), false, () -> {
                 if (lp.isCausality()) {
-                    var preset = AuthorCausalityEngine.PRESETS.get(lp.causalityIdx());
+                    var preset = resolveCausalityPreset(lp);
                     ModNetwork.sendToServer(new AuthorFeatureActionPacket(
                             AuthorFeatureActionPacket.Action.ADD_CAUSALITY, 0,
                             preset.name(), preset.triggerType(), preset.targetFilter(),
@@ -682,6 +717,13 @@ public class AuthorManuscriptScreen extends Screen {
             actives.add(new ActiveEntry("掉落·" + dr.targetId() + " -> " + dr.dropDisplay(), dr.targetType(),
                     null,
                     () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_DROP_OVERRIDE, 0, dr.id(), "")),
+                    true));
+        }
+        for (var z : AuthorBrushClientCache.getZones()) {
+            actives.add(new ActiveEntry("法域·" + z.label(),
+                    z.ruleType() + " (" + z.x() + "," + z.y() + "," + z.z() + ")",
+                    null,
+                    () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REMOVE_ZONE, 0, z.id(), "")),
                     true));
         }
 
@@ -883,17 +925,29 @@ public class AuthorManuscriptScreen extends Screen {
         storySideR = fr - 6;
 
         int boxY = bodyT + 18;
-        int boxH = Math.max(46, (bodyB - bodyT) - 122);
-        phraseStripY = boxY + boxH + 4;
-        phraseStripBottomY = phraseStripY + 28;
+        int prevBot = bodyB - 25;
+        int avail = Math.max(60, prevBot - boxY);
+        int bodyH = bodyB - bodyT;
+        int minPrevH = bodyH < 170 ? 24 : 38;
+        int stripH = (avail - minPrevH - 6 >= 42 + 34) ? 42
+                : ((avail - minPrevH - 6 >= 28 + 28) ? 28 : 14);
+        int prevH = bodyH < 170
+                ? Math.max(24, Math.min(36, (avail - stripH - 6) / 3))
+                : Math.max(38, Math.min(54, (avail - stripH - 6) / 3));
+        int boxH = Math.max(28, avail - stripH - prevH - 6);
+        phraseStripY = boxY + boxH + 3;
+        phraseStripBottomY = Math.min(prevBot - prevH - 3, phraseStripY + stripH);
 
-        String prevText = storyBox != null ? storyBox.getValue() : "";
+        String prevText = storyBox != null ? storyBox.getValue() : storyDraft;
         storyBox = new AuthorUiStyle.CodexTextArea(font, storyMainX, boxY, storyMainW, boxH,
                 Component.literal("直接写中国话就行：给我64个钻石 / 让我飞行 / 秒杀周围怪物 / 僵尸变友军"),
                 Component.literal("言出法随稿纸"));
         storyBox.setCharacterLimit(1000);
         storyBox.setValue(prevText);
-        storyBox.setValueListener(val -> compiledPreview = StoryScriptCompiler.compile(val));
+        storyBox.setValueListener(val -> {
+            storyDraft = val;
+            compiledPreview = StoryScriptCompiler.compile(val);
+        });
         addRenderableWidget(storyBox);
         compiledPreview = StoryScriptCompiler.compile(prevText);
 
@@ -902,6 +956,7 @@ public class AuthorManuscriptScreen extends Screen {
                 .setTooltipLines(List.of(Component.literal("立刻执行上面的文字愿望 (Ctrl + Enter)").withStyle(ChatFormatting.GOLD)));
         addStyled(new AuthorUiStyle.StyledButton(storyMainX + 88, bodyB - 21, 66, 17,
                 Component.literal("清空稿纸"), AuthorUiStyle.Variant.DANGER, () -> {
+                    storyDraft = "";
                     if (storyBox != null) {
                         storyBox.setValue("");
                         compiledPreview = List.of();
@@ -948,7 +1003,7 @@ public class AuthorManuscriptScreen extends Screen {
         }
 
         int prevTop = phraseStripBottomY + 3;
-        int prevBot = bodyB - 26;
+        int prevBot = Math.max(prevTop + 12, bodyB - 25);
         g.fill(storyMainX, prevTop, storyMainX + storyMainW, prevBot, p.chromeBg());
         AuthorUiStyle.drawBorder(g, storyMainX, prevTop, storyMainX + storyMainW, prevBot, p.border());
         g.drawString(font, "实时翻译预览（绿字=会真实发生）：", storyMainX + 5, prevTop + 4, p.text(), false);
@@ -1285,8 +1340,11 @@ public class AuthorManuscriptScreen extends Screen {
                 AuthorUiStyle.drawBorder(g, rx, iy, rx + rw, iy + 17, hov ? p.accent() : p.borderSubtle());
                 if (isBm) {
                     var bm = bms.get(idx);
+                    boolean delHov = hov && mouseX >= rx + rw - 16;
                     g.drawString(font, "⚑", rx + 4, iy + 5, p.amber(), false);
-                    g.drawString(font, font.plainSubstrByWidth(bm.name(), rw - 16), rx + 13, iy + 5, p.text(), false);
+                    g.drawString(font, font.plainSubstrByWidth(bm.name(), Math.max(20, rw - 32)), rx + 13, iy + 5, p.text(), false);
+                    g.fill(rx + rw - 15, iy + 2, rx + rw - 2, iy + 15, delHov ? p.danger() : p.surfaceBg());
+                    g.drawString(font, "×", rx + rw - 11, iy + 5, delHov ? 0xFFFFFFFF : p.danger(), false);
                 } else {
                     String file = clips.get(idx - bms.size());
                     g.drawString(font, "✦", rx + 4, iy + 5, p.jade(), false);
@@ -1348,6 +1406,9 @@ public class AuthorManuscriptScreen extends Screen {
     private void saveCurrentBoxToWorking() {
         if (codexBox != null && activeMode == 3) {
             workingChapters[activeChapter] = codexBox.getValue();
+        }
+        if (storyBox != null && activeMode == 2) {
+            storyDraft = storyBox.getValue();
         }
     }
 
@@ -1482,6 +1543,7 @@ public class AuthorManuscriptScreen extends Screen {
                     String next = cur.isEmpty() ? chip.clause()
                             : (cur + (cur.endsWith("，") || cur.endsWith("。") ? "" : "，") + chip.clause());
                     storyBox.setValue(next);
+                    storyDraft = next;
                     compiledPreview = StoryScriptCompiler.compile(next);
                     return true;
                 }
@@ -1489,13 +1551,19 @@ public class AuthorManuscriptScreen extends Screen {
             }
             if ((fr - fl) >= 400 && mouseX >= storySideX + 5 && mouseX <= storySideR - 5
                     && mouseY >= storyTplTop && mouseY <= storyTplBot && storyBox != null) {
-                int idx = storyTemplateScroll + ((int) mouseY - storyTplTop) / 19;
-                if (idx >= 0 && idx < StoryScriptCompiler.TEMPLATES.size()) {
-                    String cur = storyBox.getValue();
-                    String add = StoryScriptCompiler.TEMPLATES.get(idx).script();
-                    storyBox.setValue(cur.isBlank() ? add : (cur + "\n" + add));
-                    compiledPreview = StoryScriptCompiler.compile(storyBox.getValue());
-                    return true;
+                int relY = (int) mouseY - storyTplTop;
+                int row = relY / 19;
+                int ty = storyTplTop + row * 19;
+                if (relY >= 0 && (relY % 19) < 17 && ty + 17 <= storyTplBot) {
+                    int idx = storyTemplateScroll + row;
+                    if (idx >= 0 && idx < StoryScriptCompiler.TEMPLATES.size()) {
+                        String cur = storyBox.getValue();
+                        String add = StoryScriptCompiler.TEMPLATES.get(idx).script();
+                        storyBox.setValue(cur.isBlank() ? add : (cur + "\n" + add));
+                        storyDraft = storyBox.getValue();
+                        compiledPreview = StoryScriptCompiler.compile(storyDraft);
+                        return true;
+                    }
                 }
             }
         } else if (activeMode == 3) {
@@ -1519,33 +1587,44 @@ public class AuthorManuscriptScreen extends Screen {
             }
             if (rightPanelW > 0 && mouseX >= rightPanelX && mouseX <= rightPanelX + rightPanelW
                     && mouseY >= rightListT && mouseY <= rightListB) {
-                int rowIdx = ((int) mouseY - rightListT) / 19;
-                if (rightSubTab == 0) {
-                    var snippets = WorldCodexEngine.getSnippetsForChapter(activeChapter);
-                    int target = rightScrollOffset + rowIdx;
-                    if (target >= 0 && target < snippets.size() && codexBox != null) {
-                        var sn = snippets.get(target);
-                        String cur = codexBox.getValue();
-                        String next = cur.isBlank() ? sn.line() : (cur.endsWith("\n") ? cur + sn.line() : cur + "\n" + sn.line());
-                        codexBox.setValue(next);
-                        codexBox.scrollToBottom();
-                        workingChapters[activeChapter] = next;
-                        liveValidation = WorldCodexEngine.validateChapterText(activeChapter, next);
-                        updateDirtyVisuals();
-                        return true;
-                    }
-                } else {
-                    var bms = AuthorBrushClientCache.getBookmarks();
-                    var clips = AuthorBrushClientCache.getClipboardFiles();
-                    int target = rightScrollOffset + rowIdx;
-                    if (target >= 0 && target < bms.size()) {
-                        ModNetwork.sendToServer(new WorldCodexActionPacket(
-                                Action.RESTORE_BOOKMARK, activeChapter, -1, bms.get(target).id(), ""));
-                        return true;
-                    } else if (target >= bms.size() && target < bms.size() + clips.size()) {
-                        ModNetwork.sendToServer(new WorldCodexActionPacket(
-                                Action.IMPORT_CLIPBOARD, activeChapter, -1, clips.get(target - bms.size()), ""));
-                        return true;
+                int rx = rightPanelX + 4;
+                int rw = rightPanelW - 8;
+                int relY = (int) mouseY - rightListT;
+                int rowIdx = relY / 19;
+                int iy = rightListT + rowIdx * 19;
+                if (relY >= 0 && (relY % 19) < 17 && iy + 17 <= rightListB && mouseX >= rx && mouseX <= rx + rw) {
+                    if (rightSubTab == 0) {
+                        var snippets = WorldCodexEngine.getSnippetsForChapter(activeChapter);
+                        int target = rightScrollOffset + rowIdx;
+                        if (target >= 0 && target < snippets.size() && codexBox != null) {
+                            var sn = snippets.get(target);
+                            String cur = codexBox.getValue();
+                            String next = cur.isBlank() ? sn.line() : (cur.endsWith("\n") ? cur + sn.line() : cur + "\n" + sn.line());
+                            codexBox.setValue(next);
+                            codexBox.scrollToBottom();
+                            workingChapters[activeChapter] = next;
+                            liveValidation = WorldCodexEngine.validateChapterText(activeChapter, next);
+                            updateDirtyVisuals();
+                            return true;
+                        }
+                    } else {
+                        var bms = AuthorBrushClientCache.getBookmarks();
+                        var clips = AuthorBrushClientCache.getClipboardFiles();
+                        int target = rightScrollOffset + rowIdx;
+                        if (target >= 0 && target < bms.size()) {
+                            if (mouseX >= rx + rw - 16) {
+                                ModNetwork.sendToServer(new AuthorFeatureActionPacket(
+                                        AuthorFeatureActionPacket.Action.DELETE_BOOKMARK, 0, bms.get(target).id(), ""));
+                            } else {
+                                ModNetwork.sendToServer(new WorldCodexActionPacket(
+                                        Action.RESTORE_BOOKMARK, activeChapter, -1, bms.get(target).id(), ""));
+                            }
+                            return true;
+                        } else if (target >= bms.size() && target < bms.size() + clips.size()) {
+                            ModNetwork.sendToServer(new WorldCodexActionPacket(
+                                    Action.IMPORT_CLIPBOARD, activeChapter, -1, clips.get(target - bms.size()), ""));
+                            return true;
+                        }
                     }
                 }
             }

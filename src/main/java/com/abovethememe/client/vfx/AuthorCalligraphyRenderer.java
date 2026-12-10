@@ -5,6 +5,7 @@ import com.abovethememe.client.desktop.DesktopWalkController;
 import com.abovethememe.core.authorbrush.AuthorCalligraphySpell;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.network.AuthorCalligraphyVfxPacket;
+import com.abovethememe.util.EntityUtils;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -35,9 +36,15 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -52,6 +59,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+
+import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -141,17 +150,20 @@ public final class AuthorCalligraphyRenderer {
         final Vec3 rightVec;
         final Vec3 upVec;
         final Vec3 forwardVec;
+        final String customText;
         final long startMs;
         final long writeDurationMs;
-        final long surgeDurationMs = 860L;
+        final long surgeDurationMs;
         long lastDropletSpawnMs = 0L;
 
         ActiveWritingVfx(UUID casterUuid, AuthorCalligraphySpell spell, int targetEntityId,
-                         Vec3 origin, Vec3 lookVec, int durationTicks) {
+                         Vec3 origin, Vec3 lookVec, int durationTicks, String customText) {
             this.casterUuid = casterUuid;
             this.spell = spell;
             this.targetEntityId = targetEntityId;
             this.origin = origin;
+            this.customText = customText != null ? customText : "";
+            this.surgeDurationMs = !this.customText.isEmpty() ? 1300L : 860L;
             Vec3 fwd = lookVec.lengthSqr() > 1e-4 ? lookVec.normalize() : new Vec3(0, 0, 1);
             Vec3 r = fwd.cross(new Vec3(0, 1, 0));
             if (r.lengthSqr() < 1e-4) {
@@ -377,7 +389,8 @@ public final class AuthorCalligraphyRenderer {
                         msg.targetEntityId(),
                         new Vec3(msg.x(), msg.y(), msg.z()),
                         new Vec3(msg.lookX(), msg.lookY(), msg.lookZ()),
-                        msg.durationTicks()
+                        msg.durationTicks(),
+                        msg.customText()
                 ));
             }
             case AuthorCalligraphyVfxPacket.PHASE_BANISH_RIFT -> RIFTS.add(new ActiveBanishRiftVfx(
@@ -465,17 +478,18 @@ public final class AuthorCalligraphyRenderer {
 
     @SubscribeEvent
     public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        clearAllClientVfx();
+        clearAllClientVfx(true);
     }
 
     @SubscribeEvent
     public static void onClientLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof net.minecraft.world.level.Level lvl && lvl.isClientSide()) {
-            clearAllClientVfx();
+            // Keep OceanSubmergePostPass alive across cross-dimension setLevel so ProgressScreen stays suppressed!
+            clearAllClientVfx(false);
         }
     }
 
-    private static void clearAllClientVfx() {
+    private static void clearAllClientVfx(boolean clearOceanPost) {
         WRITINGS.clear();
         INK_DROPLETS.clear();
         RIFTS.clear();
@@ -493,6 +507,51 @@ public final class AuthorCalligraphyRenderer {
         DEBRIS_BOULDERS.clear();
         SHAKES.clear();
         FLASHES.clear();
+        CalligraphyElementalVfxRenderer.clearAll();
+        DynamicCalligraphyTextCache.clearAll();
+        if (clearOceanPost) {
+            com.abovethememe.client.shader.OceanSubmergePostPass.clear();
+        }
+    }
+
+    public static void addCameraShake(double x, double y, double z, float strength, long durationMs) {
+        SHAKES.add(new CameraShakeEvent(x, y, z, strength, durationMs));
+    }
+
+    public static void addScreenFlash(double x, double y, double z, int rgb, float maxAlpha, long durationMs) {
+        FLASHES.add(new ScreenFlashEvent(x, y, z, rgb, maxAlpha, durationMs));
+    }
+
+    public static Vec3 getCasterBrushTipWorldPos(Minecraft mc, UUID casterUuid, float partialTick) {
+        if (mc.player != null && mc.player.getUUID().equals(casterUuid) && mc.options.getCameraType().isFirstPerson()) {
+            Camera cam = mc.gameRenderer.getMainCamera();
+            Vec3 cPos = cam.getPosition();
+            Vec3 fwd = new Vec3(cam.getLookVector()).normalize();
+            Vec3 up = new Vec3(cam.getUpVector()).normalize();
+            Vec3 right = fwd.cross(up);
+            if (right.lengthSqr() < 1e-5) {
+                right = new Vec3(1, 0, 0);
+            } else {
+                right = right.normalize();
+            }
+            float handSign = (!(mc.player.getMainHandItem().getItem() instanceof AuthorBrushItem)
+                    && (mc.player.getOffhandItem().getItem() instanceof AuthorBrushItem)) ? -1.0f : 1.0f;
+            return cPos.add(fwd.scale(0.84)).add(right.scale(0.32 * handSign)).subtract(up.scale(0.24));
+        }
+        if (mc.level != null && casterUuid != null) {
+            net.minecraft.world.entity.player.Player p = mc.level.getPlayerByUUID(casterUuid);
+            if (p != null) {
+                Vec3 eye = p.getEyePosition(partialTick);
+                Vec3 look = p.getViewVector(partialTick).normalize();
+                Vec3 right = look.cross(new Vec3(0, 1, 0));
+                if (right.lengthSqr() < 1e-5) right = new Vec3(1, 0, 0);
+                right = right.normalize();
+                float handSign = (!(p.getMainHandItem().getItem() instanceof AuthorBrushItem)
+                        && (p.getOffhandItem().getItem() instanceof AuthorBrushItem)) ? -1.0f : 1.0f;
+                return eye.add(look.scale(0.68)).add(right.scale(0.36 * handSign)).add(0.0, -0.24, 0.0);
+            }
+        }
+        return mc.gameRenderer.getMainCamera().getPosition();
     }
 
     // ---------- 0. Natural Solar-Eclipse Sky Grading, Brief Flash & Seismic Camera Shake ----------
@@ -521,11 +580,11 @@ public final class AuthorCalligraphyRenderer {
         float mountBlend = 0.0f;
         for (ActiveFallingMountainVfx m : MOUNTAINS) {
             double dist = pPos.distanceTo(new Vec3(m.impactX, m.impactY, m.impactZ));
-            if (dist < 96.0) {
+            if (dist < 240.0) {
                 float p = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
                 float env = smoothstep(0.0f, 0.15f, p);
-                float dFade = (float) Mth.clamp(1.0 - dist / 96.0, 0.0, 1.0);
-                mountBlend = Math.max(mountBlend, 0.48f * env * dFade);
+                float dFade = (float) Mth.clamp(1.0 - dist / 240.0, 0.0, 1.0);
+                mountBlend = Math.max(mountBlend, 0.44f * env * dFade);
             }
         }
         if (riftBlend > 0.01f) {
@@ -579,11 +638,11 @@ public final class AuthorCalligraphyRenderer {
 
         for (ScreenFlashEvent f : FLASHES) {
             double dist = pPos.distanceTo(new Vec3(f.x, f.y, f.z));
-            if (dist > 96.0) {
+            if (dist > 240.0) {
                 continue;
             }
             float t = Mth.clamp((now - f.startMs) / (float) f.durationMs, 0.0f, 1.0f);
-            float dFade = (float) Mth.clamp(1.0 - dist / 96.0, 0.0, 1.0);
+            float dFade = (float) Mth.clamp(1.0 - dist / 240.0, 0.0, 1.0);
             float alpha = f.maxAlpha * (1.0f - t) * (1.0f - t) * dFade;
             if (alpha > 0.01f) {
                 int argb = (Math.round(alpha * 255.0f) << 24) | (f.rgb & 0xFFFFFF);
@@ -611,12 +670,12 @@ public final class AuthorCalligraphyRenderer {
         float totalAmp = 0.0f;
         for (CameraShakeEvent s : SHAKES) {
             double dist = pPos.distanceTo(new Vec3(s.x, s.y, s.z));
-            if (dist > 96.0) {
+            if (dist > 240.0) {
                 continue;
             }
             float t = Mth.clamp((now - s.startMs) / (float) s.durationMs, 0.0f, 1.0f);
             float decay = (1.0f - t) * (1.0f - t);
-            float distFade = (float) Mth.clamp(1.0 - dist / 96.0, 0.0, 1.0);
+            float distFade = (float) Mth.clamp(1.0 - dist / 240.0, 0.0, 1.0);
             totalAmp += s.strength * decay * distFade;
         }
         if (totalAmp <= 0.005f) {
@@ -696,9 +755,7 @@ public final class AuthorCalligraphyRenderer {
                 bb.vertex(mat, -s, s, 0f).color(245, 220, 175, a).uv(0f, 1f).endVertex();
                 BufferUploader.drawWithShader(bb.end());
             } finally {
-                if (bb.building()) {
-                    bb.discard();
-                }
+                abortBufferBuilder(bb);
                 RenderSystem.defaultBlendFunc();
                 RenderSystem.disableBlend();
                 RenderSystem.depthMask(true);
@@ -746,7 +803,8 @@ public final class AuthorCalligraphyRenderer {
         if (stage != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             return;
         }
-        if (WRITINGS.isEmpty() && INK_DROPLETS.isEmpty() && RIFTS.isEmpty()
+        boolean showReticle = shouldRenderMountainReticle(mc);
+        if (!showReticle && WRITINGS.isEmpty() && INK_DROPLETS.isEmpty() && RIFTS.isEmpty()
                 && IMPLOSIONS.isEmpty() && MOUNTAINS.isEmpty() && IMPACT_RINGS.isEmpty()) {
             return;
         }
@@ -761,6 +819,9 @@ public final class AuthorCalligraphyRenderer {
         RenderSystem.depthMask(false);
 
         try {
+            if (showReticle) {
+                renderMountainLandingReticle(mc, event, pose, camPos, now);
+            }
             if (!RIFTS.isEmpty()) {
                 renderBanishRifts(mc, event, pose, camPos, now);
             }
@@ -774,10 +835,7 @@ public final class AuthorCalligraphyRenderer {
                 renderMidAirCalligraphy(mc, event, pose, camPos, now);
             }
         } finally {
-            BufferBuilder tbb = Tesselator.getInstance().getBuilder();
-            if (tbb.building()) {
-                tbb.discard();
-            }
+            abortBufferBuilder(Tesselator.getInstance().getBuilder());
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
             RenderSystem.enableDepthTest();
             RenderSystem.defaultBlendFunc();
@@ -1041,6 +1099,7 @@ public final class AuthorCalligraphyRenderer {
             }
         }
 
+        abortBufferBuilder(MOUNTAIN_VBO_BUILDER);
         MOUNTAIN_VBO_BUILDER.clear();
         BufferBuilder.RenderedBuffer rendered = null;
         try {
@@ -1089,9 +1148,7 @@ public final class AuthorCalligraphyRenderer {
 
             rendered = MOUNTAIN_VBO_BUILDER.end();
         } finally {
-            if (MOUNTAIN_VBO_BUILDER.building()) {
-                MOUNTAIN_VBO_BUILDER.discard();
-            }
+            abortBufferBuilder(MOUNTAIN_VBO_BUILDER);
         }
         if (rendered.isEmpty()) {
             rendered.release();
@@ -1110,6 +1167,22 @@ public final class AuthorCalligraphyRenderer {
         return vb;
     }
 
+    private static void abortBufferBuilder(@javax.annotation.Nullable BufferBuilder bb) {
+        if (bb != null && bb.building()) {
+            try {
+                BufferBuilder.RenderedBuffer rb = bb.endOrDiscardIfEmpty();
+                if (rb != null) {
+                    rb.release();
+                }
+            } catch (Throwable ignored) {
+                try {
+                    bb.discard();
+                } catch (Throwable ignored2) {
+                }
+            }
+        }
+    }
+
     private static void emitCulledFaceWithOverlay(BufferBuilder bb, TextureAtlasSprite[] sprites, int[] tints,
                                                   TextureAtlasSprite[] ovSprites, int[] ovTints, float shade,
                                                   Direction dir, float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -1126,8 +1199,11 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static void emitCulledFace(BufferBuilder bb, TextureAtlasSprite sprite, int tint, float shade,
+    private static void emitCulledFace(BufferBuilder bb, @javax.annotation.Nullable TextureAtlasSprite sprite, int tint, float shade,
                                        Direction dir, float x0, float y0, float z0, float x1, float y1, float z1) {
+        if (sprite == null) {
+            return;
+        }
         int baseR = tint == -1 ? 255 : (tint >> 16) & 0xFF;
         int baseG = tint == -1 ? 255 : (tint >> 8) & 0xFF;
         int baseB = tint == -1 ? 255 : tint & 0xFF;
@@ -1222,9 +1298,16 @@ public final class AuthorCalligraphyRenderer {
                 float writeProg = Mth.clamp(elapsed / (float) w.writeDurationMs, 0.0f, 1.0f);
                 boolean isLocalCaster = localId != null && localId.equals(w.casterUuid);
 
-                Vec3 startCenter = isLocalCaster
-                        ? camPos.add(liveCamFwd.scale(2.85)).add(liveCamUp.scale(0.32))
-                        : w.origin.add(0.0, 0.55, 0.0);
+                boolean isSkyDeath = w.spell == AuthorCalligraphySpell.DEATH
+                        && w.targetEntityId < 0
+                        && w.customText.contains("天穹");
+                Vec3 startCenter = isSkyDeath
+                        ? (isLocalCaster
+                                ? camPos.add(liveCamFwd.scale(24.0)).add(liveCamUp.scale(2.4))
+                                : w.origin.add(0.0, 14.0, 0.0))
+                        : (isLocalCaster
+                                ? camPos.add(liveCamFwd.scale(2.85)).add(liveCamUp.scale(0.32))
+                                : w.origin.add(0.0, 0.55, 0.0));
                 Vec3 basisR = isLocalCaster ? liveCamRight : w.rightVec;
                 Vec3 basisU = isLocalCaster ? liveCamUp : w.upVec;
 
@@ -1234,7 +1317,10 @@ public final class AuthorCalligraphyRenderer {
 
                 Vec3 renderCenter = startCenter;
                 float alpha = 1.0f;
-                float glyphScale = isLocalCaster ? 0.72f : 0.88f;
+                float glyphScale = isSkyDeath ? 4.6f
+                        : ((w.spell == AuthorCalligraphySpell.DEATH && w.targetEntityId >= 0)
+                                ? (isLocalCaster ? 1.25f : 1.45f)
+                                : (isLocalCaster ? 0.72f : 0.88f));
 
                 if (surgeFrac > 0.0f) {
                     float moveFrac = smoothstep(0.22f, 1.0f, surgeFrac);
@@ -1247,19 +1333,36 @@ public final class AuthorCalligraphyRenderer {
                     }
                     if (targetWorld != null) {
                         renderCenter = startCenter.lerp(targetWorld, moveFrac);
-                    } else {
+                    } else if (!isSkyDeath) {
                         renderCenter = startCenter.add((isLocalCaster ? liveCamFwd : w.forwardVec).scale(moveFrac * 3.8));
                     }
-                    glyphScale *= (1.0f + 0.08f * smoothstep(0.0f, 0.25f, surgeFrac) - 0.52f * moveFrac);
-                    alpha = Mth.clamp(1.0f - smoothstep(0.45f, 1.0f, surgeFrac), 0.0f, 1.0f);
+                    glyphScale *= (1.0f + 0.08f * smoothstep(0.0f, 0.25f, surgeFrac) - (isSkyDeath ? 0.16f : 0.52f) * moveFrac);
+                    alpha = Mth.clamp(1.0f - smoothstep(isSkyDeath ? 0.65f : 0.45f, 1.0f, surgeFrac), 0.0f, 1.0f);
                 }
 
+                String dynText = !w.customText.isEmpty()
+                        ? DynamicCalligraphyTextCache.resolveDisplayText(mc, w.customText, w.targetEntityId)
+                        : "";
+                DynamicCalligraphyTextCache.TextEntry dynEntry = !dynText.isEmpty()
+                        ? DynamicCalligraphyTextCache.getOrCreate(dynText)
+                        : null;
+
                 if (writeProg < 0.99f && now - w.lastDropletSpawnMs >= 36L) {
-                    AuthorCalligraphySpell.StrokeSample tip = w.spell.sampleAt(writeProg);
-                    if (tip.penDown()) {
+                    Vec3 tipPos = null;
+                    if (dynEntry != null) {
+                        float halfW = 0.56f * glyphScale * dynEntry.aspectRatio();
+                        float ux = Mth.lerp(writeProg, -halfW, halfW);
+                        float uy = Mth.sin(writeProg * 14.0f) * 0.14f * glyphScale;
+                        tipPos = renderCenter.add(basisR.scale(ux)).add(basisU.scale(uy));
+                    } else {
+                        AuthorCalligraphySpell.StrokeSample tip = w.spell.sampleAt(writeProg);
+                        if (tip.penDown()) {
+                            tipPos = renderCenter.add(basisR.scale(tip.x() * glyphScale))
+                                    .add(basisU.scale(tip.y() * glyphScale));
+                        }
+                    }
+                    if (tipPos != null) {
                         w.lastDropletSpawnMs = now;
-                        Vec3 tipPos = renderCenter.add(basisR.scale(tip.x() * glyphScale))
-                                .add(basisU.scale(tip.y() * glyphScale));
                         SplittableRandom rng = new SplittableRandom(now ^ w.startMs);
                         Vec3 dVel = basisR.scale((rng.nextDouble() - 0.5) * 0.5)
                                 .add(basisU.scale((rng.nextDouble() - 0.35) * 0.4 - 0.28));
@@ -1279,57 +1382,100 @@ public final class AuthorCalligraphyRenderer {
                     RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getSmokeCloudId());
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                     float driftPhase = (now % 60000L) * 0.0008f;
+                    float mistSpread = dynEntry != null ? glyphScale * 1.45f : glyphScale;
                     for (int m = 0; m < 5; m++) {
                         float ma = (m / 5.0f) * Mth.TWO_PI + driftPhase;
-                        float mx = Mth.cos(ma) * glyphScale * 0.55f;
+                        float mx = Mth.cos(ma) * mistSpread * 0.55f;
                         float my = Mth.sin(ma * 1.2f) * glyphScale * 0.32f;
                         Vec3 cPos = basisR.scale(mx).add(basisU.scale(my));
                         emitPlaneTexturedQuad(bb, mat, cPos, basisR, basisU,
-                                glyphScale * 1.15f, ma * 0.4f, 16, 14, 18, Math.round(92 * alpha));
+                                mistSpread * 1.15f, ma * 0.4f, 16, 14, 18, Math.round(92 * alpha));
                     }
                     BufferUploader.drawWithShader(bb.end());
 
-                    RenderSystem.defaultBlendFunc();
-                    RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getInkStrokeId());
-                    bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                    for (int i = 0; i < strokes.size(); i++) {
-                        float st = w.spell.strokeStartProgress(i);
-                        float en = w.spell.strokeEndProgress(i);
-                        if (writeProg < st) break;
-                        float localProg = en > st ? Mth.clamp((writeProg - st) / (en - st), 0.0f, 1.0f) : 1.0f;
-                        emitTexturedCalligraphicStroke(bb, mat, strokes.get(i), basisR, basisU,
-                                glyphScale, localProg, 0.068f, 14, 12, 16, Math.round(245 * alpha));
-                    }
-                    BufferUploader.drawWithShader(bb.end());
-
-                    RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                     int rimCol = w.spell.primaryGlowColor();
                     int rr = (rimCol >> 16) & 0xFF;
                     int rg = (rimCol >> 8) & 0xFF;
                     int rb = rimCol & 0xFF;
-                    bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                    for (int i = 0; i < strokes.size(); i++) {
-                        float st = w.spell.strokeStartProgress(i);
-                        float en = w.spell.strokeEndProgress(i);
-                        if (writeProg < st) break;
-                        float localProg = en > st ? Mth.clamp((writeProg - st) / (en - st), 0.0f, 1.0f) : 1.0f;
-                        emitTexturedCalligraphicStroke(bb, mat, strokes.get(i), basisR, basisU,
-                                glyphScale, localProg, 0.044f, rr, rg, rb, Math.round(78 * alpha));
+
+                    if (dynEntry != null) {
+                        float halfH = 0.52f * glyphScale;
+                        float fullHalfW = halfH * dynEntry.aspectRatio();
+                        float curMaxX = Mth.lerp(writeProg, -fullHalfW, fullHalfW);
+                        if (writeProg > 0.01f) {
+                            RenderSystem.defaultBlendFunc();
+                            RenderSystem.setShaderTexture(0, dynEntry.textureId());
+                            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                            emitDynamicTextBanner(bb, mat, basisR, basisU, -fullHalfW, curMaxX, halfH, writeProg,
+                                    16, 14, 18, Math.round(250 * alpha));
+                            BufferUploader.drawWithShader(bb.end());
+
+                            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                            emitDynamicTextBanner(bb, mat, basisR, basisU, -fullHalfW, curMaxX, halfH * 1.04f, writeProg,
+                                    rr, rg, rb, Math.round(135 * alpha));
+                            BufferUploader.drawWithShader(bb.end());
+                        }
+                    } else {
+                        RenderSystem.defaultBlendFunc();
+                        RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getInkStrokeId());
+                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                        for (int i = 0; i < strokes.size(); i++) {
+                            float st = w.spell.strokeStartProgress(i);
+                            float en = w.spell.strokeEndProgress(i);
+                            if (writeProg < st) break;
+                            float localProg = en > st ? Mth.clamp((writeProg - st) / (en - st), 0.0f, 1.0f) : 1.0f;
+                            emitTexturedCalligraphicStroke(bb, mat, strokes.get(i), basisR, basisU,
+                                    glyphScale, localProg, 0.068f, 14, 12, 16, Math.round(245 * alpha));
+                        }
+                        BufferUploader.drawWithShader(bb.end());
+
+                        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                        for (int i = 0; i < strokes.size(); i++) {
+                            float st = w.spell.strokeStartProgress(i);
+                            float en = w.spell.strokeEndProgress(i);
+                            if (writeProg < st) break;
+                            float localProg = en > st ? Mth.clamp((writeProg - st) / (en - st), 0.0f, 1.0f) : 1.0f;
+                            emitTexturedCalligraphicStroke(bb, mat, strokes.get(i), basisR, basisU,
+                                    glyphScale, localProg, 0.044f, rr, rg, rb, Math.round(78 * alpha));
+                        }
+                        BufferUploader.drawWithShader(bb.end());
                     }
-                    BufferUploader.drawWithShader(bb.end());
 
                     RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                    if (dynEntry != null && w.spell == AuthorCalligraphySpell.DEATH && writeProg > 0.55f) {
+                        float halfH = 0.52f * glyphScale;
+                        float fullHalfW = halfH * dynEntry.aspectRatio();
+                        float deathAccent = smoothstep(0.55f, 0.85f, writeProg);
+                        float verdictX = Mth.lerp(0.76f, -fullHalfW, fullHalfW);
+                        Vec3 sealAuraPos = basisR.scale(verdictX);
+                        emitPlaneTexturedQuad(bb, mat, sealAuraPos, basisR, basisU,
+                                0.48f * glyphScale, 0f, 148, 34, 30, Math.round(72 * alpha * deathAccent));
+                    }
+                    Vec3 activeTipPos = null;
                     if (writeProg < 0.999f) {
-                        AuthorCalligraphySpell.StrokeSample tip = w.spell.sampleAt(writeProg);
-                        if (tip.penDown()) {
-                            Vec3 tipWorld = basisR.scale(tip.x() * glyphScale).add(basisU.scale(tip.y() * glyphScale));
-                            emitPlaneTexturedQuad(bb, mat, tipWorld, basisR, basisU,
-                                    0.22f * glyphScale, 0f, 255, 232, 185, Math.round(210 * alpha));
+                        if (dynEntry != null) {
+                            float fullHalfW = 0.52f * glyphScale * dynEntry.aspectRatio();
+                            float ux = Mth.lerp(writeProg, -fullHalfW, fullHalfW);
+                            float uy = Mth.sin(writeProg * 14.0f) * 0.14f * glyphScale;
+                            activeTipPos = basisR.scale(ux).add(basisU.scale(uy));
+                            emitPlaneTexturedQuad(bb, mat, activeTipPos, basisR, basisU,
+                                    0.24f * glyphScale, 0f, 255, 232, 185, Math.round(220 * alpha));
+                        } else {
+                            AuthorCalligraphySpell.StrokeSample tip = w.spell.sampleAt(writeProg);
+                            if (tip.penDown()) {
+                                activeTipPos = basisR.scale(tip.x() * glyphScale).add(basisU.scale(tip.y() * glyphScale));
+                                emitPlaneTexturedQuad(bb, mat, activeTipPos, basisR, basisU,
+                                        0.22f * glyphScale, 0f, 255, 232, 185, Math.round(210 * alpha));
+                            }
                         }
                     }
+                    float sx = dynEntry != null
+                            ? (0.52f * dynEntry.aspectRatio() + 0.18f)
+                            : ((w.spell == AuthorCalligraphySpell.BANISH || w.spell == AuthorCalligraphySpell.IMPRISON) ? 1.15f : 0.85f);
                     if (surgeFrac > 0.0f) {
-                        float sx = w.spell == AuthorCalligraphySpell.BANISH ? 1.15f : 0.85f;
                         Vec3 sealCenter = basisR.scale(sx * glyphScale).add(basisU.scale(-0.68f * glyphScale));
                         if (surgeFrac < 0.35f) {
                             float flash = 1.0f - (surgeFrac / 0.35f);
@@ -1339,10 +1485,38 @@ public final class AuthorCalligraphyRenderer {
                     }
                     BufferUploader.drawWithShader(bb.end());
 
+                    if (activeTipPos != null) {
+                        Vec3 camToward = isLocalCaster ? liveCamFwd.scale(-1.0) : w.forwardVec.scale(-1.0);
+                        Vec3 brushAxis = basisR.scale(0.44).add(basisU.scale(0.84)).add(camToward.scale(0.32)).normalize();
+                        Vec3 brushPerpA = brushAxis.cross(camToward);
+                        if (brushPerpA.lengthSqr() < 1e-5) {
+                            brushPerpA = basisR.scale(-0.88).add(basisU.scale(0.48));
+                        }
+                        brushPerpA = brushPerpA.normalize();
+                        Vec3 brushPerpB = brushAxis.cross(brushPerpA).normalize();
+                        float s = glyphScale;
+                        RenderSystem.defaultBlendFunc();
+                        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                        // Sculpted 3D 10-sided revolved Calligraphy Brush: ink bristle cone -> carved brass ferrule -> lacquered shaft + finial
+                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                                0.0f, 0.21f * s, 0.004f * s, 0.032f * s, 10,
+                                14, 14, 18, Math.round(235 * alpha), 192, 180, 152, Math.round(220 * alpha));
+                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                                0.21f * s, 0.28f * s, 0.033f * s, 0.034f * s, 10,
+                                158, 128, 72, Math.round(235 * alpha), 132, 106, 56, Math.round(235 * alpha));
+                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                                0.28f * s, 0.94f * s, 0.027f * s, 0.016f * s, 10,
+                                28, 22, 24, Math.round(225 * alpha), 18, 16, 20, Math.round(135 * alpha));
+                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                                0.94f * s, 1.02f * s, 0.022f * s, 0.005f * s, 10,
+                                146, 120, 68, Math.round(180 * alpha), 90, 74, 42, Math.round(90 * alpha));
+                        BufferUploader.drawWithShader(bb.end());
+                    }
+
                     if (surgeFrac > 0.0f) {
                         float stampPop = smoothstep(0.0f, 0.16f, surgeFrac);
                         float stampScale = Mth.lerp(stampPop, 1.65f, 1.0f);
-                        float sx = w.spell == AuthorCalligraphySpell.BANISH ? 1.15f : 0.85f;
                         Vec3 sealCenter = basisR.scale(sx * glyphScale).add(basisU.scale(-0.68f * glyphScale));
                         RenderSystem.defaultBlendFunc();
                         RenderSystem.setShader(GameRenderer::getPositionColorShader);
@@ -2182,6 +2356,41 @@ public final class AuthorCalligraphyRenderer {
         bb.vertex(mat, (float) p3.x, (float) p3.y, (float) p3.z).color(r, g, b, a).uv(0f, 1f).endVertex();
     }
 
+    private static void emitBrushCylinder3D(BufferBuilder bb, Matrix4f mat, Vec3 origin,
+                                            Vec3 axis, Vec3 perpA, Vec3 perpB,
+                                            float d0, float d1, float r0, float r1, int sides,
+                                            int cr0, int cg0, int cb0, int a0,
+                                            int cr1, int cg1, int cb1, int a1) {
+        Vec3 c0 = origin.add(axis.scale(d0));
+        Vec3 c1 = origin.add(axis.scale(d1));
+        Vec3 lightDir = new Vec3(0.35, 0.85, 0.42).normalize();
+        for (int k = 0; k < sides; k++) {
+            float th0 = (k / (float) sides) * Mth.TWO_PI;
+            float th1 = ((k + 1) / (float) sides) * Mth.TWO_PI;
+            Vec3 n0 = perpA.scale(Mth.cos(th0)).add(perpB.scale(Mth.sin(th0))).normalize();
+            Vec3 n1 = perpA.scale(Mth.cos(th1)).add(perpB.scale(Mth.sin(th1))).normalize();
+            Vec3 midN = n0.add(n1).normalize();
+            float shade = 0.62f + 0.38f * Mth.clamp((float) midN.dot(lightDir) * 0.5f + 0.5f, 0.0f, 1.0f);
+
+            int rr0 = Math.min(255, Math.round(cr0 * shade));
+            int gg0 = Math.min(255, Math.round(cg0 * shade));
+            int bb0 = Math.min(255, Math.round(cb0 * shade));
+            int rr1 = Math.min(255, Math.round(cr1 * shade));
+            int gg1 = Math.min(255, Math.round(cg1 * shade));
+            int bb1 = Math.min(255, Math.round(cb1 * shade));
+
+            Vec3 p0a = c0.add(n0.scale(r0));
+            Vec3 p0b = c0.add(n1.scale(r0));
+            Vec3 p1b = c1.add(n1.scale(r1));
+            Vec3 p1a = c1.add(n0.scale(r1));
+
+            bb.vertex(mat, (float) p0a.x, (float) p0a.y, (float) p0a.z).color(rr0, gg0, bb0, a0).endVertex();
+            bb.vertex(mat, (float) p0b.x, (float) p0b.y, (float) p0b.z).color(rr0, gg0, bb0, a0).endVertex();
+            bb.vertex(mat, (float) p1b.x, (float) p1b.y, (float) p1b.z).color(rr1, gg1, bb1, a1).endVertex();
+            bb.vertex(mat, (float) p1a.x, (float) p1a.y, (float) p1a.z).color(rr1, gg1, bb1, a1).endVertex();
+        }
+    }
+
     private static void emitPlaneSquareSeal(BufferBuilder bb, Matrix4f mat, Vec3 center,
                                             Vec3 rightVec, Vec3 upVec, float half,
                                             int r, int g, int b, int a) {
@@ -2204,6 +2413,215 @@ public final class AuthorCalligraphyRenderer {
             bb.vertex(mat, (float) corners[n].x, (float) corners[n].y, (float) corners[n].z).color(r, g, b, a).endVertex();
             bb.vertex(mat, (float) inner[n].x, (float) inner[n].y, (float) inner[n].z).color(r, g, b, a).endVertex();
             bb.vertex(mat, (float) inner[i].x, (float) inner[i].y, (float) inner[i].z).color(r, g, b, a).endVertex();
+        }
+    }
+
+    private static void emitDynamicTextBanner(BufferBuilder bb, Matrix4f mat,
+                                              Vec3 rightVec, Vec3 upVec,
+                                              float minX, float maxX, float halfH, float maxU,
+                                              int r, int g, int b, int a) {
+        Vec3 bl = rightVec.scale(minX).subtract(upVec.scale(halfH));
+        Vec3 br = rightVec.scale(maxX).subtract(upVec.scale(halfH));
+        Vec3 tr = rightVec.scale(maxX).add(upVec.scale(halfH));
+        Vec3 tl = rightVec.scale(minX).add(upVec.scale(halfH));
+        // NativeImage top row is v = 0, bottom row is v = 1
+        bb.vertex(mat, (float) bl.x, (float) bl.y, (float) bl.z).color(r, g, b, a).uv(0f, 1f).endVertex();
+        bb.vertex(mat, (float) br.x, (float) br.y, (float) br.z).color(r, g, b, a).uv(maxU, 1f).endVertex();
+        bb.vertex(mat, (float) tr.x, (float) tr.y, (float) tr.z).color(r, g, b, a).uv(maxU, 0f).endVertex();
+        bb.vertex(mat, (float) tl.x, (float) tl.y, (float) tl.z).color(r, g, b, a).uv(0f, 0f).endVertex();
+    }
+
+    private static boolean shouldRenderMountainReticle(Minecraft mc) {
+        if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null || DesktopWalkController.isActive()) {
+            return false;
+        }
+        ItemStack main = mc.player.getMainHandItem();
+        if (main.getItem() instanceof AuthorBrushItem && AuthorCalligraphySpell.getSelected(main) == AuthorCalligraphySpell.MOUNTAIN) {
+            return true;
+        }
+        ItemStack off = mc.player.getOffhandItem();
+        return off.getItem() instanceof AuthorBrushItem && AuthorCalligraphySpell.getSelected(off) == AuthorCalligraphySpell.MOUNTAIN;
+    }
+
+    @Nullable
+    private static Vec3 resolveClientMountainPreview(Minecraft mc, float partialTick) {
+        Player player = mc.player;
+        if (player == null || mc.level == null) {
+            return null;
+        }
+        double reach = com.abovethememe.core.authorbrush.AuthorCalligraphyManager.MOUNTAIN_SPELL_RANGE;
+        Vec3 eye = player.getEyePosition(partialTick);
+        Vec3 look = player.getViewVector(partialTick).normalize();
+        Vec3 end = eye.add(look.scale(reach));
+
+        AABB box = player.getBoundingBox().expandTowards(look.scale(reach)).inflate(1.8);
+        LivingEntity bestLiving = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (Entity e : mc.level.getEntities(player, box)) {
+            LivingEntity living = EntityUtils.unwrapLiving(e);
+            if (living == null || living == player || !living.isAlive()) {
+                continue;
+            }
+            if (e.getBoundingBox().inflate(0.65).clip(eye, end).isPresent()) {
+                double dSq = e.distanceToSqr(eye);
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    bestLiving = living;
+                }
+            }
+        }
+        if (bestLiving != null) {
+            BlockPos gp = snapClientGround(mc, bestLiving.blockPosition(), 10);
+            return new Vec3(gp.getX() + 0.5, gp.getY() + 0.12, gp.getZ() + 0.5);
+        }
+
+        HitResult hit = player.pick(reach, partialTick, true);
+        if (hit instanceof BlockHitResult bhr && hit.getType() == HitResult.Type.BLOCK) {
+            BlockPos bp = bhr.getBlockPos();
+            if (!mc.level.hasChunk(bp.getX() >> 4, bp.getZ() >> 4)) {
+                bp = clampClientLoaded(mc, player, bp);
+            }
+            BlockPos gp = mc.level.getBlockState(bp).getCollisionShape(mc.level, bp).isEmpty()
+                    ? snapClientGround(mc, bp, 12)
+                    : bp.above();
+            return new Vec3(gp.getX() + 0.5, gp.getY() + 0.12, gp.getZ() + 0.5);
+        }
+
+        Vec3 projected;
+        if (look.y < -0.05) {
+            double planeY = player.getY() - 2.0;
+            double t = Mth.clamp((planeY - eye.y) / look.y, 32.0, 180.0);
+            projected = eye.add(look.scale(t));
+        } else {
+            Vec3 horiz = new Vec3(look.x, 0.0, look.z);
+            Vec3 dir = horiz.lengthSqr() > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
+            projected = player.position().add(dir.scale(72.0));
+        }
+        BlockPos cand = clampClientLoaded(mc, player, BlockPos.containing(projected));
+        int minY = mc.level.getMinBuildHeight() + 1;
+        int maxY = mc.level.dimensionType().hasCeiling() ? 122 : mc.level.getMaxBuildHeight() - 2;
+        if (!mc.level.dimensionType().hasCeiling() && mc.level.hasChunk(cand.getX() >> 4, cand.getZ() >> 4)) {
+            int topY = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cand.getX(), cand.getZ());
+            if (topY > minY && topY < maxY) {
+                return new Vec3(cand.getX() + 0.5, topY + 0.12, cand.getZ() + 0.5);
+            }
+        }
+        BlockPos gp = snapClientGround(mc, cand, 32);
+        return new Vec3(gp.getX() + 0.5, gp.getY() + 0.12, gp.getZ() + 0.5);
+    }
+
+    private static BlockPos clampClientLoaded(Minecraft mc, Player player, BlockPos candidate) {
+        if (mc.level == null || mc.level.hasChunk(candidate.getX() >> 4, candidate.getZ() >> 4)) {
+            return candidate;
+        }
+        Vec3 start = player.position();
+        Vec3 delta = Vec3.atCenterOf(candidate).subtract(start);
+        double total = delta.length();
+        if (total < 1.0) {
+            return player.blockPosition();
+        }
+        Vec3 dir = delta.scale(1.0 / total);
+        for (double d = total - 12.0; d >= 12.0; d -= 12.0) {
+            BlockPos step = BlockPos.containing(start.add(dir.scale(d)));
+            if (mc.level.hasChunk(step.getX() >> 4, step.getZ() >> 4)) {
+                return step;
+            }
+        }
+        return player.blockPosition();
+    }
+
+    private static BlockPos snapClientGround(Minecraft mc, BlockPos start, int maxDrop) {
+        if (mc.level == null) {
+            return start;
+        }
+        int minY = mc.level.getMinBuildHeight() + 1;
+        BlockPos.MutableBlockPos cur = start.mutable();
+        for (int up = 0; up < 4; up++) {
+            if (mc.level.getBlockState(cur).getCollisionShape(mc.level, cur).isEmpty()) {
+                break;
+            }
+            cur.move(0, 1, 0);
+        }
+        for (int down = 0; down < maxDrop && cur.getY() > minY; down++) {
+            BlockPos below = cur.below();
+            if (!mc.level.getBlockState(below).getCollisionShape(mc.level, below).isEmpty()) {
+                return cur.immutable();
+            }
+            cur.move(0, -1, 0);
+        }
+        return start;
+    }
+
+    private static void renderMountainLandingReticle(Minecraft mc, RenderLevelStageEvent event,
+                                                   PoseStack pose, Vec3 camPos, long now) {
+        Vec3 target = resolveClientMountainPreview(mc, event.getPartialTick());
+        if (target == null) {
+            return;
+        }
+        float pulse = 0.78f + 0.22f * Mth.sin((now % 60000L) * 0.0042f);
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
+        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+
+        pose.pushPose();
+        try {
+            pose.translate(target.x - camPos.x, target.y - camPos.y, target.z - camPos.z);
+            Matrix4f mat = pose.last().pose();
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+
+            // Outer 22-block footprint ring (46x46 massif preview)
+            emitFlatRingQuad(bb, mat, 22.0f, 0.34f, 48, 218, 172, 88, Math.round(110 * pulse));
+            // Inner lock-on ring
+            emitFlatRingQuad(bb, mat, 3.2f, 0.16f, 24, 245, 208, 128, Math.round(185 * pulse));
+
+            // Center crosshair arms
+            float arm = 2.6f;
+            float hw = 0.10f;
+            int ca = Math.round(190 * pulse);
+            bb.vertex(mat, -arm, 0.02f, -hw).color(250, 220, 145, ca).endVertex();
+            bb.vertex(mat, arm, 0.02f, -hw).color(250, 220, 145, ca).endVertex();
+            bb.vertex(mat, arm, 0.02f, hw).color(250, 220, 145, ca).endVertex();
+            bb.vertex(mat, -arm, 0.02f, hw).color(250, 220, 145, ca).endVertex();
+
+            bb.vertex(mat, -hw, 0.02f, -arm).color(250, 220, 145, ca).endVertex();
+            bb.vertex(mat, hw, 0.02f, -arm).color(250, 220, 145, ca).endVertex();
+            bb.vertex(mat, hw, 0.02f, arm).color(250, 220, 145, ca).endVertex();
+            bb.vertex(mat, -hw, 0.02f, arm).color(250, 220, 145, ca).endVertex();
+
+            // Vertical golden guide pillar visible up to 220 blocks
+            float pw = 0.14f;
+            float ph = 18.0f;
+            int ba = Math.round(145 * pulse);
+            bb.vertex(mat, -pw, 0f, 0f).color(240, 198, 110, ba).endVertex();
+            bb.vertex(mat, pw, 0f, 0f).color(240, 198, 110, ba).endVertex();
+            bb.vertex(mat, pw * 0.4f, ph, 0f).color(240, 198, 110, 0).endVertex();
+            bb.vertex(mat, -pw * 0.4f, ph, 0f).color(240, 198, 110, 0).endVertex();
+
+            bb.vertex(mat, 0f, 0f, -pw).color(240, 198, 110, ba).endVertex();
+            bb.vertex(mat, 0f, 0f, pw).color(240, 198, 110, ba).endVertex();
+            bb.vertex(mat, 0f, ph, pw * 0.4f).color(240, 198, 110, 0).endVertex();
+            bb.vertex(mat, 0f, ph, -pw * 0.4f).color(240, 198, 110, 0).endVertex();
+
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            pose.popPose();
+            RenderSystem.defaultBlendFunc();
+        }
+    }
+
+    private static void emitFlatRingQuad(BufferBuilder bb, Matrix4f mat, float radius, float halfWidth,
+                                         int segments, int r, int g, int b, int a) {
+        float rIn = Math.max(0.05f, radius - halfWidth);
+        float rOut = radius + halfWidth;
+        for (int i = 0; i < segments; i++) {
+            float a0 = (i / (float) segments) * Mth.TWO_PI;
+            float a1 = ((i + 1) / (float) segments) * Mth.TWO_PI;
+            float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
+            float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+            bb.vertex(mat, c0 * rIn, 0f, s0 * rIn).color(r, g, b, a).endVertex();
+            bb.vertex(mat, c0 * rOut, 0f, s0 * rOut).color(r, g, b, a).endVertex();
+            bb.vertex(mat, c1 * rOut, 0f, s1 * rOut).color(r, g, b, a).endVertex();
+            bb.vertex(mat, c1 * rIn, 0f, s1 * rIn).color(r, g, b, a).endVertex();
         }
     }
 

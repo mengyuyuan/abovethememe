@@ -29,6 +29,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class SeveredHealthBarItem extends Item {
+    public static final double UNLIMITED_HP_CAP = 1.0E30D;
     public static final UUID BONUS_HP_UUID = UUID.fromString("4d66b3a1-9870-4c91-b03e-52f9f8e1a201");
     public static final String TAG_EXPIRE_TICK = "abovethememe:health_bar_expire";
     public static final String TAG_SEVERED_HP = "severed_hp";
@@ -121,10 +122,10 @@ public class SeveredHealthBarItem extends Item {
                 currentBonus = existing.getAmount();
                 attr.removeModifier(BONUS_HP_UUID);
             }
-            double nextBonus = Math.min(2000.0, currentBonus + gainHp);
-            attr.addTransientModifier(new AttributeModifier(BONUS_HP_UUID, "Severed Health Bar Feast", nextBonus, AttributeModifier.Operation.ADDITION));
+            double nextBonus = Math.min(UNLIMITED_HP_CAP, currentBonus + gainHp);
+            attr.addPermanentModifier(new AttributeModifier(BONUS_HP_UUID, "Severed Health Bar Feast", nextBonus, AttributeModifier.Operation.ADDITION));
             sp.heal(gainHp);
-            sp.getPersistentData().putLong(TAG_EXPIRE_TICK, sl.getGameTime() + 1200L);
+            sp.getPersistentData().remove(TAG_EXPIRE_TICK);
             sl.sendParticles(ParticleTypes.HEART, sp.getX(), sp.getY() + 1.2, sp.getZ(), 10, 0.4, 0.4, 0.4, 0.05);
             sl.playSound(null, sp.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 1.0f, 1.1f);
             sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.consumed",
@@ -139,31 +140,43 @@ public class SeveredHealthBarItem extends Item {
 
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
-        if (!player.isShiftKeyDown() || !target.isAlive()) {
-            return InteractionResult.PASS;
+        if (!target.isAlive() || (target instanceof Player tp && tp.isSpectator())) {
+            return InteractionResult.CONSUME;
         }
         if (player.level().isClientSide || !(player.level() instanceof ServerLevel sl)) {
             return InteractionResult.sidedSuccess(player.level().isClientSide);
         }
         float gainHp = getSeveredHp(stack);
-        AttributeInstance attr = target.getAttribute(Attributes.MAX_HEALTH);
-        if (attr != null) {
-            double currentBonus = 0.0;
-            AttributeModifier existing = attr.getModifier(BONUS_HP_UUID);
-            if (existing != null) {
-                currentBonus = existing.getAmount();
-                attr.removeModifier(BONUS_HP_UUID);
+        float restoredCut = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.restoreHealthBarCut(target, gainHp);
+        float leftover = gainHp - restoredCut;
+        if (leftover > 0.05f) {
+            AttributeInstance attr = target.getAttribute(Attributes.MAX_HEALTH);
+            if (attr != null) {
+                double currentBonus = 0.0;
+                AttributeModifier existing = attr.getModifier(BONUS_HP_UUID);
+                if (existing != null) {
+                    currentBonus = existing.getAmount();
+                    attr.removeModifier(BONUS_HP_UUID);
+                }
+                double nextBonus = Math.min(UNLIMITED_HP_CAP, currentBonus + leftover);
+                attr.addPermanentModifier(new AttributeModifier(BONUS_HP_UUID, "Pasted Severed Health Bar", nextBonus, AttributeModifier.Operation.ADDITION));
+                target.heal(leftover);
+                target.getPersistentData().remove(TAG_EXPIRE_TICK);
             }
-            double nextBonus = Math.min(2000.0, currentBonus + gainHp);
-            attr.addTransientModifier(new AttributeModifier(BONUS_HP_UUID, "Pasted Severed Health Bar", nextBonus, AttributeModifier.Operation.ADDITION));
-            target.heal(gainHp);
-            target.getPersistentData().putLong(TAG_EXPIRE_TICK, sl.getGameTime() + 1200L);
         }
-        sl.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 16, 0.4, 0.4, 0.4, 0.04);
-        sl.playSound(null, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.35f);
-        if (player instanceof ServerPlayer sp) {
-            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.pasted",
-                    target.getDisplayName(), formatHp(gainHp)).withStyle(ChatFormatting.GOLD), true);
+        if (target instanceof ServerPlayer && player.isShiftKeyDown()) {
+            if (player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(Component.literal("✦ 已悄悄将血条 (+" + formatHp(gainHp) + " HP) 缝还给「"
+                                + target.getDisplayName().getString() + "」！（对方无察觉）")
+                        .withStyle(ChatFormatting.AQUA), true);
+            }
+        } else {
+            sl.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 16, 0.4, 0.4, 0.4, 0.04);
+            sl.playSound(null, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.35f);
+            if (player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.pasted",
+                        target.getDisplayName(), formatHp(gainHp)).withStyle(ChatFormatting.GOLD), true);
+            }
         }
         if (!player.getAbilities().instabuild) {
             stack.shrink(1);

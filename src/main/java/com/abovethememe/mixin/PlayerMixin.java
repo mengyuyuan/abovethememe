@@ -1,12 +1,19 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.HudConceptHandler;
+import com.abovethememe.core.conceptknife.InPlaceReviveHelper;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
+import com.abovethememe.core.kindness.KindnessDamageGuard;
+import com.abovethememe.registry.ModDamageTypes;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -14,6 +21,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.entity.PartEntity;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
@@ -24,11 +32,32 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.Optional;
+
 @Mixin(Player.class)
 public abstract class PlayerMixin {
 
     @Shadow
     public abstract void startFallFlying();
+
+    @Inject(method = "actuallyHurt", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPlayerDesktopWalkAndKindnessHurt(DamageSource source, float amount, CallbackInfo ci) {
+        Player self = (Player) (Object) this;
+        if (self.level() == null || self.level().isClientSide) {
+            return;
+        }
+        if (SeveredCapabilityProvider.get(self).map(c -> c.getDesktopWalkTicks() > 0).orElse(false)) {
+            ci.cancel();
+            return;
+        }
+        if (source.typeHolder().unwrapKey().map(k -> k.equals(ModDamageTypes.OVER_KINDNESS)).orElse(false)) {
+            return;
+        }
+        if (KindnessDamageGuard.isKindnessAttacker(source.getEntity(), source.getDirectEntity())) {
+            KindnessCapabilityProvider.get(self).ifPresent(cap -> cap.setProtectHurtUntilTick(self.level().getGameTime() + 2));
+            ci.cancel();
+        }
+    }
 
     @Inject(method = "tryToStartFallFlying", at = @At("HEAD"), cancellable = true)
     private void abovethememe$conceptElytraStart(CallbackInfoReturnable<Boolean> cir) {
@@ -95,7 +124,7 @@ public abstract class PlayerMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
     )
     private boolean abovethememe$bypassModDamageCapAndInvuln(Entity target, DamageSource source, float amount, Operation<Boolean> original) {
-        if (!target.level().isClientSide) {
+        if (target != null && target.level() != null && !target.level().isClientSide) {
             LivingEntity resolved = com.abovethememe.util.EntityUtils.unwrapLiving(target);
             if (resolved != null && ModMechanicSeverHandler.shouldBypassSubclassDamageCap(resolved)) {
                 return ModMechanicSeverHandler.executeDamageCapBypassHit(
@@ -103,5 +132,15 @@ public abstract class PlayerMixin {
             }
         }
         return original.call(target, source, amount);
+    }
+
+    @Inject(method = "findRespawnPositionAndUseSpawnBlock", at = @At("HEAD"), cancellable = true)
+    private static void abovethememe$forceInPlaceReviveSpot(
+            ServerLevel level, BlockPos pos, float angle, boolean forced, boolean alive,
+            CallbackInfoReturnable<Optional<Vec3>> cir) {
+        Vec3 inPlace = InPlaceReviveHelper.getPendingInPlacePos();
+        if (inPlace != null) {
+            cir.setReturnValue(Optional.of(inPlace));
+        }
     }
 }

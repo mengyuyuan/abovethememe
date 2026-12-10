@@ -24,12 +24,13 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -44,6 +45,7 @@ import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.portal.PortalInfo;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -64,6 +66,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 /**
@@ -100,6 +103,7 @@ public final class WorldConceptHandler {
     public static final String KEY_NATURAL_REGEN = "rule:natural_regen";
     public static final String KEY_RANDOM_TICK_SPEED = "rule:random_tick_speed";
     public static final String KEY_TILE_DROPS = "rule:tile_drops";
+    public static final String KEY_MOB_LOOT = "rule:mob_loot";
     public static final String KEY_WATER_INFINITE = "rule:water_infinite";
     public static final String KEY_LAVA_NON_INFINITE = "rule:lava_non_infinite";
     public static final String KEY_KEEP_INVENTORY = "rule:keep_inventory";
@@ -114,14 +118,56 @@ public final class WorldConceptHandler {
     private static final String TAG_TS_PX = "abovethememe:ts_px";
     private static final String TAG_TS_PY = "abovethememe:ts_py";
     private static final String TAG_TS_PZ = "abovethememe:ts_pz";
+    private static final String TAG_TS_DIM = "abovethememe:ts_dim";
     private static final String TAG_WORLD_SEVER_CD = "abovethememe:world_sever_cd";
     private static final ThreadLocal<Boolean> DETONATING_TIME_STOP_BURST = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final ConcurrentHashMap<ResourceKey<Level>, ConcurrentHashMap<Long, Long>> CLIMATE_NEXT_TICK = new ConcurrentHashMap<>();
+
+    private record ClimateSuppressionZone(ResourceKey<Level> dim, BlockPos center, boolean netherSuppressed, long expireTick) {}
+
+    private static final double CLIMATE_SUPPRESS_RADIUS_SQR = 32.0 * 32.0;
+    private static final List<ClimateSuppressionZone> CLIMATE_SUPPRESSION_ZONES = new CopyOnWriteArrayList<>();
+
+    private static void addClimateSuppressionZone(ServerLevel sl, BlockPos center, boolean netherSuppressed) {
+        long now = sl.getGameTime();
+        CLIMATE_SUPPRESSION_ZONES.removeIf(z -> now > z.expireTick());
+        while (CLIMATE_SUPPRESSION_ZONES.size() >= 64) {
+            CLIMATE_SUPPRESSION_ZONES.remove(0);
+        }
+        CLIMATE_SUPPRESSION_ZONES.add(new ClimateSuppressionZone(sl.dimension(), center.immutable(), netherSuppressed, now + 6000L));
+    }
+
+    public static boolean isClimateSuppressedAt(ServerLevel sl, BlockPos pos, boolean netherHeat) {
+        if (CLIMATE_SUPPRESSION_ZONES.isEmpty()) {
+            return false;
+        }
+        long now = sl.getGameTime();
+        ResourceKey<Level> dim = sl.dimension();
+        boolean expired = false;
+        boolean suppressed = false;
+        for (ClimateSuppressionZone z : CLIMATE_SUPPRESSION_ZONES) {
+            if (now > z.expireTick()) {
+                expired = true;
+                continue;
+            }
+            if (z.netherSuppressed() == netherHeat && z.dim().equals(dim)
+                    && pos.distSqr(z.center()) <= CLIMATE_SUPPRESS_RADIUS_SQR) {
+                suppressed = true;
+                break;
+            }
+        }
+        if (expired) {
+            CLIMATE_SUPPRESSION_ZONES.removeIf(z -> now > z.expireTick());
+        }
+        return suppressed;
+    }
 
     @SubscribeEvent
     public static void onLevelUnload(net.minecraftforge.event.level.LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel sl) {
             CLIMATE_NEXT_TICK.remove(sl.dimension());
+            ResourceKey<Level> dim = sl.dimension();
+            CLIMATE_SUPPRESSION_ZONES.removeIf(z -> z.dim().equals(dim));
         }
     }
 
@@ -133,6 +179,7 @@ public final class WorldConceptHandler {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         CLIMATE_NEXT_TICK.clear();
+        CLIMATE_SUPPRESSION_ZONES.clear();
         WorldConceptSavedData.resetRuntimeState();
     }
 
@@ -191,7 +238,7 @@ public final class WorldConceptHandler {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_MOON_NIGHT,
                     "[天体法则] 幽暗夜月 (Midnight Moon)",
-                    "切下夜月，世界瞬间迎回朝阳；持法则纸右键获得夜视与轻灵迅捷！", false));
+                    "切下夜月，世界瞬间迎回朝阳；持法则纸右键召唤夜幕与夜视，潜行看天恢复！", false));
         }
 
         // 3. Time-stop & cycle laws
@@ -226,35 +273,35 @@ public final class WorldConceptHandler {
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_WORLD_GRAVITY,
                 !lowGrav ? "[重力法则] 维度万有引力 (World Gravity)" : "[重力法则] 维度重力（已剥离·低重力飘浮）",
-                !lowGrav ? "切下当前维度重力法则，全体进入低重力飘浮；持纸右键重压震落周围敌人，潜行看天恢复正常重力！"
+                !lowGrav ? "切下当前维度重力法则，全体进入低重力飘浮；持纸右键取消周围敌怪漂浮使其受重力下落，潜行看天恢复正常重力！"
                         : "当前维度处于低重力状态；使用「维度重力法则纸」潜行仰望天空可恢复正常重力", lowGrav));
 
         boolean fallDmg = rules.getBoolean(GameRules.RULE_FALL_DAMAGE);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_FALL_DAMAGE,
                 fallDmg ? "[伤害法则] 摔落致伤法则 (fallDamage)" : "[伤害法则] 高空摔落免伤（已切断）",
-                fallDmg ? "切下后全服生物高空坠落不再受伤；持纸右键直接对周围敌人施加高空坠落重击，潜行看天恢复！"
+                fallDmg ? "切下后全服生物高空坠落不再受伤；可贴身免疫摔落或潜行看天恢复！"
                         : "全服摔落伤害已关闭；潜行仰望天空使用法则纸可恢复", !fallDmg));
 
         boolean fireDmg = rules.getBoolean(GameRules.RULE_FIRE_DAMAGE);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_FIRE_DAMAGE,
                 fireDmg ? "[伤害法则] 火焰灼伤法则 (fireDamage)" : "[伤害法则] 火焰灼伤（已切断）",
-                fireDmg ? "切下后世界火焰不再造成燃烧伤害；持纸右键爆发烈焰灼烧周围敌人，潜行看天恢复！"
+                fireDmg ? "切下后世界火焰不再造成燃烧伤害；持纸右键点燃周围敌怪或潜行看天恢复！"
                         : "全服火焰伤害已关闭；潜行仰望天空使用法则纸可恢复", !fireDmg));
 
         boolean drownDmg = rules.getBoolean(GameRules.RULE_DROWNING_DAMAGE);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_DROWNING_DAMAGE,
                 drownDmg ? "[伤害法则] 水下窒息法则 (drowningDamage)" : "[伤害法则] 溺水窒息（已切断）",
-                drownDmg ? "切下后水下氧气耗尽不会窒息；持纸右键对周围敌人施加溺水窒息伤害，潜行看天恢复！"
+                drownDmg ? "切下后水下氧气耗尽不会窒息；持纸右键清空周围敌怪氧气或潜行看天恢复！"
                         : "全服溺水伤害已关闭；潜行仰望天空使用法则纸可恢复", !drownDmg));
 
         boolean freezeDmg = rules.getBoolean(GameRules.RULE_FREEZE_DAMAGE);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_FREEZE_DAMAGE,
                 freezeDmg ? "[伤害法则] 冻伤结冰法则 (freezeDamage)" : "[伤害法则] 细雪冻伤（已切断）",
-                freezeDmg ? "切下后陷入细雪不再冻伤；持纸右键冰封冻伤周围敌人，潜行看天恢复！"
+                freezeDmg ? "切下后陷入细雪不再冻伤；持纸右键对周围敌怪施加细雪结霜或潜行看天恢复！"
                         : "全服冻伤伤害已关闭；潜行仰望天空使用法则纸可恢复", !freezeDmg));
 
         boolean fireTick = rules.getBoolean(GameRules.RULE_DOFIRETICK);
@@ -283,15 +330,15 @@ public final class WorldConceptHandler {
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_MOB_SPAWNING,
                 mobSpawn ? "[生态法则] 自然刷怪生成 (doMobSpawning)" : "[生态法则] 自然刷怪（已清空禁止）",
-                mobSpawn ? "切下后夜晚与洞穴不再自然刷怪；持纸右键可召唤忠诚驯服战狼护卫！"
+                mobSpawn ? "切下后夜晚与洞穴不再自然刷怪；可对实体右键或潜行看天恢复！"
                         : "自然刷怪已关闭；潜行仰望天空使用法则纸可恢复", !mobSpawn));
 
         boolean mobGrief = rules.getBoolean(GameRules.RULE_MOBGRIEFING);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_MOB_GRIEFING,
                 mobGrief ? "[破坏法则] 生物破坏地形 (mobGriefing)" : "[破坏法则] 生物破坏（已禁止·苦力怕不炸块）",
-                mobGrief ? "切下后苦力怕、末影人与末影龙不再破坏方块，村民也不再翻地！"
-                        : "生物破坏已禁止；潜行仰望天空使用法则纸可恢复", !mobGrief));
+                mobGrief ? "切下后苦力怕、末影人与末影龙不再破坏方块，村民也不再翻地；贴给自身/生物可在周围 16 格内抑制生物破坏地形！"
+                        : "生物破坏已禁止；可潜行看天恢复，或贴给自身/生物提供 16 格防破坏光环", !mobGrief));
 
         boolean insomnia = rules.getBoolean(GameRules.RULE_DOINSOMNIA);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -304,22 +351,29 @@ public final class WorldConceptHandler {
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_WARDEN_SPAWNING,
                 wardenSpawn ? "[深暗法则] 监守者降临法则 (doWardenSpawning)" : "[深暗法则] 监守者召唤（已封印）",
-                wardenSpawn ? "切下后幽匿尖啸体无法再唤出监守者；持纸右键轰出监守者音波冲击！"
+                wardenSpawn ? "切下后幽匿尖啸体无法再唤出监守者；潜行看天恢复或对生物右键赋予无声潜行！"
                         : "监守者召唤已封印；潜行仰望天空使用法则纸可恢复", !wardenSpawn));
 
         boolean natRegen = rules.getBoolean(GameRules.RULE_NATURAL_REGENERATION);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_NATURAL_REGEN,
                 natRegen ? "[生命法则] 饱食自然回血 (naturalRegeneration)" : "[生命法则] 自然回血（已剥离）",
-                natRegen ? "切下后全服进食饱腹不再自动回血（极限模式规则）；右键注入个人永久再生之力！"
+                natRegen ? "切下后全服进食饱腹不再自动回血（极限模式规则）；持纸右键以原版饱食消耗触发一次自然回血，或潜行看天恢复！"
                         : "自然回血已关闭；潜行仰望天空使用法则纸可恢复", !natRegen));
 
         boolean tileDrops = rules.getBoolean(GameRules.RULE_DOBLOCKDROPS);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_TILE_DROPS,
                 tileDrops ? "[物质法则] 挖掘方块掉落 (doTileDrops)" : "[物质法则] 方块掉落（已禁掉）",
-                tileDrops ? "切下后破坏方块不再掉落物品；持纸右键注入个人永久幸运加持！"
-                        : "方块掉落已关闭；潜行仰望天空使用法则纸可恢复", !tileDrops));
+                tileDrops ? "切下后破坏方块不再掉落物品；可潜行看天恢复，或贴给自身/生物赋予 +2 幸运属性！"
+                        : "方块掉落已关闭；潜行看天可恢复，或贴给自身/生物获得 +2 幸运属性", !tileDrops));
+
+        boolean mobLoot = rules.getBoolean(GameRules.RULE_DOMOBLOOT);
+        entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_MOB_LOOT,
+                mobLoot ? "[物质法则] 生物击杀掉落 (doMobLoot)" : "[物质法则] 生物掉落（已禁掉）",
+                mobLoot ? "切下后击杀生物不再掉落战利品；可潜行看天恢复，或贴给自身/生物赋予击杀额外掉落加成！"
+                        : "生物掉落已关闭；潜行看天可恢复，或贴给自身/生物获得击杀额外掉落加成", !mobLoot));
 
         // 6. Death & Loot law
         boolean keepInv = rules.getBoolean(GameRules.RULE_KEEPINVENTORY);
@@ -755,6 +809,18 @@ public final class WorldConceptHandler {
                 return JsonTraitPaperItem.createGenericConceptPaper(
                         ISeveredCapability.TRAIT_LOOT_TABLE, KEY_TILE_DROPS, "挖掘方块掉落法则", dimName);
             }
+            case KEY_MOB_LOOT -> {
+                if (!sl.getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT) || !canModifyWorldGameRule(sl, actor)) {
+                    return ItemStack.EMPTY;
+                }
+                sl.getGameRules().getRule(GameRules.RULE_DOMOBLOOT).set(false, sl.getServer());
+                if (actor != null) {
+                    actor.displayClientMessage(Component.literal("✦ 已切断「生物击杀掉落法则」！此后击杀生物将不再掉落物品！")
+                            .withStyle(ChatFormatting.GRAY), true);
+                }
+                return JsonTraitPaperItem.createGenericConceptPaper(
+                        ISeveredCapability.TRAIT_LOOT_TABLE, KEY_MOB_LOOT, "生物击杀掉落法则", dimName);
+            }
             case KEY_CLIMATE_TEMPERATE -> {
                 if (actor != null && !actor.isCreative() && now < actor.getPersistentData().getLong(TAG_WORLD_SEVER_CD)) {
                     actor.displayClientMessage(Component.literal("✦ 世界法则冷却中，请稍候再试！")
@@ -786,7 +852,9 @@ public final class WorldConceptHandler {
                     actor.getPersistentData().putLong(TAG_WORLD_SEVER_CD, now + 40L);
                 }
                 if (actor != null) {
-                    actor.displayClientMessage(Component.literal("✦ 已提取「下界炽热气候」！贴给方块或生物即刻蒸发水源！")
+                    addClimateSuppressionZone(sl, actor.blockPosition(), true);
+                    sl.sendParticles(ParticleTypes.SPLASH, actor.getX(), actor.getY() + 1.0, actor.getZ(), 24, 1.5, 0.5, 1.5, 0.08);
+                    actor.displayClientMessage(Component.literal("✦ 已提取「下界炽热气候」并在周围 32 格形成「热蒸发抑制绿洲」！")
                             .withStyle(ChatFormatting.GOLD), true);
                 }
                 return JsonTraitPaperItem.createGenericConceptPaper(
@@ -806,7 +874,9 @@ public final class WorldConceptHandler {
                 if (!actor.isCreative()) {
                     actor.getPersistentData().putLong(TAG_WORLD_SEVER_CD, now + 40L);
                 }
-                actor.displayClientMessage(Component.literal("✦ 已提取「极寒暴雪气候」！贴给方块或生物即可冻水降雪！")
+                addClimateSuppressionZone(sl, actor.blockPosition(), false);
+                sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, actor.getX(), actor.getY() + 1.0, actor.getZ(), 20, 1.5, 0.5, 1.5, 0.05);
+                actor.displayClientMessage(Component.literal("✦ 已提取「极寒暴雪气候」并在周围 32 格形成「极寒抑制暖域」！")
                         .withStyle(ChatFormatting.AQUA), true);
                 return JsonTraitPaperItem.createGenericConceptPaper(
                         ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_cold", "极寒暴雪冻冰气候 (Arctic Cold)", dimName);
@@ -860,7 +930,7 @@ public final class WorldConceptHandler {
                     KEY_FALL_DAMAGE, KEY_FIRE_DAMAGE, KEY_DROWNING_DAMAGE, KEY_FREEZE_DAMAGE,
                     KEY_FIRE_TICK, KEY_MOB_SPAWNING, KEY_MOB_GRIEFING, KEY_INSOMNIA,
                     KEY_WARDEN_SPAWNING, KEY_NATURAL_REGEN, KEY_RANDOM_TICK_SPEED,
-                    KEY_TILE_DROPS, KEY_WATER_INFINITE, KEY_LAVA_NON_INFINITE -> true;
+                    KEY_TILE_DROPS, KEY_MOB_LOOT, KEY_WATER_INFINITE, KEY_LAVA_NON_INFINITE -> true;
             default -> false;
         };
     }
@@ -991,6 +1061,10 @@ public final class WorldConceptHandler {
                     rules.getRule(GameRules.RULE_DOBLOCKDROPS).set(true, server);
                     sp.displayClientMessage(Component.literal("✦ 已恢复「挖掘方块掉落法则」！").withStyle(ChatFormatting.GREEN), true);
                 }
+                case KEY_MOB_LOOT -> {
+                    rules.getRule(GameRules.RULE_DOMOBLOOT).set(true, server);
+                    sp.displayClientMessage(Component.literal("✦ 已恢复「生物击杀掉落法则」！").withStyle(ChatFormatting.GREEN), true);
+                }
                 case KEY_RANDOM_TICK_SPEED -> {
                     rules.getRule(GameRules.RULE_RANDOMTICKING).set(3, server);
                     sp.displayClientMessage(Component.literal("✦ 已恢复世界「默认随机刻速 (randomTickSpeed=3)」！").withStyle(ChatFormatting.GREEN), true);
@@ -1034,20 +1108,27 @@ public final class WorldConceptHandler {
                 }
                 for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(8.0),
                         e -> e != sp && e.isAlive() && e.getMobType() == net.minecraft.world.entity.MobType.UNDEAD
+                                && !(e instanceof Husk)
+                                && !e.isInWaterRainOrBubble()
+                                && !e.isInPowderSnow
+                                && e.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                                && sl.canSeeSky(BlockPos.containing(e.getX(), e.getEyeY(), e.getZ()))
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
                     le.setSecondsOnFire(8);
-                    le.hurt(sl.damageSources().inFire(), 6.0f);
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().onFire(), 6.0f);
                 }
                 sl.sendParticles(ParticleTypes.FLAME, sp.getX(), sp.getY() + 1.2, sp.getZ(), 24, 2.5, 0.6, 2.5, 0.04);
                 sl.playSound(null, sp.blockPosition(), SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.9f, 1.1f);
-                sp.displayClientMessage(Component.literal("✦ 烈日降临！灼烧 8 格内亡灵生物！").withStyle(ChatFormatting.GOLD), true);
+                sp.displayClientMessage(Component.literal("✦ 烈日降临！灼烧 8 格内无遮挡的露天亡灵生物！").withStyle(ChatFormatting.GOLD), true);
             }
             case KEY_MOON_NIGHT -> {
-                sp.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 2400, 0, true, false));
-                sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 1200, 0, true, false));
+                if (canModifyWorldGameRule(sl, sp)) {
+                    overworld.setDayTime(13000L);
+                }
+                sp.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 1200, 0, true, false));
                 sl.sendParticles(ParticleTypes.WITCH, sp.getX(), sp.getY() + 1.0, sp.getZ(), 20, 0.5, 0.6, 0.5, 0.05);
                 sl.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.85f, 0.85f);
-                sp.displayClientMessage(Component.literal("✦ 夜月加护：获得 2 分钟夜视与暗夜迅捷！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                sp.displayClientMessage(Component.literal("✦ 夜月加护：招来夜色并获得 60 秒夜视！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
             case KEY_DAYLIGHT_CYCLE -> {
                 if (!canModifyWorldGameRule(sl, sp)) {
@@ -1076,60 +1157,70 @@ public final class WorldConceptHandler {
                         e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
                     le.removeEffect(MobEffects.LEVITATION);
-                    le.setDeltaMovement(le.getDeltaMovement().x, -2.2, le.getDeltaMovement().z);
-                    le.hurtMarked = true;
-                    le.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1, true, false));
-                    hurtDirectConceptDamage(sl, le, sl.damageSources().fall(), 8.0f);
+                    le.removeEffect(MobEffects.SLOW_FALLING);
+                    if (!le.onGround()) {
+                        le.setDeltaMovement(le.getDeltaMovement().x, Math.min(le.getDeltaMovement().y, -0.85), le.getDeltaMovement().z);
+                        le.hurtMarked = true;
+                    }
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().fall(), 5.0f);
                 }
-                sl.sendParticles(ParticleTypes.EXPLOSION, sp.getX(), sp.getY() + 0.3, sp.getZ(), 8, 3.0, 0.3, 3.0, 0.04);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.9f, 0.7f);
-                sp.displayClientMessage(Component.literal("✦ 万有引力重压降临！周围敌人被震落重砸！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                sl.sendParticles(ParticleTypes.CLOUD, sp.getX(), sp.getY() + 0.3, sp.getZ(), 18, 2.5, 0.3, 2.5, 0.04);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.7f, 0.7f);
+                sp.displayClientMessage(Component.literal("✦ 万有引力显化：驱散周围敌对漂浮并压制下落！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
             case KEY_FALL_DAMAGE -> {
+                int triggered = 0;
                 for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(9.0),
                         e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
-                    le.setDeltaMovement(le.getDeltaMovement().x, Math.min(le.getDeltaMovement().y, -1.8), le.getDeltaMovement().z);
-                    le.hurtMarked = true;
-                    hurtDirectConceptDamage(sl, le, sl.damageSources().fall(), 12.0f);
+                    if (!le.onGround() && (le.fallDistance >= 2.0f || le.getDeltaMovement().y < -0.25)) {
+                        float fallDist = Math.max(4.0f, le.fallDistance);
+                        le.causeFallDamage(fallDist, 1.0f, sl.damageSources().fall());
+                        le.fallDistance = 0.0f;
+                    }
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().fall(), 8.0f);
+                    triggered++;
                 }
-                sl.sendParticles(ParticleTypes.CLOUD, sp.getX(), sp.getY() + 0.4, sp.getZ(), 24, 3.0, 0.4, 3.0, 0.06);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_BIG_FALL, SoundSource.PLAYERS, 1.0f, 0.9f);
-                sp.displayClientMessage(Component.literal("✦ 激发「摔落致伤法则」：周围敌人承受强制高空坠击伤害！").withStyle(ChatFormatting.AQUA), true);
+                if (triggered <= 0) {
+                    return false;
+                }
+                sl.sendParticles(ParticleTypes.CLOUD, sp.getX(), sp.getY() + 0.4, sp.getZ(), 16, 2.5, 0.4, 2.5, 0.04);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_BIG_FALL, SoundSource.PLAYERS, 0.85f, 0.9f);
+                sp.displayClientMessage(Component.literal("✦ 兑现「摔落致伤法则」：令 " + triggered + " 名目标直接结算摔伤！")
+                        .withStyle(ChatFormatting.AQUA), true);
             }
             case KEY_FIRE_DAMAGE -> {
                 for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(8.0),
                         e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
-                    le.setSecondsOnFire(10);
-                    hurtDirectConceptDamage(sl, le, sl.damageSources().onFire(), 10.0f);
+                    le.setSecondsOnFire(5);
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().inFire(), 6.0f);
                 }
-                sl.sendParticles(ParticleTypes.FLAME, sp.getX(), sp.getY() + 0.8, sp.getZ(), 32, 2.5, 0.6, 2.5, 0.05);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.0f, 0.95f);
-                sp.displayClientMessage(Component.literal("✦ 激发「火焰灼伤法则」：周围敌人燃起烈焰灼烧！").withStyle(ChatFormatting.GOLD), true);
+                sl.sendParticles(ParticleTypes.FLAME, sp.getX(), sp.getY() + 0.8, sp.getZ(), 28, 2.5, 0.6, 2.5, 0.05);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.9f, 0.95f);
+                sp.displayClientMessage(Component.literal("✦ 激发「火焰灼伤法则」：点燃并灼伤周围敌怪！").withStyle(ChatFormatting.GOLD), true);
             }
             case KEY_DROWNING_DAMAGE -> {
                 for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(8.0),
                         e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
                     le.setAirSupply(0);
-                    hurtDirectConceptDamage(sl, le, sl.damageSources().drown(), 10.0f);
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().drown(), 6.0f);
                 }
-                sl.sendParticles(ParticleTypes.BUBBLE_POP, sp.getX(), sp.getY() + 1.0, sp.getZ(), 28, 2.5, 0.8, 2.5, 0.06);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_SPLASH_HIGH_SPEED, SoundSource.PLAYERS, 0.95f, 0.85f);
-                sp.displayClientMessage(Component.literal("✦ 激发「水下窒息法则」：周围敌人肺部涌水窒息！").withStyle(ChatFormatting.AQUA), true);
+                sl.sendParticles(ParticleTypes.BUBBLE_POP, sp.getX(), sp.getY() + 1.0, sp.getZ(), 24, 2.5, 0.8, 2.5, 0.05);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_SPLASH_HIGH_SPEED, SoundSource.PLAYERS, 0.85f, 0.85f);
+                sp.displayClientMessage(Component.literal("✦ 激发「水下窒息法则」：令周围敌怪窒息受创！").withStyle(ChatFormatting.AQUA), true);
             }
             case KEY_FREEZE_DAMAGE -> {
                 for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(8.0),
                         e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
-                    le.setTicksFrozen(360);
-                    le.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1, true, false));
-                    hurtDirectConceptDamage(sl, le, sl.damageSources().freeze(), 10.0f);
+                    le.setTicksFrozen(Math.max(le.getTicksFrozen(), 240));
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().freeze(), 6.0f);
                 }
-                sl.sendParticles(ParticleTypes.SNOWFLAKE, sp.getX(), sp.getY() + 1.0, sp.getZ(), 32, 2.5, 0.8, 2.5, 0.05);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_HURT_FREEZE, SoundSource.PLAYERS, 1.0f, 1.0f);
-                sp.displayClientMessage(Component.literal("✦ 激发「细雪冻伤法则」：周围敌人冻结刺骨！").withStyle(ChatFormatting.AQUA), true);
+                sl.sendParticles(ParticleTypes.SNOWFLAKE, sp.getX(), sp.getY() + 1.0, sp.getZ(), 28, 2.5, 0.8, 2.5, 0.05);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_HURT_FREEZE, SoundSource.PLAYERS, 0.9f, 1.0f);
+                sp.displayClientMessage(Component.literal("✦ 激发「细雪冻伤法则」：令周围敌怪冰冻受创！").withStyle(ChatFormatting.AQUA), true);
             }
             case KEY_FIRE_TICK -> {
                 if (sp.mayBuild()) {
@@ -1151,27 +1242,71 @@ public final class WorldConceptHandler {
                 sl.playSound(null, sp.blockPosition(), SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.9f, 1.0f);
                 sp.displayClientMessage(Component.literal("✦ 激发「烈焰蔓延法则」：周围燃起炽热火环！").withStyle(ChatFormatting.GOLD), true);
             }
+            case KEY_MOB_LOOT -> {
+                return false;
+            }
             case KEY_MOB_SPAWNING -> {
-                Wolf wolf = EntityType.WOLF.create(sl);
+                net.minecraft.world.entity.animal.Wolf wolf = EntityType.WOLF.create(sl);
                 if (wolf != null) {
-                    wolf.moveTo(sp.getX() + 0.5, sp.getY(), sp.getZ() + 0.5, sp.getYRot(), 0.0f);
+                    wolf.setPos(sp.getX() + 1.0, sp.getY() + 0.2, sp.getZ() + 1.0);
                     wolf.tame(sp);
-                    wolf.setCustomName(Component.literal("概念召唤战狼").withStyle(ChatFormatting.GREEN));
+                    wolf.setCustomName(Component.literal("概念驯服战狼").withStyle(ChatFormatting.GOLD));
                     sl.addFreshEntity(wolf);
                 }
-                sl.sendParticles(ParticleTypes.HEART, sp.getX(), sp.getY() + 0.8, sp.getZ(), 12, 0.4, 0.4, 0.4, 0.05);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.WOLF_AMBIENT, SoundSource.NEUTRAL, 0.9f, 1.15f);
-                sp.displayClientMessage(Component.literal("✦ 「自然生态法则」显化：召唤一只驯服护卫战狼！").withStyle(ChatFormatting.GREEN), true);
+                sl.sendParticles(ParticleTypes.HEART, sp.getX(), sp.getY() + 1.0, sp.getZ(), 12, 0.6, 0.5, 0.6, 0.04);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.WOLF_HOWL, SoundSource.NEUTRAL, 0.9f, 1.15f);
+                sp.displayClientMessage(Component.literal("✦ 激发「生态召唤法则」：召唤 1 只驯服战狼随行！").withStyle(ChatFormatting.GOLD), true);
+            }
+            case KEY_WARDEN_SPAWNING -> {
+                for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(12.0),
+                        e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
+                                && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
+                    sl.sendParticles(ParticleTypes.SONIC_BOOM, le.getX(), le.getY() + le.getBbHeight() * 0.5, le.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
+                    hurtDirectConceptDamage(sl, sp, le, sl.damageSources().sonicBoom(sp), 10.0f);
+                    Vec3 delta = le.position().subtract(sp.position());
+                    double hLen = Math.hypot(delta.x, delta.z);
+                    double kx = hLen > 1.0E-4 ? (delta.x / hLen) * 1.1 : 0.0;
+                    double kz = hLen > 1.0E-4 ? (delta.z / hLen) * 1.1 : 0.0;
+                    le.push(kx, 0.35, kz);
+                    le.hurtMarked = true;
+                }
+                sl.sendParticles(ParticleTypes.SONIC_BOOM, sp.getX(), sp.getY() + 1.2, sp.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 1.0f, 1.0f);
+                sp.displayClientMessage(Component.literal("✦ 激发「深暗音波法则」：爆发 12 格监守者音波震慑！").withStyle(ChatFormatting.DARK_AQUA), true);
             }
             case KEY_MOB_GRIEFING -> {
                 SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
-                    cap.addBorrowedBioPassive(EntityConceptRulesHandler.BIO_EXPLOSIVE_BODY);
+                    cap.addBorrowedBioPassive("bio:explosive_body");
                     SeveredCapabilityProvider.syncToPersistentData(sp, cap);
                     ConceptKnifeDispatcher.syncSever(sp);
                 });
-                sl.sendParticles(ParticleTypes.SMOKE, sp.getX(), sp.getY() + 0.8, sp.getZ(), 16, 0.4, 0.4, 0.4, 0.04);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.CREEPER_PRIMED, SoundSource.PLAYERS, 0.8f, 1.4f);
-                sp.displayClientMessage(Component.literal("✦ 已将「爆破破坏法则」铭刻于身（受击触发无自伤反爆）！").withStyle(ChatFormatting.YELLOW), true);
+                sl.sendParticles(ParticleTypes.EXPLOSION, sp.getX(), sp.getY() + 1.0, sp.getZ(), 6, 0.5, 0.4, 0.5, 0.05);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.CREEPER_PRIMED, SoundSource.PLAYERS, 0.85f, 1.2f);
+                sp.displayClientMessage(Component.literal("✦ 激发「地形爆破法则」：自身获得「高爆反震护体」！").withStyle(ChatFormatting.GREEN), true);
+            }
+            case KEY_TILE_DROPS -> {
+                sp.addEffect(new MobEffectInstance(MobEffects.LUCK, 1200, 1, true, true));
+                SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
+                    cap.addBorrowedBioPassive(PlayerUniversalTraitHandler.BIO_RULE_TILE_FORTUNE);
+                    SeveredCapabilityProvider.syncToPersistentData(sp, cap);
+                    ConceptKnifeDispatcher.syncSever(sp);
+                });
+                sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, sp.getX(), sp.getY() + 1.0, sp.getZ(), 20, 0.6, 0.5, 0.6, 0.05);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.9f, 1.2f);
+                sp.displayClientMessage(Component.literal("✦ 激发「物质垂青法则」：获得幸运 II 与永久掘矿双倍暴落！").withStyle(ChatFormatting.GOLD), true);
+            }
+            case KEY_LAVA_NON_INFINITE -> {
+                sp.clearFire();
+                sp.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 1200, 0, true, false));
+                SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
+                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES, ISeveredCapability.PERMANENT_DURATION);
+                    cap.addBorrowedImmunityFlag("fire");
+                    SeveredCapabilityProvider.syncToPersistentData(sp, cap);
+                    ConceptKnifeDispatcher.syncSever(sp);
+                });
+                sl.sendParticles(ParticleTypes.FLAME, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.6, 0.5, 0.6, 0.04);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.9f, 1.1f);
+                sp.displayClientMessage(Component.literal("✦ 激发「熔岩驯服法则」：获得永久火免与 60 秒抗火！").withStyle(ChatFormatting.GOLD), true);
             }
             case KEY_INSOMNIA -> {
                 LivingEntity target = ConceptKnifeDispatcher.findAimedLiving(sl, sp, 16.0);
@@ -1190,48 +1325,12 @@ public final class WorldConceptHandler {
                 sl.playSound(null, sp.blockPosition(), SoundEvents.PHANTOM_AMBIENT, SoundSource.HOSTILE, 0.9f, 1.1f);
                 sp.displayClientMessage(Component.literal("✦ 激发「失眠梦魇法则」：召唤 2 只友方幻翼猎手！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
-            case KEY_WARDEN_SPAWNING -> {
-                Vec3 eye = sp.getEyePosition();
-                Vec3 look = sp.getLookAngle().normalize();
-                for (int i = 1; i <= 12; i++) {
-                    Vec3 p = eye.add(look.scale(i));
-                    sl.sendParticles(ParticleTypes.SONIC_BOOM, p.x, p.y, p.z, 1, 0, 0, 0, 0);
-                }
-                AABB beamBox = sp.getBoundingBox().expandTowards(look.scale(12.0)).inflate(1.25);
-                for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, beamBox,
-                        e -> e != sp && e.isAlive() && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
-                    Vec3 rel = le.getEyePosition().subtract(eye);
-                    double proj = rel.dot(look);
-                    if (proj > 0.0 && proj <= 12.5 && rel.subtract(look.scale(proj)).lengthSqr() <= 2.25) {
-                        le.hurt(sl.damageSources().sonicBoom(sp), 10.0f);
-                        le.push(look.x * 1.4, 0.45, look.z * 1.4);
-                    }
-                }
-                sl.playSound(null, sp.blockPosition(), SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 1.0f, 1.0f);
-                sp.displayClientMessage(Component.literal("✦ 监守者法则显化：轰出幽匿音波炮！").withStyle(ChatFormatting.DARK_AQUA), true);
-            }
             case KEY_NATURAL_REGEN -> {
                 sp.heal(8.0f);
-                SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
-                    cap.putBorrowedPermanentEffect("minecraft:regeneration", 0);
-                    SeveredCapabilityProvider.syncToPersistentData(sp, cap);
-                    ConceptKnifeDispatcher.syncSever(sp);
-                });
                 sp.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 200, 0, true, false));
-                sl.sendParticles(ParticleTypes.HEART, sp.getX(), sp.getY() + 1.0, sp.getZ(), 12, 0.4, 0.4, 0.4, 0.05);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.7f, 1.4f);
-                sp.displayClientMessage(Component.literal("✦ 已将「自然愈合法则」绑定己身（永久生命恢复 I）！").withStyle(ChatFormatting.GREEN), true);
-            }
-            case KEY_TILE_DROPS -> {
-                SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
-                    cap.putBorrowedPermanentEffect("minecraft:luck", 1);
-                    SeveredCapabilityProvider.syncToPersistentData(sp, cap);
-                    ConceptKnifeDispatcher.syncSever(sp);
-                });
-                sp.addEffect(new MobEffectInstance(MobEffects.LUCK, 600, 1, true, false));
-                sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.5, 0.5, 0.5, 0.05);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.35f);
-                sp.displayClientMessage(Component.literal("✦ 已将「物质富集掉落法则」铭刻己身（永久幸运 II）！").withStyle(ChatFormatting.GREEN), true);
+                sl.sendParticles(ParticleTypes.HEART, sp.getX(), sp.getY() + 1.0, sp.getZ(), 12, 0.4, 0.4, 0.4, 0.04);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.65f, 1.4f);
+                sp.displayClientMessage(Component.literal("✦ 激发「生命回血法则」：回复 8 点生命并获得再生 I！").withStyle(ChatFormatting.GREEN), true);
             }
             case KEY_RANDOM_TICK_SPEED -> {
                 int ticked = 0;
@@ -1284,18 +1383,6 @@ public final class WorldConceptHandler {
                 sl.playSound(null, sp.blockPosition(), SoundEvents.BUCKET_EMPTY, SoundSource.PLAYERS, 0.9f, 1.15f);
                 sp.displayClientMessage(Component.literal("✦ 涌现「再生水泉」：已注满周边炼药锅与 " + hydrated + " 格农田！").withStyle(ChatFormatting.AQUA), true);
             }
-            case KEY_LAVA_NON_INFINITE -> {
-                SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES, ISeveredCapability.PERMANENT_DURATION);
-                    cap.addBorrowedImmunityFlag("fire");
-                    SeveredCapabilityProvider.syncToPersistentData(sp, cap);
-                    ConceptKnifeDispatcher.syncSever(sp);
-                });
-                sp.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 1200, 0, true, false));
-                sl.sendParticles(ParticleTypes.LAVA, sp.getX(), sp.getY() + 0.6, sp.getZ(), 18, 0.8, 0.4, 0.8, 0.04);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.BUCKET_EMPTY_LAVA, SoundSource.PLAYERS, 0.9f, 1.0f);
-                sp.displayClientMessage(Component.literal("✦ 吸收「熔岩抗火法则」：获得永久火焰免疫与抗火护体！").withStyle(ChatFormatting.GOLD), true);
-            }
             case KEY_CLIMATE_TEMPERATE -> {
                 if (sp.isOnFire()) {
                     sp.clearFire();
@@ -1322,15 +1409,6 @@ public final class WorldConceptHandler {
             }
         }
         return true;
-    }
-
-    private static void hurtDirectConceptDamage(ServerLevel sl, LivingEntity target,
-                                                net.minecraft.world.damagesource.DamageSource primary, float dmg) {
-        float before = target.getHealth();
-        target.hurt(primary, dmg);
-        if (target.isAlive() && !target.isRemoved() && target.getHealth() >= before) {
-            target.hurt(sl.damageSources().magic(), dmg);
-        }
     }
 
     public static void createTimeStopZone(ServerLevel sl, Vec3 center, float radius, int durationTicks,
@@ -1458,8 +1536,14 @@ public final class WorldConceptHandler {
                     break;
                 }
             }
-            if (!found && hasPortalHeadroom(destLevel, targetBlock.above(2), height)) {
-                landing = targetBlock.above(2);
+            if (!found) {
+                for (int up = 2; up <= 6; up++) {
+                    if (hasPortalHeadroom(destLevel, targetBlock.above(up), height)) {
+                        landing = targetBlock.above(up);
+                        found = true;
+                        break;
+                    }
+                }
             }
         }
         double srcX = entity.getX();
@@ -1470,9 +1554,10 @@ public final class WorldConceptHandler {
         double tz = landing.getZ() + 0.5;
         if (entity instanceof ServerPlayer sp) {
             sp.getPersistentData().putLong(TAG_PORTAL_CD, destLevel.getGameTime() + 30L);
-            sp.teleportTo(destLevel, tx, ty, tz, sp.getYRot(), sp.getXRot());
+            ModNetwork.safeTeleport(sp, destLevel, tx, ty, tz, sp.getYRot(), sp.getXRot());
             sp.setDeltaMovement(Vec3.ZERO);
             sp.fallDistance = 0.0f;
+            sp.hurtMarked = true;
         } else if (destLevel == sl) {
             entity.getPersistentData().putLong(TAG_PORTAL_CD, now + 30L);
             entity.teleportTo(tx, ty, tz);
@@ -1544,9 +1629,28 @@ public final class WorldConceptHandler {
                 return;
             }
         }
-        // Nether climate bed explosion rule (block-mounted or mobile living carrier)
+        // Nether-heat suppression allows placing Water Bucket in Nether inside the 32-block oasis zone
+        if (mainHeld.is(Items.WATER_BUCKET) && sl.dimensionType().ultraWarm()
+                && sp.mayBuild()
+                && isClimateSuppressedAt(sl, event.getPos(), true)) {
+            BlockPos placePos = sl.getBlockState(event.getPos()).canBeReplaced()
+                    ? event.getPos()
+                    : event.getPos().relative(event.getFace() != null ? event.getFace() : net.minecraft.core.Direction.UP);
+            if (sl.isLoaded(placePos) && sl.mayInteract(sp, placePos) && sl.getBlockState(placePos).canBeReplaced()) {
+                sl.setBlock(placePos, Blocks.WATER.defaultBlockState(), 3);
+                if (!sp.isCreative()) {
+                    sp.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
+                }
+                sl.playSound(null, placePos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1.0f, 1.0f);
+                event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+                event.setCanceled(true);
+                return;
+            }
+        }
+        // Nether climate bed explosion rule (block-mounted or mobile living carrier, suppressed by Nether-heat sever zone)
         if (sl.getBlockState(pos).getBlock() instanceof BedBlock
                 && !BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_EXPLOSIVE)
+                && !isClimateSuppressedAt(sl, pos, true)
                 && (hasNearbyGraft(sl, pos, 6, BlockMechanicManager.GRAFT_CLIMATE_NETHER)
                 || hasNearbyNetherClimateEntity(sl, pos, 6))) {
             BlockPos partnerPos = BlockMechanicManager.getBedPartnerPos(sl.getBlockState(pos), pos);
@@ -1606,6 +1710,23 @@ public final class WorldConceptHandler {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onTimeStopRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
+                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+            event.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onTimeStopBlockPlace(net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent event) {
+        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
+                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+            event.setCanceled(true);
+        }
+    }
+
     private static boolean hasNearbyNetherClimateEntity(ServerLevel sl, BlockPos center, int r) {
         AABB box = new AABB(center).inflate(r);
         for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, box, Entity::isAlive)) {
@@ -1646,7 +1767,7 @@ public final class WorldConceptHandler {
         if (vCap != null && sl.getGameTime() <= vCap.getBypassDamageCapUntilTick()) {
             return;
         }
-        if (isInsideActiveTimeStop(sl, victim)) {
+        if (isInsideActiveTimeStop(sl, victim) || (vCap != null && vCap.getTimeFreezeTicks() > 0)) {
             if (vCap != null && event.getAmount() > 0.0f) {
                 vCap.addDelayedBurstDamage(event.getAmount());
                 SeveredCapabilityProvider.syncToPersistentData(victim, vCap);
@@ -1658,47 +1779,59 @@ public final class WorldConceptHandler {
         }
     }
 
+    private static void hurtDirectConceptDamage(ServerLevel sl, ServerPlayer sp, LivingEntity target,
+                                                net.minecraft.world.damagesource.DamageSource ds, float amount) {
+        if (target == null || !target.isAlive() || target == sp || target.isAlliedTo(sp)
+                || !ConceptKnifeDispatcher.canPlayerConceptAttack(sp, target)) {
+            return;
+        }
+        target.invulnerableTime = 0;
+        ModMechanicSeverHandler.executeConceptBypassHit(
+                target, ds, amount,
+                () -> target.hurt(ds, amount), true);
+    }
+
     public static void detonateTimeStopBurst(ServerLevel sl, LivingEntity living, ISeveredCapability cap) {
         float burst = cap.getDelayedBurstDamage();
         cap.setDelayedBurstDamage(0.0f);
         if (burst <= 0.0f || !living.isAlive()) {
             return;
         }
-        if (living.isInvulnerable()
-                || (living instanceof ServerPlayer sp && (sp.isCreative() || sp.isSpectator() || sp.getAbilities().invulnerable))
-                || (living instanceof net.minecraft.world.entity.boss.wither.WitherBoss wb && wb.getInvulnerableTicks() > 0)) {
+        if (living instanceof ServerPlayer sp && sp.isSpectator()) {
             return;
         }
         DETONATING_TIME_STOP_BURST.set(true);
         try {
+            float hpBefore = living.getHealth();
             living.invulnerableTime = 0;
-            float beforeHp = living.getHealth();
-            boolean damaged = living.hurt(sl.damageSources().magic(), burst);
-            float lost = Math.max(0.0f, beforeHp - living.getHealth());
-            boolean immuneToGeneric = living.isInvulnerableTo(sl.damageSources().generic());
-            // Respect Totem of Undying saves & armor on players/normal mobs; only force through explicit hurt()-caps (e.g., cheat bosses)
-            boolean capped = (!damaged || lost < 1.0f) && burst >= 4.0f
-                    && !(living instanceof Player)
-                    && !immuneToGeneric
-                    && !living.hasEffect(net.minecraft.world.effect.MobEffects.REGENERATION);
-            if (capped && living.isAlive()) {
-                living.invulnerableTime = 0;
-                float beforeSecond = living.getHealth();
-                living.hurt(sl.damageSources().generic(), burst - lost);
-                lost += Math.max(0.0f, beforeSecond - living.getHealth());
-            }
-            if (capped && living.isAlive() && lost < burst * 0.25f) {
-                float after = Math.max(0.0f, beforeHp - burst);
-                living.setHealth(after);
-                if (after <= 0.0f) {
-                    living.getPersistentData().putBoolean("abovethememe:sever_killed", true);
-                    living.die(sl.damageSources().generic());
-                    if (living.getHealth() > 0.0f) {
-                        living.getPersistentData().remove("abovethememe:sever_killed");
+            var ds = sl.damageSources().magic();
+            if (living instanceof ServerPlayer sp && (sp.isCreative() || sp.getAbilities().invulnerable)) {
+                ModMechanicSeverHandler.executeConceptBypassHit(
+                        sp, ds, burst,
+                        () -> sp.hurt(ds, burst), true);
+            } else {
+                living.hurt(ds, burst);
+                if (living.isAlive() && living.getHealth() >= hpBefore - 0.1f) {
+                    living.invulnerableTime = 0;
+                    var genDs = sl.damageSources().generic();
+                    ModMechanicSeverHandler.executeConceptBypassHit(
+                            living, genDs, burst,
+                            () -> living.hurt(genDs, burst), true);
+                    if (living.isAlive() && living.getHealth() >= hpBefore - 0.1f) {
+                        float remain = living.getHealth() - burst;
+                        if (remain <= 0.0f) {
+                            living.setHealth(0.0f);
+                            living.die(genDs);
+                        } else {
+                            living.setHealth(remain);
+                        }
                     }
                 }
             }
-            sl.sendParticles(ParticleTypes.SONIC_BOOM, living.getX(), living.getY() + living.getBbHeight() * 0.5, living.getZ(), 1, 0, 0, 0, 0);
+            sl.sendParticles(ParticleTypes.SONIC_BOOM, living.getX(), living.getY() + living.getBbHeight() * 0.5, living.getZ(),
+                    1, 0.0, 0.0, 0.0, 0.0);
+            sl.sendParticles(ParticleTypes.CRIT, living.getX(), living.getY() + living.getBbHeight() * 0.5, living.getZ(),
+                    14, 0.35, 0.45, 0.35, 0.08);
         } finally {
             DETONATING_TIME_STOP_BURST.set(false);
         }
@@ -1807,10 +1940,11 @@ public final class WorldConceptHandler {
             }
         }
 
-        // 2. Tick Block Storm Clouds (#6)
+        // 2. Tick Block Storm Clouds (#6) - defer tickStormCloudAt outside iterator loop so lightning/explosions clearing clouds cannot CME
         long gameTime = server.overworld() != null ? server.overworld().getGameTime() : 0L;
         if (gameTime % 5L == 0L && !data.getBlockStormClouds().isEmpty()) {
             int stepCounter = (int) (gameTime / 5L);
+            List<Runnable> deferredStormTicks = null;
             Iterator<WorldConceptSavedData.BlockStormCloud> cIt = data.getBlockStormClouds().iterator();
             while (cIt.hasNext()) {
                 WorldConceptSavedData.BlockStormCloud cloud = cIt.next();
@@ -1830,7 +1964,20 @@ public final class WorldConceptHandler {
                     dirtySync = true;
                     continue;
                 }
-                tickStormCloudAt(sl, pos.getX() + 0.5, pos.getY() + 2.8, pos.getZ() + 0.5, cloud.thunder(), null, stepCounter);
+                if (deferredStormTicks == null) {
+                    deferredStormTicks = new ArrayList<>();
+                }
+                final ServerLevel cloudLevel = sl;
+                final BlockPos cloudPos = pos.immutable();
+                final boolean cloudThunder = cloud.thunder();
+                deferredStormTicks.add(() -> tickStormCloudAt(
+                        cloudLevel, cloudPos.getX() + 0.5, cloudPos.getY() + 2.8, cloudPos.getZ() + 0.5,
+                        cloudThunder, null, stepCounter));
+            }
+            if (deferredStormTicks != null) {
+                for (Runnable r : deferredStormTicks) {
+                    r.run();
+                }
             }
         }
 
@@ -1868,6 +2015,57 @@ public final class WorldConceptHandler {
                 }
             }
         }
+
+        // 4. Tick 32-block local Climate-Suppression zones (from severing Nether Heat / Arctic Cold)
+        if (gameTime % 20L == 0L && !CLIMATE_SUPPRESSION_ZONES.isEmpty()) {
+            boolean expired = false;
+            for (ClimateSuppressionZone z : CLIMATE_SUPPRESSION_ZONES) {
+                if (gameTime > z.expireTick()) {
+                    expired = true;
+                    continue;
+                }
+                ServerLevel sl = server.getLevel(z.dim());
+                if (sl == null || !sl.isLoaded(z.center())) {
+                    continue;
+                }
+                if (!z.netherSuppressed()) {
+                    AABB zoneBox = new AABB(z.center()).inflate(32.0);
+                    for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, zoneBox, Entity::isAlive)) {
+                        if (le.getTicksFrozen() > 0 && le.distanceToSqr(z.center().getX() + 0.5, z.center().getY() + 0.5, z.center().getZ() + 0.5) <= CLIMATE_SUPPRESS_RADIUS_SQR) {
+                            le.setTicksFrozen(0);
+                        }
+                    }
+                    for (int s = 0; s < 3; s++) {
+                        int ox = sl.random.nextInt(17) - 8;
+                        int oz = sl.random.nextInt(17) - 8;
+                        int oy = sl.random.nextInt(5) - 2;
+                        BlockPos bp = z.center().offset(ox, oy, oz);
+                        if (sl.isLoaded(bp)) {
+                            BlockState bs = sl.getBlockState(bp);
+                            if (bs.is(Blocks.SNOW) || bs.is(Blocks.FROSTED_ICE)) {
+                                sl.setBlock(bp, bs.is(Blocks.FROSTED_ICE) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
+                            }
+                        }
+                    }
+                } else {
+                    for (int s = 0; s < 3; s++) {
+                        int ox = sl.random.nextInt(17) - 8;
+                        int oz = sl.random.nextInt(17) - 8;
+                        int oy = sl.random.nextInt(5) - 2;
+                        BlockPos bp = z.center().offset(ox, oy, oz);
+                        if (sl.isLoaded(bp)) {
+                            BlockState bs = sl.getBlockState(bp);
+                            if (bs.getBlock() instanceof FarmBlock && bs.hasProperty(FarmBlock.MOISTURE) && bs.getValue(FarmBlock.MOISTURE) < 7) {
+                                sl.setBlock(bp, bs.setValue(FarmBlock.MOISTURE, 7), 2);
+                            }
+                        }
+                    }
+                }
+            }
+            if (expired) {
+                CLIMATE_SUPPRESSION_ZONES.removeIf(z -> gameTime > z.expireTick());
+            }
+        }
     }
 
     public static void clearTimeStopPlayerTags(CompoundTag pd) {
@@ -1875,17 +2073,21 @@ public final class WorldConceptHandler {
         pd.remove(TAG_TS_PX);
         pd.remove(TAG_TS_PY);
         pd.remove(TAG_TS_PZ);
+        pd.remove(TAG_TS_DIM);
     }
 
     public static void suspendEntityInTimeStop(Entity ent) {
         if (ent instanceof LivingEntity living) {
             if (living instanceof ServerPlayer sp) {
                 CompoundTag pd = sp.getPersistentData();
-                if (!pd.getBoolean(TAG_TS_SUSPENDED)) {
+                String curDim = sp.serverLevel().dimension().location().toString();
+                if (!pd.getBoolean(TAG_TS_SUSPENDED)
+                        || (pd.contains(TAG_TS_DIM) && !curDim.equals(pd.getString(TAG_TS_DIM)))) {
                     pd.putBoolean(TAG_TS_SUSPENDED, true);
                     pd.putDouble(TAG_TS_PX, sp.getX());
                     pd.putDouble(TAG_TS_PY, sp.getY());
                     pd.putDouble(TAG_TS_PZ, sp.getZ());
+                    pd.putString(TAG_TS_DIM, curDim);
                 } else if (!sp.isPassenger()) {
                     double px = pd.getDouble(TAG_TS_PX);
                     double py = pd.getDouble(TAG_TS_PY);
@@ -1960,10 +2162,7 @@ public final class WorldConceptHandler {
             if (ent instanceof LivingEntity living) {
                 CompoundTag pd = living.getPersistentData();
                 if (pd.getBoolean(TAG_TS_SUSPENDED)) {
-                    pd.remove(TAG_TS_SUSPENDED);
-                    pd.remove(TAG_TS_PX);
-                    pd.remove(TAG_TS_PY);
-                    pd.remove(TAG_TS_PZ);
+                    clearTimeStopPlayerTags(pd);
                 }
                 SeveredCapabilityProvider.get(living).ifPresent(cap -> {
                     if (cap.getTimeFreezeTicks() <= 5) {
@@ -1993,8 +2192,8 @@ public final class WorldConceptHandler {
             if (le.isOnFire()) {
                 le.clearFire();
             }
-            if (le.isSensitiveToWater() && stepCounter % 3 == 0 && le != hostToSpare) {
-                le.hurt(sl.damageSources().drown(), 1.5f);
+            if (le.isSensitiveToWater() && stepCounter % 4 == 0 && le != hostToSpare) {
+                le.hurt(sl.damageSources().drown(), 1.0f);
             }
         }
         BlockPos base = BlockPos.containing(cx, cy - 2.8, cz);
@@ -2013,22 +2212,30 @@ public final class WorldConceptHandler {
             }
         }
         if (thunder && stepCounter % 20 == 0) {
-            List<LivingEntity> victims = sl.getEntitiesOfClass(LivingEntity.class, rainBox.inflate(1.5),
-                    e -> e.isAlive() && e != hostToSpare && !(hostToSpare instanceof Player && e instanceof Player));
-            if (victims.isEmpty()) {
-                return;
+            ServerPlayer spHost = hostToSpare instanceof ServerPlayer sp ? sp : null;
+            List<LivingEntity> victims = sl.getEntitiesOfClass(LivingEntity.class, rainBox.inflate(4.0),
+                    e -> e.isAlive() && e != hostToSpare
+                            && (hostToSpare == null || (!e.isAlliedTo(hostToSpare) && e.distanceToSqr(hostToSpare) >= 16.0))
+                            && (!(e instanceof Player tp) || ConceptKnifeDispatcher.canPlayerConceptAttack(spHost, tp)));
+            BlockPos strikePos = null;
+            if (!victims.isEmpty()) {
+                LivingEntity victim = victims.get(sl.random.nextInt(victims.size()));
+                strikePos = victim.blockPosition();
+            } else if (hostToSpare != null) {
+                double ang = sl.random.nextDouble() * Math.PI * 2.0;
+                double dist = 4.5 + sl.random.nextDouble() * 2.5;
+                int sx = net.minecraft.util.Mth.floor(hostToSpare.getX() + Math.cos(ang) * dist);
+                int sz = net.minecraft.util.Mth.floor(hostToSpare.getZ() + Math.sin(ang) * dist);
+                int sy = sl.getHeight(Heightmap.Types.MOTION_BLOCKING, sx, sz);
+                strikePos = new BlockPos(sx, sy, sz);
             }
-            LivingEntity victim = victims.get(sl.random.nextInt(victims.size()));
-            BlockPos strikePos = victim.blockPosition();
-            LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(sl);
-            if (bolt != null) {
-                bolt.moveTo(strikePos.getX() + 0.5, strikePos.getY(), strikePos.getZ() + 0.5);
-                if (hostToSpare != null) {
-                    bolt.setVisualOnly(true);
-                    sl.addFreshEntity(bolt);
-                    victim.hurt(sl.damageSources().lightningBolt(), 5.0f);
-                    victim.setSecondsOnFire(3);
-                } else {
+            if (strikePos != null) {
+                LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(sl);
+                if (bolt != null) {
+                    bolt.moveTo(strikePos.getX() + 0.5, strikePos.getY(), strikePos.getZ() + 0.5);
+                    if (spHost != null) {
+                        bolt.setCause(spHost);
+                    }
                     sl.addFreshEntity(bolt);
                 }
             }
@@ -2113,6 +2320,9 @@ public final class WorldConceptHandler {
     }
 
     private static int tickClimateEffectWithCount(ServerLevel sl, BlockPos center, int radius, boolean isNetherHeat, boolean isMobileEntity) {
+        if (isClimateSuppressedAt(sl, center, isNetherHeat)) {
+            return 0;
+        }
         BlockPos min = center.offset(-radius, -2, -radius);
         BlockPos max = center.offset(radius, 3, radius);
         if (isNetherHeat) {
@@ -2146,8 +2356,7 @@ public final class WorldConceptHandler {
                     if (++ops >= 6) {
                         break;
                     }
-                } else if (st.is(Blocks.ICE) || st.is(Blocks.PACKED_ICE) || st.is(Blocks.BLUE_ICE)
-                        || st.is(Blocks.FROSTED_ICE) || st.is(Blocks.SNOW) || st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.POWDER_SNOW)) {
+                } else if (st.is(Blocks.ICE) || st.is(Blocks.FROSTED_ICE)) {
                     if (BlockMechanicManager.hasAnyMaskOrGraft(sl, p)) {
                         BlockMechanicManager.clearBlockMask(sl, p);
                     }

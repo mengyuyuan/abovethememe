@@ -32,11 +32,15 @@ public final class AuthorBrushNetworkHelper {
         if (server == null) {
             return;
         }
-        ExternalRealityLogWatcher.writeSnapshot(server);
+        if (com.abovethememe.config.ServerConfig.AUTHOR_BRUSH_ENABLE_EXTERNAL_LOG_SYNC.get()
+                && (!server.isDedicatedServer() || com.abovethememe.config.ServerConfig.AUTHOR_BRUSH_ALLOW_DEDICATED_FILE_WATCH.get())) {
+            ExternalRealityLogWatcher.markDirty();
+        }
 
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
         AuthorRealityWorldData.PlayerNarrativeState st = data.getOrCreatePlayerState(player.getUUID());
-        long now = server.overworld().getGameTime();
+        net.minecraft.server.level.ServerLevel ow = server.overworld();
+        long now = ow != null ? ow.getGameTime() : player.serverLevel().getGameTime();
         int cdSec = now < st.getExhaustionEndTick() ? (int) Math.max(1L, (st.getExhaustionEndTick() - now + 19L) / 20L) : 0;
 
         String dimId = player.serverLevel().dimension().location().toString();
@@ -48,8 +52,13 @@ public final class AuthorBrushNetworkHelper {
                         (int) Math.round(z.x()), (int) Math.round(z.y()), (int) Math.round(z.z())));
             }
         }
-        boolean canOpenLocalLog = !server.isDedicatedServer();
+        boolean canOpenLocalLog = !server.isDedicatedServer() && server.isSingleplayerOwner(player.getGameProfile());
         String logPath = canOpenLocalLog ? ExternalRealityLogWatcher.resolveRealityLogPath(server).toAbsolutePath().toString() : "";
+        net.minecraft.nbt.CompoundTag pd = player.getPersistentData();
+        boolean hasBrushForDeath = com.abovethememe.item.AuthorBrushItem.hasAuthorBrushInInventory(player)
+                || pd.getBoolean(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
+                || pd.contains(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_NBT)
+                || pd.contains(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_LIST);
 
         ModNetwork.sendToPlayer(player, new AuthorBrushSyncPacket(
                 RealityLogLedger.buildEnvLine(player.serverLevel()),
@@ -62,7 +71,8 @@ public final class AuthorBrushNetworkHelper {
                 openMode,
                 focusEntryId,
                 canOpenLocalLog,
-                logPath
+                logPath,
+                hasBrushForDeath
         ));
         if (openMode == 1) {
             sendFeatureSync(player, -1, null, null);
@@ -102,7 +112,7 @@ public final class AuthorBrushNetworkHelper {
             if (dimId.equals(ann.dim())) {
                 bas.add(new AuthorFeatureSyncPacket.BlockAnnotationView(
                         ann.pos().getX(), ann.pos().getY(), ann.pos().getZ(), ann.mode(), ann.scriptOrLabel()));
-                if (bas.size() >= 64) break;
+                if (bas.size() >= 512) break;
             }
         }
 

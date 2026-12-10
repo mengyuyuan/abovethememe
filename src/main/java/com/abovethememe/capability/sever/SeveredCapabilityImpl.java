@@ -69,6 +69,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     private double respawnAnchorLastZ;
     private String personalCloudMode = "";
     private String graftedSoundId = "";
+    private CompoundTag borrowedVillagerOffers = new CompoundTag();
     private int starvationDrainTicks;
     private int drySuffocateTicks;
     private final Deque<PlayerSnapshot> snapshotHistory = new ArrayDeque<>(42);
@@ -166,6 +167,10 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
             liquidSolidifyTicks = 0;
         } else if (traitBit == TRAIT_IMMUNITIES) {
             borrowedImmunityFlags.clear();
+        } else if (traitBit == TRAIT_ATTRIBUTES) {
+            borrowedCustomAttributes.remove("core:atk");
+            borrowedCustomAttributes.remove("core:armor");
+            borrowedCustomAttributes.remove("core:speed");
         }
     }
 
@@ -199,6 +204,10 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
                     liquidSolidifyTicks = 0;
                 } else if (entry.getKey() == ISeveredCapability.TRAIT_IMMUNITIES) {
                     borrowedImmunityFlags.clear();
+                } else if (entry.getKey() == ISeveredCapability.TRAIT_ATTRIBUTES) {
+                    borrowedCustomAttributes.remove("core:atk");
+                    borrowedCustomAttributes.remove("core:armor");
+                    borrowedCustomAttributes.remove("core:speed");
                 }
             } else {
                 entry.setValue(next);
@@ -571,6 +580,9 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         if (!graftedSoundId.isEmpty()) {
             tag.putString("graftedSoundId", graftedSoundId);
         }
+        if (!borrowedVillagerOffers.isEmpty()) {
+            tag.put("borrowedVillagerOffers", borrowedVillagerOffers.copy());
+        }
         tag.putInt("starvationDrainTicks", starvationDrainTicks);
         tag.putInt("drySuffocateTicks", drySuffocateTicks);
 
@@ -887,6 +899,10 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
                 sliceNormalY = 1.0f;
                 sliceNormalZ = 0.0f;
             }
+        } else {
+            sliceNormalX = 0.0f;
+            sliceNormalY = 1.0f;
+            sliceNormalZ = 0.0f;
         }
         desktopWalkTicks = Math.max(0, tag.getInt("desktopWalkTicks"));
         liquidSolidifyTicks = Math.max(0, tag.getInt("liquidSolidifyTicks"));
@@ -1010,6 +1026,8 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         respawnAnchorLastZ = tag.getDouble("respawnAnchorZ");
         personalCloudMode = tag.getString("personalCloudMode");
         graftedSoundId = tag.getString("graftedSoundId");
+        borrowedVillagerOffers = tag.contains("borrowedVillagerOffers", Tag.TAG_COMPOUND)
+                ? tag.getCompound("borrowedVillagerOffers").copy() : new CompoundTag();
         starvationDrainTicks = Math.max(0, tag.getInt("starvationDrainTicks"));
         drySuffocateTicks = Math.max(0, tag.getInt("drySuffocateTicks"));
     }
@@ -1024,7 +1042,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         if (!Float.isFinite(scale) || scale <= 0.0f) {
             this.customScaleFactor = 1.0f;
         } else {
-            this.customScaleFactor = Math.max(0.25f, Math.min(3.5f, scale));
+            this.customScaleFactor = Math.max(0.20f, Math.min(5.0f, scale));
         }
     }
 
@@ -1089,6 +1107,16 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     @Override
     public void setGraftedSoundId(String soundId) {
         this.graftedSoundId = soundId == null ? "" : soundId;
+    }
+
+    @Override
+    public CompoundTag getBorrowedVillagerOffers() {
+        return borrowedVillagerOffers.copy();
+    }
+
+    @Override
+    public void setBorrowedVillagerOffers(CompoundTag offersTag) {
+        this.borrowedVillagerOffers = offersTag == null ? new CompoundTag() : offersTag.copy();
     }
 
     @Override

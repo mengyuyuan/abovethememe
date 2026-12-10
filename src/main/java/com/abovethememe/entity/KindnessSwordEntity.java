@@ -163,8 +163,14 @@ public class KindnessSwordEntity extends Entity {
 
     @Override
     public InteractionResult interact(Player player, InteractionHand hand) {
+        if (player.isSpectator()) {
+            return InteractionResult.PASS;
+        }
+        if (player.getItemInHand(hand).getItem() instanceof com.abovethememe.item.ContainmentBoxItem) {
+            return InteractionResult.PASS;
+        }
         if (!level().isClientSide && level() instanceof ServerLevel serverLevel) {
-            if (!isDeployedMode() && !player.getAbilities().instabuild) {
+            if (!isDeployedMode() && !player.isSpectator()) {
                 if (SinScoreTracker.meetsPlayerInfectionThreshold(player)) {
                     KindnessManager.bindSwordToEntity(player, this);
                     return InteractionResult.sidedSuccess(false);

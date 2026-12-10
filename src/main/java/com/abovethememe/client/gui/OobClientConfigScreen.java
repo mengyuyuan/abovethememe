@@ -105,10 +105,9 @@ public class OobClientConfigScreen extends Screen {
                 shareSnap ? 0xFF6655 : 0x6699AA,
                 () -> {
                     boolean wasOn = ClientConfig.SPEC.isLoaded() && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
-                    toggleBool(ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT);
-                    if (wasOn && ClientSharedDesktopState.getRemoteVisitorCountOnMyDesktop() > 0) {
-                        ClientSharedDesktopState.notifySnapshotSharingDisabled();
-                    }
+                    ClientSharedDesktopState.setPersistentSharing(!wasOn);
+                    playClick();
+                    rebuild();
                 }));
         y += 22;
 

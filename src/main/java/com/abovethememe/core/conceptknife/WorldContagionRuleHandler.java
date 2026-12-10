@@ -258,16 +258,50 @@ public final class WorldContagionRuleHandler {
         }
 
         // Direct right-click manifestation of captured virus / parasitism / purification law!
+        return triggerContagionLawPulse(sl, sp, keyId);
+    }
+
+    public static boolean triggerContagionLawPulse(ServerLevel sl, ServerPlayer sp, String keyId) {
+        if (!isContagionRuleKey(keyId)) {
+            return false;
+        }
         if (KEY_WORLD_VIRUS.equals(keyId)) {
             purgeEffectsOnEntity(sp, null, false);
+            List<MobEffect> installedViral = resolveInstalledViralEffects();
+            if (installedViral.isEmpty()) {
+                for (LivingEntity ally : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(7.0),
+                        e -> e != sp && e.isAlive() && e.isAlliedTo(sp))) {
+                    purgeEffectsOnEntity(ally, null, false);
+                }
+                CASTING_CAPTURED_PLAGUE.set(Boolean.TRUE);
+                try {
+                    for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(7.0),
+                            e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
+                                    && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
+                        le.getPersistentData().putLong("abovethememe:captured_plague_until", sl.getGameTime() + 180L);
+                        le.addEffect(new MobEffectInstance(MobEffects.WITHER, 160, 1));
+                        le.addEffect(new MobEffectInstance(MobEffects.POISON, 160, 1));
+                        le.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 160, 0));
+                        sl.sendParticles(ParticleTypes.WITCH, le.getX(), le.getY() + 0.8, le.getZ(), 8, 0.3, 0.3, 0.3, 0.04);
+                    }
+                } finally {
+                    CASTING_CAPTURED_PLAGUE.set(Boolean.FALSE);
+                }
+                sl.sendParticles(ParticleTypes.WITCH, sp.getX(), sp.getY() + 1.0, sp.getZ(), 28, 2.2, 0.5, 2.2, 0.05);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.PLAYERS, 0.9f, 0.85f);
+                sp.displayClientMessage(Component.literal("✦ 释出受控「瘟疫毒雾云」：净化己方并感染 7 格内敌怪（凋零 II + 剧毒 II + 虚弱 I）！")
+                        .withStyle(ChatFormatting.DARK_GREEN), true);
+                return true;
+            }
             CASTING_CAPTURED_PLAGUE.set(Boolean.TRUE);
             try {
                 for (LivingEntity le : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(7.0),
                         e -> e != sp && e.isAlive() && !e.isAlliedTo(sp)
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
-                    le.addEffect(new MobEffectInstance(MobEffects.WITHER, 160, 1));
-                    le.addEffect(new MobEffectInstance(MobEffects.POISON, 160, 1));
-                    le.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 160, 0));
+                    le.getPersistentData().putLong("abovethememe:captured_plague_until", sl.getGameTime() + 180L);
+                    for (MobEffect viralEff : installedViral) {
+                        le.addEffect(new MobEffectInstance(viralEff, 160, 0));
+                    }
                     sl.sendParticles(ParticleTypes.WITCH, le.getX(), le.getY() + 0.8, le.getZ(), 8, 0.3, 0.3, 0.3, 0.04);
                 }
             } finally {
@@ -275,12 +309,18 @@ public final class WorldContagionRuleHandler {
             }
             sl.sendParticles(ParticleTypes.WITCH, sp.getX(), sp.getY() + 1.0, sp.getZ(), 28, 2.2, 0.5, 2.2, 0.05);
             sl.playSound(null, sp.blockPosition(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.PLAYERS, 0.9f, 0.85f);
-            sp.displayClientMessage(Component.literal("✦ 释出受控「全局病毒云」：净化己身并令 7 格内敌怪染毒凋零！")
+            sp.displayClientMessage(Component.literal("✦ 释出受控「真实模组病原体云」：净化己身并感染 7 格内敌怪！")
                     .withStyle(ChatFormatting.DARK_GREEN), true);
             return true;
         }
 
         if (KEY_WORLD_PARASITISM.equals(keyId)) {
+            String parasiteTypeId = pickConceptParasiteEntityId();
+            if (parasiteTypeId == null) {
+                sp.displayClientMessage(Component.literal("✦ 当前未安装寄生模组，无法植入并孵化真实寄生幼体！")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return false;
+            }
             LivingEntity target = findParasitismSeedTarget(sl, sp);
             if (target == null) {
                 sp.displayClientMessage(Component.literal("✦ 前方 12 格内未锁定可寄生目标，请对准敌对生物右键！")
@@ -359,6 +399,53 @@ public final class WorldContagionRuleHandler {
         sp.displayClientMessage(Component.literal("✦ 释放「概念除疫冲击」：已清洗友军感染并净化 " + purgedMobs + " 只对应感染体！")
                 .withStyle(ChatFormatting.AQUA), true);
         return true;
+    }
+
+    public static boolean isEffectBlockedByContagionLaw(String ruleKey, MobEffect eff, @Nullable ResourceLocation rl) {
+        if (ruleKey == null || eff == null) {
+            return false;
+        }
+        ResourceLocation resolved = rl != null ? rl : ForgeRegistries.MOB_EFFECTS.getKey(eff);
+        if (resolved == null || isBeneficialCureOrImmunity(eff, resolved)) {
+            return false;
+        }
+        if (KEY_WORLD_VIRUS.equals(ruleKey)) {
+            return isViralOrInfectionEffect(eff, resolved);
+        }
+        if (KEY_WORLD_PARASITISM.equals(ruleKey)) {
+            return isParasitismEffect(eff, resolved);
+        }
+        String ns = resolveNamespaceForRule(ruleKey);
+        return ns != null && ns.equals(resolved.getNamespace());
+    }
+
+    public static void purgeForContagionLaw(LivingEntity le, String ruleKey) {
+        if (le == null || ruleKey == null) {
+            return;
+        }
+        if (KEY_WORLD_VIRUS.equals(ruleKey)) {
+            purgeEffectsOnEntity(le, null, false);
+            clearSrpColonyTags(le);
+            return;
+        }
+        if (KEY_WORLD_PARASITISM.equals(ruleKey)) {
+            purgeEffectsOnEntity(le, null, true);
+            clearSrpColonyTags(le);
+            return;
+        }
+        if (KEY_MEME_CONTAGION.equals(ruleKey) && le.level() instanceof ServerLevel sl) {
+            KindnessManager.cureKindness(sl, le);
+            MadubiaoManager.cureAndReverse(sl, le);
+            BitterPotatoManager.cureMelancholy(sl, le);
+            return;
+        }
+        String ns = resolveNamespaceForRule(ruleKey);
+        if (ns != null) {
+            purgeEffectsOnEntity(le, ns, false);
+            if ("srpsystem".equals(ns)) {
+                clearSrpColonyTags(le);
+            }
+        }
     }
 
     @Nullable
@@ -560,6 +647,9 @@ public final class WorldContagionRuleHandler {
         if (isBeneficialCureOrImmunity(eff, rl)) {
             return false;
         }
+        if (eff == MobEffects.POISON || eff == MobEffects.WITHER) {
+            return true;
+        }
         if (isParasitismEffect(eff, rl)) {
             return true;
         }
@@ -572,18 +662,19 @@ public final class WorldContagionRuleHandler {
         if ("witherstormmod".equals(ns) && path.contains("sick")) {
             return true;
         }
-        if ("minecraft".equals(ns) && ("poison".equals(path) || "wither".equals(path) || "hunger".equals(path))) {
-            return true;
-        }
         return path.contains("infect") || path.contains("virus") || path.contains("plague")
                 || path.contains("mycel") || path.contains("spore") || path.contains("sculk")
                 || path.contains("parasit") || path.contains("sick") || path.contains("mutat")
                 || path.contains("blight") || path.contains("corrupt") || path.contains("contag")
-                || path.contains("corrod") || path.contains("rabies") || path.contains("zombif");
+                || path.contains("corrod") || path.contains("rabies") || path.contains("zombif")
+                || path.contains("poison") || path.contains("wither");
     }
 
     private static boolean isParasiticMob(ResourceLocation id) {
         String ns = id.getNamespace();
+        if ("minecraft".equals(ns)) {
+            return false;
+        }
         String path = id.getPath().toLowerCase(Locale.ROOT);
         if ("sculkhorde".equals(ns)) {
             return path.contains("mite") || path.contains("leech") || path.contains("infector")
@@ -596,9 +687,6 @@ public final class WorldContagionRuleHandler {
                 || "srpsystem".equals(ns) || "mutationcraft".equals(ns)) {
             return true;
         }
-        if ("minecraft:silverfish".equals(id.toString()) || "minecraft:endermite".equals(id.toString())) {
-            return true;
-        }
         return path.contains("parasit") || path.contains("mite") || path.contains("larva")
                 || path.contains("leech") || path.contains("worm") || path.contains("bairn")
                 || path.contains("assimil") || path.contains("infected") || path.contains("converted")
@@ -607,11 +695,10 @@ public final class WorldContagionRuleHandler {
 
     private static boolean isStrictParasiteNaturalMob(ResourceLocation id) {
         String ns = id.getNamespace();
-        String path = id.getPath().toLowerCase(Locale.ROOT);
-        String full = id.toString();
-        if ("minecraft:silverfish".equals(full) || "minecraft:endermite".equals(full)) {
-            return true;
+        if ("minecraft".equals(ns)) {
+            return false;
         }
+        String path = id.getPath().toLowerCase(Locale.ROOT);
         if ("sculkhorde".equals(ns) && (path.startsWith("sculk_mite") || "sculk_leech".equals(path))) {
             return true;
         }
@@ -629,6 +716,9 @@ public final class WorldContagionRuleHandler {
     }
 
     private static void purgeEffectsOnEntity(LivingEntity entity, @Nullable String namespaceFilter, boolean parasitismOnly) {
+        if (entity.getPersistentData().getLong("abovethememe:captured_plague_until") > entity.level().getGameTime()) {
+            return;
+        }
         List<MobEffect> toRemove = new ArrayList<>();
         for (MobEffectInstance inst : entity.getActiveEffects()) {
             MobEffect eff = inst.getEffect();
@@ -656,7 +746,8 @@ public final class WorldContagionRuleHandler {
             return;
         }
         LivingEntity entity = event.getEntity();
-        if (entity.level().isClientSide) {
+        if (entity.level().isClientSide
+                || entity.getPersistentData().getLong("abovethememe:captured_plague_until") > entity.level().getGameTime()) {
             return;
         }
         MobEffect eff = event.getEffectInstance().getEffect();
@@ -819,20 +910,25 @@ public final class WorldContagionRuleHandler {
                             .size();
                     if (existingAllies < 4) {
                         String parasiteTypeId = pickConceptParasiteEntityId();
-                        SPAWNING_CONCEPT_PARASITE.set(Boolean.TRUE);
-                        try {
-                            Mob burst = NativeMobMechanicEngine.spawnAlliedMob(sl, owner, parasiteTypeId,
-                                    dying.getX(), dying.getY() + 0.3, dying.getZ());
-                            if (burst != null) {
-                                burst.setCustomName(Component.literal("概念寄生幼体").withStyle(ChatFormatting.DARK_RED));
-                                sl.sendParticles(ParticleTypes.SCULK_SOUL, dying.getX(), dying.getY() + 0.5, dying.getZ(),
-                                        16, 0.35, 0.35, 0.35, 0.05);
-                                sl.sendParticles(ParticleTypes.CRIMSON_SPORE, dying.getX(), dying.getY() + 0.5, dying.getZ(),
-                                        20, 0.4, 0.4, 0.4, 0.04);
-                                sl.playSound(null, dying.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 0.9f, 0.9f);
+                        if ("minecraft:silverfish".equals(parasiteTypeId) && sl.random.nextFloat() < 0.35f) {
+                            parasiteTypeId = "minecraft:endermite";
+                        }
+                        if (parasiteTypeId != null) {
+                            SPAWNING_CONCEPT_PARASITE.set(Boolean.TRUE);
+                            try {
+                                Mob burst = NativeMobMechanicEngine.spawnAlliedMob(sl, owner, parasiteTypeId,
+                                        dying.getX(), dying.getY() + 0.3, dying.getZ());
+                                if (burst != null) {
+                                    burst.setCustomName(Component.literal("概念寄生幼体").withStyle(ChatFormatting.DARK_RED));
+                                    sl.sendParticles(ParticleTypes.SCULK_SOUL, dying.getX(), dying.getY() + 0.5, dying.getZ(),
+                                            16, 0.35, 0.35, 0.35, 0.05);
+                                    sl.sendParticles(ParticleTypes.CRIMSON_SPORE, dying.getX(), dying.getY() + 0.5, dying.getZ(),
+                                            20, 0.4, 0.4, 0.4, 0.04);
+                                    sl.playSound(null, dying.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 0.9f, 0.9f);
+                                }
+                            } finally {
+                                SPAWNING_CONCEPT_PARASITE.set(Boolean.FALSE);
                             }
-                        } finally {
-                            SPAWNING_CONCEPT_PARASITE.set(Boolean.FALSE);
                         }
                     }
                 }
@@ -857,6 +953,40 @@ public final class WorldContagionRuleHandler {
         return null;
     }
 
+    private static List<MobEffect> resolveInstalledViralEffects() {
+        List<MobEffect> found = new ArrayList<>(2);
+        for (String ns : new String[]{"spore", "sculkhorde", "phayriosisreborn", "srpsystem", "mutationcraft", "witherstormmod"}) {
+            for (var entry : ForgeRegistries.MOB_EFFECTS.getEntries()) {
+                ResourceLocation rl = entry.getKey().location();
+                if (!ns.equals(rl.getNamespace())) {
+                    continue;
+                }
+                MobEffect eff = entry.getValue();
+                if (eff != null && isViralOrInfectionEffect(eff, rl) && !found.contains(eff)) {
+                    found.add(eff);
+                    if (found.size() >= 2) {
+                        return found;
+                    }
+                }
+            }
+        }
+        for (var entry : ForgeRegistries.MOB_EFFECTS.getEntries()) {
+            ResourceLocation rl = entry.getKey().location();
+            if ("minecraft".equals(rl.getNamespace()) || "abovethememe".equals(rl.getNamespace())) {
+                continue;
+            }
+            MobEffect eff = entry.getValue();
+            if (eff != null && isViralOrInfectionEffect(eff, rl) && !found.contains(eff)) {
+                found.add(eff);
+                if (found.size() >= 2) {
+                    return found;
+                }
+            }
+        }
+        return found;
+    }
+
+    @Nullable
     private static String pickConceptParasiteEntityId() {
         for (String candidate : new String[]{
                 "sculkhorde:sculk_mite",
@@ -867,6 +997,11 @@ public final class WorldContagionRuleHandler {
             ResourceLocation rl = ResourceLocation.tryParse(candidate);
             if (rl != null && ForgeRegistries.ENTITY_TYPES.containsKey(rl)) {
                 return candidate;
+            }
+        }
+        for (ResourceLocation rl : ForgeRegistries.ENTITY_TYPES.getKeys()) {
+            if (!"minecraft".equals(rl.getNamespace()) && isStrictParasiteNaturalMob(rl)) {
+                return rl.toString();
             }
         }
         return "minecraft:silverfish";

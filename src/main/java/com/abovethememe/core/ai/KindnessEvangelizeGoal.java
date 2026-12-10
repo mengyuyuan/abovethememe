@@ -24,6 +24,7 @@ public class KindnessEvangelizeGoal extends Goal {
     @Nullable
     private LivingEntity targetEvil;
     private int touchCooldown;
+    private int scanCooldown;
 
     public KindnessEvangelizeGoal(Mob mob) {
         this.mob = mob;
@@ -53,9 +54,16 @@ public class KindnessEvangelizeGoal extends Goal {
             touchCooldown--;
         }
 
-        // Stagger target scanning to keep TPS smooth
-        if (targetEvil == null || !isValidEvilTarget(level, targetEvil) || (mob.tickCount + mob.getId()) % 10 == 0) {
+        // Stagger target scanning strictly to every 15 ticks even when targetEvil is null
+        if (scanCooldown > 0) {
+            scanCooldown--;
+        }
+        if (targetEvil != null && !isValidEvilTarget(level, targetEvil)) {
+            targetEvil = null;
+        }
+        if (scanCooldown <= 0) {
             targetEvil = findNearestEvilTarget(level);
+            scanCooldown = 15;
         }
 
         if (targetEvil != null) {

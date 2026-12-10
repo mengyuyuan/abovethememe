@@ -126,7 +126,10 @@ public class ManuscriptPageItem extends Item {
             if (e instanceof LivingEntity living) {
                 CompoundTag nbt = draft.getCompound("entity_nbt").copy();
                 nbt.remove("UUID");
-                living.load(nbt);
+                try {
+                    living.load(nbt);
+                } catch (Throwable ignored) {
+                }
                 living.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
                         player != null ? (player.getYRot() + 180.0f) : 0.0f, 0.0f);
                 living.refreshDimensions();

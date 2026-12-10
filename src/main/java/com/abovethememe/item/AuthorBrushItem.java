@@ -60,7 +60,7 @@ public class AuthorBrushItem extends Item {
         AuthorCalligraphySpell activeSpell = AuthorCalligraphySpell.getSelected(stack);
         tooltip.add(Component.literal("■ 作者之笔 · 凌空书道与宇宙法典").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
         tooltip.add(Component.literal("• 当前字诀：【" + activeSpell.glyph() + "】" + activeSpell.title()
-                + "（[V] 键切换：放逐 ⇄ 山）").withStyle(ChatFormatting.LIGHT_PURPLE));
+                + "（[V] 键切换：放逐/山/水/风/火/囚禁/电/死/生）").withStyle(ChatFormatting.LIGHT_PURPLE));
         tooltip.add(Component.literal("• 右键凌空写字：" + activeSpell.shortHint()).withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.literal("• [G] 键 / 潜行+空手右键：打开【宇宙法典终端】（实录修订/世界法则/言出法随/源码）").withStyle(ChatFormatting.GREEN));
         tooltip.add(Component.literal("• 潜行+右键目标：生物第贰章 ｜ 方块第叁章 ｜ 副手持物写朱批 ｜ 特性纸立区").withStyle(ChatFormatting.GRAY));
@@ -98,6 +98,9 @@ public class AuthorBrushItem extends Item {
                 WorldCodexNetworkHelper.openCodex(sp, 1, aimed, null);
                 return InteractionResultHolder.success(stack);
             }
+            if (com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(sp, "OOB-作者之笔")) {
+                return InteractionResultHolder.success(stack);
+            }
             InteractionHand otherHand = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
             ItemStack otherStack = sp.getItemInHand(otherHand);
             if (!otherStack.isEmpty() && !(otherStack.getItem() instanceof AuthorBrushItem)) {
@@ -121,6 +124,10 @@ public class AuthorBrushItem extends Item {
         }
 
         AuthorCalligraphySpell spell = AuthorCalligraphySpell.getSelected(stack);
+        if (spell == AuthorCalligraphySpell.IMPRISON
+                && com.abovethememe.core.authorbrush.VoidPrisonManager.tryBreakOwnPrisonWithMeta(sp, "OOB-作者之笔")) {
+            return InteractionResultHolder.success(stack);
+        }
         boolean castOk = AuthorCalligraphyManager.startCalligraphyCast(sp, hand, spell);
         return castOk ? InteractionResultHolder.consume(stack) : InteractionResultHolder.fail(stack);
     }

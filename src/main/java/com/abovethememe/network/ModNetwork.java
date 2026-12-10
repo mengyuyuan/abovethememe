@@ -2,13 +2,16 @@ package com.abovethememe.network;
 
 import com.abovethememe.AboveTheMemeMod;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
@@ -131,21 +134,53 @@ public class ModNetwork {
         CHANNEL.registerMessage(nextId(), AuthorCalligraphyVfxPacket.class,
                 AuthorCalligraphyVfxPacket::encode, AuthorCalligraphyVfxPacket::decode, AuthorCalligraphyVfxPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), WaterDimensionTransitionPacket.class,
+                WaterDimensionTransitionPacket::encode, WaterDimensionTransitionPacket::decode, WaterDimensionTransitionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), CreativeSealContainmentPacket.class,
+                CreativeSealContainmentPacket::encode, CreativeSealContainmentPacket::decode, CreativeSealContainmentPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     public static int nextId() {
         return nextId++;
     }
 
-    public static void sendToPlayer(ServerPlayer player, Object packet) {
+    public static void sendToPlayer(@Nullable ServerPlayer player, Object packet) {
+        if (player == null || player instanceof FakePlayer || player.connection == null) {
+            return;
+        }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
-    public static void sendToTracking(Entity entity, Object packet) {
+    public static void sendToTracking(@Nullable Entity entity, Object packet) {
+        if (entity == null || entity.level().isClientSide) {
+            return;
+        }
         CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity), packet);
+    }
+
+    public static void safeTeleport(@Nullable ServerPlayer sp, ServerLevel dest,
+                                    double x, double y, double z, float yRot, float xRot) {
+        if (sp == null || dest == null) {
+            return;
+        }
+        if (sp.connection != null && !(sp instanceof FakePlayer)) {
+            sp.teleportTo(dest, x, y, z, yRot, xRot);
+        } else {
+            sp.moveTo(x, y, z, yRot, xRot);
+        }
     }
 
     public static void sendToServer(Object packet) {
         CHANNEL.sendToServer(packet);
+    }
+
+    public static String clampUtf(@Nullable String s, int max) {
+        return PacketWireUtil.clampUtf(s, max);
+    }
+
+    public static int clampCount(int raw, int max) {
+        return PacketWireUtil.clampCount(raw, max);
     }
 }

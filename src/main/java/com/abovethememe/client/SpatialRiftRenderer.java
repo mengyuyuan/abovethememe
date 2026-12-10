@@ -83,62 +83,67 @@ public class SpatialRiftRenderer extends EntityRenderer<SpatialRiftEntity> {
         float baseHalfW = getRiftHalfWidth(entity, partialTick);
 
         poseStack.pushPose();
-        poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getRiftYaw()));
-        Matrix4f mat = poseStack.last().pose();
+        try {
+            poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getRiftYaw()));
+            Matrix4f mat = poseStack.last().pose();
 
-        ShaderInstance edgeShader = ModShaders.worldRiftEdge;
-        if (edgeShader != null) {
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(false);
-            RenderSystem.disableCull();
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShader(() -> edgeShader);
-            try {
-                float quadHalfW = getQuadHalfWidth(entity, partialTick);
-                float yMin = getQuadMinY(height);
-                float yMax = getQuadMaxY(height);
-                edgeShader.safeGetUniform("RiftTime").set(time * 0.08f);
-                edgeShader.safeGetUniform("OpenProgress").set(scale);
-                edgeShader.safeGetUniform("IsPortal").set(realDesktopWindow ? 1.0f : 0.0f);
-
+            ShaderInstance edgeShader = ModShaders.worldRiftEdge;
+            if (edgeShader != null) {
+                RenderSystem.enableDepthTest();
+                RenderSystem.depthMask(false);
+                RenderSystem.disableCull();
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShader(() -> edgeShader);
                 BufferBuilder bb = Tesselator.getInstance().getBuilder();
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                bb.vertex(mat, -quadHalfW, yMin, 0.0f).uv(0.0f, 1.0f).endVertex();
-                bb.vertex(mat, quadHalfW, yMin, 0.0f).uv(1.0f, 1.0f).endVertex();
-                bb.vertex(mat, quadHalfW, yMax, 0.0f).uv(1.0f, 0.0f).endVertex();
-                bb.vertex(mat, -quadHalfW, yMax, 0.0f).uv(0.0f, 0.0f).endVertex();
-                BufferUploader.drawWithShader(bb.end());
-            } finally {
-                RenderSystem.depthMask(true);
-                RenderSystem.enableCull();
-                RenderSystem.disableBlend();
-            }
+                try {
+                    float quadHalfW = getQuadHalfWidth(entity, partialTick);
+                    float yMin = getQuadMinY(height);
+                    float yMax = getQuadMaxY(height);
+                    edgeShader.safeGetUniform("RiftTime").set(time * 0.08f);
+                    edgeShader.safeGetUniform("OpenProgress").set(scale);
+                    edgeShader.safeGetUniform("IsPortal").set(realDesktopWindow ? 1.0f : 0.0f);
 
-            if (isPortal) {
+                    bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                    bb.vertex(mat, -quadHalfW, yMin, 0.0f).uv(0.0f, 1.0f).endVertex();
+                    bb.vertex(mat, quadHalfW, yMin, 0.0f).uv(1.0f, 1.0f).endVertex();
+                    bb.vertex(mat, quadHalfW, yMax, 0.0f).uv(1.0f, 0.0f).endVertex();
+                    bb.vertex(mat, -quadHalfW, yMax, 0.0f).uv(0.0f, 0.0f).endVertex();
+                    BufferUploader.drawWithShader(bb.end());
+                } finally {
+                    if (bb.building()) {
+                        bb.discard();
+                    }
+                    RenderSystem.depthMask(true);
+                    RenderSystem.enableCull();
+                    RenderSystem.disableBlend();
+                }
+
+                if (isPortal) {
+                    VertexConsumer glowVc = buffer.getBuffer(RenderType.lightning());
+                    renderGroundAnchorRing(glowVc, mat, baseHalfW * 1.15f, time, 90, 235, 255);
+                }
+            } else {
+                // Fallback polygon path when shader isn't loaded
+                if (!realDesktopWindow) {
+                    VertexConsumer portalVc = buffer.getBuffer(RenderType.endGateway());
+                    renderJaggedPortalCore(portalVc, mat, height, baseHalfW * 0.85f, time);
+                }
                 VertexConsumer glowVc = buffer.getBuffer(RenderType.lightning());
-                renderGroundAnchorRing(glowVc, mat, baseHalfW * 1.15f, time, 90, 235, 255);
-            }
-        } else {
-            // Fallback polygon path when shader isn't loaded
-            if (!realDesktopWindow) {
-                VertexConsumer portalVc = buffer.getBuffer(RenderType.endGateway());
-                renderJaggedPortalCore(portalVc, mat, height, baseHalfW * 0.85f, time);
-            }
-            VertexConsumer glowVc = buffer.getBuffer(RenderType.lightning());
-            int midR = isPortal ? 80 : 210;
-            int midG = isPortal ? 235 : 95;
-            int midB = isPortal ? 255 : 255;
+                int midR = isPortal ? 80 : 210;
+                int midG = isPortal ? 235 : 95;
+                int midB = isPortal ? 255 : 255;
 
-            renderJaggedRimBand(glowVc, mat, height, baseHalfW * 1.20f, baseHalfW * 0.90f, time, 95, 25, 180, 145, 0.04f);
-            renderJaggedRimBand(glowVc, mat, height, baseHalfW * 1.00f, baseHalfW * 0.82f, time, midR, midG, midB, 220, 0.08f);
-            renderJaggedRimBand(glowVc, mat, height, baseHalfW * 0.86f, baseHalfW * 0.78f, time, 255, 255, 255, 248, 0.11f);
-            if (isPortal) {
-                renderGroundAnchorRing(glowVc, mat, baseHalfW * 1.15f, time, midR, midG, midB);
+                renderJaggedRimBand(glowVc, mat, height, baseHalfW * 1.20f, baseHalfW * 0.90f, time, 95, 25, 180, 145, 0.04f);
+                renderJaggedRimBand(glowVc, mat, height, baseHalfW * 1.00f, baseHalfW * 0.82f, time, midR, midG, midB, 220, 0.08f);
+                renderJaggedRimBand(glowVc, mat, height, baseHalfW * 0.86f, baseHalfW * 0.78f, time, 255, 255, 255, 248, 0.11f);
+                if (isPortal) {
+                    renderGroundAnchorRing(glowVc, mat, baseHalfW * 1.15f, time, midR, midG, midB);
+                }
             }
+        } finally {
+            poseStack.popPose();
         }
-
-        poseStack.popPose();
         super.render(entity, entityYaw, partialTick, poseStack, buffer, packedLight);
     }
 
@@ -146,9 +151,12 @@ public class SpatialRiftRenderer extends EntityRenderer<SpatialRiftEntity> {
     protected void renderNameTag(SpatialRiftEntity entity, Component displayName, PoseStack poseStack,
                                  MultiBufferSource buffer, int packedLight) {
         poseStack.pushPose();
-        poseStack.translate(0.0, entity.getRiftType() == SpatialRiftEntity.TYPE_DEFLECT_SHIELD ? 0.35 : 1.15, 0.0);
-        super.renderNameTag(entity, displayName, poseStack, buffer, packedLight);
-        poseStack.popPose();
+        try {
+            poseStack.translate(0.0, entity.getRiftType() == SpatialRiftEntity.TYPE_DEFLECT_SHIELD ? 0.35 : 1.15, 0.0);
+            super.renderNameTag(entity, displayName, poseStack, buffer, packedLight);
+        } finally {
+            poseStack.popPose();
+        }
     }
 
     public static float halfWidthAt(int i, float baseHalfW, float time) {

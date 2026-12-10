@@ -19,24 +19,29 @@ public class SyncBlockSeverPacket {
     private final int flowLevel;
     private final boolean clearAll;
     private final boolean clearChunk;
+    private final String dimId;
 
     public SyncBlockSeverPacket(BlockPos pos, int mask) {
-        this(pos, mask, 0, 1.5f, 0, "", 0, false, false);
+        this(pos, mask, 0, 1.5f, 0, "", 0, false, false, "");
     }
 
     public SyncBlockSeverPacket(BlockPos pos, int mask, int graftMask, float graftedHardness, int graftedLight) {
-        this(pos, mask, graftMask, graftedHardness, graftedLight, "", 0, false, false);
+        this(pos, mask, graftMask, graftedHardness, graftedLight, "", 0, false, false, "");
     }
 
     public SyncBlockSeverPacket(BlockPos pos, int mask, int graftMask, float graftedHardness, int graftedLight, String cropBlockId) {
-        this(pos, mask, graftMask, graftedHardness, graftedLight, cropBlockId, 0, false, false);
+        this(pos, mask, graftMask, graftedHardness, graftedLight, cropBlockId, 0, false, false, "");
     }
 
     public SyncBlockSeverPacket(BlockPos pos, int mask, int graftMask, float graftedHardness, int graftedLight, String cropBlockId, int flowLevel) {
-        this(pos, mask, graftMask, graftedHardness, graftedLight, cropBlockId, flowLevel, false, false);
+        this(pos, mask, graftMask, graftedHardness, graftedLight, cropBlockId, flowLevel, false, false, "");
     }
 
-    private SyncBlockSeverPacket(BlockPos pos, int mask, int graftMask, float graftedHardness, int graftedLight, String cropBlockId, int flowLevel, boolean clearAll, boolean clearChunk) {
+    public SyncBlockSeverPacket(BlockPos pos, int mask, int graftMask, float graftedHardness, int graftedLight, String cropBlockId, int flowLevel, String dimId) {
+        this(pos, mask, graftMask, graftedHardness, graftedLight, cropBlockId, flowLevel, false, false, dimId);
+    }
+
+    private SyncBlockSeverPacket(BlockPos pos, int mask, int graftMask, float graftedHardness, int graftedLight, String cropBlockId, int flowLevel, boolean clearAll, boolean clearChunk, String dimId) {
         this.pos = pos;
         this.mask = mask;
         this.graftMask = graftMask;
@@ -46,14 +51,19 @@ public class SyncBlockSeverPacket {
         this.flowLevel = Math.max(0, Math.min(8, flowLevel));
         this.clearAll = clearAll;
         this.clearChunk = clearChunk;
+        this.dimId = dimId == null ? "" : dimId;
     }
 
     public static SyncBlockSeverPacket clearAll() {
-        return new SyncBlockSeverPacket(BlockPos.ZERO, 0, 0, 1.5f, 0, "", 0, true, false);
+        return new SyncBlockSeverPacket(BlockPos.ZERO, 0, 0, 1.5f, 0, "", 0, true, false, "");
     }
 
     public static SyncBlockSeverPacket clearChunk(net.minecraft.world.level.ChunkPos cp) {
-        return new SyncBlockSeverPacket(new BlockPos(cp.x, 0, cp.z), 0, 0, 1.5f, 0, "", 0, false, true);
+        return clearChunk(cp, "");
+    }
+
+    public static SyncBlockSeverPacket clearChunk(net.minecraft.world.level.ChunkPos cp, String dimId) {
+        return new SyncBlockSeverPacket(new BlockPos(cp.x, 0, cp.z), 0, 0, 1.5f, 0, "", 0, false, true, dimId);
     }
 
     public static void encode(SyncBlockSeverPacket msg, FriendlyByteBuf buf) {
@@ -62,15 +72,16 @@ public class SyncBlockSeverPacket {
         buf.writeInt(msg.graftMask);
         buf.writeFloat(msg.graftedHardness);
         buf.writeInt(msg.graftedLight);
-        buf.writeUtf(msg.cropBlockId, 128);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.cropBlockId, 128), 128);
         buf.writeVarInt(msg.flowLevel);
         buf.writeBoolean(msg.clearAll);
         buf.writeBoolean(msg.clearChunk);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.dimId, 128), 128);
     }
 
     public static SyncBlockSeverPacket decode(FriendlyByteBuf buf) {
         return new SyncBlockSeverPacket(buf.readBlockPos(), buf.readInt(), buf.readInt(), buf.readFloat(),
-                buf.readInt(), buf.readUtf(128), buf.readVarInt(), buf.readBoolean(), buf.readBoolean());
+                buf.readInt(), buf.readUtf(128), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(128));
     }
 
     public static void handle(SyncBlockSeverPacket msg, Supplier<NetworkEvent.Context> ctx) {
@@ -84,11 +95,17 @@ public class SyncBlockSeverPacket {
                 BlockMechanicManager.clearClientCaches();
                 return;
             }
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.level == null) {
+                return;
+            }
+            if (!msg.dimId.isEmpty() && !mc.level.dimension().location().toString().equals(msg.dimId)) {
+                return;
+            }
             if (msg.clearChunk) {
                 BlockMechanicManager.clearClientChunkCache(msg.pos.getX(), msg.pos.getZ());
                 return;
             }
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             var prevGraft = BlockMechanicManager.getClientGraft(msg.pos);
             int prevMask = BlockMechanicManager.getMask(mc.level, msg.pos);
             int prevFlowMask = prevGraft != null ? (prevGraft.graftMask() & (BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA)) : 0;

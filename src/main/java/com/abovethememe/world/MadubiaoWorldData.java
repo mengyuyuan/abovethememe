@@ -29,10 +29,16 @@ public class MadubiaoWorldData extends SavedData {
     private boolean hostIsPlayer = false;
     private long nextSproutTick = 0L;
 
-    public static MadubiaoWorldData get(MinecraftServer server) {
+    public static MadubiaoWorldData get(@Nullable MinecraftServer server) {
+        if (server == null) {
+            return new MadubiaoWorldData();
+        }
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) {
             overworld = server.overworld();
+        }
+        if (overworld == null) {
+            return new MadubiaoWorldData();
         }
         return overworld.getDataStorage().computeIfAbsent(MadubiaoWorldData::load, MadubiaoWorldData::new, DATA_NAME);
     }

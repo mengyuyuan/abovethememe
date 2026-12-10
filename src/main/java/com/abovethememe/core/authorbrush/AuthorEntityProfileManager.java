@@ -33,6 +33,7 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -68,7 +69,14 @@ public final class AuthorEntityProfileManager {
     @Nullable
     public static ItemStack captureEntityToPage(ServerLevel level, LivingEntity rawTarget, @Nullable ServerPlayer actor) {
         LivingEntity target = EntityUtils.unwrapLiving(rawTarget);
-        if (target == null || target instanceof Player || !target.isAlive()) {
+        if (target == null || !target.isAlive()) {
+            return null;
+        }
+        if (target instanceof Player) {
+            if (actor != null) {
+                actor.displayClientMessage(Component.literal("✦ 无法将在线玩家直接抹除收入草稿页，请改用属性/档案改写！")
+                        .withStyle(ChatFormatting.YELLOW), true);
+            }
             return null;
         }
         if (RealityLogRewriter.isLockedAnomalyTarget(target) && !ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.get()) {
@@ -106,7 +114,7 @@ public final class AuthorEntityProfileManager {
     public static void applyProfile(LivingEntity entity, String role, String customDrops,
                                     String projectileOverride, String deathOutcome, String customTitle,
                                     @Nullable UUID ownerUuid) {
-        if (entity == null || entity instanceof Player) {
+        if (entity == null) {
             return;
         }
         String normRole = role == null || role.isBlank() ? "DEFAULT" : role.trim().toUpperCase(Locale.ROOT);
@@ -116,15 +124,21 @@ public final class AuthorEntityProfileManager {
         prof.putString("custom_drops", customDrops == null ? "" : customDrops.trim());
         prof.putString("projectile_override", projectileOverride == null ? "" : projectileOverride.trim());
         prof.putString("death_outcome", deathOutcome == null ? "" : deathOutcome.trim());
-        prof.putString("custom_title", customTitle == null ? "" : customTitle.trim());
+        String safeTitle = customTitle == null ? "" : customTitle.trim();
+        prof.putString("custom_title", safeTitle);
         if (ownerUuid != null) {
             prof.putUUID("owner", ownerUuid);
         }
         pdata.put(TAG_PROFILE, prof);
 
-        if (!customTitle.isBlank()) {
-            entity.setCustomName(Component.literal(customTitle.trim()));
-            entity.setCustomNameVisible(true);
+        if (!safeTitle.isEmpty()) {
+            if (entity instanceof ServerPlayer tp) {
+                tp.displayClientMessage(Component.literal("✦ 作者之笔已为你加冕称号：「" + safeTitle + "」")
+                        .withStyle(ChatFormatting.GOLD), true);
+            } else if (!(entity instanceof Player)) {
+                entity.setCustomName(Component.literal(safeTitle));
+                entity.setCustomNameVisible(true);
+            }
         }
         if ("ALLY".equals(normRole)) {
             if (ownerUuid != null) {
@@ -337,6 +351,15 @@ public final class AuthorEntityProfileManager {
                     sl.addFreshEntity(next);
                 }
             });
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (event.getEntity() instanceof ServerPlayer newSp && !newSp.level().isClientSide
+                && event.getOriginal().getPersistentData().contains(TAG_PROFILE, Tag.TAG_COMPOUND)) {
+            newSp.getPersistentData().put(TAG_PROFILE,
+                    event.getOriginal().getPersistentData().getCompound(TAG_PROFILE).copy());
         }
     }
 }

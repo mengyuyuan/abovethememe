@@ -49,6 +49,7 @@ public final class OobFancyTooltipFrameRenderer {
     @Nullable private static FrameStyle cachedFrameStyle;
     private static String cachedModFrameSource = "";
     private static int cachedFxFlags = 0;
+    private static boolean cachedCanSeeMods = false;
     private static final Map<Item, Object> AV_STYLE_CACHE = new HashMap<>();
 
     private OobFancyTooltipFrameRenderer() {
@@ -61,6 +62,7 @@ public final class OobFancyTooltipFrameRenderer {
         cachedFrameStyle = null;
         cachedModFrameSource = "";
         cachedFxFlags = 0;
+        cachedCanSeeMods = false;
         AV_STYLE_CACHE.clear();
     }
 
@@ -72,11 +74,17 @@ public final class OobFancyTooltipFrameRenderer {
         if (stack.isEmpty()) {
             return false;
         }
+        boolean canSeeMods = OobTooltipRenderer.canClientSeeItemModifications();
+        if (!OobFrameConcept.isNativeOobItem(stack) && !canSeeMods) {
+            return false;
+        }
         int tagHash = Objects.hashCode(stack.getTag());
-        if (stack != cachedTooltipStackRef || stack.getItem() != cachedTooltipItem || tagHash != cachedTooltipTagHash) {
+        if (stack != cachedTooltipStackRef || stack.getItem() != cachedTooltipItem
+                || tagHash != cachedTooltipTagHash || canSeeMods != cachedCanSeeMods) {
             cachedTooltipStackRef = stack;
             cachedTooltipItem = stack.getItem();
             cachedTooltipTagHash = tagHash;
+            cachedCanSeeMods = canSeeMods;
             cachedFrameStyle = OobFrameConcept.resolveFrameStyle(stack);
             cachedModFrameSource = cachedFrameStyle != null ? OobFrameConcept.resolveGraftedModFrameSource(stack) : "";
             cachedFxFlags = cachedFrameStyle != null ? OobFrameConcept.detectTraitOverlayFlags(stack) : 0;

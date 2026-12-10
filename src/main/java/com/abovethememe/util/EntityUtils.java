@@ -1,13 +1,17 @@
 package com.abovethememe.util;
 
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.entity.PartEntity;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,45 +25,54 @@ public final class EntityUtils {
 
     @Nullable
     public static Entity unwrapPart(@Nullable Entity target) {
+        if (target == null) {
+            return null;
+        }
+        Set<Entity> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         int guard = 0;
-        while (target != null && guard++ < 8) {
+        while (target != null && guard++ < 8 && visited.add(target)) {
             if (target instanceof PartEntity<?> part) {
                 Entity next = part.getParent();
-                if (next == null || next == target) {
+                if (next == null || visited.contains(next)) {
                     break;
                 }
                 target = next;
                 continue;
             }
-            if (!(target instanceof LivingEntity)) {
-                Method getter = findCustomParentMethod(target.getClass());
-                if (getter != null) {
-                    try {
-                        Object nextObj = getter.invoke(target);
-                        if (nextObj instanceof Entity next && next != target) {
-                            target = next;
-                            continue;
-                        }
-                    } catch (Throwable ignored) {
+            Method getter = findCustomParentMethod(target.getClass());
+            if (getter != null) {
+                try {
+                    Object nextObj = getter.invoke(target);
+                    if (nextObj instanceof Entity next && !visited.contains(next)) {
+                        target = next;
+                        continue;
                     }
+                } catch (Throwable ignored) {
                 }
-                Method idGetter = findCustomParentIdMethod(target.getClass());
-                if (idGetter != null && target.level() != null) {
-                    try {
-                        Object uuidObj = idGetter.invoke(target);
-                        if (uuidObj instanceof UUID parentUuid) {
-                            Entity cur = target;
-                            List<Entity> matches = cur.level().getEntities(
-                                    cur,
-                                    cur.getBoundingBox().inflate(32.0),
-                                    e -> e != cur && parentUuid.equals(e.getUUID()));
-                            if (!matches.isEmpty()) {
-                                target = matches.get(0);
+            }
+            Method idGetter = findCustomParentIdMethod(target.getClass());
+            if (idGetter != null && target.level() != null) {
+                try {
+                    Object uuidObj = idGetter.invoke(target);
+                    if (uuidObj instanceof UUID parentUuid) {
+                        Entity cur = target;
+                        if (cur.level() instanceof ServerLevel sl) {
+                            Entity direct = sl.getEntity(parentUuid);
+                            if (direct != null && !visited.contains(direct)) {
+                                target = direct;
                                 continue;
                             }
                         }
-                    } catch (Throwable ignored) {
+                        List<Entity> matches = cur.level().getEntities(
+                                cur,
+                                cur.getBoundingBox().inflate(32.0),
+                                e -> e != cur && parentUuid.equals(e.getUUID()));
+                        if (!matches.isEmpty() && !visited.contains(matches.get(0))) {
+                            target = matches.get(0);
+                            continue;
+                        }
                     }
+                } catch (Throwable ignored) {
                 }
             }
             break;
@@ -102,13 +115,15 @@ public final class EntityUtils {
     @Nullable
     private static Method findCustomParentMethod(Class<?> cls) {
         return CUSTOM_PARENT_METHOD_CACHE.computeIfAbsent(cls, c -> {
-            try {
-                Method found = c.getMethod("getParent");
-                if (Entity.class.isAssignableFrom(found.getReturnType())) {
-                    found.setAccessible(true);
-                    return Optional.of(found);
+            for (String name : List.of("getParent", "getParentEntity", "getHead")) {
+                try {
+                    Method found = c.getMethod(name);
+                    if (Entity.class.isAssignableFrom(found.getReturnType())) {
+                        found.setAccessible(true);
+                        return Optional.of(found);
+                    }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
             }
             return Optional.empty();
         }).orElse(null);

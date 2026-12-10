@@ -1,6 +1,7 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.network.ModNetwork;
 import com.abovethememe.world.AuthorManuscriptWorldData;
 import com.abovethememe.world.AuthorManuscriptWorldData.CausalityRule;
 import net.minecraft.ChatFormatting;
@@ -58,6 +59,8 @@ public final class AuthorCausalityEngine {
     public static final String ACT_MORPH_ENTITY = "MORPH_ENTITY";
     public static final String ACT_REPLACE_PROJECTILE = "REPLACE_PROJECTILE";
     public static final String ACT_TELEPORT_SAFE_HOME = "TELEPORT_SAFE_HOME";
+    public static final String ACT_LIGHTNING_STRIKE = "LIGHTNING_STRIKE";
+    public static final String ACT_KILL_HEAL = "KILL_HEAL";
 
     public record CausalityPreset(String name, String triggerType, String targetFilter, String actionType, String actionParam) {}
 
@@ -65,6 +68,9 @@ public final class AuthorCausalityEngine {
             new CausalityPreset("苦力怕自爆改放烟花送钻石", TRIG_EXPLOSION, "minecraft:creeper", ACT_CANCEL_FIREWORK_LOOT, "minecraft:diamond"),
             new CausalityPreset("一切敌怪攻击改为治疗玩家", TRIG_MOB_HURT_PLAYER, "hostile", ACT_DAMAGE_TO_HEAL, ""),
             new CausalityPreset("敌怪打玩家100%反伤回自身", TRIG_MOB_HURT_PLAYER, "hostile", ACT_THORNS_REFLECT, ""),
+            new CausalityPreset("受击天雷反劈攻击者", TRIG_MOB_HURT_PLAYER, "hostile", ACT_LIGHTNING_STRIKE, ""),
+            new CausalityPreset("受击自动安全回家", TRIG_MOB_HURT_PLAYER, "hostile", ACT_TELEPORT_SAFE_HOME, ""),
+            new CausalityPreset("击杀敌怪自动回血", TRIG_ENTITY_DEATH, "hostile", ACT_KILL_HEAL, "6"),
             new CausalityPreset("禁止一切 Boss/怪物回血", TRIG_ENTITY_HEAL, "hostile", ACT_CANCEL_DENY, ""),
             new CausalityPreset("挖掘石头额外掉落金粒", TRIG_BLOCK_BREAK, "minecraft:stone", ACT_BONUS_DROP, "minecraft:gold_nugget"),
             new CausalityPreset("敌方发射弹幕全变为鸡蛋", TRIG_PROJECTILE_LAUNCH, "hostile", ACT_REPLACE_PROJECTILE, "minecraft:egg")
@@ -118,8 +124,25 @@ public final class AuthorCausalityEngine {
                     if (!drop.isEmpty()) {
                         sl.addFreshEntity(new ItemEntity(sl, p.x, p.y + 0.5, p.z, drop));
                     }
+                } else if (ACT_BONUS_DROP.equals(r.actionType())) {
+                    ItemStack drop = AuthorEconomyManager.resolveStackFromText(r.actionParam().isEmpty() ? "minecraft:diamond" : r.actionParam());
+                    if (!drop.isEmpty()) {
+                        sl.addFreshEntity(new ItemEntity(sl, p.x, p.y + 0.5, p.z, drop));
+                    }
+                } else if (ACT_MORPH_ENTITY.equals(r.actionType())) {
+                    EntityType<?> targetType = StoryDictionary.resolveEntityType(r.actionParam());
+                    if (targetType != null) {
+                        Entity morphed = targetType.create(sl);
+                        if (morphed != null) {
+                            morphed.moveTo(p.x, p.y, p.z, exploder != null ? exploder.getYRot() : 0.0f, 0.0f);
+                            sl.addFreshEntity(morphed);
+                        }
+                        if (exploder instanceof LivingEntity && !(exploder instanceof Player)) {
+                            exploder.discard();
+                        }
+                    }
                 }
-                if (exploder != null && !(exploder instanceof Player)) {
+                if (exploder != null && !(exploder instanceof LivingEntity)) {
                     exploder.discard();
                 }
                 sl.sendParticles(ParticleTypes.SQUID_INK, p.x, p.y + 0.5, p.z, 16, 0.4, 0.4, 0.4, 0.04);
@@ -165,9 +188,30 @@ public final class AuthorCausalityEngine {
                     return;
                 } else if (ACT_TELEPORT_SAFE_HOME.equals(r.actionType()) && victim instanceof net.minecraft.server.level.ServerPlayer sp) {
                     event.setCanceled(true);
-                    var respawn = sp.getRespawnPosition();
-                    if (respawn != null) {
-                        sp.teleportTo(respawn.getX() + 0.5, respawn.getY() + 0.5, respawn.getZ() + 0.5);
+                    if (!VoidPrisonManager.isImprisoned(sp.getUUID())) {
+                        ServerLevel destLevel = sl.getServer().getLevel(sp.getRespawnDimension());
+                        if (destLevel == null) {
+                            destLevel = sl.getServer().overworld();
+                        }
+                        var respawn = sp.getRespawnPosition();
+                        if (respawn == null) {
+                            respawn = destLevel.getSharedSpawnPos();
+                        }
+                        ModNetwork.safeTeleport(sp, destLevel, respawn.getX() + 0.5, respawn.getY() + 0.5, respawn.getZ() + 0.5,
+                                sp.getYRot(), sp.getXRot());
+                        sp.hurtMarked = true;
+                    }
+                    return;
+                } else if (ACT_LIGHTNING_STRIKE.equals(r.actionType())) {
+                    if (attacker != null && attacker.isAlive() && attacker != victim) {
+                        net.minecraft.world.entity.LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(sl);
+                        if (bolt != null) {
+                            bolt.moveTo(attacker.getX(), attacker.getY(), attacker.getZ());
+                            if (victim instanceof net.minecraft.server.level.ServerPlayer sp) {
+                                bolt.setCause(sp);
+                            }
+                            sl.addFreshEntity(bolt);
+                        }
                     }
                     return;
                 } else if (ACT_CANCEL_DENY.equals(r.actionType())) {
@@ -245,7 +289,7 @@ public final class AuthorCausalityEngine {
         if (IN_CAUSALITY.get() || event.isCanceled() || !(event.getLevel() instanceof ServerLevel sl)) {
             return;
         }
-        if (!(event.getEntity() instanceof Projectile proj) || proj.getOwner() instanceof Player) {
+        if (!(event.getEntity() instanceof Projectile proj)) {
             return;
         }
         List<CausalityRule> rules = AuthorManuscriptWorldData.get(sl.getServer()).getCausalityRules();
@@ -317,7 +361,23 @@ public final class AuthorCausalityEngine {
                     if (!drop.isEmpty()) {
                         sl.addFreshEntity(new ItemEntity(sl, victim.getX(), victim.getY() + 0.4, victim.getZ(), drop));
                     }
-                } else if (ACT_MORPH_ENTITY.equals(r.actionType()) && !(victim instanceof Player)) {
+                } else if (ACT_KILL_HEAL.equals(r.actionType())) {
+                    if (event.getSource().getEntity() instanceof LivingEntity killer && killer.isAlive()) {
+                        float healAmt = Math.max(4.0f, killer.getMaxHealth() * 0.25f);
+                        if (!r.actionParam().isEmpty()) {
+                            try {
+                                float parsed = Float.parseFloat(r.actionParam());
+                                if (Float.isFinite(parsed) && parsed > 0.0f) {
+                                    healAmt = Math.min(1000.0f, parsed);
+                                }
+                            } catch (NumberFormatException ignored) {
+                            }
+                        }
+                        killer.heal(healAmt);
+                        sl.sendParticles(ParticleTypes.HEART, killer.getX(), killer.getY() + 1.2, killer.getZ(),
+                                8, 0.3, 0.3, 0.3, 0.02);
+                    }
+                } else if (ACT_MORPH_ENTITY.equals(r.actionType())) {
                     EntityType<?> targetType = StoryDictionary.resolveEntityType(r.actionParam());
                     if (targetType != null) {
                         Entity reborn = targetType.create(sl);
@@ -342,7 +402,7 @@ public final class AuthorCausalityEngine {
         }
         String f = filter.trim();
         if ("hostile".equalsIgnoreCase(f) || "敌对".equals(f) || "怪物".equals(f)) {
-            return entity instanceof Enemy;
+            return AuthorWorldLawManager.isHostileEntity(entity);
         }
         if ("player".equalsIgnoreCase(f) || "玩家".equals(f)) {
             return entity instanceof Player;

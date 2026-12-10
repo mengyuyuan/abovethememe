@@ -160,7 +160,9 @@ public class SpatialRiftEntity extends Entity {
             AABB enterBox = new AABB(getX() - 1.35, getY() - 0.5, getZ() - 1.35,
                     getX() + 1.35, getY() + 2.8, getZ() + 1.35);
             List<ServerPlayer> walkers = serverLevel.getEntitiesOfClass(ServerPlayer.class, enterBox,
-                    sp -> sp.isAlive() && !sp.isSpectator());
+                    sp -> sp.isAlive() && !sp.isSpectator()
+                            && !com.abovethememe.core.authorbrush.VoidPrisonManager.isImprisoned(sp.getUUID())
+                            && !com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.isPlayerCaptive(sp));
             for (ServerPlayer sp : walkers) {
                 boolean alreadyWalking = com.abovethememe.capability.sever.SeveredCapabilityProvider.get(sp)
                         .map(c -> c.getDesktopWalkTicks() > 0).orElse(false);

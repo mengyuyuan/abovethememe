@@ -294,10 +294,10 @@ public final class EntityHealthBarRenderer {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
+            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             try {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
-                BufferBuilder bb = Tesselator.getInstance().getBuilder();
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                 emitQuad(bb, mat, -halfW - 1, -barH * 0.5f - 1, halfW + 1, barH * 0.5f + 1, 12, 18, 32, 195);
 
@@ -315,6 +315,9 @@ public final class EntityHealthBarRenderer {
                 }
                 BufferUploader.drawWithShader(bb.end());
             } finally {
+                if (bb.building()) {
+                    bb.discard();
+                }
                 RenderSystem.enableCull();
                 RenderSystem.disableBlend();
             }
@@ -351,16 +354,19 @@ public final class EntityHealthBarRenderer {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
+            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             try {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
-                BufferBuilder bb = Tesselator.getInstance().getBuilder();
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                 emitQuad(bb, mat, -20.0f, -2.2f, 20.0f, 2.2f, 15, 10, 24, 210);
                 emitQuad(bb, mat, -19.0f, -1.5f, 19.0f, 1.5f, r, gr, b, 245);
                 emitQuad(bb, mat, -19.0f, -1.5f, 19.0f, -0.5f, 255, 255, 255, 120);
                 BufferUploader.drawWithShader(bb.end());
             } finally {
+                if (bb.building()) {
+                    bb.discard();
+                }
                 RenderSystem.enableCull();
                 RenderSystem.disableBlend();
             }

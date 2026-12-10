@@ -2,6 +2,9 @@ package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.bitter.BitterPotatoManager;
+import com.abovethememe.network.CreativeSealContainmentPacket;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.world.BitterPotatoWorldData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -13,13 +16,17 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
@@ -66,16 +73,25 @@ public class BitterPotatoItem extends Item {
 
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
-        if (target == player || !target.isAlive() || !BitterPotatoManager.isEligibleTarget(target)
-                || (target instanceof Player tp && (tp.isCreative() || tp.isSpectator()))) {
+        if (target == player || !target.isAlive()) {
             return InteractionResult.PASS;
+        }
+        if (target instanceof Player tp && tp.isSpectator()) {
+            return InteractionResult.CONSUME;
         }
         if (player.level().isClientSide || !(player.level() instanceof ServerLevel sl)) {
             return InteractionResult.sidedSuccess(player.level().isClientSide);
         }
+        if (!BitterPotatoManager.isEligibleTarget(target)) {
+            if (player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(Component.literal("✦ 目标无法食用苦闷马铃薯！").withStyle(ChatFormatting.RED), true);
+            }
+            return InteractionResult.CONSUME;
+        }
         if (player instanceof ServerPlayer sp
-                && !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.canPlayerConceptAttack(sp, target)) {
-            return InteractionResult.PASS;
+                && !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.canConceptKnifeCut(sp, target)) {
+            sp.displayClientMessage(Component.literal("✦ 目标处于受保护或关PvP状态，无法投喂！").withStyle(ChatFormatting.RED), true);
+            return InteractionResult.CONSUME;
         }
         BitterPotatoManager.onEatenBy(sl, target, cookStage);
         if (!player.getAbilities().instabuild) {
@@ -97,7 +113,7 @@ public class BitterPotatoItem extends Item {
             return;
         }
         boolean heldInHand = isSelected || sp.getOffhandItem() == stack;
-        if (!sp.isCreative() && !sp.isSpectator() && heldInHand) {
+        if (!sp.isSpectator() && heldInHand) {
             if (sp.tickCount % 40 == 0) {
                 sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 0, true, false, false));
                 sl.sendParticles(ParticleTypes.ASH, sp.getX(), sp.getY() + 1.1, sp.getZ(), 2, 0.25, 0.25, 0.25, 0.01);
@@ -131,7 +147,7 @@ public class BitterPotatoItem extends Item {
                     || entity.isInLava()
                     || state.is(BlockTags.FIRE)
                     || (state.is(BlockTags.CAMPFIRES) && state.getOptionalValue(CampfireBlock.LIT).orElse(false))
-                    || entity.getY() < level.getMinBuildHeight() + 2;
+                    || entity.getY() < level.getMinBuildHeight() - 16;
             if (burningOrVoid) {
                 BitterPotatoManager.handleDestroyedOrBurned(sl, entity.blockPosition(), true);
                 entity.discard();
@@ -142,6 +158,64 @@ public class BitterPotatoItem extends Item {
                         3, 0.12, 0.1, 0.12, 0.01);
                 BitterPotatoManager.playFaintWeepAt(sl, entity.getX(), entity.getY() + 0.35, entity.getZ(), 0.26f);
             }
+        }
+        return false;
+    }
+
+    @Override
+    public void onDestroyed(ItemEntity itemEntity, DamageSource damageSource) {
+        if (!itemEntity.level().isClientSide && itemEntity.level() instanceof ServerLevel sl) {
+            BitterPotatoManager.handlePotatoItemDestroyed(sl, itemEntity.blockPosition());
+        }
+    }
+
+    @Override
+    public boolean overrideStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player) {
+        if (action == ClickAction.SECONDARY) {
+            ItemStack other = slot.getItem();
+            if (other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
+                if (!player.level().isClientSide || player.getAbilities().instabuild) {
+                    ContainmentBoxItem.sealBitterPotato(other, cookStage);
+                    stack.shrink(1);
+                }
+                if (player.level().isClientSide && player.getAbilities().instabuild) {
+                    ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                            CreativeSealContainmentPacket.AnomalyType.BITTER_POTATO));
+                } else if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+                    BitterPotatoWorldData.get(sl.getServer()).setContained();
+                    sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                    if (player instanceof ServerPlayer sp) {
+                        sp.displayClientMessage(Component.translatable(
+                                "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_bitter_potato")
+                                .withStyle(ChatFormatting.AQUA), true);
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
+        if (action == ClickAction.SECONDARY && other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
+            if (!player.level().isClientSide || player.getAbilities().instabuild) {
+                ContainmentBoxItem.sealBitterPotato(other, cookStage);
+                stack.shrink(1);
+            }
+            if (player.level().isClientSide && player.getAbilities().instabuild) {
+                ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                        CreativeSealContainmentPacket.AnomalyType.BITTER_POTATO));
+            } else if (!player.level().isClientSide && player.level() instanceof ServerLevel sl) {
+                BitterPotatoWorldData.get(sl.getServer()).setContained();
+                sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                if (player instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(Component.translatable(
+                            "message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_bitter_potato")
+                            .withStyle(ChatFormatting.AQUA), true);
+                }
+            }
+            return true;
         }
         return false;
     }

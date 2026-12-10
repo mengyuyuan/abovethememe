@@ -2,6 +2,7 @@ package com.abovethememe.client.slice;
 
 import com.abovethememe.util.SutherlandHodgmanClipper;
 import com.abovethememe.util.SutherlandHodgmanClipper.ClipVertex;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.LightTexture;
@@ -35,7 +36,8 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
     @Override
     public VertexConsumer getBuffer(RenderType renderType) {
         VertexConsumer inner = delegate.getBuffer(renderType);
-        if (renderType.mode() != VertexFormat.Mode.QUADS) {
+        if (renderType.mode() != VertexFormat.Mode.QUADS
+                || renderType.format() != DefaultVertexFormat.NEW_ENTITY) {
             return inner;
         }
         return new ClippingVertexConsumer(inner, nx, ny, nz, planeD, keepSign, cutSegments);
@@ -52,6 +54,9 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
         private float vx, vy, vz, vu, vv, vnx, vny = 1.0f, vnz;
         private int vr = 255, vg = 255, vb = 255, va = 255, vlight = LightTexture.FULL_BRIGHT;
         private int voverlay = 0;
+        private boolean vertexColorSet = false;
+        private boolean hasDefaultColor = false;
+        private int defR = 255, defG = 255, defB = 255, defA = 255;
 
         ClippingVertexConsumer(VertexConsumer delegate, float nx, float ny, float nz, float planeD, int keepSign,
                                List<float[]> cutSegments) {
@@ -78,6 +83,7 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
             this.vg = g;
             this.vb = b;
             this.va = a;
+            this.vertexColorSet = true;
             return this;
         }
 
@@ -118,6 +124,7 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
             this.vg = (int) (green * 255.0f);
             this.vb = (int) (blue * 255.0f);
             this.va = (int) (alpha * 255.0f);
+            this.vertexColorSet = true;
             this.vu = texU;
             this.vv = texV;
             this.voverlay = overlayUV;
@@ -130,7 +137,12 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
 
         @Override
         public void endVertex() {
-            quad[count++] = new ClipVertex(vx, vy, vz, vu, vv, vr, vg, vb, va, vlight, vnx, vny, vnz, false);
+            int cr = (!vertexColorSet && hasDefaultColor) ? defR : vr;
+            int cg = (!vertexColorSet && hasDefaultColor) ? defG : vg;
+            int cb = (!vertexColorSet && hasDefaultColor) ? defB : vb;
+            int ca = (!vertexColorSet && hasDefaultColor) ? defA : va;
+            vertexColorSet = false;
+            quad[count++] = new ClipVertex(vx, vy, vz, vu, vv, cr, cg, cb, ca, vlight, vnx, vny, vnz, false);
             if (count == 4) {
                 count = 0;
                 List<ClipVertex[]> clipped = SutherlandHodgmanClipper.clipQuad(quad, nx, ny, nz, planeD, keepSign);
@@ -174,12 +186,16 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
 
         @Override
         public void defaultColor(int r, int g, int b, int a) {
-            delegate.defaultColor(r, g, b, a);
+            this.hasDefaultColor = true;
+            this.defR = r;
+            this.defG = g;
+            this.defB = b;
+            this.defA = a;
         }
 
         @Override
         public void unsetDefaultColor() {
-            delegate.unsetDefaultColor();
+            this.hasDefaultColor = false;
         }
     }
 }

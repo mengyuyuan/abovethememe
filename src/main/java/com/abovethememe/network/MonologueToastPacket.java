@@ -16,11 +16,11 @@ public class MonologueToastPacket {
     }
 
     public static void encode(MonologueToastPacket msg, FriendlyByteBuf buf) {
-        buf.writeUtf(msg.translationKey);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.translationKey, 512), 512);
     }
 
     public static MonologueToastPacket decode(FriendlyByteBuf buf) {
-        return new MonologueToastPacket(buf.readUtf());
+        return new MonologueToastPacket(buf.readUtf(512));
     }
 
     public static void handle(MonologueToastPacket msg, Supplier<NetworkEvent.Context> ctx) {

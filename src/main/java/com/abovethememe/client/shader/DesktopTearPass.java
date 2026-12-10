@@ -5,6 +5,7 @@ import com.abovethememe.client.SpatialRiftRenderer;
 import com.abovethememe.client.desktop.ClientSharedDesktopState;
 import com.abovethememe.client.desktop.DesktopSandboxState;
 import com.abovethememe.client.desktop.DesktopWalkController;
+import com.abovethememe.client.desktop.Win32DesktopCapture;
 import com.abovethememe.client.desktop.WindowTransparencyHelper;
 import com.abovethememe.config.ClientConfig;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -30,11 +31,6 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 import javax.annotation.Nullable;
-import java.awt.GraphicsEnvironment;
-import java.awt.Rectangle;
-import java.awt.Robot;
-import java.awt.Toolkit;
-import java.awt.image.BufferedImage;
 
 public final class DesktopTearPass {
     public enum TearMode {
@@ -52,6 +48,8 @@ public final class DesktopTearPass {
 
     @Nullable
     private static DynamicTexture desktopSnapshotTex = null;
+    @Nullable
+    private static DynamicTexture localWalkFallbackTex = null;
 
     private DesktopTearPass() {
     }
@@ -67,6 +65,9 @@ public final class DesktopTearPass {
     }
 
     public static void blitPreservingRiftAlpha(RenderTarget target, int width, int height) {
+        if (target == null || width <= 0 || height <= 0) {
+            return;
+        }
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         GlStateManager._viewport(0, 0, width, height);
         RenderSystem.colorMask(true, true, true, true);
@@ -115,6 +116,7 @@ public final class DesktopTearPass {
             return true;
         } else if (mode == TearMode.DESKTOP_WALK) {
             releaseSnapshotTexture();
+            releaseLocalWalkFallbackTexture();
             mode = TearMode.NONE;
         }
         if (mode == TearMode.NONE) {
@@ -151,49 +153,73 @@ public final class DesktopTearPass {
     public static void clear() {
         mode = TearMode.NONE;
         releaseSnapshotTexture();
+        releaseLocalWalkFallbackTexture();
+    }
+
+    public static void releaseLocalWalkFallbackTexture() {
+        DynamicTexture tex = localWalkFallbackTex;
+        localWalkFallbackTex = null;
+        if (tex != null) {
+            if (RenderSystem.isOnRenderThread()) {
+                tex.close();
+            } else {
+                RenderSystem.recordRenderCall(tex::close);
+            }
+        }
+    }
+
+    public static void captureLocalWalkFallbackIfNeeded() {
+        releaseLocalWalkFallbackTexture();
+        if (WindowTransparencyHelper.isTransparentFramebufferSupported()) {
+            return;
+        }
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            long glfwHandle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+            NativeImage nativeImg = Win32DesktopCapture.captureFullNativeImage(glfwHandle);
+            if (nativeImg != null) {
+                localWalkFallbackTex = new DynamicTexture(nativeImg);
+                localWalkFallbackTex.setFilter(true, false);
+            }
+        } catch (Throwable ignored) {
+            releaseLocalWalkFallbackTexture();
+        }
     }
 
     private static void releaseSnapshotTexture() {
-        if (desktopSnapshotTex != null) {
-            desktopSnapshotTex.close();
-            desktopSnapshotTex = null;
+        DynamicTexture tex = desktopSnapshotTex;
+        desktopSnapshotTex = null;
+        if (tex != null) {
+            if (RenderSystem.isOnRenderThread()) {
+                tex.close();
+            } else {
+                RenderSystem.recordRenderCall(tex::close);
+            }
         }
     }
 
     private static void captureInMemoryDesktopSnapshot() {
-        NativeImage nativeImg = null;
         try {
-            if (GraphicsEnvironment.isHeadless()) {
+            Minecraft mc = Minecraft.getInstance();
+            long glfwHandle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
+            NativeImage nativeImg = Win32DesktopCapture.captureFullNativeImage(glfwHandle);
+            if (nativeImg == null) {
+                releaseSnapshotTexture();
                 return;
             }
-            Robot robot = new Robot();
-            Rectangle rect = new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
-            BufferedImage img = robot.createScreenCapture(rect);
-            int w = img.getWidth();
-            int h = img.getHeight();
-            nativeImg = new NativeImage(NativeImage.Format.RGBA, w, h, false);
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int argb = img.getRGB(x, y);
-                    int a = (argb >>> 24) & 0xFF;
-                    int r = (argb >>> 16) & 0xFF;
-                    int g = (argb >>> 8) & 0xFF;
-                    int b = argb & 0xFF;
-                    nativeImg.setPixelRGBA(x, y, (a << 24) | (b << 16) | (g << 8) | r);
-                }
-            }
             desktopSnapshotTex = new DynamicTexture(nativeImg);
-            nativeImg = null;
+            desktopSnapshotTex.setFilter(true, false);
         } catch (Throwable ignored) {
-            if (nativeImg != null) {
-                nativeImg.close();
-            }
             releaseSnapshotTexture();
         }
     }
 
     public static void ensureOpaqueWindowAlpha(int width, int height) {
-        if (WindowTransparencyHelper.hasActualTransparentFramebuffer()) {
+        ensureOpaqueWindowAlpha(width, height, false);
+    }
+
+    public static void ensureOpaqueWindowAlpha(int width, int height, boolean force) {
+        if (force || WindowTransparencyHelper.hasActualTransparentFramebuffer()) {
             RenderSystem.colorMask(false, false, false, true);
             RenderSystem.clearColor(0.0f, 0.0f, 0.0f, 1.0f);
             RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, false);
@@ -202,6 +228,9 @@ public final class DesktopTearPass {
     }
 
     public static void render(RenderTarget target, int width, int height) {
+        if (target == null || width <= 0 || height <= 0) {
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         boolean visitingRemote = DesktopWalkController.isActive() && ClientSharedDesktopState.isVisitingRemote();
         boolean transparent = !visitingRemote && WindowTransparencyHelper.isTransparentFramebufferSupported();
@@ -231,6 +260,9 @@ public final class DesktopTearPass {
 
             if (DesktopWalkController.isActive()) {
                 renderDesktopWalkFrame(mc, target, width, height);
+                if (visitingRemote) {
+                    ensureOpaqueWindowAlpha(width, height, true);
+                }
             } else if (mode == TearMode.GAME_SPLIT) {
                 renderGameSplitFrame(mc, target, width, height);
             } else if (mode == TearMode.DESKTOP_SPLIT) {
@@ -324,6 +356,11 @@ public final class DesktopTearPass {
     private static void renderDesktopWalkFrame(Minecraft mc, RenderTarget target, int width, int height) {
         if (ClientSharedDesktopState.isVisitingRemote()) {
             ClientSharedDesktopState.renderRemoteBackdrop(width, height);
+        } else if (!WindowTransparencyHelper.isTransparentFramebufferSupported() && localWalkFallbackTex != null) {
+            RenderSystem.disableBlend();
+            drawFboSubQuad(localWalkFallbackTex.getId(), 0.0f, 0.0f, width, height, 0.0f, 0.0f, 1.0f, 1.0f);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
         }
         if (DesktopSandboxState.isPortalMode()) {
             drawJaggedLivePortal(target.getColorTextureId(), width, height);
@@ -441,14 +478,19 @@ public final class DesktopTearPass {
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
 
             BufferBuilder bb = Tesselator.getInstance().getBuilder();
-            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-            bb.vertex(qx0, qy1, 0.0f).uv(0.0f, 1.0f).endVertex();
-            bb.vertex(qx1, qy1, 0.0f).uv(1.0f, 1.0f).endVertex();
-            bb.vertex(qx1, qy0, 0.0f).uv(1.0f, 0.0f).endVertex();
-            bb.vertex(qx0, qy0, 0.0f).uv(0.0f, 0.0f).endVertex();
-            BufferUploader.drawWithShader(bb.end());
-
-            RenderSystem.defaultBlendFunc();
+            try {
+                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                bb.vertex(qx0, qy1, 0.0f).uv(0.0f, 1.0f).endVertex();
+                bb.vertex(qx1, qy1, 0.0f).uv(1.0f, 1.0f).endVertex();
+                bb.vertex(qx1, qy0, 0.0f).uv(1.0f, 0.0f).endVertex();
+                bb.vertex(qx0, qy0, 0.0f).uv(0.0f, 0.0f).endVertex();
+                BufferUploader.drawWithShader(bb.end());
+            } finally {
+                if (bb.building()) {
+                    bb.discard();
+                }
+                RenderSystem.defaultBlendFunc();
+            }
             return;
         }
 
@@ -521,72 +563,90 @@ public final class DesktopTearPass {
         RenderSystem.setShaderTexture(0, texId);
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        float vSpan = 0.72f;
-        float aspect = fbH / (float) Math.max(1, fbW);
-        for (int i = 0; i < slices; i++) {
-            float yn0 = i / (float) slices;
-            float yn1 = (i + 1) / (float) slices;
-            float v0 = 1.0f - (0.14f + yn0 * vSpan);
-            float v1 = 1.0f - (0.14f + yn1 * vSpan);
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+            float vSpan = 0.72f;
+            float aspect = fbH / (float) Math.max(1, fbW);
+            for (int i = 0; i < slices; i++) {
+                float yn0 = i / (float) slices;
+                float yn1 = (i + 1) / (float) slices;
+                float v0 = 1.0f - (0.14f + yn0 * vSpan);
+                float v1 = 1.0f - (0.14f + yn1 * vSpan);
 
-            float lx0 = cxArr[i] - hwArr[i];
-            float rx0 = cxArr[i] + hwArr[i];
-            float lx1 = cxArr[i + 1] - hwArr[i + 1];
-            float rx1 = cxArr[i + 1] + hwArr[i + 1];
+                float lx0 = cxArr[i] - hwArr[i];
+                float rx0 = cxArr[i] + hwArr[i];
+                float lx1 = cxArr[i + 1] - hwArr[i + 1];
+                float rx1 = cxArr[i + 1] + hwArr[i + 1];
 
-            float lu0 = Mth.clamp(0.5f + ((lx0 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
-            float ru0 = Mth.clamp(0.5f + ((rx0 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
-            float lu1 = Mth.clamp(0.5f + ((lx1 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
-            float ru1 = Mth.clamp(0.5f + ((rx1 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
+                float lu0 = Mth.clamp(0.5f + ((lx0 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
+                float ru0 = Mth.clamp(0.5f + ((rx0 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
+                float lu1 = Mth.clamp(0.5f + ((lx1 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
+                float ru1 = Mth.clamp(0.5f + ((rx1 - pCX) / pH) * aspect * vSpan, 0.02f, 0.98f);
 
-            bb.vertex(lx1, yArr[i + 1], 0.0f).uv(lu1, v1).endVertex();
-            bb.vertex(rx1, yArr[i + 1], 0.0f).uv(ru1, v1).endVertex();
-            bb.vertex(rx0, yArr[i], 0.0f).uv(ru0, v0).endVertex();
-            bb.vertex(lx0, yArr[i], 0.0f).uv(lu0, v0).endVertex();
+                bb.vertex(lx1, yArr[i + 1], 0.0f).uv(lu1, v1).endVertex();
+                bb.vertex(rx1, yArr[i + 1], 0.0f).uv(ru1, v1).endVertex();
+                bb.vertex(rx0, yArr[i], 0.0f).uv(ru0, v0).endVertex();
+                bb.vertex(lx0, yArr[i], 0.0f).uv(lu0, v0).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void drawPortalHaloQuads(int slices, float[] yArr, float[] cxArr, float[] hwHalo, boolean hitFlash) {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        int r = hitFlash ? 90 : 28;
-        int g = hitFlash ? 18 : 10;
-        int b = hitFlash ? 64 : 52;
-        for (int i = 0; i < slices; i++) {
-            float lx0 = cxArr[i] - hwHalo[i];
-            float rx0 = cxArr[i] + hwHalo[i];
-            float lx1 = cxArr[i + 1] - hwHalo[i + 1];
-            float rx1 = cxArr[i + 1] + hwHalo[i + 1];
-            bb.vertex(lx1, yArr[i + 1], 0.0f).color(r, g, b, 130).endVertex();
-            bb.vertex(rx1, yArr[i + 1], 0.0f).color(r, g, b, 130).endVertex();
-            bb.vertex(rx0, yArr[i], 0.0f).color(r, g, b, 130).endVertex();
-            bb.vertex(lx0, yArr[i], 0.0f).color(r, g, b, 130).endVertex();
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            int r = hitFlash ? 90 : 28;
+            int g = hitFlash ? 18 : 10;
+            int b = hitFlash ? 64 : 52;
+            for (int i = 0; i < slices; i++) {
+                float lx0 = cxArr[i] - hwHalo[i];
+                float rx0 = cxArr[i] + hwHalo[i];
+                float lx1 = cxArr[i + 1] - hwHalo[i + 1];
+                float rx1 = cxArr[i + 1] + hwHalo[i + 1];
+                bb.vertex(lx1, yArr[i + 1], 0.0f).color(r, g, b, 130).endVertex();
+                bb.vertex(rx1, yArr[i + 1], 0.0f).color(r, g, b, 130).endVertex();
+                bb.vertex(rx0, yArr[i], 0.0f).color(r, g, b, 130).endVertex();
+                bb.vertex(lx0, yArr[i], 0.0f).color(r, g, b, 130).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void drawPortalRimBand(int slices, float[] yArr, float[] cxArr, float[] hwOut, float[] hwIn,
                                           int r, int g, int b, int a) {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < slices; i++) {
-            // Left jagged edge
-            bb.vertex(cxArr[i + 1] - hwOut[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
-            bb.vertex(cxArr[i + 1] - hwIn[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
-            bb.vertex(cxArr[i] - hwIn[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
-            bb.vertex(cxArr[i] - hwOut[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (int i = 0; i < slices; i++) {
+                // Left jagged edge
+                bb.vertex(cxArr[i + 1] - hwOut[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
+                bb.vertex(cxArr[i + 1] - hwIn[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
+                bb.vertex(cxArr[i] - hwIn[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
+                bb.vertex(cxArr[i] - hwOut[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
 
-            // Right jagged edge
-            bb.vertex(cxArr[i + 1] + hwIn[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
-            bb.vertex(cxArr[i + 1] + hwOut[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
-            bb.vertex(cxArr[i] + hwOut[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
-            bb.vertex(cxArr[i] + hwIn[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
+                // Right jagged edge
+                bb.vertex(cxArr[i + 1] + hwIn[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
+                bb.vertex(cxArr[i + 1] + hwOut[i + 1], yArr[i + 1], 0.0f).color(r, g, b, a).endVertex();
+                bb.vertex(cxArr[i] + hwOut[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
+                bb.vertex(cxArr[i] + hwIn[i], yArr[i], 0.0f).color(r, g, b, a).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void drawPortalGroundOval(float cx, float cy, float rx, float ry, float time, boolean hitFlash) {
@@ -598,39 +658,51 @@ public final class DesktopTearPass {
         int b = 255;
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < segs; i++) {
-            float a0 = (i / (float) segs) * Mth.TWO_PI;
-            float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
-            float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
-            float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
-            int pulseA = 140 + Math.round(55 * Mth.sin(time * 0.15f + i * 0.5f));
-            bb.vertex(cx + c0 * rInX, cy + s0 * rInY, 0.0f).color(r, g, b, pulseA).endVertex();
-            bb.vertex(cx + c0 * rx, cy + s0 * ry, 0.0f).color(r, g, b, pulseA).endVertex();
-            bb.vertex(cx + c1 * rx, cy + s1 * ry, 0.0f).color(r, g, b, pulseA).endVertex();
-            bb.vertex(cx + c1 * rInX, cy + s1 * rInY, 0.0f).color(r, g, b, pulseA).endVertex();
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (int i = 0; i < segs; i++) {
+                float a0 = (i / (float) segs) * Mth.TWO_PI;
+                float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
+                float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
+                float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+                int pulseA = 140 + Math.round(55 * Mth.sin(time * 0.15f + i * 0.5f));
+                bb.vertex(cx + c0 * rInX, cy + s0 * rInY, 0.0f).color(r, g, b, pulseA).endVertex();
+                bb.vertex(cx + c0 * rx, cy + s0 * ry, 0.0f).color(r, g, b, pulseA).endVertex();
+                bb.vertex(cx + c1 * rx, cy + s1 * ry, 0.0f).color(r, g, b, pulseA).endVertex();
+                bb.vertex(cx + c1 * rInX, cy + s1 * rInY, 0.0f).color(r, g, b, pulseA).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void drawPortalOrbitingShards(float cx, float cy, float rx, float ry, float time, boolean hitFlash) {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < 6; i++) {
-            float angle = time * 0.08f + i * (Mth.TWO_PI / 6.0f);
-            float sx = cx + Mth.cos(angle) * rx;
-            float sy = cy + Mth.sin(angle * 0.7f + i) * ry;
-            float sz = Math.max(4.5f, rx * 0.055f);
-            int r = hitFlash ? 255 : (i % 2 == 0 ? 185 : 235);
-            int g = hitFlash ? 160 : (i % 2 == 0 ? 120 : 250);
-            int b = 255;
-            bb.vertex(sx - sz, sy, 0.0f).color(r, g, b, 230).endVertex();
-            bb.vertex(sx, sy + sz * 1.6f, 0.0f).color(r, g, b, 230).endVertex();
-            bb.vertex(sx + sz, sy, 0.0f).color(r, g, b, 230).endVertex();
-            bb.vertex(sx, sy - sz * 1.6f, 0.0f).color(r, g, b, 230).endVertex();
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (int i = 0; i < 6; i++) {
+                float angle = time * 0.08f + i * (Mth.TWO_PI / 6.0f);
+                float sx = cx + Mth.cos(angle) * rx;
+                float sy = cy + Mth.sin(angle * 0.7f + i) * ry;
+                float sz = Math.max(4.5f, rx * 0.055f);
+                int r = hitFlash ? 255 : (i % 2 == 0 ? 185 : 235);
+                int g = hitFlash ? 160 : (i % 2 == 0 ? 120 : 250);
+                int b = 255;
+                bb.vertex(sx - sz, sy, 0.0f).color(r, g, b, 230).endVertex();
+                bb.vertex(sx, sy + sz * 1.6f, 0.0f).color(r, g, b, 230).endVertex();
+                bb.vertex(sx + sz, sy, 0.0f).color(r, g, b, 230).endVertex();
+                bb.vertex(sx, sy - sz * 1.6f, 0.0f).color(r, g, b, 230).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void drawSolidFboRect(int texId, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
@@ -649,24 +721,30 @@ public final class DesktopTearPass {
     private static void drawWindowCracks(float x0, float y0, float w, float h, int count) {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < count; i++) {
-            float cx = x0 + w * (0.20f + ((i * 37) % 60) / 100.0f);
-            float cy = y0 + h * (0.22f + ((i * 53) % 56) / 100.0f);
-            for (int branch = 0; branch < 5; branch++) {
-                double ang = (i * 1.1) + branch * 1.25;
-                float len = 22.0f + (branch % 2) * 18.0f;
-                float bx = cx + (float) Math.cos(ang) * len;
-                float by = cy + (float) Math.sin(ang) * len;
-                float nx = (float) -Math.sin(ang) * 1.5f;
-                float ny = (float) Math.cos(ang) * 1.5f;
-                bb.vertex(cx - nx, cy - ny, 0.0f).color(255, 255, 255, 220).endVertex();
-                bb.vertex(cx + nx, cy + ny, 0.0f).color(255, 255, 255, 220).endVertex();
-                bb.vertex(bx + nx * 0.3f, by + ny * 0.3f, 0.0f).color(110, 240, 255, 165).endVertex();
-                bb.vertex(bx - nx * 0.3f, by - ny * 0.3f, 0.0f).color(110, 240, 255, 165).endVertex();
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (int i = 0; i < count; i++) {
+                float cx = x0 + w * (0.20f + ((i * 37) % 60) / 100.0f);
+                float cy = y0 + h * (0.22f + ((i * 53) % 56) / 100.0f);
+                for (int branch = 0; branch < 5; branch++) {
+                    double ang = (i * 1.1) + branch * 1.25;
+                    float len = 22.0f + (branch % 2) * 18.0f;
+                    float bx = cx + (float) Math.cos(ang) * len;
+                    float by = cy + (float) Math.sin(ang) * len;
+                    float nx = (float) -Math.sin(ang) * 1.5f;
+                    float ny = (float) Math.cos(ang) * 1.5f;
+                    bb.vertex(cx - nx, cy - ny, 0.0f).color(255, 255, 255, 220).endVertex();
+                    bb.vertex(cx + nx, cy + ny, 0.0f).color(255, 255, 255, 220).endVertex();
+                    bb.vertex(bx + nx * 0.3f, by + ny * 0.3f, 0.0f).color(110, 240, 255, 165).endVertex();
+                    bb.vertex(bx - nx * 0.3f, by - ny * 0.3f, 0.0f).color(110, 240, 255, 165).endVertex();
+                }
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
             }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void beginGuiLayer(Minecraft mc) {
@@ -697,29 +775,35 @@ public final class DesktopTearPass {
         float phase = elapsed * 0.008f;
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < segs; i++) {
-            float y0 = yStart + (i / (float) segs) * h;
-            float y1 = yStart + ((i + 1) / (float) segs) * h;
-            float j0 = Mth.sin(i * 2.1f + phase) * 9.0f;
-            float j1 = Mth.sin((i + 1) * 2.1f + phase) * 9.0f;
-            float x0 = baseX + j0;
-            float x1 = baseX + j1;
-            int r = leftSide ? 90 : 210;
-            int g = leftSide ? 240 : 115;
-            int b = 255;
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (int i = 0; i < segs; i++) {
+                float y0 = yStart + (i / (float) segs) * h;
+                float y1 = yStart + ((i + 1) / (float) segs) * h;
+                float j0 = Mth.sin(i * 2.1f + phase) * 9.0f;
+                float j1 = Mth.sin((i + 1) * 2.1f + phase) * 9.0f;
+                float x0 = baseX + j0;
+                float x1 = baseX + j1;
+                int r = leftSide ? 90 : 210;
+                int g = leftSide ? 240 : 115;
+                int b = 255;
 
-            bb.vertex(x0 - 8, y1, 0.0f).color(r, g, b, 110).endVertex();
-            bb.vertex(x0 + 8, y1, 0.0f).color(r, g, b, 110).endVertex();
-            bb.vertex(x1 + 8, y0, 0.0f).color(r, g, b, 110).endVertex();
-            bb.vertex(x1 - 8, y0, 0.0f).color(r, g, b, 110).endVertex();
+                bb.vertex(x0 - 8, y1, 0.0f).color(r, g, b, 110).endVertex();
+                bb.vertex(x0 + 8, y1, 0.0f).color(r, g, b, 110).endVertex();
+                bb.vertex(x1 + 8, y0, 0.0f).color(r, g, b, 110).endVertex();
+                bb.vertex(x1 - 8, y0, 0.0f).color(r, g, b, 110).endVertex();
 
-            bb.vertex(x0 - 2.5f, y1, 0.0f).color(255, 255, 255, 250).endVertex();
-            bb.vertex(x0 + 2.5f, y1, 0.0f).color(255, 255, 255, 250).endVertex();
-            bb.vertex(x1 + 2.5f, y0, 0.0f).color(255, 255, 255, 250).endVertex();
-            bb.vertex(x1 - 2.5f, y0, 0.0f).color(255, 255, 255, 250).endVertex();
+                bb.vertex(x0 - 2.5f, y1, 0.0f).color(255, 255, 255, 250).endVertex();
+                bb.vertex(x0 + 2.5f, y1, 0.0f).color(255, 255, 255, 250).endVertex();
+                bb.vertex(x1 + 2.5f, y0, 0.0f).color(255, 255, 255, 250).endVertex();
+                bb.vertex(x1 - 2.5f, y0, 0.0f).color(255, 255, 255, 250).endVertex();
+            }
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
         }
-        BufferUploader.drawWithShader(bb.end());
     }
 
     private static void drawFboSubQuad(int texId, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
@@ -727,22 +811,34 @@ public final class DesktopTearPass {
         RenderSystem.setShaderTexture(0, texId);
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        bb.vertex(x0, y1, 0.0f).uv(u0, v1).endVertex();
-        bb.vertex(x1, y1, 0.0f).uv(u1, v1).endVertex();
-        bb.vertex(x1, y0, 0.0f).uv(u1, v0).endVertex();
-        bb.vertex(x0, y0, 0.0f).uv(u0, v0).endVertex();
-        BufferUploader.drawWithShader(bb.end());
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+            bb.vertex(x0, y1, 0.0f).uv(u0, v1).endVertex();
+            bb.vertex(x1, y1, 0.0f).uv(u1, v1).endVertex();
+            bb.vertex(x1, y0, 0.0f).uv(u1, v0).endVertex();
+            bb.vertex(x0, y0, 0.0f).uv(u0, v0).endVertex();
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
+        }
     }
 
     private static void drawColorRect(float x0, float y0, float x1, float y1, int r, int g, int b, int a) {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        bb.vertex(x0, y1, 0.0f).color(r, g, b, a).endVertex();
-        bb.vertex(x1, y1, 0.0f).color(r, g, b, a).endVertex();
-        bb.vertex(x1, y0, 0.0f).color(r, g, b, a).endVertex();
-        bb.vertex(x0, y0, 0.0f).color(r, g, b, a).endVertex();
-        BufferUploader.drawWithShader(bb.end());
+        try {
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            bb.vertex(x0, y1, 0.0f).color(r, g, b, a).endVertex();
+            bb.vertex(x1, y1, 0.0f).color(r, g, b, a).endVertex();
+            bb.vertex(x1, y0, 0.0f).color(r, g, b, a).endVertex();
+            bb.vertex(x0, y0, 0.0f).color(r, g, b, a).endVertex();
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            if (bb.building()) {
+                bb.discard();
+            }
+        }
     }
 }

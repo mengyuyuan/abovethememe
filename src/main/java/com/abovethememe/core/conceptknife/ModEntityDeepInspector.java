@@ -3,6 +3,9 @@ package com.abovethememe.core.conceptknife;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import net.minecraft.nbt.NumericTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -12,9 +15,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
-import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -27,8 +30,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -63,34 +67,169 @@ public final class ModEntityDeepInspector {
     }
 
     private static final Map<Class<?>, ClassMetadata> META_CACHE = new ConcurrentHashMap<>();
-    private static final Set<String> MOD_PROJ_KEYWORDS = Set.of(
-            "skull", "fireball", "missile", "howitzer", "orb", "bomb", "laser", "beam",
-            "bolt", "rune", "acid", "spit", "shard", "spear", "bullet", "proj",
-            "blast", "breath", "serpent", "bone", "spike", "wave", "strike", "cluster"
-    );
-    private static final Set<String> NOISE_PROJ_WORDS = Set.of(
-            "entity", "living", "mob", "boss", "summon", "falling", "block", "minion", "pet"
-    );
 
     private static final boolean HAS_WITHER_STORM = ModList.get().isLoaded("witherstormmod");
     private static final ResourceLocation WITHER_STORM_CLUSTER_ID = new ResourceLocation("witherstormmod", "block_cluster");
     @Nullable private static volatile EntityType<?> cachedBlockClusterType;
     private static volatile boolean blockClusterTypeResolved = false;
 
-    private static final Map<String, List<String>> SPECIAL_PROJ_TOKENS = Map.of(
-            "ignis", List.of("ignis", "fireball", "abyss", "flame"),
-            "harbinger", List.of("wither", "missile", "laser", "death"),
-            "leviathan", List.of("abyss", "blast", "orb", "mine"),
-            "ender_guardian", List.of("ender", "guardian", "void", "bullet", "rune"),
-            "netherite_monstrosity", List.of("lava", "bomb", "flare"),
-            "maledictus", List.of("phantom", "halberd", "axe"),
-            "scylla", List.of("storm", "serpent", "wave", "bolt"),
-            "ancient_remnant", List.of("sandstorm", "ancient", "desert"),
-            "symbiont", List.of("skull", "flame", "wither")
+    private static final Map<String, List<String>> VERIFIED_ENTITY_PROJECTILES = Map.ofEntries(
+            Map.entry("cataclysm:ignis", List.of("cataclysm:ignis_abyss_fireball", "cataclysm:ignis_fireball", "cataclysm:flame_strike")),
+            Map.entry("cataclysm:ignited_revenant", List.of("cataclysm:ashen_breath", "cataclysm:blazing_bone")),
+            Map.entry("cataclysm:the_harbinger", List.of("cataclysm:wither_homing_missile", "cataclysm:wither_missile", "cataclysm:death_laser_beam")),
+            Map.entry("cataclysm:the_prowler", List.of("cataclysm:death_laser_beam", "cataclysm:wither_homing_missile")),
+            Map.entry("cataclysm:the_watcher", List.of("cataclysm:laser_beam")),
+            Map.entry("cataclysm:the_leviathan", List.of("cataclysm:abyss_blast", "cataclysm:abyss_orb", "cataclysm:abyss_mine")),
+            Map.entry("cataclysm:the_baby_leviathan", List.of("cataclysm:mini_abyss_blast")),
+            Map.entry("cataclysm:ender_guardian", List.of("cataclysm:ender_guardian_bullet", "cataclysm:void_rune", "cataclysm:void_vortex")),
+            Map.entry("cataclysm:ender_golem", List.of("cataclysm:void_rune")),
+            Map.entry("cataclysm:endermaptera", List.of("cataclysm:void_shard")),
+            Map.entry("cataclysm:netherite_monstrosity", List.of("cataclysm:lava_bomb", "cataclysm:flare_bomb", "cataclysm:flame_jet")),
+            Map.entry("cataclysm:old_netherite_monstrosity", List.of("cataclysm:lava_bomb", "cataclysm:flare_bomb", "cataclysm:flame_jet")),
+            Map.entry("cataclysm:amethyst_crab", List.of("cataclysm:amethyst_cluster_projectile", "cataclysm:earthquake")),
+            Map.entry("cataclysm:maledictus", List.of("cataclysm:phantom_halberd", "cataclysm:phantom_arrow")),
+            Map.entry("cataclysm:aptrgangr", List.of("cataclysm:axe_blade")),
+            Map.entry("cataclysm:ancient_remnant", List.of("cataclysm:sandstorm", "cataclysm:ancient_desert_stele")),
+            Map.entry("cataclysm:ancient_ancient_remnant", List.of("cataclysm:sandstorm", "cataclysm:ancient_desert_stele")),
+            Map.entry("cataclysm:wadjet", List.of("cataclysm:ancient_desert_stele", "cataclysm:sandstorm_projectile", "cataclysm:poison_dart")),
+            Map.entry("cataclysm:kobolediator", List.of("cataclysm:poison_dart")),
+            Map.entry("cataclysm:koboleton", List.of("cataclysm:poison_dart")),
+            Map.entry("cataclysm:scylla", List.of("cataclysm:lightning_spear", "cataclysm:water_spear", "cataclysm:storm_serpent", "cataclysm:wave")),
+            Map.entry("cataclysm:clawdian", List.of("cataclysm:accretion", "cataclysm:wave")),
+            Map.entry("cataclysm:cindaria", List.of("cataclysm:water_spear")),
+            Map.entry("cataclysm:deepling_brute", List.of("cataclysm:coral_bardiche")),
+            Map.entry("cataclysm:deepling", List.of("cataclysm:coral_spear")),
+            Map.entry("cataclysm:deepling_warlock", List.of("cataclysm:abyss_mark")),
+            Map.entry("cataclysm:lionfish", List.of("cataclysm:lionfish_spike")),
+            Map.entry("cataclysm:symbiocto", List.of("cataclysm:octo_ink")),
+            Map.entry("legendary_monsters:the_obliterator", List.of("legendary_monsters:annihilation_beam", "legendary_monsters:energy_laser", "legendary_monsters:tracking_bomb")),
+            Map.entry("legendary_monsters:annihilation_pursuer", List.of("legendary_monsters:green_flame_strike", "legendary_monsters:small_dimensional_bomb")),
+            Map.entry("legendary_monsters:flameborn_guard", List.of("legendary_monsters:green_flame_strike")),
+            Map.entry("legendary_monsters:flame_drifter", List.of("legendary_monsters:small_dimensional_bomb")),
+            Map.entry("legendary_monsters:lava_eater", List.of("legendary_monsters:fire_pillar", "legendary_monsters:fire_breath")),
+            Map.entry("legendary_monsters:frostbitten_golem", List.of("legendary_monsters:ice_spike")),
+            Map.entry("legendary_monsters:cloud_golem", List.of("legendary_monsters:energy_beam", "legendary_monsters:tornado", "legendary_monsters:electric_burst")),
+            Map.entry("legendary_monsters:dark_cloud_golem", List.of("legendary_monsters:energy_beam", "legendary_monsters:tornado", "legendary_monsters:electric_burst")),
+            Map.entry("legendary_monsters:hovering_hurricane", List.of("legendary_monsters:tornado")),
+            Map.entry("legendary_monsters:shulker_mimic", List.of("legendary_monsters:gravity_big_shulker_bullet", "legendary_monsters:big_shulker_bullet")),
+            Map.entry("legendary_monsters:posessed_paladin", List.of("legendary_monsters:soul_strike", "legendary_monsters:soul_pillar", "legendary_monsters:underground_soul_blade")),
+            Map.entry("legendary_monsters:ancient_guardian", List.of("legendary_monsters:shockwave")),
+            Map.entry("legendary_monsters:withered_abomination", List.of("legendary_monsters:shockwave")),
+            Map.entry("legendary_monsters:overgrown_colossus", List.of("legendary_monsters:poison_shockwave")),
+            Map.entry("legendary_monsters:skeletosaurus", List.of("legendary_monsters:shockwave")),
+            Map.entry("legendary_monsters:dune_sentinel", List.of("legendary_monsters:bomb")),
+            Map.entry("witherstormmod:withered_symbiont", List.of("witherstormmod:blue_flaming_wither_skull", "witherstormmod:flaming_wither_skull")),
+            Map.entry("iceandfire:lightning_dragon", List.of("iceandfire:lightning_dragon_charge")),
+            Map.entry("iceandfire:ice_dragon", List.of("iceandfire:ice_dragon_charge")),
+            Map.entry("iceandfire:black_frost_dragon", List.of("iceandfire:ice_dragon_charge")),
+            Map.entry("iceandfire:fire_dragon", List.of("iceandfire:fire_dragon_charge")),
+            Map.entry("iceandfire:stymphalian_bird", List.of("iceandfire:stymphalian_feather")),
+            Map.entry("iceandfire:pixie", List.of("iceandfire:pixie_charge")),
+            Map.entry("iceandfire:dread_lich", List.of("iceandfire:dread_lich_skull")),
+            Map.entry("iceandfire:ghost", List.of("iceandfire:ghost_sword")),
+            Map.entry("iceandfire:hydra", List.of("iceandfire:hydra_breath")),
+            Map.entry("iceandfire:sea_serpent", List.of("iceandfire:sea_serpent_bubbles")),
+            Map.entry("alexsmobs:crimson_mosquito", List.of("alexsmobs:mosquito_spit")),
+            Map.entry("alexsmobs:warped_mosco", List.of("alexsmobs:hemolymph")),
+            Map.entry("alexsmobs:guster", List.of("alexsmobs:sand_shot")),
+            Map.entry("alexsmobs:cachalot_whale", List.of("alexsmobs:cachalot_echo")),
+            Map.entry("alexsmobs:froststalker", List.of("alexsmobs:ice_shard")),
+            Map.entry("alexsmobs:flutter", List.of("alexsmobs:pollen_ball")),
+            Map.entry("alexsmobs:void_worm", List.of("alexsmobs:void_worm_shot")),
+            Map.entry("alexsmobs:mudskipper", List.of("alexsmobs:mud_ball")),
+            Map.entry("celestisynth:rainfall_turret", List.of("celestisynth:rainfall_arrow")),
+            Map.entry("celestisynth:traverser", List.of("celestisynth:keres_slash")),
+            Map.entry("spore:gazenbreacher", List.of("spore:bile")),
+            Map.entry("spore:licker", List.of("spore:bile")),
+            Map.entry("spore:hollen", List.of("spore:bile")),
+            Map.entry("spore:kraken", List.of("spore:harpoon")),
+            Map.entry("spore:hindenburg", List.of("spore:thrown_tumor")),
+            Map.entry("spore:sieger", List.of("spore:thrown_tumor")),
+            Map.entry("spore:hohlfresser", List.of("spore:vomit_ball", "spore:thrown_tumor")),
+            Map.entry("spore:howitzer", List.of("spore:flesh_bomb")),
+            Map.entry("spore:leviathan", List.of("spore:drowned_flesh_bomb", "spore:acid_ball")),
+            Map.entry("spore:verfall", List.of("spore:tar_ball")),
+            Map.entry("spore:brute", List.of("spore:thrown_block")),
+            Map.entry("spore:ogre", List.of("spore:thrown_block")),
+            Map.entry("spore:busser", List.of("spore:stinger", "spore:thrown_block")),
+            Map.entry("spore:chemist", List.of("spore:tar_ball", "spore:acid_ball")),
+            Map.entry("spore:spitter", List.of("spore:acid_ball", "spore:bile")),
+            Map.entry("spore:biobloob", List.of("spore:bile", "spore:acid_ball")),
+            Map.entry("spore:usurper", List.of("spore:usurper_vomit_ball")),
+            Map.entry("sculkhorde:sculk_spitter", List.of("sculkhorde:sculk_acidic_projectile")),
+            Map.entry("sculkhorde:sculk_guardian", List.of("sculkhorde:acid_blob_projectile")),
+            Map.entry("sculkhorde:sculk_brood_hatcher", List.of("sculkhorde:small_brood_acid_projectile")),
+            Map.entry("sculkhorde:sculk_brood_spitter", List.of("sculkhorde:small_brood_acid_projectile")),
+            Map.entry("sculkhorde:sculk_ghast", List.of("sculkhorde:fire_ball_projectile")),
+            Map.entry("sculkhorde:sculk_enderman", List.of("sculkhorde:sculk_spine_spike_attack", "sculkhorde:ender_bubble_attack")),
+            Map.entry("sculkhorde:angel_of_reaping", List.of(
+                    "sculkhorde:soul_spear_projectile", "sculkhorde:soul_fire_projectile",
+                    "sculkhorde:soul_ice_projectile", "sculkhorde:soul_poison_projectile",
+                    "sculkhorde:soul_breeze_projectile", "sculkhorde:soul_fly_swatter_projectile",
+                    "sculkhorde:soul_blast", "sculkhorde:floor_soul_spears")),
+            Map.entry("phayriosisreborn:converted_skeleton", List.of("phayriosisreborn:putrid_glob_projectile")),
+            Map.entry("phayriosisreborn:gory_beast", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:monstrosity", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:primal_assaulter", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:primal_hatchery", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:primal_hunter", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:primal_injector", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:primal_spitter", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:primal_tank", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:seeder", List.of("phayriosisreborn:strongputridglobprojectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:converted_bear", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_camel", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_dolphin", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_enderman", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_evoker", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_golem", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_horse", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_llama", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_phantom", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_ravager", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_sniffer", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_vindicator", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:converted_witch", List.of("phayriosisreborn:parasitic_sonic_boom")),
+            Map.entry("phayriosisreborn:gory_titan", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_blightlord", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_bomber", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_kingdom", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_multiplier", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_resistor", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_stalker", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_strangulator", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:immaculate_whisperer", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("phayriosisreborn:victim", List.of("phayriosisreborn:parasitic_sonic_boom", "phayriosisreborn:flyingorymass", "phayriosisreborn:infestation_projectile", "phayriosisreborn:drav_spike")),
+            Map.entry("mutationcraft:parasitic_shooter", List.of("mutationcraft:poisoned_orb")),
+            Map.entry("mutationcraft:flayer", List.of("mutationcraft:necroptor_bomb"))
+    );
+
+    private static final Map<String, String> VERIFIED_SIGNATURE_EFFECTS = Map.ofEntries(
+            Map.entry("cataclysm:ignis", "cataclysm:blazing_brand"),
+            Map.entry("cataclysm:ignited_berserker", "cataclysm:blazing_brand"),
+            Map.entry("cataclysm:the_leviathan", "cataclysm:abyssal_burn"),
+            Map.entry("cataclysm:maledictus", "cataclysm:ghost_sickness"),
+            Map.entry("cataclysm:netherite_monstrosity", "cataclysm:bone_fracture"),
+            Map.entry("cataclysm:old_netherite_monstrosity", "cataclysm:bone_fracture"),
+            Map.entry("cataclysm:ancient_remnant", "cataclysm:curse_of_desert"),
+            Map.entry("cataclysm:ancient_ancient_remnant", "cataclysm:curse_of_desert"),
+            Map.entry("cataclysm:wadjet", "cataclysm:curse_of_desert"),
+            Map.entry("cataclysm:scylla", "cataclysm:wetness"),
+            Map.entry("cataclysm:clawdian", "cataclysm:abyssal_curse"),
+            Map.entry("cataclysm:cindaria", "cataclysm:abyssal_curse"),
+            Map.entry("cataclysm:aptrgangr", "cataclysm:abyssal_curse"),
+            Map.entry("cataclysm:coralssus", "cataclysm:abyssal_curse"),
+            Map.entry("cataclysm:hippocamtus", "cataclysm:abyssal_curse"),
+            Map.entry("cataclysm:kobolediator", "cataclysm:abyssal_curse"),
+            Map.entry("cataclysm:the_prowler", "cataclysm:abyssal_curse"),
+            Map.entry("legendary_monsters:the_obliterator", "legendary_monsters:annihilation"),
+            Map.entry("legendary_monsters:annihilation_pursuer", "legendary_monsters:annihilation"),
+            Map.entry("legendary_monsters:frostbitten_golem", "legendary_monsters:freeze")
     );
 
     private static volatile boolean optionalBridgesRegistered = false;
     private static volatile boolean wsReflectionInit = false;
+    private static final Set<String> LOGGED_WARNINGS = ConcurrentHashMap.newKeySet();
     @Nullable private static Method wsGetPhase;
     @Nullable private static Method wsMakeConsumptionLocked;
     @Nullable private static Method wsSetInvulnTicks;
@@ -127,82 +266,99 @@ public final class ModEntityDeepInspector {
     private static ClassMetadata scanClassHierarchy(Class<?> root) {
         ClassMetadata meta = new ClassMetadata();
         for (Class<?> c = root; c != null && c != Object.class && !c.getName().startsWith("net.minecraft."); c = c.getSuperclass()) {
-            for (Field f : c.getDeclaredFields()) {
-                String fname = f.getName();
-                String lowerName = fname.toLowerCase(Locale.ROOT);
-                try {
-                    if (!Modifier.isStatic(f.getModifiers())) {
-                        if (GoalSelector.class.isAssignableFrom(f.getType())
-                                || (Collection.class.isAssignableFrom(f.getType()) && lowerName.contains("goal"))) {
-                            f.setAccessible(true);
-                            meta.extraGoalSelectorFields.add(f);
-                        }
-                        if ("damageBucket".equals(fname) && (f.getType() == float.class || f.getType() == double.class)) {
-                            f.setAccessible(true);
-                            meta.damageBucketField = f;
-                        }
-                        if (lowerName.contains("summon") || lowerName.contains("playdead") || lowerName.contains("symbiont")
-                                || lowerName.contains("rebirth") || lowerName.contains("revive")) {
-                            meta.hasSummonOrRebirthMechanic = true;
-                        }
-                        if (lowerName.contains("truedamage") || lowerName.contains("armorpierce") || lowerName.contains("pierce")) {
-                            meta.hasTrueDamageMechanic = true;
-                        }
-                        if (lowerName.contains("invuln") || lowerName.contains("shield")) {
-                            meta.hasInvulnMechanic = true;
-                        }
-                        continue;
-                    }
-                    if (EntityDataAccessor.class.isAssignableFrom(f.getType())) {
-                        f.setAccessible(true);
-                        Object raw = f.get(null);
-                        if (raw instanceof EntityDataAccessor<?> accessor && !isNoisyAccessorName(fname)) {
-                            String upper = fname.toUpperCase(Locale.ROOT);
-                            String key = buildSynchedKey(c, fname);
-                            boolean priority = isPriorityAccessor(upper);
-                            String label = translateAccessorLabel(upper, fname);
-                            AccessorMeta am = new AccessorMeta(key, fname, label, accessor, priority);
-                            if (!meta.accessorByKey.containsKey(key)) {
-                                meta.synchedAccessors.add(am);
-                                meta.accessorByKey.put(key, am);
+            try {
+                for (Field f : c.getDeclaredFields()) {
+                    String fname = f.getName();
+                    String lowerName = fname.toLowerCase(Locale.ROOT);
+                    try {
+                        if (!Modifier.isStatic(f.getModifiers())) {
+                            if (GoalSelector.class.isAssignableFrom(f.getType())
+                                    || (Collection.class.isAssignableFrom(f.getType()) && lowerName.contains("goal"))) {
+                                f.setAccessible(true);
+                                meta.extraGoalSelectorFields.add(f);
                             }
-                            if (upper.contains("INVULN") || upper.contains("SHIELD")) {
+                            if ("damageBucket".equals(fname) && (f.getType() == float.class || f.getType() == double.class)) {
+                                f.setAccessible(true);
+                                meta.damageBucketField = f;
+                            }
+                            if (lowerName.contains("summon") || lowerName.contains("playdead") || lowerName.contains("symbiont")
+                                    || lowerName.contains("rebirth") || lowerName.contains("revive")) {
+                                meta.hasSummonOrRebirthMechanic = true;
+                            }
+                            if (lowerName.contains("truedamage") || lowerName.contains("armorpierce")
+                                    || lowerName.contains("armor_pierce") || lowerName.contains("piercearmor")
+                                    || lowerName.contains("ignorearmor") || lowerName.contains("ignoresarmor")
+                                    || lowerName.contains("unblockable") || lowerName.contains("bypassinvuln")
+                                    || lowerName.contains("percentagedamage") || lowerName.contains("hpdamage")) {
+                                meta.hasTrueDamageMechanic = true;
+                            }
+                            if (lowerName.contains("invuln") || lowerName.contains("shield")
+                                    || lowerName.contains("barrier") || lowerName.contains("damagecap")
+                                    || lowerName.contains("damagelimit") || lowerName.contains("immunity")
+                                    || lowerName.contains("immune")) {
                                 meta.hasInvulnMechanic = true;
                             }
+                            continue;
                         }
+                        if (EntityDataAccessor.class.isAssignableFrom(f.getType())) {
+                            f.setAccessible(true);
+                            Object raw = f.get(null);
+                            if (raw instanceof EntityDataAccessor<?> accessor && !isNoisyAccessorName(fname)) {
+                                String upper = fname.toUpperCase(Locale.ROOT);
+                                String key = buildSynchedKey(c, fname);
+                                boolean priority = isPriorityAccessor(upper);
+                                String label = translateAccessorLabel(upper, fname);
+                                AccessorMeta am = new AccessorMeta(key, fname, label, accessor, priority);
+                                if (!meta.accessorByKey.containsKey(key)) {
+                                    meta.synchedAccessors.add(am);
+                                    meta.accessorByKey.put(key, am);
+                                }
+                                if (upper.contains("INVULN") || upper.contains("SHIELD")) {
+                                    meta.hasInvulnMechanic = true;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
                     }
-                } catch (Throwable ignored) {
                 }
+            } catch (Throwable ignored) {
             }
-            for (Method m : c.getDeclaredMethods()) {
-                if (m.getParameterCount() != 0) {
-                    continue;
-                }
-                String mname = m.getName();
-                String lower = mname.toLowerCase(Locale.ROOT);
-                try {
-                    if ((mname.equals("DamageCap") || mname.equals("getDamageCap") || mname.equals("getDamageLimit")
-                            || mname.equals("getMaxDamage") || mname.equals("DpsCap"))
-                            && (m.getReturnType() == float.class || m.getReturnType() == double.class)) {
-                        m.setAccessible(true);
-                        if (meta.damageCapMethod == null) {
-                            meta.damageCapMethod = m;
-                        }
-                    } else if ((mname.equals("NatureRegen") || mname.equals("getNatureRegen"))
-                            && (m.getReturnType() == float.class || m.getReturnType() == double.class)) {
-                        m.setAccessible(true);
-                        if (meta.natureRegenMethod == null) {
-                            meta.natureRegenMethod = m;
-                        }
-                    } else if (lower.contains("iscompletelyinvulnerable") || lower.contains("getinvulnerableticks")) {
-                        meta.hasInvulnMechanic = true;
-                    } else if (lower.contains("summon") || lower.contains("revive") || lower.contains("playdead")) {
-                        meta.hasSummonOrRebirthMechanic = true;
-                    } else if (lower.contains("truedamage") || lower.contains("armorpierce") || lower.contains("bypassarmor")) {
-                        meta.hasTrueDamageMechanic = true;
+            try {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (m.getParameterCount() != 0) {
+                        continue;
                     }
-                } catch (Throwable ignored) {
+                    String mname = m.getName();
+                    String lower = mname.toLowerCase(Locale.ROOT);
+                    try {
+                        if ((mname.equals("DamageCap") || mname.equals("getDamageCap") || mname.equals("getDamageLimit")
+                                || mname.equals("getMaxDamage") || mname.equals("DpsCap")
+                                || lower.contains("damagecap") || lower.contains("damagelimit") || lower.contains("dpscap"))
+                                && (m.getReturnType() == float.class || m.getReturnType() == double.class)) {
+                            m.setAccessible(true);
+                            if (meta.damageCapMethod == null) {
+                                meta.damageCapMethod = m;
+                            }
+                        } else if ((mname.equals("NatureRegen") || mname.equals("getNatureRegen")
+                                || lower.contains("natureregen") || lower.contains("regenrate") || lower.contains("getregen"))
+                                && (m.getReturnType() == float.class || m.getReturnType() == double.class)) {
+                            m.setAccessible(true);
+                            if (meta.natureRegenMethod == null) {
+                                meta.natureRegenMethod = m;
+                            }
+                        } else if (lower.contains("iscompletelyinvulnerable") || lower.contains("getinvulnerableticks")
+                                || lower.contains("isinvulnerable") || lower.contains("hasshield") || lower.contains("hasbarrier")) {
+                            meta.hasInvulnMechanic = true;
+                        } else if (lower.contains("summon") || lower.contains("revive") || lower.contains("playdead")) {
+                            meta.hasSummonOrRebirthMechanic = true;
+                        } else if (lower.contains("truedamage") || lower.contains("armorpierce") || lower.contains("bypassarmor")
+                                || lower.contains("ignorearmor") || lower.contains("unblockable") || lower.contains("bypassinvuln")) {
+                            meta.hasTrueDamageMechanic = true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
                 }
+            } catch (Throwable ignored) {
             }
         }
         return meta;
@@ -221,18 +377,18 @@ public final class ModEntityDeepInspector {
         String u = fname.toUpperCase(Locale.ROOT);
         if (u.contains("UUID") || u.contains("HOME_POS") || u.contains("TARGET_VEC") || u.contains("HEAD_TARGET")
                 || u.contains("LOOK_STEP") || u.contains("MIRRORED") || u.contains("ANIMATION_TICK")
+                || u.contains("ANIMATION_STATE") || u.contains("ATTACK_ANIM") || u.contains("ANIM_STATE")
+                || u.contains("ANIMATION_ID") || u.contains("CURRENT_ANIMATION")
                 || u.contains("HURT_HEAD_TIME") || u.contains("COOLDOWN") || u.endsWith("_ID")
-                || u.equals("DATA_ID") || u.endsWith("_POS") || u.contains("ROT_")) {
+                || u.equals("DATA_ID") || u.endsWith("_POS") || u.contains("ROT_")
+                || u.contains("AIR_SUPPLY") || u.contains("CUSTOM_NAME") || u.contains("SILENT")
+                || u.contains("NO_GRAVITY") || u.contains("POSE") || u.contains("ARROW_COUNT")
+                || u.contains("STINGER_COUNT") || u.contains("EFFECT_COLOR") || u.contains("EFFECT_AMBIENCE")
+                || u.contains("LIFE") || u.endsWith("_HP") || u.equals("HEALTH")) {
             return true;
         }
-        return !(isPriorityAccessor(u) || u.contains("FLAG") || u.contains("SPELL") || u.contains("HOLE")
-                || u.contains("HEADS_DISABLED") || u.contains("AWAKEN") || u.contains("SLEEP")
-                || u.contains("RAGE") || u.contains("ENRAG") || u.contains("MODE") || u.contains("FORM")
-                || u.contains("STATE") || u.contains("POWER") || u.contains("CORRUPT")
-                || u.contains("ACT") || u.contains("BLOCK") || u.contains("FLY") || u.contains("MELT")
-                || u.contains("RUSH") || u.contains("CHARGE") || u.contains("OVERLOAD") || u.contains("STAGE")
-                || u.contains("PHASE") || u.contains("CONSUMED") || u.contains("INVULN") || u.contains("SHIELD")
-                || u.contains("LASER") || u.contains("BEAM") || u.contains("TONGUE"));
+        // Allow all non-noisy mod EntityDataAccessors (numeric / boolean / enum) to auto-adapt cleanly
+        return false;
     }
 
     private static boolean isPriorityAccessor(String u) {
@@ -292,6 +448,82 @@ public final class ModEntityDeepInspector {
             }
         }
         return out;
+    }
+
+    public static List<String> collectBrainBehaviorClassNames(@Nullable LivingEntity target) {
+        if (target == null) {
+            return List.of();
+        }
+        Brain<?> brain = target.getBrain();
+        if (brain == null) {
+            return List.of();
+        }
+        Set<String> names = new LinkedHashSet<>();
+        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        try {
+            for (BehaviorControl<?> bc : brain.getRunningBehaviors()) {
+                if (bc != null && visited.add(bc)) {
+                    collectBehaviorControlClassNames(bc, names, 0, visited);
+                }
+            }
+        } catch (Throwable t) {
+            logWarnOnce("brain_running:" + target.getClass().getSimpleName(), t);
+        }
+        try {
+            for (Field f : Brain.class.getDeclaredFields()) {
+                if (!Map.class.isAssignableFrom(f.getType())) {
+                    continue;
+                }
+                f.setAccessible(true);
+                Object outer = f.get(brain);
+                if (outer instanceof Map<?, ?> outerMap) {
+                    for (Object val : outerMap.values()) {
+                        extractBehaviorObjects(val, names, 0, visited);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            logWarnOnce("brain_fields:" + target.getClass().getSimpleName(), t);
+        }
+        return new ArrayList<>(names);
+    }
+
+    private static void extractBehaviorObjects(@Nullable Object obj, Set<String> out, int depth, Set<Object> visited) {
+        if (obj == null || depth > 5 || !visited.add(obj)) {
+            return;
+        }
+        if (obj instanceof BehaviorControl<?> bc) {
+            collectBehaviorControlClassNames(bc, out, depth, visited);
+        } else if (obj instanceof Map<?, ?> map) {
+            for (Object v : map.values()) {
+                extractBehaviorObjects(v, out, depth + 1, visited);
+            }
+        } else if (obj instanceof Iterable<?> iterable) {
+            for (Object item : iterable) {
+                extractBehaviorObjects(item, out, depth + 1, visited);
+            }
+        }
+    }
+
+    private static void collectBehaviorControlClassNames(BehaviorControl<?> bc, Set<String> out, int depth, Set<Object> visited) {
+        out.add(bc.getClass().getName());
+        if (depth >= 4) {
+            return;
+        }
+        for (Class<?> c = bc.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                for (Field f : c.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) {
+                        continue;
+                    }
+                    if (Iterable.class.isAssignableFrom(f.getType()) || BehaviorControl.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        extractBehaviorObjects(f.get(bc), out, depth + 1, visited);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public static List<SynchedEntry> inspectSynchedData(LivingEntity target, @Nullable ISeveredCapability cap) {
@@ -358,6 +590,37 @@ public final class ModEntityDeepInspector {
     }
 
     @Nullable
+    public static Tag readSynchedRawTag(LivingEntity target, String synchedKey) {
+        AccessorMeta am = resolveAccessorMeta(target.getClass(), synchedKey);
+        if (am == null) {
+            return null;
+        }
+        try {
+            Object val = target.getEntityData().get(am.accessor());
+            if (val instanceof Boolean b) {
+                return net.minecraft.nbt.ByteTag.valueOf((byte) (b ? 1 : 0));
+            }
+            if (val instanceof Byte b) {
+                return net.minecraft.nbt.ByteTag.valueOf(b);
+            }
+            if (val instanceof Integer i) {
+                return net.minecraft.nbt.IntTag.valueOf(i);
+            }
+            if (val instanceof Float f) {
+                return net.minecraft.nbt.FloatTag.valueOf(f);
+            }
+            if (val instanceof Double d) {
+                return net.minecraft.nbt.DoubleTag.valueOf(d);
+            }
+            if (val instanceof Enum<?> e) {
+                return net.minecraft.nbt.IntTag.valueOf(e.ordinal());
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
     private static AccessorMeta resolveAccessorMeta(Class<?> clazz, String synchedKey) {
         if (synchedKey == null || !synchedKey.startsWith("synched:")) {
             return null;
@@ -392,10 +655,12 @@ public final class ModEntityDeepInspector {
                 return false;
             }
             String u = am.fieldName().toUpperCase(Locale.ROOT);
-            if (u.contains("LIFE") || u.endsWith("_HP") || u.equals("HEALTH")) {
+            if (u.contains("LIFE") || u.endsWith("_HP") || u.equals("HEALTH")
+                    || u.contains("COOLDOWN") || u.endsWith("_CD") || u.equals("CD")
+                    || u.contains("TIMER") || u.contains("DELAY")) {
                 return false;
             }
-            boolean invertBool = u.contains("DISABLED") || u.contains("BREAK") || u.contains("SLEEP");
+            boolean invertBool = u.contains("DISABLED") || u.contains("SHIELD_BREAK") || u.contains("SHIELD_BROKEN") || u.contains("SLEEP");
             if (current instanceof Boolean) {
                 target.getEntityData().set(rawAccessor, invertBool);
                 return true;
@@ -426,6 +691,186 @@ public final class ModEntityDeepInspector {
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static boolean setSynchedFieldValue(@Nullable LivingEntity target, String fieldKey, Tag rawVal) {
+        if (target == null || fieldKey == null || fieldKey.isEmpty() || rawVal == null) {
+            return false;
+        }
+        String lookupKey = fieldKey.startsWith("synched:") ? fieldKey : "synched:#" + fieldKey;
+        AccessorMeta am = resolveAccessorMeta(target.getClass(), lookupKey);
+        if (am == null) {
+            return false;
+        }
+        String u = am.fieldName().toUpperCase(Locale.ROOT);
+        if (u.contains("LIFE") || u.endsWith("_HP") || u.equals("HEALTH")) {
+            return false;
+        }
+        try {
+            EntityDataAccessor rawAccessor = am.accessor();
+            Object current = target.getEntityData().get(rawAccessor);
+            if (current == null) {
+                return false;
+            }
+            if (rawVal instanceof NumericTag num) {
+                if (current instanceof Boolean) {
+                    target.getEntityData().set(rawAccessor, num.getAsByte() != 0);
+                    return true;
+                }
+                if (current instanceof Byte) {
+                    target.getEntityData().set(rawAccessor, num.getAsByte());
+                    return true;
+                }
+                if (current instanceof Integer) {
+                    target.getEntityData().set(rawAccessor, num.getAsInt());
+                    return true;
+                }
+                if (current instanceof Float) {
+                    float f = num.getAsFloat();
+                    if (Float.isFinite(f)) {
+                        target.getEntityData().set(rawAccessor, f);
+                        return true;
+                    }
+                    return false;
+                }
+                if (current instanceof Double) {
+                    double d = num.getAsDouble();
+                    if (Double.isFinite(d)) {
+                        target.getEntityData().set(rawAccessor, d);
+                        return true;
+                    }
+                    return false;
+                }
+                if (current instanceof Enum<?> e) {
+                    Object[] constants = e.getDeclaringClass().getEnumConstants();
+                    if (constants != null && constants.length > 0) {
+                        int idx = Math.max(0, Math.min(constants.length - 1, num.getAsInt()));
+                        target.getEntityData().set(rawAccessor, constants[idx]);
+                        return true;
+                    }
+                }
+            } else if (rawVal instanceof StringTag st && current instanceof String) {
+                target.getEntityData().set(rawAccessor, st.getAsString());
+                return true;
+            }
+        } catch (Throwable t) {
+            logWarnOnce("set_synched:" + am.key(), t);
+        }
+        return false;
+    }
+
+    public static boolean tryReflectivelySuppressNbtField(LivingEntity target, String nbtKey) {
+        if (target == null || nbtKey == null || nbtKey.isEmpty()) {
+            return false;
+        }
+        String norm = normalizeFieldToken(nbtKey);
+        if (isUnsafeReflectiveField(norm)) {
+            return false;
+        }
+        for (Class<?> c = target.getClass(); c != null && c != Object.class
+                && !c.getName().startsWith("net.minecraft."); c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                if (normalizeFieldToken(f.getName()).equals(norm)) {
+                    try {
+                        f.setAccessible(true);
+                        Class<?> ft = f.getType();
+                        if (ft == boolean.class) {
+                            f.setBoolean(target, false);
+                            return true;
+                        } else if (ft == int.class) {
+                            f.setInt(target, 0);
+                            return true;
+                        } else if (ft == float.class) {
+                            f.setFloat(target, 0.0f);
+                            return true;
+                        } else if (ft == double.class) {
+                            f.setDouble(target, 0.0d);
+                            return true;
+                        } else if (ft == long.class) {
+                            f.setLong(target, 0L);
+                            return true;
+                        } else if (ft == byte.class) {
+                            f.setByte(target, (byte) 0);
+                            return true;
+                        } else if (ft == short.class) {
+                            f.setShort(target, (short) 0);
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    public static boolean tryReflectivelyApplyNbtField(LivingEntity target, String nbtKey, Tag rawTag) {
+        if (target == null || nbtKey == null || nbtKey.isEmpty() || rawTag == null) {
+            return false;
+        }
+        String norm = normalizeFieldToken(nbtKey);
+        if (isUnsafeReflectiveField(norm)) {
+            return false;
+        }
+        for (Class<?> c = target.getClass(); c != null && c != Object.class
+                && !c.getName().startsWith("net.minecraft."); c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                if (normalizeFieldToken(f.getName()).equals(norm)) {
+                    try {
+                        f.setAccessible(true);
+                        Class<?> ft = f.getType();
+                        if (rawTag instanceof NumericTag num) {
+                            if (ft == boolean.class) {
+                                f.setBoolean(target, num.getAsByte() != 0);
+                                return true;
+                            } else if (ft == int.class) {
+                                f.setInt(target, num.getAsInt());
+                                return true;
+                            } else if (ft == float.class) {
+                                f.setFloat(target, num.getAsFloat());
+                                return true;
+                            } else if (ft == double.class) {
+                                f.setDouble(target, num.getAsDouble());
+                                return true;
+                            } else if (ft == long.class) {
+                                f.setLong(target, num.getAsLong());
+                                return true;
+                            } else if (ft == byte.class) {
+                                f.setByte(target, num.getAsByte());
+                                return true;
+                            } else if (ft == short.class) {
+                                f.setShort(target, num.getAsShort());
+                                return true;
+                            }
+                        } else if (rawTag instanceof StringTag st && ft == String.class) {
+                            f.set(target, st.getAsString());
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeFieldToken(String s) {
+        return s.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+    }
+
+    private static boolean isUnsafeReflectiveField(String norm) {
+        return norm.isEmpty() || norm.equals("id") || norm.equals("uuid")
+                || norm.contains("health") || norm.equals("hp") || norm.contains("dead") || norm.contains("removed")
+                || norm.equals("level") || norm.contains("pos") || norm.contains("tickcount")
+                || norm.contains("heads") || norm.contains("segments") || norm.contains("playdead")
+                || norm.contains("bowels") || norm.contains("inventory") || norm.contains("goal");
     }
 
     public static float probeDamageCap(LivingEntity target) {
@@ -475,7 +920,8 @@ public final class ModEntityDeepInspector {
         ClassMetadata meta = getMetadata(target.getClass());
         for (AccessorMeta am : meta.synchedAccessors) {
             String u = am.fieldName().toUpperCase(Locale.ROOT);
-            if (u.contains("SHIELD") || u.contains("REGEN") || u.contains("HEAL")) {
+            if (u.contains("SHIELD") || u.contains("REGEN") || u.contains("HEAL")
+                    || u.contains("BARRIER") || u.contains("ABSORB") || u.contains("REVIVE")) {
                 return true;
             }
         }
@@ -490,13 +936,10 @@ public final class ModEntityDeepInspector {
     }
 
     public static boolean hasRealTrueDamage(LivingEntity target) {
-        if (getMetadata(target.getClass()).hasTrueDamageMechanic) {
+        if (target instanceof net.minecraft.world.entity.monster.warden.Warden) {
             return true;
         }
-        if (target.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)) {
-            return target.getAttributeValue(Attributes.ATTACK_DAMAGE) >= 24.0;
-        }
-        return false;
+        return getMetadata(target.getClass()).hasTrueDamageMechanic;
     }
 
     public static void clearSubclassDamageBuckets(LivingEntity target) {
@@ -536,65 +979,44 @@ public final class ModEntityDeepInspector {
                 return flaming;
             }
         }
-        List<String> entityTokens = tokenize(path);
-        // Boss-specific alias tokens so multi-boss mods like Cataclysm pick their signature attack!
-        List<String> extraHints = new ArrayList<>();
-        for (Map.Entry<String, List<String>> e : SPECIAL_PROJ_TOKENS.entrySet()) {
-            if (path.contains(e.getKey())) {
-                extraHints.addAll(e.getValue());
+        for (String obs : DynamicModBehaviorSniffer.getObservedProjectilesFor(target)) {
+            ResourceLocation obsRl = ResourceLocation.tryParse(obs);
+            if (obsRl != null && ForgeRegistries.ENTITY_TYPES.containsKey(obsRl)
+                    && !NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(obs)
+                    && !RealModVfxSkillEngine.isExcludedMiscPath(obsRl.getPath().toLowerCase(Locale.ROOT))) {
+                return obsRl;
             }
         }
-
-        ResourceLocation bestRl = null;
-        int bestScore = Integer.MIN_VALUE;
-        for (EntityType<?> t : ForgeRegistries.ENTITY_TYPES.getValues()) {
-            ResourceLocation rl = ForgeRegistries.ENTITY_TYPES.getKey(t);
-            if (rl == null || !ns.equals(rl.getNamespace()) || rl.equals(entityId)) {
-                continue;
-            }
-            String p = rl.getPath().toLowerCase(Locale.ROOT);
-            boolean hasProjWord = false;
-            for (String kw : MOD_PROJ_KEYWORDS) {
-                if (p.contains(kw)) {
-                    hasProjWord = true;
-                    break;
-                }
-            }
-            if (!hasProjWord) {
-                continue;
-            }
-            boolean isMobLike = false;
-            for (String nw : NOISE_PROJ_WORDS) {
-                if (p.equals(nw) || p.endsWith("_" + nw) && !p.contains("bullet") && !p.contains("missile") && !p.contains("orb") && !p.contains("fireball")) {
-                    isMobLike = true;
-                    break;
-                }
-            }
-            if (isMobLike && !p.contains("cluster")) {
-                continue;
-            }
-            int score = 1;
-            for (String tok : entityTokens) {
-                if (tok.length() >= 3 && p.contains(tok)) {
-                    score += 12;
-                }
-            }
-            for (int i = 0; i < extraHints.size(); i++) {
-                if (p.contains(extraHints.get(i))) {
-                    score += Math.max(4, 15 - i * 2);
-                }
-            }
-            if (score > bestScore) {
-                bestScore = score;
-                bestRl = rl;
+        List<String> verifiedCandidates = VERIFIED_ENTITY_PROJECTILES.get(entityId.toString());
+        if (verifiedCandidates == null && "iceandfire".equals(ns)
+                && !path.contains("skull") && !path.contains("egg") && !path.contains("multipart") && !path.contains("arrow")) {
+            if (path.contains("lightning") && path.contains("dragon")) {
+                verifiedCandidates = List.of("iceandfire:lightning_dragon_charge");
+            } else if ((path.contains("ice") || path.contains("frost")) && path.contains("dragon")) {
+                verifiedCandidates = List.of("iceandfire:ice_dragon_charge");
+            } else if (path.contains("fire") && path.contains("dragon")) {
+                verifiedCandidates = List.of("iceandfire:fire_dragon_charge");
+            } else if (path.contains("hydra")) {
+                verifiedCandidates = List.of("iceandfire:hydra_breath");
+            } else if (path.contains("sea_serpent")) {
+                verifiedCandidates = List.of("iceandfire:sea_serpent_bubbles");
             }
         }
-        return bestRl;
+        if (verifiedCandidates != null) {
+            for (String cand : verifiedCandidates) {
+                ResourceLocation rl = ResourceLocation.tryParse(cand);
+                if (rl != null && ForgeRegistries.ENTITY_TYPES.containsKey(rl)) {
+                    return rl;
+                }
+            }
+        }
+        List<ResourceLocation> discovered = RealModVfxSkillEngine.discoverAttackEntitiesFor(target);
+        return discovered.isEmpty() ? null : discovered.get(0);
     }
 
     public static String findMatchedSignatureEffect(LivingEntity target) {
         ResourceLocation entityId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
-        if (entityId == null || "minecraft".equals(entityId.getNamespace())) {
+        if (entityId == null || "minecraft".equals(entityId.getNamespace()) || AboveTheMemeMod.MOD_ID.equals(entityId.getNamespace())) {
             return "";
         }
         String ns = entityId.getNamespace();
@@ -605,24 +1027,34 @@ public final class ModEntityDeepInspector {
                 return wsEff.toString();
             }
         }
-        List<String> hints = new ArrayList<>(tokenize(path));
-        if (path.contains("ignis")) hints.addAll(List.of("blazing", "brand"));
-        if (path.contains("leviathan")) hints.addAll(List.of("abyssal", "burn", "fear"));
-        if (path.contains("maledictus")) hints.addAll(List.of("ghost", "sickness"));
-        if (path.contains("monstrosity")) hints.add("monstrous");
-        if (path.contains("remnant")) hints.addAll(List.of("curse", "desert"));
-        if (path.contains("scylla")) hints.add("wetness");
-        if (path.contains("amethyst")) hints.add("amethyst");
-
-        for (Map.Entry<net.minecraft.resources.ResourceKey<MobEffect>, MobEffect> entry : ForgeRegistries.MOB_EFFECTS.getEntries()) {
-            ResourceLocation effId = entry.getKey().location();
-            MobEffect eff = entry.getValue();
-            if (eff == null || eff.getCategory() != MobEffectCategory.HARMFUL || !ns.equals(effId.getNamespace())) {
-                continue;
+        String verified = VERIFIED_SIGNATURE_EFFECTS.get(entityId.toString());
+        if (verified != null) {
+            ResourceLocation effRl = ResourceLocation.tryParse(verified);
+            MobEffect eff = effRl != null ? ForgeRegistries.MOB_EFFECTS.getValue(effRl) : null;
+            if (eff != null && eff.getCategory() == MobEffectCategory.HARMFUL) {
+                return verified;
             }
-            String ep = effId.getPath().toLowerCase(Locale.ROOT);
-            for (String hint : hints) {
-                if (hint.length() >= 4 && ep.contains(hint)) {
+        }
+        for (String obsEff : DynamicModBehaviorSniffer.getObservedEffectsForType(entityId.toString())) {
+            ResourceLocation effRl = ResourceLocation.tryParse(obsEff);
+            MobEffect eff = effRl != null ? ForgeRegistries.MOB_EFFECTS.getValue(effRl) : null;
+            if (eff != null && eff.getCategory() == MobEffectCategory.HARMFUL) {
+                return obsEff;
+            }
+        }
+        if ("cataclysm".equals(ns) || "legendary_monsters".equals(ns) || "iceandfire".equals(ns)
+                || "witherstormmod".equals(ns) || "alexsmobs".equals(ns) || "celestisynth".equals(ns)) {
+            return "";
+        }
+        if (path.length() >= 4) {
+            for (Map.Entry<net.minecraft.resources.ResourceKey<MobEffect>, MobEffect> entry : ForgeRegistries.MOB_EFFECTS.getEntries()) {
+                ResourceLocation effId = entry.getKey().location();
+                MobEffect eff = entry.getValue();
+                if (eff == null || eff.getCategory() != MobEffectCategory.HARMFUL || !ns.equals(effId.getNamespace())) {
+                    continue;
+                }
+                String ep = effId.getPath().toLowerCase(Locale.ROOT);
+                if (ep.contains(path)) {
                     return effId.toString();
                 }
             }
@@ -630,14 +1062,10 @@ public final class ModEntityDeepInspector {
         return "";
     }
 
-    private static List<String> tokenize(String s) {
-        List<String> list = new ArrayList<>();
-        for (String part : s.split("_")) {
-            if (!part.isEmpty() && !"the".equals(part) && !"entity".equals(part) && !"ender".equals(part)) {
-                list.add(part);
-            }
+    private static void logWarnOnce(String key, Throwable t) {
+        if (LOGGED_WARNINGS.add(key)) {
+            AboveTheMemeMod.LOGGER.warn("[ModEntityDeepInspector] {}: {}", key, t.toString());
         }
-        return list;
     }
 
     private static synchronized void ensureWitherStormReflection() {
@@ -658,7 +1086,8 @@ public final class ModEntityDeepInspector {
             wsEntityConsumptionRadius = findDeclaredField(wsClass, "entityConsumptionRadius");
             wsDestroyBlocksTick = findDeclaredField(wsClass, "destroyBlocksTick");
             wsShouldFollowUltimateTarget = findDeclaredField(wsClass, "shouldFollowUltimateTarget");
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logWarnOnce("ws_reflection_init", t);
         } finally {
             wsReflectionInit = true;
         }
@@ -668,7 +1097,8 @@ public final class ModEntityDeepInspector {
     private static Method findPublicMethod(Class<?> cls, String name, Class<?>... params) {
         try {
             return cls.getMethod(name, params);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logWarnOnce("find_method:" + cls.getSimpleName() + "." + name, t);
             return null;
         }
     }
@@ -679,7 +1109,8 @@ public final class ModEntityDeepInspector {
             Field f = cls.getDeclaredField(name);
             f.setAccessible(true);
             return f;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logWarnOnce("find_field:" + cls.getSimpleName() + "." + name, t);
             return null;
         }
     }
@@ -697,12 +1128,17 @@ public final class ModEntityDeepInspector {
         if (tractorSevered) {
             try {
                 if (wsEntityConsumptionRadius != null) {
-                    wsEntityConsumptionRadius.setInt(entity, 0);
+                    // Minimum safe radius is 1 because BlockClusterSource calls random.nextInt(radius * 2)
+                    wsEntityConsumptionRadius.setInt(entity, 1);
+                }
+                if (wsMakeConsumptionLocked != null) {
+                    wsMakeConsumptionLocked.invoke(entity, true);
                 }
                 if (wsSetOtherHeadsDisabled != null && (entity.tickCount + entity.getId()) % 20 == 0) {
                     wsSetOtherHeadsDisabled.invoke(entity, true);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_enforce_tractor", t);
             }
         }
         if (devourSevered) {
@@ -711,12 +1147,14 @@ public final class ModEntityDeepInspector {
                     wsMakeConsumptionLocked.invoke(entity, true);
                 }
                 if (wsClusterRadius != null) {
-                    wsClusterRadius.setFloat(entity, 0.0f);
+                    // Minimum safe radius is 1 because BlockClusterSource calls random.nextInt(radius * 2)
+                    wsClusterRadius.setFloat(entity, 1.0f);
                 }
                 if (wsDestroyBlocksTick != null) {
                     wsDestroyBlocksTick.setInt(entity, 200);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_enforce_devour", t);
             }
             if (entity.level() instanceof ServerLevel sl && (entity.tickCount + entity.getId()) % 3 == 0) {
                 EntityType<?> clusterType = getCachedBlockClusterType();
@@ -733,14 +1171,16 @@ public final class ModEntityDeepInspector {
                 if (wsSetInvulnTicks != null) {
                     wsSetInvulnTicks.invoke(entity, 0);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_enforce_core", t);
             }
         }
         if ((cap.hasSeveredKey("bio:" + NativeMobMechanicEngine.BIO_FLIGHT) || cap.hasSeveredTrait(ISeveredCapability.TRAIT_PHYSICS))
                 && wsShouldFollowUltimateTarget != null) {
             try {
                 wsShouldFollowUltimateTarget.setBoolean(entity, false);
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_enforce_flight", t);
             }
         }
     }
@@ -768,7 +1208,8 @@ public final class ModEntityDeepInspector {
         try {
             Object res = wsGetPhase.invoke(storm);
             return res instanceof Number n ? n.intValue() : -1;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logWarnOnce("ws_get_phase", t);
             return -1;
         }
     }
@@ -832,7 +1273,8 @@ public final class ModEntityDeepInspector {
         try {
             Object res = wsEvtGetWitherStorm.invoke(event);
             return res instanceof LivingEntity le ? le : null;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logWarnOnce("ws_event_get_storm", t);
             return null;
         }
     }
@@ -852,7 +1294,8 @@ public final class ModEntityDeepInspector {
                 if (event.isCancelable()) {
                     event.setCanceled(true);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_consume_event", t);
             }
         }
     }
@@ -868,7 +1311,8 @@ public final class ModEntityDeepInspector {
                 if (wsEvoSpeedSetMod != null) {
                     wsEvoSpeedSetMod.invoke(event, 0.0d);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_evo_speed_event", t);
             }
         }
     }
@@ -885,7 +1329,8 @@ public final class ModEntityDeepInspector {
                 if (wsFlySpeedSetSpeed != null) {
                     wsFlySpeedSetSpeed.invoke(event, 0.0d);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                logWarnOnce("ws_fly_speed_event", t);
             }
         }
     }

@@ -46,8 +46,8 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
     public static void encode(AuthorBrushActionPacket msg, FriendlyByteBuf buf) {
         buf.writeEnum(msg.action);
         buf.writeInt(msg.intParam);
-        buf.writeUtf(msg.strA == null ? "" : msg.strA, 1024);
-        buf.writeUtf(msg.strB == null ? "" : msg.strB, 1024);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strA, 1024), 1024);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.strB, 1024), 1024);
     }
 
     public static AuthorBrushActionPacket decode(FriendlyByteBuf buf) {

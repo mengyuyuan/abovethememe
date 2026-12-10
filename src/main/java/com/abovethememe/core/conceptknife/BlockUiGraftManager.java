@@ -25,6 +25,8 @@ import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
@@ -176,7 +178,40 @@ public final class BlockUiGraftManager {
             CompoundTag beNbt
     ) {}
 
-    public record ProxiedMenuSession(AbstractContainerMenu menu, BlockPos anchorPos, ResourceKey<Level> dimension) {}
+    public static final String TAG_PORTABLE_SESSION_UID = "abovethememe:portable_ui_sid";
+
+    public record ProxiedMenuSession(AbstractContainerMenu menu, BlockPos anchorPos, ResourceKey<Level> dimension,
+                                     boolean portable, @Nullable BlockEntity portableBe,
+                                     @Nullable ItemStack portableHostStack, int portableSlot,
+                                     @Nullable UUID portableEntityUuid,
+                                     boolean remoteLink, @Nullable String remoteDimId, long remotePackedPos,
+                                     @Nullable String portableSessionUid) {
+        public ProxiedMenuSession(AbstractContainerMenu menu, BlockPos anchorPos, ResourceKey<Level> dimension) {
+            this(menu, anchorPos, dimension, false, null, null, -1, null, false, null, 0L, null);
+        }
+
+        public ProxiedMenuSession(AbstractContainerMenu menu, BlockPos anchorPos, ResourceKey<Level> dimension,
+                                  boolean portable, @Nullable BlockEntity portableBe,
+                                  @Nullable ItemStack portableHostStack, int portableSlot) {
+            this(menu, anchorPos, dimension, portable, portableBe, portableHostStack, portableSlot, null, false, null, 0L, null);
+        }
+
+        public ProxiedMenuSession(AbstractContainerMenu menu, BlockPos anchorPos, ResourceKey<Level> dimension,
+                                  boolean portable, @Nullable BlockEntity portableBe,
+                                  @Nullable ItemStack portableHostStack, int portableSlot,
+                                  @Nullable UUID portableEntityUuid) {
+            this(menu, anchorPos, dimension, portable, portableBe, portableHostStack, portableSlot, portableEntityUuid, false, null, 0L, null);
+        }
+
+        public ProxiedMenuSession(AbstractContainerMenu menu, BlockPos anchorPos, ResourceKey<Level> dimension,
+                                  boolean portable, @Nullable BlockEntity portableBe,
+                                  @Nullable ItemStack portableHostStack, int portableSlot,
+                                  @Nullable UUID portableEntityUuid,
+                                  boolean remoteLink, @Nullable String remoteDimId, long remotePackedPos) {
+            this(menu, anchorPos, dimension, portable, portableBe, portableHostStack, portableSlot,
+                    portableEntityUuid, remoteLink, remoteDimId, remotePackedPos, null);
+        }
+    }
 
     public static final class BlockUiGraftSavedData extends SavedData {
         private final Map<Long, UiGraftRecord> records = new ConcurrentHashMap<>();
@@ -219,6 +254,7 @@ public final class BlockUiGraftManager {
     private static final ThreadLocal<Boolean> IN_VIRTUAL_LOOKUP = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<Boolean> IN_REMOTE_PROXY = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<BlockPos> TICKING_VIRTUAL_POS = new ThreadLocal<>();
+    private static final ThreadLocal<BlockEntity> TICKING_PORTABLE_BE = new ThreadLocal<>();
 
     private static int serverTickCounter = 0;
 
@@ -234,6 +270,11 @@ public final class BlockUiGraftManager {
         return TICKING_VIRTUAL_POS.get();
     }
 
+    @Nullable
+    public static BlockEntity getTickingPortableBe() {
+        return TICKING_PORTABLE_BE.get();
+    }
+
     public static boolean hasAnyVirtualBe() {
         return !SERVER_VIRTUAL_BES.isEmpty() || !CLIENT_VIRTUAL_BES.isEmpty();
     }
@@ -241,6 +282,14 @@ public final class BlockUiGraftManager {
     // =========================================================================
     // 1. UNIVERSAL MOD-AGNOSTIC UI / FUNCTIONAL BLOCK DETECTION
     // =========================================================================
+
+    public static boolean hasBlockItemFunctionalUi(Block block) {
+        if (block == null || block == Blocks.AIR || isNonUiVanillaInteractive(block)) {
+            return false;
+        }
+        return block instanceof net.minecraft.world.level.block.EntityBlock
+                || hasOverriddenUseMethod(block.getClass());
+    }
 
     public static boolean hasUiOrInteractiveFunction(ServerLevel level, BlockPos pos, BlockState state) {
         if (state.isAir() || !state.getFluidState().isEmpty()) {
@@ -283,15 +332,18 @@ public final class BlockUiGraftManager {
         return USE_OVERRIDE_CACHE.computeIfAbsent(clazz, cls -> {
             Class<?> cur = cls;
             while (cur != null && cur != BlockBehaviour.class && cur != Object.class) {
-                for (Method m : cur.getDeclaredMethods()) {
-                    String name = m.getName();
-                    if (("use".equals(name) || "m_6227_".equals(name)) && m.getParameterCount() == 6) {
-                        Class<?>[] p = m.getParameterTypes();
-                        if (p[0] == BlockState.class && p[1] == Level.class && p[2] == BlockPos.class
-                                && p[3] == Player.class && p[4] == InteractionHand.class && p[5] == BlockHitResult.class) {
-                            return true;
+                try {
+                    for (Method m : cur.getDeclaredMethods()) {
+                        String name = m.getName();
+                        if (("use".equals(name) || "m_6227_".equals(name)) && m.getParameterCount() == 6) {
+                            Class<?>[] p = m.getParameterTypes();
+                            if (p[0] == BlockState.class && p[1] == Level.class && p[2] == BlockPos.class
+                                    && p[3] == Player.class && p[4] == InteractionHand.class && p[5] == BlockHitResult.class) {
+                                return true;
+                            }
                         }
                     }
+                } catch (Throwable ignored) {
                 }
                 cur = cur.getSuperclass();
             }
@@ -369,6 +421,13 @@ public final class BlockUiGraftManager {
     }
 
     public static void handleVirtualTickSetBlock(ServerLevel sl, BlockPos pos, BlockState newState) {
+        BlockEntity portable = TICKING_PORTABLE_BE.get();
+        if (portable != null) {
+            if (newState != null && newState.getBlock() == portable.getBlockState().getBlock()) {
+                portable.setBlockState(newState);
+            }
+            return;
+        }
         Map<Long, UiGraftRecord> rmap = SERVER_RECORDS.get(sl.dimension());
         if (rmap == null) {
             return;
@@ -432,6 +491,7 @@ public final class BlockUiGraftManager {
         }
 
         UiGraftRecord rec = new UiGraftRecord(srcId, stateTag, srcName, hasBe, beNbt, remote, rDim, rPos);
+        BlockMechanicManager.clearSpecificBlockFlag(sl, pos, BlockMechanicManager.BLOCK_UI);
         BlockSeverSaveAndSync(sl, pos, rec);
         return true;
     }
@@ -468,7 +528,8 @@ public final class BlockUiGraftManager {
             }
         }
         ModNetwork.CHANNEL.send(PacketDistributor.DIMENSION.with(sl::dimension),
-                new SyncBlockUiGraftPacket(pos, true, "", "", false, false, new CompoundTag(), new CompoundTag(), ""));
+                new SyncBlockUiGraftPacket(pos, true, "", "", false, false, new CompoundTag(), new CompoundTag(), "",
+                        sl.dimension().location().toString(), false));
     }
 
     @Nullable
@@ -483,18 +544,25 @@ public final class BlockUiGraftManager {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickGraftedBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (event.getHand() != InteractionHand.MAIN_HAND
-                || !(event.getLevel() instanceof ServerLevel sl)
-                || !(event.getEntity() instanceof ServerPlayer sp)) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
-        if (sp.isShiftKeyDown() || ConceptKnifeDispatcher.isUsingConceptKnife(sp)) {
-            return;
-        }
-        if (sp.getMainHandItem().getItem() instanceof JsonTraitPaperItem) {
+        Player actor = event.getEntity();
+        if (actor.isShiftKeyDown() || ConceptKnifeDispatcher.isUsingConceptKnife(actor)
+                || actor.getMainHandItem().getItem() instanceof JsonTraitPaperItem) {
             return;
         }
         BlockPos pos = event.getPos();
+        if (event.getLevel().isClientSide) {
+            if (getClientGraft(pos) != null) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            }
+            return;
+        }
+        if (!(event.getLevel() instanceof ServerLevel sl) || !(actor instanceof ServerPlayer sp)) {
+            return;
+        }
         UiGraftRecord rec = getServerGraft(sl, pos);
         if (rec == null) {
             return;
@@ -502,6 +570,254 @@ public final class BlockUiGraftManager {
         event.setCanceled(true);
         InteractionResult res = openGraftedUi(sl, sp, pos, event.getHand(), event.getHitVec());
         event.setCancellationResult(res);
+    }
+
+    public static boolean openPortableItemUi(ServerLevel sl, ServerPlayer sp, ItemStack hostStack, CompoundTag uiPaperTag) {
+        if (sl == null || sp == null || uiPaperTag == null || uiPaperTag.isEmpty()) {
+            return false;
+        }
+        String srcId = uiPaperTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID);
+        if ("minecraft:crafting_table".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableCraftingMenu(sp);
+            return true;
+        }
+        if ("minecraft:anvil".equals(srcId) || "minecraft:chipped_anvil".equals(srcId) || "minecraft:damaged_anvil".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableAnvilMenu(sp);
+            return true;
+        }
+        if ("minecraft:stonecutter".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableStonecutterMenu(sp);
+            return true;
+        }
+        if ("minecraft:enchanting_table".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableEnchantingMenu(sp);
+            return true;
+        }
+        if ("minecraft:grindstone".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableGrindstoneMenu(sp);
+            return true;
+        }
+        if ("minecraft:loom".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableLoomMenu(sp);
+            return true;
+        }
+        if ("minecraft:ender_chest".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableEnderChestMenu(sp);
+            return true;
+        }
+        boolean hasBe = uiPaperTag.getBoolean(JsonTraitPaperItem.TAG_UI_HAS_BE);
+        CompoundTag stateTag = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_STATE_NBT);
+        CompoundTag beNbt = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT);
+        boolean remote = uiPaperTag.getBoolean(JsonTraitPaperItem.TAG_UI_REMOTE_LINK);
+        String rDim = uiPaperTag.getString(JsonTraitPaperItem.TAG_UI_REMOTE_DIM);
+        long rPos = uiPaperTag.getLong(JsonTraitPaperItem.TAG_UI_REMOTE_POS);
+        if (remote) {
+            ProxiedMenuSession existing = PROXIED_MENUS.remove(sp.getUUID());
+            if (existing != null) {
+                flushRemovedMenuSession(sp, existing);
+            }
+            String sid = null;
+            if (hostStack != null && !hostStack.isEmpty()) {
+                sid = UUID.randomUUID().toString();
+                stampPortableSessionUid(hostStack, sid);
+            }
+            UiGraftRecord remoteRec = new UiGraftRecord(
+                    srcId, stateTag, uiPaperTag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),
+                    hasBe, beNbt, true, rDim, rPos);
+            InteractionResult res = openRemoteLinkedUi(
+                    sl, sp, sp.blockPosition(), remoteRec, InteractionHand.MAIN_HAND, null, true, hostStack, null, sid);
+            if (sid != null && (!res.consumesAction() || !PROXIED_MENUS.containsKey(sp.getUUID()))) {
+                stripPortableSessionUid(hostStack);
+            }
+            return res.consumesAction();
+        }
+        if (("minecraft:chest".equals(srcId) || "minecraft:trapped_chest".equals(srcId)) && beNbt.isEmpty()) {
+            EntityBlockMiningHandler.openPortableChestMenu(sp, sp);
+            return true;
+        }
+        if (hasBe && hostStack != null && hostStack.getCount() > 1) {
+            sp.displayClientMessage(Component.literal("✦ 携带容器数据的物品需拆分为单个后方可使用！")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return true;
+        }
+        ProxiedMenuSession existing = PROXIED_MENUS.remove(sp.getUUID());
+        if (existing != null) {
+            flushRemovedMenuSession(sp, existing);
+        }
+
+        String sid = null;
+        if (hostStack != null && !hostStack.isEmpty()) {
+            sid = UUID.randomUUID().toString();
+            stampPortableSessionUid(hostStack, sid);
+        }
+
+        UiGraftRecord rec = new UiGraftRecord(
+                srcId.isEmpty() ? "minecraft:crafting_table" : srcId,
+                stateTag,
+                uiPaperTag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),
+                hasBe, beNbt, false, "", 0L);
+        BlockState uiState = rec.resolveUiState();
+        BlockPos anchor = sp.blockPosition();
+        BlockEntity portableBe = null;
+        if (hasBe) {
+            try {
+                CompoundTag loadTag = beNbt.copy();
+                loadTag.putInt("x", anchor.getX());
+                loadTag.putInt("y", anchor.getY());
+                loadTag.putInt("z", anchor.getZ());
+                portableBe = BlockEntity.loadStatic(anchor, uiState, loadTag);
+                if (portableBe != null) {
+                    portableBe.setLevel(sl);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        AbstractContainerMenu beforeMenu = sp.containerMenu;
+        boolean opened = false;
+        if (portableBe instanceof MenuProvider mp) {
+            opened = openMenuWithModCompat(sp, uiState, anchor, mp, beforeMenu);
+        }
+        if (!opened) {
+            try {
+                MenuProvider mp = uiState.getMenuProvider(sl, anchor);
+                if (mp != null) {
+                    opened = openMenuWithModCompat(sp, uiState, anchor, mp, beforeMenu);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (opened && sp.containerMenu != sp.inventoryMenu && sp.containerMenu != beforeMenu) {
+            int slotIdx = findStackInventorySlot(sp, hostStack);
+            PROXIED_MENUS.put(sp.getUUID(), new ProxiedMenuSession(
+                    sp.containerMenu, anchor.immutable(), sl.dimension(), true, portableBe, hostStack, slotIdx,
+                    null, false, null, 0L, sid));
+            return true;
+        }
+        stripPortableSessionUid(hostStack);
+        return false;
+    }
+
+    public static boolean openPortableEntityUi(ServerLevel sl, ServerPlayer viewer, LivingEntity holder, CompoundTag uiPaperTag) {
+        if (sl == null || viewer == null || holder == null || uiPaperTag == null || uiPaperTag.isEmpty()) {
+            return false;
+        }
+        String srcId = uiPaperTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID);
+        if ("minecraft:crafting_table".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableCraftingMenu(viewer);
+            return true;
+        }
+        if ("minecraft:anvil".equals(srcId) || "minecraft:chipped_anvil".equals(srcId) || "minecraft:damaged_anvil".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableAnvilMenu(viewer);
+            return true;
+        }
+        if ("minecraft:stonecutter".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableStonecutterMenu(viewer);
+            return true;
+        }
+        if ("minecraft:enchanting_table".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableEnchantingMenu(viewer);
+            return true;
+        }
+        if ("minecraft:grindstone".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableGrindstoneMenu(viewer);
+            return true;
+        }
+        if ("minecraft:loom".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableLoomMenu(viewer);
+            return true;
+        }
+        if ("minecraft:ender_chest".equals(srcId)) {
+            EntityBlockMiningHandler.openPortableEnderChestMenu(viewer);
+            return true;
+        }
+        boolean hasBe = uiPaperTag.getBoolean(JsonTraitPaperItem.TAG_UI_HAS_BE);
+        CompoundTag stateTag = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_STATE_NBT);
+        CompoundTag beNbt = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT);
+        boolean remote = uiPaperTag.getBoolean(JsonTraitPaperItem.TAG_UI_REMOTE_LINK);
+        String rDim = uiPaperTag.getString(JsonTraitPaperItem.TAG_UI_REMOTE_DIM);
+        long rPos = uiPaperTag.getLong(JsonTraitPaperItem.TAG_UI_REMOTE_POS);
+        if (remote) {
+            ProxiedMenuSession existing = PROXIED_MENUS.remove(viewer.getUUID());
+            if (existing != null) {
+                flushRemovedMenuSession(viewer, existing);
+            }
+            UiGraftRecord remoteRec = new UiGraftRecord(
+                    srcId, stateTag, uiPaperTag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),
+                    hasBe, beNbt, true, rDim, rPos);
+            InteractionResult res = openRemoteLinkedUi(
+                    sl, viewer, holder.blockPosition(), remoteRec, InteractionHand.MAIN_HAND, null, true, null, holder.getUUID());
+            return res.consumesAction();
+        }
+        if (("minecraft:chest".equals(srcId) || "minecraft:trapped_chest".equals(srcId)) && beNbt.isEmpty()) {
+            EntityBlockMiningHandler.openPortableChestMenu(viewer, holder);
+            return true;
+        }
+        ProxiedMenuSession existing = PROXIED_MENUS.remove(viewer.getUUID());
+        if (existing != null) {
+            flushRemovedMenuSession(viewer, existing);
+        }
+        UiGraftRecord rec = new UiGraftRecord(
+                srcId.isEmpty() ? "minecraft:crafting_table" : srcId,
+                stateTag,
+                uiPaperTag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),
+                hasBe, beNbt, false, "", 0L);
+        BlockState uiState = rec.resolveUiState();
+        BlockPos anchor = holder.blockPosition();
+        BlockEntity portableBe = null;
+        if (hasBe) {
+            try {
+                CompoundTag loadTag = beNbt.copy();
+                loadTag.putInt("x", anchor.getX());
+                loadTag.putInt("y", anchor.getY());
+                loadTag.putInt("z", anchor.getZ());
+                portableBe = BlockEntity.loadStatic(anchor, uiState, loadTag);
+                if (portableBe != null) {
+                    portableBe.setLevel(sl);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        AbstractContainerMenu beforeMenu = viewer.containerMenu;
+        boolean opened = false;
+        if (portableBe instanceof MenuProvider mp) {
+            opened = openMenuWithModCompat(viewer, uiState, anchor, mp, beforeMenu);
+        }
+        if (!opened) {
+            try {
+                MenuProvider mp = uiState.getMenuProvider(sl, anchor);
+                if (mp != null) {
+                    opened = openMenuWithModCompat(viewer, uiState, anchor, mp, beforeMenu);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (opened && viewer.containerMenu != viewer.inventoryMenu && viewer.containerMenu != beforeMenu) {
+            PROXIED_MENUS.put(viewer.getUUID(), new ProxiedMenuSession(
+                    viewer.containerMenu, anchor.immutable(), sl.dimension(), true, portableBe, null, -1, holder.getUUID()));
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean openMenuWithModCompat(ServerPlayer sp, BlockState uiState, BlockPos pos,
+                                                 MenuProvider mp, AbstractContainerMenu beforeMenu) {
+        ResourceLocation rl = ForgeRegistries.BLOCKS.getKey(uiState.getBlock());
+        boolean isModded = rl != null && !"minecraft".equals(rl.getNamespace());
+        if (isModded) {
+            try {
+                NetworkHooks.openScreen(sp, mp, pos);
+                if (sp.containerMenu != beforeMenu && sp.containerMenu != sp.inventoryMenu) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            sp.openMenu(mp);
+            return sp.containerMenu != beforeMenu && sp.containerMenu != sp.inventoryMenu;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static InteractionResult openGraftedUi(ServerLevel sl, ServerPlayer sp, BlockPos pos,
@@ -517,11 +833,12 @@ public final class BlockUiGraftManager {
         BlockState uiState = rec.resolveUiState();
         BlockEntity vbe = rec.hasBlockEntity ? getVirtualBlockEntity(sl, pos) : null;
         if (vbe != null) {
-            rec.blockEntityNbt = vbe.saveWithFullMetadata();
+            rec.blockEntityNbt = safeSaveVirtualBe(vbe, rec.blockEntityNbt);
             rec.lastHudSummary = computeHudSummary(sl, rec, vbe);
             ModNetwork.sendToPlayer(sp, new SyncBlockUiGraftPacket(
                     pos, false, rec.sourceBlockId, rec.sourceDisplayName,
-                    false, true, rec.sourceBlockStateTag, rec.blockEntityNbt, rec.lastHudSummary));
+                    false, true, rec.sourceBlockStateTag, rec.blockEntityNbt, rec.lastHudSummary,
+                    sl.dimension().location().toString(), false));
         }
 
         AbstractContainerMenu beforeMenu = sp.containerMenu;
@@ -580,6 +897,21 @@ public final class BlockUiGraftManager {
 
     private static InteractionResult openRemoteLinkedUi(ServerLevel sl, ServerPlayer sp, BlockPos anchorPos,
                                                       UiGraftRecord rec, InteractionHand hand, BlockHitResult hit) {
+        return openRemoteLinkedUi(sl, sp, anchorPos, rec, hand, hit, false, null, null, null);
+    }
+
+    private static InteractionResult openRemoteLinkedUi(ServerLevel sl, ServerPlayer sp, BlockPos anchorPos,
+                                                      UiGraftRecord rec, InteractionHand hand, BlockHitResult hit,
+                                                      boolean portable, @Nullable ItemStack portableHostStack,
+                                                      @Nullable UUID portableEntityUuid) {
+        return openRemoteLinkedUi(sl, sp, anchorPos, rec, hand, hit, portable, portableHostStack, portableEntityUuid, null);
+    }
+
+    private static InteractionResult openRemoteLinkedUi(ServerLevel sl, ServerPlayer sp, BlockPos anchorPos,
+                                                      UiGraftRecord rec, InteractionHand hand, BlockHitResult hit,
+                                                      boolean portable, @Nullable ItemStack portableHostStack,
+                                                      @Nullable UUID portableEntityUuid,
+                                                      @Nullable String portableSessionUid) {
         ResourceLocation dimRl = ResourceLocation.tryParse(rec.remoteDimId);
         if (dimRl == null) {
             sp.displayClientMessage(Component.literal("✦ 远程链接维度信息无效！").withStyle(ChatFormatting.RED), true);
@@ -630,7 +962,15 @@ public final class BlockUiGraftManager {
         }
 
         if (sp.containerMenu != sp.inventoryMenu && sp.containerMenu != beforeMenu) {
-            PROXIED_MENUS.put(sp.getUUID(), new ProxiedMenuSession(sp.containerMenu, anchorPos.immutable(), sl.dimension()));
+            if (portable) {
+                int slotIdx = findStackInventorySlot(sp, portableHostStack);
+                PROXIED_MENUS.put(sp.getUUID(), new ProxiedMenuSession(
+                        sp.containerMenu, anchorPos.immutable(), sl.dimension(),
+                        true, null, portableHostStack, slotIdx, portableEntityUuid,
+                        true, rec.remoteDimId, rec.remotePackedPos, portableSessionUid));
+            } else {
+                PROXIED_MENUS.put(sp.getUUID(), new ProxiedMenuSession(sp.containerMenu, anchorPos.immutable(), sl.dimension()));
+            }
             return InteractionResult.CONSUME;
         }
         return InteractionResult.SUCCESS;
@@ -652,6 +992,112 @@ public final class BlockUiGraftManager {
         return sess != null && sess.menu() == menu;
     }
 
+    private static int findStackInventorySlot(@Nullable Player player, @Nullable ItemStack target) {
+        if (player == null || target == null || target.isEmpty()) {
+            return -1;
+        }
+        if (target == player.getMainHandItem()) {
+            return player.getInventory().selected;
+        }
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            if (inv.getItem(i) == target) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static void stampPortableSessionUid(@Nullable ItemStack stack, @Nullable String sid) {
+        if (stack != null && !stack.isEmpty() && sid != null && !sid.isEmpty()) {
+            stack.getOrCreateTag().putString(TAG_PORTABLE_SESSION_UID, sid);
+        }
+    }
+
+    private static void stripPortableSessionUid(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !stack.hasTag()) {
+            return;
+        }
+        CompoundTag tag = stack.getTag();
+        if (tag.contains(TAG_PORTABLE_SESSION_UID)) {
+            tag.remove(TAG_PORTABLE_SESSION_UID);
+            if (tag.isEmpty()) {
+                stack.setTag(null);
+            }
+        }
+    }
+
+    private static boolean matchesSessionUid(@Nullable ItemStack stack, @Nullable String sid) {
+        return stack != null && !stack.isEmpty() && stack.hasTag()
+                && sid != null && !sid.isEmpty()
+                && sid.equals(stack.getTag().getString(TAG_PORTABLE_SESSION_UID));
+    }
+
+    private static void stripPortableSessionUidFromPlayer(@Nullable Player player, @Nullable String sid) {
+        if (player == null) {
+            return;
+        }
+        boolean any = (sid == null || sid.isEmpty());
+        if (player.containerMenu != null) {
+            ItemStack carried = player.containerMenu.getCarried();
+            if (any || matchesSessionUid(carried, sid)) {
+                stripPortableSessionUid(carried);
+            }
+        }
+        var inv = player.getInventory();
+        if (inv != null) {
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack st = inv.getItem(i);
+                if (any || matchesSessionUid(st, sid)) {
+                    stripPortableSessionUid(st);
+                }
+            }
+        }
+    }
+
+    @Nullable
+    private static ItemStack findPortableHostInPlayer(@Nullable Player player, @Nullable ProxiedMenuSession sess) {
+        if (player == null || sess == null || !sess.portable()) {
+            return null;
+        }
+        String sid = sess.portableSessionUid();
+        ItemStack found = null;
+        if (sid != null && !sid.isEmpty()) {
+            if (player.containerMenu != null) {
+                ItemStack carried = player.containerMenu.getCarried();
+                if (matchesSessionUid(carried, sid)) {
+                    found = carried;
+                }
+            }
+            if (found == null && player.getInventory() != null) {
+                var inv = player.getInventory();
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    ItemStack st = inv.getItem(i);
+                    if (matchesSessionUid(st, sid)) {
+                        found = st;
+                        break;
+                    }
+                }
+            }
+        } else {
+            ItemStack host = sess.portableHostStack();
+            if (host != null && !host.isEmpty()) {
+                if (player.containerMenu != null && player.containerMenu.getCarried() == host) {
+                    found = host;
+                } else if (findStackInventorySlot(player, host) >= 0) {
+                    found = host;
+                }
+            }
+        }
+        if (found == null || found.isEmpty()) {
+            return null;
+        }
+        if (sess.portableBe() != null && found.getCount() != 1) {
+            return null;
+        }
+        return found;
+    }
+
     public static boolean isProxiedAnchorValid(@Nullable Player player) {
         if (player == null) {
             return false;
@@ -664,25 +1110,63 @@ public final class BlockUiGraftManager {
             if (!sl.dimension().equals(sess.dimension())) {
                 return false;
             }
+            if (sess.portable()) {
+                boolean hostOk;
+                if (sess.portableEntityUuid() != null) {
+                    LivingEntity holder = resolvePortableHolder(sl, sess.portableEntityUuid());
+                    hostOk = holder != null && holder.isAlive()
+                            && holder.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI, Tag.TAG_COMPOUND)
+                            && (holder == player || (holder.level() == sl && player.distanceToSqr(holder) <= 64.0));
+                } else {
+                    hostOk = player.isAlive() && findPortableHostInPlayer(player, sess) != null;
+                }
+                if (!hostOk) {
+                    return false;
+                }
+                if (sess.remoteLink()) {
+                    return isRemoteTargetValid(sl, sess.remoteDimId(), sess.remotePackedPos());
+                }
+                return true;
+            }
             UiGraftRecord rec = getServerGraft(sl, sess.anchorPos());
             if (sl.getBlockState(sess.anchorPos()).isAir() || rec == null) {
                 return false;
             }
-            if (rec.remoteLink) {
-                ResourceLocation dimRl = ResourceLocation.tryParse(rec.remoteDimId);
-                ServerLevel targetLevel = dimRl != null && sl.getServer() != null
-                        ? sl.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimRl))
-                        : sl;
-                if (targetLevel == null) {
-                    return false;
-                }
-                BlockPos remotePos = BlockPos.of(rec.remotePackedPos);
-                if (!targetLevel.isLoaded(remotePos) || targetLevel.getBlockState(remotePos).isAir()) {
-                    return false;
-                }
+            if (rec.remoteLink && !isRemoteTargetValid(sl, rec.remoteDimId, rec.remotePackedPos)) {
+                return false;
             }
         }
         return player.distanceToSqr(Vec3.atCenterOf(sess.anchorPos())) <= 64.0;
+    }
+
+    private static boolean isRemoteTargetValid(ServerLevel sl, @Nullable String remoteDimId, long remotePackedPos) {
+        ResourceLocation dimRl = remoteDimId != null ? ResourceLocation.tryParse(remoteDimId) : null;
+        ServerLevel targetLevel = dimRl != null && sl.getServer() != null
+                ? sl.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimRl))
+                : sl;
+        if (targetLevel == null) {
+            return false;
+        }
+        BlockPos remotePos = BlockPos.of(remotePackedPos);
+        return targetLevel.isLoaded(remotePos) && !targetLevel.getBlockState(remotePos).isAir();
+    }
+
+    @Nullable
+    private static LivingEntity resolvePortableHolder(ServerLevel sl, UUID uid) {
+        if (sl.getServer() != null) {
+            ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(uid);
+            if (sp != null) {
+                return sp;
+            }
+            for (ServerLevel lvl : sl.getServer().getAllLevels()) {
+                Entity e = lvl.getEntity(uid);
+                if (e instanceof LivingEntity le) {
+                    return le;
+                }
+            }
+        }
+        Entity local = sl.getEntity(uid);
+        return local instanceof LivingEntity le ? le : null;
     }
 
     private static void flushRemovedMenuSession(@Nullable Player p, @Nullable ProxiedMenuSession removed) {
@@ -693,11 +1177,43 @@ public final class BlockUiGraftManager {
         if (sl == null) {
             return;
         }
+        if (removed.portable()) {
+            if (removed.portableEntityUuid() != null) {
+                if (removed.portableBe() != null) {
+                    LivingEntity holder = resolvePortableHolder(sl, removed.portableEntityUuid());
+                    if (holder != null && holder.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI, Tag.TAG_COMPOUND)) {
+                        CompoundTag uiTag = holder.getPersistentData().getCompound(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI);
+                        CompoundTag updatedBe = safeSaveVirtualBe(removed.portableBe(), uiTag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT));
+                        uiTag.put(JsonTraitPaperItem.TAG_UI_BE_NBT, updatedBe);
+                    }
+                }
+                return;
+            }
+            if (removed.portableEntityUuid() == null) {
+                ItemStack liveHost = findPortableHostInPlayer(p, removed);
+                if (removed.portableBe() != null) {
+                    if (liveHost != null) {
+                        CompoundTag prevUi = ConceptItemGrafting.getGraftedBlockUiPaperTag(liveHost);
+                        CompoundTag fallbackBe = prevUi != null ? prevUi.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT) : null;
+                        CompoundTag updatedBe = safeSaveVirtualBe(removed.portableBe(), fallbackBe);
+                        ConceptItemGrafting.updateGraftedBlockUiBeNbt(liveHost, updatedBe);
+                    } else {
+                        recoverHostFromPortableBeIfNeeded(p, removed);
+                    }
+                }
+                stripPortableSessionUid(liveHost);
+                stripPortableSessionUidFromPlayer(p, removed.portableSessionUid());
+                if (p instanceof ServerPlayer sp) {
+                    sp.getInventory().setChanged();
+                }
+            }
+            return;
+        }
         UiGraftRecord rec = getServerGraft(sl, removed.anchorPos());
         if (rec != null && rec.hasBlockEntity && !rec.remoteLink) {
             BlockEntity vbe = getVirtualBlockEntity(sl, removed.anchorPos());
             if (vbe != null) {
-                rec.blockEntityNbt = vbe.saveWithFullMetadata();
+                rec.blockEntityNbt = safeSaveVirtualBe(vbe, rec.blockEntityNbt);
                 rec.lastHudSummary = computeHudSummary(sl, rec, vbe);
                 BlockUiGraftSavedData.get(sl).setDirty();
                 syncGraftToDimension(sl, removed.anchorPos(), rec, vbe);
@@ -716,7 +1232,7 @@ public final class BlockUiGraftManager {
             UiGraftRecord rec = rmap.get(entry.getKey());
             BlockEntity vbe = entry.getValue();
             if (rec != null && vbe != null && rec.hasBlockEntity && !rec.remoteLink) {
-                rec.blockEntityNbt = vbe.saveWithFullMetadata();
+                rec.blockEntityNbt = safeSaveVirtualBe(vbe, rec.blockEntityNbt);
                 dirty = true;
             }
         }
@@ -735,6 +1251,36 @@ public final class BlockUiGraftManager {
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         Player p = event.getEntity();
         flushRemovedMenuSession(p, PROXIED_MENUS.remove(p.getUUID()));
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onItemToss(net.minecraftforge.event.entity.item.ItemTossEvent event) {
+        if (!(event.getPlayer() instanceof ServerPlayer sp)) {
+            return;
+        }
+        ProxiedMenuSession sess = PROXIED_MENUS.get(sp.getUUID());
+        if (sess != null && sess.portable() && sess.portableEntityUuid() == null) {
+            ItemStack tossed = event.getEntity().getItem();
+            String sid = sess.portableSessionUid();
+            ItemStack host = sess.portableHostStack();
+            boolean match = (sid != null && !sid.isEmpty())
+                    ? matchesSessionUid(tossed, sid)
+                    : (host != null && (tossed == host || ItemStack.isSameItemSameTags(tossed, host)));
+            if (match) {
+                stripPortableSessionUid(tossed);
+                stripPortableSessionUidFromPlayer(sp, sid);
+                if (sess.portableBe() != null) {
+                    CompoundTag prevUi = ConceptItemGrafting.getGraftedBlockUiPaperTag(tossed);
+                    CompoundTag fallbackBe = prevUi != null ? prevUi.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT) : null;
+                    CompoundTag updatedBe = safeSaveVirtualBe(sess.portableBe(), fallbackBe);
+                    ConceptItemGrafting.updateGraftedBlockUiBeNbt(tossed, updatedBe);
+                }
+                PROXIED_MENUS.remove(sp.getUUID());
+                if (sp.containerMenu == sess.menu()) {
+                    sp.closeContainer();
+                }
+            }
+        }
     }
 
     @SubscribeEvent
@@ -764,12 +1310,27 @@ public final class BlockUiGraftManager {
                     }
                 }
             }
-            PROXIED_MENUS.entrySet().removeIf(e -> sl.dimension().equals(e.getValue().dimension()));
+            for (Map.Entry<UUID, ProxiedMenuSession> e : new ArrayList<>(PROXIED_MENUS.entrySet())) {
+                if (sl.dimension().equals(e.getValue().dimension())) {
+                    ProxiedMenuSession removed = PROXIED_MENUS.remove(e.getKey());
+                    if (removed != null && sl.getServer() != null && sl.getServer().getPlayerList() != null) {
+                        ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(e.getKey());
+                        if (sp != null) {
+                            flushRemovedMenuSession(sp, removed);
+                        }
+                    }
+                }
+            }
         }
     }
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
+        if (event.getServer() != null && event.getServer().getPlayerList() != null) {
+            for (ServerPlayer sp : event.getServer().getPlayerList().getPlayers()) {
+                stripPortableSessionUidFromPlayer(sp, null);
+            }
+        }
         SERVER_RECORDS.clear();
         for (Map<Long, BlockEntity> vmap : SERVER_VIRTUAL_BES.values()) {
             for (BlockEntity vbe : vmap.values()) {
@@ -789,8 +1350,56 @@ public final class BlockUiGraftManager {
     @SubscribeEvent
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void onServerTickVirtualBes(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END
-                || (SERVER_VIRTUAL_BES.isEmpty() && SERVER_RECORDS.isEmpty())) {
+        if ((SERVER_VIRTUAL_BES.isEmpty() && SERVER_RECORDS.isEmpty() && PROXIED_MENUS.isEmpty())
+                || event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        if (!PROXIED_MENUS.isEmpty()) {
+            for (Map.Entry<UUID, ProxiedMenuSession> entry : new ArrayList<>(PROXIED_MENUS.entrySet())) {
+                ProxiedMenuSession sess = entry.getValue();
+                if (!sess.portable() || sess.portableBe() == null) {
+                    continue;
+                }
+                ServerPlayer sp = event.getServer().getPlayerList().getPlayer(entry.getKey());
+                if (sp == null) {
+                    continue;
+                }
+                if (sess.portableEntityUuid() != null) {
+                    LivingEntity holder = resolvePortableHolder(sp.serverLevel(), sess.portableEntityUuid());
+                    if (holder != null && holder.isAlive()
+                            && holder.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI, Tag.TAG_COMPOUND)) {
+                        CompoundTag uiTag = holder.getPersistentData().getCompound(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI);
+                        if (!uiTag.getBoolean(JsonTraitPaperItem.TAG_UI_REMOTE_LINK)) {
+                            tickPortableBlockEntity(sp.serverLevel(), sess.portableBe());
+                            CompoundTag updatedBe = safeSaveVirtualBe(sess.portableBe(), uiTag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT));
+                            uiTag.put(JsonTraitPaperItem.TAG_UI_BE_NBT, updatedBe);
+                        }
+                    } else if (sp.containerMenu == sess.menu()) {
+                        sp.closeContainer();
+                    }
+                } else {
+                    ItemStack liveHost = findPortableHostInPlayer(sp, sess);
+                    if (liveHost != null) {
+                        CompoundTag prevUi = ConceptItemGrafting.getGraftedBlockUiPaperTag(liveHost);
+                        if (prevUi == null || !prevUi.getBoolean(JsonTraitPaperItem.TAG_UI_REMOTE_LINK)) {
+                            tickPortableBlockEntity(sp.serverLevel(), sess.portableBe());
+                            CompoundTag fallbackBe = prevUi != null ? prevUi.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT) : null;
+                            CompoundTag updatedBe = safeSaveVirtualBe(sess.portableBe(), fallbackBe);
+                            ConceptItemGrafting.updateGraftedBlockUiBeNbt(liveHost, updatedBe);
+                        }
+                    } else {
+                        if (recoverHostFromPortableBeIfNeeded(sp, sess)) {
+                            PROXIED_MENUS.remove(entry.getKey());
+                            stripPortableSessionUidFromPlayer(sp, sess.portableSessionUid());
+                        }
+                        if (sp.containerMenu == sess.menu()) {
+                            sp.closeContainer();
+                        }
+                    }
+                }
+            }
+        }
+        if (SERVER_VIRTUAL_BES.isEmpty() && SERVER_RECORDS.isEmpty()) {
             return;
         }
         serverTickCounter++;
@@ -829,7 +1438,7 @@ public final class BlockUiGraftManager {
                 }
 
                 if (syncCycle) {
-                    rec.blockEntityNbt = vbe.saveWithFullMetadata();
+                    rec.blockEntityNbt = safeSaveVirtualBe(vbe, rec.blockEntityNbt);
                     BlockUiGraftSavedData.get(sl).setDirty();
                     String nextSummary = computeHudSummary(sl, rec, vbe);
                     if (!nextSummary.equals(rec.lastHudSummary)) {
@@ -860,6 +1469,98 @@ public final class BlockUiGraftManager {
         }
     }
 
+    private static boolean recoverHostFromPortableBeIfNeeded(@Nullable Player player, @Nullable ProxiedMenuSession sess) {
+        if (player == null || sess == null || !sess.portable() || sess.portableBe() == null
+                || sess.portableEntityUuid() != null) {
+            return false;
+        }
+        String sid = sess.portableSessionUid();
+        ItemStack host = sess.portableHostStack();
+        if ((sid == null || sid.isEmpty()) && (host == null || host.isEmpty())) {
+            return false;
+        }
+        BlockEntity be = sess.portableBe();
+        ItemStack extracted = ItemStack.EMPTY;
+        if (be instanceof Container cont) {
+            for (int i = 0; i < cont.getContainerSize(); i++) {
+                ItemStack st = cont.getItem(i);
+                boolean matched = (sid != null && !sid.isEmpty())
+                        ? matchesSessionUid(st, sid)
+                        : (host != null && (st == host || ItemStack.isSameItemSameTags(st, host)));
+                if (!st.isEmpty() && matched) {
+                    extracted = cont.removeItemNoUpdate(i);
+                    cont.setChanged();
+                    break;
+                }
+            }
+        }
+        if (extracted.isEmpty()) {
+            final ItemStack[] capExtracted = {ItemStack.EMPTY};
+            List<Direction> sides = new ArrayList<>();
+            sides.add(null);
+            java.util.Collections.addAll(sides, Direction.values());
+            for (Direction side : sides) {
+                be.getCapability(ForgeCapabilities.ITEM_HANDLER, side).ifPresent(handler -> {
+                    if (!capExtracted[0].isEmpty()) {
+                        return;
+                    }
+                    for (int i = 0; i < handler.getSlots(); i++) {
+                        ItemStack st = handler.getStackInSlot(i);
+                        boolean matched = (sid != null && !sid.isEmpty())
+                                ? matchesSessionUid(st, sid)
+                                : (host != null && (st == host || ItemStack.isSameItemSameTags(st, host)));
+                        if (!st.isEmpty() && matched) {
+                            ItemStack out = handler.extractItem(i, st.getCount(), false);
+                            if (!out.isEmpty()) {
+                                capExtracted[0] = out;
+                                be.setChanged();
+                                break;
+                            }
+                        }
+                    }
+                });
+                if (!capExtracted[0].isEmpty()) {
+                    extracted = capExtracted[0];
+                    break;
+                }
+            }
+        }
+        if (extracted.isEmpty()) {
+            return false;
+        }
+        stripPortableSessionUid(extracted);
+        CompoundTag prevUi = ConceptItemGrafting.getGraftedBlockUiPaperTag(extracted);
+        CompoundTag fallbackBe = prevUi != null ? prevUi.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT) : null;
+        CompoundTag updatedBe = safeSaveVirtualBe(be, fallbackBe);
+        ConceptItemGrafting.updateGraftedBlockUiBeNbt(extracted, updatedBe);
+        if (!player.getInventory().add(extracted)) {
+            player.drop(extracted, false);
+        }
+        player.getInventory().setChanged();
+        return true;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void tickPortableBlockEntity(ServerLevel sl, BlockEntity vbe) {
+        if (sl == null || vbe == null) {
+            return;
+        }
+        BlockState uiState = vbe.getBlockState();
+        BlockPos pos = vbe.getBlockPos();
+        TICKING_VIRTUAL_POS.set(pos);
+        TICKING_PORTABLE_BE.set(vbe);
+        try {
+            BlockEntityTicker ticker = uiState.getTicker(sl, (BlockEntityType) vbe.getType());
+            if (ticker != null) {
+                ticker.tick(sl, pos, uiState, vbe);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            TICKING_PORTABLE_BE.remove();
+            TICKING_VIRTUAL_POS.remove();
+        }
+    }
+
     private static void dropAndClearGraft(ServerLevel sl, BlockPos pos) {
         UiGraftRecord rec = getServerGraft(sl, pos);
         if (rec == null) {
@@ -867,6 +1568,9 @@ public final class BlockUiGraftManager {
         }
         for (Map.Entry<UUID, ProxiedMenuSession> entry : new ArrayList<>(PROXIED_MENUS.entrySet())) {
             ProxiedMenuSession sess = entry.getValue();
+            if (sess.portable()) {
+                continue;
+            }
             if (sl.dimension().equals(sess.dimension()) && pos.equals(sess.anchorPos())) {
                 PROXIED_MENUS.remove(entry.getKey());
                 ServerPlayer viewer = sl.getServer().getPlayerList().getPlayer(entry.getKey());
@@ -939,6 +1643,16 @@ public final class BlockUiGraftManager {
     // 6. REAL-TIME HUD SUMMARY & CLIENT SYNC
     // =========================================================================
 
+    private static CompoundTag safeSaveVirtualBe(@Nullable BlockEntity vbe, @Nullable CompoundTag fallback) {
+        if (vbe != null) {
+            try {
+                return vbe.saveWithFullMetadata();
+            } catch (Throwable ignored) {
+            }
+        }
+        return fallback != null ? fallback.copy() : new CompoundTag();
+    }
+
     public static String computeHudSummary(@Nullable Level level, UiGraftRecord rec, @Nullable BlockEntity vbe) {
         if (rec.remoteLink) {
             BlockPos rp = BlockPos.of(rec.remotePackedPos);
@@ -948,48 +1662,58 @@ public final class BlockUiGraftManager {
             return "右键打开便携交互界面";
         }
         List<String> parts = new ArrayList<>();
-        if (vbe instanceof Container cont) {
-            int filled = 0;
-            for (int i = 0; i < cont.getContainerSize(); i++) {
-                if (!cont.getItem(i).isEmpty()) {
-                    filled++;
-                }
-            }
-            parts.add("储物 " + filled + "/" + cont.getContainerSize() + " 格");
-        } else {
-            vbe.getCapability(ForgeCapabilities.ITEM_HANDLER).ifPresent(h -> {
+        try {
+            if (vbe instanceof Container cont) {
                 int filled = 0;
-                for (int i = 0; i < h.getSlots(); i++) {
-                    if (!h.getStackInSlot(i).isEmpty()) {
+                for (int i = 0; i < cont.getContainerSize(); i++) {
+                    if (!cont.getItem(i).isEmpty()) {
                         filled++;
                     }
                 }
-                if (h.getSlots() > 0) {
-                    parts.add("物品槽 " + filled + "/" + h.getSlots());
-                }
-            });
+                parts.add("储物 " + filled + "/" + cont.getContainerSize() + " 格");
+            } else {
+                vbe.getCapability(ForgeCapabilities.ITEM_HANDLER).ifPresent(h -> {
+                    int filled = 0;
+                    for (int i = 0; i < h.getSlots(); i++) {
+                        if (!h.getStackInSlot(i).isEmpty()) {
+                            filled++;
+                        }
+                    }
+                    if (h.getSlots() > 0) {
+                        parts.add("物品槽 " + filled + "/" + h.getSlots());
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
         }
         CompoundTag tag = rec.blockEntityNbt;
         if (tag != null && tag.getShort("BurnTime") > 0) {
             parts.add("燃烧运行中");
         }
-        vbe.getCapability(ForgeCapabilities.ENERGY).ifPresent(e ->
-                parts.add("⚡ " + e.getEnergyStored() + "/" + e.getMaxEnergyStored() + " FE"));
-        vbe.getCapability(ForgeCapabilities.FLUID_HANDLER).ifPresent(f -> {
-            if (f.getTanks() > 0 && !f.getFluidInTank(0).isEmpty()) {
-                parts.add("💧 " + f.getFluidInTank(0).getAmount() + "/" + f.getTankCapacity(0) + "mB");
-            }
-        });
+        try {
+            vbe.getCapability(ForgeCapabilities.ENERGY).ifPresent(e ->
+                    parts.add("⚡ " + e.getEnergyStored() + "/" + e.getMaxEnergyStored() + " FE"));
+        } catch (Throwable ignored) {
+        }
+        try {
+            vbe.getCapability(ForgeCapabilities.FLUID_HANDLER).ifPresent(f -> {
+                if (f.getTanks() > 0 && !f.getFluidInTank(0).isEmpty()) {
+                    parts.add("💧 " + f.getFluidInTank(0).getAmount() + "/" + f.getTankCapacity(0) + "mB");
+                }
+            });
+        } catch (Throwable ignored) {
+        }
         return parts.isEmpty() ? "虚拟方块实体运行中" : String.join(" · ", parts);
     }
 
     private static void syncGraftToDimension(ServerLevel sl, BlockPos pos, UiGraftRecord rec, @Nullable BlockEntity vbe) {
         CompoundTag beTag = (rec.hasBlockEntity && !rec.remoteLink)
-                ? (vbe != null ? vbe.saveWithFullMetadata() : rec.blockEntityNbt)
+                ? safeSaveVirtualBe(vbe, rec.blockEntityNbt)
                 : new CompoundTag();
         String hud = rec.lastHudSummary.isEmpty() ? computeHudSummary(sl, rec, vbe) : rec.lastHudSummary;
         SyncBlockUiGraftPacket pkt = new SyncBlockUiGraftPacket(pos, false, rec.sourceBlockId, rec.sourceDisplayName,
-                rec.remoteLink, rec.hasBlockEntity, rec.sourceBlockStateTag, beTag, hud);
+                rec.remoteLink, rec.hasBlockEntity, rec.sourceBlockStateTag, beTag, hud,
+                sl.dimension().location().toString(), false);
         if (sl.isLoaded(pos)) {
             ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_CHUNK.with(() -> sl.getChunkAt(pos)), pkt);
         } else {
@@ -1007,7 +1731,14 @@ public final class BlockUiGraftManager {
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
-            PROXIED_MENUS.remove(sp.getUUID());
+            flushRemovedMenuSession(sp, PROXIED_MENUS.remove(sp.getUUID()));
+            syncAllToPlayer(sp);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp) {
             syncAllToPlayer(sp);
         }
     }
@@ -1020,34 +1751,52 @@ public final class BlockUiGraftManager {
             return;
         }
         var cp = event.getPos();
+        String dimId = sl.dimension().location().toString();
         Map<Long, UiGraftRecord> rmap = ensureServerCacheLoaded(sl);
         for (Map.Entry<Long, UiGraftRecord> e : rmap.entrySet()) {
             BlockPos pos = BlockPos.of(e.getKey());
             if ((pos.getX() >> 4) == cp.x && (pos.getZ() >> 4) == cp.z) {
                 UiGraftRecord rec = e.getValue();
                 BlockEntity vbe = rec.hasBlockEntity && !rec.remoteLink ? getVirtualBlockEntity(sl, pos) : null;
-                CompoundTag beTag = vbe != null ? vbe.saveWithFullMetadata() : rec.blockEntityNbt;
+                CompoundTag beTag = safeSaveVirtualBe(vbe, rec.blockEntityNbt);
                 String hud = rec.lastHudSummary.isEmpty() ? computeHudSummary(sl, rec, vbe) : rec.lastHudSummary;
                 ModNetwork.sendToPlayer(sp, new SyncBlockUiGraftPacket(
                         pos, false, rec.sourceBlockId, rec.sourceDisplayName,
-                        rec.remoteLink, rec.hasBlockEntity, rec.sourceBlockStateTag, beTag, hud));
+                        rec.remoteLink, rec.hasBlockEntity, rec.sourceBlockStateTag, beTag, hud, dimId, false));
             }
         }
     }
 
     private static void syncAllToPlayer(ServerPlayer sp) {
         ServerLevel sl = sp.serverLevel();
+        String dimId = sl.dimension().location().toString();
+        ModNetwork.sendToPlayer(sp, new SyncBlockUiGraftPacket(
+                BlockPos.ZERO, false, "", "", false, false, new CompoundTag(), new CompoundTag(), "", dimId, true));
         Map<Long, UiGraftRecord> rmap = ensureServerCacheLoaded(sl);
+        BlockPos center = sp.blockPosition();
         for (Map.Entry<Long, UiGraftRecord> e : rmap.entrySet()) {
             BlockPos pos = BlockPos.of(e.getKey());
+            if (!sl.isLoaded(pos) || pos.distSqr(center) > 256.0 * 256.0) {
+                continue;
+            }
             UiGraftRecord rec = e.getValue();
             BlockEntity vbe = rec.hasBlockEntity && !rec.remoteLink ? getVirtualBlockEntity(sl, pos) : null;
-            CompoundTag beTag = vbe != null ? vbe.saveWithFullMetadata() : rec.blockEntityNbt;
+            CompoundTag beTag = safeSaveVirtualBe(vbe, rec.blockEntityNbt);
             String hud = rec.lastHudSummary.isEmpty() ? computeHudSummary(sl, rec, vbe) : rec.lastHudSummary;
             ModNetwork.sendToPlayer(sp, new SyncBlockUiGraftPacket(
                     pos, false, rec.sourceBlockId, rec.sourceDisplayName,
-                    rec.remoteLink, rec.hasBlockEntity, rec.sourceBlockStateTag, beTag, hud));
+                    rec.remoteLink, rec.hasBlockEntity, rec.sourceBlockStateTag, beTag, hud, dimId, false));
         }
+    }
+
+    public static void clearClientGrafts() {
+        CLIENT_GRAFTS.clear();
+        for (BlockEntity be : CLIENT_VIRTUAL_BES.values()) {
+            if (be != null) {
+                be.setRemoved();
+            }
+        }
+        CLIENT_VIRTUAL_BES.clear();
     }
 
     public static void handleClientSync(@Nullable Level clientLevel, BlockPos pos, boolean remove,

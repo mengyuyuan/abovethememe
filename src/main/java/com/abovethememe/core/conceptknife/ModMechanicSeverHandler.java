@@ -43,10 +43,13 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingConversionEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingHealEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -63,8 +66,10 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -77,6 +82,8 @@ public class ModMechanicSeverHandler {
     private record SuppressionBubble(ResourceKey<Level> dim, Vec3 pos, String modNamespace, long expireTick) {}
 
     private static final Map<LivingEntity, Float> RAW_HURT_AMOUNTS = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<LivingEntity, Float> RAW_DAMAGE_AMOUNTS = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+    private static final UUID SEVER_KB_IMMUNITY_UUID = UUID.fromString("9f4b2c1a-7e3d-4a8b-9c2f-1e5d8a3b6c70");
     private static final Map<LivingEntity, Map<String, Integer>> ADAPT_STACKS = java.util.Collections.synchronizedMap(new WeakHashMap<>());
     private static final List<SuppressionBubble> SUMMON_SUPPRESSIONS = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -137,11 +144,10 @@ public class ModMechanicSeverHandler {
             }
         }
         if (idStr.isEmpty()) {
-            return MobEffects.WITHER;
+            return null;
         }
         ResourceLocation rl = ResourceLocation.tryParse(idStr);
-        MobEffect eff = rl != null ? ForgeRegistries.MOB_EFFECTS.getValue(rl) : null;
-        return eff != null ? eff : MobEffects.WITHER;
+        return rl != null ? ForgeRegistries.MOB_EFFECTS.getValue(rl) : null;
     }
 
     public static boolean hasActiveBlockSpecial(LivingEntity entity, String kind) {
@@ -171,35 +177,27 @@ public class ModMechanicSeverHandler {
     }
 
     public static boolean hasBorrowedImmunity(LivingEntity entity, String flag) {
+        return hasCapabilityOnlyBorrowedImmunity(entity, flag) || hasAnyEquippedImmunity(entity, flag);
+    }
+
+    private static boolean hasCapabilityOnlyBorrowedImmunity(LivingEntity entity, String flag) {
         if (entity == null || flag == null) {
             return false;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
-        if (cap != null && cap.hasBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
-            var flags = cap.getBorrowedImmunityFlags();
-            if (flags.contains(flag) || ("fire".equals(flag) && flags.isEmpty())) {
-                return true;
-            }
+        return cap != null
+                && cap.hasBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES)
+                && cap.getBorrowedImmunityFlags().contains(flag);
+    }
+
+    private static boolean hasAnyEquippedImmunity(LivingEntity entity, String flag) {
+        if (entity == null || flag == null) {
+            return false;
         }
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             ItemStack st = entity.getItemBySlot(slot);
-            if (st.isEmpty() || !st.hasTag()) {
-                continue;
-            }
-            var list = ConceptItemGrafting.getGraftedTraitsTag(st);
-            for (int i = 0; i < list.size(); i++) {
-                var c = list.getCompound(i);
-                if (c.getInt("traitBit") == ISeveredCapability.TRAIT_IMMUNITIES) {
-                    String raw = c.getCompound("paperTag").getString(com.abovethememe.item.JsonTraitPaperItem.TAG_IMMUNITY_FLAGS);
-                    if (raw.isEmpty() && "fire".equals(flag)) {
-                        return true;
-                    }
-                    for (String f : raw.split(",")) {
-                        if (flag.equals(f.trim())) {
-                            return true;
-                        }
-                    }
-                }
+            if (!st.isEmpty() && ConceptItemGrafting.hasGraftedImmunityFlag(st, flag)) {
+                return true;
             }
         }
         return false;
@@ -224,12 +222,18 @@ public class ModMechanicSeverHandler {
             if (inst == null) {
                 continue;
             }
-            UUID uuid = permAttrUuid(id.toString());
-            Double desired = cap.getBorrowedCustomAttributes().get(id.toString());
-            inst.removeModifier(uuid);
-            if (desired != null && Math.abs(desired) > 1e-6) {
-                inst.addTransientModifier(new AttributeModifier(uuid, "Permanent Severed " + id.getPath(),
-                        desired, AttributeModifier.Operation.ADDITION));
+            for (int opIdx = 0; opIdx < 3; opIdx++) {
+                String mapKey = opIdx == 0 ? id.toString() : ("op" + opIdx + "|" + id);
+                AttributeModifier.Operation op = opIdx == 1
+                        ? AttributeModifier.Operation.MULTIPLY_BASE
+                        : (opIdx == 2 ? AttributeModifier.Operation.MULTIPLY_TOTAL : AttributeModifier.Operation.ADDITION);
+                UUID uuid = permAttrUuid(mapKey);
+                Double desired = cap.getBorrowedCustomAttributes().get(mapKey);
+                inst.removeModifier(uuid);
+                if (desired != null && Math.abs(desired) > 1e-6) {
+                    inst.addTransientModifier(new AttributeModifier(uuid, "Permanent Severed " + id.getPath(),
+                            desired, op));
+                }
             }
         }
 
@@ -315,7 +319,8 @@ public class ModMechanicSeverHandler {
             event.setCanceled(true);
             return;
         }
-        if (event.getSource().is(DamageTypes.HOT_FLOOR) && hasActiveBlockSpecial(victim, "magma")) {
+        if (event.getSource().is(DamageTypes.HOT_FLOOR)
+                && (hasActiveBlockSpecial(victim, "magma") || hasActiveBlockSpecial(victim, "lava_destroy_items"))) {
             event.setAmount(0.0f);
             event.setCanceled(true);
             return;
@@ -344,12 +349,14 @@ public class ModMechanicSeverHandler {
             event.setCanceled(true);
             return;
         }
-        if (event.getSource().is(DamageTypeTags.WITCH_RESISTANT_TO) && hasBorrowedImmunity(victim, "magic")) {
+        if (event.getSource().is(DamageTypeTags.WITCH_RESISTANT_TO)
+                && hasCapabilityOnlyBorrowedImmunity(victim, "magic")
+                && !hasAnyEquippedImmunity(victim, "magic")) {
             event.setAmount(event.getAmount() * 0.15f);
         }
 
         // Severed attacker TRAIT_TRUE_DAMAGE -> curb minimum pierce spam
-        if (event.getSource().getEntity() instanceof LivingEntity attacker && !(attacker instanceof Player)) {
+        if (event.getSource().getEntity() instanceof LivingEntity attacker) {
             boolean severedTrueDmg = SeveredCapabilityProvider.get(attacker)
                     .map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_TRUE_DAMAGE))
                     .orElse(false);
@@ -360,7 +367,7 @@ public class ModMechanicSeverHandler {
         RAW_HURT_AMOUNTS.put(victim, event.getAmount());
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public static void onLivingHurtLowest(LivingHurtEvent event) {
         LivingEntity victim = event.getEntity();
         if (victim.level().isClientSide) {
@@ -438,12 +445,15 @@ public class ModMechanicSeverHandler {
             }
             if (attacker != victim && event.getSource().getDirectEntity() == attacker) {
                 for (MobEffectInstance graftedEff : ConceptItemGrafting.getGraftedEffectSpecs(attacker.getMainHandItem())) {
+                    int dur = graftedEff.getEffect().isInstantenous()
+                            ? 1 : Math.min(6000, Math.max(20, graftedEff.getDuration()));
+                    MobEffectInstance spec = new MobEffectInstance(
+                            graftedEff.getEffect(), dur, graftedEff.getAmplifier(),
+                            graftedEff.getEffect().isBeneficial(), !graftedEff.getEffect().isBeneficial());
                     if (graftedEff.getEffect().isBeneficial()) {
-                        attacker.addEffect(new MobEffectInstance(graftedEff.getEffect(),
-                                Math.min(200, graftedEff.getDuration()), graftedEff.getAmplifier(), true, false));
+                        ConceptItemGrafting.applyGraftedEffectInstance(attacker, attacker, spec);
                     } else {
-                        victim.addEffect(new MobEffectInstance(graftedEff.getEffect(),
-                                Math.min(200, graftedEff.getDuration()), graftedEff.getAmplifier()));
+                        ConceptItemGrafting.applyGraftedEffectInstance(attacker, victim, spec);
                     }
                 }
             }
@@ -457,6 +467,7 @@ public class ModMechanicSeverHandler {
             if (hasActiveBlockSpecial(attacker, "cobweb")) {
                 Vec3 vel = victim.getDeltaMovement();
                 victim.setDeltaMovement(vel.x * 0.2, 0.0, vel.z * 0.2);
+                victim.hurtMarked = true;
                 victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 3));
                 if (victim.level() instanceof ServerLevel sl) {
                     sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.COBWEB.defaultBlockState()),
@@ -522,7 +533,7 @@ public class ModMechanicSeverHandler {
             return;
         }
         LivingEntity lastAttacker = victim.getLastHurtByMob();
-        // Check severed sniffed effect ("obs_eff:<effId>") and bio:venom_spines on attacker/nearby mob
+        // Check severed sniffed effect ("obs_eff:<effId>") and bio:venom_spines on attacker
         String obsKey = "obs_eff:" + effId;
         if (lastAttacker != null && SeveredCapabilityProvider.get(lastAttacker)
                 .map(c -> c.hasSeveredKey(obsKey) || (inst.getEffect() == MobEffects.POISON
@@ -531,37 +542,75 @@ public class ModMechanicSeverHandler {
             event.setResult(Event.Result.DENY);
             return;
         }
-        if (inst.getEffect() == MobEffects.POISON) {
-            for (Mob nearby : victim.level().getEntitiesOfClass(Mob.class, victim.getBoundingBox().inflate(3.5))) {
-                if (NativeMobMechanicEngine.hasSeveredBio(nearby, NativeMobMechanicEngine.BIO_VENOM_SPINES)) {
-                    event.setResult(Event.Result.DENY);
-                    return;
-                }
-            }
-        }
-        // Check TRAIT_INFECTION_AURA (allow minecraft:wither in addition to modded effects!)
+        // Check TRAIT_INFECTION_AURA (scoped to source entity's own mod namespace or vanilla Wither)
         if ("minecraft".equals(effId.getNamespace()) && inst.getEffect() != MobEffects.WITHER) {
             return;
         }
         String effNs = effId.getNamespace();
         if (lastAttacker != null && SeveredCapabilityProvider.get(lastAttacker)
-                .map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA)).orElse(false)) {
-            ResourceLocation attId = ForgeRegistries.ENTITY_TYPES.getKey(lastAttacker.getType());
-            if ((attId != null && effNs.equals(attId.getNamespace())) || ModMechanicInspector.isParasiteOrFungalOrSculk(lastAttacker)) {
+                .map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA)).orElse(false)
+                && isInfectionAuraMatched(lastAttacker, effNs, inst.getEffect())) {
+            event.setResult(Event.Result.DENY);
+            return;
+        }
+        double scanRadius = "witherstormmod".equals(effNs) ? 32.0 : 5.0;
+        for (Mob nearby : victim.level().getEntitiesOfClass(Mob.class, victim.getBoundingBox().inflate(scanRadius))) {
+            if (SeveredCapabilityProvider.get(nearby).map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA)).orElse(false)
+                    && isInfectionAuraMatched(nearby, effNs, inst.getEffect())) {
                 event.setResult(Event.Result.DENY);
                 return;
             }
         }
-        double scanRadius = "witherstormmod".equals(effNs) ? 32.0 : 5.0;
-        for (Mob nearby : victim.level().getEntitiesOfClass(Mob.class, victim.getBoundingBox().inflate(scanRadius))) {
-            if (SeveredCapabilityProvider.get(nearby).map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA)).orElse(false)) {
-                ResourceLocation nearId = ForgeRegistries.ENTITY_TYPES.getKey(nearby.getType());
-                if ((nearId != null && effNs.equals(nearId.getNamespace())) || ModMechanicInspector.isParasiteOrFungalOrSculk(nearby)) {
-                    event.setResult(Event.Result.DENY);
-                    return;
-                }
-            }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onMobEffectAddedCheckSource(MobEffectEvent.Added event) {
+        LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide) {
+            return;
         }
+        MobEffectInstance inst = event.getEffectInstance();
+        if (inst == null || inst.getEffect().getCategory() != MobEffectCategory.HARMFUL) {
+            return;
+        }
+        Entity rawSource = event.getEffectSource();
+        LivingEntity effectSource = rawSource instanceof LivingEntity le ? le
+                : (rawSource instanceof Projectile proj && proj.getOwner() instanceof LivingEntity owner ? owner : null);
+        if (effectSource == null) {
+            return;
+        }
+        ResourceLocation effId = ForgeRegistries.MOB_EFFECTS.getKey(inst.getEffect());
+        if (effId == null || AboveTheMemeMod.MOD_ID.equals(effId.getNamespace())) {
+            return;
+        }
+        String obsKey = "obs_eff:" + effId;
+        String effNs = effId.getNamespace();
+        boolean block = SeveredCapabilityProvider.get(effectSource)
+                .map(c -> c.hasSeveredKey(obsKey)
+                        || (inst.getEffect() == MobEffects.POISON
+                        && NativeMobMechanicEngine.hasSeveredBio(effectSource, NativeMobMechanicEngine.BIO_VENOM_SPINES))
+                        || (!("minecraft".equals(effNs) && inst.getEffect() != MobEffects.WITHER)
+                        && c.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA)
+                        && isInfectionAuraMatched(effectSource, effNs, inst.getEffect())))
+                .orElse(false);
+        if (block) {
+            victim.removeEffect(inst.getEffect());
+        }
+    }
+
+    private static boolean isInfectionAuraMatched(LivingEntity source, String effNs, MobEffect eff) {
+        if ("minecraft".equals(effNs)) {
+            return eff == MobEffects.WITHER
+                    && (source instanceof net.minecraft.world.entity.boss.wither.WitherBoss
+                    || source instanceof net.minecraft.world.entity.monster.WitherSkeleton);
+        }
+        ResourceLocation srcId = ForgeRegistries.ENTITY_TYPES.getKey(source.getType());
+        if (srcId != null && effNs.equals(srcId.getNamespace())) {
+            return true;
+        }
+        return "srpsystem".equals(effNs) && (source.getPersistentData().contains("srpsystem:colony")
+                || source.getPersistentData().contains("srp_colony")
+                || source.getPersistentData().contains("Colony"));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -599,8 +648,8 @@ public class ModMechanicSeverHandler {
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(dying).orElse(null);
 
-        // 1. Severed TRAIT_REBIRTH_SUMMON on mob -> suppress death-rebirth/parasite bursts cleanly!
-        if (cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_REBIRTH_SUMMON) && !(dying instanceof Player)) {
+        // 1. Severed TRAIT_REBIRTH_SUMMON -> suppress death-rebirth/parasite bursts cleanly!
+        if (cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_REBIRTH_SUMMON)) {
             long purgeNow = sl.getGameTime();
             SUMMON_SUPPRESSIONS.removeIf(b -> purgeNow > b.expireTick());
             while (SUMMON_SUPPRESSIONS.size() >= 64) {
@@ -612,6 +661,10 @@ public class ModMechanicSeverHandler {
         }
 
         // 2. Borrowed / Grafted TRAIT_REBIRTH_SUMMON (or skill:totem) -> conceptually cheat ANY fatal blow once every 60s!
+        UUID forcedKill = FORCING_ANOMALY_KILL.get();
+        if (forcedKill != null && forcedKill.equals(dying.getUUID())) {
+            return;
+        }
         long now = sl.getGameTime();
         boolean hasRebirth = hasActiveTraitOrGrafted(dying, ISeveredCapability.TRAIT_REBIRTH_SUMMON)
                 || hasActiveSkillOrGrafted(dying, "skill:totem");
@@ -646,12 +699,72 @@ public class ModMechanicSeverHandler {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingDamageHighest(LivingDamageEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide) {
+            return;
+        }
+        RAW_DAMAGE_AMOUNTS.put(victim, event.getAmount());
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void onLivingDamageLowest(LivingDamageEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide) {
+            return;
+        }
+        Float raw = RAW_DAMAGE_AMOUNTS.remove(victim);
+        if (event.isCanceled()) {
+            return;
+        }
+        ISeveredCapability victimCap = SeveredCapabilityProvider.get(victim).orElse(null);
+        if (victimCap != null && victimCap.hasSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP)) {
+            if (raw != null && raw > event.getAmount()) {
+                event.setAmount(raw);
+            }
+            victimCap.setBypassDamageCapUntilTick(victim.level().getGameTime() + 2);
+            victim.invulnerableTime = 0;
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void onLivingKnockBack(LivingKnockBackEvent event) {
+        LivingEntity entity = event.getEntity();
+        if (entity.level().isClientSide) {
+            return;
+        }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
+        AttributeInstance kbInst = entity.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
+        if (cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+            if (event.isCanceled()) {
+                event.setCanceled(false);
+            }
+            if (kbInst != null && kbInst.getModifier(SEVER_KB_IMMUNITY_UUID) == null) {
+                kbInst.addTransientModifier(new AttributeModifier(SEVER_KB_IMMUNITY_UUID,
+                        "Severed Knockback Immunity", -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            if (event.getStrength() < 0.4f) {
+                event.setStrength(Math.max(0.4f, event.getOriginalStrength()));
+            }
+            return;
+        }
+        if (kbInst != null && kbInst.getModifier(SEVER_KB_IMMUNITY_UUID) != null) {
+            kbInst.removeModifier(SEVER_KB_IMMUNITY_UUID);
+        }
+        if (hasBorrowedImmunity(entity, "knockback")) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide || SUMMON_SUPPRESSIONS.isEmpty()) {
             return;
         }
         Entity entity = event.getEntity();
-        if (!(entity instanceof Mob mob)) {
+        if (!(entity instanceof Mob mob)
+                || event.loadedFromDisk()
+                || mob.getPersistentData().hasUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER)) {
             return;
         }
         long now = event.getLevel().getGameTime();
@@ -667,8 +780,9 @@ public class ModMechanicSeverHandler {
                 continue;
             }
             if (!matched && bubble.dim().equals(dim) && mob.position().distanceToSqr(bubble.pos()) <= 144.0) {
-                boolean matchNs = ("minecraft".equals(ns) ? (ns.equals(bubble.modNamespace()) && mob instanceof Enemy) : ns.equals(bubble.modNamespace()))
-                        || "srpsystem".equals(ns) || "spore".equals(ns) || "sculkhorde".equals(ns);
+                boolean matchNs = "minecraft".equals(ns)
+                        ? (ns.equals(bubble.modNamespace()) && mob instanceof Enemy)
+                        : ns.equals(bubble.modNamespace());
                 if (matchNs) {
                     event.setCanceled(true);
                     matched = true;
@@ -712,6 +826,10 @@ public class ModMechanicSeverHandler {
                 for (String key : cap.getSeveredKeys()) {
                     if (key.startsWith("synched:")) {
                         ModEntityDeepInspector.suppressSynchedField(entity, key);
+                    } else if (key.startsWith("nbt:")) {
+                        String nbtPath = key.substring(4);
+                        ModMechanicInspector.suppressPersistentTagByPath(entity.getPersistentData(), nbtPath);
+                        ModEntityDeepInspector.tryReflectivelySuppressNbtField(entity, nbtPath);
                     } else if (doGoals && key.startsWith("goal:")) {
                         ModMechanicInspector.stripGoalClassFromMob((Mob) entity, key.substring(5));
                     }
@@ -769,10 +887,16 @@ public class ModMechanicSeverHandler {
 
         // Permanent & grafted self mechanics maintenance every 20 ticks
         if ((entity.tickCount + entity.getId()) % 20 == 0) {
+            if ((hasBorrowedImmunity(entity, "fire")
+                    || hasActiveBlockSpecial(entity, "lava_destroy_items")
+                    || hasActiveBlockSpecial(entity, "lava_burn")
+                    || hasActiveBlockSpecial(entity, "fire_burn")
+                    || hasActiveBlockSpecial(entity, "fluid_flow_lava")
+                    || hasActiveBlockSpecial(entity, "fluid_flow_fire"))
+                    && entity.getRemainingFireTicks() > 0) {
+                entity.clearFire();
+            }
             if (cap != null) {
-                if (hasBorrowedImmunity(entity, "fire") && entity.getRemainingFireTicks() > 0) {
-                    entity.clearFire();
-                }
                 if (hasBorrowedImmunity(entity, "drown")) {
                     entity.setAirSupply(entity.getMaxAirSupply());
                 }
@@ -866,8 +990,10 @@ public class ModMechanicSeverHandler {
                 && hasActiveTraitOrGrafted(entity, ISeveredCapability.TRAIT_INFECTION_AURA)) {
             MobEffect eff = resolveActiveInfectionEffect(entity);
             if (eff != null) {
-                for (Mob target : sl.getEntitiesOfClass(Mob.class, entity.getBoundingBox().inflate(4.5),
-                        m -> m != entity && m.isAlive() && m instanceof Enemy)) {
+                ServerPlayer spEntity = entity instanceof ServerPlayer sp ? sp : null;
+                for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, entity.getBoundingBox().inflate(4.5),
+                        m -> m != entity && m.isAlive() && !entity.isAlliedTo(m)
+                                && (m instanceof Enemy || (m instanceof Player && ConceptKnifeDispatcher.canPlayerConceptAttack(spEntity, m))))) {
                     target.addEffect(new MobEffectInstance(eff, 120, 0));
                 }
             }
@@ -900,19 +1026,62 @@ public class ModMechanicSeverHandler {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         RAW_HURT_AMOUNTS.clear();
+        RAW_DAMAGE_AMOUNTS.clear();
         ADAPT_STACKS.clear();
         SUMMON_SUPPRESSIONS.clear();
+        ARCANE_SUPPRESS_UNTIL.clear();
+        ARCANE_SUPPRESS_HP_CAP.clear();
+        ARCANE_KILLED_PLAYERS.clear();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOutArcaneBridge(PlayerEvent.PlayerLoggedOutEvent event) {
+        UUID uid = event.getEntity().getUUID();
+        ARCANE_SUPPRESS_UNTIL.remove(uid);
+        ARCANE_SUPPRESS_HP_CAP.remove(uid);
+        ARCANE_KILLED_PLAYERS.remove(uid);
+    }
+
+    @SubscribeEvent
+    public static void onPlayerRespawnArcaneBridge(PlayerEvent.PlayerRespawnEvent event) {
+        UUID uid = event.getEntity().getUUID();
+        ARCANE_SUPPRESS_UNTIL.remove(uid);
+        ARCANE_SUPPRESS_HP_CAP.remove(uid);
+        ARCANE_KILLED_PLAYERS.remove(uid);
+        event.getEntity().getPersistentData().remove("abovethememe:sever_killed");
     }
 
     private static volatile boolean arcaneReflectionInit = false;
     @Nullable
     private static Method arcaneLevelOfStackMethod = null;
     @Nullable
+    private static Method arcaneLevelOfPlayerMethod = null;
+    @Nullable
+    private static Method arcanePlayerProtLevelMethod = null;
+    @Nullable
     private static Method arcaneClearProtectionMethod = null;
+    @Nullable
+    private static Method arcaneClearBothSidesMethod = null;
+    @Nullable
+    private static Method arcaneEnterMethod = null;
+    @Nullable
+    private static Method arcaneExitMethod = null;
+    @Nullable
+    private static Method arcaneAllowRemovalMethod = null;
     @Nullable
     private static Method arcaneReleaseInvulnMethod = null;
     @Nullable
     private static Method arcaneRemoveProtectedUuidMethod = null;
+    @Nullable
+    private static Method arcaneProtectionSyncTickMethod = null;
+
+    private static final Map<UUID, Long> ARCANE_SUPPRESS_UNTIL = new ConcurrentHashMap<>();
+    private static final Map<UUID, Float> ARCANE_SUPPRESS_HP_CAP = new ConcurrentHashMap<>();
+    private static final Set<UUID> ARCANE_KILLED_PLAYERS = ConcurrentHashMap.newKeySet();
+
+    private static final ThreadLocal<UUID> FORCING_ANOMALY_HIT = new ThreadLocal<>();
+    private static final ThreadLocal<Float> FORCING_ANOMALY_AMOUNT = new ThreadLocal<>();
+    private static final ThreadLocal<UUID> FORCING_ANOMALY_KILL = new ThreadLocal<>();
 
     private static synchronized void ensureArcaneReflection() {
         if (arcaneReflectionInit) {
@@ -925,11 +1094,17 @@ public class ModMechanicSeverHandler {
         try {
             Class<?> protSource = Class.forName("com.luoee.arcanevortex.Mixin.Protection.ProtectionSource");
             arcaneLevelOfStackMethod = protSource.getMethod("levelOf", ItemStack.class);
+            arcaneLevelOfPlayerMethod = protSource.getMethod("levelOf", Player.class);
         } catch (Throwable ignored) {
         }
         try {
             Class<?> playerProt = Class.forName("com.luoee.arcanevortex.Mixin.Protection.PlayerProtection");
+            arcanePlayerProtLevelMethod = playerProt.getMethod("level", Entity.class);
             arcaneClearProtectionMethod = playerProt.getMethod("clear", Player.class);
+            arcaneClearBothSidesMethod = playerProt.getMethod("clearBothSides", UUID.class);
+            arcaneEnterMethod = playerProt.getMethod("enter");
+            arcaneExitMethod = playerProt.getMethod("exit");
+            arcaneAllowRemovalMethod = playerProt.getMethod("allowRemoval", Player.class, boolean.class);
         } catch (Throwable ignored) {
         }
         try {
@@ -940,6 +1115,11 @@ public class ModMechanicSeverHandler {
         try {
             Class<?> mgr = Class.forName("com.luoee.arcanevortex.Help.PlayerProtectionManager");
             arcaneRemoveProtectedUuidMethod = mgr.getMethod("removeProtectedPlayer", UUID.class);
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> syncCls = Class.forName("com.luoee.arcanevortex.Mixin.Protection.ProtectionSync");
+            arcaneProtectionSyncTickMethod = syncCls.getMethod("tick", Player.class, float.class);
         } catch (Throwable ignored) {
         }
         arcaneReflectionInit = true;
@@ -958,6 +1138,27 @@ public class ModMechanicSeverHandler {
         }
     }
 
+    public static boolean isArcaneProtectedPlayer(@Nullable Player player) {
+        if (!HAS_ARCANE_VORTEX || player == null) {
+            return false;
+        }
+        ensureArcaneReflection();
+        try {
+            if (arcanePlayerProtLevelMethod != null
+                    && arcanePlayerProtLevelMethod.invoke(null, player) instanceof Number n
+                    && n.floatValue() > 1.0E-4f) {
+                return true;
+            }
+            if (arcaneLevelOfPlayerMethod != null
+                    && arcaneLevelOfPlayerMethod.invoke(null, player) instanceof Number n
+                    && n.floatValue() > 1.0E-4f) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     private static void clearArcaneVortexProtection(Player player) {
         ensureArcaneReflection();
         try {
@@ -973,10 +1174,140 @@ public class ModMechanicSeverHandler {
         } catch (Throwable ignored) {
         }
         try {
+            if (arcaneClearBothSidesMethod != null) {
+                arcaneClearBothSidesMethod.invoke(null, player.getUUID());
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (arcaneAllowRemovalMethod != null) {
+                arcaneAllowRemovalMethod.invoke(null, player, true);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
             if (arcaneReleaseInvulnMethod != null) {
                 arcaneReleaseInvulnMethod.invoke(null, player);
             }
         } catch (Throwable ignored) {
+        }
+        try {
+            if (arcaneProtectionSyncTickMethod != null && !player.level().isClientSide) {
+                arcaneProtectionSyncTickMethod.invoke(null, player, 0.0f);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void suppressArcaneProtection(@Nullable Player player, long durationTicks, float hpCap, boolean killed) {
+        if (!HAS_ARCANE_VORTEX || player == null || player.level().isClientSide || player.isSpectator()) {
+            return;
+        }
+        UUID uid = player.getUUID();
+        long until = player.level().getGameTime() + Math.max(20L, durationTicks);
+        ARCANE_SUPPRESS_UNTIL.merge(uid, until, Math::max);
+        if (killed) {
+            ARCANE_KILLED_PLAYERS.add(uid);
+            ARCANE_SUPPRESS_HP_CAP.put(uid, 0.0f);
+        } else {
+            ARCANE_SUPPRESS_HP_CAP.merge(uid, Math.max(0.0f, hpCap), Math::min);
+        }
+        clearArcaneVortexProtection(player);
+    }
+
+    public static void runWithArcaneBypass(@Nullable LivingEntity target, Runnable action) {
+        if (action == null) {
+            return;
+        }
+        if (!HAS_ARCANE_VORTEX || !(target instanceof Player p) || p.isSpectator() || p.level().isClientSide) {
+            action.run();
+            return;
+        }
+        ensureArcaneReflection();
+        clearArcaneVortexProtection(p);
+        boolean entered = false;
+        try {
+            if (arcaneEnterMethod != null) {
+                arcaneEnterMethod.invoke(null);
+                entered = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            action.run();
+        } finally {
+            if (entered && arcaneExitMethod != null) {
+                try {
+                    arcaneExitMethod.invoke(null);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    public static void forceConceptKill(@Nullable LivingEntity target, DamageSource source) {
+        if (target == null || target.level().isClientSide || target.isRemoved()) {
+            return;
+        }
+        if (target instanceof Player p && p.isSpectator()) {
+            return;
+        }
+        SeveredCapabilityProvider.get(target).ifPresent(cap ->
+                cap.setBypassDamageCapUntilTick(target.level().getGameTime() + 6));
+        UUID prevKill = FORCING_ANOMALY_KILL.get();
+        FORCING_ANOMALY_KILL.set(target.getUUID());
+        try {
+            runWithArcaneBypass(target, () -> {
+                if (target instanceof Player p) {
+                    p.getPersistentData().putBoolean("abovethememe:sever_killed", true);
+                    suppressArcaneProtection(p, 200L, 0.0f, true);
+                }
+                boolean wasAlive = target.isAlive() && !target.isDeadOrDying();
+                target.invulnerableTime = 0;
+                target.setAbsorptionAmount(0.0f);
+                target.setHealth(0.0f);
+                if (wasAlive && !target.isRemoved()) {
+                    target.die(source);
+                }
+                if (!(target instanceof Player) && !target.isRemoved()
+                        && (ModEntityDeepInspector.isWitherStorm(target) || target.isAlive() || target.getHealth() > 0.0f)) {
+                    try {
+                        java.lang.reflect.Method remSeg = target.getClass().getMethod("removeSegments");
+                        remSeg.invoke(target);
+                    } catch (Throwable ignored) {
+                    }
+                    target.kill();
+                }
+                if (target instanceof Player p && p.isAlive() && p.getHealth() > 0.0f) {
+                    p.getPersistentData().remove("abovethememe:sever_killed");
+                }
+            });
+        } finally {
+            if (prevKill == null) {
+                FORCING_ANOMALY_KILL.remove();
+            } else {
+                FORCING_ANOMALY_KILL.set(prevKill);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW, receiveCanceled = true)
+    public static void onLivingHurtForceAnomaly(LivingHurtEvent event) {
+        UUID forced = FORCING_ANOMALY_HIT.get();
+        if (forced != null && forced.equals(event.getEntity().getUUID()) && event.isCanceled()) {
+            event.setCanceled(false);
+            Float amt = FORCING_ANOMALY_AMOUNT.get();
+            if (amt != null && amt > 0.0f) {
+                event.setAmount(Math.max(event.getAmount(), amt));
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void onLivingDeathForceAnomaly(LivingDeathEvent event) {
+        UUID forcedKill = FORCING_ANOMALY_KILL.get();
+        if (forcedKill != null && forcedKill.equals(event.getEntity().getUUID()) && event.isCanceled()) {
+            event.setCanceled(false);
         }
     }
 
@@ -984,11 +1315,37 @@ public class ModMechanicSeverHandler {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerTickArcaneVortexBridge(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || event.player.level().isClientSide
-                || !HAS_ARCANE_VORTEX || (event.player.tickCount & 7) != 0) {
+        if (event.phase != TickEvent.Phase.END || event.player.level().isClientSide || !HAS_ARCANE_VORTEX) {
             return;
         }
         Player player = event.player;
+        UUID uid = player.getUUID();
+        long now = player.level().getGameTime();
+        Long suppressUntil = ARCANE_SUPPRESS_UNTIL.get(uid);
+        boolean activeKillSuppress = ARCANE_KILLED_PLAYERS.contains(uid);
+        boolean activeDmgSuppress = suppressUntil != null && now <= suppressUntil;
+        if (suppressUntil != null && now > suppressUntil && !activeKillSuppress) {
+            ARCANE_SUPPRESS_UNTIL.remove(uid);
+            ARCANE_SUPPRESS_HP_CAP.remove(uid);
+        }
+        if (activeKillSuppress || activeDmgSuppress) {
+            clearArcaneVortexProtection(player);
+            if (activeKillSuppress && !player.isDeadOrDying() && player.isAlive()) {
+                runWithArcaneBypass(player, () -> {
+                    player.setAbsorptionAmount(0.0f);
+                    player.setHealth(0.0f);
+                });
+            } else if (activeDmgSuppress && player.isAlive()) {
+                Float capHp = ARCANE_SUPPRESS_HP_CAP.get(uid);
+                if (capHp != null && player.getHealth() > capHp + 0.05f) {
+                    runWithArcaneBypass(player, () -> player.setHealth(capHp));
+                }
+            }
+            return;
+        }
+        if ((player.tickCount & 7) != 0) {
+            return;
+        }
         boolean selfImmunitiesSevered = SeveredCapabilityProvider.get(player)
                 .map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES))
                 .orElse(false);
@@ -1023,67 +1380,117 @@ public class ModMechanicSeverHandler {
 
     public static boolean executeDamageCapBypassHit(LivingEntity target, DamageSource source, float amount,
                                                      BooleanSupplier normalHurt) {
+        return executeBypassHitInternal(target, source, amount, normalHurt, false, false);
+    }
+
+    public static boolean executeConceptBypassHit(LivingEntity target, DamageSource source, float amount,
+                                                  BooleanSupplier normalHurt) {
+        return executeBypassHitInternal(target, source, amount, normalHurt, true, false);
+    }
+
+    public static boolean executeConceptBypassHit(LivingEntity target, DamageSource source, float amount,
+                                                  BooleanSupplier normalHurt, boolean bypassShield) {
+        return executeBypassHitInternal(target, source, amount, normalHurt, true, bypassShield);
+    }
+
+    private static boolean executeBypassHitInternal(LivingEntity target, DamageSource source, float amount,
+                                                    BooleanSupplier normalHurt, boolean bypassCreativePlayer,
+                                                    boolean bypassShield) {
         if (target == null || !target.isAlive() || !Float.isFinite(amount) || amount <= 0.0f) {
             return normalHurt.getAsBoolean();
         }
-        if ((target instanceof Player p && (p.isCreative() || p.isSpectator() || p.getAbilities().invulnerable))
-                || target.isInvulnerableTo(source) || target.isBlocking()) {
+        boolean hadArcaneProt = HAS_ARCANE_VORTEX && target instanceof Player p && isArcaneProtectedPlayer(p);
+        boolean creativeOrInvulnPlayer = bypassCreativePlayer && target instanceof Player p && !p.isSpectator()
+                && (p.isCreative() || p.getAbilities().invulnerable || hadArcaneProt);
+        if ((target instanceof Player p && p.isSpectator())
+                || (!creativeOrInvulnPlayer && target.isInvulnerableTo(source))
+                || (!bypassShield && target.isBlocking())) {
             return normalHurt.getAsBoolean();
         }
         SeveredCapabilityProvider.get(target).ifPresent(cap ->
-                cap.setBypassDamageCapUntilTick(target.level().getGameTime() + 4));
+                cap.setBypassDamageCapUntilTick(target.level().getGameTime() + 6));
         target.invulnerableTime = 0;
         ModEntityDeepInspector.clearSubclassDamageBuckets(target);
 
-        float hpBefore = target.getHealth();
-        float absorbBefore = target.getAbsorptionAmount();
-        boolean wasAlive = !target.isDeadOrDying();
-        boolean normalResult = normalHurt.getAsBoolean();
-        // If vanilla/mod claim plugin rejected an attack on a Player cleanly, do not force health loss
-        if (!normalResult && target instanceof Player) {
-            return false;
-        }
-        float actualLost = Math.max(0.0f, (hpBefore + absorbBefore) - (target.getHealth() + target.getAbsorptionAmount()));
+        final boolean[] out = {false};
+        runWithArcaneBypass(target, () -> {
+            float hpBefore = target.getHealth();
+            float absorbBefore = target.getAbsorptionAmount();
+            boolean wasAlive = !target.isDeadOrDying();
 
-        float expected = amount;
-        if (!source.is(DamageTypeTags.BYPASSES_ARMOR)) {
-            float toughness = target.getAttributes().hasAttribute(Attributes.ARMOR_TOUGHNESS)
-                    ? (float) target.getAttributeValue(Attributes.ARMOR_TOUGHNESS) : 0.0f;
-            expected = CombatRules.getDamageAfterAbsorb(expected, (float) target.getArmorValue(), toughness);
-        }
-        if (!source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
-            MobEffectInstance res = target.getEffect(MobEffects.DAMAGE_RESISTANCE);
-            if (res != null && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-                int j = Math.max(0, 25 - (res.getAmplifier() + 1) * 5);
-                expected = Math.max(expected * j / 25.0f, 0.0f);
+            UUID prevHit = FORCING_ANOMALY_HIT.get();
+            Float prevAmt = FORCING_ANOMALY_AMOUNT.get();
+            boolean normalResult;
+            FORCING_ANOMALY_HIT.set(target.getUUID());
+            FORCING_ANOMALY_AMOUNT.set(amount);
+            try {
+                normalResult = normalHurt.getAsBoolean();
+            } finally {
+                if (prevHit == null) FORCING_ANOMALY_HIT.remove();
+                else FORCING_ANOMALY_HIT.set(prevHit);
+                if (prevAmt == null) FORCING_ANOMALY_AMOUNT.remove();
+                else FORCING_ANOMALY_AMOUNT.set(prevAmt);
             }
-        }
-        if (!source.is(DamageTypeTags.BYPASSES_ENCHANTMENTS)) {
-            int prot = EnchantmentHelper.getDamageProtection(target.getArmorSlots(), source);
-            if (prot > 0) {
-                expected = CombatRules.getDamageAfterMagicAbsorb(expected, (float) prot);
-            }
-        }
 
-        float deficit = expected - actualLost;
-        if (deficit > Math.max(0.5f, expected * 0.25f) && target.isAlive()) {
-            float remaining = deficit;
-            float curAbsorb = target.getAbsorptionAmount();
-            if (curAbsorb > 0.0f) {
-                float absorbTaken = Math.min(curAbsorb, remaining);
-                target.setAbsorptionAmount(curAbsorb - absorbTaken);
-                remaining -= absorbTaken;
+            // Honor non-arcane claim cancellation only when not forcing through arcane/creative protection
+            if (!normalResult && target instanceof Player p && !p.isCreative() && !p.getAbilities().invulnerable && !hadArcaneProt) {
+                out[0] = false;
+                return;
             }
-            if (remaining > 0.0f) {
-                float nextHp = Math.max(0.0f, target.getHealth() - remaining);
-                target.invulnerableTime = 0;
-                target.setHealth(nextHp);
-                if (nextHp <= 0.0f && wasAlive && !target.isRemoved()) {
-                    target.die(source);
+            float actualLost = Math.max(0.0f, (hpBefore + absorbBefore) - (target.getHealth() + target.getAbsorptionAmount()));
+            if (target.isAlive() && (target.getHealth() > hpBefore || target.getAbsorptionAmount() > absorbBefore + 1.0f)) {
+                out[0] = true;
+                return;
+            }
+
+            float expected = amount;
+            if (!source.is(DamageTypeTags.BYPASSES_ARMOR)) {
+                float toughness = target.getAttributes().hasAttribute(Attributes.ARMOR_TOUGHNESS)
+                        ? (float) target.getAttributeValue(Attributes.ARMOR_TOUGHNESS) : 0.0f;
+                expected = CombatRules.getDamageAfterAbsorb(expected, (float) target.getArmorValue(), toughness);
+            }
+            if (!source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
+                MobEffectInstance res = target.getEffect(MobEffects.DAMAGE_RESISTANCE);
+                if (res != null && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+                    int j = Math.max(0, 25 - (res.getAmplifier() + 1) * 5);
+                    expected = Math.max(expected * j / 25.0f, 0.0f);
                 }
             }
-            return true;
-        }
-        return normalResult;
+            if (!source.is(DamageTypeTags.BYPASSES_ENCHANTMENTS)) {
+                int prot = EnchantmentHelper.getDamageProtection(target.getArmorSlots(), source);
+                if (prot > 0) {
+                    expected = CombatRules.getDamageAfterMagicAbsorb(expected, (float) prot);
+                }
+            }
+
+            float deficit = expected - actualLost;
+            if (deficit > Math.max(0.5f, expected * 0.25f) && target.isAlive()) {
+                float remaining = deficit;
+                float curAbsorb = target.getAbsorptionAmount();
+                if (curAbsorb > 0.0f) {
+                    float absorbTaken = Math.min(curAbsorb, remaining);
+                    target.setAbsorptionAmount(curAbsorb - absorbTaken);
+                    remaining -= absorbTaken;
+                }
+                if (remaining > 0.0f) {
+                    float nextHp = Math.max(0.0f, target.getHealth() - remaining);
+                    target.invulnerableTime = 0;
+                    target.setHealth(nextHp);
+                    if (nextHp <= 0.0f && wasAlive && !target.isRemoved()) {
+                        forceConceptKill(target, source);
+                    }
+                }
+                if (hadArcaneProt && target instanceof Player p && !p.isSpectator()) {
+                    suppressArcaneProtection(p, 100L, target.getHealth(), !target.isAlive() || target.getHealth() <= 0.0f);
+                }
+                out[0] = true;
+                return;
+            }
+            if (hadArcaneProt && target instanceof Player p && !p.isSpectator() && actualLost > 0.0f) {
+                suppressArcaneProtection(p, 100L, target.getHealth(), !target.isAlive() || target.getHealth() <= 0.0f);
+            }
+            out[0] = normalResult;
+        });
+        return out[0];
     }
 }

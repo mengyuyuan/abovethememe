@@ -8,9 +8,12 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -71,10 +74,19 @@ public final class BlockPhysicsTraitHandler {
     public static float getEffectiveBlockFriction(BlockState state, BlockGetter level, BlockPos pos,
                                                   @Nullable Entity entity, float original) {
         if (BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_SLIPPERY)) {
-            return 0.989f;
+            if (state.is(Blocks.BLUE_ICE)) {
+                return 0.989f;
+            }
+            BlockMechanicManager.GraftEntry ge = BlockMechanicManager.getGraft(level, pos);
+            if (ge != null && ge.cropBlockId().toLowerCase(java.util.Locale.ROOT).contains("blue_ice")) {
+                return 0.989f;
+            }
+            return 0.98f;
         }
         if (entity instanceof LivingEntity living && EntityBlockMiningHandler.hasBlockSpecial(living, "ice")) {
-            return 0.989f;
+            ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
+            String iceSrc = cap != null ? cap.getBorrowedBlockSpecialSourceId("ice").toLowerCase(java.util.Locale.ROOT) : "";
+            return iceSrc.contains("blue_ice") ? 0.989f : 0.98f;
         }
         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_SLIPPERY)) {
             return 0.6f;
@@ -217,6 +229,61 @@ public final class BlockPhysicsTraitHandler {
         }
     }
 
+    public static boolean handleCustomEntityBounceAfterFallOn(BlockGetter level, @Nullable Entity entity) {
+        if (level == null || entity == null || entity.isSuppressingBounce()) {
+            return false;
+        }
+        if (entity instanceof Player p && p.getAbilities().flying) {
+            return false;
+        }
+        BlockPos below = entity.getOnPosLegacy();
+        BlockPos sup = entity.getOnPos();
+        BlockPos feetBelow = entity.blockPosition().below();
+        boolean hasBlockBounce = BlockMechanicManager.hasGraftFlag(level, below, BlockMechanicManager.GRAFT_BOUNCE)
+                || BlockMechanicManager.hasGraftFlag(level, sup, BlockMechanicManager.GRAFT_BOUNCE)
+                || BlockMechanicManager.hasGraftFlag(level, feetBelow, BlockMechanicManager.GRAFT_BOUNCE);
+        boolean hasEntityBounce = entity instanceof LivingEntity living
+                && (NativeMobMechanicEngine.hasBioPassiveOrGrafted(living, NativeMobMechanicEngine.BIO_SLIME_BOUNCE)
+                || EntityBlockMiningHandler.hasBlockSpecial(living, "slime"));
+        if (!hasBlockBounce && !hasEntityBounce) {
+            return false;
+        }
+        Vec3 vel = entity.getDeltaMovement();
+        if (vel.y > 0.10D) {
+            entity.fallDistance = 0.0F;
+            return true;
+        }
+        if (vel.y >= -0.16D) {
+            return false;
+        }
+        double factor = entity instanceof LivingEntity ? 0.92D : 0.80D;
+        double bounceY = Mth.clamp(-vel.y * factor, 0.45D, 1.60D);
+        entity.setDeltaMovement(vel.x, bounceY, vel.z);
+        entity.fallDistance = 0.0F;
+        if (level instanceof Level lvl) {
+            if (lvl.isClientSide) {
+                lvl.playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
+                        SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, 0.9f, 1.15f, false);
+                for (int i = 0; i < 6; i++) {
+                    lvl.addParticle(ParticleTypes.ITEM_SLIME,
+                            entity.getX() + (lvl.random.nextDouble() - 0.5) * 0.5,
+                            entity.getY() + 0.08,
+                            entity.getZ() + (lvl.random.nextDouble() - 0.5) * 0.5,
+                            0.0, 0.05, 0.0);
+                }
+            } else if (lvl instanceof ServerLevel sl) {
+                entity.hurtMarked = true;
+                if (!(entity instanceof Player)) {
+                    sl.sendParticles(ParticleTypes.ITEM_SLIME, entity.getX(), entity.getY() + 0.1, entity.getZ(),
+                            10, 0.25, 0.08, 0.25, 0.05);
+                }
+                sl.playSound(entity instanceof Player p ? p : null, entity.blockPosition(),
+                        SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, 0.9f, 1.15f);
+            }
+        }
+        return true;
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLivingFall(LivingFallEvent event) {
         LivingEntity entity = event.getEntity();
@@ -295,18 +362,6 @@ public final class BlockPhysicsTraitHandler {
             return;
         }
 
-        // #2 Bounce on normal stepping onto GRAFT_BOUNCE blocks when moving downward
-        if ((BlockMechanicManager.hasGraftFlag(sl, under, BlockMechanicManager.GRAFT_BOUNCE)
-                || BlockMechanicManager.hasGraftFlag(sl, sup, BlockMechanicManager.GRAFT_BOUNCE)
-                || BlockMechanicManager.hasGraftFlag(sl, feet.below(), BlockMechanicManager.GRAFT_BOUNCE))
-                && !entity.isSuppressingBounce()
-                && entity.getDeltaMovement().y < -0.18) {
-            Vec3 vel = entity.getDeltaMovement();
-            entity.setDeltaMovement(vel.x, Math.max(0.55, -vel.y * 0.85), vel.z);
-            entity.hurtMarked = true;
-            entity.fallDistance = 0.0f;
-        }
-
         // #2 Pinball entity bounce (entity with borrowed slime trait bouncing off surfaces after hit)
         int pinballLeft = entity.getPersistentData().getInt(TAG_PINBALL_BOUNCES);
         if (pinballLeft > 0 && EntityBlockMiningHandler.hasBlockSpecial(entity, "slime")) {
@@ -320,7 +375,15 @@ public final class BlockPhysicsTraitHandler {
                 sl.playSound(null, entity.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.NEUTRAL, 0.85f, 1.25f);
             } else if (entity.horizontalCollision) {
                 Vec3 vel = entity.getDeltaMovement();
-                entity.setDeltaMovement(-vel.x * 1.15, Math.max(0.35, vel.y), -vel.z * 1.15);
+                double rx = -vel.x * 1.05;
+                double rz = -vel.z * 1.05;
+                double hSq = rx * rx + rz * rz;
+                if (hSq > 1.6 * 1.6) {
+                    double s = 1.6 / Math.sqrt(hSq);
+                    rx *= s;
+                    rz *= s;
+                }
+                entity.setDeltaMovement(rx, Math.max(0.35, vel.y), rz);
                 entity.hurtMarked = true;
                 entity.getPersistentData().putInt(TAG_PINBALL_BOUNCES, pinballLeft - 1);
                 sl.playSound(null, entity.blockPosition(), SoundEvents.SLIME_JUMP, SoundSource.NEUTRAL, 0.8f, 1.3f);
@@ -354,7 +417,7 @@ public final class BlockPhysicsTraitHandler {
 
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!(event.getLevel() instanceof ServerLevel sl)) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
         ItemStack held = event.getEntity().getItemInHand(event.getHand());
@@ -363,6 +426,24 @@ public final class BlockPhysicsTraitHandler {
             return;
         }
         BlockPos pos = event.getPos();
+        if (!event.getEntity().isShiftKeyDown()) {
+            if (event.getLevel().isClientSide) {
+                if (BlockMechanicManager.hasGraftFlag(event.getLevel(), pos, BlockMechanicManager.GRAFT_EDIBLE)) {
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.SUCCESS);
+                    return;
+                }
+            } else if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
+                    && BlockMechanicManager.hasGraftFlag(sl, pos, BlockMechanicManager.GRAFT_EDIBLE)
+                    && BlockMechanicManager.consumeGraftedEdibleBite(sl, sp, pos)) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                return;
+            }
+        }
+        if (!(event.getLevel() instanceof ServerLevel sl)) {
+            return;
+        }
         if (BlockMechanicManager.hasGraftFlag(sl, pos, BlockMechanicManager.GRAFT_EXPLOSIVE)) {
             detonateGraftedBlock(sl, pos);
             event.setCanceled(true);
@@ -388,14 +469,32 @@ public final class BlockPhysicsTraitHandler {
             if (now >= victim.getPersistentData().getLong(TAG_EXPLOSIVE_CD)) {
                 victim.getPersistentData().putLong(TAG_EXPLOSIVE_CD, now + 60L);
                 if (victim instanceof Player p) {
-                    sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, p.getX(), p.getY() + 0.6, p.getZ(), 1, 0, 0, 0, 0);
-                    sl.playSound(null, p.blockPosition(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 1.2f, 1.1f);
-                    for (LivingEntity other : sl.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(4.5),
-                            e -> e != p && e.isAlive() && !p.isAlliedTo(e))) {
-                        Vec3 away = other.position().subtract(p.position());
-                        away = away.lengthSqr() > 1e-4 ? away.normalize().scale(1.1) : new Vec3(0.6, 0.0, 0.6);
-                        other.push(away.x, 0.42, away.z);
-                        other.hurt(sl.damageSources().explosion(p, p), 6.0f);
+                    sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, p.getX(), p.getY() + 0.5, p.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
+                    sl.playSound(null, p.blockPosition(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.85f, 1.05f);
+                    var blastSrc = sl.damageSources().explosion(p, p);
+                    for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(4.5),
+                            e -> e != p && e.isAlive())) {
+                        if (target.isAlliedTo(p)) {
+                            continue;
+                        }
+                        if (target instanceof net.minecraft.world.entity.TamableAnimal ta && ta.isTame()
+                                && p.getUUID().equals(ta.getOwnerUUID())) {
+                            continue;
+                        }
+                        if (target instanceof net.minecraft.world.entity.OwnableEntity oe
+                                && p.getUUID().equals(oe.getOwnerUUID())) {
+                            continue;
+                        }
+                        if (p instanceof ServerPlayer sp && !ConceptKnifeDispatcher.canPlayerConceptAttack(sp, target)) {
+                            continue;
+                        }
+                        target.hurt(blastSrc, 6.0f);
+                        Vec3 delta = target.position().subtract(p.position());
+                        double hLen = Math.hypot(delta.x, delta.z);
+                        double kx = hLen > 1.0E-4 ? (delta.x / hLen) * 0.95 : 0.0;
+                        double kz = hLen > 1.0E-4 ? (delta.z / hLen) * 0.95 : 0.0;
+                        target.push(kx, 0.45, kz);
+                        target.hurtMarked = true;
                     }
                 } else {
                     sl.explode(victim, victim.getX(), victim.getY() + 0.5, victim.getZ(), 2.8f, Level.ExplosionInteraction.MOB);
@@ -408,12 +507,15 @@ public final class BlockPhysicsTraitHandler {
         if (!sl.isLoaded(pos)) {
             return;
         }
+        net.minecraft.world.level.block.Block blk = sl.getBlockState(pos).getBlock();
+        boolean isBedOrAnchor = blk instanceof net.minecraft.world.level.block.BedBlock
+                || blk instanceof net.minecraft.world.level.block.RespawnAnchorBlock;
         BlockMechanicManager.clearSpecificGraftFlag(sl, pos, BlockMechanicManager.GRAFT_EXPLOSIVE);
-        sl.explode(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 3.2f, Level.ExplosionInteraction.TNT);
+        sl.explode(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+                isBedOrAnchor ? 5.0f : 4.0f, isBedOrAnchor, Level.ExplosionInteraction.TNT);
     }
 
     public static boolean isEntityBodyInvisible(LivingEntity living) {
-        ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
-        return cap != null && cap.getBorrowedBioPassives().contains("bio:transparent_body");
+        return NativeMobMechanicEngine.hasBioPassiveOrGrafted(living, "bio:transparent_body");
     }
 }

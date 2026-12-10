@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
@@ -39,9 +40,11 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.VanillaGameEvent;
 import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
@@ -57,9 +60,13 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
+import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles Entity & Rules Concepts (#10-#13, #15 + mobile weather/climate/HUD debuffs):
@@ -84,15 +91,93 @@ public final class EntityConceptRulesHandler {
     public static final String BIO_EXPLOSIVE_BODY = "bio:explosive_body";
     public static final String BIO_FORCE_DROP = "rule:force_drop";
     public static final String BIO_KEEP_INVENTORY = "rule:keep_inventory";
+    public static final String KEY_SEVERED_ATTACK = "concept:severed_attack";
+    public static final String KEY_SEVERED_DEFENSE = "concept:severed_defense";
+    public static final String KEY_SEVERED_INVULN = "concept:severed_invuln";
+    public static final String BIO_CONCEPT_ATTACK_SURGE = "bio:concept_attack_surge";
+    public static final String BIO_CONCEPT_DEFENSE_AEGIS = "bio:concept_defense_aegis";
+    public static final String BIO_CONCEPT_INVULN_FRAME = "bio:concept_invuln_frame";
+
+    public static final float MIN_SCALE = 0.20f;
+    public static final float MAX_SCALE = 5.0f;
+    public static final float HUMAN_BASE_HEIGHT = 1.80f;
 
     private static final UUID SCALE_STEP_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00101");
     private static final UUID SCALE_SPEED_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00102");
     private static final UUID SCALE_KB_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00103");
+    private static final UUID SCALE_ENTITY_REACH_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00104");
+    private static final UUID SCALE_BLOCK_REACH_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00105");
 
     private static final String TAG_KEPT_INV_TEMP = "abovethememe:kept_inv_snapshot";
     private static final String TAG_KEPT_XP_LEVEL = "abovethememe:kept_xp_level";
     private static final String TAG_KEPT_XP_PROG = "abovethememe:kept_xp_prog";
     private static final String TAG_KEPT_XP_TOTAL = "abovethememe:kept_xp_total";
+    private static final String TAG_GRAFTED_SOUND_ATK_CD = "abovethememe:grafted_sound_atk_cd";
+
+    private static final ThreadLocal<Boolean> PLAYING_GRAFTED_SOUND = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final Map<Class<?>, Method> AMBIENT_SOUND_METHOD_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Boolean> AMBIENT_SOUND_MISSING_CACHE = new ConcurrentHashMap<>();
+
+    private static final Map<String, String> SIGNATURE_SOUND_OVERRIDES = Map.ofEntries(
+            Map.entry("ender_dragon", "minecraft:entity.ender_dragon.growl"),
+            Map.entry("warden", "minecraft:entity.warden.roar"),
+            Map.entry("ghast", "minecraft:entity.ghast.scream"),
+            Map.entry("creeper", "minecraft:entity.creeper.primed"),
+            Map.entry("iron_golem", "minecraft:entity.iron_golem.hurt"),
+            Map.entry("enderman", "minecraft:entity.enderman.scream"),
+            Map.entry("slime", "minecraft:entity.slime.squish"),
+            Map.entry("magma_cube", "minecraft:entity.magma_cube.squish"),
+            Map.entry("snow_golem", "minecraft:entity.snow_golem.hurt"),
+            Map.entry("allay", "minecraft:entity.allay.ambient_without_item"),
+            Map.entry("ravager", "minecraft:entity.ravager.roar"),
+            Map.entry("wither", "minecraft:entity.wither.ambient"),
+            Map.entry("guardian", "minecraft:entity.guardian.ambient"),
+            Map.entry("elder_guardian", "minecraft:entity.elder_guardian.curse"),
+            Map.entry("shulker", "minecraft:entity.shulker.ambient"),
+            Map.entry("phantom", "minecraft:entity.phantom.ambient"),
+            Map.entry("bee", "minecraft:entity.bee.loop"),
+            Map.entry("wolf", "minecraft:entity.wolf.ambient"),
+            Map.entry("cat", "minecraft:entity.cat.ambient"),
+            Map.entry("cow", "minecraft:entity.cow.ambient"),
+            Map.entry("pig", "minecraft:entity.pig.ambient"),
+            Map.entry("sheep", "minecraft:entity.sheep.ambient"),
+            Map.entry("chicken", "minecraft:entity.chicken.ambient"),
+            Map.entry("horse", "minecraft:entity.horse.ambient"),
+            Map.entry("donkey", "minecraft:entity.donkey.ambient"),
+            Map.entry("mule", "minecraft:entity.mule.ambient"),
+            Map.entry("villager", "minecraft:entity.villager.ambient"),
+            Map.entry("wandering_trader", "minecraft:entity.wandering_trader.ambient"),
+            Map.entry("blaze", "minecraft:entity.blaze.ambient"),
+            Map.entry("zombie", "minecraft:entity.zombie.ambient"),
+            Map.entry("skeleton", "minecraft:entity.skeleton.ambient"),
+            Map.entry("spider", "minecraft:entity.spider.ambient"),
+            Map.entry("cave_spider", "minecraft:entity.spider.ambient"),
+            Map.entry("witch", "minecraft:entity.witch.ambient"),
+            Map.entry("fox", "minecraft:entity.fox.ambient"),
+            Map.entry("goat", "minecraft:entity.goat.ambient"),
+            Map.entry("frog", "minecraft:entity.frog.ambient"),
+            Map.entry("axolotl", "minecraft:entity.axolotl.idle_air"),
+            Map.entry("piglin", "minecraft:entity.piglin.ambient"),
+            Map.entry("piglin_brute", "minecraft:entity.piglin_brute.ambient"),
+            Map.entry("zombified_piglin", "minecraft:entity.zombified_piglin.ambient"),
+            Map.entry("hoglin", "minecraft:entity.hoglin.ambient"),
+            Map.entry("zoglin", "minecraft:entity.zoglin.ambient"),
+            Map.entry("pillager", "minecraft:entity.pillager.ambient"),
+            Map.entry("evoker", "minecraft:entity.evoker.ambient"),
+            Map.entry("vindicator", "minecraft:entity.vindicator.ambient"),
+            Map.entry("dolphin", "minecraft:entity.dolphin.ambient"),
+            Map.entry("parrot", "minecraft:entity.parrot.ambient"),
+            Map.entry("panda", "minecraft:entity.panda.ambient"),
+            Map.entry("polar_bear", "minecraft:entity.polar_bear.ambient"),
+            Map.entry("llama", "minecraft:entity.llama.ambient"),
+            Map.entry("trader_llama", "minecraft:entity.llama.ambient"),
+            Map.entry("camel", "minecraft:entity.camel.ambient"),
+            Map.entry("sniffer", "minecraft:entity.sniffer.idle"),
+            Map.entry("rabbit", "minecraft:entity.rabbit.ambient"),
+            Map.entry("squid", "minecraft:entity.squid.ambient"),
+            Map.entry("glow_squid", "minecraft:entity.glow_squid.ambient"),
+            Map.entry("bat", "minecraft:entity.bat.ambient")
+    );
     private static final String TAG_HAS_KEPT_INV = "abovethememe:has_kept_inv";
     public static final String TAG_KEPT_INV_HAS_KNIFE = "abovethememe:kept_inv_has_knife";
     private static final java.util.Set<UUID> SKIP_LIVING_ANCHOR_ONCE = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -114,39 +199,107 @@ public final class EntityConceptRulesHandler {
 
     // ==================== #10 SCALE ====================
 
+    public static float computeScaleFactorForHeight(float targetHeight, float targetBaseHeight) {
+        if (!Float.isFinite(targetHeight) || targetHeight <= 0.0f) {
+            return 1.0f;
+        }
+        float base = Float.isFinite(targetBaseHeight) && targetBaseHeight > 0.25f ? targetBaseHeight : 0.25f;
+        return Mth.clamp(targetHeight / base, MIN_SCALE, MAX_SCALE);
+    }
+
+    public static float computeRemainingScaleForHeight(float currentHeight, float currentScale) {
+        float safeCur = Float.isFinite(currentScale) && currentScale > 0.0f ? currentScale : 1.0f;
+        float ratio = currentHeight <= 0.90f ? 0.55f : 0.42f;
+        return Mth.clamp(safeCur * ratio, MIN_SCALE, 0.58f);
+    }
+
+    public static float computeRealEntityHeight(LivingEntity entity) {
+        boolean isDisguised = SeveredCapabilityProvider.get(entity)
+                .map(c -> !c.getBorrowedDisguiseEntityId().isEmpty())
+                .orElse(false);
+        boolean useStandingDef = entity instanceof Player
+                || entity.getPose() != net.minecraft.world.entity.Pose.STANDING
+                || LivingLiquefactionHandler.isActivelyLiquefied(entity)
+                || isDisguised;
+        if (useStandingDef) {
+            float curScale = SeveredCapabilityProvider.get(entity)
+                    .map(ISeveredCapability::getCustomScaleFactor).orElse(1.0f);
+            float safeScale = Float.isFinite(curScale) && curScale > 0.0f ? Mth.clamp(curScale, MIN_SCALE, MAX_SCALE) : 1.0f;
+            float base = entity instanceof Player ? HUMAN_BASE_HEIGHT : entity.getType().getDimensions().height;
+            float safeBase = Float.isFinite(base) && base > 0.1f ? base : HUMAN_BASE_HEIGHT;
+            return Math.max(0.25f, safeBase * safeScale);
+        }
+        float live = entity.getBbHeight();
+        if (Float.isFinite(live) && live > 0.1f) {
+            return live;
+        }
+        float defH = entity.getType().getDimensions().height;
+        return Float.isFinite(defH) && defH > 0.1f ? defH : HUMAN_BASE_HEIGHT;
+    }
+
+    public static float getUnscaledHeight(LivingEntity target) {
+        if (target instanceof Player) {
+            return HUMAN_BASE_HEIGHT;
+        }
+        boolean isDisguised = SeveredCapabilityProvider.get(target)
+                .map(c -> !c.getBorrowedDisguiseEntityId().isEmpty())
+                .orElse(false);
+        if (target.getPose() != net.minecraft.world.entity.Pose.STANDING
+                || LivingLiquefactionHandler.isActivelyLiquefied(target)
+                || isDisguised) {
+            float defH = target.getType().getDimensions().height;
+            return Float.isFinite(defH) && defH > 0.1f ? Math.max(0.25f, defH) : HUMAN_BASE_HEIGHT;
+        }
+        float live = target.getBbHeight();
+        if (!Float.isFinite(live) || live <= 0.1f) {
+            float defH = target.getType().getDimensions().height;
+            live = Float.isFinite(defH) && defH > 0.1f ? defH : HUMAN_BASE_HEIGHT;
+        }
+        float cur = SeveredCapabilityProvider.get(target).map(ISeveredCapability::getCustomScaleFactor).orElse(1.0f);
+        if (Float.isFinite(cur) && cur > 0.05f && Math.abs(cur - 1.0f) > 0.01f) {
+            return Math.max(0.25f, live / cur);
+        }
+        return Math.max(0.25f, live);
+    }
+
     public static float computeSeveredScalePayload(LivingEntity source) {
-        float h = source.getType().getDimensions().height;
-        if (h >= 1.85f) {
-            return Mth.clamp(h * 0.95f, 1.75f, 2.8f);
-        }
-        if (h <= 1.15f) {
-            return Mth.clamp(h * 0.65f, 0.35f, 0.55f);
-        }
-        return 1.55f;
+        return computeScaleFactorForHeight(computeRealEntityHeight(source), HUMAN_BASE_HEIGHT);
     }
 
     public static float computeSourceRemainingScale(LivingEntity source) {
-        float h = source.getType().getDimensions().height;
+        float h = computeRealEntityHeight(source);
         return h <= 1.15f ? 1.55f : 0.48f;
     }
 
     public static void applyCustomScale(LivingEntity target, float scale) {
-        final float clamped = Float.isFinite(scale) && scale > 0.0f ? Mth.clamp(scale, 0.25f, 3.5f) : 1.0f;
+        final float clamped = Float.isFinite(scale) && scale > 0.0f ? Mth.clamp(scale, MIN_SCALE, MAX_SCALE) : 1.0f;
         SeveredCapabilityProvider.get(target).ifPresent(cap -> {
             float targetScale = clamped;
             float prev = cap.getCustomScaleFactor();
+            float baseH = getUnscaledHeight(target);
+            boolean ceilingCapped = false;
             if (targetScale > prev && !cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_PHASE)) {
-                float baseH = target.getType().getDimensions().height;
-                float newH = Math.min(8.0f, baseH * targetScale);
-                int minCheckY = Math.max(target.getBlockY() + 1, Mth.floor(target.getY() + baseH * prev - 0.05));
+                float newH = Math.min(12.0f, baseH * targetScale);
+                float halfW = Math.min(4.8f, Math.max(0.25f, target.getType().getDimensions().width * targetScale * 0.45f));
+                double[][] offsets = halfW > 0.45f
+                        ? new double[][]{{0, 0}, {-halfW, -halfW}, {-halfW, halfW}, {halfW, -halfW}, {halfW, halfW}}
+                        : new double[][]{{0, 0}};
+                int minCheckY = Math.max(target.getBlockY() + 1, Mth.floor(target.getY() + baseH * prev + 0.05));
                 int maxCheckY = Mth.floor(target.getY() + newH - 0.05);
+                outerCeiling:
                 for (int y = minCheckY; y <= maxCheckY; y++) {
-                    BlockPos checkPos = new BlockPos(target.getBlockX(), y, target.getBlockZ());
-                    if (target.level().isLoaded(checkPos)
-                            && target.level().getBlockState(checkPos).isSuffocating(target.level(), checkPos)) {
-                        float availH = (float) (y - target.getY());
-                        targetScale = Mth.clamp(availH / Math.max(0.25f, baseH), 0.25f, targetScale);
-                        break;
+                    for (double[] off : offsets) {
+                        BlockPos checkPos = BlockPos.containing(target.getX() + off[0], y + 0.1, target.getZ() + off[1]);
+                        if (target.level().isLoaded(checkPos)
+                                && !target.level().getBlockState(checkPos).getCollisionShape(target.level(), checkPos).isEmpty()) {
+                            float availH = (float) (y - target.getY());
+                            float capped = Math.max(prev, Mth.clamp(availH / Math.max(0.25f, baseH), MIN_SCALE, targetScale));
+                            if (capped < targetScale - 0.02f) {
+                                ceilingCapped = true;
+                            }
+                            targetScale = capped;
+                            break outerCeiling;
+                        }
                     }
                 }
             }
@@ -154,6 +307,17 @@ public final class EntityConceptRulesHandler {
             refreshScaleAttributes(target, targetScale);
             target.refreshDimensions();
             ConceptKnifeDispatcher.syncAndPersist(target, cap);
+            if (target instanceof ServerPlayer sp) {
+                if (ceilingCapped) {
+                    sp.displayClientMessage(Component.literal(String.format(Locale.ROOT,
+                            "✦ 头顶方块阻挡，体型暂缩放至 ×%.2f（到空旷处重新使用可完全放大）", targetScale))
+                            .withStyle(ChatFormatting.YELLOW), true);
+                } else {
+                    sp.displayClientMessage(Component.literal(String.format(Locale.ROOT,
+                            "✦ 体型法则生效：当前倍率 ×%.2f（身高约 %.2fm）", targetScale, target.getBbHeight()))
+                            .withStyle(ChatFormatting.AQUA), true);
+                }
+            }
         });
     }
 
@@ -164,14 +328,14 @@ public final class EntityConceptRulesHandler {
             if (scale > 1.05f) {
                 step.addTransientModifier(new AttributeModifier(
                         SCALE_STEP_UUID, "Concept Scale Step",
-                        Math.min(1.5, (scale - 1.0f) * 0.65), AttributeModifier.Operation.ADDITION));
+                        Math.min(2.5, (scale - 1.0f) * 0.65), AttributeModifier.Operation.ADDITION));
             }
         }
         AttributeInstance spd = target.getAttribute(Attributes.MOVEMENT_SPEED);
         if (spd != null) {
             spd.removeModifier(SCALE_SPEED_UUID);
             if (Math.abs(scale - 1.0f) > 0.05f) {
-                double mult = scale > 1.0f ? Math.min(0.45, (scale - 1.0f) * 0.18) : -0.15;
+                double mult = scale > 1.0f ? Math.min(0.45, (scale - 1.0f) * 0.15) : -0.15;
                 spd.addTransientModifier(new AttributeModifier(
                         SCALE_SPEED_UUID, "Concept Scale Speed", mult, AttributeModifier.Operation.MULTIPLY_TOTAL));
             }
@@ -182,7 +346,25 @@ public final class EntityConceptRulesHandler {
             if (scale > 1.05f) {
                 kb.addTransientModifier(new AttributeModifier(
                         SCALE_KB_UUID, "Concept Scale Knockback",
-                        Math.min(3.0, (scale - 1.0f) * 1.1), AttributeModifier.Operation.ADDITION));
+                        Math.min(3.5, (scale - 1.0f) * 1.1), AttributeModifier.Operation.ADDITION));
+            }
+        }
+        AttributeInstance entReach = target.getAttribute(ForgeMod.ENTITY_REACH.get());
+        if (entReach != null) {
+            entReach.removeModifier(SCALE_ENTITY_REACH_UUID);
+            if (scale > 1.15f) {
+                entReach.addTransientModifier(new AttributeModifier(
+                        SCALE_ENTITY_REACH_UUID, "Concept Scale Entity Reach",
+                        Math.min(4.5, (scale - 1.0) * 1.1), AttributeModifier.Operation.ADDITION));
+            }
+        }
+        AttributeInstance blkReach = target.getAttribute(ForgeMod.BLOCK_REACH.get());
+        if (blkReach != null) {
+            blkReach.removeModifier(SCALE_BLOCK_REACH_UUID);
+            if (scale > 1.15f) {
+                blkReach.addTransientModifier(new AttributeModifier(
+                        SCALE_BLOCK_REACH_UUID, "Concept Scale Block Reach",
+                        Math.min(4.5, (scale - 1.0) * 1.1), AttributeModifier.Operation.ADDITION));
             }
         }
     }
@@ -201,10 +383,10 @@ public final class EntityConceptRulesHandler {
             return;
         }
         EntityDimensions cur = event.getNewSize();
-        float nw = Mth.clamp(cur.width * s, 0.20f, 6.0f);
-        float nh = Mth.clamp(cur.height * s, 0.25f, 8.0f);
+        float nw = Mth.clamp(cur.width * s, 0.15f, 10.0f);
+        float nh = Mth.clamp(cur.height * s, 0.20f, 12.0f);
         event.setNewSize(EntityDimensions.scalable(nw, nh));
-        event.setNewEyeHeight(Mth.clamp(event.getNewEyeHeight() * s, 0.20f, nh * 0.92f));
+        event.setNewEyeHeight(Mth.clamp(event.getNewEyeHeight() * s, 0.15f, nh * 0.92f));
     }
 
     // ==================== #11 HOSTILITY & HATRED MAGNET ====================
@@ -284,12 +466,18 @@ public final class EntityConceptRulesHandler {
         UUID anchorUuid = cap.getRespawnAnchorEntityUuid();
         Entity liveAnchor = null;
         ServerLevel destLevel = null;
-        for (ServerLevel lvl : server.getAllLevels()) {
-            Entity candidate = lvl.getEntity(anchorUuid);
-            if (candidate != null && candidate.isAlive()) {
-                liveAnchor = candidate;
-                destLevel = lvl;
-                break;
+        ServerPlayer playerAnchor = server.getPlayerList().getPlayer(anchorUuid);
+        if (playerAnchor != null && playerAnchor.isAlive()) {
+            liveAnchor = playerAnchor;
+            destLevel = playerAnchor.serverLevel();
+        } else {
+            for (ServerLevel lvl : server.getAllLevels()) {
+                Entity candidate = lvl.getEntity(anchorUuid);
+                if (candidate != null && candidate.isAlive()) {
+                    liveAnchor = candidate;
+                    destLevel = lvl;
+                    break;
+                }
             }
         }
         double tx;
@@ -336,11 +524,7 @@ public final class EntityConceptRulesHandler {
                 }
             }
         }
-        if (sp.connection != null && !(sp instanceof net.minecraftforge.common.util.FakePlayer)) {
-            sp.teleportTo(destLevel, tx, ty, tz, sp.getYRot(), sp.getXRot());
-        } else {
-            sp.moveTo(tx, ty, tz, sp.getYRot(), sp.getXRot());
-        }
+        com.abovethememe.network.ModNetwork.safeTeleport(sp, destLevel, tx, ty, tz, sp.getYRot(), sp.getXRot());
         sp.fallDistance = 0.0f;
         destLevel.sendParticles(ParticleTypes.PORTAL, tx, ty + 0.8, tz, 25, 0.4, 0.5, 0.4, 0.1);
         destLevel.playSound(null, BlockPos.containing(tx, ty, tz), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.25f);
@@ -361,9 +545,11 @@ public final class EntityConceptRulesHandler {
                 return side;
             }
         }
+        BlockPos above1 = base.above();
         BlockPos above2 = base.above(2);
-        if (level.getBlockState(above2).getCollisionShape(level, above2).isEmpty()) {
-            return base.above();
+        if (level.getBlockState(above1).getCollisionShape(level, above1).isEmpty()
+                && level.getBlockState(above2).getCollisionShape(level, above2).isEmpty()) {
+            return above1;
         }
         return null;
     }
@@ -387,21 +573,99 @@ public final class EntityConceptRulesHandler {
     }
 
     public static String resolveEntitySignatureSound(LivingEntity target) {
+        if (target == null) {
+            return "";
+        }
+        if (target instanceof Player) {
+            return "minecraft:entity.player.hurt";
+        }
         ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
+        String ns = id != null ? id.getNamespace() : "minecraft";
         String path = id != null ? id.getPath() : "";
-        if (path.contains("ender_dragon")) return "minecraft:entity.ender_dragon.growl";
-        if (path.contains("warden")) return "minecraft:entity.warden.roar";
-        if (path.contains("ghast")) return "minecraft:entity.ghast.scream";
-        if (path.contains("creeper")) return "minecraft:entity.creeper.primed";
-        if (path.contains("wolf")) return "minecraft:entity.wolf.ambient";
-        if (path.contains("cat")) return "minecraft:entity.cat.ambient";
-        if (path.contains("cow")) return "minecraft:entity.cow.ambient";
-        if (path.contains("villager")) return "minecraft:entity.villager.ambient";
-        if (path.contains("blaze")) return "minecraft:entity.blaze.ambient";
-        if (path.contains("zombie")) return "minecraft:entity.zombie.ambient";
-        if (path.contains("skeleton")) return "minecraft:entity.skeleton.ambient";
-        if (path.contains("iron_golem")) return "minecraft:entity.iron_golem.hurt";
-        return "minecraft:block.note_block.harp";
+
+        // Iconic signature sounds (e.g. Creeper hiss, Warden roar, Ender Dragon growl)
+        if ("minecraft".equals(ns) || !path.isEmpty()) {
+            String directOverride = SIGNATURE_SOUND_OVERRIDES.get(path);
+            if ("minecraft".equals(ns) && directOverride != null
+                    && ("creeper".equals(path) || "ender_dragon".equals(path) || "warden".equals(path)
+                    || "ghast".equals(path) || "iron_golem".equals(path) || "enderman".equals(path))) {
+                return directOverride;
+            }
+        }
+
+        // Dynamic reflection query for ANY vanilla or modded Mob#getAmbientSound()
+        if (target instanceof Mob mob) {
+            SoundEvent ambient = invokeMobAmbientSound(mob);
+            if (ambient != null) {
+                ResourceLocation sndKey = ForgeRegistries.SOUND_EVENTS.getKey(ambient);
+                if (sndKey != null) {
+                    return sndKey.toString();
+                }
+            }
+        }
+
+        String tableMatch = SIGNATURE_SOUND_OVERRIDES.get(path);
+        if (tableMatch != null && "minecraft".equals(ns)) {
+            return tableMatch;
+        }
+
+        // Dynamic registry probe for modded/silent mobs
+        if (!path.isEmpty()) {
+            String[] suffixes = {"ambient", "idle", "roar", "scream", "chirp", "growl", "hurt", "death"};
+            for (String suf : suffixes) {
+                ResourceLocation candidate = ResourceLocation.tryBuild(ns, "entity." + path + "." + suf);
+                if (candidate != null && ForgeRegistries.SOUND_EVENTS.containsKey(candidate)) {
+                    return candidate.toString();
+                }
+            }
+            for (String suf : suffixes) {
+                ResourceLocation candidate = ResourceLocation.tryBuild(ns, "entity." + path + "_" + suf);
+                if (candidate != null && ForgeRegistries.SOUND_EVENTS.containsKey(candidate)) {
+                    return candidate.toString();
+                }
+            }
+        }
+        return tableMatch != null ? tableMatch : "";
+    }
+
+    @Nullable
+    private static SoundEvent invokeMobAmbientSound(Mob mob) {
+        Class<?> cls = mob.getClass();
+        if (Boolean.TRUE.equals(AMBIENT_SOUND_MISSING_CACHE.get(cls))) {
+            return null;
+        }
+        Method m = AMBIENT_SOUND_METHOD_CACHE.get(cls);
+        if (m == null) {
+            Class<?> cur = cls;
+            while (cur != null && cur != LivingEntity.class && cur != Object.class) {
+                try {
+                    for (Method dm : cur.getDeclaredMethods()) {
+                        String n = dm.getName();
+                        if (("getAmbientSound".equals(n) || "m_7515_".equals(n)) && dm.getParameterCount() == 0) {
+                            dm.setAccessible(true);
+                            m = dm;
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (m != null) {
+                    break;
+                }
+                cur = cur.getSuperclass();
+            }
+            if (m == null) {
+                AMBIENT_SOUND_MISSING_CACHE.put(cls, Boolean.TRUE);
+                return null;
+            }
+            AMBIENT_SOUND_METHOD_CACHE.put(cls, m);
+        }
+        try {
+            Object res = m.invoke(mob);
+            return res instanceof SoundEvent se ? se : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -476,8 +740,63 @@ public final class EntityConceptRulesHandler {
         if (se == null) {
             se = SoundEvents.NOTE_BLOCK_PLING.value();
         }
-        sl.playSound(null, x, y, z, se, SoundSource.BLOCKS, 1.6f, 1.0f);
-        sl.sendParticles(ParticleTypes.NOTE, x, y + 1.0, z, 6, 0.3, 0.2, 0.3, 0.5);
+        float pitch = 0.92f + sl.random.nextFloat() * 0.16f;
+        PLAYING_GRAFTED_SOUND.set(Boolean.TRUE);
+        try {
+            sl.playSound(null, x, y, z, se, SoundSource.NEUTRAL, 1.4f, pitch);
+        } finally {
+            PLAYING_GRAFTED_SOUND.set(Boolean.FALSE);
+        }
+        sl.sendParticles(ParticleTypes.NOTE, x, y + 0.9, z, 6, 0.3, 0.2, 0.3, 0.5);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onPlaySoundAtEntity(PlayLevelSoundEvent.AtEntity event) {
+        if (Boolean.TRUE.equals(PLAYING_GRAFTED_SOUND.get())) {
+            return;
+        }
+        if (!(event.getEntity() instanceof LivingEntity living) || living.level().isClientSide) {
+            return;
+        }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
+        if (cap == null || !cap.hasSeveredKey("bio:" + BIO_VOICE)) {
+            return;
+        }
+        SoundSource src = event.getSource();
+        if (src == SoundSource.NEUTRAL || src == SoundSource.HOSTILE || src == SoundSource.VOICE) {
+            event.setCanceled(true);
+            return;
+        }
+        if (src == SoundSource.PLAYERS && event.getSound() != null) {
+            String p = event.getSound().unwrapKey().map(k -> k.location().getPath()).orElse("");
+            if (p.contains("player.hurt") || p.contains("player.death") || p.contains("burp") || p.contains("eat")) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onPlaySoundAtPosition(PlayLevelSoundEvent.AtPosition event) {
+        if (Boolean.TRUE.equals(PLAYING_GRAFTED_SOUND.get())) {
+            return;
+        }
+        if (!(event.getLevel() instanceof ServerLevel sl) || event.getSource() != SoundSource.PLAYERS || event.getSound() == null) {
+            return;
+        }
+        String p = event.getSound().unwrapKey().map(k -> k.location().getPath()).orElse("");
+        if (!p.contains("player.hurt") && !p.contains("player.death") && !p.contains("burp") && !p.contains("eat")) {
+            return;
+        }
+        net.minecraft.world.phys.Vec3 pos = event.getPosition();
+        for (ServerPlayer sp : sl.players()) {
+            if (sp.distanceToSqr(pos) <= 2.25) {
+                ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
+                if (cap != null && cap.hasSeveredKey("bio:" + BIO_VOICE)) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
+        }
     }
 
     // ==================== #15 PERSONAL KEEP INVENTORY & FORCE DROP ====================
@@ -488,6 +807,12 @@ public final class EntityConceptRulesHandler {
             return;
         }
         if (sp.isSpectator() || sp.level().getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY)) {
+            return;
+        }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
+        LivingEntity killer = event.getSource().getEntity() instanceof LivingEntity k ? k : null;
+        if ((cap != null && cap.hasSeveredKey("rule:drop_lock"))
+                || (killer != null && killer != sp && NativeMobMechanicEngine.hasBioPassiveOrGrafted(killer, BIO_FORCE_DROP))) {
             return;
         }
         if (!NativeMobMechanicEngine.hasBioPassiveOrGrafted(sp, BIO_KEEP_INVENTORY)) {
@@ -565,13 +890,16 @@ public final class EntityConceptRulesHandler {
         if (victim.level().isClientSide || event.isCanceled()) {
             return;
         }
-        if (victim instanceof Player && (victim.level().getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY)
-                || victim.getPersistentData().getBoolean(TAG_HAS_KEPT_INV))) {
+        ISeveredCapability cap = SeveredCapabilityProvider.get(victim).orElse(null);
+        LivingEntity killer = event.getSource().getEntity() instanceof LivingEntity k ? k : null;
+        boolean killerForceDrop = killer != null && killer != victim
+                && NativeMobMechanicEngine.hasBioPassiveOrGrafted(killer, BIO_FORCE_DROP);
+        boolean hasDropLockKey = cap != null && cap.hasSeveredKey("rule:drop_lock");
+        if (victim instanceof Player && (victim.getPersistentData().getBoolean(TAG_HAS_KEPT_INV)
+                || (!hasDropLockKey && !killerForceDrop && victim.level().getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY)))) {
             return;
         }
-        ISeveredCapability cap = SeveredCapabilityProvider.get(victim).orElse(null);
-        boolean forceDrop = NativeMobMechanicEngine.hasBioPassiveOrGrafted(victim, cap, BIO_FORCE_DROP)
-                || (cap != null && cap.hasSeveredKey("rule:drop_lock"));
+        boolean forceDrop = killerForceDrop || NativeMobMechanicEngine.hasBioPassiveOrGrafted(victim, cap, BIO_FORCE_DROP) || hasDropLockKey;
         if (!forceDrop) {
             return;
         }
@@ -624,6 +952,9 @@ public final class EntityConceptRulesHandler {
 
         // Personal Storm Cloud (#6)
         String cloud = cap.getPersonalCloudMode();
+        if (cloud == null || cloud.isEmpty()) {
+            cloud = ConceptItemGrafting.getGraftedWeatherMode(living);
+        }
         if (cloud != null && !cloud.isEmpty() && phase % 5 == 0) {
             int cloudStep = phase / 5;
             WorldConceptHandler.tickStormCloudAt(sl, living.getX(), living.getY() + living.getBbHeight() + 1.35, living.getZ(),
@@ -673,52 +1004,169 @@ public final class EntityConceptRulesHandler {
             }
         }
 
+        // Grafted Mob Ambient Voice (#13)
+        if (((living instanceof Mob && !(living instanceof Player) && phase % 100 == 0)
+                || (living instanceof Player && phase % 160 == 0))
+                && cap.getGraftedSoundId() != null && !cap.getGraftedSoundId().isEmpty()
+                && sl.random.nextFloat() < 0.65f) {
+            playGraftedSoundAt(sl, living.getX(), living.getY() + living.getBbHeight() * 0.7, living.getZ(), cap.getGraftedSoundId());
+        }
+
         // Live Respawn Anchor coordinate update (#12)
         if (living instanceof ServerPlayer sp && cap.getRespawnAnchorEntityUuid() != null && (sp.tickCount + sp.getId()) % 20 == 0) {
             MinecraftServer server = sp.getServer();
             if (server != null) {
-                for (ServerLevel lvl : server.getAllLevels()) {
-                    Entity anchor = lvl.getEntity(cap.getRespawnAnchorEntityUuid());
-                    if (anchor != null && anchor.isAlive()) {
-                        cap.setRespawnAnchorDim(lvl.dimension().location().toString());
-                        cap.setRespawnAnchorLastPos(anchor.getX(), anchor.getY() + 0.15, anchor.getZ());
-                        lvl.sendParticles(ParticleTypes.END_ROD, anchor.getX(), anchor.getY() + anchor.getBbHeight() + 0.3, anchor.getZ(),
-                                1, 0.15, 0.1, 0.15, 0.01);
-                        break;
+                ServerPlayer playerAnchor = server.getPlayerList().getPlayer(cap.getRespawnAnchorEntityUuid());
+                if (playerAnchor != null && playerAnchor.isAlive()) {
+                    ServerLevel lvl = playerAnchor.serverLevel();
+                    cap.setRespawnAnchorDim(lvl.dimension().location().toString());
+                    cap.setRespawnAnchorLastPos(playerAnchor.getX(), playerAnchor.getY() + 0.15, playerAnchor.getZ());
+                    lvl.sendParticles(ParticleTypes.END_ROD, playerAnchor.getX(), playerAnchor.getY() + playerAnchor.getBbHeight() + 0.3, playerAnchor.getZ(),
+                            1, 0.15, 0.1, 0.15, 0.01);
+                } else {
+                    for (ServerLevel lvl : server.getAllLevels()) {
+                        Entity anchor = lvl.getEntity(cap.getRespawnAnchorEntityUuid());
+                        if (anchor != null && anchor.isAlive()) {
+                            cap.setRespawnAnchorDim(lvl.dimension().location().toString());
+                            cap.setRespawnAnchorLastPos(anchor.getX(), anchor.getY() + 0.15, anchor.getZ());
+                            lvl.sendParticles(ParticleTypes.END_ROD, anchor.getX(), anchor.getY() + anchor.getBbHeight() + 0.3, anchor.getZ(),
+                                    1, 0.15, 0.1, 0.15, 0.01);
+                            break;
+                        }
                     }
                 }
             }
         }
 
+        // Combat-Law Concept Enforcement (#Attack / #Defense / #Invuln)
+        if (phase % 5 == 0 && cap.hasSeveredKey(KEY_SEVERED_DEFENSE)) {
+            if (living.hasEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE)) {
+                living.removeEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+            }
+            if (living.getAbsorptionAmount() > 0.0f) {
+                living.setAbsorptionAmount(0.0f);
+            }
+        }
+        if (cap.hasSeveredKey(KEY_SEVERED_INVULN)) {
+            living.invulnerableTime = 0;
+            living.setInvulnerable(false);
+            if (phase % 10 == 0 && living instanceof Player tp && ModMechanicSeverHandler.isArcaneProtectedPlayer(tp)) {
+                ModMechanicSeverHandler.suppressArcaneProtection(tp, 40L, tp.getHealth(), false);
+            }
+        }
+
         // Offensive Starvation & Dry Suffocation ticks (#14)
+        boolean spectatorVictim = living instanceof Player p && p.isSpectator();
         if (cap.getStarvationDrainTicks() > 0) {
             cap.setStarvationDrainTicks(cap.getStarvationDrainTicks() - 1);
-            if ((living.tickCount + living.getId()) % 20 == 0) {
+            if (!spectatorVictim && (living.tickCount + living.getId()) % 20 == 0) {
                 if (living instanceof Player p) {
                     p.getFoodData().setFoodLevel(Math.max(0, p.getFoodData().getFoodLevel() - 2));
                 }
-                living.hurt(sl.damageSources().starve(), 1.5f);
+                var starveSrc = sl.damageSources().starve();
+                ModMechanicSeverHandler.executeConceptBypassHit(
+                        living, starveSrc, 1.5f,
+                        () -> living.hurt(starveSrc, 1.5f), true);
             }
         }
         if (cap.getDrySuffocateTicks() > 0) {
             cap.setDrySuffocateTicks(cap.getDrySuffocateTicks() - 1);
-            if (!living.isInWaterRainOrBubble() && (living.tickCount + living.getId()) % 20 == 0) {
+            if (!spectatorVictim && !living.isInWaterRainOrBubble() && (living.tickCount + living.getId()) % 20 == 0) {
                 living.setAirSupply(0);
-                living.hurt(sl.damageSources().drown(), 2.0f);
+                var drownSrc = sl.damageSources().drown();
+                ModMechanicSeverHandler.executeConceptBypassHit(
+                        living, drownSrc, 2.0f,
+                        () -> living.hurt(drownSrc, 2.0f), true);
                 sl.sendParticles(ParticleTypes.BUBBLE, living.getX(), living.getY() + living.getEyeHeight(), living.getZ(), 5, 0.25, 0.2, 0.25, 0.04);
             }
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingAttackCombatLaw(LivingAttackEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim.level().isClientSide) {
+            return;
+        }
+        ISeveredCapability victimCap = SeveredCapabilityProvider.get(victim).orElse(null);
+        if (victimCap != null && victimCap.hasSeveredKey(KEY_SEVERED_INVULN)) {
+            // Clear i-frames before LivingEntity#hurt evaluates invulnerableTime > 10
+            victim.invulnerableTime = 0;
+            victim.setInvulnerable(false);
+        }
+        if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return;
+        }
+        Entity src = event.getSource().getEntity();
+        if (src instanceof LivingEntity attacker) {
+            ISeveredCapability atkCap = SeveredCapabilityProvider.get(attacker).orElse(null);
+            if (atkCap != null && atkCap.hasSeveredKey(KEY_SEVERED_ATTACK)) {
+                event.setCanceled(true);
+                if (victim.level() instanceof ServerLevel sl && (attacker.tickCount + victim.getId()) % 4 == 0) {
+                    sl.sendParticles(ParticleTypes.SMOKE, victim.getX(), victim.getY() + victim.getBbHeight() * 0.5,
+                            victim.getZ(), 4, 0.2, 0.2, 0.2, 0.01);
+                    sl.playSound(null, attacker.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.NEUTRAL, 0.45f, 1.8f);
+                }
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onLivingHurtGraftedSound(LivingHurtEvent event) {
         LivingEntity living = event.getEntity();
         if (!(living.level() instanceof ServerLevel sl)) {
             return;
         }
+        boolean metaBypass = event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY);
         ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
+        Entity src = event.getSource().getEntity();
+
+        // 1. Combat-Law Attack / Defense / Invuln enforcement
+        if (src instanceof LivingEntity attacker) {
+            ISeveredCapability atkCap = SeveredCapabilityProvider.get(attacker).orElse(null);
+            if (!metaBypass && atkCap != null && atkCap.hasSeveredKey(KEY_SEVERED_ATTACK)) {
+                event.setAmount(0.0f);
+                event.setCanceled(true);
+                return;
+            }
+            if (NativeMobMechanicEngine.hasBioPassiveOrGrafted(attacker, atkCap, BIO_CONCEPT_ATTACK_SURGE)) {
+                event.setAmount(event.getAmount() * 1.8f);
+            }
+        }
+        if (cap != null) {
+            if (cap.hasSeveredKey(KEY_SEVERED_DEFENSE)) {
+                event.setAmount(event.getAmount() * 2.5f);
+                living.setAbsorptionAmount(0.0f);
+            } else if (!metaBypass && NativeMobMechanicEngine.hasBioPassiveOrGrafted(living, cap, BIO_CONCEPT_DEFENSE_AEGIS)) {
+                event.setAmount(event.getAmount() * 0.4f);
+            }
+            if (cap.hasSeveredKey(KEY_SEVERED_INVULN)) {
+                living.invulnerableTime = 0;
+                cap.setBypassDamageCapUntilTick(sl.getGameTime() + 4L);
+            } else if (!metaBypass && NativeMobMechanicEngine.hasBioPassiveOrGrafted(living, cap, BIO_CONCEPT_INVULN_FRAME)) {
+                living.invulnerableTime = Math.max(living.invulnerableTime, 35);
+            }
+        }
+
         if (cap != null && cap.getGraftedSoundId() != null && !cap.getGraftedSoundId().isEmpty()) {
-            playGraftedSoundAt(sl, living.getX(), living.getY() + 0.6, living.getZ(), cap.getGraftedSoundId());
+            playGraftedSoundAt(sl, living.getX(), living.getY() + living.getBbHeight() * 0.6, living.getZ(), cap.getGraftedSoundId());
+        }
+        if (src instanceof LivingEntity attacker) {
+            long now = sl.getGameTime();
+            long nextOk = attacker.getPersistentData().getLong(TAG_GRAFTED_SOUND_ATK_CD);
+            if (now >= nextOk) {
+                String atkSound = "";
+                ISeveredCapability atkCap = SeveredCapabilityProvider.get(attacker).orElse(null);
+                if (atkCap != null && atkCap.getGraftedSoundId() != null && !atkCap.getGraftedSoundId().isEmpty()) {
+                    atkSound = atkCap.getGraftedSoundId();
+                } else {
+                    atkSound = ConceptItemGrafting.getGraftedSoundId(attacker.getMainHandItem());
+                }
+                if (!atkSound.isEmpty()) {
+                    attacker.getPersistentData().putLong(TAG_GRAFTED_SOUND_ATK_CD, now + 6L);
+                    playGraftedSoundAt(sl, living.getX(), living.getY() + living.getBbHeight() * 0.6, living.getZ(), atkSound);
+                }
+            }
         }
     }
 }

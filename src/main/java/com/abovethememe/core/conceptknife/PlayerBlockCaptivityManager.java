@@ -25,6 +25,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -69,6 +70,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PlayerBlockCaptivityManager {
 
     public static final String KEY_MINED_AS_BLOCK = "player:mined_as_block";
+    public static final String KEY_BUCKETED_LIQUID = "player:bucketed_liquid";
+    public static final String KEY_CAPTIVE_LOCKED = "player:captive_locked";
     public static final String TAG_CAPTURED_TOKEN = "capturedPlayerToken";
     public static final String TAG_LIVE_CAPTURED_PLAYER = "liveCapturedPlayer";
 
@@ -77,6 +80,11 @@ public final class PlayerBlockCaptivityManager {
     public static final int MISSING_RELEASE_TICKS = 40;
 
     private static final Set<RelativeMovement> KEEP_ROTATION = EnumSet.of(RelativeMovement.Y_ROT, RelativeMovement.X_ROT);
+
+    public enum CaptiveKind {
+        MINED_BLOCK,
+        LIQUID_BUCKET
+    }
 
     public enum HostKind {
         ITEM_ENTITY,
@@ -88,6 +96,8 @@ public final class PlayerBlockCaptivityManager {
     public static final class CaptivityRecord {
         public final UUID playerUuid;
         public final UUID token;
+        public final CaptiveKind captiveKind;
+        public final int liquidForm;
         public final String mimicBlockId;
         public final boolean selfMined;
         public WeakReference<ServerPlayer> victimRef;
@@ -114,8 +124,17 @@ public final class PlayerBlockCaptivityManager {
 
         private CaptivityRecord(ServerPlayer victim, UUID token, String mimicBlockId, boolean selfMined,
                                 ResourceKey<Level> dimension, double anchorX, double anchorY, double anchorZ, float anchorYaw) {
+            this(victim, token, CaptiveKind.MINED_BLOCK, LivingLiquefactionHandler.LIQUID_NONE,
+                    mimicBlockId, selfMined, dimension, anchorX, anchorY, anchorZ, anchorYaw);
+        }
+
+        private CaptivityRecord(ServerPlayer victim, UUID token, CaptiveKind captiveKind, int liquidForm,
+                                String mimicBlockId, boolean selfMined,
+                                ResourceKey<Level> dimension, double anchorX, double anchorY, double anchorZ, float anchorYaw) {
             this.playerUuid = victim.getUUID();
             this.token = token;
+            this.captiveKind = captiveKind;
+            this.liquidForm = liquidForm;
             this.mimicBlockId = mimicBlockId == null || mimicBlockId.isEmpty() ? "minecraft:stone" : mimicBlockId;
             this.selfMined = selfMined;
             this.victimRef = new WeakReference<>(victim);
@@ -139,11 +158,56 @@ public final class PlayerBlockCaptivityManager {
             return false;
         }
         if (!player.level().isClientSide && ACTIVE_BY_PLAYER.containsKey(player.getUUID())) {
-            return true;
+            CaptivityRecord rec = ACTIVE_BY_PLAYER.get(player.getUUID());
+            return rec != null && rec.captiveKind == CaptiveKind.MINED_BLOCK;
         }
         return SeveredCapabilityProvider.get(player)
                 .map(c -> c.hasSeveredKey(KEY_MINED_AS_BLOCK))
                 .orElse(false);
+    }
+
+    public static boolean isPlayerBucketed(@Nullable Player player) {
+        if (player == null) {
+            return false;
+        }
+        if (!player.level().isClientSide && ACTIVE_BY_PLAYER.containsKey(player.getUUID())) {
+            CaptivityRecord rec = ACTIVE_BY_PLAYER.get(player.getUUID());
+            return rec != null && rec.captiveKind == CaptiveKind.LIQUID_BUCKET;
+        }
+        return SeveredCapabilityProvider.get(player)
+                .map(c -> c.hasSeveredKey(KEY_BUCKETED_LIQUID))
+                .orElse(false);
+    }
+
+    public static boolean isPlayerCaptive(@Nullable Player player) {
+        if (player == null) {
+            return false;
+        }
+        if (!player.level().isClientSide && ACTIVE_BY_PLAYER.containsKey(player.getUUID())) {
+            return true;
+        }
+        return SeveredCapabilityProvider.get(player)
+                .map(c -> c.hasSeveredKey(KEY_MINED_AS_BLOCK) || c.hasSeveredKey(KEY_BUCKETED_LIQUID))
+                .orElse(false);
+    }
+
+    public static boolean isCarrierOfAnyCaptive(@Nullable UUID carrierUuid) {
+        if (carrierUuid == null || ACTIVE_BY_PLAYER.isEmpty()) {
+            return false;
+        }
+        for (CaptivityRecord rec : ACTIVE_BY_PLAYER.values()) {
+            if (carrierUuid.equals(rec.carrierUuid)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean canStruggleFree(@Nullable CaptivityRecord rec) {
+        if (rec == null || rec.captiveKind == CaptiveKind.LIQUID_BUCKET) {
+            return false;
+        }
+        return rec.hostKind != HostKind.CARRIER_PLAYER;
     }
 
     @Nullable
@@ -153,14 +217,17 @@ public final class PlayerBlockCaptivityManager {
 
     @Nullable
     public static UUID extractToken(ItemStack stack) {
-        if (stack.isEmpty() || !(stack.getItem() instanceof MinedEntityBlockItem)) {
+        if (stack.isEmpty()) {
             return null;
         }
-        CompoundTag bet = BlockItem.getBlockEntityData(stack);
-        if (bet != null && bet.hasUUID(TAG_CAPTURED_TOKEN)) {
-            return bet.getUUID(TAG_CAPTURED_TOKEN);
+        if (stack.getItem() instanceof MinedEntityBlockItem) {
+            CompoundTag bet = BlockItem.getBlockEntityData(stack);
+            if (bet != null && bet.hasUUID(TAG_CAPTURED_TOKEN)) {
+                return bet.getUUID(TAG_CAPTURED_TOKEN);
+            }
+            return null;
         }
-        return null;
+        return LivingLiquefactionHandler.extractLiquidPlayerToken(stack);
     }
 
     public static boolean isLiveCapturedPlayerBlock(@Nullable Level level, @Nullable MinedEntityBlockEntity be) {
@@ -193,6 +260,8 @@ public final class PlayerBlockCaptivityManager {
 
         SeveredCapabilityProvider.get(victim).ifPresent(cap -> {
             cap.addSeveredKey(KEY_MINED_AS_BLOCK);
+            cap.getSeveredKeys().remove(KEY_BUCKETED_LIQUID);
+            cap.getSeveredKeys().remove(KEY_CAPTIVE_LOCKED);
             cap.setEntityMineProgress(0.0f);
             SeveredCapabilityProvider.syncToPersistentData(victim, cap);
             ConceptKnifeDispatcher.syncSever(victim);
@@ -268,15 +337,113 @@ public final class PlayerBlockCaptivityManager {
 
         ServerPlayer victim = resolveVictim(picker.serverLevel().getServer(), rec);
         if (victim != null) {
+            if (rec.captiveKind == CaptiveKind.MINED_BLOCK) {
+                SeveredCapabilityProvider.get(victim).ifPresent(cap -> {
+                    cap.addSeveredKey(KEY_CAPTIVE_LOCKED);
+                    SeveredCapabilityProvider.syncToPersistentData(victim, cap);
+                    ConceptKnifeDispatcher.syncSever(victim);
+                });
+            }
             victim.displayClientMessage(
-                    Component.literal("⛏ 你的方块形态被「" + rec.carrierName + "」捡起并揣进了背包！")
+                    Component.literal(rec.captiveKind == CaptiveKind.LIQUID_BUCKET
+                                    ? "🪣 装有你的桶被「" + rec.carrierName + "」捡起了（无法挣脱）！"
+                                    : "⛏ 你的方块形态被「" + rec.carrierName + "」拿到了手里/背包中（无法自行挣脱）！")
                             .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
                     true);
         }
         picker.displayClientMessage(
-                Component.literal("⛏ 你捡起了活体玩家方块「" + (victim != null ? victim.getDisplayName().getString() : "玩家") + "」！")
+                Component.literal((rec.captiveKind == CaptiveKind.LIQUID_BUCKET
+                                ? "🪣 你捡起了装有液态玩家「"
+                                : "⛏ 你捡起了活体玩家方块「")
+                                + (victim != null ? victim.getDisplayName().getString() : "玩家") + "」！")
                         .withStyle(ChatFormatting.AQUA),
                 true);
+    }
+
+    public static void beginBucketCaptivity(ServerLevel level, ServerPlayer victim, ServerPlayer scooper,
+                                            UUID token, int liquidForm) {
+        if (victim == null || scooper == null || token == null) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        if (ACTIVE_BY_PLAYER.containsKey(victim.getUUID())) {
+            releasePlayer(server, victim.getUUID(), level, victim.getX(), victim.getY(), victim.getZ(), true, null);
+        }
+
+        victim.stopRiding();
+        victim.ejectPassengers();
+        victim.closeContainer();
+
+        SeveredCapabilityProvider.get(victim).ifPresent(cap -> {
+            cap.getSeveredKeys().remove(KEY_MINED_AS_BLOCK);
+            cap.addSeveredKey(KEY_BUCKETED_LIQUID);
+            cap.addSeveredKey(KEY_CAPTIVE_LOCKED);
+            cap.setLiquidSolidifyTicks(0);
+            SeveredCapabilityProvider.syncToPersistentData(victim, cap);
+            ConceptKnifeDispatcher.syncSever(victim);
+        });
+
+        applyCaptivePhysics(victim);
+
+        CaptivityRecord rec = new CaptivityRecord(
+                victim, token, CaptiveKind.LIQUID_BUCKET, liquidForm,
+                "minecraft:water", false,
+                scooper.serverLevel().dimension(),
+                scooper.getX(), scooper.getY(), scooper.getZ(),
+                victim.getYRot()
+        );
+        rec.hostKind = HostKind.CARRIER_PLAYER;
+        rec.carrierUuid = scooper.getUUID();
+        rec.carrierRef = new WeakReference<>(scooper);
+        rec.carrierName = scooper.getDisplayName().getString();
+
+        ACTIVE_BY_PLAYER.put(victim.getUUID(), rec);
+        TOKEN_TO_PLAYER.put(token, victim.getUUID());
+        teleportKeepLook(victim, scooper.serverLevel(), scooper.getX(), scooper.getY(), scooper.getZ(), true);
+
+        victim.displayClientMessage(
+                Component.literal("🪣 你已被「" + rec.carrierName + "」用桶装走，无法挣脱！")
+                        .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
+                true);
+        scooper.displayClientMessage(
+                Component.literal("🪣 成功将液态玩家「" + victim.getDisplayName().getString()
+                                + "」装进桶里（对方无法挣脱，右键方块倒出）！")
+                        .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
+                true);
+    }
+
+    public static boolean releaseBucketedPlayer(ServerLevel level, UUID token, Vec3 pourPos, @Nullable Player actor) {
+        if (level == null || token == null) {
+            return false;
+        }
+        UUID playerUuid = TOKEN_TO_PLAYER.get(token);
+        CaptivityRecord rec = playerUuid != null ? ACTIVE_BY_PLAYER.get(playerUuid) : null;
+        if (rec == null || rec.captiveKind != CaptiveKind.LIQUID_BUCKET) {
+            return false;
+        }
+        int form = rec.liquidForm;
+        ServerPlayer victim = resolveVictim(level.getServer(), rec);
+        String victimName = victim != null ? victim.getDisplayName().getString() : "玩家";
+        releasePlayer(
+                level.getServer(), playerUuid, level,
+                pourPos.x, pourPos.y, pourPos.z,
+                true,
+                Component.literal("🪣 你被从桶中倒了出来！")
+                        .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+        );
+        SoundSource src = actor != null ? SoundSource.PLAYERS : SoundSource.BLOCKS;
+        level.playSound(null, BlockPos.containing(pourPos),
+                form == LivingLiquefactionHandler.LIQUID_LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY,
+                src, 0.95f, 1.0f);
+        level.sendParticles(form == LivingLiquefactionHandler.LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
+                pourPos.x, pourPos.y + 0.15, pourPos.z, 20, 0.35, 0.12, 0.35, 0.06);
+        if (actor != null) {
+            actor.displayClientMessage(
+                    Component.literal("🪣 已将液态玩家「" + victimName + "」从桶中倒出！")
+                            .withStyle(ChatFormatting.AQUA),
+                    true);
+        }
+        return true;
     }
 
     public static void onTokenPlacedAsBlock(ServerLevel level, BlockPos pos, MinedEntityBlockEntity be) {
@@ -350,6 +517,7 @@ public final class PlayerBlockCaptivityManager {
                                      @Nullable ServerLevel targetLevel, double rx, double ry, double rz,
                                      boolean removeHost, @Nullable Component msg) {
         CaptivityRecord rec = ACTIVE_BY_PLAYER.remove(playerUuid);
+        boolean wasBucketed = rec != null && rec.captiveKind == CaptiveKind.LIQUID_BUCKET;
         if (rec != null) {
             TOKEN_TO_PLAYER.remove(rec.token);
             if (removeHost && server != null) {
@@ -368,23 +536,52 @@ public final class PlayerBlockCaptivityManager {
         final ServerPlayer freed = sp;
         SeveredCapabilityProvider.get(freed).ifPresent(cap -> {
             cap.getSeveredKeys().remove(KEY_MINED_AS_BLOCK);
-            cap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS);
+            cap.getSeveredKeys().remove(KEY_BUCKETED_LIQUID);
+            cap.getSeveredKeys().remove(KEY_CAPTIVE_LOCKED);
+            if (!wasBucketed) {
+                cap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS);
+            } else {
+                cap.setLiquidSolidifyTicks(0);
+            }
             cap.setEntityMineProgress(0.0f);
             SeveredCapabilityProvider.syncToPersistentData(freed, cap);
             ConceptKnifeDispatcher.syncSever(freed);
         });
 
         restoreNormalPhysics(freed);
+        freed.refreshDimensions();
 
         ServerLevel dest = targetLevel != null ? targetLevel : freed.serverLevel();
         double safeX = Double.isFinite(rx) ? rx : freed.getX();
         double safeY = Double.isFinite(ry) ? ry : freed.getY();
         double safeZ = Double.isFinite(rz) ? rz : freed.getZ();
+        if (dest.isLoaded(BlockPos.containing(safeX, safeY, safeZ))) {
+            BlockPos footBp = BlockPos.containing(safeX, safeY, safeZ);
+            int minY = dest.getMinBuildHeight() + 1;
+            int maxY = dest.getMaxBuildHeight() - 3;
+            int clampY = Math.max(minY, Math.min(maxY, footBp.getY()));
+            if (clampY != footBp.getY()) {
+                safeY = clampY + 0.1;
+                footBp = BlockPos.containing(safeX, safeY, safeZ);
+            }
+            for (int up = 0; up <= 4 && footBp.getY() <= maxY; up++) {
+                BlockPos cand = footBp.above(up);
+                if (dest.getBlockState(cand).getCollisionShape(dest, cand).isEmpty()
+                        && dest.getBlockState(cand.above()).getCollisionShape(dest, cand.above()).isEmpty()) {
+                    if (up > 0) {
+                        safeY = cand.getY() + 0.05;
+                    }
+                    break;
+                }
+            }
+        }
         teleportKeepLook(freed, dest, safeX, safeY, safeZ, true);
 
-        BlockPos bp = BlockPos.containing(safeX, safeY, safeZ);
-        dest.sendParticles(ParticleTypes.END_ROD, safeX, safeY + 0.9, safeZ, 18, 0.35, 0.45, 0.35, 0.07);
-        dest.playSound(null, bp, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.85f, 1.25f);
+        if (!wasBucketed) {
+            BlockPos bp = BlockPos.containing(safeX, safeY, safeZ);
+            dest.sendParticles(ParticleTypes.END_ROD, safeX, safeY + 0.9, safeZ, 18, 0.35, 0.45, 0.35, 0.07);
+            dest.playSound(null, bp, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.85f, 1.25f);
+        }
         if (msg != null) {
             freed.displayClientMessage(msg, true);
         }
@@ -424,7 +621,9 @@ public final class PlayerBlockCaptivityManager {
                         server, rec.playerUuid, fallbackLevel,
                         rec.anchorX, rec.anchorY + 0.25, rec.anchorZ,
                         false,
-                        Component.literal("✦ 方块载体已消失/被毁，你重新凝聚回实体形态！")
+                        Component.literal(rec.captiveKind == CaptiveKind.LIQUID_BUCKET
+                                        ? "✦ 装有你的桶已消失/被毁，你重新凝聚回液态躯体！"
+                                        : "✦ 方块载体已消失/被毁，你重新凝聚回实体形态！")
                                 .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD)
                 );
                 return;
@@ -441,11 +640,25 @@ public final class PlayerBlockCaptivityManager {
         applyCaptivePhysics(sp);
         sp.stopRiding();
 
+        boolean struggleAllowed = canStruggleFree(rec);
+        boolean shouldLock = !struggleAllowed;
+        SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
+            if (cap.hasSeveredKey(KEY_CAPTIVE_LOCKED) != shouldLock) {
+                if (shouldLock) {
+                    cap.addSeveredKey(KEY_CAPTIVE_LOCKED);
+                } else {
+                    cap.getSeveredKeys().remove(KEY_CAPTIVE_LOCKED);
+                }
+                SeveredCapabilityProvider.syncToPersistentData(sp, cap);
+                ConceptKnifeDispatcher.syncSever(sp);
+            }
+        });
+
         double targetY = rec.hostKind == HostKind.PLACED_BLOCK ? rec.anchorY : rec.anchorY;
         teleportKeepLook(sp, hostLevel, rec.anchorX, targetY, rec.anchorZ, false);
 
-        // Struggle break-free mechanic (hold Shift for 3s)
-        if (rec.ageTicks >= STRUGGLE_GRACE_TICKS && sp.isShiftKeyDown()) {
+        // Struggle break-free mechanic (hold Shift for 3s; blocked while bucketed or carried by another player)
+        if (struggleAllowed && rec.ageTicks >= STRUGGLE_GRACE_TICKS && sp.isShiftKeyDown()) {
             rec.struggleTicks++;
             if (rec.struggleTicks % 10 == 0) {
                 BlockState mimic = EntityBlockMiningHandler.resolveMimicState(rec.mimicBlockId);
@@ -472,6 +685,8 @@ public final class PlayerBlockCaptivityManager {
                 );
                 return;
             }
+        } else if (!struggleAllowed) {
+            rec.struggleTicks = 0;
         } else {
             rec.struggleTicks = Math.max(0, rec.struggleTicks - 2);
         }
@@ -482,9 +697,24 @@ public final class PlayerBlockCaptivityManager {
     }
 
     private static void sendHostStatusActionbar(ServerPlayer sp, CaptivityRecord rec) {
+        if (rec.captiveKind == CaptiveKind.LIQUID_BUCKET) {
+            String bucketHost = switch (rec.hostKind) {
+                case ITEM_ENTITY -> "正作为水/岩浆桶掉落物留在地上";
+                case CARRIER_PLAYER -> "正被「" + (rec.carrierName.isEmpty() ? "其他玩家" : rec.carrierName) + "」装在桶中带走";
+                case CONTAINER_BLOCK -> rec.blockPos != null
+                        ? String.format("正被装桶存放在 (%d, %d, %d) 的容器内", rec.blockPos.getX(), rec.blockPos.getY(), rec.blockPos.getZ())
+                        : "正被装桶存放在箱子内";
+                case PLACED_BLOCK -> "正被装在桶内";
+            };
+            sp.displayClientMessage(
+                    Component.literal("🪣 [桶装液态] " + bucketHost + "（无法自行挣脱，需等待被倒出）")
+                            .withStyle(ChatFormatting.AQUA),
+                    true);
+            return;
+        }
         String stateText = switch (rec.hostKind) {
             case ITEM_ENTITY -> "正在地上作为掉落物块滚动";
-            case CARRIER_PLAYER -> "正被「" + (rec.carrierName.isEmpty() ? "其他玩家" : rec.carrierName) + "」揣在背包里";
+            case CARRIER_PLAYER -> "正被「" + (rec.carrierName.isEmpty() ? "其他玩家" : rec.carrierName) + "」拿在手里/背包中";
             case PLACED_BLOCK -> rec.blockPos != null
                     ? String.format("正被摆在 (%d, %d, %d) 当作雕像方块", rec.blockPos.getX(), rec.blockPos.getY(), rec.blockPos.getZ())
                     : "正被摆成实体方块雕像";
@@ -492,6 +722,13 @@ public final class PlayerBlockCaptivityManager {
                     ? String.format("正被塞在 (%d, %d, %d) 的容器方块内", rec.blockPos.getX(), rec.blockPos.getY(), rec.blockPos.getZ())
                     : "正被塞在箱子容器内";
         };
+        if (!canStruggleFree(rec)) {
+            sp.displayClientMessage(
+                    Component.literal("⛏ [方块化态] " + stateText + "（被抓在手中时无法自行挣脱）")
+                            .withStyle(ChatFormatting.GOLD),
+                    true);
+            return;
+        }
         if (rec.struggleTicks > 0) {
             int pct = Math.min(100, Math.round((rec.struggleTicks * 100.0f) / STRUGGLE_REQUIRED_TICKS));
             int bars = Math.min(10, Math.round((rec.struggleTicks * 10.0f) / STRUGGLE_REQUIRED_TICKS));
@@ -526,7 +763,8 @@ public final class PlayerBlockCaptivityManager {
             }
             case CARRIER_PLAYER -> {
                 ServerPlayer carrier = resolveCarrier(server, rec);
-                if (carrier != null && carrier.isAlive() && !carrier.isRemoved() && playerHoldsToken(carrier, rec.token)) {
+                if (carrier != null && server.getPlayerList().getPlayer(carrier.getUUID()) == carrier
+                        && carrier.isAlive() && !carrier.isRemoved() && playerHoldsToken(carrier, rec.token)) {
                     rec.dimension = carrier.serverLevel().dimension();
                     rec.carrierName = carrier.getDisplayName().getString();
                     rec.anchorX = carrier.getX();
@@ -688,14 +926,17 @@ public final class PlayerBlockCaptivityManager {
     }
 
     private static void removeTokenFromPlayerInventory(ServerPlayer player, UUID token) {
-        if (token.equals(extractToken(player.containerMenu.getCarried()))) {
-            player.containerMenu.setCarried(ItemStack.EMPTY);
+        ItemStack carried = player.containerMenu.getCarried();
+        if (token.equals(extractToken(carried))) {
+            player.containerMenu.setCarried(LivingLiquefactionHandler.isLiquidPlayerBucket(carried)
+                    ? new ItemStack(Items.BUCKET) : ItemStack.EMPTY);
         }
         boolean changed = false;
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             ItemStack st = player.getInventory().getItem(i);
             if (token.equals(extractToken(st))) {
-                player.getInventory().setItem(i, ItemStack.EMPTY);
+                player.getInventory().setItem(i, LivingLiquefactionHandler.isLiquidPlayerBucket(st)
+                        ? new ItemStack(Items.BUCKET) : ItemStack.EMPTY);
                 changed = true;
             }
         }
@@ -728,8 +969,10 @@ public final class PlayerBlockCaptivityManager {
     private static void removeTokenFromBlockEntity(BlockEntity be, UUID token) {
         if (be instanceof Container cont) {
             for (int i = 0; i < cont.getContainerSize(); i++) {
-                if (token.equals(extractToken(cont.getItem(i)))) {
-                    cont.setItem(i, ItemStack.EMPTY);
+                ItemStack st = cont.getItem(i);
+                if (token.equals(extractToken(st))) {
+                    cont.setItem(i, LivingLiquefactionHandler.isLiquidPlayerBucket(st)
+                            ? new ItemStack(Items.BUCKET) : ItemStack.EMPTY);
                     be.setChanged();
                 }
             }
@@ -738,8 +981,12 @@ public final class PlayerBlockCaptivityManager {
         if (capOpt.isPresent()) {
             IItemHandler handler = capOpt.orElseThrow(IllegalStateException::new);
             for (int i = 0; i < handler.getSlots(); i++) {
-                if (token.equals(extractToken(handler.getStackInSlot(i)))) {
+                ItemStack st = handler.getStackInSlot(i);
+                if (token.equals(extractToken(st))) {
                     handler.extractItem(i, Integer.MAX_VALUE, false);
+                    if (LivingLiquefactionHandler.isLiquidPlayerBucket(st)) {
+                        handler.insertItem(i, new ItemStack(Items.BUCKET), false);
+                    }
                     be.setChanged();
                 }
             }
@@ -777,6 +1024,7 @@ public final class PlayerBlockCaptivityManager {
     }
 
     private static void applyCaptivePhysics(ServerPlayer sp) {
+        sp.getPersistentData().putBoolean("abovethememe:captive_active", true);
         sp.setInvisible(true);
         sp.setInvulnerable(true);
         sp.setNoGravity(true);
@@ -786,6 +1034,7 @@ public final class PlayerBlockCaptivityManager {
     }
 
     private static void restoreNormalPhysics(ServerPlayer sp) {
+        sp.getPersistentData().remove("abovethememe:captive_active");
         sp.setInvisible(false);
         sp.setNoGravity(false);
         sp.noPhysics = false;
@@ -796,7 +1045,7 @@ public final class PlayerBlockCaptivityManager {
 
     private static void teleportKeepLook(ServerPlayer sp, ServerLevel dest, double x, double y, double z, boolean forceClientSync) {
         if (sp.serverLevel() != dest) {
-            sp.teleportTo(dest, x, y, z, sp.getYRot(), sp.getXRot());
+            com.abovethememe.network.ModNetwork.safeTeleport(sp, dest, x, y, z, sp.getYRot(), sp.getXRot());
             return;
         }
         double distSq = sp.distanceToSqr(x, y, z);
@@ -831,7 +1080,7 @@ public final class PlayerBlockCaptivityManager {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityItemPickup(EntityItemPickupEvent event) {
         Player picker = event.getEntity();
-        if (isPlayerBlockified(picker)) {
+        if (isPlayerCaptive(picker)) {
             event.setCanceled(true);
             return;
         }
@@ -845,56 +1094,56 @@ public final class PlayerBlockCaptivityManager {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBlockBreak(BlockEvent.BreakEvent event) {
-        if (isPlayerBlockified(event.getPlayer())) {
+        if (isPlayerCaptive(event.getPlayer())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
-        if (isPlayerBlockified(event.getEntity())) {
+        if (isPlayerCaptive(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (isPlayerBlockified(event.getEntity())) {
+        if (isPlayerCaptive(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
-        if (isPlayerBlockified(event.getEntity())) {
+        if (isPlayerCaptive(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (isPlayerBlockified(event.getEntity())) {
+        if (isPlayerCaptive(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onAttackEntity(AttackEntityEvent event) {
-        if (isPlayerBlockified(event.getEntity())) {
+        if (isPlayerCaptive(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onItemToss(ItemTossEvent event) {
-        if (isPlayerBlockified(event.getPlayer())) {
+        if (isPlayerCaptive(event.getPlayer())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLivingAttack(LivingAttackEvent event) {
-        if (event.getEntity() instanceof Player p && isPlayerBlockified(p)
+        if (event.getEntity() instanceof Player p && isPlayerCaptive(p)
                 && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             event.setCanceled(true);
         }
@@ -902,7 +1151,7 @@ public final class PlayerBlockCaptivityManager {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLivingHurt(LivingHurtEvent event) {
-        if (event.getEntity() instanceof Player p && isPlayerBlockified(p)
+        if (event.getEntity() instanceof Player p && isPlayerCaptive(p)
                 && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             event.setCanceled(true);
         }
@@ -910,7 +1159,7 @@ public final class PlayerBlockCaptivityManager {
 
     @SubscribeEvent
     public static void onLivingChangeTarget(LivingChangeTargetEvent event) {
-        if (event.getNewTarget() instanceof Player p && isPlayerBlockified(p)) {
+        if (event.getNewTarget() instanceof Player p && isPlayerCaptive(p)) {
             event.setNewTarget(null);
         }
     }
@@ -949,7 +1198,9 @@ public final class PlayerBlockCaptivityManager {
                     server, rec.playerUuid, sp.serverLevel(),
                     sp.getX(), sp.getY() + 0.15, sp.getZ(),
                     false,
-                    Component.literal("✦ 携带你的玩家已下线，你从方块形态恢复了自由！")
+                    Component.literal(rec.captiveKind == CaptiveKind.LIQUID_BUCKET
+                                    ? "✦ 携带你的玩家已下线，你重新凝聚回液态躯体！"
+                                    : "✦ 携带你的玩家已下线，你从方块形态恢复了自由！")
                             .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD)
             );
         }
@@ -962,11 +1213,20 @@ public final class PlayerBlockCaptivityManager {
         }
         if (!ACTIVE_BY_PLAYER.containsKey(sp.getUUID())) {
             SeveredCapabilityProvider.get(sp).ifPresent(cap -> {
-                if (cap.getSeveredKeys().remove(KEY_MINED_AS_BLOCK)) {
-                    cap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS);
+                boolean hadMined = cap.getSeveredKeys().remove(KEY_MINED_AS_BLOCK);
+                boolean hadBucketed = cap.getSeveredKeys().remove(KEY_BUCKETED_LIQUID);
+                boolean hadLocked = cap.getSeveredKeys().remove(KEY_CAPTIVE_LOCKED);
+                if (hadMined || hadBucketed || hadLocked) {
+                    if (hadMined) {
+                        cap.removeBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS);
+                    }
                     cap.setEntityMineProgress(0.0f);
                     SeveredCapabilityProvider.syncToPersistentData(sp, cap);
                     ConceptKnifeDispatcher.syncSever(sp);
+                    restoreNormalPhysics(sp);
+                    sp.refreshDimensions();
+                } else if (sp.getPersistentData().getBoolean("abovethememe:captive_active")) {
+                    sp.setInvulnerable(false);
                     restoreNormalPhysics(sp);
                 }
             });

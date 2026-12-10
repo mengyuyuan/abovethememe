@@ -97,8 +97,8 @@ public class OpenTraitSeverScreenPacket {
         buf.writeInt(msg.entityId);
         buf.writeBlockPos(msg.targetPos);
         buf.writeItem(msg.previewItem);
-        buf.writeUtf(msg.entityName, 128);
-        buf.writeUtf(msg.modNamespace, 64);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.entityName, 128), 128);
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.modNamespace, 64), 64);
         buf.writeFloat(msg.currentHp);
         buf.writeFloat(msg.maxHp);
         buf.writeDouble(msg.maxHealthCutFactor);
@@ -109,9 +109,9 @@ public class OpenTraitSeverScreenPacket {
             TraitEntry e = msg.entries.get(i);
             buf.writeInt(e.kind());
             buf.writeInt(e.traitBit());
-            buf.writeUtf(e.keyId(), 256);
-            buf.writeUtf(e.title(), 128);
-            buf.writeUtf(e.detail(), 256);
+            buf.writeUtf(PacketWireUtil.clampUtf(e.keyId(), 256), 256);
+            buf.writeUtf(PacketWireUtil.clampUtf(e.title(), 128), 128);
+            buf.writeUtf(PacketWireUtil.clampUtf(e.detail(), 256), 256);
             buf.writeBoolean(e.severed());
         }
     }

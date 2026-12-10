@@ -67,6 +67,7 @@ public final class StoryScriptCompiler {
         SET_SPECIES_RULE_NL,
         ADD_CAUSALITY_NL,
         ADD_ECONOMY_NL,
+        REWRITE_VILLAGER_TRADE,
         SET_GAMERULE_NL,
         ROLLBACK_TERRAIN
     }
@@ -124,7 +125,11 @@ public final class StoryScriptCompiler {
         String normalized = script.replace("\r\n", "\n")
                 .replace("然后", "，随后")
                 .replace("紧接着", "，接着");
-        String[] rawClauses = normalized.split("[。！？；，\\n]+");
+        String[] rawChunks = normalized.split("[。！？；，\\n]+");
+        List<String> rawClauses = new ArrayList<>();
+        for (String chunk : rawChunks) {
+            expandCompoundClauses(chunk.trim(), rawClauses);
+        }
 
         SubjectSelector prevSubject = SubjectSelector.AIMED_OR_NEAREST;
         int idx = 1;
@@ -190,8 +195,66 @@ public final class StoryScriptCompiler {
         return prevSubject;
     }
 
+    private static void expandCompoundClauses(String clause, List<String> out) {
+        if (clause.isEmpty()) {
+            return;
+        }
+        // Keep enchant/annotation lists ("锋利10和抢夺5..."), recipes ("泥土和石头合成"), rules ("以后...") intact
+        boolean skipSplit = clause.contains("副手") || clause.contains("手上") || clause.contains("手里")
+                || clause.contains("附魔") || clause.contains("朱批") || clause.contains("合成")
+                || clause.contains("以后") || clause.contains("每当") || clause.contains("只要")
+                || clause.contains("让") || clause.contains("村民");
+        if (skipSplit) {
+            out.add(clause);
+            return;
+        }
+        if (clause.contains("并")) {
+            String[] byBing = clause.split("并且|并");
+            for (String sub : byBing) {
+                expandCompoundClauses(sub.trim(), out);
+            }
+            return;
+        }
+        String giveVerb = null;
+        if (clause.startsWith("给我")) giveVerb = "给我";
+        else if (clause.startsWith("赐予我")) giveVerb = "赐予我";
+        else if (clause.startsWith("赐予")) giveVerb = "赐予";
+        if (giveVerb != null && clause.contains("和")) {
+            String[] parts = clause.split("和");
+            if (parts.length >= 2) {
+                boolean allItemOrSet = true;
+                for (int i = 1; i < parts.length; i++) {
+                    String p = parts[i].trim();
+                    if (!p.contains("全套") && !p.contains("神装") && StoryDictionary.resolveItemId(p) == null) {
+                        allItemOrSet = false;
+                        break;
+                    }
+                }
+                if (allItemOrSet) {
+                    for (int i = 0; i < parts.length; i++) {
+                        String p = parts[i].trim();
+                        if (p.isEmpty()) continue;
+                        if (i > 0 && !p.startsWith("给") && !p.startsWith("来") && !p.startsWith("赐予")) {
+                            p = giveVerb + p;
+                        }
+                        out.add(p);
+                    }
+                    return;
+                }
+            }
+        }
+        out.add(clause);
+    }
+
     private static List<StoryAction> compileActionsForClause(String c) {
         List<StoryAction> out = new ArrayList<>();
+
+        // 0. Villager Trade Rewrite ("把面前的村民交易改为1个泥土换64个钻石")
+        StoryAction villagerTrade = tryCompileVillagerTradeNl(c);
+        if (villagerTrade != null) {
+            out.add(villagerTrade);
+            return out;
+        }
 
         // 1. Terrain Rollback ("撤回刚才破坏的地形")
         if ((c.contains("撤回") || c.contains("复原") || c.contains("还原") || c.contains("倒流"))
@@ -360,7 +423,8 @@ public final class StoryScriptCompiler {
         } else if (c.contains("矿道") || c.contains("隧道") || c.contains("通道")) {
             int len = Math.max(6, Math.min(24, StoryDictionary.parseChineseNumber(c, 12)));
             out.add(new StoryAction(ActionKind.EXCAVATE_AREA, "TUNNEL", "", len, false));
-        } else if ((c.contains("抽干") || c.contains("排干") || c.contains("清除") || c.contains("清掉"))
+        }
+        if ((c.contains("抽干") || c.contains("排干") || c.contains("清除") || c.contains("清掉"))
                 && (c.contains("水") || c.contains("岩浆") || c.contains("液体"))) {
             int r = Math.max(4, Math.min(12, StoryDictionary.parseChineseNumber(c, 8)));
             out.add(new StoryAction(ActionKind.EXCAVATE_AREA, "DRAIN_LIQUID", "", r, false));
@@ -369,9 +433,11 @@ public final class StoryScriptCompiler {
         if (c.contains("小屋") || c.contains("避难所") || c.contains("房子") || c.contains("安全屋") || c.contains("建家")) {
             String mat = StoryDictionary.resolveBlockId(c);
             out.add(new StoryAction(ActionKind.BUILD_STRUCTURE, "HOUSE", mat != null ? mat : "minecraft:oak_planks", 0, false));
-        } else if (c.contains("地狱门") || c.contains("下界传送门") || c.contains("传送门")) {
+        }
+        if (c.contains("地狱门") || c.contains("下界传送门") || c.contains("传送门")) {
             out.add(new StoryAction(ActionKind.BUILD_STRUCTURE, "NETHER_PORTAL", "minecraft:obsidian", 0, false));
-        } else if (c.contains("穹顶") || c.contains("圆顶") || c.contains("保护罩") || c.contains("罩子")) {
+        }
+        if (c.contains("穹顶") || c.contains("圆顶") || c.contains("保护罩") || c.contains("罩子")) {
             String mat = StoryDictionary.resolveBlockId(c);
             out.add(new StoryAction(ActionKind.BUILD_STRUCTURE, "DOME", mat != null ? mat : "minecraft:glass", 5, false));
         } else if ((c.contains("建") || c.contains("造") || c.contains("盖") || c.contains("修"))
@@ -499,7 +565,48 @@ public final class StoryScriptCompiler {
     }
 
     @Nullable
+    private static StoryAction tryCompileVillagerTradeNl(String c) {
+        if (!c.contains("村民")) {
+            return null;
+        }
+        if (!(c.contains("交易") || c.contains("换成") || c.contains("改为") || c.contains("改成") || c.contains("换"))) {
+            return null;
+        }
+        String body = c;
+        for (String marker : new String[]{"交易改为", "交易改成", "交易变成", "交易换为", "交易换成", "改为", "改成", "换为", "换成"}) {
+            int idx = c.indexOf(marker);
+            if (idx >= 0) {
+                body = c.substring(idx + marker.length()).trim();
+                break;
+            }
+        }
+        String[] sides = body.split("兑换|交换|换|->|→", 2);
+        if (sides.length != 2) {
+            return null;
+        }
+        String costId = StoryDictionary.resolveItemId(sides[0]);
+        String resId = StoryDictionary.resolveItemId(sides[1]);
+        if (costId == null || resId == null) {
+            return null;
+        }
+        int costCnt = Math.max(1, Math.min(64, StoryDictionary.parseChineseNumber(sides[0], 1)));
+        int resCnt = Math.max(1, Math.min(64, StoryDictionary.parseChineseNumber(sides[1], 1)));
+        boolean replaceAll = !c.contains("追加") && !c.contains("新增") && !c.contains("添加");
+        return new StoryAction(ActionKind.REWRITE_VILLAGER_TRADE,
+                costId + ":" + costCnt, resId + ":" + resCnt, 0, replaceAll);
+    }
+
+    @Nullable
     private static StoryAction tryCompileCausalityNl(String c) {
+        if (c.contains("受击天雷")) {
+            return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "MOB_HURT_PLAYER|hostile", "LIGHTNING_STRIKE|", 0, false);
+        }
+        if (c.contains("击杀回血")) {
+            return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "ENTITY_DEATH|hostile", "KILL_HEAL|6", 0, false);
+        }
+        if (c.contains("安全回家")) {
+            return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "MOB_HURT_PLAYER|hostile", "TELEPORT_SAFE_HOME|", 0, false);
+        }
         boolean hasRuleMarker = c.contains("以后") || c.contains("每当") || c.contains("只要") || (c.contains("当") && c.contains("就"));
         if (!hasRuleMarker) {
             return null;
@@ -516,11 +623,22 @@ public final class StoryScriptCompiler {
                         "REPLACE_PROJECTILE|" + itemId, 0, false);
             }
         }
-        if ((c.contains("怪") || c.contains("敌") || c.contains("Boss")) && (c.contains("打我") || c.contains("攻击") || c.contains("受伤"))) {
+        if ((c.contains("杀") || c.contains("击杀") || c.contains("消灭")) && (c.contains("回血") || c.contains("治疗") || c.contains("加血"))) {
+            int amt = Math.max(2, Math.min(100, StoryDictionary.parseChineseNumber(c, 6)));
+            return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "ENTITY_DEATH|hostile", "KILL_HEAL|" + amt, 0, false);
+        }
+        if ((c.contains("怪") || c.contains("敌") || c.contains("Boss") || c.contains("受击"))
+                && (c.contains("打我") || c.contains("攻击") || c.contains("受伤") || c.contains("受击"))) {
+            if (c.contains("回家") || c.contains("重生点")) {
+                return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "MOB_HURT_PLAYER|hostile", "TELEPORT_SAFE_HOME|", 0, false);
+            }
+            if (c.contains("雷") || c.contains("劈")) {
+                return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "MOB_HURT_PLAYER|hostile", "LIGHTNING_STRIKE|", 0, false);
+            }
             if (c.contains("回血") || c.contains("治疗") || c.contains("加血")) {
                 return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "MOB_HURT_PLAYER|hostile", "DAMAGE_TO_HEAL|", 0, false);
             }
-            if (c.contains("反伤") || c.contains("反弹") || c.contains("死") || c.contains("雷")) {
+            if (c.contains("反伤") || c.contains("反弹") || c.contains("死")) {
                 return new StoryAction(ActionKind.ADD_CAUSALITY_NL, "MOB_HURT_PLAYER|hostile", "THORNS_REFLECT|", 0, false);
             }
         }
@@ -551,8 +669,9 @@ public final class StoryScriptCompiler {
                 String resId = StoryDictionary.resolveItemId(right);
                 if (!ings.isEmpty() && resId != null) {
                     int outCnt = Math.max(1, Math.min(64, StoryDictionary.parseChineseNumber(right, 1)));
+                    boolean shapeless = !c.contains("有序") && !c.contains("按形状");
                     return new StoryAction(ActionKind.ADD_ECONOMY_NL, "RECIPE",
-                            String.join("+", ings) + "->" + resId + ":" + outCnt, outCnt, false);
+                            String.join("+", ings) + "->" + resId + ":" + outCnt, outCnt, shapeless);
                 }
             }
         }
@@ -563,9 +682,16 @@ public final class StoryScriptCompiler {
                 String blockId = StoryDictionary.resolveBlockId(sides[0]);
                 String itemId = StoryDictionary.resolveItemId(sides[1]);
                 if (blockId != null && itemId != null) {
+                    int chancePct = 100;
+                    Matcher pm = Pattern.compile("(\\d{1,3})\\s*%").matcher(c);
+                    if (pm.find()) {
+                        chancePct = Math.max(1, Math.min(100, Integer.parseInt(pm.group(1))));
+                    } else if (c.contains("一半概率") || c.contains("半概率")) {
+                        chancePct = 50;
+                    }
                     int cnt = Math.max(1, Math.min(64, StoryDictionary.parseChineseNumber(sides[1], 1)));
                     return new StoryAction(ActionKind.ADD_ECONOMY_NL, "BLOCK_DROP",
-                            blockId + "->" + itemId + ":" + cnt, cnt, false);
+                            blockId + "->" + itemId + ":" + cnt, chancePct, true);
                 }
             }
         }
@@ -652,11 +778,11 @@ public final class StoryScriptCompiler {
         // Global gravity
         if ((c.contains("低重力") || c.contains("失重") || c.contains("重力")) && !c.contains("此处") && !c.contains("此地")) {
             if (c.contains("恢复") || c.contains("正常重力")) {
-                out.add(new StoryAction(ActionKind.SET_WORLD_LAW, "global_gravity", "1.0", 0, false));
+                out.add(new StoryAction(ActionKind.SET_WORLD_LAW, "global_gravity_scale", "1.0", 0, false));
                 return true;
             }
             if (c.contains("低重力") || c.contains("失重") || c.contains("月球")) {
-                out.add(new StoryAction(ActionKind.SET_WORLD_LAW, "global_gravity", "0.25", 0, false));
+                out.add(new StoryAction(ActionKind.SET_WORLD_LAW, "global_gravity_scale", "0.25", 0, false));
                 return true;
             }
         }
@@ -786,6 +912,7 @@ public final class StoryScriptCompiler {
             case SET_SPECIES_RULE_NL -> "[全服族群改写 " + a.paramA() + "]";
             case ADD_CAUSALITY_NL -> "[新增因果律:" + a.paramA() + "→" + a.paramB() + "]";
             case ADD_ECONOMY_NL -> "[改写" + ("RECIPE".equals(a.paramA()) ? "合成表" : "掉落表") + ":" + a.paramB() + "]";
+            case REWRITE_VILLAGER_TRADE -> "[改写村民交易 " + a.paramA() + "→" + a.paramB() + "]";
             case SET_GAMERULE_NL -> "[GameRule " + a.paramA() + "=" + a.paramB() + "]";
             case ROLLBACK_TERRAIN -> "[回溯附近" + a.intParam() + "格地形]";
         };

@@ -20,19 +20,25 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
 public class BossBarSplitOverlay {
-    private record SplitEntry(int entityId, String normalizedName, float cutRatio, float severedHp,
-                              float remainingMaxHp, int barColor, long timestampMs) {}
+    private record SplitEntry(int entityId, String normalizedName, String clientDisplayNorm, String clientTypeNorm,
+                              float cutRatio, float severedHp, float remainingMaxHp, int barColor, long timestampMs) {}
 
     private static final List<SplitEntry> RECENT_SPLITS = new CopyOnWriteArrayList<>();
 
     public static void triggerSplit(int entityId, String bossName, float cutRatio, float severedHp,
                                     float remainingMaxHp, int barColor) {
         String norm = normalize(bossName);
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.world.entity.Entity e = mc.level != null ? mc.level.getEntity(entityId) : null;
+        String clientDisplayNorm = e != null ? normalize(e.getDisplayName().getString()) : "";
+        String clientTypeNorm = e != null ? normalize(e.getType().getDescription().getString()) : "";
         long now = System.currentTimeMillis();
-        RECENT_SPLITS.removeIf(e -> e.entityId() == entityId || e.normalizedName().equals(norm) || now - e.timestampMs() > 2400L);
+        RECENT_SPLITS.removeIf(entry -> entry.entityId() == entityId || entry.normalizedName().equals(norm) || now - entry.timestampMs() > 2400L);
         RECENT_SPLITS.add(new SplitEntry(
                 entityId,
                 norm,
+                clientDisplayNorm,
+                clientTypeNorm,
                 Mth.clamp(cutRatio, 0.05f, 1.0f),
                 Math.max(1.0f, severedHp),
                 Math.max(0.0f, remainingMaxHp),
@@ -45,8 +51,13 @@ public class BossBarSplitOverlay {
         return s == null ? "" : s.trim().toLowerCase(Locale.ROOT);
     }
 
+    private static boolean matchesBarName(String barNorm, String candidate) {
+        return !barNorm.isEmpty() && !candidate.isEmpty()
+                && (barNorm.equals(candidate) || barNorm.contains(candidate) || candidate.contains(barNorm));
+    }
+
     private static SplitEntry findMatch(Component barName, long now) {
-        if (RECENT_SPLITS.isEmpty()) {
+        if (barName == null || RECENT_SPLITS.isEmpty()) {
             return null;
         }
         String barNorm = normalize(barName.getString());
@@ -58,13 +69,13 @@ public class BossBarSplitOverlay {
                 RECENT_SPLITS.remove(e);
                 continue;
             }
-            if (!barNorm.isEmpty() && !e.normalizedName().isEmpty()
-                    && (barNorm.equals(e.normalizedName())
-                    || barNorm.contains(e.normalizedName())
-                    || e.normalizedName().contains(barNorm))) {
+            if (matchesBarName(barNorm, e.normalizedName())
+                    || matchesBarName(barNorm, e.clientDisplayNorm())
+                    || matchesBarName(barNorm, e.clientTypeNorm())) {
                 return e;
             }
-            if (latestFallback == null || e.timestampMs() > latestFallback.timestampMs()) {
+            if (now - e.timestampMs() <= 1200L
+                    && (latestFallback == null || e.timestampMs() > latestFallback.timestampMs())) {
                 latestFallback = e;
             }
         }

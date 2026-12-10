@@ -10,6 +10,7 @@ import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.bitter.BitterPotatoManager;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
 import com.abovethememe.core.kindness.KindnessManager;
 import com.abovethememe.core.madubiao.MadubiaoManager;
@@ -82,10 +83,14 @@ public final class RealityLogRewriter {
         if (actor == null) {
             return true;
         }
-        if (server != null && server.isDedicatedServer() && ServerConfig.AUTHOR_BRUSH_REQUIRE_OP_IN_MULTIPLAYER.get()) {
-            if (!(actor instanceof FakePlayer) && !actor.hasPermissions(2)) {
-                actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.no_permission")
-                        .withStyle(ChatFormatting.RED), true);
+        boolean multiplayerRestricted = server != null && (server.isDedicatedServer()
+                || (server.isPublished() && !server.isSingleplayerOwner(actor.getGameProfile())));
+        if (multiplayerRestricted && ServerConfig.AUTHOR_BRUSH_REQUIRE_OP_IN_MULTIPLAYER.get()) {
+            if (!actor.hasPermissions(2)) {
+                if (!(actor instanceof FakePlayer)) {
+                    actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.no_permission")
+                            .withStyle(ChatFormatting.RED), true);
+                }
                 return false;
             }
         }
@@ -103,7 +108,8 @@ public final class RealityLogRewriter {
         }
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
         AuthorRealityWorldData.PlayerNarrativeState st = data.getOrCreatePlayerState(actor.getUUID());
-        long now = server.overworld().getGameTime();
+        ServerLevel ow = server.overworld();
+        long now = ow != null ? ow.getGameTime() : actor.serverLevel().getGameTime();
         if (now < st.getExhaustionEndTick()) {
             long sec = Math.max(1L, (st.getExhaustionEndTick() - now + 19L) / 20L);
             actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.exhausted", sec)
@@ -139,7 +145,9 @@ public final class RealityLogRewriter {
         }
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
         AuthorRealityWorldData.PlayerNarrativeState st = data.getOrCreatePlayerState(sp.getUUID());
-        if (st.getTension() > 0 && server.overworld().getGameTime() >= st.getExhaustionEndTick()) {
+        ServerLevel ow = server.overworld();
+        long now = ow != null ? ow.getGameTime() : sp.serverLevel().getGameTime();
+        if (st.getTension() > 0 && now >= st.getExhaustionEndTick()) {
             st.setTension(Math.max(0, st.getTension() - 2));
             data.markStateDirty();
         }
@@ -171,7 +179,7 @@ public final class RealityLogRewriter {
             data.setModEvolutionLocked(parseBool(v, false));
         } else if ("global_damage_scale".equals(k)) {
             data.setGlobalDamageScale(parseDouble(v, 1.0));
-        } else if ("global_gravity_scale".equals(k)) {
+        } else if ("global_gravity_scale".equals(k) || "global_gravity".equals(k)) {
             data.setGlobalGravityScale(parseDouble(v, 1.0));
         } else if ("mod_ai_aggression".equals(k)) {
             data.setAiAggressionMode(AuthorRealityWorldData.AiAggressionMode.parse(v));
@@ -338,23 +346,40 @@ public final class RealityLogRewriter {
         if (!consumeTension(actor, cost)) {
             return false;
         }
-        Matcher hpM = HP_PATTERN.matcher(clean);
-        if (hpM.find()) {
-            float wantHp = safeParseFloat(hpM.group(1), target.getHealth(), 0.0f, 100000.0f);
-            forceSetHealthOrKill(level, target, actor, wantHp);
+        boolean healedFull = false;
+        if (clean.toUpperCase(Locale.ROOT).contains("HP=FULL")) {
+            forceSetHealthOrKill(level, target, actor, target.getMaxHealth());
+            healedFull = true;
+        } else {
+            Matcher hpM = HP_PATTERN.matcher(clean);
+            Matcher prevHpM = entry.text() != null ? HP_PATTERN.matcher(entry.text()) : null;
+            if (hpM.find()) {
+                float wantHp = safeParseFloat(hpM.group(1), target.getHealth(), 0.0f, 100000.0f);
+                boolean hpChanged = prevHpM == null || !prevHpM.find() || !hpM.group(1).equals(prevHpM.group(1));
+                if (hpChanged) {
+                    forceSetHealthOrKill(level, target, actor, wantHp);
+                }
+            }
         }
         if (clean.toUpperCase(Locale.ROOT).contains("STATUS=DEAD")) {
             forceSetHealthOrKill(level, target, actor, 0.0f);
         }
         Matcher pm = POS_PATTERN.matcher(clean);
+        Matcher prevPm = entry.text() != null ? POS_PATTERN.matcher(entry.text()) : null;
         if (pm.find()) {
-            double x = safeParseInt(pm.group(1), target.blockPosition().getX()) + 0.5;
-            double y = safeParseInt(pm.group(2), target.blockPosition().getY());
-            double z = safeParseInt(pm.group(3), target.blockPosition().getZ()) + 0.5;
-            double clampedX = net.minecraft.util.Mth.clamp(x, target.getX() - 128.0, target.getX() + 128.0);
-            double clampedY = net.minecraft.util.Mth.clamp(y, level.getMinBuildHeight() + 1.0, level.getMaxBuildHeight() - 2.0);
-            double clampedZ = net.minecraft.util.Mth.clamp(z, target.getZ() - 128.0, target.getZ() + 128.0);
-            target.teleportTo(clampedX, clampedY, clampedZ);
+            boolean posChanged = prevPm == null || !prevPm.find()
+                    || !pm.group(1).equals(prevPm.group(1))
+                    || !pm.group(2).equals(prevPm.group(2))
+                    || !pm.group(3).equals(prevPm.group(3));
+            if (posChanged) {
+                double x = safeParseInt(pm.group(1), target.blockPosition().getX()) + 0.5;
+                double y = safeParseInt(pm.group(2), target.blockPosition().getY());
+                double z = safeParseInt(pm.group(3), target.blockPosition().getZ()) + 0.5;
+                double clampedX = net.minecraft.util.Mth.clamp(x, target.getX() - 128.0, target.getX() + 128.0);
+                double clampedY = net.minecraft.util.Mth.clamp(y, level.getMinBuildHeight() + 1.0, level.getMaxBuildHeight() - 2.0);
+                double clampedZ = net.minecraft.util.Mth.clamp(z, target.getZ() - 128.0, target.getZ() + 128.0);
+                target.teleportTo(clampedX, clampedY, clampedZ);
+            }
         }
         if (clean.contains("faction=ALLY") && actor != null && !(target instanceof Player)) {
             target.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, actor.getUUID());
@@ -365,11 +390,22 @@ public final class RealityLogRewriter {
             target.getPersistentData().remove(NativeMobMechanicEngine.TAG_ALLIED_OWNER);
         }
         if (clean.contains("frozen=true")) {
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> cap.setTimeFreezeTicks(120));
+            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
+                cap.setTimeFreezeTicks(120);
+                SeveredCapabilityProvider.syncToPersistentData(target, cap);
+                ConceptKnifeDispatcher.syncSever(target);
+            });
         } else if (clean.contains("frozen=false")) {
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> cap.setTimeFreezeTicks(0));
+            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
+                cap.setTimeFreezeTicks(0);
+                SeveredCapabilityProvider.syncToPersistentData(target, cap);
+                ConceptKnifeDispatcher.syncSever(target);
+            });
         }
-        entry.setText(clean);
+        String storedText = healedFull
+                ? clean.replaceFirst("(?i)hp=FULL", String.format(Locale.ROOT, "hp=%.1f", target.getHealth()))
+                : clean;
+        entry.setText(storedText);
         return true;
     }
 
@@ -396,16 +432,23 @@ public final class RealityLogRewriter {
         SeveredCapabilityProvider.get(target).ifPresent(cap -> {
             cap.addSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP);
             cap.removeSeveredTrait(ISeveredCapability.TRAIT_REBIRTH_SUMMON);
+            SeveredCapabilityProvider.syncToPersistentData(target, cap);
+            ConceptKnifeDispatcher.syncSever(target);
         });
         float clamped = Math.min(target.getMaxHealth(), Math.max(0.0f, wantHp));
         if (clamped <= 0.0f) {
-            target.setHealth(0.0f);
-            target.die(actor != null ? level.damageSources().playerAttack(actor) : level.damageSources().generic());
+            ModMechanicSeverHandler.forceConceptKill(target,
+                    actor != null ? level.damageSources().playerAttack(actor) : level.damageSources().generic());
             if (target.isAlive() && !(target instanceof Player)) {
                 target.remove(Entity.RemovalReason.KILLED);
             }
         } else {
-            target.setHealth(clamped);
+            ModMechanicSeverHandler.runWithArcaneBypass(target, () -> {
+                target.setHealth(clamped);
+                if (target instanceof Player p && ModMechanicSeverHandler.isArcaneProtectedPlayer(p)) {
+                    ModMechanicSeverHandler.suppressArcaneProtection(p, 100L, clamped, false);
+                }
+            });
         }
         level.sendParticles(ParticleTypes.SQUID_INK, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
                 14, 0.35, 0.4, 0.35, 0.04);
@@ -585,7 +628,7 @@ public final class RealityLogRewriter {
         if (isPlayerDeath && !entry.entityUuids().isEmpty()) {
             ServerPlayer deadPlayer = resolvePlayer(level.getServer(), actor, entry.entityUuids().get(0));
             if (deadPlayer != null && deadPlayer.isDeadOrDying()) {
-                return tryRewriteOwnDeathAndRevive(deadPlayer);
+                return tryRewritePlayerDeathAndRevive(actor, deadPlayer);
             }
         }
         String typeStr = entry.meta().getString("entityType");
@@ -788,25 +831,39 @@ public final class RealityLogRewriter {
         String meme = entry.meta().getString("memeName");
         if (meme.contains("Kindness")) {
             KindnessCapabilityProvider.get(victim).ifPresent(cap -> {
+                cap.setFullyTransformed(false);
                 cap.setKindnessProgress(pct);
                 cap.updateStageFromProgress();
                 cap.setFullyTransformed(pct >= 100);
+                if (pct < 100) {
+                    com.abovethememe.core.kindness.KindnessStageHandler.clearAscensionState(victim);
+                    com.abovethememe.core.kindness.KindnessStageHandler.removeSpeedBoost(victim);
+                }
+                KindnessCapabilityProvider.syncToPersistentData(victim, cap);
                 KindnessManager.syncEntity(victim);
             });
+            victim.refreshDimensions();
         } else if (meme.contains("Madubiao")) {
             MadubiaoCapabilityProvider.get(victim).ifPresent(cap -> {
+                cap.setFullyTransformed(false);
                 cap.setProgress(pct);
                 cap.setFullyTransformed(pct >= 100);
                 MadubiaoCapabilityProvider.syncToPersistentData(victim, cap);
                 MadubiaoManager.syncEntity(victim);
             });
+            victim.refreshDimensions();
         } else if (meme.contains("Bitter")) {
             BitterMelancholyCapabilityProvider.get(victim).ifPresent(cap -> {
+                cap.setFullyTransformed(false);
                 cap.setProgress(pct);
+                if (pct < 100) {
+                    cap.setDespairTicks(0);
+                }
                 cap.setFullyTransformed(pct >= 100);
                 BitterMelancholyCapabilityProvider.syncToPersistentData(victim, cap);
                 BitterPotatoManager.syncEntity(victim);
             });
+            victim.refreshDimensions();
         }
         entry.setLocked(pct >= 100);
         entry.setText(clean);
@@ -820,31 +877,38 @@ public final class RealityLogRewriter {
         }
         String meme = entry.meta().getString("memeName");
         if (meme.contains("Kindness")) {
+            KindnessManager.unbindFromHost(victim);
             KindnessCapabilityProvider.get(victim).ifPresent(cap -> {
+                cap.setFullyTransformed(false);
                 cap.setInfected(false);
                 cap.setKindnessProgress(0.0f);
                 cap.updateStageFromProgress();
-                cap.setFullyTransformed(false);
+                cap.setAttractedToSwordUuid(null);
+                KindnessCapabilityProvider.syncToPersistentData(victim, cap);
                 KindnessManager.syncEntity(victim);
             });
+            victim.refreshDimensions();
             return true;
         } else if (meme.contains("Madubiao")) {
             MadubiaoCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setHasBadge(false);
-                cap.setProgress(0.0f);
                 cap.setFullyTransformed(false);
-                MadubiaoCapabilityProvider.syncToPersistentData(victim, cap);
-                MadubiaoManager.syncEntity(victim);
+                if (!cap.hasBadge() && cap.getProgress() <= 0.0f) {
+                    cap.setHasBadge(true);
+                }
             });
+            MadubiaoManager.cureAndReverse(level, victim);
+            victim.refreshDimensions();
             return true;
         } else if (meme.contains("Bitter")) {
             BitterMelancholyCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setAfflicted(false);
-                cap.setProgress(0.0f);
                 cap.setFullyTransformed(false);
-                BitterMelancholyCapabilityProvider.syncToPersistentData(victim, cap);
-                BitterPotatoManager.syncEntity(victim);
+                if (!cap.isAfflicted() && cap.getProgress() <= 0.0f) {
+                    cap.setAfflicted(true);
+                }
             });
+            BitterPotatoManager.cureMelancholy(level, victim);
+            victim.getPersistentData().remove("abovethememe:died_of_melancholy");
+            victim.refreshDimensions();
             return true;
         }
         return false;
@@ -860,57 +924,73 @@ public final class RealityLogRewriter {
     }
 
     public static boolean tryRewriteOwnDeathAndRevive(ServerPlayer player) {
-        if (!player.isDeadOrDying() || !ServerConfig.AUTHOR_BRUSH_ENABLED.get()) {
+        return tryRewritePlayerDeathAndRevive(player, player);
+    }
+
+    public static boolean tryRewritePlayerDeathAndRevive(@Nullable ServerPlayer actor, ServerPlayer deadPlayer) {
+        if (deadPlayer == null || !deadPlayer.isDeadOrDying() || !ServerConfig.AUTHOR_BRUSH_ENABLED.get()) {
             return false;
         }
-        MinecraftServer server = player.getServer();
-        if (server == null || !hasPermission(server, player)) {
+        MinecraftServer server = deadPlayer.getServer();
+        ServerPlayer operator = actor != null ? actor : deadPlayer;
+        if (server == null || !hasPermission(server, operator)) {
             return false;
         }
-        boolean hasBrush = AuthorBrushItem.hasAuthorBrushInInventory(player)
-                || player.getPersistentData().getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN);
+        CompoundTag opPd = operator.getPersistentData();
+        boolean hasBrush = AuthorBrushItem.hasAuthorBrushInInventory(operator)
+                || opPd.getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
+                || opPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, net.minecraft.nbt.Tag.TAG_LIST)
+                || opPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, net.minecraft.nbt.Tag.TAG_COMPOUND);
         if (!hasBrush) {
             return false;
         }
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
-        AuthorRealityWorldData.PlayerNarrativeState st = data.getOrCreatePlayerState(player.getUUID());
-        long now = server.overworld().getGameTime();
+        AuthorRealityWorldData.PlayerNarrativeState st = data.getOrCreatePlayerState(operator.getUUID());
+        ServerLevel ow = server.overworld();
+        long now = ow != null ? ow.getGameTime() : operator.serverLevel().getGameTime();
         if (now < st.getDeathRewriteCooldownEndTick()) {
             return false;
         }
-        if (!consumeTension(player, 55)) {
+        if (!consumeTension(operator, 55)) {
             return false;
         }
 
-        String dimStr = player.getPersistentData().getString("abovethememe:death_dim");
-        double dx = player.getPersistentData().getDouble("abovethememe:death_x");
-        double dy = player.getPersistentData().getDouble("abovethememe:death_y");
-        double dz = player.getPersistentData().getDouble("abovethememe:death_z");
-        float yRot = player.getYRot();
-        float xRot = player.getXRot();
+        com.abovethememe.core.conceptknife.InPlaceReviveHelper.DeathOrigin origin =
+                com.abovethememe.core.conceptknife.InPlaceReviveHelper.resolveDeathOrigin(deadPlayer);
+        ServerLevel destLevel = origin.level();
 
-        EntityConceptRulesHandler.markSkipLivingAnchorOnce(player.getUUID());
+        AuthorBrushEvents.setDeferRespawnBrushRestore(true);
         ServerPlayer revived;
         try {
-            revived = server.getPlayerList().respawn(player, false);
+            revived = com.abovethememe.core.conceptknife.InPlaceReviveHelper.respawnInPlace(deadPlayer, origin, true);
         } finally {
-            EntityConceptRulesHandler.clearSkipLivingAnchorOnce(player.getUUID());
+            AuthorBrushEvents.setDeferRespawnBrushRestore(false);
         }
-        player.connection.player = revived;
-
-        ResourceLocation parsedDim = dimStr.isEmpty() ? null : ResourceLocation.tryParse(dimStr);
-        ResourceKey<Level> targetDim = parsedDim == null ? Level.OVERWORLD : ResourceKey.create(Registries.DIMENSION, parsedDim);
-        ServerLevel destLevel = server.getLevel(targetDim);
-        if (destLevel == null) {
-            destLevel = server.overworld();
+        AuthorAnnotationManager.restoreSoulboundVault(revived);
+        CompoundTag deadPd = deadPlayer.getPersistentData();
+        CompoundTag revivedPd = revived.getPersistentData();
+        boolean revivedStillPending = revivedPd.getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
+                || revivedPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, net.minecraft.nbt.Tag.TAG_LIST)
+                || revivedPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, net.minecraft.nbt.Tag.TAG_COMPOUND);
+        boolean deadHadSavedBrush = deadPd.getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
+                || deadPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, net.minecraft.nbt.Tag.TAG_LIST)
+                || deadPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, net.minecraft.nbt.Tag.TAG_COMPOUND);
+        if (revivedStillPending) {
+            AuthorBrushEvents.restoreSavedBrushes(revived, revivedPd);
+        } else if (deadPlayer == operator && !deadHadSavedBrush && !AuthorBrushItem.hasAuthorBrushInInventory(revived)) {
+            ItemStack fallback = new ItemStack(ModItems.AUTHOR_BRUSH.get());
+            if (!revived.getInventory().add(fallback)) {
+                revived.drop(fallback, false);
+            }
         }
-        if (dx != 0.0 || dy != 0.0 || dz != 0.0) {
-            AuthorRollbackManager.neutralizeHazardsAround(destLevel, BlockPos.containing(dx, dy, dz));
-            revived.teleportTo(destLevel, dx, dy, dz, yRot, xRot);
-        }
-        if (!AuthorBrushItem.hasAuthorBrushInInventory(revived)) {
-            revived.getInventory().add(new ItemStack(ModItems.AUTHOR_BRUSH.get()));
-        }
+        deadPd.remove(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN);
+        deadPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT);
+        deadPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST);
+        revivedPd.remove(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN);
+        revivedPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT);
+        revivedPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST);
+        com.abovethememe.network.ModNetwork.sendToPlayer(revived,
+                com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(false));
         revived.invulnerableTime = 80;
         revived.clearFire();
         revived.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 120, 0, false, false));
@@ -934,6 +1014,10 @@ public final class RealityLogRewriter {
         destLevel.playSound(null, revived.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 1.0f, 1.1f);
         revived.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.death_rewritten")
                 .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
+        if (operator != deadPlayer) {
+            operator.displayClientMessage(Component.literal("✦ 已从现实日志改写死亡条目，复活「" + revived.getDisplayName().getString() + "」！")
+                    .withStyle(ChatFormatting.GOLD), true);
+        }
         return true;
     }
 

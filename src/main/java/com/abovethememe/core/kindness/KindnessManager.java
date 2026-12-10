@@ -39,6 +39,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.ServerChatEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.item.ItemExpireEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.LivingConversionEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -120,6 +122,10 @@ public class KindnessManager {
     }
 
     public static void infectEntity(LivingEntity target, @Nullable LivingEntity evangelist) {
+        infectEntity(target, evangelist, false);
+    }
+
+    public static void infectEntity(LivingEntity target, @Nullable LivingEntity evangelist, boolean bypassSinThreshold) {
         if (target.level().isClientSide || !target.isAlive() || SinScoreTracker.isExemptEntity(target)) {
             return;
         }
@@ -130,17 +136,23 @@ public class KindnessManager {
         if (existing == null) {
             return;
         }
-        if (target instanceof Player player && !existing.isInfected() && !existing.isSwordHost()
+        if (!bypassSinThreshold && target instanceof Player player && !existing.isInfected() && !existing.isSwordHost()
                 && !SinScoreTracker.meetsPlayerInfectionThreshold(player)) {
+            int mySin = (int) Math.round(SinScoreTracker.getSinScore(player));
+            int reqSin = (int) Math.round(ServerConfig.PLAYER_INFECTION_SIN_THRESHOLD.get());
             if (target instanceof ServerPlayer sp) {
-                int mySin = (int) Math.round(SinScoreTracker.getSinScore(player));
-                int reqSin = (int) Math.round(ServerConfig.PLAYER_INFECTION_SIN_THRESHOLD.get());
                 sp.displayClientMessage(Component.translatable(
                         "message." + AboveTheMemeMod.MOD_ID + ".kindness.sin_too_low", mySin, reqSin)
                         .withStyle(ChatFormatting.GOLD), true);
             }
+            if (evangelist instanceof ServerPlayer asp && asp != target) {
+                asp.displayClientMessage(Component.literal("✦ 目标玩家「" + target.getDisplayName().getString()
+                                + "」的罪孽值不足 (" + mySin + "/" + reqSin + ")，暂时免疫被动善意感染（可用善意之剑或善意纸强制转化）！")
+                        .withStyle(ChatFormatting.GOLD), true);
+            }
             return;
         }
+        int prevStage = existing.getStage();
         boolean firstInfection = !existing.isInfected();
         if (firstInfection) {
             existing.setInfected(true);
@@ -152,10 +164,16 @@ public class KindnessManager {
                 existing.setNextDropCooldownTicks(20); // Welcome gift in 1s
             }
         } else {
-            existing.setKindnessProgress(existing.getKindnessProgress() + 8.0f);
+            double spreadRate = Math.max(0.0, com.abovethememe.core.authorbrush.AuthorWorldLawManager.getInfectionSpreadRate());
+            existing.setKindnessProgress(existing.getKindnessProgress() + (float) (8.0 * spreadRate));
         }
         KindnessCapabilityProvider.syncToPersistentData(target, existing);
         syncEntity(target);
+        if ((firstInfection || existing.getStage() != prevStage || existing.isFullyTransformed())
+                && target.level() instanceof ServerLevel sl) {
+            com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                    sl, target, "OOB-Kindness", existing.getStage(), existing.getKindnessProgress());
+        }
 
         if (firstInfection && target instanceof ServerPlayer sp) {
             ModNetwork.sendToPlayer(sp, new MonologueToastPacket("message." + AboveTheMemeMod.MOD_ID + ".kindness.infected_player"));
@@ -195,12 +213,19 @@ public class KindnessManager {
             KindnessCapabilityProvider.get(nearby).ifPresent(c -> c.setAttractedToSwordUuid(null));
         }
 
+        boolean[] logStage1 = {false};
         if (host instanceof Player player) {
             KindnessCapabilityProvider.get(player).ifPresent(cap -> {
+                boolean wasInf = cap.isInfected();
+                int prevSt = cap.getStage();
+                cap.setInfected(true);
                 cap.setSwordHost(true);
                 cap.setBoundSwordUuid(swordId);
                 cap.setKindnessProgress(Math.max(25.0f, cap.getKindnessProgress()));
                 KindnessCapabilityProvider.syncToPersistentData(player, cap);
+                if (!wasInf || cap.getStage() != prevSt) {
+                    logStage1[0] = true;
+                }
             });
             ensureSwordInPlayerInventory(player);
             if (player instanceof ServerPlayer sp) {
@@ -208,6 +233,8 @@ public class KindnessManager {
             }
         } else {
             KindnessCapabilityProvider.get(host).ifPresent(cap -> {
+                boolean wasInf = cap.isInfected();
+                int prevSt = cap.getStage();
                 cap.setInfected(true);
                 cap.setSwordHost(true);
                 cap.setBoundSwordUuid(swordId);
@@ -216,6 +243,9 @@ public class KindnessManager {
                 cap.setDevotionDropsLeft(isBoss ? ServerConfig.BOSS_MAX_DROPS.get() : ServerConfig.NORMAL_MOB_MAX_DROPS.get());
                 cap.setNextDropCooldownTicks(20);
                 KindnessCapabilityProvider.syncToPersistentData(host, cap);
+                if (!wasInf || cap.getStage() != prevSt) {
+                    logStage1[0] = true;
+                }
             });
             if (host instanceof Mob mob) {
                 mob.setTarget(null);
@@ -226,6 +256,11 @@ public class KindnessManager {
         worldData.setBoundToEntity(host.getUUID(), swordId, level.dimension().location().toString(),
                 host instanceof Player, host.blockPosition());
         syncEntity(host);
+        if (logStage1[0]) {
+            KindnessCapabilityProvider.get(host).ifPresent(cap ->
+                    com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                            level, host, "OOB-Kindness", cap.getStage(), cap.getKindnessProgress()));
+        }
 
         level.sendParticles(ParticleTypes.END_ROD, host.getX(), host.getY() + host.getBbHeight() * 0.7, host.getZ(), 25, 0.5, 0.8, 0.5, 0.08);
         level.playSound(null, host.blockPosition(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 0.8f, 1.4f);
@@ -242,6 +277,10 @@ public class KindnessManager {
             cap.setSwordHost(false);
             cap.setBoundSwordUuid(null);
             cap.setAllowOverKindnessDeath(false);
+            if (!cap.isFullyTransformed()) {
+                cap.setInfected(false);
+                cap.setKindnessProgress(0.0f);
+            }
             KindnessCapabilityProvider.syncToPersistentData(oldHost, cap);
         });
         if (oldHost instanceof Player player) {
@@ -470,6 +509,9 @@ public class KindnessManager {
             return;
         }
         MinecraftServer server = event.getServer();
+        if (server == null || server.overworld() == null) {
+            return;
+        }
         int tickCount = server.getTickCount();
         KindnessWorldData worldData = KindnessWorldData.get(server);
 
@@ -504,7 +546,7 @@ public class KindnessManager {
         }
         ServerLevel targetLevel = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimRl));
         if (targetLevel == null) {
-            return false;
+            return true;
         }
         return targetLevel.isLoaded(BlockPos.of(worldData.getLastKnownPos()));
     }
@@ -531,6 +573,9 @@ public class KindnessManager {
             return;
         }
         if (!host.isAlive() || host.isRemoved()) {
+            if (worldData.isHostPlayer() && host instanceof ServerPlayer) {
+                return;
+            }
             worldData.setDormant();
             return;
         }
@@ -834,10 +879,11 @@ public class KindnessManager {
 
     @SubscribeEvent
     public static void onStartTracking(PlayerEvent.StartTracking event) {
-        if (event.getTarget() instanceof LivingEntity living && !living.level().isClientSide) {
+        if (event.getEntity() instanceof ServerPlayer sp
+                && event.getTarget() instanceof LivingEntity living && !living.level().isClientSide) {
             KindnessCapabilityProvider.get(living).ifPresent(cap -> {
                 if (cap.isInfected() || cap.isSwordHost()) {
-                    ModNetwork.sendToPlayer((ServerPlayer) event.getEntity(),
+                    ModNetwork.sendToPlayer(sp,
                             new SyncKindnessPacket(living.getId(), cap.serializeNBT()));
                 }
             });
@@ -860,9 +906,6 @@ public class KindnessManager {
             if (cap != null) {
                 cap.setAllowOverKindnessDeath(false);
                 cap.setAscendedOnce(true);
-                if (!cap.isFullyTransformed()) {
-                    cap.setKindnessProgress(25.0f);
-                }
                 KindnessCapabilityProvider.syncToPersistentData(entity, cap);
                 syncEntity(entity);
             }
@@ -959,5 +1002,29 @@ public class KindnessManager {
             oldCap.setSwordHost(false);
             syncEntity(outcome);
         });
+    }
+
+    @SubscribeEvent
+    public static void onKindnessSwordItemExpire(ItemExpireEvent event) {
+        ItemEntity ent = event.getEntity();
+        if (ent.level() instanceof ServerLevel sl && ent.getItem().getItem() instanceof KindnessSwordItem) {
+            KindnessWorldData wd = KindnessWorldData.get(sl.getServer());
+            if (wd.getState() == KindnessWorldData.SwordState.HELD_BY_PLAYER) {
+                wd.setDormant();
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onKindnessSwordItemLeaveLevel(EntityLeaveLevelEvent event) {
+        if (event.getLevel() instanceof ServerLevel sl
+                && event.getEntity() instanceof ItemEntity ent
+                && ent.getItem().getItem() instanceof KindnessSwordItem
+                && ent.getRemovalReason() == Entity.RemovalReason.KILLED) {
+            KindnessWorldData wd = KindnessWorldData.get(sl.getServer());
+            if (wd.getState() == KindnessWorldData.SwordState.HELD_BY_PLAYER) {
+                wd.setDormant();
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@ import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import com.abovethememe.network.SeverTraitRequestPacket;
+import com.mojang.blaze3d.platform.Lighting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -437,15 +438,42 @@ public class TraitSeverScreen extends Screen {
                 }
             }
             if (previewEntity != null) {
+                float prevBody = previewEntity.yBodyRot;
+                float prevBodyO = previewEntity.yBodyRotO;
+                float prevYaw = previewEntity.getYRot();
+                float prevYawO = previewEntity.yRotO;
+                float prevPitch = previewEntity.getXRot();
+                float prevPitchO = previewEntity.xRotO;
+                float prevHead = previewEntity.yHeadRot;
+                float prevHeadO = previewEntity.yHeadRotO;
+                g.flush();
+                GuiGraphics isolatedG = new GuiGraphics(mc, g.bufferSource());
+                isolatedG.pose().last().pose().set(g.pose().last().pose());
+                isolatedG.pose().last().normal().set(g.pose().last().normal());
                 try {
                     float scale = Mth.clamp(48.0f / Math.max(0.85f, previewEntity.getBbHeight()), 14.0f, 50.0f);
                     InventoryScreen.renderEntityInInventoryFollowsMouse(
-                            g, cardX + cardW / 2, cardY + Math.round(cardH * 0.62f), Math.round(scale),
+                            isolatedG, cardX + cardW / 2, cardY + Math.round(cardH * 0.62f), Math.round(scale),
                             (cardX + cardW / 2.0f) - mouseX,
                             (cardY + cardH * 0.42f) - mouseY,
                             previewEntity
                     );
                 } catch (Throwable ignored) {
+                } finally {
+                    try {
+                        isolatedG.flush();
+                    } catch (Throwable ignoredFlush) {
+                    }
+                    mc.getEntityRenderDispatcher().setRenderShadow(true);
+                    Lighting.setupFor3DItems();
+                    previewEntity.yBodyRot = prevBody;
+                    previewEntity.yBodyRotO = prevBodyO;
+                    previewEntity.setYRot(prevYaw);
+                    previewEntity.yRotO = prevYawO;
+                    previewEntity.setXRot(prevPitch);
+                    previewEntity.xRotO = prevPitchO;
+                    previewEntity.yHeadRot = prevHead;
+                    previewEntity.yHeadRotO = prevHeadO;
                 }
             }
             if (mode == OpenTraitSeverScreenPacket.MODE_ENTITY || mode == OpenTraitSeverScreenPacket.MODE_SELF) {
@@ -462,12 +490,15 @@ public class TraitSeverScreen extends Screen {
             ItemStack preview = data.previewItem();
             if (!preview.isEmpty()) {
                 g.pose().pushPose();
-                float cx = cardX + cardW / 2.0f;
-                float cy = cardY + cardH * 0.36f;
-                g.pose().translate(cx - 24.0f, cy - 24.0f, 100.0f);
-                g.pose().scale(3.0f, 3.0f, 1.0f);
-                g.renderItem(preview, 0, 0);
-                g.pose().popPose();
+                try {
+                    float cx = cardX + cardW / 2.0f;
+                    float cy = cardY + cardH * 0.36f;
+                    g.pose().translate(cx - 24.0f, cy - 24.0f, 100.0f);
+                    g.pose().scale(3.0f, 3.0f, 1.0f);
+                    g.renderItem(preview, 0, 0);
+                } finally {
+                    g.pose().popPose();
+                }
             }
             if (mode == OpenTraitSeverScreenPacket.MODE_BLOCK) {
                 BlockPos p = data.targetPos();

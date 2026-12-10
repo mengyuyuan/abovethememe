@@ -39,7 +39,8 @@ public abstract class BlockRenderDispatcherMixin {
             method = "renderBatched(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;ZLnet/minecraft/util/RandomSource;Lnet/minecraftforge/client/model/data/ModelData;Lnet/minecraft/client/renderer/RenderType;)V",
             at = @At("HEAD"),
             cancellable = true,
-            remap = false
+            remap = false,
+            require = 0
     )
     private void abovethememe$skipStaticCubeForFlowing9(BlockState state, BlockPos pos, BlockAndTintGetter level,
                                                         PoseStack poseStack, VertexConsumer consumer,

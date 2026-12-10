@@ -4,11 +4,13 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.HudConceptHandler;
+import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
@@ -40,7 +42,8 @@ public final class HudConceptOverlay {
         if (cap == null) {
             return;
         }
-        if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)) {
+        if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)
+                || cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID)) {
             mc.player.noPhysics = true;
             mc.player.setDeltaMovement(Vec3.ZERO);
         }
@@ -56,6 +59,23 @@ public final class HudConceptOverlay {
                     break;
                 }
             }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTickClient(TickEvent.PlayerTickEvent event) {
+        if (!event.player.level().isClientSide) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (event.player != mc.player) {
+            return;
+        }
+        ISeveredCapability cap = SeveredCapabilityProvider.get(event.player).orElse(null);
+        if (cap != null && (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)
+                || cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID))) {
+            event.player.noPhysics = true;
+            event.player.setDeltaMovement(Vec3.ZERO);
         }
     }
 
@@ -80,10 +100,12 @@ public final class HudConceptOverlay {
             event.setCanceled(true);
         } else if (event.getOverlay() == VanillaGuiOverlay.HOTBAR.type()
                 && (cap.hasSeveredKey(HudConceptHandler.KEY_HUD_HOTBAR_ALL)
-                || cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK))) {
+                || cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)
+                || cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID))) {
             event.setCanceled(true);
         } else if (event.getOverlay() == VanillaGuiOverlay.CROSSHAIR.type()
-                && cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)) {
+                && (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)
+                || cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID))) {
             event.setCanceled(true);
         }
     }
@@ -91,23 +113,20 @@ public final class HudConceptOverlay {
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && PlayerBlockCaptivityManager.isPlayerBlockified(mc.player)) {
+        if (mc.player != null && PlayerBlockCaptivityManager.isPlayerCaptive(mc.player)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent
     public static void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
-        if (PlayerBlockCaptivityManager.isPlayerBlockified(event.getEntity())) {
+        if (PlayerBlockCaptivityManager.isPlayerCaptive(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent
-    public static void onRenderGuiOverlayPost(RenderGuiOverlayEvent.Post event) {
-        if (event.getOverlay() != VanillaGuiOverlay.HOTBAR.type()) {
-            return;
-        }
+    public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || mc.player.isSpectator()) {
             return;
@@ -122,7 +141,28 @@ public final class HudConceptOverlay {
         int cy = sh - 19;
         GuiGraphics g = event.getGuiGraphics();
 
-        if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)) {
+        if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID)) {
+            boolean isLava = LivingLiquefactionHandler.getLiquidForm(cap) == LivingLiquefactionHandler.LIQUID_LAVA;
+            int t = 6;
+            int borderColor = isLava ? 0xAA6A2508 : 0xAA0C4B68;
+            int lineColor = isLava ? 0xEEFF9A33 : 0xEE5CE1FF;
+            g.fill(0, 0, sw, t, borderColor);
+            g.fill(0, sh - t, sw, sh, borderColor);
+            g.fill(0, t, t, sh - t, borderColor);
+            g.fill(sw - t, t, sw, sh - t, borderColor);
+            g.fill(t, t, sw - t, t + 1, lineColor);
+            g.fill(t, sh - t - 1, sw - t, sh - t, lineColor);
+            g.fill(t, t, t + 1, sh - t, lineColor);
+            g.fill(sw - t - 1, t, sw - t, sh - t, lineColor);
+
+            String bucketBadge = "🪣 [桶装液态] 你已被其他玩家用桶装走 · 无法自行挣脱，等待被倒出";
+            int bbw = mc.font.width(bucketBadge) + 18;
+            int bbx = cx - bbw / 2;
+            g.fill(bbx, 8, bbx + bbw, 22, isLava ? 0xCC241008 : 0xCC0A1B24);
+            g.fill(bbx, 8, bbx + bbw, 9, lineColor);
+            g.fill(bbx, 21, bbx + bbw, 22, lineColor);
+            g.drawCenteredString(mc.font, bucketBadge, cx, 11, isLava ? 0xFFFFD8A8 : 0xFFD0F8FF);
+        } else if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK)) {
             int t = 6;
             int borderColor = 0xAA3B3F46;
             int lineColor = 0xEE8FA3B8;
@@ -135,13 +175,16 @@ public final class HudConceptOverlay {
             g.fill(t, t, t + 1, sh - t, lineColor);
             g.fill(sw - t - 1, t, sw - t, sh - t, lineColor);
 
-            String blockBadge = "⛏ [方块化态] 你已被挖成实体方块 · 长按 [Shift] 从内部震碎挣脱";
+            boolean locked = cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_CAPTIVE_LOCKED);
+            String blockBadge = locked
+                    ? "⛏ [方块化态] 正被其他玩家拿在手里/背包中 · 无法自行挣脱"
+                    : "⛏ [方块化态] 你已被挖成实体方块 · 长按 [Shift] 从内部震碎挣脱";
             int bbw = mc.font.width(blockBadge) + 18;
             int bbx = cx - bbw / 2;
             g.fill(bbx, 8, bbx + bbw, 22, 0xCC121418);
-            g.fill(bbx, 8, bbx + bbw, 9, 0xEE7BE8FF);
-            g.fill(bbx, 21, bbx + bbw, 22, 0xEE7BE8FF);
-            g.drawCenteredString(mc.font, blockBadge, cx, 11, 0xFFD0F4FF);
+            g.fill(bbx, 8, bbx + bbw, 9, locked ? 0xEEFFCC55 : 0xEE7BE8FF);
+            g.fill(bbx, 21, bbx + bbw, 22, locked ? 0xEEFFCC55 : 0xEE7BE8FF);
+            g.drawCenteredString(mc.font, blockBadge, cx, 11, locked ? 0xFFFFE599 : 0xFFD0F4FF);
         }
 
         if (cap.hasSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE)) {

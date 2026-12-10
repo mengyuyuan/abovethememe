@@ -1,7 +1,6 @@
 package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
-import com.abovethememe.client.ClientHooks;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -29,7 +28,7 @@ public class OobArchiveBookItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
         if (level.isClientSide) {
             player.playSound(SoundEvents.BOOK_PAGE_TURN, 0.9f, 1.0f);
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientHooks::openOobArchiveScreen);
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.abovethememe.client.ClientHooks.openOobArchiveScreen());
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }

@@ -96,8 +96,12 @@ public final class ExternalRealityLogWatcher {
 
     @Nullable
     private static ServerPlayer pickHostActor(MinecraftServer server) {
-        var list = server.getPlayerList().getPlayers();
-        return list.isEmpty() ? null : list.get(0);
+        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+            if (!(sp instanceof net.minecraftforge.common.util.FakePlayer)) {
+                return sp;
+            }
+        }
+        return null;
     }
 
     public static synchronized void writeSnapshot(MinecraftServer server) {
@@ -257,7 +261,8 @@ public final class ExternalRealityLogWatcher {
             dirty = true;
             writeSnapshot(server);
             return changes;
-        } catch (IOException e) {
+        } catch (Exception e) {
+            AboveTheMemeMod.LOGGER.warn("[ExternalRealityLogWatcher] Failed polling external reality log at {}: {}", path, e.toString());
             return 0;
         }
     }

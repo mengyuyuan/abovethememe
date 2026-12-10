@@ -9,6 +9,7 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -337,13 +338,23 @@ public class AuthorManuscriptWorldData extends SavedData {
     private final List<CausalityRule> causalityRules = new ArrayList<>();
     private final List<ChapterBookmark> bookmarks = new ArrayList<>();
     private final Map<String, BlockAnnotation> blockAnnotations = new LinkedHashMap<>();
-    private final List<CustomAuthorRecipe> customRecipes = new ArrayList<>();
+    private final List<CustomAuthorRecipe> customRecipes = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<DropOverrideRule> dropOverrides = new ArrayList<>();
     private final List<CustomAnomalyArchiveRecord> customAnomalies = new ArrayList<>();
     private final Map<String, SpeciesRule> speciesRules = new LinkedHashMap<>();
 
-    public static AuthorManuscriptWorldData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
+    public static AuthorManuscriptWorldData get(@Nullable MinecraftServer server) {
+        if (server == null) {
+            return new AuthorManuscriptWorldData();
+        }
+        ServerLevel overworld = server.overworld();
+        if (overworld == null) {
+            overworld = server.getLevel(Level.OVERWORLD);
+        }
+        if (overworld == null) {
+            return new AuthorManuscriptWorldData();
+        }
+        return overworld.getDataStorage().computeIfAbsent(
                 AuthorManuscriptWorldData::load,
                 AuthorManuscriptWorldData::new,
                 DATA_NAME

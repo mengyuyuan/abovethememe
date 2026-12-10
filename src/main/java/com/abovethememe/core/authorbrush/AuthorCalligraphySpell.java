@@ -34,12 +34,89 @@ public enum AuthorCalligraphySpell {
             "mountain",
             "山",
             "落岳镇压化实",
-            "瞄准生物或地面右键：凌空写「山」，百丈山岳坠落并化为真实方块",
+            "瞄准远方生物/地面/水面右键（最远220格，持笔显示落点环）：凌空写「山」，百丈山岳坠落化实",
             0xFFD9B06C,
             0xFF8E7248,
             16,
             false,
             buildMountainStrokes()
+    ),
+    WATER(
+            "water",
+            "水",
+            "渊海溺界",
+            "瞄准目标右键写「水」：裂开渊海将目标拖入水界如虚空般溺杀，施法者不坠入",
+            0xFF38C6FF,
+            0xFF105882,
+            18,
+            true,
+            buildWaterStrokes()
+    ),
+    WIND(
+            "wind",
+            "风",
+            "罡风剥皮",
+            "右键写「风」：掀动大范围狂暴罡风走廊，将范围内生灵连带血肉皮肤一并吹散剥离",
+            0xFFA8F7E6,
+            0xFF3AA68E,
+            18,
+            false,
+            buildWindStrokes()
+    ),
+    FIRE(
+            "fire",
+            "火",
+            "业火焚灰",
+            "瞄准生物或方块右键写「火」：火星引燃生物与周围方块，原地焚为焦炭与漫天飞灰",
+            0xFFFF7A28,
+            0xFFB8240E,
+            16,
+            false,
+            buildFireStrokes()
+    ),
+    IMPRISON(
+            "imprison",
+            "囚禁",
+            "虚空永囚",
+            "瞄准生物右键写「囚禁」：透明虚空正方体永久困住目标，珍珠与/tp皆无法逃脱",
+            0xFF7DF9FF,
+            0xFF5C42D6,
+            24,
+            true,
+            buildImprisonStrokes()
+    ),
+    LIGHTNING(
+            "lightning",
+            "电",
+            "雷龙降世",
+            "瞄准生物右键写「电」：云层雷龙俯冲撞杀目标，雷电化作电蛇游走地面",
+            0xFF6AA8FF,
+            0xFF9C5BFF,
+            18,
+            true,
+            buildLightningStrokes()
+    ),
+    DEATH(
+            "death",
+            "死",
+            "万物寿尽",
+            "瞄准目标/方块/天穹写「死」：自动书写「〇〇 寿尽」，化为飞灰飞入笔尖",
+            0xFFD8D0C5,
+            0xFF524A46,
+            28,
+            false,
+            buildDeathStrokes()
+    ),
+    LIFE(
+            "life",
+            "生",
+            "枯荣复生",
+            "瞄准位置右键写「生」：在准星所指36格范围掀起翠绿生机波纹，重构30分钟内所有死亡生物",
+            0xFF56F28A,
+            0xFF1C8F4B,
+            18,
+            false,
+            buildLifeStrokes()
     );
 
     public static final String TAG_CALLIGRAPHY_SPELL = "abovethememe:calligraphy_spell";
@@ -108,6 +185,10 @@ public enum AuthorCalligraphySpell {
         return requiresLivingTarget;
     }
 
+    public boolean isClassicSpell() {
+        return this == BANISH || this == MOUNTAIN;
+    }
+
     public List<float[][]> strokes() {
         return strokes;
     }
@@ -129,13 +210,19 @@ public enum AuthorCalligraphySpell {
         if (raw == null || raw.isBlank()) {
             return BANISH;
         }
-        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        String trimmed = raw.trim();
+        String norm = trimmed.toLowerCase(Locale.ROOT);
         for (AuthorCalligraphySpell s : values()) {
-            if (s.id.equals(norm) || s.glyph.equals(raw.trim())) {
+            if (s.id.equals(norm) || s.glyph.equals(trimmed)) {
                 return s;
             }
         }
-        return BANISH;
+        return switch (norm) {
+            case "囚" -> IMPRISON;
+            case "雷" -> LIGHTNING;
+            case "寿尽" -> DEATH;
+            default -> BANISH;
+        };
     }
 
     public static AuthorCalligraphySpell fromTag(@Nullable CompoundTag tag) {
@@ -954,6 +1041,100 @@ public enum AuthorCalligraphySpell {
         list.add(smoothStroke(new float[][]{{0.00f, 0.84f}, {0.01f, 0.34f}, {0.00f, -0.14f}, {-0.01f, -0.56f}}, 5));
         list.add(smoothStroke(new float[][]{{-0.74f, 0.34f}, {-0.75f, -0.18f}, {-0.72f, -0.62f}, {-0.14f, -0.58f}, {0.68f, -0.54f}}, 5));
         list.add(smoothStroke(new float[][]{{0.72f, 0.38f}, {0.74f, -0.08f}, {0.75f, -0.44f}, {0.74f, -0.74f}}, 5));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildWaterStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // 「水」: 竖钩 -> 横撇 -> 撇 -> 捺
+        list.add(smoothStroke(new float[][]{{0.02f, 0.86f}, {0.01f, 0.25f}, {0.01f, -0.64f}, {-0.14f, -0.50f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.72f, 0.28f}, {-0.26f, 0.32f}, {-0.48f, -0.10f}, {-0.82f, -0.48f}}, 5));
+        list.add(smoothStroke(new float[][]{{0.66f, 0.46f}, {0.36f, 0.26f}, {0.10f, 0.10f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.05f, 0.14f}, {0.34f, -0.18f}, {0.66f, -0.48f}, {0.92f, -0.62f}}, 5));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildWindStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // 「风」: 撇 -> 横斜钩 -> 撇 -> 长点
+        list.add(smoothStroke(new float[][]{{-0.58f, 0.68f}, {-0.60f, 0.08f}, {-0.68f, -0.42f}, {-0.84f, -0.72f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.58f, 0.68f}, {0.02f, 0.72f}, {0.58f, 0.74f}, {0.54f, -0.05f}, {0.66f, -0.66f}, {0.84f, -0.70f}, {0.88f, -0.46f}}, 5));
+        list.add(smoothStroke(new float[][]{{0.24f, 0.34f}, {0.00f, -0.04f}, {-0.34f, -0.44f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.24f, 0.24f}, {0.04f, -0.06f}, {0.30f, -0.42f}}, 4));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildFireStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // 「火」: 左点 -> 右小撇 -> 中撇 -> 捺
+        list.add(smoothStroke(new float[][]{{-0.62f, 0.42f}, {-0.54f, 0.22f}, {-0.46f, 0.04f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.62f, 0.46f}, {0.42f, 0.26f}, {0.22f, 0.08f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.00f, 0.84f}, {-0.02f, 0.26f}, {-0.26f, -0.26f}, {-0.76f, -0.68f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.02f, 0.14f}, {0.24f, -0.18f}, {0.56f, -0.48f}, {0.86f, -0.68f}}, 5));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildImprisonStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // Left 「囚」 (x in [-1.24, -0.18])
+        list.add(smoothStroke(new float[][]{{-1.18f, 0.72f}, {-1.19f, 0.00f}, {-1.18f, -0.70f}}, 4));
+        list.add(smoothStroke(new float[][]{{-1.18f, 0.72f}, {-0.70f, 0.74f}, {-0.24f, 0.72f}, {-0.25f, 0.00f}, {-0.26f, -0.72f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.70f, 0.52f}, {-0.74f, 0.06f}, {-0.98f, -0.42f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.72f, 0.14f}, {-0.56f, -0.16f}, {-0.42f, -0.44f}}, 4));
+        list.add(smoothStroke(new float[][]{{-1.18f, -0.68f}, {-0.70f, -0.66f}, {-0.26f, -0.68f}}, 4));
+
+        // Right 「禁」 (x in [0.16, 1.24])
+        // Top double 木 (林)
+        list.add(smoothStroke(new float[][]{{0.20f, 0.54f}, {0.42f, 0.56f}, {0.62f, 0.56f}}, 3));
+        list.add(smoothStroke(new float[][]{{0.42f, 0.78f}, {0.42f, 0.34f}, {0.41f, 0.08f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.42f, 0.52f}, {0.28f, 0.32f}, {0.16f, 0.16f}}, 3));
+        list.add(smoothStroke(new float[][]{{0.44f, 0.44f}, {0.56f, 0.32f}, {0.66f, 0.22f}}, 3));
+
+        list.add(smoothStroke(new float[][]{{0.76f, 0.56f}, {0.98f, 0.58f}, {1.20f, 0.58f}}, 3));
+        list.add(smoothStroke(new float[][]{{0.96f, 0.78f}, {0.96f, 0.34f}, {0.95f, 0.08f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.96f, 0.52f}, {0.82f, 0.32f}, {0.72f, 0.16f}}, 3));
+        list.add(smoothStroke(new float[][]{{0.98f, 0.46f}, {1.12f, 0.28f}, {1.24f, 0.14f}}, 3));
+
+        // Bottom 示
+        list.add(smoothStroke(new float[][]{{0.42f, -0.04f}, {0.70f, -0.02f}, {0.98f, -0.02f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.22f, -0.26f}, {0.70f, -0.24f}, {1.18f, -0.24f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.70f, -0.24f}, {0.70f, -0.52f}, {0.68f, -0.74f}, {0.56f, -0.62f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.44f, -0.40f}, {0.32f, -0.56f}, {0.20f, -0.70f}}, 3));
+        list.add(smoothStroke(new float[][]{{0.96f, -0.40f}, {1.08f, -0.54f}, {1.20f, -0.68f}}, 3));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildLightningStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // 「电」: 竖 -> 横折 -> 横 -> 横 -> 竖弯钩
+        list.add(smoothStroke(new float[][]{{-0.58f, 0.44f}, {-0.54f, 0.12f}, {-0.50f, -0.24f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.58f, 0.44f}, {0.00f, 0.48f}, {0.58f, 0.48f}, {0.54f, 0.12f}, {0.48f, -0.24f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.54f, 0.12f}, {0.00f, 0.14f}, {0.52f, 0.14f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.50f, -0.22f}, {0.00f, -0.20f}, {0.48f, -0.22f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.00f, 0.84f}, {0.00f, 0.12f}, {-0.01f, -0.56f}, {0.16f, -0.70f}, {0.66f, -0.70f}, {0.82f, -0.60f}, {0.84f, -0.34f}}, 5));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildDeathStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // 「死」: 一 -> 歹 -> 匕
+        list.add(smoothStroke(new float[][]{{-0.78f, 0.72f}, {0.00f, 0.76f}, {0.78f, 0.78f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.24f, 0.72f}, {-0.46f, 0.34f}, {-0.76f, -0.02f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.44f, 0.36f}, {-0.14f, 0.38f}, {-0.26f, 0.02f}, {-0.50f, -0.36f}, {-0.84f, -0.70f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.54f, 0.18f}, {-0.40f, 0.06f}, {-0.28f, -0.06f}}, 3));
+        list.add(smoothStroke(new float[][]{{0.68f, 0.36f}, {0.42f, 0.18f}, {0.16f, 0.04f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.14f, 0.56f}, {0.14f, -0.08f}, {0.16f, -0.56f}, {0.38f, -0.68f}, {0.78f, -0.66f}, {0.86f, -0.36f}}, 5));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<float[][]> buildLifeStrokes() {
+        List<float[][]> list = new ArrayList<>();
+        // 「生」: 撇 -> 横 -> 横 -> 竖 -> 底横
+        list.add(smoothStroke(new float[][]{{-0.46f, 0.70f}, {-0.60f, 0.34f}, {-0.78f, 0.04f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.56f, 0.34f}, {0.04f, 0.38f}, {0.64f, 0.40f}}, 4));
+        list.add(smoothStroke(new float[][]{{-0.54f, -0.08f}, {0.02f, -0.04f}, {0.58f, -0.04f}}, 4));
+        list.add(smoothStroke(new float[][]{{0.02f, 0.86f}, {0.02f, 0.18f}, {0.01f, -0.60f}}, 5));
+        list.add(smoothStroke(new float[][]{{-0.84f, -0.64f}, {0.00f, -0.60f}, {0.86f, -0.60f}}, 5));
         return Collections.unmodifiableList(list);
     }
 }

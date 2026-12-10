@@ -14,7 +14,8 @@ public abstract class SnowGolemMixin {
 
     @WrapOperation(
             method = "aiStep()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraftforge/event/ForgeEventFactory;getMobGriefingEvent(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;)Z", remap = false)
+            at = @At(value = "INVOKE", target = "Lnet/minecraftforge/event/ForgeEventFactory;getMobGriefingEvent(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;)Z", remap = false),
+            require = 0
     )
     private boolean abovethememe$severSnowTrail(Level level, Entity entity, Operation<Boolean> original) {
         if (NativeMobMechanicEngine.hasSeveredBio((SnowGolem) (Object) this, NativeMobMechanicEngine.BIO_SNOW_TRAIL)) {

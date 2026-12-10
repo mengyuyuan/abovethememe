@@ -88,53 +88,56 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
         }
 
         poseStack.pushPose();
-        if (state == KindnessSwordEntity.STATE_SLASHING) {
-            float swingProgress = Mth.clamp((10.0f - entity.getSwingTicks() + partialTick) / 10.0f, 0.0f, 1.0f);
-            poseStack.translate(0.0, 0.95, 0.0);
-            poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw() - 120.0f + swingProgress * 240.0f));
-            poseStack.mulPose(Axis.XP.rotationDegrees(90.0f + entity.getTargetPitch()));
-            poseStack.mulPose(Axis.ZP.rotationDegrees(25.0f));
-        } else if (state == KindnessSwordEntity.STATE_HUNTING_FLY || state == KindnessSwordEntity.STATE_RETURNING) {
-            poseStack.translate(0.0, 0.95 + Math.sin(time * 0.25) * 0.06, 0.0);
-            poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw()));
-            poseStack.mulPose(Axis.XP.rotationDegrees(90.0f + entity.getTargetPitch()));
-            poseStack.mulPose(Axis.YP.rotationDegrees(Mth.sin(time * 0.28f) * 14.0f));
-        } else if (state == KindnessSwordEntity.STATE_RISING) {
-            float p = Mth.clamp((16.0f - entity.getRiseTicks() + partialTick) / 16.0f, 0.0f, 1.0f);
-            float ease = 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);
-            float shake = p < 0.3f ? Mth.sin(time * 2.8f) * 0.03f * (1.0f - p / 0.3f) : 0.0f;
-            poseStack.translate(shake, Mth.lerp(ease, 0.90f, 1.45f), 0.0);
-            poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw() + (1.0f - ease) * 180.0f));
-            poseStack.mulPose(Axis.XP.rotationDegrees(Mth.lerp(ease, 180.0f, 90.0f + entity.getTargetPitch())));
-        } else if (state == KindnessSwordEntity.STATE_ALERT) {
-            // Resonating in earth when an extreme villain enters 48-block warning aura
-            float tremor = Mth.sin(time * 1.9f) * 0.015f;
-            poseStack.translate(tremor, 0.90, 0.0);
-            poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw()));
-            poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
-            poseStack.mulPose(Axis.ZP.rotationDegrees(4.0f));
-        } else {
-            // Physically planted motionless blade-down into the earth
-            poseStack.translate(0.0, 0.90, 0.0);
-            poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw()));
-            poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
-            poseStack.mulPose(Axis.ZP.rotationDegrees(4.0f));
-        }
-        poseStack.scale(1.4f, 1.4f, 1.4f);
+        try {
+            if (state == KindnessSwordEntity.STATE_SLASHING) {
+                float swingProgress = Mth.clamp((10.0f - entity.getSwingTicks() + partialTick) / 10.0f, 0.0f, 1.0f);
+                poseStack.translate(0.0, 0.95, 0.0);
+                poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw() - 120.0f + swingProgress * 240.0f));
+                poseStack.mulPose(Axis.XP.rotationDegrees(90.0f + entity.getTargetPitch()));
+                poseStack.mulPose(Axis.ZP.rotationDegrees(25.0f));
+            } else if (state == KindnessSwordEntity.STATE_HUNTING_FLY || state == KindnessSwordEntity.STATE_RETURNING) {
+                poseStack.translate(0.0, 0.95 + Math.sin(time * 0.25) * 0.06, 0.0);
+                poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw()));
+                poseStack.mulPose(Axis.XP.rotationDegrees(90.0f + entity.getTargetPitch()));
+                poseStack.mulPose(Axis.YP.rotationDegrees(Mth.sin(time * 0.28f) * 14.0f));
+            } else if (state == KindnessSwordEntity.STATE_RISING) {
+                float p = Mth.clamp((16.0f - entity.getRiseTicks() + partialTick) / 16.0f, 0.0f, 1.0f);
+                float ease = 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);
+                float shake = p < 0.3f ? Mth.sin(time * 2.8f) * 0.03f * (1.0f - p / 0.3f) : 0.0f;
+                poseStack.translate(shake, Mth.lerp(ease, 0.90f, 1.45f), 0.0);
+                poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw() + (1.0f - ease) * 180.0f));
+                poseStack.mulPose(Axis.XP.rotationDegrees(Mth.lerp(ease, 180.0f, 90.0f + entity.getTargetPitch())));
+            } else if (state == KindnessSwordEntity.STATE_ALERT) {
+                // Resonating in earth when an extreme villain enters 48-block warning aura
+                float tremor = Mth.sin(time * 1.9f) * 0.015f;
+                poseStack.translate(tremor, 0.90, 0.0);
+                poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw()));
+                poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
+                poseStack.mulPose(Axis.ZP.rotationDegrees(4.0f));
+            } else {
+                // Physically planted motionless blade-down into the earth
+                poseStack.translate(0.0, 0.90, 0.0);
+                poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getTargetYaw()));
+                poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
+                poseStack.mulPose(Axis.ZP.rotationDegrees(4.0f));
+            }
+            poseStack.scale(1.4f, 1.4f, 1.4f);
 
-        Minecraft.getInstance().getItemRenderer().renderStatic(
-                cachedStack,
-                ItemDisplayContext.FIXED,
-                LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY,
-                poseStack,
-                buffer,
-                entity.level(),
-                entity.getId()
-        );
-        renderHolyBladeAura(poseStack, buffer, time,
-                state != KindnessSwordEntity.STATE_IDLE_PLANTED && state != KindnessSwordEntity.STATE_ALERT);
-        poseStack.popPose();
+            Minecraft.getInstance().getItemRenderer().renderStatic(
+                    cachedStack,
+                    ItemDisplayContext.FIXED,
+                    LightTexture.FULL_BRIGHT,
+                    OverlayTexture.NO_OVERLAY,
+                    poseStack,
+                    buffer,
+                    entity.level(),
+                    entity.getId()
+            );
+            renderHolyBladeAura(poseStack, buffer, time,
+                    state != KindnessSwordEntity.STATE_IDLE_PLANTED && state != KindnessSwordEntity.STATE_ALERT);
+        } finally {
+            poseStack.popPose();
+        }
 
         if (entity.getBeamTicks() > 0) {
             renderManifestBeam(poseStack, buffer, entity.getBeamTicks() / 40.0f);
@@ -158,12 +161,15 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
         // Orbiting tilted sacred body halo ring around crossguard when awakened
         if (combatBoost) {
             poseStack.pushPose();
-            poseStack.translate(0.0, 0.04, 0.0);
-            poseStack.mulPose(Axis.XP.rotationDegrees(62.0f));
-            poseStack.mulPose(Axis.ZP.rotationDegrees(time * 6.5f));
-            Matrix4f ringMat = poseStack.last().pose();
-            drawHorizontalRing(vc, ringMat, 0.42f, 0.48f, time * 0.04f, 20, 255, 232, 130, Math.round(145 * pulse));
-            poseStack.popPose();
+            try {
+                poseStack.translate(0.0, 0.04, 0.0);
+                poseStack.mulPose(Axis.XP.rotationDegrees(62.0f));
+                poseStack.mulPose(Axis.ZP.rotationDegrees(time * 6.5f));
+                Matrix4f ringMat = poseStack.last().pose();
+                drawHorizontalRing(vc, ringMat, 0.42f, 0.48f, time * 0.04f, 20, 255, 232, 130, Math.round(145 * pulse));
+            } finally {
+                poseStack.popPose();
+            }
         }
     }
 
@@ -224,17 +230,20 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
 
     private static void renderSacredGroundRing(PoseStack poseStack, MultiBufferSource buffer, float time) {
         poseStack.pushPose();
-        poseStack.translate(0.0, 0.04, 0.0);
-        VertexConsumer vc = buffer.getBuffer(RenderType.lightning());
-        Matrix4f mat = poseStack.last().pose();
-        drawHorizontalRing(vc, mat, 1.04f, 1.16f, time * 0.04f, 24, 255, 225, 115, 135);
-        drawHorizontalRing(vc, mat, 0.60f, 0.67f, -time * 0.06f, 18, 255, 252, 220, 170);
+        try {
+            poseStack.translate(0.0, 0.04, 0.0);
+            VertexConsumer vc = buffer.getBuffer(RenderType.lightning());
+            Matrix4f mat = poseStack.last().pose();
+            drawHorizontalRing(vc, mat, 1.04f, 1.16f, time * 0.04f, 24, 255, 225, 115, 135);
+            drawHorizontalRing(vc, mat, 0.60f, 0.67f, -time * 0.06f, 18, 255, 252, 220, 170);
 
-        // Sacred overlaid Hexagram Magic Circle (two counter-shaded triangles)
-        float starRot = time * 0.025f;
-        drawGroundTriangle(vc, mat, 0.96f, 0.032f, starRot, 255, 232, 130, 155);
-        drawGroundTriangle(vc, mat, 0.96f, 0.032f, starRot + Mth.PI / 3.0f, 255, 248, 200, 145);
-        poseStack.popPose();
+            // Sacred overlaid Hexagram Magic Circle (two counter-shaded triangles)
+            float starRot = time * 0.025f;
+            drawGroundTriangle(vc, mat, 0.96f, 0.032f, starRot, 255, 232, 130, 155);
+            drawGroundTriangle(vc, mat, 0.96f, 0.032f, starRot + Mth.PI / 3.0f, 255, 248, 200, 145);
+        } finally {
+            poseStack.popPose();
+        }
     }
 
     private static void drawGroundTriangle(VertexConsumer vc, Matrix4f mat, float radius, float halfWidth, float angleOffset,
@@ -320,18 +329,21 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
 
     private static void renderManifestBeam(PoseStack poseStack, MultiBufferSource buffer, float alpha) {
         poseStack.pushPose();
-        VertexConsumer vc = buffer.getBuffer(RenderType.lightning());
-        Matrix4f mat = poseStack.last().pose();
-        float rOuter = 0.62f;
-        float rCore = 0.26f;
-        float h = 48.0f;
-        int aOuter = Math.max(15, Math.min(130, (int) (alpha * 120)));
-        int aCore = Math.max(25, Math.min(220, (int) (alpha * 200)));
-        addBeamQuad(vc, mat, -rOuter, 0, rOuter, 0, h, aOuter);
-        addBeamQuad(vc, mat, 0, -rOuter, 0, rOuter, h, aOuter);
-        addBeamQuad(vc, mat, -rCore, -rCore, rCore, rCore, h, aCore);
-        addBeamQuad(vc, mat, -rCore, rCore, rCore, -rCore, h, aCore);
-        poseStack.popPose();
+        try {
+            VertexConsumer vc = buffer.getBuffer(RenderType.lightning());
+            Matrix4f mat = poseStack.last().pose();
+            float rOuter = 0.62f;
+            float rCore = 0.26f;
+            float h = 48.0f;
+            int aOuter = Math.max(15, Math.min(130, (int) (alpha * 120)));
+            int aCore = Math.max(25, Math.min(220, (int) (alpha * 200)));
+            addBeamQuad(vc, mat, -rOuter, 0, rOuter, 0, h, aOuter);
+            addBeamQuad(vc, mat, 0, -rOuter, 0, rOuter, h, aOuter);
+            addBeamQuad(vc, mat, -rCore, -rCore, rCore, rCore, h, aCore);
+            addBeamQuad(vc, mat, -rCore, rCore, rCore, -rCore, h, aCore);
+        } finally {
+            poseStack.popPose();
+        }
     }
 
     private static void addBeamQuad(VertexConsumer vc, Matrix4f mat, float x1, float z1, float x2, float z2, float h, int a) {

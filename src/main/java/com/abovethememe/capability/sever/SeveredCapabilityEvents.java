@@ -7,9 +7,13 @@ import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.SharedDesktopRoomManager;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.conceptknife.WorldConceptSavedData;
+import com.abovethememe.item.SeveredHealthBarItem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -54,6 +58,12 @@ public class SeveredCapabilityEvents {
                             newCap.setEntityMineProgress(0.0f);
                             newCap.setStarvationDrainTicks(0);
                             newCap.setDrySuffocateTicks(0);
+                            newCap.getSeveredKeys().remove(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK);
+                            newCap.getSeveredKeys().remove(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID);
+                            newCap.getSeveredKeys().remove(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.KEY_CAPTIVE_LOCKED);
+                            newCap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_ATTACK);
+                            newCap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_DEFENSE);
+                            newCap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_INVULN);
                         }
                         SeveredCapabilityProvider.syncToPersistentData(event.getEntity(), newCap);
                     })
@@ -66,6 +76,38 @@ public class SeveredCapabilityEvents {
             if (oldPd.contains("abovethememe:kept_blade_stacks", net.minecraft.nbt.Tag.TAG_LIST)) {
                 newPd.put("abovethememe:kept_blade_stacks",
                         oldPd.getList("abovethememe:kept_blade_stacks", net.minecraft.nbt.Tag.TAG_COMPOUND).copy());
+            }
+            for (String beaconKey : new String[]{
+                    "abovethememe:beacon_levels",
+                    "abovethememe:beacon_primary",
+                    "abovethememe:beacon_secondary"
+            }) {
+                if (oldPd.contains(beaconKey, net.minecraft.nbt.Tag.TAG_INT)) {
+                    newPd.putInt(beaconKey, oldPd.getInt(beaconKey));
+                }
+            }
+            AttributeInstance oldHp = event.getOriginal().getAttribute(Attributes.MAX_HEALTH);
+            AttributeInstance newHp = event.getEntity().getAttribute(Attributes.MAX_HEALTH);
+            if (oldHp != null && newHp != null) {
+                if (oldHp.getBaseValue() != oldHp.getAttribute().getDefaultValue()) {
+                    newHp.setBaseValue(oldHp.getBaseValue());
+                }
+                AttributeModifier bonusMod = oldHp.getModifier(SeveredHealthBarItem.BONUS_HP_UUID);
+                if (bonusMod != null) {
+                    newHp.removeModifier(SeveredHealthBarItem.BONUS_HP_UUID);
+                    newHp.addPermanentModifier(new AttributeModifier(
+                            SeveredHealthBarItem.BONUS_HP_UUID,
+                            bonusMod.getName(),
+                            bonusMod.getAmount(),
+                            bonusMod.getOperation()));
+                }
+            }
+            ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(event.getEntity());
+            ConceptKnifeDispatcher.reapplySeveredTransientAttributes(event.getEntity());
+            SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c ->
+                    EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor()));
+            if (event.isWasDeath()) {
+                event.getEntity().setHealth(event.getEntity().getMaxHealth());
             }
         } finally {
             event.getOriginal().invalidateCaps();
@@ -92,8 +134,13 @@ public class SeveredCapabilityEvents {
             WorldConceptSavedData.syncToPlayer(sp);
         }
         ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(event.getEntity());
-        SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c ->
-                EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor()));
+        ConceptKnifeDispatcher.reapplySeveredTransientAttributes(event.getEntity());
+        SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c -> {
+            EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor());
+            if (c.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_VOICE)) {
+                event.getEntity().setSilent(true);
+            }
+        });
         event.getEntity().refreshDimensions();
         ConceptKnifeDispatcher.syncSever(event.getEntity());
     }
@@ -105,8 +152,13 @@ public class SeveredCapabilityEvents {
             WorldConceptSavedData.syncToPlayer(sp);
         }
         ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(event.getEntity());
-        SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c ->
-                EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor()));
+        ConceptKnifeDispatcher.reapplySeveredTransientAttributes(event.getEntity());
+        SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c -> {
+            EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor());
+            if (c.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_VOICE)) {
+                event.getEntity().setSilent(true);
+            }
+        });
         event.getEntity().refreshDimensions();
         ConceptKnifeDispatcher.syncSever(event.getEntity());
     }
@@ -124,8 +176,13 @@ public class SeveredCapabilityEvents {
             WorldConceptSavedData.syncToPlayer(sp);
         }
         ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(event.getEntity());
-        SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c ->
-                EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor()));
+        ConceptKnifeDispatcher.reapplySeveredTransientAttributes(event.getEntity());
+        SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c -> {
+            EntityConceptRulesHandler.refreshScaleAttributes(event.getEntity(), c.getCustomScaleFactor());
+            if (c.hasSeveredKey("bio:" + EntityConceptRulesHandler.BIO_VOICE)) {
+                event.getEntity().setSilent(true);
+            }
+        });
         event.getEntity().refreshDimensions();
         ConceptKnifeDispatcher.syncSever(event.getEntity());
     }

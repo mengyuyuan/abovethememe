@@ -4,6 +4,7 @@ import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -28,13 +29,10 @@ public abstract class BedBlockMixin {
                 || (partner != null && BlockMechanicManager.hasFlag(level, partner, BlockMechanicManager.BLOCK_EXPLOSIVE)))
                 && !BedBlock.canSetSpawn(level)) {
             if (!level.isClientSide) {
-                long now = level.getGameTime();
-                long cdEnd = player.getPersistentData().getLong("abovethememe:bed_heal_cd");
-                if (now >= cdEnd) {
-                    player.getPersistentData().putLong("abovethememe:bed_heal_cd", now + 200L);
-                    player.heal(2.0f);
+                if (player instanceof ServerPlayer sp) {
+                    sp.setRespawnPosition(level.dimension(), pos, player.getYRot(), false, true);
                 }
-                player.displayClientMessage(Component.literal("✦ 床的「跨维度爆炸性」已被切断，在下界也能安稳休憩！")
+                player.displayClientMessage(Component.literal("✦ 床的「跨维度爆炸性」已被切断，已在此安全设置重生点！")
                         .withStyle(ChatFormatting.AQUA), true);
             }
             cir.setReturnValue(InteractionResult.sidedSuccess(level.isClientSide));

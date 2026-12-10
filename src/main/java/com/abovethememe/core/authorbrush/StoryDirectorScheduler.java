@@ -4,6 +4,8 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
+import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.network.ModNetwork;
@@ -126,10 +128,28 @@ public final class StoryDirectorScheduler {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
             UUID uid = sp.getUUID();
             ACTOR_KEEPALIVE.remove(uid);
-            if (TEMP_INVUL_EXPIRY.remove(uid) != null && !sp.isCreative() && !sp.isSpectator()) {
-                sp.getAbilities().invulnerable = false;
-                sp.onUpdateAbilities();
-            }
+            clearTempInvuln(sp);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerChangedDimension(net.minecraftforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
+            clearTempInvuln(sp);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerRespawn(net.minecraftforge.event.entity.player.PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
+            clearTempInvuln(sp);
+        }
+    }
+
+    private static void clearTempInvuln(ServerPlayer sp) {
+        if (TEMP_INVUL_EXPIRY.remove(sp.getUUID()) != null && !sp.isCreative() && !sp.isSpectator()) {
+            sp.getAbilities().invulnerable = false;
+            sp.onUpdateAbilities();
         }
     }
 
@@ -157,7 +177,8 @@ public final class StoryDirectorScheduler {
             return;
         }
         ACTOR_KEEPALIVE.put(actor.getUUID(), actor);
-        long now = server.overworld().getGameTime();
+        ServerLevel ow = server.overworld();
+        long now = ow != null ? ow.getGameTime() : actor.serverLevel().getGameTime();
         RunningStory story = new RunningStory(actor, beats, now);
         STORIES.add(story);
         advanceStoryIfDue(server, story, now);
@@ -176,7 +197,8 @@ public final class StoryDirectorScheduler {
     }
 
     public static void tickStoriesForTest(MinecraftServer server, int ticksToAdvance) {
-        long base = server.overworld().getGameTime();
+        ServerLevel ow = server.overworld();
+        long base = ow != null ? ow.getGameTime() : 0L;
         for (int i = 1; i <= ticksToAdvance; i++) {
             tickAll(server, base + i);
         }
@@ -248,7 +270,11 @@ public final class StoryDirectorScheduler {
             if (level == null) {
                 level = actor.serverLevel();
             }
-            executeBeat(level, actor, st, beat, now);
+            try {
+                executeBeat(level, actor, st, beat, now);
+            } catch (Throwable t) {
+                AboveTheMemeMod.LOGGER.error("Failed executing story beat '{}'", beat.clause(), t);
+            }
             st.cursor++;
             if (st.cursor < st.beats.size()) {
                 st.nextBeatTick = now + Math.max(1, st.beats.get(st.cursor).delayTicksFromPrev());
@@ -311,9 +337,22 @@ public final class StoryDirectorScheduler {
                 }
                 case MORPH_ENTITY -> {
                     EntityType<?> newType = StoryDictionary.resolveEntityType(action.paramA());
-                    if (newType != null) {
+                    ResourceLocation newKey = newType != null ? ForgeRegistries.ENTITY_TYPES.getKey(newType) : null;
+                    if (newType != null && newKey != null) {
                         for (LivingEntity old : targets) {
-                            if (old instanceof Player) continue;
+                            if (old instanceof ServerPlayer tp) {
+                                if (tp == actor || tp.isSpectator()) continue;
+                                SeveredCapabilityProvider.get(tp).ifPresent(cap -> {
+                                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE, ISeveredCapability.PERMANENT_DURATION);
+                                    cap.setBorrowedDisguiseEntityId(newKey.toString());
+                                    cap.setBorrowedDisguiseNbt(new CompoundTag());
+                                    SeveredCapabilityProvider.syncToPersistentData(tp, cap);
+                                    ConceptKnifeDispatcher.syncSever(tp);
+                                });
+                                updatedSubjects.add(tp.getUUID());
+                                level.sendParticles(ParticleTypes.SQUID_INK, tp.getX(), tp.getY() + 0.8, tp.getZ(), 20, 0.4, 0.5, 0.4, 0.06);
+                                continue;
+                            }
                             Vec3 p = old.position();
                             float yaw = old.getYRot();
                             old.discard();
@@ -357,8 +396,12 @@ public final class StoryDirectorScheduler {
                 }
                 case MAKE_FRAGILE -> {
                     for (LivingEntity le : targets) {
-                        if (le == actor) continue;
-                        SeveredCapabilityProvider.get(le).ifPresent(cap -> cap.addSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP));
+                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        SeveredCapabilityProvider.get(le).ifPresent(cap -> {
+                            cap.addSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP);
+                            SeveredCapabilityProvider.syncToPersistentData(le, cap);
+                            ConceptKnifeDispatcher.syncSever(le);
+                        });
                         le.removeAllEffects();
                         le.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 1));
                         le.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0));
@@ -369,8 +412,12 @@ public final class StoryDirectorScheduler {
                 }
                 case TIME_FREEZE -> {
                     for (LivingEntity le : targets) {
-                        if (le == actor) continue;
-                        SeveredCapabilityProvider.get(le).ifPresent(cap -> cap.setTimeFreezeTicks(Math.max(40, action.intParam())));
+                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        SeveredCapabilityProvider.get(le).ifPresent(cap -> {
+                            cap.setTimeFreezeTicks(Math.max(40, action.intParam()));
+                            SeveredCapabilityProvider.syncToPersistentData(le, cap);
+                            ConceptKnifeDispatcher.syncSever(le);
+                        });
                         level.sendParticles(ParticleTypes.ENCHANT, le.getX(), le.getY() + 0.8, le.getZ(), 16, 0.35, 0.5, 0.35, 0.05);
                     }
                 }
@@ -381,6 +428,11 @@ public final class StoryDirectorScheduler {
                             mob.setLastHurtByMob(null);
                             mob.getNavigation().stop();
                             mob.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160, 4));
+                        } else if (le instanceof ServerPlayer tp && tp != actor && !tp.isSpectator()) {
+                            tp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160, 4));
+                            tp.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 160, 1));
+                            tp.setDeltaMovement(0.0, 0.0, 0.0);
+                            tp.hurtMarked = true;
                         }
                     }
                 }
@@ -400,10 +452,11 @@ public final class StoryDirectorScheduler {
                 }
                 case LEVITATE_LAUNCH -> {
                     for (LivingEntity le : targets) {
+                        if (!ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         if ("SLAM".equals(action.paramA())) {
                             le.setDeltaMovement(0.0, -1.4, 0.0);
                             le.hurtMarked = true;
-                        } else {
+                        } else if (!VoidPrisonManager.isImprisoned(le.getUUID())) {
                             le.teleportTo(le.getX(), le.getY() + Math.min(14.0, action.intParam()), le.getZ());
                             le.setDeltaMovement(0.0, 0.35, 0.0);
                             le.hurtMarked = true;
@@ -412,7 +465,7 @@ public final class StoryDirectorScheduler {
                 }
                 case NARRATIVE_KILL -> {
                     for (LivingEntity le : targets) {
-                        if (le instanceof Player) continue;
+                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         RealityLogRewriter.forceSetHealthOrKill(level, le, actor, 0.0f);
                     }
                 }
@@ -494,16 +547,28 @@ public final class StoryDirectorScheduler {
                     if ("COORDS".equals(action.paramA())) {
                         String[] xyz = action.paramB().split(",");
                         if (xyz.length == 3) {
-                            double x = Double.parseDouble(xyz[0]) + 0.5;
-                            double y = Double.parseDouble(xyz[1]);
-                            double z = Double.parseDouble(xyz[2]) + 0.5;
-                            actor.teleportTo(level, x, y, z, actor.getYRot(), actor.getXRot());
+                            try {
+                                double x = Double.parseDouble(xyz[0].trim()) + 0.5;
+                                double y = Double.parseDouble(xyz[1].trim());
+                                double z = Double.parseDouble(xyz[2].trim()) + 0.5;
+                                if (Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)) {
+                                    double cx = Math.max(-29_999_984.0, Math.min(29_999_984.0, x));
+                                    double cy = Math.max(level.getMinBuildHeight() - 32.0,
+                                            Math.min(level.getMaxBuildHeight() + 128.0, y));
+                                    double cz = Math.max(-29_999_984.0, Math.min(29_999_984.0, z));
+                                    ModNetwork.safeTeleport(actor, level, cx, cy, cz, actor.getYRot(), actor.getXRot());
+                                }
+                            } catch (NumberFormatException ignored) {
+                            }
                         }
-                    } else {
+                    } else if (!VoidPrisonManager.isImprisoned(actor.getUUID())) {
+                        ServerLevel destLevel = level.getServer().getLevel(actor.getRespawnDimension());
+                        if (destLevel == null) destLevel = level.getServer().overworld();
                         BlockPos respawn = actor.getRespawnPosition();
-                        if (respawn == null) respawn = level.getSharedSpawnPos();
-                        actor.teleportTo(level, respawn.getX() + 0.5, respawn.getY() + 0.2, respawn.getZ() + 0.5,
+                        if (respawn == null) respawn = destLevel.getSharedSpawnPos();
+                        ModNetwork.safeTeleport(actor, destLevel, respawn.getX() + 0.5, respawn.getY() + 0.2, respawn.getZ() + 0.5,
                                 actor.getYRot(), actor.getXRot());
+                        actor.hurtMarked = true;
                     }
                 }
                 case CREATE_REALITY_ZONE -> RealityZoneManager.createZone(level, actor, action.paramA(), beat.clause());
@@ -511,35 +576,49 @@ public final class StoryDirectorScheduler {
                     RealityLogRewriter.applyWorldLawEdit(level.getServer(), actor, action.paramA(), action.paramB());
                     WorldCodexFileSync.markDirty();
                 }
-                case GIVE_ITEM -> executeGiveItem(level, actor, action);
+                case GIVE_ITEM -> {
+                    for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
+                        executeGiveItem(level, spTarget, action);
+                    }
+                }
                 case RAIN_ITEMS -> executeRainItems(level, actor, action);
                 case ENCHANT_OR_ANNOTATE_ITEM -> executeEnchantOrAnnotate(level, actor, action);
-                case APPLY_BUFF -> executeApplyBuff(actor, action);
-                case TOGGLE_FLIGHT -> {
-                    actor.getAbilities().mayfly = action.boolParam();
-                    if (action.boolParam()) {
-                        actor.getAbilities().flying = true;
-                    } else if (!actor.isCreative() && !actor.isSpectator()) {
-                        actor.getAbilities().flying = false;
+                case APPLY_BUFF -> {
+                    for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
+                        executeApplyBuff(spTarget, action);
                     }
-                    actor.onUpdateAbilities();
-                    actor.displayClientMessage(Component.literal(action.boolParam() ? "✦ [言出法随] 已赐予苍穹飞行权限！" : "✦ [言出法随] 已收回飞行权限")
-                            .withStyle(ChatFormatting.AQUA), true);
+                }
+                case TOGGLE_FLIGHT -> {
+                    for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
+                        spTarget.getAbilities().mayfly = action.boolParam();
+                        if (action.boolParam()) {
+                            spTarget.getAbilities().flying = true;
+                        } else if (!spTarget.isCreative() && !spTarget.isSpectator()) {
+                            spTarget.getAbilities().flying = false;
+                        }
+                        spTarget.onUpdateAbilities();
+                        spTarget.displayClientMessage(Component.literal(action.boolParam() ? "✦ [言出法随] 已赐予苍穹飞行权限！" : "✦ [言出法随] 已收回飞行权限")
+                                .withStyle(ChatFormatting.AQUA), true);
+                    }
                 }
                 case SET_INVULNERABLE -> {
-                    actor.getAbilities().invulnerable = action.boolParam();
-                    actor.onUpdateAbilities();
-                    if (action.boolParam()) {
-                        TEMP_INVUL_EXPIRY.put(actor.getUUID(), now + Math.max(10, action.intParam()) * 20L);
-                        actor.displayClientMessage(Component.literal("✦ [言出法随] 不灭无敌护佑已开启 (" + action.intParam() + "秒)！")
-                                .withStyle(ChatFormatting.GOLD), true);
-                    } else {
-                        TEMP_INVUL_EXPIRY.remove(actor.getUUID());
+                    for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
+                        spTarget.getAbilities().invulnerable = action.boolParam();
+                        spTarget.onUpdateAbilities();
+                        if (action.boolParam()) {
+                            TEMP_INVUL_EXPIRY.put(spTarget.getUUID(), now + Math.max(10, action.intParam()) * 20L);
+                            spTarget.displayClientMessage(Component.literal("✦ [言出法随] 不灭无敌护佑已开启 (" + action.intParam() + "秒)！")
+                                    .withStyle(ChatFormatting.GOLD), true);
+                        } else {
+                            TEMP_INVUL_EXPIRY.remove(spTarget.getUUID());
+                        }
                     }
                 }
                 case GIVE_XP -> {
-                    actor.giveExperienceLevels(action.intParam());
-                    level.playSound(null, actor.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.1f);
+                    for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
+                        spTarget.giveExperienceLevels(action.intParam());
+                        level.playSound(null, spTarget.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.1f);
+                    }
                 }
                 case EXPLOSION -> {
                     Vec3 p = actor.position().add(actor.getLookAngle().scale(6.0));
@@ -552,7 +631,7 @@ public final class StoryDirectorScheduler {
                 case SET_ENTITY_HP -> {
                     float hp = Float.parseFloat(action.paramA());
                     for (LivingEntity le : targets) {
-                        if (le instanceof Player) continue;
+                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         RealityLogRewriter.forceSetHealthOrKill(level, le, actor, hp);
                     }
                 }
@@ -564,6 +643,7 @@ public final class StoryDirectorScheduler {
                 case SET_SPECIES_RULE_NL -> executeSpeciesRuleNl(level.getServer(), actor, action);
                 case ADD_CAUSALITY_NL -> executeCausalityNl(level.getServer(), actor, beat.clause(), action);
                 case ADD_ECONOMY_NL -> executeEconomyNl(level.getServer(), actor, beat.clause(), action);
+                case REWRITE_VILLAGER_TRADE -> executeRewriteVillagerTrade(level, actor, targets, action);
                 case SET_GAMERULE_NL -> {
                     AuthorWorldLawManager.setGameRule(level.getServer(), action.paramA(), action.paramB());
                     WorldCodexFileSync.markDirty();
@@ -768,24 +848,32 @@ public final class StoryDirectorScheduler {
         AABB box = new AABB(focus.x - 12, focus.y - 6, focus.z - 12, focus.x + 12, focus.y + 8, focus.z + 12);
         List<LivingEntity> areaTargets = level.getEntitiesOfClass(LivingEntity.class, box);
         for (LivingEntity le : areaTargets) {
-            if (le == actor) continue;
+            if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
             switch (action.paramA()) {
                 case "VORTEX" -> {
                     Vec3 pull = focus.subtract(le.position()).normalize().scale(1.3);
                     le.setDeltaMovement(pull.x, 0.35, pull.z);
                     le.hurtMarked = true;
-                    le.hurt(level.damageSources().magic(), 8.0f);
+                    ModMechanicSeverHandler.executeConceptBypassHit(
+                            le, level.damageSources().magic(), 8.0f,
+                            () -> le.hurt(level.damageSources().magic(), 8.0f), true);
                     level.sendParticles(ParticleTypes.PORTAL, le.getX(), le.getY() + 0.8, le.getZ(), 12, 0.3, 0.4, 0.3, 0.08);
                 }
                 case "ICE" -> {
-                    SeveredCapabilityProvider.get(le).ifPresent(cap -> cap.setTimeFreezeTicks(140));
+                    SeveredCapabilityProvider.get(le).ifPresent(cap -> {
+                        cap.setTimeFreezeTicks(140);
+                        SeveredCapabilityProvider.syncToPersistentData(le, cap);
+                        ConceptKnifeDispatcher.syncSever(le);
+                    });
                     le.setTicksFrozen(260);
                     le.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160, 5));
                     level.sendParticles(ParticleTypes.SNOWFLAKE, le.getX(), le.getY() + 0.8, le.getZ(), 14, 0.3, 0.4, 0.3, 0.04);
                 }
                 case "FIRE" -> {
                     le.setSecondsOnFire(12);
-                    le.hurt(level.damageSources().inFire(), 12.0f);
+                    ModMechanicSeverHandler.executeConceptBypassHit(
+                            le, level.damageSources().inFire(), 12.0f,
+                            () -> le.hurt(level.damageSources().inFire(), 12.0f), true);
                     level.sendParticles(ParticleTypes.FLAME, le.getX(), le.getY() + 0.8, le.getZ(), 16, 0.35, 0.5, 0.35, 0.05);
                 }
             }
@@ -893,10 +981,19 @@ public final class StoryDirectorScheduler {
                 for (int s = -1; s <= 2; s++) {
                     for (int y = 0; y <= 4; y++) {
                         boolean frame = s == -1 || s == 2 || y == 0 || y == 4;
-                        BlockPos p = center.relative(right, s).above(y);
-                        level.setBlock(p, frame ? Blocks.OBSIDIAN.defaultBlockState() : Blocks.FIRE.defaultBlockState(), 3);
+                        if (frame) {
+                            BlockPos p = center.relative(right, s).above(y);
+                            level.setBlock(p, Blocks.OBSIDIAN.defaultBlockState(), 3);
+                        }
                     }
                 }
+                for (int s = 0; s <= 1; s++) {
+                    for (int y = 1; y <= 3; y++) {
+                        BlockPos p = center.relative(right, s).above(y);
+                        level.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
+                level.setBlock(center.relative(right, 1).above(1), Blocks.FIRE.defaultBlockState(), 3);
             }
         }
     }
@@ -942,7 +1039,7 @@ public final class StoryDirectorScheduler {
                 dest.setBlock(stand.above(2), Blocks.AIR.defaultBlockState(), 3);
             }
         }
-        actor.teleportTo(dest, x, sy, z, actor.getYRot(), actor.getXRot());
+        ModNetwork.safeTeleport(actor, dest, x, sy, z, actor.getYRot(), actor.getXRot());
         actor.displayClientMessage(Component.literal("✦ [跨界传送] 已抵达维度 " + dimId)
                 .withStyle(ChatFormatting.LIGHT_PURPLE), true);
     }
@@ -965,7 +1062,7 @@ public final class StoryDirectorScheduler {
         int y = Math.max(level.getMinBuildHeight() + 4,
                 level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, target.getX(), target.getZ()));
         if (level.dimension() == Level.NETHER) y = 68;
-        actor.teleportTo(level, target.getX() + 0.5, y + 0.2, target.getZ() + 0.5, actor.getYRot(), actor.getXRot());
+        ModNetwork.safeTeleport(actor, level, target.getX() + 0.5, y + 0.2, target.getZ() + 0.5, actor.getYRot(), actor.getXRot());
         actor.displayClientMessage(Component.literal(
                 String.format(Locale.ROOT, "✦ [空间跃迁] 已抵达最近「%s」(%d, %d, %d)", label, target.getX(), y, target.getZ()))
                 .withStyle(ChatFormatting.GOLD), true);
@@ -1007,7 +1104,7 @@ public final class StoryDirectorScheduler {
                 break;
             }
         }
-        actor.teleportTo(level, best.x, best.y, best.z, actor.getYRot(), actor.getXRot());
+        ModNetwork.safeTeleport(level == actor.serverLevel() ? actor : actor, level, best.x, best.y, best.z, actor.getYRot(), actor.getXRot());
         level.sendParticles(ParticleTypes.PORTAL, best.x, best.y + 1.0, best.z, 24, 0.3, 0.5, 0.3, 0.08);
     }
 
@@ -1040,6 +1137,7 @@ public final class StoryDirectorScheduler {
         SpeciesRule updated = new SpeciesRule(entityId, maxHp, speed, attack, role, sunBurn, exp, proj, drop, blockHeal);
         AuthorSpeciesRuleManager.putAndApplySpeciesRule(server, updated);
         WorldCodexFileSync.markDirty();
+        com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
         actor.displayClientMessage(Component.literal("✦ [族群改写] 已重写全服 " + entityId + " 法则（已同步宇宙法典）！")
                 .withStyle(ChatFormatting.GOLD), true);
     }
@@ -1053,6 +1151,7 @@ public final class StoryDirectorScheduler {
         String actParam = act.length > 1 ? act[1] : "";
         AuthorCausalityEngine.addRule(server, clause, triggerType, filter, actType, actParam);
         WorldCodexFileSync.markDirty();
+        com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
         actor.displayClientMessage(Component.literal("✦ [因果重写] 已铭刻全局因果律：" + clause)
                 .withStyle(ChatFormatting.GOLD), true);
     }
@@ -1060,11 +1159,25 @@ public final class StoryDirectorScheduler {
     private static void executeEconomyNl(MinecraftServer server, ServerPlayer actor, String clause, StoryScriptCompiler.StoryAction action) {
         String[] lr = action.paramB().split("->", 2);
         if (lr.length != 2) return;
-        String[] outCnt = lr[1].split(":", 2);
-        Item outItem = StoryDictionary.resolveItem(outCnt[0]);
-        int count = outCnt.length > 1 ? Math.max(1, Integer.parseInt(outCnt[1])) : 1;
+        String rhs = lr[1].trim();
+        int lastColon = rhs.lastIndexOf(':');
+        String itemSpec = rhs;
+        int count = 1;
+        if (lastColon > 0 && lastColon + 1 < rhs.length()) {
+            String tail = rhs.substring(lastColon + 1).trim();
+            if (tail.matches("\\d+")) {
+                itemSpec = rhs.substring(0, lastColon).trim();
+                try {
+                    count = Math.max(1, Integer.parseInt(tail));
+                } catch (NumberFormatException ignored) {
+                    count = 1;
+                }
+            }
+        }
+        Item outItem = StoryDictionary.resolveItem(itemSpec);
         if (outItem == null || outItem == Items.AIR) return;
-        ItemStack outStack = new ItemStack(outItem, Math.min(64, count));
+        count = Math.min(64, count);
+        ItemStack outStack = new ItemStack(outItem, count);
 
         if ("RECIPE".equals(action.paramA())) {
             List<String> ings = new ArrayList<>();
@@ -1072,17 +1185,66 @@ public final class StoryDirectorScheduler {
                 if (!p.isBlank()) ings.add(p.trim());
             }
             if (!ings.isEmpty()) {
-                AuthorEconomyManager.addCustomRecipe(server, clause, true, ings, outStack);
+                AuthorEconomyManager.addCustomRecipe(server, clause, action.boolParam(), ings, outStack);
                 WorldCodexFileSync.markDirty();
+                com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
                 actor.displayClientMessage(Component.literal("✦ [合成改写] 新配方即刻生效：" + lr[0] + " → " + outItem.getDescription().getString() + " x" + count)
                         .withStyle(ChatFormatting.GREEN), true);
             }
         } else {
-            AuthorEconomyManager.addDropOverride(server, "BLOCK", lr[0].trim(), outStack, 1.0f, true);
+            float chance = (action.intParam() > 0 && action.intParam() <= 100) ? action.intParam() / 100.0f : 1.0f;
+            AuthorEconomyManager.addDropOverride(server, "BLOCK", lr[0].trim(), outStack, chance, true);
             WorldCodexFileSync.markDirty();
+            com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(server);
             actor.displayClientMessage(Component.literal("✦ [掉落改写] 挖掘 " + lr[0] + " 必掉 " + outItem.getDescription().getString() + " x" + count)
                     .withStyle(ChatFormatting.GREEN), true);
         }
+    }
+
+    private static void executeRewriteVillagerTrade(ServerLevel level, ServerPlayer actor,
+                                                    List<LivingEntity> targets, StoryScriptCompiler.StoryAction action) {
+        net.minecraft.world.entity.npc.AbstractVillager villager = null;
+        for (LivingEntity le : targets) {
+            if (le instanceof net.minecraft.world.entity.npc.AbstractVillager av && av.isAlive()) {
+                villager = av;
+                break;
+            }
+        }
+        if (villager == null) {
+            var nearby = level.getEntitiesOfClass(net.minecraft.world.entity.npc.AbstractVillager.class,
+                    actor.getBoundingBox().inflate(12.0), net.minecraft.world.entity.Entity::isAlive);
+            nearby.sort(java.util.Comparator.comparingDouble(v -> v.distanceToSqr(actor)));
+            if (!nearby.isEmpty()) {
+                villager = nearby.get(0);
+            }
+        }
+        if (villager == null) {
+            actor.displayClientMessage(Component.literal("⚠ 面前 12 格内未找到可改写交易的村民")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return;
+        }
+        ItemStack costA = AuthorEconomyManager.resolveStackFromText(action.paramA());
+        ItemStack result = AuthorEconomyManager.resolveStackFromText(action.paramB());
+        if (!costA.isEmpty() && !result.isEmpty()) {
+            AuthorEconomyManager.rewriteVillagerTrade(actor, villager, costA, ItemStack.EMPTY, result, action.boolParam());
+            com.abovethememe.network.AuthorBrushNetworkHelper.broadcastWorldFeatures(level.getServer());
+        }
+    }
+
+    private static List<ServerPlayer> resolvePlayerBeatTargets(ServerPlayer actor, List<LivingEntity> targets,
+                                                               StoryScriptCompiler.SubjectSelector sel) {
+        if (sel != StoryScriptCompiler.SubjectSelector.SELF && !targets.isEmpty()) {
+            List<ServerPlayer> out = new ArrayList<>();
+            for (LivingEntity le : targets) {
+                if (le instanceof ServerPlayer sp && !sp.isSpectator()) {
+                    out.add(sp);
+                }
+            }
+            if (!out.isEmpty()) {
+                return out;
+            }
+        }
+        return List.of(actor);
     }
 
     private static List<LivingEntity> resolveSubjects(ServerLevel level, ServerPlayer actor,
@@ -1102,7 +1264,9 @@ public final class StoryDirectorScheduler {
         if (sel == StoryScriptCompiler.SubjectSelector.NEARBY_HOSTILES) {
             AABB box = actor.getBoundingBox().inflate(18.0);
             for (LivingEntity le : level.getEntitiesOfClass(LivingEntity.class, box)) {
-                if (le != actor && le.isAlive() && (le instanceof Enemy || le instanceof Mob)) {
+                if (le != actor && le.isAlive()
+                        && (le instanceof Enemy || le instanceof Mob
+                        || (le instanceof Player tp && ConceptKnifeDispatcher.canPlayerConceptAttack(actor, tp)))) {
                     out.add(le);
                     if (out.size() >= 12) break;
                 }
