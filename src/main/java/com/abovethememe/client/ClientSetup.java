@@ -190,6 +190,7 @@ public class ClientSetup {
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.KINDNESS_SWORD.get(), KindnessSwordEntityRenderer::new);
         event.registerEntityRenderer(ModEntities.SPATIAL_RIFT.get(), SpatialRiftRenderer::new);
+        event.registerEntityRenderer(ModEntities.WIRE_PULSE.get(), WirePulseRenderer::new);
         event.registerEntityRenderer(ModEntities.SLICED_BLOCK.get(), SlicedBlockRenderer::new);
         event.registerEntityRenderer(ModEntities.DAYUN_TRUCK.get(), DayunTruckRenderer::new);
         event.registerEntityRenderer(ModEntities.DAYUN_FLAT.get(), DayunFlatRenderer::new);

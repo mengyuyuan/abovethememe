@@ -6,6 +6,7 @@ import com.abovethememe.entity.DayunTruckEntity;
 import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.entity.KindnessSwordEntity;
 import com.abovethememe.entity.SpatialRiftEntity;
+import com.abovethememe.entity.WirePulseEntity;
 import com.abovethememe.entity.slice.SlicedBlockEntity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -17,6 +18,11 @@ import net.minecraftforge.registries.RegistryObject;
 public class ModEntities {
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, AboveTheMemeMod.MOD_ID);
+
+    public static final RegistryObject<EntityType<WirePulseEntity>> WIRE_PULSE = ENTITIES.register("wire_pulse",
+            () -> EntityType.Builder.<WirePulseEntity>of(WirePulseEntity::new, MobCategory.MISC)
+                    .sized(.18f,.14f).clientTrackingRange(8).updateInterval(1)
+                    .noSave().noSummon().fireImmune().build("wire_pulse"));
 
     public static final RegistryObject<EntityType<KindnessSwordEntity>> KINDNESS_SWORD = ENTITIES.register("kindness_sword",
             () -> EntityType.Builder.of(KindnessSwordEntity::new, MobCategory.MISC)

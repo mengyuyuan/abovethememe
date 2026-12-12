@@ -1562,6 +1562,8 @@ public final class BlockMechanicManager {
     }
 
     public static void updateEntityDynamicRedstone(ServerLevel level, LivingEntity entity, boolean active) {
+        // A pulse powers the dust itself. The mobile source must not leak through its off state.
+        if (entity.getVehicle() instanceof com.abovethememe.entity.WirePulseEntity) active=false;
         DimPosState prev = ENTITY_LAST_REDSTONE.get(entity);
         ResourceKey<Level> dim = level.dimension();
         long cur = entity.blockPosition().asLong();
@@ -3620,7 +3622,7 @@ public final class BlockMechanicManager {
             case "note_block" -> "按G根据脚下方块音色与俯仰角演奏原版音符盒音阶";
             case "bell" -> "按G敲响钟声；若32格内存在袭击者则触发共鸣并高亮48格内袭击者";
             case "portal" -> "按G按来源传送门执行原版跨维传送（下界传送门往返主世界<->下界；末地传送门往返主世界<->末地）";
-            case "redstone" -> "贴身变移动红石电源，或贴给任意方块永久发出 15 级信号！";
+            case "redstone" -> "空主手右键红石线，化身电流。沿线移动，跳跃键通断，潜行还原。\n在外随身供电，贴给方块持续输出 15 级信号。";
             case "ice" -> "真实冰霜行者冻水成冰 + 冰面滑行 + 近战冻结敌人！";
             case "slime" -> "真实落地弹性回弹免摔伤（潜行停弹）";
             case "honey" -> "真实蜂蜜贴墙缓降 + 粘滞减速近身敌人";
