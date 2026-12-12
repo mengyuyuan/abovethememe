@@ -3,6 +3,8 @@ package com.abovethememe.block;
 import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
 import com.abovethememe.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -35,6 +37,31 @@ public class MinedEntityBlockEntity extends BlockEntity {
     private float modelScale = 1.0f;
     private float yOffset = 0.0f;
     private boolean solidCollision = true;
+    // Only the two-tick interpolation goes to observers. Never store a past motion in the item.
+    private Direction slide;
+    private long slideStart;
+
+    public void beginSlide(Direction direction) {
+        slide = direction;
+        slideStart = level == null ? 0 : level.getGameTime();
+    }
+
+    public Vec3 slideOffset(float partialTick) {
+        if (slide == null || level == null) return Vec3.ZERO;
+        float elapsed = level.getGameTime() - slideStart + partialTick;
+        if (elapsed >= 2 || elapsed < 0) return Vec3.ZERO;
+        return Vec3.atLowerCornerOf(slide.getNormal()).scale(elapsed * .5 - 1);
+    }
+
+    private boolean inheritedGravity;
+    private String addedGravity = "";
+
+    public boolean isLoose() { return inheritedGravity || !addedGravity.isEmpty(); }
+    public String getAddedGravity() { return addedGravity; }
+    public void setAddedGravity(String value) {
+        addedGravity = "anvil".equals(value) || "sand".equals(value) ? value : "";
+        setChanged();
+    }
     @Nullable
     private UUID capturedPlayerToken = null;
 
@@ -70,6 +97,8 @@ public class MinedEntityBlockEntity extends BlockEntity {
         tag.putFloat("modelScale", modelScale);
         tag.putFloat("yOffset", yOffset);
         tag.putBoolean("solidCollision", solidCollision);
+        if (inheritedGravity) tag.putBoolean("inheritedGravity", true);
+        if (!addedGravity.isEmpty()) tag.putString("addedGravity", addedGravity);
         if (capturedPlayerToken != null) {
             tag.putUUID(PlayerBlockCaptivityManager.TAG_CAPTURED_TOKEN, capturedPlayerToken);
             tag.putBoolean(PlayerBlockCaptivityManager.TAG_LIVE_CAPTURED_PLAYER, true);
@@ -99,6 +128,9 @@ public class MinedEntityBlockEntity extends BlockEntity {
         showBase = !tag.contains("showBase") || tag.getBoolean("showBase");
         modelScale = tag.contains("modelScale") ? Mth.clamp(tag.getFloat("modelScale"), 0.25f, 4.0f) : 1.0f;
         yOffset = tag.contains("yOffset") ? Mth.clamp(tag.getFloat("yOffset"), -0.5f, 1.0f) : 0.0f;
+        inheritedGravity = tag.getBoolean("inheritedGravity");
+        String kind = tag.getString("addedGravity");
+        addedGravity = "anvil".equals(kind) || "sand".equals(kind) ? kind : "";
         solidCollision = !tag.contains("solidCollision") || tag.getBoolean("solidCollision");
         capturedPlayerToken = tag.hasUUID(PlayerBlockCaptivityManager.TAG_CAPTURED_TOKEN)
                 ? tag.getUUID(PlayerBlockCaptivityManager.TAG_CAPTURED_TOKEN) : null;
@@ -114,12 +146,16 @@ public class MinedEntityBlockEntity extends BlockEntity {
     public void load(CompoundTag tag) {
         super.load(tag);
         loadEntityDataFromTag(tag);
+        if (level != null && level.isClientSide && tag.contains("slide", Tag.TAG_BYTE))
+            beginSlide(Direction.from3DDataValue(tag.getByte("slide")));
     }
 
     @Override
     public CompoundTag getUpdateTag() {
         CompoundTag tag = saveWithoutMetadata();
         tag.remove("fullEntityNbt");
+        if (slide != null && level != null && level.getGameTime() - slideStart < 2)
+            tag.putByte("slide", (byte) slide.get3DDataValue());
         return tag;
     }
 

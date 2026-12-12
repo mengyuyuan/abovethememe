@@ -1,0 +1,300 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.AboveTheMemeMod;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.server.ServerLifecycleHooks;
+
+import javax.annotation.Nullable;
+import java.nio.charset.StandardCharsets;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * A bounded notebook of successful native item calls. No probing the world,
+ * invoking an unknown method, storing an actor's identity or modifying a stack.
+ * A sample describes what happened once. The original item still decides
+ * whether an action is allowed and pays its own costs on every invocation.
+ */
+@Mod.EventBusSubscriber(modid=AboveTheMemeMod.MOD_ID)
+public final class ObservedItemUse extends SavedData {
+    public enum Trigger {
+        RELEASE("松手"), FINISH("完成使用"), ENTITY("对生物"), FIRST("优先方块交互"), BLOCK("对方块"), USE("右键");
+        final String label;
+        Trigger(String label) { this.label=label; }
+    }
+    private static final int LIMIT=512;
+    private static final String STORE="abovethememe_item_observations";
+    private static final ThreadLocal<Attempt> ACTIVE=new ThreadLocal<>();
+    private final Map<String, EnumMap<Trigger,CompoundTag>> samples=new LinkedHashMap<>();
+    // The item dispatchers only know the registry type. Eligibility to actually
+    // extract a newly observed ability still requires the exact variant below.
+    private final Map<String,EnumSet<Trigger>> hooks=new HashMap<>();
+
+    private static ObservedItemUse get(ServerLevel level) {
+        return level.getServer().overworld().getDataStorage().computeIfAbsent(
+                ObservedItemUse::load,ObservedItemUse::new,STORE);
+    }
+
+    private static String key(ResourceLocation id,ItemStack stack) {
+        var mode=ShotSignature.discriminators(stack.getTag());
+        if (mode.isEmpty()) return id.toString();
+        // Hash only the same narrow spell/mode fields used for volley separation.
+        var sorted=new java.util.TreeMap<String,String>();
+        mode.getAllKeys().forEach(k->sorted.put(k,mode.get(k).getAsString()));
+        return id+"#"+UUID.nameUUIDFromBytes(sorted.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void index(String key,Map<Trigger,CompoundTag> profile) {
+        hooks.computeIfAbsent(ShotSignature.base(key),id->EnumSet.noneOf(Trigger.class)).addAll(profile.keySet());
+    }
+
+    private void write(String key,Trigger action,CompoundTag note) {
+        EnumMap<Trigger,CompoundTag> profile=samples.remove(key);
+        if (profile==null) profile=new EnumMap<>(Trigger.class);
+        var last=profile.get(action);
+        int count=last==null?0:last.getInt("Samples");
+        note.putInt("Samples",Math.min(999,count+1));
+        profile.put(action,note);
+        samples.put(key,profile);
+        if (samples.size()>LIMIT) {
+            String removed=samples.keySet().iterator().next();
+            samples.remove(removed);
+            String item=ShotSignature.base(removed);
+            hooks.remove(item);
+            samples.forEach((id,remaining)->{
+                if (ShotSignature.base(id).equals(item)) index(id,remaining);
+            });
+        }
+        index(key,profile);
+        setDirty();
+    }
+
+    @Override public CompoundTag save(CompoundTag tag) {
+        ListTag entries=new ListTag();
+        samples.forEach((key,notes)->{
+            var row=new CompoundTag();
+            row.putString("Item",key);
+            notes.forEach((trigger,observation)->row.put(trigger.name(),observation.copy()));
+            entries.add(row);
+        });
+        tag.put("Samples",entries);
+        return tag;
+    }
+
+    static ObservedItemUse load(CompoundTag tag) {
+        var data=new ObservedItemUse();
+        var entries=tag.getList("Samples",Tag.TAG_COMPOUND);
+        for (int i=0;i<entries.size() && i<LIMIT;i++) {
+            var row=entries.getCompound(i);
+            String item=row.getString("Item");
+            if (item.isBlank() || item.length()>210) continue;
+            var notes=new EnumMap<Trigger,CompoundTag>(Trigger.class);
+            for (Trigger trigger:Trigger.values()) {
+                var value=row.getCompound(trigger.name());
+                if (value.getInt("Samples")>0 && value.sizeInBytes()<=2048) notes.put(trigger,value);
+            }
+            if (!notes.isEmpty()) data.samples.put(item,notes);
+        }
+        data.samples.forEach(data::index);
+        return data;
+    }
+
+    private static Map<Trigger,CompoundTag> profile(ItemStack stack) {
+        var server=ServerLifecycleHooks.getCurrentServer();
+        if (server==null || !server.isSameThread() || server.overworld()==null || stack.isEmpty()) return Map.of();
+        var id=ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id==null) return Map.of();
+        var profile=get(server.overworld()).samples.get(key(id,stack));
+        return profile==null?Map.of():profile;
+    }
+
+    // A class loader can hide an implementation or a mod can inject behavior
+    // into an otherwise empty class. Only a completed native call may fill that gap.
+    static boolean confirmed(@Nullable Item item,Trigger trigger) {
+        if (item==null || item instanceof BlockItem || item instanceof SpawnEggItem
+                || item.isEdible() || ItemCallbacks.defaultArmorUse(item)) return false;
+        var server=ServerLifecycleHooks.getCurrentServer();
+        if (server==null || !server.isSameThread() || server.overworld()==null) return false;
+        var id=ForgeRegistries.ITEMS.getKey(item);
+        if (id==null || id.getNamespace().equals("minecraft") || id.getNamespace().equals(AboveTheMemeMod.MOD_ID)) return false;
+        var hooks=get(server.overworld()).hooks.get(id.toString());
+        return hooks!=null && hooks.contains(trigger);
+    }
+
+    static boolean executable(ItemStack stack) {
+        if (ItemCallbacks.defaultArmorUse(stack.getItem()) || stack.getItem().isEdible()) return false;
+        var samples=profile(stack);
+        for (var action : new Trigger[]{Trigger.USE,Trigger.FIRST,Trigger.BLOCK,Trigger.ENTITY}) {
+            if (samples.containsKey(action) && confirmed(stack.getItem(),action)) return true;
+        }
+        return false;
+    }
+
+    /** Only automatic carriers lack a player to choose their release time. Keep
+     * manual release, short finite uses and the engine's maximum time intact. */
+    static int automaticRelease(ItemStack stack,int fallback,int maximum) {
+        var note=profile(stack).get(Trigger.RELEASE);
+        if (note==null) return fallback;
+        int elapsed=note.getInt("Hold");
+        return elapsed>=1 && elapsed<=maximum ? elapsed : fallback;
+    }
+
+    static String describe(ItemStack stack) {
+        var notes=profile(stack);
+        var text=new StringBuilder();
+        for (var action : Trigger.values()) {
+            var sample=notes.get(action);
+            if (sample==null) continue;
+            if (!text.isEmpty()) text.append('\n');
+            text.append("实测×").append(sample.getInt("Samples")).append("  ");
+            if (sample.getBoolean("Offhand")) text.append("副手");
+            if (sample.getBoolean("Crouch")) text.append("潜行");
+            text.append(action.label);
+            if (sample.contains("Hold")) text.append("（按住 ").append(sample.getInt("Hold")).append(" 刻）");
+            if (sample.contains("Target")) text.append(" → ").append(sample.getString("Target"));
+            if (sample.contains("Output")) {
+                text.append(" · ").append(sample.getString("Output"));
+                if (sample.getInt("Shots")>1) text.append(" ×").append(sample.getInt("Shots"));
+            }
+            if (sample.contains("Cooldown")) text.append(" · 冷却 ").append(sample.getInt("Cooldown")).append(" 刻");
+            if (sample.contains("Wear")) text.append(" · 耐久 -").append(sample.getInt("Wear"));
+            if (sample.contains("Cost")) text.append(" · 消耗 ").append(sample.getInt("Cost")).append(" 件");
+            if (text.length()>=148) break;
+        }
+        return text.toString();
+    }
+
+    @Nullable public static Attempt begin(ItemStack stack, LivingEntity actor, Trigger trigger,
+                                         InteractionHand hand, int remaining, LivingEntity target, UseOnContext block) {
+        if (!(actor instanceof ServerPlayer p) || p instanceof ItemPowerActivation.PowerUser || p.isSpectator()
+                || !p.serverLevel().getServer().isSameThread() || stack.isEmpty() || ACTIVE.get()!=null
+                || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress() || ConceptItemGrafting.isInItemPowerProxy()
+                || stack.getItem() instanceof BlockItem || stack.getItem() instanceof SpawnEggItem) return null;
+        try {
+            if (stack.hasTag()) {
+                for (String name : stack.getTag().getAllKeys()) if (name.startsWith("abovethememe:")) return null;
+            }
+            if (hand==null) hand=p.getOffhandItem()==stack ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            if (p.getItemInHand(hand)!=stack) return null;
+            var id=ForgeRegistries.ITEMS.getKey(stack.getItem());
+            if (id==null || id.getNamespace().equals(AboveTheMemeMod.MOD_ID) || id.toString().length()>160) return null;
+            var sample=new Attempt(p,stack,key(id,stack),trigger);
+            if (p.isShiftKeyDown()) sample.note.putBoolean("Crouch",true);
+            if (hand==InteractionHand.OFF_HAND) sample.note.putBoolean("Offhand",true);
+            if (target!=null) sample.target(target);
+            if (block!=null && block.getLevel().hasChunkAt(block.getClickedPos())) {
+                var kind=ForgeRegistries.BLOCKS.getKey(block.getLevel().getBlockState(block.getClickedPos()).getBlock());
+                if (kind!=null) sample.note.putString("Target",kind.toString());
+            }
+            if (remaining>=0) {
+                int elapsed=stack.getUseDuration()-remaining;
+                if (elapsed>0 && elapsed<=72000) sample.note.putInt("Hold",elapsed);
+            }
+            ACTIVE.set(sample);
+            return sample;
+        } catch (RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    public static final class Attempt implements AutoCloseable {
+        private final ServerPlayer actor;
+        private final Item item;
+        private final String key;
+        private final Trigger trigger;
+        private final int count,damage,cooldown;
+        private final CompoundTag note=new CompoundTag();
+
+        private Attempt(ServerPlayer actor,ItemStack stack,String key,Trigger trigger) {
+            this.actor=actor;
+            this.item=stack.getItem();
+            this.key=key;
+            this.trigger=trigger;
+            count=stack.getCount();
+            damage=stack.getDamageValue();
+            cooldown=ItemPowerActivation.cooldownTicks(actor,item);
+        }
+
+        private void target(Entity end) {
+            var type=ForgeRegistries.ENTITY_TYPES.getKey(end.getType());
+            if (type!=null) note.putString("Target",end==actor ? "自身" : type.toString());
+        }
+
+        public void complete(@Nullable InteractionResult result,ItemStack after) {
+            try {
+                if (result==InteractionResult.FAIL || ACTIVE.get()!=this) return;
+                int spent=count-(after.is(item)?after.getCount():0);
+                if (spent>0) note.putInt("Cost",spent);
+                if (after.is(item) && after.getDamageValue()>damage) note.putInt("Wear",after.getDamageValue()-damage);
+                int ticks=ItemPowerActivation.cooldownTicks(actor,item);
+                if (ticks>cooldown) note.putInt("Cooldown",ticks);
+                // Several mods return PASS even after firing. Conversely, a bare PASS,
+                // canceled attempt or early release is not evidence of an ability.
+                if ((result==null || !result.consumesAction()) && !note.contains("Cost")
+                        && !note.contains("Wear") && !note.contains("Cooldown") && !note.contains("Output")) return;
+                get(actor.serverLevel()).write(key,trigger,note);
+            } catch (RuntimeException | LinkageError ignored) {
+                // An unavailable optional field cannot change the result of a native action.
+            }
+        }
+
+        @Override public void close() { ACTIVE.remove(); }
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void emitted(EntityJoinLevelEvent event) {
+        Attempt sample=ACTIVE.get();
+        if (sample==null || event.loadedFromDisk() || !(event.getEntity() instanceof Projectile shot)
+                || shot.getOwner()!=sample.actor) return;
+        var type=ForgeRegistries.ENTITY_TYPES.getKey(shot.getType());
+        if (type==null) return;
+        if (!sample.note.contains("Output")) sample.note.putString("Output",type.toString());
+        if (type.toString().equals(sample.note.getString("Output")))
+            sample.note.putInt("Shots",Math.min(999,sample.note.getInt("Shots")+1));
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void damage(LivingDamageEvent event) {
+        Attempt sample=ACTIVE.get();
+        if (sample==null || event.getAmount()<=0 || event.getSource().getEntity()!=sample.actor) return;
+        sample.target(event.getEntity());
+        if (!sample.note.contains("Output")) sample.note.putString("Output","直接伤害");
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void applied(MobEffectEvent.Added event) {
+        Attempt sample=ACTIVE.get();
+        if (sample==null || event.getEntity()!=sample.actor && event.getEffectSource()!=sample.actor) return;
+        var type=ForgeRegistries.MOB_EFFECTS.getKey(event.getEffectInstance().getEffect());
+        if (type==null) return;
+        sample.target(event.getEntity());
+        if (!sample.note.contains("Output")) sample.note.putString("Output",type.toString());
+    }
+}

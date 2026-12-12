@@ -33,14 +33,14 @@ public final class ConceptBladeAttachment {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        return stack.getItem() instanceof ConceptKnifeItem || isAttached(stack);
+        return stack.getItem() instanceof ConceptKnifeItem && !BladeRules.lacks(stack,"identity") || isAttached(stack);
     }
 
     public static boolean canAttachTo(ItemStack target) {
         return target != null
                 && !target.isEmpty()
                 && !(target.getItem() instanceof ConceptKnifeItem)
-                && !isAttached(target);
+                && !ConceptRules.special(target) && !isAttached(target);
     }
 
     public static void attach(ItemStack target) {
@@ -69,7 +69,8 @@ public final class ConceptBladeAttachment {
             return -1;
         }
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            if (player.getInventory().getItem(i).getItem() instanceof ConceptKnifeItem) {
+            if (player.getInventory().getItem(i).getItem() instanceof ConceptKnifeItem
+                    && !BladeRules.altered(player.getInventory().getItem(i))) {
                 return i;
             }
         }
@@ -85,7 +86,7 @@ public final class ConceptBladeAttachment {
         }
 
         // Method A: Combine any item + standalone 「刀」 in Anvil
-        if (right.getItem() instanceof ConceptKnifeItem) {
+        if (right.getItem() instanceof ConceptKnifeItem && !BladeRules.altered(right)) {
             ItemStack out = left.copyWithCount(1);
             attach(out);
             String customName = event.getName();

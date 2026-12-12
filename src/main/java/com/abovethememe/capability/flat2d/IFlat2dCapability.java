@@ -11,7 +11,8 @@ public interface IFlat2dCapability {
     enum SurfaceMode {
         STANDING_PAPER,
         SURFACE_CLING,
-        WALL_SPLAT;
+        WALL_SPLAT,
+        BOUND_BOOK;
 
         public static SurfaceMode fromOrdinal(int ord) {
             SurfaceMode[] vals = values();

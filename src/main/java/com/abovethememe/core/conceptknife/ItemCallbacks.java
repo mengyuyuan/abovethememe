@@ -146,7 +146,9 @@ public final class ItemCallbacks {
     }
     public static String describeClass(Class<? extends Item> type) { return PROFILES.get(type).label; }
 
-    public static boolean use(Item item) { return profile(item).hooks.contains(Hook.USE); }
+    public static boolean use(Item item) {
+        return profile(item).hooks.contains(Hook.USE) || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.USE);
+    }
     /** ArmorItem.use only swaps the real equipment slot. A subclass override owns its own use. */
     public static boolean defaultArmorUse(Item item) {
         return profile(item).defaultArmorUse || flight(item) && item instanceof net.minecraft.world.item.Equipable;
@@ -154,10 +156,16 @@ public final class ItemCallbacks {
     public static boolean flight(Item item) { return profile(item).hooks.contains(Hook.CAN_FLY); }
     public static boolean useOn(Item item) {
         var hooks = profile(item).hooks;
-        return hooks.contains(Hook.USE_ON) || hooks.contains(Hook.FIRST);
+        return hooks.contains(Hook.USE_ON) || hooks.contains(Hook.FIRST)
+                || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.BLOCK)
+                || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.FIRST);
     }
-    public static boolean firstUse(Item item) { return profile(item).hooks.contains(Hook.FIRST); }
-    public static boolean interact(Item item) { return profile(item).hooks.contains(Hook.INTERACT); }
+    public static boolean firstUse(Item item) {
+        return profile(item).hooks.contains(Hook.FIRST) || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.FIRST);
+    }
+    public static boolean interact(Item item) {
+        return profile(item).hooks.contains(Hook.INTERACT) || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.ENTITY);
+    }
     public static boolean leftClick(Item item) { return profile(item).hooks.contains(Hook.LEFT_CLICK); }
     public static boolean hit(Item item) { return profile(item).hooks.contains(Hook.HIT); }
     public static boolean swing(Item item) { return profile(item).hooks.contains(Hook.SWING); }

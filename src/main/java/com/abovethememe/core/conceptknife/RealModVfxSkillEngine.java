@@ -957,7 +957,9 @@ public final class RealModVfxSkillEngine {
         int remainingTicks;
         int tickCounter;
 
-        ActiveDragonBreath(UUID casterUuid, ResourceKey<Level> dimension, @Nullable UUID targetUuid, String elem, int remainingTicks) {
+        final SkillChannels.Mode mode;
+        ActiveDragonBreath(UUID casterUuid, ResourceKey<Level> dimension, @Nullable UUID targetUuid, String elem, int remainingTicks, SkillChannels.Mode mode) {
+            this.mode = mode;
             this.casterUuid = casterUuid;
             this.dimension = dimension;
             this.targetUuid = targetUuid;
@@ -1018,7 +1020,7 @@ public final class RealModVfxSkillEngine {
                     liveTarget = lt;
                 }
                 executeDragonBreathPulse(sl, caster, liveTarget, breath.elem,
-                        caster.getEyePosition(), caster.getLookAngle(), breath.tickCounter % 4 == 0);
+                        caster.getEyePosition(), caster.getLookAngle(), breath.tickCounter % 4 == 0, breath.mode);
             }
         }
         if (!ACTIVE_PLAYER_BEAMS.isEmpty()) {
@@ -1062,23 +1064,30 @@ public final class RealModVfxSkillEngine {
 
     public static boolean castIafDragonBreath(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
                                               String mobTypeId, Vec3 eye, Vec3 look) {
+        return castBreathChannel(sl,caster,explicitTarget,mobTypeId,eye,look,SkillChannels.Mode.BOTH);
+    }
+
+    static boolean castBreathChannel(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
+                                       String mobTypeId, Vec3 eye, Vec3 look, SkillChannels.Mode mode) {
         if (sl == null || caster == null) {
             return false;
         }
-        String idLower = mobTypeId == null ? "" : mobTypeId.toLowerCase(Locale.ROOT);
+        String idLower = mobTypeId == null ? "" : mobTypeId.substring(mobTypeId.indexOf(':')+1).toLowerCase(Locale.ROOT);
         String elem = idLower.contains("lightning") ? "lightning"
                 : (idLower.contains("ice") || idLower.contains("frost")) ? "ice" : "fire";
-        executeDragonBreathPulse(sl, caster, explicitTarget, elem, eye, look, true);
+        executeDragonBreathPulse(sl, caster, explicitTarget, elem, eye, look, true, mode);
         ACTIVE_DRAGON_BREATHS.put(caster.getUUID(), new ActiveDragonBreath(
                 caster.getUUID(), sl.dimension(),
                 explicitTarget != null && explicitTarget.isAlive() ? explicitTarget.getUUID() : null,
-                elem, 16
+                elem, 16, mode
         ));
         return true;
     }
 
     private static void executeDragonBreathPulse(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
-                                                 String elem, Vec3 eye, Vec3 look, boolean playMainSound) {
+                                                 String elem, Vec3 eye, Vec3 look, boolean playMainSound, SkillChannels.Mode mode) {
+        boolean effects = mode != SkillChannels.Mode.CUES;
+        boolean cues = mode != SkillChannels.Mode.EFFECT;
         Vec3 safeLook = look.lengthSqr() > 1e-6 ? look.normalize() : new Vec3(0, 0, 1);
 
         if ("lightning".equals(elem)) {
@@ -1101,7 +1110,7 @@ public final class RealModVfxSkillEngine {
             Vec3 actualVec = endPos.subtract(beamStart);
             double beamLength = Math.max(1.0, actualVec.length());
             Vec3 actualDir = actualVec.scale(1.0 / beamLength);
-            ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
+            if (cues) ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
                     beamStart.x, beamStart.y, beamStart.z,
                     (float) actualDir.x, (float) actualDir.y, (float) actualDir.z,
                     0.0f, 1.0f, 0.0f,
@@ -1112,8 +1121,10 @@ public final class RealModVfxSkillEngine {
             List<LivingEntity> primaryHits = new ArrayList<>();
             for (LivingEntity e : collectUniqueLivingTargets(sl, caster, beamBox)) {
                 if (canElementalHit(caster, e) && distanceToSegment(e.getBoundingBox().getCenter(), eye, endPos) <= 2.2) {
-                    e.invulnerableTime = 0;
-                    e.hurt(ds, 5.5f);
+                    if (effects) {
+                        e.invulnerableTime = 0;
+                        e.hurt(ds, 5.5f);
+                    }
                     primaryHits.add(e);
                 }
             }
@@ -1128,12 +1139,14 @@ public final class RealModVfxSkillEngine {
                 }
                 Vec3 nearCenter = near.getBoundingBox().getCenter();
                 if (nearCenter.distanceTo(chainOrigin) <= 5.5) {
-                    near.invulnerableTime = 0;
-                    near.hurt(ds, 4.5f);
+                    if (effects) {
+                        near.invulnerableTime = 0;
+                        near.hurt(ds, 4.5f);
+                    }
                     Vec3 arcVec = nearCenter.subtract(chainOrigin);
                     double arcLen = Math.max(0.5, arcVec.length());
                     Vec3 arcDir = arcVec.scale(1.0 / arcLen);
-                    ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
+                    if (cues) ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
                             chainOrigin.x, chainOrigin.y, chainOrigin.z,
                             (float) arcDir.x, (float) arcDir.y, (float) arcDir.z,
                             0.0f, 0.0f, 1.0f,
@@ -1142,13 +1155,13 @@ public final class RealModVfxSkillEngine {
                     chained++;
                 }
             }
-            if (playMainSound) {
+            if (cues && playMainSound) {
                 boolean played = playIafDragonSound(sl, caster, "LIGHTNINGDRAGON_BREATH", 1.1f, 1.0f);
                 if (!played) {
                     sl.playSound(null, caster.blockPosition(), SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 0.85f, 1.2f);
                 }
             }
-            playIafDragonSound(sl, caster, "LIGHTNINGDRAGON_BREATH_CRACKLE", 0.75f, 1.05f);
+            if (cues) playIafDragonSound(sl, caster, "LIGHTNINGDRAGON_BREATH_CRACKLE", 0.75f, 1.05f);
             return;
         }
 
@@ -1163,14 +1176,14 @@ public final class RealModVfxSkillEngine {
         AABB coneBox = new AABB(eye, eye.add(coneDir.scale(maxRange))).inflate(11.0);
         boolean isIce = "ice".equals(elem);
         Vec3 emitOrigin = eye.add(coneDir.scale(0.95)).add(0.0, -0.22, 0.0);
-        ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
+        if (cues) ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
                 emitOrigin.x, emitOrigin.y, emitOrigin.z,
                 (float) coneDir.x, (float) coneDir.y, (float) coneDir.z,
                 0.0f, 1.0f, 0.0f,
                 (float) maxRange, isIce ? 0xFF99EEFF : 0xFFFF6622,
                 isIce ? ConceptSlashPacket.STYLE_DRAGON_ICE_BREATH : ConceptSlashPacket.STYLE_DRAGON_FIRE_BREATH
         ));
-        for (LivingEntity e : collectUniqueLivingTargets(sl, caster, coneBox)) {
+        if (effects) for (LivingEntity e : collectUniqueLivingTargets(sl, caster, coneBox)) {
             if (!canElementalHit(caster, e)) {
                 continue;
             }
@@ -1190,7 +1203,7 @@ public final class RealModVfxSkillEngine {
                 }
             }
         }
-        if (playMainSound) {
+        if (cues && playMainSound) {
             boolean played = playIafDragonSound(sl, caster, isIce ? "ICEDRAGON_BREATH" : "FIREDRAGON_BREATH", 1.1f, 1.0f);
             if (!played) {
                 sl.playSound(null, caster.blockPosition(),

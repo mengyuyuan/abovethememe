@@ -223,7 +223,7 @@ public final class FluidBody {
         }
     }
 
-    private static boolean canTouch(LivingEntity host,LivingEntity other) {
+    static boolean canTouch(LivingEntity host,LivingEntity other) {
         if (other==host || other.isSpectator() || host.isAlliedTo(other) || other.isAlliedTo(host)
                 || host.isPassengerOfSameVehicle(other)) return false;
         if (host instanceof ServerPlayer sp && !ConceptKnifeDispatcher.canPlayerConceptAttack(sp,other)) return false;

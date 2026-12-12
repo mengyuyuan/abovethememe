@@ -96,6 +96,8 @@ public class MinedEntityBlockItem extends BlockItem {
                 bet.put("fullEntityNbt", full);
             }
         }
+        if (com.abovethememe.core.conceptknife.TraitReactions.loose(target))
+            bet.putBoolean("inheritedGravity", true);
         bet.putString("entityType", typeId);
         String dispName = target.getDisplayName().getString();
         if (!(target instanceof Player) && com.abovethememe.util.EntityUtils.isModelDeadCorpse(target)) {
@@ -201,6 +203,9 @@ public class MinedEntityBlockItem extends BlockItem {
                 tooltip.add(Component.literal("✦ [活体玩家方块] 玩家「" + (entityName.isEmpty() ? "目标" : entityName) + "」正身处此方块内！")
                         .withStyle(ChatFormatting.AQUA));
             }
+            boolean loose = bet.getBoolean("inheritedGravity") || !bet.getString("addedGravity").isEmpty();
+            tooltip.add(Component.literal(loose ? "失去支撑会下落堆叠 · 活塞可推，黏性活塞可拉回"
+                    : "可由活塞推动 · 嫁接沙子重力后会下落堆叠").withStyle(ChatFormatting.GOLD));
             boolean hasCustomScale = bet.contains("modelScale") && Math.abs(bet.getFloat("modelScale") - 1.0f) > 0.02f;
             boolean hiddenBase = bet.contains("showBase") && !bet.getBoolean("showBase");
             if (hasCustomScale || hiddenBase) {

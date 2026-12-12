@@ -221,9 +221,7 @@ public final class ConceptBladeClientHandler {
         }
         if (active == ActiveAnomaly.CONCEPT_KNIFE) {
             ItemStack off = player.getOffhandItem();
-            boolean dissectOffhand = shift && !off.isEmpty()
-                    && (!(off.getItem() instanceof ConceptKnifeItem) || com.abovethememe.core.conceptknife.ConceptItemGrafting.hasAnyGraft(off))
-                    && !(off.getItem() instanceof JsonTraitPaperItem);
+            boolean dissectOffhand = shift && ConceptKnifeDispatcher.isDissectableItemStack(off);
             ModNetwork.sendToServer(new ConceptActionPacket(
                     dissectOffhand ? ConceptActionPacket.Action.OPEN_OFFHAND_DISSECT : ConceptActionPacket.Action.OPEN_SELF_DISSECT));
         }

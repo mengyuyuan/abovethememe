@@ -3,6 +3,7 @@ package com.abovethememe.item;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.client.ClientHooks;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.conceptknife.BladeRules;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -37,6 +38,7 @@ public class ConceptKnifeItem extends Item {
 
     @Override
     public boolean onLeftClickEntity(ItemStack stack, Player player, Entity entity) {
+        if (BladeRules.lacks(stack,"identity")) return false;
         if (player instanceof ServerPlayer sp) {
             ConceptKnifeDispatcher.handleEntityLeftClick(sp, entity);
         }
@@ -56,6 +58,7 @@ public class ConceptKnifeItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (BladeRules.lacks(stack,"identity")) return InteractionResultHolder.pass(stack);
         boolean canChargeRealityBreak = player.isShiftKeyDown() && player.getOffhandItem().isEmpty();
         if (!canChargeRealityBreak) {
             if (!level.isClientSide && player instanceof ServerPlayer sp) {
@@ -79,13 +82,18 @@ public class ConceptKnifeItem extends Item {
     }
 
     @Override
+    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
+        if (!level.isClientSide) BladeRules.tickIdentity(stack);
+    }
+
+    @Override
     public boolean isFoil(ItemStack stack) {
-        return true;
+        return !BladeRules.lacks(stack,"identity");
     }
 
     @Override
     public boolean overrideStackedOnOther(ItemStack conceptStack, Slot slot, ClickAction action, Player player) {
-        if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
+        if (BladeRules.altered(conceptStack) || action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
         }
         ItemStack target = slot.getItem();
@@ -124,7 +132,9 @@ public class ConceptKnifeItem extends Item {
     @Override
     public boolean overrideOtherStackedOnMe(ItemStack conceptStack, ItemStack other, Slot slot,
                                             ClickAction action, Player player, SlotAccess access) {
-        if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
+        if (com.abovethememe.core.conceptknife.ConceptRules.special(other))
+            return com.abovethememe.core.conceptknife.ConceptRules.attach(other,slot,action,player);
+        if (BladeRules.altered(conceptStack) || action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
         }
         if (!ConceptBladeAttachment.canAttachTo(other)) {
@@ -160,6 +170,7 @@ public class ConceptKnifeItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+        BladeRules.tooltip(stack,tooltip);
         int cycle = (int) ((System.currentTimeMillis() / 1200L) % 4L);
         tooltip.add(Component.translatable("tooltip." + AboveTheMemeMod.MOD_ID + ".concept_knife.morph." + cycle)
                 .withStyle(ChatFormatting.DARK_PURPLE, ChatFormatting.ITALIC));

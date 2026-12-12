@@ -113,6 +113,9 @@ public final class HeldItemPower {
         item = stack;
         remaining = user.getUseItemRemainingTicks();
         limit = remaining > MAX_FINITE_USE ? AUTO_RELEASE : MAX_FINITE_USE;
+        if (user instanceof ItemPowerActivation.PowerUser && remaining>MAX_FINITE_USE) {
+            limit=ObservedItemUse.automaticRelease(stack,AUTO_RELEASE,MAX_FINITE_USE);
+        }
         lastTick = level.getGameTime();
         running = true;
         // Suspend, don't call stopUsingItem: that fires onStopUsing prematurely.

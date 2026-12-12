@@ -50,6 +50,10 @@ public final class PlayerAndLivingScaleHooks {
         }
         IFlat2dCapability flatCap = Flat2dCapabilityProvider.get(living).orElse(null);
         if (flatCap != null && flatCap.is2d()) {
+            if (flatCap.getSurfaceMode() == IFlat2dCapability.SurfaceMode.BOUND_BOOK) {
+                poseStack.scale(.13f, .13f, .007f);
+                return;
+            }
             Flat2dSurfaceTransitionTracker.applySmooth2dTransform(living, flatCap, poseStack, partialTick, worldSpace);
         }
         var mimicCap = MimicryCapabilityProvider.get(living).orElse(null);

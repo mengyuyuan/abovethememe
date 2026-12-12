@@ -5,6 +5,7 @@ import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
 import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
+import com.abovethememe.core.conceptknife.MovingBody;
 import com.abovethememe.registry.ModItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -115,6 +116,23 @@ public class MinedEntityBlock extends BaseEntityBlock {
                 PlayerBlockCaptivityManager.onTokenPlacedAsBlock(sl, pos, be);
             }
         }
+    }
+
+    @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState prior, boolean piston) {
+        if (!level.isClientSide) level.scheduleTick(pos, this, 2);
+    }
+
+    @Override
+    public void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighbor,
+                                BlockPos from, boolean piston) {
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof MinedEntityBlockEntity body && body.isLoose())
+            level.scheduleTick(pos, this, 2);
+    }
+
+    @Override
+    public void tick(BlockState state, ServerLevel level, BlockPos pos, net.minecraft.util.RandomSource random) {
+        MovingBody.fall(level, pos);
     }
 
     private BlockState resolveMimic(BlockGetter level, BlockPos pos) {
@@ -265,6 +283,7 @@ public class MinedEntityBlock extends BaseEntityBlock {
                 if (spawned instanceof LivingEntity liv) {
                     ConceptKnifeDispatcher.syncSever(liv);
                 }
+                MovingBody.refund(sl, pos, be);
                 sl.removeBlock(pos, false);
                 sl.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
                         20, 0.35, 0.45, 0.35, 0.08);
@@ -351,6 +370,7 @@ public class MinedEntityBlock extends BaseEntityBlock {
         if (level.getBlockEntity(pos) instanceof MinedEntityBlockEntity me) {
             CompoundTag bet = new CompoundTag();
             me.saveEntityDataToTag(bet);
+            bet.remove("addedGravity");
             bet.remove(PlayerBlockCaptivityManager.TAG_CAPTURED_TOKEN);
             bet.remove(PlayerBlockCaptivityManager.TAG_LIVE_CAPTURED_PLAYER);
             copy.addTagElement("BlockEntityTag", bet);

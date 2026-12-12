@@ -84,11 +84,7 @@ public final class ConceptBladeSlotOverlay {
         if (!screen.getMenu().getCarried().isEmpty()) {
             return false;
         }
-        if ((hovered.getItem().getItem() instanceof ConceptKnifeItem
-                && !com.abovethememe.core.conceptknife.ConceptItemGrafting.hasAnyGraft(hovered.getItem()))
-                || hovered.getItem().getItem() instanceof JsonTraitPaperItem) {
-            return false;
-        }
+        if (!ConceptKnifeDispatcher.isDissectableItemStack(hovered.getItem())) return false;
         if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(player)) {
             return false;
         }

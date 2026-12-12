@@ -29,7 +29,9 @@ public class SyncFlat2dPacket {
                             float facingPlaneYaw, boolean flattenedByMech) {
         this.entityId = entityId;
         this.is2d = is2d;
-        this.surfaceModeOrdinal = Math.max(0, Math.min(2, surfaceModeOrdinal));
+        // Preserve the old wire limits for invalid data. Only the exact new value can enter a book.
+        this.surfaceModeOrdinal = surfaceModeOrdinal == IFlat2dCapability.SurfaceMode.BOUND_BOOK.ordinal()
+                ? surfaceModeOrdinal : Math.max(0, Math.min(IFlat2dCapability.SurfaceMode.WALL_SPLAT.ordinal(), surfaceModeOrdinal));
         this.attachedFace3d = Math.max(0, Math.min(5, attachedFace3d));
         this.attachedBlockPos = attachedBlockPos != null ? attachedBlockPos.immutable() : BlockPos.ZERO;
         this.wetTicks = Math.max(0, Math.min(6000, wetTicks));

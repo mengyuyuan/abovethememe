@@ -29,6 +29,7 @@ public class SeverTraitRequestPacket {
     public static final int ACTION_FACTION_AFFINITY = 17;
     public static final int ACTION_WORLD_TRAIT = 18;
     public static final int ACTION_HUD_TRAIT = 19;
+    public static final int ACTION_RULE = OpenTraitSeverScreenPacket.KIND_RULE;
     public static final int ACTION_OPEN_CONTAINER_SLOT = 96;
     public static final int ACTION_PEEL_ALL_SELF = 97;
     public static final int ACTION_HEALTH_BAR = 98;

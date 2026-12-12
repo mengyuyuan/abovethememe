@@ -449,6 +449,10 @@ public final class PlayerBlockCaptivityManager {
     }
 
     public static void onTokenPlacedAsBlock(ServerLevel level, BlockPos pos, MinedEntityBlockEntity be) {
+        onTokenPlacedAsBlock(level, pos, be, true);
+    }
+
+    static void onTokenPlacedAsBlock(ServerLevel level, BlockPos pos, MinedEntityBlockEntity be, boolean announce) {
         UUID token = be.getCapturedPlayerToken();
         if (token == null) {
             return;
@@ -470,6 +474,7 @@ public final class PlayerBlockCaptivityManager {
         rec.anchorZ = pos.getZ() + 0.5;
         rec.anchorYaw = be.getFacingYaw();
         rec.missingTicks = 0;
+        if (!announce) return;
 
         ServerPlayer victim = resolveVictim(level.getServer(), rec);
         if (victim != null) {
@@ -493,6 +498,7 @@ public final class PlayerBlockCaptivityManager {
         ServerPlayer victim = resolveVictim(level.getServer(), ACTIVE_BY_PLAYER.get(playerUuid));
         String victimName = victim != null ? victim.getDisplayName().getString() : be.getEntityName();
         be.setCapturedPlayerToken(null);
+        MovingBody.refund(level, pos, be);
         level.removeBlock(pos, false);
         level.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
                 20, 0.35, 0.45, 0.35, 0.08);
@@ -883,6 +889,7 @@ public final class PlayerBlockCaptivityManager {
             BlockEntity be = hostLevel.getBlockEntity(rec.blockPos);
             if (be instanceof MinedEntityBlockEntity me && rec.token.equals(me.getCapturedPlayerToken())) {
                 me.setCapturedPlayerToken(null);
+                MovingBody.refund(hostLevel, rec.blockPos, me);
                 hostLevel.removeBlock(rec.blockPos, false);
             } else if (be != null) {
                 removeTokenFromBlockEntity(be, rec.token);

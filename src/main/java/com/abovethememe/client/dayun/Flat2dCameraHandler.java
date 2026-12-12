@@ -12,6 +12,10 @@ import com.abovethememe.network.Flat2dInputPacket;
 import com.abovethememe.network.ModNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.LecternScreen;
+import net.minecraft.world.inventory.LecternMenu;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -88,6 +92,41 @@ public class Flat2dCameraHandler {
         paperAirplaneGraceTicks = 0;
     }
 
+    private static boolean bound(Minecraft mc) {
+        return mc.player != null && Flat2dCapabilityProvider.get(mc.player)
+                .map(cap -> cap.is2d() && cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK).orElse(false);
+    }
+
+    @SubscribeEvent
+    public static void bookKeys(ScreenEvent.KeyPressed.Pre event) {
+        var mc = Minecraft.getInstance();
+        if (!(event.getScreen() instanceof LecternScreen book) || !bound(mc) || mc.gameMode == null) return;
+        int key = event.getKeyCode(), scan = event.getScanCode();
+        if (mc.options.keyShift.matches(key, scan)) book.onClose();
+        else if (mc.options.keyLeft.matches(key, scan))
+            mc.gameMode.handleInventoryButtonClick(book.getMenu().containerId, LecternMenu.BUTTON_PREV_PAGE);
+        else if (mc.options.keyRight.matches(key, scan))
+            mc.gameMode.handleInventoryButtonClick(book.getMenu().containerId, LecternMenu.BUTTON_NEXT_PAGE);
+        else return;
+        event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public static void bookReader(ScreenEvent.Render.Post event) {
+        var mc = Minecraft.getInstance();
+        if (!(event.getScreen() instanceof LecternScreen book) || !bound(mc)) return;
+        var graphics = event.getGuiGraphics();
+        int x = book.width / 2;
+        int column = x + ((book.getMenu().getPage() & 1) == 0 ? -47 : 45);
+        // Leave page text and the two corner buttons free. Render the actual player's skin.
+        InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, column, 175, 83,
+                column - event.getMouseX(), 165 - event.getMouseY(), mc.player);
+        var keys = Component.empty().append(mc.options.keyLeft.getTranslatedKeyMessage()).append(" / ")
+                .append(mc.options.keyRight.getTranslatedKeyMessage()).append("  翻页    ")
+                .append(mc.options.keyShift.getTranslatedKeyMessage()).append("  离开书页");
+        graphics.drawCenteredString(mc.font, keys, x, 6, 0xF2D998);
+    }
+
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -123,6 +162,7 @@ public class Flat2dCameraHandler {
             paperAirplaneGraceTicks = 0;
             return;
         }
+        if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
         if (mc.player.isInWater()) {
             cap.setWetTicks(Math.min(240, Math.max(cap.getWetTicks() + 2, 2)));
         } else if (mc.player.isInWaterRainOrBubble()) {

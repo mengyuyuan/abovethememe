@@ -33,13 +33,15 @@ public final class VolleySequence {
     private final LivingEntity caster;
     private final LivingEntity target;
     private final String param;
+    private final SkillChannels.Mode mode;
     private final long start;
     private final Vec3 offset;
     private final Vec3 initialLook;
     private final TreeSet<Integer> delays;
 
     private VolleySequence(NativeGoalRun.Binding binding, LivingEntity caster, @Nullable LivingEntity target,
-                           String param, Vec3 initialLook, TreeSet<Integer> delays) {
+                           String param, Vec3 initialLook, TreeSet<Integer> delays, SkillChannels.Mode mode) {
+        this.mode=mode;
         this.binding = binding;
         this.caster = caster;
         this.target = target;
@@ -51,24 +53,30 @@ public final class VolleySequence {
     }
 
     static boolean cast(ServerLevel level, LivingEntity caster, @Nullable LivingEntity target, String param,
-                        Vec3 eye, Vec3 look, ListTag settings) {
+                        Vec3 eye, Vec3 look, ListTag settings, SkillChannels.Mode mode) {
         TreeSet<Integer> delays = new TreeSet<>();
         for (int i = 0; i < settings.size(); i++) {
             int delay = settings.getCompound(i).getInt("after");
             if (delay < 0 || delay > MAX_TICKS) return false;
             if (delay > 0) delays.add(delay);
         }
-        if (delays.isEmpty()) return KnifeCombatMemory.fireWave(level, caster, target, param, eye, look, 0);
-        NativeGoalRun.Binding binding = NativeGoalRun.attachment(caster, KnifeCombatMemory.VOLLEY + "|" + param + "|");
+        if (delays.isEmpty()) return KnifeCombatMemory.fireWave(level, caster, target, param, eye, look, 0,mode);
+        String prefix=switch(mode) {
+            case BOTH -> "";
+            case EFFECT -> SkillChannels.EFFECT+"|";
+            case CUES -> SkillChannels.FORM+"|";
+        };
+        String skill=prefix+KnifeCombatMemory.VOLLEY+(prefix.isEmpty()?"|":"/")+param+"|";
+        NativeGoalRun.Binding binding = NativeGoalRun.attachment(caster,skill);
         // Direct invocations (e.g. a brush imprint) are bound to the living caster.
         if (binding == null) binding = new NativeGoalRun.Binding(caster, caster instanceof Player p ? p : null, () -> true);
         Map<Object, VolleySequence> runs = RUNS.computeIfAbsent(level, k -> new HashMap<>());
         if (runs.size() >= MAX_ACTIVE || runs.containsKey(binding.host()) || !binding.attached().getAsBoolean()) return false;
-        VolleySequence sequence = new VolleySequence(binding, caster, target, param, look, delays);
+        VolleySequence sequence = new VolleySequence(binding, caster, target, param, look, delays,mode);
         runs.put(binding.host(), sequence);
         boolean emitted = false;
         try {
-            emitted = KnifeCombatMemory.fireWave(level, caster, target, param, eye, look, 0);
+            emitted = KnifeCombatMemory.fireWave(level, caster, target, param, eye, look, 0,mode);
             return emitted;
         } finally {
             if (!emitted) runs.remove(binding.host(), sequence);
@@ -100,7 +108,7 @@ public final class VolleySequence {
         Vec3 look = binding.host() == caster ? caster.getLookAngle() : initialLook;
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
         try {
-            return KnifeCombatMemory.fireWave(level, caster, target, param, caster.getEyePosition(), look, next)
+            return KnifeCombatMemory.fireWave(level, caster, target, param, caster.getEyePosition(), look, next,mode)
                     && !delays.isEmpty();
         } finally {
             DynamicModBehaviorSniffer.endConceptKnifeCast();

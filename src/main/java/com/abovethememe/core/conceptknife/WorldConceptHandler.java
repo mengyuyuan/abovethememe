@@ -197,7 +197,7 @@ public final class WorldConceptHandler {
 
     public static void openWorldDissectionScreen(ServerPlayer sp) {
         ServerLevel sl = sp.serverLevel();
-        List<OpenTraitSeverScreenPacket.TraitEntry> entries = collectWorldEntries(sl, sp);
+        List<OpenTraitSeverScreenPacket.TraitEntry> entries = ConceptRules.extend(ConceptRules.world(sp),collectWorldEntries(sl, sp));
         ModNetwork.sendToPlayer(sp, new OpenTraitSeverScreenPacket(
                 OpenTraitSeverScreenPacket.MODE_WORLD, sp.getId(), sp.blockPosition(),
                 new ItemStack(Items.CLOCK), "世界与时空规则", sl.dimension().location().toString(),

@@ -69,13 +69,20 @@ public class MinedEntityBlockRenderer implements BlockEntityRenderer<MinedEntity
     @Override
     public void render(MinedEntityBlockEntity be, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffer, int packedLight, int packedOverlay) {
-        renderEntityBlockModel(
-                poseStack, buffer, packedLight, packedOverlay,
-                be.getEntityType(), be.getPlayerName(), be.getPlayerUuid(),
-                be.getMimicBlockId(), be.getAppearanceNbt(), be.getFacingYaw(),
-                be.getPoseIndex(), be.getPlayerArmorNbt(),
-                be.isShowBase(), be.getModelScale(), be.getYOffset(), be.getPlayerMainHandNbt()
-        );
+        poseStack.pushPose();
+        try {
+            var offset = be.slideOffset(partialTick);
+            poseStack.translate(offset.x, offset.y, offset.z);
+            renderEntityBlockModel(
+                    poseStack, buffer, packedLight, packedOverlay,
+                    be.getEntityType(), be.getPlayerName(), be.getPlayerUuid(),
+                    be.getMimicBlockId(), be.getAppearanceNbt(), be.getFacingYaw(),
+                    be.getPoseIndex(), be.getPlayerArmorNbt(),
+                    be.isShowBase(), be.getModelScale(), be.getYOffset(), be.getPlayerMainHandNbt()
+            );
+        } finally {
+            poseStack.popPose();
+        }
     }
 
     public static void renderEntityBlockModel(

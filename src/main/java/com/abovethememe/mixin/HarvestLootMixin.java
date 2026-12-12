@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.BlockHarvest;
+import com.abovethememe.core.conceptknife.TraitParts;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +21,6 @@ public abstract class HarvestLootMixin {
             at = @At("RETURN"))
     private static List<ItemStack> abovethememe$inherit(List<ItemStack> drops, BlockState state, ServerLevel level,
                                                       BlockPos pos, BlockEntity blockEntity, Entity miner, ItemStack tool) {
-        return BlockHarvest.loot(drops,state,level,pos,miner);
+        return TraitParts.carryMissing(BlockHarvest.loot(drops,state,level,pos,miner),state,blockEntity);
     }
 }

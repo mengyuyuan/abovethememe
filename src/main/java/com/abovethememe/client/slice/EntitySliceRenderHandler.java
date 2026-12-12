@@ -247,12 +247,14 @@ public class EntitySliceRenderHandler {
         boolean hasGlass = BlockPhysicsTraitHandler.isEntityBodyInvisible(entity);
         boolean hasBeacon = cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL) && cap.hasBorrowedBlockSpecial("beacon");
         if (!st.hasDisguise() && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()
+                && cap.getPigment() < 0 && !ReactionSurface.frozen(cap, st.liquidForm())
                 && !st.hasCustomScale() && !st.obsidianCrust() && st.mineProg() <= 0.01f && !hasGlass && !hasBeacon) {
             return false;
         }
         LivingEntity disguiseProxy = st.hasDisguise()
                 ? getOrCreateDisguiseProxy(entity, st.disguiseId(), st.disguiseNbt(), st.explicitCacheKey()) : null;
         if (disguiseProxy == null && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()
+                && cap.getPigment() < 0 && !ReactionSurface.frozen(cap, st.liquidForm())
                 && !st.hasCustomScale() && !st.obsidianCrust() && st.mineProg() <= 0.01f && !hasGlass && !hasBeacon) {
             return false;
         }
@@ -302,7 +304,8 @@ public class EntitySliceRenderHandler {
         }
         ResolvedRenderState st = resolveRenderState(entity, cap, true);
 
-        if (!st.hasDisguise() && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()) {
+        if (!st.hasDisguise() && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()
+                && cap.getPigment() < 0 && !ReactionSurface.frozen(cap, st.liquidForm())) {
             if (st.mineProg() > 0.01f) {
                 pushPreMineShake(entity, st.mineProg(), event.getPoseStack());
             }
@@ -311,7 +314,8 @@ public class EntitySliceRenderHandler {
 
         LivingEntity disguiseProxy = st.hasDisguise()
                 ? getOrCreateDisguiseProxy(entity, st.disguiseId(), st.disguiseNbt(), st.explicitCacheKey()) : null;
-        if (disguiseProxy == null && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()) {
+        if (disguiseProxy == null && !st.splitHalf() && !st.severedTexture() && !st.activelyLiquid()
+                && cap.getPigment() < 0 && !ReactionSurface.frozen(cap, st.liquidForm())) {
             if (st.mineProg() > 0.01f) {
                 pushPreMineShake(entity, st.mineProg(), event.getPoseStack());
             }
@@ -354,7 +358,15 @@ public class EntitySliceRenderHandler {
                                                       float passedYaw, float pt, PoseStack poseStack,
                                                       MultiBufferSource origSource, int packedLight, float meltProgress,
                                                       boolean poseAlreadyScaled) {
-        MultiBufferSource targetSource = origSource;
+        if (ReactionSurface.frozen(cap, st.liquidForm())) {
+            poseStack = copyPoseStack(poseStack);
+            float size = Math.max(.6f, Math.max(entity.getType().getHeight(), entity.getType().getWidth()));
+            float scale = .68f / (size * st.customScale());
+            poseStack.translate(0, .08, 0);
+            poseStack.scale(scale, scale, scale);
+        }
+        MultiBufferSource targetSource = cap.getPigment() >= 0 && !st.activelyLiquid()
+                ? ReactionSurface.stained(origSource, cap.getPigment()) : origSource;
         if (st.activelyLiquid()) {
             // Fully dissolve the model before its flattened quads can intersect the surface.
             float fade = meltProgress;
@@ -490,6 +502,8 @@ public class EntitySliceRenderHandler {
         if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL) && cap.hasBorrowedBlockSpecial("beacon")) {
             renderBeaconBeam(entity, partialTick, poseStack, bufferSource);
         }
+        if (ReactionSurface.frozen(cap, st.liquidForm()))
+            ReactionSurface.crystal(entity, cap, poseStack, bufferSource, partialTick, packedLight);
         if (st.obsidianCrust()) {
             renderObsidianCrustShell(entity, poseStack, bufferSource, packedLight);
         }
@@ -599,6 +613,29 @@ public class EntitySliceRenderHandler {
         PUSHED_PRE_TRANSFORM.get().clear();
         DISGUISE_LIQUID_FORM.set(LivingLiquefactionHandler.LIQUID_NONE);
         cachedLevel = null;
+    }
+
+    @SubscribeEvent
+    public static void onFrozenInput(net.minecraftforge.client.event.MovementInputUpdateEvent event) {
+        var cap = SeveredCapabilityProvider.get(event.getEntity()).orElse(null);
+        if (cap == null || !ReactionSurface.frozen(cap, LivingLiquefactionHandler.getLiquidForm(cap))) return;
+        var input = event.getInput();
+        // A crystal can still slide out of a cold patch and reach a heat source.
+        input.forwardImpulse *= .18f;
+        input.leftImpulse *= .18f;
+        input.jumping = false;
+    }
+
+    @SubscribeEvent
+    public static void onReactionTooltip(ItemTooltipEvent event) {
+        String hint = switch (com.abovethememe.core.conceptknife.ConceptRules.key(event.getItemStack())) {
+            case "fluid_flow_water" -> "液态反应 · 冰冻可凝固，铁砧重力可震地，染料可传色";
+            case "gravity:sand" -> "沙落 · 贴给玩家后再挖下，或潜行贴给已放置的玩家方块";
+            case "gravity:anvil" -> "重水 · 与液化叠加，高处落地激起冲击波";
+            case "ice", "slippery_ice", "climate_cold" -> "结晶 · 水人遇冷结冰，靠近火光可融化";
+            default -> "";
+        };
+        if (!hint.isEmpty()) event.getToolTip().add(Component.literal(hint).withStyle(ChatFormatting.AQUA));
     }
 
     @SubscribeEvent
@@ -921,6 +958,18 @@ public class EntitySliceRenderHandler {
             light = packedLight;
         }
 
+        if (cap.getPigment() >= 0) {
+            int dye = cap.getPigment();
+            mR = dye >> 16;
+            mG = (dye >> 8) & 255;
+            mB = dye & 255;
+            cR = mR * 4 / 5;
+            cG = mG * 4 / 5;
+            cB = mB * 4 / 5;
+            oR = (mR + 255) / 2;
+            oG = (mG + 255) / 2;
+            oB = (mB + 255) / 2;
+        }
         int[] ringR = {cR, Mth.lerpInt(0.45f, cR, mR), mR, Mth.lerpInt(0.55f, mR, oR), oR};
         int[] ringG = {cG, Mth.lerpInt(0.45f, cG, mG), mG, Mth.lerpInt(0.55f, mG, oG), oG};
         int[] ringB = {cB, Mth.lerpInt(0.45f, cB, mB), mB, Mth.lerpInt(0.55f, mB, oB), oB};
@@ -943,7 +992,9 @@ public class EntitySliceRenderHandler {
 
             // Layer 0 (Water only): Optical depth absorption bed right above floor under the clear water pool
             if (isWater) {
-                int dR = 10, dG = 62, dB = 128;
+                int dR = cap.getPigment() >= 0 ? cR / 2 : 10;
+                int dG = cap.getPigment() >= 0 ? cG / 2 : 62;
+                int dB = cap.getPigment() >= 0 ? cB / 2 : 128;
                 int[] depthA = {152, 128, 88, 36, 0};
                 float bedCenterY = centerGroundY + 0.010f;
                 for (int s = 0; s < sectors; s++) {

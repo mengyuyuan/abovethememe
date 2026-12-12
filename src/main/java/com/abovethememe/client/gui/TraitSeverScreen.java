@@ -324,7 +324,7 @@ public class TraitSeverScreen extends Screen {
                     || (kind == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL
                         && entry.keyId() != null && (entry.keyId().startsWith("block_")
                             || entry.keyId().startsWith("native_block:") || entry.keyId().startsWith("placement:")));
-            case MOD -> kind == OpenTraitSeverScreenPacket.KIND_MOD_MECHANIC
+            case MOD -> kind == OpenTraitSeverScreenPacket.KIND_RULE || kind == OpenTraitSeverScreenPacket.KIND_MOD_MECHANIC
                     || kind == OpenTraitSeverScreenPacket.KIND_MOD_NBT_TRAIT
                     || kind == OpenTraitSeverScreenPacket.KIND_SELF_BORROWED
                     || (kind == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL
@@ -481,6 +481,7 @@ public class TraitSeverScreen extends Screen {
                     case OpenTraitSeverScreenPacket.KIND_FACTION_AFFINITY -> 0xFF55DDFF;
                     case OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT -> 0xFF66CCFF;
                     case OpenTraitSeverScreenPacket.KIND_HUD_TRAIT -> 0xFFFF8866;
+                    case OpenTraitSeverScreenPacket.KIND_RULE -> 0xFF69E5D8;
                     default -> 0xFF66EEFF;
                 };
                 g.fill(listX + 2, ry + 1, listX + 5, ry + ROW_HEIGHT - 2, entry.severed() ? 0xFF554466 : accentCol);
