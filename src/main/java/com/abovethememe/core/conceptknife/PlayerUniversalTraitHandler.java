@@ -41,7 +41,6 @@ import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.ClipContext;
@@ -133,6 +132,15 @@ public final class PlayerUniversalTraitHandler {
 
     @Nullable
     public static Component applyItemTraitToEntity(ServerLevel sl, LivingEntity target, ItemStack paper) {
+        if (IngredientPower.paper(paper.getTag())) return null;
+        if (UpgradePart.paper(paper.getTag())) return UpgradePart.learn(target,paper);
+        if (MountArmor.paper(paper.getTag())) return MountArmor.learn(target,paper);
+        if (LoomPattern.paper(paper.getTag())) return LoomPattern.learn(target,paper);
+        if (NativeMeal.paper(paper.getTag())) {
+            if (target.level()!=sl || NativeMealUse.feed(target,paper)==NativeMealUse.Serving.FAILED) return null;
+            return Component.literal("食用 "+paper.getTag().getString(JsonTraitPaperItem.TAG_SOURCE_NAME));
+        }
+        if (ArmorShell.paper(paper.getTag())) return ArmorShell.learn(target,paper);
         CompoundTag tag = paper.getOrCreateTag();
         String kind = tag.getString(JsonTraitPaperItem.TAG_PAPER_KIND);
         String keyId = tag.getString(JsonTraitPaperItem.TAG_KEY_ID);
@@ -241,6 +249,9 @@ public final class PlayerUniversalTraitHandler {
         }
 
         if (keyId.startsWith("item_power:") || tag.contains(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)) {
+            boolean placement = keyId.startsWith(PlacementPower.KEY);
+            if (placement && !PlacementPower.available(tag)) return null;
+            if ((placement || keyId.startsWith("item_power:")) && ItemPowerActivation.sanitize(tag).isEmpty()) return null;
             String itemId = tag.getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID);
             if (itemId.isEmpty() && keyId.startsWith("item_power:")) {
                 itemId = keyId.substring("item_power:".length());
@@ -249,12 +260,14 @@ public final class PlayerUniversalTraitHandler {
                 String cleanLabel = label.isEmpty() ? itemId : label;
                 CompoundTag srcCaps = tag.contains("source_item_caps", Tag.TAG_COMPOUND)
                         ? tag.getCompound("source_item_caps") : null;
-                storePlayerItemPower(target, itemId, tag.getCompound(JsonTraitPaperItem.TAG_SOURCE_ITEM_NBT), srcCaps, cleanLabel);
+                if (!storePlayerItemPower(target, itemId, tag.getCompound(JsonTraitPaperItem.TAG_SOURCE_ITEM_NBT),
+                        srcCaps, cleanLabel, tag.getLong(ItemPowerActivation.READY),placement ? tag : null)) return null;
                 final String finalItemId = itemId;
                 final String finalKey = keyId.isEmpty() ? ("item_power:" + finalItemId) : keyId;
                 SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                     cap.addBorrowedSkillKey(finalKey);
-                    cap.addBorrowedActiveSkill("item_power_cast|" + finalItemId + "|" + cleanLabel);
+                    if (ItemPowerActivation.active(ItemPowerActivation.resolve(finalItemId), target instanceof Player))
+                        cap.addBorrowedActiveSkill("item_power_cast|" + finalItemId + "|" + cleanLabel);
                     SeveredCapabilityProvider.syncToPersistentData(target, cap);
                     ConceptKnifeDispatcher.syncSever(target);
                 });
@@ -270,6 +283,8 @@ public final class PlayerUniversalTraitHandler {
         if (tag == null || tag.isEmpty()) {
             return null;
         }
+        if (target.getPersistentData().contains(TAG_PLAYER_GRAFTED_UI) || BlockUiGraftManager.isPortableOpen(target))
+            return null;
         target.getPersistentData().put(TAG_PLAYER_GRAFTED_UI, tag.copy());
         String srcId = tag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID);
         if (srcId.isEmpty()) {
@@ -479,7 +494,7 @@ public final class PlayerUniversalTraitHandler {
     public static boolean castUniversalSkill(ServerLevel sl, ServerPlayer player,
                                              String skillType, String paramId, String label) {
         return switch (skillType) {
-            case "item_power_cast" -> castItemPowerUse(sl, player, paramId, label);
+            case "item_power_cast" -> ItemPowerActivation.cast(sl, player, paramId, label, player.getLookAngle());
             case "pearl_teleport" -> castPearlTeleport(sl, player);
             case "open_grafted_ui" -> openEntityGraftedUi(sl, player, player);
             case "portal_pair_player" -> castPlayerPortalPair(sl, player);
@@ -490,11 +505,10 @@ public final class PlayerUniversalTraitHandler {
         };
     }
 
-    private static boolean castItemPowerUse(ServerLevel sl, ServerPlayer player, String itemId, String label) {
-        if (IN_PLAYER_ITEM_POWER.get()) {
-            return false;
-        }
-        ItemStack proxy = createProxyFromPlayer(player, itemId);
+    static boolean useItemPower(ServerLevel sl, ServerPlayer player, CompoundTag entry, String label, HeldItemPower channel) {
+        if (IN_PLAYER_ITEM_POWER.get() || player.isUsingItem()) return false;
+        String itemId = entry.getString("itemId");
+        ItemStack proxy = createProxyFromEntry(entry);
         if (proxy.isEmpty()) {
             player.displayClientMessage(Component.literal("✦ 找不到对应的物品权能原型：" + itemId).withStyle(ChatFormatting.RED), true);
             return false;
@@ -523,7 +537,10 @@ public final class PlayerUniversalTraitHandler {
         boolean threwException = false;
 
         IN_PLAYER_ITEM_POWER.set(Boolean.TRUE);
-        try {
+        // An armor skill may delegate to Equipable.swapWithEquipmentSlot. Present the same
+        // stack there so vanilla's equality guard leaves the real armor untouched.
+        try (var armor = origProxyItem instanceof net.minecraft.world.item.Equipable wearable
+                ? BorrowedEquipment.open(player,BorrowedEquipment.index(player,wearable.getEquipmentSlot()),proxy) : null) {
             player.setItemInHand(InteractionHand.MAIN_HAND, proxy);
 
             if (aimedEntity != null) {
@@ -534,7 +551,8 @@ public final class PlayerUniversalTraitHandler {
                 }
             }
 
-            if (!actionResult.consumesAction() && bhr.getType() == HitResult.Type.BLOCK) {
+            if (!actionResult.consumesAction() && bhr.getType() == HitResult.Type.BLOCK
+                    && player.mayBuild() && sl.mayInteract(player, bhr.getBlockPos())) {
                 UseOnContext uoc = new UseOnContext(player, InteractionHand.MAIN_HAND, bhr);
                 InteractionResult firstRes = proxy.onItemUseFirst(uoc);
                 if (firstRes.consumesAction()) {
@@ -555,20 +573,10 @@ public final class PlayerUniversalTraitHandler {
                     actionResult = useRes.getResult();
                     resultStack = useRes.getObject();
                 }
-                if (player.isUsingItem()) {
-                    UseAnim anim = proxy.getUseAnimation();
-                    if (anim == UseAnim.EAT || anim == UseAnim.DRINK) {
-                        ItemStack finished = proxy.finishUsingItem(sl, player);
-                        if (finished != null) {
-                            resultStack = finished;
-                        }
-                    } else {
-                        int chargeTicks = (anim == UseAnim.CROSSBOW || anim == UseAnim.BOW || anim == UseAnim.SPEAR) ? 30 : 20;
-                        proxy.releaseUsing(sl, player, Math.max(0, proxy.getUseDuration() - chargeTicks));
-                        resultStack = player.getMainHandItem();
-                    }
-                    player.stopUsingItem();
-                }
+            }
+            if (player.isUsingItem() && player.getUseItem() == proxy && !proxy.isEmpty()
+                    && player.getUseItemRemainingTicks() > 0 && actionResult != InteractionResult.FAIL) {
+                actionResult = channel.start(proxy) ? InteractionResult.CONSUME : InteractionResult.FAIL;
             }
         } catch (Throwable t) {
             threwException = true;
@@ -582,15 +590,6 @@ public final class PlayerUniversalTraitHandler {
             IN_PLAYER_ITEM_POWER.set(Boolean.FALSE);
         }
 
-        if (threwException) {
-            player.displayClientMessage(Component.literal("✦ 施放「" + label + "」时发生异常！").withStyle(ChatFormatting.RED), true);
-            return false;
-        }
-        if (!actionResult.consumesAction()) {
-            persistPlayerItemPowerNbt(player, itemId, proxy, beforeTag, beforeCaps);
-            player.displayClientMessage(Component.literal("✦ 「" + label + "」当前未触发有效动作（请对准方块/生物或满足使用条件）").withStyle(ChatFormatting.YELLOW), true);
-            return false;
-        }
 
         ItemStack afterStack = (resultStack != null && resultStack != proxy && resultStack.getItem() == origProxyItem)
                 ? resultStack
@@ -602,22 +601,65 @@ public final class PlayerUniversalTraitHandler {
                 || heldAfter.getCount() < origCount
                 || (afterStack.isDamageableItem() && afterStack.getDamageValue() >= afterStack.getMaxDamage()));
 
-        if (consumedProxy) {
-            consumeStoredItemPower(player, itemId);
-            SeveredCapabilityProvider.get(player).ifPresent(cap -> {
-                cap.removeBorrowedSkillKey("item_power:" + itemId);
-                cap.getBorrowedActiveSkills().removeIf(s -> s.startsWith("item_power_cast|" + itemId + "|"));
-                SeveredCapabilityProvider.syncToPersistentData(player, cap);
-                ConceptKnifeDispatcher.syncSever(player);
-            });
-        } else {
-            persistPlayerItemPowerNbt(player, itemId, afterStack, beforeTag, beforeCaps);
+        // A callback may consume a charge even when it subsequently returns PASS or throws.
+        if (consumedProxy) entry.putBoolean(ItemPowerActivation.SPENT, true);
+        else {
+            persistEntryItemPowerNbt(entry, afterStack, beforeTag, beforeCaps);
+            ItemPowerActivation.rememberCooldown(player, origProxyItem, entry);
+        }
+        // Some real use callbacks (e.g. I&F's feather bundle) fire and consume their stack, then return PASS.
+        boolean used = actionResult.consumesAction() || (actionResult == InteractionResult.PASS
+                && (consumedProxy || player.getCooldowns().isOnCooldown(origProxyItem)));
+        if (threwException || !used) {
+            player.displayClientMessage(Component.literal("「" + label + "」未触发，请检查使用条件。")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return false;
         }
         player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, sl.getGameTime() + 16L);
-        player.displayClientMessage(Component.literal(consumedProxy
+        if (!channel.running()) player.displayClientMessage(Component.literal(consumedProxy
                         ? "✦ 已消耗并施放一次性「" + label + "」！"
                         : "✦ 已施放「" + label + "」！").withStyle(ChatFormatting.GOLD), true);
         return true;
+    }
+
+    /** One normal living-entity use tick. The real hand is never left swapped between server ticks. */
+    static int continueItemPower(ServerPlayer player, CompoundTag entry, ItemStack item, int remaining, boolean release) {
+        if (IN_PLAYER_ITEM_POWER.get() || player.isUsingItem() || item.isEmpty()) return 0;
+        ItemStack original = player.getMainHandItem();
+        Item source = item.getItem();
+        // A passive tick can update this same channel between two held-use callbacks.
+        CompoundTag before = entry.contains("itemNbt") ? entry.getCompound("itemNbt") : null;
+        CompoundTag caps = entry.contains("source_item_caps") ? entry.getCompound("source_item_caps") : null;
+        BorrowedUseAccess access = (BorrowedUseAccess) player;
+        IN_PLAYER_ITEM_POWER.set(Boolean.TRUE);
+        int next = 0;
+        try {
+            player.setItemInHand(InteractionHand.MAIN_HAND, item);
+            access.abovethememe$channel(item, remaining);
+            if (release) player.releaseUsingItem();
+            else access.abovethememe$advanceChannel();
+            if (player.isUsingItem() && player.getUseItem() == item && player.getMainHandItem() == item) {
+                next = player.getUseItemRemainingTicks();
+            }
+        } catch (RuntimeException | LinkageError incompatible) {
+            AboveTheMemeMod.LOGGER.debug("Held use stopped for {}", entry.getString("itemId"), incompatible);
+        } finally {
+            ItemStack result = player.getMainHandItem();
+            try {
+                access.abovethememe$channel(ItemStack.EMPTY, 0);
+                player.setItemInHand(InteractionHand.MAIN_HAND, original);
+            } finally {
+                IN_PLAYER_ITEM_POWER.remove();
+            }
+            if (!player.getAbilities().instabuild && (item.isEmpty() || !result.is(source)
+                    || (result.isDamageableItem() && result.getDamageValue() >= result.getMaxDamage()))) {
+                entry.putBoolean(ItemPowerActivation.SPENT, true);
+            } else {
+                persistEntryItemPowerNbt(entry, result.is(source) ? result : item, before, caps);
+                ItemPowerActivation.rememberCooldown(player, source, entry);
+            }
+        }
+        return next;
     }
 
     @Nullable
@@ -629,7 +671,8 @@ public final class PlayerUniversalTraitHandler {
         LivingEntity best = null;
         double bestDistSq = maxDistSq;
         for (LivingEntity cand : sl.getEntitiesOfClass(LivingEntity.class, box,
-                e -> e != player && e.isAlive() && !e.isSpectator())) {
+                e -> e != player && e.isAlive() && !e.isSpectator()
+                        && (!(player instanceof ItemPowerActivation.PowerUser proxy) || proxy.eligible(e)))) {
             Optional<Vec3> hit = cand.getBoundingBox().inflate(0.35).clip(eye, end);
             if (hit.isPresent()) {
                 double dSq = eye.distanceToSqr(hit.get());
@@ -769,6 +812,14 @@ public final class PlayerUniversalTraitHandler {
     public static void onPlayerClone(PlayerEvent.Clone event) {
         CompoundTag oldPd = event.getOriginal().getPersistentData();
         CompoundTag newPd = event.getEntity().getPersistentData();
+        if (oldPd.contains(UpgradePart.LEARNED,Tag.TAG_LIST))
+            newPd.put(UpgradePart.LEARNED,oldPd.getList(UpgradePart.LEARNED,Tag.TAG_COMPOUND).copy());
+        if (oldPd.contains(MountArmor.LEARNED,Tag.TAG_LIST))
+            newPd.put(MountArmor.LEARNED,oldPd.getList(MountArmor.LEARNED,Tag.TAG_COMPOUND).copy());
+        if (oldPd.contains(LoomPattern.LEARNED,Tag.TAG_LIST))
+            newPd.put(LoomPattern.LEARNED,oldPd.getList(LoomPattern.LEARNED,Tag.TAG_COMPOUND).copy());
+        if (oldPd.contains(ArmorShell.LEARNED,Tag.TAG_LIST))
+            newPd.put(ArmorShell.LEARNED,oldPd.getList(ArmorShell.LEARNED,Tag.TAG_COMPOUND).copy());
         if (oldPd.contains(TAG_PLAYER_ITEM_POWERS, Tag.TAG_LIST)) {
             newPd.put(TAG_PLAYER_ITEM_POWERS, oldPd.getList(TAG_PLAYER_ITEM_POWERS, Tag.TAG_COMPOUND).copy());
         }
@@ -960,33 +1011,6 @@ public final class PlayerUniversalTraitHandler {
             if (aCap != null && aCap.getBorrowedBioPassives().contains(BIO_ITEM_FUEL)) {
                 victim.setSecondsOnFire(5);
             }
-            if (event.getSource().getDirectEntity() == attacker
-                    && !IN_PLAYER_ITEM_POWER.get() && attacker instanceof Player player
-                    && attacker.getPersistentData().contains(TAG_PLAYER_ITEM_POWERS, Tag.TAG_LIST)) {
-                ListTag list = attacker.getPersistentData().getList(TAG_PLAYER_ITEM_POWERS, Tag.TAG_COMPOUND);
-                for (int i = 0; i < list.size(); i++) {
-                    CompoundTag entry = list.getCompound(i);
-                    ItemStack proxy = createProxyFromEntry(entry);
-                    if (proxy.isEmpty()) {
-                        continue;
-                    }
-                    CompoundTag beforeTag = proxy.hasTag() ? proxy.getTag().copy() : null;
-                    CompoundTag beforeCaps = ConceptItemGrafting.extractProxyCaps(proxy);
-                    ItemStack origMain = player.getMainHandItem();
-                    IN_PLAYER_ITEM_POWER.set(Boolean.TRUE);
-                    try {
-                        player.setItemInHand(InteractionHand.MAIN_HAND, proxy);
-                        proxy.getItem().onLeftClickEntity(proxy, player, victim);
-                        proxy.hurtEnemy(victim, player);
-                    } catch (Throwable t) {
-                        AboveTheMemeMod.LOGGER.debug("onLivingHurt item power error for {}: {}", entry.getString("itemId"), t.toString());
-                    } finally {
-                        player.setItemInHand(InteractionHand.MAIN_HAND, origMain);
-                        IN_PLAYER_ITEM_POWER.set(Boolean.FALSE);
-                        persistEntryItemPowerNbt(entry, proxy, beforeTag, beforeCaps);
-                    }
-                }
-            }
         }
     }
 
@@ -1026,6 +1050,9 @@ public final class PlayerUniversalTraitHandler {
             return;
         }
         ItemStack stack = event.getItemStack();
+        if (ConceptBladeAttachment.isConceptBlade(stack)) {
+            return;
+        }
         if (stack.isEmpty() || !stack.isEdible() || player.canEat(false)) {
             return;
         }
@@ -1294,83 +1321,51 @@ public final class PlayerUniversalTraitHandler {
         for (int i = 0; i < list.size(); i++) {
             CompoundTag entry = list.getCompound(i);
             if (itemId.equals(entry.getString("itemId"))) {
-                CompoundTag copy = entry.copy();
+                if (ItemPowerActivation.inUse(entry)) return null;
+                CurioInheritance.detach(entry);
+                CompoundTag copy = ItemPowerActivation.spent(entry) ? null : entry.copy();
                 list.remove(i);
-                pd.put(TAG_PLAYER_ITEM_POWERS, list);
+                if (list.isEmpty()) pd.remove(TAG_PLAYER_ITEM_POWERS);
+                else pd.put(TAG_PLAYER_ITEM_POWERS, list);
                 return copy;
             }
         }
         return null;
     }
 
-    private static void storePlayerItemPower(LivingEntity target, String itemId, @Nullable CompoundTag itemNbt,
-                                             @Nullable CompoundTag itemCaps, String label) {
+    private static boolean storePlayerItemPower(LivingEntity target, String itemId, @Nullable CompoundTag itemNbt,
+                                                @Nullable CompoundTag itemCaps, String label, long ready,
+                                                @Nullable CompoundTag placement) {
         CompoundTag pd = target.getPersistentData();
         ListTag list = pd.contains(TAG_PLAYER_ITEM_POWERS, Tag.TAG_LIST)
                 ? pd.getList(TAG_PLAYER_ITEM_POWERS, Tag.TAG_COMPOUND)
                 : new ListTag();
-        for (int i = list.size() - 1; i >= 0; i--) {
-            if (itemId.equals(list.getCompound(i).getString("itemId"))) {
-                list.remove(i);
-            }
-        }
-        while (list.size() >= 8) {
-            list.remove(list.size() - 1);
+        // Reject before consuming a second paper. Never silently reset a charge or evict an old grant.
+        if (list.size() >= 8 || !ItemPowerActivation.portable(itemNbt) || !ItemPowerActivation.portable(itemCaps)) return false;
+        for (int i = 0; i < list.size(); i++) {
+            if (itemId.equals(list.getCompound(i).getString("itemId"))) return false;
         }
         CompoundTag entry = new CompoundTag();
         entry.putString("itemId", itemId);
+        if (placement!=null) {
+            entry.putString(JsonTraitPaperItem.TAG_KEY_ID,PlacementPower.KEY+itemId);
+            PlacementPower.copyLosses(placement,entry);
+        }
         if (itemNbt != null && !itemNbt.isEmpty()) {
             entry.put("itemNbt", itemNbt.copy());
         }
         if (itemCaps != null && !itemCaps.isEmpty() && ConceptItemGrafting.isTagWithinCapsLimit(itemCaps)) {
             entry.put("source_item_caps", itemCaps.copy());
         }
+        if (ready > 0) entry.putLong(ItemPowerActivation.READY, ready);
         entry.putString("label", label);
         list.add(0, entry);
         pd.put(TAG_PLAYER_ITEM_POWERS, list);
+        return true;
     }
 
-    private static ItemStack createProxyFromPlayer(ServerPlayer player, String itemId) {
-        CompoundTag pd = player.getPersistentData();
-        if (pd.contains(TAG_PLAYER_ITEM_POWERS, Tag.TAG_LIST)) {
-            ListTag list = pd.getList(TAG_PLAYER_ITEM_POWERS, Tag.TAG_COMPOUND);
-            for (int i = 0; i < list.size(); i++) {
-                CompoundTag e = list.getCompound(i);
-                if (itemId.equals(e.getString("itemId")) || itemId.isEmpty()) {
-                    ItemStack built = createProxyFromEntry(e);
-                    if (!built.isEmpty()) {
-                        return built;
-                    }
-                }
-            }
-        }
-        ResourceLocation rl = ResourceLocation.tryParse(itemId);
-        Item it = rl != null ? ForgeRegistries.ITEMS.getValue(rl) : null;
-        return (it != null && it != Items.AIR) ? new ItemStack(it) : ItemStack.EMPTY;
-    }
 
-    private static void persistPlayerItemPowerNbt(ServerPlayer player, String itemId, ItemStack proxy,
-                                                  @Nullable CompoundTag beforeTag,
-                                                  @Nullable CompoundTag beforeCaps) {
-        if (player == null || proxy == null || proxy.isEmpty()) {
-            return;
-        }
-        CompoundTag pd = player.getPersistentData();
-        if (!pd.contains(TAG_PLAYER_ITEM_POWERS, Tag.TAG_LIST)) {
-            return;
-        }
-        ListTag list = pd.getList(TAG_PLAYER_ITEM_POWERS, Tag.TAG_COMPOUND);
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            if (itemId.equals(entry.getString("itemId")) || itemId.isEmpty()) {
-                persistEntryItemPowerNbt(entry, proxy, beforeTag, beforeCaps);
-                pd.put(TAG_PLAYER_ITEM_POWERS, list);
-                return;
-            }
-        }
-    }
-
-    private static void persistEntryItemPowerNbt(CompoundTag entry, ItemStack proxy,
+    static void persistEntryItemPowerNbt(CompoundTag entry, ItemStack proxy,
                                                  @Nullable CompoundTag beforeTag,
                                                  @Nullable CompoundTag beforeCaps) {
         if (entry == null || proxy == null || proxy.isEmpty()) {
@@ -1407,7 +1402,7 @@ public final class PlayerUniversalTraitHandler {
         }
     }
 
-    private static ItemStack createProxyFromEntry(CompoundTag entry) {
+    static ItemStack createProxyFromEntry(CompoundTag entry) {
         String idStr = entry.getString("itemId");
         ResourceLocation rl = ResourceLocation.tryParse(idStr);
         Item it = rl != null ? ForgeRegistries.ITEMS.getValue(rl) : null;

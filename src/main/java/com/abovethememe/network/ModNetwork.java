@@ -15,7 +15,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "12";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -140,6 +140,51 @@ public class ModNetwork {
         CHANNEL.registerMessage(nextId(), CreativeSealContainmentPacket.class,
                 CreativeSealContainmentPacket::encode, CreativeSealContainmentPacket::decode, CreativeSealContainmentPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), SyncFlat2dPacket.class,
+                SyncFlat2dPacket::encode, SyncFlat2dPacket::decode, SyncFlat2dPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), Flat2dInputPacket.class,
+                Flat2dInputPacket::encode, Flat2dInputPacket::decode, Flat2dInputPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), SyncDayunTrailPacket.class,
+                SyncDayunTrailPacket::encode, SyncDayunTrailPacket::decode, SyncDayunTrailPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), SyncMimicryPacket.class,
+                SyncMimicryPacket::encode, SyncMimicryPacket::decode, SyncMimicryPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), ImpostorFakeUiPacket.class,
+                ImpostorFakeUiPacket::encode, ImpostorFakeUiPacket::decode, ImpostorFakeUiPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), AmbientPulsePacket.class,
+                AmbientPulsePacket::encode, AmbientPulsePacket::decode, AmbientPulsePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), ContactMotionPacket.class,
+                ContactMotionPacket::encode, ContactMotionPacket::decode, ContactMotionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), RuleEchoPacket.class,
+                RuleEchoPacket::encode, RuleEchoPacket::decode, RuleEchoPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), EnchantmentLoanPacket.class,
+                EnchantmentLoanPacket::encode, EnchantmentLoanPacket::decode, EnchantmentLoanPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), BorrowedItemsPacket.class,
+                BorrowedItemsPacket::encode, BorrowedItemsPacket::decode, BorrowedItemsPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), BorrowedCuriosPacket.class,
+                BorrowedCuriosPacket::encode, BorrowedCuriosPacket::decode, BorrowedCuriosPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), BorrowedArmorPacket.class,
+                BorrowedArmorPacket::encode, BorrowedArmorPacket::decode, BorrowedArmorPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), LoomPatternsPacket.class,
+                LoomPatternsPacket::encode,LoomPatternsPacket::decode,LoomPatternsPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), LoomPatternsPacket.Choose.class,
+                LoomPatternsPacket.Choose::encode,LoomPatternsPacket.Choose::decode,LoomPatternsPacket.Choose::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), BorrowedFlightPacket.class,
+                BorrowedFlightPacket::encode, BorrowedFlightPacket::decode, BorrowedFlightPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     public static int nextId() {

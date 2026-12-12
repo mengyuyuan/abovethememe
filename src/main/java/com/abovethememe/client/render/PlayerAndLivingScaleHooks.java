@@ -1,13 +1,18 @@
 package com.abovethememe.client.render;
 
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
+import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.client.dayun.Flat2dSurfaceTransitionTracker;
 import com.abovethememe.client.slice.EntitySliceRenderHandler;
 import com.abovethememe.client.vfx.AuthorCalligraphyRenderer;
 import com.abovethememe.client.vfx.CalligraphyEntityDissolveRenderer;
 import com.abovethememe.client.vfx.CalligraphyWaterVfx;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -21,6 +26,10 @@ public final class PlayerAndLivingScaleHooks {
     }
 
     public static void applyCustomLivingScale(LivingEntity living, PoseStack poseStack, float partialTick) {
+        applyCustomLivingScale(living, poseStack, partialTick, false);
+    }
+
+    public static void applyCustomLivingScale(LivingEntity living, PoseStack poseStack, float partialTick, boolean worldSpace) {
         if (AuthorCalligraphyRenderer.applyBanishSpaghettifyTransform(living, poseStack)) {
             return;
         }
@@ -37,6 +46,20 @@ public final class PlayerAndLivingScaleHooks {
             float s = Float.isFinite(raw) && raw > 0.0f ? Mth.clamp(raw, 0.20f, 5.0f) : 1.0f;
             if (Math.abs(s - 1.0f) > 0.01f) {
                 poseStack.scale(s, s, s);
+            }
+        }
+        IFlat2dCapability flatCap = Flat2dCapabilityProvider.get(living).orElse(null);
+        if (flatCap != null && flatCap.is2d()) {
+            Flat2dSurfaceTransitionTracker.applySmooth2dTransform(living, flatCap, poseStack, partialTick, worldSpace);
+        }
+        var mimicCap = MimicryCapabilityProvider.get(living).orElse(null);
+        if (mimicCap != null && (mimicCap.isExposed() || mimicCap.getStage() >= 3
+                || Math.abs(mimicCap.getUncannyTiltDeg()) > 1.0f)) {
+            float tilt = mimicCap.getUncannyTiltDeg();
+            if (Math.abs(tilt) > 0.5f) {
+                poseStack.mulPose(Axis.ZP.rotationDegrees(tilt * 0.25f));
+            } else if ((living.tickCount / 40) % 7 == 0) {
+                poseStack.mulPose(Axis.ZP.rotationDegrees(4.5f));
             }
         }
     }

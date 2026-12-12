@@ -180,6 +180,10 @@ public final class BlockMechanicManager {
     public static final int BLOCK_CLIMATE = 1 << 25;
     public static final int BLOCK_NO_COLLISION = 1 << 26;
     public static final int BLOCK_SILENCE = 1 << 27;
+    /** Panel action, never persisted as a severed property of the underlying block. */
+    public static final int BLOCK_RECOVER_ABILITY = 0;
+    /** Menu action only. This value must never be stored in the 32-bit physical mask. */
+    public static final int BLOCK_MATERIAL = -2;
 
     // Block-to-block grafting flags
     public static final int GRAFT_HARDNESS = 1 << 0;
@@ -208,6 +212,8 @@ public final class BlockMechanicManager {
     public static final int GRAFT_PORTAL_LINK = 1 << 23;
     public static final int GRAFT_SOLID_COLLISION = 1 << 24;
     public static final int GRAFT_EDIBLE = 1 << 25;
+    public static final int GRAFT_ABILITY = 1 << 26;
+    private static final int GRAFT_BITS = 27;
 
     public record GraftEntry(int graftMask, float hardness, int light, String cropBlockId, int flowLevel) {
         public GraftEntry(int graftMask, float hardness, int light) {
@@ -244,18 +250,14 @@ public final class BlockMechanicManager {
     private static final ConcurrentHashMap<ResourceKey<Level>, int[]> SERVER_GRAFT_FLAG_COUNTS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<ResourceKey<Level>, AtomicInteger> SERVER_SILENCE_COUNTS = new ConcurrentHashMap<>();
     private static volatile int CLIENT_SILENCE_COUNT = 0;
-    private static final int[] CLIENT_GRAFT_FLAG_COUNTS = new int[26];
-    private record PendingDropSeverMask(int mask, long expireTick, @Nullable ResourceLocation blockId,
-                                        @Nullable GraftEntry graft, @Nullable String gravityKind,
-                                        @Nullable String soundTrap, @Nullable CompoundTag edibleData) {
-    }
-
-    private static final int ALL_DROPPABLE_SEVER_BITS = BLOCK_SPECIAL | BLOCK_LIGHT | BLOCK_BLAST
-            | BLOCK_GRAVITY | BLOCK_BOUNCE | BLOCK_SLIPPERY | BLOCK_STICKY
-            | BLOCK_OPACITY | BLOCK_TRANSPARENCY | BLOCK_EXPLOSIVE | BLOCK_UI;
+    private static final int[] CLIENT_GRAFT_FLAG_COUNTS = new int[GRAFT_BITS];
+    static final int ALL_DROPPABLE_SEVER_BITS = BLOCK_SPECIAL | BLOCK_LIGHT | BLOCK_BLAST
+            | BLOCK_GRAVITY | BLOCK_BOUNCE | BLOCK_SLIPPERY | BLOCK_STICKY | BLOCK_HARDNESS | BLOCK_COLLISION
+            | BLOCK_NO_COLLISION | BLOCK_SOUND_EMIT | BLOCK_RESPAWN_ANCHOR | BLOCK_SILENCE | BLOCK_CLIMATE
+            | BLOCK_OPACITY | BLOCK_TRANSPARENCY | BLOCK_EXPLOSIVE | BLOCK_UI | BlockEssence.MASK;
+    static final String SEVERED_MASK = "abovethememe:removed_block_rules";
 
     private static final ConcurrentHashMap<ResourceKey<Level>, ConcurrentHashMap<Long, Set<Long>>> SERVER_CHUNK_INDEX = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<ResourceKey<Level>, ConcurrentHashMap<Long, PendingDropSeverMask>> PENDING_DROP_SEVER_MASK = new ConcurrentHashMap<>();
     private static final Direction[] HORIZONTAL_DIRS = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
     @Nullable
     private static final Class<?> CLIENT_RENDER_REGION_CLASS = resolveClientRenderRegionClass();
@@ -276,7 +278,7 @@ public final class BlockMechanicManager {
         int diff = oldMask ^ newMask;
         while (diff != 0) {
             int bit = Integer.numberOfTrailingZeros(diff);
-            if (bit < 26) {
+            if (bit < counts.length) {
                 if ((newMask & (1 << bit)) != 0) {
                     counts[bit]++;
                 } else {
@@ -394,18 +396,13 @@ public final class BlockMechanicManager {
             data.putInt("maxBites", 7);
         }
         int nutrition = Math.max(1, data.getInt("nutrition"));
-        float saturation = Math.max(0.1f, data.getFloat("saturation"));
+        float saturation = FoodEffectTransfer.saturation(data,"saturation");
         int bitesLeft = Math.max(1, data.getInt("bitesLeft"));
         int maxBites = Math.max(bitesLeft, data.getInt("maxBites"));
 
         player.getFoodData().eat(nutrition, saturation);
-        ListTag effs = data.getList("effects", Tag.TAG_COMPOUND);
-        for (int i = 0; i < effs.size(); i++) {
-            MobEffectInstance inst = MobEffectInstance.load(effs.getCompound(i));
-            if (inst != null) {
-                player.addEffect(inst);
-            }
-        }
+        FoodEffectTransfer.applyIngredients(player,data.getList("effects",Tag.TAG_COMPOUND));
+        FoodBlockEffects.applyBite(sl,pos,player);
 
         BlockState state = sl.getBlockState(pos);
         sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
@@ -419,13 +416,17 @@ public final class BlockMechanicManager {
             clearBlockMask(sl, pos);
             sl.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             sl.playSound(null, pos, SoundEvents.PLAYER_BURP, SoundSource.PLAYERS, 0.85f, 1.0f);
-            player.displayClientMessage(Component.literal("✦ 已将「" + bName + "」彻底吃光！").withStyle(ChatFormatting.GOLD), true);
+            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+                player.displayClientMessage(Component.literal("✦ 已将「" + bName + "」彻底吃光！").withStyle(ChatFormatting.GOLD), true);
+            }
         } else {
             CompoundTag updated = data.copy();
             updated.putInt("bitesLeft", nextBites);
             setBlockEdibleData(sl, pos, updated);
-            player.displayClientMessage(Component.literal("✦ 啃了一口「" + bName + "」(+饱食 " + nutrition + " · 剩余 " + nextBites + "/" + maxBites + " 口)")
-                    .withStyle(ChatFormatting.GOLD), true);
+            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+                player.displayClientMessage(Component.literal("✦ 啃了一口「" + bName + "」(+饱食 " + nutrition + " · 剩余 " + nextBites + "/" + maxBites + " 口)")
+                        .withStyle(ChatFormatting.GOLD), true);
+            }
         }
         return true;
     }
@@ -452,6 +453,12 @@ public final class BlockMechanicManager {
     public static Map<Long, Integer> getServerMasksCopy(ServerLevel level) {
         ConcurrentHashMap<Long, Integer> m = SERVER_POS_MASK.get(level.dimension());
         return m == null ? Collections.emptyMap() : new java.util.HashMap<>(m);
+    }
+
+    static void clearFlowSteps(ServerLevel level, BlockPos pos) {
+        var map = FLOW_REMAINING_STEPS.get(level.dimension());
+        if (map != null) map.remove(pos.asLong());
+        BlockSeverSavedData.get(level).setFlowStep(pos.asLong(),0);
     }
 
     public static void seedFlowSteps(ServerLevel level, BlockPos pos, int steps) {
@@ -485,6 +492,18 @@ public final class BlockMechanicManager {
         private final Map<Long, String> gravityKinds = new ConcurrentHashMap<>();
         private final Map<Long, String> soundTraps = new ConcurrentHashMap<>();
         private final Map<Long, CompoundTag> edibleData = new ConcurrentHashMap<>();
+        final BlockSkillGrafts abilities = new BlockSkillGrafts(this);
+        private final Map<Long,Integer> creativeTraits = new ConcurrentHashMap<>();
+
+        int creative(BlockPos pos) {
+            return creativeTraits.getOrDefault(pos.asLong(),0);
+        }
+
+        void creative(BlockPos pos, int flags) {
+            if (flags == 0) creativeTraits.remove(pos.asLong());
+            else creativeTraits.put(pos.asLong(),flags);
+            setDirty();
+        }
 
         private BlockSeverSavedData(ResourceKey<Level> dimension) {
             this.dimension = dimension;
@@ -528,12 +547,15 @@ public final class BlockMechanicManager {
             }
 
             ConcurrentHashMap<Long, GraftEntry> graftCache = new ConcurrentHashMap<>();
-            int[] dimFlagCounts = new int[26];
+            int[] dimFlagCounts = new int[GRAFT_BITS];
             ListTag gList = tag.getList("grafts", Tag.TAG_COMPOUND);
             for (int i = 0; i < gList.size(); i++) {
                 CompoundTag e = gList.getCompound(i);
                 long p = e.getLong("p");
                 int gm = e.getInt("gm");
+                if ((gm & GRAFT_ABILITY) != 0 && !data.abilities.load(p, e.getCompound("abilities"))) {
+                    gm &= ~GRAFT_ABILITY;
+                }
                 float h = e.contains("h") ? e.getFloat("h") : 1.5f;
                 int l = e.getInt("l");
                 String cropId = e.getString("crop");
@@ -542,6 +564,8 @@ public final class BlockMechanicManager {
                 if (gm != 0) {
                     GraftEntry ge = new GraftEntry(gm, h, l, cropId, fl);
                     data.grafts.put(p, ge);
+                    int creative = e.getInt("creativeTraits") & gm;
+                    if (creative != 0) data.creativeTraits.put(p,creative);
                     graftCache.put(p, ge);
                     adjustFlagCounts(dimFlagCounts, 0, gm);
                 }
@@ -666,6 +690,11 @@ public final class BlockMechanicManager {
                     CompoundTag e = new CompoundTag();
                     e.putLong("p", entry.getKey());
                     e.putInt("gm", ge.graftMask());
+                    int creative = creativeTraits.getOrDefault(entry.getKey(),0) & ge.graftMask();
+                    if (creative != 0) e.putInt("creativeTraits",creative);
+                    if ((ge.graftMask() & GRAFT_ABILITY) != 0) {
+                        abilities.save(entry.getKey(), e);
+                    }
                     e.putFloat("h", ge.hardness());
                     e.putInt("l", ge.light());
                     if (ge.cropBlockId() != null && !ge.cropBlockId().isEmpty()) {
@@ -832,8 +861,14 @@ public final class BlockMechanicManager {
             GraftEntry prev = grafts.get(key);
             int oldMask = prev != null ? prev.graftMask() : 0;
             int newMask = entry != null ? entry.graftMask() : 0;
+            if ((oldMask & ~newMask) != 0) {
+                creativeTraits.computeIfPresent(key,(k,mask) -> (mask & newMask) == 0 ? null : mask & newMask);
+            }
+            if ((oldMask & GRAFT_ABILITY) != 0 && (newMask & GRAFT_ABILITY) == 0) {
+                abilities.remove(pos);
+            }
             if (oldMask != newMask) {
-                int[] counts = SERVER_GRAFT_FLAG_COUNTS.computeIfAbsent(dimension, d -> new int[26]);
+                int[] counts = SERVER_GRAFT_FLAG_COUNTS.computeIfAbsent(dimension, d -> new int[GRAFT_BITS]);
                 synchronized (counts) {
                     adjustFlagCounts(counts, oldMask, newMask);
                 }
@@ -1205,7 +1240,7 @@ public final class BlockMechanicManager {
             int bits = graftFlag;
             while (bits != 0) {
                 int bit = Integer.numberOfTrailingZeros(bits);
-                if (bit < 26 && counts[bit] > 0) {
+                if (bit < counts.length && counts[bit] > 0) {
                     return true;
                 }
                 bits &= (bits - 1);
@@ -1216,7 +1251,7 @@ public final class BlockMechanicManager {
             int bits = graftFlag;
             while (bits != 0) {
                 int bit = Integer.numberOfTrailingZeros(bits);
-                if (bit < 26 && CLIENT_GRAFT_FLAG_COUNTS[bit] > 0) {
+                if (bit < CLIENT_GRAFT_FLAG_COUNTS.length && CLIENT_GRAFT_FLAG_COUNTS[bit] > 0) {
                     return true;
                 }
                 bits &= (bits - 1);
@@ -1264,14 +1299,14 @@ public final class BlockMechanicManager {
         level.getChunkSource().getLightEngine().checkBlock(pos);
     }
 
-    private static void syncBlockEntryToClients(ServerLevel level, BlockPos pos, int mask, @Nullable GraftEntry ge) {
+    static void syncBlockEntryToClients(ServerLevel level, BlockPos pos, int mask, @Nullable GraftEntry ge) {
         int gm = ge != null ? ge.graftMask() : 0;
         float gh = ge != null ? ge.hardness() : 1.5f;
         int gl = ge != null ? ge.light() : 0;
         String gc = ge != null ? ge.cropBlockId() : "";
         int fl = ge != null ? ge.flowLevel() : 0;
         SyncBlockSeverPacket pkt = new SyncBlockSeverPacket(pos, mask, gm, gh, gl, gc, fl,
-                level.dimension().location().toString());
+                level.dimension().location().toString()).withAmbience(level);
         if (level.isLoaded(pos)) {
             ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_CHUNK.with(() -> level.getChunkAt(pos)), pkt);
         } else {
@@ -1575,6 +1610,7 @@ public final class BlockMechanicManager {
         int next = prev & ~flagToClear;
         data.setMask(pos, next);
         syncBlockEntryToClients(level, pos, next, data.getGraft(pos));
+        if ((flagToClear & BLOCK_UI) != 0) MachineAutomation.changed(level,pos);
         if (level.isLoaded(pos)) {
             updateBlockLightAndSky(level, pos);
             BlockState state = level.getBlockState(pos);
@@ -1612,14 +1648,16 @@ public final class BlockMechanicManager {
     }
 
     public static void clearBlockMask(ServerLevel level, BlockPos pos) {
-        BlockPos partner = getBedPartnerPos(level.getBlockState(pos), pos);
-        clearBlockMaskSingle(level, pos);
-        if (partner != null && !partner.equals(pos)) {
-            clearBlockMaskSingle(level, partner);
-        }
+        clearBlockMask(level, pos, false);
     }
 
-    private static void clearBlockMaskSingle(ServerLevel level, BlockPos pos) {
+    static void clearBlockMask(ServerLevel level, BlockPos pos, boolean keepAbilityUntilRemoved) {
+        BlockPos partner = getBedPartnerPos(level.getBlockState(pos), pos);
+        clearBlockMaskSingle(level, pos, keepAbilityUntilRemoved);
+        if (partner != null && !partner.equals(pos)) clearBlockMaskSingle(level, partner, false);
+    }
+
+    static void clearBlockMaskSingle(ServerLevel level, BlockPos pos, boolean keepAbilityUntilRemoved) {
         long packed = pos.asLong();
         ConcurrentHashMap<Long, Long> fsMap = FLOW_SOURCE_OF_CLONE.get(level.dimension());
         if (fsMap != null) {
@@ -1641,15 +1679,21 @@ public final class BlockMechanicManager {
         boolean hadGraft = data.getGraft(pos) != null;
         if (hadMask || hadGraft) {
             data.setMask(pos, 0);
-            data.setGraft(pos, null);
-            syncBlockEntryToClients(level, pos, 0, null);
+            GraftEntry retained = keepAbilityUntilRemoved ? new GraftEntry(GRAFT_ABILITY, 1.5f, 0) : null;
+            data.setGraft(pos, retained);
+            syncBlockEntryToClients(level, pos, 0, retained);
             updateBlockLightAndSky(level, pos);
             level.updateNeighborsAt(pos, level.getBlockState(pos).getBlock());
         }
     }
 
+    // A mounted virtual inventory belongs to the machine, never to the underlying host.
+    private static @Nullable BlockEntity physicalEntity(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).hasBlockEntity() ? level.getChunkAt(pos).getBlockEntity(pos) : null;
+    }
+
     public static String detectBlockSpecialKind(ServerLevel level, BlockPos pos, BlockState state) {
-        BlockEntity be = level.getBlockEntity(pos);
+        BlockEntity be = physicalEntity(level,pos);
         if (be != null) {
             var energyOpt = be.getCapability(ForgeCapabilities.ENERGY);
             if (energyOpt.isPresent()) {
@@ -1804,8 +1848,20 @@ public final class BlockMechanicManager {
         FluidState fluid = level.getFluidState(pos);
         int mask = BlockSeverSavedData.get(level).getMask(pos);
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = new ArrayList<>();
+        if (hasGraftFlag(level, pos, GRAFT_ABILITY)) {
+            BlockSeverSavedData.get(level).abilities.describe(level, pos, entries);
+        }
+        var mounted = BlockUiGraftManager.getServerGraft(level,pos);
+        if (mounted != null) entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_RECOVER_ABILITY, "machine:" + mounted.mountId,
+                "[取回机器] " + mounted.sourceDisplayName,
+                mounted.returnable ? "连同库存、配方进度与朝向一起切回纸上。生存模式挖下宿主也能取回整机。"
+                        : "创造模式安装。卸下时只返还内容物，不返还机器纸。", false));
+        IngredientPower.describeBlock(level,pos,entries);
+        BlockPhysicalTraits.describe(level,pos,entries);
+        BlockEssence.append(entries, state, mask, level, pos);
 
-        MinedEntityBlockEntity minedBe = (level.getBlockEntity(pos) instanceof MinedEntityBlockEntity me) ? me : null;
+        MinedEntityBlockEntity minedBe = (physicalEntity(level,pos) instanceof MinedEntityBlockEntity me) ? me : null;
         if (minedBe != null) {
             boolean isMobStatue = !"minecraft:player".equals(minedBe.getEntityType()) && !minedBe.getEntityType().isEmpty();
             boolean isLivePlayer = !isMobStatue && PlayerBlockCaptivityManager.isLiveCapturedPlayerBlock(level, minedBe);
@@ -1830,7 +1886,16 @@ public final class BlockMechanicManager {
             }
         }
 
-        if (!fluid.isEmpty()) {
+        var nativeFluid=FluidBody.source(fluid.getType());
+        if (nativeFluid!=null) {
+            if (fluid.isSource() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
+                    && !state.hasBlockEntity() && (mask & BLOCK_FLOW_CLONE)==0) {
+                String key=FluidBody.key(nativeFluid);
+                entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                        OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT,BLOCK_FLOW,key,
+                        "[流体化身] "+FluidBody.name(key),"抽走这一格源液\n"+FluidBody.hint(key),false));
+            }
+        } else if (!fluid.isEmpty() && (fluid.is(FluidTags.WATER) || fluid.is(FluidTags.LAVA))) {
             boolean isLava = fluid.is(FluidTags.LAVA);
             String flowKey = isLava ? "fluid_flow_lava" : "fluid_flow_water";
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -1891,7 +1956,7 @@ public final class BlockMechanicManager {
             ));
         }
 
-        if (level.getBlockEntity(pos) instanceof SpawnerBlockEntity spawner) {
+        if (physicalEntity(level,pos) instanceof SpawnerBlockEntity spawner) {
             CompoundTag spTag = spawner.saveWithoutMetadata();
             String mobId = "minecraft:zombie";
             if (spTag.contains("SpawnData", Tag.TAG_COMPOUND)) {
@@ -1913,8 +1978,8 @@ public final class BlockMechanicManager {
         if (BlockUiGraftManager.hasUiOrInteractiveFunction(level, pos, state) || (mask & BLOCK_UI) != 0) {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_UI, "ui_graft",
-                    "[方块UI/交互核心] 界面与功能 (Block UI & HUD)",
-                    "切下使原方块失去UI；潜行右键任意普通方块即可嫁接全套UI、运行逻辑与HUD（右键空气切远程模式）！",
+                    "[方块UI/交互核心] 机器、库存与界面",
+                    "潜行右键安装。已有交互的方块，空手潜行右键顶面打开。",
                     (mask & BLOCK_UI) != 0
             ));
         }
@@ -1933,14 +1998,15 @@ public final class BlockMechanicManager {
         }
 
         boolean hasColl = !state.getCollisionShape(level, pos).isEmpty();
-        if ((mask & BLOCK_COLLISION) != 0 || ((mask & BLOCK_NO_COLLISION) == 0 && hasColl)) {
+        boolean customCollision = hasGraftFlag(level,pos,GRAFT_SOLID_COLLISION | GRAFT_NO_COLLISION);
+        if (!customCollision && ((mask & BLOCK_COLLISION) != 0 || ((mask & BLOCK_NO_COLLISION) == 0 && hasColl))) {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_COLLISION, "collision",
                     "[方块机制] 实体碰撞体 (Solid Collision)",
                     "切下使原方块失去碰撞体变虚化可穿行；得到的「实体碰撞体」纸贴给水/花/草等无碰撞方块可将其固化为实心方块，贴身获抗击退护甲！",
                     (mask & BLOCK_COLLISION) != 0
             ));
-        } else if ((mask & BLOCK_NO_COLLISION) != 0 || ((mask & BLOCK_COLLISION) == 0 && !state.isAir() && !hasColl)) {
+        } else if (!customCollision && ((mask & BLOCK_NO_COLLISION) != 0 || ((mask & BLOCK_COLLISION) == 0 && !state.isAir() && !hasColl))) {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_NO_COLLISION, "no_collision",
                     "[方块机制] 无碰撞穿透性 (No-Collision / Phase)",
@@ -1968,7 +2034,7 @@ public final class BlockMechanicManager {
         }
 
         String specialKind = detectBlockSpecialKind(level, pos, state);
-        if (!specialKind.isEmpty() || (mask & BLOCK_SPECIAL) != 0) {
+        if ((!specialKind.isEmpty() || (mask & BLOCK_SPECIAL) != 0) && !BlockEssence.replacesAlias(state,specialKind)) {
             String spKind = specialKind.isEmpty() ? "special" : specialKind;
             String spTitle = JsonTraitPaperItem.shortBlockSpecialTitle(spKind);
             if (spTitle == null || spTitle.isEmpty()) {
@@ -2023,7 +2089,8 @@ public final class BlockMechanicManager {
         }
 
         // #3 Sticky Adhesion (HoneyBlock / WebBlock)
-        if (blk instanceof HoneyBlock || blk instanceof WebBlock || (mask & BLOCK_STICKY) != 0) {
+        if ((blk instanceof HoneyBlock || blk instanceof WebBlock || (mask & BLOCK_STICKY) != 0)
+                && !BlockEssence.replacesAlias(state,"sticky_cobweb")) {
             String stKey = blk instanceof HoneyBlock ? "sticky_honey" : "sticky_cobweb";
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_STICKY, stKey,
@@ -2085,10 +2152,10 @@ public final class BlockMechanicManager {
         }
 
         // #13 Sound Emission (NoteBlock / Jukebox / Bell / Sculk Sensor/Shrieker)
-        if (blk instanceof NoteBlock || blk instanceof JukeboxBlock || blk instanceof BellBlock
+        if (!(blk instanceof JukeboxBlock) && (blk instanceof NoteBlock || blk instanceof BellBlock
                 || blk instanceof net.minecraft.world.level.block.SculkSensorBlock
                 || blk instanceof net.minecraft.world.level.block.SculkShriekerBlock
-                || (mask & BLOCK_SOUND_EMIT) != 0) {
+                || (mask & BLOCK_SOUND_EMIT) != 0)) {
             String sndId = "minecraft:block.note_block.harp";
             if (blk instanceof BellBlock) {
                 sndId = "minecraft:block.bell.use";
@@ -2101,21 +2168,13 @@ public final class BlockMechanicManager {
                 sndId = state.getValue(NoteBlock.INSTRUMENT).getSoundEvent().unwrapKey()
                         .map(k -> k.location().toString())
                         .orElse("minecraft:block.note_block.harp");
-            } else if (blk instanceof JukeboxBlock
-                    && level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.JukeboxBlockEntity jbe) {
-                ItemStack disc = jbe.getFirstItem();
-                if (disc.getItem() instanceof net.minecraft.world.item.RecordItem rec) {
-                    ResourceLocation recSnd = ForgeRegistries.SOUND_EVENTS.getKey(rec.getSound());
-                    if (recSnd != null) {
-                        sndId = recSnd.toString();
-                    }
-                }
             }
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_SOUND_EMIT, "sound:" + sndId,
                     "[声学法则 #13] 声音发声源 (Sound Emission)",
-                    "切下使该发声方块彻底哑火静音；贴给普通方块/门/箱子或生物，每次互动或踩踏尖叫作响！",
-                    (mask & BLOCK_SOUND_EMIT) != 0
+                    "切下单次声音并静音，互动或踩踏时播放。需要保留音高、振动或共鸣时，请选方块原生特性。两种方式只能选一种。",
+                    (mask & (BLOCK_SOUND_EMIT | BlockEssence.MUSIC)) != 0
+                            || blk instanceof NoteBlock && BlockInstrumentPower.muted(level,pos,state)
             ));
         }
 
@@ -2149,12 +2208,34 @@ public final class BlockMechanicManager {
 
     public static boolean severBlockTrait(ServerLevel level, BlockPos pos, int blockFlag, String specialKind, @Nullable ServerPlayer receiver) {
         BlockState state = level.getBlockState(pos);
-        if (state.isAir() || blockFlag == 0) {
-            return false;
+        if (state.isAir()) return false;
+        if (blockFlag==BLOCK_FLOW && (FluidBody.matches(specialKind)
+                || FluidBody.source(state.getFluidState().getType())!=null))
+            return FluidBody.extract(level,pos,specialKind,receiver);
+        if (blockFlag == BLOCK_MATERIAL)
+            return specialKind!=null && specialKind.startsWith(IngredientPower.KEY)
+                    && IngredientPower.severBlock(level,pos,specialKind,receiver);
+        if (blockFlag == BLOCK_RECOVER_ABILITY) {
+            if (specialKind != null && specialKind.startsWith("physical:"))
+                return BlockPhysicalTraits.recover(level,pos,specialKind,receiver);
+            if (receiver != null && specialKind != null && specialKind.startsWith("machine:"))
+                return BlockUiGraftManager.recoverMachine(level,pos,specialKind,receiver);
+            return specialKind != null && specialKind.startsWith("block_ability:")
+                    && BlockSeverSavedData.get(level).abilities.recover(level,pos,specialKind,receiver);
         }
+        if ((blockFlag == BLOCK_COLLISION || blockFlag == BLOCK_NO_COLLISION)
+                && hasGraftFlag(level,pos,GRAFT_SOLID_COLLISION | GRAFT_NO_COLLISION)) return false;
+        if (blockFlag == BLOCK_SOUND_EMIT && (state.getBlock() instanceof JukeboxBlock
+                || hasFlag(level,pos,BlockEssence.MUSIC)
+                || state.getBlock() instanceof NoteBlock && BlockInstrumentPower.muted(level,pos,state))) return false;
+        if ((blockFlag & BlockEssence.MASK) != 0) {
+            return BlockEssence.cut(level, pos, blockFlag, specialKind, receiver);
+        }
+        if (blockFlag == BLOCK_SPECIAL && BlockEssence.replacesAlias(state, detectBlockSpecialKind(level,pos,state))
+                || blockFlag == BLOCK_STICKY && BlockEssence.replacesAlias(state,"cobweb")) return false;
         int existing = BlockSeverSavedData.get(level).getMask(pos);
         if (blockFlag == BLOCK_UNBLOCK_ENTITY) {
-            if (!(level.getBlockEntity(pos) instanceof MinedEntityBlockEntity me)) {
+            if (!(physicalEntity(level,pos) instanceof MinedEntityBlockEntity me)) {
                 return false;
             }
             boolean isMobStatue = !"minecraft:player".equals(me.getEntityType()) && !me.getEntityType().isEmpty();
@@ -2215,7 +2296,7 @@ public final class BlockMechanicManager {
                     || state.getBlock() instanceof EndPortalBlock || state.getBlock() instanceof EndGatewayBlock)) {
                 affectedCount = propagateConnectedPortalFlag(level, pos, state, blockFlag | BLOCK_PORTAL);
             } else {
-                setBlockFlag(level, pos, blockFlag | extraFlags);
+                if (blockFlag != BLOCK_UI) setBlockFlag(level, pos, blockFlag | extraFlags);
                 BlockPos partner = getBedPartnerPos(state, pos);
                 if (partner != null && !partner.equals(pos) && level.getBlockState(partner).getBlock() instanceof BedBlock) {
                     setBlockFlag(level, partner, blockFlag | extraFlags);
@@ -2299,7 +2380,7 @@ public final class BlockMechanicManager {
             paper = JsonTraitPaperItem.createGenericConceptPaper(ISeveredCapability.TRAIT_BLOCK_SPECIAL, ck,
                     "climate_nether".equals(ck) ? "下界炽热蒸发气候 (Nether Heat)" : "极寒暴雪冻冰气候 (Arctic Cold)", blockName);
         } else if (blockFlag == BLOCK_SPAWNER) {
-            if (level.getBlockEntity(pos) instanceof SpawnerBlockEntity spawner) {
+            if (physicalEntity(level,pos) instanceof SpawnerBlockEntity spawner) {
                 spawner.setEntityId(EntityType.AREA_EFFECT_CLOUD, level.random);
                 spawner.setChanged();
                 level.sendBlockUpdated(pos, state, state, 3);
@@ -2308,119 +2389,16 @@ public final class BlockMechanicManager {
                     : "summon_ally|minecraft:zombie|刷怪笼召唤:zombie";
             paper = JsonTraitPaperItem.createNativeSkillPaper(spec, blockName);
         } else if (blockFlag == BLOCK_UI) {
-            ResourceLocation bId = ForgeRegistries.BLOCKS.getKey(state.getBlock());
-            String blockIdStr = bId != null ? bId.toString() : "minecraft:crafting_table";
-            CompoundTag stateNbt = NbtUtils.writeBlockState(state);
-            BlockEntity be = level.getBlockEntity(pos);
-            boolean hasBe = be != null;
-            CompoundTag restoreSnapshot = hasBe ? be.saveWithFullMetadata() : null;
-            CompoundTag beNbt = hasBe ? restoreSnapshot.copy() : new CompoundTag();
-            boolean unemptiedCapabilities = false;
-            if (be instanceof Container cont && !cont.isEmpty()) {
-                cont.clearContent();
-                if (!cont.isEmpty()) {
-                    unemptiedCapabilities = true;
-                }
-                be.setChanged();
-                level.sendBlockUpdated(pos, state, state, 3);
-            } else if (be instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lectern && lectern.hasBook()) {
-                lectern.setBook(ItemStack.EMPTY);
-                be.setChanged();
-                level.sendBlockUpdated(pos, state, state, 3);
+            paper = MachineTransfer.cut(level,pos,state,blockName,existing);
+            if (paper.isEmpty()) {
+                if (receiver != null) receiver.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "无法完整转移机器数据，请检查内部库存、能量和流体接口。"),true);
+                return false;
             }
-            if (be != null) {
-                final boolean[] failedItem = {false};
-                java.util.List<Direction> probeSides = new java.util.ArrayList<>();
-                probeSides.add(null);
-                java.util.Collections.addAll(probeSides, Direction.values());
-                for (Direction side : probeSides) {
-                    be.getCapability(ForgeCapabilities.ITEM_HANDLER, side).ifPresent(handler -> {
-                        boolean changed = false;
-                        for (int slot = 0; slot < handler.getSlots(); slot++) {
-                            ItemStack inSlot = handler.getStackInSlot(slot);
-                            if (!inSlot.isEmpty()) {
-                                ItemStack extracted = handler.extractItem(slot, inSlot.getCount(), false);
-                                if (!extracted.isEmpty()) {
-                                    changed = true;
-                                }
-                                if (!handler.getStackInSlot(slot).isEmpty()) {
-                                    failedItem[0] = true;
-                                }
-                            }
-                        }
-                        if (changed) {
-                            be.setChanged();
-                            level.sendBlockUpdated(pos, state, state, 3);
-                        }
-                    });
-                }
-                if (failedItem[0]) {
-                    unemptiedCapabilities = true;
-                }
-                final boolean[] failedEnergy = {false};
-                for (Direction side : probeSides) {
-                    be.getCapability(ForgeCapabilities.ENERGY, side).ifPresent(es -> {
-                        if (es.getEnergyStored() > 0) {
-                            es.extractEnergy(es.getEnergyStored(), false);
-                            if (es.getEnergyStored() > 0) {
-                                failedEnergy[0] = true;
-                            } else {
-                                be.setChanged();
-                                level.sendBlockUpdated(pos, state, state, 3);
-                            }
-                        }
-                    });
-                }
-                if (failedEnergy[0]) {
-                    unemptiedCapabilities = true;
-                }
-                final boolean[] failedFluid = {false};
-                for (Direction side : probeSides) {
-                    be.getCapability(ForgeCapabilities.FLUID_HANDLER, side).ifPresent(fh -> {
-                        for (int t = 0; t < fh.getTanks(); t++) {
-                            if (!fh.getFluidInTank(t).isEmpty()) {
-                                net.minecraftforge.fluids.FluidStack drained = fh.drain(fh.getFluidInTank(t), net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
-                                if (drained.isEmpty() || !fh.getFluidInTank(t).isEmpty()) {
-                                    failedFluid[0] = true;
-                                } else {
-                                    be.setChanged();
-                                    level.sendBlockUpdated(pos, state, state, 3);
-                                }
-                            }
-                        }
-                    });
-                }
-                if (failedFluid[0]) {
-                    unemptiedCapabilities = true;
-                }
-                if (!(be instanceof Container) && !(be instanceof net.minecraft.world.level.block.entity.LecternBlockEntity)) {
-                    beNbt.remove("Items");
-                    beNbt.remove("Inventory");
-                    beNbt.remove("inventory");
-                    beNbt.remove("Item");
-                    beNbt.remove("Bees");
-                    beNbt.remove("item");
-                }
-            }
-            if (unemptiedCapabilities) {
-                if (be != null && restoreSnapshot != null) {
-                    be.load(restoreSnapshot);
-                    be.setChanged();
-                    level.sendBlockUpdated(pos, state, state, 3);
-                }
-                CompoundTag minimalBe = new CompoundTag();
-                if (restoreSnapshot != null && restoreSnapshot.contains("id")) {
-                    minimalBe.putString("id", restoreSnapshot.getString("id"));
-                }
-                beNbt = minimalBe;
-            }
-            paper = JsonTraitPaperItem.createBlockUiPaper(
-                    blockIdStr, blockName, stateNbt, hasBe, beNbt,
-                    level.dimension().location().toString(), pos.asLong());
         } else {
             BlockState effectiveState = state;
             if (blockFlag == BLOCK_HARDNESS && state.getBlock() instanceof MinedEntityBlock
-                    && level.getBlockEntity(pos) instanceof MinedEntityBlockEntity me) {
+                    && physicalEntity(level,pos) instanceof MinedEntityBlockEntity me) {
                 BlockState mimic = EntityBlockMiningHandler.resolveMimicState(me.getMimicBlockId());
                 if (!mimic.isAir()) {
                     effectiveState = mimic;
@@ -2437,7 +2415,7 @@ public final class BlockMechanicManager {
             int feRate = 0;
             int storedFe = 0;
             if ("energy_gen".equals(resolvedKey)) {
-                BlockEntity be = level.getBlockEntity(pos);
+                BlockEntity be = physicalEntity(level,pos);
                 feRate = 80;
                 if (be != null) {
                     var opt = be.getCapability(ForgeCapabilities.ENERGY);
@@ -2460,7 +2438,7 @@ public final class BlockMechanicManager {
                 paper.getOrCreateTag().putInt("stored_fe", storedFe);
             }
             if ("beacon".equals(resolvedKey)
-                    && level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.BeaconBlockEntity beaconBe) {
+                    && physicalEntity(level,pos) instanceof net.minecraft.world.level.block.entity.BeaconBlockEntity beaconBe) {
                 CompoundTag bTag = beaconBe.saveWithoutMetadata();
                 CompoundTag pTag = paper.getOrCreateTag();
                 pTag.putInt("beacon_levels", bTag.getInt("Levels"));
@@ -2521,101 +2499,28 @@ public final class BlockMechanicManager {
                 sl.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                 return;
             }
-            int prevMask = getMask(sl, pos);
-            int dropSeverMask = prevMask & ALL_DROPPABLE_SEVER_BITS;
-            GraftEntry ge = getGraft(sl, pos);
-            int droppableGraftMask = ge != null ? (ge.graftMask() & ~GRAFT_PORTAL_LINK) : 0;
-            if ((dropSeverMask != 0 || droppableGraftMask != 0) && !event.getPlayer().isCreative()) {
-                ResourceLocation brokenId = ForgeRegistries.BLOCKS.getKey(sl.getBlockState(pos).getBlock());
-                String gravityKind = (droppableGraftMask & GRAFT_GRAVITY) != 0 ? getBlockGravityKind(sl, pos) : null;
-                String soundTrap = (droppableGraftMask & GRAFT_SOUND_TRAP) != 0 ? getBlockSoundTrap(sl, pos) : null;
-                CompoundTag edibleData = (droppableGraftMask & GRAFT_EDIBLE) != 0 ? getBlockEdibleData(sl, pos) : null;
-                GraftEntry dropGraft = droppableGraftMask != 0
-                        ? new GraftEntry(droppableGraftMask, ge.hardness(), ge.light(), ge.cropBlockId(), ge.flowLevel())
-                        : null;
-                PENDING_DROP_SEVER_MASK
-                        .computeIfAbsent(sl.dimension(), k -> new ConcurrentHashMap<>())
-                        .put(pos.asLong(), new PendingDropSeverMask(
-                                dropSeverMask, sl.getGameTime() + 2L, brokenId,
-                                dropGraft, gravityKind, soundTrap,
-                                edibleData != null ? edibleData.copy() : null));
-            }
-            if ((prevMask & BLOCK_HARDNESS) != 0 || (droppableGraftMask & GRAFT_HARDNESS) != 0) {
-                BlockState state = sl.getBlockState(pos);
-                if (state.getBlock().defaultDestroyTime() < 0 && !event.getPlayer().isCreative()) {
-                    ItemStack drop = new ItemStack(state.getBlock().asItem());
-                    if (!drop.isEmpty()) {
-                        sl.addFreshEntity(new ItemEntity(sl, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop));
-                    }
-                }
-            }
-            clearBlockMask(sl, pos);
         }
     }
 
-    @SubscribeEvent
-    public static void onBlockDropItemJoinLevel(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
-        if (!(event.getLevel() instanceof ServerLevel sl) || PENDING_DROP_SEVER_MASK.isEmpty()) {
-            return;
-        }
-        if (!(event.getEntity() instanceof ItemEntity ie) || !(ie.getItem().getItem() instanceof net.minecraft.world.item.BlockItem)) {
-            return;
-        }
-        ConcurrentHashMap<Long, PendingDropSeverMask> dimMap = PENDING_DROP_SEVER_MASK.get(sl.dimension());
-        if (dimMap == null || dimMap.isEmpty()) {
-            return;
-        }
-        long now = sl.getGameTime();
-        BlockPos bp = BlockPos.containing(ie.getX(), ie.getY(), ie.getZ());
-        PendingDropSeverMask rec = dimMap.get(bp.asLong());
-        if (rec == null) {
-            dimMap.entrySet().removeIf(en -> now > en.getValue().expireTick());
-            return;
-        }
-        if (now <= rec.expireTick()) {
-            ResourceLocation dropBlockId = ForgeRegistries.BLOCKS.getKey(
-                    ((net.minecraft.world.item.BlockItem) ie.getItem().getItem()).getBlock());
-            if (rec.blockId() == null || rec.blockId().equals(dropBlockId)) {
-                int m = rec.mask();
-                boolean hasGraft = rec.graft() != null && rec.graft().graftMask() != 0;
-                dimMap.remove(bp.asLong());
-                if (m != 0 || hasGraft) {
-                    ItemStack st = ie.getItem();
-                    ItemStack targetStack = st;
-                    if (st.getCount() > 1) {
-                        targetStack = st.split(1);
-                        ie.setItem(st);
-                    }
-                    CompoundTag t = targetStack.getOrCreateTag();
-                    if ((m & BLOCK_SPECIAL) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SPECIAL, true);
-                    if ((m & BLOCK_LIGHT) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_LIGHT, true);
-                    if ((m & BLOCK_BLAST) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BLAST, true);
-                    if ((m & BLOCK_GRAVITY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_GRAVITY, true);
-                    if ((m & BLOCK_BOUNCE) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BOUNCE, true);
-                    if ((m & BLOCK_SLIPPERY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SLIPPERY, true);
-                    if ((m & BLOCK_STICKY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_STICKY, true);
-                    if ((m & BLOCK_OPACITY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_OPACITY, true);
-                    if ((m & BLOCK_TRANSPARENCY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_TRANSPARENCY, true);
-                    if ((m & BLOCK_EXPLOSIVE) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_EXPLOSIVE, true);
-                    if ((m & BLOCK_UI) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_UI, true);
-                    if (hasGraft) {
-                        applyGraftedEntryToBlockItem(targetStack, rec.graft(), rec.gravityKind(), rec.soundTrap(),
-                                rec.edibleData(), targetStack.getHoverName().getString());
-                    }
-                    if (targetStack != st) {
-                        ItemEntity splitEntity = new ItemEntity(sl, ie.getX(), ie.getY(), ie.getZ(), targetStack);
-                        splitEntity.setDeltaMovement(ie.getDeltaMovement());
-                        splitEntity.setDefaultPickUpDelay();
-                        sl.addFreshEntity(splitEntity);
-                    }
-                }
-            }
-        } else {
-            dimMap.remove(bp.asLong());
-        }
+    static void writeSevered(CompoundTag t, int m) {
+        int extra = m & (BLOCK_HARDNESS | BLOCK_COLLISION | BLOCK_NO_COLLISION | BLOCK_SOUND_EMIT
+                | BLOCK_RESPAWN_ANCHOR | BLOCK_SILENCE | BLOCK_CLIMATE);
+        if (extra != 0) t.putInt(SEVERED_MASK, extra);
+        if ((m & BlockEssence.MASK) != 0) t.putInt(BlockEssence.LOST, m & BlockEssence.MASK);
+        if ((m & BLOCK_SPECIAL) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SPECIAL, true);
+        if ((m & BLOCK_LIGHT) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_LIGHT, true);
+        if ((m & BLOCK_BLAST) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BLAST, true);
+        if ((m & BLOCK_GRAVITY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_GRAVITY, true);
+        if ((m & BLOCK_BOUNCE) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BOUNCE, true);
+        if ((m & BLOCK_SLIPPERY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SLIPPERY, true);
+        if ((m & BLOCK_STICKY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_STICKY, true);
+        if ((m & BLOCK_OPACITY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_OPACITY, true);
+        if ((m & BLOCK_TRANSPARENCY) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_TRANSPARENCY, true);
+        if ((m & BLOCK_EXPLOSIVE) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_EXPLOSIVE, true);
+        if ((m & BLOCK_UI) != 0) t.putBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_UI, true);
     }
 
-    private static void applyGraftedEntryToBlockItem(ItemStack target, GraftEntry ge,
+    static void collectPhysicalPapers(Map<Integer,ItemStack> papers, GraftEntry ge,
                                                      @Nullable String gravityKind,
                                                      @Nullable String soundTrap,
                                                      @Nullable CompoundTag edibleData,
@@ -2624,81 +2529,81 @@ public final class BlockMechanicManager {
         if ((gm & GRAFT_HARDNESS) != 0) {
             ItemStack p = JsonTraitPaperItem.createBlockTraitPaper(
                     ISeveredCapability.TRAIT_BLOCK_HARDNESS, "", blockName, "", ge.hardness(), 0);
-            ConceptItemGrafting.graftTraitOntoItem(target, p);
+            papers.put(GRAFT_HARDNESS,p);
         }
         int expectedFlowLight = (gm & GRAFT_FLOW_FIRE) != 0 ? 14 : ((gm & GRAFT_FLOW_LAVA) != 0 ? 12 : 0);
         if ((gm & GRAFT_LIGHT) != 0 && (expectedFlowLight == 0 || (ge.light() > 0 && ge.light() != expectedFlowLight))) {
             ItemStack p = JsonTraitPaperItem.createBlockTraitPaper(
                     ISeveredCapability.TRAIT_BLOCK_LIGHT, "", blockName, "", 1.5f, 0);
             p.getOrCreateTag().putInt(JsonTraitPaperItem.TAG_BLOCK_LIGHT, Mth.clamp(ge.light() > 0 ? ge.light() : 15, 1, 15));
-            ConceptItemGrafting.graftTraitOntoItem(target, p);
+            papers.put(GRAFT_LIGHT,p);
         }
         if ((gm & GRAFT_BLAST) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_BLAST, "", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_BLAST, ISeveredCapability.TRAIT_BLOCK_BLAST, "", blockName, "");
         }
         if ((gm & GRAFT_REDSTONE) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "redstone", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_REDSTONE, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "redstone", blockName, "");
         }
         if ((gm & GRAFT_SOLID_COLLISION) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_solid_collision", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_SOLID_COLLISION, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_solid_collision", blockName, "");
         } else if ((gm & GRAFT_NO_COLLISION) != 0 && (gm & (GRAFT_FLOW_WATER | GRAFT_FLOW_LAVA)) == 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_PHASE, "", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_NO_COLLISION, ISeveredCapability.TRAIT_BLOCK_PHASE, "", blockName, "");
         }
         if ((gm & GRAFT_PLANT_GROWTH) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "plant_growth", blockName, ge.cropBlockId());
+            addBlockTraitPaper(papers, GRAFT_PLANT_GROWTH, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "plant_growth", blockName, ge.cropBlockId());
         }
         if ((gm & GRAFT_FLOW_WATER) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fluid_flow_water", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_FLOW_WATER, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fluid_flow_water", blockName, "");
         }
         if ((gm & GRAFT_FLOW_LAVA) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fluid_flow_lava", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_FLOW_LAVA, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fluid_flow_lava", blockName, "");
         }
         if ((gm & GRAFT_FLOW_FIRE) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fluid_flow_fire", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_FLOW_FIRE, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fluid_flow_fire", blockName, "");
         }
         if ((gm & GRAFT_WATER_CUSHION) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "water_cushion", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_WATER_CUSHION, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "water_cushion", blockName, "");
         }
         if ((gm & GRAFT_BURN) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fire_burn", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_BURN, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "fire_burn", blockName, "");
         }
         if ((gm & GRAFT_WATER_EXTINGUISH) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "water_extinguish", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_WATER_EXTINGUISH, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "water_extinguish", blockName, "");
         }
         if ((gm & GRAFT_GRAVITY) != 0) {
             String gk = (gravityKind != null && !gravityKind.isEmpty()) ? gravityKind : "sand";
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "gravity:" + gk, blockName, "");
+            addBlockTraitPaper(papers, GRAFT_GRAVITY, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "gravity:" + gk, blockName, "");
         }
         if ((gm & GRAFT_BOUNCE) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "bounce_slime", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_BOUNCE, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "bounce_slime", blockName, "");
         }
         if ((gm & GRAFT_SLIPPERY) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "slippery_ice", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_SLIPPERY, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "slippery_ice", blockName, "");
         }
         if ((gm & GRAFT_STICKY_HONEY) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "sticky_honey", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_STICKY_HONEY, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "sticky_honey", blockName, "");
         }
         if ((gm & GRAFT_STICKY_COBWEB) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "sticky_cobweb", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_STICKY_COBWEB, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "sticky_cobweb", blockName, "");
         }
         if ((gm & GRAFT_TRANSPARENT) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_transparent", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_TRANSPARENT, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_transparent", blockName, "");
         }
         if ((gm & GRAFT_OPAQUE) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_opaque", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_OPAQUE, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_opaque", blockName, "");
         }
         if ((gm & GRAFT_EXPLOSIVE) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_explosive", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_EXPLOSIVE, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_explosive", blockName, "");
         }
         if ((gm & GRAFT_CLIMATE_NETHER) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_nether", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_CLIMATE_NETHER, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_nether", blockName, "");
         }
         if ((gm & GRAFT_CLIMATE_COLD) != 0) {
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_cold", blockName, "");
+            addBlockTraitPaper(papers, GRAFT_CLIMATE_COLD, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_cold", blockName, "");
         }
         if ((gm & GRAFT_SOUND_TRAP) != 0) {
             String snd = (soundTrap != null && !soundTrap.isEmpty()) ? soundTrap : "minecraft:block.note_block.harp";
-            graftBlockTraitPaper(target, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "sound:" + snd, blockName, "");
+            addBlockTraitPaper(papers, GRAFT_SOUND_TRAP, ISeveredCapability.TRAIT_BLOCK_SPECIAL, "sound:" + snd, blockName, "");
         }
         if ((gm & GRAFT_EDIBLE) != 0) {
             if (edibleData != null && edibleData.contains("nutrition")) {
@@ -2706,7 +2611,7 @@ public final class BlockMechanicManager {
                 CompoundTag pTag = p.getOrCreateTag();
                 pTag.putString(JsonTraitPaperItem.TAG_PAPER_KIND, JsonTraitPaperItem.KIND_ITEM_FOOD);
                 pTag.putInt(JsonTraitPaperItem.TAG_ITEM_FOOD_NUTRITION, Math.max(1, edibleData.getInt("nutrition")));
-                pTag.putFloat(JsonTraitPaperItem.TAG_ITEM_FOOD_SAT, Math.max(0.1f, edibleData.getFloat("saturation")));
+                pTag.putFloat(JsonTraitPaperItem.TAG_ITEM_FOOD_SAT, FoodEffectTransfer.saturation(edibleData,"saturation"));
                 if (edibleData.contains("bitesLeft")) {
                     pTag.putInt("edibleBitesLeft", Math.max(1, edibleData.getInt("bitesLeft")));
                 }
@@ -2716,7 +2621,7 @@ public final class BlockMechanicManager {
                 if (edibleData.contains("effects", Tag.TAG_LIST)) {
                     pTag.put(JsonTraitPaperItem.TAG_ITEM_FOOD_EFFECTS, edibleData.getList("effects", Tag.TAG_COMPOUND).copy());
                 }
-                ConceptItemGrafting.graftTraitOntoItem(target, p);
+                papers.put(GRAFT_EDIBLE,p);
             } else {
                 ItemStack p = JsonTraitPaperItem.createBlockTraitPaper(
                         ISeveredCapability.TRAIT_BLOCK_SPECIAL, "edible_block", blockName, "", 1.5f, 0);
@@ -2729,21 +2634,26 @@ public final class BlockMechanicManager {
                         pTag.putInt("edibleMaxBites", Math.max(1, edibleData.getInt("maxBites")));
                     }
                 }
-                ConceptItemGrafting.graftTraitOntoItem(target, p);
+                papers.put(GRAFT_EDIBLE,p);
             }
         }
     }
 
-    private static void graftBlockTraitPaper(ItemStack target, int traitBit, String specialKind,
+    private static void addBlockTraitPaper(Map<Integer,ItemStack> papers, int flag, int traitBit, String specialKind,
                                              String blockName, @Nullable String sourceBlockId) {
         ItemStack p = JsonTraitPaperItem.createBlockTraitPaper(
                 traitBit, specialKind, blockName, sourceBlockId != null ? sourceBlockId : "", 1.5f, 0);
-        ConceptItemGrafting.graftTraitOntoItem(target, p);
+        papers.put(flag,p);
     }
 
     private record PrePlaceSnapshot(ResourceKey<Level> dim, long posLong, net.minecraft.world.InteractionHand hand,
                                     ItemStack stack, long gameTime) {}
     private static final Map<UUID, PrePlaceSnapshot> PRE_PLACE_SNAPSHOTS = new ConcurrentHashMap<>();
+
+    @SubscribeEvent
+    public static void onPlacementPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        PRE_PLACE_SNAPSHOTS.remove(event.getEntity().getUUID());
+    }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlockPrePlaceSnapshot(net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
@@ -2759,18 +2669,23 @@ public final class BlockMechanicManager {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
         if (event.getLevel() instanceof ServerLevel sl) {
             BlockPos pos = event.getPos();
-            int transferMask = 0;
+            if (BlockPlacement.capture(event)) {
+                if (event.getEntity() != null) PRE_PLACE_SNAPSHOTS.remove(event.getEntity().getUUID());
+                return;
+            }
             ItemStack sourceStack = ItemStack.EMPTY;
             Player placer = event.getEntity() instanceof Player p ? p : null;
             if (placer != null) {
                 Block placedBlock = event.getPlacedBlock().getBlock();
                 PrePlaceSnapshot snap = PRE_PLACE_SNAPSHOTS.remove(placer.getUUID());
                 if (snap != null && snap.dim().equals(sl.dimension())
-                        && Math.abs(sl.getGameTime() - snap.gameTime()) <= 2L
+                        && snap.gameTime() == sl.getGameTime()
+                        && BlockPos.of(snap.posLong()).distManhattan(pos) <= 1
+                        && ItemStack.isSameItemSameTags(snap.stack(), placer.getItemInHand(snap.hand()))
                         && snap.stack().getItem() instanceof net.minecraft.world.item.BlockItem snapBi
                         && snapBi.getBlock() == placedBlock) {
                     sourceStack = snap.stack();
@@ -2783,78 +2698,109 @@ public final class BlockMechanicManager {
                         sourceStack = off;
                     }
                 }
-                CompoundTag tag = !sourceStack.isEmpty() ? sourceStack.getTag() : null;
-                if (tag != null) {
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SPECIAL)
-                            || tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_SPECIAL)) {
-                        transferMask |= BLOCK_SPECIAL;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_LIGHT)) {
-                        transferMask |= BLOCK_LIGHT;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BLAST)) {
-                        transferMask |= BLOCK_BLAST;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_GRAVITY)) {
-                        transferMask |= BLOCK_GRAVITY;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BOUNCE)) {
-                        transferMask |= BLOCK_BOUNCE;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SLIPPERY)) {
-                        transferMask |= BLOCK_SLIPPERY;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_STICKY)) {
-                        transferMask |= BLOCK_STICKY;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_OPACITY)) {
-                        transferMask |= BLOCK_OPACITY;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_TRANSPARENCY)) {
-                        transferMask |= BLOCK_TRANSPARENCY;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_EXPLOSIVE)) {
-                        transferMask |= BLOCK_EXPLOSIVE;
-                    }
-                    if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_UI)) {
-                        transferMask |= BLOCK_UI;
-                    }
+            }
+            // Some mod placers post a standalone event. They own item consumption and refunds.
+            installPlaced(sl,pos,placer,sourceStack,event.getBlockSnapshot().getReplacedBlock()
+                    .is(event.getPlacedBlock().getBlock()),false);
+        }
+    }
+
+    static int placementLosses(@Nullable CompoundTag tag) {
+        int transferMask = 0;
+        if (tag != null) {
+            transferMask |= tag.getInt(SEVERED_MASK) & ALL_DROPPABLE_SEVER_BITS;
+            transferMask |= tag.getInt(BlockEssence.LOST) & BlockEssence.MASK;
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SPECIAL)
+                    || tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_SPECIAL)) {
+                transferMask |= BLOCK_SPECIAL;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_LIGHT)) {
+                transferMask |= BLOCK_LIGHT;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BLAST)) {
+                transferMask |= BLOCK_BLAST;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_GRAVITY)) {
+                transferMask |= BLOCK_GRAVITY;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_BOUNCE)) {
+                transferMask |= BLOCK_BOUNCE;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_SLIPPERY)) {
+                transferMask |= BLOCK_SLIPPERY;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_STICKY)) {
+                transferMask |= BLOCK_STICKY;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_OPACITY)) {
+                transferMask |= BLOCK_OPACITY;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_TRANSPARENCY)) {
+                transferMask |= BLOCK_TRANSPARENCY;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_EXPLOSIVE)) {
+                transferMask |= BLOCK_EXPLOSIVE;
+            }
+            if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_BLOCK_UI)) {
+                transferMask |= BLOCK_UI;
+            }
+        }
+        return transferMask;
+    }
+
+    static void installPlaced(ServerLevel sl, BlockPos pos, @Nullable Player placer, ItemStack sourceStack,
+                              boolean merging, boolean refund) {
+        int transferMask = placementLosses(!sourceStack.isEmpty() ? sourceStack.getTag() : null);
+        if (!merging) clearBlockMask(sl, pos);
+        if (transferMask != 0) {
+            setBlockFlag(sl, pos, transferMask);
+        }
+        if (!sourceStack.isEmpty() && sourceStack.hasTag()) {
+            if (IngredientPower.cut(sourceStack)) BlockSkillGrafts.markIngredientCut(sl,pos);
+            ListTag graftedList = ConceptItemGrafting.getGraftedTraitsTag(sourceStack);
+            for (int i = 0; i < graftedList.size(); i++) {
+                CompoundTag desc = graftedList.getCompound(i);
+                if (!PlacementPower.descriptorMatches(desc) || !IngredientPower.descriptorMatches(desc) || !ArmorShell.matches(desc)
+                        || !NativeMeal.matches(desc) || !LoomPattern.matches(desc) || !UpgradePart.matches(desc) || !MountArmor.matches(desc)) continue;
+                CompoundTag pTag = desc.getCompound("paperTag");
+                String pKind = pTag.contains(JsonTraitPaperItem.TAG_PAPER_KIND)
+                        ? pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND) : desc.getString("graftKind");
+                int pTraitBit = pTag.contains(JsonTraitPaperItem.TAG_TRAIT_BIT)
+                        ? pTag.getInt(JsonTraitPaperItem.TAG_TRAIT_BIT) : desc.getInt("traitBit");
+                String pKeyId = pTag.contains(JsonTraitPaperItem.TAG_KEY_ID)
+                        ? pTag.getString(JsonTraitPaperItem.TAG_KEY_ID) : desc.getString("keyId");
+                ItemStack paperProxy = new ItemStack(com.abovethememe.registry.ModItems.JSON_TRAIT_PAPER.get());
+                if (!pTag.isEmpty()) {
+                    paperProxy.setTag(pTag.copy());
+                } else {
+                    CompoundTag fallbackTag = new CompoundTag();
+                    fallbackTag.putString(JsonTraitPaperItem.TAG_PAPER_KIND, pKind);
+                    fallbackTag.putInt(JsonTraitPaperItem.TAG_TRAIT_BIT, pTraitBit);
+                    fallbackTag.putString(JsonTraitPaperItem.TAG_KEY_ID, pKeyId);
+                    paperProxy.setTag(fallbackTag);
+                    pTag = fallbackTag;
+                }
+                if (ItemPowerActivation.spent(pTag) || ItemPowerActivation.inUse(pTag)) continue;
+                boolean installed;
+                if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pKind)) {
+                    installed = placer instanceof ServerPlayer sp
+                            && BlockUiGraftManager.graftUiPaperOntoBlock(sl,sp,pos,paperProxy);
+                } else {
+                    installed = JsonTraitPaperItem.isBlockGraftableTrait(pKind,pTraitBit,pKeyId)
+                            && JsonTraitPaperItem.applyBlockGraftFromPaperSilent(sl,placer,pos,paperProxy,pTraitBit,pKeyId,pTag);
+                }
+                if (!installed && refund && placer instanceof ServerPlayer sp) {
+                    if (!sp.getInventory().add(paperProxy)) Block.popResource(sl,pos,paperProxy);
+                    sp.displayClientMessage(Component.literal("此方块无法接收该特性，已退回原纸。"),true);
                 }
             }
-            clearBlockMask(sl, pos);
-            if (transferMask != 0) {
-                setBlockFlag(sl, pos, transferMask);
+            for (ItemStack paper : ItemEnchantments.placementPapers(sourceStack)) {
+                if (!BlockSkillGrafts.install(sl,placer,pos,paper,false).consumesAction()
+                        && refund && placer instanceof ServerPlayer sp && !sp.getInventory().add(paper))
+                    Block.popResource(sl,pos,paper);
             }
-            if (!sourceStack.isEmpty() && sourceStack.hasTag()) {
-                ListTag graftedList = ConceptItemGrafting.getGraftedTraitsTag(sourceStack);
-                for (int i = 0; i < graftedList.size(); i++) {
-                    CompoundTag desc = graftedList.getCompound(i);
-                    CompoundTag pTag = desc.getCompound("paperTag");
-                    String pKind = pTag.contains(JsonTraitPaperItem.TAG_PAPER_KIND)
-                            ? pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND) : desc.getString("graftKind");
-                    int pTraitBit = pTag.contains(JsonTraitPaperItem.TAG_TRAIT_BIT)
-                            ? pTag.getInt(JsonTraitPaperItem.TAG_TRAIT_BIT) : desc.getInt("traitBit");
-                    String pKeyId = pTag.contains(JsonTraitPaperItem.TAG_KEY_ID)
-                            ? pTag.getString(JsonTraitPaperItem.TAG_KEY_ID) : desc.getString("keyId");
-                    ItemStack paperProxy = new ItemStack(com.abovethememe.registry.ModItems.JSON_TRAIT_PAPER.get());
-                    if (!pTag.isEmpty()) {
-                        paperProxy.setTag(pTag.copy());
-                    } else {
-                        CompoundTag fallbackTag = new CompoundTag();
-                        fallbackTag.putString(JsonTraitPaperItem.TAG_PAPER_KIND, pKind);
-                        fallbackTag.putInt(JsonTraitPaperItem.TAG_TRAIT_BIT, pTraitBit);
-                        fallbackTag.putString(JsonTraitPaperItem.TAG_KEY_ID, pKeyId);
-                        paperProxy.setTag(fallbackTag);
-                        pTag = fallbackTag;
-                    }
-                    if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pKind)) {
-                        if (placer instanceof ServerPlayer sp) {
-                            BlockUiGraftManager.graftUiPaperOntoBlock(sl, sp, pos, paperProxy);
-                        }
-                    } else if (JsonTraitPaperItem.isBlockGraftableTrait(pKind, pTraitBit, pKeyId)) {
-                        JsonTraitPaperItem.applyBlockGraftFromPaperSilent(sl, placer, pos, paperProxy, pTraitBit, pKeyId, pTag);
-                    }
-                }
+            if (hasGraftFlag(sl, pos, GRAFT_GRAVITY)) {
+                BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl, pos);
             }
         }
     }
@@ -2977,6 +2923,7 @@ public final class BlockMechanicManager {
         }
         long gameTime = sl.getGameTime();
         BlockSeverSavedData data = BlockSeverSavedData.get(sl);
+        data.abilities.tick(sl, gameTime);
         if (hasAnyGraftInLevel(sl, GRAFT_FLOW_WATER | GRAFT_FLOW_LAVA)) {
             tickEntityFlowCurrents(sl, data, gameTime);
         }
@@ -3650,6 +3597,7 @@ public final class BlockMechanicManager {
     }
 
     public static String describeBlockSpecialDetail(String spKind) {
+        if (FluidBody.matches(spKind)) return FluidBody.hint(spKind);
         return switch (spKind == null ? "" : spKind) {
             case "energy_gen" -> "剥离产电；贴身变人形移动发电机（为附近机器与身上充能装备真实供电）";
             case "plant_growth" -> "贴身获得光合作用+骨粉直接催熟结出对应作物！";
@@ -3693,11 +3641,21 @@ public final class BlockMechanicManager {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onSeveredBlockInteract(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND
+                && ConceptBladeAttachment.isConceptBlade(event.getEntity().getMainHandItem())) {
+            return;
+        }
         if (!(event.getLevel() instanceof ServerLevel sl)) {
             return;
         }
         BlockPos pos = event.getPos();
-        if (hasFlag(sl, pos, BLOCK_UI) && !BlockUiGraftManager.isInRemoteProxy() && BlockUiGraftManager.getServerGraft(sl, pos) == null) {
+        if (hasFlag(sl, pos, BLOCK_UI) && !BlockUiGraftManager.isInRemoteProxy()) {
+            if (event.getEntity().isShiftKeyDown() && event.getItemStack().getItem() instanceof JsonTraitPaperItem) {
+                event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+                return;
+            }
+            if (event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND && event.getEntity().isShiftKeyDown()
+                    && event.getItemStack().isEmpty() && BlockUiGraftManager.getServerGraft(sl,pos) != null) return;
             event.setCanceled(true);
             return;
         }
@@ -3716,7 +3674,8 @@ public final class BlockMechanicManager {
                 || "crafting_table".equals(kind) || "anvil".equals(kind) || "stonecutter".equals(kind)
                 || "enchanting_table".equals(kind) || "grindstone".equals(kind) || "loom".equals(kind)
                 || "furnace".equals(kind) || "hopper".equals(kind) || "dispenser".equals(kind)
-                || "bed".equals(kind) || "beacon".equals(kind) || "note_block".equals(kind)
+                || "bed".equals(kind) || "beacon".equals(kind)
+                || "note_block".equals(kind) && !(sl.getBlockState(pos).getBlock() instanceof JukeboxBlock)
                 || "bell".equals(kind) || sl.getBlockState(pos).getBlock() instanceof CampfireBlock) {
             event.setCanceled(true);
         }
@@ -3769,7 +3728,7 @@ public final class BlockMechanicManager {
                         ge != null ? ge.cropBlockId() : "",
                         ge != null ? ge.flowLevel() : 0,
                         sl.dimension().location().toString()
-                ));
+                ).withAmbience(sl));
             }
         }
     }
@@ -3810,7 +3769,7 @@ public final class BlockMechanicManager {
                         ge != null ? ge.cropBlockId() : "",
                         ge != null ? ge.flowLevel() : 0,
                         sl.dimension().location().toString()
-                ));
+                ).withAmbience(sl));
             }
         }
     }
@@ -3842,7 +3801,7 @@ public final class BlockMechanicManager {
             SERVER_GRAVITY_KIND.remove(dim);
             SERVER_SOUND_TRAP.remove(dim);
             SERVER_EDIBLE_DATA.remove(dim);
-            PENDING_DROP_SEVER_MASK.remove(dim);
+            PRE_PLACE_SNAPSHOTS.values().removeIf(s -> s.dim().equals(dim));
         }
     }
 
@@ -3866,7 +3825,7 @@ public final class BlockMechanicManager {
         SERVER_GRAVITY_KIND.clear();
         SERVER_SOUND_TRAP.clear();
         SERVER_EDIBLE_DATA.clear();
-        PENDING_DROP_SEVER_MASK.clear();
+        PRE_PLACE_SNAPSHOTS.clear();
         ENTITY_LAST_LIGHT.clear();
         ENTITY_LAST_REDSTONE.clear();
     }

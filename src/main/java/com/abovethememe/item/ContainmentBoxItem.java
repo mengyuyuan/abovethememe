@@ -1,22 +1,34 @@
 package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.madubiao.IMadubiaoCapability;
 import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
+import com.abovethememe.capability.mimicry.IMimicryCapability;
+import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.bitter.BitterPotatoManager;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.dayun.DayunManager;
+import com.abovethememe.core.impostor.ImpostorManager;
 import com.abovethememe.core.kindness.KindnessManager;
 import com.abovethememe.core.madubiao.MadubiaoManager;
+import com.abovethememe.entity.DayunFlatEntity;
+import com.abovethememe.entity.DayunTruckEntity;
+import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.entity.KindnessSwordEntity;
 import com.abovethememe.network.CreativeSealContainmentPacket;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.util.EntityUtils;
 import com.abovethememe.world.BitterPotatoWorldData;
+import com.abovethememe.world.DayunWorldData;
+import com.abovethememe.world.ImpostorWorldData;
 import com.abovethememe.world.KindnessWorldData;
 import com.abovethememe.world.MadubiaoWorldData;
+import com.abovethememe.registry.ModBlocks;
 import com.abovethememe.registry.ModItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -56,9 +68,12 @@ public class ContainmentBoxItem extends Item {
     public static final String TAG_HAS_SWORD = "has_kindness_sword";
     public static final String TAG_SEALED_ANOMALY = "sealed_anomaly";
     public static final String TAG_BITTER_COOK_STAGE = "bitter_cook_stage";
+    public static final String TAG_SEALED_IMPOSTOR_COUNT = "sealed_impostor_count";
     public static final String SEALED_KINDNESS = "kindness_sword";
     public static final String SEALED_MADUBIAO = "madubiao";
     public static final String SEALED_BITTER_POTATO = "bitter_potato";
+    public static final String SEALED_DAYUN = "dayun_truck";
+    public static final String SEALED_IMPOSTOR = "impostor";
 
     public ContainmentBoxItem() {
         super(new Properties().stacksTo(1).rarity(Rarity.UNCOMMON));
@@ -110,11 +125,75 @@ public class ContainmentBoxItem extends Item {
         return Mth.clamp(stack.getTag().getInt(TAG_BITTER_COOK_STAGE), 0, 2);
     }
 
+    public static void sealDayun(ItemStack stack) {
+        CompoundTag tag = stack.getOrCreateTag();
+        tag.putBoolean(TAG_HAS_SWORD, false);
+        tag.putString(TAG_SEALED_ANOMALY, SEALED_DAYUN);
+    }
+
+    public static void sealImpostor(ItemStack stack, int count) {
+        CompoundTag tag = stack.getOrCreateTag();
+        tag.putBoolean(TAG_HAS_SWORD, false);
+        tag.putString(TAG_SEALED_ANOMALY, SEALED_IMPOSTOR);
+        tag.putInt(TAG_SEALED_IMPOSTOR_COUNT, Math.max(1, count));
+    }
+
+    public static int getSealedImpostorCount(ItemStack stack) {
+        if (stack == null || !stack.hasTag()) {
+            return 1;
+        }
+        return Math.max(1, stack.getTag().getInt(TAG_SEALED_IMPOSTOR_COUNT));
+    }
+
     public static void clearSeal(ItemStack stack) {
         CompoundTag tag = stack.getOrCreateTag();
         tag.putBoolean(TAG_HAS_SWORD, false);
         tag.remove(TAG_SEALED_ANOMALY);
         tag.remove(TAG_BITTER_COOK_STAGE);
+        tag.remove(TAG_SEALED_IMPOSTOR_COUNT);
+    }
+
+    @Override
+    public net.minecraft.world.InteractionResult useOn(net.minecraft.world.item.context.UseOnContext ctx) {
+        Player player = ctx.getPlayer();
+        ItemStack stack = ctx.getItemInHand();
+        Level level = ctx.getLevel();
+        if (level.getBlockState(ctx.getClickedPos()).is(ModBlocks.ABYSSAL_SOIL.get())
+                && getSealedType(stack).isEmpty()) {
+            if (player == null || player.isSpectator() || !player.mayBuild()
+                    || !level.mayInteract(player, ctx.getClickedPos())
+                    || player.getCooldowns().isOnCooldown(this)) {
+                return net.minecraft.world.InteractionResult.FAIL;
+            }
+            if (level.isClientSide) {
+                return net.minecraft.world.InteractionResult.SUCCESS;
+            }
+            if (level instanceof ServerLevel sl && player instanceof ServerPlayer sp) {
+                sl.removeBlock(ctx.getClickedPos(), false);
+                ImpostorManager.containViaAbyssalSoil(sl, sp, stack);
+                return net.minecraft.world.InteractionResult.SUCCESS;
+            }
+        }
+        if (player == null || !player.isShiftKeyDown() || !SEALED_DAYUN.equals(getSealedType(stack))) {
+            return super.useOn(ctx);
+        }
+        if (level.isClientSide) {
+            return player.getCooldowns().isOnCooldown(this)
+                    ? net.minecraft.world.InteractionResult.FAIL
+                    : net.minecraft.world.InteractionResult.SUCCESS;
+        }
+        if (level instanceof ServerLevel sl && player instanceof ServerPlayer sp) {
+            if (sp.getCooldowns().isOnCooldown(this)) {
+                return net.minecraft.world.InteractionResult.FAIL;
+            }
+            sp.getCooldowns().addCooldown(this, 60);
+            DayunManager.toggle2dByBox(sl, sp);
+            sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.35f);
+            sl.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 0.6, sp.getZ(),
+                    14, 0.35, 0.35, 0.35, 0.04);
+            return net.minecraft.world.InteractionResult.SUCCESS;
+        }
+        return super.useOn(ctx);
     }
 
     @Override
@@ -126,7 +205,16 @@ public class ContainmentBoxItem extends Item {
 
         String sealedType = getSealedType(stack);
         if (sealedType.isEmpty()) {
-            // 1. Priority check: aimed ground Bitter Potato OR Madubiao Badge ItemEntity within 5.5 blocks (touch-free!)
+            if (sp.getVehicle() instanceof DayunFlatEntity ridingFlat) {
+                if (ridingFlat.trySealIntoBox(sp, stack)) {
+                    return InteractionResultHolder.success(stack);
+                }
+                sp.displayClientMessage(Component.literal(
+                                "✦ 正在驯服二维大运（" + ridingFlat.getTameProgress() + "%），稳坐满 100% 后即可直接封存！")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return InteractionResultHolder.pass(stack);
+            }
+            // 1. Priority check: aimed ground Bitter Potato OR Madubiao Badge OR Abyssal Soil ItemEntity within 5.5 blocks (touch-free!)
             Vec3 eye = sp.getEyePosition();
             Vec3 look = sp.getLookAngle().normalize();
             AABB box = sp.getBoundingBox().expandTowards(look.scale(5.5)).inflate(1.2);
@@ -136,7 +224,8 @@ public class ContainmentBoxItem extends Item {
                 Item groundItem = ie.getItem().getItem();
                 if (ie.isAlive() && (groundItem instanceof BitterPotatoItem
                         || groundItem instanceof MadubiaoBadgeItem
-                        || groundItem instanceof KindnessSwordItem)
+                        || groundItem instanceof KindnessSwordItem
+                        || groundItem instanceof AbyssalSoilItem)
                         && ie.getBoundingBox().inflate(0.55).clip(eye, eye.add(look.scale(5.5))).isPresent()) {
                     double d = ie.distanceToSqr(sp);
                     if (d < bestGroundDist) {
@@ -148,6 +237,11 @@ public class ContainmentBoxItem extends Item {
             if (aimedGroundAnomaly != null) {
                 ItemEntity sealEnt = aimedGroundAnomaly;
                 Item groundItem = sealEnt.getItem().getItem();
+                if (groundItem instanceof AbyssalSoilItem) {
+                    sealEnt.discard();
+                    ImpostorManager.containViaAbyssalSoil(serverLevel, sp, stack);
+                    return InteractionResultHolder.success(stack);
+                }
                 String msgKey;
                 if (groundItem instanceof KindnessSwordItem) {
                     KindnessManager.unbindPreviousWorldSwordHolder(serverLevel.getServer(), null);
@@ -196,6 +290,40 @@ public class ContainmentBoxItem extends Item {
                 sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed")
                         .withStyle(ChatFormatting.AQUA), true);
                 return InteractionResultHolder.success(stack);
+            }
+
+            // 2b. Check aimed DayunTruckEntity (reject 3D shadow) or DayunFlatEntity (seal when 100% tamed)
+            for (Entity cand : serverLevel.getEntities(sp, sp.getBoundingBox().expandTowards(look.scale(6.0)).inflate(1.5))) {
+                if (!cand.isAlive() || cand.getBoundingBox().inflate(0.6).clip(eye, eye.add(look.scale(6.0))).isEmpty()) {
+                    continue;
+                }
+                if (cand instanceof DayunTruckEntity) {
+                    sp.displayClientMessage(Component.literal(
+                                    "✦ 【MEME-006】当前仅为三维投射残影！需先进入二维纸片态，在主世界方块表层找到二维大运右键骑乘驯服后方可收容！")
+                            .withStyle(ChatFormatting.YELLOW), true);
+                    return InteractionResultHolder.fail(stack);
+                }
+                if (cand instanceof DayunFlatEntity flat) {
+                    if (!Flat2dCapabilityProvider.get(sp).map(IFlat2dCapability::is2d).orElse(false)) {
+                        continue;
+                    }
+                    if (flat.trySealIntoBox(sp, stack)) {
+                        return InteractionResultHolder.success(stack);
+                    }
+                    sp.displayClientMessage(Component.literal(
+                                    "✦ 二维大运驯服进度 " + flat.getTameProgress() + "%！靠近右键骑乘稳坐至 100% 后即可直接封存！")
+                            .withStyle(ChatFormatting.YELLOW), true);
+                    return InteractionResultHolder.fail(stack);
+                }
+                if (cand instanceof ImpostorEntity imp) {
+                    ImpostorManager.tryBoxSwarmContainment(serverLevel, sp, stack, imp);
+                    return InteractionResultHolder.success(stack);
+                }
+                LivingEntity candLiving = EntityUtils.unwrapLiving(cand);
+                if (candLiving != null && MimicryCapabilityProvider.get(candLiving).map(IMimicryCapability::isShell).orElse(false)) {
+                    ImpostorManager.tryBoxSwarmContainment(serverLevel, sp, stack, candLiving);
+                    return InteractionResultHolder.success(stack);
+                }
             }
 
             // 3. Check aimed bound host (mob/boss/player carrying the floating Sword of Kindness) OR Stage 3 Ascension Countdown
@@ -274,37 +402,50 @@ public class ContainmentBoxItem extends Item {
                 return InteractionResultHolder.success(stack);
             }
 
-            // 5. Fallback to inventory Madubiao badge or Bitter Potato
-            for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
-                ItemStack inv = sp.getInventory().getItem(i);
-                if (inv.getItem() instanceof MadubiaoBadgeItem) {
-                    inv.shrink(1);
-                    sealMadubiao(stack);
-                    MadubiaoWorldData.get(serverLevel.getServer()).setContained();
-                    serverLevel.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.3, 0.4, 0.3, 0.04);
-                    serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
-                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_madubiao")
-                            .withStyle(ChatFormatting.AQUA), true);
-                    return InteractionResultHolder.success(stack);
-                }
-                if (inv.getItem() instanceof BitterPotatoItem bpItem) {
-                    int cookStage = bpItem.getCookStage();
-                    inv.shrink(1);
-                    sealBitterPotato(stack, cookStage);
-                    BitterPotatoWorldData.get(serverLevel.getServer()).setContained();
-                    serverLevel.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.3, 0.4, 0.3, 0.04);
-                    serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
-                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_bitter_potato")
-                            .withStyle(ChatFormatting.AQUA), true);
-                    return InteractionResultHolder.success(stack);
+            // 5. Fallback to inventory Madubiao badge, Abyssal Soil, or Bitter Potato (skip when sneaking to activate Silent Anchor)
+            if (!sp.isShiftKeyDown()) {
+                for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
+                    ItemStack inv = sp.getInventory().getItem(i);
+                    if (inv.getItem() instanceof MadubiaoBadgeItem) {
+                        inv.shrink(1);
+                        sealMadubiao(stack);
+                        MadubiaoWorldData.get(serverLevel.getServer()).setContained();
+                        serverLevel.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.3, 0.4, 0.3, 0.04);
+                        serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                        sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_madubiao")
+                                .withStyle(ChatFormatting.AQUA), true);
+                        return InteractionResultHolder.success(stack);
+                    }
+                    if (inv.getItem() instanceof AbyssalSoilItem) {
+                        inv.shrink(1);
+                        ImpostorManager.containViaAbyssalSoil(serverLevel, sp, stack);
+                        return InteractionResultHolder.success(stack);
+                    }
+                    if (inv.getItem() instanceof BitterPotatoItem bpItem) {
+                        int cookStage = bpItem.getCookStage();
+                        inv.shrink(1);
+                        sealBitterPotato(stack, cookStage);
+                        BitterPotatoWorldData.get(serverLevel.getServer()).setContained();
+                        serverLevel.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.3, 0.4, 0.3, 0.04);
+                        serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 0.9f, 1.35f);
+                        sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.sealed_bitter_potato")
+                                .withStyle(ChatFormatting.AQUA), true);
+                        return InteractionResultHolder.success(stack);
+                    }
                 }
             }
 
-            // 6. Hint for attached Madubiao host or Concept Knife rejection
+            // 6. Hint for attached Madubiao host, MEME-007 Silent Anchor, or Concept Knife/Brush rejection
             if (aimedMadubiaoHost != null) {
                 sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.yank_madubiao_first")
                         .withStyle(ChatFormatting.GOLD), true);
                 return InteractionResultHolder.pass(stack);
+            }
+            if (sp.isShiftKeyDown()
+                    && (!ImpostorWorldData.get(serverLevel.getServer()).isContained()
+                            || ImpostorManager.countActiveImpostors(serverLevel.getServer()) > 0)
+                    && ImpostorManager.activateSilentAnchor(serverLevel, sp, sp.blockPosition())) {
+                return InteractionResultHolder.success(stack);
             }
             InteractionHand otherHand = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
             boolean hasAuthorBrush = sp.getItemInHand(otherHand).getItem() instanceof AuthorBrushItem
@@ -323,7 +464,7 @@ public class ContainmentBoxItem extends Item {
                 return InteractionResultHolder.fail(stack);
             }
             boolean hasConceptKnife = ConceptBladeAttachment.isConceptBlade(sp.getItemInHand(otherHand))
-                    || sp.getInventory().items.stream().anyMatch(s -> s.getItem() instanceof ConceptKnifeItem);
+                    || sp.getInventory().items.stream().anyMatch(ConceptBladeAttachment::isConceptBlade);
             if (hasConceptKnife) {
                 Vec3 sparkPos = eye.add(look.scale(1.1));
                 serverLevel.sendParticles(ParticleTypes.PORTAL, sparkPos.x, sparkPos.y, sparkPos.z, 24, 0.3, 0.3, 0.3, 0.12);
@@ -338,6 +479,54 @@ public class ContainmentBoxItem extends Item {
             sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.empty")
                     .withStyle(ChatFormatting.GRAY), true);
             return InteractionResultHolder.pass(stack);
+        } else if (SEALED_DAYUN.equals(sealedType)) {
+            DayunWorldData dData = DayunWorldData.get(serverLevel.getServer());
+            if (!dData.isContained() && !sp.getAbilities().instabuild) {
+                clearSeal(stack);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7f, 1.5f);
+                sp.displayClientMessage(Component.literal("✦ 当前世界已存在活跃的 OOB-大运，重复收容投影已消散。")
+                        .withStyle(ChatFormatting.GOLD), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            clearSeal(stack);
+            dData.setContained(false);
+            if (sp.isShiftKeyDown()) {
+                Vec3 ahead = sp.position().add(sp.getLookAngle().normalize().scale(2.5));
+                DayunManager.releaseWildFlatFromBox(serverLevel, sp, ahead);
+            } else {
+                DayunManager.spawnBlindSpotTruck(serverLevel, sp, dData);
+            }
+            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_dayun")
+                    .withStyle(ChatFormatting.GOLD), true);
+            return InteractionResultHolder.success(stack);
+        } else if (SEALED_IMPOSTOR.equals(sealedType)) {
+            ImpostorWorldData iData = ImpostorWorldData.get(serverLevel.getServer());
+            if (!iData.isContained() && !sp.getAbilities().instabuild) {
+                clearSeal(stack);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7f, 1.5f);
+                sp.displayClientMessage(Component.literal("✦ 当前世界已存在游荡的 OOB-伪人集群，重复收容投影已消散。")
+                        .withStyle(ChatFormatting.GOLD), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            if (sp.isShiftKeyDown()) {
+                int releaseCount = Math.max(2, Math.min(4, getSealedImpostorCount(stack)));
+                clearSeal(stack);
+                ImpostorManager.spawnImpostorWaveNear(serverLevel, sp, releaseCount);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.ENDERMAN_STARE, SoundSource.HOSTILE, 0.7f, 0.6f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_impostor")
+                        .withStyle(ChatFormatting.GRAY), true);
+            } else {
+                clearSeal(stack);
+                ItemStack soil = new ItemStack(ModItems.ABYSSAL_SOIL.get());
+                if (!sp.getInventory().add(soil)) {
+                    sp.drop(soil, false);
+                }
+                iData.setContained(false, 0);
+                serverLevel.playSound(null, sp.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.85f, 1.15f);
+                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_impostor_soil")
+                        .withStyle(ChatFormatting.DARK_PURPLE), true);
+            }
+            return InteractionResultHolder.success(stack);
         } else if (SEALED_MADUBIAO.equals(sealedType)) {
             MadubiaoWorldData mData = MadubiaoWorldData.get(serverLevel.getServer());
             if (mData.getState() != MadubiaoWorldData.AnomalyState.CONTAINED && !sp.getAbilities().instabuild) {
@@ -486,20 +675,37 @@ public class ContainmentBoxItem extends Item {
                 }
                 return true;
             }
+            if (other.getItem() instanceof AbyssalSoilItem) {
+                if (player.level().isClientSide && player.getAbilities().instabuild) {
+                    sealImpostor(stack, 5);
+                    other.shrink(1);
+                    ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(
+                            CreativeSealContainmentPacket.AnomalyType.IMPOSTOR_SOIL));
+                } else if (!player.level().isClientSide && player instanceof ServerPlayer sp && player.level() instanceof ServerLevel sl) {
+                    other.shrink(1);
+                    ImpostorManager.containViaAbyssalSoil(sl, sp, stack, true);
+                }
+                return true;
+            }
         }
         return false;
     }
 
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
-        if (!level.isClientSide && entity instanceof ServerPlayer sp && level instanceof ServerLevel sl
-                && SEALED_BITTER_POTATO.equals(getSealedType(stack))) {
-            if ((sp.tickCount + slotId) % 240 == 0) {
+        if (!level.isClientSide && entity instanceof ServerPlayer sp && level instanceof ServerLevel sl) {
+            String sealed = getSealedType(stack);
+            if (SEALED_BITTER_POTATO.equals(sealed) && (sp.tickCount + slotId) % 240 == 0) {
                 sl.playSound(null, sp.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 0.22f, 1.25f);
                 if (isSelected && sl.random.nextFloat() < 0.35f) {
                     sp.displayClientMessage(Component.translatable(
                             "message." + AboveTheMemeMod.MOD_ID + ".containment.bitter_heartbeat")
                             .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), true);
+                }
+            } else if (SEALED_IMPOSTOR.equals(sealed)) {
+                int mod = (sp.tickCount + slotId * 17) % 280;
+                if (mod == 0 || mod == 6 || mod == 12) {
+                    sl.playSound(null, sp.blockPosition(), SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.PLAYERS, 0.16f, 0.52f);
                 }
             }
         }
@@ -513,10 +719,17 @@ public class ContainmentBoxItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
         String sealedType = getSealedType(stack);
+        if (SEALED_IMPOSTOR.equals(sealedType)) {
+            tooltip.add(Component.translatable(
+                    "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_impostor",
+                    getSealedImpostorCount(stack)).withStyle(ChatFormatting.AQUA));
+            return;
+        }
         String key = switch (sealedType) {
             case SEALED_KINDNESS -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed";
             case SEALED_MADUBIAO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_madubiao";
             case SEALED_BITTER_POTATO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_bitter_potato";
+            case SEALED_DAYUN -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_dayun";
             default -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.empty";
         };
         tooltip.add(Component.translatable(key).withStyle(!sealedType.isEmpty() ? ChatFormatting.AQUA : ChatFormatting.GRAY));
@@ -567,6 +780,18 @@ public class ContainmentBoxItem extends Item {
             if (bw.getState() == BitterPotatoWorldData.PotatoState.CONTAINED) {
                 bw.setActiveItem();
                 BitterPotatoManager.handleDestroyedOrBurned(sl, pos, true);
+            }
+        } else if (SEALED_DAYUN.equals(sealedType)) {
+            DayunWorldData dw = DayunWorldData.get(sl.getServer());
+            if (dw.isContained()) {
+                dw.setContained(false);
+                dw.setNextTriggerTick(sl.getGameTime() + 120L);
+            }
+        } else if (SEALED_IMPOSTOR.equals(sealedType)) {
+            ImpostorWorldData iw = ImpostorWorldData.get(sl.getServer());
+            if (iw.isContained()) {
+                iw.setContained(false, 0);
+                iw.setNextWaveTick(sl.getGameTime() + 120L);
             }
         }
     }

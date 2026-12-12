@@ -2,6 +2,9 @@ package com.abovethememe.client;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.client.gui.OobTooltipRenderer;
+import com.abovethememe.client.dayun.DayunFlatRenderer;
+import com.abovethememe.client.dayun.DayunTruckRenderer;
+import com.abovethememe.client.impostor.ImpostorRenderer;
 import com.abovethememe.client.render.MinedEntityBlockRenderer;
 import com.abovethememe.client.shader.ModShaders;
 import com.abovethememe.client.slice.SlicedBlockRenderer;
@@ -74,6 +77,11 @@ public class ClientSetup {
             GLFW.GLFW_KEY_B,
             "key.categories.abovethememe"
     );
+
+    @SubscribeEvent
+    public static void onReloadListeners(net.minecraftforge.client.event.RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(new com.abovethememe.client.vfx.RuleEchoSprites());
+    }
 
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
@@ -183,6 +191,9 @@ public class ClientSetup {
         event.registerEntityRenderer(ModEntities.KINDNESS_SWORD.get(), KindnessSwordEntityRenderer::new);
         event.registerEntityRenderer(ModEntities.SPATIAL_RIFT.get(), SpatialRiftRenderer::new);
         event.registerEntityRenderer(ModEntities.SLICED_BLOCK.get(), SlicedBlockRenderer::new);
+        event.registerEntityRenderer(ModEntities.DAYUN_TRUCK.get(), DayunTruckRenderer::new);
+        event.registerEntityRenderer(ModEntities.DAYUN_FLAT.get(), DayunFlatRenderer::new);
+        event.registerEntityRenderer(ModEntities.IMPOSTOR.get(), ImpostorRenderer::new);
         event.registerBlockEntityRenderer(ModBlockEntities.MINED_ENTITY_BLOCK_ENTITY.get(), MinedEntityBlockRenderer::new);
     }
 

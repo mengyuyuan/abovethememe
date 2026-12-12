@@ -175,6 +175,7 @@ public final class WorldCodexEngine {
                 sb.append("随机刻速率 = ").append(gr.getInt(GameRules.RULE_RANDOMTICKING));
             }
             case 1 -> {
+                BrushImprint.appendCodex(sb, actor, inspectedEntity);
                 sb.append("# 全服生物族群法则 (删除整行即还原默认；点右侧模板可直接插入)：\n");
                 if (man.getSpeciesRules().isEmpty()) {
                     sb.append("# 示例: [生物] 僵尸 | 生命上限=100 | 阵营=盟友 | 日晒自燃=关 | 掉落=钻石\n");
@@ -313,6 +314,9 @@ public final class WorldCodexEngine {
             }
             case 4 -> {
                 sb.append("# 全服因果律 (删除行即移除，可复制右侧预设模板)：\n");
+                sb.append("# 玩家负面状态可匹配单个 ID、模组名:*、@mods（所有外部模组）或 *（含原版）。仅影响新施加的负面状态。\n");
+                sb.append("# 状态替换只接受已注册的非瞬时增益，持续最多 30 秒，强度最高 3 级。\n");
+                BrushImprint.appendWardExamples(sb, actor);
                 if (man.getCausalityRules().isEmpty()) {
                     sb.append("# 示例: [因果] 苦力怕爆改烟花 | 当 EXPLOSION(minecraft:creeper) -> CANCEL_FIREWORK_LOOT(minecraft:diamond) | 启用=是\n");
                 } else {
@@ -609,9 +613,11 @@ public final class WorldCodexEngine {
                         msgs.add("未识别因果行: " + line);
                     }
                 }
-                if (!causalityMatch(man.getCausalityRules(), parsed)) {
+                // Reject a malformed chapter as a unit instead of dropping existing laws on a typo.
+                if (errors == 0 && !causalityMatch(man.getCausalityRules(), parsed)) {
                     man.getCausalityRules().clear();
                     for (var c : parsed) man.addCausalityRule(c);
+                    man.setDirty();
                     applied++;
                 }
             }
@@ -1077,6 +1083,14 @@ public final class WorldCodexEngine {
         }
         String trig = mapTriggerAlias(trigPair[0]);
         String act = mapActionAlias(actPair[0]);
+        if (AuthorCausalityEngine.TRIG_PLAYER_HARMFUL_EFFECT.equals(trig)) {
+            if (!BrushRuleScript.validFilter(trigPair[1])) return null;
+            if (AuthorCausalityEngine.ACT_REPLACE_EFFECT.equals(act)) {
+                if (!BrushRuleScript.validEffectId(actPair[1])) return null;
+            } else if (!AuthorCausalityEngine.ACT_CANCEL_DENY.equals(act) || !actPair[1].isEmpty()) {
+                return null;
+            }
+        }
         return new CausalityRule("cause_" + Math.abs((name + trig + act).hashCode()),
                 name.isEmpty() ? (trig + "->" + act) : name,
                 trig, trigPair[1].isEmpty() ? "*" : trigPair[1], act, actPair[1], enabled);
@@ -1103,7 +1117,7 @@ public final class WorldCodexEngine {
                 case 2 -> line.startsWith("[合成]") || line.startsWith("[掉落:")
                         || line.startsWith("[村民交易]") || line.startsWith("[副手物品]") || line.startsWith("[方块]");
                 case 3 -> line.startsWith("[法域]") || line.startsWith("[禁刷怪]") || line.startsWith("[规则]");
-                case 4 -> line.startsWith("[因果]") && line.contains("->");
+                case 4 -> parseCausalityLine(line) != null;
                 case 5 -> LOG_ID_PATTERN.matcher(line).find() || EVENT_ID_PATTERN.matcher(line).find();
                 default -> false;
             };
@@ -1144,6 +1158,8 @@ public final class WorldCodexEngine {
                     new CodexSnippet("死亡不掉落", "[规则] keepInventory = true", "启用死亡保留物品")
             );
             case 4 -> List.of(
+                    new CodexSnippet("驳回模组负面状态", "[因果] 百毒不侵 | 当 玩家负面状态(@mods) -> 强行驳回() | 启用=是", "自动识别所有外部模组注册的负面状态，只对玩家生效"),
+                    new CodexSnippet("将中毒转为再生", "[因果] 化毒为生 | 当 玩家负面状态(minecraft:poison) -> 替换状态(minecraft:regeneration) | 启用=是", "可将中毒 ID 改为模组名:* 或任意已注册的负面状态 ID"),
                     new CodexSnippet("怪打我反而回血", "[因果] 受伤转治疗 | 当 怪打我(hostile) -> 改为治疗() | 启用=是", "任何敌怪打玩家改为治疗"),
                     new CodexSnippet("敌怪全额反伤", "[因果] 绝对反伤 | 当 怪打我(hostile) -> 全额反伤() | 启用=是", "受击反弹 150% 伤害给攻击者"),
                     new CodexSnippet("受击天雷反劈攻击者", "[因果] 受击天雷 | 当 怪打我(hostile) -> 受击天雷() | 启用=是", "攻击你的敌怪立刻被天雷劈下"),
@@ -1242,6 +1258,7 @@ public final class WorldCodexEngine {
         return switch (t) {
             case "爆炸", "爆炸时" -> AuthorCausalityEngine.TRIG_EXPLOSION;
             case "怪打我", "怪打我时" -> AuthorCausalityEngine.TRIG_MOB_HURT_PLAYER;
+            case "玩家负面状态" -> AuthorCausalityEngine.TRIG_PLAYER_HARMFUL_EFFECT;
             case "怪回血", "怪回血时" -> AuthorCausalityEngine.TRIG_ENTITY_HEAL;
             case "挖方块", "挖方块时" -> AuthorCausalityEngine.TRIG_BLOCK_BREAK;
             case "发弹幕", "发弹幕时" -> AuthorCausalityEngine.TRIG_PROJECTILE_LAUNCH;
@@ -1256,6 +1273,7 @@ public final class WorldCodexEngine {
             case "改为治疗" -> AuthorCausalityEngine.ACT_DAMAGE_TO_HEAL;
             case "全额反伤" -> AuthorCausalityEngine.ACT_THORNS_REFLECT;
             case "强行驳回" -> AuthorCausalityEngine.ACT_CANCEL_DENY;
+            case "替换状态" -> AuthorCausalityEngine.ACT_REPLACE_EFFECT;
             case "追加掉落" -> AuthorCausalityEngine.ACT_BONUS_DROP;
             case "替换弹幕" -> AuthorCausalityEngine.ACT_REPLACE_PROJECTILE;
             case "改死后变形" -> AuthorCausalityEngine.ACT_MORPH_ENTITY;

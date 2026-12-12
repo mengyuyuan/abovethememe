@@ -442,8 +442,10 @@ public final class EntityConceptRulesHandler {
         BlockPos pos = event.getNewSpawn();
         if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_RESPAWN_ANCHOR)) {
             event.setCanceled(true);
-            sp.displayClientMessage(Component.literal("✦ 该方块的重生锚定法则已被切除，无法设置重生点！")
-                    .withStyle(ChatFormatting.YELLOW), true);
+            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+                sp.displayClientMessage(Component.literal("✦ 该方块的重生锚定法则已被切除，无法设置重生点！")
+                        .withStyle(ChatFormatting.YELLOW), true);
+            }
         }
     }
 
@@ -696,14 +698,14 @@ public final class EntityConceptRulesHandler {
         }
         Player p = event.getEntity();
         ItemStack held = p.getItemInHand(event.getHand());
-        if (held.getItem() instanceof com.abovethememe.item.ConceptKnifeItem || held.getItem() instanceof JsonTraitPaperItem) {
+        if (ConceptBladeAttachment.isConceptBlade(held) || held.getItem() instanceof JsonTraitPaperItem) {
             return;
         }
         BlockPos pos = event.getPos();
         if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_SOUND_EMIT)
                 && sl.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.NoteBlock) {
             event.setCanceled(true);
-            if (p instanceof ServerPlayer sp) {
+            if (p instanceof ServerPlayer sp && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
                 sp.displayClientMessage(Component.literal("✦ 该方块的发声概念已被静音切除。")
                         .withStyle(ChatFormatting.GRAY), true);
             }
@@ -717,13 +719,14 @@ public final class EntityConceptRulesHandler {
         }
         Player p = event.getEntity();
         ItemStack held = p.getItemInHand(event.getHand());
-        if (held.getItem() instanceof com.abovethememe.item.ConceptKnifeItem || held.getItem() instanceof JsonTraitPaperItem) {
+        if (ConceptBladeAttachment.isConceptBlade(held) || held.getItem() instanceof JsonTraitPaperItem) {
             return;
         }
         BlockPos pos = event.getPos();
-        if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_SOUND_EMIT)) {
+        if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_SOUND_EMIT)
+                && !(sl.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.JukeboxBlock)) {
             event.setCanceled(true);
-            if (p instanceof ServerPlayer sp) {
+            if (p instanceof ServerPlayer sp && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
                 sp.displayClientMessage(Component.literal("✦ 该方块的发声概念已被静音切除。")
                         .withStyle(ChatFormatting.GRAY), true);
             }

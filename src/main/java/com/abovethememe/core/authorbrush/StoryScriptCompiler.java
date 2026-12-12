@@ -69,7 +69,11 @@ public final class StoryScriptCompiler {
         ADD_ECONOMY_NL,
         REWRITE_VILLAGER_TRADE,
         SET_GAMERULE_NL,
-        ROLLBACK_TERRAIN
+        ROLLBACK_TERRAIN,
+        REPLAY_BRUSH_SKILL,
+        REPLAY_BRUSH_EFFECTS,
+        WRITE_REGISTRY_EFFECT,
+        MOD_SPAWN_RULE
     }
 
     public record StoryAction(
@@ -108,7 +112,10 @@ public final class StoryScriptCompiler {
             new StoryTemplate("寻访村庄 / 跨界远行", "开启死亡不掉落，带我去最近的村庄"),
             new StoryTemplate("夷为平地·抽干水域", "把前方夷为平地并抽干周围的水，给我急迫10"),
             new StoryTemplate("净界安宁·禁Mod破坏（全局）", "从此真菌与幽匿不再于此界滋生，大地拒绝一切吞噬与侵蚀，天空永驻朗日晴空"),
-            new StoryTemplate("时光倒流·战后复苏", "撤回刚才破坏的地形，我身上的伤势完全痊愈")
+            new StoryTemplate("时光倒流·战后复苏", "撤回刚才破坏的地形，我身上的伤势完全痊愈"),
+            new StoryTemplate("摹 · 复写已收录的招式", "复写招式"),
+            new StoryTemplate("赋与印 · 复写已收录的状态", "给我复写增益，给周围敌人复写减益"),
+            new StoryTemplate("按状态 ID 施加与解除", "给我施加状态 minecraft:speed 2级 30秒，三秒后清除我的状态 minecraft:speed")
     );
 
     private static final Pattern DELAY_SEC_PATTERN = Pattern.compile("([一二三四五六七八九十\\d]+)\\s*(?:秒|息)后");
@@ -247,6 +254,8 @@ public final class StoryScriptCompiler {
     }
 
     private static List<StoryAction> compileActionsForClause(String c) {
+        List<StoryAction> registryActions = BrushRuleScript.parse(c);
+        if (registryActions != null) return registryActions;
         List<StoryAction> out = new ArrayList<>();
 
         // 0. Villager Trade Rewrite ("把面前的村民交易改为1个泥土换64个钻石")
@@ -915,6 +924,12 @@ public final class StoryScriptCompiler {
             case REWRITE_VILLAGER_TRADE -> "[改写村民交易 " + a.paramA() + "→" + a.paramB() + "]";
             case SET_GAMERULE_NL -> "[GameRule " + a.paramA() + "=" + a.paramB() + "]";
             case ROLLBACK_TERRAIN -> "[回溯附近" + a.intParam() + "格地形]";
+            case REPLAY_BRUSH_SKILL -> "[摹 · 复写已收录招式]";
+            case REPLAY_BRUSH_EFFECTS -> a.boolParam() ? "[赋 · 复写增益]" : "[印 · 复写减益]";
+            case WRITE_REGISTRY_EFFECT -> a.boolParam()
+                    ? "[施加 " + a.paramA() + " " + a.intParam() + "级 " + a.paramB() + "秒]"
+                    : "[涤 · 清除 " + a.paramA() + "]";
+            case MOD_SPAWN_RULE -> "[" + a.paramA() + (a.boolParam() ? " 恢复生成]" : " 禁止生成]");
         };
     }
 }

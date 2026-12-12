@@ -62,7 +62,7 @@ public abstract class EntityMixin {
             }
             if (cap != null && cap.hasBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
                 var flags = cap.getBorrowedImmunityFlags();
-                if (flags.contains("fire")) {
+                if (flags.isEmpty() || flags.contains("fire")) {
                     cir.setReturnValue(true);
                     return;
                 }
@@ -80,6 +80,15 @@ public abstract class EntityMixin {
     @Inject(method = "isNoGravity", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideNoGravity(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof LivingEntity living) {
+            if (com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(living)
+                    .map(c -> c.is2d()
+                            && (c.getSurfaceMode() == com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.WALL_SPLAT
+                            || (c.getSurfaceMode() == com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.SURFACE_CLING
+                            && c.getAttachedFace() != net.minecraft.core.Direction.UP)))
+                    .orElse(false)) {
+                cir.setReturnValue(true);
+                return;
+            }
             boolean hasGraftedZeroG = false;
             for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
                 net.minecraft.world.item.ItemStack st = living.getItemBySlot(slot);
@@ -107,9 +116,30 @@ public abstract class EntityMixin {
 
     @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
     private void abovethememe$bypassCobwebStuck(BlockState state, Vec3 multiplier, CallbackInfo ci) {
-        if ((Object) this instanceof LivingEntity living && state.is(Blocks.COBWEB)
-                && EntityBlockMiningHandler.hasBlockSpecial(living, "cobweb")) {
-            ci.cancel();
+        if ((Object) this instanceof LivingEntity living) {
+            if (state.is(Blocks.COBWEB) && EntityBlockMiningHandler.hasBlockSpecial(living, "cobweb")) {
+                ci.cancel();
+                return;
+            }
+            if (state.is(Blocks.POWDER_SNOW)
+                    && com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(living)
+                            .map(com.abovethememe.capability.flat2d.IFlat2dCapability::is2d)
+                            .orElse(false)) {
+                ci.cancel();
+            }
+        }
+    }
+
+    @Inject(method = "dampensVibrations()Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$flat2dWoolSculkMute(CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this instanceof LivingEntity living) {
+            var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(living).orElse(null);
+            if (flatCap != null && flatCap.is2d()
+                    && flatCap.getSurfaceMode() == com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.SURFACE_CLING
+                    && com.abovethememe.core.dayun.Flat2dSurfaceMatrix.blocksSculkVibration(
+                            living.level(), flatCap.getAttachedBlockPos())) {
+                cir.setReturnValue(true);
+            }
         }
     }
 
@@ -291,10 +321,8 @@ public abstract class EntityMixin {
         if (level == null && self.level() == null) {
             return;
         }
-        double destX = rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.X) ? self.getX() + x : x;
-        double destY = rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Y) ? self.getY() + y : y;
-        double destZ = rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Z) ? self.getZ() + z : z;
-        if (VoidPrisonManager.shouldBlockDirectTeleport(self, destX, destY, destZ,
+        // In 1.20.1 these arguments are absolute. Relative flags only affect client packet encoding.
+        if (VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z,
                 level != null ? level.dimension() : self.level().dimension())) {
             cir.setReturnValue(false);
         }

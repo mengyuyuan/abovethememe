@@ -7,7 +7,7 @@ version="${mod_version}"
 displayName="模因之上 (Above the Meme)"
 authors="AboveTheMeme"
 description='''
-反数值内卷的概念武器与模因装备 Mod：MEME-001【善良之剑】与 MEME-002【概念刀】。
+模因之上 · 七份异常档案。以概念刀解构与嫁接规则，用作者之笔书写世界，收容散落各地的异常。
 '''
 [[dependencies.${mod_id}]]
 modId="forge"

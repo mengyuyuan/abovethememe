@@ -72,6 +72,10 @@ public final class DynamicCalligraphyTextCache {
         void close() {
             Runnable releaseTask = () -> {
                 try {
+                    com.abovethememe.client.shader.ShaderCompatBridge.unregisterTextureMapping(texture.getId());
+                } catch (Throwable ignored) {
+                }
+                try {
                     Minecraft.getInstance().getTextureManager().release(textureId);
                 } catch (Throwable ignored) {
                 }
@@ -235,6 +239,7 @@ public final class DynamicCalligraphyTextCache {
             ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID,
                     "vfx/dyn_text_" + (serialCounter++));
             Minecraft.getInstance().getTextureManager().register(textureId, dyn);
+            com.abovethememe.client.shader.ShaderCompatBridge.registerTextureMapping(dyn.getId(), textureId);
             return new TextEntry(textureId, dyn, imgW, imgH);
         } catch (Throwable t) {
             return null;

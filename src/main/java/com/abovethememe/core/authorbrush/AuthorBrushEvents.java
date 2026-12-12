@@ -141,7 +141,8 @@ public final class AuthorBrushEvents {
     public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
         Player p = event.getEntity();
         if (!p.level().isClientSide && p instanceof ServerPlayer sp
-                && p.getMainHandItem().getItem() instanceof AuthorBrushItem) {
+                && p.getMainHandItem().getItem() instanceof AuthorBrushItem
+                && !com.abovethememe.core.conceptknife.ConceptBladeAttachment.isAttached(p.getMainHandItem())) {
             handleBrushSweep(sp, null);
         }
     }
@@ -197,6 +198,7 @@ public final class AuthorBrushEvents {
             RealityLogEntry entry = RealityLogLedger.catalogEntity(sl, living, player);
             sl.sendParticles(ParticleTypes.SQUID_INK, living.getX(), living.getY() + living.getBbHeight() * 0.6, living.getZ(),
                     10, 0.25, 0.35, 0.25, 0.03);
+            if (BrushImprint.study(player, living)) return;
             player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.cataloged",
                     entry.formattedId(), living.getName().getString()).withStyle(ChatFormatting.GOLD), true);
             return;
@@ -284,7 +286,8 @@ public final class AuthorBrushEvents {
         }
         Player player = event.getEntity();
         ItemStack brush = player.getItemInHand(event.getHand());
-        if (!(brush.getItem() instanceof AuthorBrushItem)) {
+        if (!(brush.getItem() instanceof AuthorBrushItem)
+                || com.abovethememe.core.conceptknife.ConceptBladeAttachment.isAttached(brush)) {
             return;
         }
         LivingEntity living = EntityUtils.unwrapLiving(event.getTarget());
@@ -299,7 +302,9 @@ public final class AuthorBrushEvents {
             return;
         }
         if (!sp.isShiftKeyDown()) {
-            boolean castOk = AuthorCalligraphyManager.startCalligraphyCast(
+            boolean castOk = BrushImprint.paperMode(sp, event.getHand())
+                    ? BrushImprint.replay(sp, true)
+                    : AuthorCalligraphyManager.startCalligraphyCast(
                     sp, event.getHand(), AuthorCalligraphySpell.getSelected(brush), living);
             event.setCancellationResult(castOk ? InteractionResult.CONSUME : InteractionResult.FAIL);
             event.setCanceled(true);
@@ -328,7 +333,9 @@ public final class AuthorBrushEvents {
         if (!sp.isShiftKeyDown() || !ServerConfig.AUTHOR_BRUSH_ENABLED.get()) {
             return;
         }
-        if (!(sp.getItemInHand(event.getHand()).getItem() instanceof AuthorBrushItem)) {
+        ItemStack brush = sp.getItemInHand(event.getHand());
+        if (!(brush.getItem() instanceof AuthorBrushItem)
+                || com.abovethememe.core.conceptknife.ConceptBladeAttachment.isAttached(brush)) {
             return;
         }
         InteractionHand other = event.getHand() == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
@@ -376,6 +383,7 @@ public final class AuthorBrushEvents {
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (!event.getEntity().level().isClientSide) BrushImprint.copyOnClone(event.getOriginal(), event.getEntity());
         if (event.isWasDeath()) {
             CompoundTag oldPd = event.getOriginal().getPersistentData();
             CompoundTag newPd = event.getEntity().getPersistentData();

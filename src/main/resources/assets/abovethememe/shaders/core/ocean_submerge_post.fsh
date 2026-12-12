@@ -1,6 +1,9 @@
 #version 150
 
 uniform sampler2D Sampler0;
+uniform sampler2D Sampler1;
+uniform float PreviousWeight;
+uniform float Turbulence;
 uniform vec4 ColorModulator;
 uniform float Time;
 uniform float SubmergeProgress;
@@ -30,119 +33,110 @@ float vnoise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm(vec2 p) {
-    float s = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 4; i++) {
-        s += a * vnoise(p);
-        p *= 2.07;
-        a *= 0.5;
-    }
-    return s;
+float swell(vec2 p) {
+    mat2 turn = mat2(1.69, 1.17, -1.17, 1.69);
+    return vnoise(p)*.61 + vnoise(turn*p)*.27 + vnoise(turn*turn*p)*.12;
 }
 
-float voronoiCaustic(vec2 uv) {
-    vec2 g = floor(uv);
-    vec2 f = fract(uv);
-    float min1 = 8.0;
-    float min2 = 8.0;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            vec2 off = vec2(float(x), float(y));
-            vec2 cell = g + off;
-            vec2 pt = 0.20 + 0.60 * vec2(hash21(cell), hash21(cell + vec2(17.3, 31.7)));
-            vec2 diff = off + pt - f;
-            float d = length(diff);
-            if (d < min1) {
-                min2 = min1;
-                min1 = d;
-            } else if (d < min2) {
-                min2 = d;
-            }
-        }
-    }
-    return 1.0 - smoothstep(0.008, 0.18, min2 - min1);
+// MainTarget normally uses point filtering. A manual four-tap reconstruction
+// avoids changing the game's sampler state and handles a resized held frame.
+vec3 filtered(sampler2D image, vec2 uv) {
+    ivec2 last = textureSize(image, 0) - ivec2(1);
+    vec2 p = clamp(uv * vec2(last + ivec2(1)) - .5, vec2(0.), vec2(last));
+    ivec2 a = ivec2(p);
+    ivec2 b = min(a + ivec2(1), last);
+    vec2 f = fract(p);
+    vec3 lo = mix(texelFetch(image, a, 0).rgb, texelFetch(image, ivec2(b.x,a.y), 0).rgb, f.x);
+    vec3 hi = mix(texelFetch(image, ivec2(a.x,b.y), 0).rgb, texelFetch(image, b, 0).rgb, f.x);
+    return mix(lo, hi, f.y);
+}
+
+vec3 scene(vec2 uv) {
+    if (PreviousWeight < .001) return filtered(Sampler0, uv);
+    if (PreviousWeight > .999) return filtered(Sampler1, uv);
+    vec3 oldFrame = filtered(Sampler1, uv);
+    vec3 live = filtered(Sampler0, uv);
+    return sqrt(mix(live*live,oldFrame*oldFrame,PreviousWeight));
+}
+
+float bubbles(vec2 p, float speed, float scale) {
+    p.y -= Time*speed;
+    p.x += .016*sin(9.*p.y+Time*1.2);
+    vec2 grid = p*scale;
+    vec2 cell = floor(grid);
+    float id = hash21(cell+18.36);
+    vec2 off = (vec2(hash21(cell+7.41),hash21(cell-52.1))-.5)*.54;
+    vec2 v = fract(grid)-.5-off;
+    v.x += .038*sin(Time*3.7+id*19.);
+    v.y *= .81+.38*id;
+    float r = .018+.081*pow(fract(37.*id),2.);
+    float d = length(v);
+    float aa = max(.006,scale/max(1.,Resolution.y));
+    float rim = 1.-smoothstep(.0,aa+r*.26,abs(d-r));
+    float glint = 1.-smoothstep(.0,aa+r*.41,length(v-vec2(-.34,.54)*r));
+    return smoothstep(.69,.96,id)*(.16*rim+.58*glint)*min(1.,r/aa);
 }
 
 void main() {
-    float aspect = Resolution.x / max(1.0, Resolution.y);
     vec2 uv = texCoord0;
-    vec2 centered = uv - 0.5;
-    float radial = length(centered);
-
-    float wave = sin(uv.x * 11.0 + Time * 5.2) * 0.024
-               + cos(uv.x * 19.0 - Time * 3.8) * 0.012
-               + (fbm(vec2(uv.x * 6.0 + Time * 0.7, Time * 0.9)) - 0.5) * 0.032;
-    float waveY = WaterLevel + wave * clamp(1.0 - abs(WaterLevel - 0.5) * 0.4, 0.2, 1.0);
-    float distBelow = waveY - uv.y;
-    float underMask = smoothstep(-0.014, 0.026, distBelow);
-
-    // Underwater fluid refraction & edge chromatic aberration
-    float rAmt = RefractionStrength * (0.45 + 0.55 * SubmergeProgress) * underMask;
-    vec2 refractVec = vec2(
-        fbm(vec2(uv.x * aspect * 4.5 + Time * 0.8, uv.y * 4.5 - Time * 0.5)) - 0.5,
-        fbm(vec2(uv.x * aspect * 4.5 - Time * 0.6, uv.y * 4.5 + Time * 0.9)) - 0.5
-    );
-    vec2 rUv = clamp(uv + refractVec * rAmt, vec2(0.002), vec2(0.998));
-
-    float ca = ChromaticStrength * (0.35 + 1.25 * radial) * underMask;
-    vec2 caDir = radial > 0.001 ? normalize(centered) * ca : vec2(0.0);
-    float colR = texture(Sampler0, clamp(rUv + caDir, vec2(0.001), vec2(0.999))).r;
-    float colG = texture(Sampler0, rUv).g;
-    float colB = texture(Sampler0, clamp(rUv - caDir, vec2(0.001), vec2(0.999))).b;
-    vec3 sceneCol = vec3(colR, colG, colB);
-
-    // Beer-Lambert oceanic spectral absorption
-    float absorbDepth = clamp(underMask * mix(0.32, 0.92, SubmergeProgress) + max(0.0, distBelow) * 0.28, 0.0, 1.0);
-    vec3 beerCoeff = exp(-vec3(3.15, 1.15, 0.54) * absorbDepth * 1.42);
-    vec3 abyssFloor = vec3(0.003, 0.024, 0.058);
-    vec3 col = mix(sceneCol, sceneCol * beerCoeff + abyssFloor * (1.0 - beerCoeff.b * 0.78), underMask * mix(0.46, 0.82, SubmergeProgress));
-
-    // Downwelling volumetric ocean god-rays from surface above
-    vec2 rayUv = vec2((uv.x - 0.5) * aspect * (1.4 - uv.y * 0.45) + Time * 0.06, Time * 0.12);
-    float godRay = pow(smoothstep(0.36, 0.82, fbm(vec2(rayUv.x * 3.8, rayUv.y))), 2.2);
-    col += vec3(0.24, 0.56, 0.72) * godRay * 0.22 * underMask * smoothstep(0.22, 0.98, uv.y) * SubmergeProgress;
-
-    // Dual-layer Voronoi surface caustics near upper viewport
-    vec2 cUv1 = vec2(uv.x * aspect, uv.y) * 5.6 + vec2(Time * 0.20, -Time * 0.16);
-    vec2 cUv2 = vec2(uv.x * aspect, uv.y) * 8.2 + vec2(-Time * 0.16, Time * 0.22);
-    float caus = (voronoiCaustic(cUv1) * 0.62 + voronoiCaustic(cUv2) * 0.48);
-    col += vec3(0.42, 0.72, 0.84) * (caus * CausticIntensity * 0.42 * underMask * smoothstep(0.36, 1.0, uv.y));
-
-    // Optical micro-bubbles & drifting marine snow specks
-    float bubbleSpec = 0.0;
-    float scale = 20.0;
-    vec2 bUv = vec2(uv.x * aspect * scale, (uv.y - Time * 0.22) * scale);
-    vec2 bg = floor(bUv);
-    vec2 bf = fract(bUv) - 0.5;
-    float id = hash21(bg + 19.7);
-    if (id > 0.88) {
-        vec2 off = (vec2(hash21(bg * 2.3), hash21(bg * 3.7)) - 0.5) * 0.52;
-        bf -= off;
-        bf.x += sin(Time * 3.2 + id * 20.0) * 0.06;
-        float r = 0.032 + 0.042 * fract(id * 17.3);
-        float d = length(bf);
-        float rim = smoothstep(r * 0.55, r * 0.95, d) * (1.0 - smoothstep(r * 0.95, r * 1.15, d));
-        float glint = 1.0 - smoothstep(0.0, r * 0.35, length(bf - vec2(-r * 0.35, r * 0.35)));
-        bubbleSpec += (rim * 0.36 + glint * 0.65) * underMask;
+    float aspect = Resolution.x / max(1.,Resolution.y);
+    vec2 ratio = vec2(aspect,1.);
+    vec2 p = (uv-.5)*ratio;
+    float t = Time;
+    float px = 1./max(Resolution.y,1.);
+    float swellY = sin(6.1*p.x+4.3*t)*.026 + .013*cos(12.*p.x-3.4*t)
+                 + .041*(swell(vec2(p.x*6.8-.6*t,t*1.3))-.5);
+    float depth = WaterLevel+swellY-uv.y;
+    float aa = max(1.45*px,fwidth(depth)*1.18);
+    float wet = smoothstep(-aa-.0009,aa+.0009,depth);
+    if (depth < -.038) {
+        fragColor = vec4(scene(uv),1.);
+        return;
     }
-    col += vec3(0.76, 0.88, 0.95) * clamp(bubbleSpec, 0.0, 0.30) * (0.35 + 0.65 * SubmergeProgress);
 
-    // Turbulent waterline meniscus with aerated foam band and crisp silver specular crest
-    float meniscusTurb = fbm(vec2(uv.x * 18.0 + Time * 2.6, Time * 1.9));
-    float cDist = (distBelow + (meniscusTurb - 0.5) * 0.010) * 78.0;
-    float fDist = (distBelow - 0.002) * 115.0;
-    float sDist = (distBelow - 0.003) * 160.0;
-    float crestBand = exp(-(cDist * cDist));
-    float foamCap = smoothstep(0.48, 0.86, meniscusTurb) * exp(-(fDist * fDist));
-    float specRim = exp(-(sDist * sDist));
-    col = mix(col, vec3(0.018, 0.088, 0.155), crestBand * 0.78 * clamp(WaterLevel * 2.0, 0.0, 1.0));
-    col += (vec3(0.86, 0.95, 0.99) * specRim * (0.60 + 0.40 * meniscusTurb) + vec3(0.74, 0.88, 0.94) * foamCap * 0.45)
-            * clamp(WaterLevel * 2.0, 0.0, 1.0);
+    // Let displacement tend to zero at the frame boundary so the edge texels
+    // are not stretched into bands. A narrow curved lens travels with the wave.
+    vec2 margin = min(uv,1.-uv)*ratio;
+    float edge = smoothstep(.0,.045,min(margin.x,margin.y));
+    vec2 flow = vec2(swell(4.3*p+vec2(.41*t,-.56*t)),swell(4.8*p.yx+vec2(.32*t,.46*t)))-.5;
+    float lens = exp(-abs(depth)*104.);
+    vec2 warped = uv + edge*(flow*RefractionStrength*wet+vec2(.003*flow.x,.012)*lens)/ratio;
+    vec3 base = scene(warped);
+    float radial = length(uv-.5);
+    vec2 offset = (uv-.5)*ChromaticStrength*wet*edge;
+    vec2 scatter = vec2(.43,.72)*px/ratio*edge*(.54+2.64*Turbulence+1.77*lens);
+    vec3 redSide = scene(warped+offset+scatter);
+    vec3 blueSide = scene(warped-offset-scatter);
+    // Forward-scatter the active surge, leaving the settled scene legible.
+    vec3 diffuse = (redSide+blueSide)*.5;
+    base = mix(base,diffuse,(.13+.34*Turbulence+.27*lens)*wet);
+    base.rb = mix(base.rb, vec2(redSide.r,blueSide.b),.23*wet);
 
-    // Abyssal edge vignette
-    float vig = smoothstep(0.26, 0.92, radial) * underMask;
-    col = mix(col, vec3(0.003, 0.018, 0.044), vig * 0.68 * SubmergeProgress);
+    float path = clamp(.24+.42*depth+.26*SubmergeProgress,0.,1.);
+    vec3 beer = exp(-path*vec3(1.92,.69,.46));
+    vec3 scatterLight = mix(vec3(.019,.106,.159),vec3(.106,.329,.396),uv.y*uv.y);
+    vec3 sea = base*beer+scatterLight*(1.-beer);
+    // Forward-scattered light in the deep water reveals the silhouette of the floor.
+    float adaption = smoothstep(.46,1.,SubmergeProgress)*(1.-.62*Turbulence);
+    sea += adaption*(vec3(.011,.043,.051)+.18*sqrt(max(sea,vec3(0.))));
+    float shaft = swell(vec2((p.x+.26*p.y)*(4.7-uv.y)+.065*t,.093*t));
+    sea += vec3(.105,.216,.234)*smoothstep(.45,.88,shaft)*pow(uv.y,2.3);
+    // Caustics concentrate where two sets of refracted waves fold together.
+    vec2 q = (p+.27*flow)*9.1;
+    float fold = abs(sin(1.74*q.x+q.y+.71*t)+.84*cos(q.x-2.77*q.y-.56*t));
+    float thread = 1.-smoothstep(.014,.19+fwidth(fold),fold);
+    sea += vec3(.087,.18,.2)*thread*CausticIntensity*uv.y*uv.y*shaft;
 
-    fragColor = vec4(col, 1.0) * ColorModulator;
+    float foam = bubbles(p,.24,17.) + .63*bubbles(p,.115,32.);
+    sea += vec3(.71,.89,.90)*foam*(.19+Turbulence+.6*lens);
+    sea *= 1.-.32*smoothstep(.29,.79,radial);
+    // A veil of entrained air conceals motion mismatch between the two scenes.
+    float veil = 4.*PreviousWeight*(1.-PreviousWeight);
+    sea = mix(sea, vec3(.044,.178,.215)+.076*flow.x,veil*(.34+.43*shaft));
+    vec3 col = mix(base,sea,wet);
+    float fleck = swell(vec2(23.*p.x+2.2*t,31.*depth-t));
+    float rim = 1.-smoothstep(0.,aa+.0044,abs(depth-.002));
+    col = mix(col,vec3(.014,.057,.072),.58*lens);
+    col += vec3(.60,.86,.83)*(rim*(.13+.47*fleck)+lens*.4*smoothstep(.48,.86,fleck));
+    fragColor = vec4(col,1.)*ColorModulator;
 }

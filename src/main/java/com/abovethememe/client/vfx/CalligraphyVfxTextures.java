@@ -24,13 +24,19 @@ public final class CalligraphyVfxTextures {
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/charcoal_ember");
     public static final ResourceLocation LIFE_VEIN_RL =
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/life_vein");
+    public static final ResourceLocation WHITE_PIXEL_RL =
+            ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/white_pixel");
 
+    static final ResourceLocation IMPACT_RL =
+            ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/brush_impact");
     private static boolean initialized = false;
 
+    private static DynamicTexture whitePixelTex;
     private static DynamicTexture voidCoreTex;
     private static DynamicTexture lensingHaloTex;
     private static DynamicTexture smokeCloudTex;
     private static DynamicTexture inkStrokeTex;
+    private static DynamicTexture sealTex;
     private static DynamicTexture waterCausticTex;
     private static DynamicTexture windRibbonTex;
     private static DynamicTexture voidHexTex;
@@ -57,10 +63,13 @@ public final class CalligraphyVfxTextures {
             return;
         }
         RenderSystem.assertOnRenderThread();
+        whitePixelTex = register("white_pixel", buildWhitePixel(4), false);
+        register("brush_impact", buildImpactAtlas(), false);
         voidCoreTex = register("void_core", buildVoidCore(256), false);
         lensingHaloTex = register("lensing_halo", buildLensingHalo(256), false);
         smokeCloudTex = register("smoke_cloud", buildSmokeCloud(256), false);
-        inkStrokeTex = register("ink_stroke", buildInkStroke(256, 64), false);
+        inkStrokeTex = register("ink_stroke", buildInkStroke(384, 96), false);
+        sealTex = register("cinnabar_seal", buildSeal(128), false);
         waterCausticTex = register("water_caustic", buildWaterCaustic(256), true);
         windRibbonTex = register("wind_ribbon", buildWindRibbon(256, 64), true);
         voidHexTex = register("void_hex", buildVoidHex(256), true);
@@ -96,6 +105,11 @@ public final class CalligraphyVfxTextures {
     public static int getInkStrokeId() {
         ensureInitialized();
         return inkStrokeTex.getId();
+    }
+
+    static int getSealId() {
+        ensureInitialized();
+        return sealTex.getId();
     }
 
     public static int getWaterCausticId() {
@@ -163,6 +177,18 @@ public final class CalligraphyVfxTextures {
         return charcoalEmberTex.getId();
     }
 
+    public static int getWhitePixelId() {
+        ensureInitialized();
+        return whitePixelTex.getId();
+    }
+
+    public static ResourceLocation getWhitePixelRl() {
+        if (RenderSystem.isOnRenderThread()) {
+            ensureInitialized();
+        }
+        return WHITE_PIXEL_RL;
+    }
+
     public static int getLifeVeinId() {
         ensureInitialized();
         return lifeVeinTex.getId();
@@ -176,13 +202,68 @@ public final class CalligraphyVfxTextures {
             int wrap = repeat ? GL11.GL_REPEAT : GL12.GL_CLAMP_TO_EDGE;
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, wrap);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, wrap);
-            Minecraft.getInstance().getTextureManager().register(
-                    ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/" + name), tex);
+            ResourceLocation rl = ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/" + name);
+            Minecraft.getInstance().getTextureManager().register(rl, tex);
+            com.abovethememe.client.shader.ShaderCompatBridge.registerTextureMapping(tex.getId(), rl);
             return tex;
         } catch (Throwable t) {
             img.close();
             throw t;
         }
+    }
+
+    // All profiles in one atlas keep the whole world-impact pass in a single batch.
+    private static NativeImage buildImpactAtlas() {
+        int size = ImpactCanvas.TILE;
+        var img = new NativeImage(NativeImage.Format.RGBA, size, ImpactCanvas.PROFILES*size, false);
+        for (int y=0; y<size; y++) for (int x=0; x<size; x++) {
+            double u = 2.0*x/(size-1) - 1, v = 2.0*y/(size-1) - 1;
+            double r = Math.sqrt(u*u+v*v);
+            double line = .73*Math.exp(-28*u*u) + .27*Math.exp(-4*u*u);
+            double glow = .68*Math.exp(-32*r*r) + .32*Math.exp(-4*r*r);
+            img.setPixelRGBA(x,y,0xFFFFFFFF);
+            img.setPixelRGBA(x,y+size,0xFFFFFF | (int)Math.round(255*line)<<24);
+            img.setPixelRGBA(x,y+2*size,0xFFFFFF | (int)Math.round(255*glow)<<24);
+            for (int i=ImpactCanvas.HAZE; i<ImpactCanvas.PROFILES; i++)
+                img.setPixelRGBA(x,y+i*size, turbulenceTexel((float)u,(float)v,i));
+        }
+        return img;
+    }
+
+    // Domain-warped density and a directional gradient for self-shadowed billows.
+    // The four seeds for each family are baked once, never sampled on the render thread per frame.
+    static int turbulenceTexel(float x, float y, int profile) {
+        boolean ribbon = profile >= ImpactCanvas.WISP;
+        float sx = profile*13.721f, sy = -profile*17.123f;
+        float u = sx + x*(ribbon ? 3.4f : 2.2f), v = sy + y*(ribbon ? 1.45f : 2.2f);
+        float dx = fbm(u+.9f,v-1.4f,4)-.5f, dy = fbm(u-5.8f,v+3.3f,4)-.5f;
+        u += dx*1.87f;
+        v += dy*1.43f;
+        float n = fbm(u,v,5), lit = fbm(u-.048f,v+.087f,4);
+        float fold = Math.abs(fbm(u*2.75f+sy,v*1.75f,4)-.52f);
+        float grain = clamp01(.55f+(n-.5f)*1.65f+(.13f-fold)*.83f);
+        float edge = (1-smoothstep(.72f,.99f,Math.abs(x)))*(1-smoothstep(.75f,.99f,Math.abs(y)));
+        float f;
+        if (ribbon) {
+            float side = x + dx*.83f + dy*.27f;
+            float axial = smoothstep(-1,-.68f,y)*(1-smoothstep(.34f,1,y));
+            f = axial*(float)Math.exp(-side*side*(4.5f+y*2.2f))*(.28f+grain);
+        } else {
+            float px = x+dx*.44f, py = y+dy*.42f;
+            f = (1-smoothstep(.02f,.91f,px*px+py*py))*(.12f+grain);
+        }
+        int tone = Math.round(255*clamp01(.83f+(n-lit)*1.35f+grain*.14f));
+        return (Math.round(255*clamp01(edge*f)) << 24) | tone*0x010101;
+    }
+
+    private static NativeImage buildWhitePixel(int size) {
+        NativeImage img = new NativeImage(NativeImage.Format.RGBA, size, size, false);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                img.setPixelRGBA(x, y, 0xFFFFFFFF);
+            }
+        }
+        return img;
     }
 
     private static int packAbgr(int r, int g, int b, int a) {
@@ -290,19 +371,53 @@ public final class CalligraphyVfxTextures {
                 float u = (x + 0.5f) / (float) w; // [0, 1]
                 float edgeNoise = (fbm(u * 14.0f + 2.1f, v * 4.5f, 3) - 0.5f) * 0.24f;
                 float vMask = 1.0f - smoothstep(0.45f, 0.96f, Math.abs(v) + edgeNoise);
-                float uStart = smoothstep(0.0f, 0.06f, u);
-                float uEnd = 1.0f - smoothstep(0.86f, 1.0f, u);
-
-                // Dry-brush bristle streaks (飞白) becoming prominent toward stroke tail
-                float bristles = fbm(u * 9.0f, v * 28.0f + 6.4f, 3);
-                float dryFactor = smoothstep(0.55f, 0.96f, u);
-                float bristleMask = lerp(1.0f, smoothstep(0.28f, 0.72f, bristles), dryFactor * 0.78f);
-
-                float alpha = clamp01(vMask * uStart * uEnd * bristleMask);
+                // Bristle groups separate along the stroke direction. The start is a wet,
+                // asymmetrical contact patch while the lifted end leaves dry, torn edges.
+                float curl = (valueNoise(u * 5.2f, v * 3.3f) - 0.5f) * 0.10f;
+                float hair = fbm(u * 3.2f + 1.52f, (v + curl) * 34.0f + 6.4f, 3);
+                float dry = smoothstep(0.23f, 0.88f, u);
+                float bristleMask = lerp(1.0f, smoothstep(0.34f, 0.59f, hair), dry * 0.92f);
+                float uStart = smoothstep(0.0f, 0.036f, u - Math.abs(v * v) * 0.037f + 0.016f * (hair - 0.5f));
+                float uEnd = 1 - smoothstep(0.78f + hair * 0.17f, 1, u);
+                float feathering = 1 - smoothstep(0.68f, 1, Math.abs(v + curl) + (0.5f - hair) * 0.42f);
+                float alpha = clamp01((vMask * 0.6f + feathering * 0.4f) * uStart * uEnd * bristleMask);
                 img.setPixelRGBA(x, y, packAbgr(255, 255, 255, Math.round(alpha * 255.0f)));
             }
         }
         return img;
+    }
+
+    /** Incised 印 in an uneven cinnabar paste frame. Independent of local font coverage. */
+    private static NativeImage buildSeal(int size) {
+        NativeImage image = new NativeImage(NativeImage.Format.RGBA, size, size, false);
+        for (int j = 0; j < size; j++) {
+            for (int i = 0; i < size; i++) {
+                float x = (i + 0.5f) * 64 / size;
+                float y = (j + 0.5f) * 64 / size;
+                float grain = hash2(i, j);
+                float uneven = fbm(x * 0.19f, y * 0.21f, 3);
+                x += (uneven - 0.5f) * 1.85f;
+                y += (valueNoise(y * 0.15f, x * 0.18f) - 0.5f) * 1.26f;
+                float edge = Math.max(Math.abs(x - 32), Math.abs(y - 32));
+                boolean rim = edge >= 26.5f && edge <= 28.0f;
+                boolean cut = (x >= 11 && x <= 16 && y >= 16 && y <= 48)
+                        || (x >= 11 && x <= 28 && y >= 20 - 0.34f*x && y <= 25 - 0.34f*x)
+                        || (x >= 14 && x <= 28 && y >= 28 && y <= 33)
+                        || (x >= 11 && x <= 29 && y >= 48 - 0.27f*x && y <= 54 - 0.27f*x)
+                        || (x >= 32 && x <= 38 && y >= 14 && y <= 54)
+                        || (x >= 34 && x <= 53 && y >= 14 && y <= 19)
+                        || (x >= 48 && x <= 53 && y >= 15 && y <= 44)
+                        || (x >= 41 && x <= 53 && y >= 39 && y <= 44);
+                float coverage = 1 - smoothstep(29.0f, 30.7f, edge + (grain - 0.5f) * 1.2f);
+                float shade = 0.79f + 0.25f * uneven + 0.07f * grain;
+                if (grain < 0.041f || uneven < 0.16f) coverage *= 0.32f;
+                int alpha = Math.round(255 * coverage);
+                image.setPixelRGBA(i, j, (rim || cut)
+                        ? packAbgr(255, 237, 188, alpha)
+                        : packAbgr(Math.round(247 * shade), Math.round(52 * shade), Math.round(33 * shade), alpha));
+            }
+        }
+        return image;
     }
 
     private static NativeImage buildWaterCaustic(int size) {

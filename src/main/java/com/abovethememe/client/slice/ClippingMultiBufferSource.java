@@ -37,7 +37,7 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
     public VertexConsumer getBuffer(RenderType renderType) {
         VertexConsumer inner = delegate.getBuffer(renderType);
         if (renderType.mode() != VertexFormat.Mode.QUADS
-                || renderType.format() != DefaultVertexFormat.NEW_ENTITY) {
+                || !com.abovethememe.client.shader.ShaderCompatBridge.isEntityVertexFormat(renderType.format())) {
             return inner;
         }
         return new ClippingVertexConsumer(inner, nx, ny, nz, planeD, keepSign, cutSegments);

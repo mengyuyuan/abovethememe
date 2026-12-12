@@ -98,6 +98,15 @@ public final class RealityLogRewriter {
     }
 
     public static boolean consumeTension(@Nullable ServerPlayer actor, int cost) {
+        return checkTension(actor, cost, true);
+    }
+
+    /** Preview the exhaustion gate before operations which may be rejected by a third-party mod. */
+    static boolean canSpendTension(@Nullable ServerPlayer actor) {
+        return checkTension(actor, 1, false);
+    }
+
+    private static boolean checkTension(@Nullable ServerPlayer actor, int cost, boolean commit) {
         if (actor == null || cost <= 0 || actor.getAbilities().instabuild
                 || !ServerConfig.AUTHOR_BRUSH_ENABLE_NARRATIVE_TENSION.get()) {
             return true;
@@ -116,6 +125,7 @@ public final class RealityLogRewriter {
                     .withStyle(ChatFormatting.DARK_RED), true);
             return false;
         }
+        if (!commit) return true;
         int next = Math.min(100, st.getTension() + cost);
         st.setTension(next);
         if (next >= 75 && next < 100 && actor.getRandom().nextFloat() < 0.45f) {
@@ -864,6 +874,23 @@ public final class RealityLogRewriter {
                 BitterPotatoManager.syncEntity(victim);
             });
             victim.refreshDimensions();
+        } else if (meme.contains("Dayun") || meme.contains("大运") || meme.contains("MEME-006")) {
+            if (pct <= 0) {
+                com.abovethememe.core.dayun.DayunManager.restoreEntityTo3d(level, victim);
+            }
+            victim.refreshDimensions();
+        } else if (meme.contains("Impostor") || meme.contains("伪人") || meme.contains("MEME-007")) {
+            com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(victim).ifPresent(cap -> {
+                cap.setFullyTransformed(false);
+                if (pct <= 0) {
+                    cap.resetCurableProgress();
+                } else {
+                    cap.setProgress(pct);
+                    cap.setFullyTransformed(pct >= 100);
+                }
+                com.abovethememe.capability.mimicry.MimicryCapabilityEvents.syncToClient(victim);
+            });
+            victim.refreshDimensions();
         }
         entry.setLocked(pct >= 100);
         entry.setText(clean);
@@ -910,6 +937,18 @@ public final class RealityLogRewriter {
             victim.getPersistentData().remove("abovethememe:died_of_melancholy");
             victim.refreshDimensions();
             return true;
+        } else if (meme.contains("Dayun") || meme.contains("大运") || meme.contains("MEME-006")) {
+            boolean ok = com.abovethememe.core.dayun.DayunManager.restoreEntityTo3d(level, victim);
+            victim.refreshDimensions();
+            return ok;
+        } else if (meme.contains("Impostor") || meme.contains("伪人") || meme.contains("MEME-007")) {
+            com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(victim).ifPresent(cap -> {
+                cap.setFullyTransformed(false);
+                cap.resetCurableProgress();
+            });
+            com.abovethememe.capability.mimicry.MimicryCapabilityEvents.syncToClient(victim);
+            victim.refreshDimensions();
+            return true;
         }
         return false;
     }
@@ -920,7 +959,8 @@ public final class RealityLogRewriter {
         }
         return KindnessCapabilityProvider.get(victim).map(c -> c.isFullyTransformed()).orElse(false)
                 || MadubiaoCapabilityProvider.get(victim).map(c -> c.isFullyTransformed()).orElse(false)
-                || BitterMelancholyCapabilityProvider.get(victim).map(c -> c.isFullyTransformed()).orElse(false);
+                || BitterMelancholyCapabilityProvider.get(victim).map(c -> c.isFullyTransformed()).orElse(false)
+                || com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(victim).map(c -> c.isFullyTransformed()).orElse(false);
     }
 
     public static boolean tryRewriteOwnDeathAndRevive(ServerPlayer player) {
@@ -1012,8 +1052,10 @@ public final class RealityLogRewriter {
 
         destLevel.sendParticles(ParticleTypes.SQUID_INK, revived.getX(), revived.getY() + 1.0, revived.getZ(), 32, 0.5, 0.8, 0.5, 0.08);
         destLevel.playSound(null, revived.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 1.0f, 1.1f);
-        revived.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.death_rewritten")
-                .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
+        if (revived == operator || com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(revived)) {
+            revived.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.death_rewritten")
+                    .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
+        }
         if (operator != deadPlayer) {
             operator.displayClientMessage(Component.literal("✦ 已从现实日志改写死亡条目，复活「" + revived.getDisplayName().getString() + "」！")
                     .withStyle(ChatFormatting.GOLD), true);

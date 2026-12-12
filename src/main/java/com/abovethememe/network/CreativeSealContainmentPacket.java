@@ -20,7 +20,8 @@ public class CreativeSealContainmentPacket {
     public enum AnomalyType {
         KINDNESS,
         MADUBIAO,
-        BITTER_POTATO
+        BITTER_POTATO,
+        IMPOSTOR_SOIL
     }
 
     private final AnomalyType anomalyType;
@@ -62,6 +63,10 @@ public class CreativeSealContainmentPacket {
                 case BITTER_POTATO -> {
                     BitterPotatoWorldData.get(sl.getServer()).setContained();
                     msgKey = ".containment.sealed_bitter_potato";
+                }
+                case IMPOSTOR_SOIL -> {
+                    com.abovethememe.core.impostor.ImpostorManager.containViaAbyssalSoil(sl, player, null, false);
+                    return;
                 }
                 default -> {
                     return;

@@ -45,6 +45,7 @@ public record AuthorCalligraphyVfxPacket(
     public static final int PHASE_DEATH_BLOCK_ASH = 18;
     public static final int PHASE_DEATH_SKY_WITHER = 19;
     public static final int PHASE_LIFE_RECONSTRUCT = 20;
+    public static final int PHASE_IMPRINT_IMPACT = 21;
 
     public AuthorCalligraphyVfxPacket(
             int phase,
@@ -104,6 +105,9 @@ public record AuthorCalligraphyVfxPacket(
                         CalligraphyElementalVfxRenderer.handlePacket(msg);
                     } else {
                         AuthorCalligraphyRenderer.handlePacket(msg);
+                        if (msg.phase == PHASE_WRITING) {
+                            com.abovethememe.client.vfx.RuleEchoRenderer.onWriting(msg);
+                        }
                     }
                 }));
         ctx.get().setPacketHandled(true);

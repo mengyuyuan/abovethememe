@@ -71,42 +71,67 @@ public final class KindnessSwordVisualHandler {
             pose.mulPose(Axis.YP.rotationDegrees(sideSign * -18.0f));
             pose.mulPose(Axis.XP.rotationDegrees(26.0f - swingSin * 32.0f));
 
-            RenderSystem.enableBlend();
-            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-            RenderSystem.disableCull();
-            RenderSystem.depthMask(false);
-            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            if (com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()) {
+                com.mojang.blaze3d.vertex.VertexConsumer vc = event.getMultiBufferSource().getBuffer(
+                        net.minecraft.client.renderer.RenderType.lightning());
 
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
-            try {
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-                // Outer golden sacred halo ring
                 pose.pushPose();
                 try {
                     pose.mulPose(Axis.ZP.rotationDegrees(spinSlow * sideSign));
                     Matrix4f outerMat = pose.last().pose();
-                    emitAdditiveRing(bb, outerMat, 28, 0.142f, 0.158f, 255, 224, 102, Math.round(115 * pulse));
-                    emitCardinalDiamonds(bb, outerMat, 0.150f, 0.020f, 255, 250, 210, Math.round(165 * pulse));
+                    emitAdditiveRing(vc, outerMat, 28, 0.142f, 0.158f, 255, 224, 102, Math.round(115 * pulse));
+                    emitCardinalDiamonds(vc, outerMat, 0.150f, 0.020f, 255, 250, 210, Math.round(165 * pulse));
                 } finally {
                     pose.popPose();
                 }
 
-                // Inner counter-rotating ivory-gold astral ring + star flare
                 pose.pushPose();
                 try {
                     pose.mulPose(Axis.ZP.rotationDegrees(spinCounter * sideSign));
                     Matrix4f innerMat = pose.last().pose();
-                    emitAdditiveRing(bb, innerMat, 24, 0.096f, 0.106f, 255, 248, 200, Math.round(105 * pulse));
-                    emitStarFlare(bb, innerMat, 0.068f * pulse, 0.011f, 255, 255, 240, Math.round(160 * pulse));
+                    emitAdditiveRing(vc, innerMat, 24, 0.096f, 0.106f, 255, 248, 200, Math.round(105 * pulse));
+                    emitStarFlare(vc, innerMat, 0.068f * pulse, 0.011f, 255, 255, 240, Math.round(160 * pulse));
                 } finally {
                     pose.popPose();
                 }
+            } else {
+                RenderSystem.enableBlend();
+                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                RenderSystem.disableCull();
+                RenderSystem.depthMask(false);
+                RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
-                BufferUploader.drawWithShader(bb.end());
-            } finally {
-                if (bb.building()) {
-                    bb.discard();
+                BufferBuilder bb = Tesselator.getInstance().getBuilder();
+                try {
+                    bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+
+                    // Outer golden sacred halo ring
+                    pose.pushPose();
+                    try {
+                        pose.mulPose(Axis.ZP.rotationDegrees(spinSlow * sideSign));
+                        Matrix4f outerMat = pose.last().pose();
+                        emitAdditiveRing(bb, outerMat, 28, 0.142f, 0.158f, 255, 224, 102, Math.round(115 * pulse));
+                        emitCardinalDiamonds(bb, outerMat, 0.150f, 0.020f, 255, 250, 210, Math.round(165 * pulse));
+                    } finally {
+                        pose.popPose();
+                    }
+
+                    // Inner counter-rotating ivory-gold astral ring + star flare
+                    pose.pushPose();
+                    try {
+                        pose.mulPose(Axis.ZP.rotationDegrees(spinCounter * sideSign));
+                        Matrix4f innerMat = pose.last().pose();
+                        emitAdditiveRing(bb, innerMat, 24, 0.096f, 0.106f, 255, 248, 200, Math.round(105 * pulse));
+                        emitStarFlare(bb, innerMat, 0.068f * pulse, 0.011f, 255, 255, 240, Math.round(160 * pulse));
+                    } finally {
+                        pose.popPose();
+                    }
+
+                    BufferUploader.drawWithShader(bb.end());
+                } finally {
+                    if (bb.building()) {
+                        bb.discard();
+                    }
                 }
             }
         } finally {
@@ -118,7 +143,7 @@ public final class KindnessSwordVisualHandler {
         }
     }
 
-    private static void emitAdditiveRing(BufferBuilder bb, Matrix4f mat, int segments,
+    private static void emitAdditiveRing(com.mojang.blaze3d.vertex.VertexConsumer bb, Matrix4f mat, int segments,
                                          float rIn, float rOut, int r, int g, int b, int a) {
         for (int i = 0; i < segments; i++) {
             float a0 = (i / (float) segments) * Mth.TWO_PI;
@@ -135,7 +160,7 @@ public final class KindnessSwordVisualHandler {
         }
     }
 
-    private static void emitCardinalDiamonds(BufferBuilder bb, Matrix4f mat, float dist, float size,
+    private static void emitCardinalDiamonds(com.mojang.blaze3d.vertex.VertexConsumer bb, Matrix4f mat, float dist, float size,
                                              int r, int g, int b, int a) {
         for (int k = 0; k < 4; k++) {
             float ang = k * (Mth.PI * 0.5f);
@@ -148,7 +173,7 @@ public final class KindnessSwordVisualHandler {
         }
     }
 
-    private static void emitStarFlare(BufferBuilder bb, Matrix4f mat, float armLen, float armHalfW,
+    private static void emitStarFlare(com.mojang.blaze3d.vertex.VertexConsumer bb, Matrix4f mat, float armLen, float armHalfW,
                                       int r, int g, int b, int a) {
         // Vertical elongated 4-point star flare beam
         bb.vertex(mat, 0.0f, -armLen, 0.003f).color(r, g, b, 0).endVertex();

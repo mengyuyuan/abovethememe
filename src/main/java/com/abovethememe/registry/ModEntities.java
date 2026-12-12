@@ -1,6 +1,9 @@
 package com.abovethememe.registry;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.entity.DayunFlatEntity;
+import com.abovethememe.entity.DayunTruckEntity;
+import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.entity.KindnessSwordEntity;
 import com.abovethememe.entity.SpatialRiftEntity;
 import com.abovethememe.entity.slice.SlicedBlockEntity;
@@ -38,6 +41,29 @@ public class ModEntities {
                     .updateInterval(2)
                     .fireImmune()
                     .build("sliced_block"));
+
+    public static final RegistryObject<EntityType<DayunTruckEntity>> DAYUN_TRUCK = ENTITIES.register("dayun_truck",
+            () -> EntityType.Builder.of(DayunTruckEntity::new, MobCategory.MISC)
+                    .sized(2.6f, 2.9f)
+                    .clientTrackingRange(12)
+                    .updateInterval(1)
+                    .fireImmune()
+                    .build("dayun_truck"));
+
+    public static final RegistryObject<EntityType<DayunFlatEntity>> DAYUN_FLAT = ENTITIES.register("dayun_flat",
+            () -> EntityType.Builder.of(DayunFlatEntity::new, MobCategory.MISC)
+                    .sized(1.1f, 0.65f)
+                    .clientTrackingRange(10)
+                    .updateInterval(1)
+                    .fireImmune()
+                    .build("dayun_flat"));
+
+    public static final RegistryObject<EntityType<ImpostorEntity>> IMPOSTOR = ENTITIES.register("impostor",
+            () -> EntityType.Builder.of(ImpostorEntity::new, MobCategory.CREATURE)
+                    .sized(0.6f, 1.8f)
+                    .clientTrackingRange(10)
+                    .updateInterval(1)
+                    .build("impostor"));
 
     public static void register(IEventBus modEventBus) {
         ENTITIES.register(modEventBus);

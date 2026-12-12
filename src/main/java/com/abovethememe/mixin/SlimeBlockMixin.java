@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.ContactBehavior;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
@@ -40,7 +41,8 @@ public abstract class SlimeBlockMixin {
 
     @Inject(method = "stepOn", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severSlimeStepSlow(Level level, BlockPos pos, BlockState state, Entity entity, CallbackInfo ci) {
-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_BOUNCE)) {
+        if (!ContactBehavior.inCallback(level,pos,state,entity)
+                && BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_BOUNCE)) {
             ci.cancel();
         }
     }

@@ -206,19 +206,25 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn stageExtremeCompatMods
 }
 
+// ForgeGradle resolves --assetIndex during project evaluation, before the task graph is ready.
+// Seed only the project-local copy. A cold offline run otherwise uses the game version as the
+// index, silently losing fonts, translations, sounds and icons even with a full asset cache.
+def seedCachedMinecraftMetadata = {
+    def target = layout.buildDirectory.file('downloadMCMeta/version.json').get().asFile
+    def cached = new File(gradle.gradleUserHomeDir, "caches/forge_gradle/minecraft_repo/versions/${minecraft_version}/version.json")
+    if (!target.isFile() && cached.isFile()) {
+        target.parentFile.mkdirs()
+        target.bytes = cached.bytes
+    }
+}
+if (gradle.startParameter.offline) seedCachedMinecraftMetadata()
+
 gradle.taskGraph.whenReady { graph ->
     if (gradle.startParameter.offline || graph.hasTask(':runGameTestServer')) {
         tasks.matching { it.name == 'downloadAssets' || it.name == 'downloadMCMeta' }.configureEach {
             enabled = false
         }
-        def target = layout.buildDirectory.file('downloadMCMeta/version.json').get().asFile
-        if (!target.exists()) {
-            def cached = new File(gradle.gradleUserHomeDir, "caches/forge_gradle/minecraft_repo/versions/${minecraft_version}/version.json")
-            if (cached.exists()) {
-                target.parentFile.mkdirs()
-                target.bytes = cached.bytes
-            }
-        }
+        if (!gradle.startParameter.offline) seedCachedMinecraftMetadata()
     }
 }
 

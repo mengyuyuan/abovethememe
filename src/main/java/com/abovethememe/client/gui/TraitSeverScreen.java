@@ -1,8 +1,11 @@
 package com.abovethememe.client.gui;
 
 import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.client.ClientSetup;
+import com.abovethememe.core.conceptknife.ItemCallbacks;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
+import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import com.abovethememe.network.SeverTraitRequestPacket;
 import com.mojang.blaze3d.platform.Lighting;
 import net.minecraft.client.Minecraft;
@@ -11,10 +14,10 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,23 +25,108 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 public class TraitSeverScreen extends Screen {
     private static final int ROW_HEIGHT = 25;
+    private final Map<TraitEntry, TraitGuide> guides = new IdentityHashMap<>();
+    private List<TraitEntry> filteredEntries;
+    private TraitEntry tipEntry;
+    private final List<FormattedCharSequence> tipLines = new ArrayList<>();
+    private boolean tipExpanded;
+    private int tipPage, tipPages, tipWidth, linesPerPage;
+    private String castKey, cycleKey;
+    private final java.util.Map<String,ItemStack> sourceIcons = new java.util.HashMap<>();
+    // Presentation only. Reflow the existing wire text without requesting item NBT.
+    private static final java.util.regex.Pattern WEAR = java.util.regex.Pattern.compile(
+            "(?:^| · )(耐久 ([0-9]{1,10})/([0-9]{1,10}))$");
+
+    // Resolve the original model from the client's registry. No donor inventory or private
+    // stack data needs to be sent to viewers to identify a callback.
+    private ItemStack sourceIcon(OpenTraitSeverScreenPacket.TraitEntry entry) {
+        if (entry.sourceItem().isEmpty()) return ItemStack.EMPTY;
+        return sourceIcons.computeIfAbsent(entry.sourceItem(), name -> {
+            var id = net.minecraft.resources.ResourceLocation.tryParse(name);
+            var item = id == null ? null : net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(id);
+            return item == null ? ItemStack.EMPTY : new ItemStack(item);
+        });
+    }
+
+    private TraitGuide guide(TraitEntry entry) {
+        return guides.computeIfAbsent(entry, row -> {
+            Set<String> hooks = Set.of();
+            if (!row.severed() && row.kind() == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL
+                    && row.keyId().startsWith("item_power:") && !sourceIcon(row).isEmpty()) {
+                var item = sourceIcon(row).getItem();
+                hooks = new HashSet<>(ItemCallbacks.hookNames(item));
+                if (ItemCallbacks.defaultArmorUse(item)) hooks.remove("USE");
+            }
+            return TraitGuide.describe(row, hooks);
+        });
+    }
+
+    private String mappedKeys(String text) {
+        return TraitGuide.mappedKeys(text, castKey, cycleKey);
+    }
+
+    private String entryTitle(OpenTraitSeverScreenPacket.TraitEntry entry) {
+        String text=entry.title()==null ? "" : entry.title();
+        if (entry.keyId()!=null && text.startsWith("[流体化身]")) {
+            String key=entry.keyId().replaceFirst("^block_sp:","");
+            if (com.abovethememe.core.conceptknife.FluidBody.matches(key))
+                return "[流体化身] "+com.abovethememe.core.conceptknife.FluidBody.name(key);
+        }
+        if (text.contains("升级组件") && !entry.sourceItem().isEmpty()) {
+            var icon=sourceIcon(entry);
+            if (!icon.isEmpty()) return (text.startsWith("[已赋予") ? "[已赋予概念] " : "[升级组件] ")
+                    +com.abovethememe.core.conceptknife.UpgradePart.name(icon).getString()
+                    +(text.startsWith("[已赋予") ? " · 升级组件" : "");
+        }
+        if (text.contains("坐骑护甲") && !entry.sourceItem().isEmpty()) {
+            var icon=sourceIcon(entry);
+            if (!icon.isEmpty()) return (text.startsWith("[已赋予") ? "[已赋予概念] " : "[坐骑护甲] ")
+                    +icon.getHoverName().getString()+(text.startsWith("[已赋予") ? " · 坐骑护甲" : "");
+        }
+        if (!text.contains("织布图案") || entry.sourceItem().isEmpty())
+            return entry.kind() == OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL ? mappedKeys(text) : text;
+        int prefix=text.indexOf(']');
+        String name=com.abovethememe.core.conceptknife.LoomPattern.name(entry.sourceItem()).getString();
+        return (prefix<0 ? "[织布图案]" : text.substring(0,prefix+1))+" "+name
+                +(text.startsWith("[已赋予") ? " · 织布图案" : "");
+    }
+
+    private final java.util.Map<String,ItemStack> templatePreviews=new java.util.HashMap<>();
+    private ItemStack previewIcon(OpenTraitSeverScreenPacket.TraitEntry entry) {
+        var icon=sourceIcon(entry);
+        if (!(icon.getItem() instanceof net.minecraft.world.item.BannerPatternItem template)
+                || !entry.title().contains("织布图案")) return icon;
+        return templatePreviews.computeIfAbsent(entry.sourceItem(),name->{
+            var patterns=net.minecraft.core.registries.BuiltInRegistries.BANNER_PATTERN.getTag(template.getBannerPattern());
+            if (patterns.isEmpty() || patterns.get().size()==0) return icon;
+            var banner=new ItemStack(net.minecraft.world.item.Items.WHITE_BANNER);
+            banner.getOrCreateTagElement("BlockEntityTag").put("Patterns",new net.minecraft.world.level.block.entity.BannerPattern.Builder()
+                    .addPattern(patterns.get().get(0),net.minecraft.world.item.DyeColor.RED).toListTag());
+            return banner;
+        });
+    }
 
     private enum FilterTab {
-        ALL("全部"),
-        ATTR("属性"),
-        SKILL("技能/生态"),
-        BLOCK("方块/UI"),
-        MOD("模组/其他");
+        ALL("全部", "全部"),
+        ATTR("属性", "属性"),
+        SKILL("技能/生态", "技能"),
+        BLOCK("方块/UI", "方块"),
+        MOD("模组/其他", "模组");
 
-        final String label;
+        final String label, compact;
 
-        FilterTab(String label) {
+        FilterTab(String label, String compact) {
             this.label = label;
+            this.compact = compact;
         }
     }
 
@@ -62,6 +150,11 @@ public class TraitSeverScreen extends Screen {
     private final List<float[]> slashHistory = new ArrayList<>();
     private long lastSlashFlashMs = 0L;
     private float flashX0, flashY0, flashX1, flashY1;
+    private static boolean renderingEntityPreview = false;
+
+    public static boolean isRenderingEntityPreview() {
+        return renderingEntityPreview;
+    }
 
     private TraitSeverScreen(OpenTraitSeverScreenPacket data, Screen returnScreen) {
         super(Component.translatable("gui.abovethememe.trait_sever.title", data.entityName()));
@@ -83,6 +176,9 @@ public class TraitSeverScreen extends Screen {
                         || (existing.data.entityId() == packet.entityId()
                             && existing.data.targetPos().equals(packet.targetPos())));
             existing.data = packet;
+            existing.guides.clear();
+            existing.filteredEntries = null;
+            existing.tipEntry = null;
             existing.initLayout();
             if (!sameTarget) {
                 existing.scrollOffset = 0;
@@ -117,16 +213,21 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     protected void init() {
+        castKey = ClientSetup.KEY_CAST_STOLEN_SKILL.getTranslatedKeyMessage().getString();
+        cycleKey = ClientSetup.KEY_CYCLE_STOLEN_SKILL.getTranslatedKeyMessage().getString();
+        filteredEntries = null;
+        tipEntry = null;
         initLayout();
         int searchW = Math.min(126, Math.max(82, listW / 3));
         int searchX = panelX + panelW - searchW - 12;
         int searchY = panelY + 7;
         searchBox = new EditBox(font, searchX, searchY, searchW, 13, Component.literal("搜索特性"));
         searchBox.setMaxLength(40);
-        searchBox.setHint(Component.literal("搜索特性..."));
+        searchBox.setHint(Component.literal("搜索原件/实战"));
         searchBox.setValue(searchQuery);
         searchBox.setResponder(s -> {
             this.searchQuery = s == null ? "" : s;
+            this.filteredEntries = null;
             this.scrollOffset = 0;
             this.clampScroll();
         });
@@ -142,7 +243,7 @@ public class TraitSeverScreen extends Screen {
 
         cardX = panelX + 12;
         cardY = panelY + 36;
-        cardW = 108;
+        cardW = Mth.clamp(panelW - 218, 76, 108);
         cardH = panelH - 48;
 
         selfBtnW = cardW - 12;
@@ -155,8 +256,8 @@ public class TraitSeverScreen extends Screen {
         cfgBtnX = selfBtnX;
         cfgBtnY = selfBtnY - cfgBtnH - 4;
 
-        int rightColX = panelX + 130;
-        int rightColW = Math.max(80, panelW - 142);
+        int rightColX = cardX + cardW + 10;
+        int rightColW = panelX + panelW - 12 - rightColX;
         barX = rightColX;
         barY = panelY + 38;
         barW = Math.max(40, rightColW);
@@ -184,6 +285,8 @@ public class TraitSeverScreen extends Screen {
             return true;
         }
         int kind = entry.kind();
+        if ((tab == FilterTab.SKILL || tab == FilterTab.BLOCK || tab == FilterTab.MOD)
+                && entry.keyId() != null && entry.keyId().startsWith("fluid_body:")) return true;
         return switch (tab) {
             case ATTR -> kind == OpenTraitSeverScreenPacket.KIND_MOD_ATTRIBUTE
                     || kind == OpenTraitSeverScreenPacket.KIND_ITEM_ATTR
@@ -196,7 +299,9 @@ public class TraitSeverScreen extends Screen {
                         && (entry.traitBit() == ISeveredCapability.TRAIT_ATTRIBUTES
                             || entry.traitBit() == ISeveredCapability.TRAIT_IMMUNITIES
                             || entry.traitBit() == ISeveredCapability.TRAIT_PHYSICS));
-            case SKILL -> kind == OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL
+            case SKILL -> !entry.sourceItem().isEmpty() || kind == OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL
+                    || (kind == OpenTraitSeverScreenPacket.KIND_SELF_BORROWED && entry.keyId() != null
+                    && (entry.keyId().startsWith("active_skill:") || entry.keyId().startsWith("transfer_skill|")))
                     || kind == OpenTraitSeverScreenPacket.KIND_NATIVE_ON_HIT
                     || kind == OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE
                     || kind == OpenTraitSeverScreenPacket.KIND_FACTION_AFFINITY
@@ -206,6 +311,10 @@ public class TraitSeverScreen extends Screen {
                     || (kind == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL
                         && entry.keyId() != null
                         && (entry.keyId().startsWith("food_")
+                            || entry.keyId().startsWith("native_meal:")
+                            || entry.keyId().startsWith("upgrade_part:")
+                            || entry.keyId().startsWith("mount_armor:")
+                            || entry.keyId().startsWith("loom_pattern:")
                             || entry.keyId().startsWith("pearl:")
                             || entry.keyId().startsWith("skill:")
                             || entry.keyId().startsWith("potion:")));
@@ -213,7 +322,8 @@ public class TraitSeverScreen extends Screen {
                     || kind == OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT
                     || kind == OpenTraitSeverScreenPacket.KIND_HUD_TRAIT
                     || (kind == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL
-                        && entry.keyId() != null && entry.keyId().startsWith("block_"));
+                        && entry.keyId() != null && (entry.keyId().startsWith("block_")
+                            || entry.keyId().startsWith("native_block:") || entry.keyId().startsWith("placement:")));
             case MOD -> kind == OpenTraitSeverScreenPacket.KIND_MOD_MECHANIC
                     || kind == OpenTraitSeverScreenPacket.KIND_MOD_NBT_TRAIT
                     || kind == OpenTraitSeverScreenPacket.KIND_SELF_BORROWED
@@ -231,6 +341,7 @@ public class TraitSeverScreen extends Screen {
     }
 
     private List<OpenTraitSeverScreenPacket.TraitEntry> getFilteredEntries() {
+        if (filteredEntries != null) return filteredEntries;
         String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
         List<OpenTraitSeverScreenPacket.TraitEntry> out = new ArrayList<>();
         for (OpenTraitSeverScreenPacket.TraitEntry entry : data.entries()) {
@@ -238,16 +349,19 @@ public class TraitSeverScreen extends Screen {
                 continue;
             }
             if (!q.isEmpty()) {
-                String t = entry.title() == null ? "" : entry.title().toLowerCase(Locale.ROOT);
-                String d = entry.detail() == null ? "" : entry.detail().toLowerCase(Locale.ROOT);
+                String t = entryTitle(entry).toLowerCase(Locale.ROOT);
+                String d = entry.detail() == null ? "" : mappedKeys(entry.detail()).toLowerCase(Locale.ROOT);
                 String k = entry.keyId() == null ? "" : entry.keyId().toLowerCase(Locale.ROOT);
-                if (!t.contains(q) && !d.contains(q) && !k.contains(q)) {
+                if (!t.contains(q) && !d.contains(q) && !k.contains(q) && !entry.sourceItem().contains(q)
+                        && !guide(entry).matches(q)
+                        && (entry.sourceItem().isEmpty() || !sourceIcon(entry).getHoverName().getString().toLowerCase(Locale.ROOT).contains(q))) {
                     continue;
                 }
             }
             out.add(entry);
         }
-        return out;
+        if (activeTab == FilterTab.SKILL) out.sort(java.util.Comparator.comparing(e -> !TraitGuide.sampled(e)));
+        return filteredEntries = out;
     }
 
     private void clampScroll() {
@@ -272,19 +386,26 @@ public class TraitSeverScreen extends Screen {
             case OpenTraitSeverScreenPacket.MODE_ITEM_ENTITY,
                     OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,
                     OpenTraitSeverScreenPacket.MODE_CONTAINER_SLOT -> "物品机制";
-            case OpenTraitSeverScreenPacket.MODE_SELF -> "自身已贴特性";
+            case OpenTraitSeverScreenPacket.MODE_SELF -> "自身技能与已贴特性";
             case OpenTraitSeverScreenPacket.MODE_WORLD -> "世界与时空法则";
             default -> "实体解构";
         };
         String headerStr = Component.translatable("gui.abovethememe.trait_sever.header",
-                modeTag + " · " + data.entityName(), data.modNamespace()).getString();
+                modeTag + " · " + data.entityName(), "player".equals(data.modNamespace())
+                        ? Component.translatable("entity.minecraft.player") : data.modNamespace()).getString();
         int maxHeaderW = Math.max(40, (searchBox != null ? searchBox.getX() : (panelX + panelW - 94)) - (panelX + 12) - 6);
         String clippedHeader = font.plainSubstrByWidth(headerStr, maxHeaderW);
         g.drawString(font, clippedHeader, panelX + 12, panelY + 10, 0xFFF2FBFF);
 
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = getFilteredEntries();
-        String countHint = "显示 " + entries.size() + " / " + data.entries().size() + " 项 · 滚轮翻页 / 划砍或点 [切下]";
-        g.drawString(font, countHint, panelX + 12, panelY + 22, 0xFF8BE5FF);
+        String countHint = entries.size() + "/" + data.entries().size();
+        int observed = 0;
+        for (var e : entries) if (TraitGuide.sampled(e) && !e.severed()) observed++;
+        if (observed > 0) countHint += " · 实战 " + observed;
+        countHint += " · 悬停预览 · Shift 详情";
+        if (font.width(countHint + " · 划砍或点切下") <= panelW - 24) countHint += " · 划砍或点切下";
+        g.drawString(font, fitText(countHint, panelW - 24), panelX + 12, panelY + 22,
+                observed > 0 ? 0xFFFAD992 : 0xFF8BE5FF);
 
         // Left column preview card
         g.fill(cardX, cardY, cardX + cardW, cardY + cardH, 0x8808101E);
@@ -307,7 +428,8 @@ public class TraitSeverScreen extends Screen {
             int fill = selected ? 0xBB254A78 : (hover ? 0x881A3352 : 0x660C1628);
             g.fill(tx, tabY, tx + tabW, tabY + tabH, fill);
             g.fill(tx, tabY, tx + tabW, tabY + 1, selected ? 0xFF7BE8FF : 0x5599D8FF);
-            g.drawCenteredString(font, tabs[ti].label, tx + tabW / 2, tabY + 3,
+            String label = font.width(tabs[ti].label) <= tabW - 2 ? tabs[ti].label : tabs[ti].compact;
+            g.drawCenteredString(font, fitText(label, tabW - 2), tx + tabW / 2, tabY + 3,
                     selected ? 0xFFFFFFFF : 0xFF9AC8E8);
         }
 
@@ -363,20 +485,55 @@ public class TraitSeverScreen extends Screen {
                 };
                 g.fill(listX + 2, ry + 1, listX + 5, ry + ROW_HEIGHT - 2, entry.severed() ? 0xFF554466 : accentCol);
 
-                int titleCol = entry.severed() ? 0xFF7D859B : 0xFFF2FBFF;
-                g.drawString(font, fitText(entry.title(), maxTextW), listX + 10, ry + 4, titleCol);
-                if (!entry.detail().isEmpty()) {
-                    g.drawString(font, fitText(entry.detail(), maxTextW), listX + 10, ry + 14,
-                            entry.severed() ? 0xFF5D657A : 0xFF9AC8E8);
+                int titleCol = entry.severed() ? 0xFF7D859B : TraitGuide.sampled(entry) ? 0xFFFFDA93 : 0xFFF2FBFF;
+                ItemStack icon = previewIcon(entry);
+                int indent = icon.isEmpty() || maxTextW < 95 ? 0 : 21;
+                if (indent > 0) g.renderItem(icon,listX + 9,ry + 4);
+                int textX = listX + 10 + indent;
+                int textWidth = maxTextW - indent;
+                int titleWidth = textWidth;
+                int lineEnd = entry.detail().indexOf('\n');
+                String summary = mappedKeys(lineEnd < 0 ? entry.detail() : entry.detail().substring(0, lineEnd));
+                if (!entry.sourceItem().isEmpty() && !entry.severed()) {
+                    var wear = WEAR.matcher(summary);
+                    if (wear.find()) {
+                        String meter = wear.group(1);
+                        int size = font.width(meter);
+                        if (size + 55 <= textWidth) {
+                            long left = Long.parseLong(wear.group(2));
+                            long max = Math.max(1L,Long.parseLong(wear.group(3)));
+                            int color = left*10 <= max ? 0xFFFF8A82 : left*4 <= max ? 0xFFFFCA70 : 0xFF8EE4CC;
+                            g.drawString(font,meter,textX+textWidth-size,ry+4,color);
+                            titleWidth -= size+8;
+                            summary = summary.substring(0,wear.start());
+                            if (indent > 0) {
+                                int x = listX + 11;
+                                g.fill(x,ry+20,x+13,ry+22,0xEE08151C);
+                                g.fill(x,ry+20,x+(int)Math.min(13,(13*left+max-1)/max),ry+21,color);
+                            }
+                        }
+                    }
                 }
+                g.drawString(font, fitText(entryTitle(entry),titleWidth),textX,ry+4,titleCol);
+                TraitGuide hint = guide(entry);
+                if (hint != TraitGuide.NONE) {
+                    int labelW = font.width(hint.route().label);
+                    g.drawString(font, hint.route().label, textX, ry + 14, hint.route().color);
+                    g.fill(textX + labelW + 3, ry + 14, textX + labelW + 4, ry + 22, 0x886C90AF);
+                    textX += labelW + 8;
+                    textWidth -= labelW + 8;
+                    summary = hint.use();
+                }
+                if (!summary.isEmpty()) g.drawString(font,fitText(summary,textWidth),textX,ry+14,
+                        entry.severed() ? 0xFF5D657A : 0xFF9AC8E8);
 
                 int btnY = ry + 4;
                 int btnH = 15;
                 if (entry.severed()) {
                     boolean locked = entry.keyId() != null && entry.keyId().startsWith("locked:");
-                    g.drawCenteredString(font,
-                            locked ? Component.translatable("gui.abovethememe.trait_sever.irreversible")
-                                    : Component.translatable("gui.abovethememe.trait_sever.cut_done"),
+                    String caption = Component.translatable(locked ? "gui.abovethememe.trait_sever.irreversible"
+                            : "gui.abovethememe.trait_sever.cut_done").getString();
+                    g.drawCenteredString(font, fitText(caption, btnW),
                             btnX + btnW / 2, btnY + 3, locked ? 0xFFCC5555 : 0xFF887799);
                 } else {
                     boolean btnHover = mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;
@@ -406,21 +563,75 @@ public class TraitSeverScreen extends Screen {
 
         renderSlashEffects(g, mouseX, mouseY);
         super.render(g, mouseX, mouseY, partialTick);
-        if (hoveredRow != null && !hoveringCutBtn) {
-            List<Component> tip = new ArrayList<>();
-            tip.add(Component.literal(hoveredRow.title()).withStyle(ChatFormatting.AQUA));
-            if (!hoveredRow.detail().isEmpty()) {
-                tip.add(Component.literal(hoveredRow.detail()).withStyle(ChatFormatting.GRAY));
+        if (hoveredRow != null && !hoveringCutBtn && !draggingSlash) renderTip(g, hoveredRow, mouseX, mouseY);
+        else tipEntry = null;
+    }
+
+    private void tipLine(String text, int color) {
+        if (!text.isBlank()) tipLines.addAll(font.split(Component.literal(text).withStyle(s -> s.withColor(color)), tipWidth));
+    }
+
+    private void prepareTip(TraitEntry row, TraitGuide guide) {
+        tipEntry = row;
+        tipExpanded = hasShiftDown();
+        tipPage = 0;
+        tipLines.clear();
+        // Keep the cursor and its row accessible on either side, even at a large GUI scale.
+        tipWidth = Math.max(52, Math.min(268, width / 2 - 26));
+        tipLine(entryTitle(row), 0xF1F9FF);
+        boolean skill = row.kind() == OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL;
+        if (row.severed() && row.keyId().startsWith("locked:")) {
+            tipLine("已达 100% 完全异化，彻底不可逆", 0xFF8987);
+        } else if (guide != TraitGuide.NONE) {
+            tipLine(guide.route().label + " · " + guide.use(), guide.route().color);
+            if (skill) tipLine("自身或装备 · " + cycleKey + " 切换 · " + castKey + " 施放", 0xC5E4FF);
+            tipLine(guide.limit(), 0xFFCF9D);
+        }
+        if (tipExpanded || guide == TraitGuide.NONE || skill
+                || row.kind() == OpenTraitSeverScreenPacket.KIND_ACTIVE_EFFECT
+                || row.keyId().startsWith("upgrade_part:") || row.keyId().startsWith("food_effect:")) {
+            String detail = mappedKeys(row.detail());
+            // Older servers still advertise unlimited snowballs and eggs.
+            if (row.keyId().startsWith("item_power:") && detail.contains("无限发射"))
+                detail = "手持右键投掷。一次性权能用尽后无法再取回。";
+            tipLine(detail, 0xBCCDE1);
+        }
+        if (tipExpanded) {
+            if (skill && !row.severed()) {
+                tipLine("持纸右键空气赋给自己，或在背包里用纸右键单件物品。", 0xB6EADB);
             }
-            if (hoveredRow.severed()) {
-                boolean locked = hoveredRow.keyId() != null && hoveredRow.keyId().startsWith("locked:");
-                if (locked) {
-                    tip.add(Component.literal("已达 100% 完全异化，彻底不可逆").withStyle(ChatFormatting.RED));
-                }
-            } else {
-                tip.add(Component.literal("左键点击 [切下] 或按住左键在列表划砍剥离").withStyle(ChatFormatting.DARK_GRAY));
-            }
-            g.renderComponentTooltip(font, tip, mouseX, mouseY);
+            if (!row.sourceItem().isEmpty() && !row.keyId().contains(row.sourceItem()))
+                tipLine("来源 · " + row.sourceItem(), 0x9ABAD6);
+            tipLine(row.keyId(), 0x9ABAD6);
+        }
+        linesPerPage = Math.max(1, (height - 36) / (font.lineHeight + 2));
+        tipPages = Math.max(1, (tipLines.size() + linesPerPage - 1) / linesPerPage);
+    }
+
+    private void renderTip(GuiGraphics g, TraitEntry row, int mouseX, int mouseY) {
+        TraitGuide hint = guide(row);
+        if (tipEntry != row || tipExpanded != hasShiftDown()) prepareTip(row, hint);
+        int lineH = font.lineHeight + 2;
+        int start = tipPage * linesPerPage;
+        int end = Math.min(start + linesPerPage, tipLines.size());
+        int w = tipWidth + 12;
+        int h = (end - start) * lineH + 26;
+        int x = mouseX >= width / 2 ? mouseX - w - 10 : mouseX + 10;
+        int y = Mth.clamp(mouseY - 12, 4, height - h - 4);
+        int accent = hint.route().color;
+        g.pose().pushPose();
+        try {
+            g.pose().translate(0, 0, 410);
+            g.fill(x, y, x + w, y + h, 0xF80A1526);
+            g.fill(x, y, x + w, y + 1, accent);
+            for (int i = start; i < end; i++)
+                g.drawString(font, tipLines.get(i), x + 6, y + 6 + (i - start) * lineH, 0xFFFFFFFF);
+            g.fill(x + 6, y + h - 17, x + w - 6, y + h - 16, 0x66467591);
+            String footer = tipExpanded ? "松开 Shift 返回预览" : "按住 Shift 查看详情";
+            if (tipPages > 1) footer = (tipPage + 1) + "/" + tipPages + " · Shift+滚轮翻页";
+            g.drawString(font, fitText(footer, tipWidth), x + 6, y + h - 12, 0xFF91C0DA);
+        } finally {
+            g.pose().popPose();
         }
     }
 
@@ -451,15 +662,20 @@ public class TraitSeverScreen extends Screen {
                 isolatedG.pose().last().pose().set(g.pose().last().pose());
                 isolatedG.pose().last().normal().set(g.pose().last().normal());
                 try {
-                    float scale = Mth.clamp(48.0f / Math.max(0.85f, previewEntity.getBbHeight()), 14.0f, 50.0f);
+                    renderingEntityPreview = true;
+                    int previewBottom = Math.min(cardY + Math.round(cardH * .62f), cfgBtnY - 26);
+                    float previewHeight = Math.min(Mth.clamp(cardH * .42f, 32f, 94f), previewBottom - cardY - 5f);
+                    float scale = Mth.clamp(Math.min(previewHeight / Math.max(.85f, previewEntity.getBbHeight()),
+                            (cardW - 20f) / Math.max(.75f, previewEntity.getBbWidth())), 1f, 62f);
                     InventoryScreen.renderEntityInInventoryFollowsMouse(
-                            isolatedG, cardX + cardW / 2, cardY + Math.round(cardH * 0.62f), Math.round(scale),
+                            isolatedG, cardX + cardW / 2, previewBottom, Math.round(scale),
                             (cardX + cardW / 2.0f) - mouseX,
                             (cardY + cardH * 0.42f) - mouseY,
                             previewEntity
                     );
                 } catch (Throwable ignored) {
                 } finally {
+                    renderingEntityPreview = false;
                     try {
                         isolatedG.flush();
                     } catch (Throwable ignoredFlush) {
@@ -478,12 +694,12 @@ public class TraitSeverScreen extends Screen {
             }
             if (mode == OpenTraitSeverScreenPacket.MODE_ENTITY || mode == OpenTraitSeverScreenPacket.MODE_SELF) {
                 String hpLine = String.format(Locale.ROOT, "%.1f / %.1f HP", data.currentHp(), data.maxHp());
-                g.drawCenteredString(font, hpLine, cardX + cardW / 2, cfgBtnY - 22, 0xFFFFFFFF);
+                g.drawCenteredString(font, fitText(hpLine,cardW - 4), cardX + cardW / 2, cfgBtnY - 22, 0xFFFFFFFF);
                 if (data.maxHealthCutFactor() < 0.995) {
                     String cutInfo = String.format(Locale.ROOT, "剩余上限 %.0f%%", data.maxHealthCutFactor() * 100.0);
-                    g.drawCenteredString(font, cutInfo, cardX + cardW / 2, cfgBtnY - 12, 0xFFFF88DD);
+                    g.drawCenteredString(font, fitText(cutInfo,cardW - 4), cardX + cardW / 2, cfgBtnY - 12, 0xFFFF88DD);
                 } else if (mode == OpenTraitSeverScreenPacket.MODE_SELF) {
-                    g.drawCenteredString(font, "自身面板 · 可切血条/模式/背包", cardX + cardW / 2, cfgBtnY - 12, 0xFFFF88EE);
+                    g.drawCenteredString(font, fitText("血条 · 模式 · 背包", cardW - 4), cardX + cardW / 2, cfgBtnY - 12, 0xFFFF88EE);
                 }
             }
         } else {
@@ -492,7 +708,7 @@ public class TraitSeverScreen extends Screen {
                 g.pose().pushPose();
                 try {
                     float cx = cardX + cardW / 2.0f;
-                    float cy = cardY + cardH * 0.36f;
+                    float cy = Math.min(cardY + cardH * 0.36f, cfgBtnY - 39f);
                     g.pose().translate(cx - 24.0f, cy - 24.0f, 100.0f);
                     g.pose().scale(3.0f, 3.0f, 1.0f);
                     g.renderItem(preview, 0, 0);
@@ -502,7 +718,7 @@ public class TraitSeverScreen extends Screen {
             }
             if (mode == OpenTraitSeverScreenPacket.MODE_BLOCK) {
                 BlockPos p = data.targetPos();
-                g.drawCenteredString(font, p.getX() + "," + p.getY() + "," + p.getZ(),
+                g.drawCenteredString(font, fitText(p.getX() + "," + p.getY() + "," + p.getZ(), cardW - 4),
                         cardX + cardW / 2, cfgBtnY - 12, 0xFFFFDD66);
             } else {
                 String slotLbl = switch (mode) {
@@ -526,7 +742,8 @@ public class TraitSeverScreen extends Screen {
                     && mouseY >= selfBtnY && mouseY <= selfBtnY + selfBtnH;
             g.fill(selfBtnX, selfBtnY, selfBtnX + selfBtnW, selfBtnY + selfBtnH, btnHover ? 0xCC7B3FE4 : 0x99252E4A);
             g.fill(selfBtnX, selfBtnY, selfBtnX + selfBtnW, selfBtnY + 1, 0xCC99E8FF);
-            g.drawCenteredString(font, "管理/切回自身特性", selfBtnX + selfBtnW / 2, selfBtnY + 4, 0xFFFFFFFF);
+            String caption = font.width("管理/切回自身特性") <= selfBtnW - 4 ? "管理/切回自身特性" : "自身特性";
+            g.drawCenteredString(font, caption, selfBtnX + selfBtnW / 2, selfBtnY + 4, 0xFFFFFFFF);
         } else if (hasPeelableSelfEntry()) {
             boolean btnHover = mouseX >= selfBtnX && mouseX <= selfBtnX + selfBtnW
                     && mouseY >= selfBtnY && mouseY <= selfBtnY + selfBtnH;
@@ -552,9 +769,10 @@ public class TraitSeverScreen extends Screen {
             g.fill(mouseX - 1, barY - 4, mouseX + 1, barY + barH + 4, 0xFFFFFFFF);
             g.fill(mouseX - 2, barY - 3, mouseX + 2, barY + barH + 3, 0x8866EEFF);
             String preview = String.format(Locale.ROOT, "切下 %.1f HP (%d%%)", cutHp, Math.round(cutFrac * 100.0f));
-            g.drawCenteredString(font, preview, barX + barW / 2, barY - 11, 0xFF77EEFF);
+            g.drawCenteredString(font, fitText(preview, barW - 6), barX + barW / 2, barY + 6, 0xFF77EEFF);
         } else {
-            g.drawCenteredString(font, Component.translatable("gui.abovethememe.trait_sever.hp_hint"),
+            String hint = Component.translatable("gui.abovethememe.trait_sever.hp_hint").getString();
+            g.drawCenteredString(font, font.width(hint) <= barW - 6 ? hint : "点击切下生命值",
                     barX + barW / 2, barY + 6, 0xFFFFFFFF);
         }
     }
@@ -597,6 +815,7 @@ public class TraitSeverScreen extends Screen {
                 int tx = listX + ti * (tabW + gap);
                 if (mouseX >= tx && mouseX <= tx + tabW) {
                     activeTab = tabs[ti];
+                    filteredEntries = null;
                     scrollOffset = 0;
                     clampScroll();
                     return true;
@@ -720,6 +939,14 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (tipEntry != null && hasShiftDown() && !draggingSlash
+                && mouseY >= listY && mouseY < listY + listH && mouseX >= listX && mouseX < listX + listW) {
+            if (!tipExpanded) prepareTip(tipEntry, guide(tipEntry));
+            if (tipPages > 1) {
+                tipPage = Mth.clamp(tipPage - (int) Math.signum(delta), 0, tipPages - 1);
+                return true;
+            }
+        }
         scrollOffset -= (int) (delta * 20.0);
         clampScroll();
         return true;
@@ -748,7 +975,9 @@ public class TraitSeverScreen extends Screen {
         if (text == null || font.width(text) <= maxWidth) {
             return text == null ? "" : text;
         }
-        return font.plainSubstrByWidth(text, Math.max(12, maxWidth - font.width("..."))) + "...";
+        int room = maxWidth - font.width("...");
+        return room <= 0 ? font.plainSubstrByWidth(text, Math.max(0, maxWidth))
+                : font.plainSubstrByWidth(text, room) + "...";
     }
 
     private void fireCutHealthBar(float cutFrac, float x0, float y0, float x1, float y1) {

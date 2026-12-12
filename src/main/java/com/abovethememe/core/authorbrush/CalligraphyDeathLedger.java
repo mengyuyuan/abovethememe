@@ -27,13 +27,14 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Iterator;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 
 /**
  * Real-time 30-minute regional death ledger for 「生」(Resurrection / Botanical Reconstruction).
- * Records living entity deaths across all levels with full appearance/equipment NBT and real epoch time.
+ * Keeps appearance and variant data, excluding dropped inventory and equipment.
  */
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class CalligraphyDeathLedger {
@@ -126,6 +127,7 @@ public final class CalligraphyDeathLedger {
         static LedgerSavedData load(CompoundTag tag) {
             synchronized (RECORDS) {
                 RECORDS.clear();
+                PENDING.clear();
                 ListTag list = tag.getList("deaths", Tag.TAG_COMPOUND);
                 long now = System.currentTimeMillis();
                 for (int i = 0; i < list.size(); i++) {
@@ -140,6 +142,9 @@ public final class CalligraphyDeathLedger {
     }
 
     private static final List<DeathRecord> RECORDS = new ArrayList<>();
+    // Only an in-flight animation owns a claim. The durable record survives until a spawn succeeds.
+    private static final Map<UUID, Integer> PENDING = new HashMap<>();
+    private static final int CLAIM_TICKS = 1200;
     private static volatile boolean loadedFromDisk = false;
 
     private CalligraphyDeathLedger() {
@@ -159,6 +164,7 @@ public final class CalligraphyDeathLedger {
     public static void clearRuntime() {
         synchronized (RECORDS) {
             RECORDS.clear();
+            PENDING.clear();
         }
         loadedFromDisk = false;
     }
@@ -203,9 +209,11 @@ public final class CalligraphyDeathLedger {
         if (sl == null || living == null) {
             return;
         }
+        ensureLoaded(sl.getServer());
         boolean isPlayer = living instanceof Player;
         ResourceLocation typeRl = ForgeRegistries.ENTITY_TYPES.getKey(living.getType());
-        String typeId = typeRl != null ? typeRl.toString() : "minecraft:pig";
+        if (typeRl == null) return;
+        String typeId = typeRl.toString();
         CompoundTag savedNbt = new CompoundTag();
         if (!isPlayer) {
             try {
@@ -219,7 +227,7 @@ public final class CalligraphyDeathLedger {
                 ? sp.getGameProfile().getName()
                 : living.getDisplayName().getString();
         DeathRecord rec = new DeathRecord(
-                UUID.randomUUID(),
+                isPlayer ? UUID.randomUUID() : living.getUUID(),
                 typeId,
                 isPlayer,
                 isPlayer ? living.getUUID() : null,
@@ -234,32 +242,33 @@ public final class CalligraphyDeathLedger {
                 savedNbt
         );
         synchronized (RECORDS) {
-            pruneExpiredLocked(epochMs);
-            if (!isPlayer) {
-                ResourceLocation dimRl = sl.dimension().location();
-                double lx = living.getX(), ly = living.getY(), lz = living.getZ();
-                for (DeathRecord r : RECORDS) {
-                    if (!r.isPlayer() && dimRl.equals(r.dimension()) && typeId.equals(r.entityTypeId())
-                            && Math.abs(epochMs - r.deathEpochMs()) <= 250L) {
-                        double dx = r.x() - lx, dy = r.y() - ly, dz = r.z() - lz;
-                        if ((dx * dx + dy * dy + dz * dz) <= 1.0) {
-                            return;
-                        }
-                    }
-                }
-            }
-            if (isPlayer && rec.playerUuid() != null) {
-                RECORDS.removeIf(r -> r.isPlayer() && rec.playerUuid().equals(r.playerUuid()));
-            }
+            pruneExpiredLocked(System.currentTimeMillis());
+            // The manual boss fallback and Forge death event can both report one victim.
+            // Separate individuals of the same species may die in exactly the same spot.
+            RECORDS.removeIf(r -> {
+                if (!(isPlayer ? rec.playerUuid().equals(r.playerUuid()) : rec.recordId().equals(r.recordId()))) return false;
+                PENDING.remove(r.recordId());
+                return true;
+            });
             RECORDS.add(rec);
             while (RECORDS.size() > MAX_RECORDS) {
-                RECORDS.remove(0);
+                int evict = 0;
+                while (evict < RECORDS.size() && PENDING.containsKey(RECORDS.get(evict).recordId())) evict++;
+                RECORDS.remove(Math.min(evict, RECORDS.size() - 1));
             }
         }
         markDirty(sl.getServer());
     }
 
     private static void sanitizeResurrectNbt(CompoundTag tag) {
+        // Death already paid out the original items. Never reconstruct a second copy of
+        // equipment, inventories, riders or a nested Forge item-handler payload.
+        for (String key : List.of("Passengers", "Leash", "ArmorItems", "HandItems", "Inventory", "Items",
+                "ArmorItem", "SaddleItem", "DecorItem", "Saddle", "ChestedHorse", "DeathLootTableSeed")) {
+            tag.remove(key);
+        }
+        tag.putString("DeathLootTable", "minecraft:empty");
+        stripItemStacks(tag, 0);
         tag.remove("UUID");
         tag.remove("Pos");
         tag.remove("Motion");
@@ -275,6 +284,28 @@ public final class CalligraphyDeathLedger {
             CompoundTag fd = tag.getCompound("ForgeData");
             fd.remove("abovethememe:sever_killed");
         }
+    }
+
+    private static void stripItemStacks(Tag node, int depth) {
+        if (depth >= 32) return;
+        if (node instanceof CompoundTag compound) {
+            if (compound.contains("id", Tag.TAG_STRING) && compound.contains("Count", Tag.TAG_ANY_NUMERIC)) {
+                compound.putString("id", "minecraft:air");
+                compound.putByte("Count", (byte) 0);
+                compound.remove("tag");
+                compound.remove("ForgeCaps");
+                return;
+            }
+            for (String key : compound.getAllKeys()) stripItemStacks(compound.get(key), depth + 1);
+        } else if (node instanceof ListTag list && (list.getElementType() == Tag.TAG_COMPOUND
+                || list.getElementType() == Tag.TAG_LIST)) {
+            for (Tag child : list) stripItemStacks(child, depth + 1);
+        }
+    }
+
+    private static boolean canRevive(@Nullable ServerPlayer player) {
+        return player != null && !player.isRemoved() && (player.isDeadOrDying()
+                || (player.isSpectator() && player.serverLevel().getServer().isHardcore()));
     }
 
     /**
@@ -305,37 +336,59 @@ public final class CalligraphyDeathLedger {
         ResourceLocation dim = sl.dimension().location();
         List<DeathRecord> picked = new ArrayList<>();
         synchronized (RECORDS) {
+            int nowTick = sl.getServer().getTickCount();
+            PENDING.values().removeIf(start -> nowTick - start >= CLAIM_TICKS);
             pruneExpiredLocked(nowEpochMs);
-            Iterator<DeathRecord> it = RECORDS.iterator();
-            while (it.hasNext() && picked.size() < maxCount) {
-                DeathRecord r = it.next();
+            for (DeathRecord r : RECORDS) {
+                if (picked.size() >= maxCount) break;
+                if (PENDING.containsKey(r.recordId())) continue;
                 if (!isRecordEligible(r, dim, center.x, center.y, center.z, radius, nowEpochMs)) {
                     continue;
                 }
-                if (r.isPlayer() && r.playerUuid() != null) {
+                if (r.isPlayer()) {
+                    if (r.playerUuid() == null) continue;
                     ServerPlayer online = sl.getServer().getPlayerList().getPlayer(r.playerUuid());
-                    if (online == null || online.isRemoved()) {
-                        continue;
-                    }
+                    if (!canRevive(online)) continue;
+                } else {
+                    ResourceLocation type = ResourceLocation.tryParse(r.entityTypeId());
+                    if (type == null || !ForgeRegistries.ENTITY_TYPES.containsKey(type)) continue;
+                    Entity existing = sl.getEntity(r.recordId());
+                    if (existing != null && existing.isAlive()) continue;
                 }
                 picked.add(r);
-                it.remove();
+                PENDING.put(r.recordId(), nowTick);
             }
-        }
-        if (!picked.isEmpty()) {
-            markDirty(sl.getServer());
         }
         return picked;
     }
 
     @Nullable
     public static LivingEntity reconstructEntity(ServerLevel sl, DeathRecord rec) {
-        if (sl == null || rec == null) {
-            return null;
+        if (sl == null || rec == null || !sl.dimension().location().equals(rec.dimension())) return null;
+        synchronized (RECORDS) {
+            if (!PENDING.containsKey(rec.recordId()) || !RECORDS.contains(rec)) return null;
         }
+        LivingEntity restored = null;
+        try {
+            restored = restore(sl, rec);
+            return restored;
+        } catch (RuntimeException | LinkageError failure) {
+            AboveTheMemeMod.LOGGER.debug("Unable to reconstruct {}", rec.entityTypeId(), failure);
+            return null;
+        } finally {
+            synchronized (RECORDS) {
+                PENDING.remove(rec.recordId());
+                if (restored != null) RECORDS.remove(rec);
+            }
+            if (restored != null) markDirty(sl.getServer());
+        }
+    }
+
+    @Nullable
+    private static LivingEntity restore(ServerLevel sl, DeathRecord rec) {
         if (rec.isPlayer() && rec.playerUuid() != null) {
             ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(rec.playerUuid());
-            if (sp != null && !sp.isRemoved()) {
+            if (canRevive(sp)) {
                 boolean wasRespawned = false;
                 if (sp.isDeadOrDying()) {
                     if (sp.connection != null && !(sp instanceof FakePlayer)) {
@@ -381,7 +434,11 @@ public final class CalligraphyDeathLedger {
             return null;
         }
 
-        EntityType<?> type = EntityType.byString(rec.entityTypeId()).orElse(null);
+        Entity existing = sl.getEntity(rec.recordId());
+        if (existing != null && existing.isAlive()) return null;
+        ResourceLocation key = ResourceLocation.tryParse(rec.entityTypeId());
+        if (key == null || !ForgeRegistries.ENTITY_TYPES.containsKey(key)) return null;
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(key);
         if (type == null) {
             return null;
         }
@@ -413,6 +470,7 @@ public final class CalligraphyDeathLedger {
         final boolean[] added = {false};
         AuthorWorldLawManager.withAuthorSpawning(() -> added[0] = sl.addFreshEntity(living));
         if (!added[0]) {
+            living.discard();
             return null;
         }
         return living;
@@ -421,7 +479,7 @@ public final class CalligraphyDeathLedger {
     private static void pruneExpiredLocked(long nowEpochMs) {
         RECORDS.removeIf(r -> {
             long age = nowEpochMs - r.deathEpochMs();
-            return age < 0L || age > RETENTION_WINDOW_MS;
+            return !PENDING.containsKey(r.recordId()) && (age < 0L || age > RETENTION_WINDOW_MS);
         });
     }
 }

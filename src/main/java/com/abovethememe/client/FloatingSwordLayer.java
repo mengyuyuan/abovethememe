@@ -60,6 +60,10 @@ public class FloatingSwordLayer<T extends LivingEntity, M extends EntityModel<T>
         );
 
         // Rotating golden halo ring circling the floating sword above Boss
+        if (com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
+            poseStack.popPose();
+            return;
+        }
         VertexConsumer vc = buffer.getBuffer(RenderType.lightning());
         Matrix4f mat = poseStack.last().pose();
         int segs = 16;

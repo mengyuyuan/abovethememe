@@ -555,7 +555,7 @@ public final class AuthorElementalSpellManager {
                 }
                 List<CalligraphyDeathLedger.DeathRecord> dead = CalligraphyDeathLedger.consumeEligibleDeaths(
                         sl, center, CalligraphyDeathLedger.RESURRECT_RADIUS,
-                        System.currentTimeMillis(), CalligraphyDeathLedger.MAX_RESURRECT_PER_CAST);
+                        System.currentTimeMillis(), CalligraphyDeathLedger.MAX_RECORDS);
                 AuthorCalligraphyManager.broadcastNearby(sl, center, new AuthorCalligraphyVfxPacket(
                         AuthorCalligraphyVfxPacket.PHASE_LIFE_RECONSTRUCT,
                         spell.ordinal(), casterUuid, -1,
@@ -577,18 +577,12 @@ public final class AuthorElementalSpellManager {
                 for (int i = 0; i < dead.size(); i++) {
                     CalligraphyDeathLedger.DeathRecord rec = dead.get(i);
                     long recSeed = seed ^ (i * 0x9E3779B97F4A7C15L);
-                    AuthorCalligraphyManager.broadcastNearby(sl, new Vec3(rec.x(), rec.y(), rec.z()),
-                            new AuthorCalligraphyVfxPacket(
-                                    AuthorCalligraphyVfxPacket.PHASE_LIFE_RECONSTRUCT,
-                                    spell.ordinal(), casterUuid, -1,
-                                    rec.x(), rec.y(), rec.z(),
-                                    rec.bbWidth(), rec.bbHeight(), 0f,
-                                    LIFE_RECONSTRUCT_TICKS, recSeed));
-                    addActive(new LifeReconstructEffect(sl.dimension(), casterUuid, rec, recSeed));
+                    int delay = (i / CalligraphyDeathLedger.MAX_RESURRECT_PER_CAST) * 20;
+                    addActive(new LifeReconstructEffect(sl.dimension(), casterUuid, rec, recSeed, delay));
                 }
                 RealityLogLedger.appendEntry(
                         RealityLogEntry.Category.STORY,
-                        "凌空朱批「生」：绿光植生重构了 " + dead.size() + " 个30分钟内逝去的生命",
+                        "凌空朱批「生」：绿光开始重构 " + dead.size() + " 个30分钟内逝去的生命",
                         false,
                         sl.dimension().location().toString(),
                         BlockPos.containing(center),
@@ -610,6 +604,15 @@ public final class AuthorElementalSpellManager {
 
     private static synchronized void addActive(ActiveElemental e) {
         ACTIVE.add(e);
+    }
+
+    // A burning patch can hurt a bystander. It must not double-hit a creature whose
+    // body is already being consumed by the fire that created the patch.
+    private static synchronized boolean isBurningToAsh(UUID targetUuid) {
+        for (ActiveElemental e : ACTIVE) {
+            if (e instanceof FireAshEffect fire && targetUuid.equals(fire.targetUuid)) return true;
+        }
+        return false;
     }
 
     private static synchronized boolean hasActiveDeathEffect(UUID targetUuid) {
@@ -652,6 +655,12 @@ public final class AuthorElementalSpellManager {
                 ACTIVE.removeAll(finished);
             }
         }
+    }
+
+    // Keep even a low-health mob present until the visible erosion front reaches it.
+    private static void applyErosionDamage(ServerLevel sl, LivingEntity target, float initialHealth, float fraction) {
+        float damage = Math.min(initialHealth * fraction, target.getHealth() - 0.5f);
+        if (damage > 0) applyElementalDamage(sl, target, sl.damageSources().magic(), damage);
     }
 
     static void applyElementalDamage(ServerLevel sl, LivingEntity target, DamageSource source, float amount) {
@@ -1047,8 +1056,7 @@ public final class AuthorElementalSpellManager {
                 applyWindVelocity(target, tick);
 
                 if (tick % 12 == 0) {
-                    float flayDmg = Math.max(4.5f, entry.getValue() * 0.16f);
-                    applyElementalDamage(sl, target, sl.damageSources().magic(), flayDmg);
+                    applyErosionDamage(sl, target, entry.getValue(), 0.105f);
                     if (target.isAlive()) {
                         applyWindVelocity(target, tick);
                     }
@@ -1232,8 +1240,7 @@ public final class AuthorElementalSpellManager {
             }
 
             if (tick % 10 == 0) {
-                float burnDmg = Math.max(4.5f, startHp * 0.18f);
-                applyElementalDamage(sl, target, sl.damageSources().magic(), burnDmg);
+                applyErosionDamage(sl, target, startHp, 0.098f);
                 sl.playSound(null, target.blockPosition(), SoundEvents.FIRE_AMBIENT, SoundSource.PLAYERS, 1.25f, 0.72f);
             }
             // Explicitly clear vanilla fire ticks so ZERO vanilla block-fire flames or smoke appear
@@ -1378,7 +1385,9 @@ public final class AuthorElementalSpellManager {
                     } else {
                         LivingEntity le = EntityUtils.unwrapLiving(raw);
                         if (le != null && le != actor && seen.add(le) && ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) {
-                            applyElementalDamage(sl, le, sl.damageSources().magic(), 6.0f);
+                            if (!isBurningToAsh(le.getUUID())) {
+                                applyElementalDamage(sl, le, sl.damageSources().magic(), 6.0f);
+                            }
                             le.clearFire();
                         }
                     }
@@ -1768,6 +1777,19 @@ public final class AuthorElementalSpellManager {
                         if (!sl.isLoaded(cur)) continue;
                         BlockState old = sl.getBlockState(cur);
                         if (canRemoveEnvBlock(sl, cur, old)) {
+                            // The central block has a leading erosion wave. Each neighbouring block
+                            // now releases its own ash when it actually disappears.
+                            if (i > 0) {
+                                int col = old.getMapColor(sl, cur).col;
+                                var blockId = ForgeRegistries.BLOCKS.getKey(old.getBlock());
+                                AuthorCalligraphyManager.broadcastNearby(sl, Vec3.atCenterOf(cur), new AuthorCalligraphyVfxPacket(
+                                        AuthorCalligraphyVfxPacket.PHASE_DEATH_BLOCK_ASH,
+                                        AuthorCalligraphySpell.DEATH.ordinal(), casterUuid, -1,
+                                        cur.getX()+.5, cur.getY()+.5, cur.getZ()+.5,
+                                        ((col >> 16) & 255)/255f, ((col >> 8) & 255)/255f, (col & 255)/255f,
+                                        28, cur.asLong() ^ casterUuid.getLeastSignificantBits(),
+                                        blockId == null ? "" : blockId.toString()));
+                            }
                             snaps.put(cur, AuthorRollbackManager.createSnapshotRecord(sl, cur, old, "calligraphy_death"));
                             sl.setBlock(cur, Blocks.AIR.defaultBlockState(), 2 | 16);
                             if (i == 0 || i % 2 == 0) {
@@ -1805,11 +1827,13 @@ public final class AuthorElementalSpellManager {
         @Nullable
         WeakReference<LivingEntity> spawnedRef;
 
-        LifeReconstructEffect(ResourceKey<Level> dim, UUID casterUuid, CalligraphyDeathLedger.DeathRecord rec, long seed) {
+        LifeReconstructEffect(ResourceKey<Level> dim, UUID casterUuid, CalligraphyDeathLedger.DeathRecord rec, long seed,
+                              int delay) {
             this.dim = dim;
             this.casterUuid = casterUuid;
             this.rec = rec;
             this.seed = seed;
+            this.tick = -delay;
         }
 
         @Override
@@ -1820,8 +1844,19 @@ public final class AuthorElementalSpellManager {
         @Override
         public boolean tick(ServerLevel sl) {
             tick++;
+            if (tick <= 0) return false;
+            if (tick == 1) {
+                AuthorCalligraphyManager.broadcastNearby(sl, new Vec3(rec.x(), rec.y(), rec.z()),
+                        new AuthorCalligraphyVfxPacket(
+                                AuthorCalligraphyVfxPacket.PHASE_LIFE_RECONSTRUCT,
+                                AuthorCalligraphySpell.LIFE.ordinal(), casterUuid, -1,
+                                rec.x(), rec.y(), rec.z(),
+                                rec.bbWidth(), rec.bbHeight(), 0f,
+                                LIFE_RECONSTRUCT_TICKS, seed));
+            }
             if (tick == 16) {
                 LivingEntity restored = CalligraphyDeathLedger.reconstructEntity(sl, rec);
+                if (restored == null) return true;
                 if (restored != null) {
                     spawnedRef = new WeakReference<>(restored);
                     restored.setInvulnerable(true);

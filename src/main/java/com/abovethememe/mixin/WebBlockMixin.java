@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.ContactBehavior;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -16,7 +17,8 @@ public abstract class WebBlockMixin {
 
     @Inject(method = "entityInside", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severCobwebStuck(BlockState state, Level level, BlockPos pos, Entity entity, CallbackInfo ci) {
-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_STICKY)) {
+        if (!ContactBehavior.inCallback(level,pos,state,entity)
+                && BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_STICKY)) {
             ci.cancel();
         }
     }

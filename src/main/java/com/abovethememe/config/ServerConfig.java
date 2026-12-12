@@ -63,6 +63,29 @@ public class ServerConfig {
     public static final ForgeConfigSpec.IntValue AUTHOR_BRUSH_MAX_STORY_BLOCKS_PER_BEAT;
     public static final ForgeConfigSpec.IntValue AUTHOR_BRUSH_MAX_ZONES_PER_DIM;
 
+    // MEME-006: OOB-Dayun & Full-Surface 2D System
+    public static final ForgeConfigSpec.BooleanValue ENABLE_DAYUN_ANOMALY;
+    public static final ForgeConfigSpec.IntValue DAYUN_MIN_INTERVAL_SECONDS;
+    public static final ForgeConfigSpec.IntValue DAYUN_MAX_INTERVAL_SECONDS;
+    public static final ForgeConfigSpec.DoubleValue DAYUN_CRASH_DAMAGE_RATIO;
+    public static final ForgeConfigSpec.IntValue DAYUN_MECH_CHASE_TICKS;
+    public static final ForgeConfigSpec.IntValue DAYUN_FLAT_TAME_SECONDS;
+    public static final ForgeConfigSpec.BooleanValue DAYUN_KEEP_2D_ACROSS_DEATH;
+    public static final ForgeConfigSpec.BooleanValue DAYUN_BREAK_SOFT_PLANTS;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_MONSTER_WALL_CLIMB;
+    public static final ForgeConfigSpec.BooleanValue DAYUN_ALLOW_TAMED_JOYRIDE;
+
+    // MEME-007: OOB-Impostor
+    public static final ForgeConfigSpec.BooleanValue ENABLE_IMPOSTOR_ANOMALY;
+    public static final ForgeConfigSpec.IntValue IMPOSTOR_MIN_INTERVAL_SECONDS;
+    public static final ForgeConfigSpec.IntValue IMPOSTOR_MAX_INTERVAL_SECONDS;
+    public static final ForgeConfigSpec.IntValue IMPOSTOR_MAX_ACTIVE_PER_WORLD;
+    public static final ForgeConfigSpec.IntValue IMPOSTOR_MAX_SHELL_PER_VILLAGE;
+    public static final ForgeConfigSpec.BooleanValue IMPOSTOR_ENABLE_FAKE_UI;
+    public static final ForgeConfigSpec.IntValue IMPOSTOR_SILENT_CONTAIN_SECONDS;
+    public static final ForgeConfigSpec.ConfigValue<String> IMPOSTOR_FAKE_CHAT_SCOPE;
+    public static final ForgeConfigSpec.BooleanValue IMPOSTOR_CHAT_ECHO_HISTORY_ENABLED;
+
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
 
@@ -223,6 +246,70 @@ public class ServerConfig {
         AUTHOR_BRUSH_MAX_ZONES_PER_DIM = builder
                 .comment("Maximum active Reality Zones created by Author's Brush per dimension.")
                 .defineInRange("maxZonesPerDim", 4, 1, 16);
+        builder.pop();
+
+        builder.push("meme006_dayun_2d");
+        ENABLE_DAYUN_ANOMALY = builder
+                .comment("Enable OOB-Dayun (MEME-006) blind-spot ambush, Mech pursuit, and 2D sub-layer containment.")
+                .define("enableDayunAnomaly", true);
+        DAYUN_MIN_INTERVAL_SECONDS = builder
+                .comment("Minimum seconds between uncontained OOB-Dayun spawns.")
+                .defineInRange("dayunMinIntervalSeconds", 180, 20, 7200);
+        DAYUN_MAX_INTERVAL_SECONDS = builder
+                .comment("Maximum seconds between uncontained OOB-Dayun spawns.")
+                .defineInRange("dayunMaxIntervalSeconds", 480, 30, 14400);
+        DAYUN_CRASH_DAMAGE_RATIO = builder
+                .comment("Damage fraction of max health dealt on flattening impact (clamped 6-28 HP).")
+                .defineInRange("dayunCrashDamageRatio", 0.25, 0.0, 1.0);
+        DAYUN_MECH_CHASE_TICKS = builder
+                .comment("Duration in ticks of the Autobot Mech chase phase after a player dodges the initial truck charge.")
+                .defineInRange("dayunMechChaseTicks", 160, 40, 600);
+        DAYUN_FLAT_TAME_SECONDS = builder
+                .comment("Baseline ride duration in seconds to tame the 2D Dayun entity from 0% to 100%.")
+                .defineInRange("dayunFlatTameSeconds", 3, 1, 30);
+        DAYUN_KEEP_2D_ACROSS_DEATH = builder
+                .comment("Keep 2D paper morphology across player death/respawn (removable via Concept Knife or Author Brush).")
+                .define("dayunKeep2dAcrossDeath", true);
+        DAYUN_BREAK_SOFT_PLANTS = builder
+                .comment("Allow charging Dayun truck to clear fragile flowers/tall grass without breaking solid blocks.")
+                .define("dayunBreakSoftPlants", false);
+        ENABLE_MONSTER_WALL_CLIMB = builder
+                .comment("Allow flattened small/medium melee monsters to briefly climb walls toward elevated targets.")
+                .define("enableMonsterWallClimb", true);
+        DAYUN_ALLOW_TAMED_JOYRIDE = builder
+                .comment("Allow riding a 100%-tamed 2D Dayun across walls and ceilings prior to sealing it in Containment Box.")
+                .define("dayunAllowTamedJoyride", true);
+        builder.pop();
+
+        builder.push("meme007_impostor");
+        ENABLE_IMPOSTOR_ANOMALY = builder
+                .comment("Enable OOB-Impostor (MEME-007) uncanny mimic swarms, village shells, and pure-rule containment.")
+                .define("enableImpostorAnomaly", true);
+        IMPOSTOR_MIN_INTERVAL_SECONDS = builder
+                .comment("Minimum seconds between uncontained OOB-Impostor infiltration waves.")
+                .defineInRange("impostorMinIntervalSeconds", 240, 20, 7200);
+        IMPOSTOR_MAX_INTERVAL_SECONDS = builder
+                .comment("Maximum seconds between uncontained OOB-Impostor infiltration waves.")
+                .defineInRange("impostorMaxIntervalSeconds", 600, 30, 14400);
+        IMPOSTOR_MAX_ACTIVE_PER_WORLD = builder
+                .comment("Hard cap on active wild ImpostorEntity instances per world.")
+                .defineInRange("impostorMaxActivePerWorld", 8, 1, 24);
+        IMPOSTOR_MAX_SHELL_PER_VILLAGE = builder
+                .comment("Maximum villagers/pets converted into silent uncanny shells near a settlement.")
+                .defineInRange("impostorMaxShellPerVillage", 6, 1, 16);
+        IMPOSTOR_ENABLE_FAKE_UI = builder
+                .comment("Allow safe client-only fourth-wall fake chat/TAB/container edge-peek glitches while Impostors are active.")
+                .define("impostorEnableFakeUi", true);
+        IMPOSTOR_SILENT_CONTAIN_SECONDS = builder
+                .comment("Seconds of not looking back, not attacking, and not replying required for Rule-Horror Silent Containment.")
+                .defineInRange("impostorSilentContainSeconds", 12, 4, 60);
+        IMPOSTOR_FAKE_CHAT_SCOPE = builder
+                .comment("Multiplayer fake chat broadcast scope: TARGET_ONLY, EXCLUDE_IMPERSONATED, or ALL_PLAYERS.")
+                .define("impostorFakeChatScope", "EXCLUDE_IMPERSONATED",
+                        v -> v instanceof String s && ("TARGET_ONLY".equals(s) || "EXCLUDE_IMPERSONATED".equals(s) || "ALL_PLAYERS".equals(s)));
+        IMPOSTOR_CHAT_ECHO_HISTORY_ENABLED = builder
+                .comment("Allow multiplayer impostors to repeat recent non-command chat lines spoken by the absent teammate.")
+                .define("impostorChatEchoHistoryEnabled", true);
         builder.pop();
 
         SPEC = builder.build();

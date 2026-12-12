@@ -65,6 +65,9 @@ public class SpatialRiftRenderer extends EntityRenderer<SpatialRiftEntity> {
     @Override
     public void render(SpatialRiftEntity entity, float entityYaw, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffer, int packedLight) {
+        if (com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
+            return;
+        }
         if (DesktopWalkController.isActive()
                 && entity.getRiftType() == SpatialRiftEntity.TYPE_DESKTOP_PORTAL_ANCHOR) {
             return;
@@ -78,7 +81,8 @@ public class SpatialRiftRenderer extends EntityRenderer<SpatialRiftEntity> {
 
         int type = entity.getRiftType();
         boolean isPortal = type != SpatialRiftEntity.TYPE_DEFLECT_SHIELD;
-        boolean realDesktopWindow = isPortal && WindowTransparencyHelper.isTransparentFramebufferSupported();
+        boolean realDesktopWindow = isPortal && WindowTransparencyHelper.isTransparentFramebufferSupported()
+                && !com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
         float height = getRiftHeight(entity, partialTick);
         float baseHalfW = getRiftHalfWidth(entity, partialTick);
 
@@ -88,7 +92,7 @@ public class SpatialRiftRenderer extends EntityRenderer<SpatialRiftEntity> {
             Matrix4f mat = poseStack.last().pose();
 
             ShaderInstance edgeShader = ModShaders.worldRiftEdge;
-            if (edgeShader != null) {
+            if (com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(edgeShader)) {
                 RenderSystem.enableDepthTest();
                 RenderSystem.depthMask(false);
                 RenderSystem.disableCull();

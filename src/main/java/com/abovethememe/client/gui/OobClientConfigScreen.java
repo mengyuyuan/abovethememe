@@ -48,59 +48,82 @@ public class OobClientConfigScreen extends Screen {
     private void rebuild() {
         buttons.clear();
         panelW = Math.min(312, width - 16);
-        panelH = Math.min(260, height - 16);
+        panelH = Math.min(284, height - 12);
         panelX = (width - panelW) / 2;
         panelY = (height - panelH) / 2;
 
         int bx = panelX + 14;
         int bw = panelW - 28;
+        int avail = Math.max(110, panelH - 40);
+        int step = Math.min(22, avail / 11);
+        int btnH = Math.max(12, Math.min(18, step - 3));
+        int lastGap = Math.min(24, step + 2);
         int y = panelY + 34;
         boolean loaded = ClientConfig.SPEC.isLoaded();
 
         boolean winTrans = loaded && ClientConfig.ENABLE_TRANSPARENT_WINDOW.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "Windows 透明桌面裂隙窗口：" + (winTrans ? "开启" : "关闭"),
                 winTrans ? 0x66EEFF : 0xFF7788,
                 () -> toggleBool(ClientConfig.ENABLE_TRANSPARENT_WINDOW)));
-        y += 22;
+        y += step;
 
         boolean hideBase = loaded && ClientConfig.HIDE_MINED_ENTITY_BASE.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "全局隐藏所有实体雕像底座：" + (hideBase ? "开启" : "关闭"),
                 hideBase ? 0xFF88EE : 0x88CCFF,
                 () -> toggleBool(ClientConfig.HIDE_MINED_ENTITY_BASE)));
-        y += 22;
+        y += step;
 
         boolean pollution = loaded && ClientConfig.ENABLE_TOOLTIP_POLLUTION.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "善良之剑武器划痕提示：" + (pollution ? "开启" : "关闭"),
                 pollution ? 0xFFAA55 : 0x8899AA,
                 () -> toggleBool(ClientConfig.ENABLE_TOOLTIP_POLLUTION)));
-        y += 22;
+        y += step;
 
         boolean monologue = loaded && ClientConfig.ENABLE_MONOLOGUE_OVERLAY.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "善良模因阶段独白悬浮提示：" + (monologue ? "开启" : "关闭"),
                 monologue ? 0xFF88CC : 0x8899AA,
                 () -> toggleBool(ClientConfig.ENABLE_MONOLOGUE_OVERLAY)));
-        y += 22;
+        y += step;
 
         boolean hitStop = loaded && ClientConfig.ENABLE_HIT_STOP_EFFECT.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "概念斩击顿帧打击反馈：" + (hitStop ? "开启" : "关闭"),
                 hitStop ? 0xFFD966 : 0x8899AA,
                 () -> toggleBool(ClientConfig.ENABLE_HIT_STOP_EFFECT)));
-        y += 22;
+        y += step;
 
         double intensity = loaded ? ClientConfig.OVERLOAD_GLITCH_INTENSITY.get() : 1.0;
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 String.format(Locale.ROOT, "破界故障视觉特效强度：%.1fx（点击切换）", intensity),
                 0xC499FF,
                 this::cycleGlitchIntensity));
-        y += 22;
+        y += step;
+
+        int densityLvl = loaded ? ClientConfig.VFX_DENSITY_LEVEL.get() : 3;
+        String densityLabel = switch (densityLvl) {
+            case 1 -> "低（流畅）";
+            case 2 -> "中（均衡）";
+            default -> "高（极致）";
+        };
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
+                "概念刀、书道与分解特效精度：" + densityLabel + "（点击切换）",
+                0x77EECC,
+                this::cycleVfxDensity));
+        y += step;
+
+        boolean echo = !loaded || ClientConfig.ENABLE_RULE_ECHO.get();
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
+                "刀与笔 · 来源模组纹理回响：" + (echo ? "开启" : "关闭"),
+                echo ? 0xE8CD89 : 0x8899AA,
+                () -> toggleBool(ClientConfig.ENABLE_RULE_ECHO)));
+        y += step;
 
         boolean shareSnap = loaded && ClientConfig.SHARE_REAL_DESKTOP_SNAPSHOT.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "联机裂缝共享真实桌面画面（含隐私风险）：" + (shareSnap ? "开启" : "关闭"),
                 shareSnap ? 0xFF6655 : 0x6699AA,
                 () -> {
@@ -109,16 +132,16 @@ public class OobClientConfigScreen extends Screen {
                     playClick();
                     rebuild();
                 }));
-        y += 22;
+        y += step;
 
         boolean shareTitles = loaded && ClientConfig.SHARE_DESKTOP_WINDOW_TITLES.get();
-        buttons.add(new CfgBtn(bx, y, bw, 18,
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
                 "联机桌面投影显示真实窗口标题：" + (shareTitles ? "开启" : "关闭"),
                 shareTitles ? 0xFFAA55 : 0x6699AA,
                 () -> toggleBool(ClientConfig.SHARE_DESKTOP_WINDOW_TITLES)));
-        y += 24;
+        y += lastGap;
 
-        buttons.add(new CfgBtn(bx, y, bw, 18, "返回 / 完成", 0x7BE8FF, this::onClose));
+        buttons.add(new CfgBtn(bx, y, bw, btnH, "返回 / 完成", 0x7BE8FF, this::onClose));
     }
 
     private void toggleBool(net.minecraftforge.common.ForgeConfigSpec.BooleanValue opt) {
@@ -138,6 +161,20 @@ public class OobClientConfigScreen extends Screen {
             double cur = ClientConfig.OVERLOAD_GLITCH_INTENSITY.get();
             double next = cur >= 1.95 ? 0.0 : Math.min(2.0, Math.round((cur + 0.5) * 10.0) / 10.0);
             ClientConfig.OVERLOAD_GLITCH_INTENSITY.set(next);
+            try {
+                ClientConfig.SPEC.save();
+            } catch (Throwable ignored) {
+            }
+        }
+        playClick();
+        rebuild();
+    }
+
+    private void cycleVfxDensity() {
+        if (ClientConfig.SPEC.isLoaded()) {
+            int cur = ClientConfig.VFX_DENSITY_LEVEL.get();
+            int next = cur >= 3 ? 1 : (cur + 1);
+            ClientConfig.VFX_DENSITY_LEVEL.set(next);
             try {
                 ClientConfig.SPEC.save();
             } catch (Throwable ignored) {

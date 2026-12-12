@@ -2,6 +2,8 @@ package com.abovethememe.client.vfx;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.client.desktop.DesktopWalkController;
+import com.abovethememe.client.shader.ShaderCompatBridge;
+import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.authorbrush.AuthorCalligraphySpell;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.network.AuthorCalligraphyVfxPacket;
@@ -20,7 +22,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -73,74 +74,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * - Lower-right non-blocking brush writing motion + unobstructed floating sumi-e ink calligraphy
  * - Natural 46x42x46 asymmetric Minecraft mountain baked into a single static GPU VertexBuffer (1 draw call)
  * - Theme-matched randomized rock/mineral/crystal debris & rolling pyroclastic dust walls
- * - High-contrast monochrome spatial void fracture backed by RenderType.endGateway() starfield parallax
+ * - Seeded, layered void fracture with an inward dust current around the target
  */
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
 public final class AuthorCalligraphyRenderer {
 
-    private static final BlockState[] DEBRIS_ALPINE = new BlockState[]{
-            Blocks.DEEPSLATE.defaultBlockState(),
-            Blocks.STONE.defaultBlockState(),
-            Blocks.ANDESITE.defaultBlockState(),
-            Blocks.TUFF.defaultBlockState(),
-            Blocks.MOSSY_COBBLESTONE.defaultBlockState(),
-            Blocks.GRANITE.defaultBlockState()
-    };
-    private static final BlockState[] DEBRIS_VOLCANIC = new BlockState[]{
-            Blocks.BLACKSTONE.defaultBlockState(),
-            Blocks.BASALT.defaultBlockState(),
-            Blocks.OBSIDIAN.defaultBlockState(),
-            Blocks.TUFF.defaultBlockState(),
-            Blocks.MAGMA_BLOCK.defaultBlockState()
-    };
-    private static final BlockState[] DEBRIS_AMETHYST = new BlockState[]{
-            Blocks.CALCITE.defaultBlockState(),
-            Blocks.AMETHYST_BLOCK.defaultBlockState(),
-            Blocks.DIORITE.defaultBlockState(),
-            Blocks.STONE.defaultBlockState(),
-            Blocks.DEEPSLATE.defaultBlockState()
-    };
-    private static final BlockState[] DEBRIS_CANYON = new BlockState[]{
-            Blocks.TERRACOTTA.defaultBlockState(),
-            Blocks.ORANGE_TERRACOTTA.defaultBlockState(),
-            Blocks.RED_TERRACOTTA.defaultBlockState(),
-            Blocks.GRANITE.defaultBlockState(),
-            Blocks.DRIPSTONE_BLOCK.defaultBlockState()
-    };
-    private static final BlockState[] DEBRIS_GLACIAL = new BlockState[]{
-            Blocks.DIORITE.defaultBlockState(),
-            Blocks.PACKED_ICE.defaultBlockState(),
-            Blocks.CALCITE.defaultBlockState(),
-            Blocks.STONE.defaultBlockState(),
-            Blocks.TUFF.defaultBlockState()
-    };
-    private static final BlockState[] DEBRIS_WILD = new BlockState[]{
-            Blocks.STONE.defaultBlockState(),
-            Blocks.GRANITE.defaultBlockState(),
-            Blocks.ANDESITE.defaultBlockState(),
-            Blocks.BASALT.defaultBlockState(),
-            Blocks.CALCITE.defaultBlockState(),
-            Blocks.AMETHYST_BLOCK.defaultBlockState(),
-            Blocks.TUFF.defaultBlockState()
-    };
-    private static final BlockState[] DEBRIS_VOID_SHARDS = new BlockState[]{
-            Blocks.OBSIDIAN.defaultBlockState(),
-            Blocks.BLACKSTONE.defaultBlockState(),
-            Blocks.DEEPSLATE.defaultBlockState(),
-            Blocks.COBBLED_DEEPSLATE.defaultBlockState(),
-            Blocks.TUFF.defaultBlockState()
-    };
-
-    private static BlockState[] paletteForTheme(int theme) {
-        return switch (Math.floorMod(theme, AuthorCalligraphySpell.MOUNTAIN_THEME_COUNT)) {
-            case AuthorCalligraphySpell.THEME_VOLCANIC_OBSIDIAN -> DEBRIS_VOLCANIC;
-            case AuthorCalligraphySpell.THEME_AMETHYST_GEODE -> DEBRIS_AMETHYST;
-            case AuthorCalligraphySpell.THEME_CANYON_MESA -> DEBRIS_CANYON;
-            case AuthorCalligraphySpell.THEME_GLACIAL_FJORD -> DEBRIS_GLACIAL;
-            case AuthorCalligraphySpell.THEME_WILD_RANDOM_CRAG -> DEBRIS_WILD;
-            default -> DEBRIS_ALPINE;
-        };
-    }
 
     private static final class ActiveWritingVfx {
         final UUID casterUuid;
@@ -151,19 +89,25 @@ public final class AuthorCalligraphyRenderer {
         final Vec3 upVec;
         final Vec3 forwardVec;
         final String customText;
+        final CalligraphyScript script;
+        final float phase;
+        @Nullable Vec3 lastTarget;
+        @Nullable String localizedText;
         final long startMs;
         final long writeDurationMs;
         final long surgeDurationMs;
         long lastDropletSpawnMs = 0L;
 
         ActiveWritingVfx(UUID casterUuid, AuthorCalligraphySpell spell, int targetEntityId,
-                         Vec3 origin, Vec3 lookVec, int durationTicks, String customText) {
+                         Vec3 origin, Vec3 lookVec, int durationTicks, String customText, long seed) {
             this.casterUuid = casterUuid;
             this.spell = spell;
             this.targetEntityId = targetEntityId;
             this.origin = origin;
             this.customText = customText != null ? customText : "";
-            this.surgeDurationMs = !this.customText.isEmpty() ? 1300L : 860L;
+            this.script = CalligraphyScript.forWriting(spell, this.customText);
+            this.phase = ((seed >>> 19) & 0xffffL) * (Mth.TWO_PI / 65536.0f);
+            this.surgeDurationMs = !this.customText.isEmpty() && !script.annotation ? 1300L : 860L;
             Vec3 fwd = lookVec.lengthSqr() > 1e-4 ? lookVec.normalize() : new Vec3(0, 0, 1);
             Vec3 r = fwd.cross(new Vec3(0, 1, 0));
             if (r.lengthSqr() < 1e-4) {
@@ -230,22 +174,6 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static final class ActiveBanishImplodeVfx {
-        final double x, y, z;
-        final long startMs;
-        final long durationMs = 1200L;
-
-        ActiveBanishImplodeVfx(double x, double y, double z) {
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.startMs = System.currentTimeMillis();
-        }
-
-        boolean isExpired(long now) {
-            return now - startMs > durationMs;
-        }
-    }
 
     private static final class ActiveFallingMountainVfx {
         final double impactX, impactY, impactZ;
@@ -256,6 +184,14 @@ public final class AuthorCalligraphyRenderer {
         final int biomeStyle;
         VertexBuffer vbo;
         boolean vboAttempted = false;
+        List<CachedShaderQuad> cachedShaderQuads;
+        boolean shaderCacheBuilt = false;
+
+        private record CachedShaderQuad(
+                float x0, float y0, float z0, float x1, float y1, float z1,
+                float x2, float y2, float z2, float x3, float y3, float z3,
+                float u0, float v0, float u1, float v1,
+                int r, int g, int b, float nx, float ny, float nz) {}
 
         ActiveFallingMountainVfx(double impactX, double impactY, double impactZ, double startY,
                                  int durationTicks, long seed, int biomeStyle) {
@@ -281,29 +217,6 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static final class DebrisBoulder {
-        final Vec3 origin;
-        final Vec3 vel;
-        final float size;
-        final float rotSpeed;
-        final long startMs;
-        final long lifeMs;
-        final BlockState blockState;
-
-        DebrisBoulder(Vec3 origin, Vec3 vel, float size, float rotSpeed, long startMs, long lifeMs, BlockState blockState) {
-            this.origin = origin;
-            this.vel = vel;
-            this.size = size;
-            this.rotSpeed = rotSpeed;
-            this.startMs = startMs;
-            this.lifeMs = lifeMs;
-            this.blockState = blockState;
-        }
-
-        boolean isExpired(long now) {
-            return now - startMs > lifeMs;
-        }
-    }
 
     private static final class ActiveImpactRingVfx {
         final double x, y, z;
@@ -311,7 +224,10 @@ public final class AuthorCalligraphyRenderer {
         final long durationMs = 2600L;
         final int biomeStyle;
 
-        ActiveImpactRingVfx(double x, double y, double z, int biomeStyle) {
+        final long seed;
+
+        ActiveImpactRingVfx(double x, double y, double z, int biomeStyle, long seed) {
+            this.seed = seed;
             this.x = x;
             this.y = y;
             this.z = z;
@@ -369,10 +285,9 @@ public final class AuthorCalligraphyRenderer {
     private static final List<ActiveWritingVfx> WRITINGS = new CopyOnWriteArrayList<>();
     private static final List<InkDroplet> INK_DROPLETS = new CopyOnWriteArrayList<>();
     private static final List<ActiveBanishRiftVfx> RIFTS = new CopyOnWriteArrayList<>();
-    private static final List<ActiveBanishImplodeVfx> IMPLOSIONS = new CopyOnWriteArrayList<>();
     private static final List<ActiveFallingMountainVfx> MOUNTAINS = new CopyOnWriteArrayList<>();
     private static final List<ActiveImpactRingVfx> IMPACT_RINGS = new CopyOnWriteArrayList<>();
-    private static final List<DebrisBoulder> DEBRIS_BOULDERS = new CopyOnWriteArrayList<>();
+    private static long resumeMountainPreview;
     private static final List<CameraShakeEvent> SHAKES = new CopyOnWriteArrayList<>();
     private static final List<ScreenFlashEvent> FLASHES = new CopyOnWriteArrayList<>();
 
@@ -380,9 +295,20 @@ public final class AuthorCalligraphyRenderer {
     }
 
     public static void handlePacket(AuthorCalligraphyVfxPacket msg) {
+        if (msg.phase() != AuthorCalligraphyVfxPacket.PHASE_WRITING) BrushImpactRenderer.accept(msg);
         switch (msg.phase()) {
             case AuthorCalligraphyVfxPacket.PHASE_WRITING -> {
                 WRITINGS.removeIf(w -> w.casterUuid.equals(msg.casterUuid()));
+                // Keep the author's own inscription even in a room of simultaneous casters.
+                if (WRITINGS.size() >= 16) {
+                    Player local = Minecraft.getInstance().player;
+                    for (ActiveWritingVfx old : WRITINGS) {
+                        if (local == null || !old.casterUuid.equals(local.getUUID())) {
+                            WRITINGS.remove(old);
+                            break;
+                        }
+                    }
+                }
                 WRITINGS.add(new ActiveWritingVfx(
                         msg.casterUuid(),
                         AuthorCalligraphySpell.byOrdinal(msg.spellOrdinal()),
@@ -390,7 +316,7 @@ public final class AuthorCalligraphyRenderer {
                         new Vec3(msg.x(), msg.y(), msg.z()),
                         new Vec3(msg.lookX(), msg.lookY(), msg.lookZ()),
                         msg.durationTicks(),
-                        msg.customText()
+                        msg.customText(), msg.seed()
                 ));
             }
             case AuthorCalligraphyVfxPacket.PHASE_BANISH_RIFT -> RIFTS.add(new ActiveBanishRiftVfx(
@@ -400,46 +326,30 @@ public final class AuthorCalligraphyRenderer {
                 if (msg.targetEntityId() >= 0) {
                     RIFTS.removeIf(r -> r.targetEntityId == msg.targetEntityId());
                 }
-                IMPLOSIONS.add(new ActiveBanishImplodeVfx(msg.x(), msg.y(), msg.z()));
+                // BrushCosmicImpacts owns the collapse geometry and the timed release of fragments.
                 SHAKES.add(new CameraShakeEvent(msg.x(), msg.y(), msg.z(), 4.4f, 900L));
                 FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xFFFFFF, 0.34f, 180L));
             }
-            case AuthorCalligraphyVfxPacket.PHASE_FALLING_MOUNTAIN -> MOUNTAINS.add(new ActiveFallingMountainVfx(
-                    msg.x(), msg.lookY(), msg.z(), msg.y(),
-                    msg.durationTicks(), msg.seed(), Math.round(msg.lookX())));
+            case AuthorCalligraphyVfxPacket.PHASE_FALLING_MOUNTAIN -> {
+                MOUNTAINS.add(new ActiveFallingMountainVfx(msg.x(), msg.lookY(), msg.z(), msg.y(),
+                        msg.durationTicks(), msg.seed(), Math.round(msg.lookX())));
+                // Hide only this caster's targeting guide during the fall and first dust wave.
+                Player local = Minecraft.getInstance().player;
+                if (local != null && local.getUUID().equals(msg.casterUuid())) {
+                    resumeMountainPreview = System.currentTimeMillis() + msg.durationTicks() * 50L + 900L;
+                }
+            }
             case AuthorCalligraphyVfxPacket.PHASE_MOUNTAIN_IMPACT -> {
                 int biomeStyle = Math.round(msg.lookX());
-                IMPACT_RINGS.add(new ActiveImpactRingVfx(msg.x(), msg.y(), msg.z(), biomeStyle));
+                IMPACT_RINGS.add(new ActiveImpactRingVfx(msg.x(), msg.y(), msg.z(), biomeStyle, msg.seed()));
                 SHAKES.add(new CameraShakeEvent(msg.x(), msg.y(), msg.z(), 5.2f, 1250L));
-                FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xEDE4D0, 0.32f, 350L));
-                spawnMountainDebris(msg.x(), msg.y(), msg.z(), msg.seed(), biomeStyle);
+                FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xEDE4D0, 0.12f, 210L));
             }
             default -> {
             }
         }
     }
 
-    private static void spawnMountainDebris(double cx, double cy, double cz, long seed, int biomeStyle) {
-        SplittableRandom rng = new SplittableRandom(seed ^ 0xA5A5A5A5A5A5L);
-        long now = System.currentTimeMillis();
-        BlockState[] palette = paletteForTheme(biomeStyle);
-        for (int i = 0; i < 56; i++) {
-            double ang = (i / 56.0) * Math.PI * 2.0 + (rng.nextDouble() - 0.5) * 0.25;
-            double rad = 16.0 + rng.nextDouble() * 8.0;
-            double speed = 11.0 + rng.nextDouble() * 15.0;
-            double vy = 9.5 + rng.nextDouble() * 12.0;
-            Vec3 origin = new Vec3(cx + Math.cos(ang) * rad, cy + 0.85, cz + Math.sin(ang) * rad);
-            Vec3 vel = new Vec3(Math.cos(ang) * speed, vy, Math.sin(ang) * speed);
-            DEBRIS_BOULDERS.add(new DebrisBoulder(
-                    origin, vel,
-                    0.55f + (float) rng.nextDouble() * 0.65f,
-                    (float) (rng.nextDouble() - 0.5) * 520.0f,
-                    now,
-                    1600L + rng.nextLong(700L),
-                    palette[rng.nextInt(palette.length)]
-            ));
-        }
-    }
 
     /**
      * Called by LivingEntityRendererMixin.scale() to stretch & shrink targets devoured by a black-hole rift.
@@ -493,7 +403,6 @@ public final class AuthorCalligraphyRenderer {
         WRITINGS.clear();
         INK_DROPLETS.clear();
         RIFTS.clear();
-        IMPLOSIONS.clear();
         List<ActiveFallingMountainVfx> toClose = new ArrayList<>(MOUNTAINS);
         MOUNTAINS.clear();
         if (!toClose.isEmpty()) {
@@ -504,7 +413,7 @@ public final class AuthorCalligraphyRenderer {
             });
         }
         IMPACT_RINGS.clear();
-        DEBRIS_BOULDERS.clear();
+        resumeMountainPreview = 0L;
         SHAKES.clear();
         FLASHES.clear();
         CalligraphyElementalVfxRenderer.clearAll();
@@ -719,7 +628,7 @@ public final class AuthorCalligraphyRenderer {
 
         float p = Mth.clamp((now - active.startMs) / (float) active.writeDurationMs, 0.0f, 1.0f);
         float env = smoothstep(0.0f, 0.14f, p) * smoothstep(1.0f, 0.86f, p);
-        AuthorCalligraphySpell.StrokeSample sample = active.spell.sampleAt(p);
+        AuthorCalligraphySpell.StrokeSample sample = active.script.sample(p);
 
         PoseStack pose = event.getPoseStack();
         float sideSign = event.getHand() == InteractionHand.MAIN_HAND ? 1.0f : -1.0f;
@@ -734,32 +643,48 @@ public final class AuthorCalligraphyRenderer {
 
         if (sample.penDown()) {
             pose.pushPose();
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             try {
                 pose.translate(sideSign * 0.34f, -0.01f, -0.50f);
-                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-                RenderSystem.enableBlend();
-                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                RenderSystem.disableCull();
-                RenderSystem.depthMask(false);
-                RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-                RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
-
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                 Matrix4f mat = pose.last().pose();
                 float s = 0.065f * env;
                 int a = Math.round(180 * env);
-                bb.vertex(mat, -s, -s, 0f).color(245, 220, 175, a).uv(0f, 0f).endVertex();
-                bb.vertex(mat, s, -s, 0f).color(245, 220, 175, a).uv(1f, 0f).endVertex();
-                bb.vertex(mat, s, s, 0f).color(245, 220, 175, a).uv(1f, 1f).endVertex();
-                bb.vertex(mat, -s, s, 0f).color(245, 220, 175, a).uv(0f, 1f).endVertex();
-                BufferUploader.drawWithShader(bb.end());
+                if (com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()) {
+                    CalligraphyVfxTextures.ensureInitialized();
+                    net.minecraft.resources.ResourceLocation haloRl = com.abovethememe.client.shader.ShaderCompatBridge.resolveTextureRl(
+                            CalligraphyVfxTextures.getLensingHaloId());
+                    VertexConsumer vc = event.getMultiBufferSource().getBuffer(RenderType.entityTranslucentEmissive(haloRl));
+                    org.joml.Matrix3f norm = pose.last().normal();
+                    int fullLight = LightTexture.FULL_BRIGHT;
+                    vc.vertex(mat, -s, -s, 0f).color(245, 220, 175, a).uv(0f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
+                    vc.vertex(mat, s, -s, 0f).color(245, 220, 175, a).uv(1f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
+                    vc.vertex(mat, s, s, 0f).color(245, 220, 175, a).uv(1f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
+                    vc.vertex(mat, -s, s, 0f).color(245, 220, 175, a).uv(0f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
+                } else {
+                    BufferBuilder bb = Tesselator.getInstance().getBuilder();
+                    try {
+                        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+                        RenderSystem.enableBlend();
+                        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                        RenderSystem.disableCull();
+                        RenderSystem.depthMask(false);
+                        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                        RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
+
+                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                        bb.vertex(mat, -s, -s, 0f).color(245, 220, 175, a).uv(0f, 0f).endVertex();
+                        bb.vertex(mat, s, -s, 0f).color(245, 220, 175, a).uv(1f, 0f).endVertex();
+                        bb.vertex(mat, s, s, 0f).color(245, 220, 175, a).uv(1f, 1f).endVertex();
+                        bb.vertex(mat, -s, s, 0f).color(245, 220, 175, a).uv(0f, 1f).endVertex();
+                        BufferUploader.drawWithShader(bb.end());
+                    } finally {
+                        abortBufferBuilder(bb);
+                        RenderSystem.defaultBlendFunc();
+                        RenderSystem.disableBlend();
+                        RenderSystem.depthMask(true);
+                        RenderSystem.enableCull();
+                    }
+                }
             } finally {
-                abortBufferBuilder(bb);
-                RenderSystem.defaultBlendFunc();
-                RenderSystem.disableBlend();
-                RenderSystem.depthMask(true);
-                RenderSystem.enableCull();
                 pose.popPose();
             }
         }
@@ -780,7 +705,6 @@ public final class AuthorCalligraphyRenderer {
         WRITINGS.removeIf(w -> w.isExpired(now));
         INK_DROPLETS.removeIf(d -> d.isExpired(now));
         RIFTS.removeIf(r -> r.isExpired(now));
-        IMPLOSIONS.removeIf(im -> im.isExpired(now));
         MOUNTAINS.removeIf(m -> {
             if (m.isExpired(now)) {
                 m.closeVbo();
@@ -789,13 +713,12 @@ public final class AuthorCalligraphyRenderer {
             return false;
         });
         IMPACT_RINGS.removeIf(r -> r.isExpired(now));
-        DEBRIS_BOULDERS.removeIf(b -> b.isExpired(now));
         FLASHES.removeIf(f -> f.isExpired(now));
 
         RenderLevelStageEvent.Stage stage = event.getStage();
         if (stage == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
-            if (!MOUNTAINS.isEmpty() || !DEBRIS_BOULDERS.isEmpty() || !RIFTS.isEmpty()) {
-                renderSolidWorldDebrisAndMountain(mc, event, now);
+            if (!MOUNTAINS.isEmpty()) {
+                renderSolidMountain(mc, event, now);
             }
             return;
         }
@@ -805,7 +728,7 @@ public final class AuthorCalligraphyRenderer {
         }
         boolean showReticle = shouldRenderMountainReticle(mc);
         if (!showReticle && WRITINGS.isEmpty() && INK_DROPLETS.isEmpty() && RIFTS.isEmpty()
-                && IMPLOSIONS.isEmpty() && MOUNTAINS.isEmpty() && IMPACT_RINGS.isEmpty()) {
+                && MOUNTAINS.isEmpty() && IMPACT_RINGS.isEmpty()) {
             return;
         }
 
@@ -825,9 +748,6 @@ public final class AuthorCalligraphyRenderer {
             if (!RIFTS.isEmpty()) {
                 renderBanishRifts(mc, event, pose, camPos, now);
             }
-            if (!IMPLOSIONS.isEmpty()) {
-                renderBanishImplosions(event, pose, camPos, now);
-            }
             if (!MOUNTAINS.isEmpty() || !IMPACT_RINGS.isEmpty()) {
                 renderMountainAtmosphereAndImpact(event, pose, camPos, now);
             }
@@ -845,185 +765,67 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    // ---------- 1-Draw-Call Static VBO Falling Mountain + Real Biome-Matched Debris ----------
+    // ---------- Static VBO falling mountain ----------
 
-    private static void renderSolidWorldDebrisAndMountain(Minecraft mc, RenderLevelStageEvent event, long now) {
+    private static void renderSolidMountain(Minecraft mc, RenderLevelStageEvent event, long now) {
         Vec3 cam = event.getCamera().getPosition();
         PoseStack pose = event.getPoseStack();
 
         // 1. 46x42x46 Natural Falling Mountain drawn in 1 static GPU VertexBuffer draw call per mountain
+        // (or via MultiBufferSource entitySolid under shader packs so Iris/Oculus lighting & G-Buffers work cleanly)
         if (!MOUNTAINS.isEmpty()) {
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(true);
-            RenderSystem.enableCull();
-            RenderSystem.disableBlend();
-            RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-            RenderSystem.setShaderTexture(0, InventoryMenu.BLOCK_ATLAS);
-
-            for (ActiveFallingMountainVfx m : MOUNTAINS) {
-                if (!m.vboAttempted) {
-                    m.vboAttempted = true;
-                    m.vbo = buildMountainVbo(mc, m);
-                }
-                if (m.vbo == null) {
-                    continue;
-                }
-                float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
-                float eased = 0.08f * t + 0.92f * t * t * t;
-                double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
-
-                pose.pushPose();
-                try {
-                    pose.translate((m.impactX - 0.5) - cam.x, curBaseY - cam.y, (m.impactZ - 0.5) - cam.z);
-                    m.vbo.bind();
-                    m.vbo.drawWithShader(pose.last().pose(), event.getProjectionMatrix(), GameRenderer.getPositionColorTexShader());
-                    VertexBuffer.unbind();
-                } finally {
-                    pose.popPose();
-                }
-            }
-        }
-
-        // 2. Real biome-matched orbiting mountain boulders, black-hole tornado blocks & impact debris
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        var dispatcher = mc.getBlockRenderer();
-        boolean drewBlocks = false;
-
-        for (ActiveFallingMountainVfx m : MOUNTAINS) {
-            float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
-            float eased = 0.08f * t + 0.92f * t * t * t;
-            double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
-            BlockPos lightSample = BlockPos.containing(m.impactX,
-                    Math.min(mc.level.getMaxBuildHeight() - 2, curBaseY + 12), m.impactZ);
-            int packedLight = Math.max(LevelRenderer.getLightColor(mc.level, lightSample), LightTexture.pack(10, 14));
-            BlockState[] palette = paletteForTheme(m.biomeStyle);
-            float spin = (now % 60000L) * 0.20f;
-
-            for (int b = 0; b < 32; b++) {
-                float ang = (b / 32.0f) * Mth.TWO_PI + t * 4.5f * ((b % 2 == 0) ? 1.0f : -0.75f);
-                float rad = 21.0f + (b % 5) * 1.45f;
-                float by = 2.0f + (b % 8) * 4.2f;
-                float sc = 0.65f + (b % 4) * 0.18f;
-                pose.pushPose();
-                try {
-                    pose.translate((m.impactX + Math.cos(ang) * rad) - cam.x,
-                            (curBaseY + by) - cam.y,
-                            (m.impactZ + Math.sin(ang) * rad) - cam.z);
-                    pose.mulPose(Axis.YP.rotationDegrees(spin * 2.1f + b * 41.0f));
-                    pose.mulPose(Axis.XP.rotationDegrees(spin * 1.6f + b * 23.0f));
-                    pose.scale(sc, sc, sc);
-                    pose.translate(-0.5f, -0.5f, -0.5f);
-                    dispatcher.renderSingleBlock(palette[b % palette.length], pose, buf, packedLight, OverlayTexture.NO_OVERLAY);
-                    drewBlocks = true;
-                } finally {
-                    pose.popPose();
-                }
-            }
-        }
-
-        // 2b. Native GPU RenderType.endGateway() starfield spatial tear, faceted singularity & space shards
-        if (!RIFTS.isEmpty()) {
-            VertexConsumer portalVc = buf.getBuffer(RenderType.endGateway());
-            float timeSec = (now % 60000L) * 0.001f;
-            float spinDeg = (now % 60000L) * 0.09f;
-            for (ActiveBanishRiftVfx rift : RIFTS) {
-                float p = Mth.clamp((now - rift.startMs) / (float) rift.durationMs, 0.0f, 1.0f);
-                float openCurve = smoothstep(0.0f, 0.14f, p);
-                float collapseCurve = p < 0.86f ? 1.0f : smoothstep(1.0f, 0.86f, p);
-                float s = openCurve * (0.12f + 0.88f * collapseCurve);
-                if (s <= 0.005f) {
-                    continue;
-                }
-                float yawDeg = fissureYawDeg(cam, rift.x, rift.z);
-
-                pose.pushPose();
-                try {
-                    pose.translate(rift.x - cam.x, rift.y - cam.y, rift.z - cam.z);
-
-                    // Vertical jagged dimensional tear (Y-billboarded around vertical axis)
+            boolean shaderPack = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
+            if (shaderPack) {
+                MultiBufferSource.BufferSource mBuf = mc.renderBuffers().bufferSource();
+                VertexConsumer mVc = mBuf.getBuffer(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
+                for (ActiveFallingMountainVfx m : MOUNTAINS) {
+                    float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
+                    float eased = 0.08f * t + 0.92f * t * t * t;
+                    double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
                     pose.pushPose();
-                    pose.mulPose(Axis.YP.rotationDegrees(yawDeg));
-                    emitEndGatewayFissure(portalVc, pose.last().pose(), 22.0f * s, 2.55f * s, timeSec, rift.seed);
-                    pose.popPose();
+                    try {
+                        pose.translate((m.impactX - 0.5) - cam.x, curBaseY - cam.y, (m.impactZ - 0.5) - cam.z);
+                        emitMountainToVertexConsumer(mc, m, mVc, pose.last().pose(), pose.last().normal());
+                    } finally {
+                        pose.popPose();
+                    }
+                }
+                mBuf.endBatch(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
+            } else {
+                RenderSystem.enableDepthTest();
+                RenderSystem.depthMask(true);
+                RenderSystem.enableCull();
+                RenderSystem.disableBlend();
+                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+                RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                RenderSystem.setShaderTexture(0, InventoryMenu.BLOCK_ATLAS);
 
-                    // Central 3D faceted singularity polyhedron
+                for (ActiveFallingMountainVfx m : MOUNTAINS) {
+                    if (!m.vboAttempted) {
+                        m.vboAttempted = true;
+                        m.vbo = buildMountainVbo(mc, m);
+                    }
+                    if (m.vbo == null) {
+                        continue;
+                    }
+                    float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
+                    float eased = 0.08f * t + 0.92f * t * t * t;
+                    double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
+
                     pose.pushPose();
-                    pose.mulPose(Axis.YP.rotationDegrees(spinDeg * 0.85f));
-                    pose.mulPose(Axis.XP.rotationDegrees(spinDeg * 0.55f));
-                    emitEndGatewayPolyCore(portalVc, pose.last().pose(), 2.55f * s);
-                    pose.popPose();
-
-                    // 28 floating 3D shattered space-time mirror shards
-                    emitEndGatewayShards(portalVc, pose, rift.seed, s, p, timeSec);
-                } finally {
-                    pose.popPose();
-                }
-            }
-            buf.endBatch(RenderType.endGateway());
-        }
-
-        for (ActiveBanishRiftVfx rift : RIFTS) {
-            float p = Mth.clamp((now - rift.startMs) / (float) rift.durationMs, 0.0f, 1.0f);
-            float spin = (now % 60000L) * 0.24f;
-            BlockPos lightSample = BlockPos.containing(rift.x, rift.y, rift.z);
-            int packedLight = Math.max(LevelRenderer.getLightColor(mc.level, lightSample), LightTexture.pack(10, 13));
-
-            for (int s = 0; s < 32; s++) {
-                float phaseOffset = (s / 32.0f) * Mth.TWO_PI;
-                float cycle = (p * 1.65f + (s % 8) / 8.0f) % 1.0f;
-                float orbitAng = phaseOffset + cycle * 9.5f;
-                float rDist = Mth.lerp(cycle, 21.0f, 3.8f);
-                float yOff = Mth.lerp(cycle, -13.5f, 1.0f * Mth.sin(orbitAng));
-                float sc = (0.45f + (s % 4) * 0.14f) * (1.0f - cycle * 0.52f);
-                pose.pushPose();
-                try {
-                    pose.translate((rift.x + Math.cos(orbitAng) * rDist) - cam.x,
-                            (rift.y + yOff) - cam.y,
-                            (rift.z + Math.sin(orbitAng) * rDist) - cam.z);
-                    pose.mulPose(Axis.YP.rotationDegrees(spin * 2.5f + s * 37.0f));
-                    pose.mulPose(Axis.XP.rotationDegrees(spin * 1.9f + s * 29.0f));
-                    pose.scale(sc, sc, sc);
-                    pose.translate(-0.5f, -0.5f, -0.5f);
-                    dispatcher.renderSingleBlock(DEBRIS_VOID_SHARDS[s % DEBRIS_VOID_SHARDS.length],
-                            pose, buf, packedLight, OverlayTexture.NO_OVERLAY);
-                    drewBlocks = true;
-                } finally {
-                    pose.popPose();
+                    try {
+                        pose.translate((m.impactX - 0.5) - cam.x, curBaseY - cam.y, (m.impactZ - 0.5) - cam.z);
+                        m.vbo.bind();
+                        m.vbo.drawWithShader(pose.last().pose(), event.getProjectionMatrix(), GameRenderer.getPositionColorTexShader());
+                        VertexBuffer.unbind();
+                    } finally {
+                        pose.popPose();
+                    }
                 }
             }
         }
 
-        for (DebrisBoulder b : DEBRIS_BOULDERS) {
-            float elapsedSec = (now - b.startMs) / 1000.0f;
-            float lifeFrac = Mth.clamp((now - b.startMs) / (float) b.lifeMs, 0.0f, 1.0f);
-            double px = b.origin.x + b.vel.x * elapsedSec;
-            double py = b.origin.y + b.vel.y * elapsedSec - 13.5 * elapsedSec * elapsedSec;
-            if (py < b.origin.y - 0.15) {
-                py = b.origin.y - 0.15;
-            }
-            double pz = b.origin.z + b.vel.z * elapsedSec;
-            float sc = b.size * (1.0f - smoothstep(0.72f, 1.0f, lifeFrac) * 0.65f);
-            BlockPos bp = BlockPos.containing(px, py, pz);
-            int packedLight = Math.max(LevelRenderer.getLightColor(mc.level, bp), LightTexture.pack(9, 13));
-
-            pose.pushPose();
-            try {
-                pose.translate(px - cam.x, py - cam.y, pz - cam.z);
-                pose.mulPose(Axis.YP.rotationDegrees(b.rotSpeed * elapsedSec));
-                pose.mulPose(Axis.XP.rotationDegrees(b.rotSpeed * 0.7f * elapsedSec));
-                pose.scale(sc, sc, sc);
-                pose.translate(-0.5f, -0.5f, -0.5f);
-                dispatcher.renderSingleBlock(b.blockState, pose, buf, packedLight, OverlayTexture.NO_OVERLAY);
-                drewBlocks = true;
-            } finally {
-                pose.popPose();
-            }
-        }
-
-        if (drewBlocks) {
-            buf.endBatch();
-        }
+        // BrushCosmicImpacts draws fractured stone and dust after the mass has landed.
     }
 
     /**
@@ -1256,6 +1058,163 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
+    private static void emitMountainToVertexConsumer(Minecraft mc, ActiveFallingMountainVfx m,
+                                                     VertexConsumer vc, Matrix4f mat, org.joml.Matrix3f norm) {
+        if (!m.shaderCacheBuilt) {
+            m.shaderCacheBuilt = true;
+            m.cachedShaderQuads = buildShaderMountainQuads(mc, m);
+        }
+        if (m.cachedShaderQuads == null || m.cachedShaderQuads.isEmpty()) {
+            return;
+        }
+        int light = LightTexture.pack(12, 15);
+        for (ActiveFallingMountainVfx.CachedShaderQuad q : m.cachedShaderQuads) {
+            emitMtnQuad(vc, mat, norm,
+                    q.x0(), q.y0(), q.z0(), q.x1(), q.y1(), q.z1(),
+                    q.x2(), q.y2(), q.z2(), q.x3(), q.y3(), q.z3(),
+                    q.u0(), q.v0(), q.u0(), q.v1(), q.u1(), q.v1(), q.u1(), q.v0(),
+                    q.r(), q.g(), q.b(), q.nx(), q.ny(), q.nz(), light);
+        }
+    }
+
+    private static List<ActiveFallingMountainVfx.CachedShaderQuad> buildShaderMountainQuads(Minecraft mc, ActiveFallingMountainVfx m) {
+        List<AuthorCalligraphySpell.MountainBlockSpec> specs =
+                AuthorCalligraphySpell.buildMountainLayout(m.seed, m.biomeStyle);
+        if (specs.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        final int radius = 23;
+        final int pad = 1;
+        final int occSpan = 49;
+        final int occY = 45;
+        boolean[][][] occ = new boolean[occSpan][occY][occSpan];
+        for (AuthorCalligraphySpell.MountainBlockSpec spec : specs) {
+            int ox = spec.dx() + radius + pad;
+            int oy = spec.dy();
+            int oz = spec.dz() + radius + pad;
+            if (ox >= 0 && ox < occSpan && oy >= 0 && oy < occY && oz >= 0 && oz < occSpan) {
+                occ[ox][oy][oz] = true;
+            }
+        }
+        BlockPos impactBp = BlockPos.containing(m.impactX, m.impactY, m.impactZ);
+        int grassTint = mc.level != null
+                ? mc.getBlockColors().getColor(Blocks.GRASS_BLOCK.defaultBlockState(), mc.level, impactBp, 0)
+                : -1;
+        if (grassTint == -1 || grassTint == 0) {
+            grassTint = 0x79C05A;
+        }
+        AuthorCalligraphySpell.MountainMaterial[] mats = AuthorCalligraphySpell.MountainMaterial.values();
+        Direction[] dirs = Direction.values();
+        TextureAtlasSprite[][] spriteCache = new TextureAtlasSprite[mats.length][dirs.length];
+        int[][] tintCache = new int[mats.length][dirs.length];
+        TextureAtlasSprite[][] overlaySpriteCache = new TextureAtlasSprite[mats.length][dirs.length];
+        int[][] overlayTintCache = new int[mats.length][dirs.length];
+        RandomSource rand = RandomSource.create(42L);
+        for (AuthorCalligraphySpell.MountainMaterial matSpec : mats) {
+            BlockState state = matSpec.toBlockState();
+            BakedModel model = mc.getBlockRenderer().getBlockModel(state);
+            for (Direction d : dirs) {
+                List<BakedQuad> quads = model.getQuads(state, d, rand, ModelData.EMPTY, null);
+                if (quads.isEmpty()) {
+                    quads = model.getQuads(state, null, rand, ModelData.EMPTY, null);
+                }
+                if (!quads.isEmpty()) {
+                    BakedQuad q = quads.get(0);
+                    spriteCache[matSpec.ordinal()][d.ordinal()] = q.getSprite();
+                    tintCache[matSpec.ordinal()][d.ordinal()] =
+                            (q.isTinted() && matSpec == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP) ? grassTint : -1;
+                    if (quads.size() > 1 && matSpec == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP && d.getAxis().isHorizontal()) {
+                        BakedQuad ov = quads.get(1);
+                        overlaySpriteCache[matSpec.ordinal()][d.ordinal()] = ov.getSprite();
+                        overlayTintCache[matSpec.ordinal()][d.ordinal()] = ov.isTinted() ? grassTint : -1;
+                    }
+                } else {
+                    spriteCache[matSpec.ordinal()][d.ordinal()] = model.getParticleIcon(ModelData.EMPTY);
+                    tintCache[matSpec.ordinal()][d.ordinal()] = -1;
+                }
+            }
+        }
+        List<ActiveFallingMountainVfx.CachedShaderQuad> out = new ArrayList<>(specs.size() * 2);
+        for (AuthorCalligraphySpell.MountainBlockSpec spec : specs) {
+            if (!spec.exterior()) continue;
+            int ox = spec.dx() + radius + pad;
+            int oy = spec.dy();
+            int oz = spec.dz() + radius + pad;
+            int matOrd = spec.material().ordinal();
+            float x0 = spec.dx(), y0 = spec.dy(), z0 = spec.dz();
+            float x1 = x0 + 1.0f, y1 = y0 + 1.0f, z1 = z0 + 1.0f;
+            if (oy + 1 >= occY || !occ[ox][oy + 1][oz]) {
+                appendCachedMountainFaceWithOverlay(out, spriteCache[matOrd], tintCache[matOrd], overlaySpriteCache[matOrd], overlayTintCache[matOrd], 1.0f, Direction.UP, x0, y0, z0, x1, y1, z1);
+            }
+            if (oy == 0 || !occ[ox][oy - 1][oz]) {
+                appendCachedMountainFaceWithOverlay(out, spriteCache[matOrd], tintCache[matOrd], overlaySpriteCache[matOrd], overlayTintCache[matOrd], 0.55f, Direction.DOWN, x0, y0, z0, x1, y1, z1);
+            }
+            if (!occ[ox][oy][oz - 1]) {
+                appendCachedMountainFaceWithOverlay(out, spriteCache[matOrd], tintCache[matOrd], overlaySpriteCache[matOrd], overlayTintCache[matOrd], 0.84f, Direction.NORTH, x0, y0, z0, x1, y1, z1);
+            }
+            if (!occ[ox][oy][oz + 1]) {
+                appendCachedMountainFaceWithOverlay(out, spriteCache[matOrd], tintCache[matOrd], overlaySpriteCache[matOrd], overlayTintCache[matOrd], 0.84f, Direction.SOUTH, x0, y0, z0, x1, y1, z1);
+            }
+            if (!occ[ox - 1][oy][oz]) {
+                appendCachedMountainFaceWithOverlay(out, spriteCache[matOrd], tintCache[matOrd], overlaySpriteCache[matOrd], overlayTintCache[matOrd], 0.72f, Direction.WEST, x0, y0, z0, x1, y1, z1);
+            }
+            if (!occ[ox + 1][oy][oz]) {
+                appendCachedMountainFaceWithOverlay(out, spriteCache[matOrd], tintCache[matOrd], overlaySpriteCache[matOrd], overlayTintCache[matOrd], 0.72f, Direction.EAST, x0, y0, z0, x1, y1, z1);
+            }
+        }
+        return out;
+    }
+
+    private static void appendCachedMountainFaceWithOverlay(List<ActiveFallingMountainVfx.CachedShaderQuad> out,
+                                                            TextureAtlasSprite[] sprites, int[] tints,
+                                                            TextureAtlasSprite[] ovSprites, int[] ovTints, float shade,
+                                                            Direction dir, float x0, float y0, float z0, float x1, float y1, float z1) {
+        int dOrd = dir.ordinal();
+        appendCachedMountainFace(out, sprites[dOrd], tints[dOrd], shade, dir, x0, y0, z0, x1, y1, z1);
+        TextureAtlasSprite ov = ovSprites[dOrd];
+        if (ov != null) {
+            float eps = 0.002f;
+            float ox0 = dir == Direction.WEST ? x0 - eps : x0;
+            float ox1 = dir == Direction.EAST ? x1 + eps : x1;
+            float oz0 = dir == Direction.NORTH ? z0 - eps : z0;
+            float oz1 = dir == Direction.SOUTH ? z1 + eps : z1;
+            appendCachedMountainFace(out, ov, ovTints[dOrd], shade, dir, ox0, y0, oz0, ox1, y1, oz1);
+        }
+    }
+
+    private static void appendCachedMountainFace(List<ActiveFallingMountainVfx.CachedShaderQuad> out,
+                                                 @javax.annotation.Nullable TextureAtlasSprite sprite, int tint, float shade,
+                                                 Direction dir, float x0, float y0, float z0, float x1, float y1, float z1) {
+        if (sprite == null) return;
+        int baseR = tint == -1 ? 255 : (tint >> 16) & 0xFF;
+        int baseG = tint == -1 ? 255 : (tint >> 8) & 0xFF;
+        int baseB = tint == -1 ? 255 : tint & 0xFF;
+        int r = Math.round(baseR * shade);
+        int g = Math.round(baseG * shade);
+        int b = Math.round(baseB * shade);
+        float u0 = sprite.getU0(), u1 = sprite.getU1(), v0 = sprite.getV0(), v1 = sprite.getV1();
+        float nx = dir.getStepX(), ny = dir.getStepY(), nz = dir.getStepZ();
+        switch (dir) {
+            case UP -> out.add(new ActiveFallingMountainVfx.CachedShaderQuad(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, u0, v0, u1, v1, r, g, b, nx, ny, nz));
+            case DOWN -> out.add(new ActiveFallingMountainVfx.CachedShaderQuad(x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1, u0, v0, u1, v1, r, g, b, nx, ny, nz));
+            case NORTH -> out.add(new ActiveFallingMountainVfx.CachedShaderQuad(x1, y1, z0, x1, y0, z0, x0, y0, z0, x0, y1, z0, u0, v0, u1, v1, r, g, b, nx, ny, nz));
+            case SOUTH -> out.add(new ActiveFallingMountainVfx.CachedShaderQuad(x0, y1, z1, x0, y0, z1, x1, y0, z1, x1, y1, z1, u0, v0, u1, v1, r, g, b, nx, ny, nz));
+            case WEST -> out.add(new ActiveFallingMountainVfx.CachedShaderQuad(x0, y1, z0, x0, y0, z0, x0, y0, z1, x0, y1, z1, u0, v0, u1, v1, r, g, b, nx, ny, nz));
+            case EAST -> out.add(new ActiveFallingMountainVfx.CachedShaderQuad(x1, y1, z1, x1, y0, z1, x1, y0, z0, x1, y1, z0, u0, v0, u1, v1, r, g, b, nx, ny, nz));
+        }
+    }
+
+    private static void emitMtnQuad(VertexConsumer vc, Matrix4f mat, org.joml.Matrix3f norm,
+                                    float x0, float y0, float z0, float x1, float y1, float z1,
+                                    float x2, float y2, float z2, float x3, float y3, float z3,
+                                    float u0, float v0, float u1, float v1, float u2, float v2, float u3, float v3,
+                                    int r, int g, int b, float nx, float ny, float nz, int light) {
+        vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).uv(u0, v0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, nx, ny, nz).endVertex();
+        vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).uv(u1, v1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, nx, ny, nz).endVertex();
+        vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).uv(u2, v2).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, nx, ny, nz).endVertex();
+        vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).uv(u3, v3).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(norm, nx, ny, nz).endVertex();
+    }
+
     // ---------- Unobstructed Floating 3D Sumi-e Ink Calligraphy ----------
 
     private static void renderMidAirCalligraphy(Minecraft mc, RenderLevelStageEvent event,
@@ -1266,30 +1225,40 @@ public final class AuthorCalligraphyRenderer {
         Vec3 liveCamUp = new Vec3(cam.getUpVector()).normalize();
         Vec3 liveCamRight = liveCamFwd.cross(liveCamUp).normalize();
         UUID localId = mc.player != null ? mc.player.getUUID() : null;
-
-        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-        RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
+        float density = ClientConfig.getVfxDensityMultiplier();
+        float pt = event.getPartialTick();
+        int maxDrops = Math.round(132 * density);
+        boolean halos = false;
         for (ActiveWritingVfx w : WRITINGS) {
-            if (w.targetEntityId >= 0 && mc.level != null) {
-                Entity target = mc.level.getEntity(w.targetEntityId);
-                if (target != null && target.isAlive()) {
-                    long elapsed = now - w.startMs;
-                    float fade = elapsed <= w.writeDurationMs ? 1.0f
-                            : Mth.clamp(1.0f - (elapsed - w.writeDurationMs) / (float) w.surgeDurationMs, 0.0f, 1.0f);
-                    pose.pushPose();
-                    try {
-                        pose.translate(target.getX() - camPos.x, target.getY() + 0.06 - camPos.y, target.getZ() - camPos.z);
-                        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                        float rad = Math.max(1.2f, target.getBbWidth() * 1.75f);
-                        emitGroundTexturedQuad(bb, pose.last().pose(), rad, 235, 200, 145, Math.round(135 * fade));
-                        BufferUploader.drawWithShader(bb.end());
-                    } finally {
-                        pose.popPose();
-                    }
-                }
+            if (w.targetEntityId < 0 || mc.level == null) continue;
+            Entity target = mc.level.getEntity(w.targetEntityId);
+            if (target == null || !target.isAlive()) continue;
+            Vec3 feet = target.getPosition(pt);
+            if (feet.distanceToSqr(camPos) > 128 * 128) continue;
+            if (target != mc.player || !mc.options.getCameraType().isFirstPerson()) {
+                w.lastTarget = feet.add(0, Math.min(9, target.getBbHeight() * 0.75 + 1.2), 0);
+            }
+            if (!halos) {
+                RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
+                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+                halos = true;
+            }
+            long elapsed = now - w.startMs;
+            float fade = 1 - smoothstep(0, w.surgeDurationMs, elapsed - w.writeDurationMs);
+            float rad = Mth.clamp(target.getBbWidth() * 1.75f, 1.2f, 10.0f);
+            int rgb = w.spell.primaryGlowColor();
+            pose.pushPose();
+            try {
+                pose.translate(feet.x - camPos.x, feet.y + 0.06 - camPos.y, feet.z - camPos.z);
+                emitGroundTexturedQuad(bb, pose.last().pose(), rad, (rgb >> 16) & 255, (rgb >> 8) & 255,
+                        rgb & 255, Math.round(145 * fade));
+            } finally {
+                pose.popPose();
             }
         }
+        if (halos) ShaderCompatBridge.drawVfxBuffer(bb.end(), ShaderCompatBridge.VfxRenderMode.ADDITIVE);
 
         RenderSystem.disableDepthTest();
         try {
@@ -1297,6 +1266,10 @@ public final class AuthorCalligraphyRenderer {
                 long elapsed = now - w.startMs;
                 float writeProg = Mth.clamp(elapsed / (float) w.writeDurationMs, 0.0f, 1.0f);
                 boolean isLocalCaster = localId != null && localId.equals(w.casterUuid);
+                double distanceSq = isLocalCaster ? 0 : camPos.distanceToSqr(w.origin);
+                if (distanceSq > 128 * 128) continue;
+                float detail = !isLocalCaster && (distanceSq > 32 * 32 || WRITINGS.size() > 5)
+                        ? Math.min(0.4f, density) : density;
 
                 boolean isSkyDeath = w.spell == AuthorCalligraphySpell.DEATH
                         && w.targetEntityId < 0
@@ -1324,38 +1297,41 @@ public final class AuthorCalligraphyRenderer {
 
                 if (surgeFrac > 0.0f) {
                     float moveFrac = smoothstep(0.22f, 1.0f, surgeFrac);
-                    Vec3 targetWorld = null;
-                    if (w.targetEntityId >= 0 && mc.level != null) {
-                        Entity te = mc.level.getEntity(w.targetEntityId);
-                        if (te != null && !te.isRemoved()) {
-                            targetWorld = te.position().add(0.0, te.getBbHeight() * 0.75 + 1.2, 0.0);
-                        }
-                    }
-                    if (targetWorld != null) {
-                        renderCenter = startCenter.lerp(targetWorld, moveFrac);
-                    } else if (!isSkyDeath) {
-                        renderCenter = startCenter.add((isLocalCaster ? liveCamFwd : w.forwardVec).scale(moveFrac * 3.8));
+                    if (!isSkyDeath) {
+                        Vec3 destination = w.lastTarget != null
+                                ? w.lastTarget
+                                : startCenter.add((isLocalCaster ? liveCamFwd : w.forwardVec).scale(3.8));
+                        renderCenter = CalligraphyInkArt.flight(startCenter, destination, basisR, basisU, moveFrac);
+                        CalligraphyInkArt.trail(bb, pose.last().pose(), camPos, startCenter, destination, basisR,
+                                basisU, moveFrac, w.spell.primaryGlowColor(), detail);
                     }
                     glyphScale *= (1.0f + 0.08f * smoothstep(0.0f, 0.25f, surgeFrac) - (isSkyDeath ? 0.16f : 0.52f) * moveFrac);
                     alpha = Mth.clamp(1.0f - smoothstep(isSkyDeath ? 0.65f : 0.45f, 1.0f, surgeFrac), 0.0f, 1.0f);
                 }
 
-                String dynText = !w.customText.isEmpty()
-                        ? DynamicCalligraphyTextCache.resolveDisplayText(mc, w.customText, w.targetEntityId)
-                        : "";
-                DynamicCalligraphyTextCache.TextEntry dynEntry = !dynText.isEmpty()
-                        ? DynamicCalligraphyTextCache.getOrCreate(dynText)
-                        : null;
+                // Freeze the translated name while writing. The target can disappear on spell impact.
+                if (w.localizedText == null) {
+                    w.localizedText = !w.script.annotation && !w.customText.isEmpty()
+                            ? DynamicCalligraphyTextCache.resolveDisplayText(mc, w.customText, w.targetEntityId) : "";
+                }
+                DynamicCalligraphyTextCache.TextEntry dynEntry = w.localizedText.isEmpty()
+                        ? null : DynamicCalligraphyTextCache.getOrCreate(w.localizedText);
+                if (dynEntry != null && isLocalCaster && !isSkyDeath) {
+                    float screenRatio = mc.getWindow().getWidth() / (float) Math.max(1, mc.getWindow().getHeight());
+                    float maxWidth = Math.max(0.8f, screenRatio * 1.48f);
+                    glyphScale *= Math.min(1.0f, maxWidth / (0.52f * dynEntry.aspectRatio() * 1.25f));
+                }
 
-                if (writeProg < 0.99f && now - w.lastDropletSpawnMs >= 36L) {
+                AuthorCalligraphySpell.StrokeSample sample = w.script.sample(writeProg);
+                if (writeProg < 0.99f && INK_DROPLETS.size() < maxDrops && now - w.lastDropletSpawnMs >= 36 / detail) {
                     Vec3 tipPos = null;
                     if (dynEntry != null) {
-                        float halfW = 0.56f * glyphScale * dynEntry.aspectRatio();
+                        float halfW = 0.52f * glyphScale * dynEntry.aspectRatio();
                         float ux = Mth.lerp(writeProg, -halfW, halfW);
                         float uy = Mth.sin(writeProg * 14.0f) * 0.14f * glyphScale;
                         tipPos = renderCenter.add(basisR.scale(ux)).add(basisU.scale(uy));
                     } else {
-                        AuthorCalligraphySpell.StrokeSample tip = w.spell.sampleAt(writeProg);
+                        AuthorCalligraphySpell.StrokeSample tip = sample;
                         if (tip.penDown()) {
                             tipPos = renderCenter.add(basisR.scale(tip.x() * glyphScale))
                                     .add(basisU.scale(tip.y() * glyphScale));
@@ -1371,7 +1347,6 @@ public final class AuthorCalligraphyRenderer {
                     }
                 }
 
-                List<float[][]> strokes = w.spell.strokes();
                 pose.pushPose();
                 try {
                     pose.translate(renderCenter.x - camPos.x, renderCenter.y - camPos.y, renderCenter.z - camPos.z);
@@ -1383,16 +1358,21 @@ public final class AuthorCalligraphyRenderer {
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                     float driftPhase = (now % 60000L) * 0.0008f;
                     float mistSpread = dynEntry != null ? glyphScale * 1.45f : glyphScale;
+                    float inkAwakening = smoothstep(0.0f, 0.22f, writeProg);
                     for (int m = 0; m < 5; m++) {
                         float ma = (m / 5.0f) * Mth.TWO_PI + driftPhase;
                         float mx = Mth.cos(ma) * mistSpread * 0.55f;
                         float my = Mth.sin(ma * 1.2f) * glyphScale * 0.32f;
                         Vec3 cPos = basisR.scale(mx).add(basisU.scale(my));
                         emitPlaneTexturedQuad(bb, mat, cPos, basisR, basisU,
-                                mistSpread * 1.15f, ma * 0.4f, 16, 14, 18, Math.round(92 * alpha));
+                                mistSpread * 1.15f, ma * 0.4f, 16, 14, 18, Math.round(45 * alpha * inkAwakening));
                     }
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
 
+                    Matrix4f page = CalligraphyInkArt.writingPlane(mat, basisR, basisU, glyphScale);
+                    float banner = dynEntry == null ? 0 : 0.52f * dynEntry.aspectRatio();
+                    CalligraphyInkArt.write(bb, page, w.script, w.spell, banner, writeProg, surgeFrac, alpha, detail, w.phase);
                     int rimCol = w.spell.primaryGlowColor();
                     int rr = (rimCol >> 16) & 0xFF;
                     int rg = (rimCol >> 8) & 0xFF;
@@ -1408,41 +1388,19 @@ public final class AuthorCalligraphyRenderer {
                             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                             emitDynamicTextBanner(bb, mat, basisR, basisU, -fullHalfW, curMaxX, halfH, writeProg,
                                     16, 14, 18, Math.round(250 * alpha));
-                            BufferUploader.drawWithShader(bb.end());
+                            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
 
                             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                             emitDynamicTextBanner(bb, mat, basisR, basisU, -fullHalfW, curMaxX, halfH * 1.04f, writeProg,
                                     rr, rg, rb, Math.round(135 * alpha));
-                            BufferUploader.drawWithShader(bb.end());
+                            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
                         }
-                    } else {
-                        RenderSystem.defaultBlendFunc();
-                        RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getInkStrokeId());
-                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                        for (int i = 0; i < strokes.size(); i++) {
-                            float st = w.spell.strokeStartProgress(i);
-                            float en = w.spell.strokeEndProgress(i);
-                            if (writeProg < st) break;
-                            float localProg = en > st ? Mth.clamp((writeProg - st) / (en - st), 0.0f, 1.0f) : 1.0f;
-                            emitTexturedCalligraphicStroke(bb, mat, strokes.get(i), basisR, basisU,
-                                    glyphScale, localProg, 0.068f, 14, 12, 16, Math.round(245 * alpha));
-                        }
-                        BufferUploader.drawWithShader(bb.end());
-
-                        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                        for (int i = 0; i < strokes.size(); i++) {
-                            float st = w.spell.strokeStartProgress(i);
-                            float en = w.spell.strokeEndProgress(i);
-                            if (writeProg < st) break;
-                            float localProg = en > st ? Mth.clamp((writeProg - st) / (en - st), 0.0f, 1.0f) : 1.0f;
-                            emitTexturedCalligraphicStroke(bb, mat, strokes.get(i), basisR, basisU,
-                                    glyphScale, localProg, 0.044f, rr, rg, rb, Math.round(78 * alpha));
-                        }
-                        BufferUploader.drawWithShader(bb.end());
                     }
-
+                    RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                    RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                     RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                     if (dynEntry != null && w.spell == AuthorCalligraphySpell.DEATH && writeProg > 0.55f) {
@@ -1455,6 +1413,7 @@ public final class AuthorCalligraphyRenderer {
                                 0.48f * glyphScale, 0f, 148, 34, 30, Math.round(72 * alpha * deathAccent));
                     }
                     Vec3 activeTipPos = null;
+                    Vec3 camToward = isLocalCaster ? liveCamFwd.scale(-1.0) : w.forwardVec.scale(-1.0);
                     if (writeProg < 0.999f) {
                         if (dynEntry != null) {
                             float fullHalfW = 0.52f * glyphScale * dynEntry.aspectRatio();
@@ -1464,17 +1423,23 @@ public final class AuthorCalligraphyRenderer {
                             emitPlaneTexturedQuad(bb, mat, activeTipPos, basisR, basisU,
                                     0.24f * glyphScale, 0f, 255, 232, 185, Math.round(220 * alpha));
                         } else {
-                            AuthorCalligraphySpell.StrokeSample tip = w.spell.sampleAt(writeProg);
-                            if (tip.penDown()) {
-                                activeTipPos = basisR.scale(tip.x() * glyphScale).add(basisU.scale(tip.y() * glyphScale));
+                            activeTipPos = basisR.scale(sample.x() * glyphScale).add(basisU.scale(sample.y() * glyphScale));
+                            if (!sample.penDown()) {
+                                // Lift over the paper on the return stroke instead of blinking the whole pen off.
+                                int i = sample.activeStrokeIndex();
+                                if (i + 1 < w.script.strokes.length) {
+                                    float from = w.script.strokes[i].end;
+                                    float to = w.script.strokes[i + 1].start;
+                                    float t = Mth.clamp((writeProg - from) / Math.max(1e-6f, to - from), 0, 1);
+                                    activeTipPos = activeTipPos.add(camToward.scale(0.13 * glyphScale * Mth.sin(Mth.PI * t)));
+                                }
+                            } else {
                                 emitPlaneTexturedQuad(bb, mat, activeTipPos, basisR, basisU,
                                         0.22f * glyphScale, 0f, 255, 232, 185, Math.round(210 * alpha));
                             }
                         }
                     }
-                    float sx = dynEntry != null
-                            ? (0.52f * dynEntry.aspectRatio() + 0.18f)
-                            : ((w.spell == AuthorCalligraphySpell.BANISH || w.spell == AuthorCalligraphySpell.IMPRISON) ? 1.15f : 0.85f);
+                    float sx = CalligraphyInkArt.sealX(w.script, w.spell, banner);
                     if (surgeFrac > 0.0f) {
                         Vec3 sealCenter = basisR.scale(sx * glyphScale).add(basisU.scale(-0.68f * glyphScale));
                         if (surgeFrac < 0.35f) {
@@ -1483,11 +1448,14 @@ public final class AuthorCalligraphyRenderer {
                                     (0.32f + surgeFrac * 1.4f) * glyphScale, 0f, 225, 90, 70, Math.round(160 * flash));
                         }
                     }
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
 
                     if (activeTipPos != null) {
-                        Vec3 camToward = isLocalCaster ? liveCamFwd.scale(-1.0) : w.forwardVec.scale(-1.0);
-                        Vec3 brushAxis = basisR.scale(0.44).add(basisU.scale(0.84)).add(camToward.scale(0.32)).normalize();
+                        float lean = dynEntry == null && sample.penDown() ? 0.22f : 0.0f;
+                        Vec3 brushAxis = basisR.scale(0.44 - sample.dx() * lean)
+                                .add(basisU.scale(0.84 - sample.dy() * lean))
+                                .add(camToward.scale(0.32 + 0.09 * Mth.sin(writeProg * 7.0f))).normalize();
                         Vec3 brushPerpA = brushAxis.cross(camToward);
                         if (brushPerpA.lengthSqr() < 1e-5) {
                             brushPerpA = basisR.scale(-0.88).add(basisU.scale(0.48));
@@ -1498,33 +1466,12 @@ public final class AuthorCalligraphyRenderer {
                         RenderSystem.defaultBlendFunc();
                         RenderSystem.setShader(GameRenderer::getPositionColorShader);
                         bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                        // Sculpted 3D 10-sided revolved Calligraphy Brush: ink bristle cone -> carved brass ferrule -> lacquered shaft + finial
-                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                                0.0f, 0.21f * s, 0.004f * s, 0.032f * s, 10,
-                                14, 14, 18, Math.round(235 * alpha), 192, 180, 152, Math.round(220 * alpha));
-                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                                0.21f * s, 0.28f * s, 0.033f * s, 0.034f * s, 10,
-                                158, 128, 72, Math.round(235 * alpha), 132, 106, 56, Math.round(235 * alpha));
-                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                                0.28f * s, 0.94f * s, 0.027f * s, 0.016f * s, 10,
-                                28, 22, 24, Math.round(225 * alpha), 18, 16, 20, Math.round(135 * alpha));
-                        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                                0.94f * s, 1.02f * s, 0.022f * s, 0.005f * s, 10,
-                                146, 120, 68, Math.round(180 * alpha), 90, 74, 42, Math.round(90 * alpha));
-                        BufferUploader.drawWithShader(bb.end());
+                        emitCalligraphyBrush(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB, s, alpha);
+                        com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                                bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
                     }
 
-                    if (surgeFrac > 0.0f) {
-                        float stampPop = smoothstep(0.0f, 0.16f, surgeFrac);
-                        float stampScale = Mth.lerp(stampPop, 1.65f, 1.0f);
-                        Vec3 sealCenter = basisR.scale(sx * glyphScale).add(basisU.scale(-0.68f * glyphScale));
-                        RenderSystem.defaultBlendFunc();
-                        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                        emitPlaneSquareSeal(bb, mat, sealCenter, basisR, basisU, 0.12f * glyphScale * stampScale,
-                                196, 46, 42, Math.round(230 * alpha * stampPop));
-                        BufferUploader.drawWithShader(bb.end());
-                    }
+                    CalligraphyInkArt.stamp(bb, page, sx, surgeFrac, alpha);
                 } finally {
                     pose.popPose();
                 }
@@ -1543,17 +1490,17 @@ public final class AuthorCalligraphyRenderer {
                     int a = Math.round(170 * (1.0f - t));
                     emitPlaneTexturedQuad(bb, idMat, pos, liveCamRight, liveCamUp, sz, t * 1.5f, d.r, d.g, d.b, a);
                 }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
             }
         } finally {
             RenderSystem.enableDepthTest();
         }
     }
 
-    // ---------- High-Contrast Monochrome Spatial Fracture + Crisp 3D Orbital Geometry ----------
+    // ---------- Torn void surface ----------
 
-    private static final int FISSURE_SLICES = 18;
-    private static final int SHARD_COUNT = 28;
+    private static final int FISSURE_SLICES = 42;
 
     private static float fissureYawDeg(Vec3 camPos, double rx, double rz) {
         return (float) (Math.atan2(camPos.x - rx, camPos.z - rz) * Mth.RAD_TO_DEG);
@@ -1562,8 +1509,8 @@ public final class AuthorCalligraphyRenderer {
     private static float fissureHalfWidth(int i, float baseHalfW, float timeSec, long seed) {
         float u = i / (float) FISSURE_SLICES;
         float env = Mth.sin(u * Mth.PI);
-        float jagged = 1.0f + 0.34f * Mth.sin(i * 2.5f + timeSec * 1.4f + (seed & 0xF))
-                + 0.18f * Mth.cos(i * 4.3f - timeSec * 2.1f);
+        float jagged = 1.0f + 0.19f * Mth.sin(i * 0.72f + timeSec * 1.4f + (seed & 0xF))
+                + 0.11f * Mth.cos(i * 1.24f - timeSec * 1.7f) + 0.22f * (shardHash(seed, i, 1) - 0.5f);
         return Math.max(0.03f, baseHalfW * env * jagged);
     }
 
@@ -1580,105 +1527,40 @@ public final class AuthorCalligraphyRenderer {
         return (h & 0xFFFFL) / 65535.0f;
     }
 
-    private static void emitEndGatewayFissure(VertexConsumer vc, Matrix4f mat, float height, float baseHalfW,
-                                              float timeSec, long seed) {
-        float yStart = -height * 0.5f;
+    /** The slit has its own irregular profile. Both walls and the suspended grains use
+     * identical samples, so the grains stay inside the opening as it pinches closed. */
+    private static void emitVoidInterior(BufferBuilder bb, Matrix4f mat, float scale,
+                                         float time, long seed, float alpha) {
+        int opacity = Math.round(251 * alpha);
         for (int i = 0; i < FISSURE_SLICES; i++) {
-            float y0 = yStart + (i / (float) FISSURE_SLICES) * height;
-            float y1 = yStart + ((i + 1) / (float) FISSURE_SLICES) * height;
-            float cx0 = fissureShiftX(i, baseHalfW / 2.55f, timeSec);
-            float cx1 = fissureShiftX(i + 1, baseHalfW / 2.55f, timeSec);
-            float w0 = fissureHalfWidth(i, baseHalfW, timeSec, seed);
-            float w1 = fissureHalfWidth(i + 1, baseHalfW, timeSec, seed);
-
-            vc.vertex(mat, cx0 - w0, y0, 0.0f).endVertex();
-            vc.vertex(mat, cx0 + w0, y0, 0.0f).endVertex();
-            vc.vertex(mat, cx1 + w1, y1, 0.0f).endVertex();
-            vc.vertex(mat, cx1 - w1, y1, 0.0f).endVertex();
-
-            vc.vertex(mat, cx0 + w0, y0, 0.0f).endVertex();
-            vc.vertex(mat, cx0 - w0, y0, 0.0f).endVertex();
-            vc.vertex(mat, cx1 - w1, y1, 0.0f).endVertex();
-            vc.vertex(mat, cx1 + w1, y1, 0.0f).endVertex();
-        }
-    }
-
-    private static void emitEndGatewayPolyCore(VertexConsumer vc, Matrix4f mat, float radius) {
-        int latSegs = 8;
-        int lonSegs = 12;
-        for (int lat = 0; lat < latSegs; lat++) {
-            float t0 = (lat / (float) latSegs) * Mth.PI - Mth.HALF_PI;
-            float t1 = ((lat + 1) / (float) latSegs) * Mth.PI - Mth.HALF_PI;
-            float ct0 = Mth.cos(t0), st0 = Mth.sin(t0);
-            float ct1 = Mth.cos(t1), st1 = Mth.sin(t1);
-            for (int lon = 0; lon < lonSegs; lon++) {
-                float p0 = (lon / (float) lonSegs) * Mth.TWO_PI;
-                float p1 = ((lon + 1) / (float) lonSegs) * Mth.TWO_PI;
-                float x00 = ct0 * Mth.cos(p0) * radius, y00 = st0 * radius, z00 = ct0 * Mth.sin(p0) * radius;
-                float x10 = ct1 * Mth.cos(p0) * radius, y10 = st1 * radius, z10 = ct1 * Mth.sin(p0) * radius;
-                float x11 = ct1 * Mth.cos(p1) * radius, y11 = st1 * radius, z11 = ct1 * Mth.sin(p1) * radius;
-                float x01 = ct0 * Mth.cos(p1) * radius, y01 = st0 * radius, z01 = ct0 * Mth.sin(p1) * radius;
-
-                vc.vertex(mat, x00, y00, z00).endVertex();
-                vc.vertex(mat, x10, y10, z10).endVertex();
-                vc.vertex(mat, x11, y11, z11).endVertex();
-                vc.vertex(mat, x01, y01, z01).endVertex();
-
-                vc.vertex(mat, x01, y01, z01).endVertex();
-                vc.vertex(mat, x11, y11, z11).endVertex();
-                vc.vertex(mat, x10, y10, z10).endVertex();
-                vc.vertex(mat, x00, y00, z00).endVertex();
+            float y0 = (22f * i / FISSURE_SLICES - 11f) * scale;
+            float y1 = (22f * (i + 1) / FISSURE_SLICES - 11f) * scale;
+            float x0 = fissureShiftX(i, scale, time);
+            float x1 = fissureShiftX(i + 1, scale, time);
+            float w0 = fissureHalfWidth(i, scale * 2.55f, time, seed);
+            float w1 = fissureHalfWidth(i + 1, scale * 2.55f, time, seed);
+            for (int side = -1; side <= 1; side += 2) {
+                int low = side > 0 ? 18 : 27;
+                bb.vertex(mat, x0, y0, -.45f * scale).color(2, 3, 7, opacity).endVertex();
+                bb.vertex(mat, x1, y1, -.45f * scale).color(2, 3, 7, opacity).endVertex();
+                bb.vertex(mat, x1 + side * w1, y1, 0).color(low, low + 5, low + 14, opacity).endVertex();
+                bb.vertex(mat, x0 + side * w0, y0, 0).color(low, low + 5, low + 14, opacity).endVertex();
             }
-        }
-    }
-
-    private static float[][] buildShardCorners(long seed, int idx, float sz) {
-        float tipH = sz * (1.05f + shardHash(seed, idx, 10) * 0.65f);
-        float botH = sz * (0.65f + shardHash(seed, idx, 11) * 0.45f);
-        float leftW = sz * (0.48f + shardHash(seed, idx, 12) * 0.35f);
-        float rightW = sz * (0.45f + shardHash(seed, idx, 13) * 0.38f);
-        float skewX = (shardHash(seed, idx, 14) - 0.5f) * sz * 0.35f;
-        return new float[][]{
-                {skewX, tipH},
-                {-leftW, (shardHash(seed, idx, 15) - 0.5f) * sz * 0.35f},
-                {-skewX * 0.5f, -botH},
-                {rightW, (shardHash(seed, idx, 16) - 0.5f) * sz * 0.35f}
-        };
-    }
-
-    private static void pushShardPose(PoseStack pose, long seed, int idx, float s, float p, float timeSec) {
-        float pullIn = 1.0f - 0.38f * p;
-        float orbitR = (4.6f + shardHash(seed, idx, 0) * 13.5f) * s * pullIn;
-        float orbitY = (shardHash(seed, idx, 1) - 0.5f) * 18.0f * s * pullIn;
-        float orbitAng = shardHash(seed, idx, 2) * Mth.TWO_PI
-                + timeSec * (0.28f + shardHash(seed, idx, 3) * 0.34f) * ((idx % 2 == 0) ? 1.0f : -1.0f);
-        float rotX = shardHash(seed, idx, 4) * 360.0f + timeSec * 18.0f;
-        float rotY = shardHash(seed, idx, 5) * 360.0f + timeSec * 26.0f * ((idx % 2 == 0) ? 1.0f : -1.0f);
-        float rotZ = shardHash(seed, idx, 6) * 360.0f + timeSec * 14.0f;
-
-        pose.translate(Math.cos(orbitAng) * orbitR, orbitY, Math.sin(orbitAng) * orbitR);
-        pose.mulPose(Axis.YP.rotationDegrees(rotY));
-        pose.mulPose(Axis.XP.rotationDegrees(rotX));
-        pose.mulPose(Axis.ZP.rotationDegrees(rotZ));
-    }
-
-    private static void emitEndGatewayShards(VertexConsumer vc, PoseStack pose, long seed, float s, float p, float timeSec) {
-        for (int i = 0; i < SHARD_COUNT; i++) {
-            float sz = (0.62f + shardHash(seed, i, 7) * 1.08f) * s;
-            float[][] c = buildShardCorners(seed, i, sz);
-            pose.pushPose();
-            pushShardPose(pose, seed, i, s, p, timeSec);
-            Matrix4f mat = pose.last().pose();
-            vc.vertex(mat, c[0][0], c[0][1], 0f).endVertex();
-            vc.vertex(mat, c[1][0], c[1][1], 0f).endVertex();
-            vc.vertex(mat, c[2][0], c[2][1], 0f).endVertex();
-            vc.vertex(mat, c[3][0], c[3][1], 0f).endVertex();
-
-            vc.vertex(mat, c[3][0], c[3][1], 0f).endVertex();
-            vc.vertex(mat, c[2][0], c[2][1], 0f).endVertex();
-            vc.vertex(mat, c[1][0], c[1][1], 0f).endVertex();
-            vc.vertex(mat, c[0][0], c[0][1], 0f).endVertex();
-            pose.popPose();
+            for (int j = 0; j < 3; j++) {
+                int k = i * 3 + j;
+                float d = shardHash(seed, k, 2);
+                float y = Mth.lerp(d, y0, y1);
+                float s = shardHash(seed, k, 3) * 2f - 1f;
+                float fraction = .78f * s + .09f * Mth.sin(time * 1.7f + 5f * d + k);
+                float x = Mth.lerp(d, x0, x1) + Mth.lerp(d, w0, w1) * fraction;
+                float z = scale * (.08f + .26f * d);
+                float r = scale * (.009f + .024f * shardHash(seed, k, 4));
+                int a = Math.round(alpha * (87 + 73 * Mth.sin(time * (1 + d) + k)));
+                bb.vertex(mat, x-r, y-r, z).color(207, 214, 221, a).endVertex();
+                bb.vertex(mat, x+r, y-r, z).color(207, 214, 221, a).endVertex();
+                bb.vertex(mat, x+r, y+r, z).color(207, 214, 221, a).endVertex();
+                bb.vertex(mat, x-r, y+r, z).color(207, 214, 221, a).endVertex();
+            }
         }
     }
 
@@ -1687,8 +1569,7 @@ public final class AuthorCalligraphyRenderer {
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
         Camera cam = event.getCamera();
         Vec3 camDirNorm = new Vec3(cam.getLookVector()).normalize();
-        float timeSec = (now % 60000L) * 0.001f;
-        float spinDeg = (now % 60000L) * 0.09f;
+        // Use the age of the cast for motion, independent of the wall-clock minute.
 
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
@@ -1702,122 +1583,46 @@ public final class AuthorCalligraphyRenderer {
                 continue;
             }
             float yawDeg = fissureYawDeg(camPos, rift.x, rift.z);
+            float timeSec = (now - rift.startMs) * .001f;
 
             pose.pushPose();
             try {
                 pose.translate(rift.x - camPos.x, rift.y - camPos.y, rift.z - camPos.z);
 
-                // Pass 1: Pitch-black architectural void borders, orbital gyroscope shadow bands & shard frames
                 RenderSystem.defaultBlendFunc();
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-                // 1a. Outer obsidian void border + lateral space-tear veins around vertical endGateway fissure
                 pose.pushPose();
                 pose.mulPose(Axis.YP.rotationDegrees(yawDeg));
                 Matrix4f fissureMat = pose.last().pose();
+                emitVoidInterior(bb, fissureMat, s, timeSec, rift.seed, alpha);
                 emitFissureEdgeBand(bb, fissureMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.88f, 1.48f, 0.015f, 4, 4, 8, Math.round(238 * alpha));
-                emitFissureCrackVeins(bb, fissureMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.015f, 4, 4, 8, Math.round(210 * alpha));
+                        0.79f, 1.47f, 0.015f, 12, 13, 19, Math.round(220 * alpha));
                 pose.popPose();
-
-                // 1b. Thin black equatorial shadow frame around central 3D singularity
-                pose.pushPose();
-                pose.mulPose(cam.rotation());
-                pose.translate(0.0f, 0.0f, 0.52f * s);
-                emitHorizonRingQuad(bb, pose.last().pose(), 2.60f * s, 3.38f * s, 40,
-                        4, 4, 8, Math.round(220 * alpha));
-                pose.popPose();
-
-                // 1c. Outer black shadow bezels on all 28 floating starfield mirror shards (front & back faces)
-                for (int i = 0; i < SHARD_COUNT; i++) {
-                    float sz = (0.62f + shardHash(rift.seed, i, 7) * 1.08f) * s;
-                    float[][] c = buildShardCorners(rift.seed, i, sz);
-                    pose.pushPose();
-                    pushShardPose(pose, rift.seed, i, s, p, timeSec);
-                    Matrix4f sm = pose.last().pose();
-                    emitShardPerimeterQuads(bb, sm, c, 0.085f * s, 0.015f,
-                            4, 4, 8, Math.round(215 * alpha));
-                    emitShardPerimeterQuads(bb, sm, c, 0.085f * s, -0.015f,
-                            4, 4, 8, Math.round(215 * alpha));
-                    pose.popPose();
-                }
-
-                // 1d. 3 razor-thin tilted monochrome gyroscope orbital rings (black shadow strips)
-                emitMonochromeOrbitalRing(bb, pose, 5.4f * s, 0.22f * s, 72.0f, 12.0f, spinDeg * 1.25f,
-                        1, 4, 4, 8, Math.round(220 * alpha));
-                emitMonochromeOrbitalRing(bb, pose, 9.2f * s, 0.16f * s, -58.0f, 34.0f, -spinDeg * 0.90f,
-                        4, 4, 4, 8, Math.round(190 * alpha));
-
-                // 1e. Pitch-black outer ink sheath of suction filaments
                 if (rift.targetEntityId >= 0 && mc.level != null && p < 0.93f) {
                     Entity target = mc.level.getEntity(rift.targetEntityId);
                     if (target != null && !target.isRemoved()) {
                         Vec3 relTarget = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0)
                                 .subtract(rift.x, rift.y, rift.z);
                         emitMonochromeSuctionFilaments(bb, pose.last().pose(), relTarget, camDirNorm,
-                                timeSec * 7.5f, 0.16f, alpha, 6, 18, 5, 5, 10, 225);
+                                timeSec * 3.6f, 0.09f, alpha, 4, 18, 7, 8, 15, 184);
                     }
                 }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
-                // Pass 2: Blinding pure-white & cool silver-ice razor edges (Additive blend)
+                // A muted grazing reflection follows the changing contour.
                 RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-                // 2a. Razor-sharp blinding white horizon rim + cool ice halo hugging the vertical fissure
                 pose.pushPose();
                 pose.mulPose(Axis.YP.rotationDegrees(yawDeg));
                 Matrix4f rimMat = pose.last().pose();
                 emitFissureEdgeBand(bb, rimMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.82f, 1.24f, 0.025f, 175, 215, 255, Math.round(115 * alpha));
+                        0.77f, 1.31f, 0.025f, 114, 136, 154, Math.round(58 * alpha));
                 emitFissureEdgeBand(bb, rimMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.91f, 1.07f, 0.032f, 255, 255, 255, Math.round(248 * alpha));
+                        0.94f, 1.04f, 0.032f, 190, 201, 207, Math.round(134 * alpha));
                 pose.popPose();
-
-                // 2b. Crisp pure-white equatorial rim around central 3D singularity
-                pose.pushPose();
-                pose.mulPose(cam.rotation());
-                pose.translate(0.0f, 0.0f, 0.56f * s);
-                emitHorizonRingQuad(bb, pose.last().pose(), 2.66f * s, 2.88f * s, 48,
-                        255, 255, 255, Math.round(245 * alpha));
-                emitHorizonRingQuad(bb, pose.last().pose(), 2.60f * s, 3.12f * s, 48,
-                        185, 220, 255, Math.round(105 * alpha));
-                pose.popPose();
-
-                // 2c. Razor-thin white crystal glass wireframe on every floating starfield shard (front & back faces)
-                for (int i = 0; i < SHARD_COUNT; i++) {
-                    float sz = (0.62f + shardHash(rift.seed, i, 7) * 1.08f) * s;
-                    float[][] c = buildShardCorners(rift.seed, i, sz);
-                    pose.pushPose();
-                    pushShardPose(pose, rift.seed, i, s, p, timeSec);
-                    Matrix4f sm = pose.last().pose();
-                    emitShardPerimeterQuads(bb, sm, c, 0.038f * s, 0.025f,
-                            245, 250, 255, Math.round(235 * alpha));
-                    emitShardPerimeterQuads(bb, sm, c, 0.038f * s, -0.025f,
-                            245, 250, 255, Math.round(235 * alpha));
-                    pose.popPose();
-                }
-
-                // 2d. 3 sleek razor-thin tilted monochrome gyroscope rings (pure white + silver-ice arcs)
-                emitMonochromeOrbitalRing(bb, pose, 5.4f * s, 0.085f * s, 72.0f, 12.0f, spinDeg * 1.25f,
-                        1, 255, 255, 255, Math.round(235 * alpha));
-                emitMonochromeOrbitalRing(bb, pose, 9.2f * s, 0.068f * s, -58.0f, 34.0f, -spinDeg * 0.90f,
-                        4, 210, 232, 255, Math.round(205 * alpha));
-                emitMonochromeOrbitalRing(bb, pose, 13.8f * s, 0.052f * s, 24.0f, -42.0f, spinDeg * 0.55f,
-                        6, 175, 205, 245, Math.round(150 * alpha));
-
-                // 2e. Taut pure-white energy spine inside each suction filament
-                if (rift.targetEntityId >= 0 && mc.level != null && p < 0.93f) {
-                    Entity target = mc.level.getEntity(rift.targetEntityId);
-                    if (target != null && !target.isRemoved()) {
-                        Vec3 relTarget = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0)
-                                .subtract(rift.x, rift.y, rift.z);
-                        emitMonochromeSuctionFilaments(bb, pose.last().pose(), relTarget, camDirNorm,
-                                timeSec * 7.5f, 0.052f, alpha, 6, 18, 250, 252, 255, 235);
-                    }
-                }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
             } finally {
                 pose.popPose();
             }
@@ -1851,97 +1656,6 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static void emitFissureCrackVeins(BufferBuilder bb, Matrix4f mat, float height, float baseHalfW,
-                                              float timeSec, long seed, float zOff, int r, int g, int b, int a) {
-        if (a <= 0) return;
-        float scale = baseHalfW / 2.55f;
-        float yStart = -height * 0.5f;
-        for (int i = 2; i < FISSURE_SLICES - 2; i += 2) {
-            float y0 = yStart + (i / (float) FISSURE_SLICES) * height;
-            float cx0 = fissureShiftX(i, scale, timeSec);
-            float w0 = fissureHalfWidth(i, baseHalfW, timeSec, seed);
-            float side = (i % 4 == 0) ? 1.0f : -1.0f;
-            float sx = cx0 + side * w0 * 0.98f;
-            float ex = cx0 + side * (w0 + (1.2f + shardHash(seed, i, 20) * 2.2f) * scale);
-            float ey = y0 + (shardHash(seed, i, 21) - 0.5f) * 2.4f * scale;
-            float hw = 0.08f * scale;
-
-            bb.vertex(mat, sx, y0 - hw, zOff).color(r, g, b, a).endVertex();
-            bb.vertex(mat, sx, y0 + hw, zOff).color(r, g, b, a).endVertex();
-            bb.vertex(mat, ex, ey, zOff).color(r, g, b, 0).endVertex();
-            bb.vertex(mat, ex, ey - 0.01f * scale, zOff).color(r, g, b, 0).endVertex();
-        }
-    }
-
-    private static void emitHorizonRingQuad(BufferBuilder bb, Matrix4f mat, float rIn, float rOut, int segs,
-                                            int r, int g, int b, int a) {
-        if (a <= 0) return;
-        for (int i = 0; i < segs; i++) {
-            float a0 = (i / (float) segs) * Mth.TWO_PI;
-            float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
-            float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
-            float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
-            bb.vertex(mat, c0 * rIn, s0 * rIn, 0f).color(r, g, b, a).endVertex();
-            bb.vertex(mat, c0 * rOut, s0 * rOut, 0f).color(r, g, b, 0).endVertex();
-            bb.vertex(mat, c1 * rOut, s1 * rOut, 0f).color(r, g, b, 0).endVertex();
-            bb.vertex(mat, c1 * rIn, s1 * rIn, 0f).color(r, g, b, a).endVertex();
-        }
-    }
-
-    private static void emitShardPerimeterQuads(BufferBuilder bb, Matrix4f mat, float[][] c, float halfThick, float zOff,
-                                                int r, int g, int b, int a) {
-        if (a <= 0) return;
-        for (int e = 0; e < 4; e++) {
-            float[] p0 = c[e];
-            float[] p1 = c[(e + 1) % 4];
-            float dx = p1[0] - p0[0];
-            float dy = p1[1] - p0[1];
-            float len = Mth.sqrt(dx * dx + dy * dy);
-            if (len < 1e-4f) continue;
-            float nx = (-dy / len) * halfThick;
-            float ny = (dx / len) * halfThick;
-
-            bb.vertex(mat, p0[0] - nx, p0[1] - ny, zOff).color(r, g, b, a).endVertex();
-            bb.vertex(mat, p0[0] + nx, p0[1] + ny, zOff).color(r, g, b, a).endVertex();
-            bb.vertex(mat, p1[0] + nx, p1[1] + ny, zOff).color(r, g, b, a).endVertex();
-            bb.vertex(mat, p1[0] - nx, p1[1] - ny, zOff).color(r, g, b, a).endVertex();
-        }
-    }
-
-    private static void emitMonochromeOrbitalRing(BufferBuilder bb, PoseStack pose, float radius, float halfWidth,
-                                                  float tiltXDeg, float tiltZDeg, float spinYDeg, int arcCount,
-                                                  int r, int g, int b, int a) {
-        if (a <= 0 || radius <= 0.1f) return;
-        pose.pushPose();
-        pose.mulPose(Axis.XP.rotationDegrees(tiltXDeg));
-        pose.mulPose(Axis.ZP.rotationDegrees(tiltZDeg));
-        pose.mulPose(Axis.YP.rotationDegrees(spinYDeg));
-        Matrix4f mat = pose.last().pose();
-
-        int totalSegs = 56;
-        float rIn = Math.max(0.05f, radius - halfWidth);
-        float rOut = radius + halfWidth;
-        for (int i = 0; i < totalSegs; i++) {
-            float fMid = (i + 0.5f) / totalSegs;
-            if (arcCount > 1) {
-                float arcPhase = (fMid * arcCount) % 1.0f;
-                if (arcPhase > 0.68f) {
-                    continue;
-                }
-            }
-            float a0 = (i / (float) totalSegs) * Mth.TWO_PI;
-            float a1 = ((i + 1) / (float) totalSegs) * Mth.TWO_PI;
-            float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
-            float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
-            float lift0 = 0.04f * halfWidth;
-
-            bb.vertex(mat, c0 * rIn, -lift0, s0 * rIn).color(r, g, b, a).endVertex();
-            bb.vertex(mat, c0 * rOut, lift0, s0 * rOut).color(r, g, b, arcCount > 1 ? a / 2 : 0).endVertex();
-            bb.vertex(mat, c1 * rOut, lift0, s1 * rOut).color(r, g, b, arcCount > 1 ? a / 2 : 0).endVertex();
-            bb.vertex(mat, c1 * rIn, -lift0, s1 * rIn).color(r, g, b, a).endVertex();
-        }
-        pose.popPose();
-    }
 
     private static void emitMonochromeSuctionFilaments(BufferBuilder bb, Matrix4f mat, Vec3 fromPos, Vec3 camDir,
                                                        float phase, float baseHalfW, float alpha, int streams, int steps,
@@ -1975,102 +1689,6 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static void renderBanishImplosions(RenderLevelStageEvent event, PoseStack pose, Vec3 camPos, long now) {
-        BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        Quaternionf camRot = event.getCamera().rotation();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-
-        for (ActiveBanishImplodeVfx im : IMPLOSIONS) {
-            float t = Mth.clamp((now - im.startMs) / (float) im.durationMs, 0.0f, 1.0f);
-            float easeOut = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-            float fade = 1.0f - smoothstep(0.14f, 1.0f, t);
-
-            pose.pushPose();
-            try {
-                pose.translate(im.x - camPos.x, im.y - camPos.y, im.z - camPos.z);
-
-                // Pass 1: Pitch-black dimensional snap-cut backing & shockwave shadow lip
-                RenderSystem.defaultBlendFunc();
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                pose.pushPose();
-                pose.mulPose(camRot);
-                Matrix4f bMat = pose.last().pose();
-                float slashHalfLen = 28.0f * (0.35f + 0.65f * easeOut);
-                float blackHalfH = 0.68f * (1.0f - t) * (1.0f - t);
-                emitTaperedHorizonSlash(bb, bMat, slashHalfLen, blackHalfH, 4, 4, 8, Math.round(235 * fade));
-                pose.popPose();
-
-                emitMonochromeOrbitalRing(bb, pose, Mth.lerp(easeOut, 3.0f, 36.0f),
-                        0.32f * (1.0f - t * 0.7f), 0.0f, 0.0f, 0.0f, 1, 5, 5, 10, Math.round(210 * fade));
-                BufferUploader.drawWithShader(bb.end());
-
-                // Pass 2: Stark pure-white horizontal "一字线" collapse slash & geometric glass slivers
-                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                pose.pushPose();
-                pose.mulPose(camRot);
-                Matrix4f wMat = pose.last().pose();
-                float whiteHalfH = 0.24f * Math.max(0.08f, 1.0f - t * 0.90f);
-                emitTaperedHorizonSlash(bb, wMat, slashHalfLen * 1.08f, whiteHalfH,
-                        255, 255, 255, Math.round(255 * fade));
-                if (t < 0.38f) {
-                    float vFade = 1.0f - (t / 0.38f);
-                    float vLen = 9.5f * (1.0f - 0.5f * t);
-                    float vHW = 0.14f * vFade;
-                    int va = Math.round(235 * vFade);
-                    bb.vertex(wMat, 0f, -vLen, 0.01f).color(255, 255, 255, 0).endVertex();
-                    bb.vertex(wMat, vHW, 0f, 0.01f).color(255, 255, 255, va).endVertex();
-                    bb.vertex(wMat, 0f, vLen, 0.01f).color(255, 255, 255, 0).endVertex();
-                    bb.vertex(wMat, -vHW, 0f, 0.01f).color(255, 255, 255, va).endVertex();
-                }
-
-                // 20 razor-thin geometric monochrome diamond slivers snapping outward
-                for (int i = 0; i < 20; i++) {
-                    float ang = (i / 20.0f) * Mth.TWO_PI + (i % 3) * 0.12f;
-                    float dist = Mth.lerp(easeOut, 2.5f, 24.0f + (i % 4) * 3.5f);
-                    float dx = Mth.cos(ang) * dist;
-                    float dy = Mth.sin(ang) * dist * 0.45f;
-                    float len = (1.8f + (i % 3) * 0.7f) * (1.0f - t * 0.75f);
-                    float hw = 0.055f * (1.0f - t * 0.6f);
-                    float c = Mth.cos(ang), sn = Mth.sin(ang);
-                    float px = -sn * hw, py = c * hw;
-                    int a = Math.round(215 * fade);
-                    bb.vertex(wMat, dx - c * len - px, dy - sn * len - py, 0f).color(240, 246, 255, 0).endVertex();
-                    bb.vertex(wMat, dx - c * len + px, dy - sn * len + py, 0f).color(255, 255, 255, a).endVertex();
-                    bb.vertex(wMat, dx + c * len + px, dy + sn * len + py, 0f).color(255, 255, 255, a).endVertex();
-                    bb.vertex(wMat, dx + c * len - px, dy + sn * len - py, 0f).color(240, 246, 255, 0).endVertex();
-                }
-                pose.popPose();
-
-                emitMonochromeOrbitalRing(bb, pose, Mth.lerp(easeOut, 3.0f, 35.6f),
-                        0.15f * (1.0f - t * 0.65f), 0.0f, 0.0f, 0.0f, 1, 255, 255, 255, Math.round(245 * fade));
-                BufferUploader.drawWithShader(bb.end());
-            } finally {
-                pose.popPose();
-            }
-        }
-    }
-
-    private static void emitTaperedHorizonSlash(BufferBuilder bb, Matrix4f mat, float halfLen, float halfH,
-                                                int r, int g, int b, int a) {
-        if (a <= 0 || halfH <= 1e-4f) return;
-        float midLen = halfLen * 0.35f;
-        // 3 strictly disjoint quads: left needle taper, center rectangle, right needle taper (zero overlap/bowtie)
-        bb.vertex(mat, -halfLen, 0f, 0f).color(r, g, b, 0).endVertex();
-        bb.vertex(mat, -midLen, -halfH, 0f).color(r, g, b, a).endVertex();
-        bb.vertex(mat, -midLen, halfH, 0f).color(r, g, b, a).endVertex();
-        bb.vertex(mat, -halfLen, 0f, 0f).color(r, g, b, 0).endVertex();
-
-        bb.vertex(mat, -midLen, -halfH, 0f).color(r, g, b, a).endVertex();
-        bb.vertex(mat, midLen, -halfH, 0f).color(r, g, b, a).endVertex();
-        bb.vertex(mat, midLen, halfH, 0f).color(r, g, b, a).endVertex();
-        bb.vertex(mat, -midLen, halfH, 0f).color(r, g, b, a).endVertex();
-
-        bb.vertex(mat, midLen, -halfH, 0f).color(r, g, b, a).endVertex();
-        bb.vertex(mat, halfLen, 0f, 0f).color(r, g, b, 0).endVertex();
-        bb.vertex(mat, halfLen, 0f, 0f).color(r, g, b, 0).endVertex();
-        bb.vertex(mat, midLen, halfH, 0f).color(r, g, b, a).endVertex();
-    }
 
     // ---------- High-Altitude Storm Breach, Mountain Vapor & Rolling Pyroclastic Wall (46x42x46 Scale) ----------
 
@@ -2083,11 +1701,10 @@ public final class AuthorCalligraphyRenderer {
         for (ActiveFallingMountainVfx m : MOUNTAINS) {
             float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
             float eased = 0.08f * t + 0.92f * t * t * t;
-            double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
             double skySealY = m.startY + 14.0;
             float fade = t < 0.88f ? smoothstep(0.0f, 0.12f, t) : smoothstep(1.0f, 0.88f, t);
 
-            // 1. Storm-Cloud Sky Breach across a 50-block ring in the clouds
+            // A broken cloud bank remains above the descending peak.
             pose.pushPose();
             try {
                 pose.translate(m.impactX - camPos.x, skySealY - camPos.y, m.impactZ - camPos.z);
@@ -2095,57 +1712,27 @@ public final class AuthorCalligraphyRenderer {
                 RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getSmokeCloudId());
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                 for (int c = 0; c < 34; c++) {
-                    float ang = (c / 34.0f) * Mth.TWO_PI + t * 0.22f;
-                    float rad = 20.0f + (c % 3) * 6.5f + t * 7.5f;
-                    float cy = ((c % 4) - 1.5f) * 3.5f;
-                    float sz = 12.5f + (c % 3) * 3.8f;
-                    boolean darkCloud = (c % 3 != 0);
+                    float ang = shardHash(m.seed, c, 14) * Mth.TWO_PI;
+                    float rad = 22f + shardHash(m.seed, c, 15) * 17f + t * 7.5f;
+                    float cy = (shardHash(m.seed, c, 16) - .5f) * 16f;
+                    float sz = 8.5f + shardHash(m.seed, c, 17) * 11f;
+                    boolean darkCloud = shardHash(m.seed, c, 18) < .67f;
                     int r = darkCloud ? 64 : 185;
                     int g = darkCloud ? 68 : 188;
                     int b = darkCloud ? 78 : 196;
                     pose.pushPose();
                     pose.translate(Math.cos(ang) * rad, cy, Math.sin(ang) * rad);
                     pose.mulPose(camRot);
-                    emitVerticalTexturedQuad(bb, pose.last().pose(), sz, r, g, b, Math.round(165 * fade));
+                    emitVerticalTexturedQuad(bb, pose.last().pose(), sz, r, g, b, Math.round(110 * fade));
                     pose.popPose();
                 }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
-                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                emitGroundTexturedQuad(bb, pose.last().pose(), 28.0f, 235, 200, 145, Math.round(52 * fade));
-                BufferUploader.drawWithShader(bb.end());
             } finally {
                 pose.popPose();
             }
 
-            // 2. Atmospheric Condensation Vapor Collar roaring upward around the 46x42x46 massif
-            pose.pushPose();
-            try {
-                pose.translate(m.impactX - camPos.x, curBaseY - camPos.y, m.impactZ - camPos.z);
-                RenderSystem.defaultBlendFunc();
-                RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getSmokeCloudId());
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                float vaporAlpha = (0.45f + 0.55f * t) * smoothstep(0.0f, 0.14f, t);
-                for (int i = 0; i < 40; i++) {
-                    float ang = (i / 40.0f) * Mth.TWO_PI + (now % 60000L) * 0.0005f;
-                    float layer = (i % 4);
-                    float rad = 18.0f - layer * 2.2f + (i % 2) * 2.5f;
-                    float cy = 1.5f + layer * 7.2f + ((t * 18.0f + i * 1.1f) % 7.5f);
-                    float sz = 7.2f + (3.0f - layer) * 1.8f;
-                    int lum = 205 - (int) layer * 14;
-                    pose.pushPose();
-                    pose.translate(Math.cos(ang) * rad, cy, Math.sin(ang) * rad);
-                    pose.mulPose(camRot);
-                    emitVerticalTexturedQuad(bb, pose.last().pose(), sz, lum, lum - 3, lum - 8,
-                            Math.round(130 * vaporAlpha));
-                    pose.popPose();
-                }
-                BufferUploader.drawWithShader(bb.end());
-            } finally {
-                pose.popPose();
-            }
 
             // 3. Soft Feathered Colossal Ground Shadow beneath 46x46 massif
             pose.pushPose();
@@ -2154,18 +1741,20 @@ public final class AuthorCalligraphyRenderer {
                 RenderSystem.defaultBlendFunc();
                 RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getVoidCoreId());
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                emitGroundTexturedQuad(bb, pose.last().pose(), 23.0f + 7.0f * t, 255, 255, 255, Math.round(125 + 100 * t));
-                BufferUploader.drawWithShader(bb.end());
+                emitGroundTexturedQuad(bb, pose.last().pose(), 29.0f - 5.0f * eased, 255, 255, 255, Math.round(60 + 151 * eased));
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
             } finally {
                 pose.popPose();
             }
         }
 
-        // 4. Impact Climax: 64 Rolling Biome-Tinted Pyroclastic Dust Billows expanding to 52 blocks
+        // Fine dust rises behind the leading, terrain-following grit front.
         for (ActiveImpactRingVfx ring : IMPACT_RINGS) {
             float t = Mth.clamp((now - ring.startMs) / (float) ring.durationMs, 0.0f, 1.0f);
             float easeOut = 1.0f - (1.0f - t) * (1.0f - t);
-            float fade = 1.0f - smoothstep(0.30f, 1.0f, t);
+            float fade = 1.0f - smoothstep(0.17f, 0.76f, t);
+            if (fade <= .01f) continue;
 
             pose.pushPose();
             try {
@@ -2200,31 +1789,25 @@ public final class AuthorCalligraphyRenderer {
                 int g = Math.round(Mth.lerp(t, dgStart, dgStart * 0.62f));
                 int b = Math.round(Mth.lerp(t, dbStart, dbStart * 0.62f));
 
-                for (int i = 0; i < 64; i++) {
-                    float ang = (i / 64.0f) * Mth.TWO_PI + (i % 3) * 0.10f;
-                    float band = (i % 4) / 3.0f;
+                RenderSystem.depthMask(false);
+                int puffCount = Math.max(14, Math.round(43 * com.abovethememe.config.ClientConfig.getVfxDensityMultiplier()));
+                for (int i = 0; i < puffCount; i++) {
+                    float ang = shardHash(ring.seed, i, 8) * Mth.TWO_PI;
+                    float band = shardHash(ring.seed, i, 9);
                     float rad = Mth.lerp(easeOut, 15.0f + band * 4.0f, 36.0f + band * 16.0f);
                     float yRise = Mth.lerp(easeOut, 1.2f + band * 1.0f, 4.5f + (1.0f - band) * 7.5f);
-                    float sz = Mth.lerp(easeOut, 5.5f, 11.5f + (1.0f - band) * 3.5f);
-                    int a = Math.round(185 * fade * (0.75f + 0.25f * (1.0f - band)));
+                    float sz = Mth.lerp(easeOut, 5.1f, 7.2f + (1.0f - band) * 2.7f);
+                    float gap = .48f + .52f * shardHash(ring.seed, i, 10);
+                    int a = Math.round(94 * fade * gap * (1.0f - .23f * band));
                     pose.pushPose();
                     pose.translate(Math.cos(ang) * rad, yRise, Math.sin(ang) * rad);
                     pose.mulPose(camRot);
                     emitVerticalTexturedQuad(bb, pose.last().pose(), sz, r, g, b, a);
                     pose.popPose();
                 }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
-                if (t < 0.45f) {
-                    float wf = t / 0.45f;
-                    float wFade = (1.0f - wf) * (1.0f - wf);
-                    RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                    RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
-                    bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                    emitGroundTexturedQuad(bb, pose.last().pose(), Mth.lerp(wf, 18.0f, 54.0f),
-                            245, 228, 198, Math.round(125 * wFade));
-                    BufferUploader.drawWithShader(bb.end());
-                }
             } finally {
                 pose.popPose();
             }
@@ -2232,94 +1815,6 @@ public final class AuthorCalligraphyRenderer {
     }
 
     // ---------- Textured Mitered Calligraphy Ribbon & Billboard Quad Emitters ----------
-
-    private static void emitTexturedCalligraphicStroke(BufferBuilder bb, Matrix4f mat, float[][] pts,
-                                                       Vec3 rightVec, Vec3 upVec, float scale, float localProg,
-                                                       float maxHalfWidth, int r, int g, int b, int a) {
-        if (pts.length < 2 || localProg <= 0.001f || a <= 0) {
-            return;
-        }
-        float[] cum = new float[pts.length];
-        float total = 0.0f;
-        for (int i = 1; i < pts.length; i++) {
-            float dx = pts[i][0] - pts[i - 1][0];
-            float dy = pts[i][1] - pts[i - 1][1];
-            total += Mth.sqrt(dx * dx + dy * dy);
-            cum[i] = total;
-        }
-        if (total <= 1e-5f) {
-            return;
-        }
-        float drawnDist = total * localProg;
-        List<float[]> activePts = new ArrayList<>(pts.length);
-        List<Float> activeProg = new ArrayList<>(pts.length);
-        activePts.add(pts[0]);
-        activeProg.add(0.0f);
-
-        for (int i = 1; i < pts.length; i++) {
-            float s0 = cum[i - 1];
-            float s1 = cum[i];
-            if (s1 <= drawnDist) {
-                activePts.add(pts[i]);
-                activeProg.add(s1 / total);
-            } else {
-                float f = Mth.clamp((drawnDist - s0) / Math.max(1e-5f, s1 - s0), 0.0f, 1.0f);
-                if (f > 1e-3f) {
-                    activePts.add(new float[]{
-                            Mth.lerp(f, pts[i - 1][0], pts[i][0]),
-                            Mth.lerp(f, pts[i - 1][1], pts[i][1])
-                    });
-                    activeProg.add(drawnDist / total);
-                }
-                break;
-            }
-        }
-        int m = activePts.size();
-        if (m < 2) {
-            return;
-        }
-
-        Vec3[] topEdge = new Vec3[m];
-        Vec3[] botEdge = new Vec3[m];
-        float[] us = new float[m];
-        for (int i = 0; i < m; i++) {
-            float[] prev = activePts.get(Math.max(0, i - 1));
-            float[] cur = activePts.get(i);
-            float[] nxt = activePts.get(Math.min(m - 1, i + 1));
-            float tx = nxt[0] - prev[0];
-            float ty = nxt[1] - prev[1];
-            float tLen = Mth.sqrt(tx * tx + ty * ty);
-            float nx = tLen > 1e-5f ? -ty / tLen : 0.0f;
-            float ny = tLen > 1e-5f ? tx / tLen : 1.0f;
-
-            float t = activeProg.get(i);
-            us[i] = t;
-            float pressure;
-            if (t < 0.16f) {
-                pressure = 0.72f + 0.42f * (t / 0.16f);
-            } else if (t < 0.75f) {
-                pressure = 1.14f - 0.24f * ((t - 0.16f) / 0.59f);
-            } else {
-                pressure = 0.90f * Mth.clamp(1.0f - (t - 0.75f) / 0.25f, 0.22f, 1.0f);
-            }
-            float hw = maxHalfWidth * pressure;
-            Vec3 center = rightVec.scale(cur[0] * scale).add(upVec.scale(cur[1] * scale));
-            Vec3 off = rightVec.scale(nx * hw * scale).add(upVec.scale(ny * hw * scale));
-            topEdge[i] = center.add(off);
-            botEdge[i] = center.subtract(off);
-        }
-
-        for (int i = 1; i < m; i++) {
-            bb.vertex(mat, (float) topEdge[i - 1].x, (float) topEdge[i - 1].y, (float) topEdge[i - 1].z)
-                    .color(r, g, b, a).uv(us[i - 1], 0f).endVertex();
-            bb.vertex(mat, (float) botEdge[i - 1].x, (float) botEdge[i - 1].y, (float) botEdge[i - 1].z)
-                    .color(r, g, b, a).uv(us[i - 1], 1f).endVertex();
-            bb.vertex(mat, (float) botEdge[i].x, (float) botEdge[i].y, (float) botEdge[i].z)
-                    .color(r, g, b, a).uv(us[i], 1f).endVertex();
-            bb.vertex(mat, (float) topEdge[i].x, (float) topEdge[i].y, (float) topEdge[i].z)
-                    .color(r, g, b, a).uv(us[i], 0f).endVertex();
-        }
-    }
 
     private static void emitVerticalTexturedQuad(BufferBuilder bb, Matrix4f mat, float halfSize,
                                                  int r, int g, int b, int a) {
@@ -2354,6 +1849,50 @@ public final class AuthorCalligraphyRenderer {
         bb.vertex(mat, (float) p1.x, (float) p1.y, (float) p1.z).color(r, g, b, a).uv(1f, 0f).endVertex();
         bb.vertex(mat, (float) p2.x, (float) p2.y, (float) p2.z).color(r, g, b, a).uv(1f, 1f).endVertex();
         bb.vertex(mat, (float) p3.x, (float) p3.y, (float) p3.z).color(r, g, b, a).uv(0f, 1f).endVertex();
+    }
+
+    private static void emitCalligraphyBrush(BufferBuilder bb, Matrix4f mat, Vec3 activeTipPos,
+                                               Vec3 brushAxis, Vec3 brushPerpA, Vec3 brushPerpB, float s, float alpha) {
+        // Sculpted 3D 10-sided revolved Calligraphy Brush: ink bristle cone -> carved brass ferrule -> lacquered shaft + finial
+        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                0.0f, 0.21f * s, 0.004f * s, 0.032f * s, 10,
+                14, 14, 18, Math.round(235 * alpha), 192, 180, 152, Math.round(220 * alpha));
+        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                0.21f * s, 0.28f * s, 0.033f * s, 0.034f * s, 10,
+                158, 128, 72, Math.round(235 * alpha), 132, 106, 56, Math.round(235 * alpha));
+        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                0.28f * s, 0.94f * s, 0.027f * s, 0.016f * s, 10,
+                28, 22, 24, Math.round(225 * alpha), 18, 16, 20, Math.round(135 * alpha));
+        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
+                0.94f * s, 1.02f * s, 0.022f * s, 0.005f * s, 10,
+                146, 120, 68, Math.round(180 * alpha), 90, 74, 42, Math.round(90 * alpha));
+    }
+
+    /** The writing brush turns back to receive the residue. The same anchor drives all ash paths. */
+    static void renderReceivingBrush(Minecraft mc, PoseStack pose, Vec3 camera, float pt, UUID caster, float alpha) {
+        if (alpha < .01f || mc.level == null || mc.player == null) return;
+        var p = mc.level.getPlayerByUUID(caster);
+        if (p == null) return;
+        boolean local = p == mc.player && mc.options.getCameraType().isFirstPerson();
+        Vec3 origin = getCasterBrushTipWorldPos(mc, caster, pt).subtract(camera);
+        if (origin.lengthSqr() < .03 || origin.lengthSqr() > 70*70) return;
+        Camera cam = mc.gameRenderer.getMainCamera();
+        Vec3 forward = local ? new Vec3(cam.getLookVector()) : p.getViewVector(pt);
+        Vec3 up = local ? new Vec3(cam.getUpVector()) : new Vec3(0,1,0);
+        Vec3 side = forward.cross(up).normalize();
+        if (side.lengthSqr() < .001) side = new Vec3(1,0,0);
+        int hand = !(p.getMainHandItem().getItem() instanceof AuthorBrushItem)
+                && p.getOffhandItem().getItem() instanceof AuthorBrushItem ? -1 : 1;
+        Vec3 axis = side.scale(.58*hand).subtract(up.scale(.63)).subtract(forward.scale(.48)).normalize();
+        Vec3 u = axis.cross(up).normalize();
+        Vec3 v = axis.cross(u).normalize();
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        emitCalligraphyBrush(bb,pose.last().pose(),origin,axis,u,v,local?.41f:.84f,alpha);
+        com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(),
+                com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
     }
 
     private static void emitBrushCylinder3D(BufferBuilder bb, Matrix4f mat, Vec3 origin,
@@ -2391,31 +1930,6 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static void emitPlaneSquareSeal(BufferBuilder bb, Matrix4f mat, Vec3 center,
-                                            Vec3 rightVec, Vec3 upVec, float half,
-                                            int r, int g, int b, int a) {
-        float thick = half * 0.24f;
-        Vec3[] corners = new Vec3[]{
-                center.subtract(rightVec.scale(half)).subtract(upVec.scale(half)),
-                center.add(rightVec.scale(half)).subtract(upVec.scale(half)),
-                center.add(rightVec.scale(half)).add(upVec.scale(half)),
-                center.subtract(rightVec.scale(half)).add(upVec.scale(half))
-        };
-        Vec3[] inner = new Vec3[]{
-                center.subtract(rightVec.scale(half - thick)).subtract(upVec.scale(half - thick)),
-                center.add(rightVec.scale(half - thick)).subtract(upVec.scale(half - thick)),
-                center.add(rightVec.scale(half - thick)).add(upVec.scale(half - thick)),
-                center.subtract(rightVec.scale(half - thick)).add(upVec.scale(half - thick))
-        };
-        for (int i = 0; i < 4; i++) {
-            int n = (i + 1) % 4;
-            bb.vertex(mat, (float) corners[i].x, (float) corners[i].y, (float) corners[i].z).color(r, g, b, a).endVertex();
-            bb.vertex(mat, (float) corners[n].x, (float) corners[n].y, (float) corners[n].z).color(r, g, b, a).endVertex();
-            bb.vertex(mat, (float) inner[n].x, (float) inner[n].y, (float) inner[n].z).color(r, g, b, a).endVertex();
-            bb.vertex(mat, (float) inner[i].x, (float) inner[i].y, (float) inner[i].z).color(r, g, b, a).endVertex();
-        }
-    }
-
     private static void emitDynamicTextBanner(BufferBuilder bb, Matrix4f mat,
                                               Vec3 rightVec, Vec3 upVec,
                                               float minX, float maxX, float halfH, float maxU,
@@ -2432,6 +1946,7 @@ public final class AuthorCalligraphyRenderer {
     }
 
     private static boolean shouldRenderMountainReticle(Minecraft mc) {
+        if (System.currentTimeMillis() < resumeMountainPreview) return false;
         if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null || DesktopWalkController.isActive()) {
             return false;
         }
@@ -2602,7 +2117,8 @@ public final class AuthorCalligraphyRenderer {
             bb.vertex(mat, 0f, ph, pw * 0.4f).color(240, 198, 110, 0).endVertex();
             bb.vertex(mat, 0f, ph, -pw * 0.4f).color(240, 198, 110, 0).endVertex();
 
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
         } finally {
             pose.popPose();
             RenderSystem.defaultBlendFunc();

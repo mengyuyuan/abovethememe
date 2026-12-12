@@ -2,13 +2,21 @@ package com.abovethememe.client;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider;
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
+import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.client.dayun.DayunTireTrackRenderer;
 import com.abovethememe.client.desktop.ClientSharedDesktopState;
 import com.abovethememe.client.desktop.DesktopWalkController;
+import com.abovethememe.client.impostor.ImpostorClientOverlayHandler;
 import com.abovethememe.client.shader.DesktopTearPass;
+import com.abovethememe.network.ImpostorFakeUiPacket;
+import com.abovethememe.network.SyncDayunTrailPacket;
+import com.abovethememe.network.SyncFlat2dPacket;
 import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.sin.SinScoreTracker;
 import net.minecraft.ChatFormatting;
@@ -232,6 +240,64 @@ public final class ClientHooks {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null && mc.level.getBlockEntity(pos) instanceof com.abovethememe.block.MinedEntityBlockEntity be) {
             mc.setScreen(new com.abovethememe.client.gui.MinedEntityConfigScreen(be));
+        }
+    }
+
+    public static void syncFlat2d(SyncFlat2dPacket pkt) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || pkt == null) {
+            return;
+        }
+        Entity entity = mc.level.getEntity(pkt.entityId());
+        if (entity instanceof LivingEntity living) {
+            Flat2dCapabilityProvider.get(living).ifPresent(cap -> {
+                boolean was2d = cap.is2d();
+                IFlat2dCapability.SurfaceMode prevMode = cap.getSurfaceMode();
+                net.minecraft.core.Direction prevFace = cap.getAttachedFace();
+                cap.set2d(pkt.is2d());
+                IFlat2dCapability.SurfaceMode[] modes = IFlat2dCapability.SurfaceMode.values();
+                int idx = Math.max(0, Math.min(modes.length - 1, pkt.surfaceModeOrdinal()));
+                cap.setSurfaceMode(modes[idx]);
+                cap.setAttachedFace(pkt.attachedFace());
+                cap.setAttachedBlockPos(pkt.attachedBlockPos());
+                cap.setWetTicks(pkt.wetTicks());
+                cap.setSplatTicks(pkt.splatTicks());
+                cap.setCharTicks(pkt.charTicks());
+                cap.setFacingPlaneYaw(pkt.facingPlaneYaw());
+                cap.setFlattenedByMech(pkt.flattenedByMech());
+                if (was2d != cap.is2d() || prevMode != cap.getSurfaceMode() || prevFace != cap.getAttachedFace()) {
+                    living.refreshDimensions();
+                }
+                if (!cap.is2d()) {
+                    com.abovethememe.client.dayun.Flat2dSurfaceTransitionTracker.removeEntity(living.getId());
+                    if (living == mc.player) {
+                        com.abovethememe.client.dayun.Flat2dCameraHandler.clearLocal2dState();
+                    }
+                }
+            });
+        }
+    }
+
+    public static void syncDayunTrail(SyncDayunTrailPacket pkt) {
+        if (pkt != null) {
+            DayunTireTrackRenderer.handleTrailPacket(pkt);
+        }
+    }
+
+    public static void syncMimicry(int entityId, CompoundTag data) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || data == null) {
+            return;
+        }
+        Entity entity = mc.level.getEntity(entityId);
+        if (entity instanceof LivingEntity living) {
+            MimicryCapabilityProvider.get(living).ifPresent(cap -> cap.deserializeNBT(data));
+        }
+    }
+
+    public static void handleImpostorFakeUi(ImpostorFakeUiPacket pkt) {
+        if (pkt != null) {
+            ImpostorClientOverlayHandler.handlePacket(pkt);
         }
     }
 }

@@ -699,8 +699,10 @@ class ConceptAuthenticityRegressionTest {
         assertTrue(Files.exists(graftingSrc));
         String grafting = Files.readString(graftingSrc, StandardCharsets.UTF_8);
         assertTrue(grafting.contains("list.size() >= 64"));
-        assertTrue(grafting.contains("isInstantenous()"));
-        assertTrue(grafting.contains("applyInstantenousEffect"));
+        String effects = Files.readString(graftingSrc.resolveSibling("CarrierEffects.java"), StandardCharsets.UTF_8);
+        assertTrue(grafting.contains("CarrierEffects.apply(source, target, spec)"));
+        assertTrue(effects.contains("spec.getEffect().isInstantenous()"));
+        assertTrue(effects.contains("spec.getEffect().applyInstantenousEffect(source, source, target, spec.getAmplifier(), 1.0)"));
         assertTrue(grafting.contains("applyAllGraftedEffectsOnConsume"));
         assertTrue(grafting.contains("rebuildGraftedFoodTag"));
         assertTrue(grafting.contains("onLivingUseItemFinishGraftedEffects"));
@@ -763,7 +765,14 @@ class ConceptAuthenticityRegressionTest {
         String grafting = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ConceptItemGrafting.java"), StandardCharsets.UTF_8);
         assertTrue(grafting.contains("\"any_hand\""));
         assertTrue(grafting.contains("TAG_PROXY_CYCLE_IDX"));
-        assertTrue(grafting.contains("hostWasInSlot"));
+        // BorrowedEquipment now scopes slot reads and writes without moving the physical host.
+        String tickPath = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ItemGraftTick.java"), StandardCharsets.UTF_8);
+        assertTrue(grafting.contains("ItemGraftTick.run(level,user,proxy,slot,selected)"));
+        assertTrue(tickPath.contains("try (var scope = BorrowedEquipment.open(")
+                && tickPath.contains("return scope.result()"));
+        String virtualSlots = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/BorrowedInventoryMixin.java"), StandardCharsets.UTF_8);
+        assertTrue(virtualSlots.contains("method=\"getItem\",at=@At(\"HEAD\")")
+                && virtualSlots.contains("method=\"setItem\"") && virtualSlots.contains("scope.replace(stack)"));
         assertTrue(grafting.contains("source_item_caps"));
         assertTrue(grafting.contains("ProjectileWeaponItem"));
         assertTrue(grafting.contains("hasGraftedImmunityFlag"));
@@ -771,8 +780,15 @@ class ConceptAuthenticityRegressionTest {
         assertTrue(grafting.contains("getGraftedBlockSourceId"));
 
         String itemMixin = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/ItemStackMixin.java"), StandardCharsets.UTF_8);
-        assertTrue(itemMixin.contains("method = \"canPerformAction\""));
-        assertTrue(itemMixin.contains("method = \"onArmorTick\""));
+        String toolMixin = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/ItemToolActionMixin.java"), StandardCharsets.UTF_8);
+        assertTrue(toolMixin.contains("ItemStack.class") && toolMixin.contains("boolean canPerformAction(")
+                && toolMixin.contains("boolean onBlockStartBreak("));
+        // IForgeItemStack.onArmorTick is an inherited default method. Check the real Forge dispatcher.
+        String inventoryMixin = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/PlayerInventoryTickMixin.java"), StandardCharsets.UTF_8);
+        assertTrue(inventoryMixin.contains("ItemStack;onInventoryTick(")
+                && inventoryMixin.contains("!ItemMechanicInspector.isSpecialSevered(stack)")
+                && inventoryMixin.contains("ConceptItemGrafting.executeGraftedInventoryTick"));
+        assertTrue(tickPath.contains("proxy.onInventoryTick(") && tickPath.contains("proxy.onArmorTick("));
         assertTrue(itemMixin.contains("method = \"getDestroySpeed\""));
         assertTrue(itemMixin.contains("method = \"isCorrectToolForDrops\""));
         assertTrue(itemMixin.contains("method = \"mineBlock\""));
@@ -818,7 +834,10 @@ class ConceptAuthenticityRegressionTest {
 
         String blockMgr = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/BlockMechanicManager.java"), StandardCharsets.UTF_8);
         assertTrue(blockMgr.contains("onRightClickBlockPrePlaceSnapshot"));
-        assertTrue(blockMgr.contains("onBlockDropItemJoinLevel"));
+        assertFalse(blockMgr.contains("PENDING_DROP_SEVER_MASK"));
+        String harvest = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/BlockHarvest.java"));
+        assertTrue(harvest.contains("h.player != miner") && harvest.contains("stack.copyWithCount(1)"));
+        assertTrue(harvest.contains("!h.removed") && harvest.contains("CURRENT.remove()"));
     }
 
     @Test
@@ -855,20 +874,28 @@ class ConceptAuthenticityRegressionTest {
         // 2. Worker D Pass 9 invariants: Anvil left.getCount() != 1, no double inventoryTick, ItemStackMixin tool proxy + Math.max, BlockMechanicManager redstone/split(1), BlockUiGraftManager identity
         String grafting = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ConceptItemGrafting.java"), StandardCharsets.UTF_8);
         assertTrue(grafting.contains("left.getCount() != 1"));
-        assertTrue(grafting.contains("executeGraftedArmorTick"));
+        // Forge and vanilla may both enter in one tick. A separate armor tick would double-apply.
+        assertTrue(grafting.contains("PASSIVE_TICKS.get()") && grafting.contains("mark.time == level.getGameTime()")
+                && grafting.contains("mark.owner == entity.getId()") && grafting.contains("mark.age == entity.tickCount"));
+        assertFalse(grafting.contains("onPlayerTickGraftedArmor("));
 
         String itemMixin = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/ItemStackMixin.java"), StandardCharsets.UTF_8);
         int dsIdx = itemMixin.indexOf("abovethememe$neutralizeSeveredDestroySpeed");
         assertTrue(dsIdx > 0);
         int dsEnd = itemMixin.indexOf("abovethememe$neutralizeSeveredCorrectTool", dsIdx);
         String dsBody = itemMixin.substring(dsIdx, dsEnd);
-        assertTrue(dsBody.contains("if (proxySpeed > nativeSpeed)"));
-        assertTrue(dsBody.indexOf("executeGraftedGetDestroySpeed") < dsBody.indexOf("if (severed)"));
-        assertTrue(itemMixin.indexOf("executeGraftedIsCorrectToolForDrops") < itemMixin.indexOf("ItemMechanicInspector.isSpecialSevered(self)", dsEnd));
+        // A single selected tool must supply both speed and harvest tier, including a
+        // slower but qualified pick on a faster, under-tier host.
+        assertTrue(dsBody.contains("graftedTool(") && dsBody.contains(".getDestroySpeed(state)"));
+        String dropBody = itemMixin.substring(dsEnd,itemMixin.indexOf("abovethememe$blockOrProxyMineBlock",dsEnd));
+        assertTrue(dropBody.contains("graftedTool(") && dropBody.contains(".isCorrectToolForDrops(state)"));
+        assertTrue(dsBody.contains("1.0f") && dropBody.contains("setReturnValue(false)"));
 
         String blockMgr = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/BlockMechanicManager.java"), StandardCharsets.UTF_8);
         assertTrue(blockMgr.contains("\"redstone\""));
-        assertTrue(blockMgr.contains("st.split(1)"));
+        String harvest = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/BlockHarvest.java"));
+        assertTrue(harvest.contains("h.attach(stack.copyWithCount(1))")
+                && harvest.contains("result.add(stack.copyWithCount(stack.getCount()-1))"));
         assertTrue(blockMgr.contains("edibleBitesLeft"));
 
         String uiGraft = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/BlockUiGraftManager.java"), StandardCharsets.UTF_8);
@@ -1399,7 +1426,8 @@ class ConceptAuthenticityRegressionTest {
         assertTrue(itemInsp.contains("Items.CLOCK"));
 
         String graftingSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ConceptItemGrafting.java"), StandardCharsets.UTF_8);
-        assertTrue(ConceptItemGrafting.canViewerSeeItemModifications(null));
+        assertFalse(ConceptItemGrafting.canViewerSeeItemModifications(null));
+        assertTrue(graftingSrc.contains("ConceptKnifeDispatcher.hasConceptKnifeOrBrush(viewer)"));
         assertTrue(graftingSrc.contains("TAG_NO_PEARL_RECOIL"));
         assertTrue(graftingSrc.contains("new ItemStack(Items.GOLD_INGOT, 2)"));
         assertTrue(graftingSrc.contains("new ItemStack(Items.EXPERIENCE_BOTTLE, 3)"));

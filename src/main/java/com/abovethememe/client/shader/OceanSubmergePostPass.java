@@ -27,7 +27,7 @@ import javax.annotation.Nullable;
 /**
  * Full-screen FBO post-processing pass for 「水」(WATER) seamless underwater dimension shift.
  * Holds a live GPU framebuffer snapshot across cross-dimension chunk reload while running
- * wave refraction, RGB chromatic dispersion, moving Voronoi caustics, and frothy waterline meniscus.
+ * an animated waterline, spectral absorption and a single-pass, refracted cross-dissolve.
  */
 public final class OceanSubmergePostPass {
 
@@ -40,6 +40,7 @@ public final class OceanSubmergePostPass {
         REVEALING_RETURN
     }
 
+    private static final long CLOCK_ORIGIN = System.nanoTime();
     private static Phase phase = Phase.IDLE;
     private static long phaseStartMs = 0L;
     private static boolean snapshotCaptured = false;
@@ -90,10 +91,8 @@ public final class OceanSubmergePostPass {
     }
 
     public static boolean shouldSuppressLoadingScreen() {
-        if (phase != Phase.IDLE && (System.currentTimeMillis() - phaseStartMs) < 6500L) {
-            return true;
-        }
-        return isInAbyssalDimension(Minecraft.getInstance());
+        // Do not suppress unrelated loading screens just because the old level is still the ocean.
+        return phase != Phase.IDLE && System.currentTimeMillis() - phaseStartMs < 5500L;
     }
 
     public static boolean isInAbyssalDimension(Minecraft mc) {
@@ -105,17 +104,9 @@ public final class OceanSubmergePostPass {
         long now = System.currentTimeMillis();
         if (phase != Phase.IDLE) {
             long elapsed = now - phaseStartMs;
-            if ((phase == Phase.HOLDING_SNAPSHOT || phase == Phase.HOLDING_RETURN_SNAPSHOT) && elapsed > 5500L) {
+            if (elapsed > 5500L || (phase == Phase.REVEALING_OCEAN && elapsed >= 900L)
+                    || (phase == Phase.REVEALING_RETURN && elapsed >= 850L)) {
                 clear();
-                return isInAbyssalDimension(mc) || !CalligraphyWaterVfx.isEmpty();
-            }
-            if (phase == Phase.REVEALING_OCEAN && elapsed > 900L) {
-                phase = Phase.IDLE;
-                releaseSnapshotOnRenderThread();
-            } else if (phase == Phase.REVEALING_RETURN && elapsed > 850L) {
-                clear();
-                return !CalligraphyWaterVfx.isEmpty() && mc.player != null
-                        && CalligraphyWaterVfx.computeSubmersion(mc.gameRenderer.getMainCamera().getPosition(), now) > 0.02f;
             }
         }
         if (phase != Phase.IDLE) {
@@ -136,68 +127,57 @@ public final class OceanSubmergePostPass {
         }
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
-        float sec = (now % 120000L) * 0.001f;
+        float sec = (System.nanoTime() - CLOCK_ORIGIN) * 1.e-9f;
+        long elapsed = Math.max(0, now - phaseStartMs);
+        boolean ocean = isInAbyssalDimension(mc);
+        if (phase == Phase.PLUNGING && elapsed >= 320) {
+            // Capture before the server moves the player at tick 11. Continue the same
+            // waterline animation over the snapshot until it clears the top of the frame.
+            snapshotCaptured = !ocean && captureSnapshotFbo(target, width, height);
+            phase = Phase.HOLDING_SNAPSHOT;
+        } else if (phase == Phase.HOLDING_RETURN_SNAPSHOT && !snapshotCaptured && ocean) {
+            snapshotCaptured = captureSnapshotFbo(target, width, height);
+        }
 
-        if ((phase == Phase.PLUNGING && (now - phaseStartMs) >= 340L)
-                || (phase == Phase.HOLDING_RETURN_SNAPSHOT && !snapshotCaptured)) {
-            captureSnapshotFbo(target, width, height);
-            snapshotCaptured = true;
-            if (phase == Phase.PLUNGING) {
-                phase = Phase.HOLDING_SNAPSHOT;
+        float water = 1, turbulence = 0, previous = 0;
+        switch (phase) {
+            case PLUNGING, HOLDING_SNAPSHOT -> {
+                water = ramp(elapsed, 0, 455);
+                turbulence = ramp(elapsed, 0, 380);
+                previous = 1;
+            }
+            case REVEALING_OCEAN -> {
+                previous = 1 - ramp(elapsed, 18, 615);
+                turbulence = 1 - ramp(elapsed, 140, 900);
+            }
+            case HOLDING_RETURN_SNAPSHOT -> {
+                previous = 1;
+                turbulence = ramp(elapsed, 0, 190);
+            }
+            case REVEALING_RETURN -> {
+                previous = 1 - ramp(elapsed, 0, 415);
+                water = 1 - ramp(elapsed, 155, 850);
+                turbulence = 1 - ramp(elapsed, 0, 700);
+            }
+            case IDLE -> {
+                if (!ocean) {
+                    water = CalligraphyWaterVfx.computeSubmersion(mc.gameRenderer.getMainCamera().getPosition(), now);
+                }
             }
         }
-
-        int sourceTexId = target.getColorTextureId();
-        if ((phase == Phase.HOLDING_SNAPSHOT || phase == Phase.HOLDING_RETURN_SNAPSHOT)
-                && snapshotCaptured && snapshotFbo != null) {
-            sourceTexId = snapshotFbo.getColorTextureId();
-        }
-
-        float waterLevel = 1.25f;
-        float submerge = 1.0f;
-        float refract = 0.018f;
-        float chrom = 0.005f;
-        float caustic = 0.48f;
-
-        if (phase == Phase.PLUNGING) {
-            float p = Mth.clamp((now - phaseStartMs) / 480.0f, 0.0f, 1.0f);
-            float ease = p * p * (3.0f - 2.0f * p);
-            waterLevel = Mth.lerp(ease, -0.05f, 1.25f);
-            submerge = ease;
-            refract = Mth.lerp(ease, 0.012f, 0.038f);
-            chrom = Mth.lerp(ease, 0.004f, 0.014f);
-            caustic = 0.72f;
-        } else if (phase == Phase.HOLDING_SNAPSHOT || phase == Phase.HOLDING_RETURN_SNAPSHOT) {
-            waterLevel = 1.25f;
-            submerge = 1.0f;
-            refract = 0.042f;
-            chrom = 0.014f;
-            caustic = 0.85f;
-        } else if (phase == Phase.REVEALING_OCEAN) {
-            float p = Mth.clamp((now - phaseStartMs) / 900.0f, 0.0f, 1.0f);
-            waterLevel = 1.25f;
-            submerge = Mth.lerp(p, 1.0f, 0.65f);
-            refract = Mth.lerp(p, 0.036f, 0.016f);
-            chrom = Mth.lerp(p, 0.012f, 0.004f);
-            caustic = Mth.lerp(p, 0.82f, 0.50f);
-        } else if (phase == Phase.REVEALING_RETURN) {
-            float p = Mth.clamp((now - phaseStartMs) / 850.0f, 0.0f, 1.0f);
-            float ease = p * p * (3.0f - 2.0f * p);
-            waterLevel = Mth.lerp(ease, 1.25f, -0.08f);
-            submerge = 1.0f - ease;
-            refract = 0.028f * (1.0f - ease);
-            chrom = 0.010f * (1.0f - ease);
-            caustic = 0.65f * (1.0f - ease);
-        } else if (!isInAbyssalDimension(mc) && !CalligraphyWaterVfx.isEmpty()) {
-            float localSub = CalligraphyWaterVfx.computeSubmersion(mc.gameRenderer.getMainCamera().getPosition(), now);
-            submerge = localSub;
-            refract = 0.016f * localSub;
-            chrom = 0.0045f * localSub;
-            caustic = 0.45f * localSub;
-        }
+        if (!snapshotCaptured || snapshotFbo == null) previous = 0;
+        int liveTex = target.getColorTextureId();
+        int previousTex = previous > 0 ? snapshotFbo.getColorTextureId() : liveTex;
+        float waterLevel = Mth.lerp(water, -.105f, 1.105f);
+        float refract = .0065f + .023f * turbulence;
+        float chrom = .0004f + .0015f * turbulence;
+        float caustic = .38f + .34f * turbulence;
+        int saved0 = RenderSystem.getShaderTexture(0), saved1 = RenderSystem.getShaderTexture(1);
 
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         GlStateManager._viewport(0, 0, width, height);
+        RenderSystem.activeTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+        RenderSystem.colorMask(true, true, true, true);
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
@@ -215,7 +195,9 @@ public final class OceanSubmergePostPass {
             ShaderInstance shader = ModShaders.oceanSubmergePost;
             if (shader != null) {
                 shader.safeGetUniform("Time").set(sec);
-                shader.safeGetUniform("SubmergeProgress").set(submerge);
+                shader.safeGetUniform("SubmergeProgress").set(water);
+                shader.safeGetUniform("PreviousWeight").set(previous);
+                shader.safeGetUniform("Turbulence").set(turbulence);
                 shader.safeGetUniform("WaterLevel").set(waterLevel);
                 shader.safeGetUniform("RefractionStrength").set(refract);
                 shader.safeGetUniform("ChromaticStrength").set(chrom);
@@ -226,7 +208,8 @@ public final class OceanSubmergePostPass {
                 RenderSystem.setShader(GameRenderer::getPositionTexShader);
             }
 
-            RenderSystem.setShaderTexture(0, sourceTexId);
+            RenderSystem.setShaderTexture(0, shader == null && previous > .5f ? previousTex : liveTex);
+            RenderSystem.setShaderTexture(1, previousTex);
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
 
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
@@ -239,6 +222,8 @@ public final class OceanSubmergePostPass {
             if (bb.building()) {
                 bb.discard();
             }
+            RenderSystem.setShaderTexture(0, saved0);
+            RenderSystem.setShaderTexture(1, saved1);
             mv.popPose();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.restoreProjectionMatrix();
@@ -248,13 +233,19 @@ public final class OceanSubmergePostPass {
         }
     }
 
-    private static void captureSnapshotFbo(RenderTarget target, int width, int height) {
+    private static float ramp(long elapsed, int start, int end) {
+        float t = Mth.clamp((elapsed - start) / (float) (end - start), 0, 1);
+        return t*t*(3 - 2*t);
+    }
+
+    private static boolean captureSnapshotFbo(RenderTarget target, int width, int height) {
         int w = Math.max(1, width);
         int h = Math.max(1, height);
         try {
             if (snapshotFbo == null || snapshotFbo.width != w || snapshotFbo.height != h) {
                 if (snapshotFbo != null) {
                     snapshotFbo.destroyBuffers();
+                    snapshotFbo = null;
                 }
                 snapshotFbo = new TextureTarget(w, h, false, Minecraft.ON_OSX);
             }
@@ -262,17 +253,12 @@ public final class OceanSubmergePostPass {
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, snapshotFbo.frameBufferId);
             GL30.glBlitFramebuffer(0, 0, Math.max(1, target.width), Math.max(1, target.height),
                     0, 0, snapshotFbo.width, snapshotFbo.height,
-                    GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
-        } catch (Throwable ignored) {
+                    GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-        }
-    }
-
-    private static void releaseSnapshotOnRenderThread() {
-        if (snapshotFbo != null) {
-            snapshotFbo.destroyBuffers();
-            snapshotFbo = null;
         }
     }
 }

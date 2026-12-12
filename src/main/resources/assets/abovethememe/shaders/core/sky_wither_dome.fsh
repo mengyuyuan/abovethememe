@@ -84,40 +84,22 @@ void main() {
     float crackEdge = voronoiSky(warpedDir * 5.6 + vec3(Seed * 0.17), cellId);
     float fineCrack = voronoiSky(warpedDir * 14.5 - vec3(Seed * 0.31), subCellId);
 
-    // Zenith burns & peels outward toward the horizon like a charred ink-and-gold scroll
-    float scrollEdgeNoise = (noise3(dir * 9.0 + vec3(Time * 0.06)) - 0.5) * 0.18;
-    float peelWave = smoothstep(0.08, 0.76, p) * 1.26 - (1.0 - elev) * 0.56 - cellId * 0.38 + scrollEdgeNoise;
-    float crackGlow = (1.0 - smoothstep(0.0, 0.105, crackEdge)) * smoothstep(0.04, 0.22, p);
-    float subWeb = (1.0 - smoothstep(0.0, 0.050, fineCrack)) * 0.70 * smoothstep(0.08, 0.30, p);
-
-    // Withered parchment-slate sky plates vs abyssal ink-void depth + burnt scroll ember lip
-    float smokeTex = noise3(dir * 7.5 + vec3(Time * 0.05, -Time * 0.08, 0.0));
-    vec3 ashSky = mix(vec3(0.16, 0.15, 0.145), vec3(0.048, 0.046, 0.048), smoothstep(0.12, 0.52, p) * (0.75 + 0.25 * smokeTex));
-    vec3 voidBlack = vec3(0.004, 0.004, 0.008) + vec3(0.012, 0.010, 0.018) * smokeTex;
-    vec3 goldVein = vec3(0.94, 0.80, 0.50);
-    vec3 burnEmber = vec3(1.00, 0.56, 0.22);
-    vec3 inkCrack = vec3(0.010, 0.008, 0.012);
-
-    float peeled = smoothstep(0.01, 0.12, peelWave);
-    float burnLip = smoothstep(-0.08, 0.02, peelWave) * (1.0 - smoothstep(0.02, 0.14, peelWave));
-    float sootVeil = smoothstep(-0.18, 0.01, peelWave) * (1.0 - peeled) * (0.4 + 0.6 * smokeTex);
-    float visMask = clamp(max(peeled, max(crackGlow, max(subWeb, max(burnLip, sootVeil * 0.65)))), 0.0, 1.0);
-    if (visMask <= 0.01) {
-        discard;
-    }
-
-    vec3 col = mix(ashSky, voidBlack, peeled);
-    col = mix(col, inkCrack, clamp((crackGlow * 0.88 + sootVeil * 0.55) * (1.0 - peeled), 0.0, 1.0));
-    col = mix(col, goldVein, clamp(crackGlow * 0.62 + subWeb * 0.48, 0.0, 1.0));
-    col = mix(col, mix(goldVein, burnEmber, 0.45) * 1.25, clamp(burnLip * 0.96, 0.0, 1.0));
-
-    // Dying pale-gold embers & abyssal dust stars in peeled void
-    float starHash = hash31(floor(dir * 145.0));
-    if (starHash > 0.990 && peeled > 0.60) {
-        col += vec3(0.82, 0.74, 0.56) * (0.45 + 0.55 * sin(Time * 5.0 + starHash * 40.0)) * peeled;
-    }
-
-    float horizonFade = smoothstep(0.04, 0.28, elev);
-    float alpha = clamp(visMask * env * horizonFade, 0.0, 1.0);
-    fragColor = vec4(col, alpha) * ColorModulator;
+    // Darken in rolling banks before the cloud ceiling disintegrates.
+    vec3 air = warpedDir * 6.1 + vec3(Time*.039, -Time*.044, .0);
+    float banks = noise3(air)*.52 + noise3(air*2.13)*.27 + noise3(air*4.47)*.14 + noise3(air*9.33)*.07;
+    float veil = smoothstep(.03,.41,p)*(.48+.52*banks);
+    float front = smoothstep(.06,.83,p)*1.43 - (1.0-dir.y)*.61 - .31*cellId - .66*banks;
+    float peeled = smoothstep(-.022,.056,front);
+    float lip = (1.0-smoothstep(.0,.022,abs(front)))*smoothstep(.08,.37,p);
+    float fissure = (1.0-smoothstep(.001,.031,crackEdge))*(.13+.87*smoothstep(.41,.61,banks));
+    float web = (1.0-smoothstep(.0,.015,fineCrack))*smoothstep(.42,.69,banks);
+    float fracture = max(fissure,.55*web)*smoothstep(.06,.26,p)*(1.0-peeled);
+    vec3 cloud = mix(vec3(.077,.084,.099),vec3(.38,.38,.36),smoothstep(.16,.85,banks));
+    vec3 dark = vec3(.015,.018,.027)+vec3(.058,.054,.049)*banks*banks;
+    vec3 col = mix(cloud*(1.0-.51*veil),dark,peeled);
+    col = mix(col,vec3(.83,.64,.45),fracture*.63);
+    col += vec3(.64,.28,.10)*lip*(.35+.65*subCellId);
+    float horizon = smoothstep(-.045,.108,dir.y);
+    float alpha = env*horizon*clamp(veil+fracture+.91*peeled+lip,0.,1.);
+    fragColor = vec4(col,alpha)*ColorModulator;
 }

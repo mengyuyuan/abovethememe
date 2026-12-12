@@ -44,7 +44,8 @@ public final class StorySubtitleOverlay {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui) {
+        if (mc.player == null || mc.options.hideGui
+                || !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(mc.player)) {
             return;
         }
         GuiGraphics g = event.getGuiGraphics();

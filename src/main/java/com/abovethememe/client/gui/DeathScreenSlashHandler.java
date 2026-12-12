@@ -55,7 +55,8 @@ public class DeathScreenSlashHandler {
         if (!player.level().isClientSide) {
             return;
         }
-        if (player.getMainHandItem().getItem() instanceof AuthorBrushItem) {
+        if (player.getMainHandItem().getItem() instanceof AuthorBrushItem
+                && !ConceptBladeAttachment.isAttached(player.getMainHandItem())) {
             ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.LEFT_SWEEP, 0, "", ""));
             return;
         }

@@ -2,6 +2,7 @@ package com.abovethememe.mixin;
 
 import com.abovethememe.core.authorbrush.AuthorBlockAnnotationManager;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.GraftedRedstone;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -98,7 +99,8 @@ public abstract class BlockStateBaseMixin {
             return;
         }
         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_SPECIAL)) {
-            cir.setReturnValue(0);
+            // Cancel the original signal only. A HEAD cancellation skips the normal overlay at RETURN.
+            cir.setReturnValue(GraftedRedstone.signal(level, pos, direction, false, 0));
             return;
         }
         if (BlockMechanicManager.isDynamicRedstonePos(level, pos)) {
@@ -115,7 +117,7 @@ public abstract class BlockStateBaseMixin {
             return;
         }
         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_SPECIAL)) {
-            cir.setReturnValue(0);
+            cir.setReturnValue(GraftedRedstone.signal(level, pos, direction, true, 0));
             return;
         }
         if (BlockMechanicManager.isDynamicRedstonePos(level, pos)) {

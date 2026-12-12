@@ -14,6 +14,8 @@ public class ClientConfig {
     public static final ForgeConfigSpec.BooleanValue SHARE_REAL_DESKTOP_SNAPSHOT;
     public static final ForgeConfigSpec.BooleanValue SHARE_DESKTOP_WINDOW_TITLES;
     public static final ForgeConfigSpec.DoubleValue OVERLOAD_GLITCH_INTENSITY;
+    public static final ForgeConfigSpec.IntValue VFX_DENSITY_LEVEL;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_RULE_ECHO;
     public static final ForgeConfigSpec.BooleanValue HIDE_MINED_ENTITY_BASE;
 
     static {
@@ -32,6 +34,12 @@ public class ClientConfig {
         OVERLOAD_GLITCH_INTENSITY = builder
                 .comment("Visual intensity for Concept Knife reality tear effects.")
                 .defineInRange("overloadGlitchIntensity", 1.0, 0.0, 2.0);
+        ENABLE_RULE_ECHO = builder
+                .comment("Display source-mod textures and orbiting marks when extracting, grafting or transcribing rules.")
+                .define("enableRuleEcho", true);
+        VFX_DENSITY_LEVEL = builder
+                .comment("Detail level for Concept Knife, rule echoes, Author Calligraphy and Dissolve VFX (1=Low, 2=Medium, 3=High).")
+                .defineInRange("vfxDensityLevel", 3, 1, 3);
         HIDE_MINED_ENTITY_BASE = builder
                 .comment("Globally hide the plinth base under all mined entity/player statues.")
                 .define("hideMinedEntityBase", false);
@@ -53,5 +61,14 @@ public class ClientConfig {
         builder.pop();
 
         SPEC = builder.build();
+    }
+
+    public static float getVfxDensityMultiplier() {
+        int lvl = SPEC.isLoaded() ? VFX_DENSITY_LEVEL.get() : 3;
+        return switch (lvl) {
+            case 1 -> 0.40f;
+            case 2 -> 0.70f;
+            default -> 1.0f;
+        };
     }
 }

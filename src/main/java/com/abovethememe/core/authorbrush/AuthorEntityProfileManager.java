@@ -133,8 +133,10 @@ public final class AuthorEntityProfileManager {
 
         if (!safeTitle.isEmpty()) {
             if (entity instanceof ServerPlayer tp) {
-                tp.displayClientMessage(Component.literal("✦ 作者之笔已为你加冕称号：「" + safeTitle + "」")
-                        .withStyle(ChatFormatting.GOLD), true);
+                if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(tp)) {
+                    tp.displayClientMessage(Component.literal("✦ 作者之笔已为你加冕称号：「" + safeTitle + "」")
+                            .withStyle(ChatFormatting.GOLD), true);
+                }
             } else if (!(entity instanceof Player)) {
                 entity.setCustomName(Component.literal(safeTitle));
                 entity.setCustomNameVisible(true);

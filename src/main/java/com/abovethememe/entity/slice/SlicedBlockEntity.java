@@ -138,13 +138,20 @@ public class SlicedBlockEntity extends Entity {
         }
     }
 
+    public void markIngredientCut() {
+        getPersistentData().putBoolean("abovethememe:severed_ingredient",true);
+    }
+
     private void shatterAndDrop(ServerLevel sl) {
+        if (isRemoved()) return;
         BlockState state = getBlockState();
         sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state), getX(), getY() + 0.4, getZ(), 14, 0.25, 0.25, 0.25, 0.08);
         sl.playSound(null, blockPosition(), state.getSoundType().getBreakSound(), SoundSource.BLOCKS, 0.7f, 1.1f);
         if (getHalfSign() > 0 && !state.isAir()) {
             ItemStack drop = new ItemStack(state.getBlock().asItem());
             if (!drop.isEmpty()) {
+                if (getPersistentData().getBoolean("abovethememe:severed_ingredient"))
+                    drop.getOrCreateTag().putBoolean("abovethememe:severed_ingredient",true);
                 ItemEntity ie = new ItemEntity(sl, getX(), getY() + 0.25, getZ(), drop);
                 ie.setPickUpDelay(5);
                 sl.addFreshEntity(ie);

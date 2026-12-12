@@ -90,12 +90,16 @@ public final class SkyTearRenderer {
         RenderSystem.disableCull();
         RenderSystem.depthMask(false);
         net.minecraft.client.renderer.ShaderInstance slashShader = com.abovethememe.client.shader.ModShaders.conceptSpaceSlash;
-        boolean useCustom = slashShader != null;
+        boolean useCustom = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(slashShader);
+        boolean shaderPackActive = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
         if (useCustom) {
             slashShader.safeGetUniform("Time").set(time * 2.5f);
             slashShader.safeGetUniform("SlashProgress").set(0.15f);
             slashShader.safeGetUniform("SlashMode").set(0.0f);
             RenderSystem.setShader(() -> slashShader);
+        } else if (shaderPackActive) {
+            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+            RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
         } else {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
         }
@@ -112,7 +116,8 @@ public final class SkyTearRenderer {
                     pose.translate(tear.x - camPos.x, skyY - camPos.y, tear.z - camPos.z);
                     Matrix4f mat = pose.last().pose();
 
-                    bb.begin(VertexFormat.Mode.QUADS, useCustom ? DefaultVertexFormat.POSITION_COLOR_TEX : DefaultVertexFormat.POSITION_COLOR);
+                    boolean useUvFormat = useCustom || shaderPackActive;
+                    bb.begin(VertexFormat.Mode.QUADS, useUvFormat ? DefaultVertexFormat.POSITION_COLOR_TEX : DefaultVertexFormat.POSITION_COLOR);
 
                     int segs = 14;
                     float halfLen = 18.0f * openEase;
@@ -147,7 +152,7 @@ public final class SkyTearRenderer {
                                 x0, 0.0f, jag0 + w0 + 0.8f,
                                 x1, 0.0f, jag1 + w1 + 0.8f,
                                 x1, 0.0f, jag1 - w1 - 0.8f,
-                                rimR, rimG, rimB, aRim, u0, u1, useCustom);
+                                rimR, rimG, rimB, aRim, u0, u1, useUvFormat);
 
                         // Inner sky tear window (radiant sun gold OR deep starry void)
                         emitHorizQuadUv(bb, mat,
@@ -155,7 +160,7 @@ public final class SkyTearRenderer {
                                 x0, -0.05f, jag0 + w0,
                                 x1, -0.05f, jag1 + w1,
                                 x1, -0.05f, jag1 - w1,
-                                coreR, coreG, coreB, aCore, u0, u1, useCustom);
+                                coreR, coreG, coreB, aCore, u0, u1, useUvFormat);
                     }
 
                     // Downward light / nightfall curtain pillar beneath the tear
@@ -165,17 +170,18 @@ public final class SkyTearRenderer {
                     int beamA = Math.round(lifeFade * 85.0f);
                     float bw = 4.5f * openEase;
                     float dropH = -24.0f;
-                    emitTearVert(bb, mat, -bw, 0.0f, 0.0f, beamR, beamG, beamB, beamA, 0.0f, 0.0f, useCustom);
-                    emitTearVert(bb, mat, bw, 0.0f, 0.0f, beamR, beamG, beamB, beamA, 0.0f, 1.0f, useCustom);
-                    emitTearVert(bb, mat, bw, dropH, 0.0f, beamR, beamG, beamB, 0, 1.0f, 1.0f, useCustom);
-                    emitTearVert(bb, mat, -bw, dropH, 0.0f, beamR, beamG, beamB, 0, 1.0f, 0.0f, useCustom);
+                    emitTearVert(bb, mat, -bw, 0.0f, 0.0f, beamR, beamG, beamB, beamA, 0.0f, 0.0f, useUvFormat);
+                    emitTearVert(bb, mat, bw, 0.0f, 0.0f, beamR, beamG, beamB, beamA, 0.0f, 1.0f, useUvFormat);
+                    emitTearVert(bb, mat, bw, dropH, 0.0f, beamR, beamG, beamB, 0, 1.0f, 1.0f, useUvFormat);
+                    emitTearVert(bb, mat, -bw, dropH, 0.0f, beamR, beamG, beamB, 0, 1.0f, 0.0f, useUvFormat);
 
-                    emitTearVert(bb, mat, 0.0f, 0.0f, -bw, beamR, beamG, beamB, beamA, 0.0f, 0.0f, useCustom);
-                    emitTearVert(bb, mat, 0.0f, 0.0f, bw, beamR, beamG, beamB, beamA, 0.0f, 1.0f, useCustom);
-                    emitTearVert(bb, mat, 0.0f, dropH, bw, beamR, beamG, beamB, 0, 1.0f, 1.0f, useCustom);
-                    emitTearVert(bb, mat, 0.0f, dropH, -bw, beamR, beamG, beamB, 0, 1.0f, 0.0f, useCustom);
+                    emitTearVert(bb, mat, 0.0f, 0.0f, -bw, beamR, beamG, beamB, beamA, 0.0f, 0.0f, useUvFormat);
+                    emitTearVert(bb, mat, 0.0f, 0.0f, bw, beamR, beamG, beamB, beamA, 0.0f, 1.0f, useUvFormat);
+                    emitTearVert(bb, mat, 0.0f, dropH, bw, beamR, beamG, beamB, 0, 1.0f, 1.0f, useUvFormat);
+                    emitTearVert(bb, mat, 0.0f, dropH, -bw, beamR, beamG, beamB, 0, 1.0f, 0.0f, useUvFormat);
 
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
                 } finally {
                     if (bb.building()) {
                         bb.discard();

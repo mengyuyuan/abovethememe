@@ -6,12 +6,22 @@ import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
+import com.abovethememe.core.conceptknife.BlockEssence;
+import com.abovethememe.core.conceptknife.EquipmentLoans;
+import com.abovethememe.core.conceptknife.ItemPowerActivation;
+import com.abovethememe.core.conceptknife.FoodEffectTransfer;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
 import com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler;
+import com.abovethememe.core.conceptknife.NativeMeal;
+import com.abovethememe.core.conceptknife.NativeMealUse;
+import com.abovethememe.core.conceptknife.LoomPattern;
+import com.abovethememe.core.conceptknife.UpgradePart;
+import com.abovethememe.core.conceptknife.FluidBody;
+import com.abovethememe.core.conceptknife.MountArmor;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.conceptknife.WorldConceptSavedData;
 import com.abovethememe.registry.ModItems;
@@ -183,13 +193,19 @@ public class JsonTraitPaperItem extends Item {
         return stack;
     }
 
+    public static ItemStack createEffectTraitPaper(ResourceLocation effectId, MobEffectInstance instance, String sourceName) {
+        ItemStack paper = createEffectTraitPaper(effectId, instance.getAmplifier(), instance.getDuration(), sourceName);
+        com.abovethememe.core.conceptknife.CarrierEffects.appearance(paper.getOrCreateTag(), instance);
+        return paper;
+    }
+
     public static ItemStack createEffectTraitPaper(ResourceLocation effectId, int amp, int dur, String sourceName) {
         ItemStack stack = createTraitPaper(ISeveredCapability.TRAIT_IMMUNITIES, sourceName, null);
         CompoundTag tag = stack.getOrCreateTag();
         tag.putString(TAG_PAPER_KIND, KIND_EFFECT);
         tag.putString(TAG_EFFECT_ID, effectId.toString());
         tag.putInt(TAG_EFFECT_AMP, Math.max(0, amp));
-        tag.putInt(TAG_EFFECT_DUR, Math.max(200, dur));
+        tag.putInt(TAG_EFFECT_DUR, dur == MobEffectInstance.INFINITE_DURATION ? dur : Math.max(1, dur));
         return stack;
     }
 
@@ -263,7 +279,7 @@ public class JsonTraitPaperItem extends Item {
         }
         tag.putString(TAG_DISPLAY_LABEL, getTraitDisplayKey(traitBit).getString()
                 + (specialKind != null && !specialKind.isEmpty() ? " [" + specialKind + "]" : ""));
-        if (traitBit == ISeveredCapability.TRAIT_BLOCK_SPECIAL && ("fluid_flow_water".equals(specialKind)
+        if (traitBit == ISeveredCapability.TRAIT_BLOCK_SPECIAL && (FluidBody.matches(specialKind) || "fluid_flow_water".equals(specialKind)
                 || "fluid_flow_lava".equals(specialKind) || "fluid_flow_fire".equals(specialKind))) {
             tag.putString(TAG_DISPLAY_LABEL, shortBlockSpecialTitle(specialKind));
         }
@@ -330,7 +346,7 @@ public class JsonTraitPaperItem extends Item {
         CompoundTag tag = stack.getOrCreateTag();
         tag.putString(TAG_PAPER_KIND, KIND_ITEM_FOOD);
         tag.putInt(TAG_ITEM_FOOD_NUTRITION, Math.max(1, nutrition));
-        tag.putFloat(TAG_ITEM_FOOD_SAT, Math.max(0.2f, saturation));
+        tag.putFloat(TAG_ITEM_FOOD_SAT, FoodEffectTransfer.saturation(saturation));
         tag.put(TAG_ITEM_FOOD_EFFECTS, effects == null ? new ListTag() : effects.copy());
         tag.putString(TAG_SOURCE_NAME, sourceName == null ? "" : sourceName);
         return stack;
@@ -380,6 +396,7 @@ public class JsonTraitPaperItem extends Item {
     }
 
     public static ItemStack createNativeSkillPaper(String skillSpec, String sourceName) {
+        if (skillSpec != null && skillSpec.startsWith(BlockEssence.LEARNED + "|")) return BlockEssence.recoverSkill(skillSpec);
         ItemStack stack = new ItemStack(ModItems.JSON_TRAIT_PAPER.get());
         CompoundTag tag = stack.getOrCreateTag();
         tag.putString(TAG_PAPER_KIND, KIND_NATIVE_SKILL);
@@ -596,6 +613,7 @@ public class JsonTraitPaperItem extends Item {
             return Component.translatable("item." + AboveTheMemeMod.MOD_ID + ".json_trait_paper.named",
                     "[方块UI] " + tag.getString(TAG_DISPLAY_LABEL));
         }
+        if (BlockEssence.isPaper(tag)) return Component.literal("方块特性 · " + tag.getString(TAG_DISPLAY_LABEL));
         if (KIND_BLOCK_TRAIT.equals(kind) && tag.contains(TAG_TRAIT_BIT)) {
             int bit = tag.getInt(TAG_TRAIT_BIT);
             String src = tag.getString(TAG_SOURCE_NAME);
@@ -659,6 +677,7 @@ public class JsonTraitPaperItem extends Item {
     }
 
     public static String shortBlockSpecialTitle(String kind) {
+        if (FluidBody.matches(kind)) return "流体化身 · "+FluidBody.name(kind);
         return switch (kind == null ? "" : kind) {
             case "chest" -> "随身 27 格箱子";
             case "ender_chest" -> "随身末影箱";
@@ -727,7 +746,8 @@ public class JsonTraitPaperItem extends Item {
         }
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyId = tag.getString(TAG_KEY_ID);
-        if (!player.isShiftKeyDown()) {
+        boolean allowPlainBlockUse = keyId != null && keyId.startsWith("sound:");
+        if (!player.isShiftKeyDown() && !allowPlainBlockUse) {
             return InteractionResult.PASS;
         }
         if (!player.mayBuild()) {
@@ -749,7 +769,7 @@ public class JsonTraitPaperItem extends Item {
                     20, 0.4, 0.4, 0.4, 0.12);
             sl.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0f, 1.2f);
             sp.displayClientMessage(Component.literal("✦ 已将「" + tag.getString(TAG_DISPLAY_LABEL)
-                            + "」完整 UI 与逻辑嫁接到「" + sl.getBlockState(pos).getBlock().getName().getString() + "」！")
+                            + "」安装到「" + sl.getBlockState(pos).getBlock().getName().getString() + "」。原有交互的方块请空手潜行右键顶面。")
                     .withStyle(ChatFormatting.AQUA), true);
             if (!player.getAbilities().instabuild) {
                 stack.shrink(1);
@@ -763,7 +783,7 @@ public class JsonTraitPaperItem extends Item {
         Level level = context.getLevel();
         boolean fluidHitMatch = false;
         BlockPos fluidHitPos = null;
-        if (isFluidRaycastPaperKey(keyId)) {
+        if (isFluidRaycastPaperKey(keyId) || KIND_EFFECT.equals(kind) || BlockEssence.isPaper(tag) || EquipmentLoans.kind(kind)) {
             var fluidHit = getPlayerPOVHitResult(level, player, net.minecraft.world.level.ClipContext.Fluid.ANY);
             if (fluidHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                     && !level.getFluidState(fluidHit.getBlockPos()).isEmpty()) {
@@ -789,6 +809,9 @@ public class JsonTraitPaperItem extends Item {
     }
 
     public static boolean isBlockGraftableTrait(String kind, int traitBit, String keyId) {
+        if (com.abovethememe.core.conceptknife.BlockSkillGrafts.isAbility(kind, keyId)) {
+            return true;
+        }
         if (KIND_ITEM_FOOD.equals(kind) || KIND_ITEM_UNBREAKABLE.equals(kind)) {
             return true;
         }
@@ -826,7 +849,7 @@ public class JsonTraitPaperItem extends Item {
     }
 
     private static boolean isFluidRaycastPaperKey(String keyId) {
-        return "lava_burn".equals(keyId) || "fire_burn".equals(keyId)
+        return FluidBody.matches(keyId) || "lava_burn".equals(keyId) || "fire_burn".equals(keyId)
                 || "water_cushion".equals(keyId) || "water_extinguish".equals(keyId)
                 || "climate_nether".equals(keyId) || "climate_cold".equals(keyId);
     }
@@ -845,7 +868,13 @@ public class JsonTraitPaperItem extends Item {
             return "food_always_eat".equals(keyId)
                     || keyId.startsWith("item_prop:")
                     || keyId.startsWith("pearl:")
-                    || keyId.startsWith("item_power:");
+                    || keyId.startsWith(com.abovethememe.core.conceptknife.IngredientPower.KEY)
+                    || keyId.startsWith(LoomPattern.KEY)
+                    || keyId.startsWith(UpgradePart.KEY)
+                    || keyId.startsWith(MountArmor.KEY)
+                    || keyId.startsWith(com.abovethememe.core.conceptknife.NativeMeal.KEY)
+                    || keyId.startsWith(com.abovethememe.core.conceptknife.ArmorShell.KEY)
+                    || keyId.startsWith("placement:") || keyId.startsWith("item_power:");
         }
         return false;
     }
@@ -863,6 +892,9 @@ public class JsonTraitPaperItem extends Item {
     private static InteractionResult applyBlockGraftInternal(ServerLevel sl, @Nullable Player player, BlockPos pos,
                                                              ItemStack stack, int traitBit, String keyId, CompoundTag tag,
                                                              boolean interactive) {
+        if (com.abovethememe.core.conceptknife.BlockSkillGrafts.isAbility(tag.getString(TAG_PAPER_KIND), keyId)) {
+            return com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive);
+        }
         if (("portal_pair".equals(keyId) || "portal".equals(keyId))) {
             if (interactive && player instanceof ServerPlayer sp) {
                 WorldConceptHandler.applyPortalPairStep(sl, sp, pos, stack);
@@ -870,6 +902,7 @@ public class JsonTraitPaperItem extends Item {
             }
             return InteractionResult.PASS;
         }
+        int before = BlockMechanicManager.getGraftMask(sl,pos);
         String graftLabel;
         if (keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
             if (!BlockPhysicsTraitHandler.canAcceptGravityGraft(sl, pos, sl.getBlockState(pos))) {
@@ -882,7 +915,6 @@ public class JsonTraitPaperItem extends Item {
             String gKind = keyId.startsWith("gravity:") ? keyId.substring("gravity:".length()) : "sand";
             BlockMechanicManager.setBlockGravityKind(sl, pos, gKind);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_GRAVITY, 1.5f, 0);
-            BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl, pos);
             graftLabel = "anvil".equals(gKind) ? "重压铁砧重力下落" : "物理重力下落";
         } else if ("block_solid_collision".equals(keyId)) {
             BlockMechanicManager.clearSpecificBlockFlag(sl, pos, BlockMechanicManager.BLOCK_COLLISION);
@@ -931,6 +963,17 @@ public class JsonTraitPaperItem extends Item {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_SOUND_TRAP, 1.5f, 0);
             EntityConceptRulesHandler.playGraftedSoundAt(sl, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, soundId);
             graftLabel = "触发式声音印记";
+        } else if (KIND_ITEM_UNBREAKABLE.equals(tag.getString(TAG_PAPER_KIND))) {
+            if (sl.getBlockState(pos).getDestroySpeed(sl, pos) < 0.0f) {
+                if (interactive && player instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(Component.literal("✦ 该方块原本即为不可破坏基底！")
+                            .withStyle(ChatFormatting.YELLOW), true);
+                }
+                return InteractionResult.PASS;
+            }
+            BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_HARDNESS, -1.0f, 0);
+            BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_BLAST, 1.5f, 0);
+            graftLabel = "永不损坏特性（不可破坏硬度）";
         } else if (traitBit == ISeveredCapability.TRAIT_BLOCK_HARDNESS) {
             float h = tag.contains(TAG_BLOCK_HARDNESS) ? tag.getFloat(TAG_BLOCK_HARDNESS) : 1.5f;
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_HARDNESS, h, 0);
@@ -991,7 +1034,7 @@ public class JsonTraitPaperItem extends Item {
             CompoundTag foodData = new CompoundTag();
             if (KIND_ITEM_FOOD.equals(tag.getString(TAG_PAPER_KIND)) || tag.contains(TAG_ITEM_FOOD_NUTRITION)) {
                 int nutrition = Math.max(1, tag.getInt(TAG_ITEM_FOOD_NUTRITION));
-                float saturation = Math.max(0.1f, tag.getFloat(TAG_ITEM_FOOD_SAT));
+                float saturation = FoodEffectTransfer.saturation(tag,TAG_ITEM_FOOD_SAT);
                 foodData.putInt("nutrition", nutrition);
                 foodData.putFloat("saturation", saturation);
                 int maxBites = tag.contains("edibleMaxBites") ? Math.max(1, tag.getInt("edibleMaxBites")) : 6;
@@ -1014,13 +1057,14 @@ public class JsonTraitPaperItem extends Item {
             BlockMechanicManager.setBlockEdibleData(sl, pos, foodData);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_EDIBLE, 1.5f, 0);
             graftLabel = "可啃食食物特性 (右键直接开吃)";
-        } else if (KIND_ITEM_UNBREAKABLE.equals(tag.getString(TAG_PAPER_KIND))) {
-            BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_HARDNESS, -1.0f, 0);
-            BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_BLAST, 1.5f, 0);
-            graftLabel = "永不损坏特性（不可破坏硬度）";
         } else {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_REDSTONE, 1.5f, 0);
             graftLabel = "永久红石 15 级供电";
+        }
+        com.abovethememe.core.conceptknife.BlockPhysicalTraits.installed(sl,pos,before,
+                player != null && player.getAbilities().instabuild);
+        if (interactive && keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
+            BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl,pos);
         }
         sl.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                 18, 0.4, 0.4, 0.4, 0.1);
@@ -1058,7 +1102,8 @@ public class JsonTraitPaperItem extends Item {
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyId = tag.getString(TAG_KEY_ID);
 
-        if (player.isShiftKeyDown() && isFluidRaycastPaperKey(keyId) && isBlockGraftableTrait(kind, traitBit, keyId)) {
+        if (player.isShiftKeyDown() && (isFluidRaycastPaperKey(keyId) || KIND_EFFECT.equals(kind) || BlockEssence.isPaper(tag) || EquipmentLoans.kind(kind))
+                && isBlockGraftableTrait(kind, traitBit, keyId)) {
             var fluidHit = getPlayerPOVHitResult(level, player, net.minecraft.world.level.ClipContext.Fluid.ANY);
             if (fluidHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                     && !level.getFluidState(fluidHit.getBlockPos()).isEmpty()
@@ -1074,6 +1119,10 @@ public class JsonTraitPaperItem extends Item {
         if (isItemOnlyPaper(kind, keyId)) {
             if (level.isClientSide || !(level instanceof ServerLevel sl) || !(player instanceof ServerPlayer sp)) {
                 return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
+            }
+            if (NativeMeal.paper(tag)) {
+                return feedFromSheet(stack,sp,sp).consumesAction()
+                        ? InteractionResultHolder.success(stack) : InteractionResultHolder.fail(stack);
             }
             Component appliedLabel = PlayerUniversalTraitHandler.applyItemTraitToEntity(sl, sp, stack);
             if (appliedLabel != null) {
@@ -1134,8 +1183,8 @@ public class JsonTraitPaperItem extends Item {
             tag.putBoolean(TAG_UI_REMOTE_LINK, next);
             sl.playSound(null, sp.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.8f, next ? 1.35f : 0.9f);
             sp.displayClientMessage(Component.literal(next
-                            ? "✦ 已切换为【远程链接原址模式】（可连多方块/外部网络；潜行右键普通方块贴上）"
-                            : "✦ 已切换为【独立虚拟本体模式】（自带虚体方块实体独立运行；潜行右键普通方块贴上）")
+                            ? "✦ 已切换为【远程链接原址模式】（潜行右键方块连接原址）"
+                            : "✦ 已切换为【独立虚拟本体模式】（潜行右键方块安装独立机器）")
                     .withStyle(next ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.AQUA), true);
             return InteractionResultHolder.success(stack);
         }
@@ -1224,7 +1273,7 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResultHolder.success(stack);
         }
 
-        Component appliedLabel = applyPaperPermanentlyToEntity(sl, sp, stack);
+        Component appliedLabel = applyPaperPermanentlyToEntity(sl, sp, stack, !sp.getAbilities().instabuild);
         if (appliedLabel != null) {
             if (keyId.startsWith("sound:")) {
                 String sndId = keyId.substring("sound:".length());
@@ -1243,6 +1292,9 @@ public class JsonTraitPaperItem extends Item {
             finishUse(sl, sp, stack);
             return InteractionResultHolder.success(stack);
         }
+        if (KIND_ITEM_ENCH.equals(kind))
+            sp.displayClientMessage(Component.literal("附魔已存在、已满或未加载。可先从自身面板切回原附魔。")
+                    .withStyle(ChatFormatting.YELLOW),true);
         return InteractionResultHolder.pass(stack);
     }
 
@@ -1254,8 +1306,12 @@ public class JsonTraitPaperItem extends Item {
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyId = tag.getString(TAG_KEY_ID);
         int traitBit = tag.getInt(TAG_TRAIT_BIT);
+        if (KIND_ITEM_ENCH.equals(kind)) {
+            var enchantment = com.abovethememe.core.conceptknife.ItemEnchantments.resolve(tag);
+            return enchantment != null && !enchantment.isCurse();
+        }
         if (KIND_BLOCK_UI.equals(kind) || KIND_ITEM_UNBREAKABLE.equals(kind)
-                || KIND_ITEM_ENCH.equals(kind) || KIND_FACTION.equals(kind) || KIND_MOD_NBT.equals(kind)
+                || KIND_FACTION.equals(kind) || KIND_MOD_NBT.equals(kind)
                 || KIND_ITEM_FOOD.equals(kind) || tag.contains(TAG_ITEM_FOOD_NUTRITION)) {
             return true;
         }
@@ -1283,7 +1339,9 @@ public class JsonTraitPaperItem extends Item {
                     && !NativeMobMechanicEngine.BIO_UNDEAD_SUNBURN.equals(keyId)
                     && !NativeMobMechanicEngine.BIO_WATER_SENSITIVE.equals(keyId)
                     && !NativeMobMechanicEngine.BIO_MADUBIAO_MEME.equals(keyId)
-                    && !NativeMobMechanicEngine.BIO_BITTER_MELANCHOLY.equals(keyId);
+                    && !NativeMobMechanicEngine.BIO_BITTER_MELANCHOLY.equals(keyId)
+                    && !NativeMobMechanicEngine.BIO_FLAT_2D.equals(keyId)
+                    && !NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY.equals(keyId);
         }
         if (KIND_BLOCK_TRAIT.equals(kind)) {
             return !keyId.contains("lava") && !keyId.contains("fire") && !keyId.contains("tnt")
@@ -1330,6 +1388,9 @@ public class JsonTraitPaperItem extends Item {
         if (!target.isAlive() || (target instanceof Player tp && tp.isSpectator())) {
             return InteractionResult.CONSUME;
         }
+        if (com.abovethememe.core.conceptknife.WorldContagionRuleHandler.KEY_WORLD_PARASITISM.equals(keyId)) {
+            return InteractionResult.PASS;
+        }
         if ("respawn_bind".equals(keyId)) {
             if (player.level().isClientSide || !(player.level() instanceof ServerLevel sl) || !(player instanceof ServerPlayer sp)) {
                 return InteractionResult.sidedSuccess(player.level().isClientSide);
@@ -1367,8 +1428,12 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResult.CONSUME;
         }
 
-        Component graftedLabel = applyPaperPermanentlyToEntity(sl, target, stack);
+        if (NativeMeal.paper(tag)) return feedFromSheet(stack,player,target);
+        Component graftedLabel = applyPaperPermanentlyToEntity(sl, target, stack, !player.getAbilities().instabuild);
         if (graftedLabel == null) {
+            if (KIND_ITEM_ENCH.equals(kind))
+                player.displayClientMessage(Component.literal("目标附魔已存在、已满或未加载，保留原纸。")
+                        .withStyle(ChatFormatting.YELLOW),true);
             return InteractionResult.CONSUME;
         }
 
@@ -1383,6 +1448,7 @@ public class JsonTraitPaperItem extends Item {
                 EntityConceptRulesHandler.playGraftedSoundAt(sl, target.getX(), target.getY() + target.getBbHeight() * 0.65, target.getZ(),
                         keyId.substring("sound:".length()));
             }
+            com.abovethememe.core.resonance.RuleEcho.graft(sl, target, stack);
             sl.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
                     18, 0.4, 0.4, 0.4, 0.1);
             sl.playSound(null, target.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.25f);
@@ -1403,9 +1469,18 @@ public class JsonTraitPaperItem extends Item {
      */
     @Nullable
     public static Component applyPaperPermanentlyToEntity(ServerLevel sl, LivingEntity target, ItemStack paper) {
+        return applyPaperPermanentlyToEntity(sl, target, paper, true);
+    }
+
+    @Nullable
+    private static Component applyPaperPermanentlyToEntity(ServerLevel sl, LivingEntity target, ItemStack paper, boolean returnable) {
         CompoundTag tag = paper.getOrCreateTag();
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyCheck = tag.getString(TAG_KEY_ID);
+        if (FluidBody.matches(keyCheck)) return FluidBody.learn(target,paper);
+        if (("fluid_flow_water".equals(keyCheck) || "fluid_flow_lava".equals(keyCheck) || "fluid_flow_fire".equals(keyCheck))
+                && FluidBody.conflicts(target,keyCheck)) return null;
+        if (BlockEssence.isPaper(tag)) return BlockEssence.learn(target,tag);
         if (KIND_BLOCK_UI.equals(kind)) {
             return com.abovethememe.core.conceptknife.PlayerUniversalTraitHandler.applyBlockUiToEntity(sl, target, paper);
         }
@@ -1446,17 +1521,11 @@ public class JsonTraitPaperItem extends Item {
         if (KIND_ITEM_FOOD.equals(kind) || tag.contains(TAG_ITEM_FOOD_NUTRITION)) {
             if (target instanceof Player p) {
                 p.getFoodData().eat(Math.max(1, tag.getInt(TAG_ITEM_FOOD_NUTRITION)),
-                        Math.max(0.2f, tag.getFloat(TAG_ITEM_FOOD_SAT)));
+                        FoodEffectTransfer.saturation(tag,TAG_ITEM_FOOD_SAT));
             } else {
                 target.heal(Math.max(4.0f, tag.getInt(TAG_ITEM_FOOD_NUTRITION)));
             }
-            ListTag effs = tag.getList(TAG_ITEM_FOOD_EFFECTS, Tag.TAG_COMPOUND);
-            for (int i = 0; i < effs.size(); i++) {
-                MobEffectInstance inst = MobEffectInstance.load(effs.getCompound(i));
-                if (inst != null) {
-                    target.addEffect(inst);
-                }
-            }
+            FoodEffectTransfer.applyIngredients(target,tag.getList(TAG_ITEM_FOOD_EFFECTS,Tag.TAG_COMPOUND));
             return Component.literal("食物精华");
         }
 
@@ -1467,8 +1536,10 @@ public class JsonTraitPaperItem extends Item {
                 return null;
             }
             int op = tag.contains(TAG_ITEM_OP, Tag.TAG_INT) ? tag.getInt(TAG_ITEM_OP) : 0;
-            String storageKey = op == 1 ? ("op1|" + attrId) : (op == 2 ? ("op2|" + attrId) : attrId);
+            String storageKey = com.abovethememe.core.conceptknife.LivingAttributes.storageKey(attrId, op);
             double val = tag.getDouble(TAG_MOD_VALUE);
+            if (storageKey == null || !Double.isFinite(val) || val == 0.0
+                    || !ForgeRegistries.ATTRIBUTES.containsKey(ResourceLocation.tryParse(attrId))) return null;
             SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                 double prev = cap.getBorrowedCustomAttributes().getOrDefault(storageKey, 0.0);
                 cap.putBorrowedCustomAttribute(storageKey, prev + val);
@@ -1516,6 +1587,13 @@ public class JsonTraitPaperItem extends Item {
 
         // 4c. Native Active Skill [G] -> permanent castable skill
         if (KIND_NATIVE_SKILL.equals(kind)) {
+            if (com.abovethememe.core.conceptknife.ItemPowerActivation.isPower(kind, tag.getString(TAG_KEY_ID))) {
+                CompoundTag power = com.abovethememe.core.conceptknife.ItemPowerActivation.sanitize(tag);
+                if (power.isEmpty()) return null;
+                ItemStack normalized = paper.copy();
+                normalized.setTag(power);
+                return PlayerUniversalTraitHandler.applyItemTraitToEntity(sl, target, normalized);
+            }
             String skillSpec = tag.getString(TAG_KEY_ID);
             if (skillSpec.isEmpty()) {
                 return null;
@@ -1539,6 +1617,22 @@ public class JsonTraitPaperItem extends Item {
                     return null;
                 }
                 com.abovethememe.core.kindness.KindnessManager.infectEntity(target, null, true);
+                return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
+            }
+            if (com.abovethememe.core.conceptknife.NativeMobMechanicEngine.BIO_FLAT_2D.equals(passive)) {
+                com.abovethememe.core.dayun.DayunManager.flattenEntityTo2d(sl, target, null, false);
+                return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
+            }
+            if (com.abovethememe.core.conceptknife.NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY.equals(passive)) {
+                if (target instanceof ServerPlayer spTarget) {
+                    com.abovethememe.core.impostor.ImpostorManager.addAssimilation(sl, spTarget, 35.0f);
+                } else {
+                    com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(target).ifPresent(mCap -> {
+                        mCap.setAfflicted(true);
+                        mCap.setProgress(Math.min(100.0f, mCap.getProgress() + 35.0f));
+                        com.abovethememe.capability.mimicry.MimicryCapabilityEvents.syncToClient(target);
+                    });
+                }
                 return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
             }
                 SeveredCapabilityProvider.get(target).ifPresent(cap -> {
@@ -1856,78 +1950,9 @@ public class JsonTraitPaperItem extends Item {
             return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
         }
 
-        // 6. Enchantment paper applied directly onto living entity -> semantic physiological / immunity / attribute mapping
-        if (KIND_ITEM_ENCH.equals(kind) || tag.contains(TAG_ITEM_ENCH_ID)) {
-            String enchIdStr = tag.getString(TAG_ITEM_ENCH_ID);
-            ResourceLocation enchRl = ResourceLocation.tryParse(enchIdStr);
-            Enchantment ench = enchRl != null ? ForgeRegistries.ENCHANTMENTS.getValue(enchRl) : null;
-            int lvl = Math.max(1, tag.getInt(TAG_ITEM_ENCH_LVL));
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                if (ench == net.minecraft.world.item.enchantment.Enchantments.FIRE_ASPECT
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.FLAMING_ARROWS) {
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL, perm);
-                    cap.addBorrowedBlockSpecial("fire_burn", "");
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.THORNS) {
-                    cap.addBorrowedBioPassive(NativeMobMechanicEngine.BIO_THORNS);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.RESPIRATION
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.AQUA_AFFINITY) {
-                    cap.addBorrowedBioPassive(NativeMobMechanicEngine.BIO_AQUATIC);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.FROST_WALKER) {
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL, perm);
-                    cap.addBorrowedBlockSpecial("ice", "");
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.FALL_PROTECTION) {
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES, perm);
-                    cap.addBorrowedImmunityFlag("fall");
-                    cap.putBorrowedCustomAttribute("minecraft:generic.movement_speed",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.movement_speed", 0.0) + lvl * 0.015);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.FIRE_PROTECTION) {
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES, perm);
-                    cap.addBorrowedImmunityFlag("fire");
-                    cap.putBorrowedCustomAttribute("minecraft:generic.armor",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.armor", 0.0) + lvl * 1.0);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.BLAST_PROTECTION) {
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_BLAST, perm);
-                    cap.addBorrowedTrait(ISeveredCapability.TRAIT_IMMUNITIES, perm);
-                    cap.addBorrowedImmunityFlag("explosion");
-                    cap.putBorrowedCustomAttribute("minecraft:generic.armor",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.armor", 0.0) + lvl * 1.0);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.ALL_DAMAGE_PROTECTION
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.PROJECTILE_PROTECTION) {
-                    cap.putBorrowedCustomAttribute("minecraft:generic.armor",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.armor", 0.0) + lvl * 1.5);
-                    cap.putBorrowedCustomAttribute("minecraft:generic.armor_toughness",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.armor_toughness", 0.0) + lvl * 0.5);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.KNOCKBACK
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.PUNCH_ARROWS) {
-                    cap.putBorrowedCustomAttribute("minecraft:generic.attack_knockback",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.attack_knockback", 0.0) + lvl * 0.6);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.UNBREAKING
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.MENDING) {
-                    cap.putBorrowedCustomAttribute("minecraft:generic.max_health",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.max_health", 0.0) + lvl * 2.0);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.BLOCK_EFFICIENCY
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.BLOCK_FORTUNE
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.SILK_TOUCH
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.MOB_LOOTING) {
-                    cap.putBorrowedCustomAttribute("minecraft:generic.attack_speed",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.attack_speed", 0.0) + lvl * 0.12);
-                    cap.putBorrowedCustomAttribute("minecraft:generic.luck",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.luck", 0.0) + lvl);
-                } else if (ench == net.minecraft.world.item.enchantment.Enchantments.SOUL_SPEED
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.DEPTH_STRIDER
-                        || ench == net.minecraft.world.item.enchantment.Enchantments.SWIFT_SNEAK) {
-                    cap.putBorrowedCustomAttribute("minecraft:generic.movement_speed",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.movement_speed", 0.0) + lvl * 0.02);
-                } else {
-                    cap.putBorrowedCustomAttribute("minecraft:generic.attack_damage",
-                            cap.getBorrowedCustomAttributes().getOrDefault("minecraft:generic.attack_damage", 0.0) + lvl * 1.5);
-                }
-                ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(target);
-                SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                ConceptKnifeDispatcher.syncSever(target);
-            });
-            return paper.getHoverName();
-        }
+        // 6. Keep the registered enchantment and let its native hooks run.
+        if (KIND_ITEM_ENCH.equals(kind) || tag.contains(TAG_ITEM_ENCH_ID))
+            return com.abovethememe.core.conceptknife.LivingEnchantments.give(target, paper, returnable);
 
         // 7. Standard Trait Bit (Core JSON, Universal Mod Mechanic Laws, Block Mechanics)
         int traitBit = tag.contains(TAG_TRAIT_BIT) ? tag.getInt(TAG_TRAIT_BIT) : ISeveredCapability.TRAIT_PHYSICS;
@@ -2329,7 +2354,20 @@ public class JsonTraitPaperItem extends Item {
         return null;
     }
 
+    private static InteractionResult feedFromSheet(ItemStack stack,Player user,LivingEntity target) {
+        String name=stack.getOrCreateTag().getString(TAG_SOURCE_NAME);
+        var result=NativeMealUse.feed(target,stack);
+        if (result==NativeMealUse.Serving.FAILED) {
+            user.displayClientMessage(Component.literal("现在无法食用，餐点已保留"),true);
+            return InteractionResult.FAIL;
+        }
+        if (result==NativeMealUse.Serving.USED && !user.getAbilities().instabuild) stack.shrink(1);
+        user.displayClientMessage(Component.literal(target.getName().getString()+" 食用了 "+name).withStyle(ChatFormatting.AQUA),true);
+        return InteractionResult.SUCCESS;
+    }
+
     private static void finishUse(ServerLevel sl, ServerPlayer sp, ItemStack stack) {
+        com.abovethememe.core.resonance.RuleEcho.graft(sl, sp, stack);
         sl.sendParticles(ParticleTypes.ENCHANT, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.4, 0.5, 0.4, 0.1);
         sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.2f);
         if (!sp.isCreative()) {
@@ -2367,11 +2405,18 @@ public class JsonTraitPaperItem extends Item {
             ResourceLocation id = ResourceLocation.tryParse(tag.getString(TAG_EFFECT_ID));
             MobEffect eff = id != null ? ForgeRegistries.MOB_EFFECTS.getValue(id) : null;
             String effName = eff != null ? eff.getDisplayName().getString() : tag.getString(TAG_EFFECT_ID);
-            tooltip.add(Component.literal("永久被动效果：" + effName + " Lv." + (tag.getInt(TAG_EFFECT_AMP) + 1))
+            int ticks = tag.contains(TAG_EFFECT_DUR) ? tag.getInt(TAG_EFFECT_DUR) : 200;
+            String duration = eff != null && eff.isInstantenous() ? "瞬间" : ticks == -1 ? "永久" : ticks + " 刻";
+            tooltip.add(Component.literal(effName + " " + (tag.getInt(TAG_EFFECT_AMP) + 1) + " 级 · " + duration)
+                    .withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("背包右键贴给食物或饮品，吃喝后作用于食用者" + FoodEffectTransfer.chanceLabel(tag))
+                    .withStyle(ChatFormatting.GOLD));
+            tooltip.add(Component.literal("贴入物品后手持或穿戴 · V 选择 · G 施放" +
+                    (eff != null && eff.isBeneficial() ? "给自己" : "给瞄准目标"))
                     .withStyle(ChatFormatting.GREEN));
         } else if (tag != null && (KIND_ITEM_ENCH.equals(kind) || tag.contains(TAG_ITEM_ENCH_ID))) {
-            tooltip.add(Component.literal("可赋予任意物品（合成格/背包右键）：" + getName(stack).getString())
-                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+            tooltip.add(Component.literal("背包右键贴物品，手持右键赋予自己或目标生物").withStyle(ChatFormatting.LIGHT_PURPLE));
+            tooltip.add(Component.literal("潜行右键贴方块，站上借用，离开解除").withStyle(ChatFormatting.AQUA));
         } else if (tag != null && KIND_BLOCK_UI.equals(kind)) {
             boolean remote = tag.getBoolean(TAG_UI_REMOTE_LINK);
             BlockPos rp = BlockPos.of(tag.getLong(TAG_UI_REMOTE_POS));
@@ -2379,9 +2424,11 @@ public class JsonTraitPaperItem extends Item {
                     .withStyle(ChatFormatting.AQUA));
             tooltip.add(Component.literal("运行模式: " + (remote
                             ? ("远程链接原址 (" + rp.getX() + ", " + rp.getY() + ", " + rp.getZ() + ")")
-                            : "独立虚拟本体（潜行右键普通方块后独立运行与存物）"))
+                            : "独立运行（潜行右键安装，原方块保留自己的库存）"))
                     .withStyle(remote ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.GREEN));
-            tooltip.add(Component.literal("操作: 右键空气装备随身UI · 潜行右键空气切换模式 · 潜行右键任意普通方块嫁接UI与HUD！")
+            tooltip.add(Component.literal("右键空气赋予自己，潜行右键空气切换模式。")
+                    .withStyle(ChatFormatting.GOLD));
+            tooltip.add(Component.literal("已有交互的方块，空手潜行右键顶面打开机器。用概念刀取回。")
                     .withStyle(ChatFormatting.GOLD));
         } else if (tag != null && KIND_BIO_PASSIVE.equals(kind)) {
             String bioKey = tag.getString(TAG_KEY_ID);
@@ -2407,19 +2454,44 @@ public class JsonTraitPaperItem extends Item {
             tooltip.add(Component.literal("无法破坏概念: 嫁接给任意工具或护甲永久免损耗！")
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
         } else if (tag != null && (KIND_ITEM_SPECIAL.equals(kind) || KIND_MOD_GOAL.equals(kind) || KIND_CONCEPT_RULE.equals(kind))) {
-            tooltip.add(Component.literal("概念法则: " + tag.getString(TAG_DISPLAY_LABEL))
+            tooltip.add((LoomPattern.paper(tag)
+                    ? Component.literal("织布图案 · ").append(LoomPattern.name(tag.getString(TAG_SOURCE_ITEM_ID)))
+                    : Component.literal("概念法则: " + tag.getString(TAG_DISPLAY_LABEL)))
                     .withStyle(ChatFormatting.AQUA));
             String kId = tag.getString(TAG_KEY_ID);
             if (WorldConceptHandler.isWorldRulePaperKey(kId) || WorldConceptHandler.KEY_KEEP_INVENTORY.equals(kId) || WorldConceptHandler.KEY_FORCE_DROP.equals(kId)) {
                 tooltip.add(Component.literal("潜行仰望天空右键：将法则归还/恢复至世界；直接右键：激发个人法则之力！")
+                        .withStyle(ChatFormatting.GOLD));
+            } else if (UpgradePart.paper(tag)) {
+                for (String line:UpgradePart.hint(tag).split("\\n"))
+                    tooltip.add(Component.literal(line).withStyle(ChatFormatting.GOLD));
+            } else if (MountArmor.paper(tag)) {
+                for (String line:MountArmor.hint(tag).split("\\n"))
+                    tooltip.add(Component.literal(line).withStyle(ChatFormatting.GOLD));
+            } else if (LoomPattern.paper(tag)) {
+                tooltip.add(Component.literal("宿主放入织布机图案槽 · 原图案可反复印染").withStyle(ChatFormatting.GOLD));
+            } else if (com.abovethememe.core.conceptknife.NativeMeal.paper(tag)) {
+                tooltip.add(Component.literal("保留原食物的动作、效果、消耗规则和返还物").withStyle(ChatFormatting.GOLD));
+            } else if (com.abovethememe.core.conceptknife.ArmorShell.paper(tag)) {
+                tooltip.add(Component.literal("同部位实穿优先 · 受伤消耗原甲耐久 · 耗尽后消失").withStyle(ChatFormatting.GOLD));
+            } else if (com.abovethememe.core.conceptknife.IngredientPower.paper(tag)) {
+                tooltip.add(Component.literal("嫁接到物品后可充当原材料，合成会消耗宿主，按配方返还容器")
+                        .withStyle(ChatFormatting.GOLD));
+            } else if (com.abovethememe.core.conceptknife.ItemPowerActivation.isPower(kind, kId)) {
+                tooltip.add(Component.literal(ItemPowerActivation.lends(tag)
+                                ? ItemPowerActivation.loanHint(tag) : "施放时沿用原物品的耐久、消耗和冷却")
                         .withStyle(ChatFormatting.GOLD));
             } else if (isBlockGraftableTrait(kind, tag.getInt(TAG_TRAIT_BIT), kId)) {
                 tooltip.add(Component.literal("方块嫁接: 潜行右键世界任意方块即可直接注入生效！")
                         .withStyle(ChatFormatting.GOLD));
             }
         } else if (tag != null && (KIND_MOD_ATTR.equals(kind) || KIND_ITEM_ATTR.equals(kind))) {
-            tooltip.add(Component.literal(String.format(Locale.ROOT, "属性概念：%s %+.2f（可贴人或贴物品）",
-                    tag.getString(TAG_DISPLAY_LABEL), tag.getDouble(TAG_MOD_VALUE))).withStyle(ChatFormatting.AQUA));
+            int op = tag.getInt(TAG_ITEM_OP);
+            double amount = tag.getDouble(TAG_MOD_VALUE);
+            String number = op == 0 ? String.format(Locale.ROOT, "%+.3f", amount)
+                    : String.format(Locale.ROOT, "%+.2f%%", amount * 100) + (op == 1 ? "（基础倍率）" : "（总倍率）");
+            tooltip.add(Component.literal(tag.getString(TAG_DISPLAY_LABEL) + " " + number).withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("可贴物品或生物，潜行右键贴方块，站上生效").withStyle(ChatFormatting.GRAY));
         } else {
             int traitBit = tag != null && tag.contains(TAG_TRAIT_BIT)
                     ? tag.getInt(TAG_TRAIT_BIT)
@@ -2454,14 +2526,60 @@ public class JsonTraitPaperItem extends Item {
                         .withStyle(ChatFormatting.GOLD));
             }
         }
+        if (FluidBody.paper(tag)) {
+            tooltip.add(Component.literal("对空右键液化自己，右键生物使其液化，空桶可舀起").withStyle(ChatFormatting.GREEN));
+            tooltip.add(Component.literal("贴物近战触发 · 潜行贴方块或载具，踩踏或乘坐触发").withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("换液前先切下旧形态，接触效果取决于原模组").withStyle(ChatFormatting.GRAY));
+        } else if (BlockEssence.isPaper(tag)) {
+            tooltip.add(Component.literal(BlockEssence.family(tag) == BlockEssence.SWITCH
+                    ? "对空气右键学习 · 仅玩家可遥控红石" : "对空气右键学习 · 也可右键赋予生物").withStyle(ChatFormatting.GREEN));
+            tooltip.add(Component.literal(BlockEssence.instructions(BlockEssence.family(tag), true)).withStyle(ChatFormatting.YELLOW));
+            tooltip.add(Component.literal("潜行右键方块安装 · " + BlockEssence.instructions(BlockEssence.family(tag), false)).withStyle(ChatFormatting.AQUA));
+        } else if (tag != null && EquipmentLoans.kind(kind)) {
+            tooltip.add(Component.literal("潜行右键贴载具，乘坐时生效，持刀潜行右键取回").withStyle(ChatFormatting.GRAY));
+        } else if (ItemPowerActivation.lends(tag)) {
+            tooltip.add(Component.literal("持纸右键赋予自己或生物，沿用原物品的触发条件").withStyle(ChatFormatting.GRAY));
+            tooltip.add(Component.literal("潜行右键贴方块或载具，站上或乘坐时借用").withStyle(ChatFormatting.AQUA));
+            if (!ItemPowerActivation.passiveOnly(tag))
+                tooltip.add(Component.literal("主动能力也可潜行空手右键方块或红石触发").withStyle(ChatFormatting.GREEN));
+        } else if (UpgradePart.paper(tag)) {
+            tooltip.add(Component.literal("对空从自己移植，瞄准可从生物、方块或载具移植").withStyle(ChatFormatting.AQUA));
+        } else if (MountArmor.paper(tag)) {
+            tooltip.add(Component.literal("潜行贴方块或载具 · 站上或乘坐时借用防御").withStyle(ChatFormatting.AQUA));
+        } else if (LoomPattern.paper(tag)) {
+            tooltip.add(Component.literal("图案槽留空可用已学图案、四格内生物和脚下方块的图案").withStyle(ChatFormatting.AQUA));
+        } else if (com.abovethememe.core.conceptknife.NativeMeal.paper(tag)) {
+            tooltip.add(Component.literal("潜行贴入方块或载具 · 潜行空主手右键享用一份").withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("直接右键自己或生物可立即喂食").withStyle(ChatFormatting.GREEN));
+        } else if (tag != null && com.abovethememe.core.conceptknife.BlockSkillGrafts.supports(tag)) {
+            if (KIND_EFFECT.equals(kind)) {
+                tooltip.add(Component.literal("贴地面或水格可接触触发，贴蛋糕则每口生效").withStyle(ChatFormatting.GREEN));
+            }
+            tooltip.add(Component.literal("潜行右键贴入方块 · 潜行空手右键或红石上升沿触发")
+                    .withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("船、矿车和物品展示框也可潜行右键赋予，持刀潜行右键取回")
+                    .withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("多项轮流触发 · 用概念刀在方块面板逐项取回")
+                    .withStyle(ChatFormatting.GRAY));
+        }
         String src = tag != null ? tag.getString(TAG_SOURCE_NAME) : "";
+        if (UpgradePart.paper(tag)) src=UpgradePart.name(UpgradePart.proxy(tag)).getString();
         if (!src.isEmpty()) {
             tooltip.add(Component.translatable("tooltip." + AboveTheMemeMod.MOD_ID + ".json_paper.source", src)
                     .withStyle(ChatFormatting.DARK_GRAY));
         }
         String kId = tag != null ? tag.getString(TAG_KEY_ID) : "";
         if (!KIND_BLOCK_UI.equals(kind)) {
-            if (isItemOnlyPaper(kind, kId)) {
+            if (UpgradePart.paper(tag) || MountArmor.paper(tag) || LoomPattern.paper(tag)) {
+                tooltip.add(Component.literal("持纸点物品或生物 · 右键自己 · 潜行右键方块或载具").withStyle(ChatFormatting.LIGHT_PURPLE));
+            } else if (com.abovethememe.core.conceptknife.NativeMeal.paper(tag)) {
+                tooltip.add(Component.literal("持纸点物品 · 对空长按右键享用 · 中途可松手").withStyle(ChatFormatting.LIGHT_PURPLE));
+            } else if (com.abovethememe.core.conceptknife.ArmorShell.paper(tag)) {
+                tooltip.add(Component.literal("持纸点物品或生物 · 右键自身 · 潜行右键方块").withStyle(ChatFormatting.LIGHT_PURPLE));
+            } else if (com.abovethememe.core.conceptknife.IngredientPower.paper(tag)) {
+                tooltip.add(Component.literal("背包中持纸右键物品，或潜行右键方块，挖回原方块后生效")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            } else if (isItemOnlyPaper(kind, kId)) {
                 tooltip.add(Component.literal("物品嫁接：在工作台/合成格或背包持纸右键点击目标物品永久赋予！")
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if (isBlockOnlyRuleKey(kId)) {

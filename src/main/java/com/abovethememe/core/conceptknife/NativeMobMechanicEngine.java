@@ -129,6 +129,7 @@ import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.AbstractHurtingProjectile;
 import net.minecraft.world.entity.projectile.DragonFireball;
 import net.minecraft.world.entity.projectile.EvokerFangs;
@@ -209,6 +210,8 @@ public final class NativeMobMechanicEngine {
     public static final String BIO_KINDNESS_MEME = "bio:kindness_meme";
     public static final String BIO_MADUBIAO_MEME = "bio:madubiao_meme";
     public static final String BIO_BITTER_MELANCHOLY = "bio:bitter_melancholy";
+    public static final String BIO_FLAT_2D = "bio:flat_2d_morphology";
+    public static final String BIO_IMPOSTOR_MIMICRY = "bio:impostor_mimicry";
     public static final String BIO_COW_MILK = "bio:cow_milk";
     public static final String BIO_MOOSHROOM_STEW = "bio:mooshroom_stew";
     public static final String BIO_SHEEP_WOOL = "bio:sheep_wool";
@@ -261,7 +264,7 @@ public final class NativeMobMechanicEngine {
 
     private static final ThreadLocal<Boolean> IN_NATIVE_PROXY = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<Boolean> IN_BOOM_SPREAD = ThreadLocal.withInitial(() -> false);
-    private static final ThreadLocal<List<Entity>> CAPTURED_PROJECTILES = new ThreadLocal<>();
+    private static final ThreadLocal<RangedProxyShots> CAPTURED_PROJECTILES = new ThreadLocal<>();
     private static volatile boolean ANY_SUMMON_SEVERED = false;
 
     private static final Map<UUID, CachedMerchantState> PORTABLE_MERCHANTS = new HashMap<>();
@@ -384,11 +387,13 @@ public final class NativeMobMechanicEngine {
         }
         if (!"minecraft".equals(ns) && !AboveTheMemeMod.MOD_ID.equals(ns)) {
             List<String> observed = DynamicModBehaviorSniffer.getObservedProjectilesFor(target);
-            if (!observed.isEmpty()) {
-                return "mod_proj|" + observed.get(0) + "|" + name + " 实测弹幕";
+            for (String projectileId : observed) {
+                if (!KnifeCombatMemory.severed(target, KnifeCombatMemory.VOLLEY, projectileId)) {
+                    return "mod_proj|" + projectileId + "|" + name + " 实测弹幕";
+                }
             }
             ResourceLocation modProj = ModEntityDeepInspector.findBestEntityProjectile(target);
-            if (modProj != null) {
+            if (modProj != null && !KnifeCombatMemory.severed(target, KnifeCombatMemory.VOLLEY, modProj.toString())) {
                 return "mod_proj|" + modProj + "|" + name + " 原生弹幕";
             }
         }
@@ -404,7 +409,7 @@ public final class NativeMobMechanicEngine {
                 && id.getPath().toLowerCase(Locale.ROOT).endsWith("_dragon")) {
             return "dragon_charge|" + id + "|" + target.getDisplayName().getString() + " · 龙弹齐射";
         }
-        return "";
+        return NativeRangedAttack.secondary(target, id);
     }
 
     public static boolean hasWordToken(@Nullable String raw, String token) {
@@ -616,6 +621,8 @@ public final class NativeMobMechanicEngine {
         if (BIO_KINDNESS_MEME.equals(passiveSpec)) return "[模因污染·MEME-001] 善良模因感染 (Kindness Meme)";
         if (BIO_MADUBIAO_MEME.equals(passiveSpec)) return "[模因融合·MEME-003] 马騳骉化马印记 (Madubiao)";
         if (BIO_BITTER_MELANCHOLY.equals(passiveSpec)) return "[模因侵蚀·MEME-004] 苦闷马铃薯抑郁侵蚀 (Bitter Melancholy)";
+        if (BIO_FLAT_2D.equals(passiveSpec)) return "[物理降维·MEME-006] 二维纸片态 (Flat 2D)";
+        if (BIO_IMPOSTOR_MIMICRY.equals(passiveSpec)) return "[认知同化·MEME-007] 伪人身份错位 (Impostor Mimicry)";
         if (BIO_COW_MILK.equals(passiveSpec)) return "[真实生态] 奶牛产奶体制 (Milkable)";
         if (BIO_MOOSHROOM_STEW.equals(passiveSpec)) return "[真实生态] 哞菇蘑菇煲体制 (Mooshroom Stew)";
         if (BIO_SHEEP_WOOL.equals(passiveSpec)) return "[真实生态] 绵羊产毛体制 (Shearable)";
@@ -697,6 +704,8 @@ public final class NativeMobMechanicEngine {
         if (BIO_KINDNESS_MEME.equals(passiveSpec)) return "攻击转为 0 伤害善良感化并强制传播模因；切下即解除感染，可贴给他人或武器";
         if (BIO_MADUBIAO_MEME.equals(passiveSpec)) return "攻击概率植入皮肉马形徽章或加速 +15% 化马异化（旁观可见）";
         if (BIO_BITTER_MELANCHOLY.equals(passiveSpec)) return "攻击概率传递苦闷抑郁侵蚀或加速 +15% 抑郁异化（100% 后不可逆直至抑郁而终）";
+        if (BIO_FLAT_2D.equals(passiveSpec)) return "贴用即可将目标强行降维为二维纸片态（可贴壁爬行，再用概念刀可切回三维）";
+        if (BIO_IMPOSTOR_MIMICRY.equals(passiveSpec)) return "剥离未满 100% 的伪人认知同化并固化成样本；贴用会令目标染上伪人同化阶段";
         if (BIO_COW_MILK.equals(passiveSpec)) return "拿空桶（潜行右键自己或他人右键你）真实挤出一桶牛奶！";
         if (BIO_MOOSHROOM_STEW.equals(passiveSpec)) return "拿木碗（潜行右键自己或他人右键你）真实盛出一碗蘑菇煲！";
         if (BIO_SHEEP_WOOL.equals(passiveSpec)) return "拿剪刀（潜行右键自己或他人右键你）真实剪下 1~3 块对应颜色羊毛（30秒自动长齐）";
@@ -898,17 +907,27 @@ public final class NativeMobMechanicEngine {
         Set<String> set = new LinkedHashSet<>();
         ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
         if (cap != null) {
-            set.addAll(cap.getBorrowedActiveSkills());
+            for (String skill : cap.getBorrowedActiveSkills()) {
+                // Pre-0.3.8 saves listed passive-only item powers in the cast selector.
+                if (skill.startsWith("item_power_cast|")) {
+                    String id = skill.substring("item_power_cast|".length()).split("[|;]",2)[0];
+                    var item = ItemPowerActivation.resolve(id);
+                    if (ItemPowerActivation.lends(item) && !ItemPowerActivation.active(item,entity instanceof Player)) continue;
+                }
+                set.add(skill);
+            }
         }
         ItemStack main = entity.getMainHandItem();
         if (!main.isEmpty()) {
             set.addAll(ConceptItemGrafting.getGraftedActiveSkills(main));
+            ItemPowerActivation.appendEquipment(main, EquipmentSlot.MAINHAND, set);
             addBioLinkedSkills(ConceptItemGrafting.getGraftedBioPassives(main), set);
             addBlockSpecialLinkedSkills(main, set);
         }
         ItemStack off = entity.getOffhandItem();
         if (!off.isEmpty()) {
             set.addAll(ConceptItemGrafting.getGraftedActiveSkills(off));
+            ItemPowerActivation.appendEquipment(off, EquipmentSlot.OFFHAND, set);
             addBioLinkedSkills(ConceptItemGrafting.getGraftedBioPassives(off), set);
             addBlockSpecialLinkedSkills(off, set);
         }
@@ -916,9 +935,15 @@ public final class NativeMobMechanicEngine {
             ItemStack eq = entity.getItemBySlot(armorSlot);
             if (!eq.isEmpty()) {
                 set.addAll(ConceptItemGrafting.getGraftedActiveSkills(eq));
+                ItemPowerActivation.appendEquipment(eq, armorSlot, set);
                 addBioLinkedSkills(ConceptItemGrafting.getGraftedBioPassives(eq), set);
                 addBlockSpecialLinkedSkills(eq, set);
             }
+        }
+        if (entity instanceof Player) {
+            CarrierEffects.appendEquipped(entity, set);
+            BlockEssence.appendEquipped(entity, set);
+            MachineActivation.append((Player) entity,set);
         }
         return new ArrayList<>(set);
     }
@@ -1261,8 +1286,10 @@ public final class NativeMobMechanicEngine {
     public static void castActiveSkill(ServerPlayer player, boolean cycleOnly) {
         List<String> skills = collectAllAvailableActiveSkills(player);
         if (skills.isEmpty()) {
-            player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.none")
-                    .withStyle(ChatFormatting.GRAY), true);
+            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+                player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.none")
+                        .withStyle(ChatFormatting.GRAY), true);
+            }
             return;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(player).orElse(null);
@@ -1291,6 +1318,7 @@ public final class NativeMobMechanicEngine {
         if (spec == null || spec.isEmpty()) {
             return false;
         }
+        if (spec.startsWith("item_power_cast|") && HeldItemPower.release(player, spec)) return true;
         long now = sl.getGameTime();
         long cdUntil = player.getPersistentData().getLong(TAG_SKILL_COOLDOWN);
         if (now < cdUntil) {
@@ -1315,6 +1343,11 @@ public final class NativeMobMechanicEngine {
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
         try {
             executed = switch (skillType) {
+                case CarrierEffects.KIND -> CarrierEffects.cast(sl, player, paramId);
+                case BlockEssence.CAST -> BlockEssence.cast(sl, player, paramId);
+                case MachineActivation.EQUIPPED, MachineActivation.PERSONAL, MachineActivation.OPEN ->
+                        MachineActivation.cast(player,skillType,paramId);
+                case BlockEssence.LEARNED -> BlockEssence.useLearned(sl,player,null,paramId);
                 case "crafting_table" -> {
                     EntityBlockMiningHandler.openPortableCraftingMenu(player);
                     yield true;
@@ -1368,74 +1401,95 @@ public final class NativeMobMechanicEngine {
         }
 
         if (executed) {
+            String originId = ("item_power_cast".equals(skillType) || "ranged".equals(skillType) || KnifeCombatMemory.VOLLEY.equals(skillType)
+                    || KnifeCombatMemory.STRIKE.equals(skillType))
+                    ? paramId.split(";", 2)[0] : paramId;
+            com.abovethememe.core.resonance.RuleEcho.cast(sl, player, skillType, originId);
             if (player.getPersistentData().getLong(TAG_SKILL_COOLDOWN) <= now) {
                 player.getPersistentData().putLong(TAG_SKILL_COOLDOWN, now + 20L);
             }
-            player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.cast", label)
-                    .withStyle(ChatFormatting.AQUA), true);
+            if ((BlockEssence.CAST.equals(skillType) || BlockEssence.LEARNED.equals(skillType))
+                    && paramId.contains("native_block:switch:")) return true;
+            if ("item_power_cast".equals(skillType) && HeldItemPower.busy(sl, player)) {
+                player.displayClientMessage(Component.literal("「" + label + "」持续使用中 · 再按 G 松手")
+                        .withStyle(ChatFormatting.AQUA), true);
+            } else if (NativeGoalInheritance.KIND.equals(skillType) && NativeGoalInheritance.isPending(player)) {
+                player.displayClientMessage(Component.literal("正在蓄势，请保持目标在近处且可见")
+                        .withStyle(ChatFormatting.AQUA), true);
+            } else {
+                player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.cast", label)
+                        .withStyle(ChatFormatting.AQUA), true);
+            }
         }
         return executed;
     }
 
     public static boolean castSkillSpecByMob(ServerLevel sl, Mob caster, @Nullable LivingEntity target, String spec) {
-        if (sl == null || caster == null || !caster.isAlive() || spec == null || spec.isEmpty()) {
+        return castSkillFromHost(sl, caster, target, spec);
+    }
+
+    /** Checks host compatibility, not the availability of the source mod or a required target. */
+    public static boolean canCastSkillFromHost(@Nullable String spec) {
+        if (spec == null || spec.isBlank()) return false;
+        int delimiter = spec.indexOf('|');
+        if (spec.startsWith(NativeEffectInheritance.KIND + "|")) {
+            int end = spec.indexOf('|', delimiter + 1);
+            return end > delimiter && NativeEffectInheritance.accepts(spec.substring(delimiter + 1, end));
+        }
+        return isMobCastableCombatSkill(delimiter < 0 ? spec : spec.substring(0, delimiter));
+    }
+
+    /**
+     * Runs a real combat skill with the given host as its origin. A null target uses the host's look.
+     * Persistent living hosts share their normal cooldown. Detached proxies use the block's own clock.
+     */
+    public static boolean castSkillFromHost(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity target, String spec) {
+        if (sl == null || caster == null || caster.level() != sl || !caster.isAlive() || caster.isSpectator()
+                || !canCastSkillFromHost(spec) || IN_NATIVE_PROXY.get()
+                || (target != null && !LivingSkillActivation.validTarget(sl, caster, target))
+                || WorldConceptHandler.isInsideActiveTimeStop(sl, caster)
+                || SeveredCapabilityProvider.get(caster).map(c -> c.getTimeFreezeTicks() > 0).orElse(false)) {
             return false;
         }
+        if (caster instanceof ServerPlayer player && target == null) return castSkillSpec(sl, player, spec);
+        boolean playerHost = caster instanceof Player;
+        boolean useCooldown = playerHost || caster.isAddedToWorld();
+        String cooldown = playerHost ? TAG_SKILL_COOLDOWN : LivingSkillActivation.COOLDOWN;
+        long now = sl.getGameTime();
+        if (useCooldown && caster.getPersistentData().getLong(cooldown) > now) return false;
         String[] parts = spec.split("\\|", 3);
-        String skillType = parts.length > 0 ? parts[0] : "";
+        String skillType = parts[0];
         String paramId = parts.length > 1 ? parts[1] : "";
-        if (skillType.isEmpty() || !isMobCastableCombatSkill(skillType)) {
-            return false;
-        }
         Vec3 eye = caster.getEyePosition();
-        Vec3 look;
-        if (target != null && target.isAlive()) {
-            Vec3 delta = target.position().add(0, target.getBbHeight() * 0.5, 0).subtract(eye);
-            look = delta.lengthSqr() > 1e-4 ? delta.normalize() : caster.getLookAngle().normalize();
-        } else {
-            Vec3 raw = caster.getLookAngle();
-            look = raw.lengthSqr() > 1e-4 ? raw.normalize() : new Vec3(0, 0, 1);
-        }
-        boolean prevProxy = IN_NATIVE_PROXY.get();
+        Vec3 aim = target == null ? caster.getLookAngle() : target.getBoundingBox().getCenter().subtract(eye);
+        Vec3 look = aim.lengthSqr() > 1e-6 ? aim.normalize() : new Vec3(0, 0, 1);
+        boolean executed;
         IN_NATIVE_PROXY.set(true);
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
         try {
-            return castCombatSkillForEntity(sl, caster, target, skillType, paramId, eye, look);
+            executed = castCombatSkillForEntity(sl, caster, target, skillType, paramId, eye, look);
+        } catch (RuntimeException | LinkageError incompatibleMod) {
+            AboveTheMemeMod.LOGGER.debug("Cannot cast {} from {}", skillType, caster.getType(), incompatibleMod);
+            return false;
         } finally {
             DynamicModBehaviorSniffer.endConceptKnifeCast();
-            IN_NATIVE_PROXY.set(prevProxy);
+            IN_NATIVE_PROXY.set(false);
         }
-    }
-
-    @Nullable
-    private static LivingEntity resolveMobSkillTarget(ServerLevel sl, Mob mob) {
-        LivingEntity cur = mob.getTarget();
-        if (cur != null && cur.isAlive() && !isAlliedTo(cur, mob)
-                && !(cur instanceof Player p && p.isSpectator())
-                && mob.distanceToSqr(cur) <= 576.0) {
-            return cur;
+        if (!executed) return false;
+        if (useCooldown && caster.getPersistentData().getLong(cooldown) <= now) {
+            caster.getPersistentData().putLong(cooldown, now + (playerHost ? 20L : 60L));
         }
-        LivingEntity lastHurt = mob.getLastHurtByMob();
-        if (lastHurt != null && lastHurt.isAlive() && lastHurt != mob && !isAlliedTo(lastHurt, mob)
-                && !(lastHurt instanceof Player p && p.isSpectator())
-                && (mob.tickCount - mob.getLastHurtByMobTimestamp()) <= 200
-                && mob.distanceToSqr(lastHurt) <= 324.0) {
-            return lastHurt;
-        }
-        if (mob.getPersistentData().hasUUID(TAG_ALLIED_OWNER)) {
-            List<Mob> enemies = sl.getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(16.0),
-                    e -> e != mob && e.isAlive() && e instanceof Enemy && !isAlliedTo(e, mob));
-            if (!enemies.isEmpty()) {
-                enemies.sort(java.util.Comparator.comparingDouble(mob::distanceToSqr));
-                return enemies.get(0);
-            }
-        }
-        return null;
+        String origin = ("item_power_cast".equals(skillType) || "ranged".equals(skillType) || KnifeCombatMemory.VOLLEY.equals(skillType)
+                || KnifeCombatMemory.STRIKE.equals(skillType))
+                ? paramId.split(";", 2)[0] : paramId;
+        com.abovethememe.core.resonance.RuleEcho.cast(sl, caster, skillType, origin, look);
+        return true;
     }
 
     private static boolean isMobCastableCombatSkill(String skillType) {
         return switch (skillType) {
-            case "ranged", "mod_vfx", "mod_vfx_entity", "mod_proj", "summon_ally",
+            case BlockEssence.LEARNED, KnifeCombatMemory.VOLLEY, KnifeCombatMemory.STRIKE, VanillaAndForgeCloud.KIND, NativeEffectInheritance.KIND, PlayerMeleeSkill.TYPE, NativeGoalInheritance.KIND,
+                    "ranged", "mod_vfx", "mod_vfx_entity", "mod_proj", "summon_ally",
                     "obliterator_laser", "guardian_laser", "vex_phase", "phase_ghost", "witch_rain",
                     "ravager_roar", "ram_charge", "gorgon_petrify", "hydra_acid",
                     "warden_sonic", "dragon_breath", "dragon_charge", "creeper_blast", "enderman_tp",
@@ -1450,6 +1504,13 @@ public final class NativeMobMechanicEngine {
     private static boolean castCombatSkillForEntity(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
                                                     String skillType, String paramId, Vec3 eye, Vec3 look) {
         return switch (skillType) {
+            case BlockEssence.LEARNED -> BlockEssence.useLearned(sl,caster,explicitTarget,paramId);
+            case NativeGoalInheritance.KIND -> NativeGoalInheritance.cast(sl, caster, explicitTarget, paramId, eye, look);
+            case NativeEffectInheritance.KIND -> NativeEffectInheritance.cast(sl, caster, explicitTarget, paramId, eye, look);
+            case VanillaAndForgeCloud.KIND -> VanillaAndForgeCloud.cast(sl, caster, explicitTarget, paramId, eye, look);
+            case PlayerMeleeSkill.TYPE -> PlayerMeleeSkill.cast(sl, caster, explicitTarget, paramId);
+            case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.castVolley(sl, caster, explicitTarget, paramId, eye, look);
+            case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(sl, caster, explicitTarget, paramId);
             case "ranged" -> castRangedProxyEntity(sl, caster, paramId, explicitTarget, eye, look);
             case "mod_vfx" -> RealModVfxSkillEngine.castSignatureModBossVfx(sl, caster, explicitTarget, paramId, eye, look);
             case "mod_vfx_entity" -> RealModVfxSkillEngine.castDirectAttackEntity(sl, caster, explicitTarget, paramId, eye, look);
@@ -1495,63 +1556,7 @@ public final class NativeMobMechanicEngine {
 
     private static boolean castMobOrPlayerItemPower(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
                                                     String itemId, Vec3 eye, Vec3 look) {
-        if (caster instanceof ServerPlayer sp) {
-            return PlayerUniversalTraitHandler.castUniversalSkill(sl, sp, "item_power_cast", itemId, itemId);
-        }
-        net.minecraft.nbt.CompoundTag casterPd = caster.getPersistentData();
-        if (!casterPd.contains(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS, net.minecraft.nbt.Tag.TAG_LIST)) {
-            return false;
-        }
-        net.minecraftforge.common.util.FakePlayer fake = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(sl);
-        net.minecraft.nbt.Tag prevPowers = fake.getPersistentData().get(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS);
-        ItemStack prevMain = fake.getMainHandItem().copy();
-        double prevX = fake.getX(), prevY = fake.getY(), prevZ = fake.getZ();
-        float prevYaw = fake.getYRot(), prevHead = fake.getYHeadRot(), prevPitch = fake.getXRot();
-        ResourceLocation itemRl = ResourceLocation.tryParse(itemId);
-        net.minecraft.world.item.Item itemObj = itemRl != null ? ForgeRegistries.ITEMS.getValue(itemRl) : null;
-        try {
-            if (itemObj != null && fake.getCooldowns().isOnCooldown(itemObj)) {
-                fake.getCooldowns().removeCooldown(itemObj);
-            }
-            Vec3 casterEye = eye != null ? eye : caster.getEyePosition();
-            Vec3 aimDir = look != null && look.lengthSqr() > 1e-6
-                    ? look.normalize()
-                    : Vec3.directionFromRotation(caster.getXRot(), caster.getYHeadRot());
-            if (explicitTarget != null && explicitTarget.isAlive()) {
-                Vec3 delta = explicitTarget.position().add(0, explicitTarget.getBbHeight() * 0.5, 0).subtract(casterEye);
-                if (delta.lengthSqr() > 1e-6) {
-                    aimDir = delta.normalize();
-                }
-            }
-            double horiz = Math.sqrt(aimDir.x * aimDir.x + aimDir.z * aimDir.z);
-            float yaw = (float) (Math.atan2(-aimDir.x, aimDir.z) * (180.0 / Math.PI));
-            float pitch = (float) (-Math.atan2(aimDir.y, horiz) * (180.0 / Math.PI));
-            fake.moveTo(casterEye.x, casterEye.y - fake.getEyeHeight(), casterEye.z, yaw, pitch);
-            fake.setYHeadRot(yaw);
-            fake.yRotO = yaw;
-            fake.xRotO = pitch;
-            fake.getPersistentData().put(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS,
-                    casterPd.getList(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS, net.minecraft.nbt.Tag.TAG_COMPOUND).copy());
-            return PlayerUniversalTraitHandler.castUniversalSkill(sl, fake, "item_power_cast", itemId, itemId);
-        } catch (Throwable ignored) {
-            return false;
-        } finally {
-            if (fake.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS, net.minecraft.nbt.Tag.TAG_LIST)) {
-                casterPd.put(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS,
-                        fake.getPersistentData().getList(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS, net.minecraft.nbt.Tag.TAG_COMPOUND).copy());
-            }
-            if (itemObj != null) {
-                fake.getCooldowns().removeCooldown(itemObj);
-            }
-            if (prevPowers != null) {
-                fake.getPersistentData().put(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS, prevPowers);
-            } else {
-                fake.getPersistentData().remove(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS);
-            }
-            fake.setItemInHand(InteractionHand.MAIN_HAND, prevMain);
-            fake.moveTo(prevX, prevY, prevZ, prevYaw, prevPitch);
-            fake.setYHeadRot(prevHead);
-        }
+        return ItemPowerActivation.cast(sl, caster, itemId, itemId, look);
     }
 
     public static String extractSkillLabel(String skillSpec) {
@@ -2142,7 +2147,7 @@ public final class NativeMobMechanicEngine {
         if (caster instanceof Mob && caster.getPersistentData().hasUUID(TAG_ALLIED_OWNER)) {
             return false;
         }
-        UUID ownerUuid = caster.getUUID();
+        UUID ownerUuid = LivingSkillActivation.ownerOrSelf(caster);
         int capLimit = caster instanceof Player ? 4 : 2;
         long existingAllies = sl.getEntitiesOfClass(Mob.class, caster.getBoundingBox().inflate(32.0),
                 m -> m.isAlive() && m.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
@@ -2188,12 +2193,15 @@ public final class NativeMobMechanicEngine {
                     hpAttr.setBaseValue(80.0);
                     ally.setHealth(80.0f);
                 }
-                ally.getPersistentData().putUUID(TAG_ALLIED_OWNER, owner.getUUID());
+                ally.getPersistentData().putUUID(TAG_ALLIED_OWNER, LivingSkillActivation.ownerOrSelf(owner));
                 ally.getPersistentData().putLong(TAG_ALLIED_EXPIRE, sl.getGameTime() + 1800L);
                 ally.setCustomName(Component.literal("✦ [同化仆从] " + ally.getType().getDescription().getString())
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
                 ally.setCustomNameVisible(true);
-                sl.addFreshEntity(ally);
+                if (!sl.addFreshEntity(ally)) {
+                    ally.discard();
+                    return null;
+                }
                 sl.sendParticles(ParticleTypes.WITCH, x, y + 0.8, z, 20, 0.4, 0.5, 0.4, 0.08);
                 return ally;
             } else if (spawned != null) {
@@ -2476,8 +2484,9 @@ public final class NativeMobMechanicEngine {
         if (isUnsafeWitherStormInternalEntity(entityTypeId)) {
             return castWitherStormFlamingSkullEntity(sl, caster, "witherstormmod:flaming_wither_skull", eye, look);
         }
-        ResourceLocation rl = ResourceLocation.tryParse(entityTypeId);
-        EntityType<?> type = rl != null ? ForgeRegistries.ENTITY_TYPES.getValue(rl) : null;
+        ResourceLocation rl = ResourceLocation.tryParse(NativeRangedAttack.sourceId(entityTypeId));
+        EntityType<?> type = rl != null && ForgeRegistries.ENTITY_TYPES.containsKey(rl)
+                ? ForgeRegistries.ENTITY_TYPES.getValue(rl) : null;
         if (type == null) {
             return false;
         }
@@ -2485,17 +2494,14 @@ public final class NativeMobMechanicEngine {
         Zombie dummyTarget = new Zombie(EntityType.ZOMBIE, sl);
         try {
             created = type.create(sl);
-            if (!(created instanceof Mob proxy) || !(proxy instanceof RangedAttackMob ram)) {
-                if (created instanceof LivingEntity createdLiving) {
-                    ResourceLocation bestProj = ModEntityDeepInspector.findBestEntityProjectile(createdLiving);
-                    if (bestProj != null) {
-                        return castModProjectileEntity(sl, caster, bestProj.toString(), explicitTarget, eye, look);
-                    }
-                }
-                return false;
-            }
-            LivingEntity aimed = explicitTarget != null && explicitTarget.isAlive()
-                    ? explicitTarget : findAimedLivingEntity(sl, caster, 48.0, eye, look);
+            if (!(created instanceof Mob proxy) || !(proxy instanceof RangedAttackMob ram)
+                    || proxy.getType() != type || proxy.isAddedToWorld() || !NativeRangedAttack.prepare(proxy, entityTypeId)) return false;
+            LivingEntity aimed = explicitTarget != null ? explicitTarget : findAimedLivingEntity(sl, caster, 48.0, eye, look);
+            UUID owner = LivingSkillActivation.ownerOrSelf(caster);
+            if (aimed != null && (!LivingSkillActivation.validTarget(sl, caster, aimed)
+                    || LivingSkillActivation.protectedByOwner(caster, aimed, owner)
+                    || caster.isAlliedTo(aimed) || !caster.hasLineOfSight(aimed))) return false;
+            proxy.getPersistentData().putUUID(TAG_ALLIED_OWNER, owner);
             Vec3 aimPoint = aimed != null
                     ? aimed.getBoundingBox().getCenter()
                     : RealModVfxSkillEngine.resolveAimTargetPoint(sl, caster, null, eye, look, 48.0);
@@ -2503,56 +2509,34 @@ public final class NativeMobMechanicEngine {
             LivingEntity attackTarget = aimed != null ? aimed : dummyTarget;
 
             equipRangedProxyWeapon(proxy);
+            Vec3 dir = RealModVfxSkillEngine.computeAimedDirection(eye, aimPoint, look);
+            Vec3 muzzle = eye.add(dir.scale(.9));
+            if (sl.clip(new ClipContext(eye, muzzle, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
+                    caster)).getType() == HitResult.Type.BLOCK) muzzle = eye;
+            float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
+            float pitch = (float) -Math.toDegrees(Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
+            proxy.moveTo(muzzle.x, muzzle.y - proxy.getEyeHeight(), muzzle.z, yaw, pitch);
+            proxy.setYHeadRot(yaw);
+            proxy.setYBodyRot(yaw);
             proxy.setTarget(attackTarget);
-            proxy.setPos(eye.x + look.x * 0.9, eye.y + look.y * 0.9 - proxy.getEyeHeight(), eye.z + look.z * 0.9);
-            proxy.setYRot(caster.getYRot());
-            proxy.setYHeadRot(caster.getYRot());
-            proxy.setXRot(caster.getXRot());
+            if (proxy.getTarget() != attackTarget) return false;
 
-            List<Entity> spawned = new ArrayList<>();
-            CAPTURED_PROJECTILES.set(spawned);
-            ram.performRangedAttack(attackTarget, 1.0f);
-            CAPTURED_PROJECTILES.remove();
-
-            if (!spawned.isEmpty()) {
-                Vec3 sp = new Vec3(eye.x + look.x * 0.95, eye.y + look.y * 0.95 - 0.1, eye.z + look.z * 0.95);
-                Vec3 aimDir = RealModVfxSkillEngine.computeAimedDirection(sp, aimPoint, look);
-                for (Entity ent : spawned) {
-                    if (ent instanceof AbstractHurtingProjectile hurting) {
-                        hurting.setOwner(caster);
-                        hurting.setPos(sp.x, sp.y, sp.z);
-                        hurting.xPower = aimDir.x * 0.12;
-                        hurting.yPower = aimDir.y * 0.12;
-                        hurting.zPower = aimDir.z * 0.12;
-                        hurting.setDeltaMovement(aimDir.scale(1.75));
-                    } else if (ent instanceof Projectile proj) {
-                        proj.setOwner(caster);
-                        proj.setPos(sp.x, sp.y, sp.z);
-                        proj.shoot(aimDir.x, aimDir.y, aimDir.z, 1.75f, 0.0f);
-                        proj.hurtMarked = true;
-                    } else {
-                        Vec3 spawnAt = eye.add(aimDir.scale(2.5));
-                        ent.setPos(spawnAt.x, spawnAt.y - 0.3, spawnAt.z);
-                        ent.setYRot(caster.getYRot());
-                        ent.setXRot(caster.getXRot());
-                        ent.setDeltaMovement(aimDir.scale(1.2));
-                        ent.hurtMarked = true;
-                        trySetReflectiveOwner(ent, caster);
-                        trySetReflectiveTarget(ent, aimed);
-                    }
-                    RealModVfxSkillEngine.tagIfIafRestrictedProjectile(ent, caster, ForgeRegistries.ENTITY_TYPES.getKey(ent.getType()), 14.0f);
-                }
-                return true;
+            // The native attack determines launch points, spread, speed and acceleration. Correct
+            // only its owner during join, before a client starts tracking the projectile.
+            RangedProxyShots previous = CAPTURED_PROJECTILES.get();
+            RangedProxyShots capture = new RangedProxyShots(proxy, caster, new ArrayList<>());
+            CAPTURED_PROJECTILES.set(capture);
+            try {
+                ram.performRangedAttack(attackTarget, 1.0f);
+            } finally {
+                if (previous == null) CAPTURED_PROJECTILES.remove();
+                else CAPTURED_PROJECTILES.set(previous);
             }
-            if (rl != null && !"minecraft".equals(rl.getNamespace()) && !AboveTheMemeMod.MOD_ID.equals(rl.getNamespace())) {
-                ResourceLocation bestProj = ModEntityDeepInspector.findBestEntityProjectile(proxy);
-                if (bestProj != null) {
-                    return castModProjectileEntity(sl, caster, bestProj.toString(), explicitTarget, eye, look);
-                }
-            }
-        } catch (Throwable ignored) {
+            // Zero emissions, canceled events and animation-only hooks must not spawn guessed substitutes.
+            return capture.shots().stream().anyMatch(e -> e.isAddedToWorld() && !e.isRemoved());
+        } catch (RuntimeException | LinkageError ex) {
+            AboveTheMemeMod.LOGGER.debug("Cannot perform ranged attack for {}", entityTypeId, ex);
         } finally {
-            CAPTURED_PROJECTILES.remove();
             safeDiscard(created);
             safeDiscard(dummyTarget);
         }
@@ -2621,6 +2605,7 @@ public final class NativeMobMechanicEngine {
                         hurting.setDeltaMovement(aimDir.scale(1.85));
                     } else if (projEnt instanceof Projectile proj) {
                         proj.setOwner(caster);
+                        if (proj instanceof AbstractArrow arrow) arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
                         proj.shoot(aimDir.x, aimDir.y, aimDir.z, 1.85f, 0.0f);
                         proj.hurtMarked = true;
                     } else if (!viaRealEngine) {
@@ -3450,47 +3435,48 @@ public final class NativeMobMechanicEngine {
         }
     }
 
+    private record RangedProxyShots(Mob proxy, LivingEntity caster, List<Entity> shots) {
+        void adopt(Entity attack) {
+            if (attack instanceof Projectile projectile) {
+                projectile.setOwner(caster);
+                // AbstractArrow#setOwner(Player) resets pickup permissions.
+                if (projectile instanceof AbstractArrow arrow) arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+            } else if (attack instanceof AreaEffectCloud cloud) cloud.setOwner(caster);
+            else if (attack instanceof EvokerFangs fangs) fangs.setOwner(caster);
+            else trySetReflectiveOwner(attack, caster);
+            shots.add(attack);
+            RealModVfxSkillEngine.tagIfIafRestrictedProjectile(attack, caster,
+                    ForgeRegistries.ENTITY_TYPES.getKey(attack.getType()), 14.0f);
+        }
+    }
+
+    @Nullable
+    private static LivingEntity attackOwner(Entity attack) {
+        if (attack instanceof Projectile projectile) {
+            return projectile.getOwner() instanceof LivingEntity living ? living : null;
+        }
+        if (attack instanceof AreaEffectCloud cloud) return cloud.getOwner();
+        if (attack instanceof EvokerFangs fangs) return fangs.getOwner();
+        if (attack.getType().getCategory() != MobCategory.MISC || attack instanceof LivingEntity
+                || attack instanceof ItemEntity || attack instanceof ExperienceOrb) return null;
+        return resolveReflectiveAttackOwner(attack);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityJoinCapture(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide) {
+        if (event.getLevel().isClientSide) return;
+        Entity attack = event.getEntity();
+        RangedProxyShots capture = CAPTURED_PROJECTILES.get();
+        if (capture == null && (IN_NATIVE_PROXY.get() || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress())) {
             return;
         }
-        List<Entity> bucket = CAPTURED_PROJECTILES.get();
-        if (bucket != null) {
-            bucket.add(event.getEntity());
-        }
-        if (IN_NATIVE_PROXY.get()) {
-            return;
-        }
-        if (event.getEntity() instanceof Projectile proj
-                && proj.getOwner() instanceof LivingEntity owner
-                && !(owner instanceof Player)
-                && hasAnySeveredRangedSkill(owner)) {
-            event.setCanceled(true);
-            return;
-        }
-        if (event.getEntity() instanceof EvokerFangs fangs
-                && fangs.getOwner() != null
-                && !(fangs.getOwner() instanceof Player)
-                && hasSeveredActiveSkillPrefix(fangs.getOwner(), "evoker_fangs")) {
-            event.setCanceled(true);
-            return;
-        }
-        if (event.getEntity() instanceof AreaEffectCloud cloud) {
-            LivingEntity owner = cloud.getOwner();
-            if (owner != null && !(owner instanceof Player) && hasAnySeveredRangedSkill(owner)) {
-                event.setCanceled(true);
+        if (!event.loadedFromDisk() && !(attack instanceof Projectile shot && KnifeCombatMemory.isReplay(shot))) {
+            LivingEntity owner = attackOwner(attack);
+            if (owner != null && capture != null && owner == capture.proxy() && owner.level() == event.getLevel()) {
+                capture.adopt(attack);
                 return;
             }
-        }
-        if (event.getEntity().getType().getCategory() == MobCategory.MISC
-                && !(event.getEntity() instanceof Projectile)
-                && !(event.getEntity() instanceof EvokerFangs)
-                && !(event.getEntity() instanceof AreaEffectCloud)
-                && !(event.getEntity() instanceof ItemEntity)
-                && !(event.getEntity() instanceof ExperienceOrb)) {
-            LivingEntity owner = resolveReflectiveAttackOwner(event.getEntity());
-            if (owner != null && !(owner instanceof Player) && hasAnySeveredRangedSkill(owner)) {
+            if (owner != null && SeveredAttackRules.blocks(owner, attack)) {
                 event.setCanceled(true);
                 return;
             }
@@ -3500,7 +3486,9 @@ public final class NativeMobMechanicEngine {
                 && !event.loadedFromDisk()
                 && !summonedMob.getPersistentData().hasUUID(TAG_ALLIED_OWNER)) {
             LivingEntity owner = resolveReflectiveAttackOwner(summonedMob);
-            if (owner != null && !(owner instanceof Player) && hasSeveredActiveSkillPrefix(owner, "summon_ally")) {
+            if (owner != null && !(summonedMob instanceof net.minecraft.world.entity.TamableAnimal)
+                    && !(summonedMob instanceof net.minecraft.world.entity.animal.horse.AbstractHorse)
+                    && hasSeveredActiveSkillPrefix(owner, "summon_ally|" + ForgeRegistries.ENTITY_TYPES.getKey(summonedMob.getType()) + "|")) {
                 event.setCanceled(true);
                 return;
             }
@@ -3839,24 +3827,11 @@ public final class NativeMobMechanicEngine {
         if (caster == null) {
             return false;
         }
-        if (caster.isAlliedTo(target)) {
+        if (caster.isAlliedTo(target) || caster.getUUID().equals(LivingSkillActivation.ownerOf(target))) {
             return true;
         }
-        if (caster.getPersistentData().hasUUID(TAG_ALLIED_OWNER)) {
-            UUID alliedOwner = caster.getPersistentData().getUUID(TAG_ALLIED_OWNER);
-            if (target.getUUID().equals(alliedOwner)) {
-                return true;
-            }
-            if (target.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
-                    && alliedOwner.equals(target.getPersistentData().getUUID(TAG_ALLIED_OWNER))) {
-                return true;
-            }
-            if (target instanceof net.minecraft.world.entity.OwnableEntity own
-                    && alliedOwner.equals(own.getOwnerUUID())) {
-                return true;
-            }
-        }
-        return false;
+        UUID ownerId = LivingSkillActivation.ownerOf(caster);
+        return ownerId != null && LivingSkillActivation.protectedByOwner(caster, target, ownerId);
     }
 
     private static boolean isAlliedTo(LivingEntity target, @Nullable Player owner) {
@@ -3884,6 +3859,13 @@ public final class NativeMobMechanicEngine {
     public static void onLivingAttackArrowDodge(LivingAttackEvent event) {
         LivingEntity victim = event.getEntity();
         if (!(victim.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        // Re-check at impact. A player can walk between a detached host and its selected target.
+        if (event.getSource().getEntity() instanceof LivingEntity attacker && attacker != victim
+                && !(attacker instanceof Player) && attacker.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
+                && isAlliedTo(victim, attacker)) {
+            event.setCanceled(true);
             return;
         }
         if (event.getSource().is(DamageTypeTags.IS_EXPLOSION)
@@ -3969,9 +3951,10 @@ public final class NativeMobMechanicEngine {
         if (spawnTypeStr == null || spawnTypeStr.isEmpty()) {
             return;
         }
+        UUID controllingOwner = LivingSkillActivation.ownerOrSelf(owner);
         long existingAllies = sl.getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(32.0),
                 m -> m.isAlive() && m.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
-                        && owner.getUUID().equals(m.getPersistentData().getUUID(TAG_ALLIED_OWNER))).size();
+                        && controllingOwner.equals(m.getPersistentData().getUUID(TAG_ALLIED_OWNER))).size();
         if (existingAllies >= 4) {
             return;
         }
@@ -3985,14 +3968,9 @@ public final class NativeMobMechanicEngine {
         if (attacker.level().isClientSide || newTarget == null) {
             return;
         }
-        if (attacker.getPersistentData().hasUUID(TAG_ALLIED_OWNER)) {
-            UUID ownerId = attacker.getPersistentData().getUUID(TAG_ALLIED_OWNER);
-            if (ownerId.equals(newTarget.getUUID())
-                    || (newTarget.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
-                    && ownerId.equals(newTarget.getPersistentData().getUUID(TAG_ALLIED_OWNER)))) {
-                event.setCanceled(true);
-                return;
-            }
+        if (attacker.getPersistentData().hasUUID(TAG_ALLIED_OWNER) && isAlliedTo(newTarget, attacker)) {
+            event.setCanceled(true);
+            return;
         }
         // Faction affinity: entire mod/vanilla faction ignores entity unless attacked first
         if (!newTarget.equals(attacker.getLastHurtByMob())) {
@@ -4017,14 +3995,10 @@ public final class NativeMobMechanicEngine {
                 return;
             }
             if ((ally.tickCount + ally.getId()) % 20 == 0) {
-                UUID ownerId = ally.getPersistentData().getUUID(TAG_ALLIED_OWNER);
-                if (ally.getTarget() == null || !ally.getTarget().isAlive()
-                        || ally.getTarget().getUUID().equals(ownerId)) {
+                if (!LivingSkillActivation.validTarget(sl, ally, ally.getTarget())) {
                     Mob nearestEnemy = sl.getEntitiesOfClass(Mob.class, ally.getBoundingBox().inflate(20.0),
-                            m -> m != ally && m.isAlive() && m instanceof Enemy
-                                    && (!m.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
-                                    || !ownerId.equals(m.getPersistentData().getUUID(TAG_ALLIED_OWNER))))
-                            .stream().findFirst().orElse(null);
+                            m -> m instanceof Enemy && LivingSkillActivation.validTarget(sl, ally, m))
+                            .stream().min(java.util.Comparator.comparingDouble(ally::distanceToSqr)).orElse(null);
                     ally.setTarget(nearestEnemy);
                 }
             }
@@ -4166,79 +4140,10 @@ public final class NativeMobMechanicEngine {
                     sl.sendParticles(ParticleTypes.CLOUD, mob.getX(), mob.getY(), mob.getZ(), 2, 0.2, 0.05, 0.2, 0.01);
                 }
             }
-            if (!(mob instanceof Creeper)) {
-                ISeveredCapability mobCap = SeveredCapabilityProvider.get(mob).orElse(null);
-                boolean hasCreeperBlast = false;
-                if (mobCap != null && !mobCap.getBorrowedActiveSkills().isEmpty()) {
-                    for (String sk : mobCap.getBorrowedActiveSkills()) {
-                        if (sk.startsWith("creeper_blast|")) {
-                            hasCreeperBlast = true;
-                            break;
-                        }
-                    }
-                }
-                if (hasCreeperBlast) {
-                    UUID ownerUuid = mob.getPersistentData().hasUUID(TAG_ALLIED_OWNER)
-                            ? mob.getPersistentData().getUUID(TAG_ALLIED_OWNER) : null;
-                    LivingEntity blastTarget = mob.getTarget();
-                    if (blastTarget == null || !blastTarget.isAlive() || isAlliedTo(blastTarget, mob)) {
-                        blastTarget = sl.getEntitiesOfClass(LivingEntity.class, mob.getBoundingBox().inflate(3.2),
-                                        e -> e != mob && e.isAlive() && !e.getUUID().equals(ownerUuid)
-                                                && !isAlliedTo(e, mob)
-                                                && !(e instanceof Player pl && pl.isSpectator()))
-                                .stream().findFirst().orElse(null);
-                    }
-                    int fuse = mob.getPersistentData().getInt("abovethememe:mob_creeper_fuse");
-                    if (blastTarget != null && mob.distanceToSqr(blastTarget) <= 11.5) {
-                        if (fuse == 0) {
-                            sl.playSound(null, mob.blockPosition(), SoundEvents.CREEPER_PRIMED, SoundSource.HOSTILE, 1.0f, 0.5f);
-                        }
-                        fuse++;
-                        mob.getPersistentData().putInt("abovethememe:mob_creeper_fuse", fuse);
-                        sl.sendParticles(ParticleTypes.FLASH, mob.getX(), mob.getY() + mob.getBbHeight() * 0.5, mob.getZ(),
-                                1, 0.1, 0.1, 0.1, 0.0);
-                        if (fuse >= 30) {
-                            mob.getPersistentData().remove("abovethememe:mob_creeper_fuse");
-                            sl.explode(mob, mob.getX(), mob.getY() + 0.5, mob.getZ(), 3.0f, Level.ExplosionInteraction.MOB);
-                            mob.discard();
-                            return;
-                        }
-                    } else if (fuse > 0) {
-                        mob.getPersistentData().putInt("abovethememe:mob_creeper_fuse", Math.max(0, fuse - 1));
-                    }
-                }
-            }
-            if ((mob.tickCount + mob.getId()) % 10 == 0) {
-                ISeveredCapability mobSkillCap = SeveredCapabilityProvider.get(mob).orElse(null);
-                if (mobSkillCap != null && !mobSkillCap.getBorrowedActiveSkills().isEmpty()) {
-                    long nowTick = sl.getGameTime();
-                    long mobCdUntil = mob.getPersistentData().getLong("abovethememe:mob_skill_cd");
-                    if (nowTick >= mobCdUntil) {
-                        List<String> combatSkills = new ArrayList<>();
-                        for (String sk : mobSkillCap.getBorrowedActiveSkills()) {
-                            if (sk == null || sk.isEmpty() || sk.startsWith("creeper_blast|")) {
-                                continue;
-                            }
-                            String[] sp = sk.split("\\|", 2);
-                            if (sp.length > 0 && isMobCastableCombatSkill(sp[0])) {
-                                combatSkills.add(sk);
-                            }
-                        }
-                        if (!combatSkills.isEmpty()) {
-                            LivingEntity castTarget = resolveMobSkillTarget(sl, mob);
-                            if (castTarget != null) {
-                                int idx = Math.floorMod(mob.getPersistentData().getInt("abovethememe:mob_skill_idx"), combatSkills.size());
-                                String chosen = combatSkills.get(idx);
-                                mob.getPersistentData().putInt("abovethememe:mob_skill_idx", (idx + 1) % combatSkills.size());
-                                if (castSkillSpecByMob(sl, mob, castTarget, chosen)) {
-                                    mob.getPersistentData().putLong("abovethememe:mob_skill_cd", nowTick + 60L);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
+
+        LivingSkillActivation.tick(sl, entity);
+        if (!entity.isAlive()) return;
 
         if ((entity.tickCount + entity.getId()) % 20 == 0 && hasBioPassiveOrGrafted(entity, BIO_UNDEAD_SUNBURN)
                 && !(entity instanceof Player p && p.isSpectator())) {

@@ -431,12 +431,14 @@ public final class PlayerBlockCaptivityManager {
                 Component.literal("🪣 你被从桶中倒了出来！")
                         .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
         );
-        SoundSource src = actor != null ? SoundSource.PLAYERS : SoundSource.BLOCKS;
-        level.playSound(null, BlockPos.containing(pourPos),
-                form == LivingLiquefactionHandler.LIQUID_LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY,
-                src, 0.95f, 1.0f);
-        level.sendParticles(form == LivingLiquefactionHandler.LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
-                pourPos.x, pourPos.y + 0.15, pourPos.z, 20, 0.35, 0.12, 0.35, 0.06);
+        if (form != LivingLiquefactionHandler.LIQUID_MODDED) {
+            SoundSource src = actor != null ? SoundSource.PLAYERS : SoundSource.BLOCKS;
+            level.playSound(null, BlockPos.containing(pourPos),
+                    form == LivingLiquefactionHandler.LIQUID_LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY,
+                    src, 0.95f, 1.0f);
+            level.sendParticles(form == LivingLiquefactionHandler.LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
+                    pourPos.x, pourPos.y + 0.15, pourPos.z, 20, 0.35, 0.12, 0.35, 0.06);
+        }
         if (actor != null) {
             actor.displayClientMessage(
                     Component.literal("🪣 已将液态玩家「" + victimName + "」从桶中倒出！")

@@ -1,6 +1,5 @@
 package com.abovethememe.core.conceptknife;
 
-import com.abovethememe.item.ConceptKnifeItem;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.registry.ModRecipes;
 import net.minecraft.core.NonNullList;
@@ -39,14 +38,12 @@ public class ConceptTraitGraftRecipe extends CustomRecipe {
                 if (paperCount > 1) {
                     return false;
                 }
-            } else if (!(st.getItem() instanceof ConceptKnifeItem)) {
+            } else {
                 targetCount++;
                 target = st;
                 if (targetCount > 1) {
                     return false;
                 }
-            } else {
-                return false;
             }
         }
         return paperCount == 1 && targetCount == 1 && ConceptItemGrafting.canGraft(target, paper);
@@ -63,7 +60,7 @@ public class ConceptTraitGraftRecipe extends CustomRecipe {
             }
             if (st.getItem() instanceof JsonTraitPaperItem) {
                 paper = st;
-            } else if (!(st.getItem() instanceof ConceptKnifeItem)) {
+            } else {
                 target = st;
             }
         }

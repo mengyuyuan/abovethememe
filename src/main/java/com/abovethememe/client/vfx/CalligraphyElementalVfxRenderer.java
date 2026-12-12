@@ -32,13 +32,22 @@ public final class CalligraphyElementalVfxRenderer {
     }
 
     public static void clearAll() {
+        BrushImpactRenderer.clear();
         CalligraphyWaterVfx.clearAll();
         CalligraphyLightningVfx.clearAll();
         CalligraphyConceptualVfx.clearAll();
         CalligraphyEntityDissolveRenderer.clearAll();
     }
 
+    public static boolean hasCustomCeiling() {
+        long now = System.currentTimeMillis();
+        return (CalligraphyLightningVfx.hasActiveCeiling(now) || CalligraphyConceptualVfx.hasActiveCeiling(now))
+                && !DesktopWalkController.isActive()
+                && !com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
+    }
+
     public static void handlePacket(AuthorCalligraphyVfxPacket msg) {
+        BrushImpactRenderer.accept(msg);
         long durMs = Math.max(400L, msg.durationTicks() * 50L);
         switch (msg.phase()) {
             case AuthorCalligraphyVfxPacket.PHASE_WATER_SUBMERGE -> CalligraphyWaterVfx.addDomain(
@@ -49,7 +58,7 @@ public final class CalligraphyElementalVfxRenderer {
             case AuthorCalligraphyVfxPacket.PHASE_WIND_FLAY -> {
                 CalligraphyEntityDissolveRenderer.putEffect(
                         msg.targetEntityId(), CalligraphyEntityDissolveRenderer.MODE_WIND_FLAY,
-                        msg.casterUuid(), durMs, msg.seed(), msg.lookX(), msg.lookY(), msg.lookZ());
+                        msg.casterUuid(), Math.max(400L,durMs - 300L), msg.seed(), msg.lookX(), msg.lookY(), msg.lookZ());
                 CalligraphyConceptualVfx.addWindVortex(
                         msg.targetEntityId(), msg.x(), msg.y(), msg.z(),
                         msg.lookX(), msg.lookY(), msg.lookZ(), msg.seed(), durMs);
@@ -94,7 +103,7 @@ public final class CalligraphyElementalVfxRenderer {
                 if (msg.targetEntityId() >= 0) {
                     CalligraphyEntityDissolveRenderer.putEffect(
                             msg.targetEntityId(), CalligraphyEntityDissolveRenderer.MODE_DEATH_ASH,
-                            msg.casterUuid(), durMs, msg.seed(), 0f, 1f, 0f);
+                            msg.casterUuid(), Math.min(2800L, durMs), msg.seed(), 0f, 1f, 0f);
                 }
                 CalligraphyConceptualVfx.addDeathEntityAsh(
                         msg.targetEntityId(),
@@ -212,6 +221,9 @@ public final class CalligraphyElementalVfxRenderer {
         }
         RenderLevelStageEvent.Stage stage = event.getStage();
         if (stage == RenderLevelStageEvent.Stage.AFTER_SKY) {
+            if (com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()) {
+                return;
+            }
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) return;
             long now = System.currentTimeMillis();
@@ -271,7 +283,6 @@ public final class CalligraphyElementalVfxRenderer {
             try {
                 CalligraphyWaterVfx.renderSolidDomainStage(mc, event, pose, camPos, now);
                 CalligraphyLightningVfx.renderSolidStage(mc, event, pose, camPos, pt, now);
-                CalligraphyConceptualVfx.renderSolidStage(mc, event, pose, camPos, pt, now);
             } finally {
                 abortBufferBuilder(Tesselator.getInstance().getBuilder());
                 RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -313,6 +324,11 @@ public final class CalligraphyElementalVfxRenderer {
         RenderSystem.depthMask(false);
 
         try {
+            if (com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()) {
+                CalligraphyWaterVfx.renderSkyStage(mc, pose, camPos, now);
+                CalligraphyLightningVfx.renderSkyStage(mc, pose, camPos, now);
+                CalligraphyConceptualVfx.renderSkyStage(mc, pose, camPos, now);
+            }
             CalligraphyWaterVfx.renderWorld(mc, pose, camPos, camRot, now);
             CalligraphyLightningVfx.renderWorld(mc, pose, camPos, camRot, pt, now);
             CalligraphyConceptualVfx.renderTranslucentStage(mc, pose, camPos, camRot, pt, now);

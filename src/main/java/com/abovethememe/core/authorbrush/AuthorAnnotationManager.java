@@ -690,8 +690,10 @@ public final class AuthorAnnotationManager {
                     sp.drop(st, false);
                 }
             }
-            sp.displayClientMessage(Component.literal("✦ [朱批归位] 已自动取回 " + kept.size() + " 件防毁绑定物品！")
-                    .withStyle(ChatFormatting.GOLD), true);
+            if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+                sp.displayClientMessage(Component.literal("✦ [朱批归位] 已自动取回 " + kept.size() + " 件防毁绑定物品！")
+                        .withStyle(ChatFormatting.GOLD), true);
+            }
         }
     }
 

@@ -70,6 +70,7 @@ public final class DesktopTearPass {
         }
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         GlStateManager._viewport(0, 0, width, height);
+        RenderSystem.activeTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
         RenderSystem.colorMask(true, true, true, true);
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
@@ -173,15 +174,20 @@ public final class DesktopTearPass {
         if (WindowTransparencyHelper.isTransparentFramebufferSupported()) {
             return;
         }
+        NativeImage nativeImg = null;
         try {
             Minecraft mc = Minecraft.getInstance();
             long glfwHandle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
-            NativeImage nativeImg = Win32DesktopCapture.captureFullNativeImage(glfwHandle);
+            nativeImg = Win32DesktopCapture.captureFullNativeImage(glfwHandle);
             if (nativeImg != null) {
                 localWalkFallbackTex = new DynamicTexture(nativeImg);
+                nativeImg = null;
                 localWalkFallbackTex.setFilter(true, false);
             }
         } catch (Throwable ignored) {
+            if (nativeImg != null) {
+                nativeImg.close();
+            }
             releaseLocalWalkFallbackTexture();
         }
     }
@@ -199,17 +205,22 @@ public final class DesktopTearPass {
     }
 
     private static void captureInMemoryDesktopSnapshot() {
+        NativeImage nativeImg = null;
         try {
             Minecraft mc = Minecraft.getInstance();
             long glfwHandle = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
-            NativeImage nativeImg = Win32DesktopCapture.captureFullNativeImage(glfwHandle);
+            nativeImg = Win32DesktopCapture.captureFullNativeImage(glfwHandle);
             if (nativeImg == null) {
                 releaseSnapshotTexture();
                 return;
             }
             desktopSnapshotTex = new DynamicTexture(nativeImg);
+            nativeImg = null;
             desktopSnapshotTex.setFilter(true, false);
         } catch (Throwable ignored) {
+            if (nativeImg != null) {
+                nativeImg.close();
+            }
             releaseSnapshotTexture();
         }
     }
@@ -237,6 +248,8 @@ public final class DesktopTearPass {
 
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         GlStateManager._viewport(0, 0, width, height);
+        RenderSystem.activeTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+        RenderSystem.colorMask(true, true, true, true);
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();

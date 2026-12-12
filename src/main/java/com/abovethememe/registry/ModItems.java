@@ -1,11 +1,14 @@
 package com.abovethememe.registry;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.item.AbyssalSoilItem;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.item.BitterPotatoAshItem;
 import com.abovethememe.item.BitterPotatoItem;
 import com.abovethememe.item.ConceptKnifeItem;
 import com.abovethememe.item.ContainmentBoxItem;
+import com.abovethememe.item.DayunSpawnItem;
+import com.abovethememe.item.ImpostorWateringCanItem;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.item.KindnessSwordItem;
 import com.abovethememe.item.MadubiaoBadgeItem;
@@ -15,6 +18,7 @@ import com.abovethememe.item.OobArchiveBookItem;
 import com.abovethememe.item.SeveredHealthBarItem;
 import com.abovethememe.item.SeveredHudBarItem;
 import net.minecraft.world.item.Item;
+import net.minecraftforge.common.ForgeSpawnEggItem;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -39,6 +43,11 @@ public class ModItems {
     public static final RegistryObject<Item> COOKED_BITTER_POTATO = ITEMS.register("cooked_bitter_potato", () -> new BitterPotatoItem(1));
     public static final RegistryObject<Item> CHARRED_BITTER_POTATO = ITEMS.register("charred_bitter_potato", () -> new BitterPotatoItem(2));
     public static final RegistryObject<Item> BITTER_POTATO_ASH = ITEMS.register("bitter_potato_ash", BitterPotatoAshItem::new);
+    public static final RegistryObject<Item> DAYUN_SPAWN_EGG = ITEMS.register("dayun_spawn_egg", DayunSpawnItem::new);
+    public static final RegistryObject<Item> IMPOSTOR_SPAWN_EGG = ITEMS.register("impostor_spawn_egg",
+            () -> new ForgeSpawnEggItem(ModEntities.IMPOSTOR, 0x14141A, 0xE6E6F2, new Item.Properties()));
+    public static final RegistryObject<Item> IMPOSTOR_WATERING_CAN = ITEMS.register("impostor_watering_can", ImpostorWateringCanItem::new);
+    public static final RegistryObject<Item> ABYSSAL_SOIL = ITEMS.register("abyssal_soil", AbyssalSoilItem::new);
 
     public static void register(IEventBus modEventBus) {
         ITEMS.register(modEventBus);

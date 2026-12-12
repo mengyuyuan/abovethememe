@@ -295,10 +295,13 @@ public class MinedEntityBlock extends BaseEntityBlock {
             if (!(level instanceof ServerLevel sl) || !(level.getBlockEntity(pos) instanceof MinedEntityBlockEntity be)) {
                 return InteractionResult.PASS;
             }
+            boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
             boolean isMobStatue = !"minecraft:player".equals(be.getEntityType()) && !be.getEntityType().isEmpty();
             if (isMobStatue) {
-                player.displayClientMessage(Component.literal("✦ 「" + be.getEntityName() + "」已完全化为方块！持【OOB-概念刀】右键切掉其「方块化特性」可恢复为活体生物")
-                        .withStyle(ChatFormatting.GOLD), true);
+                if (hasTool) {
+                    player.displayClientMessage(Component.literal("✦ 「" + be.getEntityName() + "」已完全化为方块！持【OOB-概念刀】右键切掉其「方块化特性」可恢复为活体生物")
+                            .withStyle(ChatFormatting.GOLD), true);
+                }
                 return InteractionResult.CONSUME;
             }
             int nextPose = (be.getPoseIndex() + 1) % 4;
@@ -313,11 +316,11 @@ public class MinedEntityBlock extends BaseEntityBlock {
             };
             sl.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.8f, 1.25f + nextPose * 0.1f);
             boolean isLivePlayer = PlayerBlockCaptivityManager.isLiveCapturedPlayerBlock(sl, be);
-            String hint = isLivePlayer
+            String hint = (isLivePlayer && hasTool)
                     ? "✦ 玩家「" + be.getEntityName() + "」正被活体封在此方块内（姿势：[" + poseName + "]）！持【OOB-概念刀】右键切掉方块特性可立即释放"
                     : "✦ 雕像「" + be.getEntityName() + "」切换展示姿势：[" + poseName + "]（直接右键可调整大小/底座/朝向）";
             player.displayClientMessage(Component.literal(hint)
-                    .withStyle(isLivePlayer ? ChatFormatting.AQUA : ChatFormatting.GOLD), true);
+                    .withStyle((isLivePlayer && hasTool) ? ChatFormatting.AQUA : ChatFormatting.GOLD), true);
             return InteractionResult.CONSUME;
         }
 

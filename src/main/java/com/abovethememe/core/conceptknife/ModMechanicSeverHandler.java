@@ -444,16 +444,12 @@ public class ModMechanicSeverHandler {
                 }
             }
             if (attacker != victim && event.getSource().getDirectEntity() == attacker) {
+                BlockEssence.hit(attacker, victim);
                 for (MobEffectInstance graftedEff : ConceptItemGrafting.getGraftedEffectSpecs(attacker.getMainHandItem())) {
-                    int dur = graftedEff.getEffect().isInstantenous()
-                            ? 1 : Math.min(6000, Math.max(20, graftedEff.getDuration()));
-                    MobEffectInstance spec = new MobEffectInstance(
-                            graftedEff.getEffect(), dur, graftedEff.getAmplifier(),
-                            graftedEff.getEffect().isBeneficial(), !graftedEff.getEffect().isBeneficial());
                     if (graftedEff.getEffect().isBeneficial()) {
-                        ConceptItemGrafting.applyGraftedEffectInstance(attacker, attacker, spec);
-                    } else {
-                        ConceptItemGrafting.applyGraftedEffectInstance(attacker, victim, spec);
+                        CarrierEffects.apply(attacker, attacker, graftedEff);
+                    } else if (!KnifeCombatMemory.protectedTarget(attacker, victim)) {
+                        CarrierEffects.apply(attacker, victim, graftedEff);
                     }
                 }
             }
@@ -536,7 +532,8 @@ public class ModMechanicSeverHandler {
         // Check severed sniffed effect ("obs_eff:<effId>") and bio:venom_spines on attacker
         String obsKey = "obs_eff:" + effId;
         if (lastAttacker != null && SeveredCapabilityProvider.get(lastAttacker)
-                .map(c -> c.hasSeveredKey(obsKey) || (inst.getEffect() == MobEffects.POISON
+                .map(c -> (c.hasSeveredKey(obsKey) && KnifeCombatMemory.allowLastAttackerFallback(victim, inst))
+                        || (inst.getEffect() == MobEffects.POISON
                         && NativeMobMechanicEngine.hasSeveredBio(lastAttacker, NativeMobMechanicEngine.BIO_VENOM_SPINES)))
                 .orElse(false)) {
             event.setResult(Event.Result.DENY);
@@ -583,11 +580,9 @@ public class ModMechanicSeverHandler {
         if (effId == null || AboveTheMemeMod.MOD_ID.equals(effId.getNamespace())) {
             return;
         }
-        String obsKey = "obs_eff:" + effId;
         String effNs = effId.getNamespace();
         boolean block = SeveredCapabilityProvider.get(effectSource)
-                .map(c -> c.hasSeveredKey(obsKey)
-                        || (inst.getEffect() == MobEffects.POISON
+                .map(c -> (inst.getEffect() == MobEffects.POISON
                         && NativeMobMechanicEngine.hasSeveredBio(effectSource, NativeMobMechanicEngine.BIO_VENOM_SPINES))
                         || (!("minecraft".equals(effNs) && inst.getEffect() != MobEffects.WITHER)
                         && c.hasSeveredTrait(ISeveredCapability.TRAIT_INFECTION_AURA)
@@ -977,9 +972,11 @@ public class ModMechanicSeverHandler {
             }
             for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND}) {
                 for (MobEffectInstance graftedEff : ConceptItemGrafting.getGraftedEffectSpecs(entity.getItemBySlot(slot))) {
-                    if (graftedEff.getEffect().isBeneficial()) {
-                        entity.addEffect(new MobEffectInstance(graftedEff.getEffect(),
-                                80, graftedEff.getAmplifier(), true, false));
+                    if (graftedEff.getEffect().isBeneficial() && !graftedEff.getEffect().isInstantenous()) {
+                        // Keep a short renewable lease for worn gear. Removing it must not leave a permanent buff.
+                        int duration = graftedEff.isInfiniteDuration() ? 80 : Math.min(80, graftedEff.getDuration());
+                        CarrierEffects.apply(entity, entity, new MobEffectInstance(graftedEff.getEffect(), duration,
+                                graftedEff.getAmplifier(), graftedEff.isAmbient(), graftedEff.isVisible(), graftedEff.showIcon()));
                     }
                 }
             }
@@ -1258,8 +1255,8 @@ public class ModMechanicSeverHandler {
         FORCING_ANOMALY_KILL.set(target.getUUID());
         try {
             runWithArcaneBypass(target, () -> {
+                target.getPersistentData().putBoolean("abovethememe:sever_killed", true);
                 if (target instanceof Player p) {
-                    p.getPersistentData().putBoolean("abovethememe:sever_killed", true);
                     suppressArcaneProtection(p, 200L, 0.0f, true);
                 }
                 boolean wasAlive = target.isAlive() && !target.isDeadOrDying();
@@ -1278,8 +1275,8 @@ public class ModMechanicSeverHandler {
                     }
                     target.kill();
                 }
-                if (target instanceof Player p && p.isAlive() && p.getHealth() > 0.0f) {
-                    p.getPersistentData().remove("abovethememe:sever_killed");
+                if (target.isAlive() && target.getHealth() > 0.0f) {
+                    target.getPersistentData().remove("abovethememe:sever_killed");
                 }
             });
         } finally {

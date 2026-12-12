@@ -84,7 +84,8 @@ public final class ConceptBladeSlotOverlay {
         if (!screen.getMenu().getCarried().isEmpty()) {
             return false;
         }
-        if (hovered.getItem().getItem() instanceof ConceptKnifeItem
+        if ((hovered.getItem().getItem() instanceof ConceptKnifeItem
+                && !com.abovethememe.core.conceptknife.ConceptItemGrafting.hasAnyGraft(hovered.getItem()))
                 || hovered.getItem().getItem() instanceof JsonTraitPaperItem) {
             return false;
         }
@@ -259,7 +260,7 @@ public final class ConceptBladeSlotOverlay {
         if (mc.player == null) {
             return;
         }
-        if (ClientSetup.KEY_OPEN_DISSECT_PANEL.matches(event.getKeyCode(), event.getScanCode())) {
+        if (matchesDissectKey(event.getKeyCode(), event.getScanCode())) {
             dissectKeyHeldByEvent = true;
             if (isDissectableHoveredSlot(screen, mc.player, screen.getSlotUnderMouse())) {
                 event.setCanceled(true);
@@ -269,9 +270,21 @@ public final class ConceptBladeSlotOverlay {
 
     @SubscribeEvent
     public static void onContainerKeyReleased(ScreenEvent.KeyReleased.Pre event) {
-        if (ClientSetup.KEY_OPEN_DISSECT_PANEL.matches(event.getKeyCode(), event.getScanCode())) {
+        if (matchesDissectKey(event.getKeyCode(), event.getScanCode())) {
             dissectKeyHeldByEvent = false;
         }
+    }
+
+    private static boolean matchesDissectKey(int keyCode, int scanCode) {
+        if (ClientSetup.KEY_OPEN_DISSECT_PANEL.matches(keyCode, scanCode)) {
+            return true;
+        }
+        InputConstants.Key key = ClientSetup.KEY_OPEN_DISSECT_PANEL.getKey();
+        return keyCode == GLFW.GLFW_KEY_UNKNOWN
+                && scanCode > 0
+                && key.getType() == InputConstants.Type.KEYSYM
+                && key.getValue() > 0
+                && GLFW.glfwGetKeyScancode(key.getValue()) == scanCode;
     }
 
     @SubscribeEvent

@@ -11,6 +11,7 @@ import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.StorySubtitlePacket;
 import com.abovethememe.world.AuthorManuscriptWorldData;
+import com.abovethememe.world.AuthorRealityWorldData;
 import com.abovethememe.world.AuthorManuscriptWorldData.SpeciesRule;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.ChatFormatting;
@@ -74,6 +75,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import javax.annotation.Nullable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -96,6 +98,7 @@ public final class StoryDirectorScheduler {
         final ResourceKey<Level> dim;
         final List<StoryScriptCompiler.StoryBeat> beats;
         int cursor = 0;
+        int remainingTensionBudget;
         long nextBeatTick;
         final List<UUID> lastSubjects = new ArrayList<>();
 
@@ -128,6 +131,7 @@ public final class StoryDirectorScheduler {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
             UUID uid = sp.getUUID();
             ACTOR_KEEPALIVE.remove(uid);
+            STORIES.removeIf(story -> story.actorUuid.equals(uid));
             clearTempInvuln(sp);
         }
     }
@@ -160,6 +164,13 @@ public final class StoryDirectorScheduler {
         TEMP_INVUL_EXPIRY.clear();
     }
 
+    private static boolean billsOnSuccess(StoryScriptCompiler.StoryBeat beat) {
+        return beat.actions().size() == 1 && switch (beat.actions().get(0).kind()) {
+            case REPLAY_BRUSH_SKILL, REPLAY_BRUSH_EFFECTS, WRITE_REGISTRY_EFFECT, MOD_SPAWN_RULE -> true;
+            default -> false;
+        };
+    }
+
     public static void enqueueStory(ServerPlayer actor, String script) {
         if (actor == null || script == null || script.isBlank() || actor.level().isClientSide) {
             return;
@@ -172,7 +183,10 @@ public final class StoryDirectorScheduler {
         if (beats.isEmpty()) {
             return;
         }
-        int cost = actor.isCreative() ? 0 : Math.min(24, Math.max(4, beats.size() * 4));
+        // Registry-backed actions can fail at runtime when a mod is missing, a cast is on cooldown
+        // or the target rejects the status. Only successful operations cost narrative tension.
+        int immediate = (int) beats.stream().filter(b -> b.understood() && !billsOnSuccess(b)).count();
+        int cost = actor.isCreative() ? 0 : Math.min(24, immediate * 4);
         if (cost > 0 && !RealityLogRewriter.consumeTension(actor, cost)) {
             return;
         }
@@ -180,6 +194,7 @@ public final class StoryDirectorScheduler {
         ServerLevel ow = server.overworld();
         long now = ow != null ? ow.getGameTime() : actor.serverLevel().getGameTime();
         RunningStory story = new RunningStory(actor, beats, now);
+        story.remainingTensionBudget = Math.max(0, 24 - cost);
         STORIES.add(story);
         advanceStoryIfDue(server, story, now);
     }
@@ -293,7 +308,18 @@ public final class StoryDirectorScheduler {
 
     private static void executeBeat(ServerLevel level, ServerPlayer actor, RunningStory st,
                                     StoryScriptCompiler.StoryBeat beat, long now) {
-        List<LivingEntity> targets = resolveSubjects(level, actor, st, beat.subject());
+        boolean adaptive = billsOnSuccess(beat);
+        if (adaptive && (level != actor.level() || !BrushImprint.allowed(actor)
+                || !RealityLogRewriter.canSpendTension(actor))) return;
+        List<LivingEntity> targets;
+        if (adaptive && beat.subject() == StoryScriptCompiler.SubjectSelector.NEARBY_HOSTILES) {
+            targets = level.getEntitiesOfClass(LivingEntity.class, actor.getBoundingBox().inflate(18.0),
+                            entity -> entity.isAlive() && AuthorWorldLawManager.isHostileEntity(entity)
+                                    && !NativeMobMechanicEngine.isAlliedTo(entity, actor))
+                    .stream().sorted(Comparator.comparingDouble(entity -> actor.distanceToSqr(entity))).limit(12).toList();
+        } else {
+            targets = resolveSubjects(level, actor, st, beat.subject());
+        }
         List<UUID> updatedSubjects = new ArrayList<>();
 
         for (StoryScriptCompiler.StoryAction action : beat.actions()) {
@@ -572,6 +598,34 @@ public final class StoryDirectorScheduler {
                     }
                 }
                 case CREATE_REALITY_ZONE -> RealityZoneManager.createZone(level, actor, action.paramA(), beat.clause());
+                case REPLAY_BRUSH_SKILL -> {
+                    if (!BrushImprint.replay(actor, false)) return;
+                }
+                case REPLAY_BRUSH_EFFECTS, WRITE_REGISTRY_EFFECT -> {
+                    if (!BrushImprint.applyStory(actor, targets, action)) return;
+                    for (LivingEntity target : targets) updatedSubjects.add(target.getUUID());
+                }
+                case MOD_SPAWN_RULE -> {
+                    String namespace = action.paramA();
+                    boolean blocked = AuthorRealityWorldData.get(level.getServer()).isSpawnNamespaceBlocked(namespace);
+                    if (!action.boolParam() && ForgeRegistries.ENTITY_TYPES.getKeys().stream()
+                            .noneMatch(key -> namespace.equals(key.getNamespace()))) {
+                        actor.displayClientMessage(Component.literal("未找到该模组的生物注册项，生成规则未变更 · " + namespace)
+                                .withStyle(ChatFormatting.YELLOW), true);
+                        return;
+                    }
+                    if (blocked != action.boolParam()) {
+                        actor.displayClientMessage(Component.literal(namespace + " 的生成规则已是该状态。")
+                                .withStyle(ChatFormatting.GRAY), true);
+                        return;
+                    }
+                    // applyWorldLawEdit charges its own world-law cost once.
+                    if (!RealityLogRewriter.applyWorldLawEdit(level.getServer(), actor, "mod_spawn:" + namespace,
+                            Boolean.toString(action.boolParam()))) return;
+                    WorldCodexFileSync.markDirty();
+                    actor.displayClientMessage(Component.literal(namespace + (action.boolParam() ? " 已恢复生成" : " 已禁止生成"))
+                            .withStyle(ChatFormatting.GOLD), true);
+                }
                 case SET_WORLD_LAW -> {
                     RealityLogRewriter.applyWorldLawEdit(level.getServer(), actor, action.paramA(), action.paramB());
                     WorldCodexFileSync.markDirty();
@@ -597,8 +651,10 @@ public final class StoryDirectorScheduler {
                             spTarget.getAbilities().flying = false;
                         }
                         spTarget.onUpdateAbilities();
-                        spTarget.displayClientMessage(Component.literal(action.boolParam() ? "✦ [言出法随] 已赐予苍穹飞行权限！" : "✦ [言出法随] 已收回飞行权限")
-                                .withStyle(ChatFormatting.AQUA), true);
+                        if (spTarget == actor || com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(spTarget)) {
+                            spTarget.displayClientMessage(Component.literal(action.boolParam() ? "✦ [言出法随] 已赐予苍穹飞行权限！" : "✦ [言出法随] 已收回飞行权限")
+                                    .withStyle(ChatFormatting.AQUA), true);
+                        }
                     }
                 }
                 case SET_INVULNERABLE -> {
@@ -607,8 +663,10 @@ public final class StoryDirectorScheduler {
                         spTarget.onUpdateAbilities();
                         if (action.boolParam()) {
                             TEMP_INVUL_EXPIRY.put(spTarget.getUUID(), now + Math.max(10, action.intParam()) * 20L);
-                            spTarget.displayClientMessage(Component.literal("✦ [言出法随] 不灭无敌护佑已开启 (" + action.intParam() + "秒)！")
-                                    .withStyle(ChatFormatting.GOLD), true);
+                            if (spTarget == actor || com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(spTarget)) {
+                                spTarget.displayClientMessage(Component.literal("✦ [言出法随] 不灭无敌护佑已开启 (" + action.intParam() + "秒)！")
+                                        .withStyle(ChatFormatting.GOLD), true);
+                            }
                         } else {
                             TEMP_INVUL_EXPIRY.remove(spTarget.getUUID());
                         }
@@ -658,6 +716,13 @@ public final class StoryDirectorScheduler {
                 case NARRATION_ONLY -> {
                 }
             }
+        }
+
+        if (adaptive && beat.actions().get(0).kind() != StoryScriptCompiler.ActionKind.MOD_SPAWN_RULE
+                && st.remainingTensionBudget > 0) {
+            int cost = Math.min(4, st.remainingTensionBudget);
+            RealityLogRewriter.consumeTension(actor, cost);
+            st.remainingTensionBudget -= cost;
         }
 
         if (!updatedSubjects.isEmpty()) {

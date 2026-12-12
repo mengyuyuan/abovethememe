@@ -1,6 +1,7 @@
 package com.abovethememe.registry;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.block.AbyssalSoilBlock;
 import com.abovethememe.block.MinedEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -14,6 +15,8 @@ public class ModBlocks {
 
     public static final RegistryObject<Block> MINED_ENTITY_BLOCK =
             BLOCKS.register("mined_entity_block", MinedEntityBlock::new);
+    public static final RegistryObject<Block> ABYSSAL_SOIL =
+            BLOCKS.register("abyssal_soil", AbyssalSoilBlock::new);
 
     public static void register(IEventBus modEventBus) {
         BLOCKS.register(modEventBus);

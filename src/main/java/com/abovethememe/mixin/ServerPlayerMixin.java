@@ -76,10 +76,8 @@ public abstract class ServerPlayerMixin {
         if (level == null && self.level() == null) {
             return;
         }
-        double destX = rel != null && rel.contains(RelativeMovement.X) ? self.getX() + x : x;
-        double destY = rel != null && rel.contains(RelativeMovement.Y) ? self.getY() + y : y;
-        double destZ = rel != null && rel.contains(RelativeMovement.Z) ? self.getZ() + z : z;
-        if (VoidPrisonManager.shouldBlockDirectTeleport(self, destX, destY, destZ,
+        // In 1.20.1 these arguments are absolute. Relative flags only affect client packet encoding.
+        if (VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z,
                 level != null ? level.dimension() : self.level().dimension())) {
             cir.setReturnValue(false);
         }

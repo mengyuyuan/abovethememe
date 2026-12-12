@@ -22,8 +22,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -69,6 +67,8 @@ public final class AbyssalOceanManager {
     public static final double ABYSSAL_SUBMERGE_Y = 38.0;
     private static final int PLUNGE_WARMUP_TICKS = 11;
     private static final int ABYSSAL_STAY_TICKS = 135;
+    private static final int RETURN_DELAY_TICKS = ABYSSAL_STAY_TICKS + 40;
+    private static final int DESCENT_TICKS = 60;
     private static final double TARGET_FORWARD_DIST = 7.5;
     private static final double CROSSHAIR_SPLASH_RADIUS = 3.8;
     private static final int OVERWORLD_WATER_VFX_TICKS = 76;
@@ -348,7 +348,7 @@ public final class AbyssalOceanManager {
         List<UUID> targetUuids = new ArrayList<>(targets.size());
         List<WeakReference<LivingEntity>> targetRefs = new ArrayList<>(targets.size());
         for (LivingEntity t : targets) {
-            t.setAirSupply(-20);
+            t.setAirSupply(t instanceof Player ? -1 : -20);
             t.setDeltaMovement(0.0, -0.25, 0.0);
             t.hurtMarked = true;
             targetUuids.add(t.getUUID());
@@ -430,8 +430,8 @@ public final class AbyssalOceanManager {
                     BlockPos spawn = sp.getRespawnPosition() != null ? sp.getRespawnPosition() : fallback.getSharedSpawnPos();
                     ModNetwork.safeTeleport(sp, fallback, spawn.getX() + 0.5, spawn.getY() + 0.5, spawn.getZ() + 0.5,
                             sp.getYRot(), sp.getXRot());
-                    sp.removeEffect(MobEffects.CONDUIT_POWER);
-                    sp.removeEffect(MobEffects.WATER_BREATHING);
+                    sp.setSwimming(false);
+                    sp.setAirSupply(sp.getMaxAirSupply());
                 }
             }
         }
@@ -547,6 +547,27 @@ public final class AbyssalOceanManager {
             if (le instanceof Player p && p.isSpectator()) {
                 continue;
             }
+            // Pressure starts after the horizon has crossed the camera. A return in progress
+            // must not become lethal between the snapshot and the return teleport.
+            if (le instanceof ServerPlayer sp) {
+                ReturnRecord trip = RETURN_RECORDS.get(sp.getUUID());
+                boolean descending = trip != null && trip.returnAtGameTime() - server.overworld().getGameTime()
+                        > RETURN_DELAY_TICKS - DESCENT_TICKS;
+                if (trip == null) {
+                    synchronized (PENDING_RETURNS) {
+                        if (PENDING_RETURNS.stream().anyMatch(r -> r.playerUuid.equals(sp.getUUID()))) continue;
+                    }
+                }
+                if (descending) {
+                    // Empty oxygen without triggering vanilla drowning during the visual descent.
+                    sp.setAirSupply(-1);
+                    Vec3 v = sp.getDeltaMovement();
+                    sp.setDeltaMovement(v.x * .68, -.31, v.z * .68);
+                    sp.hurtMarked = true;
+                    sp.fallDistance = 0;
+                    continue;
+                }
+            }
             le.setAirSupply(-20);
             Vec3 vel = le.getDeltaMovement();
             le.setDeltaMovement(vel.x * 0.65, Math.min(vel.y - 0.14, -0.38), vel.z * 0.65);
@@ -624,19 +645,14 @@ public final class AbyssalOceanManager {
                 continue;
             }
             target.clearFire();
-            target.setAirSupply(-20);
+            target.setAirSupply(target instanceof Player ? -1 : -20);
             double dx = plunge.centerX - target.getX();
             double dz = plunge.centerZ - target.getZ();
             double hDist = Math.sqrt(dx * dx + dz * dz);
             Vec3 inDir = hDist > 0.25 ? new Vec3(dx / hDist, 0.0, dz / hDist) : Vec3.ZERO;
             Vec3 swirlDir = new Vec3(-inDir.z, 0.0, inDir.x);
             Vec3 undertow = inDir.scale(0.35).add(swirlDir.scale(0.25)).add(0.0, -0.32, 0.0);
-            if (plunge.tick == 5) {
-                target.invulnerableTime = 0;
-                ModMechanicSeverHandler.executeConceptBypassHit(
-                        target, originLevel.damageSources().fellOutOfWorld(), 8.0f,
-                        () -> target.hurt(originLevel.damageSources().fellOutOfWorld(), 8.0f), true);
-            }
+            // The throat carries even low-health targets into the destination before applying pressure.
             if (target.isAlive() && !target.isRemoved()) {
                 target.setDeltaMovement(undertow);
                 target.hurtMarked = true;
@@ -647,7 +663,7 @@ public final class AbyssalOceanManager {
 
     private static void executeDimensionPlunge(MinecraftServer server, ServerLevel oceanLevel, PendingPlunge plunge) {
         ServerLevel ow = server.overworld();
-        long returnTick = (ow != null ? ow.getGameTime() : oceanLevel.getGameTime()) + ABYSSAL_STAY_TICKS + 40;
+        long returnTick = (ow != null ? ow.getGameTime() : oceanLevel.getGameTime()) + RETURN_DELAY_TICKS;
         ServerLevel originLevel = server.getLevel(plunge.originDim);
         if (originLevel == null) {
             return;
@@ -671,7 +687,7 @@ public final class AbyssalOceanManager {
             if (caster != null && !ConceptKnifeDispatcher.canPlayerConceptAttack(caster, target)) {
                 continue;
             }
-            target.setAirSupply(-20);
+            target.setAirSupply(target instanceof Player ? -1 : -20);
 
             if (target instanceof ServerPlayer tp) {
                 anyPlunged = true;
@@ -802,8 +818,8 @@ public final class AbyssalOceanManager {
         sp.setDeltaMovement(Vec3.ZERO);
         sp.fallDistance = 0.0f;
         sp.hurtMarked = true;
-        sp.removeEffect(MobEffects.CONDUIT_POWER);
-        sp.removeEffect(MobEffects.WATER_BREATHING);
+        sp.setSwimming(false);
+        sp.setAirSupply(sp.getMaxAirSupply());
         finalDest.playSound(null, sp.blockPosition(), SoundEvents.AMBIENT_UNDERWATER_EXIT, SoundSource.PLAYERS, 1.3f, 0.92f);
         if (!(sp instanceof FakePlayer)) {
             synchronized (PENDING_DIM_READY) {
