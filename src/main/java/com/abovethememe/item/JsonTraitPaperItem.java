@@ -279,7 +279,7 @@ public class JsonTraitPaperItem extends Item {
         }
         tag.putString(TAG_DISPLAY_LABEL, getTraitDisplayKey(traitBit).getString()
                 + (specialKind != null && !specialKind.isEmpty() ? " [" + specialKind + "]" : ""));
-        if (traitBit == ISeveredCapability.TRAIT_BLOCK_SPECIAL && (FluidBody.matches(specialKind) || "fluid_flow_water".equals(specialKind)
+        if (traitBit == ISeveredCapability.TRAIT_BLOCK_SPECIAL && ("redstone".equals(specialKind) || FluidBody.matches(specialKind) || "fluid_flow_water".equals(specialKind)
                 || "fluid_flow_lava".equals(specialKind) || "fluid_flow_fire".equals(specialKind))) {
             tag.putString(TAG_DISPLAY_LABEL, shortBlockSpecialTitle(specialKind));
         }
@@ -699,7 +699,7 @@ public class JsonTraitPaperItem extends Item {
             case "plant_growth" -> "植物光合生长";
             case "edible_block" -> "可啃食实体";
             case "energy_gen" -> "移动 FE 发电机";
-            case "redstone" -> "移动/方块红石信号";
+            case "redstone" -> "化身电流 · 移动红石电源";
             case "tnt" -> "遇火/红石自爆";
             case "ice" -> "冰霜行者与滑行";
             case "slime" -> "史莱姆弹性回弹";
@@ -2525,6 +2525,12 @@ public class JsonTraitPaperItem extends Item {
                 tooltip.add(Component.literal("方块嫁接: 潜行右键世界任意方块，直接贴给该方块生效！")
                         .withStyle(ChatFormatting.GOLD));
             }
+        }
+        if (tag!=null && KIND_BLOCK_TRAIT.equals(kind) && "redstone".equals(tag.getString(TAG_KEY_ID))) {
+            tooltip.add(Component.literal("对空右键学习 · 空主手右键铺好的红石线进入").withStyle(ChatFormatting.RED));
+            tooltip.add(Component.literal("沿线移动 · 跳跃键通断 · 潜行还原").withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("中继器仅限顺向，按档位延迟，锁定时无法穿过").withStyle(ChatFormatting.GOLD));
+            tooltip.add(Component.literal("退出线路后恢复随身供电 · 也能潜行贴给方块持续供电").withStyle(ChatFormatting.GRAY));
         }
         if (FluidBody.paper(tag)) {
             tooltip.add(Component.literal("对空右键液化自己，右键生物使其液化，空桶可舀起").withStyle(ChatFormatting.GREEN));

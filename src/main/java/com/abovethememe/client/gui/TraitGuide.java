@@ -98,6 +98,9 @@ record TraitGuide(Route route, String use, String limit) {
 
     private static TraitGuide special(TraitEntry entry, Set<String> hooks) {
         String key = entry.keyId();
+        if (key.equals("redstone") && entry.kind()==KIND_BLOCK_TRAIT)
+            return new TraitGuide(Route.PART,"化身电流 · 学习后空主手右键红石线。沿线移动，跳跃键通断，潜行还原。",
+                    "中继器只能顺向通过，按档位等待，锁定时止步。退出后恢复随身供电。");
         if (key.equals("block_ui") || key.equals("ui_graft"))
             return original("持纸潜行右键安装到方块，或贴到物品上随身使用。", "界面、库存和自动运行能力取决于来源机器。");
         int separator = key.indexOf(':');

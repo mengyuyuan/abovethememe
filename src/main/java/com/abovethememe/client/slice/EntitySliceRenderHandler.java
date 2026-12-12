@@ -649,6 +649,8 @@ public class EntitySliceRenderHandler {
     }
 
     public static boolean shouldHideShadowForLiquid(LivingEntity entity) {
+        // The dispatcher still attempts to draw the rider's shadow after RenderPlayerEvent.Pre.
+        if (entity.getVehicle() instanceof com.abovethememe.entity.WirePulseEntity) return true;
         return resolveLiquidFormForRender(entity) != LivingLiquefactionHandler.LIQUID_NONE
                 && getMeltProgress(entity) >= 0.45f;
     }

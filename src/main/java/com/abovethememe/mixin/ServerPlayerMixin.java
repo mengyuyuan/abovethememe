@@ -22,6 +22,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
 
+    @Inject(method = "setPlayerInput", at = @At("TAIL"))
+    private void abovethememe$wireControls(float strafe, float ahead, boolean jump, boolean sneak, CallbackInfo ci) {
+        if (((ServerPlayer)(Object)this).getVehicle() instanceof com.abovethememe.entity.WirePulseEntity pulse)
+            pulse.drive(strafe,ahead,jump);
+    }
+
     @WrapOperation(
             method = "tick",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z")

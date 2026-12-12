@@ -151,30 +151,41 @@ public final class KnifeInheritanceGameTest {
 
     @GameTest(template = "arena", batch = "knife_inheritance", timeoutTicks = 80)
     public static void recutBorrowedSkillWithoutLosingItsSettings(GameTestHelper h) {
-        var sl = h.getLevel();
-        var player = player(h);
-        var source = h.spawnWithNoFreeWill(EntityType.COW, 4, 3, 6);
-        var arrow = new Arrow(sl, player);
-        arrow.setDeltaMovement(0, 0, 1.4);
-        arrow.setBaseDamage(7.25);
-        h.assertTrue(sl.addFreshEntity(arrow), "Initial shot missing");
-        arrow.discard();
-        String ability = DynamicModBehaviorSniffer.observedVolley(player);
-        ItemStack grant = JsonTraitPaperItem.createNativeSkillPaper(ability, "QA");
-        h.assertTrue(grant.interactLivingEntity(player, source, InteractionHand.MAIN_HAND).consumesAction(), "Cow rejected skill");
-        var cap = SeveredCapabilityProvider.get(source).orElseThrow();
-        var entry = ModMechanicInspector.collectModTraitEntries(source, cap).stream()
-                .filter(e -> e.keyId().startsWith("transfer_skill|")).findFirst().orElseThrow();
-        var req = new SeverTraitRequestPacket(OpenTraitSeverScreenPacket.MODE_ENTITY, source.getId(), BlockPos.ZERO,
-                entry.kind(), entry.traitBit(), entry.keyId(), 0f);
-        ConceptKnifeDispatcher.handleTraitSeverRequest(player, req);
-        ConceptKnifeDispatcher.handleTraitSeverRequest(player, req);
-        h.assertTrue(!cap.getBorrowedActiveSkills().contains(ability) && !paper(player).isEmpty()
-                && player.getInventory().countItem(ModItems.JSON_TRAIT_PAPER.get()) == 1
-                && ability.equals(paper(player).getTag().getString(JsonTraitPaperItem.TAG_KEY_ID)),
-                "Stale menu duplicated, changed or did not remove the ability");
-        source.discard();
-        h.succeed();
+        CarrierArena.whenTracking(h, () -> {
+            var sl = h.getLevel();
+            var player = player(h);
+            var source = h.spawnWithNoFreeWill(EntityType.COW, 4, 3, 6);
+            h.assertTrue(sl.getEntity(source.getId()) == source, "Borrowed skill target not tracked in its arena");
+            var arrow = new Arrow(sl, player);
+            arrow.setDeltaMovement(0, 0, 1.4);
+            arrow.setBaseDamage(7.25);
+            h.assertTrue(sl.addFreshEntity(arrow), "Initial shot missing");
+            arrow.discard();
+            String ability = DynamicModBehaviorSniffer.observedVolley(player);
+            h.assertTrue(ability != null && !ability.isEmpty(), "No usable volley was observed");
+            ItemStack grant = JsonTraitPaperItem.createNativeSkillPaper(ability, "QA");
+            h.assertTrue(grant.interactLivingEntity(player, source, InteractionHand.MAIN_HAND).consumesAction(), "Cow rejected skill");
+            var cap = SeveredCapabilityProvider.get(source).orElseThrow();
+            h.assertTrue(cap.getBorrowedActiveSkills().contains(ability), "Original volley settings not learned");
+            var entry = ModMechanicInspector.collectModTraitEntries(source, cap).stream()
+                    .filter(e -> e.keyId().startsWith("transfer_skill|")).findFirst().orElseThrow();
+            var req = new SeverTraitRequestPacket(OpenTraitSeverScreenPacket.MODE_ENTITY, source.getId(), BlockPos.ZERO,
+                    entry.kind(), entry.traitBit(), entry.keyId(), 0f);
+            ConceptKnifeDispatcher.handleTraitSeverRequest(player, req);
+            h.assertTrue(!cap.getBorrowedActiveSkills().contains(ability), "First cut did not remove the borrowed skill");
+            ItemStack recovered = paper(player);
+            h.assertTrue(!recovered.isEmpty() && player.getInventory().countItem(ModItems.JSON_TRAIT_PAPER.get()) == 1,
+                    "First cut did not return exactly one paper");
+            h.assertTrue(recovered.hasTag() && ability.equals(recovered.getTag().getString(JsonTraitPaperItem.TAG_KEY_ID)),
+                    "First cut changed the original volley settings");
+            ItemStack saved = recovered.copy();
+            ConceptKnifeDispatcher.handleTraitSeverRequest(player, req);
+            h.assertTrue(!cap.getBorrowedActiveSkills().contains(ability)
+                    && player.getInventory().countItem(ModItems.JSON_TRAIT_PAPER.get()) == 1
+                    && ItemStack.matches(saved, paper(player)), "Replaying the stale menu changed or duplicated the paper");
+            source.discard();
+            h.succeed();
+        });
     }
 
     @GameTest(template = "arena", batch = "knife_inheritance", timeoutTicks = 80)
