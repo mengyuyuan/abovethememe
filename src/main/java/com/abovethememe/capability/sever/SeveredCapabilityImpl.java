@@ -46,6 +46,8 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     private int evolutionPoints;
     private final Set<String> borrowedFactionNamespaces = new HashSet<>();
     private int phaseWalkTicks;
+    private int pigment = -1;
+    private int stainTicks;
     private int liquidSolidifyTicks;
     private long rebirthCooldownEndTick;
     private int halfDeadTicks;
@@ -293,7 +295,8 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     public void removeBorrowedBlockSpecial(String kind) {
         if (kind != null) {
             borrowedBlockSpecials.remove(kind);
-            if ("fluid_flow_lava".equals(kind) || !borrowedBlockSpecials.containsKey("fluid_flow_lava")) {
+            if ("fluid_flow_lava".equals(kind) || "fluid_flow_water".equals(kind)
+                    || com.abovethememe.core.conceptknife.FluidBody.matches(kind)) {
                 liquidSolidifyTicks = 0;
             }
         }
@@ -565,6 +568,10 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         tag.putFloat("sliceNormalY", sliceNormalY);
         tag.putFloat("sliceNormalZ", sliceNormalZ);
         tag.putInt("desktopWalkTicks", desktopWalkTicks);
+        if (pigment >= 0) {
+            tag.putInt("pigment", pigment);
+            tag.putInt("stainTicks", stainTicks);
+        }
         tag.putInt("liquidSolidifyTicks", liquidSolidifyTicks);
         tag.putFloat("customScaleFactor", customScaleFactor);
         if (respawnAnchorEntityUuid != null) {
@@ -809,6 +816,18 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     }
 
     @Override
+    public int getPigment() { return pigment; }
+
+    @Override
+    public int getStainTicks() { return stainTicks; }
+
+    @Override
+    public void setPigment(int rgb, int ticks) {
+        pigment = rgb < 0 ? -1 : (rgb & 0xFFFFFF);
+        stainTicks = pigment < 0 ? 0 : Math.max(0, Math.min(600, ticks));
+    }
+
+    @Override
     public int getLiquidSolidifyTicks() {
         return liquidSolidifyTicks;
     }
@@ -905,6 +924,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
             sliceNormalZ = 0.0f;
         }
         desktopWalkTicks = Math.max(0, tag.getInt("desktopWalkTicks"));
+        setPigment(tag.contains("pigment") ? tag.getInt("pigment") : -1, tag.getInt("stainTicks"));
         liquidSolidifyTicks = Math.max(0, tag.getInt("liquidSolidifyTicks"));
 
         borrowedTraits.clear();

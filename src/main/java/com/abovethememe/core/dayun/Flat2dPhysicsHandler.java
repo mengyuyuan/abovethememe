@@ -129,7 +129,7 @@ public final class Flat2dPhysicsHandler {
                 : sl.damageSources().mobAttack(attacker);
     }
 
-    private static void setManagedNoGravity(LivingEntity living, boolean enable) {
+    static void setManagedNoGravity(LivingEntity living, boolean enable) {
         if (enable) {
             living.getPersistentData().putBoolean(TAG_MANAGED_NOGRAV, true);
             living.setNoGravity(true);
@@ -167,6 +167,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
+        if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
         if (pkt.action() == Flat2dInputPacket.Action.DETACH_JUMP) {
             if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
                 Direction face = cap.getAttachedFace();
@@ -545,6 +546,11 @@ public final class Flat2dPhysicsHandler {
             return;
         }
         if (living instanceof net.minecraft.world.entity.player.Player) {
+            if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) {
+                event.setNewSize(EntityDimensions.scalable(.14f, .23f));
+                event.setNewEyeHeight(.18f);
+                return;
+            }
             if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING && cap.getAttachedFace().getAxis() == Direction.Axis.Y) {
                 event.setNewSize(EntityDimensions.scalable(0.55f, 0.35f));
                 event.setNewEyeHeight(0.24f);
@@ -581,6 +587,11 @@ public final class Flat2dPhysicsHandler {
         if (cap == null || !cap.is2d()) {
             setManagedNoGravity(living, false);
             clearPaintingCamoInvis(living);
+            return;
+        }
+
+        if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK && living instanceof ServerPlayer reader) {
+            BookBinding.tick(reader, cap);
             return;
         }
 

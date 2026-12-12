@@ -475,6 +475,11 @@ public final class KnifeCombatMemory {
     }
 
     static boolean castStrike(ServerLevel level, LivingEntity caster, @Nullable LivingEntity target, String param) {
+        return castStrike(level,caster,target,param,SkillChannels.Mode.BOTH);
+    }
+
+    static boolean castStrike(ServerLevel level, LivingEntity caster, @Nullable LivingEntity target, String param,
+                              SkillChannels.Mode mode) {
         if (target == null || target.level() != level || caster.distanceToSqr(target) > 32.0 * 32.0
                 || protectedTarget(caster, target) || !caster.hasLineOfSight(target) || param.length() > 294) return false;
         Capture capture = Capture.parse(param);
@@ -499,9 +504,11 @@ public final class KnifeCombatMemory {
         CompoundTag row = attached.getCompound(0);
         float strength = row.contains("amount") ? row.getFloat("amount") : tenths / 10f;
         if (!Float.isFinite(strength) || strength <= 0 || strength > 2048) return false;
+        if (mode==SkillChannels.Mode.CUES)
+            return ActionMedia.replay(level,caster,id,capture.media(),target,point.subtract(caster.getEyePosition()));
         if (!target.hurt(new DamageSource(type, caster), strength)) return false;
         StrikeInheritance.apply(caster, target, row);
-        ActionMedia.replay(level, caster, id, capture.media(), target, point.subtract(caster.getEyePosition()));
+        if (mode!=SkillChannels.Mode.EFFECT) ActionMedia.replay(level, caster, id, capture.media(), target, point.subtract(caster.getEyePosition()));
         return true;
     }
 
@@ -592,6 +599,11 @@ public final class KnifeCombatMemory {
 
     static boolean fireWave(ServerLevel level, LivingEntity caster, @Nullable LivingEntity target,
                             String param, Vec3 eye, Vec3 look, int delay) {
+        return fireWave(level,caster,target,param,eye,look,delay,SkillChannels.Mode.BOTH);
+    }
+
+    static boolean fireWave(ServerLevel level, LivingEntity caster, @Nullable LivingEntity target,
+                            String param, Vec3 eye, Vec3 look, int delay, SkillChannels.Mode mode) {
         if (param.length() > 294) return false;
         Capture capture = Capture.parse(param);
         if (capture == null) return false;
@@ -618,7 +630,7 @@ public final class KnifeCombatMemory {
         if (settings == null) return false;
         if (delay < 0) {
             if (!settings.isEmpty() && settings.getCompound(settings.size() - 1).getInt("after") > 0) {
-                return VolleySequence.cast(level, caster, target, param, eye, look, settings);
+                return VolleySequence.cast(level, caster, target, param, eye, look, settings, mode);
             }
             delay = 0;
         }
@@ -626,6 +638,14 @@ public final class KnifeCombatMemory {
         if (!settings.isEmpty()) {
             motions = ProjectileInheritance.velocities(settings, aim);
             if (motions.isEmpty()) return false;
+        }
+        if (mode==SkillChannels.Mode.CUES) {
+            for (int i=0; i<settings.size(); i++) {
+                var row=settings.getCompound(i);
+                if (row.getInt("after")==delay && row.contains("waveMedia")) media=row.getString("waveMedia");
+            }
+            if (delay>0 && media.isEmpty()) return true;
+            return ActionMedia.replay(level,caster,id,media,target,aim);
         }
         ListTag imprints = imprints(caster, param);
         int spawned = 0;
@@ -681,7 +701,7 @@ public final class KnifeCombatMemory {
                 break;
             }
         }
-        if (spawned > 0) ActionMedia.replay(level, caster, id, media, target, aim);
+        if (spawned > 0 && mode!=SkillChannels.Mode.EFFECT) ActionMedia.replay(level, caster, id, media, target, aim);
         return spawned > 0;
     }
 }

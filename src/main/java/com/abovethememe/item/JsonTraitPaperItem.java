@@ -4,6 +4,7 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import com.abovethememe.core.conceptknife.BlockEssence;
@@ -738,6 +739,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public InteractionResult useOn(UseOnContext context) {
+        if (ConceptRules.special(context.getItemInHand())) return ConceptRules.place(context);
         Player player = context.getPlayer();
         ItemStack stack = context.getItemInHand();
         CompoundTag tag = stack.getTag();
@@ -892,6 +894,8 @@ public class JsonTraitPaperItem extends Item {
     private static InteractionResult applyBlockGraftInternal(ServerLevel sl, @Nullable Player player, BlockPos pos,
                                                              ItemStack stack, int traitBit, String keyId, CompoundTag tag,
                                                              boolean interactive) {
+        var reaction = com.abovethememe.core.conceptknife.TraitReactions.onBlockPaper(sl, player, pos, stack, keyId, interactive);
+        if (reaction != InteractionResult.PASS) return reaction;
         if (com.abovethememe.core.conceptknife.BlockSkillGrafts.isAbility(tag.getString(TAG_PAPER_KIND), keyId)) {
             return com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive);
         }
@@ -1093,6 +1097,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        if (ConceptRules.special(player.getItemInHand(hand))) return ConceptRules.use(player,hand);
         ItemStack stack = player.getItemInHand(hand);
         CompoundTag tag = stack.getTag();
         if (tag == null) {
@@ -1382,6 +1387,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
+        if (ConceptRules.special(stack)) return ConceptRules.touch(player,stack,target);
         CompoundTag tag = stack.getTag();
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";
         String keyId = tag != null ? tag.getString(TAG_KEY_ID) : "";
@@ -1474,6 +1480,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Nullable
     private static Component applyPaperPermanentlyToEntity(ServerLevel sl, LivingEntity target, ItemStack paper, boolean returnable) {
+        if (ConceptRules.special(paper)) return null;
         CompoundTag tag = paper.getOrCreateTag();
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyCheck = tag.getString(TAG_KEY_ID);
@@ -2144,6 +2151,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public boolean overrideStackedOnOther(ItemStack paperStack, Slot slot, ClickAction action, Player player) {
+        if (ConceptRules.special(paperStack)) return ConceptRules.attach(paperStack,slot,action,player);
         if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
         }
@@ -2399,6 +2407,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+        if (ConceptRules.special(stack)) { ConceptRules.describe(stack,tooltip); return; }
         CompoundTag tag = stack.getTag();
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";
         if (tag != null && tag.contains(TAG_EFFECT_ID)) {

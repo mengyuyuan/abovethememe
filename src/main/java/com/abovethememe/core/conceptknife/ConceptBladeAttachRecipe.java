@@ -28,6 +28,7 @@ public class ConceptBladeAttachRecipe extends CustomRecipe {
                 continue;
             }
             if (st.getItem() instanceof ConceptKnifeItem) {
+                if (BladeRules.altered(st)) return false;
                 knifeCount++;
                 if (knifeCount > 1) {
                     return false;

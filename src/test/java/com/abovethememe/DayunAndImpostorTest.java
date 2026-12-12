@@ -144,6 +144,22 @@ class DayunAndImpostorTest {
     }
 
     @Test
+    void boundBookNeedsAnExplicitSurfaceMode() {
+        for (int code : new int[]{-1, 0, 1, 2, 3, 4, 99}) {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                var packet = new SyncFlat2dPacket(42, true, code, 1, new BlockPos(1, 2, 3), 0, 0, 0, 0, false);
+                SyncFlat2dPacket.encode(packet, buffer);
+                var decoded = SyncFlat2dPacket.decode(buffer);
+                assertEquals(code == 3 ? 3 : Math.max(0, Math.min(2, code)), decoded.surfaceModeOrdinal());
+                assertEquals(new BlockPos(1, 2, 3), decoded.attachedBlockPos());
+            } finally {
+                buffer.release();
+            }
+        }
+    }
+
+    @Test
     void testNewPacketsRoundTripAndBoundaryClamping() {
         FriendlyByteBuf b1 = new FriendlyByteBuf(Unpooled.buffer());
         SyncFlat2dPacket p1 = new SyncFlat2dPacket(

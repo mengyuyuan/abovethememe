@@ -135,6 +135,9 @@ public final class KnifeDirectRangedGameTest {
     }
 
     private static void spitterRetainsNativeDoubleShotVariantWithoutCombatSamplingReady(GameTestHelper h) {
+        // Other batches may have fired a Spitter already. This scenario specifically exercises
+        // the very first encounter on a server, before any specimen has demonstrated its skill.
+        com.abovethememe.core.conceptknife.DynamicModBehaviorSniffer.clearSpeciesCaches();
         var actor = actor(h);
         var victim = h.spawnWithNoFreeWill(EntityType.VILLAGER, 6, 3, 11);
         var bounds = actor.getBoundingBox().inflate(5);

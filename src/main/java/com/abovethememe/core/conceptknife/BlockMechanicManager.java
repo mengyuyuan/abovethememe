@@ -2675,6 +2675,8 @@ public final class BlockMechanicManager {
     public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
         if (event.getLevel() instanceof ServerLevel sl) {
             BlockPos pos = event.getPos();
+            // Growth uses plain inventory material, never the tagged block held in either hand.
+            if (ProcessFields.placing(sl,pos,event.getEntity())) return;
             if (BlockPlacement.capture(event)) {
                 if (event.getEntity() != null) PRE_PLACE_SNAPSHOTS.remove(event.getEntity().getUUID());
                 return;

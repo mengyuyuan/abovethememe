@@ -56,6 +56,9 @@ public class ConceptActionPacket {
                     return;
                 }
             }
+            if (msg.action!=Action.OPEN_SELF_DISSECT && msg.action!=Action.OPEN_OFFHAND_DISSECT
+                    && msg.action!=Action.LEFT_AIR && msg.action!=Action.RIGHT_AIR && msg.action!=Action.TOGGLE_OVERRIDE_SILENCE
+                    && !com.abovethememe.core.conceptknife.BladeRules.permitsShortcut(player)) return;
             switch (msg.action) {
                 case LEFT_AIR -> {
                     if (usingKnife) {

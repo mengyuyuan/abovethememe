@@ -1404,7 +1404,7 @@ public final class NativeMobMechanicEngine {
             String originId = ("item_power_cast".equals(skillType) || "ranged".equals(skillType) || KnifeCombatMemory.VOLLEY.equals(skillType)
                     || KnifeCombatMemory.STRIKE.equals(skillType))
                     ? paramId.split(";", 2)[0] : paramId;
-            com.abovethememe.core.resonance.RuleEcho.cast(sl, player, skillType, originId);
+            if (!SkillChannels.split(skillType)) com.abovethememe.core.resonance.RuleEcho.cast(sl, player, skillType, originId);
             if (player.getPersistentData().getLong(TAG_SKILL_COOLDOWN) <= now) {
                 player.getPersistentData().putLong(TAG_SKILL_COOLDOWN, now + 20L);
             }
@@ -1482,13 +1482,13 @@ public final class NativeMobMechanicEngine {
         String origin = ("item_power_cast".equals(skillType) || "ranged".equals(skillType) || KnifeCombatMemory.VOLLEY.equals(skillType)
                 || KnifeCombatMemory.STRIKE.equals(skillType))
                 ? paramId.split(";", 2)[0] : paramId;
-        com.abovethememe.core.resonance.RuleEcho.cast(sl, caster, skillType, origin, look);
+        if (!SkillChannels.split(skillType)) com.abovethememe.core.resonance.RuleEcho.cast(sl, caster, skillType, origin, look);
         return true;
     }
 
     private static boolean isMobCastableCombatSkill(String skillType) {
         return switch (skillType) {
-            case BlockEssence.LEARNED, KnifeCombatMemory.VOLLEY, KnifeCombatMemory.STRIKE, VanillaAndForgeCloud.KIND, NativeEffectInheritance.KIND, PlayerMeleeSkill.TYPE, NativeGoalInheritance.KIND,
+            case SkillChannels.FORM, SkillChannels.EFFECT, BlockEssence.LEARNED, KnifeCombatMemory.VOLLEY, KnifeCombatMemory.STRIKE, VanillaAndForgeCloud.KIND, NativeEffectInheritance.KIND, PlayerMeleeSkill.TYPE, NativeGoalInheritance.KIND,
                     "ranged", "mod_vfx", "mod_vfx_entity", "mod_proj", "summon_ally",
                     "obliterator_laser", "guardian_laser", "vex_phase", "phase_ghost", "witch_rain",
                     "ravager_roar", "ram_charge", "gorgon_petrify", "hydra_acid",
@@ -1509,6 +1509,7 @@ public final class NativeMobMechanicEngine {
             case NativeEffectInheritance.KIND -> NativeEffectInheritance.cast(sl, caster, explicitTarget, paramId, eye, look);
             case VanillaAndForgeCloud.KIND -> VanillaAndForgeCloud.cast(sl, caster, explicitTarget, paramId, eye, look);
             case PlayerMeleeSkill.TYPE -> PlayerMeleeSkill.cast(sl, caster, explicitTarget, paramId);
+            case SkillChannels.FORM, SkillChannels.EFFECT -> SkillChannels.cast(sl, caster, explicitTarget, skillType, paramId, eye, look);
             case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.castVolley(sl, caster, explicitTarget, paramId, eye, look);
             case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(sl, caster, explicitTarget, paramId);
             case "ranged" -> castRangedProxyEntity(sl, caster, paramId, explicitTarget, eye, look);

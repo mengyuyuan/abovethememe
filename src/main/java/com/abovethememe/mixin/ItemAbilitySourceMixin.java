@@ -1,16 +1,21 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.AbilitySource;
+import com.abovethememe.core.conceptknife.ObservedItemUse;
+import com.abovethememe.core.conceptknife.ObservedItemUse.Trigger;
 import com.abovethememe.core.resonance.ActionMedia;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 
 /** Bind an emission to the stack actually executing its callback, even for an offhand cast. */
 @Mixin(ItemStack.class)
@@ -27,15 +32,79 @@ public abstract class ItemAbilitySourceMixin {
     private InteractionResultHolder<ItemStack> abovethememe$sourceUse(Level level, Player player, InteractionHand hand,
                                                                       Operation<InteractionResultHolder<ItemStack>> original) {
         if (level.isClientSide) return original.call(level, player, hand);
-        AbilitySource context = AbilitySource.enter(player, (ItemStack)(Object)this, -1);
-        try (var use = new ActionMedia.ItemUse(player, -1)) {
-            return original.call(level, player, hand);
-        } finally {
-            context.close();
+        ItemStack stack=(ItemStack)(Object)this;
+        try (var context=AbilitySource.enter(player,stack,-1);
+             var use=new ActionMedia.ItemUse(player,-1);
+             var sample=ObservedItemUse.begin(stack,player,Trigger.USE,hand,-1,null,null)) {
+            var result=original.call(level,player,hand);
+            if (sample!=null && result!=null) sample.complete(result.getResult(),result.getObject());
+            return result;
         }
     }
 
-    @WrapMethod(method = {"releaseUsing", "onUseTick"})
+    @WrapMethod(method="useOn")
+    private InteractionResult abovethememe$blockUse(UseOnContext block,Operation<InteractionResult> original) {
+        return abovethememe$observeBlock(block,Trigger.BLOCK,original);
+    }
+
+    @WrapMethod(method="onItemUseFirst",remap=false)
+    private InteractionResult abovethememe$firstUse(UseOnContext block,Operation<InteractionResult> original) {
+        return abovethememe$observeBlock(block,Trigger.FIRST,original);
+    }
+
+    @Unique
+    private InteractionResult abovethememe$observeBlock(UseOnContext block,Trigger kind,Operation<InteractionResult> original) {
+        if (block.getLevel().isClientSide || block.getPlayer()==null) return original.call(block);
+        ItemStack stack=(ItemStack)(Object)this;
+        try (var context=AbilitySource.enter(block.getPlayer(),stack,-1);
+             var sample=ObservedItemUse.begin(stack,block.getPlayer(),kind,block.getHand(),-1,null,block)) {
+            var result=original.call(block);
+            if (sample!=null) sample.complete(result,stack);
+            return result;
+        }
+    }
+
+    @WrapMethod(method="interactLivingEntity")
+    private InteractionResult abovethememe$sourceTouch(Player player,LivingEntity target,InteractionHand hand,
+                                                        Operation<InteractionResult> original) {
+        if (player.level().isClientSide) return original.call(player,target,hand);
+        ItemStack stack=(ItemStack)(Object)this;
+        try (var context=AbilitySource.enter(player,stack,-1);
+             var sample=ObservedItemUse.begin(stack,player,Trigger.ENTITY,hand,-1,target,null)) {
+            var result=original.call(player,target,hand);
+            if (sample!=null) sample.complete(result,stack);
+            return result;
+        }
+    }
+
+    @WrapMethod(method="finishUsingItem")
+    private ItemStack abovethememe$sourceFinish(Level level,LivingEntity owner,Operation<ItemStack> original) {
+        if (level.isClientSide) return original.call(level,owner);
+        ItemStack stack=(ItemStack)(Object)this;
+        try (var context=AbilitySource.enter(owner,stack,0);
+             var sample=ObservedItemUse.begin(stack,owner,Trigger.FINISH,null,0,null,null)) {
+            var result=original.call(level,owner);
+            if (sample!=null) sample.complete(null,result);
+            return result;
+        }
+    }
+
+    @WrapMethod(method="releaseUsing")
+    private void abovethememe$sourceRelease(Level level,LivingEntity owner,int remaining,Operation<Void> original) {
+        if (level.isClientSide) {
+            original.call(level,owner,remaining);
+            return;
+        }
+        ItemStack stack=(ItemStack)(Object)this;
+        try (var context=AbilitySource.enter(owner,stack,remaining);
+             var use=new ActionMedia.ItemUse(owner,remaining);
+             var sample=ObservedItemUse.begin(stack,owner,Trigger.RELEASE,null,remaining,null,null)) {
+            original.call(level,owner,remaining);
+            if (sample!=null) sample.complete(null,stack);
+        }
+    }
+
+    @WrapMethod(method = "onUseTick")
     private void abovethememe$sourceTick(Level level, LivingEntity owner, int remaining, Operation<Void> original) {
         if (level.isClientSide) {
             original.call(level, owner, remaining);

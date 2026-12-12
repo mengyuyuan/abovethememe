@@ -41,6 +41,7 @@ public class OpenTraitSeverScreenPacket {
     public static final int KIND_FACTION_AFFINITY = 17;
     public static final int KIND_WORLD_TRAIT = 18;
     public static final int KIND_HUD_TRAIT = 19;
+    public static final int KIND_RULE = 20;
 
     // A block can have 64 installed sheets as well as its own machine/physics entries.
     // Keep the all-UTF worst case below the custom payload limit.

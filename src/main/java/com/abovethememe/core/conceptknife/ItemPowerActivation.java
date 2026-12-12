@@ -272,13 +272,16 @@ public final class ItemPowerActivation {
     /** A freshly applied vanilla item cooldown can also outlive the hand holding the borrowed source. */
     static void rememberCooldown(Player user, Item item, CompoundTag state) {
         if (user.level().isClientSide || user instanceof PowerUser) return;
+        int remaining = cooldownTicks(user,item);
+        if (remaining>0) state.putLong(READY, Math.max(state.getLong(READY), user.level().getGameTime() + remaining));
+    }
+
+    static int cooldownTicks(Player user, Item item) {
         ItemCooldowns cooldowns = user.getCooldowns();
         float now = cooldowns.getCooldownPercent(item, 0);
-        if (now <= 0) return;
+        if (now <= 0) return 0;
         float next = cooldowns.getCooldownPercent(item, 1);
-        if (now <= next) return;
-        int remaining = Math.max(1, Math.round(now / (now - next)));
-        state.putLong(READY, Math.max(state.getLong(READY), user.level().getGameTime() + remaining));
+        return now>next ? Math.max(1,Math.round(now/(now-next))) : 0;
     }
 
     static boolean spent(CompoundTag paper) { return paper.getBoolean(SPENT); }

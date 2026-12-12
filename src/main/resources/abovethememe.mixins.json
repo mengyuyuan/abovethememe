@@ -6,6 +6,13 @@
   "refmap": "abovethememe.refmap.json",
   "mixins": [
     "AbstractContainerMenuMixin",
+    "RelationOrbMixin",
+    "RelationItemMixin",
+    "RelationProjectileMixin",
+    "RelationHookAccess",
+    "FurnacePartsMixin",
+    "EggClockMixin",
+    "ReactionPistonMixin",
     "CaptiveBucketMixin",
     "SmithingMenuMixin",
     "SmithingTemplateMixin",

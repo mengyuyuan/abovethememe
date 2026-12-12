@@ -284,6 +284,11 @@ public final class LivingLiquefactionHandler {
         if (living instanceof Player p && PlayerBlockCaptivityManager.isPlayerCaptive(p)) {
             return;
         }
+        if (LiquidReactions.ice(SeveredCapabilityProvider.get(living).orElse(null))) {
+            event.setNewSize(EntityDimensions.scalable(LiquidReactions.EDGE, LiquidReactions.EDGE));
+            event.setNewEyeHeight(.61f);
+            return;
+        }
         if (!isActivelyLiquefied(living)) {
             return;
         }
@@ -297,9 +302,9 @@ public final class LivingLiquefactionHandler {
 
     @SubscribeEvent
     public static void onEntityJoinSyncDimensions(EntityJoinLevelEvent event) {
-        if (!event.getLevel().isClientSide && event.getEntity() instanceof LivingEntity living
-                && isActivelyLiquefied(living)
-                && (Math.abs(living.getBbHeight() - LIQUID_HITBOX_HEIGHT) > 0.02f
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof LivingEntity living)) return;
+        if (LiquidReactions.ice(SeveredCapabilityProvider.get(living).orElse(null))
+                || isActivelyLiquefied(living) && (Math.abs(living.getBbHeight() - LIQUID_HITBOX_HEIGHT) > 0.02f
                 || Math.abs(living.getEyeHeight() - LIQUID_EYE_HEIGHT) > 0.02f)) {
             living.refreshDimensions();
         }
@@ -321,6 +326,9 @@ public final class LivingLiquefactionHandler {
         if (form == LIQUID_NONE || !isActivelyLiquefied(entity)) {
             return;
         }
+        // The liquid handler cancels the vanilla fall, including lower-priority gravity listeners.
+        // Consume its kinetic energy once here before suppressing self-damage.
+        if (entity.level() instanceof ServerLevel level) LiquidReactions.impact(level, entity, form, event.getDistance());
         event.setDamageMultiplier(0.0f);
         event.setCanceled(true);
         if (form!=LIQUID_MODDED && entity.level() instanceof ServerLevel sl && event.getDistance() > 2.5f) {
@@ -388,7 +396,8 @@ public final class LivingLiquefactionHandler {
             if (cCap != null && getLiquidForm(cCap) != LIQUID_NONE) {
                 boolean active = isActivelyLiquefied(entity);
                 boolean isFlatNow = Math.abs(entity.getBbHeight() - LIQUID_HITBOX_HEIGHT) <= 0.02f;
-                if (active != isFlatNow) {
+                if (active != isFlatNow || LiquidReactions.ice(cCap)
+                        && Math.abs(entity.getBbHeight() - LiquidReactions.EDGE) > .02f) {
                     entity.refreshDimensions();
                 }
             }
@@ -409,6 +418,7 @@ public final class LivingLiquefactionHandler {
             return;
         }
 
+        if (LiquidReactions.tick(sl, entity, cap, form)) return;
         int solidify = cap.getLiquidSolidifyTicks();
         if (solidify > 0) {
             if (form == LIQUID_LAVA && entity.isInWater()) {

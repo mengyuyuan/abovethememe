@@ -1028,16 +1028,26 @@ public final class PlayerUniversalTraitHandler {
         if (!"gravity:anvil".equals(living.getPersistentData().getString(TAG_GRAVITY_SLAM_KEY))) {
             return;
         }
-        float dmg = Math.min(18.0f, 3.0f + event.getDistance() * 2.0f);
+        releaseImpact(sl, living, event.getDistance(), false);
+    }
+
+    static void releaseImpact(ServerLevel sl, LivingEntity living, float distance, boolean liquid) {
+        float dmg = Math.min(18.0f, 3.0f + distance * 2.0f);
         AABB box = living.getBoundingBox().inflate(4.0, 1.5, 4.0);
         for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, box, e -> e != living && e.isAlive())) {
             if (living instanceof ServerPlayer sp && !ConceptKnifeDispatcher.canPlayerConceptAttack(sp, target)) {
                 continue;
             }
+            if (liquid && !FluidBody.canTouch(living, target)) continue;
             var slamSrc = sl.damageSources().fallingBlock(living);
             ModMechanicSeverHandler.executeConceptBypassHit(
                     target, slamSrc, dmg,
                     () -> target.hurt(slamSrc, dmg), true);
+            if (liquid && target.isAlive()) {
+                var wave = target.position().subtract(living.position()).multiply(1, 0, 1).normalize();
+                target.push(wave.x * .65, .24, wave.z * .65);
+                target.hurtMarked = true;
+            }
         }
         sl.sendParticles(ParticleTypes.EXPLOSION, living.getX(), living.getY() + 0.2, living.getZ(), 4, 1.2, 0.2, 1.2, 0.02);
         sl.playSound(null, living.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.9f, 0.85f);

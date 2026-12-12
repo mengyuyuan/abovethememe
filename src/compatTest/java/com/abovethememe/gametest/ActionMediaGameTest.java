@@ -347,6 +347,26 @@ public final class ActionMediaGameTest {
             h.assertTrue(near(recipient,seen) && seen.getParticle().getType()==before.getParticle().getType()
                             && seen.getCount()==before.getCount() && seen.getMaxSpeed()==before.getMaxSpeed(),
                     "The recipient did not emit the original particle type and burst");
+            var split = new com.abovethememe.core.conceptknife.SkillChannels();
+            var originalSheet = JsonTraitPaperItem.createNativeSkillPaper(skill,"spore:mound");
+            var focus=com.abovethememe.core.conceptknife.ConceptRules.item(cutter,com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,originalSheet);
+            var effectSheet=split.cut(focus,"effect");
+            h.assertFalse(effectSheet.isEmpty(),"Missing independent effect paper");
+            var mute=h.spawnWithNoFreeWill(EntityType.PIG,10,2,5);
+            var actor=h.spawnWithNoFreeWill(EntityType.PIG,10,2,6);
+            var witness=h.spawnWithNoFreeWill(EntityType.COW,14,2,6);
+            float healthy=witness.getHealth();
+            h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,mute,witness,
+                    originalSheet.getTag().getString(JsonTraitPaperItem.TAG_KEY_ID))
+                    && probe.sounds.size()==3 && listener.particles.size()==3 && witness.getHealth()==healthy,
+                    "The separated mound recording must play without inflicting damage");
+            h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,actor,witness,
+                    effectSheet.getTag().getString(JsonTraitPaperItem.TAG_KEY_ID))
+                    && witness.getHealth()<healthy && witness.getLastDamageSource().is(acid)
+                    && probe.sounds.size()==3 && listener.particles.size()==3,"Silent damage must not replay the recording");
+            mute.discard();
+            actor.discard();
+            witness.discard();
             AboveTheMemeMod.LOGGER.info("MEDIA_TRANSFER spore:mound -> paper -> stick -> chicken sound={} particles={} x{} damage={} originalRemoved=true",
                     PUFF,SPORES,seen.getCount(),acid.location());
             h.succeed();

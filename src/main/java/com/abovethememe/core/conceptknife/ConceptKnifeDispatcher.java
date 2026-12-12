@@ -251,7 +251,7 @@ public class ConceptKnifeDispatcher {
     public static void onStartTracking(PlayerEvent.StartTracking event) {
         if (event.getEntity() instanceof ServerPlayer sp && event.getTarget() instanceof LivingEntity living) {
             SeveredCapabilityProvider.get(living).ifPresent(cap -> {
-                if (cap.getSliceHalfSign() != 0 || cap.getSeveredJsonMask() != 0
+                if (cap.getSliceHalfSign() != 0 || cap.getPigment() >= 0 || cap.getSeveredJsonMask() != 0
                         || cap.getTimeFreezeTicks() > 0 || cap.getSplitDepth() > 0 || cap.getDesktopWalkTicks() > 0
                         || !cap.getBorrowedDisguiseEntityId().isEmpty()
                         || !cap.getBorrowedBlockSpecials().isEmpty()
@@ -371,6 +371,11 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (ConceptRules.special(event.getItemStack()) && event.getTarget() instanceof LivingEntity living) {
+            event.setCanceled(true);
+            event.setCancellationResult(ConceptRules.touch(event.getEntity(),event.getItemStack(),living));
+            return;
+        }
         Player p = event.getEntity();
         LivingEntity target = EntityUtils.unwrapLiving(event.getTarget());
         if (target == null || target == p || !target.isAlive()) {
@@ -501,6 +506,13 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (ConceptRules.special(event.getItemStack())) {
+            // Bypass the creative-mode stack restoration in useItemOn. The cut is unique.
+            event.setCanceled(true);
+            event.setCancellationResult(ConceptRules.place(new net.minecraft.world.item.context.UseOnContext(
+                    event.getEntity(),event.getHand(),event.getHitVec())));
+            return;
+        }
         Player p = event.getEntity();
         if (event.getHand() == InteractionHand.OFF_HAND) {
             boolean mainBlocksOffhand = ConceptBladeAttachment.isConceptBlade(p.getMainHandItem())
@@ -549,6 +561,11 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+        if (ConceptRules.special(event.getItemStack())) {
+            event.setCanceled(true);
+            event.setCancellationResult(ConceptRules.use(event.getEntity(),event.getHand()).getResult());
+            return;
+        }
         Player p = event.getEntity();
         if (event.getHand() == InteractionHand.OFF_HAND) {
             boolean mainBlocksOffhand = ConceptBladeAttachment.isConceptBlade(p.getMainHandItem())
@@ -601,6 +618,7 @@ public class ConceptKnifeDispatcher {
         }
         if (isUsingConceptKnife(sp)) {
             event.setCanceled(true);
+            if (BladeRules.intercept(sp)) return;
             long now = sp.level().getGameTime();
             long last = sp.getPersistentData().getLong("abovethememe:last_block_slice_tick");
             if (now - last >= 4L) {
@@ -687,6 +705,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleAirLeftClick(ServerPlayer player) {
+        if (BladeRules.intercept(player)) return;
         if (!player.isCreative() && !consumeActionCooldown(player, "abovethememe:air_slash_cd", 4)) {
             return;
         }
@@ -783,6 +802,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleEntityLeftClick(ServerPlayer player, Entity rawTarget) {
+        if (BladeRules.intercept(player)) return;
         BorrowedForm form = detectForm(player);
         dispatchLeftClickTarget(player, rawTarget, form);
         emitSlashVisual(player.serverLevel(), player, 10.0);
@@ -1014,7 +1034,7 @@ public class ConceptKnifeDispatcher {
         return usedForCut;
     }
 
-    private static int nextAvailableTraitBit(ISeveredCapability cap) {
+    static int nextAvailableTraitBit(ISeveredCapability cap) {
         int[] order = {
                 ISeveredCapability.TRAIT_IMMUNITIES,
                 ISeveredCapability.TRAIT_PHYSICS,
@@ -1031,7 +1051,7 @@ public class ConceptKnifeDispatcher {
         return 0;
     }
 
-    private static boolean peelSpecificJsonTrait(ServerLevel level, LivingEntity target, ISeveredCapability cap,
+    static boolean peelSpecificJsonTrait(ServerLevel level, LivingEntity target, ISeveredCapability cap,
                                                  int chosen, @Nullable ServerPlayer receiver) {
         if (chosen == 0 || cap.hasSeveredTrait(chosen)) {
             return false;
@@ -1220,7 +1240,7 @@ public class ConceptKnifeDispatcher {
         }
     }
 
-    private static void giveOrDrop(ServerLevel level, LivingEntity source, @Nullable ServerPlayer receiver, ItemStack item) {
+    static void giveOrDrop(ServerLevel level, LivingEntity source, @Nullable ServerPlayer receiver, ItemStack item) {
         if (item.isEmpty()) {
             return;
         }
@@ -1355,6 +1375,12 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void openTraitDissectionScreen(ServerPlayer sp, LivingEntity target) {
+        if (BladeRules.blind(sp)) return;
+        if (BladeRules.inward(sp)) { openSelfDissectionScreen(sp); return; }
+        ModNetwork.sendToPlayer(sp,describeTarget(sp,target));
+    }
+
+    static OpenTraitSeverScreenPacket describeTarget(ServerPlayer sp, LivingEntity target) {
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
         ResourceLocation regId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
         String ns = regId != null ? regId.getNamespace() : "minecraft";
@@ -1511,10 +1537,10 @@ public class ConceptKnifeDispatcher {
             }
         }
 
-        ModNetwork.sendToPlayer(sp, new OpenTraitSeverScreenPacket(
+        return new OpenTraitSeverScreenPacket(
                 target.getId(), target.getDisplayName().getString(), ns,
-                hp, maxHp, cutFactor, barColor, entries
-        ));
+                hp, maxHp, cutFactor, barColor, ConceptRules.extend(ConceptRules.entity(sp,target),entries)
+        );
     }
 
     // RightClickBlock normally names the solid floor behind a pool. Test the source
@@ -1533,6 +1559,8 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void openBlockDissectionScreen(ServerPlayer sp, BlockPos pos) {
+        if (BladeRules.blind(sp)) return;
+        if (BladeRules.inward(sp)) { openSelfDissectionScreen(sp); return; }
         ServerLevel level = sp.serverLevel();
         var state = level.getBlockState(pos);
         if (state.isAir() && level.getFluidState(pos).isEmpty()) {
@@ -1559,25 +1587,36 @@ public class ConceptKnifeDispatcher {
                 OpenTraitSeverScreenPacket.MODE_BLOCK, -1, pos, preview,
                 FluidBody.fluid(preview)!=null ? FluidBody.name(FluidBody.key(FluidBody.fluid(preview)))
                         : state.getBlock().getName().getString(), ns,
-                20.0f, 20.0f, 1.0, 0xFFDD55, entries
+                20.0f, 20.0f, 1.0, 0xFFDD55, ConceptRules.extend(ConceptRules.block(sp,pos),entries)
         ));
     }
 
     public static void openItemDissectionScreen(ServerPlayer sp, ItemStack stack, int mode, int itemEntityId) {
+        if (BladeRules.blind(sp)) return;
+        if (BladeRules.inward(sp)) { openSelfDissectionScreen(sp); return; }
         if (stack == null || stack.isEmpty()) {
             return;
         }
         ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
         String ns = id != null ? id.getNamespace() : "minecraft";
-        List<OpenTraitSeverScreenPacket.TraitEntry> entries = ItemMechanicInspector.collectItemEntries(stack);
+        List<OpenTraitSeverScreenPacket.TraitEntry> entries = stack.getItem() instanceof JsonTraitPaperItem
+                ? List.of() : ItemMechanicInspector.collectItemEntries(stack);
         ModNetwork.sendToPlayer(sp, new OpenTraitSeverScreenPacket(
                 mode, itemEntityId, BlockPos.ZERO, stack.copyWithCount(1),
                 stack.getHoverName().getString(), ns,
-                20.0f, 20.0f, 1.0, 0xFFCC44, entries
+                20.0f, 20.0f, 1.0, 0xFFCC44, ConceptRules.extend(ConceptRules.item(sp,mode,stack),entries)
         ));
     }
 
     public static void openSelfDissectionScreen(ServerPlayer sp) {
+        if (BladeRules.blind(sp)) {
+            if (sp.getPersistentData().hasUUID("abovethememe:concept_eyes"))
+                ModNetwork.sendToPlayer(sp,new OpenTraitSeverScreenPacket(OpenTraitSeverScreenPacket.MODE_SELF,
+                        sp.getId(),BlockPos.ZERO,ItemStack.EMPTY,"双眼","player",sp.getHealth(),sp.getMaxHealth(),1,0x66CCFF,
+                        ConceptRules.entries(ConceptRules.self(sp)).stream().filter(r->r.keyId().equals("blade:eyes")).toList()));
+            else ModNetwork.sendToPlayer(sp,new OpenTraitSeverScreenPacket(-1,"","",0,0,0,0,List.of()));
+            return;
+        }
         ISeveredCapability cap = SeveredCapabilityProvider.get(sp).orElse(null);
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = new ArrayList<>();
         entries.addAll(LivingEnchantments.entries(sp));
@@ -1741,7 +1780,7 @@ public class ConceptKnifeDispatcher {
         ModNetwork.sendToPlayer(sp, new OpenTraitSeverScreenPacket(
                 OpenTraitSeverScreenPacket.MODE_SELF, sp.getId(), BlockPos.ZERO, ItemStack.EMPTY,
                 sp.getDisplayName().getString(), "player",
-                sp.getHealth(), sp.getMaxHealth(), 1.0, 0xFF66EE, entries
+                sp.getHealth(), sp.getMaxHealth(), 1.0, 0xFF66EE, ConceptRules.extend(ConceptRules.self(sp),entries)
         ));
     }
 
@@ -2023,6 +2062,15 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
+        boolean retrieveEyes = msg.targetMode()==OpenTraitSeverScreenPacket.MODE_SELF
+                && msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:eyes".equals(msg.strParam());
+        boolean retrieveEdge = msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:drops".equals(msg.strParam());
+        if (!retrieveEyes && (BladeRules.blind(sp) || BladeRules.inward(sp)
+                && (msg.targetMode()!=OpenTraitSeverScreenPacket.MODE_SELF
+                    || msg.actionKind()==SeverTraitRequestPacket.ACTION_OPEN_CONTAINER_SLOT)
+                || !retrieveEdge && BladeRules.lacks(BladeRules.active(sp),"edge")
+                    && msg.actionKind()!=SeverTraitRequestPacket.ACTION_SWITCH_SELF
+                    && msg.actionKind()!=SeverTraitRequestPacket.ACTION_OPEN_CONTAINER_SLOT)) return;
         if (!sp.isAlive() || sp.isSpectator() || (!isUsingConceptKnife(sp) && !hasConceptKnifeInInventory(sp))) {
             return;
         }
@@ -2093,6 +2141,10 @@ public class ConceptKnifeDispatcher {
         if (msg.targetMode() == OpenTraitSeverScreenPacket.MODE_BLOCK) {
             BlockPos pos = msg.targetPos();
             if (pos.distToCenterSqr(sp.position()) <= 100.0 && sp.mayBuild() && level.mayInteract(sp, pos)) {
+                if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+                    if (level.hasChunkAt(pos) && ConceptRules.cut(ConceptRules.block(sp,pos),msg)) openBlockDissectionScreen(sp,pos);
+                    return;
+                }
                 List<OpenTraitSeverScreenPacket.TraitEntry> allowed = BlockMechanicManager.collectBlockEntries(level, pos);
                 if (matchesCollectedEntry(allowed, msg.actionKind(), msg.intParam(), msg.strParam())
                         && BlockMechanicManager.severBlockTrait(level, pos, msg.intParam(), msg.strParam(), sp)) {
@@ -2110,13 +2162,20 @@ public class ConceptKnifeDispatcher {
             Entity ent = level.getEntity(msg.entityId());
             if (ent instanceof ItemEntity ie && ie.isAlive() && ie.distanceToSqr(sp) <= 100.0) {
                 ItemStack stack = ie.getItem().copy();
-                if (!isDissectableItemStack(stack)
+                if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+                    if (isDissectableItemStack(stack) && ConceptRules.cut(ConceptRules.item(sp,msg.targetMode(),stack),msg)) {
+                        ie.setItem(stack);
+                        openItemDissectionScreen(sp,stack,msg.targetMode(),ie.getId());
+                    }
+                    return;
+                }
+                if (stack.getItem() instanceof JsonTraitPaperItem || !isDissectableItemStack(stack)
                         || !matchesCollectedEntry(ItemMechanicInspector.collectItemEntries(stack), msg.actionKind(), msg.intParam(), msg.strParam())) {
                     return;
                 }
                 boolean wasStacked = stack.getCount() > 1;
                 ItemStack targetOne = wasStacked ? stack.copyWithCount(1) : stack;
-                ItemStack extracted = ItemMechanicInspector.severItemTrait(targetOne, msg.actionKind(), msg.intParam(), msg.strParam());
+                ItemStack extracted = ItemMechanicInspector.severItemTrait(sp,targetOne, msg.actionKind(), msg.intParam(), msg.strParam());
                 if (!extracted.isEmpty()) {
                     if (targetOne.isEmpty() && FluidBody.paper(extracted.getTag())) targetOne=new ItemStack(Items.BUCKET);
                     if (wasStacked) {
@@ -2137,12 +2196,19 @@ public class ConceptKnifeDispatcher {
         if (msg.targetMode() == OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM) {
             ItemStack off = sp.getOffhandItem();
             if (isDissectableItemStack(off)) {
+                if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+                    if (ConceptRules.cut(ConceptRules.item(sp,msg.targetMode(),off),msg)) {
+                        openItemDissectionScreen(sp,off,msg.targetMode(),msg.entityId());
+                    }
+                    return;
+                }
+                if (off.getItem() instanceof JsonTraitPaperItem) return;
                 if (!matchesCollectedEntry(ItemMechanicInspector.collectItemEntries(off), msg.actionKind(), msg.intParam(), msg.strParam())) {
                     return;
                 }
                 boolean wasStacked = off.getCount() > 1;
                 ItemStack targetOne = wasStacked ? off.copyWithCount(1) : off;
-                ItemStack extracted = ItemMechanicInspector.severItemTrait(targetOne, msg.actionKind(), msg.intParam(), msg.strParam());
+                ItemStack extracted = ItemMechanicInspector.severItemTrait(sp,targetOne, msg.actionKind(), msg.intParam(), msg.strParam());
                 if (!extracted.isEmpty()) {
                     if (targetOne.isEmpty() && FluidBody.paper(extracted.getTag())) {
                         targetOne=new ItemStack(Items.BUCKET);
@@ -2209,12 +2275,21 @@ public class ConceptKnifeDispatcher {
                 }
             }
             if (!slotStack.isEmpty()) {
+                if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+                    if (ConceptRules.cut(ConceptRules.item(sp,msg.targetMode(),slotStack),msg)) {
+                        if (externalSlot!=null) externalSlot.setChanged();
+                        if (externalContainer!=null) externalContainer.setChanged();
+                        openItemDissectionScreen(sp,slotStack,msg.targetMode(),msg.entityId());
+                    }
+                    return;
+                }
+                if (slotStack.getItem() instanceof JsonTraitPaperItem) return;
                 if (!matchesCollectedEntry(ItemMechanicInspector.collectItemEntries(slotStack), msg.actionKind(), msg.intParam(), msg.strParam())) {
                     return;
                 }
                 boolean wasStacked = slotStack.getCount() > 1;
                 ItemStack targetOne = wasStacked ? slotStack.copyWithCount(1) : slotStack;
-                ItemStack extracted = ItemMechanicInspector.severItemTrait(targetOne, msg.actionKind(), msg.intParam(), msg.strParam());
+                ItemStack extracted = ItemMechanicInspector.severItemTrait(sp,targetOne, msg.actionKind(), msg.intParam(), msg.strParam());
                 if (!extracted.isEmpty()) {
                     if (targetOne.isEmpty() && FluidBody.paper(extracted.getTag())) {
                         targetOne=new ItemStack(Items.BUCKET);
@@ -2249,11 +2324,19 @@ public class ConceptKnifeDispatcher {
         }
 
         if (msg.targetMode() == OpenTraitSeverScreenPacket.MODE_WORLD) {
+            if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+                if (ConceptRules.cut(ConceptRules.world(sp),msg)) WorldConceptHandler.openWorldDissectionScreen(sp);
+                return;
+            }
             WorldConceptHandler.handleWorldSeverRequest(sp, msg);
             return;
         }
 
         if (msg.targetMode() == OpenTraitSeverScreenPacket.MODE_SELF) {
+            if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+                if (ConceptRules.cut(ConceptRules.self(sp),msg)) openSelfDissectionScreen(sp);
+                return;
+            }
             if (msg.actionKind() == SeverTraitRequestPacket.ACTION_NATIVE_ACTIVE_SKILL
                     || msg.actionKind() == SeverTraitRequestPacket.ACTION_ACTIVE_EFFECT) {
                 var selfCap = SeveredCapabilityProvider.get(sp).orElse(null);
@@ -2388,6 +2471,11 @@ public class ConceptKnifeDispatcher {
         }
 
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
+        if (msg.actionKind() == SeverTraitRequestPacket.ACTION_RULE) {
+            if (msg.targetMode() == OpenTraitSeverScreenPacket.MODE_ENTITY
+                    && ConceptRules.cut(ConceptRules.entity(sp,target),msg)) openTraitDissectionScreen(sp,target);
+            return;
+        }
         boolean isCombatLawSever = msg.actionKind() == SeverTraitRequestPacket.ACTION_BIO_PASSIVE
                 && ("combat_law:attack".equals(msg.strParam())
                         || "combat_law:defense".equals(msg.strParam())
@@ -2989,6 +3077,8 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleRightClick(ServerPlayer player) {
+        if (BladeRules.blind(player)) return;
+        if (BladeRules.inward(player)) { openSelfDissectionScreen(player); return; }
         ServerLevel level = player.serverLevel();
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
@@ -3095,11 +3185,8 @@ public class ConceptKnifeDispatcher {
                 .withStyle(ChatFormatting.AQUA), true);
     }
 
-    private static boolean isDissectableItemStack(ItemStack stack) {
-        return stack != null && !stack.isEmpty()
-                && !FluidBody.occupied(stack)
-                && (!(stack.getItem() instanceof ConceptKnifeItem) || ConceptItemGrafting.hasAnyGraft(stack))
-                && !(stack.getItem() instanceof JsonTraitPaperItem);
+    public static boolean isDissectableItemStack(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && !FluidBody.occupied(stack);
     }
 
     public static void openOffhandDissection(ServerPlayer player) {
@@ -3343,6 +3430,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void triggerRealityBreak(ServerPlayer player) {
+        if (BladeRules.intercept(player)) return;
         if (!consumeActionCooldown(player, "abovethememe:cd_rbreak", 20)) {
             return;
         }
@@ -3894,7 +3982,8 @@ public class ConceptKnifeDispatcher {
             case RECYCLE_BIN -> {
                 severPlayerUiCurseAndCooldown(player);
                 ItemStack main = player.getMainHandItem();
-                if (main.getItem() instanceof JsonTraitPaperItem || main.getItem() instanceof SeveredHealthBarItem) {
+                if (main.getItem() instanceof JsonTraitPaperItem && !ConceptRules.special(main)
+                        || main.getItem() instanceof SeveredHealthBarItem) {
                     main.shrink(1);
                     player.giveExperiencePoints(60);
                     player.setHealth(player.getMaxHealth());

@@ -11,6 +11,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -550,6 +551,7 @@ public final class ItemMechanicInspector {
                     specialSevered));
         } else if (moddedItem) {
             String cbSummary = plan.callbacks();
+            if (cbSummary.isEmpty() && ObservedItemUse.executable(stack)) cbSummary="实测触发";
             if (!cbSummary.isEmpty()) {
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                         OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
@@ -569,6 +571,19 @@ public final class ItemMechanicInspector {
                         vanillaDesc[1],
                         specialSevered
                 ));
+            }
+        }
+
+        if (itemId!=null) {
+            String observed=ObservedItemUse.describe(stack);
+            if (!observed.isEmpty()) {
+                for (int i=0;i<entries.size();i++) {
+                    var row=entries.get(i);
+                    if (!row.keyId().equals("item_power:"+itemId)) continue;
+                    entries.set(i,new OpenTraitSeverScreenPacket.TraitEntry(row.kind(),row.traitBit(),row.keyId(),
+                            row.title(),observed+"\n"+row.detail(),row.severed(),row.sourceItem()));
+                    break;
+                }
             }
         }
 
@@ -783,6 +798,17 @@ public final class ItemMechanicInspector {
         }
 
         return entries;
+    }
+
+    /** Carry only this cutter's actual outstanding cooldown, never a historical
+     * sample or another player's personal timer. */
+    public static ItemStack severItemTrait(ServerPlayer actor,ItemStack target,int actionKind,int intParam,String strParam) {
+        ItemStack paper=severItemTrait(target,actionKind,intParam,strParam);
+        if (!paper.isEmpty() && paper.hasTag()) {
+            Item source=ItemPowerActivation.source(paper.getTag());
+            if (source!=null) ItemPowerActivation.rememberCooldown(actor,source,paper.getTag());
+        }
+        return paper;
     }
 
     public static ItemStack severItemTrait(ItemStack target, int actionKind, int intParam, String strParam) {
@@ -1393,7 +1419,7 @@ public final class ItemMechanicInspector {
                 if (validSpecial) strParam = "item_power:" + srcItemId;
             } else if (srcItemId != null && strParam.equals("item_power:" + srcItemId)
                     && !AboveTheMemeMod.MOD_ID.equals(srcItemId.getNamespace())) {
-                validSpecial = !"minecraft".equals(srcItemId.getNamespace()) ? plan.detected()
+                validSpecial = !"minecraft".equals(srcItemId.getNamespace()) ? plan.detected() || ObservedItemUse.executable(target)
                         : plan.flight() || !plan.accessory().isEmpty() || !plan.wearable().isEmpty()
                         || describeVanillaItemPower(target) != null;
             } else {

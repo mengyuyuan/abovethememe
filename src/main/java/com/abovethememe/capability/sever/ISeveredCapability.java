@@ -150,6 +150,11 @@ public interface ISeveredCapability {
     int getPhaseWalkTicks();
     void setPhaseWalkTicks(int ticks);
 
+    /** 24-bit RGB, -1 for clean. Temporary transferred pigment is never a source of new paper. */
+    int getPigment();
+    int getStainTicks();
+    void setPigment(int rgb, int ticks);
+
     int getLiquidSolidifyTicks();
     void setLiquidSolidifyTicks(int ticks);
 
