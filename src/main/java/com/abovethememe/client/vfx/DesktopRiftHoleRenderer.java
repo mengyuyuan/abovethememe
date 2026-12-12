@@ -51,7 +51,8 @@ public class DesktopRiftHoleRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (!hasCameraView || mc.level == null || mc.player == null
                 || DesktopWalkController.isActive()
-                || !WindowTransparencyHelper.isTransparentFramebufferSupported()) {
+                || !WindowTransparencyHelper.isTransparentFramebufferSupported()
+                || com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()) {
             DesktopTearPass.setDesktopRiftVisibleThisFrame(false);
             return;
         }

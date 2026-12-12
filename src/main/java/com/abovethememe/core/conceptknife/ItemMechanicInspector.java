@@ -7,7 +7,6 @@ import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import com.google.common.collect.Multimap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -15,7 +14,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -36,9 +34,6 @@ import net.minecraft.world.item.SuspiciousStewItem;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AbstractGlassBlock;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.BedBlock;
@@ -58,18 +53,13 @@ import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Universal inspector & severer for ANY ItemStack (attributes, enchantments, durability/unbreakable,
@@ -110,9 +100,6 @@ public final class ItemMechanicInspector {
     public static final String TAG_ORIG_UNBREAKABLE_SAVED = "abovethememe:orig_unbreakable_saved";
     public static final String TAG_ORIG_UNBREAKABLE = "abovethememe:orig_unbreakable";
 
-    private static final ConcurrentHashMap<Class<?>, Boolean> CUSTOM_INTERACT_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Class<?>, String> MOD_CALLBACK_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Class<?>, Boolean> MOD_INV_TICK_CACHE = new ConcurrentHashMap<>();
 
     public static boolean isFoodSevered(@javax.annotation.Nullable ItemStack stack) {
         return stack != null && !stack.isEmpty() && stack.hasTag() && stack.getTag().getBoolean(TAG_SEVERED_FOOD);
@@ -248,6 +235,13 @@ public final class ItemMechanicInspector {
                 || tag.getBoolean(TAG_SEVERED_BLOCK_TRANSPARENCY)
                 || tag.getBoolean(TAG_SEVERED_BLOCK_EXPLOSIVE)
                 || tag.getBoolean(TAG_SEVERED_BLOCK_UI)
+                || tag.getBoolean(PlacementPower.CUT)
+                || tag.getBoolean(IngredientPower.CUT)
+                || tag.getBoolean(LoomPattern.CUT)
+                || tag.getBoolean(UpgradePart.CUT)
+                || tag.getBoolean(MountArmor.CUT)
+                || tag.getBoolean(ArmorShell.CUT)
+                || tag.getInt(BlockMechanicManager.SEVERED_MASK) != 0 || tag.getInt(BlockEssence.LOST) != 0
                 || tag.getBoolean(TAG_SEVERED_SPECIAL)
                 || tag.getBoolean(TAG_SEVERED_DURABILITY)
                 || tag.getBoolean(TAG_SEVERED_FLOW)
@@ -265,14 +259,16 @@ public final class ItemMechanicInspector {
 
     public static List<OpenTraitSeverScreenPacket.TraitEntry> collectItemEntries(ItemStack stack) {
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = new ArrayList<>();
-        if (stack == null || stack.isEmpty()) {
+        if (stack == null || stack.isEmpty() || FluidBody.occupied(stack)) {
             return entries;
         }
         String srcName = stack.getHoverName().getString();
 
-        if (stack.getItem() instanceof com.abovethememe.item.AuthorBrushItem) {
+        if (stack.getItem() instanceof com.abovethememe.item.AuthorBrushItem
+                || stack.getItem() instanceof com.abovethememe.item.ConceptKnifeItem) {
+            ItemEnchantments.describe(stack,entries);
             // MEME-002 and MEME-005 are both 10+ Meta layers: Concept Knife only peels AUTHOR_MANUSCRIPT frame & user grafts
-            String frameKey = OobFrameConcept.detectExtractableFrameKey(stack);
+            String frameKey = stack.getItem() instanceof com.abovethememe.item.ConceptKnifeItem ? "" : OobFrameConcept.detectExtractableFrameKey(stack);
             OobFrameConcept.FrameStyle frameStyle = OobFrameConcept.fromKey(frameKey);
             if (frameStyle != null) {
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -293,29 +289,15 @@ public final class ItemMechanicInspector {
                         i,
                         "ungraft:" + i,
                         "[已赋予概念] " + (label.isEmpty() ? "移植特性" : label),
-                        "切下即可无损拆回为特性纸",
-                        false
+                        CarrierEffects.itemInstructions(stack,gTag),
+                        false, gTag.getCompound("paperTag").getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)
                 ));
             }
             return entries;
         }
 
-        // 1. Enchantments (vanilla + modded, including Enchanted Books)
-        Map<Enchantment, Integer> enchants = EnchantmentHelper.getEnchantments(stack);
-        for (Map.Entry<Enchantment, Integer> entry : enchants.entrySet()) {
-            ResourceLocation id = ForgeRegistries.ENCHANTMENTS.getKey(entry.getKey());
-            if (id != null) {
-                int lvl = entry.getValue();
-                entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                        OpenTraitSeverScreenPacket.KIND_ITEM_ENCHANT,
-                        lvl,
-                        id.toString(),
-                        "[附魔剥离] " + entry.getKey().getFullname(lvl).getString(),
-                        "切下装入特性纸，可无条件贴到任意物品上",
-                        false
-                ));
-            }
-        }
+        BlockEssence.appendItem(entries, stack);
+        ItemEnchantments.describe(stack,entries);
 
         // 2. Attribute Modifiers (MAINHAND, OFFHAND, Armor slots) - list EVERY distinct Operation separately
         Set<String> seenSlotAttrOp = new HashSet<>();
@@ -392,7 +374,7 @@ public final class ItemMechanicInspector {
         }
 
         // 4. Food Properties (saturation, nutrition, individual potion effects, always-eat)
-        FoodProperties food = stack.getFoodProperties(null);
+        FoodProperties food = NativeMeal.has(stack) ? null : stack.getFoodProperties(null);
         boolean foodSevered = tag != null && tag.getBoolean(TAG_SEVERED_FOOD);
         if (food != null) {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -438,7 +420,7 @@ public final class ItemMechanicInspector {
         }
 
         // 5. Potion Effects on stack (list EVERY effect individually for multi-effect potions & tipped arrows)
-        List<MobEffectInstance> potionEffects = PotionUtils.getMobEffects(stack);
+        List<MobEffectInstance> potionEffects = NativeMeal.cut(stack) ? List.of() : PotionUtils.getMobEffects(stack);
         for (int idx = 0; idx < potionEffects.size(); idx++) {
             MobEffectInstance effInst = potionEffects.get(idx);
             if (effInst == null) {
@@ -460,7 +442,7 @@ public final class ItemMechanicInspector {
             }
         }
         // 5b. Suspicious Stew native hidden potion effects
-        if ((stack.is(Items.SUSPICIOUS_STEW) || stack.getItem() instanceof SuspiciousStewItem)
+        if (!NativeMeal.cut(stack) && (stack.is(Items.SUSPICIOUS_STEW) || stack.getItem() instanceof SuspiciousStewItem)
                 && tag != null && tag.contains(SuspiciousStewItem.EFFECTS_TAG, Tag.TAG_LIST)) {
             ListTag stewEffects = tag.getList(SuspiciousStewItem.EFFECTS_TAG, Tag.TAG_COMPOUND);
             for (int idx = 0; idx < stewEffects.size(); idx++) {
@@ -486,7 +468,9 @@ public final class ItemMechanicInspector {
         }
 
         // 6. Special Vanilla / Fluidity / BlockItem / Mod Item Abilities
-        boolean specialSevered = tag != null && tag.getBoolean(TAG_SEVERED_SPECIAL);
+        boolean specialSevered = NativeMeal.cut(stack) || tag != null && tag.getBoolean(TAG_SEVERED_SPECIAL);
+        var plan = InheritanceEngine.inspect(stack);
+        String accessory = plan.accessory();
         boolean flowSevered = tag != null && tag.getBoolean(TAG_SEVERED_FLOW);
         ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
         boolean moddedItem = itemId != null && !"minecraft".equals(itemId.getNamespace())
@@ -541,22 +525,37 @@ public final class ItemMechanicInspector {
                     "切下即废除图腾生效；贴给自己或护甲获得60秒一次免死",
                     specialSevered
             ));
-        } else if (stack.is(Items.ELYTRA) || stack.getItem() instanceof ElytraItem) {
+        } else if (itemId != null && plan.flight()) {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
-                    0, "skill:elytra",
-                    "[物品权能] 鞘翅浮空滑翔翼",
-                    "切下即废除原鞘翅；贴给自己或护甲获得真实无鞘翅空中按空格滑翔与烟花加速",
+                    0, "item_power:" + itemId,
+                    "[飞行特性] " + srcName,
+                    "空中再按跳跃键滑翔 · 保留来源飞行规则与损耗\n" + ItemCallbacks.describe(stack.getItem())
+                            + (accessory.isEmpty() ? "" : "\n" + accessory)
+                            + "\n可给玩家、生物、手持或穿戴物品，也可从赋予特性的方块起跳",
                     specialSevered
             ));
+        } else if (!accessory.isEmpty() && itemId != null && !AboveTheMemeMod.MOD_ID.equals(itemId.getNamespace())) {
+            String other = ItemCallbacks.describe(stack.getItem());
+            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL, 0, "item_power:" + itemId,
+                    "[饰品特性] " + srcName + " · " + accessory,
+                    "借用原饰品的佩戴回调、属性和触发条件\n手持、穿戴、学到本体，或站上赋能方块"
+                            + (other.isEmpty() ? "" : "\n同时保留 " + other), specialSevered));
+        } else if (itemId != null && !plan.wearable().isEmpty()) {
+            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL, 0, "item_power:" + itemId,
+                    "[穿戴规则] " + srcName + " · " + plan.wearable(),
+                    "保留来源判断条件 · " + plan.conditions() + "\n拿在手里、穿戴、赋给本体或站上方块时生效",
+                    specialSevered));
         } else if (moddedItem) {
-            String cbSummary = describeModdedCallbacks(stack.getItem());
+            String cbSummary = plan.callbacks();
             if (!cbSummary.isEmpty()) {
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                         OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
                         0, "item_power:" + itemId,
                         "[模组机制] " + srcName + " (" + cbSummary + ")",
-                        "切下即废除原模组器物全部主动/被动回调；贴给任意物品或废壳即可代理施放并运行背包被动！",
+                        "切取已识别的物品回调。触发条件由原物品决定。",
                         specialSevered
                 ));
             }
@@ -617,8 +616,24 @@ public final class ItemMechanicInspector {
             ));
         }
 
+        IngredientPower.describe(stack,entries);
+        LoomPattern.describe(stack,entries);
+        FluidBody.describe(stack,entries);
+        UpgradePart.describe(stack,entries);
+        MountArmor.describe(stack,entries);
+        NativeMeal.describe(stack,entries);
+        ArmorShell.describe(stack,entries);
+
         // 6a. BlockItem conceptual traits (each trait tracked independently, matches world block severing!)
         if (stack.getItem() instanceof BlockItem blockItem) {
+            if (itemId!=null) {
+                entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                        OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,0,PlacementPower.KEY+itemId,
+                        "[原生放置] "+srcName,
+                        "借用原方块物品的放置规则、朝向与变体，成功放置一次后耗尽\n"
+                        + "物品右键放置 · 本体或地面借用时潜行右键 · 容器请先清空",
+                        PlacementPower.cut(stack),itemId.toString()));
+            }
             Block blk = blockItem.getBlock();
             ResourceLocation blkRl = ForgeRegistries.BLOCKS.getKey(blk);
             String blkPath = blkRl != null ? blkRl.getPath().toLowerCase(Locale.ROOT) : "";
@@ -627,7 +642,7 @@ public final class ItemMechanicInspector {
             boolean blkSpecialSevered = tag != null && (tag.getBoolean(TAG_SEVERED_BLOCK_SPECIAL) || tag.getBoolean(TAG_SEVERED_SPECIAL));
             boolean blkLightSevered = tag != null && tag.getBoolean(TAG_SEVERED_BLOCK_LIGHT);
             boolean blkBlastSevered = tag != null && tag.getBoolean(TAG_SEVERED_BLOCK_BLAST);
-            if (!spKind.isEmpty()) {
+            if (!spKind.isEmpty() && !BlockEssence.replacesAlias(defState,spKind)) {
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                         OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
                         0, "block_special:" + spKind,
@@ -676,7 +691,7 @@ public final class ItemMechanicInspector {
                         tag != null && tag.getBoolean(TAG_SEVERED_BLOCK_SLIPPERY)
                 ));
             }
-            if (blk instanceof HoneyBlock || blk instanceof WebBlock) {
+            if ((blk instanceof HoneyBlock || blk instanceof WebBlock) && !BlockEssence.replacesAlias(defState,"sticky_cobweb")) {
                 boolean isHoney = blk instanceof HoneyBlock;
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                         OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
@@ -762,8 +777,8 @@ public final class ItemMechanicInspector {
                     i,
                     "ungraft:" + i,
                     "[已赋予概念] " + (label.isEmpty() ? "移植特性" : label),
-                    "切下即可无损拆回为特性纸",
-                    false
+                    CarrierEffects.itemInstructions(stack,gTag),
+                    false, gTag.getCompound("paperTag").getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)
             ));
         }
 
@@ -771,25 +786,38 @@ public final class ItemMechanicInspector {
     }
 
     public static ItemStack severItemTrait(ItemStack target, int actionKind, int intParam, String strParam) {
-        if (target == null || target.isEmpty()) {
+        if (target == null || target.isEmpty() || FluidBody.occupied(target)) {
             return ItemStack.EMPTY;
         }
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && FluidBody.matches(strParam))
+            return FluidBody.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(IngredientPower.KEY)) return IngredientPower.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(ArmorShell.KEY)) return ArmorShell.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(NativeMeal.KEY)) return NativeMeal.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(LoomPattern.KEY)) return LoomPattern.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(UpgradePart.KEY)) return UpgradePart.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(MountArmor.KEY)) return MountArmor.sever(target,strParam);
+        if (NativeMeal.has(target) && (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_FOOD
+                || actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && (strParam.startsWith("food_effect:") || strParam.equals("food_always_eat")))) return ItemStack.EMPTY;
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && NativeMeal.cut(target) && strParam!=null
+                && (strParam.startsWith("item_power:") || strParam.startsWith("stew_effect:")
+                    || strParam.startsWith("potion:"))) return ItemStack.EMPTY;
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && strParam.startsWith(PlacementPower.KEY)) return PlacementPower.sever(target,strParam);
+        if (actionKind==OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL && strParam!=null
+                && (strParam.startsWith("item_power:") || "skill:elytra".equals(strParam))
+                && !InheritanceEngine.canTransfer(target)) return ItemStack.EMPTY;
         String srcName = target.getHoverName().getString();
 
         if (actionKind == OpenTraitSeverScreenPacket.KIND_ITEM_ENCHANT) {
-            ResourceLocation id = ResourceLocation.tryParse(strParam);
-            Enchantment ench = id != null ? ForgeRegistries.ENCHANTMENTS.getValue(id) : null;
-            if (ench == null) {
-                return ItemStack.EMPTY;
-            }
-            Map<Enchantment, Integer> map = new LinkedHashMap<>(EnchantmentHelper.getEnchantments(target));
-            Integer lvl = map.remove(ench);
-            if (lvl == null || lvl <= 0) {
-                return ItemStack.EMPTY;
-            }
-            snapshotOriginalEnchsIfAbsent(target);
-            EnchantmentHelper.setEnchantments(map, target);
-            return JsonTraitPaperItem.createItemEnchantPaper(id.toString(), lvl, srcName);
+            return ItemEnchantments.cut(target,strParam,intParam,srcName);
         }
 
         if (actionKind == OpenTraitSeverScreenPacket.KIND_ITEM_ATTR) {
@@ -977,6 +1005,12 @@ public final class ItemMechanicInspector {
         }
 
         if (actionKind == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL) {
+            if (strParam.startsWith("native_block:")) return BlockEssence.cutItem(target, strParam);
+            if (target.getItem() instanceof BlockItem b && (strParam.startsWith("block_special:")
+                    && BlockEssence.replacesAlias(b.getBlock().defaultBlockState(),strParam.substring("block_special:".length()))
+                    || ("block_sticky:cobweb".equals(strParam) || "block_sticky:honey".equals(strParam))
+                    && BlockEssence.replacesAlias(b.getBlock().defaultBlockState(),"cobweb")))
+                return ItemStack.EMPTY;
             if (strParam.startsWith("ungraft:")) {
                 int idx;
                 try {
@@ -1042,9 +1076,10 @@ public final class ItemMechanicInspector {
                     target.getOrCreateTag().remove("CustomPotionEffects");
                 } else {
                     PotionUtils.setPotion(target, Potions.EMPTY);
+                    target.getOrCreateTag().remove("CustomPotionEffects");
                     PotionUtils.setCustomEffects(target, effs);
                 }
-                return JsonTraitPaperItem.createEffectTraitPaper(effId, picked.getAmplifier(), picked.getDuration(), srcName);
+                return JsonTraitPaperItem.createEffectTraitPaper(effId, picked, srcName);
             }
             if (strParam.startsWith("stew_effect:")
                     && (target.is(Items.SUSPICIOUS_STEW) || target.getItem() instanceof SuspiciousStewItem)
@@ -1093,20 +1128,20 @@ public final class ItemMechanicInspector {
                     return ItemStack.EMPTY;
                 }
                 FoodProperties food = target.getFoodProperties(null);
-                if (food == null || idx < 0 || idx >= food.getEffects().size()) {
-                    return ItemStack.EMPTY;
-                }
+                if (food == null || idx < 0) return ItemStack.EMPTY;
+                var possible = food.getEffects();
+                if (idx >= possible.size()) return ItemStack.EMPTY;
+                var picked = possible.get(idx);
+                var effect = picked.getFirst();
+                var id = effect == null ? null : ForgeRegistries.MOB_EFFECTS.getKey(effect.getEffect());
+                if (id == null) return ItemStack.EMPTY;
                 Set<Integer> severedSet = new HashSet<>(getSeveredFoodEffectIndices(target));
-                if (!severedSet.add(idx)) {
-                    return ItemStack.EMPTY;
-                }
-                int[] nextArr = severedSet.stream().mapToInt(Integer::intValue).toArray();
-                target.getOrCreateTag().putIntArray(TAG_SEVERED_FOOD_EFFECTS, nextArr);
-                MobEffectInstance effInst = food.getEffects().get(idx).getFirst();
-                ResourceLocation effId = effInst != null ? ForgeRegistries.MOB_EFFECTS.getKey(effInst.getEffect()) : null;
-                return effId != null
-                        ? JsonTraitPaperItem.createEffectTraitPaper(effId, effInst.getAmplifier(), effInst.getDuration(), srcName)
-                        : ItemStack.EMPTY;
+                if (!severedSet.add(idx)) return ItemStack.EMPTY;
+                var result = JsonTraitPaperItem.createEffectTraitPaper(id,effect,srcName);
+                result.getOrCreateTag().putFloat(FoodEffectTransfer.CHANCE,FoodEffectTransfer.clamp(picked.getSecond()));
+                target.getOrCreateTag().putIntArray(TAG_SEVERED_FOOD_EFFECTS,
+                        severedSet.stream().mapToInt(Integer::intValue).toArray());
+                return result;
             }
             if ("food_always_eat".equals(strParam)) {
                 FoodProperties food = target.getFoodProperties(null);
@@ -1222,17 +1257,22 @@ public final class ItemMechanicInspector {
             }
             if ("block_ui".equals(strParam) && target.getItem() instanceof BlockItem bi) {
                 CompoundTag tag = target.getOrCreateTag();
-                if (!BlockUiGraftManager.hasBlockItemFunctionalUi(bi.getBlock()) || tag.getBoolean(TAG_SEVERED_BLOCK_UI)) {
+                if (target.getCount() != 1 || !BlockUiGraftManager.hasBlockItemFunctionalUi(bi.getBlock()) || tag.getBoolean(TAG_SEVERED_BLOCK_UI)) {
                     return ItemStack.EMPTY;
                 }
-                tag.putBoolean(TAG_SEVERED_BLOCK_UI, true);
                 ResourceLocation blkId = ForgeRegistries.BLOCKS.getKey(bi.getBlock());
                 String blockIdStr = blkId != null ? blkId.toString() : "minecraft:crafting_table";
-                CompoundTag stateNbt = NbtUtils.writeBlockState(bi.getBlock().defaultBlockState());
+                CompoundTag stateNbt = NbtUtils.writeBlockState(BlockEssence.itemState(target));
                 CompoundTag beNbt = tag.contains("BlockEntityTag", Tag.TAG_COMPOUND)
                         ? tag.getCompound("BlockEntityTag").copy() : new CompoundTag();
                 boolean hasBe = bi.getBlock() instanceof EntityBlock || !beNbt.isEmpty();
-                return JsonTraitPaperItem.createBlockUiPaper(blockIdStr, srcName, stateNbt, hasBe, beNbt, "", 0L);
+                ItemStack machine = JsonTraitPaperItem.createBlockUiPaper(blockIdStr, srcName, stateNbt, hasBe, beNbt, "", 0L);
+                if (machine.isEmpty()) return ItemStack.EMPTY;
+                if ((BlockEssence.lost(target) & BlockEssence.AMBIENT) != 0)
+                    machine.getOrCreateTag().putBoolean(BlockUiGraftManager.MUTED,true);
+                tag.remove("BlockEntityTag");
+                tag.putBoolean(TAG_SEVERED_BLOCK_UI, true);
+                return machine;
             }
             if (strParam.startsWith("block_gravity:")) {
                 if (!(target.getItem() instanceof BlockItem bi) || !(bi.getBlock() instanceof FallingBlock)) {
@@ -1343,17 +1383,18 @@ public final class ItemMechanicInspector {
                 return JsonTraitPaperItem.createBlockTraitPaper(ISeveredCapability.TRAIT_BLOCK_BLAST, "", srcName, blockIdStr, hardness, 0);
             }
             ResourceLocation srcItemId = ForgeRegistries.ITEMS.getKey(target.getItem());
-            boolean isModdedItem = srcItemId != null
-                    && !"minecraft".equals(srcItemId.getNamespace())
-                    && !AboveTheMemeMod.MOD_ID.equals(srcItemId.getNamespace());
+            var plan = InheritanceEngine.inspect(target);
             boolean validSpecial;
             if ("skill:totem".equals(strParam)) {
                 validSpecial = target.is(Items.TOTEM_OF_UNDYING);
             } else if ("skill:elytra".equals(strParam)) {
-                validSpecial = target.is(Items.ELYTRA) || target.getItem() instanceof ElytraItem;
+                validSpecial = srcItemId != null && (target.is(Items.ELYTRA) || target.getItem() instanceof ElytraItem);
+                // A legacy client request may not turn a damaged or modded wing into unlimited flight.
+                if (validSpecial) strParam = "item_power:" + srcItemId;
             } else if (srcItemId != null && strParam.equals("item_power:" + srcItemId)
                     && !AboveTheMemeMod.MOD_ID.equals(srcItemId.getNamespace())) {
-                validSpecial = (isModdedItem && !describeModdedCallbacks(target.getItem()).isEmpty())
+                validSpecial = !"minecraft".equals(srcItemId.getNamespace()) ? plan.detected()
+                        : plan.flight() || !plan.accessory().isEmpty() || !plan.wearable().isEmpty()
                         || describeVanillaItemPower(target) != null;
             } else {
                 validSpecial = false;
@@ -1361,17 +1402,19 @@ public final class ItemMechanicInspector {
             if (!validSpecial) {
                 return ItemStack.EMPTY;
             }
-            CompoundTag tag = target.getOrCreateTag();
-            if (tag.getBoolean(TAG_SEVERED_SPECIAL)) {
+            if (target.hasTag() && target.getTag().getBoolean(TAG_SEVERED_SPECIAL)) {
                 return ItemStack.EMPTY;
             }
-            tag.putBoolean(TAG_SEVERED_SPECIAL, true);
-            boolean copySourceItem = !"skill:totem".equals(strParam) && !"skill:elytra".equals(strParam);
+            boolean copySourceItem = !"skill:totem".equals(strParam);
             String paperLabel;
             if ("skill:totem".equals(strParam)) {
                 paperLabel = "不死图腾替死机制";
-            } else if ("skill:elytra".equals(strParam)) {
-                paperLabel = "鞘翅浮空滑翔翼";
+            } else if (ItemCallbacks.flight(target.getItem())) {
+                paperLabel = srcName + " · 飞行特性";
+            } else if (!plan.accessory().isEmpty()) {
+                paperLabel = srcName + " · 饰品特性";
+            } else if (!plan.wearable().isEmpty()) {
+                paperLabel = srcName + " · " + plan.wearable();
             } else {
                 String[] vanillaDesc = describeVanillaItemPower(target);
                 if (vanillaDesc != null && vanillaDesc.length > 0 && vanillaDesc[0] != null) {
@@ -1392,13 +1435,15 @@ public final class ItemMechanicInspector {
                     CompoundTag serialized = target.serializeNBT();
                     if (serialized.contains("ForgeCaps", Tag.TAG_COMPOUND)) {
                         CompoundTag caps = serialized.getCompound("ForgeCaps").copy();
-                        if (!caps.isEmpty() && isTagWithinBytes(caps, 16 * 1024)) {
-                            paper.getOrCreateTag().put("source_item_caps", caps);
-                        }
+                        if (!ItemPowerActivation.portable(caps)) return ItemStack.EMPTY;
+                        if (!caps.isEmpty()) paper.getOrCreateTag().put("source_item_caps", caps);
                     }
-                } catch (Throwable ignored) {
+                } catch (RuntimeException | LinkageError failedToSerialize) {
+                    return ItemStack.EMPTY;
                 }
+                if (ItemPowerActivation.sanitize(paper.getOrCreateTag()).isEmpty()) return ItemStack.EMPTY;
             }
+            target.getOrCreateTag().putBoolean(TAG_SEVERED_SPECIAL, true);
             return paper;
         }
 
@@ -1486,124 +1531,18 @@ public final class ItemMechanicInspector {
                 || item instanceof SplashPotionItem || item instanceof LingeringPotionItem) {
             return new String[]{"[物品权能] " + stack.getHoverName().getString() + " 施放机制", "切下后原物品失效；贴给任意物品即可施放其右键效果！"};
         }
-        if (hasCustomInteractiveBehavior(item)) {
-            return new String[]{"[物品权能] " + stack.getHoverName().getString() + " 交互权能", "切下即废除原物品交互；贴给任意物品可代理触发其机制！"};
+        if (item.getClass() != BlockItem.class && !ItemCallbacks.describe(item).isEmpty()) {
+            return new String[]{"[物品权能] " + stack.getHoverName().getString() + " 交互权能", "可切取 " + ItemCallbacks.describe(item) + "，触发条件由原物品决定。"};
         }
         return null;
     }
 
     public static boolean overridesInventoryTick(Item item) {
-        if (item == null || item.getClass() == BlockItem.class) {
-            return false;
-        }
-        return MOD_INV_TICK_CACHE.computeIfAbsent(item.getClass(), cls -> {
-            Class<?> c = cls;
-            while (c != null && c != Item.class && c != BlockItem.class && c != Object.class) {
-                try {
-                    for (Method m : c.getDeclaredMethods()) {
-                        String n = m.getName();
-                        if (("inventoryTick".equals(n) || "m_6883_".equals(n))
-                                && m.getParameterCount() == 4) {
-                            Class<?>[] p = m.getParameterTypes();
-                            if (p[0] == Level.class && p[1] == Entity.class
-                                    && p[2] == int.class && p[3] == boolean.class) {
-                                return true;
-                            }
-                        }
-                    }
-                } catch (Throwable ignored) {
-                }
-                c = c.getSuperclass();
-            }
-            return false;
-        });
+        return ItemCallbacks.inventory(item);
     }
 
     public static boolean overridesArmorTick(Item item) {
-        if (item == null || item.getClass() == BlockItem.class) {
-            return false;
-        }
-        Class<?> c = item.getClass();
-        while (c != null && c != Item.class && c != BlockItem.class && c != Object.class) {
-            try {
-                for (Method m : c.getDeclaredMethods()) {
-                    if ("onArmorTick".equals(m.getName()) && m.getParameterCount() == 3) {
-                        Class<?>[] p = m.getParameterTypes();
-                        if (p[0] == ItemStack.class && p[1] == Level.class && net.minecraft.world.entity.player.Player.class.isAssignableFrom(p[2])) {
-                            return true;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-            c = c.getSuperclass();
-        }
-        return false;
-    }
-
-    private static boolean hasCustomInteractiveBehavior(Item item) {
-        if (item == null || item.getClass() == BlockItem.class) {
-            return false;
-        }
-        return CUSTOM_INTERACT_CACHE.computeIfAbsent(item.getClass(), cls -> !describeModdedCallbacks(item).isEmpty());
-    }
-
-    private static String describeModdedCallbacks(Item item) {
-        if (item == null || item.getClass() == BlockItem.class) {
-            return "";
-        }
-        return MOD_CALLBACK_CACHE.computeIfAbsent(item.getClass(), cls -> {
-            Set<String> tags = new java.util.LinkedHashSet<>();
-            Class<?> c = cls;
-            while (c != null && c != Item.class && c != BlockItem.class && c != Object.class) {
-                try {
-                    for (Method m : c.getDeclaredMethods()) {
-                        String n = m.getName();
-                        if ("use".equals(n) || "m_7203_".equals(n)) {
-                            tags.add("右键技");
-                        } else if ("useOn".equals(n) || "m_6225_".equals(n) || "onItemUseFirst".equals(n)) {
-                            tags.add("方块交互");
-                        } else if ("interactLivingEntity".equals(n) || "m_6880_".equals(n)) {
-                            tags.add("生物交互");
-                        } else if ("releaseUsing".equals(n) || "m_5551_".equals(n) || "onUseTick".equals(n)
-                                || "m_5929_".equals(n) || "finishUsingItem".equals(n) || "m_5922_".equals(n)) {
-                            tags.add("蓄力技");
-                        } else if ("hurtEnemy".equals(n) || "m_7579_".equals(n) || "onLeftClickEntity".equals(n)) {
-                            tags.add("左键特效");
-                        } else if ("onEntitySwing".equals(n)) {
-                            tags.add("挥空剑气");
-                        } else if ("inventoryTick".equals(n) || "m_6883_".equals(n) || "onArmorTick".equals(n)) {
-                            tags.add("背包被动");
-                        } else if ("mineBlock".equals(n) || "m_6813_".equals(n) || "onBlockStartBreak".equals(n)
-                                || "getDestroySpeed".equals(n) || "m_8102_".equals(n)
-                                || "isCorrectToolForDrops".equals(n) || "m_8096_".equals(n)
-                                || "canPerformAction".equals(n)) {
-                            tags.add("工具挖掘");
-                        } else if ("canElytraFly".equals(n) || "elytraFlightTick".equals(n)) {
-                            tags.add("飞行鞘翅");
-                        }
-                    }
-                } catch (Throwable ignored) {
-                }
-                c = c.getSuperclass();
-            }
-            return String.join("·", tags);
-        });
-    }
-
-    private static boolean isTagWithinBytes(CompoundTag tag, int maxBytes) {
-        if (tag == null) {
-            return true;
-        }
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream(256);
-            try (DataOutputStream dos = new DataOutputStream(baos)) {
-                NbtIo.write(tag, dos);
-            }
-            return baos.size() <= maxBytes;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return ItemCallbacks.armor(item);
     }
 
     private static AttributeModifier.Operation selectPrimaryOperation(java.util.Collection<AttributeModifier> mods) {

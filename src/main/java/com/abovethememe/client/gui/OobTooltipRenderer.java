@@ -177,7 +177,9 @@ public final class OobTooltipRenderer {
     public static void onGatherTooltipComponents(RenderTooltipEvent.GatherComponents event) {
         ItemStack stack = event.getItemStack();
         var elements = event.getTooltipElements();
-        if (AuthorAnnotationManager.hasAnnotation(stack)) {
+        boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(
+                Minecraft.getInstance().player);
+        if (hasTool && AuthorAnnotationManager.hasAnnotation(stack)) {
             String noteText = AuthorAnnotationManager.getAnnotationText(stack);
             var traits = AuthorAnnotationManager.describeFlags(AuthorAnnotationManager.getAnnotationFlags(stack));
             String noteLine = "✦ 【作者朱批】《" + noteText + "》"
@@ -231,7 +233,8 @@ public final class OobTooltipRenderer {
         }
 
         if (!shiftDown) {
-            if (!(stack.getItem() instanceof OobArchiveBookItem)) {
+            if (!(stack.getItem() instanceof OobArchiveBookItem)
+                    && (hasTool || stack.getItem() instanceof ContainmentBoxItem)) {
                 addWrapped(elements, font, wrapW, "▸ 完整设定与密级档案请查阅【OOB—异常项目收容书】", OOB_MUTED);
             }
             return;
@@ -320,6 +323,13 @@ public final class OobTooltipRenderer {
             if (ContainmentBoxItem.SEALED_BITTER_POTATO.equals(sealedType)) {
                 return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", "封存·苦闷马铃薯", "信息深度 4级", 0xC9A853, false);
             }
+            if (ContainmentBoxItem.SEALED_DAYUN.equals(sealedType)) {
+                return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", "封存·OOB-大运", "信息深度 5级", 0xC9A853, false);
+            }
+            if (ContainmentBoxItem.SEALED_IMPOSTOR.equals(sealedType)) {
+                int cnt = ContainmentBoxItem.getSealedImpostorCount(stack);
+                return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", "封存·OOB-伪人 (×" + cnt + ")", "信息深度 5级", 0xC9A853, false);
+            }
             boolean sealed = !sealedType.isEmpty();
             return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", sealed ? "封存运转" : "安稳", "信息深度 3级",
                     sealed ? 0xC9A853 : 0x7DAB7A, false);
@@ -379,6 +389,7 @@ public final class OobTooltipRenderer {
         addWrapped(elements, font, wrapW, "• [" + kSpace + "] / [Shift+" + kSpace + "]：空间瞬移 24 格 / 反弹盾（看天撕裂昼夜）", OOB_BODY);
         addWrapped(elements, font, wrapW, "• [" + kUtil + "] / [Shift+" + kUtil + "]：概念覆写+寂静领域 / 切除负面与冷却", OOB_BODY);
         addWrapped(elements, font, wrapW, "• [" + kCast + "] / [" + kCycle + "]：释放 / 切换已窃取生物绝技", OOB_BODY);
+        addWrapped(elements, font, wrapW, "• 等生物出招后右键解构，搜索「实战」切下弹幕、伤害法则或命中状态。", OOB_AMBER);
         addWrapped(elements, font, wrapW, "• [Shift + 空副手 + 长按右键 1.5s]：破壁斩切开桌面裂缝", OOB_DANGER);
     }
 
@@ -405,7 +416,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 左键地上掉落物：将附魔拆分为独立附魔书、或把复合道具反向拆解回合成原料。", OOB_BODY);
 
             addWrapped(elements, font, wrapW, "■ 3. 右键解构与破壁斩", OOB_SECTION);
-            addWrapped(elements, font, wrapW, "• 短按右键（纯粹解构）：对准生物/方块/流体/刷怪笼/地上掉落物打开特性解构面板；附形物品平时保留原右键功能，按 [Shift+轻点右键] 解构；自身面板统一按 [" + kSelf + "] 打开。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 短按右键（纯粹解构）：对准生物/方块/流体/刷怪笼/地上掉落物短按右键打开特性解构面板（附形物品同样直接右键解构）；自身面板统一按 [" + kSelf + "] 打开。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 破壁斩（空副手时潜行 Shift + 长按右键 1.5 秒）：在前方切开与 Windows 桌面互通的空间裂缝，步入裂缝踏上任务栏并对桌面怪与迷你窗口实施斩击！", OOB_BODY);
 
             addWrapped(elements, font, wrapW, "■ 4. 全套独立快捷键（当前键位）", OOB_SECTION);
@@ -460,6 +471,7 @@ public final class OobTooltipRenderer {
 
         if (item instanceof AuthorBrushItem) {
             addWrapped(elements, font, wrapW, "■ 宇宙法典 · 规则文本化双向引擎", OOB_SECTION);
+            addWrapped(elements, font, wrapW, "• 左键收录生物，副手放普通白纸后右键复写招式。取下纸恢复书道。法典列有摹本和状态 ID。", OOB_AMBER);
             addWrapped(elements, font, wrapW, "• 左键挥毫「收录入志」：将生物/Boss/掉落物写入实时实录，并浓墨涂销 ████ 前方敌方弹幕（聊天栏死亡/爆炸可点击涂黑直接回溯）。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• [G] 或潜行+右键展开【OOB-宇宙法典终端】（右键挥毫施法）：将物理重力、全服生物族群规则、合成/掉落/物品方块、全Mod规则、因果律与事件实录全部转为可编辑中文法典，支持实时差分改写与一键撤回。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 电脑文件热同步：单人模式下自动把法典同步至桌面 OOB_宇宙法典.txt 与游戏目录 oob_world_codex.txt，用记事本/VSCode Ctrl+S 即可热修改整个游戏规则。", OOB_CONCEPT);
@@ -495,7 +507,15 @@ public final class OobTooltipRenderer {
 
         if (ConceptItemGrafting.hasAnyGraft(stack)) {
             addWrapped(elements, font, wrapW, "■ 嫁接载体机制", OOB_SECTION);
-            addWrapped(elements, font, wrapW, "• 本物品已通过【OOB-概念刀】嫁接额外机制，握持/穿戴时自动生效；若嫁接了主动绝技，非概念刀物品可直接右键施法。", OOB_CONCEPT);
+            if (!ConceptItemGrafting.getGraftedEffectSpecs(stack).isEmpty()) {
+                String meal = com.abovethememe.core.conceptknife.FoodEffectTransfer.instructions(stack);
+                if (!meal.isEmpty()) addWrapped(elements,font,wrapW,"• " + meal,OOB_SECTION);
+                addWrapped(elements, font, wrapW, "• 手持或穿戴后按 " + ClientSetup.KEY_CYCLE_STOLEN_SKILL.getTranslatedKeyMessage().getString()
+                        + " 选择，按 " + ClientSetup.KEY_CAST_STOLEN_SKILL.getTranslatedKeyMessage().getString()
+                        + " 释放。增益作用于自身，其他效果请瞄准目标。", OOB_CONCEPT);
+            } else {
+                addWrapped(elements, font, wrapW, "• 握持或穿戴时生效。带主动技能的普通物品还可右键施法。", OOB_CONCEPT);
+            }
             addWrapped(elements, font, wrapW, "• 用【OOB-概念刀】解构本物品可将这些嫁接概念重新剥回成特性纸。", OOB_BODY);
         }
 

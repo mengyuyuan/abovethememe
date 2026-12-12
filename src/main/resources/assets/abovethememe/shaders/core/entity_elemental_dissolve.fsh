@@ -95,7 +95,7 @@ void main() {
         vec2 wDir = length(WindDir.xz) > 0.001 ? normalize(WindDir.xz) : vec2(1.0, 0.0);
         float windDot = dot(localPos.xz / bbW, wDir);
         float wNoise = fbm3(localPos * 3.6 + nSeed);
-        float skinThresh = clamp(0.06 + wNoise * 0.26 - windDot * 0.14 + normY * 0.08, 0.06, 0.44);
+        float skinThresh = clamp(0.06 + wNoise * 0.26 + windDot * 0.14 + normY * 0.08, 0.06, 0.44);
         float fleshThresh = skinThresh + 0.28;
         float boneThresh = fleshThresh + 0.26;
 
@@ -153,7 +153,7 @@ void main() {
         if (LayerPass > 0.5) {
             discard;
         }
-        vec3 sparkOrigin = vec3(0.0, bbH * 0.58, 0.0);
+        vec3 sparkOrigin = vec3(bbW * 0.36, bbH * 0.58, -bbW * 0.22);
         float radDist = length(localPos - sparkOrigin) / max(0.65, bbH * 0.78);
         float bNoise = fbm3(localPos * 4.8 + nSeed);
         float burnThresh = clamp(0.10 + radDist * 0.56 + bNoise * 0.30, 0.10, 0.96);
@@ -211,7 +211,7 @@ void main() {
         deadCol *= 1.0 - fracture * 0.52 * smoothstep(0.16, 0.70, Progress);
         deadCol += vec3(0.88, 0.80, 0.54) * fracture * smoothstep(0.35, 0.75, Progress) * 0.26;
         float front = smoothstep(dThresh - 0.14, dThresh, p);
-        vec3 rimCol = mix(deadCol, vec3(0.92, 0.84, 0.58) * 1.25, smoothstep(0.18, 0.64, front));
+        vec3 rimCol = mix(deadCol, vec3(0.66, 0.63, 0.56) * (0.67 + ashGrain * 0.53), smoothstep(0.18, 0.64, front));
         rimCol = mix(rimCol, vec3(0.018, 0.016, 0.022), smoothstep(0.68, 1.0, front));
         fragColor = vec4(rimCol, tex.a * vertexColor.a) * ColorModulator;
         return;

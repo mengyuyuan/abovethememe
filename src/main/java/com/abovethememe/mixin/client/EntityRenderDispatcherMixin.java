@@ -1,10 +1,15 @@
 package com.abovethememe.mixin.client;
 
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
+import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.client.render.PlayerAndLivingScaleHooks;
 import com.abovethememe.client.slice.EntitySliceRenderHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
+import com.abovethememe.entity.DayunFlatEntity;
+import com.abovethememe.entity.ImpostorEntity;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -45,7 +50,7 @@ public abstract class EntityRenderDispatcherMixin {
         if (entity instanceof LivingEntity living && !(instance instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?>)) {
             poseStack.pushPose();
             try {
-                PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTicks);
+                PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTicks, true);
                 original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
             } finally {
                 poseStack.popPose();
@@ -58,7 +63,20 @@ public abstract class EntityRenderDispatcherMixin {
     @ModifyVariable(method = "renderShadow", at = @At("HEAD"), argsOnly = true, ordinal = 2)
     private static float abovethememe$scaleShadowRadius(float radius, PoseStack poseStack, MultiBufferSource bufferSource,
                                                         Entity entity, float weight, float partialTicks, LevelReader level) {
+        if (entity instanceof ImpostorEntity imp && !imp.isExposed() && !imp.isPlayerDisguise()) {
+            String k = imp.getDisguiseKind();
+            if (k.contains("sheep") || k.contains("cow") || k.contains("iron_golem")) {
+                return 0.7f;
+            }
+            if (k.contains("wolf") || k.contains("cat") || k.contains("pig")) {
+                return 0.4f;
+            }
+            return 0.5f;
+        }
         if (entity instanceof LivingEntity living) {
+            if (Flat2dCapabilityProvider.get(living).map(IFlat2dCapability::is2d).orElse(false)) {
+                return Math.min(radius, 0.08f);
+            }
             float raw = SeveredCapabilityProvider.get(living)
                     .map(ISeveredCapability::getCustomScaleFactor)
                     .orElse(1.0f);
@@ -74,8 +92,21 @@ public abstract class EntityRenderDispatcherMixin {
     private static void abovethememe$hideLiquidShadow(PoseStack poseStack, MultiBufferSource bufferSource,
                                                        Entity entity, float weight, float partialTicks,
                                                        LevelReader level, float radius, CallbackInfo ci) {
-        if (entity instanceof LivingEntity living && EntitySliceRenderHandler.shouldHideShadowForLiquid(living)) {
+        if (entity instanceof DayunFlatEntity) {
             ci.cancel();
+            return;
+        }
+        if (entity instanceof ImpostorEntity imp) {
+            if (imp.isExposed() || imp.getMutationProgress() > 0.35f) {
+                ci.cancel();
+            }
+            return;
+        }
+        if (entity instanceof LivingEntity living) {
+            if (EntitySliceRenderHandler.shouldHideShadowForLiquid(living)
+                    || MimicryCapabilityProvider.get(living).map(c -> c.isExposed() || c.isFullyTransformed()).orElse(false)) {
+                ci.cancel();
+            }
         }
     }
 }

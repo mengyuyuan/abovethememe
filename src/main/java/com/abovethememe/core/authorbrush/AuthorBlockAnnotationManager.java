@@ -201,7 +201,9 @@ public final class AuthorBlockAnnotationManager {
         if (!(event.getLevel() instanceof ServerLevel sl) || !(event.getEntity() instanceof ServerPlayer sp)) {
             return;
         }
-        if (sp.getItemInHand(event.getHand()).getItem() instanceof AuthorBrushItem) {
+        ItemStack held = sp.getItemInHand(event.getHand());
+        if (held.getItem() instanceof AuthorBrushItem
+                || com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(held)) {
             return;
         }
         if (AuthorManuscriptWorldData.get(sl.getServer()).getBlockAnnotations().isEmpty()) {
@@ -250,7 +252,7 @@ public final class AuthorBlockAnnotationManager {
         boolean authorOverride = p != null && p.getMainHandItem().getItem() instanceof AuthorBrushItem;
         if (MODE_INDESTRUCTIBLE.equals(ann.mode()) && !authorOverride) {
             event.setCanceled(true);
-            if (p != null) {
+            if (p != null && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(p)) {
                 p.displayClientMessage(Component.literal("⚠ [作者批注] 此方块已被写入「设定级不可破坏」！")
                         .withStyle(ChatFormatting.RED), true);
             }

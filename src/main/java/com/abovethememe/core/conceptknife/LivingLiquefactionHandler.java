@@ -88,6 +88,7 @@ public final class LivingLiquefactionHandler {
     public static final int LIQUID_WATER = 1;
     public static final int LIQUID_LAVA = 2;
     public static final int LIQUID_FIRE = 3;
+    public static final int LIQUID_MODDED = 4;
 
     public static final float LIQUID_HITBOX_HEIGHT = 0.22f;
     public static final float LIQUID_EYE_HEIGHT = 0.16f;
@@ -114,15 +115,15 @@ public final class LivingLiquefactionHandler {
 
     public static boolean isLiquidMobBucket(ItemStack stack) {
         return !stack.isEmpty()
-                && (stack.is(Items.WATER_BUCKET) || stack.is(Items.LAVA_BUCKET))
                 && stack.hasTag()
+                && (stack.is(Items.WATER_BUCKET) || stack.is(Items.LAVA_BUCKET) || FluidBody.fluid(stack)!=null)
                 && stack.getTag().contains(TAG_LIQUID_MOB_ID);
     }
 
     public static boolean isLiquidPlayerBucket(ItemStack stack) {
         return !stack.isEmpty()
-                && (stack.is(Items.WATER_BUCKET) || stack.is(Items.LAVA_BUCKET))
                 && stack.hasTag()
+                && (stack.is(Items.WATER_BUCKET) || stack.is(Items.LAVA_BUCKET) || FluidBody.fluid(stack)!=null)
                 && stack.getTag().hasUUID(TAG_LIQUID_PLAYER_TOKEN);
     }
 
@@ -147,7 +148,7 @@ public final class LivingLiquefactionHandler {
         if (cap.hasBorrowedBlockSpecial("fluid_flow_fire")) {
             return LIQUID_FIRE;
         }
-        return LIQUID_NONE;
+        return FluidBody.from(cap)!=null ? LIQUID_MODDED : LIQUID_NONE;
     }
 
     public static int getLiquidForm(@Nullable LivingEntity entity) {
@@ -207,7 +208,7 @@ public final class LivingLiquefactionHandler {
             }
             ISeveredCapability cap = SeveredCapabilityProvider.get(tp).orElse(null);
             int form = getLiquidForm(cap);
-            return isActivelyLiquefied(cap) && (form == LIQUID_WATER || form == LIQUID_LAVA);
+            return isActivelyLiquefied(cap) && (form == LIQUID_WATER || form == LIQUID_LAVA || form == LIQUID_MODDED);
         }
         return false;
     }
@@ -222,24 +223,28 @@ public final class LivingLiquefactionHandler {
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(victim).orElse(null);
         int form = getLiquidForm(cap);
-        if (form != LIQUID_WATER && form != LIQUID_LAVA) {
+        if (form != LIQUID_WATER && form != LIQUID_LAVA && form != LIQUID_MODDED) {
             return ItemStack.EMPTY;
         }
         UUID token = UUID.randomUUID();
-        ItemStack bucket = new ItemStack(form == LIQUID_LAVA ? Items.LAVA_BUCKET : Items.WATER_BUCKET);
+        var nativeFluid = form==LIQUID_MODDED ? FluidBody.from(cap) : null;
+        if (form==LIQUID_MODDED && nativeFluid==null) return ItemStack.EMPTY;
+        ItemStack bucket = new ItemStack(nativeFluid!=null ? nativeFluid.getBucket() : form == LIQUID_LAVA ? Items.LAVA_BUCKET : Items.WATER_BUCKET);
         CompoundTag bTag = bucket.getOrCreateTag();
         bTag.putUUID(TAG_LIQUID_PLAYER_TOKEN, token);
         bTag.putUUID(TAG_LIQUID_PLAYER_UUID, victim.getUUID());
         bTag.putString(TAG_LIQUID_PLAYER_NAME, victim.getDisplayName().getString());
         bTag.putInt(TAG_LIQUID_MOB_FORM, form);
-        String prefix = form == LIQUID_LAVA ? "[岩浆桶装液态玩家] " : "[水桶装液态玩家] ";
+        String prefix = nativeFluid!=null ? "["+FluidBody.name(FluidBody.key(nativeFluid))+" · 液态] " : form == LIQUID_LAVA ? "[岩浆桶装液态玩家] " : "[水桶装液态玩家] ";
         bucket.setHoverName(Component.literal(prefix + victim.getDisplayName().getString())
                 .withStyle(form == LIQUID_LAVA ? ChatFormatting.GOLD : ChatFormatting.AQUA));
-        sl.playSound(null, victim.blockPosition(),
-                form == LIQUID_LAVA ? SoundEvents.BUCKET_FILL_LAVA : SoundEvents.BUCKET_FILL,
-                SoundSource.PLAYERS, 0.95f, 1.05f);
-        sl.sendParticles(form == LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
-                victim.getX(), victim.getY() + 0.15, victim.getZ(), 14, 0.25, 0.1, 0.25, 0.05);
+        if (form!=LIQUID_MODDED) {
+            sl.playSound(null, victim.blockPosition(),
+                    form == LIQUID_LAVA ? SoundEvents.BUCKET_FILL_LAVA : SoundEvents.BUCKET_FILL,
+                    SoundSource.PLAYERS, 0.95f, 1.05f);
+            sl.sendParticles(form == LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
+                    victim.getX(), victim.getY() + 0.15, victim.getZ(), 14, 0.25, 0.1, 0.25, 0.05);
+        }
         PlayerBlockCaptivityManager.beginBucketCaptivity(sl, victim, actor, token, form);
         return bucket;
     }
@@ -268,7 +273,7 @@ public final class LivingLiquefactionHandler {
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(mob).orElse(null);
         int form = getLiquidForm(cap);
-        return isActivelyLiquefied(cap) && (form == LIQUID_WATER || form == LIQUID_LAVA);
+        return isActivelyLiquefied(cap) && (form == LIQUID_WATER || form == LIQUID_LAVA || form == LIQUID_MODDED);
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
@@ -318,7 +323,7 @@ public final class LivingLiquefactionHandler {
         }
         event.setDamageMultiplier(0.0f);
         event.setCanceled(true);
-        if (entity.level() instanceof ServerLevel sl && event.getDistance() > 2.5f) {
+        if (form!=LIQUID_MODDED && entity.level() instanceof ServerLevel sl && event.getDistance() > 2.5f) {
             SoundSource src = entity instanceof Player ? SoundSource.PLAYERS : SoundSource.NEUTRAL;
             if (form == LIQUID_WATER) {
                 sl.sendParticles(ParticleTypes.SPLASH, entity.getX(), entity.getY() + 0.12, entity.getZ(),
@@ -357,7 +362,7 @@ public final class LivingLiquefactionHandler {
             Entity src = event.getSource().getEntity();
             if (!(src instanceof Player p && ConceptKnifeDispatcher.isUsingConceptKnife(p))) {
                 event.setAmount(event.getAmount() * 0.75f);
-                if (victim.level() instanceof ServerLevel sl) {
+                if (form!=LIQUID_MODDED && victim.level() instanceof ServerLevel sl) {
                     sl.sendParticles(form == LIQUID_LAVA ? ParticleTypes.LAVA
                                     : (form == LIQUID_FIRE ? ParticleTypes.FLAME : ParticleTypes.SPLASH),
                             victim.getX(), victim.getY() + 0.16, victim.getZ(), 14, 0.35, 0.12, 0.35, 0.08);
@@ -473,6 +478,12 @@ public final class LivingLiquefactionHandler {
             tryFlowDownhill(sl, mob, form);
         }
 
+        if (form==LIQUID_MODDED) {
+            var fluid=FluidBody.from(cap);
+            if (fluid!=null) FluidBody.contact(sl,entity,fluid);
+            return;
+        }
+
         // Physical liquid wading contact reactions & item interactions every 4 ticks
         if (phaseTick % 4 == 0) {
             for (LivingEntity other : sl.getEntitiesOfClass(LivingEntity.class, entity.getBoundingBox().inflate(0.25),
@@ -536,7 +547,7 @@ public final class LivingLiquefactionHandler {
                     ItemStack st = item.getItem();
                     if (!st.isEmpty() && !item.fireImmune()
                             && !(st.getItem() instanceof JsonTraitPaperItem)
-                            && !(st.getItem() instanceof ConceptKnifeItem)
+                            && !ConceptBladeAttachment.isConceptBlade(st)
                             && !isLiquidMobBucket(st)
                             && !isLiquidPlayerBucket(st)) {
                         sl.sendParticles(ParticleTypes.LAVA, item.getX(), item.getY() + 0.15, item.getZ(),
@@ -682,7 +693,7 @@ public final class LivingLiquefactionHandler {
             if (form == LIQUID_WATER) {
                 sl.sendParticles(ParticleTypes.SPLASH, mob.getX(), mob.getY() + 0.08, mob.getZ(),
                         2, 0.18, 0.02, 0.18, 0.02);
-            } else {
+            } else if (form!=LIQUID_MODDED) {
                 sl.sendParticles(ParticleTypes.LAVA, mob.getX(), mob.getY() + 0.08, mob.getZ(),
                         1, 0.15, 0.02, 0.15, 0.01);
             }
@@ -781,7 +792,7 @@ public final class LivingLiquefactionHandler {
             return depth > 16;
         }
         if (tag instanceof CompoundTag c) {
-            if (c.contains(TAG_LIQUID_MOB_ID)) {
+            if (c.contains(TAG_LIQUID_MOB_ID) || c.contains(TAG_LIQUID_PLAYER_TOKEN)) {
                 return true;
             }
             for (String key : c.getAllKeys()) {
@@ -859,7 +870,9 @@ public final class LivingLiquefactionHandler {
             mob.dropLeash(true, player == null || !player.getAbilities().instabuild);
         }
 
-        ItemStack bucket = new ItemStack(form == LIQUID_LAVA ? Items.LAVA_BUCKET : Items.WATER_BUCKET);
+        var nativeFluid = form==LIQUID_MODDED ? FluidBody.from(cap) : null;
+        if (form==LIQUID_MODDED && nativeFluid==null) return ItemStack.EMPTY;
+        ItemStack bucket = new ItemStack(nativeFluid!=null ? nativeFluid.getBucket() : form == LIQUID_LAVA ? Items.LAVA_BUCKET : Items.WATER_BUCKET);
         CompoundTag bTag = bucket.getOrCreateTag();
         bTag.putString(TAG_LIQUID_MOB_ID, typeKey.toString());
         bTag.put(TAG_LIQUID_MOB_NBT, mobNbt);
@@ -867,16 +880,18 @@ public final class LivingLiquefactionHandler {
         String mobName = mob.getDisplayName().getString();
         bTag.putString(TAG_LIQUID_MOB_NAME, mobName);
 
-        String prefix = form == LIQUID_LAVA ? "[岩浆桶装液态] " : "[水桶装液态] ";
+        String prefix = nativeFluid!=null ? "["+FluidBody.name(FluidBody.key(nativeFluid))+" · 液态] " : form == LIQUID_LAVA ? "[岩浆桶装液态] " : "[水桶装液态] ";
         bucket.setHoverName(Component.literal(prefix + mobName)
                 .withStyle(form == LIQUID_LAVA ? ChatFormatting.GOLD : ChatFormatting.AQUA));
 
-        SoundSource src = player != null ? SoundSource.PLAYERS : SoundSource.NEUTRAL;
-        sl.playSound(null, mob.blockPosition(),
-                form == LIQUID_LAVA ? SoundEvents.BUCKET_FILL_LAVA : SoundEvents.BUCKET_FILL,
-                src, 0.95f, 1.05f);
-        sl.sendParticles(form == LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
-                mob.getX(), mob.getY() + 0.15, mob.getZ(), 14, 0.25, 0.1, 0.25, 0.05);
+        if (form!=LIQUID_MODDED) {
+            SoundSource src = player != null ? SoundSource.PLAYERS : SoundSource.NEUTRAL;
+            sl.playSound(null, mob.blockPosition(),
+                    form == LIQUID_LAVA ? SoundEvents.BUCKET_FILL_LAVA : SoundEvents.BUCKET_FILL,
+                    src, 0.95f, 1.05f);
+            sl.sendParticles(form == LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
+                    mob.getX(), mob.getY() + 0.15, mob.getZ(), 14, 0.25, 0.1, 0.25, 0.05);
+        }
         mob.discard();
         return bucket;
     }
@@ -919,19 +934,22 @@ public final class LivingLiquefactionHandler {
         }
 
         int savedForm = bTag.getInt(TAG_LIQUID_MOB_FORM);
+        var stored=FluidBody.fluid(bucket);
+        if ((savedForm==LIQUID_MODDED)!=(stored!=null)) return null;
         SeveredCapabilityProvider.get(mob).ifPresent(cap -> {
             if (getLiquidForm(cap) == LIQUID_NONE
                     && mob.getPersistentData().contains("abovethememe:severed", Tag.TAG_COMPOUND)) {
                 cap.deserializeNBT(mob.getPersistentData().getCompound("abovethememe:severed"));
             }
             if (getLiquidForm(cap) == LIQUID_NONE) {
-                String key = savedForm == LIQUID_LAVA ? "fluid_flow_lava" : "fluid_flow_water";
+                String key = stored!=null ? FluidBody.key(stored) : savedForm == LIQUID_LAVA ? "fluid_flow_lava" : "fluid_flow_water";
                 cap.addBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL, ISeveredCapability.PERMANENT_DURATION);
-                cap.addBorrowedBlockSpecial(key, savedForm == LIQUID_LAVA ? "minecraft:lava" : "minecraft:water");
+                cap.addBorrowedBlockSpecial(key, stored!=null ? "" : savedForm == LIQUID_LAVA ? "minecraft:lava" : "minecraft:water");
             }
             cap.setLiquidSolidifyTicks(0);
             SeveredCapabilityProvider.syncToPersistentData(mob, cap);
         });
+        if (stored!=FluidBody.fluid(mob)) return null;
 
         float yaw = player != null ? Mth.wrapDegrees(player.getYRot()) : 0.0f;
         mob.moveTo(pos.x, pos.y, pos.z, yaw, 0.0f);
@@ -953,12 +971,14 @@ public final class LivingLiquefactionHandler {
         mob.refreshDimensions();
         ConceptKnifeDispatcher.syncSever(mob);
 
-        SoundSource src = player != null ? SoundSource.PLAYERS : SoundSource.NEUTRAL;
-        sl.playSound(null, mob.blockPosition(),
-                savedForm == LIQUID_LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY,
-                src, 0.95f, 1.0f);
-        sl.sendParticles(savedForm == LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
-                mob.getX(), mob.getY() + 0.15, mob.getZ(), 20, 0.35, 0.12, 0.35, 0.06);
+        if (savedForm!=LIQUID_MODDED) {
+            SoundSource src = player != null ? SoundSource.PLAYERS : SoundSource.NEUTRAL;
+            sl.playSound(null, mob.blockPosition(),
+                    savedForm == LIQUID_LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY,
+                    src, 0.95f, 1.0f);
+            sl.sendParticles(savedForm == LIQUID_LAVA ? ParticleTypes.LAVA : ParticleTypes.SPLASH,
+                    mob.getX(), mob.getY() + 0.15, mob.getZ(), 20, 0.35, 0.12, 0.35, 0.06);
+        }
         return mob;
     }
 
@@ -1048,6 +1068,9 @@ public final class LivingLiquefactionHandler {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlockBucket(PlayerInteractEvent.RightClickBlock event) {
         ItemStack held = event.getItemStack();
+        if (ConceptBladeAttachment.isConceptBlade(held)) {
+            return;
+        }
         if (held.is(Items.BUCKET) && !shouldYieldToConceptKnife(event.getEntity())) {
             BlockPos clicked = event.getPos();
             Direction face = event.getFace() != null ? event.getFace() : Direction.UP;
@@ -1135,6 +1158,9 @@ public final class LivingLiquefactionHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickItemBucket(PlayerInteractEvent.RightClickItem event) {
+        if (ConceptBladeAttachment.isConceptBlade(event.getItemStack())) {
+            return;
+        }
         if (isLiquidMobBucket(event.getItemStack()) || isLiquidPlayerBucket(event.getItemStack())) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.PASS);
@@ -1157,6 +1183,9 @@ public final class LivingLiquefactionHandler {
         Map<Item, DispenseItemBehavior> registry = findDispenserRegistry();
         wrapDispenserBucket(registry, Items.WATER_BUCKET);
         wrapDispenserBucket(registry, Items.LAVA_BUCKET);
+        // Preserve each mod's original dispenser behavior for ordinary buckets.
+        if (registry!=null) for (var f:ForgeRegistries.FLUIDS.getValues())
+            if (FluidBody.source(f)==f) wrapDispenserBucket(registry,f.getBucket());
     }
 
     @SuppressWarnings("unchecked")
@@ -1191,7 +1220,7 @@ public final class LivingLiquefactionHandler {
                 BlockPos target = source.getPos().relative(facing);
                 Vec3 pourPos = Vec3.atBottomCenterOf(target).add(0.0, 0.05, 0.0);
                 if (playerBucket) {
-                    tryPourLiquefiedPlayer(source.getLevel(), stack, pourPos, null);
+                    if (!tryPourLiquefiedPlayer(source.getLevel(), stack, pourPos, null)) return stack;
                 } else {
                     Mob poured = tryPourLiquefiedMob(source.getLevel(), stack, pourPos, null);
                     if (poured == null) {

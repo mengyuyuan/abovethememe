@@ -53,8 +53,6 @@ import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.context.UseOnContext;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -67,7 +65,6 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ToolAction;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraftforge.event.ItemAttributeModifierEvent;
-import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
@@ -91,10 +88,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -127,7 +122,7 @@ public final class ConceptItemGrafting {
     }
 
     public static boolean canViewerSeeItemModifications(@Nullable Player viewer) {
-        return true;
+        return ConceptKnifeDispatcher.hasConceptKnifeOrBrush(viewer);
     }
 
     public static boolean isStealthModifiedItem(@Nullable ItemStack stack) {
@@ -211,6 +206,14 @@ public final class ConceptItemGrafting {
         int best = -1;
         for (int i = 0; i < list.size(); i++) {
             String keyId = list.getCompound(i).getString("keyId");
+            if (keyId.startsWith("item_power:") || keyId.startsWith(PlacementPower.KEY) || keyId.startsWith(IngredientPower.KEY) ||
+                    FluidBody.matches(keyId) ||
+                    keyId.startsWith(UpgradePart.KEY) ||
+                    keyId.startsWith(MountArmor.KEY) ||
+                    keyId.startsWith(LoomPattern.KEY) ||
+                    keyId.startsWith(NativeMeal.KEY) ||
+                    keyId.startsWith(ArmorShell.KEY) ||
+                    JsonTraitPaperItem.KIND_BLOCK_UI.equals(list.getCompound(i).getString("graftKind"))) return 1;
             if (keyId.startsWith("item_prop:max_stack:")) {
                 try {
                     int val = Integer.parseInt(keyId.substring("item_prop:max_stack:".length()));
@@ -253,6 +256,7 @@ public final class ConceptItemGrafting {
     public static boolean hasAnyGraft(ItemStack stack) {
         return stack != null && !stack.isEmpty() && stack.hasTag()
                 && (stack.getTag().contains(TAG_GRAFTED_TRAITS)
+                || ItemEnchantments.hasAttached(stack)
                 || stack.getTag().contains(TAG_GRAFTED_ATTRS)
                 || stack.getTag().contains(TAG_GRAFTED_FOOD)
                 || stack.getTag().getBoolean(TAG_GRAFTED_UNBREAKABLE)
@@ -261,15 +265,45 @@ public final class ConceptItemGrafting {
 
     public static boolean canGraft(ItemStack target, ItemStack paper) {
         if (target == null || target.isEmpty()
-                || target.getItem() instanceof JsonTraitPaperItem
-                || target.getItem() instanceof ConceptKnifeItem
-                || paper == null || !(paper.getItem() instanceof JsonTraitPaperItem)) {
+                || target == paper || paper == null || paper.isEmpty()
+                || !(paper.getItem() instanceof JsonTraitPaperItem)) {
             return false;
         }
         CompoundTag pTag = paper.getTag();
-        if (pTag == null || pTag.isEmpty()) {
+        if (FluidBody.occupied(target) || pTag == null || pTag.isEmpty()) {
             return false;
         }
+        if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND))) {
+            return !hasAnyGraft(paper) && getGraftedBlockUiPaperTag(target) == null
+                    && getGraftedTraitsTag(target).size() < 64 && !pTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID).isEmpty();
+        }
+        boolean effect = JsonTraitPaperItem.KIND_EFFECT.equals(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND));
+        if (effect && (CarrierEffects.read(pTag, "") == null || hasAnyGraft(paper))) return false;
+        if (BlockEssence.isPaper(pTag) && (!BlockEssence.supports(pTag) || hasAnyGraft(paper))) return false;
+        if (target.getItem() instanceof JsonTraitPaperItem && !effect && !BlockEssence.isPaper(pTag)) return false;
+        if (ItemEnchantments.isPaper(pTag))
+            return !hasAnyGraft(paper) && ItemEnchantments.canApply(target,pTag);
+        if (EquipmentLoans.passive(pTag))
+            return !hasAnyGraft(paper) && EquipmentLoans.supports(pTag) && getGraftedTraitsTag(target).size() < 64;
+        String fluidKey=pTag.getString(JsonTraitPaperItem.TAG_KEY_ID);
+        if (FluidBody.matches(fluidKey))
+            return FluidBody.paper(pTag) && FluidBody.resolve(fluidKey)!=null && !hasAnyGraft(paper)
+                    && !FluidBody.occupied(target) && getGraftedTraitsTag(target).size()<64
+                    && !hasGraftedBlockSpecial(target,fluidKey);
+        if (pTag.getString(JsonTraitPaperItem.TAG_KEY_ID).startsWith(UpgradePart.KEY))
+            return UpgradePart.paper(pTag) && !hasAnyGraft(paper) && UpgradePart.canAttach(target,pTag);
+        if (pTag.getString(JsonTraitPaperItem.TAG_KEY_ID).startsWith(MountArmor.KEY))
+            return MountArmor.paper(pTag) && !hasAnyGraft(paper) && MountArmor.canAttach(target,pTag);
+        if (pTag.getString(JsonTraitPaperItem.TAG_KEY_ID).startsWith(LoomPattern.KEY))
+            return LoomPattern.paper(pTag) && !hasAnyGraft(paper) && LoomPattern.canAttach(target,pTag);
+        if (pTag.getString(JsonTraitPaperItem.TAG_KEY_ID).startsWith(NativeMeal.KEY))
+            return NativeMeal.paper(pTag) && !hasAnyGraft(paper) && NativeMeal.canAttach(target,pTag);
+        if (NativeMeal.has(target) && (pTag.contains(JsonTraitPaperItem.TAG_ITEM_FOOD_NUTRITION)
+                || JsonTraitPaperItem.KIND_ITEM_FOOD.equals(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND)))) return false;
+        if (ArmorShell.paper(pTag)) return !hasAnyGraft(paper) && ArmorShell.canAttach(target,pTag);
+        if (IngredientPower.paper(pTag)) return !hasAnyGraft(paper) && IngredientPower.canAttach(target,pTag);
+        if (target.getItem() instanceof ConceptKnifeItem && !BlockSkillGrafts.supports(pTag)) return false;
+        if (ItemPowerActivation.isPower(pTag) && ItemPowerActivation.sanitize(pTag).isEmpty()) return false;
         if ("skill:buff".equals(pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))
                 && pTag.getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID).isEmpty()) {
             return false;
@@ -292,20 +326,85 @@ public final class ConceptItemGrafting {
         }
         String kind = pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND);
 
-        // 1. Enchantment grafting (works on ANY item, even stick/armor/book!)
-        if (JsonTraitPaperItem.KIND_ITEM_ENCH.equals(kind) || pTag.contains(JsonTraitPaperItem.TAG_ITEM_ENCH_ID)) {
-            ResourceLocation id = ResourceLocation.tryParse(pTag.getString(JsonTraitPaperItem.TAG_ITEM_ENCH_ID));
-            Enchantment ench = id != null ? ForgeRegistries.ENCHANTMENTS.getValue(id) : null;
-            if (ench == null) {
-                return false;
-            }
-            int addLvl = Math.max(1, pTag.getInt(JsonTraitPaperItem.TAG_ITEM_ENCH_LVL));
-            ItemMechanicInspector.snapshotOriginalEnchsIfAbsent(target);
-            Map<Enchantment, Integer> cur = new LinkedHashMap<>(EnchantmentHelper.getEnchantments(target));
-            cur.merge(ench, addLvl, (a, b) -> Math.min(20, Math.max(a, b) + (a.equals(b) ? 1 : 0)));
-            EnchantmentHelper.setEnchantments(cur, target);
+        if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(kind)) {
+            if (target.getCount() != 1) return false;
+            recordGraftedDescriptor(target,kind,0,"block_ui",pTag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",pTag);
             return true;
         }
+        if (BlockEssence.isPaper(pTag)) {
+            if (target.getCount() > 1 || getGraftedTraitsTag(target).size() >= 64) return false;
+            CompoundTag payload = BlockEssence.sanitize(pTag);
+            if (payload.isEmpty()) return false;
+            recordGraftedDescriptor(target, kind, 0, payload.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    payload.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL), "", "", payload);
+            return true;
+        }
+        if (FluidBody.matches(pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))) {
+            if (target.getCount()!=1) return false;
+            var fluid=FluidBody.sanitize(pTag);
+            if (fluid.isEmpty()) return false;
+            String k=fluid.getString(JsonTraitPaperItem.TAG_KEY_ID);
+            recordGraftedDescriptor(target,kind,ISeveredCapability.TRAIT_BLOCK_SPECIAL,k,
+                    fluid.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"",k,fluid);
+            return true;
+        }
+        if (UpgradePart.paper(pTag)) {
+            var part=UpgradePart.sanitize(pTag);
+            if (part.isEmpty() || !UpgradePart.canAttach(target,part)) return false;
+            recordGraftedDescriptor(target,kind,0,part.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    part.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",part);
+            return true;
+        }
+        if (MountArmor.paper(pTag)) {
+            var armor=MountArmor.sanitize(pTag);
+            if (armor.isEmpty() || !MountArmor.canAttach(target,armor)) return false;
+            recordGraftedDescriptor(target,kind,0,armor.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    armor.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",armor);
+            return true;
+        }
+        if (LoomPattern.paper(pTag)) {
+            if (target.getCount()!=1) return false;
+            var pattern=LoomPattern.sanitize(pTag);
+            if (pattern.isEmpty()) return false;
+            recordGraftedDescriptor(target,kind,0,pattern.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    pattern.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",pattern);
+            return true;
+        }
+        if (NativeMeal.paper(pTag)) {
+            if (target.getCount()!=1) return false;
+            var meal=NativeMeal.sanitize(pTag);
+            if (meal.isEmpty()) return false;
+            recordGraftedDescriptor(target,kind,0,meal.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    meal.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",meal);
+            return true;
+        }
+        if (ArmorShell.paper(pTag)) {
+            if (target.getCount()!=1) return false;
+            var armor=ArmorShell.sanitize(pTag);
+            if (armor.isEmpty()) return false;
+            recordGraftedDescriptor(target,kind,0,armor.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    armor.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",armor);
+            return true;
+        }
+        if (IngredientPower.paper(pTag)) {
+            if (target.getCount()!=1) return false;
+            var material=IngredientPower.sanitize(pTag);
+            if (material.isEmpty()) return false;
+            recordGraftedDescriptor(target,kind,0,material.getString(JsonTraitPaperItem.TAG_KEY_ID),
+                    material.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",material);
+            return true;
+        }
+        if (ItemPowerActivation.isPower(pTag)) {
+            if (target.getCount() > 1 || getGraftedTraitsTag(target).size() >= 64) return false;
+            CompoundTag power = ItemPowerActivation.sanitize(pTag);
+            if (power.isEmpty()) return false;
+            recordGraftedDescriptor(target, JsonTraitPaperItem.KIND_ITEM_SPECIAL, 0,
+                    power.getString(JsonTraitPaperItem.TAG_KEY_ID), power.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),
+                    "", "", power);
+            return true;
+        }
+
+        if (ItemEnchantments.isPaper(pTag)) return ItemEnchantments.apply(target,pTag);
 
         // 2. Unbreakable grafting (and cap non-enchantment grafted traits at 64)
         if (getGraftedTraitsTag(target).size() >= 64) {
@@ -390,18 +489,18 @@ public final class ConceptItemGrafting {
         // 4. Food grafting -> ANY item becomes genuinely edible! (Merge multiple food grafts cleanly instead of overwriting!)
         if (JsonTraitPaperItem.KIND_ITEM_FOOD.equals(kind) || pTag.contains(JsonTraitPaperItem.TAG_ITEM_FOOD_NUTRITION)) {
             int newNut = Math.max(1, pTag.getInt(JsonTraitPaperItem.TAG_ITEM_FOOD_NUTRITION));
-            float newSat = Math.max(0.2f, pTag.getFloat(JsonTraitPaperItem.TAG_ITEM_FOOD_SAT));
+            float newSat = FoodEffectTransfer.saturation(pTag,JsonTraitPaperItem.TAG_ITEM_FOOD_SAT);
             CompoundTag root = target.getOrCreateTag();
             CompoundTag foodTag = root.contains(TAG_GRAFTED_FOOD, Tag.TAG_COMPOUND)
                     ? root.getCompound(TAG_GRAFTED_FOOD).copy() : new CompoundTag();
             if (root.contains(TAG_GRAFTED_FOOD, Tag.TAG_COMPOUND)) {
                 int oldNut = Math.max(0, foodTag.getInt("nutrition"));
-                float oldSat = Math.max(0.0f, foodTag.getFloat("saturation"));
+                float oldSat = FoodEffectTransfer.saturation(foodTag,"saturation");
                 foodTag.putInt("nutrition", Math.min(20, Math.max(oldNut, newNut) + Math.min(oldNut, newNut) / 2));
-                foodTag.putFloat("saturation", Math.min(2.0f, Math.max(oldSat, newSat)));
+                foodTag.putFloat("saturation", Math.max(oldSat, newSat));
             } else {
                 foodTag.putInt("nutrition", Math.min(20, newNut));
-                foodTag.putFloat("saturation", Math.min(2.0f, newSat));
+                foodTag.putFloat("saturation", newSat);
             }
             ListTag mergedEffects = foodTag.contains("effects", Tag.TAG_LIST)
                     ? foodTag.getList("effects", Tag.TAG_COMPOUND).copy() : new ListTag();
@@ -470,12 +569,10 @@ public final class ConceptItemGrafting {
             ResourceLocation effRl = ResourceLocation.tryParse(effectId);
             MobEffect effObj = effRl != null ? ForgeRegistries.MOB_EFFECTS.getValue(effRl) : null;
             if (effObj != null) {
-                int amp = Math.max(0, pTag.getInt(JsonTraitPaperItem.TAG_EFFECT_AMP));
-                int dur = pTag.contains(JsonTraitPaperItem.TAG_EFFECT_DUR)
-                        ? pTag.getInt(JsonTraitPaperItem.TAG_EFFECT_DUR) : 200;
-                label = "药水效果 · " + effObj.getDisplayName().getString()
-                        + (amp > 0 ? " Lv." + (amp + 1) : "")
-                        + (effObj.isInstantenous() ? "" : " (" + Math.max(1, dur / 20) + "s)");
+                MobEffectInstance spec = CarrierEffects.read(pTag, effectId);
+                if (spec == null) return false;
+                label = effObj.getDisplayName().getString() + " " + (spec.getAmplifier() + 1) + " 级 · "
+                        + CarrierEffects.durationLabel(spec) + FoodEffectTransfer.chanceLabel(pTag);
             }
         }
         if (JsonTraitPaperItem.KIND_MOD_GOAL.equals(kind)) {
@@ -496,7 +593,9 @@ public final class ConceptItemGrafting {
         }
         int recordedBit = JsonTraitPaperItem.KIND_EFFECT.equals(kind) ? 0 : traitBit;
         String specialKind = (recordedBit == ISeveredCapability.TRAIT_BLOCK_SPECIAL) ? keyId : "";
-        recordGraftedDescriptor(target, kind, recordedBit, keyId, label, effectId, specialKind, pTag);
+        CompoundTag payload = JsonTraitPaperItem.KIND_EFFECT.equals(kind) ? BlockSkillGrafts.sanitize(pTag) : pTag;
+        if (payload.isEmpty()) return false;
+        recordGraftedDescriptor(target, kind, recordedBit, keyId, label, effectId, specialKind, payload);
         return true;
     }
 
@@ -717,54 +816,21 @@ public final class ConceptItemGrafting {
         }
         java.util.List<MobEffectInstance> out = new java.util.ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag c = list.getCompound(i);
-            String gk = c.getString("graftKind");
-            if (!JsonTraitPaperItem.KIND_EFFECT.equals(gk) && c.getString("effectId").isEmpty()) {
-                continue;
-            }
-            String effId = c.getString("effectId");
-            CompoundTag pTag = c.getCompound("paperTag");
-            if (effId.isEmpty()) {
-                effId = pTag.getString(JsonTraitPaperItem.TAG_EFFECT_ID);
-            }
-            ResourceLocation rl = ResourceLocation.tryParse(effId);
-            MobEffect eff = rl != null ? ForgeRegistries.MOB_EFFECTS.getValue(rl) : null;
-            if (eff != null) {
-                int amp = Math.max(0, pTag.getInt(JsonTraitPaperItem.TAG_EFFECT_AMP));
-                int dur;
-                if (eff.isInstantenous()) {
-                    dur = 1;
-                } else {
-                    dur = pTag.contains(JsonTraitPaperItem.TAG_EFFECT_DUR)
-                            ? Math.max(20, pTag.getInt(JsonTraitPaperItem.TAG_EFFECT_DUR))
-                            : 200;
-                }
-                out.add(new MobEffectInstance(eff, dur, amp));
-            }
+            MobEffectInstance effect = CarrierEffects.fromDescriptor(list.getCompound(i));
+            if (effect != null) out.add(effect);
         }
         return out;
     }
 
     public static void applyGraftedEffectInstance(@Nullable LivingEntity source, LivingEntity target, MobEffectInstance spec) {
-        if (target == null || spec == null || spec.getEffect() == null) {
-            return;
-        }
-        MobEffect eff = spec.getEffect();
-        if (eff.isInstantenous()) {
-            eff.applyInstantenousEffect(source, source, target, spec.getAmplifier(), 1.0);
-        } else {
-            target.addEffect(new MobEffectInstance(eff, Math.max(1, spec.getDuration()), spec.getAmplifier(),
-                    spec.isAmbient(), spec.isVisible(), spec.showIcon()));
-        }
+        CarrierEffects.apply(source, target, spec);
     }
 
     public static void applyAllGraftedEffectsOnConsume(Level level, LivingEntity consumer, ItemStack stack) {
         if (level == null || level.isClientSide || consumer == null || stack == null || stack.isEmpty()) {
             return;
         }
-        for (MobEffectInstance graftedEff : getGraftedEffectSpecs(stack)) {
-            applyGraftedEffectInstance(consumer, consumer, graftedEff);
-        }
+        FoodEffectTransfer.consumed(consumer,stack);
     }
 
     public static String getGraftedBlockSpecialKind(ItemStack stack) {
@@ -1127,6 +1193,30 @@ public final class ConceptItemGrafting {
             return ItemStack.EMPTY;
         }
         CompoundTag removed = list.getCompound(index);
+        if (!UpgradePart.matches(removed) || removed.getString("keyId").startsWith(UpgradePart.KEY)
+                && target.getCount()!=1) return ItemStack.EMPTY;
+        if (!MountArmor.matches(removed) || removed.getString("keyId").startsWith(MountArmor.KEY)
+                && target.getCount()!=1) return ItemStack.EMPTY;
+        if (!LoomPattern.matches(removed) || removed.getString("keyId").startsWith(LoomPattern.KEY)
+                && target.getCount()!=1) return ItemStack.EMPTY;
+        if (!NativeMeal.matches(removed) || removed.getString("keyId").startsWith(NativeMeal.KEY)
+                && (target.getCount()!=1 || NativeMealUse.busy(target))) return ItemStack.EMPTY;
+        if (ItemPowerActivation.inUse(removed.getCompound("paperTag")) || isInItemPowerProxy()) return ItemStack.EMPTY;
+        if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(removed.getString("graftKind"))
+                && (target.getCount() != 1 || BlockUiGraftManager.isPortableOpen(target))) return ItemStack.EMPTY;
+        if (removed.contains("paperTag")) {
+            var stored = removed.getCompound("paperTag");
+            if ((PlacementPower.paper(stored) && target.getCount()!=1)
+                    || (IngredientPower.paper(stored) && target.getCount()!=1)
+                    || (ArmorShell.paper(stored) && target.getCount()!=1) || !ArmorShell.matches(removed)
+                    || !IngredientPower.descriptorMatches(removed)
+                    || !PlacementPower.descriptorMatches(removed)) return ItemStack.EMPTY;
+            CurioInheritance.detach(stored);
+            if (ItemPowerActivation.spent(stored)) {
+                discardConsumedPower(target,removed);
+                return ItemStack.EMPTY;
+            }
+        }
         list.remove(index);
         if (list.isEmpty()) {
             root.remove(TAG_GRAFTED_TRAITS);
@@ -1220,16 +1310,16 @@ public final class ConceptItemGrafting {
             if ("food".equals(rem.getString("keyId")) && rem.contains("paperTag", Tag.TAG_COMPOUND)) {
                 CompoundTag pt = rem.getCompound("paperTag");
                 int newNut = Math.max(1, pt.getInt(JsonTraitPaperItem.TAG_ITEM_FOOD_NUTRITION));
-                float newSat = Math.max(0.2f, pt.getFloat(JsonTraitPaperItem.TAG_ITEM_FOOD_SAT));
+                float newSat = FoodEffectTransfer.saturation(pt,JsonTraitPaperItem.TAG_ITEM_FOOD_SAT);
                 if (merged == null) {
                     merged = new CompoundTag();
                     merged.putInt("nutrition", Math.min(20, newNut));
-                    merged.putFloat("saturation", Math.min(2.0f, newSat));
+                    merged.putFloat("saturation", newSat);
                 } else {
                     int oldNut = merged.getInt("nutrition");
-                    float oldSat = merged.getFloat("saturation");
+                    float oldSat = FoodEffectTransfer.saturation(merged,"saturation");
                     merged.putInt("nutrition", Math.min(20, Math.max(oldNut, newNut) + Math.min(oldNut, newNut) / 2));
-                    merged.putFloat("saturation", Math.min(2.0f, Math.max(oldSat, newSat)));
+                    merged.putFloat("saturation", Math.max(oldSat, newSat));
                 }
                 if (pt.contains(JsonTraitPaperItem.TAG_ITEM_FOOD_EFFECTS, Tag.TAG_LIST)) {
                     ListTag addEffs = pt.getList(JsonTraitPaperItem.TAG_ITEM_FOOD_EFFECTS, Tag.TAG_COMPOUND);
@@ -1247,6 +1337,16 @@ public final class ConceptItemGrafting {
 
     private static final ThreadLocal<Boolean> IN_ITEM_POWER_PROXY = ThreadLocal.withInitial(() -> false);
 
+    private static void beginItemProxy() {
+        IN_ITEM_POWER_PROXY.set(true);
+        DynamicModBehaviorSniffer.beginConceptKnifeCast();
+    }
+
+    private static void endItemProxy() {
+        DynamicModBehaviorSniffer.endConceptKnifeCast();
+        IN_ITEM_POWER_PROXY.remove();
+    }
+
     public static boolean isInItemPowerProxy() {
         return IN_ITEM_POWER_PROXY.get();
     }
@@ -1257,7 +1357,7 @@ public final class ConceptItemGrafting {
             return null;
         }
         String keyId = c.getString("keyId");
-        if (keyId.startsWith("frame:") || "skill:totem".equals(keyId) || "skill:elytra".equals(keyId)
+        if (keyId.startsWith(UpgradePart.KEY) || keyId.startsWith(MountArmor.KEY) || keyId.startsWith(LoomPattern.KEY) || keyId.startsWith(NativeMeal.KEY) || keyId.startsWith(ArmorShell.KEY) || keyId.startsWith(PlacementPower.KEY) || keyId.startsWith(IngredientPower.KEY) || keyId.startsWith("frame:") || "skill:totem".equals(keyId) || "skill:elytra".equals(keyId)
                 || "food_always_eat".equals(keyId) || keyId.startsWith("item_prop:")) {
             return null;
         }
@@ -1285,6 +1385,22 @@ public final class ConceptItemGrafting {
             if (resolveActiveItemPowerItem(list.getCompound(i)) != null) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    // ArmorItem.use only swaps equipment. It is not a right-click ability to transplant.
+    // Custom armor overrides and Item.use's built-in food handling remain eligible.
+    private static boolean airUse(Item item) {
+        return item != null && !ItemCallbacks.defaultArmorUse(item)
+                && (ItemCallbacks.use(item) || item.isEdible());
+    }
+
+    public static boolean hasGraftedAirUse(ItemStack host) {
+        if (host == null || host.isEmpty() || !host.hasTag() || !host.getTag().contains(TAG_GRAFTED_TRAITS)) return false;
+        var entries = getGraftedTraitsTag(host);
+        for (int i=0; i<entries.size(); ++i) {
+            if (airUse(resolveActiveItemPowerItem(entries.getCompound(i)))) return true;
         }
         return false;
     }
@@ -1471,7 +1587,7 @@ public final class ConceptItemGrafting {
         if (!hasGraftedFood(stack)) {
             return false;
         }
-        if (!hasGraftedItemPower(stack)) {
+        if (!hasGraftedAirUse(stack)) {
             return true;
         }
         return entity != null && entity.isShiftKeyDown();
@@ -1523,6 +1639,7 @@ public final class ConceptItemGrafting {
 
     @javax.annotation.Nullable
     private static ProxyEntry selectActiveUseProxy(ItemStack host, boolean trackCaps) {
+        if (!hasGraftedAirUse(host)) return null;
         java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host, trackCaps);
         if (entries.isEmpty()) {
             return null;
@@ -1530,16 +1647,16 @@ public final class ConceptItemGrafting {
         if (host.hasTag() && host.getTag().contains(TAG_ACTIVE_PROXY_IDX, Tag.TAG_INT)) {
             int activeIdx = host.getTag().getInt(TAG_ACTIVE_PROXY_IDX);
             for (ProxyEntry pe : entries) {
-                if (pe.traitIndex == activeIdx) {
+                if (pe.traitIndex == activeIdx && airUse(pe.proxy.getItem())) {
                     return pe;
                 }
             }
         }
-        IN_ITEM_POWER_PROXY.set(true);
+        beginItemProxy();
         try {
             for (ProxyEntry pe : entries) {
                 try {
-                    if (pe.proxy.getUseDuration() > 0) {
+                    if (airUse(pe.proxy.getItem()) && pe.proxy.getUseDuration() > 0) {
                         return pe;
                     }
                 } catch (Throwable t) {
@@ -1547,9 +1664,9 @@ public final class ConceptItemGrafting {
                 }
             }
         } finally {
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
         }
-        return entries.get(0);
+        return null;
     }
 
     private static ItemStack buildProxyFromTraitEntry(CompoundTag c) {
@@ -1614,6 +1731,35 @@ public final class ConceptItemGrafting {
         }
     }
 
+    private static void settleProxy(ItemStack host, ProxyEntry pe, ItemStack result, boolean consumed,
+                                    Level level, LivingEntity user) {
+        if (level.isClientSide) return;
+        if (consumed || (result.isEmpty() && !(user instanceof Player p && p.getAbilities().instabuild))) {
+            discardConsumedPower(host, pe.entryTag);
+        } else {
+            persistEntryProxyNbtBack(pe.entryTag, result, pe.beforeTag, pe.beforeCaps);
+            if (user instanceof Player p && !result.isEmpty()) {
+                ItemPowerActivation.rememberCooldown(p, result.getItem(), pe.entryTag.getCompound("paperTag"));
+            }
+        }
+    }
+
+    static void discardConsumedPower(ItemStack host, CompoundTag entry) {
+        ListTag traits = getGraftedTraitsTag(host);
+        for (int i = 0; i < traits.size(); i++) {
+            if (traits.getCompound(i) != entry) continue;
+            traits.remove(i);
+            if (traits.isEmpty()) host.getTag().remove(TAG_GRAFTED_TRAITS);
+            if (hasActiveProxyUse(host)) {
+                int active = host.getTag().getInt(TAG_ACTIVE_PROXY_IDX);
+                if (active == i) host.getTag().remove(TAG_ACTIVE_PROXY_IDX);
+                else if (active > i) host.getTag().putInt(TAG_ACTIVE_PROXY_IDX,active-1);
+            }
+            host.getTag().remove(TAG_PROXY_CYCLE_IDX);
+            return;
+        }
+    }
+
     private static void removeFirstWorldRuleTrait(ItemStack host, String worldKey) {
         if (host == null || host.isEmpty() || !host.hasTag()) {
             return;
@@ -1656,14 +1802,14 @@ public final class ConceptItemGrafting {
         if (pe == null) {
             return UseAnim.NONE;
         }
-        IN_ITEM_POWER_PROXY.set(true);
+        beginItemProxy();
         try {
             return pe.proxy.getUseAnimation();
         } catch (Throwable t) {
             warnProxyErrorOnce("getGraftedProxyUseAnim", pe.proxy, t);
             return UseAnim.NONE;
         } finally {
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
         }
     }
 
@@ -1675,21 +1821,24 @@ public final class ConceptItemGrafting {
         if (pe == null) {
             return 0;
         }
-        IN_ITEM_POWER_PROXY.set(true);
+        beginItemProxy();
         try {
             return Math.max(0, pe.proxy.getUseDuration());
         } catch (Throwable t) {
             warnProxyErrorOnce("getGraftedProxyUseDuration", pe.proxy, t);
             return 0;
         } finally {
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
         }
     }
 
     public static InteractionResultHolder<ItemStack> executeGraftedUse(Level level, Player player,
                                                                        InteractionHand hand, ItemStack host) {
-        if (IN_ITEM_POWER_PROXY.get() || player == null) {
+        if (IN_ITEM_POWER_PROXY.get() || player == null || !hasGraftedAirUse(host)) {
             return InteractionResultHolder.pass(host);
+        }
+        if (level instanceof ServerLevel server && HeldItemPower.busy(server, player)) {
+            return InteractionResultHolder.consume(host);
         }
         java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host);
         if (entries.isEmpty()) {
@@ -1698,46 +1847,60 @@ public final class ConceptItemGrafting {
         boolean swapped = player.getItemInHand(hand) == host;
         for (ProxyEntry pe : entries) {
             Item origProxyItem = pe.proxy.getItem();
-            if (player.getCooldowns().isOnCooldown(origProxyItem)) {
+            if (!airUse(origProxyItem)) continue;
+            if (player.getCooldowns().isOnCooldown(origProxyItem)
+                    || player.level().getGameTime() < pe.entryTag.getCompound("paperTag").getLong(ItemPowerActivation.READY)) {
                 continue;
             }
             InteractionResult result = InteractionResult.PASS;
             boolean startedUsing = false;
             boolean consumedProxy = false;
             ItemStack nbtSource = pe.proxy;
-            IN_ITEM_POWER_PROXY.set(true);
+            beginItemProxy();
             try {
                 if (swapped) {
                     player.setItemInHand(hand, pe.proxy);
                 }
-                InteractionResultHolder<ItemStack> res = pe.proxy.use(level, player, hand);
+                InteractionResultHolder<ItemStack> res;
+                // A real armor override may delegate to super.use. Present the same
+                // proxy to the vanilla slot comparison so that fallback cannot equip
+                // a copy of the source or clear the player's existing armor.
+                try (var armor = origProxyItem instanceof ArmorItem piece
+                        ? BorrowedEquipment.open(player,BorrowedEquipment.index(player,piece.getEquipmentSlot()),pe.proxy)
+                        : null) {
+                    res = pe.proxy.use(level, player, hand);
+                }
                 if (res != null) {
                     result = res.getResult();
                     ItemStack resStack = res.getObject();
                     if (resStack != null && !resStack.isEmpty() && resStack != pe.proxy && resStack.getItem() == origProxyItem) {
                         nbtSource = resStack;
                     }
-                    if (!level.isClientSide && !player.getAbilities().instabuild && result.consumesAction()
-                            && (resStack.isEmpty() || resStack.getItem() != origProxyItem || resStack.getCount() < 1)) {
+                    if (!level.isClientSide && !player.getAbilities().instabuild
+                            && (resStack == null || resStack.isEmpty() || resStack.getItem() != origProxyItem
+                            || (swapped && !player.getItemInHand(hand).is(origProxyItem)))) {
                         consumedProxy = true;
                     }
                 }
-                startedUsing = player.isUsingItem();
+                startedUsing = player.isUsingItem() && player.getUseItem() == pe.proxy;
             } catch (Throwable t) {
                 warnProxyErrorOnce("executeGraftedUse", pe.proxy, t);
             } finally {
-                persistEntryProxyNbtBack(pe.entryTag, nbtSource, pe.beforeTag, pe.beforeCaps);
+                settleProxy(host, pe, nbtSource, consumedProxy, level, player);
                 if (swapped) {
                     player.setItemInHand(hand, host);
                 }
-                IN_ITEM_POWER_PROXY.set(false);
+                endItemProxy();
             }
-            if (startedUsing) {
+            if (consumedProxy && startedUsing) player.stopUsingItem();
+            if (result == InteractionResult.PASS && (consumedProxy || player.getCooldowns().isOnCooldown(origProxyItem))) {
+                result = InteractionResult.CONSUME;
+            }
+            if (startedUsing && !consumedProxy) {
                 clearActiveGraftedFoodUse(player);
                 host.getOrCreateTag().putInt(TAG_ACTIVE_PROXY_IDX, pe.traitIndex);
                 advanceProxyCycle(host, pe.cyclePos, entries.size());
-                player.stopUsingItem();
-                player.startUsingItem(hand);
+                BorrowedUseAccess.substitute(player, pe.proxy, host);
                 return new InteractionResultHolder<>(result, host);
             }
             if (result.consumesAction()) {
@@ -1767,12 +1930,20 @@ public final class ConceptItemGrafting {
         Item origProxyItem = pe.proxy.getItem();
         boolean consumedProxy = false;
         ItemStack nbtSource = pe.proxy;
-        IN_ITEM_POWER_PROXY.set(true);
+        ItemStack remainder = ItemStack.EMPTY;
+        boolean ate = false;
+        beginItemProxy();
         try {
             if (swapped) {
                 entity.setItemInHand(hand, pe.proxy);
             }
+            BorrowedUseAccess.substitute(entity, host, pe.proxy);
+            boolean consumedMeal = FoodEffectTransfer.consumable(pe.proxy);
             ItemStack finished = pe.proxy.finishUsingItem(level, entity);
+            if (consumedMeal && !level.isClientSide) {
+                ate = true;
+                if (finished != null && !finished.isEmpty() && !finished.is(origProxyItem)) remainder = finished.copy();
+            }
             if (finished != null && !finished.isEmpty() && finished != pe.proxy && finished.getItem() == origProxyItem) {
                 nbtSource = finished;
             }
@@ -1789,11 +1960,18 @@ public final class ConceptItemGrafting {
         } catch (Throwable t) {
             warnProxyErrorOnce("executeGraftedFinishUsing", pe.proxy, t);
         } finally {
-            persistEntryProxyNbtBack(pe.entryTag, nbtSource, pe.beforeTag, pe.beforeCaps);
+            BorrowedUseAccess.substitute(entity, pe.proxy, host);
+            settleProxy(host, pe, nbtSource, consumedProxy, level, entity);
             if (swapped) {
                 entity.setItemInHand(hand, host);
             }
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
+        }
+        // Restore the occupied equipment slot before inserting a returned bowl or bottle.
+        if (ate) {
+            if (!remainder.isEmpty() && consumedProxy && entity instanceof Player player
+                    && !player.getInventory().add(remainder)) player.drop(remainder,false);
+            applyAllGraftedEffectsOnConsume(level,entity,host);
         }
         return host;
     }
@@ -1839,106 +2017,61 @@ public final class ConceptItemGrafting {
     }
 
     public static InteractionResult executeGraftedUseOn(UseOnContext ctx, ItemStack host) {
-        if (IN_ITEM_POWER_PROXY.get() || ctx == null || ctx.getPlayer() == null) {
-            return InteractionResult.PASS;
-        }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host);
-        if (entries.isEmpty()) {
-            return InteractionResult.PASS;
-        }
-        Player player = ctx.getPlayer();
-        InteractionHand hand = ctx.getHand();
-        boolean swapped = player.getItemInHand(hand) == host;
-        for (ProxyEntry pe : entries) {
-            Item origProxyItem = pe.proxy.getItem();
-            if (player.getCooldowns().isOnCooldown(origProxyItem)) {
-                continue;
-            }
-            boolean consumedProxy = false;
-            InteractionResult res = InteractionResult.PASS;
-            IN_ITEM_POWER_PROXY.set(true);
-            try {
-                if (swapped) {
-                    player.setItemInHand(hand, pe.proxy);
-                }
-                BlockHitResult bhr = new BlockHitResult(ctx.getClickLocation(), ctx.getClickedFace(), ctx.getClickedPos(), ctx.isInside());
-                res = pe.proxy.useOn(new UseOnContext(player, hand, bhr));
-                ItemStack heldAfter = player.getItemInHand(hand);
-                if (!ctx.getLevel().isClientSide && !player.getAbilities().instabuild && res.consumesAction()
-                        && (heldAfter.isEmpty() || heldAfter.getItem() != origProxyItem || heldAfter.getCount() < 1)) {
-                    consumedProxy = true;
-                }
-                if (!ctx.getLevel().isClientSide && res.consumesAction()
-                        && !player.getCooldowns().isOnCooldown(origProxyItem)) {
-                    player.getCooldowns().addCooldown(origProxyItem, consumedProxy ? 15 : 12);
-                }
-            } catch (Throwable t) {
-                warnProxyErrorOnce("executeGraftedUseOn", pe.proxy, t);
-                res = InteractionResult.PASS;
-            } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
-                if (swapped) {
-                    player.setItemInHand(hand, host);
-                }
-                IN_ITEM_POWER_PROXY.set(false);
-            }
-            if (res.consumesAction()) {
-                advanceProxyCycle(host, pe.cyclePos, entries.size());
-                return res;
-            }
-        }
-        return InteractionResult.PASS;
+        return graftedBlockAction(ctx, host, false);
     }
 
     public static InteractionResult executeGraftedUseFirst(UseOnContext ctx, ItemStack host) {
-        if (IN_ITEM_POWER_PROXY.get() || ctx == null || ctx.getPlayer() == null) {
+        return graftedBlockAction(ctx, host, true);
+    }
+
+    private static InteractionResult graftedBlockAction(UseOnContext ctx, ItemStack host, boolean first) {
+        if (IN_ITEM_POWER_PROXY.get() || ctx == null || ctx.getPlayer() == null || host.getCount() != 1)
             return InteractionResult.PASS;
-        }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host);
-        if (entries.isEmpty()) {
-            return InteractionResult.PASS;
-        }
+        var entries = collectGraftedProxyEntries(host);
         Player player = ctx.getPlayer();
         InteractionHand hand = ctx.getHand();
-        boolean swapped = player.getItemInHand(hand) == host;
+        int slot = hand == InteractionHand.MAIN_HAND ? player.getInventory().selected : 40;
         for (ProxyEntry pe : entries) {
-            Item origProxyItem = pe.proxy.getItem();
-            if (player.getCooldowns().isOnCooldown(origProxyItem)) {
-                continue;
-            }
-            boolean consumedProxy = false;
-            InteractionResult res = InteractionResult.PASS;
-            IN_ITEM_POWER_PROXY.set(true);
-            try {
-                if (swapped) {
-                    player.setItemInHand(hand, pe.proxy);
+            Item source = pe.proxy.getItem();
+            if (!(first ? ItemCallbacks.firstUse(source) : ItemCallbacks.useOn(source))) continue;
+            if (player.getCooldowns().isOnCooldown(source) || player.level().getGameTime()
+                    < pe.entryTag.getCompound("paperTag").getLong(ItemPowerActivation.READY)) continue;
+            boolean tool = ItemCallbacks.tool(source);
+            if (tool && !toolUsable(pe.proxy)) continue;
+            boolean consumed = false;
+            ItemStack result = pe.proxy;
+            InteractionResult action = InteractionResult.PASS;
+            beginItemProxy();
+            try (var equipment = BorrowedEquipment.open(player, slot, pe.proxy)) {
+                // The context captures its stack in its constructor. Construct inside the
+                // virtual slot so the tool, its Forge events and the player see one stack.
+                var hit = new BlockHitResult(ctx.getClickLocation(),ctx.getClickedFace(),ctx.getClickedPos(),ctx.isInside());
+                var use = new UseOnContext(player,hand,hit);
+                action = first ? pe.proxy.onItemUseFirst(use) : pe.proxy.useOn(use);
+                ItemStack after = equipment.result();
+                boolean replaced = after.isEmpty() || !after.is(source);
+                if (!replaced) result = after;
+                if (!ctx.getLevel().isClientSide && action.consumesAction()) {
+                    consumed = !player.getAbilities().instabuild && (replaced || tool && !toolUsable(result));
+                    // Preserve custom item cooldowns. Ordinary tools such as vanilla axes
+                    // and hoes can operate on consecutive blocks without an extra delay.
+                    if (!tool && (!first || consumed) && !player.getCooldowns().isOnCooldown(source))
+                        player.getCooldowns().addCooldown(source, consumed ? 15 : 12);
                 }
-                BlockHitResult bhr = new BlockHitResult(ctx.getClickLocation(), ctx.getClickedFace(), ctx.getClickedPos(), ctx.isInside());
-                res = pe.proxy.onItemUseFirst(new UseOnContext(player, hand, bhr));
-                ItemStack heldAfter = player.getItemInHand(hand);
-                if (!ctx.getLevel().isClientSide && !player.getAbilities().instabuild && res.consumesAction()
-                        && (pe.proxy.isEmpty() || pe.proxy.getItem() != origProxyItem || pe.proxy.getCount() < 1
-                        || (swapped && (heldAfter.isEmpty() || heldAfter.getItem() != origProxyItem || heldAfter.getCount() < 1)))) {
-                    consumedProxy = true;
-                }
-                if (!ctx.getLevel().isClientSide && consumedProxy
-                        && !player.getCooldowns().isOnCooldown(origProxyItem)) {
-                    player.getCooldowns().addCooldown(origProxyItem, 15);
-                }
-            } catch (Throwable t) {
-                warnProxyErrorOnce("executeGraftedUseFirst", pe.proxy, t);
-                res = InteractionResult.PASS;
+            } catch (RuntimeException | LinkageError incompatible) {
+                warnProxyErrorOnce(first ? "executeGraftedUseFirst" : "executeGraftedUseOn", pe.proxy, incompatible);
             } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
-                if (swapped) {
-                    player.setItemInHand(hand, host);
+                try {
+                    settleProxy(host, pe, result, consumed, ctx.getLevel(), player);
+                } finally {
+                    endItemProxy();
                 }
-                IN_ITEM_POWER_PROXY.set(false);
             }
-            if (res.consumesAction()) {
-                advanceProxyCycle(host, pe.cyclePos, entries.size());
-                return res;
+            if (action.consumesAction()) {
+                if (!consumed) advanceProxyCycle(host, pe.cyclePos, entries.size());
+                return action;
             }
+            if (tool && action == InteractionResult.FAIL) return action;
         }
         return InteractionResult.PASS;
     }
@@ -1955,12 +2088,14 @@ public final class ConceptItemGrafting {
         boolean swapped = player.getItemInHand(hand) == host;
         for (ProxyEntry pe : entries) {
             Item origProxyItem = pe.proxy.getItem();
-            if (player.getCooldowns().isOnCooldown(origProxyItem)) {
+            if (!ItemCallbacks.interact(origProxyItem)) continue;
+            if (player.getCooldowns().isOnCooldown(origProxyItem)
+                    || player.level().getGameTime() < pe.entryTag.getCompound("paperTag").getLong(ItemPowerActivation.READY)) {
                 continue;
             }
             boolean consumedProxy = false;
             InteractionResult res = InteractionResult.PASS;
-            IN_ITEM_POWER_PROXY.set(true);
+            beginItemProxy();
             try {
                 if (swapped) {
                     player.setItemInHand(hand, pe.proxy);
@@ -1980,11 +2115,11 @@ public final class ConceptItemGrafting {
                 warnProxyErrorOnce("executeGraftedInteractLiving", pe.proxy, t);
                 res = InteractionResult.PASS;
             } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
+                settleProxy(host, pe, pe.proxy, consumedProxy, player.level(), player);
                 if (swapped) {
                     player.setItemInHand(hand, host);
                 }
-                IN_ITEM_POWER_PROXY.set(false);
+                endItemProxy();
             }
             if (res.consumesAction()) {
                 advanceProxyCycle(host, pe.cyclePos, entries.size());
@@ -2009,11 +2144,12 @@ public final class ConceptItemGrafting {
         boolean swapped = entity.getItemInHand(hand) == host;
         Item origProxyItem = pe.proxy.getItem();
         boolean consumedProxy = false;
-        IN_ITEM_POWER_PROXY.set(true);
+        beginItemProxy();
         try {
             if (swapped) {
                 entity.setItemInHand(hand, pe.proxy);
             }
+            BorrowedUseAccess.substitute(entity, host, pe.proxy);
             pe.proxy.releaseUsing(level, entity, timeLeft);
             ItemStack heldAfter = entity.getItemInHand(hand);
             if (!level.isClientSide && !(entity instanceof Player p && p.getAbilities().instabuild)
@@ -2028,11 +2164,12 @@ public final class ConceptItemGrafting {
         } catch (Throwable t) {
             warnProxyErrorOnce("executeGraftedReleaseUsing", pe.proxy, t);
         } finally {
-            persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
+            BorrowedUseAccess.substitute(entity, pe.proxy, host);
+            settleProxy(host, pe, pe.proxy, consumedProxy, level, entity);
             if (swapped) {
                 entity.setItemInHand(hand, host);
             }
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
         }
     }
 
@@ -2046,20 +2183,22 @@ public final class ConceptItemGrafting {
         }
         InteractionHand hand = entity.getUsedItemHand();
         boolean swapped = entity.getItemInHand(hand) == host;
-        IN_ITEM_POWER_PROXY.set(true);
+        beginItemProxy();
         try {
             if (swapped) {
                 entity.setItemInHand(hand, pe.proxy);
             }
+            BorrowedUseAccess.substitute(entity, host, pe.proxy);
             pe.proxy.onUseTick(level, entity, remainingTicks);
         } catch (Throwable t) {
             warnProxyErrorOnce("executeGraftedUseTick", pe.proxy, t);
         } finally {
-            persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
+            BorrowedUseAccess.substitute(entity, pe.proxy, host);
+            settleProxy(host, pe, pe.proxy, false, level, entity);
             if (swapped) {
                 entity.setItemInHand(hand, host);
             }
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
         }
     }
 
@@ -2074,7 +2213,7 @@ public final class ConceptItemGrafting {
         boolean swapped = player.getMainHandItem() == host;
         boolean canceled = false;
         for (ProxyEntry pe : entries) {
-            IN_ITEM_POWER_PROXY.set(true);
+            beginItemProxy();
             try {
                 if (swapped) {
                     player.setItemInHand(InteractionHand.MAIN_HAND, pe.proxy);
@@ -2085,42 +2224,68 @@ public final class ConceptItemGrafting {
             } catch (Throwable t) {
                 warnProxyErrorOnce("executeGraftedLeftClickEntity", pe.proxy, t);
             } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
+                settleProxy(host, pe, pe.proxy, false, player.level(), player);
                 if (swapped) {
                     player.setItemInHand(InteractionHand.MAIN_HAND, host);
                 }
-                IN_ITEM_POWER_PROXY.set(false);
+                endItemProxy();
             }
         }
         return canceled;
     }
 
-    public static void executeGraftedHurtEnemy(LivingEntity target, Player attacker, ItemStack host) {
-        if (IN_ITEM_POWER_PROXY.get() || attacker == null || target == null) {
-            return;
+    /** Physical hand grants win over learned / nearby copies of the same source.
+     * Cutting a host's native callback has no bearing on the papers grafted onto it. */
+    public static boolean hasHeldSource(LivingEntity owner, Item source) {
+        if (owner == null || source == null) return false;
+        ItemStack hand = owner.getMainHandItem();
+        if (hand.getCount() != 1 || !hand.hasTag() || !hand.getTag().contains(TAG_GRAFTED_TRAITS)) return false;
+        ListTag grafts = getGraftedTraitsTag(hand);
+        for (int i=0; i<grafts.size(); ++i) {
+            var entry = grafts.getCompound(i);
+            if (entry.getString("keyId").startsWith("item_power:")
+                    && ItemPowerActivation.source(entry.getCompound("paperTag")) == source) return true;
         }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host);
-        if (entries.isEmpty()) {
-            return;
-        }
-        boolean swapped = attacker.getMainHandItem() == host;
-        for (ProxyEntry pe : entries) {
-            IN_ITEM_POWER_PROXY.set(true);
-            try {
-                if (swapped) {
-                    attacker.setItemInHand(InteractionHand.MAIN_HAND, pe.proxy);
-                }
-                pe.proxy.hurtEnemy(target, attacker);
-            } catch (Throwable t) {
-                warnProxyErrorOnce("executeGraftedHurtEnemy", pe.proxy, t);
-            } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
-                if (swapped) {
-                    attacker.setItemInHand(InteractionHand.MAIN_HAND, host);
-                }
-                IN_ITEM_POWER_PROXY.set(false);
+        return false;
+    }
+
+    private static final EquipmentSlot[] EQUIPMENT = EquipmentSlot.values();
+
+    /** Mobs have no Inventory.tick. Only run the attached source, not the native
+     * item that is normally inert on a mob. A modded holder may also invoke the
+     * vanilla entrypoint itself, which is covered by the same per-tick stamp. */
+    public static void tickNonPlayerGear(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
+        LivingEntity owner = event.getEntity();
+        if (owner instanceof Player || !owner.isAlive() || owner.isRemoved() || owner.isSpectator()
+                || IN_ITEM_POWER_PROXY.get()) return;
+        for (EquipmentSlot slot : EQUIPMENT) {
+            ItemStack host = owner.getItemBySlot(slot);
+            if (!host.isEmpty() && host.hasTag() && host.getTag().contains(TAG_GRAFTED_TRAITS)) {
+                executeGraftedInventoryTick(owner.level(),owner,host,BorrowedEquipment.index(owner,slot),
+                        slot == EquipmentSlot.MAINHAND);
             }
         }
+    }
+
+    /** Players have their own ItemStack.hurtEnemy dispatch. Mobs use Item.hurtEnemy
+     * on confirmed direct melee damage and retain their real living identity. */
+    public static void hitWithNonPlayerGear(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
+        var source = event.getSource();
+        if (event.getAmount() <= 0 || IN_ITEM_POWER_PROXY.get()
+                || !(source.getEntity() instanceof LivingEntity owner) || owner instanceof Player
+                || !(owner.level() instanceof ServerLevel) || owner == event.getEntity()
+                || source.getDirectEntity() != owner || !owner.isAlive()
+                || !(source.is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK)
+                || source.is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK_NO_AGGRO))) return;
+        ItemStack hand = owner.getMainHandItem();
+        if (!hand.isEmpty() && hand.hasTag() && hand.getTag().contains(TAG_GRAFTED_TRAITS))
+            executeGraftedHurtEnemy(event.getEntity(),owner,hand);
+    }
+
+    public static void executeGraftedHurtEnemy(LivingEntity target, LivingEntity attacker, ItemStack host) {
+        if (IN_ITEM_POWER_PROXY.get() || attacker == null || target == null || host.getCount() != 1) return;
+        dispatchGraftedCallbacks(attacker.level(),attacker,host,BorrowedEquipment.index(attacker,EquipmentSlot.MAINHAND),
+                true,target);
     }
 
     public static boolean executeGraftedEntitySwing(LivingEntity entity, ItemStack host) {
@@ -2136,7 +2301,7 @@ public final class ConceptItemGrafting {
         boolean swapped = hand != null;
         boolean swung = false;
         for (ProxyEntry pe : entries) {
-            IN_ITEM_POWER_PROXY.set(true);
+            beginItemProxy();
             try {
                 if (swapped) {
                     entity.setItemInHand(hand, pe.proxy);
@@ -2147,250 +2312,267 @@ public final class ConceptItemGrafting {
             } catch (Throwable t) {
                 warnProxyErrorOnce("executeGraftedEntitySwing", pe.proxy, t);
             } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
+                settleProxy(host, pe, pe.proxy, false, entity.level(), entity);
                 if (swapped) {
                     entity.setItemInHand(hand, host);
                 }
-                IN_ITEM_POWER_PROXY.set(false);
+                endItemProxy();
             }
         }
         return swung;
     }
 
+    private static boolean toolUsable(ItemStack tool) {
+        return !tool.isEmpty() && (!tool.isDamageableItem() || tool.getDamageValue() < tool.getMaxDamage());
+    }
+
     public static boolean executeGraftedCanPerformAction(ItemStack host, ToolAction toolAction) {
-        if (IN_ITEM_POWER_PROXY.get() || toolAction == null) {
-            return false;
-        }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host, false);
-        if (entries.isEmpty()) {
-            return false;
-        }
-        IN_ITEM_POWER_PROXY.set(true);
+        if (host.getCount() != 1 || !host.hasTag() || !host.getTag().contains(TAG_GRAFTED_TRAITS)
+                || isInItemPowerProxy()) return false;
+        var traits = getGraftedTraitsTag(host);
+        beginItemProxy();
         try {
-            for (ProxyEntry pe : entries) {
+            for (int i=0; i<Math.min(64,traits.size()); ++i) {
+                var entry = traits.getCompound(i);
                 try {
-                    if (pe.proxy.canPerformAction(toolAction)) {
-                        return true;
-                    }
-                } catch (Throwable t) {
-                    warnProxyErrorOnce("executeGraftedCanPerformAction", pe.proxy, t);
+                    Item source = ItemPowerActivation.source(entry.getCompound("paperTag"));
+                    if (source == null || !ItemCallbacks.mining(source)) continue;
+                    var tool = buildProxyFromTraitEntry(entry);
+                    if (toolUsable(tool) && tool.canPerformAction(toolAction)) return true;
+                } catch (RuntimeException | LinkageError incompatible) {
+                    warnProxyErrorOnce("canPerformAction", host, incompatible);
                 }
             }
         } finally {
-            IN_ITEM_POWER_PROXY.set(false);
+            endItemProxy();
         }
         return false;
+    }
+
+    private static boolean hasToolTrigger(ItemStack tool) {
+        if (tool.isEmpty() || ItemMechanicInspector.isSpecialSevered(tool)) return false;
+        var item = tool.getItem();
+        return ItemCallbacks.startBreak(item) || ItemCallbacks.mine(item) && !ItemCallbacks.hasMiningRatings(item);
+    }
+
+    /** Rank a single complete tool. Taking the fastest speed and strongest tier separately
+     * would combine e.g. a gold pick's speed with a diamond pick's obsidian harvest. */
+    public static boolean betterTool(ItemStack candidate, ItemStack previous, BlockState state) {
+        if (!toolUsable(candidate) || !ItemCallbacks.tool(candidate.getItem())) return false;
+        // Selection below already suppresses proxy recursion, so it compares against
+        // the physical stack. A separate loan is compared against the winning graft.
+        if (!isInItemPowerProxy() && previous.hasTag()) {
+            var graft = graftedTool(previous, state);
+            if (!graft.isEmpty()) previous = graft;
+        }
+        float speed = candidate.getDestroySpeed(state);
+        if (!Float.isFinite(speed) || speed < 0) return false;
+        if (state.requiresCorrectToolForDrops()) {
+            boolean correct = candidate.isCorrectToolForDrops(state);
+            if (correct != previous.isCorrectToolForDrops(state)) return correct;
+        }
+        float current = previous.isEmpty() ? 1F : previous.getDestroySpeed(state);
+        if (speed != current) return speed > current;
+        // Equal-rated tools do not cost durability on unrelated blocks. A veto or
+        // a callback-only tool can still matter on blocks without a speed bonus.
+        return hasToolTrigger(candidate) && !hasToolTrigger(previous);
+    }
+
+    private record ToolChoice(CompoundTag entry, ItemStack proxy) {}
+
+    @Nullable
+    private static ToolChoice selectGraftedTool(ItemStack host, BlockState state) {
+        if (host.getCount() != 1 || !host.hasTag() || !host.getTag().contains(TAG_GRAFTED_TRAITS)
+                || isInItemPowerProxy() || state.isAir()) return null;
+        var traits = getGraftedTraitsTag(host);
+        ToolChoice choice = null;
+        beginItemProxy();
+        try {
+            // Preserve insertion order, independently of the right-click action cursor.
+            for (int i=0; i<Math.min(64,traits.size()); ++i) {
+                var entry = traits.getCompound(i);
+                var paper = entry.getCompound("paperTag");
+                try {
+                    Item source = ItemPowerActivation.source(paper);
+                    if (source == null || !ItemCallbacks.tool(source) || ItemPowerActivation.inUse(paper)) continue;
+                    ItemStack tool = buildProxyFromTraitEntry(entry);
+                    if (betterTool(tool, choice == null ? host : choice.proxy, state)) {
+                        choice = new ToolChoice(entry, tool);
+                    }
+                } catch (RuntimeException | LinkageError incompatible) {
+                    warnProxyErrorOnce("selectGraftedTool", host, incompatible);
+                }
+            }
+            return choice;
+        } finally {
+            endItemProxy();
+        }
+    }
+
+    /** Isolated source snapshot for read-only speed, loot and harvest checks. */
+    public static ItemStack graftedTool(ItemStack host, BlockState state) {
+        var choice = selectGraftedTool(host, state);
+        return choice == null ? ItemStack.EMPTY : choice.proxy;
     }
 
     public static float executeGraftedGetDestroySpeed(ItemStack host, BlockState state) {
-        if (IN_ITEM_POWER_PROXY.get() || state == null) {
-            return 1.0f;
-        }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host, false);
-        if (entries.isEmpty()) {
-            return 1.0f;
-        }
-        float best = 1.0f;
-        IN_ITEM_POWER_PROXY.set(true);
-        try {
-            for (ProxyEntry pe : entries) {
-                try {
-                    best = Math.max(best, pe.proxy.getDestroySpeed(state));
-                } catch (Throwable t) {
-                    warnProxyErrorOnce("executeGraftedGetDestroySpeed", pe.proxy, t);
-                }
-            }
-        } finally {
-            IN_ITEM_POWER_PROXY.set(false);
-        }
-        return best;
+        var tool = graftedTool(host, state);
+        return tool.isEmpty() ? 1F : tool.getDestroySpeed(state);
     }
 
     public static boolean executeGraftedIsCorrectToolForDrops(ItemStack host, BlockState state) {
-        if (IN_ITEM_POWER_PROXY.get() || state == null) {
-            return false;
-        }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host, false);
-        if (entries.isEmpty()) {
-            return false;
-        }
+        var tool = graftedTool(host, state);
+        return !tool.isEmpty() && tool.isCorrectToolForDrops(state);
+    }
+
+    /** Null delegates to the host. True vetoes destruction on both prediction and server. */
+    @Nullable
+    public static Boolean executeGraftedStartBreak(ItemStack host, BlockPos pos, Player player) {
+        if (!host.hasTag() || !host.getTag().contains(TAG_GRAFTED_TRAITS) || isInItemPowerProxy()) return null;
+        var level = player.level();
+        var state = level.getBlockState(pos);
+        var choice = selectGraftedTool(host, state);
+        if (choice == null || !ItemCallbacks.startBreak(choice.proxy.getItem())) return null;
+        return invokeTool(choice, host, player, level, pos, state, true);
+    }
+
+    /** True means one borrowed tool already handled the dig, suppressing host wear. */
+    public static boolean executeGraftedMineBlock(Level level, BlockState state, BlockPos pos, Player player, ItemStack host) {
+        var choice = selectGraftedTool(host, state);
+        if (choice == null) return false;
+        if (ItemCallbacks.mine(choice.proxy.getItem())) invokeTool(choice, host, player, level, pos, state, false);
+        return true;
+    }
+
+    private static boolean invokeTool(ToolChoice choice, ItemStack host, Player player, Level level,
+                                      BlockPos pos, BlockState state, boolean start) {
+        var paper = choice.entry.getCompound("paperTag");
+        boolean channel = level instanceof ServerLevel server && HeldItemPower.channels(server, player, paper);
+        var proxy = channel ? HeldItemPower.channelItem((ServerLevel)level, player, paper) : choice.proxy;
+        if (!toolUsable(proxy) || !proxy.is(choice.proxy.getItem())) return false;
+        Item source = proxy.getItem();
+        var beforeTag = !level.isClientSide && proxy.hasTag() ? proxy.getTag().copy() : null;
+        var beforeCaps = level.isClientSide ? null : extractProxyCaps(proxy);
+        if (!ItemPowerActivation.enterCallback(paper)) return false;
         IN_ITEM_POWER_PROXY.set(true);
-        try {
-            for (ProxyEntry pe : entries) {
-                try {
-                    if (pe.proxy.isCorrectToolForDrops(state)) {
-                        return true;
-                    }
-                } catch (Throwable t) {
-                    warnProxyErrorOnce("executeGraftedIsCorrectToolForDrops", pe.proxy, t);
-                }
-            }
+        var hand = BorrowedEquipment.open(player, player.getInventory().selected, proxy);
+        try (hand) {
+            if (start) return proxy.onBlockStartBreak(pos, player);
+            ToolCargo.mine(proxy,level,state,pos,player);
+        } catch (RuntimeException | LinkageError incompatible) {
+            warnProxyErrorOnce(start ? "onBlockStartBreak" : "mineBlock", proxy, incompatible);
         } finally {
-            IN_ITEM_POWER_PROXY.set(false);
+            try {
+                if (!level.isClientSide) {
+                    var result = hand.result();
+                    if (!toolUsable(result) || !result.is(source)) {
+                        discardConsumedPower(host, choice.entry);
+                    } else {
+                        if (channel && result != proxy) proxy.deserializeNBT(result.serializeNBT());
+                        persistEntryProxyNbtBack(choice.entry, result, beforeTag, beforeCaps);
+                        ItemPowerActivation.rememberCooldown(player, source, paper);
+                    }
+                }
+            } finally {
+                IN_ITEM_POWER_PROXY.remove();
+                ItemPowerActivation.leaveCallback();
+            }
         }
         return false;
     }
 
-    public static void executeGraftedMineBlock(Level level, BlockState state, BlockPos pos, Player player, ItemStack host) {
-        if (IN_ITEM_POWER_PROXY.get() || level == null || state == null || pos == null || player == null) {
-            return;
-        }
-        java.util.List<ProxyEntry> entries = collectGraftedProxyEntries(host);
-        if (entries.isEmpty()) {
-            return;
-        }
-        boolean swapped = player.getMainHandItem() == host;
-        for (ProxyEntry pe : entries) {
-            IN_ITEM_POWER_PROXY.set(true);
+    // Forge normally delegates to ItemStack.inventoryTick, but mods may call either
+    // entrypoint directly. Keep one stamp per actual stack, never a persistent NBT field.
+    private static final class TickMark {
+        long time;
+        int age;
+        int owner;
+    }
+
+    private static final ThreadLocal<java.util.WeakHashMap<ItemStack,TickMark>> PASSIVE_TICKS =
+            ThreadLocal.withInitial(java.util.WeakHashMap::new);
+
+    public static void executeGraftedInventoryTick(Level level, Entity entity, ItemStack host, int slot, boolean selected) {
+        if (level == null || entity == null || host == null || host.isEmpty() || !host.hasTag()
+                || IN_ITEM_POWER_PROXY.get() || host.getCount() != 1) return;
+        ListTag grafts = getGraftedTraitsTag(host);
+        if (grafts.isEmpty()) return;
+        var marks = PASSIVE_TICKS.get();
+        var mark = marks.get(host);
+        if (mark != null && mark.time == level.getGameTime() && mark.owner == entity.getId()
+                && mark.age == entity.tickCount) return;
+        if (mark == null) marks.put(host,mark = new TickMark());
+        mark.time = level.getGameTime();
+        mark.age = entity.tickCount;
+        mark.owner = entity.getId();
+
+        dispatchGraftedCallbacks(level,entity,host,slot,selected,null);
+    }
+
+    private static void dispatchGraftedCallbacks(Level level, Entity owner, ItemStack host, int slot, boolean selected,
+                                                   @Nullable LivingEntity target) {
+        var grafts = getGraftedTraitsTag(host);
+        var unique = grafts.size() > 1 ? new java.util.HashSet<Item>() : null;
+        int i = 0;
+        for (int left = Math.min(64,grafts.size()); left > 0 && i < grafts.size(); --left) {
+            CompoundTag entry = grafts.getCompound(i);
             try {
-                if (swapped) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, pe.proxy);
+                if (entry.getString("keyId").startsWith("item_power:")) {
+                    var paper = entry.getCompound("paperTag");
+                    var source = ItemPowerActivation.source(paper);
+                    if (source != null && !ItemPowerActivation.inUse(paper)
+                            && (unique == null || unique.add(source)))
+                        runGraftedCallback(level,owner,host,entry,paper,source,slot,selected,target);
                 }
-                pe.proxy.mineBlock(level, state, pos, player);
-            } catch (Throwable t) {
-                warnProxyErrorOnce("executeGraftedMineBlock", pe.proxy, t);
-            } finally {
-                persistEntryProxyNbtBack(pe.entryTag, pe.proxy, pe.beforeTag, pe.beforeCaps);
-                if (swapped) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, host);
-                }
-                IN_ITEM_POWER_PROXY.set(false);
+            } catch (RuntimeException | LinkageError error) {
+                warnProxyErrorOnce("graftedCallback",host,error);
             }
+            // A source can expire while ticking. The next paper then occupies the same index.
+            if (i < grafts.size() && grafts.getCompound(i) == entry) ++i;
         }
     }
 
-    public static void executeGraftedInventoryTick(Level level, Entity entity, ItemStack host, int slotId, boolean isSelected) {
-        if (level == null || level.isClientSide || IN_ITEM_POWER_PROXY.get() || entity == null
-                || host == null || host.isEmpty() || !host.hasTag()) {
-            return;
-        }
-        boolean wornInArmor = entity instanceof Player pl && (pl.getItemBySlot(EquipmentSlot.HEAD) == host
-                || pl.getItemBySlot(EquipmentSlot.CHEST) == host
-                || pl.getItemBySlot(EquipmentSlot.LEGS) == host
-                || pl.getItemBySlot(EquipmentSlot.FEET) == host);
-        ListTag list = getGraftedTraitsTag(host);
-        Player invOwner = entity instanceof Player p && slotId >= 0 && slotId < p.getInventory().getContainerSize() ? p : null;
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag c = list.getCompound(i);
-            if (!JsonTraitPaperItem.KIND_ITEM_SPECIAL.equals(c.getString("graftKind"))) {
-                continue;
-            }
-            String keyId = c.getString("keyId");
-            if (keyId.startsWith("frame:")) {
-                continue;
-            }
-            String rawId = c.getCompound("paperTag").getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID);
-            if (rawId.isEmpty() && keyId.startsWith("item_power:")) {
-                rawId = keyId.substring("item_power:".length());
-            }
-            if (rawId.isEmpty()) {
-                continue;
-            }
-            ResourceLocation rl = ResourceLocation.tryParse(rawId);
-            if (rl == null || "minecraft".equals(rl.getNamespace()) || AboveTheMemeMod.MOD_ID.equals(rl.getNamespace())) {
-                continue;
-            }
-            if ("witherstormmod".equals(rl.getNamespace())
-                    && ("formidibomb".equals(rl.getPath()) || "amulet".equals(rl.getPath()) || "phasometer".equals(rl.getPath()))) {
-                continue;
-            }
-            Item it = ForgeRegistries.ITEMS.getValue(rl);
-            if (it == null || it == Items.AIR) {
-                continue;
-            }
-            boolean runInv = ItemMechanicInspector.overridesInventoryTick(it);
-            if (!runInv) {
-                continue;
-            }
-            ItemStack proxy = buildProxyFromTraitEntry(c);
-            if (proxy.isEmpty()) {
-                continue;
-            }
-            CompoundTag beforeTag = proxy.hasTag() ? proxy.getTag().copy() : null;
-            CompoundTag beforeCaps = extractProxyCaps(proxy);
-            boolean hostWasInSlot = invOwner != null && invOwner.getInventory().getItem(slotId) == host;
-            IN_ITEM_POWER_PROXY.set(true);
-            try {
-                proxy.inventoryTick(level, entity, slotId, isSelected);
-            } catch (Throwable t) {
-                warnProxyErrorOnce("executeGraftedInventoryTick", proxy, t);
-            } finally {
-                persistEntryProxyNbtBack(c, proxy, beforeTag, beforeCaps);
-                if (hostWasInSlot && invOwner.getInventory().getItem(slotId) != host) {
-                    invOwner.getInventory().setItem(slotId, host);
+    private static void runGraftedCallback(Level level, Entity owner, ItemStack host, CompoundTag entry,
+                                            CompoundTag paper, Item item, int slot, boolean selected,
+                                            @Nullable LivingEntity target) {
+        if (target == null) {
+            boolean armor = owner instanceof Player && (selected || (slot >= 36 && slot <= 40));
+            if (!ItemCallbacks.inventory(item) && !(armor && ItemCallbacks.armor(item))) return;
+        } else if (!ItemCallbacks.hit(item)) return;
+        boolean channel = level instanceof ServerLevel sl && HeldItemPower.channels(sl,owner,paper);
+        ItemStack proxy = channel ? HeldItemPower.channelItem((ServerLevel)level,owner,paper) : buildProxyFromTraitEntry(entry);
+        if (proxy.isEmpty() || !proxy.is(item)) return;
+        CompoundTag before = level.isClientSide || !proxy.hasTag() ? null : proxy.getTag().copy();
+        CompoundTag caps = level.isClientSide ? null : extractProxyCaps(proxy);
+        ItemStack result = proxy;
+        if (!ItemPowerActivation.enterCallback(paper)) return;
+        IN_ITEM_POWER_PROXY.set(true);
+        try {
+            if (target != null && owner instanceof LivingEntity attacker) {
+                try (var hand = BorrowedEquipment.open(attacker,slot,proxy)) {
+                    if (attacker instanceof Player player) proxy.hurtEnemy(target,player);
+                    else item.hurtEnemy(proxy,target,attacker);
+                    result = hand.result();
                 }
-                IN_ITEM_POWER_PROXY.set(false);
-            }
-        }
-    }
-
-    private static void executeGraftedArmorTick(Level level, Player player, ItemStack host, int armorIndex) {
-        if (level == null || level.isClientSide || IN_ITEM_POWER_PROXY.get() || player == null
-                || host == null || host.isEmpty() || !host.hasTag()) {
-            return;
-        }
-        ListTag list = getGraftedTraitsTag(host);
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag c = list.getCompound(i);
-            if (!JsonTraitPaperItem.KIND_ITEM_SPECIAL.equals(c.getString("graftKind"))) {
-                continue;
-            }
-            String keyId = c.getString("keyId");
-            if (keyId.startsWith("frame:")) {
-                continue;
-            }
-            String rawId = c.getCompound("paperTag").getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID);
-            if (rawId.isEmpty() && keyId.startsWith("item_power:")) {
-                rawId = keyId.substring("item_power:".length());
-            }
-            if (rawId.isEmpty()) {
-                continue;
-            }
-            ResourceLocation rl = ResourceLocation.tryParse(rawId);
-            if (rl == null || "minecraft".equals(rl.getNamespace()) || AboveTheMemeMod.MOD_ID.equals(rl.getNamespace())) {
-                continue;
-            }
-            if ("witherstormmod".equals(rl.getNamespace())
-                    && ("formidibomb".equals(rl.getPath()) || "amulet".equals(rl.getPath()) || "phasometer".equals(rl.getPath()))) {
-                continue;
-            }
-            Item it = ForgeRegistries.ITEMS.getValue(rl);
-            if (it == null || it == Items.AIR || !ItemMechanicInspector.overridesArmorTick(it)) {
-                continue;
-            }
-            ItemStack proxy = buildProxyFromTraitEntry(c);
-            if (proxy.isEmpty()) {
-                continue;
-            }
-            CompoundTag beforeTag = proxy.hasTag() ? proxy.getTag().copy() : null;
-            CompoundTag beforeCaps = extractProxyCaps(proxy);
-            boolean hostWasInArmorSlot = armorIndex >= 0 && armorIndex < player.getInventory().armor.size()
-                    && player.getInventory().armor.get(armorIndex) == host;
-            IN_ITEM_POWER_PROXY.set(true);
+            } else if (owner instanceof LivingEntity user) result = ItemGraftTick.run(level,user,proxy,slot,selected);
+            else proxy.inventoryTick(level,owner,slot,selected);
+        } catch (RuntimeException | LinkageError error) {
+            warnProxyErrorOnce(target == null ? "inventoryTick" : "hurtEnemy",proxy,error);
+        } finally {
             try {
-                proxy.onArmorTick(level, player);
-            } catch (Throwable t) {
-                warnProxyErrorOnce("executeGraftedArmorTick", proxy, t);
-            } finally {
-                persistEntryProxyNbtBack(c, proxy, beforeTag, beforeCaps);
-                if (hostWasInArmorSlot && player.getInventory().armor.get(armorIndex) != host) {
-                    player.getInventory().armor.set(armorIndex, host);
+                if (!level.isClientSide) {
+                    if (result.isEmpty() || !result.is(item)
+                            || (result.isDamageableItem() && result.getDamageValue() >= result.getMaxDamage())) {
+                        discardConsumedPower(host,entry);
+                    } else {
+                        if (channel && result != proxy) proxy.deserializeNBT(result.serializeNBT());
+                        persistEntryProxyNbtBack(entry,result,before,caps);
+                        if (owner instanceof Player user) ItemPowerActivation.rememberCooldown(user,item,paper);
+                    }
                 }
-                IN_ITEM_POWER_PROXY.set(false);
-            }
-        }
-    }
-
-    @SubscribeEvent
-    public static void onPlayerTickGraftedArmor(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || event.player == null || event.player.level().isClientSide) {
-            return;
-        }
-        Player player = event.player;
-        for (int i = 0; i < player.getInventory().armor.size(); i++) {
-            ItemStack armorStack = player.getInventory().armor.get(i);
-            if (!armorStack.isEmpty() && hasGraftedItemPower(armorStack)) {
-                executeGraftedArmorTick(player.level(), player, armorStack, i);
+            } finally {
+                IN_ITEM_POWER_PROXY.remove();
+                ItemPowerActivation.leaveCallback();
             }
         }
     }
@@ -2460,6 +2642,7 @@ public final class ConceptItemGrafting {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         ItemStack stack = event.getItemStack();
+        if (NativeMeal.has(stack)) return;
         if (stack.isEmpty() || !stack.hasTag()) {
             return;
         }
@@ -2473,7 +2656,7 @@ public final class ConceptItemGrafting {
                 || stack.getUseDuration() > 0
                 || stack.getItem() instanceof net.minecraft.world.item.BlockItem
                 || hasGraftedFood(stack)
-                || hasGraftedItemPower(stack)
+                || hasGraftedAirUse(stack)
                 || !getGraftedActiveSkills(stack).isEmpty()
                 || getGraftedBlockUiPaperTag(stack) != null
                 || hasGraftedConceptRule(stack, "world:time_stop")
@@ -2491,6 +2674,10 @@ public final class ConceptItemGrafting {
                 event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
                 return;
             }
+        }
+
+        if (ConceptBladeAttachment.isConceptBlade(stack)) {
+            return;
         }
 
         // Grafted food lets ANY item (stick / sword / block) start authentic chewing -> finishEatingGraftedFood!
@@ -2609,7 +2796,7 @@ public final class ConceptItemGrafting {
         boolean allowReGraftUse = hasReGraftedActiveBehavior(stack);
         if ((tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_FOOD) && !allowReGraftUse)
                 || (ItemMechanicInspector.isSpecialSevered(stack) && !allowReGraftUse)) {
-            if (!player.level().isClientSide) {
+            if (!player.level().isClientSide && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
                 player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".item_severed_disabled")
                         .withStyle(ChatFormatting.GRAY), true);
             }
@@ -2632,6 +2819,9 @@ public final class ConceptItemGrafting {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlockSevered(PlayerInteractEvent.RightClickBlock event) {
         ItemStack stack = event.getItemStack();
+        if (ConceptBladeAttachment.isConceptBlade(stack)) {
+            return;
+        }
         if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem)
                 && (hasGraftedConceptRule(stack, "portal_pair") || hasGraftedBlockSpecial(stack, "portal"))) {
             if (event.getEntity() instanceof ServerPlayer sp) {
@@ -2662,6 +2852,9 @@ public final class ConceptItemGrafting {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteractSevered(PlayerInteractEvent.EntityInteract event) {
         ItemStack stack = event.getItemStack();
+        if (ConceptBladeAttachment.isConceptBlade(stack)) {
+            return;
+        }
         if (hasGraftedConceptRule(stack, "respawn_bind")
                 && event.getTarget() instanceof LivingEntity target
                 && !(target instanceof Player && target != event.getEntity())) {
@@ -2686,6 +2879,11 @@ public final class ConceptItemGrafting {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.PASS);
         }
+    }
+
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onFluidContactHit(LivingHurtEvent event) {
+        if (event.getEntity().level() instanceof ServerLevel sl) FluidBody.hit(sl,event);
     }
 
     @SubscribeEvent
@@ -3007,7 +3205,8 @@ public final class ConceptItemGrafting {
     @SubscribeEvent
     public static void onUseItemTick(LivingEntityUseItemEvent.Tick event) {
         ItemStack stack = event.getItem();
-        if (!hasGraftedFood(stack) || hasActiveProxyUse(stack) || event.getDuration() % 4 != 0) {
+        if (!hasGraftedFood(stack) || hasActiveProxyUse(stack) || FoodEffectTransfer.nativeMeal(stack)
+                || event.getDuration() % 4 != 0) {
             return;
         }
         LivingEntity living = event.getEntity();
@@ -3029,7 +3228,7 @@ public final class ConceptItemGrafting {
         }
         CompoundTag foodTag = stack.getTag().getCompound(TAG_GRAFTED_FOOD);
         int nutrition = Math.max(1, foodTag.getInt("nutrition"));
-        float sat = Math.max(0.2f, foodTag.getFloat("saturation"));
+        float sat = FoodEffectTransfer.saturation(foodTag,"saturation");
         FoodProperties nativeFood = (!ItemMechanicInspector.isFoodSevered(stack) && stack.isEdible())
                 ? stack.getFoodProperties(player) : null;
         if (nativeFood != null) {
@@ -3052,17 +3251,7 @@ public final class ConceptItemGrafting {
                     }
                 }
             }
-            ListTag effs = foodTag.getList("effects", Tag.TAG_COMPOUND);
-            for (int i = 0; i < effs.size(); i++) {
-                CompoundTag eTag = effs.getCompound(i);
-                float prob = eTag.contains("prob") ? eTag.getFloat("prob") : 1.0f;
-                if (player.getRandom().nextFloat() <= prob) {
-                    MobEffectInstance inst = MobEffectInstance.load(eTag);
-                    if (inst != null) {
-                        applyGraftedEffectInstance(player, player, inst);
-                    }
-                }
-            }
+            FoodEffectTransfer.applyIngredients(player,foodTag.getList("effects",Tag.TAG_COMPOUND));
             applyAllGraftedEffectsOnConsume(level, player, stack);
             level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 0.9f, 1.05f);
             level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_BURP, SoundSource.PLAYERS, 0.6f, 0.9f + player.getRandom().nextFloat() * 0.2f);
@@ -3084,25 +3273,17 @@ public final class ConceptItemGrafting {
         return stack;
     }
 
-    @SubscribeEvent
-    public static void onLivingUseItemFinishGraftedEffects(LivingEntityUseItemEvent.Finish event) {
-        LivingEntity entity = event.getEntity();
-        if (entity == null || entity.level().isClientSide) {
-            return;
-        }
-        ItemStack stack = event.getItem();
-        if (stack.isEmpty() || hasGraftedFood(stack)
-                || (stack.isEdible() && !ItemMechanicInspector.isFoodSevered(stack))) {
-            return;
-        }
-        if (!getGraftedEffectSpecs(stack).isEmpty()) {
-            applyAllGraftedEffectsOnConsume(entity.level(), entity, stack);
-        }
+    /** Run around the real Item.finishUsingItem. The later Forge Finish event also fires
+     * for nonfood uses and may carry an already-consumed single-item stack. */
+    public static ItemStack onLivingUseItemFinishGraftedEffects(ItemStack stack, LivingEntity consumer,
+                                                                java.util.function.Supplier<ItemStack> original) {
+        return FoodEffectTransfer.finish(consumer,stack,original);
     }
 
     @SubscribeEvent
     public static void onProjectileJoinGraftedEffects(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide) {
+        if (event.getLevel().isClientSide || event.loadedFromDisk()
+                || (event.getEntity() instanceof Projectile shot && KnifeCombatMemory.isReplay(shot))) {
             return;
         }
         if (event.getEntity() instanceof ThrownPotion tp) {
@@ -3194,6 +3375,12 @@ public final class ConceptItemGrafting {
             return;
         }
         CompoundTag tag = stack.getTag();
+        if (UpgradePart.cut(stack))
+            event.getToolTip().add(Component.literal("升级组件已切除").withStyle(ChatFormatting.DARK_GRAY));
+        if (MountArmor.cut(stack))
+            event.getToolTip().add(Component.literal("坐骑护甲已切除").withStyle(ChatFormatting.DARK_GRAY));
+        if (LoomPattern.cut(stack))
+            event.getToolTip().add(Component.literal("原织布图案已切除").withStyle(ChatFormatting.DARK_GRAY));
         if (tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_FOOD)) {
             event.getToolTip().add(Component.literal("✖ 营养与食用机制已被切除").withStyle(ChatFormatting.DARK_GRAY));
         }
@@ -3232,7 +3419,28 @@ public final class ConceptItemGrafting {
             event.getToolTip().add(Component.literal("✔ 5点瞬移摔落反伤已切除（无伤瞬移）").withStyle(ChatFormatting.GREEN));
         }
         ListTag grafted = getGraftedTraitsTag(stack);
+        if (!getGraftedEffectSpecs(stack).isEmpty()) {
+            String meal = FoodEffectTransfer.instructions(stack);
+            if (!meal.isEmpty()) event.getToolTip().add(Component.literal(meal).withStyle(ChatFormatting.GOLD));
+            event.getToolTip().add(Component.literal("手持或穿戴 · V 选择效果 · G 施放").withStyle(ChatFormatting.AQUA));
+        }
         for (int i = 0; i < grafted.size(); i++) {
+            var data=grafted.getCompound(i).getCompound("paperTag");
+            if (UpgradePart.paper(data)) {
+                event.getToolTip().add(Component.literal("升级组件 · ").append(UpgradePart.name(UpgradePart.proxy(data)))
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+                continue;
+            }
+            if (MountArmor.paper(data)) {
+                event.getToolTip().add(Component.literal("坐骑护甲 · ").append(MountArmor.proxy(data).getHoverName())
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+                continue;
+            }
+            if (LoomPattern.paper(data)) {
+                event.getToolTip().add(Component.literal("织布图案 · ").append(LoomPattern.name(
+                        data.getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID))).withStyle(ChatFormatting.LIGHT_PURPLE));
+                continue;
+            }
             String lbl = grafted.getCompound(i).getString("label");
             if (!lbl.isEmpty()) {
                 event.getToolTip().add(Component.literal("✦ 概念赋予：" + lbl).withStyle(ChatFormatting.LIGHT_PURPLE));

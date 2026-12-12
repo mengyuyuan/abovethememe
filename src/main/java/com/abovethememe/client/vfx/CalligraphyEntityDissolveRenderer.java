@@ -53,7 +53,7 @@ public final class CalligraphyEntityDissolveRenderer {
     public static final int MODE_LIFE_RECONSTRUCT = 4;
 
     private static final int MAX_CAPTURED_QUADS = 2400;
-    private static final int MAX_MOTES_PER_FRAME = 20;
+    private static final int MAX_MOTES_PER_SAMPLE = 20;
 
     public static final class EntityMeshEffect {
         public final int mode;
@@ -65,6 +65,7 @@ public final class CalligraphyEntityDissolveRenderer {
         public final float dirY;
         public final float dirZ;
         long lastFirstPersonEmitMs = 0L;
+        long lastSurfaceSample = -1L;
 
         EntityMeshEffect(int mode, UUID casterUuid, long durationMs, long seed, float dirX, float dirY, float dirZ) {
             this.mode = mode;
@@ -167,7 +168,8 @@ public final class CalligraphyEntityDissolveRenderer {
     @SubscribeEvent(priority = EventPriority.HIGH)
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void onRenderLivingPre(RenderLivingEvent.Pre event) {
-        if (Boolean.TRUE.equals(IN_DISSOLVE_PASS.get())) {
+        if (Boolean.TRUE.equals(IN_DISSOLVE_PASS.get())
+                || com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
             return;
         }
         LivingEntity entity = event.getEntity();
@@ -357,7 +359,8 @@ public final class CalligraphyEntityDissolveRenderer {
 
         @Override
         public VertexConsumer getBuffer(RenderType rt) {
-            if (rt.mode() != VertexFormat.Mode.QUADS || rt.format() != DefaultVertexFormat.NEW_ENTITY) {
+            if (rt.mode() != VertexFormat.Mode.QUADS
+                    || !com.abovethememe.client.shader.ShaderCompatBridge.isEntityVertexFormat(rt.format())) {
                 if (progress > 0.30f) {
                     return NO_OP_CONSUMER;
                 }
@@ -518,8 +521,8 @@ public final class CalligraphyEntityDissolveRenderer {
             grouped.computeIfAbsent(layerTex, k -> new ArrayList<>()).add(bucket);
         }
 
-        // Pass 0: Outer Entity Mesh per genuine layer texture
-        if (shader != null) {
+        // Pass 0 & 1: Outer + Inner Entity Mesh per genuine layer texture
+        if (com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(shader)) {
             shader.safeGetUniform("InvEntityMat").set(invBasePose);
             shader.safeGetUniform("Mode").set((float) effect.mode);
             shader.safeGetUniform("Progress").set(progress);
@@ -539,43 +542,196 @@ public final class CalligraphyEntityDissolveRenderer {
                     bs.endBatch(pass0Rt);
                 }
             }
-        } else {
-            for (CapturedBucket b : buckets) {
-                VertexConsumer vc = rawSource.getBuffer(b.renderType);
-                emitBucketVertices(vc, b, noOvU, noOvV);
+
+            // Pass 1: Inner Anatomical Muscle/Bone (WIND) or Luminous Leaf-Vein Matrix (LIFE) over primary body mesh
+            if (needsInnerPass) {
+                List<CapturedBucket> bodyBuckets = grouped.get(entityTex);
+                if (bodyBuckets == null || bodyBuckets.isEmpty()) {
+                    bodyBuckets = grouped.values().iterator().next();
+                }
+                shader.safeGetUniform("InvEntityMat").set(invBasePose);
+                shader.safeGetUniform("Mode").set((float) effect.mode);
+                shader.safeGetUniform("Progress").set(progress);
+                shader.safeGetUniform("Time").set(timeSec);
+                shader.safeGetUniform("Seed").set(shaderSeed);
+                shader.safeGetUniform("LayerPass").set(1.0f);
+                shader.safeGetUniform("WindDir").set(effect.dirX, effect.dirY, effect.dirZ);
+                shader.safeGetUniform("EntityBounds").set(bbWidth, bbHeight, 0.0f);
+
+                RenderType pass1Rt = CalligraphyRenderTypes.entityDissolveInner(entityTex);
+                VertexConsumer vc1 = rawSource.getBuffer(pass1Rt);
+                for (CapturedBucket b : bodyBuckets) {
+                    emitBucketVertices(vc1, b, noOvU, noOvV);
+                }
                 if (bs != null) {
-                    bs.endBatch(b.renderType);
+                    bs.endBatch(pass1Rt);
+                }
+            }
+        } else {
+            flushShaderCompatibleDissolvePasses(
+                    rawSource, bs, grouped, entityTex, effect, progress, shaderSeed, invBasePose,
+                    bbWidth, bbHeight, noOvU, noOvV);
+        }
+
+        // A second render pass (or higher frame rate) must not multiply the particle density.
+        long sample = (long)(progress * effect.durationMs) / 40;
+        if (sample == effect.lastSurfaceSample) return;
+        effect.lastSurfaceSample = sample;
+        emitEdgeParticles(buckets, effect, progress, shaderSeed, invBasePose, entX, entY, entZ, bbWidth, bbHeight);
+    }
+
+    private record QueuedDissolveQuad(CapturedBucket bucket, int base, float rMul, float gMul, float bMul, float aMul) {
+    }
+
+    private static void flushShaderCompatibleDissolvePasses(MultiBufferSource rawSource,
+                                                            @Nullable MultiBufferSource.BufferSource bs,
+                                                            Map<ResourceLocation, List<CapturedBucket>> grouped,
+                                                            ResourceLocation entityTex,
+                                                            EntityMeshEffect effect,
+                                                            float progress,
+                                                            float shaderSeed,
+                                                            Matrix4f invBasePose,
+                                                            float bbWidth, float bbHeight,
+                                                            int noOvU, int noOvV) {
+        float bbW = Math.max(0.35f, bbWidth);
+        float bbH = Math.max(0.55f, bbHeight);
+        float sxOff = shaderSeed * 0.37f;
+        float syOff = shaderSeed * 0.71f;
+        float szOff = shaderSeed * 1.13f;
+        float sparkOriginY = bbH * 0.58f;
+        Vector4f scratch = new Vector4f();
+
+        float wLen = Mth.sqrt(effect.dirX * effect.dirX + effect.dirZ * effect.dirZ);
+        float wxDir = wLen > 1e-4f ? effect.dirX / wLen : 1.0f;
+        float wzDir = wLen > 1e-4f ? effect.dirZ / wLen : 0.0f;
+
+        RenderType muscleRt = RenderType.entityCutoutNoCull(CalligraphyVfxTextures.MUSCLE_TISSUE_RL);
+        RenderType boneRt = RenderType.entityTranslucent(CalligraphyVfxTextures.BONE_TISSUE_RL);
+        RenderType charcoalRt = RenderType.entityTranslucent(CalligraphyVfxTextures.CHARCOAL_EMBER_RL);
+        RenderType lifeVeinRt = RenderType.entityTranslucent(CalligraphyVfxTextures.LIFE_VEIN_RL);
+        Map<RenderType, List<QueuedDissolveQuad>> queued = new LinkedHashMap<>();
+
+        for (Map.Entry<ResourceLocation, List<CapturedBucket>> entry : grouped.entrySet()) {
+            ResourceLocation layerTex = entry.getKey();
+            RenderType skinRt = RenderType.entityTranslucent(layerTex);
+
+            for (CapturedBucket b : entry.getValue()) {
+                for (int q = 0; q < b.quadCount; q++) {
+                    int base = q * 4;
+                    float cx = (b.px[base] + b.px[base + 1] + b.px[base + 2] + b.px[base + 3]) * 0.25f;
+                    float cy = (b.py[base] + b.py[base + 1] + b.py[base + 2] + b.py[base + 3]) * 0.25f;
+                    float cz = (b.pz[base] + b.pz[base + 1] + b.pz[base + 2] + b.pz[base + 3]) * 0.25f;
+
+                    scratch.set(cx, cy, cz, 1.0f).mul(invBasePose);
+                    float relX = scratch.x;
+                    float relY = scratch.y;
+                    float relZ = scratch.z;
+                    float normY = Mth.clamp(relY / bbH, 0.0f, 1.0f);
+
+                    switch (effect.mode) {
+                        case MODE_WIND_FLAY -> {
+                            float windDot = (relX * wxDir + relZ * wzDir) / bbW;
+                            float n = fbm3Gl(relX * 3.6f + sxOff, relY * 3.6f + syOff, relZ * 3.6f + szOff);
+                            float skinT = Mth.clamp(0.06f + n * 0.26f + windDot * 0.14f + normY * 0.08f, 0.06f, 0.44f);
+                            float fleshT = skinT + 0.28f;
+                            float boneT = fleshT + 0.26f;
+                            if (progress <= skinT) {
+                                float edge = smoothstep(skinT - 0.115f, skinT, progress);
+                                queued.computeIfAbsent(skinRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                        b, base, 1.0f - edge * 0.25f, 1.0f - edge * 0.55f, 1.0f - edge * 0.55f, 1.0f));
+                            } else if (progress <= fleshT) {
+                                queued.computeIfAbsent(muscleRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                        b, base, 0.96f, 0.85f, 0.85f, 1.0f));
+                            } else if (progress <= boneT) {
+                                float bEdge = smoothstep(boneT - 0.08f, boneT, progress);
+                                queued.computeIfAbsent(boneRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                        b, base, 1.0f, 0.98f, 0.94f, 1.0f - bEdge * 0.48f));
+                            }
+                        }
+                        case MODE_FIRE_ASH -> {
+                            float scale = Math.max(0.65f, bbH * 0.78f);
+                            float dy = relY - sparkOriginY;
+                            float radDist = Mth.sqrt(Mth.square(relX - bbW * .36f) + dy * dy + Mth.square(relZ + bbW * .22f)) / scale;
+                            float n = fbm3Gl(relX * 4.8f + sxOff, relY * 4.8f + syOff, relZ * 4.8f + szOff);
+                            float burnT = Mth.clamp(0.10f + radDist * 0.56f + n * 0.30f, 0.10f, 0.96f);
+                            if (progress <= burnT) {
+                                float distFront = burnT - progress;
+                                if (distFront < 0.095f) {
+                                    queued.computeIfAbsent(charcoalRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                            b, base, 1.0f, 0.88f, 0.72f, 1.0f));
+                                } else {
+                                    float heat = smoothstep(burnT - 0.26f, burnT - 0.165f, progress);
+                                    queued.computeIfAbsent(skinRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                            b, base, 1.0f, 1.0f - heat * 0.35f, 1.0f - heat * 0.62f, 1.0f));
+                                }
+                            }
+                        }
+                        case MODE_DEATH_ASH -> {
+                            float n = fbm3Gl(relX * 4.4f + sxOff, relY * 4.4f + syOff, relZ * 4.4f + szOff);
+                            float dT = Mth.clamp(0.06f + (1.0f - normY) * 0.54f + n * 0.34f, 0.06f, 0.95f);
+                            float p = Mth.clamp((progress - 0.06f) / 0.88f, 0.0f, 1.0f);
+                            if (p <= dT) {
+                                float front = smoothstep(dT - 0.14f, dT, p);
+                                float ashMix = Mth.clamp(progress * 1.25f, 0.0f, 0.90f);
+                                float tr = Mth.lerp(ashMix, 1.0f, 0.45f) + front * 0.35f;
+                                float tg = Mth.lerp(ashMix, 1.0f, 0.43f) + front * 0.28f;
+                                float tb = Mth.lerp(ashMix, 1.0f, 0.42f);
+                                float ta = 1.0f - smoothstep(0.68f, 1.0f, front) * 0.45f;
+                                queued.computeIfAbsent(skinRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                        b, base, tr, tg, tb, ta));
+                            }
+                        }
+                        default -> {
+                            float gFront = progress * 1.24f;
+                            float n = fbm3Gl(relX * 4.2f + sxOff, relY * 4.2f + syOff, relZ * 4.2f + szOff);
+                            float localH = normY + (n - 0.5f) * 0.22f;
+                            if (localH <= gFront) {
+                                float seam = 1.0f - smoothstep(0.0f, 0.17f, gFront - localH);
+                                queued.computeIfAbsent(skinRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                        b, base,
+                                        Mth.lerp(seam * 0.55f, 1.0f, 0.84f),
+                                        Mth.lerp(seam * 0.55f, 1.0f, 0.98f),
+                                        Mth.lerp(seam * 0.55f, 1.0f, 0.72f),
+                                        1.0f));
+                            } else if (localH <= gFront + 0.28f) {
+                                float band = Mth.clamp(1.0f - Math.abs(localH - (gFront + 0.07f)) / 0.21f, 0.0f, 0.90f);
+                                queued.computeIfAbsent(lifeVeinRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
+                                        b, base, 0.85f, 1.0f, 0.78f, band));
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Pass 1: Inner Anatomical Muscle/Bone (WIND) or Luminous Leaf-Vein Matrix (LIFE) over primary body mesh
-        if (needsInnerPass && shader != null) {
-            List<CapturedBucket> bodyBuckets = grouped.get(entityTex);
-            if (bodyBuckets == null || bodyBuckets.isEmpty()) {
-                bodyBuckets = grouped.values().iterator().next();
-            }
-            shader.safeGetUniform("InvEntityMat").set(invBasePose);
-            shader.safeGetUniform("Mode").set((float) effect.mode);
-            shader.safeGetUniform("Progress").set(progress);
-            shader.safeGetUniform("Time").set(timeSec);
-            shader.safeGetUniform("Seed").set(shaderSeed);
-            shader.safeGetUniform("LayerPass").set(1.0f);
-            shader.safeGetUniform("WindDir").set(effect.dirX, effect.dirY, effect.dirZ);
-            shader.safeGetUniform("EntityBounds").set(bbWidth, bbHeight, 0.0f);
-
-            RenderType pass1Rt = CalligraphyRenderTypes.entityDissolveInner(entityTex);
-            VertexConsumer vc1 = rawSource.getBuffer(pass1Rt);
-            for (CapturedBucket b : bodyBuckets) {
-                emitBucketVertices(vc1, b, noOvU, noOvV);
+        for (Map.Entry<RenderType, List<QueuedDissolveQuad>> batchEntry : queued.entrySet()) {
+            RenderType rt = batchEntry.getKey();
+            VertexConsumer vc = rawSource.getBuffer(rt);
+            for (QueuedDissolveQuad quad : batchEntry.getValue()) {
+                emitTintedQuad(vc, quad.bucket(), quad.base(), quad.rMul(), quad.gMul(), quad.bMul(), quad.aMul(), noOvU, noOvV);
             }
             if (bs != null) {
-                bs.endBatch(pass1Rt);
+                bs.endBatch(rt);
             }
         }
+    }
 
-        // Edge Mote Spawning: emits custom shreds, ash, brush wisps, and spores from active shader seam coordinates!
-        emitEdgeParticles(buckets, effect, progress, shaderSeed, invBasePose, entX, entY, entZ, bbWidth, bbHeight);
+    private static void emitTintedQuad(VertexConsumer vc, CapturedBucket b, int base,
+                                       float rMul, float gMul, float bMul, float aMul,
+                                       int noOvU, int noOvV) {
+        for (int i = 0; i < 4; i++) {
+            int p = base + i;
+            vc.vertex(b.px[p], b.py[p], b.pz[p])
+                    .color(Mth.clamp(Math.round(b.pr[p] * rMul), 0, 255),
+                            Mth.clamp(Math.round(b.pg[p] * gMul), 0, 255),
+                            Mth.clamp(Math.round(b.pb[p] * bMul), 0, 255),
+                            Mth.clamp(Math.round(b.pa[p] * aMul), 0, 255))
+                    .uv(b.pu[p], b.pv[p])
+                    .overlayCoords(noOvU, noOvV)
+                    .uv2(b.pl[p] & 0xFFFF, (b.pl[p] >>> 16) & 0xFFFF)
+                    .normal(b.pnx[p], b.pny[p], b.pnz[p])
+                    .endVertex();
+        }
     }
 
     private static ResourceLocation resolveBucketTexture(RenderType rt, ResourceLocation fallback) {
@@ -631,6 +787,11 @@ public final class CalligraphyEntityDissolveRenderer {
         }
     }
 
+    private static float sampleFace(float[] coord, int base, float u, float v) {
+        return Mth.lerp(v, Mth.lerp(u, coord[base], coord[base+1]),
+                Mth.lerp(u, coord[base+3], coord[base+2]));
+    }
+
     private static void emitEdgeParticles(List<CapturedBucket> buckets,
                                           EntityMeshEffect effect,
                                           float progress,
@@ -642,25 +803,31 @@ public final class CalligraphyEntityDissolveRenderer {
         float bbH = Math.max(0.55f, bbHeight);
         Vector4f scratch = new Vector4f();
         int spawned = 0;
-        int stride = 3;
+        float mult = com.abovethememe.config.ClientConfig.getVfxDensityMultiplier();
+        int stride = Math.max(3, Math.round(3.0f / Math.max(0.25f, mult)));
+        int moteCap = Math.max(6, Math.round(MAX_MOTES_PER_SAMPLE * mult));
 
         float sxOff = shaderSeed * 0.37f;
         float syOff = shaderSeed * 0.71f;
         float szOff = shaderSeed * 1.13f;
 
-        float sparkOriginX = 0.0f;
+        float sparkOriginX = bbW * 0.36f;
         float sparkOriginY = bbH * 0.58f;
-        float sparkOriginZ = 0.0f;
+        float sparkOriginZ = -bbW * 0.22f;
 
         for (CapturedBucket b : buckets) {
-            for (int q = 0; q < b.quadCount; q += stride) {
-                if (spawned >= MAX_MOTES_PER_FRAME) {
+            int offset = (int)(effect.lastSurfaceSample % Math.min(stride, Math.max(1, b.quadCount)));
+            for (int q = offset; q < b.quadCount; q += stride) {
+                if (spawned >= moteCap) {
                     return;
                 }
                 int base = q * 4;
-                float cx = (b.px[base] + b.px[base + 1] + b.px[base + 2] + b.px[base + 3]) * 0.25f;
-                float cy = (b.py[base] + b.py[base + 1] + b.py[base + 2] + b.py[base + 3]) * 0.25f;
-                float cz = (b.pz[base] + b.pz[base + 1] + b.pz[base + 2] + b.pz[base + 3]) * 0.25f;
+                // Rotate a low-discrepancy pair over each face rather than spawning from its centre.
+                float u = (float)((q*.618033989 + effect.lastSurfaceSample*.754877666) % 1.0);
+                float v = (float)((q*.414213562 + effect.lastSurfaceSample*.569840296) % 1.0);
+                float cx = sampleFace(b.px,base,u,v);
+                float cy = sampleFace(b.py,base,u,v);
+                float cz = sampleFace(b.pz,base,u,v);
 
                 scratch.set(cx, cy, cz, 1.0f).mul(invBasePose);
                 float relX = scratch.x;
@@ -678,7 +845,7 @@ public final class CalligraphyEntityDissolveRenderer {
                         float wzDir = wLen > 1e-4f ? effect.dirZ / wLen : 0.0f;
                         float windDot = (relX * wxDir + relZ * wzDir) / bbW;
                         float n = fbm3Gl(relX * 3.6f + sxOff, relY * 3.6f + syOff, relZ * 3.6f + szOff);
-                        float skinT = Mth.clamp(0.06f + n * 0.26f - windDot * 0.14f + normY * 0.08f, 0.06f, 0.44f);
+                        float skinT = Mth.clamp(0.06f + n * 0.26f + windDot * 0.14f + normY * 0.08f, 0.06f, 0.44f);
                         float fleshT = skinT + 0.28f;
                         float boneT = fleshT + 0.26f;
                         if (Math.abs(progress - skinT) < 0.075f) {
@@ -701,7 +868,7 @@ public final class CalligraphyEntityDissolveRenderer {
                         float n = fbm3Gl(relX * 4.8f + sxOff, relY * 4.8f + syOff, relZ * 4.8f + szOff);
                         float burnT = Mth.clamp(0.10f + radDist * 0.56f + n * 0.30f, 0.10f, 0.96f);
                         if (progress >= burnT - 0.06f && progress <= burnT + 0.09f) {
-                            CalligraphyConceptualVfx.spawnFireAshFlake(wx, wy, wz, (q % 3) == 0);
+                            CalligraphyConceptualVfx.spawnFireAshFlake(wx, wy, wz, (q + effect.lastSurfaceSample) % 4 == 0);
                             spawned++;
                         }
                     }

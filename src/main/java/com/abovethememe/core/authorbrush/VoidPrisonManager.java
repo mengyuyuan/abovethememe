@@ -10,7 +10,6 @@ import com.abovethememe.util.EntityUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -53,6 +52,7 @@ import net.minecraftforge.entity.PartEntity;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
@@ -204,6 +204,8 @@ public final class VoidPrisonManager {
         PRISONER_REFS.clear();
         BOUND_SUB_ENTITIES.clear();
         LAST_IMPACT_NOTIFY_MS.clear();
+        OWNER_EXTRACTOR_CACHE.clear();
+        INTERNAL_CLAMP.remove();
         hasActivePrisons = false;
         loadedFromDisk = false;
     }
@@ -359,7 +361,8 @@ public final class VoidPrisonManager {
                             + target.getDisplayName().getString() + "」永久封入透明虚空正方体")
                     .withStyle(ChatFormatting.AQUA), true);
         }
-        if (target instanceof ServerPlayer tp && !(tp instanceof FakePlayer)) {
+        if (target instanceof ServerPlayer tp && !(tp instanceof FakePlayer)
+                && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(tp)) {
             tp.displayClientMessage(Component.literal("✦ 你已被透明虚空正方体「囚禁」，一切传送与死亡均无法逃脱（唯有元理级收容物方可斩破）！")
                     .withStyle(ChatFormatting.AQUA), true);
         }
@@ -385,8 +388,6 @@ public final class VoidPrisonManager {
         prisonLevel.playSound(null, centerPos, SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.4f, 0.72f);
         prisonLevel.playSound(null, centerPos, SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.2f, 1.35f);
         prisonLevel.playSound(null, centerPos, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 0.65f, 1.55f);
-        prisonLevel.sendParticles(ParticleTypes.END_ROD, rec.cx(), centerY, rec.cz(),
-                36, rec.radius() * 0.65, rec.radius() * 0.65, rec.radius() * 0.65, 0.12);
         AuthorCalligraphyManager.broadcastNearby(prisonLevel, new Vec3(rec.cx(), centerY, rec.cz()),
                 new AuthorCalligraphyVfxPacket(
                         AuthorCalligraphyVfxPacket.PHASE_IMPRISON_IMPACT,
@@ -420,7 +421,8 @@ public final class VoidPrisonManager {
         }
         if (server != null) {
             ServerPlayer prisonerSp = server.getPlayerList().getPlayer(rec.prisonerUuid());
-            if (prisonerSp != null && !prisonerSp.getUUID().equals(actor.getUUID()) && !(prisonerSp instanceof FakePlayer)) {
+            if (prisonerSp != null && !prisonerSp.getUUID().equals(actor.getUUID()) && !(prisonerSp instanceof FakePlayer)
+                    && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(prisonerSp)) {
                 prisonerSp.displayClientMessage(Component.literal("✦ 你的透明虚空「囚禁」已被元理级收容物「" + safeName + "」斩破！")
                         .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
@@ -535,6 +537,15 @@ public final class VoidPrisonManager {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onDimensionTravel(EntityTravelToDimensionEvent event) {
+        if (!hasActivePrisons || isInternalClamp()) return;
+        Entity entity = event.getEntity();
+        if (shouldBlockDirectTeleport(entity, entity.getX(), entity.getY(), entity.getZ(), event.getDimension())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onProjectileImpact(ProjectileImpactEvent event) {
         if (!hasActivePrisons) {
             return;
@@ -631,7 +642,8 @@ public final class VoidPrisonManager {
         syncAllInDimensionToPlayer(sp);
         broadcastPrisonSync(prisonLevel, rec, sp.getId(), 1);
         notifyBlockedEscape(sp, rec, px, py + 1.0, pz);
-        if (fromDeath && !(sp instanceof FakePlayer)) {
+        if (fromDeath && !(sp instanceof FakePlayer)
+                && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
             sp.displayClientMessage(Component.literal(
                             "✦ 死亡亦无法逃脱「囚禁」——透明虚空牢笼已将你强行拉回！（唯有元理级收容物方可破除）")
                     .withStyle(ChatFormatting.AQUA), true);
@@ -894,7 +906,14 @@ public final class VoidPrisonManager {
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
-            syncAllInDimensionToPlayer(sp);
+            PrisonRecord rec = ACTIVE_PRISONS.get(sp.getUUID());
+            if (rec != null && sp.isAlive() && !isInternalClamp()
+                    && !rec.dimension().equals(sp.level().dimension().location())
+                    && findLevelById(sp.getServer(), rec.dimension()) != null) {
+                reimprisonPlayer(sp, rec, false);
+            } else {
+                syncAllInDimensionToPlayer(sp);
+            }
         }
     }
 
@@ -947,8 +966,13 @@ public final class VoidPrisonManager {
                 continue;
             }
             if (!target.isAlive() && !(target instanceof ServerPlayer)) {
-                if (target.isRemoved()) {
+                // Chunk unloads and dimension transfers detach an entity without destroying it.
+                // Its UUID must remain locked when the saved entity joins the world again.
+                Entity.RemovalReason reason = target.getRemovalReason();
+                if (reason != null && reason.shouldDestroy()) {
                     release(server, rec.prisonerUuid());
+                } else if (target.isRemoved()) {
+                    PRISONER_REFS.remove(rec.prisonerUuid());
                 }
                 continue;
             }
@@ -1454,7 +1478,8 @@ public final class VoidPrisonManager {
                             rec.prisonerUuid().toString()
                     ));
         }
-        if (target instanceof ServerPlayer sp && !(sp instanceof FakePlayer)) {
+        if (target instanceof ServerPlayer sp && !(sp instanceof FakePlayer)
+                && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
             sp.displayClientMessage(Component.literal("✦ 虚空屏障封锁了一切空间移动与传送，无法逃脱！")
                     .withStyle(ChatFormatting.AQUA), true);
         }

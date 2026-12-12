@@ -1225,7 +1225,12 @@ public final class ModEntityDeepInspector {
         }
         try {
             Class<?> baseEvent = Class.forName("nonamecrackers2.witherstormmod.api.common.event.WitherStormEvent");
-            wsEvtGetWitherStorm = findPublicMethod(baseEvent, "getWitherStorm");
+            // Wither Storm 4.2.1 exposes its source as getEntity(). Keep the older API optional.
+            try {
+                wsEvtGetWitherStorm = baseEvent.getMethod("getEntity");
+            } catch (NoSuchMethodException legacyApi) {
+                wsEvtGetWitherStorm = findPublicMethod(baseEvent, "getWitherStorm");
+            }
 
             try {
                 Class<? extends Event> consumeCls = (Class<? extends Event>) Class.forName(

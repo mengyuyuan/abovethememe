@@ -112,7 +112,8 @@ public final class BlockSliceProcessor {
         }
 
         for (BlockPos pos : toSlice) {
-            sliceSingleBlock(level, pos, normal, sculptureMode);
+            BlockHarvest.run(player, pos, () -> BlockHarvest.remove(player,pos,
+                    () -> sliceSingleBlock(level, pos, normal, sculptureMode)));
         }
 
         ModNetwork.sendToTracking(player, new ConceptSlashPacket(
@@ -132,7 +133,7 @@ public final class BlockSliceProcessor {
         if (state.isAir()) {
             return false;
         }
-        BlockEntity be = level.getBlockEntity(pos);
+        BlockEntity be = state.hasBlockEntity() ? level.getChunkAt(pos).getBlockEntity(pos) : null;
         if (be instanceof Container container) {
             Containers.dropContents(level, pos, container);
             container.clearContent();
@@ -152,10 +153,12 @@ public final class BlockSliceProcessor {
             });
         }
 
-        level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        boolean materialCut=BlockSkillGrafts.ingredientCut(level,pos);
+        if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) return false;
 
         SlicedBlockEntity upper = new SlicedBlockEntity(ModEntities.SLICED_BLOCK.get(), level);
         upper.configure(state, normal, 1, sculptureMode);
+        if (materialCut) upper.markIngredientCut();
         upper.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         level.addFreshEntity(upper);
 

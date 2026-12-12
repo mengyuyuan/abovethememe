@@ -1,7 +1,6 @@
 package com.abovethememe.client.slice;
 
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
@@ -12,11 +11,14 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.InventoryMenu;
+
+import javax.annotation.Nullable;
 
 /**
  * Replaces an entity's opaque quad geometry with animated, translucent, rippling
- * fluid-atlas water/lava/fire surfaces so liquefied mobs visibly melt into living liquid.
+ * fluid-atlas surfaces so liquefied mobs visibly melt into living liquid.
  */
 public class LiquidBodyMultiBufferSource implements MultiBufferSource {
 
@@ -26,17 +28,33 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
     private final int entityId;
     private final float alphaScale;
     private final TextureAtlasSprite sprite;
+    @Nullable private final FluidAppearance fluid;
 
     public LiquidBodyMultiBufferSource(MultiBufferSource delegate, int liquidForm, float animTime, int entityId) {
         this(delegate, liquidForm, animTime, entityId, 1.0f);
     }
 
     public LiquidBodyMultiBufferSource(MultiBufferSource delegate, int liquidForm, float animTime, int entityId, float alphaScale) {
+        this(delegate, liquidForm, animTime, entityId, alphaScale, null);
+    }
+
+    LiquidBodyMultiBufferSource(MultiBufferSource delegate, int liquidForm, float animTime, int entityId,
+                                float alphaScale, @Nullable FluidAppearance fluid) {
         this.delegate = delegate;
         this.liquidForm = liquidForm;
         this.animTime = animTime;
         this.entityId = entityId;
         this.alphaScale = Mth.clamp(alphaScale, 0.0f, 1.0f);
+        if (liquidForm == LivingLiquefactionHandler.LIQUID_MODDED && fluid == null) {
+            var level = Minecraft.getInstance().level;
+            var entity = level == null ? null : level.getEntity(entityId);
+            fluid = FluidAppearance.resolve(entity instanceof LivingEntity living ? living : null, liquidForm);
+        }
+        this.fluid = fluid;
+        if (fluid != null) {
+            this.sprite = fluid.flow();
+            return;
+        }
         String spritePath = switch (liquidForm) {
             case LivingLiquefactionHandler.LIQUID_LAVA -> "block/lava_flow";
             case LivingLiquefactionHandler.LIQUID_FIRE -> "block/fire_0";
@@ -57,12 +75,12 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
     @Override
     public VertexConsumer getBuffer(RenderType renderType) {
         if (renderType.mode() != VertexFormat.Mode.QUADS
-                || renderType.format() != DefaultVertexFormat.NEW_ENTITY
+                || !com.abovethememe.client.shader.ShaderCompatBridge.isEntityVertexFormat(renderType.format())
                 || sprite == null) {
             return sprite != null ? NO_OP_CONSUMER : delegate.getBuffer(renderType);
         }
         VertexConsumer inner = delegate.getBuffer(RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS));
-        return new LiquidVertexConsumer(inner, liquidForm, animTime, entityId, alphaScale, sprite);
+        return new LiquidVertexConsumer(inner);
     }
 
     private static final VertexConsumer NO_OP_CONSUMER = new VertexConsumer() {
@@ -77,14 +95,8 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
         @Override public void unsetDefaultColor() {}
     };
 
-    private static final class LiquidVertexConsumer implements VertexConsumer {
+    private final class LiquidVertexConsumer implements VertexConsumer {
         private final VertexConsumer delegate;
-        private final int liquidForm;
-        private final float animTime;
-        private final int entityId;
-        private final float alphaScale;
-        private final TextureAtlasSprite sprite;
-
         private final float[] px = new float[4];
         private final float[] py = new float[4];
         private final float[] pz = new float[4];
@@ -94,17 +106,11 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
         private final int[] pLight = new int[4];
         private int count = 0;
 
-        private float vx, vy, vz, vnx, vny = 1.0f, vnz;
+        private float vx, vy, vz, vnx, vny = 1.0f, vnz, vu, vv;
         private int vlight = LightTexture.FULL_BRIGHT;
 
-        LiquidVertexConsumer(VertexConsumer delegate, int liquidForm, float animTime, int entityId,
-                             float alphaScale, TextureAtlasSprite sprite) {
+        LiquidVertexConsumer(VertexConsumer delegate) {
             this.delegate = delegate;
-            this.liquidForm = liquidForm;
-            this.animTime = animTime;
-            this.entityId = entityId;
-            this.alphaScale = alphaScale;
-            this.sprite = sprite;
         }
 
         @Override
@@ -122,6 +128,8 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
 
         @Override
         public VertexConsumer uv(float u, float v) {
+            this.vu = u;
+            this.vv = v;
             return this;
         }
 
@@ -150,6 +158,8 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
             this.vx = x;
             this.vy = y;
             this.vz = z;
+            this.vu = texU;
+            this.vv = texV;
             this.vlight = lightmapUV;
             this.vnx = normalX;
             this.vny = normalY;
@@ -159,6 +169,10 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
 
         @Override
         public void endVertex() {
+            if (fluid != null) {
+                emitFluidVertex(fluid);
+                return;
+            }
             int idx = count++;
             px[idx] = vx;
             py[idx] = vy;
@@ -172,6 +186,22 @@ public class LiquidBodyMultiBufferSource implements MultiBufferSource {
                 count = 0;
                 emitLiquidQuad();
             }
+        }
+
+        private void emitFluidVertex(FluidAppearance material) {
+            // Retain the mesh's own UV proportions as it melts. Mapping an entire flow
+            // sprite to each face separately makes sleeves and small details repeat.
+            float time = animTime * material.mobility();
+            float phase = (entityId & 31) * 0.45f;
+            float ripple = Mth.sin(time * 0.24f + vx * 4.5f + vz * 3.5f + phase);
+            float swell = Mth.cos(time * 0.18f + vy * 5.0f - vz * 4.0f + phase);
+            float u = 0.10f + 0.80f * Mth.clamp(vu, 0, 1) + 0.032f * ripple;
+            float v = 0.15f + 0.70f * Mth.clamp(vv, 0, 1) + 0.08f * Mth.sin(time * 0.08f) + 0.02f * swell;
+            delegate.vertex(vx + swell * 0.01f, vy + ripple * 0.018f, vz + ripple * 0.01f)
+                    .color(material.red(), material.green(), material.blue(), Math.round(material.alpha() * alphaScale))
+                    .uv(Mth.lerp(u, sprite.getU0(), sprite.getU1()), Mth.lerp(v, sprite.getV0(), sprite.getV1()))
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(material.light(vlight))
+                    .normal(vnx, vny, vnz).endVertex();
         }
 
         private void emitLiquidQuad() {

@@ -10,8 +10,6 @@ import com.abovethememe.util.EntityUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.particles.BlockParticleOption;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -417,27 +415,8 @@ public final class AuthorCalligraphyManager {
                 if (target != null && target.isAlive()) {
                     cast.trackedPos = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
                     cast.impactPos = snapToGround(sl, target.blockPosition(), 10);
-                    if (cast.spell.isClassicSpell() && cast.stageTick % 3 == 0) {
-                        sl.sendParticles(
-                                cast.spell == AuthorCalligraphySpell.BANISH ? ParticleTypes.REVERSE_PORTAL : ParticleTypes.FLAME,
-                                target.getX(), target.getY() + 0.15, target.getZ(),
-                                5, 0.45, 0.1, 0.45, 0.02);
-                    }
                 }
-                if (cast.spell.isClassicSpell()) {
-                    // Ink sparkles along mid-air glyph plane for classic spells
-                    float prog = Math.min(1.0f, cast.stageTick / (float) Math.max(1, cast.writeTicks));
-                    AuthorCalligraphySpell.StrokeSample sample = cast.spell.sampleAt(prog);
-                    Vec3 right = cast.lookVec.cross(new Vec3(0, 1, 0));
-                    if (right.lengthSqr() < 1e-4) right = new Vec3(1, 0, 0);
-                    right = right.normalize();
-                    Vec3 up = right.cross(cast.lookVec).normalize();
-                    Vec3 penPos = cast.writeOrigin.add(right.scale(sample.x() * 0.72)).add(up.scale(sample.y() * 0.72));
-                    if (sample.penDown()) {
-                        sl.sendParticles(ParticleTypes.SQUID_INK, penPos.x, penPos.y, penPos.z, 2, 0.03, 0.03, 0.03, 0.01);
-                        sl.sendParticles(ParticleTypes.END_ROD, penPos.x, penPos.y, penPos.z, 1, 0.02, 0.02, 0.02, 0.005);
-                    }
-                }
+                // The brush renderer already animates the tip. Vanilla ink at eye distance masks the strokes.
 
                 if (cast.stageTick >= cast.writeTicks) {
                     if (cast.spell == AuthorCalligraphySpell.BANISH) {
@@ -515,8 +494,6 @@ public final class AuthorCalligraphyManager {
                             mob.getNavigation().stop();
                         }
                     }
-
-                    sl.sendParticles(ParticleTypes.SQUID_INK, curCenter.x, curCenter.y, curCenter.z, 5, 0.45, 0.45, 0.45, 0.05);
                 }
 
                 // Battlefield gravitational wind dragging bystanders, items & projectiles into the singularity funnel
@@ -553,17 +530,6 @@ public final class AuthorCalligraphyManager {
                     }
                 }
 
-                // Sleek monochrome void motes & ink droplets spiraling inward
-                for (int i = 0; i < 6; i++) {
-                    double ang = (cast.stageTick * 0.42) + (i * Math.PI / 3.0);
-                    double rad = Math.max(0.8, 10.5 * (1.0 - frac * 0.65));
-                    double px = cast.riftX + Math.cos(ang) * rad;
-                    double py = cast.riftY + Math.sin(ang * 1.3) * (rad * 0.35) - (i % 2) * 3.0;
-                    double pz = cast.riftZ + Math.sin(ang) * rad;
-                    sl.sendParticles(i % 3 == 0 ? ParticleTypes.END_ROD : ParticleTypes.SQUID_INK,
-                            px, py, pz, 1, 0.08, 0.08, 0.08, 0.02);
-                }
-
                 if (cast.stageTick >= BANISH_RIFT_TICKS) {
                     finishBanishRift(sl, actor, target, cast);
                     return true;
@@ -571,29 +537,6 @@ public final class AuthorCalligraphyManager {
                 return false;
             }
             case FALLING_MOUNTAIN -> {
-                float t = Math.min(1.0f, cast.stageTick / (float) MOUNTAIN_FALL_TICKS);
-                float eased = 0.08f * t + 0.92f * t * t * t;
-                double curBaseY = Mth.lerp(eased, cast.fallStartY, cast.impactPos.getY());
-
-                if (cast.stageTick % 2 == 0) {
-                    BlockState dustBlock = AuthorCalligraphySpell.foundationMaterialForTheme(cast.biomeStyle).toBlockState();
-                    sl.sendParticles(ParticleTypes.CLOUD,
-                            cast.impactPos.getX() + 0.5, curBaseY + 3.0, cast.impactPos.getZ() + 0.5,
-                            24, 7.5, 2.5, 7.5, 0.08);
-                    sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, dustBlock),
-                            cast.impactPos.getX() + 0.5, curBaseY + 1.5, cast.impactPos.getZ() + 0.5,
-                            24, 8.2, 1.5, 8.2, 0.14);
-                    for (int i = 0; i < 18; i++) {
-                        double ang = i * (Math.PI * 2.0 / 18.0) + cast.stageTick * 0.10;
-                        double r = 11.2 * (1.0 - 0.14 * t);
-                        sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                                cast.impactPos.getX() + 0.5 + Math.cos(ang) * r,
-                                cast.impactPos.getY() + 0.25,
-                                cast.impactPos.getZ() + 0.5 + Math.sin(ang) * r,
-                                1, 0.08, 0.05, 0.08, 0.02);
-                    }
-                }
-
                 if (cast.stageTick >= MOUNTAIN_FALL_TICKS) {
                     finishMountainImpact(sl, actor, cast);
                     return true;
@@ -641,8 +584,6 @@ public final class AuthorCalligraphyManager {
         sl.playSound(null, riftBp, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 1.3f, 0.65f);
         sl.playSound(null, riftBp, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.3f, 0.50f);
 
-        sl.sendParticles(ParticleTypes.SQUID_INK, cast.riftX, cast.riftY, cast.riftZ, 80, 3.6, 2.4, 3.6, 0.22);
-        sl.sendParticles(ParticleTypes.END_ROD, cast.riftX, cast.riftY, cast.riftZ, 45, 5.0, 0.4, 5.0, 0.28);
 
         broadcastNearby(sl, new Vec3(cast.riftX, cast.riftY, cast.riftZ), new AuthorCalligraphyVfxPacket(
                 AuthorCalligraphyVfxPacket.PHASE_BANISH_IMPLODE,
@@ -695,7 +636,6 @@ public final class AuthorCalligraphyManager {
                 }
                 if (ConceptKnifeDispatcher.canPlayerConceptAttack(actor, tp)) {
                     BlockPos safeDest = findOrPrepareSafeBanishTeleport(sl, tp.blockPosition(), 160.0, 360.0);
-                    sl.sendParticles(ParticleTypes.REVERSE_PORTAL, tp.getX(), tp.getY() + 0.9, tp.getZ(), 28, 0.4, 0.6, 0.4, 0.14);
                     sl.playSound(null, tp.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.1f, 0.6f);
                     if (tp.connection != null && !(tp instanceof FakePlayer)) {
                         tp.teleportTo(sl, safeDest.getX() + 0.5, safeDest.getY(), safeDest.getZ() + 0.5, tp.getYRot(), tp.getXRot());
@@ -705,8 +645,6 @@ public final class AuthorCalligraphyManager {
                     tp.setDeltaMovement(Vec3.ZERO);
                     tp.fallDistance = 0.0f;
                     tp.hurtMarked = true;
-                    sl.sendParticles(ParticleTypes.REVERSE_PORTAL, safeDest.getX() + 0.5, safeDest.getY() + 0.9, safeDest.getZ() + 0.5,
-                            36, 0.5, 0.8, 0.5, 0.16);
                     sl.playSound(null, safeDest, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.1f, 0.55f);
                     tp.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 80, 0));
                     tp.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0));
@@ -717,7 +655,8 @@ public final class AuthorCalligraphyManager {
                             () -> tp.hurt(sl.damageSources().magic(), 12.0f),
                             true
                     );
-                    if (!(tp instanceof FakePlayer)) {
+                    if (!(tp instanceof FakePlayer)
+                            && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(tp)) {
                         tp.displayClientMessage(Component.literal("✦ 你被作者之笔「放逐」至远方裂隙 ("
                                         + safeDest.getX() + ", " + safeDest.getY() + ", " + safeDest.getZ() + ")！")
                                 .withStyle(ChatFormatting.LIGHT_PURPLE), true);
@@ -966,16 +905,6 @@ public final class AuthorCalligraphyManager {
         sl.playSound(null, center, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 1.7f, 0.58f);
         sl.playSound(null, center, SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 1.8f, 0.48f);
         sl.playSound(null, center, SoundEvents.DEEPSLATE_BREAK, SoundSource.PLAYERS, 2.0f, 0.45f);
-
-        sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
-                10, 12.0, 1.8, 12.0, 0.0);
-        sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, foundationState),
-                center.getX() + 0.5, center.getY() + 2.2, center.getZ() + 0.5,
-                220, 18.0, 4.5, 18.0, 0.40);
-        sl.sendParticles(ParticleTypes.CLOUD, center.getX() + 0.5, center.getY() + 1.8, center.getZ() + 0.5,
-                140, 18.0, 2.2, 18.0, 0.24);
-        sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, center.getX() + 0.5, center.getY() + 2.5, center.getZ() + 0.5,
-                110, 18.0, 3.0, 18.0, 0.14);
 
         if (actor != null && !(actor instanceof FakePlayer) && actor.serverLevel() == sl
                 && actor.position().distanceToSqr(Vec3.atCenterOf(center)) > 36.0 * 36.0) {

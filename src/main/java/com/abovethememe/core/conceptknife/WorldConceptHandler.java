@@ -166,8 +166,10 @@ public final class WorldConceptHandler {
     public static void onLevelUnload(net.minecraftforge.event.level.LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel sl) {
             CLIMATE_NEXT_TICK.remove(sl.dimension());
-            ResourceKey<Level> dim = sl.dimension();
-            CLIMATE_SUPPRESSION_ZONES.removeIf(z -> z.dim().equals(dim));
+            if (!CLIMATE_SUPPRESSION_ZONES.isEmpty()) {
+                ResourceKey<Level> dim = sl.dimension();
+                CLIMATE_SUPPRESSION_ZONES.removeIf(z -> z.dim().equals(dim));
+            }
         }
     }
 
@@ -1616,8 +1618,8 @@ public final class WorldConceptHandler {
         ItemStack mainHeld = sp.getMainHandItem();
         ItemStack offHeld = sp.getOffhandItem();
         if (sp.isShiftKeyDown()
-                || mainHeld.getItem() instanceof com.abovethememe.item.ConceptKnifeItem
-                || offHeld.getItem() instanceof com.abovethememe.item.ConceptKnifeItem
+                || ConceptBladeAttachment.isConceptBlade(mainHeld)
+                || ConceptBladeAttachment.isConceptBlade(offHeld)
                 || mainHeld.getItem() instanceof JsonTraitPaperItem
                 || offHeld.getItem() instanceof JsonTraitPaperItem) {
             return;
@@ -1800,6 +1802,10 @@ public final class WorldConceptHandler {
         if (living instanceof ServerPlayer sp && sp.isSpectator()) {
             return;
         }
+        if (!(living instanceof ServerPlayer) && living.isInvulnerable()
+                && !cap.hasSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP)) {
+            return;
+        }
         DETONATING_TIME_STOP_BURST.set(true);
         try {
             float hpBefore = living.getHealth();
@@ -1811,15 +1817,18 @@ public final class WorldConceptHandler {
                         () -> sp.hurt(ds, burst), true);
             } else {
                 living.hurt(ds, burst);
-                if (living.isAlive() && living.getHealth() >= hpBefore - 0.1f) {
+                float dealt = hpBefore - living.getHealth();
+                if (living.isAlive() && dealt < burst * 0.5f) {
                     living.invulnerableTime = 0;
                     var genDs = sl.damageSources().generic();
                     ModMechanicSeverHandler.executeConceptBypassHit(
                             living, genDs, burst,
                             () -> living.hurt(genDs, burst), true);
-                    if (living.isAlive() && living.getHealth() >= hpBefore - 0.1f) {
-                        float remain = living.getHealth() - burst;
+                    float totalDealt = hpBefore - living.getHealth();
+                    if (living.isAlive() && totalDealt < burst * 0.5f) {
+                        float remain = hpBefore - burst;
                         if (remain <= 0.0f) {
+                            living.getPersistentData().putBoolean("abovethememe:sever_killed", true);
                             living.setHealth(0.0f);
                             living.die(genDs);
                         } else {
@@ -2192,7 +2201,7 @@ public final class WorldConceptHandler {
             if (le.isOnFire()) {
                 le.clearFire();
             }
-            if (le.isSensitiveToWater() && stepCounter % 4 == 0 && le != hostToSpare) {
+            if (le.isSensitiveToWater() && stepCounter % 3 == 0 && le != hostToSpare) {
                 le.hurt(sl.damageSources().drown(), 1.0f);
             }
         }

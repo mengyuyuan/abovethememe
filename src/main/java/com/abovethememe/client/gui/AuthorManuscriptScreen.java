@@ -1006,7 +1006,9 @@ public class AuthorManuscriptScreen extends Screen {
         int prevBot = Math.max(prevTop + 12, bodyB - 25);
         g.fill(storyMainX, prevTop, storyMainX + storyMainW, prevBot, p.chromeBg());
         AuthorUiStyle.drawBorder(g, storyMainX, prevTop, storyMainX + storyMainW, prevBot, p.border());
-        g.drawString(font, "实时翻译预览（绿字=会真实发生）：", storyMainX + 5, prevTop + 4, p.text(), false);
+        String previewTitle = "绿字表示语法通过，生效条件由服务器检查";
+        if (font.width(previewTitle) > storyMainW - 10) previewTitle = "绿字表示语法通过";
+        g.drawString(font, previewTitle, storyMainX + 5, prevTop + 4, p.text(), false);
 
         int py = prevTop + 15;
         boolean hasNarrationOnly = false;

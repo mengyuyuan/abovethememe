@@ -7,6 +7,7 @@ import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
+import com.abovethememe.core.conceptknife.FluidBody;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.abovethememe.core.conceptknife.ModEntityDeepInspector;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
@@ -46,6 +47,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -66,6 +68,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
+import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -116,6 +119,7 @@ public class EntitySliceRenderHandler {
             boolean splitHalf,
             boolean severedTexture,
             int liquidForm,
+            @Nullable FluidAppearance fluid,
             boolean activelyLiquid,
             boolean obsidianCrust,
             float customScale,
@@ -215,7 +219,8 @@ public class EntitySliceRenderHandler {
         float customScale = Float.isFinite(rawScale) && rawScale > 0.0f ? Mth.clamp(rawScale, 0.20f, 5.0f) : 1.0f;
         boolean hasCustomScale = !activelyLiquid && Math.abs(customScale - 1.0f) > 0.01f;
         return new ResolvedRenderState(disguiseId, disguiseNbt, explicitCacheKey, failureKey, hasDisguise,
-                splitHalf, severedTexture, liquidForm, activelyLiquid, obsidianCrust, customScale, hasCustomScale, mineProg);
+                splitHalf, severedTexture, liquidForm, activelyLiquid ? FluidAppearance.resolve(entity, liquidForm) : null,
+                activelyLiquid, obsidianCrust, customScale, hasCustomScale, mineProg);
     }
 
     /**
@@ -273,8 +278,7 @@ public class EntitySliceRenderHandler {
             } finally {
                 poseStack.popPose();
             }
-            renderPostBodyOverlays(entity, cap, st.liquidForm(), st.activelyLiquid(), st.obsidianCrust(),
-                    st.mineProg(), meltProgress, partialTicks, poseStack, bufferSource, packedLight);
+            renderPostBodyOverlays(entity, cap, st, meltProgress, partialTicks, poseStack, bufferSource, packedLight);
         } finally {
             poseStack.popPose();
         }
@@ -340,8 +344,8 @@ public class EntitySliceRenderHandler {
                 event.getPoseStack().popPose();
             }
         }
-        renderPostBodyOverlays(entity, cap, st.liquidForm(), st.activelyLiquid(), st.obsidianCrust(),
-                st.mineProg(), meltProgress, event.getPartialTick(), event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+        renderPostBodyOverlays(entity, cap, st, meltProgress, event.getPartialTick(),
+                event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -350,17 +354,20 @@ public class EntitySliceRenderHandler {
                                                       float passedYaw, float pt, PoseStack poseStack,
                                                       MultiBufferSource origSource, int packedLight, float meltProgress,
                                                       boolean poseAlreadyScaled) {
-        boolean renderMobMesh = !st.activelyLiquid() || meltProgress < 0.98f;
-        if (!renderMobMesh) {
-            return;
-        }
         MultiBufferSource targetSource = origSource;
         if (st.activelyLiquid()) {
+            // Fully dissolve the model before its flattened quads can intersect the surface.
+            float fade = meltProgress;
+            if (st.fluid() != null) {
+                float progress = Math.min(1.0f, meltProgress / 0.76f);
+                fade = progress * progress * (3.0f - 2.0f * progress);
+            }
+            if (fade >= 0.98f) return;
             targetSource = new LiquidBodyMultiBufferSource(
-                    targetSource, st.liquidForm(), entity.tickCount + pt, entity.getId(), 1.0f - meltProgress);
+                    targetSource, st.liquidForm(), entity.tickCount + pt, entity.getId(), 1.0f - fade, st.fluid());
         } else if (st.severedTexture() && disguiseProxy == null) {
             final RenderType missingRt = RenderType.entityTranslucent(MissingTextureAtlasSprite.getLocation());
-            targetSource = rt -> rt.format() == DefaultVertexFormat.NEW_ENTITY
+            targetSource = rt -> com.abovethememe.client.shader.ShaderCompatBridge.isEntityVertexFormat(rt.format())
                     ? origSource.getBuffer(missingRt)
                     : origSource.getBuffer(rt);
         }
@@ -385,9 +392,7 @@ public class EntitySliceRenderHandler {
                 if (disguiseProxy != null) {
                     handleDisguiseRenderFailure(st.failureKey(), st.disguiseId(), err);
                     try {
-                        MultiBufferSource fbSource = st.activelyLiquid()
-                                ? new LiquidBodyMultiBufferSource(origSource, st.liquidForm(), entity.tickCount + pt, entity.getId(), 1.0f - meltProgress)
-                                : origSource;
+                        MultiBufferSource fbSource = st.activelyLiquid() ? targetSource : origSource;
                         PoseStack fbPose = copyPoseStack(poseStack);
                         if (poseAlreadyScaled && st.hasCustomScale()) {
                             float inv = 1.0f / Math.max(0.05f, st.customScale());
@@ -447,7 +452,7 @@ public class EntitySliceRenderHandler {
                         fbPose.scale(inv, inv, inv);
                     }
                     originalRenderer.render(entity, Mth.lerp(pt, entity.yRotO, entity.getYRot()), pt,
-                            fbPose, origSource, packedLight);
+                            fbPose, st.activelyLiquid() ? clippedBuffer : origSource, packedLight);
                 } catch (Throwable ignoredFallback) {
                 }
             }
@@ -473,12 +478,11 @@ public class EntitySliceRenderHandler {
         }
     }
 
-    private static void renderPostBodyOverlays(LivingEntity entity, ISeveredCapability cap,
-                                               int liquidForm, boolean activelyLiquid, boolean obsidianCrust,
-                                               float mineProg, float meltProgress, float partialTick,
-                                               PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
-        if (activelyLiquid) {
-            renderLiquidPuddleSurface(entity, cap, liquidForm, meltProgress, partialTick,
+    private static void renderPostBodyOverlays(LivingEntity entity, ISeveredCapability cap, ResolvedRenderState st,
+                                               float meltProgress, float partialTick, PoseStack poseStack,
+                                               MultiBufferSource bufferSource, int packedLight) {
+        if (st.activelyLiquid()) {
+            renderLiquidPuddleSurface(entity, cap, st.liquidForm(), st.fluid(), meltProgress, partialTick,
                     poseStack, bufferSource, packedLight);
         } else if (BlockPhysicsTraitHandler.isEntityBodyInvisible(entity)) {
             renderGlassBodyShell(entity, partialTick, poseStack, bufferSource, packedLight);
@@ -486,11 +490,11 @@ public class EntitySliceRenderHandler {
         if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_SPECIAL) && cap.hasBorrowedBlockSpecial("beacon")) {
             renderBeaconBeam(entity, partialTick, poseStack, bufferSource);
         }
-        if (obsidianCrust) {
+        if (st.obsidianCrust()) {
             renderObsidianCrustShell(entity, poseStack, bufferSource, packedLight);
         }
-        if (mineProg > 0.01f) {
-            renderCrackShell(entity, mineProg, poseStack, bufferSource, packedLight);
+        if (st.mineProg() > 0.01f) {
+            renderCrackShell(entity, st.mineProg(), poseStack, bufferSource, packedLight);
         }
     }
 
@@ -541,7 +545,8 @@ public class EntitySliceRenderHandler {
                 || entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon;
         int liquidForm = suppressLiquidVisual ? LivingLiquefactionHandler.LIQUID_NONE : LivingLiquefactionHandler.getLiquidForm(cap);
         if (liquidForm != LivingLiquefactionHandler.LIQUID_NONE && cap.getLiquidSolidifyTicks() <= 0) {
-            renderLiquidPuddleSurface(entity, cap, liquidForm, getMeltProgress(entity), event.getPartialTick(),
+            renderLiquidPuddleSurface(entity, cap, liquidForm, FluidAppearance.resolve(entity, liquidForm),
+                    getMeltProgress(entity), event.getPartialTick(),
                     event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
         } else if (liquidForm == LivingLiquefactionHandler.LIQUID_LAVA && cap.getLiquidSolidifyTicks() > 0) {
             renderObsidianCrustShell(entity, event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
@@ -599,21 +604,20 @@ public class EntitySliceRenderHandler {
     @SubscribeEvent
     public static void onLiquidBucketTooltip(ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
-        if (LivingLiquefactionHandler.isLiquidPlayerBucket(stack)) {
-            String pName = stack.getTag().getString(LivingLiquefactionHandler.TAG_LIQUID_PLAYER_NAME);
-            boolean lava = stack.is(Items.LAVA_BUCKET);
-            String typeLabel = lava ? "熔岩态" : "水态";
-            event.getToolTip().add(Component.literal("内含" + typeLabel + "液化玩家 ["
-                            + (pName.isEmpty() ? "未知玩家" : pName) + "] · 无法挣脱 · 右键方块倒出")
-                    .withStyle(lava ? ChatFormatting.GOLD : ChatFormatting.AQUA));
-        } else if (LivingLiquefactionHandler.isLiquidMobBucket(stack)) {
-            String mobName = stack.getTag().getString(LivingLiquefactionHandler.TAG_LIQUID_MOB_NAME);
-            boolean lava = stack.is(Items.LAVA_BUCKET);
-            String typeLabel = lava ? "熔岩态" : "水态";
-            event.getToolTip().add(Component.literal("内含" + typeLabel + "液化生物 ["
-                            + (mobName.isEmpty() ? "未知实体" : mobName) + "] · 右键方块倒出实体")
-                    .withStyle(lava ? ChatFormatting.GOLD : ChatFormatting.AQUA));
+        boolean player = LivingLiquefactionHandler.isLiquidPlayerBucket(stack);
+        if (!player && !LivingLiquefactionHandler.isLiquidMobBucket(stack)) {
+            return;
         }
+        String name = stack.getTag().getString(player
+                ? LivingLiquefactionHandler.TAG_LIQUID_PLAYER_NAME : LivingLiquefactionHandler.TAG_LIQUID_MOB_NAME);
+        Fluid fluid = FluidBody.fluid(stack);
+        boolean lava = stack.is(Items.LAVA_BUCKET);
+        String typeLabel = fluid == null ? (lava ? "熔岩态" : "水态") : FluidBody.name(FluidBody.key(fluid)) + "态";
+        String label = player ? "液化玩家" : "液化生物";
+        String action = player ? "无法挣脱 · 右键方块倒出" : "右键方块倒出实体";
+        event.getToolTip().add(Component.literal("内含" + typeLabel + label + " ["
+                        + (name.isEmpty() ? (player ? "未知玩家" : "未知实体") : name) + "] · " + action)
+                .withStyle(fluid != null ? ChatFormatting.GREEN : lava ? ChatFormatting.GOLD : ChatFormatting.AQUA));
     }
 
     @SubscribeEvent
@@ -671,30 +675,38 @@ public class EntitySliceRenderHandler {
         float idPhase = entity.getId() * 0.7f;
         float melt = getMeltProgress(entity);
         float e = melt * melt * (3.0f - 2.0f * melt);
-        float sxz = Mth.lerp(e, 1.0f, 2.05f) + 0.08f * Mth.sin(t * 0.25f + idPhase);
+        float spread = liquidForm == LivingLiquefactionHandler.LIQUID_MODDED ? 1.56f : 2.05f;
+        float sxz = Mth.lerp(e, 1.0f, spread) + 0.08f * Mth.sin(t * 0.25f + idPhase);
         float sy = Mth.lerp(e, 1.0f, 0.025f);
         poseStack.scale(sxz, sy, sxz);
     }
 
     private static void renderLiquidPuddleSurface(LivingEntity entity, ISeveredCapability cap, int liquidForm,
-                                                  float meltProgress, float partialTick, PoseStack poseStack,
-                                                  MultiBufferSource bufferSource, int packedLight) {
-        String baseSpritePath = switch (liquidForm) {
-            case LivingLiquefactionHandler.LIQUID_LAVA -> "block/lava_still";
-            case LivingLiquefactionHandler.LIQUID_FIRE -> "block/fire_0";
-            default -> "block/water_still";
-        };
-        String flowSpritePath = switch (liquidForm) {
-            case LivingLiquefactionHandler.LIQUID_LAVA -> "block/lava_flow";
-            case LivingLiquefactionHandler.LIQUID_FIRE -> "block/fire_1";
-            default -> "block/water_flow";
-        };
-        TextureAtlasSprite baseSprite = Minecraft.getInstance()
-                .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                .apply(ResourceLocation.tryBuild("minecraft", baseSpritePath));
-        TextureAtlasSprite flowSprite = Minecraft.getInstance()
-                .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                .apply(ResourceLocation.tryBuild("minecraft", flowSpritePath));
+                                                  @Nullable FluidAppearance fluid, float meltProgress, float partialTick,
+                                                  PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        TextureAtlasSprite baseSprite;
+        TextureAtlasSprite flowSprite;
+        if (fluid != null) {
+            baseSprite = fluid.still();
+            flowSprite = fluid.flow();
+        } else {
+            String baseSpritePath = switch (liquidForm) {
+                case LivingLiquefactionHandler.LIQUID_LAVA -> "block/lava_still";
+                case LivingLiquefactionHandler.LIQUID_FIRE -> "block/fire_0";
+                default -> "block/water_still";
+            };
+            String flowSpritePath = switch (liquidForm) {
+                case LivingLiquefactionHandler.LIQUID_LAVA -> "block/lava_flow";
+                case LivingLiquefactionHandler.LIQUID_FIRE -> "block/fire_1";
+                default -> "block/water_flow";
+            };
+            baseSprite = Minecraft.getInstance()
+                    .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                    .apply(ResourceLocation.tryBuild("minecraft", baseSpritePath));
+            flowSprite = Minecraft.getInstance()
+                    .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                    .apply(ResourceLocation.tryBuild("minecraft", flowSpritePath));
+        }
         if (baseSprite == null) {
             return;
         }
@@ -740,9 +752,11 @@ public class EntitySliceRenderHandler {
             }
         }
 
-        final int sectors = 32;
+        final int sectors = fluid == null ? 32 : 48;
         final int rings = 5;
-        float[] ringFrac = {0.20f, 0.42f, 0.65f, 0.85f, 1.0f};
+        float[] ringFrac = fluid == null
+                ? new float[]{0.20f, 0.42f, 0.65f, 0.85f, 1.0f}
+                : new float[]{0.24f, 0.55f, 0.78f, 0.93f, 1.0f};
         float[][] vxArr = new float[rings][sectors];
         float[][] vyArr = new float[rings][sectors];
         float[][] vzArr = new float[rings][sectors];
@@ -752,14 +766,22 @@ public class EntitySliceRenderHandler {
 
         boolean isLava = liquidForm == LivingLiquefactionHandler.LIQUID_LAVA;
         boolean isFire = liquidForm == LivingLiquefactionHandler.LIQUID_FIRE;
-        boolean isWater = !isLava && !isFire;
+        boolean isWater = liquidForm == LivingLiquefactionHandler.LIQUID_WATER;
 
         float centerGroundY = sampleGroundOffsetY(level, lerpX, lerpY, lerpZ);
         float centerThick = isLava ? 0.235f : (isFire ? 0.095f : 0.165f);
         float rimThick = isLava ? 0.068f : (isFire ? 0.018f : 0.032f);
         float waveSpeed = isLava ? 0.085f : (isFire ? 0.34f : 0.28f);
         float waveAmp = isLava ? 0.014f : (isFire ? 0.012f : 0.022f);
+        if (fluid != null) {
+            t *= fluid.mobility();
+            float thickness = 1.0f - Math.min(1.0f, fluid.mobility());
+            centerThick = 0.201f + thickness * 0.032f;
+            rimThick = 0.022f + thickness * 0.018f;
+            waveAmp *= 0.9f - thickness * 0.52f;
+        }
         float centerY = centerGroundY + centerThick + Mth.sin(t * waveSpeed + idPhase) * (waveAmp * 0.5f);
+        float uvScale = fluid == null ? 1.05f : baseR;
 
         for (int s = 0; s < sectors; s++) {
             float theta = (Mth.TWO_PI * s) / sectors;
@@ -774,6 +796,7 @@ public class EntitySliceRenderHandler {
                     + 0.16f * Mth.sin(3.0f * theta + idPhase + t * 0.045f)
                     + 0.11f * Mth.cos(5.0f * theta - t * 0.065f + idPhase * 1.7f)
                     + 0.055f * Mth.sin(7.0f * theta + t * 0.09f);
+            if (fluid != null) lobe = Mth.lerp(0.74f, 1.0f, lobe);
             float along = cosT * moveDirX + sinT * moveDirZ;
             sectorFoamBoost[s] = speed > 0.01 ? Mth.clamp(0.45f + 0.55f * along, 0.2f, 1.0f) : 0.45f;
             float flowStretch = along >= 0.0f
@@ -827,11 +850,21 @@ public class EntitySliceRenderHandler {
 
                 float f = ringFrac[rIdx];
                 float curve = isLava ? (f * f * f) : (f * f);
+                if (fluid != null) {
+                    // Surface tension rounds over sharply at the contact line.
+                    curve = 0.31f * f * f + 0.69f * (1.0f - Mth.sqrt(1.0f - f * f));
+                }
                 float dome = Mth.lerp(curve, centerThick, rimThick);
                 float ripple = isLava
                         ? Mth.sin(t * waveSpeed - f * 2.4f + theta * 2.0f + idPhase) * waveAmp * (1.1f - f * 0.45f)
                         : (Mth.sin(t * waveSpeed - f * 4.2f + theta * 2.0f + idPhase)
                         + 0.45f * Mth.cos(t * (waveSpeed * 1.35f) + lx * 3.1f - lz * 2.7f)) * (waveAmp * 0.72f * (1.15f - f * 0.55f));
+                if (fluid != null) {
+                    float centerRipple = centerY - centerGroundY - centerThick;
+                    ripple = Mth.lerp(Math.min(1, f * 2.0f), centerRipple, ripple) * (1 - f * f * 0.6f);
+                    // Fit the moving footprint into the sprite once, with room for UV drift.
+                    uvScale = Math.max(uvScale, 1.24f * Math.max(Math.abs(lx), Math.abs(lz)));
+                }
                 vxArr[rIdx][s] = lx;
                 vzArr[rIdx][s] = lz;
                 vyArr[rIdx][s] = surfG + Math.max(isLava ? 0.036f : 0.012f, dome + ripple);
@@ -843,7 +876,14 @@ public class EntitySliceRenderHandler {
         int mR, mG, mB, mA;
         int oR, oG, oB, oA;
         int light;
-        if (isLava) {
+        if (fluid != null) {
+            mR = fluid.red(); mG = fluid.green(); mB = fluid.blue(); mA = Math.round(0.89f * fluid.alpha());
+            cR = Math.round(mR * 0.91f); cG = Math.round(mG * 0.91f); cB = Math.round(mB * 0.91f);
+            cA = fluid.alpha();
+            oR = mR * 4 / 5; oG = mG * 4 / 5; oB = mB * 4 / 5;
+            oA = Math.round(0.72f * fluid.alpha());
+            light = fluid.light(packedLight);
+        } else if (isLava) {
             cR = 255; cG = 248; cB = 175; cA = 252;
             mR = 255; mG = 134; mB = 20;  mA = 248;
             oR = 218; oG = 46;  oB = 8;   oA = 232;
@@ -888,7 +928,6 @@ public class EntitySliceRenderHandler {
         float u1 = baseSprite.getU1();
         float v0 = baseSprite.getV0();
         float v1 = baseSprite.getV1();
-        float uvScale = 1.05f;
         float uvOsc = isLava ? 0.03f * Mth.sin(t * 0.035f + idPhase) : 0.04f * Mth.sin(t * 0.06f + idPhase);
 
         poseStack.pushPose();
@@ -970,21 +1009,26 @@ public class EntitySliceRenderHandler {
                     float fallScroll = (t * (isLava ? 0.025f : 0.08f)) % 1.0f;
                     float fu0 = flowSprite.getU0();
                     float fu1 = flowSprite.getU1();
+                    if (fluid != null) {
+                        fu0 = flowSprite.getU(0.20f + 15.60f * s / sectors);
+                        fu1 = flowSprite.getU(0.20f + 15.60f * (s + 1) / sectors);
+                    }
                     float fv0 = flowSprite.getV0();
                     float fv1 = flowSprite.getV1();
                     float fTopV = Mth.lerp(0.15f + 0.35f * fallScroll, fv0, fv1);
                     float fBotV = Mth.lerp(0.55f + 0.35f * fallScroll, fv0, fv1);
+                    int fallAlpha = fluid != null ? oA : Math.max(95, oA);
                     emitGradientQuad(vc, mat, norm, light,
                             vxArr[outerIdx][s], vyArr[outerIdx][s], vzArr[outerIdx][s], fu0, fTopV, mR, mG, mB, mA,
                             vxArr[outerIdx][sNext], vyArr[outerIdx][sNext], vzArr[outerIdx][sNext], fu1, fTopV, mR, mG, mB, mA,
-                            vxArr[outerIdx][sNext], rawGroundArr[outerIdx][sNext] + 0.008f, vzArr[outerIdx][sNext], fu1, fBotV, oR, oG, oB, Math.max(95, oA),
-                            vxArr[outerIdx][s], rawGroundArr[outerIdx][s] + 0.008f, vzArr[outerIdx][s], fu0, fBotV, oR, oG, oB, Math.max(95, oA),
+                            vxArr[outerIdx][sNext], rawGroundArr[outerIdx][sNext] + 0.008f, vzArr[outerIdx][sNext], fu1, fBotV, oR, oG, oB, fallAlpha,
+                            vxArr[outerIdx][s], rawGroundArr[outerIdx][s] + 0.008f, vzArr[outerIdx][s], fu0, fBotV, oR, oG, oB, fallAlpha,
                             nxOut, 0.0f, nzOut);
                 } else {
                     float vSkBot = Mth.lerp(0.24f, v0, v1);
                     float botY0 = groundSurfArr[outerIdx][s] + 0.005f;
                     float botY1 = groundSurfArr[outerIdx][sNext] + 0.005f;
-                    int skirtBotA = isLava ? 210 : 18;
+                    int skirtBotA = fluid != null ? oA / 3 : isLava ? 210 : 18;
                     emitGradientQuad(vc, mat, norm, light,
                             vxArr[outerIdx][s], vyArr[outerIdx][s], vzArr[outerIdx][s], u0Sk, v0, oR, oG, oB, oA,
                             vxArr[outerIdx][sNext], vyArr[outerIdx][sNext], vzArr[outerIdx][sNext], u1Sk, v0, oR, oG, oB, oA,
@@ -995,7 +1039,7 @@ public class EntitySliceRenderHandler {
             }
 
             // Layer 2: Scrolling caustics / molten magma veins + Water outer seafoam crest
-            if (flowSprite != null) {
+            if (fluid == null && flowSprite != null) {
                 float fu0 = flowSprite.getU0();
                 float fu1 = flowSprite.getU1();
                 float fv0 = flowSprite.getV0();
@@ -1067,13 +1111,17 @@ public class EntitySliceRenderHandler {
                 renderPoppingLavaBubbles(vc, mat, norm, baseSprite, centerGroundY + centerThick * 0.80f, baseR, t, idPhase);
             } else if (isFire) {
                 renderLiquidFireTongues(vc, mat, norm, baseSprite, flowSprite, centerGroundY + centerThick * 0.65f, baseR, t, idPhase, moveDirX, moveDirZ, speed);
-            } else {
+            } else if (isWater) {
                 renderWaterDroplets(vc, mat, norm, baseSprite, light, centerGroundY + centerThick * 0.72f, baseR, t, idPhase, speed, wColorOrDefault(cR, cG, cB));
             }
 
             // Dynamic Trailing Wet / Cooling Magma Wake drops
             recordAndRenderLiquidTrail(entity, vc, mat, norm, baseSprite, light,
                     liquidForm, meltProgress, fullR, lerpX, lerpY, lerpZ, cR, cG, cB, cA, oR, oG, oB);
+            if (fluid != null) {
+                FluidSurfaceOverlay.render(entity, partialTick, poseStack.last(), bufferSource, light, fluid,
+                        meltProgress, t, baseR, uvScale, centerY, vxArr, vyArr, vzArr);
+            }
         } catch (Throwable ignored) {
         } finally {
             poseStack.popPose();
@@ -1867,6 +1915,9 @@ public class EntitySliceRenderHandler {
     }
 
     private static void renderCutCapAndSear(MultiBufferSource bufferSource, List<float[]> segments, Vector3f viewNormal, int sign) {
+        if (com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
+            return;
+        }
         float cx = 0.0f, cy = 0.0f, cz = 0.0f;
         int n = segments.size();
         for (float[] s : segments) {
@@ -1878,24 +1929,36 @@ public class EntitySliceRenderHandler {
         cy /= n;
         cz /= n;
 
-        // Solid dark crimson-void cross-section cap (double-sided)
-        VertexConsumer capVc = bufferSource.getBuffer(RenderType.debugQuads());
+        // Solid dark crimson-void cross-section cap (double-sided) using shader-safe entityTranslucent + normal/lightmap
+        float cnx = viewNormal.x * sign;
+        float cny = viewNormal.y * sign;
+        float cnz = viewNormal.z * sign;
+        VertexConsumer capVc = bufferSource.getBuffer(RenderType.entityTranslucent(
+                com.abovethememe.client.vfx.CalligraphyVfxTextures.getWhitePixelRl()));
         for (float[] s : segments) {
-            capVc.vertex(s[0], s[1], s[2]).color(44, 10, 26, 235).endVertex();
-            capVc.vertex(s[3], s[4], s[5]).color(44, 10, 26, 235).endVertex();
-            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).endVertex();
-            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).endVertex();
+            capVc.vertex(s[0], s[1], s[2]).color(44, 10, 26, 235).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(cnx, cny, cnz).endVertex();
+            capVc.vertex(s[3], s[4], s[5]).color(44, 10, 26, 235).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(cnx, cny, cnz).endVertex();
+            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(cnx, cny, cnz).endVertex();
+            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(cnx, cny, cnz).endVertex();
 
-            capVc.vertex(s[3], s[4], s[5]).color(44, 10, 26, 235).endVertex();
-            capVc.vertex(s[0], s[1], s[2]).color(44, 10, 26, 235).endVertex();
-            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).endVertex();
-            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).endVertex();
+            capVc.vertex(s[3], s[4], s[5]).color(44, 10, 26, 235).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(-cnx, -cny, -cnz).endVertex();
+            capVc.vertex(s[0], s[1], s[2]).color(44, 10, 26, 235).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(-cnx, -cny, -cnz).endVertex();
+            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(-cnx, -cny, -cnz).endVertex();
+            capVc.vertex(cx, cy, cz).color(28, 6, 18, 240).uv(0.5f, 0.5f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(-cnx, -cny, -cnz).endVertex();
         }
 
         // Thin glowing katana-sear rim extruded slightly along cut normal
-        float ox = viewNormal.x * sign * 0.025f;
-        float oy = viewNormal.y * sign * 0.025f;
-        float oz = viewNormal.z * sign * 0.025f;
+        float ox = cnx * 0.025f;
+        float oy = cny * 0.025f;
+        float oz = cnz * 0.025f;
         VertexConsumer rimVc = bufferSource.getBuffer(RenderType.lightning());
         for (float[] s : segments) {
             rimVc.vertex(s[0], s[1], s[2]).color(255, 190, 255, 220).endVertex();

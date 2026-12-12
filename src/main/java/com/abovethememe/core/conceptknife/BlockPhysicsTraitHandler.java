@@ -98,7 +98,7 @@ public final class BlockPhysicsTraitHandler {
         if (state.isAir() || pos.getY() < sl.getMinBuildHeight()) {
             return false;
         }
-        if (state.getDestroySpeed(sl, pos) < 0.0f || state.hasBlockEntity() || sl.getBlockEntity(pos) != null) {
+        if (state.getDestroySpeed(sl, pos) < 0.0f || state.hasBlockEntity() || sl.getChunkAt(pos).getBlockEntity(pos) != null) {
             return false;
         }
         if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
@@ -130,25 +130,10 @@ public final class BlockPhysicsTraitHandler {
             return false;
         }
         String gravKind = BlockMechanicManager.getBlockGravityKind(sl, pos);
-        int savedSeverMask = BlockMechanicManager.getMask(sl, pos);
-        int savedGraftMask = ge.graftMask();
-        float savedHardness = ge.hardness();
-        int savedLight = ge.light();
-        String savedCrop = ge.cropBlockId();
-        int savedFlow = ge.flowLevel();
-        String savedSoundTrap = BlockMechanicManager.getBlockSoundTrap(sl, pos);
-
-        boolean hadPortal = (savedGraftMask & BlockMechanicManager.GRAFT_PORTAL_LINK) != 0;
-        savedGraftMask &= ~BlockMechanicManager.GRAFT_PORTAL_LINK;
-        savedSeverMask &= ~BlockMechanicManager.BLOCK_PORTAL;
-
-        BlockMechanicManager.clearBlockMask(sl, pos);
-        if (hadPortal) {
-            WorldConceptSavedData.onBlockRemovedOrCleared(sl, pos);
-        }
-
+        boolean clone = BlockMechanicManager.hasFlag(sl,pos,BlockMechanicManager.BLOCK_FLOW_CLONE);
+        // The common fall hook carries all state, including natural gravity and surviving food bites.
         FallingBlockEntity falling = FallingBlockEntity.fall(sl, pos, state);
-        if (state.getBlock().asItem() == Items.AIR || (savedSeverMask & BlockMechanicManager.BLOCK_FLOW_CLONE) != 0) {
+        if (state.getBlock().asItem() == Items.AIR || clone) {
             falling.dropItem = false;
         }
         if ("anvil".equals(gravKind)) {
@@ -156,22 +141,14 @@ public final class BlockPhysicsTraitHandler {
         } else {
             falling.setHurtsEntities(0.8f, 16);
         }
-        CompoundTag pd = falling.getPersistentData();
-        pd.putBoolean(TAG_GRAFTED_GRAVITY, true);
-        pd.putString(TAG_GRAFTED_GRAVITY_KIND, gravKind == null ? "" : gravKind);
-        pd.putInt(TAG_GRAV_GRAFT_MASK, savedGraftMask);
-        pd.putInt(TAG_GRAV_SEVER_MASK, savedSeverMask);
-        pd.putFloat(TAG_GRAV_HARDNESS, savedHardness);
-        pd.putInt(TAG_GRAV_LIGHT, savedLight);
-        pd.putString(TAG_GRAV_CROP_ID, savedCrop == null ? "" : savedCrop);
-        pd.putInt(TAG_GRAV_FLOW_LVL, savedFlow);
-        pd.putString(TAG_GRAV_SOUND_TRAP, savedSoundTrap == null ? "" : savedSoundTrap);
-        return true;
+        return falling.isAddedToWorld() && !falling.isRemoved();
     }
 
+    /** Compatibility reader for gravity entities saved before 0.3.6. */
     public static void onGraftedFallingBlockPlaced(ServerLevel sl, FallingBlockEntity fb, BlockPos landPos) {
         CompoundTag pd = fb.getPersistentData();
-        int graftMask = pd.getInt(TAG_GRAV_GRAFT_MASK) & ~BlockMechanicManager.GRAFT_PORTAL_LINK;
+        int graftMask = pd.getInt(TAG_GRAV_GRAFT_MASK)
+                & ~(BlockMechanicManager.GRAFT_PORTAL_LINK | BlockMechanicManager.GRAFT_ABILITY);
         int severMask = pd.getInt(TAG_GRAV_SEVER_MASK) & ~BlockMechanicManager.BLOCK_PORTAL;
         if (graftMask == 0) {
             graftMask = BlockMechanicManager.GRAFT_GRAVITY;
@@ -421,7 +398,7 @@ public final class BlockPhysicsTraitHandler {
             return;
         }
         ItemStack held = event.getEntity().getItemInHand(event.getHand());
-        if (held.getItem() instanceof com.abovethememe.item.ConceptKnifeItem
+        if (ConceptBladeAttachment.isConceptBlade(held)
                 || held.getItem() instanceof com.abovethememe.item.JsonTraitPaperItem) {
             return;
         }

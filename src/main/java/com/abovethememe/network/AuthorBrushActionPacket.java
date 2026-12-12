@@ -97,7 +97,7 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
                     StoryDirectorScheduler.enqueueStory(sp, msg.strA);
                     AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
                     AuthorBrushNetworkHelper.sendFeatureSync(sp, -1, null, null);
-                    WorldCodexNetworkHelper.sendCodex(sp, -1, null, null, false, "✦ 言出法随已执行");
+                    WorldCodexNetworkHelper.sendCodex(sp, -1, null, null, false, "✦ 剧本已提交，执行结果以游戏内提示为准");
                 }
                 case EDIT_WORLD_LAW -> {
                     RealityLogRewriter.applyWorldLawEdit(server, sp, msg.strA, msg.strB);

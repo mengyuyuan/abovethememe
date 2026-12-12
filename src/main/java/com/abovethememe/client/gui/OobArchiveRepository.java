@@ -168,6 +168,8 @@ public final class OobArchiveRepository {
         list.add(buildContainmentBoxEntry());
         list.add(buildMadubiaoEntry());
         list.add(buildBitterPotatoEntry());
+        list.add(buildDayunEntry());
+        list.add(buildImpostorEntry());
         list.add(buildAuthorBrushEntry());
         list.add(buildConceptSampleEntry());
         list.add(buildConceptGraftProtocolEntry());
@@ -241,6 +243,9 @@ public final class OobArchiveRepository {
                 ArchiveBlock.para("触发条件：将刃部对准一段连续的时间进程纵向劈砍，目标时间段从因果链中切离。世界线自动弥合切口，被切下的一段坍缩为可触碰的“时间切片”。"),
                 ArchiveBlock.bullet("实验 T-03：切除 2023 年 11 月 7 日 14 时 03 分 12 秒至 17 秒的 5 秒区间。全基地原子钟群同步跳过 5 秒；一名初级研究员自此每天清晨醒来都发现牙刷是湿的。"),
                 ArchiveBlock.divider(),
+                ArchiveBlock.heading("实战捕获 · 留住对方刚才那一招"),
+                ArchiveBlock.bullet("先让生物实际施展招式，再持刀右键解构。搜索「实战」可查看捕获的同刻弹幕、模组伤害与命中状态。未见过的招式可能需要再观察一次。"),
+                ArchiveBlock.bullet("切下后将特性纸贴给自己或合适的目标。默认按 [V] 选择招式，按 [G] 施展。弹幕保留射速和散射方向，伤害法则沿用来源模组的类型。"),
                 ArchiveBlock.heading("沙盒实战交互：如何触发各项切离"),
                 ArchiveBlock.bullet("万物借形与附着：在工作台与任意物品合成、背包右键点物或铁砧改名含“刀”，可附着概念；单独放入合成格无损拆回。"),
                 ArchiveBlock.bullet("左键腰斩 / 右键解构 / [X] 自剖 / 长按破壁：左键腰斩最大生命并落血条；短按右键对准生物/方块/物品/自身打开解构台；按 [X] 对自身进行概念剖解（含安全切离自身异常状态）；Shift + 空副手 + 长按右键 1.5 秒切开 Windows 桌面裂缝（真之切离）。"),
@@ -458,6 +463,10 @@ public final class OobArchiveRepository {
                 ArchiveBlock.bullet("标准操作：左键轻挥可将准星生物/Boss/物体强制「收录入志」并浓墨涂销空中弹幕；持笔按 [G] 或潜行右键展开【OOB-现实稿纸终端】。")
         ));
         map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("摹本 · 借一招，改一条规则"),
+                ArchiveBlock.bullet("主手执笔，左键收录非玩家生物。副手放普通白纸，右键复写最近一次成功的摹本。取下白纸就能恢复原来的书道术式。"),
+                ArchiveBlock.bullet("招式优先复现，只有状态时会把增益给自己、减益给准星目标。也可在「言出法随」写下「复写招式」「给我复写增益」或「给周围敌人复写减益」。"),
+                ArchiveBlock.bullet("在法典查看收录的状态 ID。例如写「给我施加状态 minecraft:speed 2级 30秒」，再写「清除我的状态 minecraft:speed」即可撤去。替换为已加载模组的状态 ID 同样有效。"),
                 ArchiveBlock.heading("认知层 · 实录篡改、故事续写与世界法则总账"),
                 ArchiveBlock.bullet("【改过去（日志篡改）】：支持修改/涂黑 9 类实时世界日志（环境、实体、生成、伤害、死亡、仇恨、物品、爆炸与异常感染），并在服务端硬盘维护无锁文件 logs/oob_reality.log，可用系统记事本随时 Ctrl+S 热同步改写现实。"),
                 ArchiveBlock.bullet("【写未来（中文故事分幕）】：支持包含先后时序与代词指代（“它/随后/三秒后”）的连贯中文剧本，自动分幕演化天象、生物变形与忠诚召唤、时空冻结、地形筑墙与局部现实法则区；亦可潜行右键对任意普通道具写下朱批注脚赋予真实战斗权能。"),
@@ -516,6 +525,58 @@ public final class OobArchiveRepository {
                 "endstream_index", "OOB-终流索引", "在案收容物名录",
                 "待复核", 0x8A8478, "1 — 10 级混编", "来源分析级",
                 "来自 OOB-CN 总部《终流》登记名录的已观测异常汇编", map
+        );
+    }
+
+    private static ArchiveEntry buildDayunEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("表象观测记录 · MEME-006"),
+                ArchiveBlock.para("在未收容状态下，随机刷新于玩家背后盲区的通红重型载重卡车，伴随刺目双灯与轰鸣直冲撞击。"),
+                ArchiveBlock.bullet("二阶段机械觉醒：若初次急冲被玩家成功躲闪，卡车不会撤离，而是急刹变形为约 3.8 格高的「汽车人机甲形态」紧追挥拳，强行将目标拍成永久二维纸片。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("全方表面二维生态 & 二维夹层收容协议"),
+                ArchiveBlock.bullet("成为纸片后：靠近任何完整方块平面按 [Shift] 即可贴壁爬行并顺滑跨过墙面/天花板拐角，按 [Space] 脱离墙面。羊毛可隔绝幽匿震动，蜂蜜降速，冰面滑行，火焰造成 2 倍灼烧。"),
+                ArchiveBlock.bullet("真·「入画」玩法：贴壁至【画】上静立 1 秒即可彻底融入画布隐身（移动即现形）；对画作右键可瞬间穿梭至 64 格内另一幅画作（优先同画种）；左键敲下附有二维非玩家/非 Boss 生物的画框可将其收作【画中之物】，右键方块即可放出。"),
+                ArchiveBlock.bullet("寻找二维本体：3D 视角下二维本体完全不可见且无法收容！仅 2D 纸片态可在地上与墙面看见黑色轮胎墨迹，追踪并右键骑乘二维大运稳坐 3 秒即可自动驯服 100%（闪橙预警按 [Space] 可+25%提速），驯满后不用下车直接持空【OOB-异常收容盒】右键即可一键封存。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("【小时】解剖笔记：用 OOB-概念刀可对【物理降维·MEME-006】进行剥离令实体复原三维肉体，或贴给其他人令其一起跌进二次元墙面。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("真正把人撞进二次元的从来不是卡车吨位，而是“被大运送走”这个模因自带的维度迁跃判决。")
+        ));
+        return new ArchiveEntry(
+                "dayun_truck", "MEME-006", "OOB-大运",
+                "凶险 / 异能", 0xC83E37, "5 级（维度夹层）", "本质研判级",
+                "双阶段汽车人追击降维重卡，必须以二维纸片身份在墙面夹层驯服收容", map
+        );
+    }
+
+    private static ArchiveEntry buildImpostorEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("表象观测记录 · MEME-007"),
+                ArchiveBlock.para("潜伏于世界视野边缘与村落内部的集群拟态异常：单人时仅伪装村民、流浪商人、牛羊狼猫等原生生物；联机队友分离超过 32 格时，会在双方身边各自生成不在场队友的拟态体，并镜像其近期挖矿/建筑/农耕行为。"),
+                ArchiveBlock.bullet("五大因果器官异变：背身时家畜偷偷直立 / 村民拆手（回头瞬收）；持续直视触发长颈多眼反盯；黑暗矿洞 9-26 格外体表睁开微光针孔复眼眨眼（靠近或照亮即合眼）；村民伪人首次右键可打开「诡异假交易界面」（交易尾项触发裂颌异变）；连续挑衅/劈砍会触发撕裂异变，但普通攻击杀不死它。")
+        ));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("除伪喷壶融化与「深渊之土」收容 / 播撒机制"),
+                ArchiveBlock.bullet("极简主收容（除伪喷壶 → 深渊之土）：合成【OOB-除伪喷壶】（铁锭+水桶+玻璃瓶）向周围喷水排查。对真生物完全无害；喷中伪人本体或空壳体后目标会在 1 秒内塌缩融化成黑泥（空壳体则剥离黑泥、安全救回原生物），累计融化 5 个即可凝结出【深渊之土】。"),
+                ArchiveBlock.bullet("深渊之土四大用法：① 放在任意玩家背包内即可自动压制世界伪人自然刷新；② 对任意生物（含其他 Mod 生物与玩家）右键可免费种植伪人模因；③ 潜行+右键彻底撒出深渊之土爆开大片模因与伪人集群；④ 放到地上或直接持空【OOB-异常收容盒】右键装盒封存，即刻完成 MEME-007 永久收容。"),
+                ArchiveBlock.bullet("备选侦察/规则路径：仍保留【灵魂火把/灯笼】、【命名牌】、【敲钟】与潜行放盒【三不守则】锚点；未满 100% 认知同化可用概念刀或作者之笔剥离，100% 彻底替代则不可逆 [LOCKED]。")
+        ));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.secretNote("【第四面墙与窃听日志】单人下绝不冒充任何人说话，只会在隔墙播放原版挖矿声或在睡前微调提示字句；联机分离后它会静默窃听并原样复读队友曾说过的话，或报出真实诱饵坐标诱你前去撞见面壁拧颈真身——封入收容盒瞬间即刻静默。")
+        ));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretPara("它不需要靠杀死你来获胜。只要你忍不住回头多看一眼、怀疑身边谁是假的，它的脸就已经长在你身上了。")
+        ));
+        return new ArchiveEntry(
+                "impostor", "MEME-007", "OOB-伪人",
+                "认知渗透级", 0x9A84C8, "5 级（集群替代）", "绝密级",
+                "因果触发器官异变与集群拟态异常，使用除伪喷壶融化 5 具凝聚深渊之土即可收容", map
         );
     }
 }

@@ -2,6 +2,8 @@ package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import net.minecraft.core.BlockPos;
+import com.abovethememe.core.conceptknife.VirtualMachineScope;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -18,10 +20,38 @@ import javax.annotation.Nullable;
 @Mixin(Level.class)
 public abstract class LevelMixin {
 
+    @Inject(method = "getBlockState", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$machineState(BlockPos pos, CallbackInfoReturnable<BlockState> cir) {
+        if ((Object)this instanceof ServerLevel level) {
+            BlockState view = VirtualMachineScope.state(level,pos);
+            if (view != null) cir.setReturnValue(view);
+        }
+    }
+
+    @Inject(method = "getBlockEntity", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$machineEntity(BlockPos pos, CallbackInfoReturnable<BlockEntity> cir) {
+        if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,pos))
+            cir.setReturnValue(BlockUiGraftManager.getTickingPortableBe());
+    }
+
+    @Inject(method = "removeBlockEntity", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$keepRealEntity(BlockPos pos, CallbackInfo ci) {
+        if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,pos)) ci.cancel();
+    }
+
+    @Inject(method = "setBlockEntity", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$keepExistingEntity(BlockEntity be, CallbackInfo ci) {
+        if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,be.getBlockPos())) ci.cancel();
+    }
+
     @Inject(method = "destroyBlock(Lnet/minecraft/core/BlockPos;ZLnet/minecraft/world/entity/Entity;I)Z",
             at = @At("HEAD"), cancellable = true)
     private void abovethememe$preventFlowCloneDestroyDrops(BlockPos pos, boolean dropBlock, @Nullable Entity entity,
                                                            int recursionLeft, CallbackInfoReturnable<Boolean> cir) {
+        if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,pos)) {
+            cir.setReturnValue(false);
+            return;
+        }
         if ((Object) this instanceof ServerLevel sl
                 && com.abovethememe.core.conceptknife.BlockMechanicManager.hasFlag(sl, pos,
                 com.abovethememe.core.conceptknife.BlockMechanicManager.BLOCK_FLOW_CLONE)) {
@@ -34,11 +64,7 @@ public abstract class LevelMixin {
     @Inject(method = "getBlockEntity", at = @At("RETURN"), cancellable = true)
     private void abovethememe$resolveVirtualBlockEntity(BlockPos pos, CallbackInfoReturnable<BlockEntity> cir) {
         if (cir.getReturnValue() == null) {
-            BlockEntity portable = BlockUiGraftManager.getTickingPortableBe();
-            if (portable != null && portable.getBlockPos().equals(pos)) {
-                cir.setReturnValue(portable);
-                return;
-            }
+            if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,pos)) return;
             if (BlockUiGraftManager.hasAnyVirtualBe()) {
                 Level self = (Level) (Object) this;
                 if (self instanceof ServerLevel sl && !sl.getServer().isSameThread()) {
@@ -56,10 +82,20 @@ public abstract class LevelMixin {
             at = @At("HEAD"), cancellable = true)
     private void abovethememe$guardVirtualTickSetBlock(BlockPos pos, BlockState newState, int flags, int recursionLeft,
                                                        CallbackInfoReturnable<Boolean> cir) {
-        BlockPos ticking = BlockUiGraftManager.getTickingVirtualPos();
-        if (ticking != null && ticking.equals(pos) && (Object) this instanceof ServerLevel sl) {
-            BlockUiGraftManager.handleVirtualTickSetBlock(sl, pos, newState);
-            cir.setReturnValue(false);
+        if ((Object)this instanceof ServerLevel sl && VirtualMachineScope.override(sl,pos)) {
+            cir.setReturnValue(VirtualMachineScope.setState(sl,pos,newState));
+        }
+    }
+
+    @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z",
+            at = @At("RETURN"))
+    private void abovethememe$clearReplacedAbilities(BlockPos pos, BlockState state, int flags, int recursionLeft,
+                                                    CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this instanceof ServerLevel level && cir.getReturnValueZ() && level.getServer().isSameThread()) {
+            if (VirtualMachineScope.override(level,pos)
+                    || com.abovethememe.core.conceptknife.BlockPlacement.defer(level,pos)) return;
+            com.abovethememe.core.conceptknife.BlockSkillGrafts.replaced(level, pos, state);
+            BlockUiGraftManager.replaced(level,pos,state);
         }
     }
 }

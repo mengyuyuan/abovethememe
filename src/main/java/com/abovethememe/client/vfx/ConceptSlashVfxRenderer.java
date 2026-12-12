@@ -75,6 +75,9 @@ public class ConceptSlashVfxRenderer {
                              float dirX, float dirY, float dirZ,
                              float nx, float ny, float nz,
                              float radius, int colorArgb, int style) {
+        if (!(Math.abs(x) <= 3.1e7 && Math.abs(y) <= 3.1e7 && Math.abs(z) <= 3.1e7)
+                || !Float.isFinite(radius) || !Float.isFinite(dirX + dirY + dirZ + nx + ny + nz)
+                || style < 0 || style > ConceptSlashPacket.STYLE_GUARDIAN_LASER) return;
         if (style == ConceptSlashPacket.STYLE_DRAGON_FIRE_BREATH
                 || style == ConceptSlashPacket.STYLE_DRAGON_ICE_BREATH) {
             spawnDragonBreathConeParticles(x, y, z, dirX, dirY, dirZ,
@@ -89,7 +92,7 @@ public class ConceptSlashVfxRenderer {
         }
 
         long now = System.currentTimeMillis();
-        float clampedRadius = Math.max(1.2f, radius);
+        float clampedRadius = Mth.clamp(radius, 1.2f, isAfterParticlesBeamStyle(style) ? 512f : 64f);
 
         if (style == ConceptSlashPacket.STYLE_DRAGON_LIGHTNING_BEAM && Math.abs(nz) < 0.5f) {
             for (int i = 0; i < ACTIVE_SLASHES.size(); i++) {
@@ -213,6 +216,11 @@ public class ConceptSlashVfxRenderer {
                 mc.level.addParticle(isHydra ? ParticleTypes.SNEEZE : ParticleTypes.SPLASH, ox, oy, oz, vx, vy, vz);
             }
         }
+    }
+
+    @SubscribeEvent
+    public static void onLevelUnload(net.minecraftforge.event.level.LevelEvent.Unload e) {
+        if (e.getLevel().isClientSide()) ACTIVE_SLASHES.clear();
     }
 
     @SubscribeEvent
@@ -365,9 +373,12 @@ public class ConceptSlashVfxRenderer {
         RenderSystem.depthMask(false);
 
         try {
-            ShaderInstance slashShader = ModShaders.conceptSpaceSlash;
-            ShaderInstance fallbackRibbon = ModShaders.volumetricRibbonGlow;
-            boolean hasTexShader = slashShader != null || fallbackRibbon != null;
+            ShaderInstance rawSlash = ModShaders.conceptSpaceSlash;
+            ShaderInstance rawRibbon = ModShaders.volumetricRibbonGlow;
+            ShaderInstance slashShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(rawSlash) ? rawSlash : null;
+            ShaderInstance fallbackRibbon = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(rawRibbon) ? rawRibbon : null;
+            boolean shaderPackActive = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
+            boolean hasTexShader = slashShader != null || fallbackRibbon != null || shaderPackActive;
 
             for (SlashArc arc : ACTIVE_SLASHES) {
                 if (isAfterParticlesBeamStyle(arc.style())) {
@@ -378,6 +389,7 @@ public class ConceptSlashVfxRenderer {
                     ACTIVE_SLASHES.remove(arc);
                     continue;
                 }
+                if (distSq(arc.x(), arc.y(), arc.z(), cam.x, cam.y, cam.z) > 160 * 160) continue;
                 float t = Mth.clamp(age / (float) arc.durationMs(), 0.0f, 1.0f);
                 if (slashShader != null) {
                     slashShader.safeGetUniform("Time").set(sec);
@@ -388,6 +400,9 @@ public class ConceptSlashVfxRenderer {
                     fallbackRibbon.safeGetUniform("Time").set(sec);
                     fallbackRibbon.safeGetUniform("CoreContrast").set(1.0f);
                     RenderSystem.setShader(() -> fallbackRibbon);
+                } else if (shaderPackActive) {
+                    RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                    RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLightningArcId());
                 } else {
                     RenderSystem.setShader(GameRenderer::getPositionColorShader);
                 }
@@ -399,6 +414,50 @@ public class ConceptSlashVfxRenderer {
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
+        }
+        renderCutLayer(poseStack, cam, now);
+    }
+
+    /** A single emissive entity batch keeps the relief layer visible with both vanilla and third-party shaders. */
+    private static void renderCutLayer(PoseStack poses, Vec3 cam, long now) {
+        if (ACTIVE_SLASHES.isEmpty()) return;
+        float quality = com.abovethememe.config.ClientConfig.getVfxDensityMultiplier();
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        RenderType type = null;
+        VertexConsumer out = null;
+        int remaining = 4 + (int)(quality*8);
+        try {
+            for (int i=ACTIVE_SLASHES.size()-1; i>=0 && remaining>0; i--) {
+                SlashArc arc = ACTIVE_SLASHES.get(i);
+                if (arc.style() > ConceptSlashPacket.STYLE_WORLD_LAW_CUT) continue;
+                double d2 = distSq(arc.x(), arc.y(), arc.z(), cam.x, cam.y, cam.z);
+                float t = (now-arc.spawnMs())/(float)arc.durationMs();
+                if (d2 > 96*96 || t<0 || t>=1) continue;
+                if (out == null) {
+                    type = RenderType.entityTranslucentEmissive(CalligraphyVfxTextures.getWhitePixelRl(), false);
+                    out = buffers.getBuffer(type);
+                }
+                remaining--;
+                Vector3f n = safeNorm(arc.nx(), arc.ny(), arc.nz(), new Vector3f(0,1,0));
+                Vector3f z = projectOntoPlane(new Vector3f(arc.dirX(),arc.dirY(),arc.dirZ()),n);
+                Vector3f x = n.cross(z,new Vector3f()).normalize();
+                float scale = Math.min(arc.radius(),24f);
+                Matrix4f local = new Matrix4f().set(
+                        x.x, x.y, x.z, 0,
+                        n.x, n.y, n.z, 0,
+                        z.x, z.y, z.z, 0,
+                        (float)(arc.x()-cam.x), (float)(arc.y()-cam.y), (float)(arc.z()-cam.z), 1);
+                Matrix4f m = new Matrix4f(poses.last().pose()).mul(local).scale(scale);
+                VertexConsumer dst = out;
+                int seed = arc.colorArgb() ^ (int)(arc.x()*932 + arc.y()*517 + arc.z()*773);
+                ConceptCutMesh.draw((u,v,w,rgb,alpha) ->
+                        dst.vertex(m,u,v,w).color(rgb>>16&255,rgb>>8&255,rgb&255,(int)(alpha*255))
+                                .uv(.5f,.5f).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
+                                .uv2(net.minecraft.client.renderer.LightTexture.FULL_BRIGHT).normal(0,1,0).endVertex(),
+                        arc.style(),t,arc.colorArgb(),seed,d2>32*32 ? .32f : quality);
+            }
+        } finally {
+            if (type != null && out != null) buffers.endBatch(type);
         }
     }
 
@@ -415,6 +474,8 @@ public class ConceptSlashVfxRenderer {
 
         float easeOut = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
         float fade = (1.0f - t) * (1.0f - smoothstep(0.55f, 1.0f, t) * 0.6f);
+        // The afterimage reaches its peak just behind the swept cutting edge.
+        fade *= (0.48f + .52f*smoothstep(0,.12f,t)) * (arc.style()==ConceptSlashPacket.STYLE_TIME_FREEZE?.77f:.88f);
         int baseA = Mth.clamp(Math.round(fade * 255.0f), 0, 255);
         int softA = Mth.clamp(Math.round(fade * 185.0f), 0, 255);
 
@@ -521,7 +582,8 @@ public class ConceptSlashVfxRenderer {
                 }
             }
 
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
         } finally {
             if (bb.building()) {
                 bb.discard();
@@ -706,7 +768,8 @@ public class ConceptSlashVfxRenderer {
                 }
             }
 
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
         } finally {
             if (bb.building()) {
                 bb.discard();

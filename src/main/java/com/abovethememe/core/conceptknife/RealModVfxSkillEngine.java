@@ -287,6 +287,7 @@ public final class RealModVfxSkillEngine {
                 || AboveTheMemeMod.MOD_ID.equals(entityId.getNamespace())) {
             return List.of();
         }
+        ServerLevel probeSl = target.level() instanceof ServerLevel sl ? sl : null;
         List<ResourceLocation> cached = AUTO_DISCOVERED_ATTACKS.get(entityId);
         String ns = entityId.getNamespace();
         LinkedHashSet<ResourceLocation> found = new LinkedHashSet<>();
@@ -304,13 +305,14 @@ public final class RealModVfxSkillEngine {
                 return cached;
             }
             found.addAll(cached);
-            List<ResourceLocation> merged = found.stream().limit(3).toList();
-            AUTO_DISCOVERED_ATTACKS.put(entityId, merged);
+            List<ResourceLocation> merged = usableAttacks(probeSl, found);
+            if (probeSl != null) {
+                AUTO_DISCOVERED_ATTACKS.put(entityId, merged);
+            }
             return merged;
         }
 
         // 2. Class-hierarchy, AI Goal & Brain behavior bytecode scan (same-namespace + package-matched cross-namespace)
-        ServerLevel probeSl = target.level() instanceof ServerLevel sl ? sl : null;
         scanClassHierarchyForAttacks(probeSl, target.getClass(), ns, found);
         if (target instanceof Mob mob) {
             for (GoalSelector selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
@@ -334,12 +336,28 @@ public final class RealModVfxSkillEngine {
             }
         }
 
-        List<ResourceLocation> result = found.stream().limit(3).toList();
+        List<ResourceLocation> result = usableAttacks(probeSl, found);
+        // A client cannot verify entity classes. Never seed the integrated server's cache with guesses.
+        if (probeSl == null) {
+            return result;
+        }
         if (AUTO_DISCOVERED_ATTACKS.size() >= 512) {
             AUTO_DISCOVERED_ATTACKS.clear();
         }
         AUTO_DISCOVERED_ATTACKS.put(entityId, result);
         return result;
+    }
+
+    private static List<ResourceLocation> usableAttacks(@Nullable ServerLevel level, Set<ResourceLocation> candidates) {
+        // MISC can also contain living helpers. Validate matched candidates before the cap,
+        // without constructing every registered MISC entity in the namespace.
+        return candidates.stream().filter(id -> {
+            if (level == null) {
+                return true;
+            }
+            EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(id);
+            return type != null && isVerifiedNonLivingAttackType(level, type, id, id.getPath());
+        }).limit(3).toList();
     }
 
     @Nullable

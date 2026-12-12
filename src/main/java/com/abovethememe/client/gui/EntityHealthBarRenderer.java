@@ -79,6 +79,7 @@ public final class EntityHealthBarRenderer {
             return;
         }
 
+        boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
         boolean holdingBlade = ConceptBladeAttachment.isConceptBlade(player.getMainHandItem())
                 || ConceptBladeAttachment.isConceptBlade(player.getOffhandItem());
         boolean playerMemeBlind = player.getMainHandItem().getItem() instanceof KindnessSwordItem
@@ -104,7 +105,7 @@ public final class EntityHealthBarRenderer {
         ISeveredCapability cap = SeveredCapabilityProvider.get(aimed).orElse(null);
         boolean damagedOrSevered = aimed.getHealth() < aimed.getMaxHealth() - 0.05f
                 || (cap != null && (cap.getSeveredJsonMask() != 0 || cap.getMaxHealthCutFactor() < 0.999));
-        if (!holdingBlade && !playerMemeBlind && !damagedOrSevered) {
+        if ((!hasTool || (!holdingBlade && !damagedOrSevered)) && !playerMemeBlind) {
             return;
         }
 
@@ -232,6 +233,7 @@ public final class EntityHealthBarRenderer {
             return;
         }
 
+        boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
         boolean holdingBlade = ConceptBladeAttachment.isConceptBlade(player.getMainHandItem())
                 || ConceptBladeAttachment.isConceptBlade(player.getOffhandItem());
 
@@ -241,10 +243,10 @@ public final class EntityHealthBarRenderer {
         float pt = event.getPartialTick();
         MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
 
-        // 1. 3D floating health bars above nearby mobs (supports vanilla + all modded mobs)
+        // 1. 3D floating health bars above nearby mobs (only shown to Knife/Brush holders)
         boolean drewAny = false;
         for (Entity e : mc.level.entitiesForRendering()) {
-            if (e instanceof LivingEntity living && living.isAlive() && living != player) {
+            if (hasTool && e instanceof LivingEntity living && living.isAlive() && living != player) {
                 double distSq = living.distanceToSqr(player);
                 if (distSq > 16.0 * 16.0) {
                     continue;
@@ -313,7 +315,8 @@ public final class EntityHealthBarRenderer {
                 if (fillW > 0.2f) {
                     emitQuad(bb, mat, -halfW, -barH * 0.5f, -halfW + fillW, barH * 0.5f, r, gCol, bCol, 240);
                 }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
             } finally {
                 if (bb.building()) {
                     bb.discard();
@@ -362,7 +365,8 @@ public final class EntityHealthBarRenderer {
                 emitQuad(bb, mat, -20.0f, -2.2f, 20.0f, 2.2f, 15, 10, 24, 210);
                 emitQuad(bb, mat, -19.0f, -1.5f, 19.0f, 1.5f, r, gr, b, 245);
                 emitQuad(bb, mat, -19.0f, -1.5f, 19.0f, -0.5f, 255, 255, 255, 120);
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
             } finally {
                 if (bb.building()) {
                     bb.discard();

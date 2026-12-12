@@ -472,7 +472,8 @@ public final class EntityBlockMiningHandler {
         if (miner != null) {
             miner.displayClientMessage(progressMsg, true);
         }
-        if (target instanceof ServerPlayer sp && sp != miner) {
+        if (target instanceof ServerPlayer sp && sp != miner
+                && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
             sp.displayClientMessage(progressMsg, true);
         }
 

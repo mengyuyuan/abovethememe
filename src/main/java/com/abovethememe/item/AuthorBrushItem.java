@@ -3,6 +3,7 @@ package com.abovethememe.item;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.authorbrush.AuthorBrushEvents;
+import com.abovethememe.core.authorbrush.BrushImprint;
 import com.abovethememe.core.authorbrush.AuthorCalligraphyManager;
 import com.abovethememe.core.authorbrush.AuthorCalligraphySpell;
 import com.abovethememe.core.authorbrush.RealityLogLedger;
@@ -44,7 +45,8 @@ public class AuthorBrushItem extends Item {
             return false;
         }
         if (player.getMainHandItem().getItem() instanceof AuthorBrushItem
-                || player.getOffhandItem().getItem() instanceof AuthorBrushItem) {
+                || player.getOffhandItem().getItem() instanceof AuthorBrushItem
+                || (player.containerMenu != null && player.containerMenu.getCarried().getItem() instanceof AuthorBrushItem)) {
             return true;
         }
         for (ItemStack s : player.getInventory().items) {
@@ -65,6 +67,8 @@ public class AuthorBrushItem extends Item {
         tooltip.add(Component.literal("• [G] 键 / 潜行+空手右键：打开【宇宙法典终端】（实录修订/世界法则/言出法随/源码）").withStyle(ChatFormatting.GREEN));
         tooltip.add(Component.literal("• 潜行+右键目标：生物第贰章 ｜ 方块第叁章 ｜ 副手持物写朱批 ｜ 特性纸立区").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("• 左键收录/涂销 ｜ [Shift+Z] 局部撤回 ｜ [C/X] 手稿/生物后台").withStyle(ChatFormatting.YELLOW));
+        tooltip.add(Component.literal("• 摹本  左键收录生物的招式与状态，主手持笔、副手普通纸右键复写").withStyle(ChatFormatting.GOLD));
+        tooltip.add(Component.literal("• 法典第贰章查看摹本，第伍章可驳回或改写模组负面状态").withStyle(ChatFormatting.DARK_AQUA));
     }
 
     @Override
@@ -121,6 +125,10 @@ public class AuthorBrushItem extends Item {
             sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.85f, 1.1f);
             WorldCodexNetworkHelper.openCodex(sp, 0, null, null);
             return InteractionResultHolder.success(stack);
+        }
+
+        if (BrushImprint.paperMode(sp, hand)) {
+            return BrushImprint.replay(sp, true) ? InteractionResultHolder.consume(stack) : InteractionResultHolder.fail(stack);
         }
 
         AuthorCalligraphySpell spell = AuthorCalligraphySpell.getSelected(stack);

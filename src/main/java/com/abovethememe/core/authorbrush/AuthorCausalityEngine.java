@@ -1,6 +1,8 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.config.ServerConfig;
+import com.abovethememe.core.resonance.RuleEcho;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.world.AuthorManuscriptWorldData;
 import com.abovethememe.world.AuthorManuscriptWorldData.CausalityRule;
@@ -10,6 +12,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -26,6 +32,8 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHealEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -50,6 +58,9 @@ public final class AuthorCausalityEngine {
     public static final String TRIG_BLOCK_BREAK = "BLOCK_BREAK";
     public static final String TRIG_ENTITY_DEATH = "ENTITY_DEATH";
     public static final String TRIG_PROJECTILE_LAUNCH = "PROJECTILE_LAUNCH";
+    public static final String TRIG_PLAYER_HARMFUL_EFFECT = "PLAYER_HARMFUL_EFFECT";
+    public static final String ACT_REPLACE_EFFECT = "REPLACE_EFFECT";
+    private static final String LAST_WARD = "abovethememe:effect_ward_tick";
 
     public static final String ACT_CANCEL_FIREWORK_LOOT = "CANCEL_FIREWORK_LOOT";
     public static final String ACT_DAMAGE_TO_HEAL = "DAMAGE_TO_HEAL";
@@ -95,6 +106,63 @@ public final class AuthorCausalityEngine {
         );
         AuthorManuscriptWorldData.get(server).addCausalityRule(rule);
         return rule;
+    }
+
+    /** Only affect registered harmful statuses applied to players. Do not remove existing effects
+     * or replace a veto from a higher-priority rule. Missing mods leave the rule dormant. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onPlayerHarmfulEffect(MobEffectEvent.Applicable event) {
+        if (IN_CAUSALITY.get() || event.getResult() == Event.Result.DENY
+                || !(event.getEntity() instanceof ServerPlayer player) || !ServerConfig.AUTHOR_BRUSH_ENABLED.get()) return;
+        MobEffectInstance incoming = event.getEffectInstance();
+        if (incoming == null || incoming.getEffect().getCategory() != MobEffectCategory.HARMFUL) return;
+        ServerLevel level = player.serverLevel();
+        List<CausalityRule> rules = AuthorManuscriptWorldData.get(level.getServer()).getCausalityRules();
+        if (rules.isEmpty()) return;
+        ResourceLocation key = ForgeRegistries.MOB_EFFECTS.getKey(incoming.getEffect());
+        if (key == null) return;
+        String id = key.toString();
+        for (CausalityRule rule : rules) {
+            if (!rule.enabled() || !TRIG_PLAYER_HARMFUL_EFFECT.equals(rule.triggerType())
+                    || !BrushRuleScript.matchesFilter(rule.targetFilter(), id)) continue;
+            MobEffect replacement = null;
+            if (ACT_REPLACE_EFFECT.equals(rule.actionType())) {
+                replacement = BrushImprint.resolve(rule.actionParam());
+                if (replacement == null || !replacement.isBeneficial() || replacement.isInstantenous()) continue;
+            } else if (!ACT_CANCEL_DENY.equals(rule.actionType())) {
+                continue;
+            }
+            event.setResult(Event.Result.DENY);
+            // Persistent contact can request the same effect every tick. Throttle only feedback;
+            // protection is unconditional and independent of the visual cooldown.
+            long now = level.getGameTime();
+            long since = now - player.getPersistentData().getLong(LAST_WARD);
+            boolean pulse = !player.getPersistentData().contains(LAST_WARD) || since < 0 || since >= 10;
+            IN_CAUSALITY.set(Boolean.TRUE);
+            try {
+                boolean granted = false;
+                if (replacement != null) {
+                    int ticks = incoming.isInfiniteDuration() ? 600 : Math.max(1, Math.min(600, incoming.getDuration()));
+                    int amplifier = Math.max(0, Math.min(2, incoming.getAmplifier()));
+                    MobEffectInstance current = player.getEffect(replacement);
+                    if (current == null || current.getAmplifier() < amplifier
+                            || (!current.isInfiniteDuration() && current.getDuration() < ticks / 2)) {
+                        granted = player.addEffect(new MobEffectInstance(replacement, ticks, amplifier, false, true));
+                    }
+                }
+                if (pulse) {
+                    player.getPersistentData().putLong(LAST_WARD, now);
+                    RuleEcho.brush(level, player, granted ? rule.actionParam() : id);
+                    BrushImprint.wardImpact(player, granted);
+                    RealityLogLedger.recordLawOverride(level, "CAUSALITY", key.getNamespace(), rule.name() + " · " + id);
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                AboveTheMemeMod.LOGGER.debug("Could not apply brush effect rule {}", rule.name(), failure);
+            } finally {
+                IN_CAUSALITY.set(Boolean.FALSE);
+            }
+            return;
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

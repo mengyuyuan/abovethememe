@@ -57,9 +57,10 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
                 Mth.lerp(partialTick, entity.zo, entity.getZ())
         );
 
-        if (state == KindnessSwordEntity.STATE_IDLE_PLANTED
+        if (!com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()
+                && (state == KindnessSwordEntity.STATE_IDLE_PLANTED
                 || state == KindnessSwordEntity.STATE_ALERT
-                || state == KindnessSwordEntity.STATE_RISING) {
+                || state == KindnessSwordEntity.STATE_RISING)) {
             renderSacredGroundRing(poseStack, buffer, state == KindnessSwordEntity.STATE_ALERT ? time * 1.85f : time);
         }
         if (state == KindnessSwordEntity.STATE_IDLE_PLANTED || state == KindnessSwordEntity.STATE_ALERT) {
@@ -84,7 +85,9 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
                     }
                 }
             }
-            renderFlightRibbonTrail(poseStack, buffer, currentCenter, trail);
+            if (!com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
+                renderFlightRibbonTrail(poseStack, buffer, currentCenter, trail);
+            }
         }
 
         poseStack.pushPose();
@@ -133,13 +136,15 @@ public class KindnessSwordEntityRenderer extends EntityRenderer<KindnessSwordEnt
                     entity.level(),
                     entity.getId()
             );
-            renderHolyBladeAura(poseStack, buffer, time,
-                    state != KindnessSwordEntity.STATE_IDLE_PLANTED && state != KindnessSwordEntity.STATE_ALERT);
+            if (!com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
+                renderHolyBladeAura(poseStack, buffer, time,
+                        state != KindnessSwordEntity.STATE_IDLE_PLANTED && state != KindnessSwordEntity.STATE_ALERT);
+            }
         } finally {
             poseStack.popPose();
         }
 
-        if (entity.getBeamTicks() > 0) {
+        if (entity.getBeamTicks() > 0 && !com.abovethememe.client.shader.ShaderCompatBridge.isRenderingShadowPass()) {
             renderManifestBeam(poseStack, buffer, entity.getBeamTicks() / 40.0f);
         }
 

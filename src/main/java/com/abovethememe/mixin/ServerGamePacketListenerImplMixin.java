@@ -46,6 +46,10 @@ public abstract class ServerGamePacketListenerImplMixin {
         boolean lowGrav = WorldConceptSavedData.hasAnyLowGravityDim()
                 && WorldConceptSavedData.get(sl.getServer()).isLowGravityDim(sl.dimension().location().toString());
         boolean exempt = this.player.isNoGravity()
+                || this.player.getVehicle() instanceof com.abovethememe.entity.DayunFlatEntity
+                || com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(this.player)
+                        .map(com.abovethememe.capability.flat2d.IFlat2dCapability::is2d)
+                        .orElse(false)
                 || PlayerBlockCaptivityManager.isPlayerCaptive(this.player)
                 || VoidPrisonManager.isImprisoned(this.player.getUUID())
                 || WorldConceptHandler.isInsideActiveTimeStop(sl, this.player)
@@ -110,11 +114,9 @@ public abstract class ServerGamePacketListenerImplMixin {
                                                         java.util.Set<net.minecraft.world.entity.RelativeMovement> rel,
                                                         org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (this.player != null) {
-            double absX = (rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.X)) ? this.player.getX() + x : x;
-            double absY = (rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Y)) ? this.player.getY() + y : y;
-            double absZ = (rel != null && rel.contains(net.minecraft.world.entity.RelativeMovement.Z)) ? this.player.getZ() + z : z;
+            // In 1.20.1 these arguments are absolute. Relative flags only affect client packet encoding.
             if (VoidPrisonManager.shouldBlockDirectTeleport(
-                    this.player, absX, absY, absZ, this.player.level().dimension())) {
+                    this.player, x, y, z, this.player.level().dimension())) {
                 ci.cancel();
             }
         }

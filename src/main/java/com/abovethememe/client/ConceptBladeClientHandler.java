@@ -8,7 +8,6 @@ import com.abovethememe.client.desktop.DesktopWalkController;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
-import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.item.ConceptKnifeItem;
 import com.abovethememe.item.JsonTraitPaperItem;
@@ -22,9 +21,7 @@ import com.abovethememe.util.EntityUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -40,7 +37,6 @@ import org.lwjgl.glfw.GLFW;
 public final class ConceptBladeClientHandler {
     private static int attachedChargeTicks = 0;
     private static int minePulseCooldown = 0;
-    private static boolean prevJumpDown = false;
     private static long skillCooldownUntilMs = 0L;
     private static long suppressSocialScreenUntilMs = 0L;
 
@@ -59,7 +55,6 @@ public final class ConceptBladeClientHandler {
     public static void onClientLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
         attachedChargeTicks = 0;
         minePulseCooldown = 0;
-        prevJumpDown = false;
         skillCooldownUntilMs = 0L;
         java.util.Arrays.fill(LAST_KEY_TRIGGER_MS, 0L);
     }
@@ -116,37 +111,40 @@ public final class ConceptBladeClientHandler {
         InputConstants.Key pressedKey = InputConstants.getKey(event.getKey(), event.getScanCode());
         boolean shift = mc.player.isShiftKeyDown() || Screen.hasShiftDown();
 
-        if (ClientSetup.KEY_CAST_STOLEN_SKILL.isActiveAndMatches(pressedKey)) {
+        if (matchesKeyMapping(ClientSetup.KEY_CAST_STOLEN_SKILL, event.getKey(), event.getScanCode(), pressedKey)) {
             if (claimKeyWindow(0)) {
                 handleCastStolenKey(mc.player, shift);
                 while (ClientSetup.KEY_CAST_STOLEN_SKILL.consumeClick()) {}
             }
-        } else if (ClientSetup.KEY_CYCLE_STOLEN_SKILL.isActiveAndMatches(pressedKey)) {
+        } else if (matchesKeyMapping(ClientSetup.KEY_CYCLE_STOLEN_SKILL, event.getKey(), event.getScanCode(), pressedKey)) {
             if (claimKeyWindow(1)) {
                 handleCycleStolenKey(mc.player);
                 while (ClientSetup.KEY_CYCLE_STOLEN_SKILL.consumeClick()) {}
             }
-        } else if (ClientSetup.KEY_OPEN_DISSECT_PANEL.isActiveAndMatches(pressedKey)) {
+        } else if (matchesKeyMapping(ClientSetup.KEY_OPEN_DISSECT_PANEL, event.getKey(), event.getScanCode(), pressedKey)) {
             if (claimKeyWindow(2)) {
                 handleOpenDissectKey(mc.player, shift);
                 while (ClientSetup.KEY_OPEN_DISSECT_PANEL.consumeClick()) {}
             }
-        } else if (ClientSetup.KEY_TIME_CUT.isActiveAndMatches(pressedKey)) {
+        } else if (matchesKeyMapping(ClientSetup.KEY_TIME_CUT, event.getKey(), event.getScanCode(), pressedKey)) {
             if (claimKeyWindow(3)) {
                 handleTimeCutKey(mc.player, shift);
                 while (ClientSetup.KEY_TIME_CUT.consumeClick()) {}
             }
-        } else if (ClientSetup.KEY_SPACE_CUT.isActiveAndMatches(pressedKey)) {
+        } else if (matchesKeyMapping(ClientSetup.KEY_SPACE_CUT, event.getKey(), event.getScanCode(), pressedKey)) {
             if (claimKeyWindow(4)) {
                 handleSpaceCutKey(mc.player, shift);
                 while (ClientSetup.KEY_SPACE_CUT.consumeClick()) {}
             }
-        } else if (ClientSetup.KEY_CONCEPT_UTILITY.isActiveAndMatches(pressedKey)) {
+        } else if (matchesKeyMapping(ClientSetup.KEY_CONCEPT_UTILITY, event.getKey(), event.getScanCode(), pressedKey)) {
             if (claimKeyWindow(5)) {
                 handleUtilityKey(mc.player, shift);
                 while (ClientSetup.KEY_CONCEPT_UTILITY.consumeClick()) {}
             }
-        } else if (event.getKey() == GLFW.GLFW_KEY_P && !shift
+        } else if ((event.getKey() == GLFW.GLFW_KEY_P
+                || (event.getKey() == GLFW.GLFW_KEY_UNKNOWN && event.getScanCode() > 0
+                    && event.getScanCode() == GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_P)))
+                && !shift
                 && ClientSharedDesktopState.getRemoteVisitorCountOnMyDesktop() > 0) {
             suppressSocialScreenForDesktopShare();
             if (claimKeyWindow(6)) {
@@ -156,6 +154,20 @@ public final class ConceptBladeClientHandler {
                         .withStyle(enabled ? net.minecraft.ChatFormatting.GREEN : net.minecraft.ChatFormatting.GRAY), true);
             }
         }
+    }
+
+    private static boolean matchesKeyMapping(net.minecraft.client.KeyMapping km, int key, int scanCode,
+                                           InputConstants.Key pressedKey) {
+        if (km.isActiveAndMatches(pressedKey)) {
+            return true;
+        }
+        return key == GLFW.GLFW_KEY_UNKNOWN
+                && scanCode > 0
+                && km.getKeyConflictContext().isActive()
+                && km.getKeyModifier().isActive(km.getKeyConflictContext())
+                && km.getKey().getType() == InputConstants.Type.KEYSYM
+                && km.getKey().getValue() > 0
+                && GLFW.glfwGetKeyScancode(km.getKey().getValue()) == scanCode;
     }
 
     private static boolean claimKeyWindow(int idx) {
@@ -174,6 +186,11 @@ public final class ConceptBladeClientHandler {
                     AuthorBrushActionPacket.Action.OPEN_CODEX_TERMINAL, 0, "", ""));
             return;
         }
+        if (active != ActiveAnomaly.AUTHOR_BRUSH
+                && !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)
+                && com.abovethememe.core.conceptknife.NativeMobMechanicEngine.collectAllAvailableActiveSkills(player).isEmpty()) {
+            return;
+        }
         if (active != ActiveAnomaly.AUTHOR_BRUSH && shift) {
             ModNetwork.sendToServer(new CastStolenSkillPacket(true));
             return;
@@ -186,6 +203,10 @@ public final class ConceptBladeClientHandler {
         if (resolveActiveAnomaly(player) == ActiveAnomaly.AUTHOR_BRUSH) {
             ModNetwork.sendToServer(new AuthorBrushActionPacket(
                     AuthorBrushActionPacket.Action.CYCLE_CALLIGRAPHY_SPELL, 0, "", ""));
+            return;
+        }
+        if (!com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)
+                && com.abovethememe.core.conceptknife.NativeMobMechanicEngine.collectAllAvailableActiveSkills(player).isEmpty()) {
             return;
         }
         ModNetwork.sendToServer(new CastStolenSkillPacket(true));
@@ -201,7 +222,7 @@ public final class ConceptBladeClientHandler {
         if (active == ActiveAnomaly.CONCEPT_KNIFE) {
             ItemStack off = player.getOffhandItem();
             boolean dissectOffhand = shift && !off.isEmpty()
-                    && !(off.getItem() instanceof ConceptKnifeItem)
+                    && (!(off.getItem() instanceof ConceptKnifeItem) || com.abovethememe.core.conceptknife.ConceptItemGrafting.hasAnyGraft(off))
                     && !(off.getItem() instanceof JsonTraitPaperItem);
             ModNetwork.sendToServer(new ConceptActionPacket(
                     dissectOffhand ? ConceptActionPacket.Action.OPEN_OFFHAND_DISSECT : ConceptActionPacket.Action.OPEN_SELF_DISSECT));
@@ -261,7 +282,6 @@ public final class ConceptBladeClientHandler {
         if (mc.player == null || mc.screen != null || DesktopWalkController.isActive()) {
             drainConceptKeyClicks();
             attachedChargeTicks = 0;
-            prevJumpDown = false;
             return;
         }
         if (!mc.isPaused()) {
@@ -304,20 +324,6 @@ public final class ConceptBladeClientHandler {
                     minePulseCooldown = 3;
                 }
             }
-            boolean jumpDown = mc.options.keyJump.isDown();
-            if (jumpDown && !prevJumpDown
-                    && !mc.player.onGround()
-                    && !mc.player.isFallFlying()
-                    && !mc.player.isInWater()
-                    && !mc.player.getAbilities().flying
-                    && !mc.player.hasEffect(MobEffects.LEVITATION)
-                    && ModMechanicSeverHandler.hasActiveSkillOrGrafted(mc.player, "skill:elytra")) {
-                if (mc.player.tryToStartFallFlying()) {
-                    mc.player.connection.send(new ServerboundPlayerCommandPacket(
-                            mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-                }
-            }
-            prevJumpDown = jumpDown;
             if (ConceptBladeAttachment.isAttached(mc.player.getMainHandItem())) {
                 boolean useDown = mc.options.keyUse.isDown();
                 boolean canCharge = mc.player.isShiftKeyDown() && mc.player.getOffhandItem().isEmpty();
@@ -337,7 +343,6 @@ public final class ConceptBladeClientHandler {
                 attachedChargeTicks = 0;
             }
         } else {
-            prevJumpDown = false;
         }
     }
 

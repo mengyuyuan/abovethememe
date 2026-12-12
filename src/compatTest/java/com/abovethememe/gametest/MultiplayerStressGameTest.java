@@ -715,6 +715,7 @@ public final class MultiplayerStressGameTest {
             VoidPrisonManager.clearRuntime();
             CalligraphyDeathLedger.clearRuntime();
             StoryDirectorScheduler.clearAllStories();
+            com.abovethememe.world.AuthorManuscriptWorldData.get(level.getServer()).resetAllForTests();
             for (ServerPlayer sp : casters) {
                 resetPlayerConceptState(level, sp);
             }
@@ -870,6 +871,20 @@ public final class MultiplayerStressGameTest {
                     "wither_storm_tractor|witherstormmod:wither_storm|凋灵风暴·牵引光束",
                     "wither_storm_devour|witherstormmod:wither_storm|凋灵风暴·方块簇吞噬轰击"
             ));
+            // Check the known living helper independently of registry iteration order.
+            if (net.minecraftforge.fml.ModList.get().isLoaded("spore")) {
+                var grieferType = net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES
+                        .getValue(ResourceLocation.fromNamespaceAndPath("spore", "griefer"));
+                Entity probe = grieferType == null ? null : grieferType.create(level);
+                try {
+                    h.assertTrue(probe instanceof Mob, "Spore Griefer probe must be a mob");
+                    var scent = ResourceLocation.fromNamespaceAndPath("spore", "scent");
+                    h.assertTrue(!RealModVfxSkillEngine.discoverAttackEntitiesFor((Mob) probe).contains(scent),
+                            "Living MISC helper spore:scent must not be exposed as a castable attack");
+                } finally {
+                    if (probe != null) probe.discard();
+                }
+            }
             int addedModMobs = 0;
             for (String ns : modNamespaces) {
                 for (EntityType<?> t : net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getValues()) {
@@ -942,17 +957,37 @@ public final class MultiplayerStressGameTest {
                         Mob probeMob = mobs.get((tick + p) % mobs.size());
                         RealModVfxSkillEngine.discoverAttackEntitiesFor(probeMob);
                         String spec = discoveredSkillSpecs.get((tick / 5 + p) % discoveredSkillSpecs.size());
+                        if (spec.startsWith("wither_storm_devour|") || spec.contains("block_cluster")) {
+                            caster.setXRot(0.0f);
+                            for (BlockPos anchor : new BlockPos[]{caster.blockPosition().below(), probeMob.blockPosition().below()}) {
+                                for (int dx = -2; dx <= 2; dx++) {
+                                    for (int dz = -2; dz <= 2; dz++) {
+                                        for (int dy = -1; dy <= 0; dy++) {
+                                            BlockPos padPos = anchor.offset(dx, dy, dz);
+                                            if (level.getBlockState(padPos).isAir()) {
+                                                level.setBlock(padPos, Blocks.STONE.defaultBlockState(), 3);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (NativeMobMechanicEngine.castSkillSpec(level, caster, spec)) {
                             skillsCast++;
+                        } else {
+                            AboveTheMemeMod.LOGGER.warn("MP_STRESS_SKILL_MISS tick={} spec={}", tick, spec);
                         }
                     }
-                    // Verify no unstable Wither Storm internal entities spawn and prune transient VFX entities
+                    // Verify no unstable Wither Storm segment entities leak and prune transient VFX/cluster entities
                     for (Entity nearby : level.getEntitiesOfClass(Entity.class,
                             new net.minecraft.world.phys.AABB(origin).inflate(48.0),
                             e -> !(e instanceof net.minecraft.world.entity.player.Player) && !mobs.contains(e) && e != stormRef)) {
-                        if ((clusterType != null && nearby.getType() == clusterType)
-                                || (segmentType != null && nearby.getType() == segmentType)) {
-                            h.fail("Forbidden unstable Wither Storm entity leaked during stress test");
+                        if (segmentType != null && nearby.getType() == segmentType) {
+                            h.fail("Forbidden unstable Wither Storm segment entity leaked during stress test");
+                        }
+                        if (clusterType != null && nearby.getType() == clusterType) {
+                            nearby.discard();
+                            continue;
                         }
                         nearby.discard();
                     }

@@ -20,6 +20,16 @@ public class SyncBlockSeverPacket {
     private final boolean clearAll;
     private final boolean clearChunk;
     private final String dimId;
+    private int clientHints;
+    private int[] ambience = com.abovethememe.core.conceptknife.BlockAmbience.EMPTY;
+
+    public SyncBlockSeverPacket withAmbience(net.minecraft.server.level.ServerLevel level) {
+        if ((graftMask & BlockMechanicManager.GRAFT_ABILITY) != 0) {
+            ambience = com.abovethememe.core.conceptknife.BlockSkillGrafts.ambienceAt(level,pos);
+            clientHints = com.abovethememe.core.conceptknife.BlockSkillGrafts.clientHints(level,pos);
+        }
+        return this;
+    }
 
     public SyncBlockSeverPacket(BlockPos pos, int mask) {
         this(pos, mask, 0, 1.5f, 0, "", 0, false, false, "");
@@ -69,7 +79,7 @@ public class SyncBlockSeverPacket {
     public static void encode(SyncBlockSeverPacket msg, FriendlyByteBuf buf) {
         buf.writeBlockPos(msg.pos);
         buf.writeInt(msg.mask);
-        buf.writeInt(msg.graftMask);
+        buf.writeInt(msg.graftMask | msg.clientHints);
         buf.writeFloat(msg.graftedHardness);
         buf.writeInt(msg.graftedLight);
         buf.writeUtf(PacketWireUtil.clampUtf(msg.cropBlockId, 128), 128);
@@ -77,11 +87,14 @@ public class SyncBlockSeverPacket {
         buf.writeBoolean(msg.clearAll);
         buf.writeBoolean(msg.clearChunk);
         buf.writeUtf(PacketWireUtil.clampUtf(msg.dimId, 128), 128);
+        buf.writeVarIntArray(msg.ambience);
     }
 
     public static SyncBlockSeverPacket decode(FriendlyByteBuf buf) {
-        return new SyncBlockSeverPacket(buf.readBlockPos(), buf.readInt(), buf.readInt(), buf.readFloat(),
+        var msg = new SyncBlockSeverPacket(buf.readBlockPos(), buf.readInt(), buf.readInt(), buf.readFloat(),
                 buf.readInt(), buf.readUtf(128), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(128));
+        msg.ambience = buf.readVarIntArray(64);
+        return msg;
     }
 
     public static void handle(SyncBlockSeverPacket msg, Supplier<NetworkEvent.Context> ctx) {
@@ -93,6 +106,7 @@ public class SyncBlockSeverPacket {
         private static void handle(SyncBlockSeverPacket msg) {
             if (msg.clearAll) {
                 BlockMechanicManager.clearClientCaches();
+                com.abovethememe.client.vfx.NativeBlockDisplay.clear();
                 return;
             }
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
@@ -104,6 +118,7 @@ public class SyncBlockSeverPacket {
             }
             if (msg.clearChunk) {
                 BlockMechanicManager.clearClientChunkCache(msg.pos.getX(), msg.pos.getZ());
+                com.abovethememe.client.vfx.NativeBlockDisplay.forget(msg.pos.getX(),msg.pos.getZ());
                 return;
             }
             var prevGraft = BlockMechanicManager.getClientGraft(msg.pos);
@@ -114,6 +129,7 @@ public class SyncBlockSeverPacket {
             int prevGraftVisMask = prevGraft != null ? (prevGraft.graftMask() & (BlockMechanicManager.GRAFT_TRANSPARENT | BlockMechanicManager.GRAFT_OPAQUE)) : 0;
 
             BlockMechanicManager.updateClientCache(msg.pos, msg.mask);
+            com.abovethememe.client.vfx.NativeBlockDisplay.update(msg.pos,msg.ambience);
             BlockMechanicManager.updateClientGraftCache(msg.pos, msg.graftMask, msg.graftedHardness, msg.graftedLight, msg.cropBlockId, msg.flowLevel);
             if (mc.level != null) {
                 int nextFlowMask = msg.graftMask & (BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA);

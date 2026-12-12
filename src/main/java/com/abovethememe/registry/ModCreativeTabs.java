@@ -29,6 +29,16 @@ public class ModCreativeTabs {
                         output.accept(ModItems.JSON_TRAIT_PAPER.get());
                         output.accept(ModItems.OOB_ARCHIVE_BOOK.get());
                         output.accept(ModItems.MINED_ENTITY_BLOCK.get());
+                        output.accept(ModItems.DAYUN_SPAWN_EGG.get());
+                        output.accept(ModItems.IMPOSTOR_SPAWN_EGG.get());
+                        output.accept(ModItems.IMPOSTOR_WATERING_CAN.get());
+                        output.accept(ModItems.ABYSSAL_SOIL.get());
+                        ItemStack sealedDayun = new ItemStack(ModItems.CONTAINMENT_BOX.get());
+                        com.abovethememe.item.ContainmentBoxItem.sealDayun(sealedDayun);
+                        output.accept(sealedDayun);
+                        ItemStack sealedImpostor = new ItemStack(ModItems.CONTAINMENT_BOX.get());
+                        com.abovethememe.item.ContainmentBoxItem.sealImpostor(sealedImpostor, 3);
+                        output.accept(sealedImpostor);
                     })
                     .build());
 

@@ -5,52 +5,31 @@ import com.abovethememe.client.shader.OceanSubmergePostPass;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.ViewportEvent;
-import net.minecraftforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
-import javax.annotation.Nullable;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/**
- * Architectural 3D OpenGL Abyssal Domain Expansion (渊海领域) for 「水」(WATER):
- * - AFTER_SOLID_BLOCKS: Cached static GPU VBO cathedral of 8 colossal weathered deepslate/prismarine monolith pillars,
- *   stepped plinths, archway ribs, terraced abyssal rim, swaying BLOCK_ATLAS kelp stalks, and RenderType.endGateway() central trench.
- * - AFTER_TRANSLUCENT_BLOCKS: Cylindrical water-curtain surge outside abyssal_ocean; Snell's Window Gerstner wave sea ceiling,
- *   abyssal execution maelstrom vortex, perimeter volumetric light shafts, and subtle cavitation micro-bubbles inside abyssal_ocean.
- */
+/** Swallowing current, submerged terrain, refracted light and suspended marine snow. */
 public final class CalligraphyWaterVfx {
 
     private record WaterDomainVfx(int targetEntityId, double x, double y, double z, float radius, float height,
@@ -61,12 +40,6 @@ public final class CalligraphyWaterVfx {
     }
 
     private static final List<WaterDomainVfx> DOMAINS = new CopyOnWriteArrayList<>();
-
-    private static final BufferBuilder DOMAIN_VBO_BUILDER = new BufferBuilder(1 << 18);
-
-    @Nullable
-    private static VertexBuffer domainArchitectureVbo = null;
-    private static boolean vboAttempted = false;
 
     private CalligraphyWaterVfx() {
     }
@@ -83,16 +56,6 @@ public final class CalligraphyWaterVfx {
 
     public static void clearAll() {
         DOMAINS.clear();
-        VertexBuffer toClose = domainArchitectureVbo;
-        domainArchitectureVbo = null;
-        vboAttempted = false;
-        if (toClose != null) {
-            if (RenderSystem.isOnRenderThread()) {
-                toClose.close();
-            } else {
-                RenderSystem.recordRenderCall(toClose::close);
-            }
-        }
     }
 
     public static void prune(long now) {
@@ -140,8 +103,8 @@ public final class CalligraphyWaterVfx {
             double dz = camPos.z - wd.z;
             double hDist = Math.sqrt(dx * dx + dz * dz);
             if (hDist < 5.0 && camPos.y >= wd.y - 3.0 && camPos.y <= wd.y + 4.0) {
-                float throat = 1.0f - smoothstep(2.0f, 5.0f, (float) hDist);
-                best = Math.max(best, 0.72f * env * throat);
+                float throat = (1.0f - smoothstep(2.1f, 5.0f, (float) hDist)) * smoothstep(0f, 0.13f, t);
+                best = Math.max(best, env * throat);
             }
         }
         return best;
@@ -202,207 +165,87 @@ public final class CalligraphyWaterVfx {
         }
     }
 
-    // ---------- AFTER_SOLID_BLOCKS: Cached Architectural Monoliths, Seafloor Kelp & Abyssal Trench ----------
-
+    // Fixed world coordinates keep nearby ridges and fronds stationary while
+    // the observer sinks. The flat ocean's sand lies at y=8 below 64 m of water.
     public static void renderSolidDomainStage(Minecraft mc, RenderLevelStageEvent event,
                                               PoseStack pose, Vec3 camPos, long now) {
-        if (mc.level == null) return;
-        boolean inOceanDim = OceanSubmergePostPass.isInAbyssalDimension(mc);
-        if (!inOceanDim && DOMAINS.isEmpty()) return;
-
-        // A. Overworld Spectator/Caster View: 12-block Jagged Abyssal Chasm + 6 Rising/Sinking Tide Monoliths
-        if (!inOceanDim) {
-            Direction[] dirs = Direction.values();
-            TextureAtlasSprite[] dsSprites = resolveSprites(mc, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), dirs);
-            TextureAtlasSprite[] prSprites = resolveSprites(mc, Blocks.DARK_PRISMARINE.defaultBlockState(), dirs);
-            TextureAtlasSprite[] obSprites = resolveSprites(mc, Blocks.OBSIDIAN.defaultBlockState(), dirs);
-
-            for (WaterDomainVfx wd : DOMAINS) {
-                float t = Mth.clamp((now - wd.startMs) / (float) wd.durationMs, 0.0f, 1.0f);
-                float openScale = smoothstep(0.0f, 0.12f, t) * (1.0f - smoothstep(0.76f, 1.0f, t));
-                if (openScale <= 0.02f) continue;
-
-                // 6 Rising & Sinking Weathered Sea-Monoliths ringing the erupting abyss
-                RenderSystem.enableDepthTest();
-                RenderSystem.depthMask(true);
-                RenderSystem.enableCull();
-                RenderSystem.disableBlend();
-                RenderSystem.setShaderColor(0.65f, 0.80f, 0.90f, 1.0f);
-                RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-                RenderSystem.setShaderTexture(0, InventoryMenu.BLOCK_ATLAS);
-                BufferBuilder bb = Tesselator.getInstance().getBuilder();
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                pose.pushPose();
-                try {
-                    pose.translate(wd.x - camPos.x, wd.y - camPos.y, wd.z - camPos.z);
-                    float ringR = 8.8f + (1.0f - openScale) * 1.4f;
-                    for (int p = 0; p < 6; p++) {
-                        float ang = (p / 6.0f) * Mth.TWO_PI + (wd.seed & 15) * 0.25f;
-                        float px = Mth.cos(ang) * ringR;
-                        float pz = Mth.sin(ang) * ringR;
-                        float tiltX = -Mth.cos(ang) * 0.45f;
-                        float tiltZ = -Mth.sin(ang) * 0.45f;
-                        float pH = (5.4f + (p % 3) * 1.8f) * openScale;
-                        emitTaperedSeaSpire(bb, pose.last().pose(), dsSprites, p % 2 == 0 ? prSprites : obSprites,
-                                px, pz, tiltX, tiltZ, pH, 0.92f + (p % 2) * 0.14f);
-                    }
-                    BufferUploader.drawWithShader(bb.end());
-                } finally {
-                    pose.popPose();
-                    RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-                }
-
-                // 12-Block Jagged Central RenderType.endGateway() Abyssal Chasm below Target
-                MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-                VertexConsumer portalVc = buf.getBuffer(RenderType.endGateway());
-                pose.pushPose();
-                try {
-                    pose.translate(wd.x - camPos.x, wd.y + 0.08 - camPos.y, wd.z - camPos.z);
-                    Matrix4f tMat = pose.last().pose();
-                    int trenchSegs = 24;
-                    float baseR = 5.8f * openScale;
-                    for (int i = 0; i < trenchSegs; i++) {
-                        float a0 = (i / (float) trenchSegs) * Mth.TWO_PI;
-                        float a1 = ((i + 1) / (float) trenchSegs) * Mth.TWO_PI;
-                        float jag0 = baseR * (0.85f + ((i % 3) * 0.14f));
-                        float jag1 = baseR * (0.85f + (((i + 1) % 3) * 0.14f));
-                        float x0 = Mth.cos(a0) * jag0, z0 = Mth.sin(a0) * jag0;
-                        float x1 = Mth.cos(a1) * jag1, z1 = Mth.sin(a1) * jag1;
-                        portalVc.vertex(tMat, 0.0f, 0.0f, 0.0f).endVertex();
-                        portalVc.vertex(tMat, x0, 0.0f, z0).endVertex();
-                        portalVc.vertex(tMat, x1, 0.0f, z1).endVertex();
-                        portalVc.vertex(tMat, 0.0f, 0.0f, 0.0f).endVertex();
-                    }
-                } finally {
-                    pose.popPose();
-                }
-                buf.endBatch(RenderType.endGateway());
-            }
-            return;
-        }
-
-        // B. Inside abyssal_ocean: Full Monumental Cathedral Arena VBO + Swaying Kelp + Central Chasm
-        double anchorX = camPos.x;
-        double anchorY = Math.min(camPos.y - 4.0, 12.0);
-        double anchorZ = camPos.z;
-        if (!DOMAINS.isEmpty()) {
-            WaterDomainVfx primary = DOMAINS.get(0);
-            anchorX = primary.x;
-            anchorY = 8.0;
-            anchorZ = primary.z;
-        }
-
-        if (!vboAttempted) {
-            vboAttempted = true;
-            domainArchitectureVbo = buildDomainArchitectureVbo(mc);
-        }
-
-        float sec = (now % 120000L) * 0.001f;
-
-        // 1. Draw 8 Sunken Monolith Cathedral Pillars & Terraced Trench Rim via single cached GPU VBO
-        if (domainArchitectureVbo != null) {
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(true);
-            RenderSystem.enableCull();
-            RenderSystem.disableBlend();
-            RenderSystem.setShaderColor(0.55f, 0.72f, 0.84f, 1.0f);
-            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-            RenderSystem.setShaderTexture(0, InventoryMenu.BLOCK_ATLAS);
-
-            pose.pushPose();
-            try {
-                pose.translate(anchorX - camPos.x, anchorY - camPos.y, anchorZ - camPos.z);
-                domainArchitectureVbo.bind();
-                domainArchitectureVbo.drawWithShader(pose.last().pose(), event.getProjectionMatrix(), GameRenderer.getPositionColorTexShader());
-                VertexBuffer.unbind();
-            } finally {
-                pose.popPose();
-            }
-        }
-
-        // 2. Render Swaying 3D Crossed-Plane Seabed Kelp Stalks around Monolith Bases (BLOCK_ATLAS)
+        if (!OceanSubmergePostPass.isInAbyssalDimension(mc)) return;
+        int originX = Mth.floor(camPos.x / 3) * 3;
+        int originZ = Mth.floor(camPos.z / 3) * 3;
+        float sec = (now % 120000L) * .001f;
+        BufferBuilder bb = Tesselator.getInstance().getBuilder();
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(true);
         RenderSystem.disableCull();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(0.68f, 0.84f, 0.78f, 1.0f);
-        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-        RenderSystem.setShaderTexture(0, InventoryMenu.BLOCK_ATLAS);
-
-        TextureAtlasSprite kelpSprite = resolveBlockSprite(mc, Blocks.KELP_PLANT.defaultBlockState(), Direction.NORTH);
-        if (kelpSprite != null) {
-            BufferBuilder bb = Tesselator.getInstance().getBuilder();
-            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-            pose.pushPose();
-            try {
-                pose.translate(anchorX - camPos.x, anchorY - camPos.y, anchorZ - camPos.z);
-                Matrix4f kMat = pose.last().pose();
-                float u0 = kelpSprite.getU0(), u1 = kelpSprite.getU1();
-                float v0 = kelpSprite.getV0(), v1 = kelpSprite.getV1();
-                for (int k = 0; k < 48; k++) {
-                    float a = (k / 48.0f) * Mth.TWO_PI + (k % 5) * 0.14f;
-                    float dist = 12.5f + (k % 6) * 2.4f;
-                    float kx = Mth.cos(a) * dist;
-                    float kz = Mth.sin(a) * dist;
-                    int segs = 4 + (k % 5);
-                    float w = 0.42f;
-                    for (int s = 0; s < segs; s++) {
-                        float sway0 = Mth.sin(sec * 1.6f + k * 0.7f + s * 0.55f) * (s * 0.14f);
-                        float sway1 = Mth.sin(sec * 1.6f + k * 0.7f + (s + 1) * 0.55f) * ((s + 1) * 0.14f);
-                        float swayZ0 = Mth.cos(sec * 1.3f + k * 0.9f + s * 0.45f) * (s * 0.10f);
-                        float swayZ1 = Mth.cos(sec * 1.3f + k * 0.9f + (s + 1) * 0.45f) * ((s + 1) * 0.10f);
-                        float y0 = s * 0.95f;
-                        float y1 = (s + 1) * 0.95f;
-                        int lum = Math.max(42, 74 - s * 4);
-                        int rCol = Math.round(lum * 0.48f);
-                        int gCol = Math.round(lum * 0.96f);
-                        int bCol = Math.round(lum * 0.68f);
-
-                        bb.vertex(kMat, kx - w + sway0, y0, kz - w + swayZ0).color(rCol, gCol, bCol, 255).uv(u0, v1).endVertex();
-                        bb.vertex(kMat, kx + w + sway0, y0, kz + w + swayZ0).color(rCol, gCol, bCol, 255).uv(u1, v1).endVertex();
-                        bb.vertex(kMat, kx + w + sway1, y1, kz + w + sway1).color(rCol, gCol, bCol, 255).uv(u1, v0).endVertex();
-                        bb.vertex(kMat, kx - w + sway1, y1, kz - w + sway1).color(rCol, gCol, bCol, 255).uv(u0, v0).endVertex();
-
-                        bb.vertex(kMat, kx - w + sway0, y0, kz + w + swayZ0).color(rCol, gCol, bCol, 255).uv(u0, v1).endVertex();
-                        bb.vertex(kMat, kx + w + sway0, y0, kz - w + swayZ0).color(rCol, gCol, bCol, 255).uv(u1, v1).endVertex();
-                        bb.vertex(kMat, kx + w + sway1, y1, kz - w + sway1).color(rCol, gCol, bCol, 255).uv(u1, v0).endVertex();
-                        bb.vertex(kMat, kx - w + sway1, y1, kz + w + sway1).color(rCol, gCol, bCol, 255).uv(u0, v0).endVertex();
-                    }
-                }
-                BufferUploader.drawWithShader(bb.end());
-            } finally {
-                pose.popPose();
-                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-                RenderSystem.disableBlend();
-                RenderSystem.enableCull();
-            }
-        }
-
-        // 3. Central Abyssal Trench Chasm via Native RenderType.endGateway()
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        VertexConsumer portalVc = buf.getBuffer(RenderType.endGateway());
+        RenderSystem.disableBlend();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
         pose.pushPose();
         try {
-            pose.translate(anchorX - camPos.x, anchorY + 0.08 - camPos.y, anchorZ - camPos.z);
-            Matrix4f tMat = pose.last().pose();
-            int trenchSegs = 24;
-            for (int i = 0; i < trenchSegs; i++) {
-                float a0 = (i / (float) trenchSegs) * Mth.TWO_PI;
-                float a1 = ((i + 1) / (float) trenchSegs) * Mth.TWO_PI;
-                float jag0 = 5.4f + ((i % 3) - 1) * 0.75f;
-                float jag1 = 5.4f + (((i + 1) % 3) - 1) * 0.75f;
-                float x0 = Mth.cos(a0) * jag0, z0 = Mth.sin(a0) * jag0;
-                float x1 = Mth.cos(a1) * jag1, z1 = Mth.sin(a1) * jag1;
-                portalVc.vertex(tMat, 0.0f, 0.0f, 0.0f).endVertex();
-                portalVc.vertex(tMat, x0, 0.0f, z0).endVertex();
-                portalVc.vertex(tMat, x1, 0.0f, z1).endVertex();
-                portalVc.vertex(tMat, 0.0f, 0.0f, 0.0f).endVertex();
+            pose.translate(originX - camPos.x, -camPos.y, originZ - camPos.z);
+            Matrix4f m = pose.last().pose();
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            int span = 22;
+            float[] previous = new float[span + 1];
+            for (int j = 0; j <= span; j++) {
+                int z = 3 * (j - span / 2);
+                float left = 0, upperLeft = 0;
+                for (int i = 0; i <= span; i++) {
+                    int x = 3 * (i - span / 2);
+                    int wx = originX + x, wz = originZ + z;
+                    float top = previous[i], y = seabed(wx, wz);
+                    if (i > 0 && j > 0) {
+                        ridgeVertex(bb, m, x - 3, upperLeft, z - 3, wx - 3, wz - 3, sec);
+                        ridgeVertex(bb, m, x - 3, left, z, wx - 3, wz, sec);
+                        ridgeVertex(bb, m, x, y, z, wx, wz, sec);
+                        ridgeVertex(bb, m, x, top, z - 3, wx, wz - 3, sec);
+                        if (i < span && j < span && Math.floorMod(wx * 41 + wz * 67, 13) < 2)
+                            frond(bb, m, x, y, z, wx, wz, sec);
+                    }
+                    upperLeft = top;
+                    left = y;
+                    previous[i] = y;
+                }
             }
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(),
+                    com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SOLID);
         } finally {
             pose.popPose();
+            RenderSystem.enableCull();
+            RenderSystem.defaultBlendFunc();
         }
-        buf.endBatch(RenderType.endGateway());
+    }
+
+    private static float seabed(double x, double z) {
+        double bed = Math.sin(.157*x + 1.35*Math.cos(.084*z)) + Math.sin(.117*z - .031*x)
+                + .4*Math.sin(.41*x + .37*z) + .19*Math.cos(.66*x-.42*z);
+        return 8.1f + (float) Math.pow(Math.max(0, 1.56+bed), 1.73);
+    }
+
+    private static void ridgeVertex(BufferBuilder b, Matrix4f m, float x, float y, float z,
+                                    int wx, int wz, float sec) {
+        double shafts = Math.sin(.56*wx + .47*wz + sec) * Math.cos(.42*wz - sec*.84);
+        float light = (float) ((.27 + (y-8)*.04) * (1 + .35*shafts));
+        b.vertex(m, x, y, z).color(4, (int)(37*light), (int)(53*light), 255).endVertex();
+    }
+
+    private static void frond(BufferBuilder b, Matrix4f m, float x, float y, float z,
+                              int wx, int wz, float sec) {
+        float phase = (float) (Math.sin(.325*wx+.211*wz)*6);
+        float height = 5.1f+3.25f*Mth.cos(phase);
+        float ax = x, ay = y-.18f, az = z, aw = .12f;
+        for (int i=1;i<=7;i++) {
+            float u = i/7f, theta = phase-u*4.7f;
+            float bx = x+u*(.85f+1.17f*Mth.sin(sec*1.36f+theta));
+            float by = y+height*u;
+            float bz = z+u*.76f*Mth.cos(sec*1.12f+theta);
+            float bw = .02f+.43f*Mth.sin(u*Mth.PI);
+            int g = 19 + i*3;
+            b.vertex(m, ax-aw, ay, az-aw*.7f).color(4,g-5,g-2,255).endVertex();
+            b.vertex(m, ax+aw, ay, az+aw*.7f).color(6,g,g+3,255).endVertex();
+            b.vertex(m, bx+bw, by, bz+bw*.7f).color(9,g+4,g+6,255).endVertex();
+            b.vertex(m, bx-bw, by, bz-bw*.7f).color(5,g-2,g+1,255).endVertex();
+            ax=bx; ay=by; az=bz; aw=bw;
+        }
     }
 
     // ---------- AFTER_TRANSLUCENT_BLOCKS: Cylindrical Curtain, Snell's Window Ceiling & Maelstrom ----------
@@ -415,8 +258,8 @@ public final class CalligraphyWaterVfx {
         Level level = mc.level;
 
         if (DOMAINS.isEmpty() && inOceanDim) {
-            double floorAnchor = Math.min(camPos.y - 4.0, 12.0);
-            float localTop = Math.max(26.0f, (float) (66.0 - floorAnchor));
+            double floorAnchor = 8.0;
+            float localTop = Math.max(26.0f, (float) (72.0 - floorAnchor));
             renderOceanAtmospherePass(mc, bb, pose, camPos, camRot, level,
                     -1, camPos.x, floorAnchor, camPos.z, 38.0f, localTop, 1.0f, 1.0f, 0L, 12000L, sec, true);
             return;
@@ -436,7 +279,7 @@ public final class CalligraphyWaterVfx {
                     tz = te.getZ();
                 }
             }
-            double ceilY = inOceanDim ? 66.0 : Math.max(ty + wd.height, camPos.y + 24.0);
+            double ceilY = inOceanDim ? 72.0 : Math.max(ty + wd.height, camPos.y + 24.0);
             float localTop = Math.max(16.0f, (float) (ceilY - ty));
             renderOceanAtmospherePass(mc, bb, pose, camPos, camRot, level,
                     wd.targetEntityId, tx, ty, tz, rad, localTop, env, sweep, wd.seed, now - wd.startMs, sec, inOceanDim);
@@ -448,7 +291,8 @@ public final class CalligraphyWaterVfx {
                                                   int targetEntityId, double originX, double originY, double originZ,
                                                   float rad, float localTop, float env, float sweep,
                                                   long seed, long elapsedMs, float sec, boolean inOceanDim) {
-        ShaderInstance waterShader = ModShaders.waterDomainSurface;
+        ShaderInstance rawWaterShader = ModShaders.waterDomainSurface;
+        ShaderInstance waterShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(rawWaterShader) ? rawWaterShader : null;
 
         pose.pushPose();
         try {
@@ -486,25 +330,29 @@ public final class CalligraphyWaterVfx {
                             float y10 = 0.10f + gerstnerY(rx1, rz0, sec) * 0.28f;
                             float y11 = 0.10f + gerstnerY(rx1, rz1, sec) * 0.28f;
                             float y01 = 0.10f + gerstnerY(rx0, rz1, sec) * 0.28f;
-                            bb.vertex(mat, rx0, y00, rz0).color(185, 212, 224, pa).uv(u0, v0).endVertex();
-                            bb.vertex(mat, rx1, y10, rz0).color(185, 212, 224, pa).uv(u1, v0).endVertex();
-                            bb.vertex(mat, rx1, y11, rz1).color(185, 212, 224, pa).uv(u1, v1).endVertex();
-                            bb.vertex(mat, rx0, y01, rz1).color(185, 212, 224, pa).uv(u0, v1).endVertex();
+                            bb.vertex(mat, rx0, y00, rz0).color(143, 202, 195, pa).uv(u0, v0).endVertex();
+                            bb.vertex(mat, rx1, y10, rz0).color(143, 202, 195, pa).uv(u1, v0).endVertex();
+                            bb.vertex(mat, rx1, y11, rz1).color(143, 202, 195, pa).uv(u1, v1).endVertex();
+                            bb.vertex(mat, rx0, y01, rz1).color(143, 202, 195, pa).uv(u0, v1).endVertex();
                         }
                     }
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
                     // 1b. Towering Swirling Abyssal Waterspout / Tidal Vortex Funnel (Mode=1.0)
                     if (waterShader != null) {
                         waterShader.safeGetUniform("Time").set(sec * 1.45f);
                         waterShader.safeGetUniform("Mode").set(1.0f);
                         RenderSystem.setShader(() -> waterShader);
+                    } else {
+                        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                        RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getWaterCausticId());
                     }
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                    int bands = 8;
-                    int segs = 32;
-                    float spoutH = 14.0f * smoothstep(0.02f, 0.25f, t);
-                    int sa = Math.round(225 * openEase);
+                    int bands = 13;
+                    int segs = 36;
+                    float spoutH = 14.0f * smoothstep(0.02f, 0.25f, t) * (1 - smoothstep(.78f, 1f, t));
+                    int sa = Math.round(173 * openEase);
                     for (int b = 0; b < bands; b++) {
                         float f0 = b / (float) bands;
                         float f1 = (b + 1) / (float) bands;
@@ -518,13 +366,14 @@ public final class CalligraphyWaterVfx {
                             float a1 = u1 * Mth.TWO_PI + sec * 3.2f + f0 * 2.2f;
                             float b0 = u0 * Mth.TWO_PI + sec * 3.2f + f1 * 2.2f;
                             float b1 = u1 * Mth.TWO_PI + sec * 3.2f + f1 * 2.2f;
-                            bb.vertex(mat, Mth.cos(a0) * r0, y0, Mth.sin(a0) * r0).color(185, 212, 224, sa).uv(u0, f0).endVertex();
-                            bb.vertex(mat, Mth.cos(a1) * r0, y0, Mth.sin(a1) * r0).color(185, 212, 224, sa).uv(u1, f0).endVertex();
-                            bb.vertex(mat, Mth.cos(b1) * r1, y1, Mth.sin(b1) * r1).color(185, 212, 224, sa).uv(u1, f1).endVertex();
-                            bb.vertex(mat, Mth.cos(b0) * r1, y1, Mth.sin(b0) * r1).color(185, 212, 224, sa).uv(u0, f1).endVertex();
+                            spoutVertex(bb,mat,a0,r0,y0,u0,f0,sa,sec);
+                            spoutVertex(bb,mat,a1,r0,y0,u1,f0,sa,sec);
+                            spoutVertex(bb,mat,b1,r1,y1,u1,f1,sa,sec);
+                            spoutVertex(bb,mat,b0,r1,y1,u0,f1,sa,sec);
                         }
                     }
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
                     // 1c. Churning Ground-Level Foaming Sea-Mist Ring + Ballistic Sea-Spray Flecks
                     RenderSystem.defaultBlendFunc();
@@ -550,7 +399,8 @@ public final class CalligraphyWaterVfx {
                             pose.popPose();
                         }
                     }
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
                     RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                     RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getBubbleGlossId());
@@ -575,7 +425,8 @@ public final class CalligraphyWaterVfx {
                             pose.popPose();
                         }
                     }
-                    BufferUploader.drawWithShader(bb.end());
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                            bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
                 }
                 return;
             }
@@ -612,7 +463,8 @@ public final class CalligraphyWaterVfx {
                     bb.vertex(mat, rx0, y01, rz1).color(170, 220, 240, aCol).uv(gx * 0.32f + uOffSurf, (gz + 1) * 0.32f).endVertex();
                 }
             }
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
             // 3. Target Execution Abyssal Maelstrom Vortex Funnel (Mode=1.0) dragging into the Trench
             if (targetEntityId >= 0) {
@@ -648,10 +500,11 @@ public final class CalligraphyWaterVfx {
                         bb.vertex(mat, Mth.cos(b0) * r1, y1, Mth.sin(b0) * r1).color(145, 210, 232, ma).uv(j / (float) slices, f1).endVertex();
                     }
                 }
-                BufferUploader.drawWithShader(bb.end());
+                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
             }
 
-            // 4. Seabed Caustics & 8 Cathedral Perimeter Light Shafts Between Monoliths
+            // 4. Seabed caustics and shifting shafts of refracted sunlight
             float uOff = sec * 0.042f;
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
             RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
@@ -680,18 +533,19 @@ public final class CalligraphyWaterVfx {
                     bb.vertex(mat, lx0, fy01, lz1).color(105, 175, 205, ca).uv(gx * 0.45f + uOff, (gz + 1) * 0.45f - uOff).endVertex();
                 }
             }
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
 
             RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getWindRibbonId());
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-            for (int rIdx = 0; rIdx < 8; rIdx++) {
-                float a = (rIdx / 8.0f) * Mth.TWO_PI + 0.3927f;
-                float d = 19.5f;
+            for (int rIdx = 0; rIdx < 15; rIdx++) {
+                float a = rIdx*2.39996f + .12f*Mth.sin(rIdx+sec*.31f);
+                float d = 13.1f + 8.9f*Mth.sin(3.72f*rIdx);
                 float bx = Mth.cos(a) * d + Mth.sin(sec * 0.42f + rIdx) * 0.5f;
                 float bz = Mth.sin(a) * d;
-                float tx = bx * 0.72f + 2.2f;
-                float tz = bz * 0.72f + 1.0f;
-                float hw = 1.75f + (rIdx % 2) * 0.45f;
+                float tx = bx + 6.1f + 1.18f*Mth.sin(.37f*sec+rIdx);
+                float tz = bz + 2.49f;
+                float hw = 1.15f + (rIdx % 5) * 0.71f;
                 int alpha = Math.round((26 + 8 * Mth.sin(sec * 1.1f + rIdx)) * env);
                 bb.vertex(mat, bx - hw, -2.0f, bz).color(130, 195, 220, 0).uv(0f, 0f).endVertex();
                 bb.vertex(mat, bx + hw, -2.0f, bz).color(130, 195, 220, alpha).uv(0f, 1f).endVertex();
@@ -703,7 +557,8 @@ public final class CalligraphyWaterVfx {
                 bb.vertex(mat, tx, localTop, tz + hw * 0.55f).color(165, 215, 232, alpha).uv(1f, 1f).endVertex();
                 bb.vertex(mat, tx, localTop, tz - hw * 0.55f).color(165, 215, 232, 0).uv(1f, 0f).endVertex();
             }
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
 
             // 5. Cavitation Bubbles & Restrained Abyssal Marine Snow
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
@@ -764,7 +619,8 @@ public final class CalligraphyWaterVfx {
                     }
                 }
             }
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
 
             RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
@@ -790,289 +646,21 @@ public final class CalligraphyWaterVfx {
                     pose.popPose();
                 }
             }
-            BufferUploader.drawWithShader(bb.end());
+            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
+                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
         } finally {
             pose.popPose();
         }
     }
 
-    // ---------- Static Architectural Monolith VBO Builder (BLOCK_ATLAS) ----------
-
-    @Nullable
-    private static VertexBuffer buildDomainArchitectureVbo(Minecraft mc) {
-        Direction[] dirs = Direction.values();
-        BlockState deepslate = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
-        BlockState cracked = Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState();
-        BlockState prismarine = Blocks.DARK_PRISMARINE.defaultBlockState();
-        BlockState obsidian = Blocks.OBSIDIAN.defaultBlockState();
-        BlockState lantern = Blocks.SEA_LANTERN.defaultBlockState();
-
-        TextureAtlasSprite[] dsSprites = resolveSprites(mc, deepslate, dirs);
-        TextureAtlasSprite[] crSprites = resolveSprites(mc, cracked, dirs);
-        TextureAtlasSprite[] prSprites = resolveSprites(mc, prismarine, dirs);
-        TextureAtlasSprite[] obSprites = resolveSprites(mc, obsidian, dirs);
-        TextureAtlasSprite[] laSprites = resolveSprites(mc, lantern, dirs);
-
-        BufferBuilder bb = DOMAIN_VBO_BUILDER;
-        BufferBuilder.RenderedBuffer rendered = null;
-        try {
-            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-
-            // 1. Sunken Terraced Deepslate Rim around Central Abyssal Trench (r = 6..12)
-            for (int ring = 0; ring < 2; ring++) {
-                float rIn = 5.6f + ring * 3.0f;
-                float yTop = -0.35f - ring * 0.45f;
-                int segs = 16;
-                for (int s = 0; s < segs; s++) {
-                    float a = (s / (float) segs) * Mth.TWO_PI;
-                    float cx = Mth.cos(a) * (rIn + 1.5f);
-                    float cz = Mth.sin(a) * (rIn + 1.5f);
-                    float hw = 1.65f;
-                    TextureAtlasSprite[] sp = (s % 3 == 0) ? prSprites : dsSprites;
-                    emitTexturedBox(bb, sp, cx - hw, -2.5f, cz - hw, cx + hw, yTop, cz + hw, false);
-                }
-            }
-
-            // 2. 8 Colossal Sunken Monolith Cathedral Pillars (r = 22.5, height 28..38 blocks, broken arches)
-            for (int p = 0; p < 8; p++) {
-                float ang = (p / 8.0f) * Mth.TWO_PI;
-                float px = Mth.cos(ang) * 22.5f;
-                float pz = Mth.sin(ang) * 22.5f;
-                float totalH = 28.0f + (p % 3) * 5.0f;
-
-                // Stepped Plinth
-                emitTexturedBox(bb, obSprites, px - 2.6f, -3.0f, pz - 2.6f, px + 2.6f, 2.2f, pz + 2.6f, false);
-                emitTexturedBox(bb, dsSprites, px - 2.0f, 2.2f, pz - 2.0f, px + 2.0f, 5.5f, pz + 2.0f, false);
-
-                // Segmented Weathered Pillar Shaft + Recessed Sea-Lantern Rune Bands
-                for (int h = 6; h < (int) totalH; h += 4) {
-                    boolean runeBand = (h == 10 || h == 22);
-                    TextureAtlasSprite[] sp = runeBand ? laSprites : ((h / 4 + p) % 3 == 0 ? crSprites : prSprites);
-                    float shaftHalf = runeBand ? 1.55f : 1.42f;
-                    emitTexturedBox(bb, sp, px - shaftHalf, h - 0.5f, pz - shaftHalf,
-                            px + shaftHalf, Math.min(totalH, h + 3.5f), pz + shaftHalf, runeBand);
-                }
-
-                // Broken Capital Ledge + Inward Archway Rib Stub
-                emitTexturedBox(bb, obSprites, px - 2.1f, totalH - 1.2f, pz - 2.1f, px + 2.1f, totalH + 0.6f, pz + 2.1f, false);
-                float ribLen = 4.6f;
-                float rx = px - Mth.cos(ang) * ribLen * 0.5f;
-                float rz = pz - Mth.sin(ang) * ribLen * 0.5f;
-                emitTexturedBox(bb, prSprites, rx - 0.85f, totalH - 1.4f, rz - 0.85f, rx + 0.85f, totalH - 0.2f, rz + 0.85f, false);
-            }
-
-            rendered = bb.end();
-        } catch (Throwable t) {
-            if (bb.building()) {
-                try {
-                    bb.discard();
-                } catch (Throwable ignored) {
-                }
-            }
-            return null;
-        }
-        if (rendered.isEmpty()) {
-            rendered.release();
-            return null;
-        }
-        VertexBuffer vb = new VertexBuffer(VertexBuffer.Usage.STATIC);
-        try {
-            vb.bind();
-            vb.upload(rendered);
-        } catch (Throwable t) {
-            vb.close();
-            return null;
-        } finally {
-            VertexBuffer.unbind();
-        }
-        return vb;
-    }
-
-    private static TextureAtlasSprite[] resolveSprites(Minecraft mc, BlockState state, Direction[] dirs) {
-        TextureAtlasSprite[] out = new TextureAtlasSprite[dirs.length];
-        BakedModel model = mc.getBlockRenderer().getBlockModel(state);
-        RandomSource rand = RandomSource.create(17L);
-        for (Direction d : dirs) {
-            List<BakedQuad> quads = model.getQuads(state, d, rand, ModelData.EMPTY, null);
-            if (quads.isEmpty()) {
-                quads = model.getQuads(state, null, rand, ModelData.EMPTY, null);
-            }
-            out[d.ordinal()] = !quads.isEmpty() ? quads.get(0).getSprite() : model.getParticleIcon(ModelData.EMPTY);
-        }
-        return out;
-    }
-
-    @Nullable
-    private static TextureAtlasSprite resolveBlockSprite(Minecraft mc, BlockState state, Direction dir) {
-        BakedModel model = mc.getBlockRenderer().getBlockModel(state);
-        RandomSource rand = RandomSource.create(23L);
-        List<BakedQuad> quads = model.getQuads(state, dir, rand, ModelData.EMPTY, null);
-        if (quads.isEmpty()) {
-            quads = model.getQuads(state, null, rand, ModelData.EMPTY, null);
-        }
-        return !quads.isEmpty() ? quads.get(0).getSprite() : model.getParticleIcon(ModelData.EMPTY);
-    }
-
-    private static void emitTaperedSeaSpire(BufferBuilder bb, Matrix4f mat,
-                                            TextureAtlasSprite[] baseSp, TextureAtlasSprite[] tipSp,
-                                            float cx, float cz, float tiltX, float tiltZ, float height, float baseW) {
-        float y0 = -2.4f;
-        float yMid = Math.max(0.4f, height * 0.56f);
-        float yTop = height;
-        float midX = cx + tiltX * 0.45f;
-        float midZ = cz + tiltZ * 0.45f;
-        float topX = cx + tiltX;
-        float topZ = cz + tiltZ;
-
-        emitTaperedPrismSegment(bb, mat, baseSp[Direction.NORTH.ordinal()],
-                cx, y0, cz, baseW,
-                midX, yMid, midZ, baseW * 0.58f);
-        emitTaperedPrismSegment(bb, mat, tipSp[Direction.NORTH.ordinal()],
-                midX, yMid, midZ, baseW * 0.58f,
-                topX, yTop, topZ, baseW * 0.14f);
-    }
-
-    private static void emitTaperedPrismSegment(BufferBuilder bb, Matrix4f mat, @Nullable TextureAtlasSprite sp,
-                                                float x0, float y0, float z0, float w0,
-                                                float x1, float y1, float z1, float w1) {
-        if (sp == null) return;
-        float u0 = sp.getU0(), u1 = sp.getU1();
-        float v0 = sp.getV0(), v1 = sp.getV1();
-        float[] bx = {x0 - w0, x0 + w0, x0 + w0, x0 - w0};
-        float[] bz = {z0 - w0, z0 - w0, z0 + w0, z0 + w0};
-        float[] tx = {x1 - w1, x1 + w1, x1 + w1, x1 - w1};
-        float[] tz = {z1 - w1, z1 - w1, z1 + w1, z1 + w1};
-        int[] shade = {196, 170, 206, 162};
-        for (int s = 0; s < 4; s++) {
-            int n = (s + 1) % 4;
-            int cB = Math.round(shade[s] * 0.85f);
-            int cT = shade[s];
-            bb.vertex(mat, bx[s], y0, bz[s]).color(cB, cB, cB, 255).uv(u0, v1).endVertex();
-            bb.vertex(mat, bx[n], y0, bz[n]).color(cB, cB, cB, 255).uv(u1, v1).endVertex();
-            bb.vertex(mat, tx[n], y1, tz[n]).color(cT, cT, cT, 255).uv(u1, v0).endVertex();
-            bb.vertex(mat, tx[s], y1, tz[s]).color(cT, cT, cT, 255).uv(u0, v0).endVertex();
-        }
-        int cUp = 232;
-        bb.vertex(mat, tx[0], y1, tz[0]).color(cUp, cUp, cUp, 255).uv(u0, v0).endVertex();
-        bb.vertex(mat, tx[3], y1, tz[3]).color(cUp, cUp, cUp, 255).uv(u0, v1).endVertex();
-        bb.vertex(mat, tx[2], y1, tz[2]).color(cUp, cUp, cUp, 255).uv(u1, v1).endVertex();
-        bb.vertex(mat, tx[1], y1, tz[1]).color(cUp, cUp, cUp, 255).uv(u1, v0).endVertex();
-    }
-
-    private static void emitTransformedBox(BufferBuilder bb, Matrix4f mat, TextureAtlasSprite[] sp,
-                                           float x0, float y0, float z0, float x1, float y1, float z1) {
-        emitTransformedFace(bb, mat, sp[Direction.UP.ordinal()], 0.96f, Direction.UP, x0, y0, z0, x1, y1, z1);
-        emitTransformedFace(bb, mat, sp[Direction.DOWN.ordinal()], 0.48f, Direction.DOWN, x0, y0, z0, x1, y1, z1);
-        emitTransformedFace(bb, mat, sp[Direction.NORTH.ordinal()], 0.78f, Direction.NORTH, x0, y0, z0, x1, y1, z1);
-        emitTransformedFace(bb, mat, sp[Direction.SOUTH.ordinal()], 0.78f, Direction.SOUTH, x0, y0, z0, x1, y1, z1);
-        emitTransformedFace(bb, mat, sp[Direction.WEST.ordinal()], 0.66f, Direction.WEST, x0, y0, z0, x1, y1, z1);
-        emitTransformedFace(bb, mat, sp[Direction.EAST.ordinal()], 0.66f, Direction.EAST, x0, y0, z0, x1, y1, z1);
-    }
-
-    private static void emitTransformedFace(BufferBuilder bb, Matrix4f mat, @Nullable TextureAtlasSprite sprite,
-                                            float shade, Direction dir, float x0, float y0, float z0, float x1, float y1, float z1) {
-        if (sprite == null) return;
-        int c = Math.round(255.0f * shade);
-        float u0 = sprite.getU0(), u1 = sprite.getU1();
-        float v0 = sprite.getV0(), v1 = sprite.getV1();
-        switch (dir) {
-            case UP -> {
-                bb.vertex(mat, x0, y1, z0).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(mat, x0, y1, z1).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(mat, x1, y1, z1).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(mat, x1, y1, z0).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case DOWN -> {
-                bb.vertex(mat, x0, y0, z1).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(mat, x0, y0, z0).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(mat, x1, y0, z0).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(mat, x1, y0, z1).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case NORTH -> {
-                bb.vertex(mat, x1, y1, z0).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(mat, x1, y0, z0).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(mat, x0, y0, z0).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(mat, x0, y1, z0).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case SOUTH -> {
-                bb.vertex(mat, x0, y1, z1).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(mat, x0, y0, z1).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(mat, x1, y0, z1).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(mat, x1, y1, z1).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case WEST -> {
-                bb.vertex(mat, x0, y1, z0).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(mat, x0, y0, z0).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(mat, x0, y0, z1).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(mat, x0, y1, z1).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case EAST -> {
-                bb.vertex(mat, x1, y1, z1).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(mat, x1, y0, z1).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(mat, x1, y0, z0).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(mat, x1, y1, z0).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-        }
-    }
-
-    private static void emitTexturedBox(BufferBuilder bb, TextureAtlasSprite[] sp,
-                                        float x0, float y0, float z0, float x1, float y1, float z1, boolean emissive) {
-        float topS = emissive ? 1.0f : 0.96f;
-        float nsS = emissive ? 0.95f : 0.78f;
-        float ewS = emissive ? 0.90f : 0.66f;
-        float botS = emissive ? 0.85f : 0.48f;
-        emitFace(bb, sp[Direction.UP.ordinal()], topS, Direction.UP, x0, y0, z0, x1, y1, z1);
-        emitFace(bb, sp[Direction.DOWN.ordinal()], botS, Direction.DOWN, x0, y0, z0, x1, y1, z1);
-        emitFace(bb, sp[Direction.NORTH.ordinal()], nsS, Direction.NORTH, x0, y0, z0, x1, y1, z1);
-        emitFace(bb, sp[Direction.SOUTH.ordinal()], nsS, Direction.SOUTH, x0, y0, z0, x1, y1, z1);
-        emitFace(bb, sp[Direction.WEST.ordinal()], ewS, Direction.WEST, x0, y0, z0, x1, y1, z1);
-        emitFace(bb, sp[Direction.EAST.ordinal()], ewS, Direction.EAST, x0, y0, z0, x1, y1, z1);
-    }
-
-    private static void emitFace(BufferBuilder bb, @Nullable TextureAtlasSprite sprite, float shade,
-                                 Direction dir, float x0, float y0, float z0, float x1, float y1, float z1) {
-        if (sprite == null) return;
-        int c = Math.round(255.0f * shade);
-        float u0 = sprite.getU0(), u1 = sprite.getU1();
-        float v0 = sprite.getV0(), v1 = sprite.getV1();
-        switch (dir) {
-            case UP -> {
-                bb.vertex(x0, y1, z0).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(x0, y1, z1).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(x1, y1, z1).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(x1, y1, z0).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case DOWN -> {
-                bb.vertex(x0, y0, z1).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(x0, y0, z0).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(x1, y0, z0).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(x1, y0, z1).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case NORTH -> {
-                bb.vertex(x1, y1, z0).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(x1, y0, z0).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(x0, y0, z0).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(x0, y1, z0).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case SOUTH -> {
-                bb.vertex(x0, y1, z1).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(x0, y0, z1).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(x1, y0, z1).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(x1, y1, z1).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case WEST -> {
-                bb.vertex(x0, y1, z0).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(x0, y0, z0).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(x0, y0, z1).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(x0, y1, z1).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-            case EAST -> {
-                bb.vertex(x1, y1, z1).color(c, c, c, 255).uv(u0, v0).endVertex();
-                bb.vertex(x1, y0, z1).color(c, c, c, 255).uv(u0, v1).endVertex();
-                bb.vertex(x1, y0, z0).color(c, c, c, 255).uv(u1, v1).endVertex();
-                bb.vertex(x1, y1, z0).color(c, c, c, 255).uv(u1, v0).endVertex();
-            }
-        }
+    private static void spoutVertex(BufferBuilder b, Matrix4f m, float a, float r, float y,
+                                    float u, float v, int alpha, float sec) {
+        float churn = Mth.sin(3*a-2.1f*sec+v*7) + .36f*Mth.cos(7*a+sec+13*v);
+        r *= 1+.11f*churn;
+        float x = Mth.cos(a)*r + .91f*v*Mth.sin(4*v+sec);
+        float z = Mth.sin(a)*r + .74f*v*Mth.cos(6*v-sec);
+        int opacity = Math.round(alpha * (1-smoothstep(.65f,1,v)) * (.87f+.09f*churn));
+        b.vertex(m,x,y+.47f*v*churn,z).color(143,202,195,opacity).uv(u,v).endVertex();
     }
 
     private static void renderOceanSkyDome(PoseStack pose, float sub) {
@@ -1081,7 +669,7 @@ public final class CalligraphyWaterVfx {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         Matrix4f mat = pose.last().pose();
-        float r = 98.0f;
+        float r = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive() ? 220.0f : 98.0f;
         int stacks = 10;
         int slices = 24;
         for (int i = 0; i < stacks; i++) {
@@ -1104,7 +692,10 @@ public final class CalligraphyWaterVfx {
                 bb.vertex(mat, x01, y01, z01).color(c1[0], c1[1], c1[2], c1[3]).endVertex();
             }
         }
-        BufferUploader.drawWithShader(bb.end());
+        com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(),
+                com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()
+                        ? com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT_NO_DEPTH
+                        : com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
     }
 
     private static int[] skyColorForElev(float frac, float sub) {

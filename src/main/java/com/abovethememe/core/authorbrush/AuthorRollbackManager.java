@@ -372,6 +372,20 @@ public final class AuthorRollbackManager {
         }
     }
 
+    private static void notifyConceptToolHolders(@Nullable MinecraftServer server, @Nullable ServerPlayer actor, Component msg) {
+        if (server == null) {
+            return;
+        }
+        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+            if (sp instanceof FakePlayer) {
+                continue;
+            }
+            if (sp == actor || com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+                sp.sendSystemMessage(msg);
+            }
+        }
+    }
+
     public static UndoResult undoRegion(ServerLevel level, BlockPos center, int radius, int maxSecondsBack,
                                         @Nullable ServerPlayer actor) {
         int clampedR = Math.max(4, Math.min(64, radius));
@@ -621,9 +635,9 @@ public final class AuthorRollbackManager {
                             net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 80, 3, false, false));
                     deadP.setHealth(deadP.getMaxHealth());
                     matchedDeath.redacted = true;
-                    actor.getServer().getPlayerList().broadcastSystemMessage(
+                    notifyConceptToolHolders(actor.getServer(), actor,
                             Component.literal("████ [涂黑修订] 「" + matchedDeath.cause + "」已被执笔人抹除，现实回溯！")
-                                    .withStyle(ChatFormatting.RED), false);
+                                    .withStyle(ChatFormatting.RED));
                     return true;
                 }
                 return false;
@@ -634,9 +648,9 @@ public final class AuthorRollbackManager {
             neutralizeHazardsAround(targetLevel, BlockPos.containing(matchedDeath.pos));
             if (reviveRecordedEntity(targetLevel, matchedDeath)) {
                 matchedDeath.redacted = true;
-                actor.getServer().getPlayerList().broadcastSystemMessage(
+                notifyConceptToolHolders(actor.getServer(), actor,
                         Component.literal("████ [涂黑修订] 「" + matchedDeath.displayName + "」之死已被朱笔否定，原地重返现实！")
-                                .withStyle(ChatFormatting.RED), false);
+                                .withStyle(ChatFormatting.RED));
                 return true;
             }
         }
@@ -689,9 +703,9 @@ public final class AuthorRollbackManager {
             }
         }
         if (restored > 0) {
-            actor.getServer().getPlayerList().broadcastSystemMessage(
+            notifyConceptToolHolders(actor.getServer(), actor,
                     Component.literal("████ [涂黑修订] 执笔人涂销了整场爆炸，已原样复原 " + restored + " 个方块！")
-                            .withStyle(ChatFormatting.RED), false);
+                            .withStyle(ChatFormatting.RED));
             return true;
         }
         return false;

@@ -42,7 +42,21 @@ public class OpenTraitSeverScreenPacket {
     public static final int KIND_WORLD_TRAIT = 18;
     public static final int KIND_HUD_TRAIT = 19;
 
-    public record TraitEntry(int kind, int traitBit, String keyId, String title, String detail, boolean severed) {}
+    // A block can have 64 installed sheets as well as its own machine/physics entries.
+    // Keep the all-UTF worst case below the custom payload limit.
+    private static final int MAX_ROWS = 512;
+    public record TraitEntry(int kind, int traitBit, String keyId, String title, String detail,
+                             boolean severed, String sourceItem) {
+        public TraitEntry(int kind, int traitBit, String keyId, String title, String detail, boolean severed) {
+            this(kind,traitBit,keyId,title,detail,severed,sourceKey(keyId));
+        }
+
+        private static String sourceKey(String key) {
+            if (key == null) return "";
+            if (key.startsWith("skill:item_power:")) return key.substring("skill:item_power:".length());
+            return key.startsWith("item_power:") ? key.substring("item_power:".length()) : "";
+        }
+    }
 
     private final int targetMode;
     private final int entityId;
@@ -103,7 +117,7 @@ public class OpenTraitSeverScreenPacket {
         buf.writeFloat(msg.maxHp);
         buf.writeDouble(msg.maxHealthCutFactor);
         buf.writeInt(msg.barColor);
-        int count = Math.min(96, msg.entries.size());
+        int count = Math.min(MAX_ROWS, msg.entries.size());
         buf.writeInt(count);
         for (int i = 0; i < count; i++) {
             TraitEntry e = msg.entries.get(i);
@@ -113,6 +127,7 @@ public class OpenTraitSeverScreenPacket {
             buf.writeUtf(PacketWireUtil.clampUtf(e.title(), 128), 128);
             buf.writeUtf(PacketWireUtil.clampUtf(e.detail(), 256), 256);
             buf.writeBoolean(e.severed());
+            buf.writeUtf(PacketWireUtil.clampUtf(e.sourceItem(),160),160);
         }
     }
 
@@ -127,7 +142,8 @@ public class OpenTraitSeverScreenPacket {
         float maxHp = buf.readFloat();
         double cutFactor = buf.readDouble();
         int barColor = buf.readInt();
-        int count = Math.max(0, Math.min(96, buf.readInt()));
+        int count = buf.readInt();
+        if (count<0 || count>MAX_ROWS) throw new IllegalArgumentException("Invalid trait count");
         List<TraitEntry> entries = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             entries.add(new TraitEntry(
@@ -136,7 +152,8 @@ public class OpenTraitSeverScreenPacket {
                     buf.readUtf(256),
                     buf.readUtf(128),
                     buf.readUtf(256),
-                    buf.readBoolean()
+                    buf.readBoolean(),
+                    buf.readUtf(160)
             ));
         }
         return new OpenTraitSeverScreenPacket(mode, entityId, pos, preview, name, ns, hp, maxHp, cutFactor, barColor, entries);

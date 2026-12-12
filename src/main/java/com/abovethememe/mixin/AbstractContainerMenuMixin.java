@@ -36,8 +36,16 @@ public abstract class AbstractContainerMenuMixin {
         }
     }
 
+    @Inject(method = "broadcastChanges", at = @At("HEAD"))
+    private void abovethememe$refreshLoom(CallbackInfo ci) {
+        if ((Object)this instanceof com.abovethememe.core.conceptknife.LoomSession.Access access
+                && access.abovethememe$loom()!=null) access.abovethememe$loom().refresh();
+    }
+
     @Inject(method = "clicked", at = @At("HEAD"), cancellable = true)
     private void abovethememe$blockSeveredSlotClicks(int slotId, int button, ClickType clickType, Player player, CallbackInfo ci) {
+        if ((Object)this instanceof com.abovethememe.core.conceptknife.LoomSession.Access access
+                && access.abovethememe$loom()!=null) access.abovethememe$loom().refresh();
         if (player == null) {
             return;
         }

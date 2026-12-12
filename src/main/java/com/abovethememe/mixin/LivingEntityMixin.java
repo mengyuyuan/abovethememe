@@ -1,5 +1,11 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.FlightInheritance;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+
+import com.abovethememe.core.conceptknife.BorrowedEquipment;
+
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
@@ -7,9 +13,10 @@ import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.BorrowedUseAccess;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
+import com.abovethememe.core.conceptknife.KnifeCombatMemory;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
-import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
 import com.abovethememe.core.kindness.KindnessDamageGuard;
 import com.abovethememe.registry.ModDamageTypes;
@@ -34,7 +41,59 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
-public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
+public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    // A locally animated item can predict another status on the same frame as
+    // the server removes it. Keep effect mutations authoritative without disabling
+    // the source mod's render, sound, and particle callbacks.
+    @Inject(method="addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+            at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverStatus(MobEffectInstance effect, Entity source, CallbackInfoReturnable<Boolean> cir) {
+        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(false);
+    }
+
+    @Inject(method="forceAddEffect",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverForcedStatus(CallbackInfo ci) {
+        if (BorrowedEquipment.clientCallback()) ci.cancel();
+    }
+
+    @Inject(method={"removeEffect","removeAllEffects"},at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverStatusRemoval(CallbackInfoReturnable<Boolean> cir) {
+        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(false);
+    }
+
+    @Inject(method="removeEffectNoUpdate",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverSilentRemoval(CallbackInfoReturnable<MobEffectInstance> cir) {
+        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(null);
+    }
+
+    @org.spongepowered.asm.mixin.injection.ModifyArg(method="getDamageAfterMagicAbsorb", at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/item/enchantment/EnchantmentHelper;getDamageProtection(Ljava/lang/Iterable;Lnet/minecraft/world/damagesource/DamageSource;)I"),index=0)
+    private Iterable<ItemStack> abovethememe$enchantedArmor(Iterable<ItemStack> armor) {
+        return com.abovethememe.core.conceptknife.EnchantmentInheritance.slots((LivingEntity)(Object)this,armor);
+    }
+
+    @Shadow protected ItemStack useItem;
+    @Shadow protected int useItemRemaining;
+    @Shadow protected abstract void setLivingEntityFlag(int mask, boolean value);
+    @Shadow protected abstract void updateUsingItem(ItemStack stack);
+
+    @Override
+    public void abovethememe$useStack(ItemStack stack) {
+        useItem = stack;
+    }
+
+    @Override
+    public void abovethememe$channel(ItemStack stack, int remaining) {
+        useItem = stack;
+        useItemRemaining = remaining;
+        setLivingEntityFlag(2, false);
+        setLivingEntityFlag(1, !stack.isEmpty());
+    }
+
+    @Override
+    public void abovethememe$advanceChannel() {
+        updateUsingItem(useItem);
+    }
 
     @Shadow
     public abstract float getHealth();
@@ -106,13 +165,23 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
             method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;canBeAffected(Lnet/minecraft/world/effect/MobEffectInstance;)Z")
     )
-    private boolean abovethememe$bypassCanBeAffected(LivingEntity instance, MobEffectInstance effect, Operation<Boolean> original) {
+    private boolean abovethememe$bypassCanBeAffected(LivingEntity instance, MobEffectInstance effect,
+            Operation<Boolean> original, MobEffectInstance incoming, @javax.annotation.Nullable Entity source) {
+        if (KnifeCombatMemory.deniedBySource(instance, effect, source)) return false;
         if (SeveredCapabilityProvider.get(instance)
                 .map(cap -> cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES))
                 .orElse(false)) {
             return true;
         }
-        return original.call(instance, effect);
+        if (source == null || instance.level().isClientSide || instance.getLastHurtByMob() == null) {
+            return original.call(instance, effect);
+        }
+        var previous = KnifeCombatMemory.enterAttributedEffect(effect);
+        try {
+            return original.call(instance, effect);
+        } finally {
+            KnifeCombatMemory.restoreAttributedEffect(previous);
+        }
     }
 
     @WrapOperation(
@@ -233,31 +302,25 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor {
         }
     }
 
-    @WrapOperation(
-            method = "updateFallFlying",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;canElytraFly(Lnet/minecraft/world/entity/LivingEntity;)Z", remap = false),
-            require = 0
-    )
-    private boolean abovethememe$wrapCanElytraFly(ItemStack stack, LivingEntity entity, Operation<Boolean> original) {
-        if (ModMechanicSeverHandler.hasActiveSkillOrGrafted(entity, "skill:elytra")) {
-            return true;
-        }
-        if (ModMechanicSeverHandler.isSeveredElytra(stack)) {
-            return false;
-        }
-        return original.call(stack, entity);
+    @WrapOperation(method="updateFallFlying", at=@At(value="INVOKE",remap=false,
+            target="Lnet/minecraft/world/item/ItemStack;canElytraFly(Lnet/minecraft/world/entity/LivingEntity;)Z"))
+    private boolean abovethememe$wrapCanElytraFly(ItemStack chest, LivingEntity pilot, Operation<Boolean> op,
+                                                 @Share("flight") LocalRef<FlightInheritance> flight) {
+        if (op.call(chest,pilot)) return true;
+        flight.set(FlightInheritance.select(pilot));
+        return flight.get()!=null;
     }
 
-    @WrapOperation(
-            method = "updateFallFlying",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;elytraFlightTick(Lnet/minecraft/world/entity/LivingEntity;I)Z", remap = false),
-            require = 0
-    )
-    private boolean abovethememe$wrapElytraFlightTick(ItemStack stack, LivingEntity entity, int flightTicks, Operation<Boolean> original) {
-        if (ModMechanicSeverHandler.hasActiveSkillOrGrafted(entity, "skill:elytra")) {
-            return true;
-        }
-        return original.call(stack, entity, flightTicks);
+    @WrapOperation(method="updateFallFlying", at=@At(value="INVOKE",remap=false,
+            target="Lnet/minecraft/world/item/ItemStack;elytraFlightTick(Lnet/minecraft/world/entity/LivingEntity;I)Z"))
+    private boolean abovethememe$wrapElytraFlightTick(ItemStack chest, LivingEntity pilot, int flightTicks,
+                                                    Operation<Boolean> op, @Share("flight") LocalRef<FlightInheritance> flight) {
+        return flight.get()==null ? op.call(chest,pilot,flightTicks) : flight.get().tick(flightTicks);
+    }
+
+    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Z)V",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$virtualSwing(net.minecraft.world.InteractionHand hand, boolean broadcast, CallbackInfo ci) {
+        if (com.abovethememe.core.conceptknife.BorrowedItemCallbacks.swing((LivingEntity)(Object)this,hand)) ci.cancel();
     }
 
     @WrapOperation(

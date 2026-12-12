@@ -247,6 +247,32 @@ public final class ModMechanicInspector {
                     "已完全异化（100%），不可逆，无法消除", true));
         }
 
+        // -0.30. MEME-006 OOB-Dayun Flat 2D Morphology
+        var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(target).orElse(null);
+        if (flatCap != null && flatCap.is2d()) {
+            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
+                    NativeMobMechanicEngine.BIO_FLAT_2D,
+                    "[物理降维·MEME-006] 二维纸片态 (" + flatCap.getSurfaceMode().name() + ")",
+                    "被大运拍入二次元纸片态 · 可随时切下恢复三维肉体，样本可令他人降维", false));
+        }
+
+        // -0.35. MEME-007 OOB-Impostor Cognitive Assimilation
+        var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(target).orElse(null);
+        if (impCap != null && !impCap.isFullyTransformed() && (impCap.isAfflicted() || impCap.getProgress() > 0.0f)) {
+            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
+                    NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY,
+                    "[认知同化·MEME-007] 伪人身份错位 (Stage " + impCap.getStage() + ")",
+                    "认知同化 " + Math.round(impCap.getProgress()) + "% · 满 100% 前可切下剥离救回", false));
+        } else if (impCap != null && impCap.isFullyTransformed()) {
+            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
+                    "locked:impostor_irreversible",
+                    "[认知同化·MEME-007] 伪人身份替代 (Stage 4)",
+                    "已完全异化（100%），不可逆 [LOCKED]", true));
+        }
+
         // 0. True Native On-Hit Mechanics (only for combat-capable mobs, never passive cows/pigs), Active Skills [G] & Biological Passives!
         String typeStr = typeId != null ? typeId.toString() : "minecraft:zombie";
         boolean combatCapable = modded || target instanceof net.minecraft.world.entity.monster.Enemy
@@ -255,7 +281,8 @@ public final class ModMechanicInspector {
                 || target instanceof net.minecraft.world.entity.animal.goat.Goat
                 || target instanceof net.minecraft.world.entity.monster.hoglin.Hoglin
                 || target.getAttributes().hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
-        if (combatCapable) {
+        PlayerMeleeSkill.appendEntries(out, target, cap);
+        if (combatCapable && target instanceof Mob) {
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_NATIVE_ON_HIT,
                     0,
@@ -266,8 +293,24 @@ public final class ModMechanicInspector {
             ));
         }
 
+        if (cap != null) {
+            for (String skill : cap.getBorrowedActiveSkills()) {
+                if (skill.isEmpty() || skill.startsWith("open_grafted_ui|") || ConceptKnifeDispatcher.isAutoBundledActiveSkill(cap, skill)) continue;
+                out.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                        OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL, 0, transferKey(skill),
+                        "[已赋予·可再切] " + NativeMobMechanicEngine.extractSkillLabel(skill),
+                        "完整取回这份主动技能，保留原来的弹幕、特效和命中规则。", false));
+            }
+        }
+        var observed = DynamicModBehaviorSniffer.collectObservedEntries(target, cap);
         String skillSpec = NativeMobMechanicEngine.detectNativeActiveSkill(target);
-        if (!skillSpec.isEmpty()) {
+        // A registry fallback and a measured burst of the same projectile are one ability.
+        boolean duplicateVolley = false;
+        if (skillSpec.startsWith("mod_proj|")) {
+            String prefix = KnifeCombatMemory.VOLLEY + "|" + skillSpec.split("\\|", 3)[1] + "|";
+            duplicateVolley = observed.stream().anyMatch(entry -> entry.keyId().startsWith(prefix));
+        }
+        if (!skillSpec.isEmpty() && !duplicateVolley) {
             out.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL,
                     0,
@@ -294,7 +337,7 @@ public final class ModMechanicInspector {
         }
 
         // Dynamic Combat-Sniffed Unknown-Mod Behaviors (projectiles, summons, debuffs actually used in battle!)
-        out.addAll(DynamicModBehaviorSniffer.collectObservedEntries(target, cap));
+        out.addAll(observed);
 
         String factionKey = NativeMobMechanicEngine.detectFactionKey(target);
         if (!factionKey.isEmpty()) {
@@ -582,7 +625,7 @@ public final class ModMechanicInspector {
                     0,
                     className,
                     "[技能AI] " + label + " (" + simple + ")",
-                    "物理剥离此技能AI使目标失能；若对应真实可释放的弹幕或原生招式则同时析出战技纸。",
+                    "剥离此技能 AI。可识别的弹幕、招式及部分原生近战回调可制成战技纸。",
                     already
             ));
             existingCount++;
@@ -884,16 +927,15 @@ public final class ModMechanicInspector {
         if (cap.hasSeveredKey(key)) {
             return false;
         }
-        boolean removed = stripGoalClassFromMob(mob, goalClassName);
-        if (!removed) {
-            return false;
-        }
-        cap.addSeveredKey(key);
         int dot = goalClassName.lastIndexOf('.');
         String rawTail = dot >= 0 ? goalClassName.substring(dot + 1) : goalClassName;
         int dollar = rawTail.indexOf('$');
         String simple = dollar >= 0 && dollar + 1 < rawTail.length() ? rawTail.substring(dollar + 1) : rawTail;
+        // Inspect the actual registered callback while it is still attached to the donor.
         String skillSpec = mapGoalToActiveSkillSpec(target, goalClassName, simple);
+        if (skillSpec.isEmpty()) skillSpec = NativeGoalInheritance.capture(mob, goalClassName, simple);
+        if (!stripGoalClassFromMob(mob, goalClassName)) return false;
+        cap.addSeveredKey(key);
         if (!skillSpec.isEmpty()) {
             ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skillSpec, target.getDisplayName().getString());
             giveOrDrop(level, target, receiver, paper);
@@ -1049,7 +1091,8 @@ public final class ModMechanicInspector {
 
     public static boolean severNativeOnHit(ServerLevel level, LivingEntity target, ISeveredCapability cap,
                                            String entityTypeId, @Nullable ServerPlayer receiver) {
-        if (entityTypeId == null || entityTypeId.isEmpty()) {
+        if (!(target instanceof Mob) || entityTypeId == null || entityTypeId.isEmpty()
+                || !entityTypeId.equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(target.getType())))) {
             return false;
         }
         String key = "native_hit:" + entityTypeId;
@@ -1063,15 +1106,41 @@ public final class ModMechanicInspector {
         return true;
     }
 
+    // Do not accept a serialized skill from the client. Resolve against live server state
+    // even when the screen was opened before another player moved the ability.
+    static String transferKey(String spec) {
+        return "transfer_skill|" + java.util.UUID.nameUUIDFromBytes(spec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     public static boolean severNativeActiveSkill(ServerLevel level, LivingEntity target, ISeveredCapability cap,
                                                  String skillSpec, @Nullable ServerPlayer receiver) {
         if (skillSpec == null || skillSpec.isEmpty()) {
+            return false;
+        }
+        if (skillSpec.startsWith("ranged|") && !NativeRangedAttack.canCut(target, skillSpec)) return false;
+        if (skillSpec.startsWith("transfer_skill|")) {
+            for (String skill : List.copyOf(cap.getBorrowedActiveSkills())) {
+                if (skill.startsWith("open_grafted_ui|") || !skillSpec.equals(transferKey(skill)) || ConceptKnifeDispatcher.isAutoBundledActiveSkill(cap, skill)) continue;
+                ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skill, target.getDisplayName().getString());
+                if (paper.isEmpty()) return false;
+                cap.removeBorrowedActiveSkill(skill);
+                com.abovethememe.capability.sever.SeveredCapabilityProvider.syncToPersistentData(target, cap);
+                ConceptKnifeDispatcher.syncSever(target);
+                giveOrDrop(level, target, receiver, paper);
+                emitSeverParticles(level, target);
+                return true;
+            }
             return false;
         }
         String key = "active_skill:" + skillSpec;
         if (cap.hasSeveredKey(key)) {
             return false;
         }
+        String capturedSpec = skillSpec.startsWith(PlayerMeleeSkill.TYPE + "|")
+                ? PlayerMeleeSkill.freeze(target, cap, skillSpec)
+                : skillSpec.startsWith("ranged|") ? NativeRangedAttack.freeze(target, skillSpec)
+                : KnifeCombatMemory.freezeSkill(target, skillSpec);
+        if (capturedSpec.isEmpty()) return false;
         cap.addSeveredKey(key);
         if (skillSpec.startsWith("wither_storm_tractor|")) {
             cap.addSeveredKey("bio:" + NativeMobMechanicEngine.BIO_WITHER_STORM_TRACTOR);
@@ -1079,7 +1148,7 @@ public final class ModMechanicInspector {
         if (target instanceof Mob mob) {
             stripNativeSkillGoals(mob, skillSpec);
         }
-        ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skillSpec, target.getDisplayName().getString());
+        ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(capturedSpec, target.getDisplayName().getString());
         giveOrDrop(level, target, receiver, paper);
         emitSeverParticles(level, target);
         return true;
@@ -1122,15 +1191,18 @@ public final class ModMechanicInspector {
             stripMatchingGoalClasses(mob, "Ram", "Charge", "Roar");
         } else if (skillSpec.startsWith("summon_ally|")) {
             stripMatchingGoalClasses(mob, "Summon", "Spawn", "Call", "Reinforce");
-        } else if (skillSpec.startsWith("ranged|") || skillSpec.startsWith("blaze_fireball|")
+        } else if (skillSpec.startsWith("ranged|")) {
+            NativeRangedAttack.removeDedicatedGoals(mob);
+        } else if (skillSpec.startsWith("blaze_fireball|")
                 || skillSpec.startsWith("wither_skull|") || skillSpec.startsWith("shulker_bullet|")
                 || skillSpec.startsWith("witch_rain|") || skillSpec.startsWith("guardian_laser|")
-                || skillSpec.startsWith("evoker_fangs|") || skillSpec.startsWith("warden_sonic|")
-                || skillSpec.startsWith("mod_proj|")) {
+                || skillSpec.startsWith("evoker_fangs|") || skillSpec.startsWith("warden_sonic|")) {
             stripMatchingGoalClasses(mob, "Ranged", "Bow", "Crossbow", "Shoot", "AttackSpell",
                     "CastingSpell", "SummonSpell", "Fangs", "Fireball", "ShulkerAttack",
                     "GuardianAttack", "BlazeAttack", "Sonic");
-        } else if (skillSpec.startsWith("mod_vfx|") || skillSpec.startsWith("mod_vfx_entity|")) {
+        } else if (skillSpec.startsWith("mod_vfx|")) {
+            // Single mod_proj / mod_vfx_entity cuts are enforced by registry ID at join.
+            // A shared AI goal may still be needed to fire another, uncut projectile.
             stripMatchingGoalClasses(mob, true, "Attack", "Ranged", "Shoot", "Spell", "Breath",
                     "Beam", "Laser", "Charge", "Projectile", "Fireball", "Strike", "Burst", "Roar");
         }
@@ -1257,6 +1329,33 @@ public final class ModMechanicInspector {
             emitSeverParticles(level, target);
             return true;
         }
+        if (NativeMobMechanicEngine.BIO_FLAT_2D.equals(passiveSpec)) {
+            if (!com.abovethememe.core.dayun.DayunManager.restoreEntityTo3d(level, target)) {
+                return false;
+            }
+            ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(
+                    NativeMobMechanicEngine.BIO_FLAT_2D, target.getDisplayName().getString());
+            giveOrDrop(level, target, receiver, paper);
+            emitSeverParticles(level, target);
+            return true;
+        }
+        if (NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY.equals(passiveSpec)) {
+            var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(target).orElse(null);
+            if (impCap == null || impCap.isFullyTransformed() || (!impCap.isAfflicted() && impCap.getProgress() <= 0.0f)) {
+                if (impCap != null && impCap.isFullyTransformed() && receiver != null) {
+                    receiver.displayClientMessage(Component.literal("⚠ 目标已完成伪人 100% 身份替代，不可逆转，无法消除！")
+                            .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
+                }
+                return false;
+            }
+            impCap.resetCurableProgress();
+            com.abovethememe.capability.mimicry.MimicryCapabilityEvents.syncToClient(target);
+            ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(
+                    NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY, target.getDisplayName().getString());
+            giveOrDrop(level, target, receiver, paper);
+            emitSeverParticles(level, target);
+            return true;
+        }
         if (EntityConceptRulesHandler.BIO_SCALE.equals(passiveSpec)) {
             String sk = "bio:" + EntityConceptRulesHandler.BIO_SCALE;
             if (cap.hasSeveredKey(sk)) {
@@ -1321,7 +1420,7 @@ public final class ModMechanicInspector {
                 return false;
             }
             cap.addSeveredKey("rule:drop_lock");
-            if (target instanceof Mob mob) {
+            if (target instanceof Mob mob && !(mob instanceof com.abovethememe.entity.ImpostorEntity)) {
                 for (EquipmentSlot s : EquipmentSlot.values()) {
                     mob.setDropChance(s, 2.0f);
                 }

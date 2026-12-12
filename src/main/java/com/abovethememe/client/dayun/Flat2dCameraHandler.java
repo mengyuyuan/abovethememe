@@ -1,0 +1,521 @@
+package com.abovethememe.client.dayun;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
+import com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode;
+import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
+import com.abovethememe.core.dayun.Flat2dSurfaceMatrix;
+import com.abovethememe.core.dayun.Flat2dSurfaceMatrix.SurfaceCategory;
+import com.abovethememe.entity.DayunFlatEntity;
+import com.abovethememe.network.Flat2dInputPacket;
+import com.abovethememe.network.ModNetwork;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.decoration.Painting;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.ViewportEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import javax.annotation.Nullable;
+
+/**
+ * Smooth client-side 2D paper flutter prediction, all-surface WASD movement with corner-wrapping,
+ * Dayun rodeo steadying pulses, mural framing, and 2D HUD cues.
+ */
+@Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
+public class Flat2dCameraHandler {
+
+    private static boolean prevShiftDown = false;
+    private static boolean prevJumpDown = false;
+    private static boolean clientManagedNoGrav = false;
+    private static int paperAirplaneGraceTicks = 0;
+    private static float smoothedCameraRoll = 0.0f;
+    private static long lastRollNanos = 0L;
+
+    public static boolean isLocalPaperAirplaneActive() {
+        return paperAirplaneGraceTicks > 0;
+    }
+
+    @SubscribeEvent
+    public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        resetClientTracking();
+    }
+
+    @SubscribeEvent
+    public static void onClientClone(ClientPlayerNetworkEvent.Clone event) {
+        resetClientTracking();
+    }
+
+    private static void resetClientTracking() {
+        prevShiftDown = false;
+        prevJumpDown = false;
+        clientManagedNoGrav = false;
+        paperAirplaneGraceTicks = 0;
+        smoothedCameraRoll = 0.0f;
+        lastRollNanos = 0L;
+    }
+
+    private static void syncClientNoGravity(Minecraft mc, boolean enable) {
+        if (mc.player == null) {
+            return;
+        }
+        if (enable) {
+            clientManagedNoGrav = true;
+            mc.player.setNoGravity(true);
+        } else if (clientManagedNoGrav) {
+            clientManagedNoGrav = false;
+            mc.player.setNoGravity(false);
+        }
+    }
+
+    public static void clearLocal2dState() {
+        syncClientNoGravity(Minecraft.getInstance(), false);
+        paperAirplaneGraceTicks = 0;
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.screen != null) {
+            return;
+        }
+
+        boolean jumpDown = mc.options.keyJump.isDown();
+        boolean jumpEdge = jumpDown && !prevJumpDown;
+        prevJumpDown = jumpDown;
+
+        boolean shiftDown = mc.options.keyShift.isDown();
+        boolean shiftEdge = shiftDown && !prevShiftDown;
+        prevShiftDown = shiftDown;
+
+        if (mc.player.getVehicle() instanceof DayunFlatEntity flat && flat.isAlive()) {
+            if (jumpEdge && (flat.getBuckTelegraph() > 0 || flat.isTamed())) {
+                ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                        Flat2dInputPacket.Action.RODEO_STEADY_PULSE,
+                        Direction.UP.get3DDataValue(),
+                        flat.blockPosition(),
+                        0, 0, 0, 0, 0, mc.player.getYRot()));
+            }
+            return;
+        }
+
+        IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
+        if (cap == null || !cap.is2d()) {
+            syncClientNoGravity(mc, false);
+            paperAirplaneGraceTicks = 0;
+            return;
+        }
+        if (mc.player.isInWater()) {
+            cap.setWetTicks(Math.min(240, Math.max(cap.getWetTicks() + 2, 2)));
+        } else if (mc.player.isInWaterRainOrBubble()) {
+            if (cap.getWetTicks() < 120) {
+                cap.setWetTicks(120);
+            }
+        } else if (cap.getWetTicks() > 0) {
+            cap.setWetTicks(cap.getWetTicks() - 1);
+        }
+        if (cap.getCharTicks() > 0) {
+            cap.setCharTicks(cap.getCharTicks() - 1);
+        }
+        if (cap.getSurfaceMode() == SurfaceMode.WALL_SPLAT) {
+            if (cap.getSplatTicks() > 0) {
+                cap.setSplatTicks(cap.getSplatTicks() - 1);
+            }
+            syncClientNoGravity(mc, false);
+            paperAirplaneGraceTicks = 0;
+            mc.player.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+
+        if (shiftEdge) {
+            BlockPos gapPos = findSqueezableGap(mc);
+            if (gapPos != null) {
+                Vec3 look = mc.player.getLookAngle();
+                ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                        Flat2dInputPacket.Action.SQUEEZE_GAP,
+                        Direction.NORTH.get3DDataValue(),
+                        gapPos,
+                        (float) look.x, 0.0f, (float) look.z,
+                        0, 1, mc.player.getYRot()));
+                return;
+            }
+            SurfaceProbe probe = findAdjacentSurface(mc);
+            if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING || probe != null) {
+                Direction face = probe != null ? probe.face : cap.getAttachedFace();
+                BlockPos pos = probe != null ? probe.support : cap.getAttachedBlockPos();
+                mc.player.setDeltaMovement(Vec3.ZERO);
+                ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                        Flat2dInputPacket.Action.TOGGLE_CLING,
+                        face.get3DDataValue(),
+                        pos,
+                        0, 0, 0, 0, 0, mc.player.getYRot()));
+                return;
+            }
+        }
+
+        // Paper-Boat water floating + Paper-flutter descent & 3D Paper-Airplane glide when airborne
+        if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
+            syncClientNoGravity(mc, false);
+            if (Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, mc.player.isInWater(), cap.getWetTicks())) {
+                paperAirplaneGraceTicks = 0;
+                Vec3 v = mc.player.getDeltaMovement();
+                float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
+                float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
+                Vec3 look = mc.player.getLookAngle();
+                Vec3 fVec = new Vec3(look.x, 0.0, look.z);
+                fVec = fVec.lengthSqr() < 1e-4 ? new Vec3(0.0, 0.0, 1.0) : fVec.normalize();
+                Vec3 rVec = fVec.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
+                Vec3 inputDir = fVec.scale(fwd).add(rVec.scale(str));
+                double nextX = v.x;
+                double nextZ = v.z;
+                if (inputDir.lengthSqr() > 1e-4) {
+                    Vec3 boosted = inputDir.normalize().scale(0.32);
+                    nextX = Mth.lerp(0.45f, (float) v.x, (float) boosted.x);
+                    nextZ = Mth.lerp(0.45f, (float) v.z, (float) boosted.z);
+                } else {
+                    nextX = v.x * 0.92;
+                    nextZ = v.z * 0.92;
+                }
+                double len = Math.sqrt(nextX * nextX + nextZ * nextZ);
+                if (len > 0.42) {
+                    double k = 0.42 / len;
+                    nextX *= k;
+                    nextZ *= k;
+                }
+                double nextY = mc.player.isUnderWater() ? Math.max(v.y, 0.085) : Math.max(v.y, 0.035);
+                mc.player.setDeltaMovement(nextX, nextY, nextZ);
+            } else if (!mc.player.onGround() && !mc.player.isInWater()) {
+                Vec3 v = mc.player.getDeltaMovement();
+                boolean creativeFlyForward = mc.player.getAbilities().flying
+                        && mc.options.keyUp.isDown()
+                        && v.horizontalDistanceSqr() > 0.02;
+                if ((jumpDown && !mc.player.getAbilities().flying) || creativeFlyForward) {
+                    paperAirplaneGraceTicks = 10;
+                } else if (paperAirplaneGraceTicks > 0) {
+                    paperAirplaneGraceTicks--;
+                }
+
+                if (jumpDown && !mc.player.getAbilities().flying) {
+                    Vec3 look = mc.player.getLookAngle();
+                    Vec3 hFwd = new Vec3(look.x, 0.0, look.z);
+                    if (hFwd.lengthSqr() > 1e-4) {
+                        hFwd = hFwd.normalize();
+                        double nextVy = -0.032;
+                        mc.player.setDeltaMovement(hFwd.x * 0.48, nextVy, hFwd.z * 0.48);
+                        mc.player.fallDistance = 0.0f;
+                        ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                                Flat2dInputPacket.Action.PAPER_GLIDE_TICK,
+                                Direction.UP.get3DDataValue(),
+                                mc.player.blockPosition(),
+                                (float) hFwd.x, 0.0f, (float) hFwd.z,
+                                0, 1, mc.player.getYRot()));
+                    }
+                } else if (shiftDown && !mc.player.getAbilities().flying) {
+                    Vec3 look = mc.player.getLookAngle();
+                    Vec3 hFwd = new Vec3(look.x, 0.0, look.z);
+                    hFwd = hFwd.lengthSqr() > 1e-4 ? hFwd.normalize() : Vec3.ZERO;
+                    double nextVy = Math.max(-0.95, Math.min(-0.14, v.y - 0.14));
+                    mc.player.setDeltaMovement(hFwd.x * 0.42, nextVy, hFwd.z * 0.42);
+                    mc.player.fallDistance = 0.0f;
+                    ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                            Flat2dInputPacket.Action.PAPER_DIVE_TICK,
+                            Direction.UP.get3DDataValue(),
+                            mc.player.blockPosition(),
+                            (float) hFwd.x, 0.0f, (float) hFwd.z,
+                            0, 1, mc.player.getYRot()));
+                } else if (!mc.player.getAbilities().flying && v.y < -0.075) {
+                    double swayX = Math.sin((mc.player.tickCount + mc.player.getId()) * 0.25) * 0.022;
+                    double swayZ = Math.cos((mc.player.tickCount + mc.player.getId()) * 0.25) * 0.022;
+                    mc.player.setDeltaMovement(v.x * 0.92 + swayX, -0.075, v.z * 0.92 + swayZ);
+                    mc.player.fallDistance = 0.0f;
+                }
+
+                if (paperAirplaneGraceTicks > 0 && (mc.player.tickCount % 4) == 0) {
+                    float yawRad = mc.player.getYRot() * Mth.DEG_TO_RAD;
+                    double side = ((mc.player.tickCount / 4) % 2 == 0) ? 0.68 : -0.68;
+                    double rightX = Math.cos(yawRad) * side;
+                    double rightZ = Math.sin(yawRad) * side;
+                    mc.level.addParticle(ParticleTypes.END_ROD,
+                            mc.player.getX() + rightX, mc.player.getY() + 0.64, mc.player.getZ() + rightZ,
+                            0.0, 0.0, 0.0);
+                }
+            } else {
+                paperAirplaneGraceTicks = 0;
+            }
+        } else {
+            paperAirplaneGraceTicks = 0;
+        }
+
+        if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
+            syncClientNoGravity(mc, cap.getAttachedFace() != Direction.UP);
+            mc.player.fallDistance = 0.0f;
+            if (jumpEdge) {
+                ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                        Flat2dInputPacket.Action.DETACH_JUMP,
+                        cap.getAttachedFace().get3DDataValue(),
+                        cap.getAttachedBlockPos(),
+                        0, 0, 0, 0, 0, mc.player.getYRot()));
+                return;
+            }
+
+            float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
+            float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
+            Vec3 look = mc.player.getLookAngle();
+            if (Math.abs(fwd) > 0.05f || Math.abs(str) > 0.05f) {
+                // Smooth client prediction matching server tangent velocity
+                Direction face = cap.getAttachedFace();
+                Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+                Vec3 fVec;
+                Vec3 rVec;
+                if (face.getAxis() == Direction.Axis.Y) {
+                    fVec = new Vec3(look.x, 0.0, look.z);
+                    fVec = fVec.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : fVec.normalize();
+                    rVec = fVec.cross(new Vec3(0, 1, 0)).normalize();
+                } else {
+                    fVec = new Vec3(0.0, 1.0, 0.0);
+                    rVec = fVec.cross(n).normalize();
+                }
+                Vec3 desired = fVec.scale(fwd).add(rVec.scale(str));
+                if (desired.lengthSqr() > 1e-4) {
+                    SurfaceCategory cat = Flat2dSurfaceMatrix.classify(mc.level, cap.getAttachedBlockPos(),
+                            mc.level.getBlockState(cap.getAttachedBlockPos()), cap.getAttachedFace());
+                    float mult = Flat2dSurfaceMatrix.getSpeedMultiplier(cat, cap.getWetTicks() > 0);
+                    desired = desired.normalize().scale(0.24 * mult);
+                }
+                mc.player.setDeltaMovement(desired);
+
+                ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
+                        Flat2dInputPacket.Action.SURFACE_MOVE,
+                        face.get3DDataValue(),
+                        cap.getAttachedBlockPos(),
+                        (float) look.x, (float) look.y, (float) look.z,
+                        str, fwd, mc.player.getYRot()));
+            } else {
+                mc.player.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onComputeCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        Minecraft mc = Minecraft.getInstance();
+        float targetRoll = 0.0f;
+        if (mc.player != null) {
+            IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
+            if (cap != null && cap.is2d()) {
+                if (cap.getSurfaceMode() == SurfaceMode.WALL_SPLAT) {
+                    targetRoll = 7.5f;
+                } else if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
+                    Direction f = cap.getAttachedFace();
+                    // Gentle 3.5-deg tilt on vertical walls; keep level (no jarring 180 flip!) on ceiling/leaves
+                    if (f.getAxis().isHorizontal()) {
+                        targetRoll = (f.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 3.5f : -3.5f);
+                    }
+                }
+            }
+        }
+        long now = System.nanoTime();
+        double dt = (lastRollNanos == 0L) ? 0.016 : Mth.clamp((now - lastRollNanos) / 1_000_000_000.0, 0.0, 0.1);
+        lastRollNanos = now;
+        float alpha = 1.0f - (float) Math.exp(-dt * 12.0);
+        smoothedCameraRoll = Mth.lerp(alpha, smoothedCameraRoll, targetRoll);
+        if (Math.abs(smoothedCameraRoll - targetRoll) < 0.05f) {
+            smoothedCameraRoll = targetRoll;
+        }
+        if (Math.abs(smoothedCameraRoll) > 0.01f) {
+            event.setRoll(event.getRoll() + smoothedCameraRoll);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRenderHud(RenderGuiOverlayEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.options.hideGui
+                || !net.minecraftforge.client.gui.overlay.VanillaGuiOverlay.HOTBAR.id().equals(event.getOverlay().id())) {
+            return;
+        }
+        GuiGraphics gg = event.getGuiGraphics();
+        int w = event.getWindow().getGuiScaledWidth();
+        int h = event.getWindow().getGuiScaledHeight();
+        boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(mc.player);
+        boolean holdingBox = mc.player.getMainHandItem().getItem() instanceof com.abovethememe.item.ContainmentBoxItem
+                || mc.player.getOffhandItem().getItem() instanceof com.abovethememe.item.ContainmentBoxItem;
+
+        if (mc.player.getVehicle() instanceof DayunFlatEntity flat) {
+            if (hasTool || holdingBox) {
+                String msg = flat.isTamed()
+                        ? "✦ [已驯服二维大运] 骑着直接持空异常收容盒右键即可封存！(WASD 贴墙驰骋 | Space 涡轮漂移 | Shift 下车)"
+                        : "✦ [大运驯服: " + flat.getTameProgress() + "%] "
+                        + (flat.getBuckTelegraph() > 0 ? "★ 闪橙预警！按 Space 提速 +25%！" : "稳坐自动驯服...");
+                int color = flat.getBuckTelegraph() > 0 ? 0xFFAA33 : (flat.isTamed() ? 0x55FF88 : 0xFFE680);
+                gg.drawCenteredString(mc.font, Component.literal(msg), w / 2, h - 56, color);
+            }
+            return;
+        }
+
+        IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
+        if (cap == null || !cap.is2d()) {
+            return;
+        }
+        gg.fill(0, 0, w, 2, 0x88151518);
+        gg.fill(0, h - 2, w, h, 0x88151518);
+        gg.fill(0, 0, 2, h, 0x88151518);
+        gg.fill(w - 2, 0, w, h, 0x88151518);
+        if (!hasTool) {
+            return;
+        }
+
+        String knifeHint = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player)
+                ? " | [X] 解构自身"
+                : "";
+        if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
+            String faceName = switch (cap.getAttachedFace()) {
+                case UP -> "地面";
+                case DOWN -> "天花板";
+                default -> cap.getAttachedFace().getName() + "墙面";
+            };
+            String matTag = "";
+            if (mc.level != null) {
+                var st = mc.level.getBlockState(cap.getAttachedBlockPos());
+                var cat = Flat2dSurfaceMatrix.classify(mc.level, cap.getAttachedBlockPos(), st, cap.getAttachedFace());
+                matTag = switch (cat) {
+                    case ICE -> " · 冰面漂移";
+                    case HONEY -> " · 蜂蜜黏滞(悬顶可贴)";
+                    case SOFT_SILENT -> " · 羊毛隔音(免幽匿)";
+                    case SLIME -> " · 史莱姆弹性";
+                    case HOT_HAZARD -> " · 炙烤灼烧!";
+                    case WATER_RAIN -> " · 潮湿打滑";
+                    case ELECTROSTATIC -> " · 静电吸附";
+                    default -> "";
+                };
+                boolean onPainting = !mc.level.getEntitiesOfClass(
+                        net.minecraft.world.entity.decoration.Painting.class,
+                        mc.player.getBoundingBox().inflate(1.2)).isEmpty();
+                if (onPainting) {
+                    matTag += " · [入画:静立隐身/右键穿梭]";
+                } else if (Flat2dPhysicsHandler.isCamouflaged2d(mc.level, mc.player)) {
+                    matTag += " · [隐匿脱战]";
+                }
+            }
+            if (cap.getWetTicks() > 0) {
+                matTag += " · [湿透滑落·靠火烘干]";
+            }
+            gg.drawCenteredString(mc.font,
+                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 游走过拐角 | Shift 穿门缝 | Space 弹起" + knifeHint),
+                    w / 2, h - 52, 0x99E6FF);
+        } else if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
+            if (Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, mc.player.isInWater(), cap.getWetTicks())) {
+                gg.drawCenteredString(mc.font,
+                        Component.literal("✦ [折纸小船漂浮中] 湿润 " + (cap.getWetTicks() * 100 / 220) + "% · 满水沉没" + knifeHint),
+                        w / 2, h - 52, 0x77EEFF);
+            } else {
+                boolean gliding = !mc.player.onGround() && isLocalPaperAirplaneActive();
+                gg.drawCenteredString(mc.font,
+                        Component.literal((gliding
+                                ? "✦ [折纸飞机滑翔中] 飞过篝火/岩浆上方可借热气流升空！| 空中 Shift 纸镖俯冲"
+                                : "✦ [二维纸片飘落中] 长按 Space 纸飞机滑翔 | 空中 Shift 俯冲 | 落面贴平") + knifeHint),
+                        w / 2, h - 52, 0xFFE099);
+            }
+        }
+    }
+
+    @Nullable
+    private static BlockPos findSqueezableGap(Minecraft mc) {
+        Vec3 look = mc.player.getLookAngle();
+        Direction ld = Direction.getNearest(look.x, 0.0, look.z);
+        BlockPos feet = mc.player.blockPosition();
+        for (BlockPos p : new BlockPos[]{feet.relative(ld), feet.above().relative(ld), feet}) {
+            if (Flat2dPhysicsHandler.isSqueezableGapBlock(mc.level.getBlockState(p))) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static SurfaceProbe findAdjacentSurface(Minecraft mc) {
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 look = mc.player.getLookAngle();
+        // 1. 3D raycast along player's aim (up to 2.6 blocks) so looking at ceiling/wall/floor sticks on first Shift
+        if (mc.level != null) {
+            BlockHitResult hit = mc.level.clip(new ClipContext(
+                    eye, eye.add(look.scale(2.6)),
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+            if (hit.getType() == HitResult.Type.BLOCK
+                    && Flat2dSurfaceMatrix.isAttachableSurface(mc.level, hit.getBlockPos())) {
+                return new SurfaceProbe(hit.getBlockPos(), hit.getDirection());
+            }
+        }
+        // 2. Direct overhead ceiling probe when looking upward
+        if (look.y > 0.35 && mc.level != null) {
+            for (double yOff : new double[]{1.5, 1.95, 2.35}) {
+                BlockPos p = BlockPos.containing(mc.player.getX(), mc.player.getY() + yOff, mc.player.getZ());
+                if (Flat2dSurfaceMatrix.isAttachableSurface(mc.level, p)) {
+                    return new SurfaceProbe(p, Direction.DOWN);
+                }
+            }
+        }
+        Vec3 horizLook = new Vec3(look.x, 0.0, look.z);
+        if (horizLook.lengthSqr() > 1e-4) {
+            horizLook = horizLook.normalize();
+            // 3. Horizontal walls directly ahead along look direction (0.55 .. 1.35 blocks)
+            for (double dist : new double[]{0.55, 0.95, 1.35}) {
+                for (double yOff : new double[]{0.3, 1.0}) {
+                    BlockPos p = BlockPos.containing(
+                            mc.player.getX() + horizLook.x * dist,
+                            mc.player.getY() + yOff,
+                            mc.player.getZ() + horizLook.z * dist);
+                    if (Flat2dSurfaceMatrix.isAttachableSurface(mc.level, p)) {
+                        Direction face = Direction.getNearest(
+                                mc.player.getX() - (p.getX() + 0.5), 0.0, mc.player.getZ() - (p.getZ() + 0.5));
+                        return new SurfaceProbe(p, face);
+                    }
+                }
+            }
+        }
+        BlockPos feet = mc.player.blockPosition();
+        BlockPos chest = feet.above();
+        Direction lookDir = Direction.getNearest(look.x, 0.0, look.z);
+        Direction[] wallOrder = {lookDir, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        // 4. Adjacent horizontal walls at chest or feet level
+        for (Direction d : wallOrder) {
+            for (BlockPos p : new BlockPos[]{chest.relative(d), feet.relative(d)}) {
+                if (Flat2dSurfaceMatrix.isAttachableSurface(mc.level, p)) {
+                    return new SurfaceProbe(p, d.getOpposite());
+                }
+            }
+        }
+        // 5. Fallback to overhead ceiling or floor below
+        for (BlockPos p : new BlockPos[]{feet.above(2), chest}) {
+            if (Flat2dSurfaceMatrix.isAttachableSurface(mc.level, p)) {
+                return new SurfaceProbe(p, Direction.DOWN);
+            }
+        }
+        BlockPos below = feet.below();
+        if (Flat2dSurfaceMatrix.isAttachableSurface(mc.level, below)) {
+            return new SurfaceProbe(below, Direction.UP);
+        }
+        return null;
+    }
+
+    private record SurfaceProbe(BlockPos support, Direction face) {
+    }
+}
