@@ -61,6 +61,10 @@ public abstract class FurnacePartsMixin implements FurnaceCycle.Host {
     @Inject(method="serverTick",at=@At("HEAD"),cancellable=true)
     private static void abovethememe$tickParts(Level level, BlockPos pos, BlockState state,
                                                 AbstractFurnaceBlockEntity machine, CallbackInfo ci) {
+        if (com.abovethememe.core.bitter.MachineCare.paused(machine)) {
+            ci.cancel();
+            return;
+        }
         var host = (FurnaceCycle.Host)machine;
         int missing = host.abovethememe$missing();
         if (missing == 0 || !(level instanceof ServerLevel server)) return;

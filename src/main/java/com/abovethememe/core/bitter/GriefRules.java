@@ -56,7 +56,7 @@ import java.util.Map;
 public final class GriefRules implements RuleLayer {
     private static final String LOAD = "abovethememe:grief";
     private static final String REST = "abovethememe:grief_rest_until";
-    private static final String HINT = "贴给单个普通土豆、箱桶、村钟、篝火、火下方块、坚实地面或生物影子。仰望晴空使用可降雨。";
+    private static final String HINT = "贴给单个普通土豆、箱桶、村钟、篝火、火下方块、炉子、酿造台、漏斗、坚实地面或生物影子。仰望晴空使用可降雨。";
 
     private record Mark(String kind, float amount) {}
 
@@ -104,6 +104,8 @@ public final class GriefRules implements RuleLayer {
         if (state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST)) return "箱";
         if (state.is(Blocks.BARREL)) return "桶";
         if (state.getBlock() instanceof BaseFireBlock || state.getBlock() instanceof CampfireBlock) return "冷火";
+        if (state.hasBlockEntity() && MachineCare.supported(sl.getBlockEntity(pos)))
+            return "机器/"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return state.isFaceSturdy(sl,pos,net.minecraft.core.Direction.UP)
                 ? "地面/"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()) : "";
     }
@@ -113,9 +115,21 @@ public final class GriefRules implements RuleLayer {
         return sl.getBlockState(pos).isFaceSturdy(sl,pos,net.minecraft.core.Direction.UP);
     }
 
+    static boolean present(ServerLevel sl,BlockPos pos) {
+        var v=mark(sl,pos);
+        return v!=null && v.kind().startsWith("机器/");
+    }
+
+    // 0.11.0 allowed a sturdy furnace lid to carry a floor mark. Preserve it as
+    // a floor until the owner explicitly takes it back and grafts it again.
+    private static boolean sameSite(Mark original,String current) {
+        return original.kind().equals(current) || current.startsWith("机器/")
+                && original.kind().equals("地面/"+current.substring("机器/".length()));
+    }
+
     private static Mark mark(ServerLevel sl, BlockPos pos) {
         Mark v = fields(sl).sites.get(pos);
-        return v!=null && sl.hasChunkAt(pos) && v.kind().equals(kind(sl,pos)) ? v : null;
+        return v!=null && sl.hasChunkAt(pos) && sameSite(v,kind(sl,pos)) ? v : null;
     }
 
     private static BlockPos site(Focus f) {
@@ -134,7 +148,11 @@ public final class GriefRules implements RuleLayer {
             row(rows,"sky","[苦闷] 取回阴雨","结束由苦闷引来的阴雨。");
         } else if (editable(f)) {
             var v=mark(f.level(),site(f));
-            if (v!=null) row(rows,"site","[苦闷] "+v.kind()+" · 收回苦闷","解除方块嫁接，回收原有程度。");
+            if (v!=null) {
+                String stage=MachineCare.state(f.level(),f.level().getBlockEntity(site(f)));
+                row(rows,"site","[苦闷] "+(stage.isEmpty()?v.kind():stage)+" · 收回苦闷",
+                        stage.isEmpty()?"解除方块嫁接，回收原有程度。":"无人照看六秒后停工。靠近并保持视线或取回苦闷，进度和原料保留。");
+            }
         } else if (f.item() && f.stack().getCount()==1 && f.stack().is(Items.POTATO) && amount(f.stack().getTag())>0) {
             row(rows,"food","[苦闷] 取回苦味","土豆恢复正常。");
         } else if (f.target() instanceof LivingEntity v && ConceptKnifeDispatcher.canConceptKnifeCut(f.actor(),v)) {
@@ -162,6 +180,7 @@ public final class GriefRules implements RuleLayer {
             var v=mark(sl,at);
             if (v==null) return ItemStack.EMPTY;
             burden=v.amount();
+            MachineCare.detach(sl.getBlockEntity(at));
             data.sites.remove(at);
             data.setDirty();
         } else if ("food".equals(key) && f.stack().is(Items.POTATO) && f.stack().getCount()==1) {
@@ -207,6 +226,7 @@ public final class GriefRules implements RuleLayer {
             String k=kind(sl,at);
             if (k.isEmpty() || data.sites.size()>=512 || mark(sl,at)!=null) return false;
             data.sites.put(at.immutable(),new Mark(k,burden));
+            MachineCare.attach(sl,sl.getBlockEntity(at));
             data.setDirty();
             BitterPotatoManager.playFaintWeepAt(sl,at.getX()+.5,at.getY()+.5,at.getZ()+.5,.35f);
             return true;
@@ -310,7 +330,7 @@ public final class GriefRules implements RuleLayer {
         var d=fields(sl);
         if (d.sky>0 && !sl.isRaining()) sl.setWeatherParameters(0,6000,true,false);
         if (d.sites.entrySet().removeIf(e -> sl.hasChunkAt(e.getKey())
-                && !e.getValue().kind().equals(kind(sl,e.getKey())))) d.setDirty();
+                && !sameSite(e.getValue(),kind(sl,e.getKey())))) d.setDirty();
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)

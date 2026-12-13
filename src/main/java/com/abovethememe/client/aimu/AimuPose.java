@@ -32,7 +32,14 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
 public final class AimuPose {
     private static final int DURATION = 50;
-    private record Cue(int entityId, long end, float yaw) {}
+    private record Cue(int entityId,long end,float yaw,long released,int duration) {
+        float weight(long now,float partial) {
+            return duration==0?1:1-ease(now-released+partial,0,duration);
+        }
+        boolean expired(long now) {
+            return now>=end || duration!=0 && now-released>=duration;
+        }
+    }
     private static final Map<UUID, Cue> cues = new HashMap<>();
 
     private AimuPose() {}
@@ -42,18 +49,22 @@ public final class AimuPose {
         if (level == null) return;
         if (packet.poseTicks() == 0) {
             var old = cues.get(packet.uuid());
-            if (old != null && old.entityId == packet.entityId()) cues.remove(packet.uuid());
+            if (old==null || old.entityId!=packet.entityId()) return;
+            // Removing or hollowing the actual decal must also remove the pose.
+            if (!packet.worn() || !packet.intact() || !packet.active()) cues.remove(packet.uuid());
+            else if (old.duration==0) cues.put(packet.uuid(),new Cue(old.entityId,old.end,old.yaw,
+                    level.getGameTime(),packet.impact()?4:7));
             return;
         }
         // A tracking packet can precede the player's spawn packet.
-        cues.put(packet.uuid(), new Cue(packet.entityId(), level.getGameTime() + packet.poseTicks(), packet.poseYaw()));
+        cues.put(packet.uuid(), new Cue(packet.entityId(), level.getGameTime() + packet.poseTicks(), packet.poseYaw(),0,0));
     }
 
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || cues.isEmpty()) return;
         var level = Minecraft.getInstance().level;
         if (level == null) cues.clear();
-        else cues.values().removeIf(cue -> cue.end <= level.getGameTime());
+        else cues.values().removeIf(cue -> cue.expired(level.getGameTime()));
     }
 
     @SubscribeEvent public static void leave(EntityLeaveLevelEvent event) {
@@ -105,19 +116,29 @@ public final class AimuPose {
                 || Flat2dCapabilityProvider.get(player).map(IFlat2dCapability::is2d).orElse(false)
                 || EntitySliceRenderHandler.resolveLiquidFormForRender(player) != LivingLiquefactionHandler.LIQUID_NONE)
             return null;
-        float tick = DURATION - (cue.end - player.level().getGameTime()) + partial;
-        if (tick <= 0 || tick >= DURATION) return null;
+        long now=player.level().getGameTime();
+        float tick=DURATION-(cue.end-now)+partial;
+        float weight=cue.weight(now,partial);
+        if (tick<=0 || tick>=DURATION || weight<=0) return null;
 
         var snapshot = new Snapshot(model);
-        float turn = ease(tick, 0, 13) * (1 - ease(tick, 39, 50));
+        float turn = weight * ease(tick, 0, 13) * (1 - ease(tick, 39, 50));
         float lean = ease(tick, 8, 21) * (1 - ease(tick, 36, 46));
         float glance = ease(tick, 14, 24) * (1 - ease(tick, 35, 44));
+        // Preserve the stride as the actor walks off. Only fold into open space.
+        double dx=player.getX()-player.xo, dz=player.getZ()-player.zo;
+        float walking=ease((float)Math.sqrt(dx*dx+dz*dz),.015f,.16f);
+        float facing=cue.yaw*Mth.DEG_TO_RAD;
+        var shoulders=player.getBoundingBox().contract(0,-.76,0).deflate(.02);
+        boolean open=player.level().noCollision(player,shoulders.move(-.39*Mth.sin(facing),0,.39*Mth.cos(facing)));
+        lean*=(1-.8f*walking)*(open?1:.24f);
+        glance*=1-.55f*walking;
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
         float angle = Mth.wrapDegrees(cue.yaw - yaw);
         // After vanilla's mirrored model scale, positive local Y corresponds to a clockwise world turn.
         stack.mulPose(Axis.YP.rotationDegrees(turn * angle));
         float side = (player.getUUID().getLeastSignificantBits() & 1) == 0 ? 1 : -1;
-        float step = Mth.sin(turn * Mth.TWO_PI) * Math.abs(angle) / 180f;
+        float step = cue.duration==0?Mth.sin(turn * Mth.TWO_PI) * Math.abs(angle) / 180f:0;
         float pitch = .81f * lean;
         float twist = .26f * side * glance;
         float hipZ = 3.65f * lean;
@@ -134,10 +155,10 @@ public final class AimuPose {
         for (int sign = -1; sign <= 1; sign += 2) {
             float lift = Math.max(0, sign * step);
             var leg = sign < 0 ? model.rightLeg : model.leftLeg;
-            blend(leg, turn, 1.9f * sign, hipY - lift, hipZ, stance - .24f * lift, -.08f * sign * lean, -.08f * sign * lean);
+            blend(leg, turn*(1-walking), 1.9f * sign, hipY - lift, hipZ, stance - .24f * lift, -.08f * sign * lean, -.08f * sign * lean);
             var arm = sign < 0 ? model.rightArm : model.leftArm;
             float reach = 5 * sign;
-            float sweep = side == sign ? .29f * ease(tick, 18, 26) * (1 - ease(tick, 27, 34)) : 0;
+            float sweep = open && side == sign ? .29f * ease(tick, 18, 26) * (1 - ease(tick, 27, 34)) : 0;
             blend(arm, turn, x + reach * ct + 2 * sin * st, y + 2 * cos, z - reach * st + 2 * sin * ct,
                     .34f * lean + .22f * sign * step + sweep, twist, -sign * (.11f + .33f * lean + sweep));
         }

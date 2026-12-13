@@ -60,6 +60,7 @@ com/abovethememe/core/authorbrush/CodexSnapshot.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
 com/abovethememe/core/bitter/BitterRoots.java
+com/abovethememe/core/bitter/MachineCare.java
 com/abovethememe/core/conceptknife/BladeBook.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
@@ -75,6 +76,7 @@ com/abovethememe/core/conceptknife/LandingWindow.java
 com/abovethememe/core/conceptknife/LiquidReactions.java
 com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/MachineWait.java
+com/abovethememe/core/conceptknife/MountedSkill.java
 com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
@@ -97,6 +99,7 @@ com/abovethememe/core/impostor/ImpostorMemory.java
 com/abovethememe/core/madubiao/BadgeTransfer.java
 com/abovethememe/core/resonance/ActionClip.java
 com/abovethememe/core/resonance/EchoSource.java
+com/abovethememe/core/sin/KindnessHistory.java
 com/abovethememe/item/QuantumEggItem.java
 com/abovethememe/mixin/AbstractContainerMenuMixin.java
 com/abovethememe/mixin/AreaCloudTargetsMixin.java

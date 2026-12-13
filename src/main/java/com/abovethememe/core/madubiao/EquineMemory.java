@@ -2,12 +2,9 @@ package com.abovethememe.core.madubiao;
 
 import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
-import com.abovethememe.core.conceptknife.RealModVfxSkillEngine;
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -19,12 +16,10 @@ import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import static com.abovethememe.core.conceptknife.NativeMobMechanicEngine.*;
 
@@ -32,7 +27,6 @@ import static com.abovethememe.core.conceptknife.NativeMobMechanicEngine.*;
 public final class EquineMemory {
     private EquineMemory() {}
     private static final String NEXT_BLINK="abovethememe:horse_blink_ready";
-    private static final String NEXT_BREATH="abovethememe:horse_breath_ready";
     private static final String CLIMB="abovethememe:horse_climb";
     private static final String WINGS="abovethememe:horse_wings";
 
@@ -150,26 +144,16 @@ public final class EquineMemory {
         // Query gear and the inherited physiology periodically, but check severance every tick.
         if (!data.contains(WINGS) || mount.tickCount%20==0) {
             var traits=NativeMobMechanicEngine.detectBioPassives(mount);
-            data.putBoolean(CLIMB,traits.contains(BIO_WALL_CLIMB) || hasBioPassiveOrGrafted(mount,BIO_WALL_CLIMB));
-            data.putBoolean(WINGS,traits.contains(BIO_FLIGHT) || hasBioPassiveOrGrafted(mount,BIO_FLIGHT));
+            data.putBoolean(CLIMB,traits.contains(BIO_WALL_CLIMB));
+            data.putBoolean(WINGS,traits.contains(BIO_FLIGHT));
         }
-        if (rider instanceof ServerPlayer sp && rider.getMainHandItem().is(Items.DRAGON_BREATH)
-                && jump && data.getLong(NEXT_BREATH)<=level.getGameTime()) {
-            var id=ForgeRegistries.ENTITY_TYPES.getKey(mount.getType());
-            if (id!=null && id.getNamespace().equals("iceandfire") && id.getPath().endsWith("_dragon")
-                    && !hasSeveredActiveSkillPrefix(mount,"dragon_breath")
-                    && !hasSeveredActiveSkillPrefix(rider,"dragon_breath")) {
-                if (RealModVfxSkillEngine.castIafDragonBreath(level,sp,null,id.toString(),sp.getEyePosition(),sp.getLookAngle())) {
-                    data.putLong(NEXT_BREATH,level.getGameTime()+100);
-                    sp.displayClientMessage(Component.literal("马的鼻息里还藏着龙息。").withStyle(ChatFormatting.GOLD),true);
-                }
-            }
-        }
-        if (data.getBoolean(CLIMB) && !hasSeveredBio(mount,BIO_WALL_CLIMB) && mount.horizontalCollision && forward>.01) {
+        if (jump && rider instanceof ServerPlayer sp)
+            com.abovethememe.core.conceptknife.MountedSkill.breath(level,mount,sp);
+        if ((data.getBoolean(CLIMB) || hasBioPassiveOrGrafted(mount,BIO_WALL_CLIMB)) && !hasSeveredBio(mount,BIO_WALL_CLIMB) && mount.horizontalCollision && forward>.01) {
             mount.fallDistance=rider.fallDistance=0;
             return .29;
         }
-        if (data.getBoolean(WINGS) && !hasSeveredBio(mount,BIO_FLIGHT) && (jump || !mount.onGround())) {
+        if ((data.getBoolean(WINGS) || hasBioPassiveOrGrafted(mount,BIO_FLIGHT)) && !hasSeveredBio(mount,BIO_FLIGHT) && (jump || !mount.onGround())) {
             mount.fallDistance=rider.fallDistance=0;
             return jump?.31:rider.getXRot()>32 && forward>.01?-.36:-.08;
         }

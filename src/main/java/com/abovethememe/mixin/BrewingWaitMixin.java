@@ -18,7 +18,8 @@ public abstract class BrewingWaitMixin {
     @Inject(method="serverTick",at=@At("HEAD"),cancellable=true)
     private static void above$betweenBatches(Level level, BlockPos pos, BlockState state, BrewingStandBlockEntity be,
                                               CallbackInfo ci) {
-        if (BrewProgress.paused(be) || MachineWait.brewingPaused(be)) ci.cancel();
+        if (com.abovethememe.core.bitter.MachineCare.paused(be)
+                || BrewProgress.paused(be) || MachineWait.brewingPaused(be)) ci.cancel();
     }
 
     @Inject(method="serverTick",at=@At("TAIL"))

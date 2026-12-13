@@ -85,6 +85,12 @@ public final class KindnessAidGameTest {
                     && donor.getInventory().countItem(Items.BREAD)==1,"Real return did not interrupt and restore");
             cap.setKindnessProgress(100);
             donor.getPersistentData().putInt(KindnessStageHandler.TAG_ASCENSION_COUNTDOWN,100);
+            var a=other.getPersistentData().getList("abovethememe:kindness_history",10);
+            var b=donor.getPersistentData().getList("abovethememe:kindness_history",10);
+            h.assertTrue(a.size()==1 && b.size()==1 && a.getCompound(0).getUUID("Ticket").equals(b.getCompound(0).getUUID("Ticket"))
+                    && a.getCompound(0).getUUID("Other").equals(donor.getUUID())
+                    && b.getCompound(0).getUUID("Other").equals(other.getUUID()),"Return receipts diverged");
+            System.out.println("CARE_GIFT recipient=1 donor=1 same=1");
             h.assertFalse(KindnessAid.returnGift(other,donor,stolen),"Copied gift was replayed");
             h.succeed();
         });

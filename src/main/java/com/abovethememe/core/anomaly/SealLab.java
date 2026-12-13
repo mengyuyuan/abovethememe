@@ -216,6 +216,7 @@ public final class SealLab {
         if (pair==null) return 0;
         var link=resolve(sl,pair,null);
         if (link==null || !matches(link,p,frame)) return 0;
+        if (link.getLong("leak")>sl.getGameTime()) return 5;
         if (link.getLong("warning")>sl.getGameTime()) return 3;
         return link.getLong("output")>sl.getGameTime()?7:0;
     }
@@ -275,6 +276,9 @@ public final class SealLab {
      * remaining beats, but cannot refund them or free three new slots on reopening. */
     static void silence(Loan.Ledger book) {
         if (book.live.contains(RESERVE)) {
+            var link=book.live.getCompound(Pair.HEART.key);
+            link.remove("leak");
+            link.remove("output");
             book.live.getCompound(RESERVE).putBoolean("silent",true);
             book.setDirty();
         }
@@ -299,6 +303,17 @@ public final class SealLab {
                 || !host.getUUID().equals(reserve.getUUID("owner")) || reserve.getLong("floor")!=at.asLong()
                 || !reserve.hasUUID("session") || !link.getUUID("session").equals(reserve.getUUID("session"))
                 || reserve.contains("release") || beats>=3)) return false;
+        // First diversion per batch, distinct from the softer arming sound.
+        if (beats==0) {
+            link.putLong("leak",sl.getGameTime()+6);
+            for (var end:new Power[]{Power.ROOT,Power.PULSE}) {
+                var frame=endpoint(sl,link,end);
+                if (frame!=null) {
+                    sl.playSound(null,frame.blockPosition(),SoundEvents.CHAIN_BREAK,SoundSource.BLOCKS,.64f,.62f);
+                    Reliquary.update(frame);
+                }
+            }
+        }
         reserve.putUUID("owner",host.getUUID());
         reserve.putUUID("session",link.getUUID("session"));
         reserve.putString("world",link.getString("world"));
@@ -331,12 +346,13 @@ public final class SealLab {
                 var link=resolve(sl,Pair.HEART,null);
                 if (link==null || !reserve.getUUID("session").equals(link.getUUID("session"))
                         || !(sl.getEntity(reserve.getUUID("owner")) instanceof LivingEntity owner)
-                        || !owner.isAlive() || !paired(sl,owner) || !GriefRules.ground(sl,pos)) {
+                        || !owner.isAlive() || !paired(sl,owner) || !GriefRules.ground(sl,pos)
+                        || resolve(sl,Pair.HEART,owner)==null) {
                     silence(book);
                     break;
                 }
                 if (!reserve.contains("release") && (!owner.onGround() || !under(owner).equals(pos))) {
-                    reserve.putLong("release",now+2);
+                    reserve.putLong("release",Math.max(now,link.getLong("leak"))+2);
                     book.setDirty();
                 }
                 if (reserve.contains("release")) {
