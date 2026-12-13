@@ -34,6 +34,7 @@ public class ServerConfig {
     public static final ForgeConfigSpec.BooleanValue SLICE_KEEP_SCULPTURE_HALF_BLOCKS;
     public static final ForgeConfigSpec.IntValue ENTITY_MAX_SPLIT_DEPTH;
     public static final ForgeConfigSpec.IntValue DESKTOP_WALK_MAX_SEC;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_STEAM;
     public static final ForgeConfigSpec.BooleanValue RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS;
 
     // MEME-003: OOB-Madubiao Horse Badge
@@ -172,6 +173,8 @@ public class ServerConfig {
         DESKTOP_WALK_MAX_SEC = builder
                 .comment("Max seconds a player can remain outside the game window in Desktop Walk state (0 = unlimited stay until player returns).")
                 .defineInRange("desktopWalkMaxSec", 0, 0, 600);
+        ENABLE_STEAM = builder.comment("Allow water bodies to evaporate over sustained strong heat.")
+                .define("enableSteam", true);
         RESPECT_VANILLA_PVP_FOR_CONCEPT_EFFECTS = builder
                 .comment("When true, Concept Knife and OOB anomaly effects against other players respect vanilla server PvP and scoreboard team friendlyFire rules. Default false so OOB traits/anomalies work on other non-Spectator players regardless of PvP settings.")
                 .define("respectVanillaPvpForConceptEffects", false);

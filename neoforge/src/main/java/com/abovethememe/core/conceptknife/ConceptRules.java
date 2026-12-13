@@ -137,9 +137,17 @@ public final class ConceptRules {
         return false;
     }
 
+    private static Focus paperTarget(ServerPlayer player, ItemStack paper, BlockPos clicked) {
+        if (key(paper).startsWith("gate:")) {
+            var portal = LivingGate.aimed(player);
+            if (portal != null) return block(player,portal);
+        }
+        return clicked == null ? self(player) : block(player,clicked);
+    }
+
     public static InteractionResult place(UseOnContext context) {
         var stack=context.getItemInHand();
-        if (context.getPlayer() instanceof ServerPlayer sp && apply(block(sp,context.getClickedPos()),stack)
+        if (context.getPlayer() instanceof ServerPlayer sp && apply(paperTarget(sp,stack,context.getClickedPos()),stack)
                 && stack.isEmpty() && sp.getItemInHand(context.getHand())==stack)
             sp.setItemInHand(context.getHand(),ItemStack.EMPTY);
         return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
@@ -157,7 +165,7 @@ public final class ConceptRules {
             // Never fall through to a self graft after a failed attempt on the off hand.
             var offhand = sp.getOffhandItem();
             boolean toItem = hand == InteractionHand.MAIN_HAND && sp.isShiftKeyDown() && !offhand.isEmpty();
-            boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(self(sp),stack);
+            boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(paperTarget(sp,stack,null),stack);
             if (used && stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
             if (used && toItem) sp.containerMenu.broadcastChanges();
         }

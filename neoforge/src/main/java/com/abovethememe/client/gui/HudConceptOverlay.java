@@ -110,7 +110,8 @@ public final class HudConceptOverlay {
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && PlayerBlockCaptivityManager.isPlayerCaptive(mc.player)) {
+        if (mc.player != null && (PlayerBlockCaptivityManager.isPlayerCaptive(mc.player)
+                || SeveredCapabilityProvider.get(mc.player).map(LivingLiquefactionHandler::isActivelyLiquefied).orElse(false))) {
             event.setCanceled(true);
         }
     }
@@ -128,6 +129,7 @@ public final class HudConceptOverlay {
         if (mc.player == null || mc.options.hideGui || mc.player.isSpectator() || !ConceptSight.canSee(mc.player)) {
             return;
         }
+        com.abovethememe.client.slice.SteamMist.inspect(mc,event.getGuiGraphics());
         ISeveredCapability cap = SeveredCapabilityProvider.get(mc.player).orElse(null);
         if (cap == null || cap.getSeveredKeys().isEmpty()) {
             return;

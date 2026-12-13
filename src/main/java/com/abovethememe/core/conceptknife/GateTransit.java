@@ -78,13 +78,13 @@ final class GateTransit {
         }
         show(p,link,link.kind);
         var body = p.serverLevel();
-        AABB box = new AABB(p.getX()-1,p.getY(),p.getZ()-1,p.getX()+1,p.getY()+2.4,p.getZ()+1);
+        AABB box = p.getBoundingBox().inflate(1.5,.15,1.5).expandTowards(0,2,0);
         int count = 0;
         for (Entity e : body.getEntities(p,box,e -> eligible(e,links))) {
-            if (touches(p,e) && travel(e,source,link,p,false) && ++count == 12) break;
+            if (touches(p,e,link.kind) && travel(e,source,link,p,false) && ++count == 12) break;
         }
         for (Entity e : source.getEntities(p,link.bounds,e -> eligible(e,links))) {
-            if (link.cells.stream().anyMatch(pos -> e.getBoundingBox().intersects(new AABB(pos)))
+            if (link.cells.stream().anyMatch(pos -> e.getBoundingBox().intersects(LivingGate.surfaceBounds(pos,link.kind)))
                     && travel(e,body,link,p,true) && ++count >= 24) break;
         }
     }
@@ -99,14 +99,21 @@ final class GateTransit {
                 : !WorldConceptHandler.isInsideActiveTimeStop((ServerLevel)e.level(),e);
     }
 
-    private static boolean touches(ServerPlayer p, Entity e) {
-        double yaw = Math.toRadians(p.getYRot()), sin = Math.sin(yaw), cos = Math.cos(yaw);
-        double x = e.getX()-p.getX(), z = e.getZ()-p.getZ();
-        double half = (Math.abs(sin)+Math.abs(cos))*e.getBbWidth()*.5;
-        double dy = Math.max(0,Math.abs(e.getBoundingBox().getCenter().y-p.getY()-1.18)-e.getBbHeight()*.5);
-        double side = Math.max(0,Math.abs(x*cos+z*sin)-half);
-        return Math.abs(z*cos-x*sin) <= .13+half && side*side/(.9*.9) + dy*dy/(1.2*1.2) <= 1
-                && clear(p.serverLevel(),p.position().add(0,1,0),e.getBoundingBox().getCenter(),p);
+    private static boolean touches(ServerPlayer p, Entity e, int kind) {
+        double x=e.getX()-p.getX(), z=e.getZ()-p.getZ(), y=p.getY();
+        AABB bounds=e.getBoundingBox();
+        boolean intersects;
+        if (kind==LivingGate.END) {
+            intersects=bounds.intersects(p.getX()-1.5,y-.05,p.getZ()-1.5,p.getX()+1.5,y+.33,p.getZ()+1.5);
+        } else if (kind==LivingGate.GATEWAY) {
+            intersects=bounds.intersects(p.getX()-.5,y,p.getZ()-.5,p.getX()+.5,y+1.015,p.getZ()+.5);
+        } else {
+            double yaw=Math.toRadians(p.getYRot()), sin=Math.sin(yaw), cos=Math.cos(yaw);
+            double half=(Math.abs(sin)+Math.abs(cos))*e.getBbWidth()*.5;
+            intersects=bounds.maxY>y+.015 && bounds.minY<y+3.015 && Math.abs(z*cos-x*sin)<=.13+half
+                    && Math.abs(x*cos+z*sin)<=1+half;
+        }
+        return intersects && clear(p.serverLevel(),p.position().add(0,kind==LivingGate.END?.18:1,0),bounds.getCenter(),p);
     }
 
     private static boolean clear(ServerLevel level, Vec3 a, Vec3 b, Entity e) {
@@ -120,7 +127,7 @@ final class GateTransit {
                 : link.kind == LivingGate.NETHER_Z ? Direction.EAST : Direction.SOUTH;
         Vec3 eye = inbound ? host.position().add(0,1.2,0) : Vec3.atCenterOf(start).add(0,.7,0);
         int steps = link.kind == LivingGate.END && !inbound ? 3 : 2;
-        for (int dist = inbound ? 2 : 1; dist <= steps; dist++) {
+        for (int dist = inbound ? steps : 1; dist <= steps; dist++) {
             for (var dir : new Direction[]{front,front.getOpposite(),front.getClockWise(),front.getCounterClockWise()}) {
                 BlockPos side = start.relative(dir,dist);
                 for (int rise : new int[]{0,1,-1}) {

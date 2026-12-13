@@ -49,7 +49,9 @@ final class GateLinks {
         if (exact != null) return exact;
         for (Direction d : Direction.values()) {
             Link link = byCell.get(new Cell(dim, pos.relative(d)));
-            if (link != null) return link;
+            // Adjacent access only rescues a ticket after destruction of its original surface.
+            if (link != null && level.hasChunkAt(pos.relative(d))
+                    && LivingGate.kind(level.getBlockState(pos.relative(d))) != link.kind) return link;
         }
         return null;
     }

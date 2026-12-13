@@ -35,8 +35,11 @@ com/abovethememe/client/gui/TraitGuide.java
 com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
 com/abovethememe/client/render/PlayerAndLivingScaleHooks.java
 com/abovethememe/client/shader/ModShaders.java
+com/abovethememe/client/slice/FluidBlockView.java
 com/abovethememe/client/slice/GateMesh.java
+com/abovethememe/client/slice/SkinGlint.java
 com/abovethememe/client/slice/SkinPattern.java
+com/abovethememe/client/slice/SteamMist.java
 com/abovethememe/client/vfx/BrushCosmicImpacts.java
 com/abovethememe/client/vfx/BrushElementImpacts.java
 com/abovethememe/client/vfx/BrushFrame.java
@@ -64,6 +67,7 @@ com/abovethememe/core/conceptknife/LiquidReactions.java
 com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
+com/abovethememe/core/conceptknife/SteamPhase.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/dayun/DayunMotion.java
 com/abovethememe/core/egg/EggBond.java

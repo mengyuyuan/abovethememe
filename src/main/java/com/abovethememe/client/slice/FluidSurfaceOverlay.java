@@ -47,15 +47,11 @@ final class FluidSurfaceOverlay {
     }
 
     static void render(LivingEntity entity, float partialTick, PoseStack.Pose pose, MultiBufferSource buffers,
-                       int light, FluidAppearance material, float melt, float time, boolean custom, float span,
+                       int light, FluidAppearance material, float melt, float time, float span,
                        float centerY, float[][] x, float[][] y, float[][] z) {
         FluidSurfaceOverlay mesh = new FluidSurfaceOverlay(pose, light, centerY, x, y, z);
         if (entity instanceof AbstractClientPlayer player && !player.isInvisible() && melt > 0.20f) {
             mesh.skin(player, partialTick, buffers, material, melt, time);
-        }
-        if (!custom) {
-            mesh.reflection(buffers.getBuffer(RenderType.entityTranslucent(REFLECTION)), material, entity, partialTick, time);
-            return;
         }
         // Different batches keep the thin reflective film out of the atlas quad depth sort.
         // Adjacent rings otherwise occlude the pigment underneath them at oblique angles.
@@ -70,7 +66,7 @@ final class FluidSurfaceOverlay {
     private void skin(AbstractClientPlayer player, float pt, MultiBufferSource buffers, FluidAppearance material,
                       float melt, float time) {
         float yaw = Mth.rotLerp(pt,player.yHeadRotO,player.yHeadRot) * Mth.DEG_TO_RAD;
-        float strength = Mth.clamp((melt-.20f)*1.25f,0,1)*material.alpha();
+        float strength = Mth.clamp((melt-.20f)*1.25f,0,1)*material.alpha()*.15f;
         boolean slim = GateRenderer.slim(player);
         VertexConsumer skin = buffers.getBuffer(RenderType.entityTranslucent(player.getSkinTextureLocation(),false));
         int r=208+material.red()*47/255, g=208+material.green()*47/255, b=208+material.blue()*47/255;
