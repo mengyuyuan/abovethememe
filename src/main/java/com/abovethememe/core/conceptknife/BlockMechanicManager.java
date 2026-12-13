@@ -1978,11 +1978,13 @@ public final class BlockMechanicManager {
         }
 
         if (BlockUiGraftManager.hasUiOrInteractiveFunction(level, pos, state) || (mask & BLOCK_UI) != 0) {
+            boolean linked = MachineWait.attached(level.getBlockEntity(pos));
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT, BLOCK_UI, "ui_graft",
                     "[方块UI/交互核心] 机器、库存与界面",
-                    "潜行右键安装。已有交互的方块，空手潜行右键顶面打开。",
-                    (mask & BLOCK_UI) != 0
+                    linked ? "请先把整张等待纸接回原漏斗，或从酿造台取回后段。"
+                            : "潜行右键安装。已有交互的方块，空手潜行右键顶面打开。",
+                    linked || (mask & BLOCK_UI) != 0
             ));
         }
 

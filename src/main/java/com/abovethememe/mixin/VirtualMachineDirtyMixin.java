@@ -1,5 +1,8 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.MachineWait;
+import net.minecraft.nbt.CompoundTag;
+import org.spongepowered.asm.mixin.Shadow;
 import com.abovethememe.core.conceptknife.VirtualMachineScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -12,7 +15,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(BlockEntity.class)
-public abstract class VirtualMachineDirtyMixin {
+public abstract class VirtualMachineDirtyMixin implements MachineWait.Data {
+    @Shadow(remap=false) private CompoundTag customPersistentData;
+    @Override public CompoundTag above$waitData() { return customPersistentData; }
+
     @Inject(method = "setChanged(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V",
             at = @At("HEAD"), cancellable = true)
     private static void abovethememe$noDirtyHost(Level level, BlockPos pos, BlockState state, CallbackInfo ci) {

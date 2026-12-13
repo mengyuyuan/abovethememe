@@ -36,6 +36,7 @@ final class MachineTransfer {
         if (id == null) return ItemStack.EMPTY;
         var be = state.hasBlockEntity() ? level.getChunkAt(pos).getBlockEntity(pos) : null;
         if (be == null && state.hasBlockEntity()) return ItemStack.EMPTY;
+        if (MachineWait.attached(be)) return ItemStack.EMPTY;
         var payload = be != null ? take(level,pos,state,be) : new CompoundTag();
         if (payload == null) return ItemStack.EMPTY;
 
