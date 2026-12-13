@@ -29,7 +29,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
     private static final List<RuleLayer> LAYERS = List.of(new RelationCuts(), new TraitParts(), new TraitReactions(),
-            new ProcessCuts(), new BladeRules(), new SkillChannels());
+            new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute());
 
     private ConceptRules() {}
 

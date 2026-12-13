@@ -167,6 +167,7 @@ public class ImpostorManager {
         wallPrankCooldownTick = 0L;
         silentViolateCooldownTick = 0L;
         FROZEN_SHELL_IDS.clear();
+        ImpostorMemory.clear();
         ACTIVE_IMPOSTORS_BY_DIM.clear();
         ACTIVE_SHELLS_BY_DIM.clear();
         RECENT_ACTIVITIES.clear();
@@ -269,6 +270,12 @@ public class ImpostorManager {
         ResourceKey<Level> dim = event.getLevel().dimension();
         Entity entity = event.getEntity();
         if (entity instanceof ImpostorEntity imp) {
+            if (ImpostorMemory.enabled() && !imp.isExposed() && event.getLevel() instanceof ServerLevel sl
+                    && hasDouble(sl.getServer(),imp.getMimicProfileUuid(),imp)) {
+                String cover = imp.pickNaturalMobDisguise(sl,imp.blockPosition());
+                imp.setMobDisguise(cover,cover);
+                imp.setDecoyLure(false);
+            }
             trackImpostor(dim, imp.getUUID());
         } else if (entity instanceof LivingEntity living) {
             MimicryCapabilityProvider.get(living).ifPresent(cap -> {
@@ -286,6 +293,7 @@ public class ImpostorManager {
         }
         ResourceKey<Level> dim = event.getLevel().dimension();
         UUID id = event.getEntity().getUUID();
+        if (event.getEntity() instanceof ImpostorEntity imp) ImpostorCourier.release(imp);
         untrackImpostor(dim, id);
         untrackShell(dim, id);
         boolean stillTrackedElsewhere = false;
@@ -625,6 +633,29 @@ public class ImpostorManager {
         return count;
     }
 
+    // Use loaded entity ids, including other dimensions. Chunk re-entry also goes through this check.
+    public static boolean hasDouble(MinecraftServer server, UUID profile, ImpostorEntity except) {
+        if (profile == null) return false;
+        for (ServerLevel level : server.getAllLevels()) {
+            var ids = ACTIVE_IMPOSTORS_BY_DIM.get(level.dimension().location());
+            if (ids == null) continue;
+            for (UUID id : ids) {
+                if (except != null && id.equals(except.getUUID())) continue;
+                if (level.getEntity(id) instanceof ImpostorEntity other && other.isAlive()
+                        && !other.isMelting() && profile.equals(other.getMimicProfileUuid())) return true;
+            }
+        }
+        return false;
+    }
+
+    public static ServerPlayer chooseIdentity(ServerLevel sl,List<ServerPlayer> absent) {
+        var choices = absent.stream().filter(p -> !hasDouble(sl.getServer(),p.getUUID(),null)).toList();
+        if (choices.isEmpty()) return null;
+        var known = choices.stream().filter(ImpostorMemory::recognized).toList();
+        var pool = known.isEmpty() ? choices : known;
+        return pool.get(sl.random.nextInt(pool.size()));
+    }
+
     public static List<ServerPlayer> findAbsentTeammates(ServerLevel sl, Vec3 nearPos,
                                                          @Nullable UUID viewerUuid, double presenceRadius) {
         List<ServerPlayer> absent = new ArrayList<>();
@@ -672,9 +703,10 @@ public class ImpostorManager {
             if (imp == null) {
                 continue;
             }
-            boolean pickTeammate = !absentTeammates.isEmpty() && (i == 0 || sl.random.nextFloat() < 0.70f);
-            if (pickTeammate) {
-                ServerPlayer mimicked = absentTeammates.get(sl.random.nextInt(absentTeammates.size()));
+            ServerPlayer mimicked = ImpostorMemory.enabled() ? (i == 0 ? chooseIdentity(sl,absentTeammates) : null)
+                    : !absentTeammates.isEmpty() && (i == 0 || sl.random.nextFloat() < 0.70f)
+                    ? absentTeammates.get(sl.random.nextInt(absentTeammates.size())) : null;
+            if (mimicked != null) {
                 String fakeName = createConfusingName(mimicked.getGameProfile().getName(), true, sl.random.nextInt(3));
                 imp.copyFullAppearanceFrom(mimicked, fakeName);
             } else {
@@ -687,7 +719,8 @@ public class ImpostorManager {
                     ImpostorEntity.BehaviorMode.MIMIC_PLAYER,
                     ImpostorEntity.BehaviorMode.FAKE_AFK_DECOY
             };
-            imp.setBehaviorMode(modes[i % modes.length]);
+            imp.setBehaviorMode(mimicked != null && ImpostorMemory.enabled()
+                    ? ImpostorEntity.BehaviorMode.MIMIC_PLAYER : modes[i % modes.length]);
             imp.moveTo(pos.x, pos.y, pos.z, sl.random.nextFloat() * 360.0f, 0.0f);
             if (sl.addFreshEntity(imp)) {
                 spawned.add(imp);
@@ -782,6 +815,11 @@ public class ImpostorManager {
             for (LivingEntity living : tracked) {
                 if (!living.isAlive()) {
                     continue;
+                }
+                if (ImpostorMemory.enabled() && sl.getServer().getPlayerCount() > 1) {
+                    boolean hidden = living instanceof ImpostorEntity face ? !face.isExposed() && !face.isMelting()
+                            : MimicryCapabilityProvider.get(living).map(cap -> !cap.isExposed()).orElse(false);
+                    if (hidden) for (ServerPlayer subject : sl.players()) ImpostorMemory.observe(living,subject);
                 }
                 if (living instanceof ImpostorEntity imp) {
                     if (imp.isMelting()) {
@@ -1893,6 +1931,37 @@ public class ImpostorManager {
         sl.playSound(null, imp.blockPosition(), snd, SoundSource.NEUTRAL, 0.9f, 1.0f);
     }
 
+    /** A chat message can challenge at most the visible suspect under the crosshair. */
+    public static void investigate(ServerPlayer sp,String message) {
+        var level = sp.serverLevel();
+        if (sp.isSpectator() || !sp.isAlive()) return;
+        String lower = message.toLowerCase(Locale.ROOT);
+        Vec3 eye = sp.getEyePosition(), end = eye.add(sp.getLookAngle().scale(24));
+        LivingEntity target = null;
+        double best = 24 * 24;
+        for (var e : collectActiveSwarmWithin(level,sp.position(),24)) {
+            if (!ImpostorMemory.sees(sp,e,24,0.7)) continue;
+            var hit = e.getBoundingBox().inflate(0.15).clip(eye,end);
+            if (hit.isPresent() && hit.get().distanceToSqr(eye)<best) {
+                target=e;
+                best=hit.get().distanceToSqr(eye);
+            }
+        }
+        if (target instanceof ImpostorEntity imp && !imp.isExposed()) {
+            if (imp.isPlayerDisguise()) {
+                var name = imp.getMimicName().toLowerCase(Locale.ROOT);
+                boolean named = !name.isBlank() && java.util.regex.Pattern.compile(
+                        "(?<![a-z0-9_])"+java.util.regex.Pattern.quote(name)+"(?![a-z0-9_])").matcher(lower).find();
+                imp.hearDoubt(sp,named);
+            } else if (lower.contains("这只") || lower.contains("这个") || lower.contains("this ")) {
+                imp.markExposed(level,"当面指认");
+            }
+        } else if (target != null && (lower.contains("这只") || lower.contains("这个") || lower.contains("this "))) {
+            var cap = MimicryCapabilityProvider.get(target).orElse(null);
+            if (cap != null && cap.isShell() && !cap.isExposed()) markShellExposed(level,target,cap);
+        }
+    }
+
     private static boolean hasDoubtCue(String lower) {
         return lower.contains("不是") || lower.contains("假") || lower.contains("冒牌")
                 || lower.contains("伪装") || lower.contains("两个") || lower.contains("你是谁")
@@ -1916,6 +1985,10 @@ public class ImpostorManager {
         String lower = raw.toLowerCase(Locale.ROOT);
         boolean keywordHit = lower.contains("伪人") || lower.contains("假的") || lower.contains("impostor");
         boolean doubtCue = hasDoubtCue(lower);
+        if (ImpostorMemory.enabled() && sl.getServer().getPlayerCount() > 1) {
+            if (keywordHit || doubtCue) investigate(sp,lower);
+            return;
+        }
         int exposedCount = 0;
         for (LivingEntity e : collectActiveSwarmWithin(sl, sp.position(), 32.0)) {
             if (e instanceof ImpostorEntity imp && !imp.isExposed()) {
@@ -2288,8 +2361,9 @@ public class ImpostorManager {
         } else if (roll <= 2) {
             // Check if sending a real coordinate lure & arming wall-facing decoy
             int maxWorld = ServerConfig.SPEC.isLoaded() ? ServerConfig.IMPOSTOR_MAX_ACTIVE_PER_WORLD.get() : 8;
-            boolean canSpawnDecoy = !anyPlayerCarryingAbyssalSoil(server) && countActiveImpostors(server) < maxWorld + 2;
-            RecentPlayerActivity mimickedAct = getRecentActivity(mimicked.getUUID(), gameTick, 1200L);
+            boolean canSpawnDecoy = !anyPlayerCarryingAbyssalSoil(server) && countActiveImpostors(server) < maxWorld + 2
+                    && (!ImpostorMemory.enabled() || !hasDouble(server,mimicked.getUUID(),null));
+            RecentPlayerActivity mimickedAct = ImpostorMemory.enabled() ? null : getRecentActivity(mimicked.getUUID(), gameTick, 1200L);
             BlockPos lurePos = null;
             if (canSpawnDecoy) {
                 lurePos = (mimickedAct != null && mimickedAct.kind() == PlayerActivityKind.MINING)

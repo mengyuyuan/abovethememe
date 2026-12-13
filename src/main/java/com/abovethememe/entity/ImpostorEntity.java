@@ -2,6 +2,9 @@ package com.abovethememe.entity;
 
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.impostor.ImpostorManager;
+import com.abovethememe.core.impostor.ImpostorMemory;
+import com.abovethememe.core.impostor.ImpostorCourier;
+import com.abovethememe.core.impostor.ImpostorRoute;
 import com.abovethememe.registry.ModEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -175,6 +178,17 @@ public class ImpostorEntity extends PathfinderMob {
 
     // 90% natural disguise maintenance timers
     private int heldSyncCooldownTicks = 30;
+    private ImpostorManager.PlayerActivityKind learnedWork;
+    private final java.util.Map<UUID,Long> witnesses = new java.util.HashMap<>();
+    private UUID accuser;
+    private long accusationUntil;
+    private int retreatTicks;
+    private int suspicionTicks;
+    private int learnedPulses;
+    private int replyPulses;
+    private int greetingPause;
+    private UUID greetingFrom;
+    private int giveWayTicks;
     private int fakeWorkSwingCooldownTicks = 90;
     private int ambientQuirkCooldownTicks = 140;
     private int containerPrankCooldownTicks = 260;
@@ -260,7 +274,7 @@ public class ImpostorEntity extends PathfinderMob {
         return false;
     }
 
-    private static ItemStack sanitizeCosmeticCopy(@Nullable ItemStack src) {
+    public static ItemStack sanitizeCosmeticCopy(@Nullable ItemStack src) {
         if (src == null || src.isEmpty()) {
             return ItemStack.EMPTY;
         }
@@ -721,6 +735,147 @@ public class ImpostorEntity extends PathfinderMob {
         this.entityData.set(DATA_NECK_TILT_DEG, 0.0f);
     }
 
+    public void oldHabitWitnessedBy(ServerPlayer witness) {
+        if (witness == null || witness.isSpectator() || !ImpostorMemory.sees(witness,this,20,.7)) return;
+        long now = level().getGameTime();
+        witnesses.values().removeIf(time -> time < now);
+        witnesses.put(witness.getUUID(), now + 600);
+    }
+
+    public void hearDoubt(ServerPlayer speaker, boolean named) {
+        if (!(level() instanceof ServerLevel sl) || !isPlayerDisguise() || isExposed() || isMelting()
+                || speaker.isSpectator() || !ImpostorMemory.sees(speaker,this,24,.70)
+                || getBehaviorMode() == BehaviorMode.SELF_CONTAINING) return;
+        suspicionTicks = 24;
+        getLookControl().setLookAt(speaker,36,24);
+        if (!named) return;
+        long now = sl.getGameTime();
+        UUID profile = getMimicProfileUuid();
+        ServerPlayer real = profile == null ? null : sl.getServer().getPlayerList().getPlayer(profile);
+        boolean twins = speaker.getUUID().equals(profile) || (real != null && !real.isSpectator()
+                && ImpostorMemory.sees(speaker,real,32,0.12));
+        boolean corroborated = accuser != null && !speaker.getUUID().equals(accuser) && now <= accusationUntil;
+        if (twins || corroborated || witnesses.getOrDefault(speaker.getUUID(),-1L) >= now) {
+            markExposed(sl,"当面点名证伪");
+        } else {
+            accuser = speaker.getUUID();
+            accusationUntil = now + 200;
+        }
+    }
+
+    // Learn one short greeting as a unit. A changed signal receives the obsolete answer.
+    public void observeGreeting(ServerPlayer nearest) {
+        boolean down = nearest.isShiftKeyDown();
+        UUID id = nearest.getUUID();
+        if (!id.equals(prevShiftPlayerUuid)) {
+            prevShiftPlayerUuid = id;
+            prevNearestShift = down;
+            greetingPause = crouchWaveCount = 0;
+            return;
+        }
+        boolean rising = down && !prevNearestShift;
+        prevNearestShift = down;
+        if (rising && !nearest.isSpectator() && ImpostorMemory.sees(nearest,this,12,.97)
+                && ImpostorMemory.sees(this,nearest,12,.6)) {
+            greetingFrom = id;
+            crouchWaveCount = Math.min(4,crouchWaveCount + 1);
+            greetingPause = 13;
+        } else if (greetingPause > 0 && --greetingPause == 0) {
+            if (id.equals(greetingFrom) && !down && ImpostorMemory.sees(nearest,this,12,.85)
+                    && ImpostorMemory.sees(this,nearest,12,.40)) {
+                if (learnedPulses == 0) learnedPulses = Math.min(3,crouchWaveCount);
+                else if (crouchWaveCount != learnedPulses) oldHabitWitnessedBy(nearest);
+                replyPulses = learnedPulses - 1;
+                scheduledEchoCrouchDelay = 2 + random.nextInt(5);
+            }
+            crouchWaveCount = 0;
+        }
+    }
+
+    private void advanceGreeting(boolean immersive) {
+        if (scheduledEchoCrouchDelay > 0) {
+            scheduledEchoCrouchDelay--;
+            if (scheduledEchoCrouchDelay == 0) {
+                this.entityData.set(DATA_CROUCH_MIMIC, true);
+                this.setShiftKeyDown(true);
+                this.echoCrouchHoldTicks = 7;
+            }
+        } else if (echoCrouchHoldTicks > 0) {
+            echoCrouchHoldTicks--;
+            if (echoCrouchHoldTicks == 0) {
+                this.entityData.set(DATA_CROUCH_MIMIC, false);
+                this.setShiftKeyDown(false);
+                if (replyPulses > 0 && immersive) {
+                    replyPulses--;
+                    scheduledEchoCrouchDelay = 3 + random.nextInt(4);
+                }
+            }
+        }
+    }
+
+    private void stepAway(ServerPlayer real) {
+        var exit = net.minecraft.world.entity.ai.util.DefaultRandomPos.getPosAway(this,10,3,real.position());
+        if (exit == null || !level().isLoaded(BlockPos.containing(exit))
+                || !getNavigation().moveTo(exit.x,exit.y,exit.z,1.08)) {
+            getLookControl().setLookAt(real,24,16);
+        }
+    }
+
+    private boolean retreatOnReunion(ServerLevel sl,boolean immersive) {
+        var id = getMimicProfileUuid();
+        if (id == null) return false;
+        var real = sl.getServer().getPlayerList().getPlayer(id);
+        boolean together = real != null && real.level()==sl && real.isAlive()
+                && !real.isSpectator() && !real.isInvisible() && distanceToSqr(real)<=22*22;
+        if (!immersive) return together && tickCount % 5 == 0 && vanishOutOfSight(sl,real,true);
+        if (!together && retreatTicks == 0 && real != null) return false;
+        if (retreatTicks == 0) {
+            ImpostorCourier.release(this);
+            retreatTicks = 120;
+            pendingOutOfSightVanish = false;
+            getNavigation().stop();
+            entityData.set(DATA_CROUCH_MIMIC,false);
+            setShiftKeyDown(false);
+        }
+        // Start walking before disappearing. Even a distant second observer can keep it present.
+        if (retreatTicks <= 100 && tickCount % 5 == 0 && ImpostorMemory.canLeaveUnseen(sl,this)) {
+            discard();
+            return true;
+        }
+        advanceGreeting(true);
+        if (together) {
+            observeGreeting(real);
+            if (retreatTicks % 20 == 0 && suspicionTicks <= 0) stepAway(real);
+            if (suspicionTicks > 0 || getNavigation().isDone()) getLookControl().setLookAt(real,25,15);
+        }
+        if (suspicionTicks > 0) suspicionTicks--;
+        if (--retreatTicks == 0 && together) retreatTicks = 80;
+        return true;
+    }
+
+    private boolean giveWayTo(ServerPlayer nearest,double distance) {
+        if (giveWayTicks > 0) {
+            giveWayTicks--;
+            return true;
+        }
+        if (distance > 3.2 || !ImpostorMemory.sees(nearest,this,4,.60) || !hasLineOfSight(nearest)) return false;
+        Vec3 dir = nearest.getLookAngle().multiply(1,0,1).normalize();
+        Vec3 side = new Vec3(-dir.z,0,dir.x);
+        if (position().subtract(nearest.position()).dot(side) < 0) side = side.scale(-1);
+        for (int sign : new int[]{1,-1}) {
+            Vec3 move = side.scale(sign * 1.15);
+            var feet = BlockPos.containing(position().add(move));
+            if (level().isLoaded(feet) && level().getFluidState(feet).isEmpty()
+                    && level().getBlockState(feet.below()).isFaceSturdy(level(),feet.below(),net.minecraft.core.Direction.UP)
+                    && level().noCollision(this,getBoundingBox().move(move))
+                    && getNavigation().moveTo(getX()+move.x,getY(),getZ()+move.z,.86)) {
+                giveWayTicks = 20;
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void recordCrouchGreetingFrom(ServerPlayer sp) {
         if (isExposed()) {
             return;
@@ -790,6 +945,9 @@ public class ImpostorEntity extends PathfinderMob {
 
     public void setMobDisguise(String mobTypeId, String disguiseLabel, int explicitVillagerVariant) {
         setDisguiseKind(mobTypeId);
+        learnedWork = null;
+        witnesses.clear();
+        learnedPulses = 0;
         if (mobTypeId != null && mobTypeId.contains("villager") && !mobTypeId.contains("wandering_trader")) {
             if (explicitVillagerVariant >= 0) {
                 setVillagerVariant(explicitVillagerVariant);
@@ -831,6 +989,10 @@ public class ImpostorEntity extends PathfinderMob {
     public void copyFullAppearanceFrom(@Nullable ServerPlayer source, String mimicName) {
         if (source == null) {
             setMimicIdentity(null, mimicName, ItemStack.EMPTY);
+            return;
+        }
+        if (ImpostorMemory.enabled()) {
+            learnedWork = ImpostorMemory.disguise(this,source,mimicName);
             return;
         }
         setMimicIdentity(source.getGameProfile().getId(), mimicName, source.getMainHandItem());
@@ -889,6 +1051,8 @@ public class ImpostorEntity extends PathfinderMob {
     }
 
     public void startSelfContainWalk(BlockPos anchorPos) {
+        ImpostorCourier.release(this);
+        setShiftKeyDown(false);
         this.silentContainTargetPos = anchorPos;
         this.setBehaviorMode(BehaviorMode.SELF_CONTAINING);
         this.entityData.set(DATA_CROUCH_MIMIC, false);
@@ -899,6 +1063,8 @@ public class ImpostorEntity extends PathfinderMob {
     }
 
     public void markExposed(ServerLevel sl, String reason) {
+        ImpostorCourier.release(this);
+        setShiftKeyDown(false);
         if (isMelting()) {
             return;
         }
@@ -985,9 +1151,10 @@ public class ImpostorEntity extends PathfinderMob {
             ServerPlayer nearestPlayer = sl.getNearestPlayer(this, 64.0) instanceof ServerPlayer sp ? sp : null;
             List<ServerPlayer> absentTeammates = ImpostorManager.findAbsentTeammates(
                     sl, this.position(), nearestPlayer != null ? nearestPlayer.getUUID() : null, 32.0);
-            if (!absentTeammates.isEmpty() && sl.random.nextFloat() < 0.75f) {
-                ServerPlayer teammate = absentTeammates.get(sl.random.nextInt(absentTeammates.size()));
+            ServerPlayer teammate = ImpostorManager.chooseIdentity(sl,absentTeammates);
+            if (teammate != null && sl.random.nextFloat() < 0.75f) {
                 copyFullAppearanceFrom(teammate, teammate.getGameProfile().getName());
+                if (ImpostorMemory.enabled()) setBehaviorMode(BehaviorMode.MIMIC_PLAYER);
             } else {
                 String natMob = pickNaturalMobDisguise(sl, blockPosition());
                 setMobDisguise(natMob, natMob);
@@ -1014,19 +1181,9 @@ public class ImpostorEntity extends PathfinderMob {
 
         BehaviorMode mode = getBehaviorMode();
 
-        // Reunion cover-blown guard: if mimicking an absent teammate and the REAL teammate returns within 22 blocks,
-        // wait until out of direct view (or silently discard) with ZERO particles so two copies never stand together.
-        if (isPlayerDisguise() && !isExposed() && mode != BehaviorMode.SELF_CONTAINING && this.tickCount % 5 == 0) {
-            UUID mimicId = getMimicProfileUuid();
-            ServerPlayer realTeammate = (mimicId != null && sl.getServer() != null)
-                    ? sl.getServer().getPlayerList().getPlayer(mimicId) : null;
-            if (realTeammate != null && realTeammate.level() == sl && realTeammate.distanceToSqr(this) <= 22.0 * 22.0) {
-                if (vanishOutOfSight(sl, realTeammate, true) || realTeammate.distanceToSqr(this) <= 10.0 * 10.0) {
-                    this.discard();
-                    return;
-                }
-            }
-        }
+        boolean immersive = ImpostorMemory.enabled();
+        if (isPlayerDisguise() && !isExposed() && mode != BehaviorMode.SELF_CONTAINING
+                && retreatOnReunion(sl,immersive)) return;
 
         if (mode == BehaviorMode.SELF_CONTAINING && silentContainTargetPos != null) {
             this.getNavigation().moveTo(
@@ -1075,8 +1232,8 @@ public class ImpostorEntity extends PathfinderMob {
             return;
         }
 
-        // Sync full cosmetic armor + held + offhand items from real teammate periodically for uncanny authenticity
-        if (isPlayerDisguise() && --heldSyncCooldownTicks <= 0) {
+        // Legacy mode retains live equipment mirroring.
+        if (!immersive && isPlayerDisguise() && --heldSyncCooldownTicks <= 0) {
             heldSyncCooldownTicks = 40;
             UUID mimicId = getMimicProfileUuid();
             if (mimicId != null && sl.getServer() != null) {
@@ -1107,20 +1264,7 @@ public class ImpostorEntity extends PathfinderMob {
         if (crouchWindowTicks > 0) {
             crouchWindowTicks--;
         }
-        if (scheduledEchoCrouchDelay > 0) {
-            scheduledEchoCrouchDelay--;
-            if (scheduledEchoCrouchDelay == 0) {
-                this.entityData.set(DATA_CROUCH_MIMIC, true);
-                this.setShiftKeyDown(true);
-                this.echoCrouchHoldTicks = 7;
-            }
-        } else if (echoCrouchHoldTicks > 0) {
-            echoCrouchHoldTicks--;
-            if (echoCrouchHoldTicks == 0) {
-                this.entityData.set(DATA_CROUCH_MIMIC, false);
-                this.setShiftKeyDown(false);
-            }
-        }
+        advanceGreeting(immersive);
 
         if (pendingOutOfSightVanish && nearest != null) {
             if (vanishOutOfSight(sl, nearest, isDecoyLure())) {
@@ -1163,6 +1307,12 @@ public class ImpostorEntity extends PathfinderMob {
             return;
         }
 
+        boolean occupied = false;
+        if (immersive && !isDecoyLure() && mode != BehaviorMode.FAKE_AFK_DECOY) {
+            if (nearest != null && isPlayerDisguise() && !nearest.isInvisible())
+                occupied = ImpostorCourier.tick(sl,this,nearest);
+            if (!occupied) occupied = ImpostorRoute.tick(sl,this,nearest);
+        }
         if (nearest == null) {
             return;
         }
@@ -1326,13 +1476,17 @@ public class ImpostorEntity extends PathfinderMob {
             }
         }
 
-        // Cause 2C: Player-mimic crouch greeting overload (tracks player UUID so swapping nearest does not miscount)
-        boolean shiftNow = nearest.isShiftKeyDown();
-        if (isPlayerDisguise() && dist < 16.0 && shiftNow && (!prevNearestShift || !nearest.getUUID().equals(prevShiftPlayerUuid))) {
-            recordCrouchGreetingFrom(nearest);
+        // Require a deliberate, mutual greeting. Crouching at a cliff is not a greeting.
+        if (immersive && isPlayerDisguise()) {
+            observeGreeting(nearest);
+        } else {
+            boolean shiftNow = nearest.isShiftKeyDown();
+            if (isPlayerDisguise() && dist < 16.0 && shiftNow && (!prevNearestShift || !nearest.getUUID().equals(prevShiftPlayerUuid))) {
+                recordCrouchGreetingFrom(nearest);
+            }
+            prevNearestShift = shiftNow;
+            prevShiftPlayerUuid = nearest.getUUID();
         }
-        prevNearestShift = shiftNow;
-        prevShiftPlayerUuid = nearest.getUUID();
 
         // Blind-spot Shell-Swap: silently swap position & disguise with an unseen unexposed Shell nearby
         if (!isPlayerDisguise() && !anyLookingAt && this.targetMutationMask == MUT_NONE
@@ -1390,7 +1544,16 @@ public class ImpostorEntity extends PathfinderMob {
         }
 
         // 90% natural behaviors per disguise & mode
-        if (mode == BehaviorMode.FAKE_AFK_DECOY) {
+        if (occupied) {
+            // A delivery or a remembered turn owns movement. Keep gaze and assimilation ticking.
+        } else if (immersive && isPlayerDisguise() && (suspicionTicks > 0 || giveWayTo(nearest,dist))) {
+            if (suspicionTicks > 0) {
+                suspicionTicks--;
+                this.getNavigation().stop();
+                var speaker = accuser == null ? nearest : sl.getPlayerByUUID(accuser);
+                if (speaker != null) getLookControl().setLookAt(speaker,35,26);
+            }
+        } else if (mode == BehaviorMode.FAKE_AFK_DECOY) {
             this.getNavigation().stop();
             if (dist < 4.5) {
                 this.getLookControl().setLookAt(nearest.getX(), nearest.getEyeY(), nearest.getZ(), 120.0f, 60.0f);
@@ -1458,8 +1621,9 @@ public class ImpostorEntity extends PathfinderMob {
                     this.getNavigation().moveTo(cPos.getX() + 0.5, cPos.getY(), cPos.getZ() + 0.5, 0.84);
                 }
             } else if (--fakeWorkSwingCooldownTicks <= 0) {
-                ImpostorManager.RecentPlayerActivity activity = ImpostorManager.getRecentActivity(
-                        getMimicProfileUuid(), sl.getGameTime(), 1200L);
+                ImpostorManager.RecentPlayerActivity activity = immersive
+                        ? (learnedWork == null ? null : new ImpostorManager.RecentPlayerActivity(learnedWork,0,curPos))
+                        : ImpostorManager.getRecentActivity(getMimicProfileUuid(), sl.getGameTime(), 1200L);
                 boolean isMiner = activity != null && activity.kind() == ImpostorManager.PlayerActivityKind.MINING;
                 boolean isBuilder = activity != null && activity.kind() == ImpostorManager.PlayerActivityKind.BUILDING;
                 fakeWorkSwingCooldownTicks = isMiner
@@ -1517,7 +1681,7 @@ public class ImpostorEntity extends PathfinderMob {
         }
 
         // Quietly open/close nearby wooden door/trapdoor (villager/player disguises only; animals never open doors)
-        if (!isQuadrupedAnimalDisguise() && --doorTrickCooldownTicks <= 0) {
+        if (!(immersive && isPlayerDisguise()) && !isQuadrupedAnimalDisguise() && --doorTrickCooldownTicks <= 0) {
             doorTrickCooldownTicks = 420 + sl.random.nextInt(360);
             tryToggleNearbyDoor(sl);
         }
@@ -1800,6 +1964,12 @@ public class ImpostorEntity extends PathfinderMob {
         if (sl == null) {
             return false;
         }
+        if (isPlayerDisguise() && ImpostorMemory.enabled()) {
+            if (!ImpostorMemory.canLeaveUnseen(sl,this)) return false;
+            if (discardCompletely) this.discard();
+            else if (anchor != null) stepAway(anchor);
+            return true;
+        }
         for (ServerPlayer sp : sl.players()) {
             if (sp.isSpectator() || !sp.isAlive() || sp.distanceToSqr(this) > 42.0 * 42.0) {
                 continue;
@@ -1866,6 +2036,8 @@ public class ImpostorEntity extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putString("Mode", getBehaviorMode().name());
+        if (learnedWork != null) tag.putString("WitnessedWork",learnedWork.name());
+        if (learnedPulses > 0) tag.putInt("GreetingPulses",learnedPulses);
         tag.putString("DisguiseKind", getDisguiseKind());
         tag.putBoolean("IdentityInit", identityInitialized);
         tag.putString("MimicUuid", this.entityData.get(DATA_MIMIC_UUID));
@@ -1889,6 +2061,11 @@ public class ImpostorEntity extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        learnedPulses = Math.max(0,Math.min(3,tag.getInt("GreetingPulses")));
+        if (tag.contains("WitnessedWork")) {
+            try { learnedWork = ImpostorManager.PlayerActivityKind.valueOf(tag.getString("WitnessedWork")); }
+            catch (IllegalArgumentException ignored) { learnedWork = null; }
+        }
         if (tag.contains("Mode")) {
             try {
                 BehaviorMode parsed = BehaviorMode.valueOf(tag.getString("Mode"));
