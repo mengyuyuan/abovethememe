@@ -353,7 +353,7 @@ public final class BlockEssence {
         int count = 0;
         for (String known : cap.getBorrowedActiveSkills()) {
             if (known.startsWith(base)) {
-                if (target instanceof ServerPlayer p) p.displayClientMessage(Component.literal("已经学会这项方块特性，纸张已保留"), true);
+                if (target instanceof ServerPlayer p) ConceptSight.tell(p, Component.literal("已经学会这项方块特性，纸张已保留"), true);
                 return null;
             }
             if (known.startsWith(LEARNED + "|")) ++count;
@@ -400,7 +400,7 @@ public final class BlockEssence {
             target = NativeMobMechanicEngine.findAimedLivingEntity(level, user, 16, user.getEyePosition(), user.getLookAngle());
             if (target == null || KnifeCombatMemory.protectedTarget(user, target)
                     || !ConceptKnifeDispatcher.canPlayerConceptAttack(user, target)) {
-                user.displayClientMessage(Component.literal("瞄准 16 格内可见的非友方目标"), true);
+                ConceptSight.tell(user, Component.literal("瞄准 16 格内可见的非友方目标"), true);
                 return false;
             }
         }

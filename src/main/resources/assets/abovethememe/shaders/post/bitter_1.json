@@ -1,0 +1,15 @@
+{
+  "targets": ["swap"],
+  "passes": [
+    {
+      "name": "color_convolve",
+      "intarget": "minecraft:main",
+      "outtarget": "swap",
+      "uniforms": [
+        {"name": "ColorScale", "values": [0.96, 0.98, 1.0]},
+        {"name": "Saturation", "values": [0.76]}
+      ]
+    },
+    {"name": "blit", "intarget": "swap", "outtarget": "minecraft:main"}
+  ]
+}

@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.client.ClientSetup;
@@ -101,17 +102,23 @@ public final class OobTooltipRenderer {
 
     public static boolean canClientSeeItemModifications() {
         Minecraft mc = Minecraft.getInstance();
-        return ConceptItemGrafting.canViewerSeeItemModifications(mc.player);
+        return ConceptSight.canSee(mc.player);
     }
 
     public static boolean isOobStyled(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        if (!OobFrameConcept.isNativeOobItem(stack) && !canClientSeeItemModifications()) {
-            return false;
-        }
-        return OobFrameConcept.resolveFrameStyle(stack) != null;
+        return frameForViewer(stack, canClientSeeItemModifications()) != null;
+    }
+
+    // A genuine archive or sealed box still has its own frame. Hide modifications even on these items.
+    static OobFrameConcept.FrameStyle frameForViewer(ItemStack stack, boolean canInspect) {
+        if (canInspect) return OobFrameConcept.resolveFrameStyle(stack);
+        if (!OobFrameConcept.isNativeOobItem(stack)) return null;
+        if (stack.hasTag() && stack.getTag().contains(AuthorAnnotationManager.TAG_CUSTOM_ANOMALY))
+            return OobFrameConcept.FrameStyle.AUTHOR_MANUSCRIPT;
+        return OobFrameConcept.resolveFrameStyle(new ItemStack(stack.getItem()));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -126,7 +133,7 @@ public final class OobTooltipRenderer {
 
         float pulse = 0.5f + 0.5f * Mth.sin(System.currentTimeMillis() * 0.0022f);
         Item item = stack.getItem();
-        if (item instanceof ConceptKnifeItem || ConceptBladeAttachment.isAttached(stack)) {
+        if (item instanceof ConceptKnifeItem || (canClientSeeItemModifications() && ConceptBladeAttachment.isAttached(stack))) {
             int c1 = lerpArgb(0xFF9B8ABF, 0xFFC9A853, pulse * 0.45f);
             int c2 = lerpArgb(0xFF5D4E80, 0xFF9B8ABF, pulse * 0.65f);
             event.setBorderStart(c1);
@@ -218,7 +225,7 @@ public final class OobTooltipRenderer {
             )));
         }
 
-        boolean isConceptBlade = stack.getItem() instanceof ConceptKnifeItem || ConceptBladeAttachment.isAttached(stack);
+        boolean isConceptBlade = stack.getItem() instanceof ConceptKnifeItem || (canClientSeeItemModifications() && ConceptBladeAttachment.isAttached(stack));
         boolean shiftDown = Screen.hasShiftDown();
         boolean ctrlDown = Screen.hasControlDown();
 
@@ -291,8 +298,9 @@ public final class OobTooltipRenderer {
     }
 
     private static OobTooltipHeaderComponent.Data buildHeaderData(ItemStack stack) {
-        OobFrameConcept.FrameStyle resolved = OobFrameConcept.resolveFrameStyle(stack);
-        OobFrameConcept.FrameStyle graftedFrame = OobFrameConcept.resolveGraftedFrameStyle(stack);
+        boolean canInspect = canClientSeeItemModifications();
+        OobFrameConcept.FrameStyle resolved = frameForViewer(stack, canInspect);
+        OobFrameConcept.FrameStyle graftedFrame = canInspect ? OobFrameConcept.resolveGraftedFrameStyle(stack) : null;
         if (graftedFrame != null) {
             return new OobTooltipHeaderComponent.Data(
                     "OOB-" + graftedFrame.displayName(),
@@ -309,7 +317,7 @@ public final class OobTooltipRenderer {
         if (item instanceof ConceptKnifeItem) {
             return new OobTooltipHeaderComponent.Data("OOB-概念刀", "元理/概念", "信息深度 10+级", 0x9B8ABF, true);
         }
-        if (ConceptBladeAttachment.isAttached(stack)) {
+        if (canInspect && ConceptBladeAttachment.isAttached(stack)) {
             return new OobTooltipHeaderComponent.Data("OOB-概念刀·附形", "元理/概念", "信息深度 10+级", 0x9B8ABF, true);
         }
         if (item instanceof KindnessSwordItem) {
@@ -399,7 +407,7 @@ public final class OobTooltipRenderer {
         Item item = stack.getItem();
         addWrapped(elements, font, wrapW, "────────── 完整使用与特性指南 ──────────", OOB_AMBER);
 
-        if (item instanceof ConceptKnifeItem || ConceptBladeAttachment.isAttached(stack)) {
+        if (item instanceof ConceptKnifeItem || (canClientSeeItemModifications() && ConceptBladeAttachment.isAttached(stack))) {
             String kSelf = ClientSetup.KEY_OPEN_DISSECT_PANEL.getTranslatedKeyMessage().getString();
             String kTime = ClientSetup.KEY_TIME_CUT.getTranslatedKeyMessage().getString();
             String kSpace = ClientSetup.KEY_SPACE_CUT.getTranslatedKeyMessage().getString();
@@ -505,6 +513,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 对已摆放的怪物方块【潜行+右键】或用【OOB-概念刀】剥离，可将其重新释放回世界。", OOB_CONCEPT);
         }
 
+        if (!canClientSeeItemModifications()) return;
         if (ConceptItemGrafting.hasAnyGraft(stack)) {
             addWrapped(elements, font, wrapW, "■ 嫁接载体机制", OOB_SECTION);
             if (!ConceptItemGrafting.getGraftedEffectSpecs(stack).isEmpty()) {

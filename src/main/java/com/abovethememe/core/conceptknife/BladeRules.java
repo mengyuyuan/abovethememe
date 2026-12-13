@@ -241,7 +241,7 @@ public final class BladeRules implements RuleLayer {
 
     @SubscribeEvent public static void gaze(TickEvent.PlayerTickEvent event) {
         if (event.phase!=TickEvent.Phase.END || !(event.player instanceof ServerPlayer sp) || sp.tickCount%10!=0
-                || !sp.getPersistentData().hasUUID(EYES) || !sp.isAlive() || sp.isSpectator()) return;
+                || !sp.getPersistentData().hasUUID(EYES) || !sp.isAlive() || sp.isSpectator() || !ConceptSight.canSee(sp)) return;
         var level=sp.serverLevel();
         var target=ConceptKnifeDispatcher.findAimedLiving(level,sp,9);
         List<TraitEntry> rows;

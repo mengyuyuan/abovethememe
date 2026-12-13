@@ -1,5 +1,6 @@
 package com.abovethememe.mixin.client;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.core.conceptknife.LoomSession;
 import com.abovethememe.network.LoomPatternsPacket;
 import com.abovethememe.network.ModNetwork;
@@ -23,7 +24,7 @@ public abstract class LoomScreenMixin {
         var screen=(LoomScreen)(Object)this;
         var menu=screen.getMenu();
         var session=LoomSession.of(menu);
-        if (!displayPatterns || !session.extended()) return;
+        if (!displayPatterns || !session.extended() || !ConceptSight.canSee(Minecraft.getInstance().player)) return;
         var choices=menu.getSelectablePatterns();
         int originX=screen.getGuiLeft()+60,originY=screen.getGuiTop()+13;
         int chosen=menu.getSelectedBannerPatternIndex();

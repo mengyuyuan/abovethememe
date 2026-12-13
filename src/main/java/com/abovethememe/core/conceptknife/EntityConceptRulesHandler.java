@@ -309,11 +309,11 @@ public final class EntityConceptRulesHandler {
             ConceptKnifeDispatcher.syncAndPersist(target, cap);
             if (target instanceof ServerPlayer sp) {
                 if (ceilingCapped) {
-                    sp.displayClientMessage(Component.literal(String.format(Locale.ROOT,
+                    ConceptSight.tell(sp, Component.literal(String.format(Locale.ROOT,
                             "✦ 头顶方块阻挡，体型暂缩放至 ×%.2f（到空旷处重新使用可完全放大）", targetScale))
                             .withStyle(ChatFormatting.YELLOW), true);
                 } else {
-                    sp.displayClientMessage(Component.literal(String.format(Locale.ROOT,
+                    ConceptSight.tell(sp, Component.literal(String.format(Locale.ROOT,
                             "✦ 体型法则生效：当前倍率 ×%.2f（身高约 %.2fm）", targetScale, target.getBbHeight()))
                             .withStyle(ChatFormatting.AQUA), true);
                 }
@@ -442,7 +442,7 @@ public final class EntityConceptRulesHandler {
         BlockPos pos = event.getNewSpawn();
         if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_RESPAWN_ANCHOR)) {
             event.setCanceled(true);
-            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+            if (ConceptSight.canSee(sp)) {
                 sp.displayClientMessage(Component.literal("✦ 该方块的重生锚定法则已被切除，无法设置重生点！")
                         .withStyle(ChatFormatting.YELLOW), true);
             }
@@ -530,7 +530,7 @@ public final class EntityConceptRulesHandler {
         sp.fallDistance = 0.0f;
         destLevel.sendParticles(ParticleTypes.PORTAL, tx, ty + 0.8, tz, 25, 0.4, 0.5, 0.4, 0.1);
         destLevel.playSound(null, BlockPos.containing(tx, ty, tz), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.25f);
-        sp.displayClientMessage(Component.literal("✦ 你已跟随「绑定生物重生锚」在活体锚点身边苏醒！")
+        ConceptSight.tell(sp, Component.literal("✦ 你已跟随「绑定生物重生锚」在活体锚点身边苏醒！")
                 .withStyle(ChatFormatting.LIGHT_PURPLE), true);
     }
 
@@ -560,7 +560,7 @@ public final class EntityConceptRulesHandler {
         cap.setRespawnAnchorEntityUuid(null);
         cap.setRespawnAnchorDim("");
         ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-        sp.displayClientMessage(Component.literal(msg).withStyle(ChatFormatting.YELLOW), true);
+        ConceptSight.tell(sp, Component.literal(msg).withStyle(ChatFormatting.YELLOW), true);
     }
 
     // ==================== #13 SOUND & SCULK STEALTH ====================
@@ -705,7 +705,7 @@ public final class EntityConceptRulesHandler {
         if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_SOUND_EMIT)
                 && sl.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.NoteBlock) {
             event.setCanceled(true);
-            if (p instanceof ServerPlayer sp && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+            if (p instanceof ServerPlayer sp && ConceptSight.canSee(sp)) {
                 sp.displayClientMessage(Component.literal("✦ 该方块的发声概念已被静音切除。")
                         .withStyle(ChatFormatting.GRAY), true);
             }
@@ -726,7 +726,7 @@ public final class EntityConceptRulesHandler {
         if (BlockMechanicManager.hasFlag(sl, pos, BlockMechanicManager.BLOCK_SOUND_EMIT)
                 && !(sl.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.JukeboxBlock)) {
             event.setCanceled(true);
-            if (p instanceof ServerPlayer sp && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+            if (p instanceof ServerPlayer sp && ConceptSight.canSee(sp)) {
                 sp.displayClientMessage(Component.literal("✦ 该方块的发声概念已被静音切除。")
                         .withStyle(ChatFormatting.GRAY), true);
             }
@@ -738,12 +738,21 @@ public final class EntityConceptRulesHandler {
     }
 
     public static void playGraftedSoundAt(ServerLevel sl, double x, double y, double z, String soundId) {
+        playGraftedSoundAt(sl, x, y, z, soundId, false);
+    }
+
+    public static void playGraftedSoundAt(ServerLevel sl, double x, double y, double z, String soundId, boolean preview) {
         ResourceLocation rl = ResourceLocation.tryParse(soundId);
         SoundEvent se = rl != null ? ForgeRegistries.SOUND_EVENTS.getValue(rl) : null;
         if (se == null) {
             se = SoundEvents.NOTE_BLOCK_PLING.value();
         }
         float pitch = 0.92f + sl.random.nextFloat() * 0.16f;
+        if (preview) {
+            ConceptSight.sound(sl, x, y, z, se, SoundSource.NEUTRAL, 1.4f, pitch);
+            ConceptSight.particles(sl, ParticleTypes.NOTE, x, y + 0.9, z, 6, 0.3, 0.2, 0.3, 0.5);
+            return;
+        }
         PLAYING_GRAFTED_SOUND.set(Boolean.TRUE);
         try {
             sl.playSound(null, x, y, z, se, SoundSource.NEUTRAL, 1.4f, pitch);
@@ -992,7 +1001,7 @@ public final class EntityConceptRulesHandler {
                 }
             }
             if (phase % 20 == 0) {
-                sl.sendParticles(ParticleTypes.ANGRY_VILLAGER, living.getX(), living.getY() + living.getBbHeight() + 0.4, living.getZ(),
+                ConceptSight.particles(sl, ParticleTypes.ANGRY_VILLAGER, living.getX(), living.getY() + living.getBbHeight() + 0.4, living.getZ(),
                         3, 0.3, 0.2, 0.3, 0.02);
             }
         }
@@ -1024,7 +1033,7 @@ public final class EntityConceptRulesHandler {
                     ServerLevel lvl = playerAnchor.serverLevel();
                     cap.setRespawnAnchorDim(lvl.dimension().location().toString());
                     cap.setRespawnAnchorLastPos(playerAnchor.getX(), playerAnchor.getY() + 0.15, playerAnchor.getZ());
-                    lvl.sendParticles(ParticleTypes.END_ROD, playerAnchor.getX(), playerAnchor.getY() + playerAnchor.getBbHeight() + 0.3, playerAnchor.getZ(),
+                    ConceptSight.particles(lvl, ParticleTypes.END_ROD, playerAnchor.getX(), playerAnchor.getY() + playerAnchor.getBbHeight() + 0.3, playerAnchor.getZ(),
                             1, 0.15, 0.1, 0.15, 0.01);
                 } else {
                     for (ServerLevel lvl : server.getAllLevels()) {
@@ -1032,7 +1041,7 @@ public final class EntityConceptRulesHandler {
                         if (anchor != null && anchor.isAlive()) {
                             cap.setRespawnAnchorDim(lvl.dimension().location().toString());
                             cap.setRespawnAnchorLastPos(anchor.getX(), anchor.getY() + 0.15, anchor.getZ());
-                            lvl.sendParticles(ParticleTypes.END_ROD, anchor.getX(), anchor.getY() + anchor.getBbHeight() + 0.3, anchor.getZ(),
+                            ConceptSight.particles(lvl, ParticleTypes.END_ROD, anchor.getX(), anchor.getY() + anchor.getBbHeight() + 0.3, anchor.getZ(),
                                     1, 0.15, 0.1, 0.15, 0.01);
                             break;
                         }

@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
@@ -58,7 +59,7 @@ public class ConceptKnifeHudOverlay {
         int sw = event.getWindow().getGuiScaledWidth();
         int sh = event.getWindow().getGuiScaledHeight();
         int nextRightY = 10;
-        boolean hasTool = ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
+        boolean canInspect = ConceptSight.canSee(player);
 
         // 0. First-person self-mining block crack vignette when player is being mined into a block
         ISeveredCapability selfMineCap = SeveredCapabilityProvider.get(player).orElse(null);
@@ -80,7 +81,7 @@ public class ConceptKnifeHudOverlay {
             }
         }
 
-        if (ConceptKnifeDispatcher.isUsingConceptKnife(player)) {
+        if (canInspect && ConceptKnifeDispatcher.isUsingConceptKnife(player)) {
             // 1. Sleek 2px Frameless Crosshair Charge Bar when charging 「刀」 or an attached carrier
             int used = 0;
             if (player.isUsingItem() && player.getUseItem().getItem() instanceof ConceptKnifeItem) {
@@ -175,8 +176,8 @@ public class ConceptKnifeHudOverlay {
         }
 
         boolean topHudDrawn = false;
-        if (hasTool) {
-            // 3. Borrowed Concept Traits Countdown / Permanent HUD (always visible while any borrowed trait is active)
+        if (canInspect) {
+            // 3. Borrowed Concept Traits Countdown / Permanent HUD
             ISeveredCapability cap = SeveredCapabilityProvider.get(player).orElse(null);
             if (cap != null && !cap.getBorrowedTraits().isEmpty()) {
                 int durationSec = ServerConfig.SPEC.isLoaded() ? ServerConfig.ENTITY_BORROWED_JSON_DURATION_SEC.get() : 30;

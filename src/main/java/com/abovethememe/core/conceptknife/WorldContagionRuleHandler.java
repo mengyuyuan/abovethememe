@@ -252,7 +252,7 @@ public final class WorldContagionRuleHandler {
             restoreModGlobalState(sl, keyId);
             sl.sendParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.8, sp.getZ(), 26, 0.7, 0.9, 0.7, 0.08);
             sl.playSound(null, sp.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.9f, 1.3f);
-            sp.displayClientMessage(Component.literal("✦ 已将世界传染/生态法则归还天穹，恢复自然演化！")
+            ConceptSight.tell(sp, Component.literal("✦ 已将世界传染/生态法则归还天穹，恢复自然演化！")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             return true;
         }
@@ -289,7 +289,7 @@ public final class WorldContagionRuleHandler {
                 }
                 sl.sendParticles(ParticleTypes.WITCH, sp.getX(), sp.getY() + 1.0, sp.getZ(), 28, 2.2, 0.5, 2.2, 0.05);
                 sl.playSound(null, sp.blockPosition(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.PLAYERS, 0.9f, 0.85f);
-                sp.displayClientMessage(Component.literal("✦ 释出受控「瘟疫毒雾云」：净化己方并感染 7 格内敌怪（凋零 II + 剧毒 II + 虚弱 I）！")
+                ConceptSight.tell(sp, Component.literal("✦ 释出受控「瘟疫毒雾云」：净化己方并感染 7 格内敌怪（凋零 II + 剧毒 II + 虚弱 I）！")
                         .withStyle(ChatFormatting.DARK_GREEN), true);
                 return true;
             }
@@ -309,7 +309,7 @@ public final class WorldContagionRuleHandler {
             }
             sl.sendParticles(ParticleTypes.WITCH, sp.getX(), sp.getY() + 1.0, sp.getZ(), 28, 2.2, 0.5, 2.2, 0.05);
             sl.playSound(null, sp.blockPosition(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.PLAYERS, 0.9f, 0.85f);
-            sp.displayClientMessage(Component.literal("✦ 释出受控「真实模组病原体云」：净化己身并感染 7 格内敌怪！")
+            ConceptSight.tell(sp, Component.literal("✦ 释出受控「真实模组病原体云」：净化己身并感染 7 格内敌怪！")
                     .withStyle(ChatFormatting.DARK_GREEN), true);
             return true;
         }
@@ -317,13 +317,13 @@ public final class WorldContagionRuleHandler {
         if (KEY_WORLD_PARASITISM.equals(keyId)) {
             String parasiteTypeId = pickConceptParasiteEntityId();
             if (parasiteTypeId == null) {
-                sp.displayClientMessage(Component.literal("✦ 当前未安装寄生模组，无法植入并孵化真实寄生幼体！")
+                ConceptSight.tell(sp, Component.literal("✦ 当前未安装寄生模组，无法植入并孵化真实寄生幼体！")
                         .withStyle(ChatFormatting.YELLOW), true);
                 return false;
             }
             LivingEntity target = findParasitismSeedTarget(sl, sp);
             if (target == null) {
-                sp.displayClientMessage(Component.literal("✦ 前方 12 格内未锁定可寄生目标，请对准敌对生物右键！")
+                ConceptSight.tell(sp, Component.literal("✦ 前方 12 格内未锁定可寄生目标，请对准敌对生物右键！")
                         .withStyle(ChatFormatting.YELLOW), true);
                 return false;
             }
@@ -336,7 +336,7 @@ public final class WorldContagionRuleHandler {
                     target.getZ(), 18, 0.35, 0.45, 0.35, 0.04);
             sl.playSound(null, target.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 0.9f, 0.85f);
             sl.playSound(null, target.blockPosition(), SoundEvents.SCULK_CLICKING, SoundSource.PLAYERS, 0.8f, 1.15f);
-            sp.displayClientMessage(Component.literal("✦ 已向「" + target.getDisplayName().getString()
+            ConceptSight.tell(sp, Component.literal("✦ 已向「" + target.getDisplayName().getString()
                             + "」植入「概念寄生种」：持续汲取生命，死亡时破体爆出友方寄生体！")
                     .withStyle(ChatFormatting.DARK_RED), true);
             return true;
@@ -352,7 +352,7 @@ public final class WorldContagionRuleHandler {
                 smitten++;
             }
             sl.playSound(null, sp.blockPosition(), SoundEvents.ZOMBIE_VILLAGER_CURE, SoundSource.PLAYERS, 0.7f, 1.35f);
-            sp.displayClientMessage(Component.literal("✦ 激发「圣洁解疫光环」：震慑并净创 " + smitten + " 只不死生物！")
+            ConceptSight.tell(sp, Component.literal("✦ 激发「圣洁解疫光环」：震慑并净创 " + smitten + " 只不死生物！")
                     .withStyle(ChatFormatting.GOLD), true);
             return true;
         }
@@ -363,7 +363,7 @@ public final class WorldContagionRuleHandler {
             BitterPotatoManager.cureMelancholy(sl, sp);
             sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, sp.getX(), sp.getY() + 1.0, sp.getZ(), 22, 0.5, 0.6, 0.5, 0.06);
             sl.playSound(null, sp.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.95f, 1.35f);
-            sp.displayClientMessage(Component.literal("✦ 已发动「模因净化波」：驱散自身早期模因污染！")
+            ConceptSight.tell(sp, Component.literal("✦ 已发动「模因净化波」：驱散自身早期模因污染！")
                     .withStyle(ChatFormatting.AQUA), true);
             return true;
         }
@@ -396,7 +396,7 @@ public final class WorldContagionRuleHandler {
             }
         }
         sl.playSound(null, sp.blockPosition(), SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 0.95f, 1.25f);
-        sp.displayClientMessage(Component.literal("✦ 释放「概念除疫冲击」：已清洗友军感染并净化 " + purgedMobs + " 只对应感染体！")
+        ConceptSight.tell(sp, Component.literal("✦ 释放「概念除疫冲击」：已清洗友军感染并净化 " + purgedMobs + " 只对应感染体！")
                 .withStyle(ChatFormatting.AQUA), true);
         return true;
     }

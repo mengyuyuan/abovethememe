@@ -43,6 +43,8 @@ public abstract class EntityRenderDispatcherMixin {
     private <E extends Entity> void abovethememe$interceptCustomEntityRenderer(
             EntityRenderer<E> instance, E entity, float entityYaw, float partialTicks,
             PoseStack poseStack, MultiBufferSource bufferSource, int packedLight, Operation<Void> original) {
+        if (entity instanceof net.minecraft.world.entity.item.ItemEntity dropped
+                && com.abovethememe.client.BorrowedItemView.draw(dropped,partialTicks,poseStack,bufferSource,packedLight)) return;
         if (EntitySliceRenderHandler.tryInterceptNonLivingRenderer(
                 instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight)) {
             return;

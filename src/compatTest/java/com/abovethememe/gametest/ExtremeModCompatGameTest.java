@@ -6291,7 +6291,7 @@ public final class ExtremeModCompatGameTest {
             h.assertTrue(OobFrameConcept.isNativeOobItem(new ItemStack(ModItems.CONCEPT_KNIFE.get())),
                     "Concept Knife must remain a native OOB item");
 
-            // 1. Stealth gating without Concept Knife or Author's Brush: player cannot see grafted lines or removed enchant state
+            // 1. Only a blade reveals modifications. A brush cannot substitute for it.
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             h.assertTrue(!ConceptItemGrafting.canViewerSeeItemModifications(player),
@@ -6312,6 +6312,12 @@ public final class ExtremeModCompatGameTest {
             h.assertTrue(ConceptBladeAttachment.isAttached(pick)
                             && !ConceptItemGrafting.canViewerSeeItemModifications(player),
                     "Blade-attached pickaxe in chest/hand must remain stealth-hidden when viewer lacks Knife/Brush");
+
+            player.getInventory().setItem(20, new ItemStack(ModItems.AUTHOR_BRUSH.get()));
+            h.assertFalse(ConceptItemGrafting.canViewerSeeItemModifications(player),
+                    "The brush alone disclosed the graft");
+            h.assertTrue(sword.getTooltipLines(player, net.minecraft.world.item.TooltipFlag.Default.NORMAL).stream()
+                    .noneMatch(line -> line.getString().contains("概念赋予")), "Brush revealed item traits");
 
             // 2. Carrying Concept Knife or blade-attached item in a non-hotbar backpack slot reveals modified state
             player.getInventory().setItem(20, new ItemStack(ModItems.CONCEPT_KNIFE.get()));

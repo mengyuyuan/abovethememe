@@ -162,6 +162,7 @@ public class ImpostorWateringCanItem extends Item {
 
     public void performSpray(ServerLevel sl, ServerPlayer sp, ItemStack stack, @Nullable LivingEntity directTarget) {
         sp.getCooldowns().addCooldown(this, 8);
+        com.abovethememe.core.impostor.Counterfeit.witness(sl,sp);
         Vec3 eye = sp.getEyePosition();
         Vec3 look = sp.getLookAngle().normalize();
 

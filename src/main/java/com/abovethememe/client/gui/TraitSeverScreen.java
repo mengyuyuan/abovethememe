@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.conceptknife.ItemCallbacks;
@@ -170,6 +171,7 @@ public class TraitSeverScreen extends Screen {
             }
             return;
         }
+        if (!ConceptSight.canSee(mc.player)) return;
         if (mc.screen instanceof TraitSeverScreen existing) {
             boolean sameTarget = existing.data.targetMode() == packet.targetMode()
                     && (packet.targetMode() == OpenTraitSeverScreenPacket.MODE_WORLD
@@ -204,6 +206,12 @@ public class TraitSeverScreen extends Screen {
             return;
         }
         super.onClose();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!ConceptSight.canSee(Minecraft.getInstance().player)) onClose();
     }
 
     @Override
@@ -371,6 +379,7 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (!ConceptSight.canSee(Minecraft.getInstance().player)) return;
         g.fill(0, 0, width, height, 0x55080D18);
 
         // Main Frosted Pixel-Glass Panel

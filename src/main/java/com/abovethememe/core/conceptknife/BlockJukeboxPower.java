@@ -135,7 +135,7 @@ public final class BlockJukeboxPower {
         }
         RecordItem record = resolve(selection.isEmpty() && actor != null ? id(actor.getOffhandItem()) : selection);
         if (record == null) {
-            if (actor instanceof ServerPlayer user) user.displayClientMessage(Component.literal(selection.isEmpty()
+            if (actor instanceof ServerPlayer user) ConceptSight.tell(user, Component.literal(selection.isEmpty()
                     ? "副手拿一张唱片再播放，唱片会保留" : "缺少唱片 · " + selection), true);
             return false;
         }

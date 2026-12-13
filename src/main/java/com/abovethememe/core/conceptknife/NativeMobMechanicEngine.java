@@ -1286,7 +1286,7 @@ public final class NativeMobMechanicEngine {
     public static void castActiveSkill(ServerPlayer player, boolean cycleOnly) {
         List<String> skills = collectAllAvailableActiveSkills(player);
         if (skills.isEmpty()) {
-            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+            if (ConceptSight.canSee(player)) {
                 player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.none")
                         .withStyle(ChatFormatting.GRAY), true);
             }
@@ -1306,7 +1306,7 @@ public final class NativeMobMechanicEngine {
                 ConceptKnifeDispatcher.syncSever(player);
             }
             String label = extractSkillLabel(skills.get(nextIdx));
-            player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.switched", label)
+            ConceptSight.tell(player, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.switched", label)
                     .withStyle(ChatFormatting.GOLD), true);
             return;
         }
@@ -1323,7 +1323,7 @@ public final class NativeMobMechanicEngine {
         long cdUntil = player.getPersistentData().getLong(TAG_SKILL_COOLDOWN);
         if (now < cdUntil) {
             String secLeft = String.format(Locale.ROOT, "%.1f", Math.max(0.1, (cdUntil - now) / 20.0));
-            player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.cooldown", secLeft)
+            ConceptSight.tell(player, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.cooldown", secLeft)
                     .withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
@@ -1411,13 +1411,13 @@ public final class NativeMobMechanicEngine {
             if ((BlockEssence.CAST.equals(skillType) || BlockEssence.LEARNED.equals(skillType))
                     && paramId.contains("native_block:switch:")) return true;
             if ("item_power_cast".equals(skillType) && HeldItemPower.busy(sl, player)) {
-                player.displayClientMessage(Component.literal("「" + label + "」持续使用中 · 再按 G 松手")
+                ConceptSight.tell(player, Component.literal("「" + label + "」持续使用中 · 再按 G 松手")
                         .withStyle(ChatFormatting.AQUA), true);
             } else if (NativeGoalInheritance.KIND.equals(skillType) && NativeGoalInheritance.isPending(player)) {
-                player.displayClientMessage(Component.literal("正在蓄势，请保持目标在近处且可见")
+                ConceptSight.tell(player, Component.literal("正在蓄势，请保持目标在近处且可见")
                         .withStyle(ChatFormatting.AQUA), true);
             } else {
-                player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.cast", label)
+                ConceptSight.tell(player, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".native_skill.cast", label)
                         .withStyle(ChatFormatting.AQUA), true);
             }
         }
@@ -1589,7 +1589,7 @@ public final class NativeMobMechanicEngine {
         }
         BlockHitResult hit = sl.clip(new ClipContext(eye, eye.add(look.scale(6.5)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         if (hit.getType() != HitResult.Type.BLOCK) {
-            player.displayClientMessage(Component.literal("👾 请先准星对准 6.5 格内的方块").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(player, Component.literal("👾 请先准星对准 6.5 格内的方块").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         String carried = cap.getCarriedBlockStateId();
@@ -1603,7 +1603,7 @@ public final class NativeMobMechanicEngine {
             if (st.isAir() || st.getDestroySpeed(sl, pos) < 0.0f || sl.getBlockEntity(pos) != null
                     || st.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
                     || st.hasProperty(BlockStateProperties.BED_PART)) {
-                player.displayClientMessage(Component.literal("👾 该方块不可徒手搬运（基岩/容器/复合方块不可搬）！").withStyle(ChatFormatting.YELLOW), true);
+                ConceptSight.tell(player, Component.literal("👾 该方块不可徒手搬运（基岩/容器/复合方块不可搬）！").withStyle(ChatFormatting.YELLOW), true);
                 return false;
             }
             ResourceLocation id = ForgeRegistries.BLOCKS.getKey(st.getBlock());
@@ -1616,7 +1616,7 @@ public final class NativeMobMechanicEngine {
             ConceptKnifeDispatcher.syncSever(player);
             sl.sendParticles(ParticleTypes.PORTAL, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 16, 0.3, 0.3, 0.3, 0.08);
             sl.playSound(null, pos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.9f, 1.2f);
-            player.displayClientMessage(Component.literal("👾 末影搬起：「" + st.getBlock().getName().getString() + "」（再按 G 原样放下）")
+            ConceptSight.tell(player, Component.literal("👾 末影搬起：「" + st.getBlock().getName().getString() + "」（再按 G 原样放下）")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             return true;
         } else {
@@ -1641,7 +1641,7 @@ public final class NativeMobMechanicEngine {
             ConceptKnifeDispatcher.syncSever(player);
             sl.sendParticles(ParticleTypes.PORTAL, placePos.getX() + 0.5, placePos.getY() + 0.5, placePos.getZ() + 0.5, 16, 0.3, 0.3, 0.3, 0.08);
             sl.playSound(null, placePos, b.defaultBlockState().getSoundType().getPlaceSound(), SoundSource.BLOCKS, 1.0f, 1.0f);
-            player.displayClientMessage(Component.literal("👾 末影放下：「" + b.getName().getString() + "」")
+            ConceptSight.tell(player, Component.literal("👾 末影放下：「" + b.getName().getString() + "」")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             return true;
         }
@@ -1657,7 +1657,7 @@ public final class NativeMobMechanicEngine {
         }
         CompoundTag offersTag = resolveCapturedVillagerOffers(host);
         if (offersTag.isEmpty() && !hasBioPassiveOrGrafted(host, BIO_VILLAGER_TRADE)) {
-            sp.displayClientMessage(Component.literal("✦ 未捕获到真实交易配方（需从拥有交易的村民或流浪商人身上切取）")
+            ConceptSight.tell(sp, Component.literal("✦ 未捕获到真实交易配方（需从拥有交易的村民或流浪商人身上切取）")
                     .withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
@@ -1678,12 +1678,13 @@ public final class NativeMobMechanicEngine {
             PORTABLE_MERCHANTS.put(cacheKey, state);
         }
         if (state.merchant.getOffers().isEmpty()) {
-            sp.displayClientMessage(Component.literal("✦ 未捕获到真实交易配方（需从拥有交易的村民或流浪商人身上切取）")
+            ConceptSight.tell(sp, Component.literal("✦ 未捕获到真实交易配方（需从拥有交易的村民或流浪商人身上切取）")
                     .withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         state.merchant.setTradingPlayer(sp);
-        state.merchant.openTradingScreen(sp, Component.literal("随身村民交易"), 5);
+        state.merchant.openTradingScreen(sp, ConceptSight.canSee(sp)
+                ? Component.literal("随身村民交易") : Component.translatable("entity.minecraft.villager"), 5);
         return true;
     }
 
@@ -1878,7 +1879,7 @@ public final class NativeMobMechanicEngine {
         long now = sl.getGameTime();
         long cd = host.getPersistentData().getLong(TAG_MILK_CD);
         if (!actor.isCreative() && now < cd) {
-            actor.displayClientMessage(Component.literal("🥛 产奶冷却中（剩余 " + Math.max(1, (cd - now) / 20) + "s）")
+            ConceptSight.tell(actor, Component.literal("🥛 产奶冷却中（剩余 " + Math.max(1, (cd - now) / 20) + "s）")
                     .withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
@@ -1899,7 +1900,7 @@ public final class NativeMobMechanicEngine {
                 sl.addFreshEntity(new ItemEntity(sl, actor.getX(), actor.getY() + 0.5, actor.getZ(), milk));
             }
             sl.playSound(null, host.blockPosition(), SoundEvents.COW_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
-            actor.displayClientMessage(Component.literal("🥛 成功从「" + host.getDisplayName().getString() + "」挤出一桶牛奶！")
+            ConceptSight.tell(actor, Component.literal("🥛 成功从「" + host.getDisplayName().getString() + "」挤出一桶牛奶！")
                     .withStyle(ChatFormatting.WHITE), true);
             return true;
         }
@@ -1913,7 +1914,7 @@ public final class NativeMobMechanicEngine {
                 sl.addFreshEntity(new ItemEntity(sl, actor.getX(), actor.getY() + 0.5, actor.getZ(), stew));
             }
             sl.playSound(null, host.blockPosition(), SoundEvents.MOOSHROOM_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
-            actor.displayClientMessage(Component.literal("🍄 成功盛出一碗蘑菇煲！").withStyle(ChatFormatting.GOLD), true);
+            ConceptSight.tell(actor, Component.literal("🍄 成功盛出一碗蘑菇煲！").withStyle(ChatFormatting.GOLD), true);
             return true;
         }
         return false;
@@ -1944,7 +1945,7 @@ public final class NativeMobMechanicEngine {
         long now = sl.getGameTime();
         long cd = host.getPersistentData().getLong(TAG_WOOL_CD);
         if (now < cd) {
-            actor.displayClientMessage(Component.literal("✂ 羊毛正在再生中（剩余 " + Math.max(1, (cd - now) / 20) + "s）")
+            ConceptSight.tell(actor, Component.literal("✂ 羊毛正在再生中（剩余 " + Math.max(1, (cd - now) / 20) + "s）")
                     .withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
@@ -1962,7 +1963,7 @@ public final class NativeMobMechanicEngine {
             shears.hurtAndBreak(1, actor, p -> p.broadcastBreakEvent(InteractionHand.MAIN_HAND));
         }
         sl.playSound(null, host.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 1.0f, 1.0f);
-        actor.displayClientMessage(Component.literal("✂ 剪下了 " + count + " 块羊毛！").withStyle(ChatFormatting.AQUA), true);
+        ConceptSight.tell(actor, Component.literal("✂ 剪下了 " + count + " 块羊毛！").withStyle(ChatFormatting.AQUA), true);
         return true;
     }
 
@@ -1989,7 +1990,7 @@ public final class NativeMobMechanicEngine {
         }
         sl.playSound(null, host.blockPosition(), SoundEvents.PIGLIN_ADMIRING_ITEM, SoundSource.PLAYERS, 1.0f, 1.1f);
         sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, host.getX(), host.getY() + 1.0, host.getZ(), 10, 0.35, 0.35, 0.35, 0.05);
-        actor.displayClientMessage(Component.literal("🪙 猪灵以物易物成交！").withStyle(ChatFormatting.GOLD), true);
+        ConceptSight.tell(actor, Component.literal("🪙 猪灵以物易物成交！").withStyle(ChatFormatting.GOLD), true);
         return true;
     }
 
@@ -2037,26 +2038,26 @@ public final class NativeMobMechanicEngine {
         if (held.is(Items.BUCKET) && hasSeveredBio(target, BIO_COW_MILK)
                 || (held.is(Items.BOWL) && target instanceof MushroomCow
                 && (hasSeveredBio(target, BIO_MOOSHROOM_STEW) || hasSeveredBio(target, BIO_COW_MILK)))) {
-            sp.displayClientMessage(Component.literal("✖ 该生物的产奶机制已被切除！").withStyle(ChatFormatting.GRAY), true);
+            ConceptSight.tell(sp, Component.literal("✖ 该生物的产奶机制已被切除！").withStyle(ChatFormatting.GRAY), true);
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
             return;
         }
         if (target instanceof net.minecraft.world.item.trading.Merchant && hasSeveredBio(target, BIO_VILLAGER_TRADE)) {
-            sp.displayClientMessage(Component.literal("✖ 该村民的交易机制已被切除！").withStyle(ChatFormatting.GRAY), true);
+            ConceptSight.tell(sp, Component.literal("✖ 该村民的交易机制已被切除！").withStyle(ChatFormatting.GRAY), true);
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
             return;
         }
         if (held.is(Items.SHEARS) && hasSeveredBio(target, BIO_SHEEP_WOOL)) {
-            sp.displayClientMessage(Component.literal("✖ 该生物的产毛机制已被切除！").withStyle(ChatFormatting.GRAY), true);
+            ConceptSight.tell(sp, Component.literal("✖ 该生物的产毛机制已被切除！").withStyle(ChatFormatting.GRAY), true);
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
             return;
         }
         if (held.is(Items.GOLD_INGOT) && target instanceof net.minecraft.world.entity.monster.piglin.Piglin
                 && hasSeveredBio(target, BIO_PIGLIN_BARTER)) {
-            sp.displayClientMessage(Component.literal("✖ 该猪灵的以物易物机制已被切除！").withStyle(ChatFormatting.GRAY), true);
+            ConceptSight.tell(sp, Component.literal("✖ 该猪灵的以物易物机制已被切除！").withStyle(ChatFormatting.GRAY), true);
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
             return;
@@ -2155,7 +2156,7 @@ public final class NativeMobMechanicEngine {
                         && ownerUuid.equals(m.getPersistentData().getUUID(TAG_ALLIED_OWNER))).size();
         if (existingAllies >= capLimit) {
             if (caster instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("✦ 同化仆从已达上限（最多 4 只）").withStyle(ChatFormatting.YELLOW), true);
+                ConceptSight.tell(sp, Component.literal("✦ 同化仆从已达上限（最多 4 只）").withStyle(ChatFormatting.YELLOW), true);
             }
             return false;
         }
@@ -2247,7 +2248,7 @@ public final class NativeMobMechanicEngine {
         }
         if (hitTargets.isEmpty()) {
             if (caster instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("🎯 20 格内未瞄准有效目标").withStyle(ChatFormatting.YELLOW), true);
+                ConceptSight.tell(sp, Component.literal("🎯 20 格内未瞄准有效目标").withStyle(ChatFormatting.YELLOW), true);
             }
             return false;
         }
@@ -2398,7 +2399,7 @@ public final class NativeMobMechanicEngine {
                 affected++;
             }
             if (caster instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("✦ [AI 仇恨支配] 令 " + affected + " 只生物集火「" + aimed.getDisplayName().getString() + "」！")
+                ConceptSight.tell(sp, Component.literal("✦ [AI 仇恨支配] 令 " + affected + " 只生物集火「" + aimed.getDisplayName().getString() + "」！")
                         .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
         } else {
@@ -2411,7 +2412,7 @@ public final class NativeMobMechanicEngine {
                 }
             }
             if (caster instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("✦ [AI 仇恨支配] 清除了 " + affected + " 只生物对你的仇恨锁定！")
+                ConceptSight.tell(sp, Component.literal("✦ [AI 仇恨支配] 清除了 " + affected + " 只生物对你的仇恨锁定！")
                         .withStyle(ChatFormatting.AQUA), true);
             }
         }
@@ -3055,7 +3056,7 @@ public final class NativeMobMechanicEngine {
         }
         if (clusterBlocks.isEmpty()) {
             if (caster instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("✦ 附近没有可掀起的方块簇").withStyle(ChatFormatting.YELLOW), true);
+                ConceptSight.tell(sp, Component.literal("✦ 附近没有可掀起的方块簇").withStyle(ChatFormatting.YELLOW), true);
             }
             return false;
         }
@@ -3294,7 +3295,7 @@ public final class NativeMobMechanicEngine {
         }
         if (primary == null) {
             if (caster instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("🎯 周围 28 格内没有可锁定的目标").withStyle(ChatFormatting.YELLOW), true);
+                ConceptSight.tell(sp, Component.literal("🎯 周围 28 格内没有可锁定的目标").withStyle(ChatFormatting.YELLOW), true);
             }
             return false;
         }
@@ -3922,7 +3923,7 @@ public final class NativeMobMechanicEngine {
                 if (owner instanceof ServerPlayer sp
                         && ((before < 5 && after >= 5) || (before < 15 && after >= 15) || (before < 30 && after >= 30))) {
                     int stage = after >= 30 ? 3 : (after >= 15 ? 2 : 1);
-                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".evolution.stage_up",
+                    ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".evolution.stage_up",
                             stage, after).withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
                 }
             });
@@ -4286,7 +4287,7 @@ public final class NativeMobMechanicEngine {
                         sl.addFreshEntity(new ItemEntity(sl, sp.getX(), sp.getY() + 0.4, sp.getZ(), bonusDig));
                         sl.playSound(null, sp.blockPosition(), SoundEvents.SNIFFER_DIGGING_STOP, SoundSource.PLAYERS, 1.0f, 1.0f);
                         if (!firstLoot.isEmpty()) {
-                            sp.displayClientMessage(Component.literal("🐽 嗅探刨土挖出了「" + firstLoot.getHoverName().getString() + "」！")
+                            ConceptSight.tell(sp, Component.literal("🐽 嗅探刨土挖出了「" + firstLoot.getHoverName().getString() + "」！")
                                     .withStyle(ChatFormatting.GREEN), true);
                         }
                     }
@@ -4493,7 +4494,7 @@ public final class NativeMobMechanicEngine {
                     if (decoy instanceof Slime slimeDecoy) {
                         slimeDecoy.setSize(2, true);
                     }
-                    sp.displayClientMessage(Component.literal("✦ [史莱姆分裂替身] 消耗分身抵消致命伤害！")
+                    ConceptSight.tell(sp, Component.literal("✦ [史莱姆分裂替身] 消耗分身抵消致命伤害！")
                             .withStyle(ChatFormatting.GREEN), true);
                     return;
                 }

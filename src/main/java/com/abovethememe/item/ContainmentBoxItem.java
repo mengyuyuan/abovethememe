@@ -25,6 +25,8 @@ import com.abovethememe.network.ModNetwork;
 import com.abovethememe.util.EntityUtils;
 import com.abovethememe.world.BitterPotatoWorldData;
 import com.abovethememe.world.DayunWorldData;
+import com.abovethememe.core.anomaly.Loan;
+import com.abovethememe.core.anomaly.Reliquary;
 import com.abovethememe.world.ImpostorWorldData;
 import com.abovethememe.world.KindnessWorldData;
 import com.abovethememe.world.MadubiaoWorldData;
@@ -151,6 +153,7 @@ public class ContainmentBoxItem extends Item {
         tag.remove(TAG_SEALED_ANOMALY);
         tag.remove(TAG_BITTER_COOK_STAGE);
         tag.remove(TAG_SEALED_IMPOSTOR_COUNT);
+        tag.remove("abovethememe:casebook");
     }
 
     @Override
@@ -173,6 +176,14 @@ public class ContainmentBoxItem extends Item {
                 ImpostorManager.containViaAbyssalSoil(sl, sp, stack);
                 return net.minecraft.world.InteractionResult.SUCCESS;
             }
+        }
+        if (player instanceof ServerPlayer holder && isSealed(stack) && Loan.foreign(holder.serverLevel(),stack))
+            return net.minecraft.world.InteractionResult.FAIL;
+        if (player!=null && player.isShiftKeyDown() && isSealed(stack)
+                && (Loan.lent(stack) || !SEALED_DAYUN.equals(getSealedType(stack)))) {
+            if (player instanceof ServerPlayer sp && !sp.isSpectator() && !sp.getCooldowns().isOnCooldown(this)
+                    && !Loan.intercept(sp,stack)) Reliquary.inspect(sp,stack);
+            return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
         }
         if (player == null || !player.isShiftKeyDown() || !SEALED_DAYUN.equals(getSealedType(stack))) {
             return super.useOn(ctx);
@@ -204,6 +215,8 @@ public class ContainmentBoxItem extends Item {
         }
 
         String sealedType = getSealedType(stack);
+        if (sp.isSpectator() || sp.getCooldowns().isOnCooldown(this)) return InteractionResultHolder.fail(stack);
+        if (Loan.intercept(sp,stack)) return InteractionResultHolder.success(stack);
         if (sealedType.isEmpty()) {
             if (sp.getVehicle() instanceof DayunFlatEntity ridingFlat) {
                 if (ridingFlat.trySealIntoBox(sp, stack)) {
@@ -488,15 +501,17 @@ public class ContainmentBoxItem extends Item {
                         .withStyle(ChatFormatting.GOLD), true);
                 return InteractionResultHolder.fail(stack);
             }
-            clearSeal(stack);
-            dData.setContained(false);
             if (sp.isShiftKeyDown()) {
                 Vec3 ahead = sp.position().add(sp.getLookAngle().normalize().scale(2.5));
-                DayunManager.releaseWildFlatFromBox(serverLevel, sp, ahead);
-            } else {
-                DayunManager.spawnBlindSpotTruck(serverLevel, sp, dData);
+                if (DayunManager.releaseWildFlatFromBox(serverLevel, sp, ahead)==null)
+                    return InteractionResultHolder.fail(stack);
+            } else if (!DayunManager.spawnBlindSpotTruck(serverLevel, sp, dData)) {
+                sp.displayClientMessage(Component.literal("背后没有足够宽的车道，封印保留。"),true);
+                return InteractionResultHolder.fail(stack);
             }
-            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_dayun")
+            clearSeal(stack);
+            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID +
+                    (sp.isShiftKeyDown()?".containment.released_dayun":".containment.released_truck"))
                     .withStyle(ChatFormatting.GOLD), true);
             return InteractionResultHolder.success(stack);
         } else if (SEALED_IMPOSTOR.equals(sealedType)) {
@@ -569,7 +584,7 @@ public class ContainmentBoxItem extends Item {
             int cookStage = getSealedBitterCookStage(stack);
             clearSeal(stack);
             if (sp.isShiftKeyDown()) {
-                bpData.setSeekingRoots(serverLevel.getGameTime() + 20L);
+                bpData.seekFrom(serverLevel, sp.blockPosition(), 20L);
                 serverLevel.playSound(null, sp.blockPosition(), SoundEvents.GHAST_AMBIENT, SoundSource.AMBIENT, 0.4f, 0.6f);
                 sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.released_bitter_potato_wild")
                         .withStyle(ChatFormatting.GRAY), true);
@@ -695,7 +710,9 @@ public class ContainmentBoxItem extends Item {
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
         if (!level.isClientSide && entity instanceof ServerPlayer sp && level instanceof ServerLevel sl) {
             String sealed = getSealedType(stack);
-            if (SEALED_BITTER_POTATO.equals(sealed) && (sp.tickCount + slotId) % 240 == 0) {
+            if (Loan.lent(stack)) return;
+            if (SEALED_BITTER_POTATO.equals(sealed) && (sp.tickCount + slotId) % 20 == 0
+                    && (sp.tickCount+slotId) % BitterPotatoManager.heartbeatPeriod(sp)==0) {
                 sl.playSound(null, sp.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 0.22f, 1.25f);
                 if (isSelected && sl.random.nextFloat() < 0.35f) {
                     sp.displayClientMessage(Component.translatable(
@@ -719,6 +736,9 @@ public class ContainmentBoxItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
         String sealedType = getSealedType(stack);
+        if (Loan.lent(stack)) return;
+        if (isSealed(stack) && !SEALED_DAYUN.equals(sealedType))
+            tooltip.add(Component.translatable("tooltip.abovethememe.containment_box.inspect").withStyle(ChatFormatting.GOLD));
         if (SEALED_IMPOSTOR.equals(sealedType)) {
             tooltip.add(Component.translatable(
                     "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_impostor",
@@ -763,6 +783,11 @@ public class ContainmentBoxItem extends Item {
         if (sealedType.isEmpty()) {
             return;
         }
+        if (Loan.foreign(sl,stack)) {
+            clearSeal(stack);
+            return;
+        }
+        Loan.recall(sl,stack);
         clearSeal(stack);
         if (SEALED_KINDNESS.equals(sealedType)) {
             KindnessWorldData kw = KindnessWorldData.get(sl.getServer());

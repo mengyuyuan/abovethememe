@@ -26,10 +26,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ItemEntity.class)
 public abstract class ItemEntityMixin {
+    @org.spongepowered.asm.mixin.Shadow private int health;
+
+    @Inject(method="hurt", at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/item/ItemStack;onDestroyed(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/world/damagesource/DamageSource;)V"),
+            cancellable=true)
+    private void abovethememe$borrowRoot(DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
+        if (com.abovethememe.core.anomaly.SeedReturn.rescueItem((ItemEntity)(Object)this)) {
+            health=5;
+            cir.setReturnValue(true);
+        }
+    }
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void abovethememe$rescueSoulboundFromVoid(CallbackInfo ci) {
         ItemEntity self = (ItemEntity) (Object) this;
+        if (self.level() instanceof net.minecraft.server.level.ServerLevel world)
+            com.abovethememe.core.anomaly.Reliquary.drift(self,world);
         if (self.level() instanceof net.minecraft.server.level.ServerLevel sl
                 && AuthorAnnotationManager.isSoulbound(self.getItem())
                 && self.getY() < sl.getMinBuildHeight() - 4) {

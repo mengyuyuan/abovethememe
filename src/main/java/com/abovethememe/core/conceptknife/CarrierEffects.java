@@ -136,7 +136,7 @@ public final class CarrierEffects {
                 target = NativeMobMechanicEngine.findAimedLivingEntity(level, actor, 32, actor.getEyePosition(), actor.getLookAngle());
                 if (target == null || KnifeCombatMemory.protectedTarget(actor, target)
                         || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, target)) {
-                    actor.displayClientMessage(Component.literal("请瞄准 32 格内可见的非友方目标"), true);
+                    ConceptSight.tell(actor, Component.literal("请瞄准 32 格内可见的非友方目标"), true);
                     return false;
                 }
             }

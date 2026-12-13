@@ -304,7 +304,7 @@ public final class AuthorRollbackManager {
         ));
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         if (SUPPRESS_HISTORY.get() || event.isCanceled()) {
             return;

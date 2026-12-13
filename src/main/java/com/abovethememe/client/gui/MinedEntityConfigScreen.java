@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.block.MinedEntityBlockEntity;
 import com.abovethememe.config.ClientConfig;
 import com.abovethememe.network.ModNetwork;
@@ -291,8 +292,9 @@ public class MinedEntityConfigScreen extends Screen {
         g.fill(panelX + panelW - 1, panelY + 1, panelX + panelW, panelY + panelH, 0xBB99E8FF);
         g.fill(panelX, panelY + panelH - 1, panelX + panelW, panelY + panelH, 0xDDC9A853);
 
-        g.drawString(font, "✦ 实体方块外观调整", panelX + 12, panelY + 8, 0xFFFFE082);
-        String nameLine = font.plainSubstrByWidth(entityName, panelW - 24);
+        boolean inspect = ConceptSight.canSee(Minecraft.getInstance().player);
+        g.drawString(font, inspect ? "✦ 实体方块外观调整" : "雕像外观", panelX + 12, panelY + 8, 0xFFFFE082);
+        String nameLine = font.plainSubstrByWidth(inspect ? entityName : "", panelW - 24);
         g.drawString(font, nameLine, panelX + 12, panelY + 19, 0xFF9CE4FF);
 
         // Scale label + slider bar
@@ -316,7 +318,7 @@ public class MinedEntityConfigScreen extends Screen {
         renderSliderBar(g, yawSliderX, yawSliderY, yawSliderW, yawSliderH, yawRatio, 0xFFFFCC55,
                 draggingSlider == 2 || inRect(mouseX, mouseY, yawSliderX, yawSliderY, yawSliderW, yawSliderH));
 
-        if (!isPlayerStatue) {
+        if (!isPlayerStatue && inspect) {
             g.drawCenteredString(font, "完全方块形态 · 持概念刀右键可切回活体",
                     panelX + panelW / 2, statusHintY, 0xFF8BE5FF);
         }

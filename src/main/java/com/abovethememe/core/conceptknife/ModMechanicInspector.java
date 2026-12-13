@@ -940,7 +940,7 @@ public final class ModMechanicInspector {
             ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skillSpec, target.getDisplayName().getString());
             giveOrDrop(level, target, receiver, paper);
         } else if (receiver != null) {
-            receiver.displayClientMessage(Component.literal("✦ 已物理剥离技能AI：" + simple)
+            ConceptSight.tell(receiver, Component.literal("✦ 已物理剥离技能AI：" + simple)
                     .withStyle(ChatFormatting.AQUA), true);
         }
         emitSeverParticles(level, target);
@@ -1652,7 +1652,7 @@ public final class ModMechanicInspector {
     }
 
     private static void emitSeverParticles(ServerLevel level, LivingEntity target) {
-        level.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6,
+        ConceptSight.particles(level, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6,
                 target.getZ(), 16, 0.4, 0.4, 0.4, 0.12);
     }
 

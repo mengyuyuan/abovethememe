@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -40,7 +41,7 @@ public abstract class RespawnAnchorBlockMixin {
             if (charge > 0) {
                 if (!level.isClientSide) {
                     level.setBlock(pos, state.setValue(RespawnAnchorBlock.CHARGE, 0), 3);
-                    player.displayClientMessage(Component.literal("✦ 重生锚的「主世界引爆性」已被切断，能量被无害释放。")
+                    ConceptSight.tell(player, Component.literal("✦ 重生锚的「主世界引爆性」已被切断，能量被无害释放。")
                             .withStyle(ChatFormatting.AQUA), true);
                 }
                 cir.setReturnValue(InteractionResult.sidedSuccess(level.isClientSide));

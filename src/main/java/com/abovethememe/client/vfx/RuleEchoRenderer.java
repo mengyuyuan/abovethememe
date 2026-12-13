@@ -1,5 +1,6 @@
 package com.abovethememe.client.vfx;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.resonance.EchoSource;
@@ -58,9 +59,14 @@ public final class RuleEchoRenderer {
                 new Vec3(p.lookX(),p.lookY(),p.lookZ()), Math.max(0.85f,target.getBbWidth()*0.7f), EchoSource.color(id)));
     }
 
+    private static boolean diagnostic(RuleEchoPacket msg) {
+        return msg.mode() == RuleEchoPacket.GRAFT || msg.mode() == RuleEchoPacket.EXTRACT;
+    }
+
     public static void accept(RuleEchoPacket msg) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || !enabled() || mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(msg.center()) > 80*80) return;
+        if (diagnostic(msg) && !ConceptSight.canSee(mc.player)) return;
         long now = mc.level.getGameTime();
         for (var pulse : ACTIVE) {
             if (now - pulse.tick < 3 && pulse.msg.mode() == msg.mode() && pulse.msg.source().equals(msg.source())
@@ -76,7 +82,8 @@ public final class RuleEchoRenderer {
         var mc = Minecraft.getInstance();
         if (mc.level == null || !enabled()) { clear(); return; }
         long now = mc.level.getGameTime();
-        ACTIVE.removeIf(p -> now < p.tick || now - p.tick >= p.life);
+        boolean canInspect = ConceptSight.canSee(mc.player);
+        ACTIVE.removeIf(p -> now < p.tick || now - p.tick >= p.life || (!canInspect && diagnostic(p.msg)));
         Vec3 cam = event.getCamera().getPosition();
         var ps = event.getPoseStack();
         var buffers = mc.renderBuffers().bufferSource();

@@ -62,11 +62,38 @@ public final class KindnessLootDispenser {
         return drops;
     }
 
+    static boolean distribute(ServerLevel level,LivingEntity donor) {
+        if (DevotionRules.hasChest(donor)) {
+            var box=DevotionRules.chest(level,donor);
+            if (box==null) return false;
+            boolean given=false;
+            for (var item:sampleEntityLoot(level,donor,null)) {
+                if (!DevotionRules.put(box,item,donor)) {
+                    if (!given) return false;
+                    donor.spawnAtLocation(item);
+                }
+                given=true;
+            }
+            return given;
+        }
+        var target=level.getEntitiesOfClass(LivingEntity.class,donor.getBoundingBox().inflate(28),
+                e->(e instanceof Player || DevotionRules.redirected(donor)) && donor.distanceToSqr(e)<=28*28
+                        && DevotionRules.accepts(donor,e,false)).stream()
+                .min(java.util.Comparator.comparingDouble(e->donor.distanceToSqr(e))).orElse(null);
+        if (target==null) return false;
+        toss(level,donor,target);
+        return true;
+    }
+
     public static void tossResourcesToPlayer(ServerLevel level, LivingEntity donor, Player targetPlayer) {
+        toss(level,donor,targetPlayer);
+    }
+
+    private static void toss(ServerLevel level,LivingEntity donor,LivingEntity targetPlayer) {
         if (donor instanceof Mob mob) {
             mob.getLookControl().setLookAt(targetPlayer, 30.0f, 30.0f);
         }
-        List<ItemStack> stacks = sampleEntityLoot(level, donor, targetPlayer);
+        List<ItemStack> stacks = sampleEntityLoot(level, donor, targetPlayer instanceof Player p?p:null);
         Vec3 from = donor.position().add(0.0, donor.getBbHeight() * 0.65, 0.0);
         Vec3 to = targetPlayer.position().add(0.0, targetPlayer.getBbHeight() * 0.5, 0.0);
         Vec3 delta = to.subtract(from);

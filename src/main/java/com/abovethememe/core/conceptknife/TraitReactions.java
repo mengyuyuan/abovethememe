@@ -172,7 +172,7 @@ public final class TraitReactions implements RuleLayer {
                 || !ConceptKnifeDispatcher.canPlayerConceptAttack(focus.actor(), living)) return false;
         if ("fibre".equals(key) && living instanceof ServerPlayer player && !living.getPersistentData().getBoolean(FIBRES)) {
             player.getPersistentData().putBoolean(FIBRES, true);
-            player.displayClientMessage(Component.literal("装订性 · 二维状态下空手右键讲台上的书"), true);
+            ConceptSight.tell(player, Component.literal("装订性 · 二维状态下空手右键讲台上的书"), true);
             return true;
         }
         if (!key.startsWith("pigment:") || key.length() != 14) return false;
@@ -227,7 +227,7 @@ public final class TraitReactions implements RuleLayer {
             stack.shrink(1);
         }
         level.scheduleTick(pos, body.getBlockState().getBlock(), 2);
-        if (interactive) actor.displayClientMessage(Component.literal("已接入重力 · 移走下方支撑即可下落"), true);
+        if (interactive) ConceptSight.tell(actor, Component.literal("已接入重力 · 移走下方支撑即可下落"), true);
         return InteractionResult.SUCCESS;
     }
 }

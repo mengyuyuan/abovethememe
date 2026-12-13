@@ -1,5 +1,6 @@
 package com.abovethememe.core.dayun;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
 import com.abovethememe.capability.flat2d.IFlat2dCapability;
@@ -272,7 +273,7 @@ public final class SurfaceSeams implements RuleLayer {
         if (edge==null) return fail(sp,"请对准有权限的完整方块露出面的边缘。");
         if (prev.a.equals(edge)) {
             data.remove(prev);
-            sp.displayClientMessage(Component.literal("原边已恢复　"+edge.where()),true);
+            ConceptSight.tell(sp, Component.literal("原边已恢复　"+edge.where()),true);
             return true;
         }
         if (prev.a.pos.distSqr(edge.pos)>32*32 || !prev.a.allowed(sp) || !prev.a.clear(level))
@@ -280,7 +281,7 @@ public final class SurfaceSeams implements RuleLayer {
         if (data.current(level,edge)!=null) return fail(sp,"该边已裁开，请先复原。");
         data.remove(prev);
         data.put(new Link(prev.owner,UUID.randomUUID(),prev.a,prev.first,edge,kind(level,edge.pos)));
-        sp.displayClientMessage(Component.literal("已缝合　"+prev.a.where()+" ⇄ "+edge.where())
+        ConceptSight.tell(sp, Component.literal("已缝合　"+prev.a.where()+" ⇄ "+edge.where())
                 .withStyle(ChatFormatting.AQUA),true);
         return true;
     }

@@ -1,6 +1,7 @@
 package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
@@ -767,10 +768,10 @@ public class JsonTraitPaperItem extends Item {
             if (!BlockUiGraftManager.graftUiPaperOntoBlock(sl, sp, pos, stack)) {
                 return InteractionResult.FAIL;
             }
-            sl.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+            ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                     20, 0.4, 0.4, 0.4, 0.12);
-            sl.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0f, 1.2f);
-            sp.displayClientMessage(Component.literal("✦ 已将「" + tag.getString(TAG_DISPLAY_LABEL)
+            ConceptSight.sound(sl, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0f, 1.2f);
+            ConceptSight.tell(sp, Component.literal("✦ 已将「" + tag.getString(TAG_DISPLAY_LABEL)
                             + "」安装到「" + sl.getBlockState(pos).getBlock().getName().getString() + "」。原有交互的方块请空手潜行右键顶面。")
                     .withStyle(ChatFormatting.AQUA), true);
             if (!player.getAbilities().instabuild) {
@@ -965,7 +966,7 @@ public class JsonTraitPaperItem extends Item {
             String soundId = keyId.substring("sound:".length());
             BlockMechanicManager.setBlockSoundTrap(sl, pos, soundId);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_SOUND_TRAP, 1.5f, 0);
-            EntityConceptRulesHandler.playGraftedSoundAt(sl, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, soundId);
+            EntityConceptRulesHandler.playGraftedSoundAt(sl, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, soundId, true);
             graftLabel = "触发式声音印记";
         } else if (KIND_ITEM_UNBREAKABLE.equals(tag.getString(TAG_PAPER_KIND))) {
             if (sl.getBlockState(pos).getDestroySpeed(sl, pos) < 0.0f) {
@@ -1008,7 +1009,7 @@ public class JsonTraitPaperItem extends Item {
             }
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_NO_COLLISION, 1.5f, 0, "", 8);
             BlockMechanicManager.seedFlowSteps(sl, pos, 8);
-            sl.playSound(null, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.9f, 1.1f);
+            ConceptSight.sound(sl, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.9f, 1.1f);
             graftLabel = "水的可流动性（方块液化流淌）";
         } else if ("fluid_flow_lava".equals(keyId)) {
             if (!BlockMechanicManager.canCloneFlowBlock(sl, pos, sl.getBlockState(pos))) {
@@ -1020,7 +1021,7 @@ public class JsonTraitPaperItem extends Item {
             }
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_LIGHT | BlockMechanicManager.GRAFT_NO_COLLISION, 1.5f, 12, "", 8);
             BlockMechanicManager.seedFlowSteps(sl, pos, 8);
-            sl.playSound(null, pos, SoundEvents.BUCKET_EMPTY_LAVA, SoundSource.BLOCKS, 0.9f, 1.0f);
+            ConceptSight.sound(sl, pos, SoundEvents.BUCKET_EMPTY_LAVA, SoundSource.BLOCKS, 0.9f, 1.0f);
             graftLabel = "岩浆的可流动性（熔岩流淌）";
         } else if ("fluid_flow_fire".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_FLOW_FIRE | BlockMechanicManager.GRAFT_LIGHT, 1.5f, 14);
@@ -1070,23 +1071,23 @@ public class JsonTraitPaperItem extends Item {
         if (interactive && keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
             BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl,pos);
         }
-        sl.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+        ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                 18, 0.4, 0.4, 0.4, 0.1);
         if ("fluid_flow_lava".equals(keyId) || "fluid_flow_fire".equals(keyId)
                 || "lava_burn".equals(keyId) || "fire_burn".equals(keyId)) {
-            sl.sendParticles(ParticleTypes.LAVA, pos.getX() + 0.5, pos.getY() + 0.65, pos.getZ() + 0.5,
+            ConceptSight.particles(sl, ParticleTypes.LAVA, pos.getX() + 0.5, pos.getY() + 0.65, pos.getZ() + 0.5,
                     14, 0.4, 0.3, 0.4, 0.05);
-            sl.sendParticles(ParticleTypes.FLAME, pos.getX() + 0.5, pos.getY() + 0.65, pos.getZ() + 0.5,
+            ConceptSight.particles(sl, ParticleTypes.FLAME, pos.getX() + 0.5, pos.getY() + 0.65, pos.getZ() + 0.5,
                     16, 0.4, 0.35, 0.4, 0.04);
-            sl.playSound(null, pos, SoundEvents.LAVA_POP, SoundSource.BLOCKS, 1.0f, 1.0f);
+            ConceptSight.sound(sl, pos, SoundEvents.LAVA_POP, SoundSource.BLOCKS, 1.0f, 1.0f);
         } else if ("fluid_flow_water".equals(keyId) || "water_cushion".equals(keyId) || "water_extinguish".equals(keyId)) {
-            sl.sendParticles(ParticleTypes.SPLASH, pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5,
+            ConceptSight.particles(sl, ParticleTypes.SPLASH, pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5,
                     22, 0.4, 0.3, 0.4, 0.1);
-            sl.playSound(null, pos, SoundEvents.GENERIC_SPLASH, SoundSource.BLOCKS, 0.9f, 1.15f);
+            ConceptSight.sound(sl, pos, SoundEvents.GENERIC_SPLASH, SoundSource.BLOCKS, 0.9f, 1.15f);
         }
-        sl.playSound(null, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 1.0f, 1.25f);
+        ConceptSight.sound(sl, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 1.0f, 1.25f);
         if (interactive && player instanceof ServerPlayer sp) {
-            sp.displayClientMessage(Component.literal("✦ 已将「" + graftLabel + "」嫁接到方块「"
+            ConceptSight.tell(sp, Component.literal("✦ 已将「" + graftLabel + "」嫁接到方块「"
                     + sl.getBlockState(pos).getBlock().getName().getString() + "」！").withStyle(ChatFormatting.AQUA), true);
         }
         if (interactive && player != null && !player.getAbilities().instabuild) {
@@ -1131,7 +1132,7 @@ public class JsonTraitPaperItem extends Item {
             }
             Component appliedLabel = PlayerUniversalTraitHandler.applyItemTraitToEntity(sl, sp, stack);
             if (appliedLabel != null) {
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
                         appliedLabel).withStyle(ChatFormatting.AQUA), true);
                 finishUse(sl, sp, stack);
                 return InteractionResultHolder.success(stack);
@@ -1146,7 +1147,7 @@ public class JsonTraitPaperItem extends Item {
                 }
                 Component appliedLabel = PlayerUniversalTraitHandler.applyBlockUiToEntity(sl, sp, stack);
                 if (appliedLabel != null) {
-                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
+                    ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
                             appliedLabel).withStyle(ChatFormatting.LIGHT_PURPLE), true);
                     finishUse(sl, sp, stack);
                     return InteractionResultHolder.success(stack);
@@ -1177,8 +1178,8 @@ public class JsonTraitPaperItem extends Item {
                 if (!sp.getInventory().add(editStack)) {
                     sl.addFreshEntity(new ItemEntity(sl, sp.getX(), sp.getY() + 0.5, sp.getZ(), editStack));
                 }
-                sl.playSound(null, sp.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.8f, next ? 1.35f : 0.9f);
-                sp.displayClientMessage(Component.literal(next
+                ConceptSight.sound(sl, sp.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.8f, next ? 1.35f : 0.9f);
+                ConceptSight.tell(sp, Component.literal(next
                                 ? "✦ 已将单张纸切换为【远程链接原址模式】"
                                 : "✦ 已将单张纸切换为【独立虚拟本体模式】")
                         .withStyle(next ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.AQUA), true);
@@ -1186,8 +1187,8 @@ public class JsonTraitPaperItem extends Item {
             }
             boolean next = !tag.getBoolean(TAG_UI_REMOTE_LINK);
             tag.putBoolean(TAG_UI_REMOTE_LINK, next);
-            sl.playSound(null, sp.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.8f, next ? 1.35f : 0.9f);
-            sp.displayClientMessage(Component.literal(next
+            ConceptSight.sound(sl, sp.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.8f, next ? 1.35f : 0.9f);
+            ConceptSight.tell(sp, Component.literal(next
                             ? "✦ 已切换为【远程链接原址模式】（潜行右键方块连接原址）"
                             : "✦ 已切换为【独立虚拟本体模式】（潜行右键方块安装独立机器）")
                     .withStyle(next ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.AQUA), true);
@@ -1201,14 +1202,14 @@ public class JsonTraitPaperItem extends Item {
             if (!player.isShiftKeyDown()) {
                 Component appliedLabel = PlayerUniversalTraitHandler.applyBlockOnlyRuleToEntity(sl, sp, stack, keyId);
                 if (appliedLabel != null) {
-                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
+                    ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
                             appliedLabel).withStyle(ChatFormatting.AQUA), true);
                     finishUse(sl, sp, stack);
                     return InteractionResultHolder.success(stack);
                 }
             }
             WorldConceptHandler.createTimeStopZone(sl, sp.position(), 7.5f, 240, sp.getUUID(), null);
-            sp.displayClientMessage(Component.literal("✦ 已展开 7.5 格「局部时停力场」！")
+            ConceptSight.tell(sp, Component.literal("✦ 已展开 7.5 格「局部时停力场」！")
                     .withStyle(ChatFormatting.AQUA), true);
             finishUse(sl, sp, stack);
             return InteractionResultHolder.success(stack);
@@ -1224,7 +1225,7 @@ public class JsonTraitPaperItem extends Item {
                     && player.isShiftKeyDown() && player.getXRot() >= -20.0f) {
                 Component selfLabel = PlayerUniversalTraitHandler.applyWorldRuleToEntity(sl, sp, stack, keyId);
                 if (selfLabel != null) {
-                    sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
+                    ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
                             selfLabel).withStyle(ChatFormatting.AQUA), true);
                     finishUse(sl, sp, stack);
                     return InteractionResultHolder.success(stack);
@@ -1254,7 +1255,7 @@ public class JsonTraitPaperItem extends Item {
             }
             Component appliedLabel = PlayerUniversalTraitHandler.applyBlockOnlyRuleToEntity(sl, sp, stack, keyId);
             if (appliedLabel != null) {
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
                         appliedLabel).withStyle(ChatFormatting.AQUA), true);
                 finishUse(sl, sp, stack);
                 return InteractionResultHolder.success(stack);
@@ -1272,7 +1273,7 @@ public class JsonTraitPaperItem extends Item {
                 sp.displayClientMessage(Component.literal("✦ 该战利品表为空或无法解析！").withStyle(ChatFormatting.YELLOW), true);
                 return InteractionResultHolder.fail(stack);
             }
-            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.loot_extracted")
+            ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.loot_extracted")
                     .withStyle(ChatFormatting.GOLD), true);
             finishUse(sl, sp, stack);
             return InteractionResultHolder.success(stack);
@@ -1282,16 +1283,16 @@ public class JsonTraitPaperItem extends Item {
         if (appliedLabel != null) {
             if (keyId.startsWith("sound:")) {
                 String sndId = keyId.substring("sound:".length());
-                EntityConceptRulesHandler.playGraftedSoundAt(sl, sp.getX(), sp.getY() + sp.getEyeHeight() * 0.85, sp.getZ(), sndId);
-                sp.displayClientMessage(Component.literal("✦ 已装备声音印记「" + appliedLabel.getString() + "」（按 [G] 随时发声，受击/攻击亦会发声）")
+                EntityConceptRulesHandler.playGraftedSoundAt(sl, sp.getX(), sp.getY() + sp.getEyeHeight() * 0.85, sp.getZ(), sndId, true);
+                ConceptSight.tell(sp, Component.literal("✦ 已装备声音印记「" + appliedLabel.getString() + "」（按 [G] 随时发声，受击/攻击亦会发声）")
                         .withStyle(ChatFormatting.AQUA), true);
             } else if (traitBit == ISeveredCapability.TRAIT_MODEL_TEXTURE) {
                 String srcName = tag.contains(TAG_SOURCE_NAME) && !tag.getString(TAG_SOURCE_NAME).isEmpty()
                         ? tag.getString(TAG_SOURCE_NAME) : tag.getString(TAG_ENTITY_TYPE);
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.skin_applied_perm",
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.skin_applied_perm",
                         srcName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
             } else {
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
                         appliedLabel).withStyle(ChatFormatting.AQUA), true);
             }
             finishUse(sl, sp, stack);
@@ -1411,9 +1412,9 @@ public class JsonTraitPaperItem extends Item {
                 SeveredCapabilityProvider.syncToPersistentData(sp, cap);
                 ConceptKnifeDispatcher.syncSever(sp);
             });
-            sl.sendParticles(ParticleTypes.PORTAL, target.getX(), target.getY() + 0.6, target.getZ(), 24, 0.35, 0.4, 0.35, 0.12);
-            sl.playSound(null, target.blockPosition(), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.3f);
-            sp.displayClientMessage(Component.literal("✦ 已将你的重生点绑定到移动目标「" + target.getDisplayName().getString() + "」！")
+            ConceptSight.particles(sl, ParticleTypes.PORTAL, target.getX(), target.getY() + 0.6, target.getZ(), 24, 0.35, 0.4, 0.35, 0.12);
+            ConceptSight.sound(sl, target.blockPosition(), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.3f);
+            ConceptSight.tell(sp, Component.literal("✦ 已将你的重生点绑定到移动目标「" + target.getDisplayName().getString() + "」！")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             if (!player.getAbilities().instabuild) {
                 stack.shrink(1);
@@ -1445,21 +1446,21 @@ public class JsonTraitPaperItem extends Item {
 
         if (stealthToPlayer) {
             if (player instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("✦ 已悄悄将「" + graftedLabel.getString() + "」贴还给「"
+                ConceptSight.tell(sp, Component.literal("✦ 已悄悄将「" + graftedLabel.getString() + "」贴还给「"
                                 + target.getDisplayName().getString() + "」！（对方无察觉）")
                         .withStyle(ChatFormatting.AQUA), true);
             }
         } else {
             if (keyId.startsWith("sound:")) {
                 EntityConceptRulesHandler.playGraftedSoundAt(sl, target.getX(), target.getY() + target.getBbHeight() * 0.65, target.getZ(),
-                        keyId.substring("sound:".length()));
+                        keyId.substring("sound:".length()), true);
             }
             com.abovethememe.core.resonance.RuleEcho.graft(sl, target, stack);
-            sl.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
+            ConceptSight.particles(sl, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
                     18, 0.4, 0.4, 0.4, 0.1);
-            sl.playSound(null, target.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.25f);
+            ConceptSight.sound(sl, target.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.25f);
             if (player instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.trait_pasted",
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.trait_pasted",
                         target.getDisplayName(), graftedLabel).withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
         }
@@ -2183,9 +2184,9 @@ public class JsonTraitPaperItem extends Item {
             paperStack.shrink(1);
         }
         if (player.level().isClientSide) {
-            player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
+            if (ConceptSight.canSee(player)) player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
         } else if (player instanceof ServerPlayer sp) {
-            sp.displayClientMessage(Component.translatable(
+            ConceptSight.tell(sp, Component.translatable(
                     "message." + AboveTheMemeMod.MOD_ID + ".json_paper.grafted_item",
                     grafted.getHoverName(), paperName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
         }
@@ -2225,9 +2226,9 @@ public class JsonTraitPaperItem extends Item {
         }
         Component paperName = paperStack.getHoverName().copy();
         if (player.level().isClientSide) {
-            player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
+            if (ConceptSight.canSee(player)) player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
         } else if (player instanceof ServerPlayer sp) {
-            sp.displayClientMessage(Component.translatable(
+            ConceptSight.tell(sp, Component.translatable(
                     "message." + AboveTheMemeMod.MOD_ID + ".json_paper.grafted_item",
                     grafted.getHoverName(), paperName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
         }
@@ -2370,14 +2371,14 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResult.FAIL;
         }
         if (result==NativeMealUse.Serving.USED && !user.getAbilities().instabuild) stack.shrink(1);
-        user.displayClientMessage(Component.literal(target.getName().getString()+" 食用了 "+name).withStyle(ChatFormatting.AQUA),true);
+        ConceptSight.tell(user, Component.literal(target.getName().getString()+" 食用了 "+name).withStyle(ChatFormatting.AQUA),true);
         return InteractionResult.SUCCESS;
     }
 
     private static void finishUse(ServerLevel sl, ServerPlayer sp, ItemStack stack) {
         com.abovethememe.core.resonance.RuleEcho.graft(sl, sp, stack);
-        sl.sendParticles(ParticleTypes.ENCHANT, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.4, 0.5, 0.4, 0.1);
-        sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.2f);
+        ConceptSight.particles(sl, ParticleTypes.ENCHANT, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.4, 0.5, 0.4, 0.1);
+        ConceptSight.sound(sl, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.2f);
         if (!sp.isCreative()) {
             stack.shrink(1);
         }

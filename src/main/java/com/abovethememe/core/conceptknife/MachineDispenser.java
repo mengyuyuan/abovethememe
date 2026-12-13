@@ -168,7 +168,7 @@ public final class MachineDispenser {
         if (!(VirtualMachineScope.create(level, pos, state, stored) instanceof DispenserBlockEntity be)) return false;
         try {
             if (!stored.contains("LootTable") && be.isEmpty()) {
-                player.displayClientMessage(Component.literal("容器已空，请先打开机器界面装填物品"), true);
+                ConceptSight.tell(player, Component.literal("容器已空，请先打开机器界面装填物品"), true);
                 return false;
             }
             CompoundTag before = be.saveWithFullMetadata();
@@ -178,7 +178,7 @@ public final class MachineDispenser {
                 // A mod may reuse an item without mutating it. Such callbacks still need the skill cooldown.
                 if (fired) player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN,
                         Math.max(level.getGameTime() + 20, player.getPersistentData().getLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN)));
-                player.displayClientMessage(Component.literal("机器库存未变，请检查前方空间或容器"), true);
+                ConceptSight.tell(player, Component.literal("机器库存未变，请检查前方空间或容器"), true);
                 return false;
             }
             saveBe.accept(after);

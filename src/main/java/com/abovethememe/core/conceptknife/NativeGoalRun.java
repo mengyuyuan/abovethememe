@@ -204,14 +204,14 @@ public final class NativeGoalRun {
         if ((now - started) % 10 == 0) {
             double angle = (now - started) * .17;
             Vec3 point = caster.getEyePosition().add(.55 * Math.cos(angle), -.22, .55 * Math.sin(angle));
-            level.sendParticles(ParticleTypes.ENCHANT, point.x, point.y, point.z, 3, .08, .08, .08, .09);
+            ConceptSight.particles(level, ParticleTypes.ENCHANT, point.x, point.y, point.z, 3, .08, .08, .08, .09);
             if ((now - started) % 30 == 0) message(level, "蓄势中 · 请保持近距离和视线");
         }
     }
 
     private void message(ServerLevel level, String status) {
         if (binding.actor instanceof ServerPlayer sp && sp.isAlive() && sp.level() == level && !sp.isRemoved()) {
-            sp.displayClientMessage(Component.literal(proxy.getType().getDescription().getString() + " · " + status)
+            ConceptSight.tell(sp, Component.literal(proxy.getType().getDescription().getString() + " · " + status)
                     .withStyle(ChatFormatting.AQUA), true);
         }
     }

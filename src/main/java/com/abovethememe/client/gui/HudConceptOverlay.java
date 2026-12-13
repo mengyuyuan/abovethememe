@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
@@ -128,7 +129,7 @@ public final class HudConceptOverlay {
     @SubscribeEvent
     public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui || mc.player.isSpectator()) {
+        if (mc.player == null || mc.options.hideGui || mc.player.isSpectator() || !ConceptSight.canSee(mc.player)) {
             return;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(mc.player).orElse(null);

@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -32,7 +33,7 @@ public abstract class BedBlockMixin {
                 if (player instanceof ServerPlayer sp) {
                     sp.setRespawnPosition(level.dimension(), pos, player.getYRot(), false, true);
                 }
-                player.displayClientMessage(Component.literal("✦ 床的「跨维度爆炸性」已被切断，已在此安全设置重生点！")
+                ConceptSight.tell(player, Component.literal("✦ 床的「跨维度爆炸性」已被切断，已在此安全设置重生点！")
                         .withStyle(ChatFormatting.AQUA), true);
             }
             cir.setReturnValue(InteractionResult.sidedSuccess(level.isClientSide));

@@ -1,11 +1,9 @@
 package com.abovethememe.client.vfx;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
-import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
-import com.abovethememe.item.ConceptKnifeItem;
-import com.abovethememe.item.JsonTraitPaperItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -24,7 +22,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.InventoryMenu;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -51,16 +48,6 @@ public final class GraftedBlockWorldRenderer {
     private static final java.util.List<BlockPos> TRANSPARENT_LIST_SCRATCH = new java.util.ArrayList<>();
 
     private GraftedBlockWorldRenderer() {
-    }
-
-    private static boolean isHoldingConceptTool(Player player) {
-        return isConceptItem(player.getMainHandItem()) || isConceptItem(player.getOffhandItem());
-    }
-
-    private static boolean isConceptItem(ItemStack stack) {
-        return !stack.isEmpty() && (stack.getItem() instanceof ConceptKnifeItem
-                || stack.getItem() instanceof JsonTraitPaperItem
-                || ConceptBladeAttachment.isAttached(stack));
     }
 
     @SubscribeEvent
@@ -123,10 +110,6 @@ public final class GraftedBlockWorldRenderer {
                 return;
             }
 
-            boolean holdingConcept = isHoldingConceptTool(player);
-            double maxDistSq = holdingConcept ? (24.0 * 24.0) : (12.0 * 12.0);
-            float alpha = holdingConcept ? 0.68f : 0.30f;
-
             // 1. Live sloped, rippling, animated flowing-liquid block rendering + Transparent swapped overlays in a single entityTranslucent batch
             VertexConsumer translucentVc = null;
             if (!physMap.isEmpty()) {
@@ -141,10 +124,10 @@ public final class GraftedBlockWorldRenderer {
                 buf.endBatch(RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS));
             }
 
-            // 2. Wireframe indicators for UI/physical block grafts (only when holding a concept tool to avoid spoiling hidden traps)
-            if (!holdingConcept) {
-                return;
-            }
+            // Liquids and transparency above belong to the world. Only a blade reveals the wiring.
+            if (!ConceptSight.canSee(player)) return;
+            double maxDistSq = 24.0 * 24.0;
+            float alpha = 0.68f;
             VertexConsumer lineVc = null;
 
             for (Map.Entry<Long, BlockUiGraftManager.ClientUiGraftInfo> e : uiMap.entrySet()) {

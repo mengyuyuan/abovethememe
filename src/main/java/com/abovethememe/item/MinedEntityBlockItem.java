@@ -1,5 +1,7 @@
 package com.abovethememe.item;
 
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.core.conceptknife.OobFrameConcept;
 import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
 import com.abovethememe.registry.ModBlocks;
@@ -17,15 +19,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
-import net.minecraft.world.item.TooltipFlag;
-import net.minecraft.world.level.Level;
 import net.minecraftforge.client.extensions.common.IClientItemExtensions;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.function.Consumer;
 
+@Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public class MinedEntityBlockItem extends BlockItem {
 
     public MinedEntityBlockItem() {
@@ -153,16 +156,23 @@ public class MinedEntityBlockItem extends BlockItem {
     public Component getName(ItemStack stack) {
         CompoundTag bet = BlockItem.getBlockEntityData(stack);
         if (bet != null && bet.contains("entityName") && !bet.getString("entityName").isEmpty()) {
-            return Component.literal("被挖下的「" + bet.getString("entityName") + "」方块");
+            return Component.translatable("item.abovethememe.statue");
         }
         return super.getName(stack);
     }
 
-    @Override
-    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+    // The block item itself is tangible. Its captured player and grafted rules require the viewer's blade.
+    @SubscribeEvent
+    public static void describeBlock(ItemTooltipEvent event) {
+        ItemStack stack = event.getItemStack();
+        if (!(stack.getItem() instanceof MinedEntityBlockItem) || !ConceptSight.canSee(event.getEntity())) return;
+        List<Component> tooltip = event.getToolTip();
         CompoundTag bet = BlockItem.getBlockEntityData(stack);
         if (bet != null) {
             String entityName = bet.getString("entityName");
+            if (!entityName.isEmpty() && !stack.hasCustomHoverName() && !tooltip.isEmpty()) {
+                tooltip.set(0, Component.literal("被挖下的「" + entityName + "」方块").withStyle(tooltip.get(0).getStyle()));
+            }
             String mimic = bet.getString("mimicBlockId");
             if (!entityName.isEmpty()) {
                 tooltip.add(Component.literal("形态原型：" + entityName + (mimic.isEmpty() ? "" : " · 材质 " + mimic))

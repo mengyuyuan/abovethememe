@@ -73,7 +73,7 @@ public final class StoryScriptCompiler {
         REPLAY_BRUSH_SKILL,
         REPLAY_BRUSH_EFFECTS,
         WRITE_REGISTRY_EFFECT,
-        MOD_SPAWN_RULE
+        MOD_SPAWN_RULE, ANOMALY_RULE
     }
 
     public record StoryAction(
@@ -101,6 +101,10 @@ public final class StoryScriptCompiler {
     public record StoryTemplate(String title, String script) {}
 
     public static final List<StoryTemplate> TEMPLATES = List.of(
+            new StoryTemplate("立律 · 归责", "马騳骉只迁往伤过马的生物"),
+            new StoryTemplate("立律 · 背光", "苦闷马铃薯只能在无人注视的农田里重生"),
+            new StoryTemplate("立律 · 代偿", "善良之剑的最后一次奉献由世界承担"),
+            new StoryTemplate("撤律 · 还原三项异常", "撤销马騳骉迁徙律。撤销苦闷寻根律。撤销善良代偿律"),
             new StoryTemplate("神装降临·钻石暴雨", "给我全套下界合金装备和64个金苹果，天上下起钻石雨"),
             new StoryTemplate("天道附魔·朱批神兵", "给副手加上锋利10和抢夺5和经验修补和引雷烈焰吸血破甲不朽"),
             new StoryTemplate("飞行无敌·全能增益", "让我飞行且开启无敌，给我力量5和速度3和急迫5和夜视，升到50级"),
@@ -929,6 +933,7 @@ public final class StoryScriptCompiler {
             case WRITE_REGISTRY_EFFECT -> a.boolParam()
                     ? "[施加 " + a.paramA() + " " + a.intParam() + "级 " + a.paramB() + "秒]"
                     : "[涤 · 清除 " + a.paramA() + "]";
+            case ANOMALY_RULE -> "[异常法 · " + (a.boolParam() ? "设立" : "撤销") + a.paramA() + "]";
             case MOD_SPAWN_RULE -> "[" + a.paramA() + (a.boolParam() ? " 恢复生成]" : " 禁止生成]");
         };
     }

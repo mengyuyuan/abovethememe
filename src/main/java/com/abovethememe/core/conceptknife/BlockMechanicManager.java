@@ -416,14 +416,14 @@ public final class BlockMechanicManager {
             clearBlockMask(sl, pos);
             sl.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             sl.playSound(null, pos, SoundEvents.PLAYER_BURP, SoundSource.PLAYERS, 0.85f, 1.0f);
-            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+            if (ConceptSight.canSee(player)) {
                 player.displayClientMessage(Component.literal("✦ 已将「" + bName + "」彻底吃光！").withStyle(ChatFormatting.GOLD), true);
             }
         } else {
             CompoundTag updated = data.copy();
             updated.putInt("bitesLeft", nextBites);
             setBlockEdibleData(sl, pos, updated);
-            if (ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+            if (ConceptSight.canSee(player)) {
                 player.displayClientMessage(Component.literal("✦ 啃了一口「" + bName + "」(+饱食 " + nutrition + " · 剩余 " + nextBites + "/" + maxBites + " 口)")
                         .withStyle(ChatFormatting.GOLD), true);
             }
@@ -2266,7 +2266,7 @@ public final class BlockMechanicManager {
             } else {
                 level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, recoveredPaper));
             }
-            level.playSound(null, pos, SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, 0.9f, 1.5f);
+            ConceptSight.sound(level, pos, SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, 0.9f, 1.5f);
             return true;
         }
         if ((existing & blockFlag) != 0) {
@@ -2457,7 +2457,7 @@ public final class BlockMechanicManager {
                 level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, paper));
             }
             if (affectedCount > 1) {
-                receiver.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                ConceptSight.tell(receiver, net.minecraft.network.chat.Component.literal(
                         "✦ 已对相连 " + affectedCount + " 格「" + blockName + "」切除「"
                                 + paper.getHoverName().getString() + "」！")
                         .withStyle(net.minecraft.ChatFormatting.AQUA), true);
@@ -2466,9 +2466,9 @@ public final class BlockMechanicManager {
             level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, paper));
         }
 
-        level.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+        ConceptSight.particles(level, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                 16, 0.35, 0.35, 0.35, 0.08);
-        level.playSound(null, pos, SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, 0.9f, 1.5f);
+        ConceptSight.sound(level, pos, SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, 0.9f, 1.5f);
         return true;
     }
 
@@ -2795,7 +2795,7 @@ public final class BlockMechanicManager {
                 }
                 if (!installed && refund && placer instanceof ServerPlayer sp) {
                     if (!sp.getInventory().add(paperProxy)) Block.popResource(sl,pos,paperProxy);
-                    sp.displayClientMessage(Component.literal("此方块无法接收该特性，已退回原纸。"),true);
+                    ConceptSight.tell(sp, Component.literal("此方块无法接收该特性，已退回原纸。"),true);
                 }
             }
             for (ItemStack paper : ItemEnchantments.placementPapers(sourceStack)) {
@@ -3419,13 +3419,13 @@ public final class BlockMechanicManager {
 
     private static void emitFluidFlagBurst(ServerLevel sl, BlockPos pos, int blockFlag) {
         if ((blockFlag & BLOCK_FLOW) != 0) {
-            sl.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.85, pos.getZ() + 0.5, 4, 0.25, 0.15, 0.25, 0.01);
+            ConceptSight.particles(sl, ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.85, pos.getZ() + 0.5, 4, 0.25, 0.15, 0.25, 0.01);
         } else if ((blockFlag & BLOCK_BURN) != 0) {
-            sl.sendParticles(ParticleTypes.SNOWFLAKE, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 6, 0.3, 0.15, 0.3, 0.02);
+            ConceptSight.particles(sl, ParticleTypes.SNOWFLAKE, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 6, 0.3, 0.15, 0.3, 0.02);
         } else if ((blockFlag & (BLOCK_WATER_CUSHION | BLOCK_WATER_EXTINGUISH)) != 0) {
-            sl.sendParticles(ParticleTypes.SPLASH, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 6, 0.3, 0.1, 0.3, 0.05);
+            ConceptSight.particles(sl, ParticleTypes.SPLASH, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 6, 0.3, 0.1, 0.3, 0.05);
         } else if ((blockFlag & BLOCK_LAVA_DESTROY_ITEMS) != 0) {
-            sl.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 5, 0.25, 0.15, 0.25, 0.04);
+            ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 5, 0.25, 0.15, 0.25, 0.04);
         }
     }
 
@@ -3444,19 +3444,19 @@ public final class BlockMechanicManager {
                 continue;
             }
             if ((m & BLOCK_BURN) != 0) {
-                sl.sendParticles(ParticleTypes.SNOWFLAKE, pos.getX() + 0.5, pos.getY() + 0.92, pos.getZ() + 0.5, 1, 0.28, 0.08, 0.28, 0.01);
+                ConceptSight.particles(sl, ParticleTypes.SNOWFLAKE, pos.getX() + 0.5, pos.getY() + 0.92, pos.getZ() + 0.5, 1, 0.28, 0.08, 0.28, 0.01);
             }
             if ((m & BLOCK_FLOW) != 0) {
-                sl.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.85, pos.getZ() + 0.5, 1, 0.28, 0.08, 0.28, 0.005);
+                ConceptSight.particles(sl, ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.85, pos.getZ() + 0.5, 1, 0.28, 0.08, 0.28, 0.005);
             }
             if ((m & BLOCK_WATER_EXTINGUISH) != 0) {
-                sl.sendParticles(ParticleTypes.SMOKE, pos.getX() + 0.5, pos.getY() + 0.95, pos.getZ() + 0.5, 1, 0.25, 0.05, 0.25, 0.01);
+                ConceptSight.particles(sl, ParticleTypes.SMOKE, pos.getX() + 0.5, pos.getY() + 0.95, pos.getZ() + 0.5, 1, 0.25, 0.05, 0.25, 0.01);
             }
             if ((m & BLOCK_WATER_CUSHION) != 0) {
-                sl.sendParticles(ParticleTypes.CRIT, pos.getX() + 0.5, pos.getY() + 0.95, pos.getZ() + 0.5, 1, 0.25, 0.04, 0.25, 0.01);
+                ConceptSight.particles(sl, ParticleTypes.CRIT, pos.getX() + 0.5, pos.getY() + 0.95, pos.getZ() + 0.5, 1, 0.25, 0.04, 0.25, 0.01);
             }
             if ((m & BLOCK_LAVA_DESTROY_ITEMS) != 0) {
-                sl.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 1, 0.28, 0.08, 0.28, 0.02);
+                ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 1, 0.28, 0.08, 0.28, 0.02);
             }
         }
     }

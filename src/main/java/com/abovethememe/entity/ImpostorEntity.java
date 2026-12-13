@@ -534,6 +534,8 @@ public class ImpostorEntity extends PathfinderMob {
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
+        if (DATA_HELD_ITEM.equals(key) && level().isClientSide)
+            setItemSlot(EquipmentSlot.MAINHAND,getSyncedHeldItem().copy());
         if (DATA_DISGUISE_KIND.equals(key) || DATA_CROUCH_MIMIC.equals(key) || DATA_EXPOSED.equals(key)) {
             this.refreshDimensions();
         }
@@ -756,6 +758,7 @@ public class ImpostorEntity extends PathfinderMob {
                 && ImpostorMemory.sees(speaker,real,32,0.12));
         boolean corroborated = accuser != null && !speaker.getUUID().equals(accuser) && now <= accusationUntil;
         if (twins || corroborated || witnesses.getOrDefault(speaker.getUUID(),-1L) >= now) {
+            com.abovethememe.core.impostor.Counterfeit.record(speaker,this,learnedPulses);
             markExposed(sl,"当面点名证伪");
         } else {
             accuser = speaker.getUUID();
@@ -1033,6 +1036,13 @@ public class ImpostorEntity extends PathfinderMob {
         return this.entityData.get(DATA_EXPOSED) || getBehaviorMode() == BehaviorMode.EXPOSED_FROZEN;
     }
 
+    private int inspectionTicks;
+
+    public void pretendInspect() {
+        inspectionTicks=35;
+        this.entityData.set(DATA_HELD_ITEM,new ItemStack(com.abovethememe.registry.ModItems.IMPOSTOR_WATERING_CAN.get()));
+    }
+
     public ItemStack getSyncedHeldItem() {
         return this.entityData.get(DATA_HELD_ITEM);
     }
@@ -1146,6 +1156,8 @@ public class ImpostorEntity extends PathfinderMob {
             return;
         }
         super.customServerAiStep();
+        if (inspectionTicks>0 && --inspectionTicks==0)
+            this.entityData.set(DATA_HELD_ITEM,sanitizeCosmeticCopy(getMainHandItem()));
         if (!identityInitialized && this.tickCount <= 10) {
             identityInitialized = true;
             ServerPlayer nearestPlayer = sl.getNearestPlayer(this, 64.0) instanceof ServerPlayer sp ? sp : null;
@@ -1311,6 +1323,8 @@ public class ImpostorEntity extends PathfinderMob {
         if (immersive && !isDecoyLure() && mode != BehaviorMode.FAKE_AFK_DECOY) {
             if (nearest != null && isPlayerDisguise() && !nearest.isInvisible())
                 occupied = ImpostorCourier.tick(sl,this,nearest);
+            if (!occupied && nearest!=null && !nearest.isInvisible())
+                com.abovethememe.core.impostor.Counterfeit.anticipate(sl,this,nearest);
             if (!occupied) occupied = ImpostorRoute.tick(sl,this,nearest);
         }
         if (nearest == null) {
@@ -2052,7 +2066,7 @@ public class ImpostorEntity extends PathfinderMob {
         if (getMeltTicks() > 0) {
             tag.putInt("MeltTicks", getMeltTicks());
         }
-        ItemStack held = getSyncedHeldItem();
+        ItemStack held = inspectionTicks>0 ? getMainHandItem() : getSyncedHeldItem();
         if (!held.isEmpty()) {
             tag.put("MimicHeld", held.save(new CompoundTag()));
         }

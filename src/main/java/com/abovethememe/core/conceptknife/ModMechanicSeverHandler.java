@@ -687,7 +687,7 @@ public class ModMechanicSeverHandler {
                     40, 0.6, 0.8, 0.6, 0.2);
             sl.playSound(null, dying.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 0.9f, 1.1f);
             if (dying instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".mod_trait.rebirth_triggered")
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".mod_trait.rebirth_triggered")
                         .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), true);
             }
         }
@@ -863,7 +863,7 @@ public class ModMechanicSeverHandler {
                     }
                 }
                 if (hasActiveBlockSpecial(entity, "lava_destroy_items")) {
-                    sl.sendParticles(ParticleTypes.ENCHANT, entity.getX(), entity.getY() + entity.getBbHeight() * 0.6,
+                    ConceptSight.particles(sl, ParticleTypes.ENCHANT, entity.getX(), entity.getY() + entity.getBbHeight() * 0.6,
                             entity.getZ(), 3, 0.35, 0.35, 0.35, 0.05);
                     for (Projectile proj : sl.getEntitiesOfClass(Projectile.class, entity.getBoundingBox().inflate(1.5))) {
                         if (proj.isAlive() && proj.getOwner() != entity) {

@@ -234,6 +234,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.note("OOB-概念刀不能被“放在”桌面上。它只能被“握持”或“不存在于当前坐标系”。（档案管理员注：此条描述已录入 7 次，每次录入后自动浮现，来源不明。）")
         ));
         map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.note("将概念刀放在背包里，就能辨认自己和眼前生物、方块的嫁接痕迹。把刀收进箱子，痕迹便从视野里消失，规则仍在生效。"),
                 ArchiveBlock.heading("特性一：“物之切离”（认知层 | 信息深度 3 级）"),
                 ArchiveBlock.para("触发条件：握持者主观认定某实体或非实体属于一个“概念上的完整单元”，并以刃部划过其占据的空间。目标物的“连续性”定义在切割轨迹上被撤销，分离后的两部分成为彼此毫无关联的独立存在。"),
                 ArchiveBlock.bullet("实验记录 E-01：切割一只活体小鼠，分离后的头与躯干各自存活 2 小时 17 分钟，表现为完全独立的代谢与神经反射，互不感知。"),
@@ -292,8 +293,9 @@ public final class OobArchiveRepository {
                 ArchiveBlock.bullet("模因传染与极端奉献：被剑刃触碰或砍中的生物不会受伤，反而会即时回复生命，并被强制感染【善良模因】——拥有超出常人的自愈能力、停止一切敌意，并按三阶段向外界不断掉落自身携带的珍贵资源与战利品，直到榨干自我。"),
                 ArchiveBlock.bullet("插地自主镇守：在沙盒环境中右键地面可将剑插入大地静候；若附近出现极恶目标，它会自行拔地升空追击感化。"),
                 ArchiveBlock.heading("3. 收容与剥离方法"),
-                ArchiveBlock.bullet("物理封存：使用制式【OOB-异常收容盒】对其右键即可切断宿主绑定并封存本体；所有异常在 100% 完全异化前均可借收容或概念刀消除，一旦进入完全异化（100%）即彻底不可逆，收容仅能阻断后续扩散。"),
-                ArchiveBlock.bullet("概念剥离：目标完全异化前，使用【OOB-概念刀】右键被感化者（或按 [X] 打开自身面板），可直接将置顶的「善良模因感染」词条一刀切除治愈。")
+                ArchiveBlock.bullet("二阶起，宿主会替附近同伴分担伤害，还会把自己的口粮和备用镐送给急需的人。若收到带金字的礼物，请原样保留。"),
+                ArchiveBlock.bullet("玩家满值后默认先有约 12 秒安宁，再进入 10 秒飞升倒数。看到倒数时，原受赠人手持没用过的原物右键宿主，可让感化回落到 75%。空收容盒和概念刀也能在倒数中抢救。"),
+                ArchiveBlock.bullet("完全异化前可剥离感染，也能单独切下受赠者、奉献内容、意愿、善恶标准、代受痛苦和最后的奉献。试试把受赠者接给一只单箱，再把最后的奉献交给一朵虞美人。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.heading("模因文本污染记录"),
@@ -317,13 +319,16 @@ public final class OobArchiveRepository {
         map.put(TruthLayer.SURFACE, List.of(
                 ArchiveBlock.heading("标准模因隔离收容箱"),
                 ArchiveBlock.bullet("编号：OOB-异常收容盒   |   等级：安稳级（STABLE）   |   信息深度：3 级"),
-                ArchiveBlock.para("由铁锭骨架、双层铅玻璃与红石模因阻断衬纸构成的制式便携收容容器，专门用于切断 OOB-善良之剑 对宿主的强绑定场与周边罪恶雷达。")
+                ArchiveBlock.para("双层铅玻璃内侧压着一张薄纸。盒中的东西没有出来，纸上却一直留着脚印。")
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("现场收容规程"),
-                ArchiveBlock.bullet("三大异常收容范围：持空置【OOB-异常收容盒】对准 5.5 格内的插地态/飞行态 MEME-001【OOB-善良之剑】右键可直接封入（亦可收容被切离拔出的 MEME-003【OOB-马騳骉】徽章及地面上的 MEME-004【OOB-苦闷马铃薯】，并在背包内右键未绑定善良之剑直接封入）。"),
+                ArchiveBlock.bullet("空盒可封存善良之剑、马騳骉徽章、苦闷马铃薯、已驯服的二维大运和深渊之土。副手带上空盒，直接采收苦闷根床也能完成封存。"),
                 ArchiveBlock.bullet("剥离自身绑定：当玩家自身已被迫绑定成为宿主且剑在背包内时，直接右键空置收容盒即可安全剥离并封存。"),
-                ArchiveBlock.bullet("重新释放：封存状态下再次右键地面，会将项目安全释放至前方 2 格空地。")
+                ArchiveBlock.bullet("持封存盒潜行右键方块，可探查对应异常、回放伪人指认记录，或用大运切换二维。对空使用会开盒，马、薯和伪人可潜行对空放归。"),
+                ArchiveBlock.bullet("把封存盒放进展示框，在支撑方块背面接比较器。静默信号为 1，目标越近越强，最高为 8。"),
+                ArchiveBlock.bullet("副手放一个封存盒，主手拿概念刀按 [Shift + X]，切下「封存」一栏的能力。副手换成单件普通物品，主手持纸潜行对空右键。"),
+                ArchiveBlock.bullet("借出期间原盒保持锁定。可把纸贴回原盒，也可持原盒潜行右键直接召回。松开潜行后再操作。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.secretNote("【小时】维护备注：箱体内部的纸片层其实涂抹了微量的定义阻隔墨水。注意——严禁尝试将【OOB-概念刀】塞进普通收容盒，它根本不承认‘盒子内部’和‘盒子外部’的拓扑隔离。")
@@ -340,10 +345,10 @@ public final class OobArchiveRepository {
 
     private static ArchiveEntry buildMadubiaoEntry() {
         boolean loaded = com.abovethememe.config.ServerConfig.SPEC.isLoaded();
-        int playerTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_PLAYER_TRANSFORM_TICKS.get() : 300;
-        int mobTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_MOB_TRANSFORM_TICKS.get() : 300;
+        int playerTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_PLAYER_TRANSFORM_TICKS.get() : 24000;
+        int mobTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_MOB_TRANSFORM_TICKS.get() : 3600;
         int extractClicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_EXTRACT_CLICKS.get() : 7;
-        int embedTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() : 40;
+        int embedTicks = loaded ? com.abovethememe.config.ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() : 120;
         String playerDur = formatTicksDurationZh(playerTicks);
         String mobDur = formatTicksDurationZh(mobTicks);
         String embedDur = formatTicksDurationZh(embedTicks);
@@ -357,8 +362,9 @@ public final class OobArchiveRepository {
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("阶段症状与拔出收容规程"),
                 ArchiveBlock.bullet("认知盲区：一阶与二阶期间，宿主本人既看不见胸前嵌入的徽章，也听不见自己喉间漏出的双音诡异马鸣；仅有旁观者能够清楚看见逐渐长出的抽搐马耳、黑蹄、马尾与面庞马影。"),
-                ArchiveBlock.bullet("化马进程：当前规则下，玩家约需 " + playerDur + " 彻底化马，普通生物约需 " + mobDur + "。化马完成后敌意清零、可套鞍骑乘，而徽章会自行脱落并随机跃迁到下一只附近生物身上。"),
-                ArchiveBlock.bullet("连点拔出与不可逆规则：在彻底化马前（一阶、二阶），旁观者空手快速连点右键 " + extractClicks + " 次可拔出徽章消除异化（徒手持有未封印徽章约 " + embedDur + " 会自行嵌入皮肉，拔出后请尽快封入【异常收容盒】），也可用【OOB-概念刀】切下剥离；一旦进入三阶完全化马，异化即彻底不可逆，无法再消除还原。")
+                ArchiveBlock.bullet("玩家约需 " + playerDur + " 彻底化马，普通生物约需 " + mobDur + "。留心静水里的长耳和停步后多出来的三步蹄印。化马后仍可能记得爬墙、飞行或上班的路。"),
+                ArchiveBlock.bullet("完全化马后铜章停留四秒。骑乘、手持拴绳、近身接触依次优先。听见第二声金属响后，下马或断开联系可打断这次迁徙。"),
+                ArchiveBlock.bullet("前两阶段让旁人空手快速右键 " + extractClicks + " 次拔章，或用概念刀剥离。手持约 " + embedDur + " 会自行嵌入，放进背包也仅延长到三倍时间。完全化马后取章不能还原。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.secretNote("现场回收日志 M-03：目击证人称那头本来能顶着满甲屠杀三名调查员的异化巨怪，耳朵突然诡异地往左弹了一下，发出两声重叠的低沉马嘶。等我们反应过来时，一只棕色骏马正安静地在战场上啃草，而那枚铜章已经悄悄贴到旁边的村民胸口上了。")
@@ -382,9 +388,10 @@ public final class OobArchiveRepository {
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("异常特性与收容规程"),
-                ArchiveBlock.bullet("毁坏无效与根系跃迁：可被煮熟或碳烤，但无法煮烂；一旦被彻底烧成灰、销毁或遭到食用，它会立即随机寄生并重新生长在附近的马铃薯作物根系之中。"),
-                ArchiveBlock.bullet("切勿食用与不可逆规则：食用者会迅速陷入无法排解的苦不堪言与极度忧郁（满进度约七十二小时）。在 100% 完全异化前仍可用【OOB-概念刀】切离拯救；一旦完全异化即彻底不可逆，最终抑郁而终。"),
-                ArchiveBlock.bullet("无接触收容规范：遵守“不碰、不吃、不犹豫”三原则——徒手触碰会触发莫名鼻酸与迟缓，夜深人静时会发出猫叫或婴儿般的轻微哭泣。请直接用空置【OOB-异常收容盒】对准地面土豆右键无接触封入。")
+                ArchiveBlock.bullet("被毁、吃掉或放归后，它会在原维度附近重新寻根。找不到作物时会继续等待。误挖干地邻株可能惊走它，先灌溉再找那一格怎么也浇不湿的土。"),
+                ArchiveBlock.bullet("误食者白天也能听见地下的哭声，越靠近越密。健康的同伴能看见浅色根须和皱脸。独自调查时可以靠灌溉辨认干斑。"),
+                ArchiveBlock.bullet("玩家从零到满的基础时间约一小时，误食已有初始进度。满值不可逆。此前可用概念刀「移走苦闷」，转交给普通马铃薯、箱桶、火、村钟、影子或主世界晴空。"),
+                ArchiveBlock.bullet("副手拿空盒采收目标植株，或用空盒对准落地的块茎右键。携盒接近其他受侵蚀者时，盒里的心跳会加快。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.secretNote("现场回收日志 M-04（城东农贸市场 · 报案人：王秀英）：土豆堆最底翻出的那颗东西‘不吃水’，夜里会在摊位后头呜呜叹气。外勤员戴着银灰网格手套把它装进银海绵凹槽收容箱的瞬间还是眼眶发红——返程车上隔着金属壁，手心能摸到一阵极其微弱的震动。不是震动，是心跳。")
@@ -470,6 +477,8 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("认知层 · 实录篡改、故事续写与世界法则总账"),
                 ArchiveBlock.bullet("【改过去（日志篡改）】：支持修改/涂黑 9 类实时世界日志（环境、实体、生成、伤害、死亡、仇恨、物品、爆炸与异常感染），并在服务端硬盘维护无锁文件 logs/oob_reality.log，可用系统记事本随时 Ctrl+S 热同步改写现实。"),
                 ArchiveBlock.bullet("【写未来（中文故事分幕）】：支持包含先后时序与代词指代（“它/随后/三秒后”）的连贯中文剧本，自动分幕演化天象、生物变形与忠诚召唤、时空冻结、地形筑墙与局部现实法则区；亦可潜行右键对任意普通道具写下朱批注脚赋予真实战斗权能。"),
+                ArchiveBlock.bullet("在「写未来」中写下「马騳骉只迁往伤过马的生物」「苦闷马铃薯只能在无人注视的农田里重生」或「善良之剑的最后一次奉献由世界承担」。"),
+                ArchiveBlock.bullet("世界法则持续保存。分别写「撤销马騳骉迁徙律」「撤销苦闷寻根律」「撤销善良代偿律」可恢复常规。"),
                 ArchiveBlock.bullet("【重写世界法（全 Mod 规则总账）】：自动扫描原版与所有已加载模组注册的全部 GameRules，并可直接覆写刷怪权限、地形侵蚀、感染扩散、演化阶段、昼夜天象、全局重力/伤害与全界混战，并在日志实时吐出 [LAW_OVERRIDE] 冲突驳回实录。"),
                 ArchiveBlock.bullet("【六大元理神权拓展】：① 现实底稿局部 Ctrl+Z 撤回（复原炸坑/建筑与阵亡生物 + 章节书签） ② 因果重写引擎（全服 IF->THEN 因果律） ③ 人物草稿页收纳与人设/弹幕/掉落改写 + 无限箱/不可破坏/剧本触发方块批注 ④ 实时动态合成表/全局掉落/村民交易改写 ⑤ 聊天栏点击涂黑死亡/爆炸直接回溯 + 跨存档手稿剪贴板 ⑥ 手搓新在案收容物与全模组生物 NBT/阶段后台编辑。"),
                 ArchiveBlock.note("拒封性确认：任何普通【异常收容盒】对其均告失效——“盒子本身只是我写下的两个字，如何装得住执笔人？”")
@@ -532,8 +541,9 @@ public final class OobArchiveRepository {
         Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
         map.put(TruthLayer.SURFACE, List.of(
                 ArchiveBlock.heading("表象观测记录 · MEME-006"),
-                ArchiveBlock.para("在未收容状态下，随机刷新于玩家背后盲区的通红重型载重卡车，伴随刺目双灯与轰鸣直冲撞击。"),
-                ArchiveBlock.bullet("二阶段机械觉醒：若初次急冲被玩家成功躲闪，卡车不会撤离，而是急刹变形为约 3.8 格高的「汽车人机甲形态」紧追挥拳，强行将目标拍成永久二维纸片。")
+                ArchiveBlock.para("野生大运会在无人看守的背后车道埋伏。听见机械声时先找尾烟。开箱、进食或低头潜行都可能让它提前起步。"),
+                ArchiveBlock.bullet("让一人始终盯住车头，另一人离开车道。持续盯到埋伏结束，它就会重新折回二维。冲刺落空后仍可能展开机甲追击。"),
+                ArchiveBlock.bullet("无人追踪、未骑乘且没有驯服进度的野生二维本体，之后还有机会再次投出卡车。")
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("全方表面二维生态 & 二维夹层收容协议"),
@@ -563,6 +573,8 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("表象观测记录 · MEME-007"),
                 ArchiveBlock.para("独行时留心村民和畜群。联机分开 32 格后，队友再出现时，看看他是否还穿着上次见面时的旧衣服。有人回来，它会试图沿路离开。把出口看住。"),
                 ArchiveBlock.bullet("联机调查：留意一个只认旧路的同伴。看到旧习惯或遇见两个同名者时，对准可疑者，在聊天里说出名字和怀疑。两位目击者也可以先后点名同一个目标。单说「伪人」只会让它警觉。钟、灵魂火、命名牌与收容工具仍有效。"),
+                ArchiveBlock.bullet("伪装成玩家的个体若亲眼见过喷壶，会躲避瞄准，甚至反过来模仿检查。假动作不能融化伪人。"),
+                ArchiveBlock.bullet("指认成功后空手潜行右键它，能看到最后一段路的缩影。持伪人封存盒潜行右键方块可重看封存时留下的记录。"),
                 ArchiveBlock.bullet("五大因果器官异变：背身时家畜偷偷直立 / 村民拆手（回头瞬收）；持续直视触发长颈多眼反盯；黑暗矿洞 9-26 格外体表睁开微光针孔复眼眨眼（靠近或照亮即合眼）；村民伪人首次右键可打开「诡异假交易界面」（交易尾项触发裂颌异变）；连续挑衅/劈砍会触发撕裂异变，但普通攻击杀不死它。")
         ));
         map.put(TruthLayer.COGNITION, List.of(

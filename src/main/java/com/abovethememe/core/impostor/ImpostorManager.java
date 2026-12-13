@@ -1263,9 +1263,11 @@ public class ImpostorManager {
             }
             if (sealedBox != null) {
                 ContainmentBoxItem.sealImpostor(sealedBox, clearedCount);
+                Counterfeit.archive(sp,sealedBox);
             } else {
                 ItemStack fresh = new ItemStack(ModItems.CONTAINMENT_BOX.get());
                 ContainmentBoxItem.sealImpostor(fresh, clearedCount);
+                Counterfeit.archive(sp,fresh);
                 if (!sp.getInventory().add(fresh)) {
                     sp.drop(fresh, false);
                 }
@@ -1499,9 +1501,11 @@ public class ImpostorManager {
         }
         if (sealedBox != null) {
             ContainmentBoxItem.sealImpostor(sealedBox, containedCount);
+            Counterfeit.archive(sp,sealedBox);
         } else {
             ItemStack fresh = new ItemStack(ModItems.CONTAINMENT_BOX.get());
             ContainmentBoxItem.sealImpostor(fresh, containedCount);
+            Counterfeit.archive(sp,fresh);
             if (!sp.getInventory().add(fresh)) {
                 sp.drop(fresh, false);
             }
@@ -1695,6 +1699,11 @@ public class ImpostorManager {
             return;
         }
 
+        if (target instanceof ImpostorEntity seen && Counterfeit.inspect(sp,seen)) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            return;
+        }
         // Name Tag exposure (non-consumable)
         if (stack.is(Items.NAME_TAG)) {
             if (target instanceof ImpostorEntity imp) {
@@ -1954,6 +1963,7 @@ public class ImpostorManager {
                         "(?<![a-z0-9_])"+java.util.regex.Pattern.quote(name)+"(?![a-z0-9_])").matcher(lower).find();
                 imp.hearDoubt(sp,named);
             } else if (lower.contains("这只") || lower.contains("这个") || lower.contains("this ")) {
+                Counterfeit.record(sp,imp,0);
                 imp.markExposed(level,"当面指认");
             }
         } else if (target != null && (lower.contains("这只") || lower.contains("这个") || lower.contains("this "))) {
