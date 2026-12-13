@@ -1,6 +1,7 @@
 package com.abovethememe.client;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.client.aimu.AimuLayer;
 import com.abovethememe.client.gui.OobTooltipRenderer;
 import com.abovethememe.client.dayun.DayunFlatRenderer;
 import com.abovethememe.client.dayun.DayunTruckRenderer;
@@ -225,5 +226,6 @@ public class ClientSetup {
     private static <T extends LivingEntity, M extends EntityModel<T>> void addLayerSafe(LivingEntityRenderer<T, M> renderer) {
         renderer.addLayer(new FloatingSwordLayer<>(renderer));
         renderer.addLayer(new MadubiaoVisualLayer<>(renderer));
+        renderer.addLayer(new AimuLayer<>(renderer));
     }
 }

@@ -158,6 +158,9 @@ public final class OobTooltipRenderer {
                 event.setBorderStart(0xFF7DAB7A);
                 event.setBorderEnd(0xFF395238);
             }
+        } else if (item instanceof com.abovethememe.item.AimuTattooItem) {
+            event.setBorderStart(lerpArgb(0xFFBA535C, 0xFFF7C580, pulse));
+            event.setBorderEnd(0xFF691D31);
         } else if (item instanceof MadubiaoBadgeItem) {
             event.setBorderStart(lerpArgb(0xFFB87A3D, 0xFF8E241C, pulse * 0.5f));
             event.setBorderEnd(0xFF5A381D);
@@ -325,6 +328,9 @@ public final class OobTooltipRenderer {
         }
         if (item instanceof ContainmentBoxItem) {
             String sealedType = ContainmentBoxItem.getSealedType(stack);
+            if (ContainmentBoxItem.SEALED_AIMU.equals(sealedType)) {
+                return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", "封存·爱慕纹身贴", "信息深度 3级", 0xDB826A, false);
+            }
             if (ContainmentBoxItem.SEALED_MADUBIAO.equals(sealedType)) {
                 return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", "封存·马騳骉", "信息深度 5级", 0xC9A853, false);
             }
@@ -341,6 +347,9 @@ public final class OobTooltipRenderer {
             boolean sealed = !sealedType.isEmpty();
             return new OobTooltipHeaderComponent.Data("OOB-异常收容盒", sealed ? "封存运转" : "安稳", "信息深度 3级",
                     sealed ? 0xC9A853 : 0x7DAB7A, false);
+        }
+        if (item instanceof com.abovethememe.item.AimuTattooItem) {
+            return new OobTooltipHeaderComponent.Data("OOB-爱慕纹身贴", "凶险/感知反转", "信息深度 3级", 0xEB9674, false);
         }
         if (item instanceof MadubiaoBadgeItem) {
             return new OobTooltipHeaderComponent.Data("OOB-马騳骉", "异能/模因", "信息深度 5级", 0xB87A3D, false);

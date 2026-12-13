@@ -69,6 +69,8 @@ public final class Reliquary {
         if (target==null) {
             player.displayClientMessage(Component.literal("盒中一片寂静。"),true);
         } else {
+            if (seal.equals(SEALED_AIMU)) sl.playSound(null,target.blockPosition(),
+                    com.abovethememe.core.aimu.AimuTattoo.PULSE.get(),SoundSource.PLAYERS,.85f,1f);
             if (seal.equals(SEALED_MADUBIAO)) sl.playSound(null,target.blockPosition(),SoundEvents.HORSE_STEP,
                     SoundSource.PLAYERS,1.25f,.68f);
             if (seal.equals(SEALED_BITTER_POTATO)) sl.playSound(null,target.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,
@@ -90,6 +92,8 @@ public final class Reliquary {
     static boolean reacts(String seal,LivingEntity e) {
         return switch (seal) {
             case SEALED_KINDNESS -> !SinScoreTracker.isExemptEntity(e) && SinScoreTracker.getSinScore(e)>0;
+            case SEALED_AIMU -> com.abovethememe.core.aimu.AimuTattoo.marked(e)
+                    || com.abovethememe.core.aimu.AimuTattoo.beats(e)>0;
             case SEALED_MADUBIAO -> e.isVehicle() || e.isPassenger()
                     || MadubiaoCapabilityProvider.get(e).map(c->c.hasBadge() || c.isFullyTransformed()).orElse(false);
             case SEALED_BITTER_POTATO -> BitterMelancholyCapabilityProvider.get(e).map(c->c.isAfflicted() || c.isFullyTransformed()).orElse(false);

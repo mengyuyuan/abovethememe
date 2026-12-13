@@ -160,9 +160,12 @@
     "WitherSkeletonMixin"
   ],
   "client": [
+    "client.AimuPoseMixin",
     "client.WindowMixin",
     "client.ClientToolMixin",
     "client.FlightInputMixin",
+    "client.AimuHurtCameraMixin",
+    "client.AgeableHeadParts",
     "client.ArmorLayerMixin",
     "client.LoomScreenMixin",
     "client.HorseArmorLayerMixin",
