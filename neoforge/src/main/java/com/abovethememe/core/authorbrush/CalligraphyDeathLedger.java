@@ -488,6 +488,7 @@ public final class CalligraphyDeathLedger {
             living.discard();
             return null;
         }
+        com.abovethememe.core.egg.EggBond.reconstructed(rec.recordId(), living);
         return living;
     }
 

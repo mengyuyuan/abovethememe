@@ -1,6 +1,7 @@
 package com.abovethememe.core.egg;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.authorbrush.CalligraphyDeathLedger;
 import com.abovethememe.item.ContainmentBoxItem;
 import com.abovethememe.network.EggAction;
 import com.abovethememe.network.EggSignal;
@@ -175,12 +176,113 @@ public final class EggBondGameTest {
         h.assertTrue(!normal.equals(InnerVoice.sense(cat,new CompoundTag())),"Static thought");
         var frame = EggFrame.capture(cat);
         h.assertTrue(frame.vision()==EggFrame.CAT && !frame.cells().isEmpty(),"Empty cat frame");
-        var packet = new EggSignal(123,EggSignal.OPEN,false,normal,true,frame);
+        var packet = new EggSignal(123,EggSignal.OPEN,false,normal,true,frame,0,"",
+                EggSignal.INJURY,new EggSignal.Trail("minecraft:overworld",cat.blockPosition()));
         var buf = new FriendlyByteBuf(Unpooled.buffer());
         try {
             EggSignal.encode(packet,buf);
             h.assertTrue(EggSignal.decode(buf).equals(packet) && !buf.isReadable(),"View packet mismatch");
         } finally { buf.release(); }
         h.succeed();
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void eggsGiveAndReserve(GameTestHelper h) {
+        scenario(h, book -> {
+            var a = player(h,4);
+            var b = player(h,6);
+            var stranger = player(h,7);
+            h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(b,b,shell()),"Pair");
+            a.setHealth(20); b.setHealth(18);
+            a.setAirSupply(300); b.setAirSupply(15);
+            h.assertTrue(EggResonance.transfer(book,0,a,b,100)==EggResonance.Gift.INVALID,"Unbound gift");
+            EggBond.confirm(book,0,0);
+            EggBond.confirm(book,1,0);
+            h.assertTrue(EggResonance.transfer(book,0,a,stranger,100)==EggResonance.Gift.INVALID,"Third party accepted");
+            h.assertTrue(EggResonance.transfer(book,0,a,b,100)==EggResonance.Gift.AIR
+                    && a.getAirSupply()==200 && b.getAirSupply()==115 && a.getHealth()==20,"Oxygen priority");
+            var loaded = EggLedger.load(book.save(new CompoundTag(),h.getLevel().registryAccess()));
+            h.assertTrue(EggResonance.transfer(loaded,0,a,b,299)==EggResonance.Gift.TIRED,"Reload bypassed cooldown");
+            h.assertTrue(EggResonance.transfer(loaded,0,a,b,300)==EggResonance.Gift.LIFE
+                    && a.getHealth()==18 && b.getHealth()==20,"Partial gift cost");
+            h.assertTrue(EggResonance.transfer(loaded,0,a,b,500)==EggResonance.Gift.FULL && a.getHealth()==18,"Full cost");
+            a.setHealth(4); b.setHealth(3);
+            h.assertTrue(EggResonance.transfer(loaded,0,a,b,500)==EggResonance.Gift.LOW && b.getHealth()==3,"Life reserve");
+            a.setAirSupply(100); b.setAirSupply(0);
+            h.assertTrue(EggResonance.transfer(loaded,0,a,b,500)==EggResonance.Gift.LOW && b.getAirSupply()==0,"Air reserve");
+        });
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void eggsHoldAndMemory(GameTestHelper h) {
+        var cow = h.spawnWithNoFreeWill(EntityType.COW,6,4,4);
+        scenario(h, book -> {
+            var a = player(h,4);
+            h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(a,cow,shell()),"Pair");
+            EggBond.confirm(book,0,0);
+            var memory = book.seats[1];
+            var gesture = book.session.interaction[0];
+            gesture.begin(0,cow);
+            h.assertTrue(!gesture.complete(1,cow) && !gesture.complete(30,cow),"Tap or double bill");
+            gesture.begin(40,cow);
+            gesture.request();
+            h.assertTrue(!gesture.complete(40,cow) && !gesture.complete(69,cow)
+                    && gesture.complete(70,cow) && !gesture.complete(71,cow),"Two packets in one server tick");
+            gesture.begin(100,cow);
+            gesture.request();
+            h.assertTrue(!gesture.complete(130,a),"Partner changed");
+            gesture.begin(200,cow);
+            gesture.cancel();
+            h.assertTrue(!gesture.complete(230,cow),"Cancelled hold");
+            gesture.begin(300,cow);
+            gesture.request();
+            h.assertTrue(gesture.complete(330,cow) && !gesture.complete(331,cow),"Hold must be single use");
+            gesture.begin(400,cow);
+            gesture.request();
+            h.assertTrue(!gesture.complete(471,cow),"Stale hold");
+            memory.putUUID("fear",a.getUUID());
+            memory.putLong("fearUntil",h.getLevel().getGameTime()+1200);
+            h.assertTrue(InnerVoice.reply(cow,a,memory).contains("这双手"),"Forgot attacker");
+            cow.setHealth(1); a.setHealth(6);
+            h.assertTrue(EggResonance.transfer(book,0,a,cow,500)==EggResonance.Gift.LIFE
+                    && cow.getHealth()==3 && a.getHealth()==4,"Mob aid or reserve");
+            h.assertTrue(!memory.hasUUID("fear") && memory.getUUID("rescuer").equals(a.getUUID())
+                    && InnerVoice.reply(cow,a,memory).contains("我记得"),"No rescue memory");
+        });
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void eggsReturnThroughLife(GameTestHelper h) {
+        var cow = h.spawnWithNoFreeWill(EntityType.COW,6,4,4);
+        var other = h.spawnWithNoFreeWill(EntityType.COW,7,4,4);
+        scenario(h, book -> {
+            var a = player(h,4);
+            h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(a,cow,shell()),"Pair");
+            EggBond.confirm(book,0,0);
+            int epoch = book.session.epoch;
+            book.session.heard[0] = "你还在吗？";
+            var id = cow.getUUID();
+            var place = cow.position();
+            long time = System.currentTimeMillis();
+            CalligraphyDeathLedger.recordDeath(h.getLevel(),cow,time);
+            EggBond.died(cow);
+            cow.discard();
+            EggBond.reconstructed(other.getUUID(),other);
+            var loaded = EggLedger.load(book.save(new CompoundTag(),h.getLevel().registryAccess()));
+            h.assertTrue(EggBond.mode(loaded,0,false)==EggSignal.SILENT && loaded.occupied(id)
+                    && "你还在吗？".equals(loaded.seats[1].getString("lastWords"))
+                    && loaded.seats[1].getLong("lastPos")==cow.blockPosition().asLong(),"Lost death site or wrong rebinding");
+            book.seats[1].putInt("knocks",2);
+            var record = CalligraphyDeathLedger.consumeEligibleDeaths(h.getLevel(),place,.1,time,16)
+                    .stream().filter(rec->rec.recordId().equals(id)).findFirst().orElseThrow();
+            var alive = CalligraphyDeathLedger.reconstructEntity(h.getLevel(),record);
+            h.assertTrue(alive!=null && !id.equals(alive.getUUID()) && book.occupied(alive.getUUID())
+                    && !book.occupied(id) && book.session.epoch!=epoch && book.locked()
+                    && EggBond.mode(book,0,true)==EggSignal.OPEN && !book.seats[1].contains("lastPos"),"No reunion");
+            h.assertTrue(book.seats[1].getBoolean("returned") && InnerVoice.reunion(book.seats[1]).contains("两下")
+                    && !book.seats[1].contains("knocks") && !book.seats[1].contains("returned"),"Knock memory");
+            h.assertTrue(!EggBond.take(a,alive) && CalligraphyDeathLedger.reconstructEntity(h.getLevel(),record)==null,
+                    "Return unlocked shell or revived twice");
+        });
     }
 }

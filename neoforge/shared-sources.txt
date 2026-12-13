@@ -20,6 +20,7 @@ com/abovethememe/client/desktop/DesktopWindowScanner.java
 com/abovethememe/client/desktop/Win32DesktopCapture.java
 com/abovethememe/client/desktop/WindowTransparencyHelper.java
 com/abovethememe/client/egg/EggCodec.java
+com/abovethememe/client/egg/EggEcho.java
 com/abovethememe/client/egg/EggHud.java
 com/abovethememe/client/egg/EggLens.java
 com/abovethememe/client/egg/EggScene.java
@@ -63,6 +64,7 @@ com/abovethememe/core/dayun/DayunMotion.java
 com/abovethememe/core/egg/EggBond.java
 com/abovethememe/core/egg/EggFrame.java
 com/abovethememe/core/egg/EggPhoto.java
+com/abovethememe/core/egg/EggResonance.java
 com/abovethememe/core/egg/InnerVoice.java
 com/abovethememe/core/impostor/ImpostorMemory.java
 com/abovethememe/core/madubiao/BadgeTransfer.java
