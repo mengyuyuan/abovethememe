@@ -52,6 +52,8 @@ com/abovethememe/client/vfx/ConceptCutMesh.java
 com/abovethememe/client/vfx/ImpactCanvas.java
 com/abovethememe/core/ai/KindnessEvangelizeGoal.java
 com/abovethememe/core/ai/KindnessSeekSwordGoal.java
+com/abovethememe/core/anomaly/CopperTrail.java
+com/abovethememe/core/anomaly/SealLab.java
 com/abovethememe/core/authorbrush/AnomalyLog.java
 com/abovethememe/core/authorbrush/BrushRuleScript.java
 com/abovethememe/core/authorbrush/CodexSnapshot.java

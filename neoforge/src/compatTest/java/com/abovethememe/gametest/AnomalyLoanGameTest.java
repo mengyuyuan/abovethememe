@@ -59,6 +59,7 @@ public final class AnomalyLoanGameTest {
                     case RIDE -> ContainmentBoxItem.sealMadubiao(box);
                     case ROOT -> ContainmentBoxItem.sealBitterPotato(box,2);
                     case FLAT -> ContainmentBoxItem.sealDayun(box);
+                    case PULSE -> com.abovethememe.core.aimu.AimuTattoo.seal(box,new ItemStack(ModItems.AIMU_TATTOO.get()));
                     case COPY -> ContainmentBoxItem.sealImpostor(box,5);
                 }
                 boxes.put(power,box);
@@ -95,7 +96,7 @@ public final class AnomalyLoanGameTest {
     }
 
     @GameTest(template="arena",batch="anomaly_apple",timeoutTicks=100)
-    public static void oneAppleFiveLoansAndIndependentRecall(GameTestHelper h) {
+    public static void oneAppleSixLoansAndIndependentRecall(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->{
             try (var lab=new Lab(h)) {
                 var apple=new ItemStack(Items.APPLE);

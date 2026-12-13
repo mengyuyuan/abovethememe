@@ -333,13 +333,14 @@ public final class PairRelationGameTest {
             var sealed=s.center.north(4);
             for (BlockPos p : new BlockPos[]{old,next,used,sealed})
                 s.level.setBlockAndUpdate(p,Blocks.COMPOSTER.defaultBlockState());
+            // The farmer already works here. Do not let idle AI claim a second site during fixture setup.
+            v.getBrain().setMemory(MemoryModuleType.JOB_SITE,GlobalPos.of(s.level.dimension(),old));
             for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL)
                 for (int y=0;y<=2;y++) s.level.setBlockAndUpdate(sealed.relative(direction).above(y),Blocks.STONE.defaultBlockState());
             h.runAfterDelay(3,()->{
                 try {
                     var manager=s.level.getPoiManager();
                     for (var p : new BlockPos[]{old,used}) h.assertTrue(manager.take(type->true,(type,x)->p.equals(x),p,0).isPresent(),"Could not reserve "+p);
-                    v.getBrain().setMemory(MemoryModuleType.JOB_SITE,GlobalPos.of(s.level.dimension(),old));
                     var paper=s.cut(v,"job");
                     var clone=paper.copy();
                     for (var dest : new BlockPos[]{used,sealed,s.center.east(9000),s.center.below()}) {
