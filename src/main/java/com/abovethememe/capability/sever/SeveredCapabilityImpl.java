@@ -49,6 +49,8 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     private int phaseWalkTicks;
     private int pigment = -1;
     private int stainTicks;
+    private int steamTicks;
+    private boolean heavySteam;
     private int liquidSolidifyTicks;
     private long rebirthCooldownEndTick;
     private int halfDeadTicks;
@@ -184,6 +186,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
             borrowedInfectionEffectId = "";
         } else if (traitBit == TRAIT_BLOCK_SPECIAL) {
             borrowedBlockSpecials.clear();
+            setSteam(0,false);
             liquidSolidifyTicks = 0;
         } else if (traitBit == TRAIT_IMMUNITIES) {
             borrowedImmunityFlags.clear();
@@ -221,6 +224,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
                     borrowedInfectionEffectId = "";
                 } else if (entry.getKey() == ISeveredCapability.TRAIT_BLOCK_SPECIAL) {
                     borrowedBlockSpecials.clear();
+                    setSteam(0,false);
                     liquidSolidifyTicks = 0;
                 } else if (entry.getKey() == ISeveredCapability.TRAIT_IMMUNITIES) {
                     borrowedImmunityFlags.clear();
@@ -293,6 +297,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         if (kind != null && !kind.isEmpty()) {
             borrowedBlockSpecials.put(kind, "");
         } else {
+            setSteam(0,false);
             liquidSolidifyTicks = 0;
         }
     }
@@ -315,6 +320,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
             borrowedBlockSpecials.remove(kind);
             if ("fluid_flow_lava".equals(kind) || "fluid_flow_water".equals(kind)
                     || com.abovethememe.core.conceptknife.FluidBody.matches(kind)) {
+                setSteam(0,false);
                 liquidSolidifyTicks = 0;
             }
         }
@@ -591,6 +597,10 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
             tag.putInt("pigment", pigment);
             tag.putInt("stainTicks", stainTicks);
         }
+        if (steamTicks != 0) {
+            tag.putInt("steamTicks",steamTicks);
+            if (heavySteam) tag.putBoolean("heavySteam",true);
+        }
         tag.putInt("liquidSolidifyTicks", liquidSolidifyTicks);
         tag.putFloat("customScaleFactor", customScaleFactor);
         if (respawnAnchorEntityUuid != null) {
@@ -846,6 +856,13 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         stainTicks = pigment < 0 ? 0 : Math.max(0, Math.min(600, ticks));
     }
 
+    @Override public int getSteamTicks() { return steamTicks; }
+    @Override public boolean isHeavySteam() { return heavySteam; }
+    @Override public void setSteam(int ticks, boolean heavy) {
+        steamTicks = Math.max(-20,Math.min(99,ticks));
+        heavySteam = steamTicks >= 20 && heavy;
+    }
+
     @Override
     public int getLiquidSolidifyTicks() {
         return liquidSolidifyTicks;
@@ -945,6 +962,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         }
         desktopWalkTicks = Math.max(0, tag.getInt("desktopWalkTicks"));
         setPigment(tag.contains("pigment") ? tag.getInt("pigment") : -1, tag.getInt("stainTicks"));
+        setSteam(tag.getInt("steamTicks"),tag.getBoolean("heavySteam"));
         liquidSolidifyTicks = Math.max(0, tag.getInt("liquidSolidifyTicks"));
 
         borrowedTraits.clear();

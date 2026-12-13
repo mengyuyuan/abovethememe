@@ -167,6 +167,7 @@ tasks.named('test', Test).configure {
 }
 
 tasks.withType(Jar).configureEach {
+    exclude 'data/minecraft/tags/fluid*/water.json'
     exclude 'com/abovethememe/gametest/**', '**/*GameTest*.class'
     exclude 'data/abovethememe/structures/arena.nbt'
     manifest.attributes(

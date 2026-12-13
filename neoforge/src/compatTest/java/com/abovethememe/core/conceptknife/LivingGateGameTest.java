@@ -53,12 +53,21 @@ public final class LivingGateGameTest {
     public static void oneSurfaceOneBearer(GameTestHelper h) {
         var base = build(h);
         var p = player(h,base.south(3));
-        var src = ConceptRules.block(p,base.west());
+        var rim = ConceptRules.block(p,base.west());
+        h.assertTrue(GATE.cut(rim,"surface").isEmpty(),"Frame yielded a portal");
+        p.setYRot(180);
+        p.setXRot(0);
+        h.assertTrue(base.above().equals(LivingGate.aimed(p)),"Ray missed the portal itself");
+        h.getLevel().setBlock(base.south().above(),Blocks.STONE.defaultBlockState(),18);
+        h.assertTrue(LivingGate.aimed(p)==null,"Reached a portal through stone");
+        h.getLevel().setBlock(base.south().above(),Blocks.AIR.defaultBlockState(),18);
+        var src = ConceptRules.block(p,base);
         var layer = ConceptRules.entries(src).stream().filter(e -> e.keyId().equals("gate:surface")).findFirst().orElseThrow();
         p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
-        var request = new SeverTraitRequestPacket(MODE_BLOCK,0,base.west(),layer.kind(),layer.traitBit(),layer.keyId(),0);
+        var request = new SeverTraitRequestPacket(MODE_BLOCK,0,base,layer.kind(),layer.traitBit(),layer.keyId(),0);
         h.assertTrue(ConceptRules.cut(src,request) && !ConceptRules.cut(src,request),"Stale cut");
         var paper = p.getInventory().items.stream().filter(ConceptRules::special).findFirst().orElseThrow();
+        h.assertTrue(GATE.cut(rim,"recover").isEmpty(),"Intact frame reissued a ticket");
         var old = paper.copy();
         var links = GateLedger.get(h.getLevel().getServer()).links;
         h.assertTrue(BlockMechanicManager.hasFlag(h.getLevel(),base.east().above(2),BlockMechanicManager.BLOCK_PORTAL),"Partial cut");
@@ -73,7 +82,13 @@ public final class LivingGateGameTest {
         other.setShiftKeyDown(true);
         h.assertTrue(ConceptRules.apply(ConceptRules.entity(p,other),back),"Consenting player");
         back = GATE.cut(ConceptRules.self(other),"body");
-        h.assertTrue(ConceptRules.apply(ConceptRules.block(other,base.west()),back),"Restore");
+        h.assertTrue(!ConceptRules.apply(ConceptRules.block(other,base.west()),back) && !back.isEmpty(),"Frame consumed the paper");
+        other.setYRot(180);
+        other.setXRot(0);
+        other.setShiftKeyDown(false);
+        other.setItemInHand(InteractionHand.MAIN_HAND,back);
+        ConceptRules.use(other,InteractionHand.MAIN_HAND);
+        h.assertTrue(other.getMainHandItem().isEmpty() && links.host(other.getUUID())==null,"Aimed paper rebound to user");
         h.assertTrue(!BlockMechanicManager.hasFlag(h.getLevel(),base,BlockMechanicManager.BLOCK_PORTAL),"Still blocked");
         h.succeed();
     }
@@ -147,10 +162,17 @@ public final class LivingGateGameTest {
             int radius = type==Blocks.END_PORTAL ? 1 : 0;
             for(int x=-radius;x<=radius;x++) for(int z=-radius;z<=radius;z++)
                 level.setBlock(base.offset(x,0,z),type.defaultBlockState(),18);
+            p.setYRot(180);
+            p.setXRot(13);
+            var aim=LivingGate.aimed(p);
+            h.assertTrue(aim!=null && level.getBlockState(aim).is(type),"Missed "+type+" aimed at "+aim);
             var paper = GATE.cut(src,"surface");
             h.assertTrue(ConceptRules.apply(ConceptRules.self(p),paper),"End gate graft");
             h.assertTrue(links.host(p.getUUID()).cells.size()==(radius>0 ? 9 : 1),"Bad horizontal scope");
             h.assertTrue(ConceptRules.apply(src,GATE.cut(ConceptRules.self(p),"body")),"End gate recovery");
+            // Remove the entire 3x3 plane before testing the isolated gateway in its centre.
+            for(int x=-radius;x<=radius;x++) for(int z=-radius;z<=radius;z++)
+                level.setBlock(base.offset(x,0,z),Blocks.AIR.defaultBlockState(),18);
         }
         h.succeed();
     }

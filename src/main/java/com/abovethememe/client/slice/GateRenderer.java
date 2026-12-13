@@ -49,11 +49,9 @@ public final class GateRenderer {
         var stack = e.getPoseStack();
         stack.pushPose();
         try {
-            stack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-yaw));
             var eye = mc.gameRenderer.getMainCamera().getPosition().subtract(p.getPosition(pt));
             float side = eye.z * Mth.cos(yaw*Mth.DEG_TO_RAD) - eye.x * Mth.sin(yaw*Mth.DEG_TO_RAD) < 0 ? -1 : 1;
-            new GateMesh(stack.last(),e.getMultiBufferSource(),p,kind,p.tickCount+pt,side)
-                    .draw(p.getSkinTextureLocation(),slim(p));
+            new GateMesh(stack,e.getMultiBufferSource()).draw(p,kind,p.tickCount+pt,yaw,side);
         } finally {
             stack.popPose();
         }
@@ -62,6 +60,14 @@ public final class GateRenderer {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void hand(RenderHandEvent e) {
         if (kind(Minecraft.getInstance().player) != 0) e.setCanceled(true);
+    }
+
+    static net.minecraft.resources.ResourceLocation skin(AbstractClientPlayer p) {
+        return p.getSkinTextureLocation();
+    }
+
+    static void position(VertexConsumer out, org.joml.Matrix4f matrix, float x, float y, float z) {
+        out.vertex(matrix,x,y,z).endVertex();
     }
 
     static boolean slim(AbstractClientPlayer p) {

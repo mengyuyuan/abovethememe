@@ -33,6 +33,8 @@ final class LiquidReactions {
     /** Return true only while the aqueous phase has taken ownership of the normal fluid tick. */
     static boolean tick(ServerLevel level, LivingEntity entity, ISeveredCapability cap, int form) {
         int flags = material(entity, cap, form);
+        if (cap.getTimeFreezeTicks() > 0 || WorldConceptHandler.isInsideActiveTimeStop(level,entity)) return true;
+        if (SteamPhase.tick(level,entity,cap,flags)) return true;
         int phase = entity.tickCount + entity.getId();
         if ((flags & AQUEOUS) != 0) {
             int old = cap.getLiquidSolidifyTicks();

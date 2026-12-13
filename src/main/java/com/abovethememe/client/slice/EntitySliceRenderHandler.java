@@ -496,8 +496,15 @@ public class EntitySliceRenderHandler {
                                                float meltProgress, float partialTick, PoseStack poseStack,
                                                MultiBufferSource bufferSource, int packedLight) {
         if (st.activelyLiquid()) {
-            renderLiquidPuddleSurface(entity, cap, st.liquidForm(), st.fluid(), meltProgress, partialTick,
-                    poseStack, bufferSource, packedLight);
+            if (cap.getSteamTicks() > 0) SteamMist.draw(entity,cap,partialTick,poseStack,bufferSource);
+            if (!com.abovethememe.core.conceptknife.SteamPhase.active(cap)) {
+                if (entity instanceof net.minecraft.client.player.AbstractClientPlayer p
+                        && (st.liquidForm()==LivingLiquefactionHandler.LIQUID_WATER || st.liquidForm()==LivingLiquefactionHandler.LIQUID_LAVA)) {
+                    if (!p.isInvisible()) FluidBlockView.draw(p,cap,st.liquidForm(),partialTick,meltProgress,poseStack,bufferSource);
+                } else {
+                    renderLiquidPuddleSurface(entity,cap,st.liquidForm(),st.fluid(),meltProgress,partialTick,poseStack,bufferSource,packedLight);
+                }
+            }
         } else if (BlockPhysicsTraitHandler.isEntityBodyInvisible(entity)) {
             renderGlassBodyShell(entity, partialTick, poseStack, bufferSource, packedLight);
         }
@@ -1175,11 +1182,9 @@ public class EntitySliceRenderHandler {
             // Dynamic Trailing Wet / Cooling Magma Wake drops
             recordAndRenderLiquidTrail(entity, vc, mat, norm, baseSprite, light,
                     liquidForm, meltProgress, fullR, lerpX, lerpY, lerpZ, cR, cG, cB, cA, oR, oG, oB);
-            if (fluid != null || ((isWater || isLava) && entity instanceof net.minecraft.client.player.AbstractClientPlayer)) {
-                FluidAppearance surface = fluid != null ? fluid : new FluidAppearance(baseSprite,flowSprite,
-                        (cA << 24) | (mR << 16) | (mG << 8) | mB, isLava ? 15 : 0,1);
-                FluidSurfaceOverlay.render(entity, partialTick, poseStack.last(), bufferSource, light, surface,
-                        meltProgress, t, fluid != null, uvScale, centerY, vxArr, vyArr, vzArr);
+            if (fluid != null) {
+                FluidSurfaceOverlay.render(entity,partialTick,poseStack.last(),bufferSource,light,fluid,
+                        meltProgress,t,uvScale,centerY,vxArr,vyArr,vzArr);
             }
         } catch (Throwable ignored) {
         } finally {

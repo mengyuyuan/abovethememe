@@ -159,6 +159,10 @@ public interface ISeveredCapability {
     int getStainTicks();
     void setPigment(int rgb, int ticks);
 
+    int getSteamTicks();
+    boolean isHeavySteam();
+    void setSteam(int ticks, boolean heavy);
+
     int getLiquidSolidifyTicks();
     void setLiquidSolidifyTicks(int ticks);
 

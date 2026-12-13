@@ -188,6 +188,7 @@ public final class LivingLiquefactionHandler {
     }
 
     public static boolean canScoopEntity(@Nullable LivingEntity target, @Nullable Player actor) {
+        if (target != null && SteamPhase.active(target)) return false;
         if (target instanceof Mob mob) {
             return canScoopMob(mob, actor);
         }
@@ -258,6 +259,7 @@ public final class LivingLiquefactionHandler {
     }
 
     public static boolean canScoopMob(@Nullable Mob mob, @Nullable Player actor) {
+        if (mob != null && SteamPhase.active(mob)) return false;
         if (mob == null || !mob.isAlive() || mob.isDeadOrDying() || mob.isRemoved()) {
             return false;
         }
@@ -355,6 +357,11 @@ public final class LivingLiquefactionHandler {
             return;
         }
         LivingEntity victim = event.getEntity();
+        if (event.getSource().is(DamageTypes.HOT_FLOOR) && SteamPhase.absorbsHeat(victim)) {
+            event.setAmount(0);
+            event.setCanceled(true);
+            return;
+        }
         if (event.getSource().is(DamageTypes.IN_WALL)
                 && SeveredCapabilityProvider.get(victim)
                 .map(c -> c.getLiquidSolidifyTicks() > 0)
@@ -394,6 +401,7 @@ public final class LivingLiquefactionHandler {
         if (entity.level().isClientSide) {
             ISeveredCapability cCap = SeveredCapabilityProvider.get(entity).orElse(null);
             if (cCap != null && getLiquidForm(cCap) != LIQUID_NONE) {
+                if (entity.isControlledByLocalInstance()) SteamPhase.move(entity,cCap);
                 boolean active = isActivelyLiquefied(entity);
                 boolean isFlatNow = Math.abs(entity.getBbHeight() - LIQUID_HITBOX_HEIGHT) <= 0.02f;
                 if (active != isFlatNow || LiquidReactions.ice(cCap)
@@ -409,6 +417,7 @@ public final class LivingLiquefactionHandler {
         ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
         int form = getLiquidForm(cap);
         if (form == LIQUID_NONE || cap == null) {
+            if (cap != null && cap.getSteamTicks() != 0) SteamPhase.reset(entity);
             if (cap != null && cap.getLiquidSolidifyTicks() > 0) {
                 cap.setLiquidSolidifyTicks(0);
                 entity.refreshDimensions();

@@ -10,7 +10,9 @@ enum SkinPattern {
     CHEST(20,20,8,12,20,36,PlayerModelPart.JACKET),
     BACK(32,20,8,12,32,36,PlayerModelPart.JACKET),
     RIGHT(44,20,4,12,44,36,PlayerModelPart.RIGHT_SLEEVE),
-    LEFT(36,52,4,12,52,52,PlayerModelPart.LEFT_SLEEVE);
+    LEFT(36,52,4,12,52,52,PlayerModelPart.LEFT_SLEEVE),
+    RIGHT_LEG(4,20,4,12,4,36,PlayerModelPart.RIGHT_PANTS_LEG),
+    LEFT_LEG(20,52,4,12,4,52,PlayerModelPart.LEFT_PANTS_LEG);
 
     final int x,y,w,h,outerX,outerY;
     final PlayerModelPart toggle;
@@ -29,7 +31,7 @@ enum SkinPattern {
     }
 
     float u(boolean outer, boolean slim, float across) {
-        int width = slim && w == 4 ? 3 : w;
+        int width = slim && (this==RIGHT || this==LEFT) ? 3 : w;
         return ((outer ? outerX : x) + Mth.clamp(across * width,.03f,width-.03f)) / 64f;
     }
 

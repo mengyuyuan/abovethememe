@@ -1589,6 +1589,8 @@ public class ConceptKnifeDispatcher {
     // RightClickBlock normally names the solid floor behind a pool. Test the source
     // in front of that floor too, using the same line of sight as the item-use path.
     private static BlockPos aimedSource(ServerPlayer sp,BlockPos fallback) {
+        var portal = LivingGate.aimed(sp);
+        if (portal != null) return portal;
         Vec3 eye=sp.getEyePosition();
         var level=sp.serverLevel();
         var hit=level.clip(new ClipContext(eye,eye.add(sp.getLookAngle().scale(6.5)),
@@ -2755,6 +2757,8 @@ public class ConceptKnifeDispatcher {
         } else if (keySpec.startsWith("block_sp:")) {
             String spKind = keySpec.substring(9);
             if (cap.hasBorrowedBlockSpecial(spKind)) {
+                if (("fluid_flow_water".equals(spKind) || FluidBody.matches(spKind))
+                        && !SteamPhase.canStand(level,target)) return;
                 String srcBlk = cap.getBorrowedBlockSpecialSourceId(spKind);
                 int fe = "energy_gen".equals(spKind) ? cap.getBorrowedEnergyPerTick() : 0;
                 backPaper = JsonTraitPaperItem.createBlockTraitPaper(
@@ -2794,6 +2798,8 @@ public class ConceptKnifeDispatcher {
                         cap.setEntityMineProgress(0.0f);
                     } else if (bit == ISeveredCapability.TRAIT_BLOCK_SPECIAL) {
                         String firstSp = cap.getBorrowedBlockSpecialKind();
+                        if (("fluid_flow_water".equals(firstSp) || FluidBody.matches(firstSp))
+                                && !SteamPhase.canStand(level,target)) return;
                         String srcBlk = cap.getBorrowedBlockSpecialSourceId(firstSp);
                         int fe = "energy_gen".equals(firstSp) ? cap.getBorrowedEnergyPerTick() : 0;
                         backPaper = JsonTraitPaperItem.createBlockTraitPaper(
@@ -3179,6 +3185,11 @@ public class ConceptKnifeDispatcher {
         }
 
         // 4. Aimed Fluid or Block within 6.5m -> Block/Fluid/Spawner Dissection GUI
+        var portal = LivingGate.aimed(player);
+        if (portal != null) {
+            openBlockDissectionScreen(player,portal);
+            return;
+        }
         BlockHitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(6.5)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         BlockHitResult fluidHit = level.clip(new ClipContext(eye, eye.add(look.scale(6.5)), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, player));
         BlockPos eyePos = BlockPos.containing(eye);

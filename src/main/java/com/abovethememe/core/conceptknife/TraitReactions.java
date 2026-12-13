@@ -36,12 +36,16 @@ import static com.abovethememe.core.conceptknife.LivingLiquefactionHandler.*;
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class TraitReactions implements RuleLayer {
     static final int FLOW = 1, AQUEOUS = 2, COLD = 4, HEAT = 8, IMPACT = 16, PIGMENT = 32,
-            PLANAR = 64, FIBRE = 128, BOUND_VOLUME = 256, SOLID = 512, LOOSE = 1024, THRUST = 2048;
+            PLANAR = 64, FIBRE = 128, BOUND_VOLUME = 256, SOLID = 512, LOOSE = 1024, THRUST = 2048,
+            STRONG_HEAT = 4096, STEAM = 8192, WET = 16384;
 
     enum Response {
-        CRYSTALLISE(AQUEOUS | COLD, HEAT),
-        SLAM(FLOW | IMPACT, 0),
-        DISPERSE(FLOW | PIGMENT, 0),
+        CRYSTALLISE(AQUEOUS | COLD, HEAT | STEAM),
+        EVAPORATE(AQUEOUS | STRONG_HEAT, COLD | WET | STEAM),
+        SETTLE(STEAM | IMPACT, 0),
+        SLAM(FLOW | IMPACT, STEAM),
+        DISPERSE(FLOW | PIGMENT, STEAM),
+        MIST_STAIN(STEAM | PIGMENT, 0),
         BIND(PLANAR | FIBRE | BOUND_VOLUME, 0),
         FALL(SOLID | LOOSE, 0),
         SLIDE(SOLID | THRUST, 0);
@@ -60,6 +64,7 @@ public final class TraitReactions implements RuleLayer {
 
     static int material(LivingEntity subject, ISeveredCapability cap, int form) {
         int flags = 0;
+        if (SteamPhase.active(cap)) flags |= STEAM;
         if (form != LIQUID_NONE) flags |= FLOW;
         if (form == LIQUID_WATER || form == LIQUID_MODDED && aqueous(cap)) flags |= AQUEOUS;
         if (cap.getPigment() >= 0) flags |= PIGMENT;
@@ -184,6 +189,19 @@ public final class TraitReactions implements RuleLayer {
         if (cap == null || cap.getPigment() == rgb && cap.getStainTicks() == 0) return false;
         LiquidReactions.tint(living, cap, LiquidReactions.mix(cap.getPigment(), rgb), 0);
         return true;
+    }
+
+    @SubscribeEvent public static void leave(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) SteamPhase.reset(p);
+    }
+    @SubscribeEvent public static void enter(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) SteamPhase.reset(p);
+    }
+    @SubscribeEvent public static void travel(PlayerEvent.PlayerChangedDimensionEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) SteamPhase.reset(p);
+    }
+    @SubscribeEvent public static void respawn(PlayerEvent.PlayerRespawnEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) SteamPhase.reset(p);
     }
 
     @SubscribeEvent
