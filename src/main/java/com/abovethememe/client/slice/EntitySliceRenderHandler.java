@@ -500,7 +500,7 @@ public class EntitySliceRenderHandler {
             if (!com.abovethememe.core.conceptknife.SteamPhase.active(cap)) {
                 if (entity instanceof net.minecraft.client.player.AbstractClientPlayer p
                         && (st.liquidForm()==LivingLiquefactionHandler.LIQUID_WATER || st.liquidForm()==LivingLiquefactionHandler.LIQUID_LAVA)) {
-                    if (!p.isInvisible()) FluidBlockView.draw(p,cap,st.liquidForm(),partialTick,meltProgress,poseStack,bufferSource);
+                    if (!p.isInvisible()) FluidBlockView.draw(p,cap,st.liquidForm(),partialTick,meltProgress,poseStack,bufferSource,packedLight);
                 } else {
                     renderLiquidPuddleSurface(entity,cap,st.liquidForm(),st.fluid(),meltProgress,partialTick,poseStack,bufferSource,packedLight);
                 }

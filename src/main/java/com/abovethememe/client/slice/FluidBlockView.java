@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -25,7 +26,7 @@ import net.minecraft.world.level.material.Fluids;
 /** Render a moving, isolated source through the game's fluid renderer. Never place a source or send fluid ticks. */
 record FluidBlockView(Level level, BlockPos origin, FluidState fluid) implements BlockAndTintGetter {
     static void draw(AbstractClientPlayer p, ISeveredCapability cap, int form, float pt, float melt,
-                     PoseStack stack, MultiBufferSource buffers) {
+                     PoseStack stack, MultiBufferSource buffers, int light) {
         boolean lava=form==LivingLiquefactionHandler.LIQUID_LAVA;
         FluidState state=(lava ? Fluids.LAVA : Fluids.WATER).defaultFluidState();
         BlockPos pos=p.blockPosition();
@@ -34,15 +35,16 @@ record FluidBlockView(Level level, BlockPos origin, FluidState fluid) implements
         try {
             float amount=Mth.clamp(melt*1.6f,.04f,1);
             stack.scale(amount,amount,amount);
-            var out=buffers.getBuffer(RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS,false));
-            var vertices=new FluidVertices(out,stack.last(),pos,cap.getPigment(),lava);
+            var layer=RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS,false);
+            var vertices=new FluidVertices(buffers.getBuffer(layer),stack.last(),pos,cap.getPigment(),lava);
             Minecraft.getInstance().getBlockRenderer().renderLiquid(pos,view,vertices,state.createLegacyBlock(),state);
-            if (vertices.top>0) {
-                stack.translate(0,vertices.top+.004,0);
-                stack.mulPose(Axis.YP.rotationDegrees(-Mth.rotLerp(pt,p.yHeadRotO,p.yHeadRot)));
-                stack.mulPose(Axis.XP.rotationDegrees(-90));
-                SkinGlint.draw(p,stack,buffers,p.tickCount+pt,.66f,.94f,false);
-            }
+            if (buffers instanceof MultiBufferSource.BufferSource source) source.endBatch(layer);
+            float height=vertices.top>0 ? vertices.top : state.getOwnHeight();
+            // Keep the footprint on the block grid. Rotate the texture by quarter turns.
+            stack.translate(0,height*.5f,0);
+            stack.mulPose(Axis.YP.rotationDegrees(-p.getDirection().toYRot()));
+            new SkinWrap(p,stack,buffers,p.tickCount+pt,lava ? SkinGlint.LAVA : SkinGlint.WATER,
+                    cap.getPigment(),lava ? LightTexture.FULL_BRIGHT : light,1.006f,height+.006f,1.006f).draw();
         } finally { stack.popPose(); }
     }
 
