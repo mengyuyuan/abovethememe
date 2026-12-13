@@ -1,0 +1,341 @@
+package com.abovethememe.client.dayun;
+
+import com.abovethememe.port.Meshes;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
+import com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+
+/**
+ * Replaces the flattened 2D player silhouette with a crisp, watertight 6-panel Origami Paper Airplane
+ * folded directly from the player's own 64x64 skin texture (opaque head/torso/leg UV panels).
+ */
+@net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
+public final class Flat2dPaperAirplaneRenderer {
+
+    private Flat2dPaperAirplaneRenderer() {
+    }
+
+    public static boolean isPaperAirplaneActive(Player player) {
+        if (player == null || player.isSpectator() || player.isPassenger() || player.onGround()
+                || com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) {
+            return false;
+        }
+        IFlat2dCapability cap = Flat2dCapabilityProvider.get(player).orElse(null);
+        if (cap == null || !cap.is2d() || cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (player == mc.player && Flat2dCameraHandler.isLocalPaperAirplaneActive()) {
+            return true;
+        }
+        double dx = player.getX() - player.xo;
+        double dz = player.getZ() - player.zo;
+        return (dx * dx + dz * dz) > 0.045;
+    }
+
+    public static boolean isPaperBoatActive(Player player) {
+        if (player == null || player.isSpectator() || player.isPassenger() || !player.isInWater()
+                || com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) {
+            return false;
+        }
+        IFlat2dCapability cap = Flat2dCapabilityProvider.get(player).orElse(null);
+        return cap != null && cap.is2d()
+                && cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER
+                && cap.getWetTicks() < 220;
+    }
+
+    @SubscribeEvent
+    public static void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
+        Player player = event.getEntity();
+        if (isPaperBoatActive(player)) {
+            event.setCanceled(true);
+            renderOrigamiPaperBoat(player, event.getPoseStack(), event.getMultiBufferSource(),
+                    event.getPartialTick(), event.getPackedLight());
+            return;
+        }
+        if (!isPaperAirplaneActive(player)) {
+            return;
+        }
+        event.setCanceled(true);
+
+        PoseStack poseStack = event.getPoseStack();
+        MultiBufferSource buffer = event.getMultiBufferSource();
+        float partialTick = event.getPartialTick();
+        int light = event.getPackedLight();
+
+        Minecraft mc = Minecraft.getInstance();
+        double velY = (player == mc.player) ? player.getDeltaMovement().y : (player.getY() - player.yo);
+        float yaw = Mth.rotLerp(partialTick, player.yRotO, player.getYRot());
+        float yawDelta = Mth.wrapDegrees(player.getYRot() - player.yRotO);
+        float bankRoll = Mth.clamp(-yawDelta * 2.4f, -32.0f, 32.0f);
+        float pitch = Mth.clamp((float) (velY * 55.0), -20.0f, 22.0f);
+        float flutter = Mth.sin((player.tickCount + partialTick) * 0.35f) * 2.0f;
+
+        poseStack.pushPose();
+        try {
+            poseStack.translate(0.0, 0.56, 0.0);
+            poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - yaw));
+            poseStack.mulPose(Axis.XP.rotationDegrees(pitch));
+            poseStack.mulPose(Axis.ZP.rotationDegrees(bankRoll + flutter));
+
+            ResourceLocation skinTex = (player instanceof AbstractClientPlayer acp)
+                    ? acp.getSkin().texture()
+                    : DefaultPlayerSkin.get(player.getUUID()).texture();
+            VertexConsumer vc = buffer.getBuffer(RenderType.entitySolid(skinTex));
+            PoseStack.Pose p = poseStack.last();
+
+            // Shared origami vertices (nose along -Z, tail along +Z)
+            float nlx = 0.02f, nrx = -0.02f, ny = 0.02f, nz = -0.95f;
+            float nlOutX = 0.055f, nrOutX = -0.055f, nOutY = 0.024f, nOutZ = -0.92f;
+            float nkx = 0.0f, nky = -0.025f, nkz = -0.91f;
+
+            float flx = 0.14f, frx = -0.14f, fy = 0.04f, fz = 0.72f;
+            float wlx = 0.72f, wrx = -0.72f, wy = 0.11f, wz = 0.68f;
+            float kx = 0.0f, ky = -0.24f, kz = 0.58f;
+
+            float tMid = 0.44f;
+            float fmlx = Mth.lerp(tMid, nlx, flx), fmly = Mth.lerp(tMid, ny, fy), fmlz = Mth.lerp(tMid, nz, fz);
+            float wmlx = Mth.lerp(tMid, nlOutX, wlx), wmly = Mth.lerp(tMid, nOutY, wy), wmlz = Mth.lerp(tMid, nOutZ, wz);
+            float fmrx = Mth.lerp(tMid, nrx, frx), fmry = Mth.lerp(tMid, ny, fy), fmrz = Mth.lerp(tMid, nz, fz);
+            float wmrx = Mth.lerp(tMid, nrOutX, wrx), wmry = Mth.lerp(tMid, nOutY, wy), wmrz = Mth.lerp(tMid, nOutZ, wz);
+
+            // 1. Front Left Nose Panel (Head Face left half on top, Head Back on bottom)
+            quadDoubleSided(vc, p,
+                    nlx, ny, nz,
+                    nlOutX, nOutY, nOutZ,
+                    wmlx, wmly, wmlz,
+                    fmlx, fmly, fmlz,
+                    12.0f / 64.0f, 8.0f / 64.0f, 8.0f / 64.0f, 16.0f / 64.0f,
+                    28.0f / 64.0f, 8.0f / 64.0f, 24.0f / 64.0f, 16.0f / 64.0f,
+                    -0.12f, 0.99f, 0.0f,
+                    255, 255, 255, 220, 224, 232, light);
+
+            // 2. Front Right Nose Panel (Head Face right half on top, Head Back on bottom)
+            quadDoubleSided(vc, p,
+                    nrx, ny, nz,
+                    nrOutX, nOutY, nOutZ,
+                    wmrx, wmry, wmrz,
+                    fmrx, fmry, fmrz,
+                    12.0f / 64.0f, 8.0f / 64.0f, 16.0f / 64.0f, 16.0f / 64.0f,
+                    28.0f / 64.0f, 8.0f / 64.0f, 32.0f / 64.0f, 16.0f / 64.0f,
+                    0.12f, 0.99f, 0.0f,
+                    246, 248, 252, 214, 218, 226, light);
+
+            // 3. Rear Left Main Wing (Torso Front left half on top, Torso Back on bottom)
+            quadDoubleSided(vc, p,
+                    fmlx, fmly, fmlz,
+                    wmlx, wmly, wmlz,
+                    wlx, wy, wz,
+                    flx, fy, fz,
+                    24.0f / 64.0f, 20.0f / 64.0f, 20.0f / 64.0f, 32.0f / 64.0f,
+                    36.0f / 64.0f, 20.0f / 64.0f, 32.0f / 64.0f, 32.0f / 64.0f,
+                    -0.12f, 0.99f, 0.0f,
+                    255, 255, 255, 220, 224, 232, light);
+
+            // 4. Rear Right Main Wing (Torso Front right half on top, Torso Back on bottom)
+            quadDoubleSided(vc, p,
+                    fmrx, fmry, fmrz,
+                    wmrx, wmry, wmrz,
+                    wrx, wy, wz,
+                    frx, fy, fz,
+                    24.0f / 64.0f, 20.0f / 64.0f, 28.0f / 64.0f, 32.0f / 64.0f,
+                    36.0f / 64.0f, 20.0f / 64.0f, 40.0f / 64.0f, 32.0f / 64.0f,
+                    0.12f, 0.99f, 0.0f,
+                    242, 244, 248, 212, 216, 224, light);
+
+            // 5. Left Central V-Keel Wall (Leg/Pants front outer, Leg back inner)
+            quadDoubleSided(vc, p,
+                    nlx, ny, nz,
+                    nkx, nky, nkz,
+                    kx, ky, kz,
+                    flx, fy, fz,
+                    4.0f / 64.0f, 20.0f / 64.0f, 8.0f / 64.0f, 32.0f / 64.0f,
+                    12.0f / 64.0f, 20.0f / 64.0f, 16.0f / 64.0f, 32.0f / 64.0f,
+                    0.88f, -0.47f, 0.0f,
+                    206, 212, 222, 186, 192, 204, light);
+
+            // 6. Right Central V-Keel Wall (Leg/Pants front outer, Leg back inner)
+            quadDoubleSided(vc, p,
+                    nrx, ny, nz,
+                    nkx, nky, nkz,
+                    kx, ky, kz,
+                    frx, fy, fz,
+                    4.0f / 64.0f, 20.0f / 64.0f, 8.0f / 64.0f, 32.0f / 64.0f,
+                    12.0f / 64.0f, 20.0f / 64.0f, 16.0f / 64.0f, 32.0f / 64.0f,
+                    -0.88f, -0.47f, 0.0f,
+                    206, 212, 222, 186, 192, 204, light);
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    private static void renderOrigamiPaperBoat(Player player, PoseStack poseStack, MultiBufferSource buffer,
+                                               float partialTick, int light) {
+        float yaw = Mth.rotLerp(partialTick, player.yRotO, player.getYRot());
+        float age = player.tickCount + partialTick;
+        float bobY = Mth.sin(age * 0.16f) * 0.035f;
+        float roll = Mth.cos(age * 0.13f) * 3.2f;
+
+        poseStack.pushPose();
+        try {
+            poseStack.translate(0.0, 0.24 + bobY, 0.0);
+            poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - yaw));
+            poseStack.mulPose(Axis.ZP.rotationDegrees(roll));
+
+            ResourceLocation skinTex = (player instanceof AbstractClientPlayer acp)
+                    ? acp.getSkin().texture()
+                    : DefaultPlayerSkin.get(player.getUUID()).texture();
+            VertexConsumer vc = buffer.getBuffer(RenderType.entitySolid(skinTex));
+            PoseStack.Pose p = poseStack.last();
+
+            // Tapered origami paper-boat hull (bow at -Z, stern at +Z, peak sail at y=0.58)
+            float bowZ = -0.78f, sternZ = 0.78f;
+            float topW = 0.42f, botW = 0.24f;
+            float hullTopY = 0.22f, hullBotY = -0.10f;
+            float sailTopY = 0.62f, sailBaseY = 0.02f;
+
+            // 1. Left & Right Outward Boat Hull Side Walls (Torso UV)
+            quadDoubleSided(vc, p,
+                    0.0f, hullTopY, bowZ,
+                    topW, hullTopY, 0.0f,
+                    botW, hullBotY, 0.0f,
+                    0.0f, hullBotY, bowZ * 0.76f,
+                    20.0f / 64.0f, 20.0f / 64.0f, 28.0f / 64.0f, 32.0f / 64.0f,
+                    32.0f / 64.0f, 20.0f / 64.0f, 40.0f / 64.0f, 32.0f / 64.0f,
+                    0.85f, 0.35f, -0.35f,
+                    245, 245, 250, 215, 220, 228, light);
+            quadDoubleSided(vc, p,
+                    topW, hullTopY, 0.0f,
+                    0.0f, hullTopY, sternZ,
+                    0.0f, hullBotY, sternZ * 0.76f,
+                    botW, hullBotY, 0.0f,
+                    20.0f / 64.0f, 20.0f / 64.0f, 28.0f / 64.0f, 32.0f / 64.0f,
+                    32.0f / 64.0f, 20.0f / 64.0f, 40.0f / 64.0f, 32.0f / 64.0f,
+                    0.85f, 0.35f, 0.35f,
+                    240, 242, 248, 210, 216, 224, light);
+            quadDoubleSided(vc, p,
+                    0.0f, hullTopY, bowZ,
+                    -topW, hullTopY, 0.0f,
+                    -botW, hullBotY, 0.0f,
+                    0.0f, hullBotY, bowZ * 0.76f,
+                    20.0f / 64.0f, 20.0f / 64.0f, 28.0f / 64.0f, 32.0f / 64.0f,
+                    32.0f / 64.0f, 20.0f / 64.0f, 40.0f / 64.0f, 32.0f / 64.0f,
+                    -0.85f, 0.35f, -0.35f,
+                    245, 245, 250, 215, 220, 228, light);
+            quadDoubleSided(vc, p,
+                    -topW, hullTopY, 0.0f,
+                    0.0f, hullTopY, sternZ,
+                    0.0f, hullBotY, sternZ * 0.76f,
+                    -botW, hullBotY, 0.0f,
+                    20.0f / 64.0f, 20.0f / 64.0f, 28.0f / 64.0f, 32.0f / 64.0f,
+                    32.0f / 64.0f, 20.0f / 64.0f, 40.0f / 64.0f, 32.0f / 64.0f,
+                    -0.85f, 0.35f, 0.35f,
+                    240, 242, 248, 210, 216, 224, light);
+
+            // 2. Boat Deck Floor (Leg UV)
+            quadDoubleSided(vc, p,
+                    0.0f, hullBotY + 0.02f, bowZ * 0.76f,
+                    botW, hullBotY + 0.02f, 0.0f,
+                    0.0f, hullBotY + 0.02f, sternZ * 0.76f,
+                    -botW, hullBotY + 0.02f, 0.0f,
+                    4.0f / 64.0f, 20.0f / 64.0f, 8.0f / 64.0f, 32.0f / 64.0f,
+                    12.0f / 64.0f, 20.0f / 64.0f, 16.0f / 64.0f, 32.0f / 64.0f,
+                    0.0f, 1.0f, 0.0f,
+                    215, 220, 228, 185, 190, 200, light);
+
+            // 3. Central Triangular Origami Sail Peak (Head Face UV)
+            quadDoubleSided(vc, p,
+                    0.0f, sailBaseY, -0.38f,
+                    0.02f, sailTopY, -0.02f,
+                    0.02f, sailTopY, 0.02f,
+                    0.0f, sailBaseY, 0.38f,
+                    8.0f / 64.0f, 8.0f / 64.0f, 16.0f / 64.0f, 16.0f / 64.0f,
+                    24.0f / 64.0f, 8.0f / 64.0f, 32.0f / 64.0f, 16.0f / 64.0f,
+                    1.0f, 0.0f, 0.0f,
+                    255, 255, 255, 232, 234, 240, light);
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    private static void quadDoubleSided(VertexConsumer vc, PoseStack.Pose p,
+                                        float x0, float y0, float z0,
+                                        float x1, float y1, float z1,
+                                        float x2, float y2, float z2,
+                                        float x3, float y3, float z3,
+                                        float tu0, float tv0, float tu1, float tv1,
+                                        float bu0, float bv0, float bu1, float bv1,
+                                        float nx, float ny, float nz,
+                                        int tr, int tg, int tb,
+                                        int br, int bg, int bb, int light) {
+        float e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
+        float e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
+        float gx = e1y * e2z - e1z * e2y;
+        float gy = e1z * e2x - e1x * e2z;
+        float gz = e1x * e2y - e1y * e2x;
+        float dot = gx * nx + gy * ny + gz * nz;
+
+        if (dot >= 0.0f) {
+            emitQuad(vc, p,
+                    x0, y0, z0, tu0, tv0,
+                    x1, y1, z1, tu1, tv0,
+                    x2, y2, z2, tu1, tv1,
+                    x3, y3, z3, tu0, tv1,
+                    nx, ny, nz, tr, tg, tb, light);
+            emitQuad(vc, p,
+                    x0, y0, z0, bu0, bv0,
+                    x3, y3, z3, bu0, bv1,
+                    x2, y2, z2, bu1, bv1,
+                    x1, y1, z1, bu1, bv0,
+                    -nx, -ny, -nz, br, bg, bb, light);
+        } else {
+            emitQuad(vc, p,
+                    x0, y0, z0, tu0, tv0,
+                    x3, y3, z3, tu0, tv1,
+                    x2, y2, z2, tu1, tv1,
+                    x1, y1, z1, tu1, tv0,
+                    nx, ny, nz, tr, tg, tb, light);
+            emitQuad(vc, p,
+                    x0, y0, z0, bu0, bv0,
+                    x1, y1, z1, bu1, bv0,
+                    x2, y2, z2, bu1, bv1,
+                    x3, y3, z3, bu0, bv1,
+                    -nx, -ny, -nz, br, bg, bb, light);
+        }
+    }
+
+    private static void emitQuad(VertexConsumer vc, PoseStack.Pose p,
+                                 float x0, float y0, float z0, float u0, float v0,
+                                 float x1, float y1, float z1, float u1, float v1,
+                                 float x2, float y2, float z2, float u2, float v2,
+                                 float x3, float y3, float z3, float u3, float v3,
+                                 float nx, float ny, float nz,
+                                 int r, int g, int b, int light) {
+        Matrix4f m4 = p.pose();
+        Matrix3f m3 = p.normal();
+        Meshes.normal(Meshes.vertex(vc, m4, x0, y0, z0).setColor(r, g, b, 255).setUv(u0, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light),m3, nx, ny, nz);
+        Meshes.normal(Meshes.vertex(vc, m4, x1, y1, z1).setColor(r, g, b, 255).setUv(u1, v1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light),m3, nx, ny, nz);
+        Meshes.normal(Meshes.vertex(vc, m4, x2, y2, z2).setColor(r, g, b, 255).setUv(u2, v2).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light),m3, nx, ny, nz);
+        Meshes.normal(Meshes.vertex(vc, m4, x3, y3, z3).setColor(r, g, b, 255).setUv(u3, v3).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light),m3, nx, ny, nz);
+    }
+}

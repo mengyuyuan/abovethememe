@@ -1,0 +1,137 @@
+package com.abovethememe.network;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
+import com.abovethememe.client.ClientHooks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.api.distmarker.Dist;
+
+import java.util.function.Supplier;
+
+public class SyncFlat2dPacket {
+    private final int entityId;
+    private final boolean is2d;
+    private final int surfaceModeOrdinal;
+    private final int attachedFace3d;
+    private final BlockPos attachedBlockPos;
+    private final int wetTicks;
+    private final int splatTicks;
+    private final int charTicks;
+    private final float facingPlaneYaw;
+    private final boolean flattenedByMech;
+
+    public SyncFlat2dPacket(int entityId, boolean is2d, int surfaceModeOrdinal, int attachedFace3d,
+                            BlockPos attachedBlockPos, int wetTicks, int splatTicks, int charTicks,
+                            float facingPlaneYaw, boolean flattenedByMech) {
+        this.entityId = entityId;
+        this.is2d = is2d;
+        // Preserve the old wire limits for invalid data. Only the exact new value can enter a book.
+        this.surfaceModeOrdinal = surfaceModeOrdinal == IFlat2dCapability.SurfaceMode.BOUND_BOOK.ordinal()
+                ? surfaceModeOrdinal : Math.max(0, Math.min(IFlat2dCapability.SurfaceMode.WALL_SPLAT.ordinal(), surfaceModeOrdinal));
+        this.attachedFace3d = Math.max(0, Math.min(5, attachedFace3d));
+        this.attachedBlockPos = attachedBlockPos != null ? attachedBlockPos.immutable() : BlockPos.ZERO;
+        this.wetTicks = Math.max(0, Math.min(6000, wetTicks));
+        this.splatTicks = Math.max(0, Math.min(200, splatTicks));
+        this.charTicks = Math.max(0, Math.min(200, charTicks));
+        this.facingPlaneYaw = Float.isFinite(facingPlaneYaw) ? facingPlaneYaw : 0.0f;
+        this.flattenedByMech = flattenedByMech;
+    }
+
+    public static SyncFlat2dPacket from(LivingEntity entity, IFlat2dCapability cap) {
+        return new SyncFlat2dPacket(
+                entity.getId(),
+                cap.is2d(),
+                cap.getSurfaceMode().ordinal(),
+                cap.getAttachedFace().get3DDataValue(),
+                cap.getAttachedBlockPos(),
+                cap.getWetTicks(),
+                cap.getSplatTicks(),
+                cap.getCharTicks(),
+                cap.getFacingPlaneYaw(),
+                cap.isFlattenedByMech()
+        );
+    }
+
+    public int entityId() {
+        return entityId;
+    }
+
+    public boolean is2d() {
+        return is2d;
+    }
+
+    public int surfaceModeOrdinal() {
+        return surfaceModeOrdinal;
+    }
+
+    public int attachedFace3d() {
+        return attachedFace3d;
+    }
+
+    public BlockPos attachedBlockPos() {
+        return attachedBlockPos;
+    }
+
+    public int wetTicks() {
+        return wetTicks;
+    }
+
+    public int splatTicks() {
+        return splatTicks;
+    }
+
+    public int charTicks() {
+        return charTicks;
+    }
+
+    public float facingPlaneYaw() {
+        return facingPlaneYaw;
+    }
+
+    public boolean flattenedByMech() {
+        return flattenedByMech;
+    }
+
+    public Direction attachedFace() {
+        return Direction.from3DDataValue(attachedFace3d);
+    }
+
+    public static void encode(SyncFlat2dPacket msg, FriendlyByteBuf buf) {
+        buf.writeVarInt(msg.entityId);
+        buf.writeBoolean(msg.is2d);
+        buf.writeByte(msg.surfaceModeOrdinal);
+        buf.writeByte(msg.attachedFace3d);
+        buf.writeBlockPos(msg.attachedBlockPos);
+        buf.writeVarInt(msg.wetTicks);
+        buf.writeVarInt(msg.splatTicks);
+        buf.writeVarInt(msg.charTicks);
+        buf.writeFloat(msg.facingPlaneYaw);
+        buf.writeBoolean(msg.flattenedByMech);
+    }
+
+    public static SyncFlat2dPacket decode(FriendlyByteBuf buf) {
+        return new SyncFlat2dPacket(
+                buf.readVarInt(),
+                buf.readBoolean(),
+                buf.readByte(),
+                buf.readByte(),
+                buf.readBlockPos(),
+                buf.readVarInt(),
+                buf.readVarInt(),
+                buf.readVarInt(),
+                buf.readFloat(),
+                buf.readBoolean()
+        );
+    }
+
+    public static void handle(SyncFlat2dPacket msg, Supplier<Channel.Context> ctx) {
+        ctx.get().enqueueWork(() -> Port.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                ClientHooks.syncFlat2d(msg)
+        ));
+
+    }
+}

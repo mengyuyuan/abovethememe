@@ -1,0 +1,194 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.core.conceptknife.RuleLayer.Focus;
+import com.abovethememe.item.JsonTraitPaperItem;
+import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
+import com.abovethememe.network.SeverTraitRequestPacket;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
+
+/** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
+public final class ConceptRules {
+    private static final String HINT = "abovethememe:rule_hint";
+    private static final List<RuleLayer> LAYERS = List.of(new RelationCuts(), new TraitParts(), new TraitReactions(),
+            new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
+            new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
+            new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
+            new com.abovethememe.core.aimu.AimuCuts());
+
+    private ConceptRules() {}
+
+    public static Focus self(ServerPlayer user) {
+        return new Focus(user,MODE_SELF,user,BlockPos.ZERO,ItemStack.EMPTY);
+    }
+
+    public static Focus world(ServerPlayer user) {
+        return new Focus(user,MODE_WORLD,null,BlockPos.ZERO,ItemStack.EMPTY);
+    }
+
+    public static Focus block(ServerPlayer user, BlockPos at) {
+        return new Focus(user,MODE_BLOCK,null,at.immutable(),ItemStack.EMPTY);
+    }
+
+    public static Focus entity(ServerPlayer user, LivingEntity target) {
+        return new Focus(user,MODE_ENTITY,target,BlockPos.ZERO,ItemStack.EMPTY);
+    }
+
+    public static Focus item(ServerPlayer user, int mode, ItemStack stack) {
+        return new Focus(user,mode,null,BlockPos.ZERO,stack);
+    }
+
+    public static ItemStack paper(String key, String title, String hint) {
+        var stack = JsonTraitPaperItem.createGenericConceptPaper(0,key,title,"概念刀");
+        StackData.getOrCreateTag(stack).putString(HINT,hint);
+        return stack;
+    }
+
+    public static String key(ItemStack paper) {
+        return paper != null && paper.getItem() instanceof JsonTraitPaperItem && StackData.hasTag(paper)
+                ? StackData.getTag(paper).getString(JsonTraitPaperItem.TAG_KEY_ID) : "";
+    }
+
+    public static boolean special(ItemStack paper) {
+        return paper != null && paper.getItem() instanceof JsonTraitPaperItem
+                && StackData.hasTag(paper) && StackData.getTag(paper).contains(HINT);
+    }
+
+    public static void describe(ItemStack stack, List<Component> tooltip) {
+        tooltip.add(Component.literal(StackData.getTag(stack).getString(HINT)).withStyle(ChatFormatting.AQUA));
+        tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("也可在生存背包或容器中拿起此纸，右键目标。").withStyle(ChatFormatting.GRAY));
+    }
+
+    public static List<TraitEntry> entries(Focus focus) {
+        List<TraitEntry> rows = new ArrayList<>();
+        for (RuleLayer layer : LAYERS) layer.list(focus,rows);
+        return rows;
+    }
+
+    static List<TraitEntry> extend(Focus focus, List<TraitEntry> base) {
+        var rows = entries(focus);
+        rows.addAll(base);
+        return rows;
+    }
+
+    static boolean cut(Focus focus, SeverTraitRequestPacket request) {
+        var player = focus.actor();
+        if (request.actionKind() != KIND_RULE || request.intParam()!=0 || request.targetMode()!=focus.mode()
+                || !player.isAlive() || player.isSpectator()) return false;
+        var key = request.strParam();
+        for (RuleLayer layer : LAYERS) {
+            if (!key.startsWith(layer.prefix())) continue;
+            List<TraitEntry> fresh = new ArrayList<>();
+            layer.list(focus,fresh);
+            if (fresh.stream().noneMatch(row -> !row.severed() && row.keyId().equals(key))) break;
+            var result = layer.cut(focus,key.substring(layer.prefix().length()));
+            if (result.isEmpty()) return false;
+            ConceptKnifeDispatcher.giveOrDrop(focus.level(),player,player,result);
+            player.getInventory().setChanged();
+            player.containerMenu.broadcastChanges();
+            ConceptSight.sound(focus.level(), player.blockPosition(),SoundEvents.AMETHYST_CLUSTER_BREAK,
+                    SoundSource.PLAYERS,.75f,1.2f);
+            return true;
+        }
+        player.displayClientMessage(Component.literal("联系或状态已改变，请重新解构。").withStyle(ChatFormatting.YELLOW),true);
+        return false;
+    }
+
+    public static boolean apply(Focus focus, ItemStack paper) {
+        ServerPlayer user = focus.actor();
+        if (!special(paper) || paper.isEmpty() || user.isSpectator() || !user.isAlive()) return false;
+        if (focus.block() && (!user.mayBuild() || !focus.level().hasChunkAt(focus.pos())
+                || !focus.level().mayInteract(user,focus.pos()) || focus.pos().distToCenterSqr(user.position())>100)) return false;
+        if (focus.target() instanceof LivingEntity living && (living.level()!=focus.level()
+                || !living.isAlive() || living.isSpectator())) return false;
+        if (focus.item() && (focus.stack().getCount()!=1 || focus.stack()==paper)) return false;
+        String key = key(paper);
+        for (RuleLayer layer : LAYERS) {
+            if (!key.startsWith(layer.prefix())) continue;
+            if (!layer.apply(focus,paper,key.substring(layer.prefix().length()))) return false;
+            paper.shrink(1);
+            user.getInventory().setChanged();
+            ConceptSight.sound(user.serverLevel(), user.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,
+                    SoundSource.PLAYERS,.8f,1.4f);
+            return true;
+        }
+        return false;
+    }
+
+    public static InteractionResult place(UseOnContext context) {
+        var stack=context.getItemInHand();
+        if (context.getPlayer() instanceof ServerPlayer sp && apply(block(sp,context.getClickedPos()),stack)
+                && stack.isEmpty() && sp.getItemInHand(context.getHand())==stack)
+            sp.setItemInHand(context.getHand(),ItemStack.EMPTY);
+        return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
+    }
+
+    public static InteractionResult touch(Player player, ItemStack stack, LivingEntity target) {
+        if (player instanceof ServerPlayer sp) apply(entity(sp,target),stack);
+        return InteractionResult.sidedSuccess(player.level().isClientSide);
+    }
+
+    public static InteractionResultHolder<ItemStack> use(Player player, InteractionHand hand) {
+        var stack = player.getItemInHand(hand);
+        if (player instanceof ServerPlayer sp) {
+            // Creative inventory clicks are client-side. This path resolves both real stacks on the server.
+            // Never fall through to a self graft after a failed attempt on the off hand.
+            var offhand = sp.getOffhandItem();
+            boolean toItem = hand == InteractionHand.MAIN_HAND && sp.isShiftKeyDown() && !offhand.isEmpty();
+            boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(self(sp),stack);
+            if (used && stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
+            if (used && toItem) sp.containerMenu.broadcastChanges();
+        }
+        return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand),player.level().isClientSide);
+    }
+
+    private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
+        if (target.getCount()!=1) {
+            player.displayClientMessage(Component.literal("请先把目标分成单个物品，特性纸已保留。")
+                    .withStyle(ChatFormatting.YELLOW),true);
+            return false;
+        }
+        if (apply(item(player,mode,target),paper)) return true;
+        // Relation cuts already report the specific ownership or endpoint error.
+        if ("process:death".equals(key(paper))) {
+            player.displayClientMessage(Component.literal("请先截住死亡，再在原生物 12 格内用有效的纸嫁接单份食物。纸已保留。")
+                    .withStyle(ChatFormatting.YELLOW),true);
+        } else if (!key(paper).startsWith("relation:")) {
+            player.displayClientMessage(Component.literal("无法嫁接到「" + target.getHoverName().getString()
+                    + "」，特性纸已保留。潜行自用时请清空副手。").withStyle(ChatFormatting.YELLOW),true);
+        }
+        return false;
+    }
+
+    public static boolean attach(ItemStack paper, Slot slot, ClickAction action, Player player) {
+        if (action != ClickAction.SECONDARY || !slot.hasItem() || !slot.allowModification(player)) return false;
+        if (player instanceof ServerPlayer sp) {
+            if (attachToItem(sp,MODE_CONTAINER_SLOT,slot.getItem(),paper)) slot.setChanged();
+        } else if (player.isCreative() && player.containerMenu.containerId==0) {
+            player.displayClientMessage(Component.literal("创造背包内请主手持纸，副手放单个目标，潜行对空右键。")
+                    .withStyle(ChatFormatting.AQUA),true);
+        }
+        return true;
+    }
+}

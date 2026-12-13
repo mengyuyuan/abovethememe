@@ -1,0 +1,66 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.143'
+}
+group = 'com.abovethememe'
+version = '0.8.4.1-beta.1'
+base { archivesName = 'abovethememe-MC1.21.1-NeoForge' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories { mavenCentral() }
+neoForge {
+    version = '21.1.244'
+    parchment {
+        mappingsVersion = '2024.11.17'
+        minecraftVersion = '1.21.1'
+    }
+    runs {
+        client { client(); gameDirectory = file('run/client') }
+        server { server(); gameDirectory = file('run/server'); programArgument '--nogui' }
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = file('run/gametest')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'abovethememe'
+        }
+    }
+    mods { abovethememe { sourceSet(sourceSets.main) } }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xmaxerrs', '15000','-Xmaxwarns','10']
+}
+// Only sources listed here are shared. New Forge-only code cannot leak into this build.
+def sharedFiles = file('shared-sources.txt').readLines('UTF-8').findAll { it }
+def shared = tasks.register('syncSharedSources', Sync) {
+    inputs.file('shared-sources.txt')
+    from('../src/main/java') { include sharedFiles }
+    into(layout.buildDirectory.dir('generated/shared'))
+    doFirst {
+        sharedFiles.each { path ->
+            if (!file("../src/main/java/$path").isFile() || file("src/main/java/$path").exists()) {
+                throw new GradleException("Check shared-sources.txt entry $path")
+            }
+        }
+    }
+}
+sourceSets.main.java.srcDir(shared)
+
+processResources {
+    from('../src/main/resources') { include 'assets/**' }
+    filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
+}
+if (providers.gradleProperty('compat').isPresent()) {
+    sourceSets.main.java {
+        srcDir 'src/compatTest/java'
+        if (!providers.gradleProperty('mutantmonsters').isPresent()) {
+            exclude '**/MutantMonstersGameTest.java'
+        }
+    }
+    sourceSets.main.resources.srcDir 'src/compatTest/resources'
+} else {
+    tasks.named('runGameTestServer') {
+        doFirst { throw new GradleException('Enable test fixtures with -Pcompat') }
+    }
+}
+jar {
+    exclude 'com/abovethememe/gametest/**', '**/*GameTest*.class', 'data/abovethememe/structure/arena.nbt'
+}

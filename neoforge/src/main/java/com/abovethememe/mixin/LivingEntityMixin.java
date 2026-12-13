@@ -1,0 +1,389 @@
+package com.abovethememe.mixin;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.core.conceptknife.FlightInheritance;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+
+import com.abovethememe.core.conceptknife.BorrowedEquipment;
+
+import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
+import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.authorbrush.VoidPrisonManager;
+import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.BorrowedUseAccess;
+import com.abovethememe.core.conceptknife.ItemMechanicInspector;
+import com.abovethememe.core.conceptknife.KnifeCombatMemory;
+import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
+import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
+import com.abovethememe.core.kindness.KindnessDamageGuard;
+import com.abovethememe.registry.ModDamageTypes;
+import com.abovethememe.util.LivingEntityJumpAccessor;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(LivingEntity.class)
+public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    // A locally animated item can predict another status on the same frame as
+    // the server removes it. Keep effect mutations authoritative without disabling
+    // the source mod's render, sound, and particle callbacks.
+    @Inject(method="addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+            at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverStatus(MobEffectInstance effect, Entity source, CallbackInfoReturnable<Boolean> cir) {
+        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(false);
+    }
+
+    @Inject(method="forceAddEffect",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverForcedStatus(CallbackInfo ci) {
+        if (BorrowedEquipment.clientCallback()) ci.cancel();
+    }
+
+    @Inject(method={"removeEffect","removeAllEffects"},at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverStatusRemoval(CallbackInfoReturnable<Boolean> cir) {
+        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(false);
+    }
+
+    @Inject(method="removeEffectNoUpdate",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$serverSilentRemoval(CallbackInfoReturnable<MobEffectInstance> cir) {
+        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(null);
+    }
+
+
+    @Shadow protected ItemStack useItem;
+    @Shadow protected int useItemRemaining;
+    @Shadow protected abstract void setLivingEntityFlag(int mask, boolean value);
+    @Shadow protected abstract void updateUsingItem(ItemStack stack);
+
+    @Override
+    public void abovethememe$useStack(ItemStack stack) {
+        useItem = stack;
+    }
+
+    @Override
+    public void abovethememe$channel(ItemStack stack, int remaining) {
+        useItem = stack;
+        useItemRemaining = remaining;
+        setLivingEntityFlag(2, false);
+        setLivingEntityFlag(1, !stack.isEmpty());
+    }
+
+    @Override
+    public void abovethememe$advanceChannel() {
+        updateUsingItem(useItem);
+    }
+
+    @Shadow
+    public abstract float getHealth();
+
+    @Shadow
+    protected boolean jumping;
+
+    @Override
+    public boolean abovethememe$isJumping() {
+        return this.jumping;
+    }
+
+    @WrapOperation(
+            method = "travel",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/state/BlockState;getFriction(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/Entity;)F", remap = false),
+            require = 0
+    )
+    private float abovethememe$wrapBlockFriction(net.minecraft.world.level.block.state.BlockState state,
+                                                 net.minecraft.world.level.LevelReader level,
+                                                 net.minecraft.core.BlockPos pos,
+                                                 @javax.annotation.Nullable Entity entity,
+                                                 Operation<Float> original) {
+        return BlockPhysicsTraitHandler.getEffectiveBlockFriction(state, level, pos, entity, original.call(state, level, pos, entity));
+    }
+
+    @Inject(method = "travel", at = @At("HEAD"))
+    private void abovethememe$weightlessPhysicsControl(Vec3 travelVector, CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (self instanceof Player player && !player.getAbilities().flying) {
+            if (!player.isInWater() && !player.isInLava() && !player.onGround()) {
+                boolean hasPhys = SeveredCapabilityProvider.get(player)
+                        .map(c -> c.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS))
+                        .orElse(false);
+                if (!hasPhys) {
+                    for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+                        ItemStack st = player.getItemBySlot(slot);
+                        if (!st.isEmpty() && ConceptItemGrafting.hasGraftedZeroGravityPhysics(st)) {
+                            hasPhys = true;
+                            break;
+                        }
+                    }
+                }
+                if (hasPhys) {
+                    player.fallDistance = 0.0f;
+                    if (player.level().isClientSide) {
+                        Vec3 v = player.getDeltaMovement();
+                        double nextY;
+                        if (this.jumping) {
+                            nextY = Math.min(0.32, Math.max(v.y, 0.22));
+                        } else if (player.isShiftKeyDown()) {
+                            nextY = Math.max(-0.32, Math.min(v.y, -0.22));
+                        } else {
+                            nextY = Math.abs(v.y) < 0.025 ? 0.0 : v.y * 0.72;
+                        }
+                        player.setDeltaMovement(v.x, nextY, v.z);
+                    }
+                }
+            }
+            if (player.isInLava() && LivingLiquefactionHandler.getLiquidForm(player) == LivingLiquefactionHandler.LIQUID_LAVA
+                    && LivingLiquefactionHandler.isActivelyLiquefied(player)) {
+                Vec3 v = player.getDeltaMovement();
+                double ny = this.jumping ? Math.max(v.y, 0.14) : (player.isShiftKeyDown() ? Math.min(v.y, -0.10) : v.y);
+                player.setDeltaMovement(Math.max(-0.42, Math.min(0.42, v.x * 1.15)), ny, Math.max(-0.42, Math.min(0.42, v.z * 1.15)));
+            }
+        }
+    }
+
+    @WrapOperation(
+            method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+            at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/common/CommonHooks;canMobEffectBeApplied(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z")
+    )
+    private boolean abovethememe$bypassCanBeAffected(LivingEntity instance, MobEffectInstance effect,
+            @javax.annotation.Nullable Entity source, Operation<Boolean> original) {
+        if (KnifeCombatMemory.deniedBySource(instance, effect, source)) return false;
+        if (SeveredCapabilityProvider.get(instance)
+                .map(cap -> cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES))
+                .orElse(false)) {
+            return true;
+        }
+        if (source == null || instance.level().isClientSide || instance.getLastHurtByMob() == null) {
+            return original.call(instance,effect,source);
+        }
+        var previous = KnifeCombatMemory.enterAttributedEffect(effect);
+        try {
+            return original.call(instance,effect,source);
+        } finally {
+            KnifeCombatMemory.restoreAttributedEffect(previous);
+        }
+    }
+
+    @WrapOperation(
+            method = "aiStep()V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isSensitiveToWater()Z"),
+            require = 0
+    )
+    private boolean abovethememe$wrapWaterSensitive(LivingEntity instance, Operation<Boolean> original) {
+        if (!instance.isInWaterRainOrBubble()) {
+            return false;
+        }
+        if (NativeMobMechanicEngine.hasSeveredBio(instance, NativeMobMechanicEngine.BIO_WATER_SENSITIVE)) {
+            return false;
+        }
+        if (NativeMobMechanicEngine.hasBioPassiveOrGrafted(instance, NativeMobMechanicEngine.BIO_WATER_SENSITIVE)) {
+            return true;
+        }
+        return original.call(instance);
+    }
+
+    @Inject(method = "canBreatheUnderwater()Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$overrideUnderwaterBreath(CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (NativeMobMechanicEngine.hasSeveredBio(self, NativeMobMechanicEngine.BIO_AQUATIC)) {
+            cir.setReturnValue(false);
+        } else if (NativeMobMechanicEngine.hasBioPassiveOrGrafted(self, NativeMobMechanicEngine.BIO_AQUATIC)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "isPushable()Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$liquidNonPushableLiving(CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (LivingLiquefactionHandler.isActivelyLiquefied(self)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "doPush(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$liquidNoDoPush(Entity other, CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (LivingLiquefactionHandler.isActivelyLiquefied(self)
+                || (other instanceof LivingEntity otherLiving && LivingLiquefactionHandler.isActivelyLiquefied(otherLiving))) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "onClimbable()Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severNonSpiderClimber(CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (!(self instanceof Player) && NativeMobMechanicEngine.hasSeveredBio(self, NativeMobMechanicEngine.BIO_WALL_CLIMB)) {
+            cir.setReturnValue(false);
+            return;
+        }
+        if (BlockMechanicManager.hasFlag(self.level(), self.blockPosition(), BlockMechanicManager.BLOCK_SPECIAL)) {
+            net.minecraft.world.level.block.state.BlockState feetState = self.level().getBlockState(self.blockPosition());
+            if (feetState.is(net.minecraft.tags.BlockTags.CLIMBABLE)) {
+                cir.setReturnValue(false);
+            }
+        }
+    }
+
+    @Inject(method = "canBeAffected", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$overridePotionImmunity(MobEffectInstance effect, CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        SeveredCapabilityProvider.get(self).ifPresent(cap -> {
+            if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)) {
+                cir.setReturnValue(true);
+            }
+        });
+    }
+
+    @Inject(method = "actuallyHurt", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockKindnessHurt(DamageSource source, float amount, CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (self.level() == null || self.level().isClientSide) {
+            return;
+        }
+        if (SeveredCapabilityProvider.get(self).map(c -> c.getDesktopWalkTicks() > 0).orElse(false)) {
+            ci.cancel();
+            return;
+        }
+        if (source.typeHolder().unwrapKey().map(k -> k.equals(ModDamageTypes.OVER_KINDNESS)).orElse(false)) {
+            return;
+        }
+        if (KindnessDamageGuard.isKindnessAttacker(source.getEntity(), source.getDirectEntity())) {
+            KindnessCapabilityProvider.get(self).ifPresent(cap -> cap.setProtectHurtUntilTick(self.level().getGameTime() + 2));
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setHealth", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$guardSetHealthWindow(float newHealth, CallbackInfo ci) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (self.level() == null || self.level().isClientSide) {
+            return;
+        }
+        if (newHealth > 0.0f && self.getPersistentData().getBoolean("abovethememe:sever_killed")) {
+            ci.cancel();
+            return;
+        }
+        boolean allowSeverBypass = SeveredCapabilityProvider.get(self)
+                .map(cap -> self.level().getGameTime() <= cap.getBypassDamageCapUntilTick())
+                .orElse(false);
+        if (allowSeverBypass) {
+            return;
+        }
+        if (newHealth < this.getHealth() && SeveredCapabilityProvider.get(self).map(c -> c.getDesktopWalkTicks() > 0).orElse(false)) {
+            ci.cancel();
+            return;
+        }
+        if (newHealth < this.getHealth()) {
+            KindnessCapabilityProvider.get(self).ifPresent(cap -> {
+                if (!cap.isAllowOverKindnessDeath() && self.level().getGameTime() <= cap.getProtectHurtUntilTick()) {
+                    ci.cancel();
+                }
+            });
+        }
+    }
+
+    @WrapOperation(method="updateFallFlying", at=@At(value="INVOKE",remap=false,
+            target="Lnet/minecraft/world/item/ItemStack;canElytraFly(Lnet/minecraft/world/entity/LivingEntity;)Z"))
+    private boolean abovethememe$wrapCanElytraFly(ItemStack chest, LivingEntity pilot, Operation<Boolean> op,
+                                                 @Share("flight") LocalRef<FlightInheritance> flight) {
+        if (op.call(chest,pilot)) return true;
+        flight.set(FlightInheritance.select(pilot));
+        return flight.get()!=null;
+    }
+
+    @WrapOperation(method="updateFallFlying", at=@At(value="INVOKE",remap=false,
+            target="Lnet/minecraft/world/item/ItemStack;elytraFlightTick(Lnet/minecraft/world/entity/LivingEntity;I)Z"))
+    private boolean abovethememe$wrapElytraFlightTick(ItemStack chest, LivingEntity pilot, int flightTicks,
+                                                    Operation<Boolean> op, @Share("flight") LocalRef<FlightInheritance> flight) {
+        return flight.get()==null ? op.call(chest,pilot,flightTicks) : flight.get().tick(flightTicks);
+    }
+
+    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Z)V",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$virtualSwing(net.minecraft.world.InteractionHand hand, boolean broadcast, CallbackInfo ci) {
+        if (com.abovethememe.core.conceptknife.BorrowedItemCallbacks.swing((LivingEntity)(Object)this,hand)) ci.cancel();
+    }
+
+    @WrapOperation(
+            method = "swing(Lnet/minecraft/world/InteractionHand;Z)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;onEntitySwing(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/InteractionHand;)Z", remap = false),
+            require = 0
+    )
+    private boolean abovethememe$bypassSeveredEntitySwing(ItemStack stack, LivingEntity entity, net.minecraft.world.InteractionHand hand, Operation<Boolean> original) {
+        if (!ConceptItemGrafting.isInItemPowerProxy() && ConceptItemGrafting.hasGraftedItemPower(stack)) {
+            if (ConceptItemGrafting.executeGraftedEntitySwing(entity, stack)) {
+                return true;
+            }
+        }
+        if (ItemMechanicInspector.isSpecialSevered(stack)) {
+            return false;
+        }
+        return original.call(stack, entity,hand);
+    }
+
+    @WrapOperation(method="eat(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/food/FoodProperties;)Lnet/minecraft/world/item/ItemStack;",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/LivingEntity;addEatEffect(Lnet/minecraft/world/food/FoodProperties;)V"))
+    private void abovethememe$filterSeveredFoodEffects(LivingEntity living,FoodProperties applied,Operation<Void> original,
+            Level level, ItemStack stack,FoodProperties foodInput) {
+        boolean hasGraftedEffs = !ConceptItemGrafting.getGraftedEffectSpecs(stack).isEmpty();
+        if (!ItemMechanicInspector.hasSeveredFoodEffects(stack)) {
+            original.call(living,applied);
+            if (hasGraftedEffs && !level.isClientSide && applied!=null) {
+                ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, living, stack);
+            }
+            return;
+        }
+        if (level.isClientSide || !StackData.isEdible(stack)) {
+            return;
+        }
+        FoodProperties food=applied;
+        if (food != null) {
+            java.util.Set<Integer> severedIdx = ItemMechanicInspector.getSeveredFoodEffectIndices(stack);
+            var list = food.effects();
+            for (int i = 0; i < list.size(); i++) {
+                if (severedIdx.contains(i)) {
+                    continue;
+                }
+                var pair = list.get(i);
+                MobEffectInstance inst = pair.effect();
+                if (inst != null && level.random.nextFloat() < pair.probability()) {
+                    living.addEffect(new MobEffectInstance(inst));
+                }
+            }
+        }
+        if (hasGraftedEffs) {
+            ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, living, stack);
+        }
+    }
+
+    @Inject(method = "randomTeleport(DDDZ)Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPrisonRandomTeleport(double x, double y, double z, boolean showParticles,
+                                                        CallbackInfoReturnable<Boolean> cir) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        if (self.level() != null && VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z, self.level().dimension())) {
+            cir.setReturnValue(false);
+        }
+    }
+    @Inject(method = "canBreatheUnderwater()Z", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$severAquaticCanBreathe(CallbackInfoReturnable<Boolean> cir) {
+        if ((Object)this instanceof net.minecraft.world.entity.animal.WaterAnimal animal && NativeMobMechanicEngine.hasSeveredBio(animal, NativeMobMechanicEngine.BIO_AQUATIC)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+}

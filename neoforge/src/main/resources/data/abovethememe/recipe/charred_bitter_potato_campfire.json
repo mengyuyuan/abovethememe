@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:campfire_cooking",
+  "category": "food",
+  "cookingtime": 400,
+  "experience": 0.0,
+  "ingredient": {
+    "item": "abovethememe:charred_bitter_potato"
+  },
+  "result": {
+    "id": "abovethememe:bitter_potato_ash"
+  }
+}
