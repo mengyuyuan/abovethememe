@@ -8,6 +8,9 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 /** Vanilla saves BrewTime and the ingredient slot but not this in-flight consistency check. */
 @Mixin(BrewingStandBlockEntity.class)
 public interface BrewingStandProgressMixin {
+    @Accessor("brewTime") int above$time();
+    @Accessor("fuel") int above$fuel();
+
     @Accessor("ingredient")
     void abovethememe$restoreIngredient(Item ingredient);
 }

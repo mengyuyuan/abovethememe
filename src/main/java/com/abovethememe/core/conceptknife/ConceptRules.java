@@ -28,7 +28,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new LivingGate(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new LivingGate(), new MachineWait(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -74,7 +74,7 @@ public final class ConceptRules {
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
         tooltip.add(Component.literal(stack.getTag().getString(HINT)).withStyle(ChatFormatting.AQUA));
-        if (key(stack).startsWith("gate:")) return;
+        if (key(stack).startsWith("gate:") || key(stack).startsWith("wait:")) return;
         tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("也可在生存背包或容器中拿起此纸，右键目标。").withStyle(ChatFormatting.GRAY));
     }
