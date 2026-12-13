@@ -110,6 +110,7 @@ public final class WorldConceptHandler {
     public static final String KEY_FORCE_DROP = "rule:force_drop";
 
     public static final String TAG_PORTAL_CD = "abovethememe:portal_cd";
+    static final String TAG_FROZEN_IMPOSTOR_CUT = "abovethememe:frozen_impostor_cut";
     public static final String TAG_TS_SUSPENDED = "abovethememe:ts_suspended";
     private static final String TAG_TS_ORIG_NOGRAV = "abovethememe:ts_orig_nograv";
     private static final String TAG_TS_VX = "abovethememe:ts_vx";
@@ -1796,6 +1797,22 @@ public final class WorldConceptHandler {
     public static void detonateTimeStopBurst(ServerLevel sl, LivingEntity living, ISeveredCapability cap) {
         float burst = cap.getDelayedBurstDamage();
         cap.setDelayedBurstDamage(0.0f);
+        // Ordinary burst damage is absorbed by a disguise. Replay only a recorded full cut.
+        if (living instanceof com.abovethememe.entity.ImpostorEntity imp
+                && imp.getPersistentData().hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) {
+            UUID cutter = imp.getPersistentData().getUUID(TAG_FROZEN_IMPOSTOR_CUT);
+            imp.getPersistentData().remove(TAG_FROZEN_IMPOSTOR_CUT);
+            if (burst <= 0.0f || !imp.isAlive() || imp.isMelting()) return;
+            ServerPlayer player = imp.getKillCredit() instanceof ServerPlayer sp && sp.getUUID().equals(cutter)
+                    ? sp : sl.getServer().getPlayerList().getPlayer(cutter);
+            if (player != null && player.level() == sl && !player.isRemoved()) {
+                ConceptKnifeDispatcher.bisectAndSeverLiving(player, imp, ConceptKnifeDispatcher.BorrowedForm.DEFAULT);
+            } else {
+                ModMechanicSeverHandler.forceConceptKill(imp, sl.damageSources().generic());
+                imp.revealOnConceptDeath(sl);
+            }
+            return;
+        }
         if (burst <= 0.0f || !living.isAlive()) {
             return;
         }

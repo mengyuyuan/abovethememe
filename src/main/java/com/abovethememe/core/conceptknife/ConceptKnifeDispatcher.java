@@ -3,12 +3,15 @@ package com.abovethememe.core.conceptknife;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
+import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.kindness.KindnessManager;
 import com.abovethememe.core.kindness.KindnessStageHandler;
 import com.abovethememe.world.KindnessWorldData;
+import com.abovethememe.core.impostor.ImpostorManager;
+import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.entity.SpatialRiftEntity;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.item.BitterPotatoItem;
@@ -825,17 +828,11 @@ public class ConceptKnifeDispatcher {
             com.abovethememe.core.dayun.DayunManager.forceFoldTruckByKnife(level, truck, player);
             return true;
         }
-        if (unwrapped instanceof com.abovethememe.entity.ImpostorEntity imp) {
-            imp.markExposed(level, "概念刀劈碎伪装");
-            player.displayClientMessage(Component.literal("✦ 概念刀直接劈碎了伪人的拟态薄膜！已强制标为 [已证伪]。")
-                    .withStyle(ChatFormatting.AQUA), true);
-            return true;
-        }
-        if (unwrapped instanceof LivingEntity living && com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(living)
-                .map(c -> c.isShell() && !c.isExposed()).orElse(false)) {
-            var mCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(living).orElse(null);
-            if (mCap != null) {
-                com.abovethememe.core.impostor.ImpostorManager.markShellExposed(level, living, mCap);
+        // A shell still has a living host. Only MEME-007 itself is subject to execution.
+        if (unwrapped instanceof LivingEntity living && !(living instanceof ImpostorEntity)) {
+            var mCap = MimicryCapabilityProvider.get(living).orElse(null);
+            if (mCap != null && mCap.isShell() && !mCap.isExposed()) {
+                ImpostorManager.markShellExposed(level, living, mCap);
                 player.displayClientMessage(Component.literal("✦ 概念刀斩开了空壳生物的虚假外衣！已强制标为 [已证伪]。")
                         .withStyle(ChatFormatting.AQUA), true);
                 return true;
@@ -864,11 +861,16 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void bisectAndSeverLiving(ServerPlayer player, LivingEntity target, BorrowedForm form) {
-        boolean metaExecute = player.isShiftKeyDown();
+        // MEME-002 (10+) cuts through MEME-007 (5). Calling markExposed first would
+        // refill the disguise to 30 HP and change the value of the severed bar.
+        if (target instanceof ImpostorEntity imp && imp.isMelting()) return;
+        boolean impostor = target instanceof ImpostorEntity;
+        boolean metaExecute = impostor || player.isShiftKeyDown();
         target.invulnerableTime = 0;
         float cutFrac = metaExecute ? 1.0f : 0.5f;
-        float cutHp = cutEntityHealthBar(player, target, form, cutFrac, true, true);
+        float cutHp = cutEntityHealthBar(player, target, form, cutFrac, !impostor, !impostor);
         if (cutHp > 0.0f) {
+            if (impostor && target.isAlive()) return; // No kill confirmation before thaw.
             Vec3 look = player.getLookAngle().normalize();
             float rad = Math.max(2.6f, target.getBbWidth() * 2.4f);
             ModNetwork.sendToTracking(target, new ConceptSlashPacket(
@@ -881,8 +883,9 @@ public class ConceptKnifeDispatcher {
             ));
             if (metaExecute) {
                 player.serverLevel().playSound(null, target.blockPosition(), SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.1f, 1.55f);
-                player.displayClientMessage(Component.literal("✦ [概念抹杀·绝斩] 已一刀切断「"
-                        + target.getDisplayName().getString() + "」的存在线！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                player.displayClientMessage(Component.literal("✦ [概念抹杀·绝斩] 已一刀切断「")
+                        .append(impostor ? target.getType().getDescription() : Component.literal(target.getDisplayName().getString()))
+                        .append("」的存在线！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
         }
     }
@@ -899,6 +902,10 @@ public class ConceptKnifeDispatcher {
         if (cap != null && cap.getTimeFreezeTicks() > 0) {
             float half = Math.max(4.0f, target.getHealth() * Math.max(0.05f, Math.min(1.0f, cutFraction)));
             cap.addDelayedBurstDamage(half);
+            if (target instanceof ImpostorEntity && cutFraction >= 0.99f) {
+                target.setLastHurtByPlayer(player);
+                target.getPersistentData().putUUID(WorldConceptHandler.TAG_FROZEN_IMPOSTOR_CUT, player.getUUID());
+            }
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 10, 0.3, 0.3, 0.3, 0.05);
             level.playSound(null, target.blockPosition(), SoundEvents.TRIDENT_HIT, SoundSource.PLAYERS, 0.9f, 1.8f);
             return half;
@@ -961,15 +968,20 @@ public class ConceptKnifeDispatcher {
         boolean isBoss = com.abovethememe.core.sin.SinScoreTracker.isBossEntity(target);
         int barColor = isBoss ? 0xCC22FF : (beforeMax >= 100.0f ? 0xFFAA22 : 0xE5253A);
 
-        // Always drop a REAL Severed Health Bar carrying the exact severed HP!
-        ItemStack barStack = SeveredHealthBarItem.create(target.getDisplayName().getString(), realCutHp, beforeMax, barColor);
+        // A slain impostor's bar belongs to MEME-007, never the player it copied.
+        String sourceName = target.getDisplayName().getString();
+        if (target instanceof ImpostorEntity imp && !imp.isAlive()) {
+            imp.revealOnConceptDeath(level);
+            sourceName = imp.getType().getDescription().getString();
+        }
+        ItemStack barStack = SeveredHealthBarItem.create(sourceName, realCutHp, beforeMax, barColor);
         ItemEntity barDrop = new ItemEntity(level, target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(), barStack);
         barDrop.setPickUpDelay(5);
         barDrop.setDeltaMovement((level.random.nextDouble() - 0.5) * 0.28, 0.34, (level.random.nextDouble() - 0.5) * 0.28);
         level.addFreshEntity(barDrop);
 
         ModNetwork.sendToTracking(target, new BossBarSplitPacket(
-                target.getId(), target.getDisplayName().getString(), clampedFrac, realCutHp, afterMaxNow, barColor
+                target.getId(), sourceName, clampedFrac, realCutHp, afterMaxNow, barColor
         ));
 
         if (allowAutoPeel && cap != null && (form == BorrowedForm.SHEARS_PRECISE || level.random.nextFloat() < 0.75f)) {

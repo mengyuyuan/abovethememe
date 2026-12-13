@@ -230,6 +230,16 @@ public class ImpostorRenderer extends MobRenderer<ImpostorEntity, PlayerModel<Im
         }
     }
 
+    // The articulated models bypass MobRenderer.render, including its death roll.
+    private void rotateDisguise(ImpostorEntity entity, PoseStack pose, float age, float yaw, float partialTick, float tilt) {
+        if (entity.deathTime > 0) {
+            super.setupRotations(entity, pose, age, yaw, partialTick);
+            return;
+        }
+        pose.mulPose(Axis.YP.rotationDegrees(180.0f - yaw));
+        if (entity.isExposed()) pose.mulPose(Axis.ZP.rotationDegrees(tilt));
+    }
+
     private void renderArticulatedVillagerDisguise(ImpostorEntity entity, float partialTick,
                                                    PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
         boolean lockedTorso = entity.getGazeFreezeTicks() > 0 || entity.isExposed()
@@ -248,10 +258,7 @@ public class ImpostorRenderer extends MobRenderer<ImpostorEntity, PlayerModel<Im
 
         poseStack.pushPose();
         try {
-            poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - bodyYaw));
-            if (entity.isExposed()) {
-                poseStack.mulPose(Axis.ZP.rotationDegrees(3.5f));
-            }
+            rotateDisguise(entity, poseStack, ageInTicks, bodyYaw, partialTick, 3.5f);
             poseStack.scale(-1.0f, -1.0f, 1.0f);
             poseStack.scale(0.9375f, 0.9375f, 0.9375f);
             poseStack.translate(0.0f, -1.501f, 0.0f);
@@ -311,10 +318,7 @@ public class ImpostorRenderer extends MobRenderer<ImpostorEntity, PlayerModel<Im
 
         poseStack.pushPose();
         try {
-            poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - bodyYaw));
-            if (entity.isExposed()) {
-                poseStack.mulPose(Axis.ZP.rotationDegrees(2.5f));
-            }
+            rotateDisguise(entity, poseStack, ageInTicks, bodyYaw, partialTick, 2.5f);
             poseStack.scale(-1.0f, -1.0f, 1.0f);
             poseStack.translate(0.0f, -1.501f, 0.0f);
 
