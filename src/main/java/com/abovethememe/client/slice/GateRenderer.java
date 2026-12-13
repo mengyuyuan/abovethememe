@@ -49,9 +49,7 @@ public final class GateRenderer {
         var stack = e.getPoseStack();
         stack.pushPose();
         try {
-            var eye = mc.gameRenderer.getMainCamera().getPosition().subtract(p.getPosition(pt));
-            float side = eye.z * Mth.cos(yaw*Mth.DEG_TO_RAD) - eye.x * Mth.sin(yaw*Mth.DEG_TO_RAD) < 0 ? -1 : 1;
-            new GateMesh(stack,e.getMultiBufferSource()).draw(p,kind,p.tickCount+pt,yaw,side);
+            new GateMesh(stack,e.getMultiBufferSource()).draw(p,kind,p.tickCount+pt,yaw);
         } finally {
             stack.popPose();
         }
@@ -76,8 +74,13 @@ public final class GateRenderer {
 
     static void vertex(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z, float u, float v,
                        int r, int g, int b, int alpha) {
+        vertex(out,pose,x,y,z,u,v,r,g,b,alpha,LightTexture.FULL_BRIGHT);
+    }
+
+    static void vertex(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z, float u, float v,
+                       int r, int g, int b, int alpha, int light) {
         out.vertex(pose.pose(),x,y,z).color(r,g,b,alpha).uv(u,v)
-                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light)
                 .normal(pose.normal(),0,1,0).endVertex();
     }
 }
