@@ -177,6 +177,7 @@ public final class KindnessAid {
             if (!valid(row,holder,item)) continue;
             var cap=KindnessCapabilityProvider.get(donor).orElse(null);
             if (cap==null || !cap.isFullyTransformed() || !KindnessStageHandler.interruptAscension(donor.serverLevel(),donor,cap)) return false;
+            com.abovethememe.core.sin.KindnessHistory.gift(holder,donor,row.getUUID("Id"));
             list.remove(i);
             var restored=ItemStack.of(row.getCompound("Item"));
             item.shrink(1);

@@ -413,6 +413,40 @@ final class SealScenarioGameTest {
         });
     }
 
+    void isolate() {
+        var host=mob(0,1);
+        var donor=mob(3,1);
+        var floor=center.south().below();
+        require(BitterPotatoManager.afflictEntity(sl,donor,28),"No burden");
+        var grief=KnifeRuleGameTest.take(h,ConceptRules.entity(user,donor),"grief:heart");
+        require(ConceptRules.apply(ConceptRules.block(user,floor),grief),"No ground");
+        give(host,lend(ROOT));
+        give(host,lend(PULSE));
+        arm(ROOT,PULSE);
+        h.runAfterDelay(18,()->{
+            var listener=new SealLabGameTest.Listener();
+            listener.begin();
+            try {
+                require(host.hurt(sl.damageSources().generic(),1),"No hit");
+                require(listener.knocks==2 && SealLab.stored(sl,host)==1,"Not one sound per seal");
+            } finally { listener.end(); }
+        });
+        h.runAfterDelay(22,()->{
+            require(output(PULSE)==6 && output(ROOT)==6,"Missing warning before discharge");
+            host.moveTo(Vec3.atBottomCenterOf(center.east(18)));
+        });
+        h.runAfterDelay(26,()->host.moveTo(Vec3.atBottomCenterOf(center.east(2))));
+        for(int t=27;t<55;t++) h.runAfterDelay(t,()->require(output(PULSE)==1 && output(ROOT)==1
+                && SealLab.stored(sl,host)==1,"Isolated heartbeat escaped"));
+        h.runAfterDelay(110,()->{
+            require(SealLab.stored(sl,host)==0 && Loan.rooted(sl,host) && Loan.pulse(host),"Isolation lost a loan");
+            recall(ROOT);
+            recall(PULSE);
+            System.out.println("CARE_ALERT warning=6 chains=2 outside=18 replay=0 decay=0 originals=2");
+            done();
+        });
+    }
+
     void contact() {
         var host=mob(0,1);
         var other=mob(2,1);

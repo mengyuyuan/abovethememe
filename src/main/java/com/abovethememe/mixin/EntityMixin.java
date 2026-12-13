@@ -261,6 +261,17 @@ public abstract class EntityMixin {
         abovethememe$popWaterFallGuard();
     }
 
+    @WrapOperation(method = "push(Lnet/minecraft/world/entity/Entity;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"))
+    private void above$witnessPush(Entity target,double x,double y,double z,Operation<Void> push,Entity other) {
+        var before=target.getDeltaMovement();
+        push.call(target,x,y,z);
+        Entity self=(Entity)(Object)this;
+        if (!target.level().isClientSide && target instanceof LivingEntity victim
+                && (target==self?other:self) instanceof LivingEntity source)
+            com.abovethememe.core.sin.KindnessHistory.contact(source,victim,before);
+    }
+
     @Inject(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"), cancellable = true)
     private void abovethememe$liquidPassThroughPush(Entity other, CallbackInfo ci) {
         if (((Object) this instanceof LivingEntity selfLiving && LivingLiquefactionHandler.isActivelyLiquefied(selfLiving))

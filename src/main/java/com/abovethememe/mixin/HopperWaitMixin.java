@@ -23,15 +23,20 @@ public abstract class HopperWaitMixin implements MachineWait.Hopper {
     @Override public int above$delay() { return cooldownTime; }
     @Override public void above$delay(int ticks) { cooldownTime=ticks; }
 
-    @Inject(method="pushItemsTick",at=@At("HEAD"))
+    @Inject(method="pushItemsTick",at=@At("HEAD"),cancellable=true)
     private static void above$elapsed(Level level, BlockPos pos, BlockState state, HopperBlockEntity be, CallbackInfo ci) {
+        if (com.abovethememe.core.bitter.MachineCare.paused(be)) {
+            ci.cancel();
+            return;
+        }
         MachineWait.advance(be,level.getGameTime());
     }
 
     @Inject(method="tryMoveItems",at=@At("HEAD"),cancellable=true)
     private static void above$gate(Level level, BlockPos pos, BlockState state, HopperBlockEntity be,
                                    BooleanSupplier collect, CallbackInfoReturnable<Boolean> cir) {
-        if (state.getValue(HopperBlock.ENABLED) && MachineWait.waiting(be,level.getGameTime()))
+        if (com.abovethememe.core.bitter.MachineCare.paused(be)
+                || state.getValue(HopperBlock.ENABLED) && MachineWait.waiting(be,level.getGameTime()))
             cir.setReturnValue(false);
     }
 

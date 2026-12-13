@@ -56,6 +56,11 @@ public final class BreathMatrixGameTest {
         }
     }
 
+    @GameTest(template="arena",batch="care_dragon",timeoutTicks=150)
+    public static void dragonAsMount(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->new BreathScenarioGameTest(h,"mounted").mounted());
+    }
+
     @GameTest(template="arena",batch="breath_interrupt",timeoutTicks=150)
     public static void freezeWallAndLoss(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->new BreathScenarioGameTest(h,"interrupt").interrupt());

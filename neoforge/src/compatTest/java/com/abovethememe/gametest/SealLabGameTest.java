@@ -1,5 +1,8 @@
 package com.abovethememe.gametest;
 
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
@@ -10,6 +13,35 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("abovethememe")
 @PrefixGameTestTemplate(false)
 public final class SealLabGameTest {
+    public static final class Listener {
+        int knocks;
+        void begin() { NeoForge.EVENT_BUS.register(this); }
+        void end() { NeoForge.EVENT_BUS.unregister(this); }
+        @SubscribeEvent public void sound(PlayLevelSoundEvent event) {
+            if (event.getSound()!=null && event.getSound().value()==net.minecraft.sounds.SoundEvents.CHAIN_BREAK) knocks++;
+        }
+    }
+
+    @GameTest(template="arena",batch="care_isolate",timeoutTicks=190)
+    public static void isolateCarrier(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->new SealScenarioGameTest(h).isolate());
+    }
+
+    static ItemStack waterBottle() {
+        return com.abovethememe.port.PotionUtils.setPotion(new ItemStack(net.minecraft.world.item.Items.POTION),
+                net.minecraft.world.item.alchemy.Potions.WATER);
+    }
+
+    @GameTest(template="arena",batch="care_machines",timeoutTicks=360)
+    public static void machineMood(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->new CareScenarioGameTest(h).machines());
+    }
+
+    @GameTest(template="arena",batch="care_push",timeoutTicks=120)
+    public static void pushedOrRescued(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->new CareScenarioGameTest(h).responsibility());
+    }
+
     static boolean looksLike(ItemStack item,Item model) {
         var tag=com.abovethememe.port.StackData.getTag(item);
         return tag!=null && tag.getInt("abovethememe:borrowed_look")==Item.getId(model);

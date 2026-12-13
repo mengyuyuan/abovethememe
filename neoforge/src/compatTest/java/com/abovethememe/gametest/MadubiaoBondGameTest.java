@@ -130,10 +130,30 @@ public final class MadubiaoBondGameTest {
             MadubiaoCapabilityProvider.get(spider).orElseThrow().setFullyTransformed(true);
             h.assertTrue(EquineMemory.ride(h.getLevel(),bee,rider,1,true,0)>0
                     && EquineMemory.ride(h.getLevel(),spider,rider,1,false,0)>0,"Lost wings or climbing");
-            SeveredCapabilityProvider.get(bee).orElseThrow().addSeveredKey("bio:"+BIO_FLIGHT);
+            var sl=h.getLevel();
+            var cap=SeveredCapabilityProvider.get(bee).orElseThrow();
+            h.assertTrue(rider.startRiding(bee,true),"No live rider");
+            rider.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DRAGON_BREATH));
+            h.assertTrue(com.abovethememe.core.conceptknife.ModMechanicInspector.severBioPassive(sl,bee,cap,BIO_FLIGHT,rider),
+                    "Could not cut real flight");
             SeveredCapabilityProvider.get(spider).orElseThrow().addSeveredKey("bio:"+BIO_WALL_CLIMB);
-            h.assertTrue(EquineMemory.ride(h.getLevel(),bee,rider,1,true,0)==0
-                    && EquineMemory.ride(h.getLevel(),spider,rider,1,false,0)==0,"A cut power still worked");
+            h.assertTrue(EquineMemory.ride(sl,bee,rider,1,true,0)==0
+                    && EquineMemory.ride(sl,spider,rider,1,false,0)==0,"A cut power still worked");
+            var paper=net.minecraft.world.item.ItemStack.EMPTY;
+            for(int i=1;i<36;i++) {
+                var slot=rider.getInventory().getItem(i);
+                if (BIO_FLIGHT.equals(com.abovethememe.core.conceptknife.ConceptRules.key(slot))) {
+                    paper=slot;
+                    break;
+                }
+            }
+            h.assertTrue(!paper.isEmpty() && com.abovethememe.item.JsonTraitPaperItem.applyPaperPermanentlyToEntity(sl,bee,paper)!=null,
+                    "Missing flight return paper");
+            h.assertTrue(EquineMemory.ride(sl,bee,rider,1,true,0)>0 && rider.getVehicle()==bee
+                    && rider.getMainHandItem().is(net.minecraft.world.item.Items.DRAGON_BREATH),"Missing restore or charged non-dragon");
+            System.out.println("CARE_RIDE flight=1 cut=0 returned=1 seat=1 noDragonCost=0");
+            rider.stopRiding();
             bee.discard(); spider.discard();
         });
     }

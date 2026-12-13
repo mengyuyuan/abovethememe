@@ -24,6 +24,11 @@ import net.neoforged.fml.common.Mod;
 @net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public class SinEventHandlers {
 
+    @SubscribeEvent public static void witness(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
+        Entity e=event.getEntity();
+        if (e instanceof LivingEntity living) KindnessHistory.tick(living);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onLivingDeath(LivingDeathEvent event) {
         LivingEntity victim = event.getEntity();
@@ -58,6 +63,7 @@ public class SinEventHandlers {
         if (victim.level().isClientSide || event.getNewDamage() <= 0.0f) {
             return;
         }
+        KindnessHistory.damage(victim,event.getSource());
         LivingEntity attacker = EntityUtils.unwrapLiving(event.getSource().getEntity());
         if (attacker == null || attacker == victim || SinScoreTracker.isExemptEntity(attacker)) {
             return;

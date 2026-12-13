@@ -88,6 +88,71 @@ final class BreathScenarioGameTest {
         throw new AssertionError("Did not recover "+wanted);
     }
 
+    void mounted() {
+        var id=ResourceLocation.tryParse("iceandfire:fire_dragon");
+        dragon=(Mob)BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElseThrow().create(level);
+        var p=Vec3.atBottomCenterOf(from);
+        dragon.moveTo(p.x,p.y,p.z,0,0);
+        dragon.setNoAi(true);
+        try { dragon.getClass().getMethod("setAgeInDays",int.class).invoke(dragon,60); }
+        catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        require(level.addFreshEntity(dragon),"No mount");
+        var victim=spawn(EntityType.RAVAGER,6);
+        actor.moveTo(p);
+        actor.getInventory().clearContent();
+        var cap=SeveredCapabilityProvider.get(dragon).orElseThrow();
+        try {
+            com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(dragon).orElseThrow().setFullyTransformed(true);
+            require(actor.startRiding(dragon,true),"Rider failed to mount");
+            actor.setYRot(0);
+            actor.yHeadRot=actor.yBodyRot=0;
+            actor.setXRot(0);
+            dragon.setYRot(actor.getYRot());
+            dragon.yHeadRot=dragon.yBodyRot=actor.getYRot();
+            dragon.setXRot(actor.getXRot()*.5f);
+            float hp=victim.getHealth(),own=actor.getHealth();
+            var drug=net.minecraft.world.item.Items.DRAGON_BREATH;
+            var glass=net.minecraft.world.item.Items.GLASS_BOTTLE;
+            Runnable jump=()->com.abovethememe.core.madubiao.EquineMemory.ride(level,dragon,actor,1,true,0);
+            jump.run();
+            require(victim.getHealth()==hp,"Free breath");
+            actor.setItemInHand(MAIN_HAND,new ItemStack(drug,2));
+            com.abovethememe.core.madubiao.EquineMemory.ride(level,dragon,actor,1,false,0);
+            require(victim.getHealth()==hp,"No jump but fired");
+            String key=NativeMobMechanicEngine.detectNativeActiveSkill(dragon);
+            String cut="active_skill:"+key;
+            cap.addSeveredKey(cut);
+            jump.run();
+            require(actor.getInventory().countItem(drug)==2 && victim.getHealth()==hp,"Severed breath fired");
+            cap.getSeveredKeys().remove(cut);
+            actor.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN,level.getGameTime()+1);
+            jump.run();
+            require(actor.getInventory().countItem(drug)==2 && victim.getHealth()==hp,"Ignored rider cooldown");
+            actor.getPersistentData().remove(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN);
+            jump.run();
+            require(actor.getInventory().countItem(drug)==1 && actor.getInventory().countItem(glass)==1,
+                    "Missing payment or change");
+            require(victim.getHealth()<hp && actor.getHealth()==own,"No actual damage or hurt rider "+victim.getHealth()+" rider="+actor.getHealth()+" line="+dragon.hasLineOfSight(victim)+" eye="+dragon.getEyePosition()+" target="+victim.position()+" look="+dragon.getLookAngle());
+            float after=victim.getHealth();
+            jump.run();
+            actor.stopRiding();
+            var replacement=KnifeRuleGameTest.actor(h);
+            replacement.moveTo(p);
+            require(replacement.startRiding(dragon,true),"Second rider");
+            replacement.setItemInHand(MAIN_HAND,new ItemStack(drug));
+            com.abovethememe.core.madubiao.EquineMemory.ride(level,dragon,replacement,1,true,0);
+            require(replacement.getMainHandItem().is(drug) && actor.getInventory().countItem(drug)==1
+                    && victim.getHealth()==after,"Cooldown reset on remount");
+            replacement.stopRiding();
+            System.out.println("CARE_DRAGON paid=1 bottle=1 cut=0 noJump=0 noItem=0 riderCd=1 changedRider=0 damage="+(hp-after));
+        } finally {
+            actor.stopRiding();
+            dragon.discard();
+            victim.discard();
+        }
+        h.succeed();
+    }
+
     void start() {
         for (int x=-3;x<=3;x++) for (int z=4;z<=10;z++) floor.add(from.offset(x,-1,z));
         floor();

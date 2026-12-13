@@ -1400,6 +1400,7 @@ public final class RealModVfxSkillEngine {
         if (victim == null || !victim.isAlive() || victim == caster) {
             return false;
         }
+        if (caster!=null && caster.isPassengerOfSameVehicle(victim)) return false;
         if (NativeMobMechanicEngine.isAlliedTo(victim, caster)) {
             return false;
         }
