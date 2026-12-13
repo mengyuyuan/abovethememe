@@ -1192,6 +1192,7 @@ public final class ModMechanicInspector {
         } else if (skillSpec.startsWith("gorgon_petrify|")) {
             stripMatchingGoalClasses(mob, "Gorgon", "Petrify", "Gaze");
         } else if (skillSpec.startsWith("dragon_breath|") || skillSpec.startsWith("dragon_charge|")) {
+            if (skillSpec.startsWith("dragon_breath|iceandfire:")) return; // DragonBreathMixin gates just the breath.
             stripMatchingGoalClasses(mob, "Dragon", "Breath", "Charge", "Fireball");
         } else if (skillSpec.startsWith("ravager_roar|") || skillSpec.startsWith("ram_charge|")) {
             stripMatchingGoalClasses(mob, "Ram", "Charge", "Roar");

@@ -13,6 +13,7 @@ import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import com.abovethememe.core.conceptknife.BlockEssence;
 import com.abovethememe.core.conceptknife.EquipmentLoans;
+import com.abovethememe.core.conceptknife.SkillChannels;
 import com.abovethememe.core.conceptknife.SkillAssessment;
 import com.abovethememe.core.conceptknife.ItemPowerActivation;
 import com.abovethememe.core.conceptknife.FoodEffectTransfer;
@@ -1103,6 +1104,12 @@ public class JsonTraitPaperItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         if (ConceptBladeAttachment.isAttached(player.getItemInHand(hand))) return InteractionResultHolder.fail(player.getItemInHand(hand));
+        if (SkillChannels.joining(player)) {
+            if (hand!=InteractionHand.MAIN_HAND) return InteractionResultHolder.fail(player.getItemInHand(hand));
+            if (player instanceof ServerPlayer sp && !SkillChannels.join(sp))
+                return InteractionResultHolder.fail(player.getItemInHand(hand));
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand),level.isClientSide);
+        }
         if (ConceptRules.special(player.getItemInHand(hand))) return ConceptRules.use(player,hand);
         ItemStack stack = player.getItemInHand(hand);
         CompoundTag tag = StackData.getTag(stack);
@@ -2460,6 +2467,8 @@ public class JsonTraitPaperItem extends Item {
                     .withStyle(ChatFormatting.GREEN));
         } else if (tag != null && KIND_NATIVE_SKILL.equals(kind)) {
             String spec = tag.getString(TAG_KEY_ID);
+            String pair = SkillChannels.pairHint(spec);
+            if (!pair.isEmpty()) tooltip.add(Component.literal(pair).withStyle(ChatFormatting.YELLOW));
             String assessment = SkillAssessment.describe(spec);
             if (!assessment.isEmpty()) tooltip.add(Component.literal(assessment).withStyle(ChatFormatting.AQUA));
             tooltip.add(Component.literal("主动绝技 [按 G 释放]: " + NativeMobMechanicEngine.extractSkillLabel(spec))

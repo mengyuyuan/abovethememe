@@ -83,6 +83,7 @@ if (bodyTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/egg')
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (project.hasProperty('compatExtremeTest')) {
+    sourceSets.main.java.srcDir('src/breathTest/java')
     sourceSets.main.java.srcDir('src/compatTest/java')
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 }
