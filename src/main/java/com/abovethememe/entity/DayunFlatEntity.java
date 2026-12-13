@@ -7,6 +7,7 @@ import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.authorbrush.RealityLogEntry;
 import com.abovethememe.core.authorbrush.RealityLogLedger;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
+import com.abovethememe.core.dayun.SurfaceSeams;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix.SurfaceCategory;
 import com.abovethememe.item.ContainmentBoxItem;
@@ -120,8 +121,15 @@ public class DayunFlatEntity extends Entity {
 
     @Override
     public double getPassengersRidingOffset() {
-        Direction f = getAttachedFace();
-        return f == Direction.DOWN ? -0.35 : 0.25;
+        return riderOffsetForFace(getAttachedFace());
+    }
+
+    /** Keep the seated player's full server hitbox below a ceiling, including on the crossing tick. */
+    public double riderOffsetForFace(Direction face) {
+        Entity rider = getFirstPassenger();
+        if (face == Direction.UP && rider!=null) return Math.max(.25, .01-rider.getMyRidingOffset());
+        if (face != Direction.DOWN) return .25;
+        return rider == null ? -.35 : .06 - rider.getBbHeight() - rider.getMyRidingOffset();
     }
 
     @Override
@@ -434,12 +442,17 @@ public class DayunFlatEntity extends Entity {
         Vec3 rawDir = new Vec3(-Math.sin(rad), Math.cos(rad) * (face.getAxis() != Direction.Axis.Y ? 0.35 : 0.0), Math.cos(rad));
         Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
         Vec3 tangent = rawDir.subtract(n.scale(rawDir.dot(n)));
+        if (face.getAxis().isHorizontal() && isTamed() && getFirstPassenger() instanceof ServerPlayer driver
+                && Math.abs(driver.getXRot()) >= 35) {
+            tangent = new Vec3(0, (driver.getXRot() < 0 ? 1 : -1) * (driver.zza < -.05f ? -1 : 1), 0);
+        }
         if (tangent.lengthSqr() < 1e-4) {
             tangent = new Vec3(0, 0, 1);
         }
         tangent = tangent.normalize().scale(speed);
 
         Vec3 next = this.position().add(tangent);
+        if (SurfaceSeams.crossTruck(sl,this,tangent,next)) return;
         BlockPos probeCenter = BlockPos.containing(next.x, next.y + 0.1, next.z);
         BlockPos nextSupport = probeCenter.relative(face.getOpposite());
         Direction moveDir = Direction.getNearest(tangent.x, tangent.y, tangent.z);
@@ -467,9 +480,9 @@ public class DayunFlatEntity extends Entity {
         } else if (face == Direction.DOWN) {
             surfaceY = support.getY() - 0.12;
         } else if (face.getAxis() == Direction.Axis.X) {
-            surfaceX = support.getX() + 0.5 + face.getStepX() * 0.55;
+            surfaceX = support.getX() + 0.5 + face.getStepX() * (isVehicle() ? .74 : .55);
         } else if (face.getAxis() == Direction.Axis.Z) {
-            surfaceZ = support.getZ() + 0.5 + face.getStepZ() * 0.55;
+            surfaceZ = support.getZ() + 0.5 + face.getStepZ() * (isVehicle() ? .74 : .55);
         }
         this.entityData.set(DATA_SUPPORT_POS, support.immutable());
         this.entityData.set(DATA_FACE_3D, face.get3DDataValue());
