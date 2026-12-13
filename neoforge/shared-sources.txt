@@ -77,7 +77,9 @@ com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/SeatTransfer.java
+com/abovethememe/core/conceptknife/SkillAssessment.java
 com/abovethememe/core/conceptknife/SteamPhase.java
+com/abovethememe/core/conceptknife/UseEvidence.java
 com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
 com/abovethememe/core/conceptknife/WirePath.java

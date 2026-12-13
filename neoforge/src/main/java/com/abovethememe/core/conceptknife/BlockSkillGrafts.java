@@ -127,6 +127,7 @@ public final class BlockSkillGrafts {
         if (tag == null) return false;
         String kind = tag.getString(TAG_PAPER_KIND);
         String key = tag.getString(TAG_KEY_ID);
+        if (SkillAssessment.breath(key)) return KIND_NATIVE_SKILL.equals(kind) && SkillAssessment.blockCue(key);
         if (!isAbility(kind, key)) return false;
         if (KIND_BLOCK_TRAIT.equals(kind) && FluidBody.matches(key))
             return FluidBody.paper(tag) && FluidBody.resolve(key)!=null;
@@ -166,6 +167,7 @@ public final class BlockSkillGrafts {
 
     /** No class whitelist. Liquids keep a coordinate-bound effect, never a spreading clone. */
     public static boolean canHost(BlockState state, CompoundTag tag) {
+        if (SkillAssessment.breath(tag.getString(TAG_KEY_ID))) return SkillAssessment.directional(state) && supports(tag);
         if (FluidBody.paper(tag)) {
             var nativeSource = FluidBody.source(state.getFluidState().getType());
             return !state.isAir() && (nativeSource==null || !FluidBody.key(nativeSource).equals(tag.getString(TAG_KEY_ID)));
@@ -245,7 +247,7 @@ public final class BlockSkillGrafts {
                 || !(stack.getItem() instanceof JsonTraitPaperItem) || !StackData.hasTag(stack)) return InteractionResult.FAIL;
         BlockState state = level.getBlockState(pos);
         CompoundTag tag = sanitize(StackData.getTag(stack));
-        if (!canHost(state, tag) || hasFlag(level, pos, BLOCK_FLOW_CLONE)
+        if (!canHost(state, tag) || !SkillAssessment.available(tag) || hasFlag(level, pos, BLOCK_FLOW_CLONE)
                 || (FluidBody.paper(tag) || UpgradePart.paper(tag) || MountArmor.paper(tag) || NativeMeal.paper(tag) || LoomPattern.paper(tag)) && ConceptItemGrafting.hasAnyGraft(stack)
                 || tag.isEmpty() || (interactive && (!supports(tag) || !player.mayBuild() || !level.mayInteract(player, pos)))) {
             if (interactive) player.displayClientMessage(Component.literal("此方块或能力无法触发，纸张已保留。")
@@ -277,6 +279,7 @@ public final class BlockSkillGrafts {
             pulse(level, Vec3.atCenterOf(pos));
             ConceptSight.tell(player, Component.literal("已嫁接 " + host.papers.size() + " 项 · "
                     + (FluidBody.paper(tag) ? "踩上或进入方块时接触" + FluidBody.name(tag.getString(TAG_KEY_ID)) + "，赋予者豁免"
+                        : SkillAssessment.blockCue(tag.getString(TAG_KEY_ID)) ? "红石上升沿朝方块正面回放首波声画，无实效"
                         : LoomPattern.paper(tag) ? "站上方块，织布机图案槽留空即可共享"
                         : UpgradePart.paper(tag) ? "副手概念刀，主手单件物品，潜行右键移植组件"
                         : MountArmor.paper(tag) ? "站上方块借坐骑护甲，离开解除"
@@ -358,6 +361,8 @@ public final class BlockSkillGrafts {
             String action = p.returnable ? "切下取回原纸。" : "创造模式印记，切下只会清除。";
             String detail = operatorSkill(p.tag.getString(TAG_KEY_ID)) ? "潜行空手右键 · 仅作用于操作者"
                     : "潜行空手右键或红石上升沿轮流触发";
+            if (SkillAssessment.breath(p.tag.getString(TAG_KEY_ID)))
+                detail = supports(p.tag) ? "红石上升沿 · 按方块朝向回放首波声画" : "龙息实效缺少资源校验或来源未加载，暂停施放";
             if (BlockEssence.isPaper(p.tag)) {
                 title = (i == host.cursor ? "▶ " : "") + "[已赋予特性] " + p.tag.getString(TAG_DISPLAY_LABEL);
                 detail = BlockEssence.instructions(BlockEssence.family(p.tag), false);
@@ -918,10 +923,18 @@ public final class BlockSkillGrafts {
                 : state.hasProperty(BlockStateProperties.HORIZONTAL_FACING) ? state.getValue(BlockStateProperties.HORIZONTAL_FACING)
                 : face == null ? Direction.UP : face;
         Paper p = host.papers.get(host.cursor);
+        String key = p.tag.getString(TAG_KEY_ID);
+        boolean breath = SkillAssessment.breath(key);
+        if (breath && actor != null) {
+            ConceptSight.tell(actor,Component.literal("龙息声画仅由红石上升沿触发"),true);
+            return;
+        }
         host.casting = true;
         boolean success;
         try {
-            success = HeldItemPower.fromCarrier(host.pos, actor, p.tag,
+            success = breath ? p.owner != null && SkillAssessment.directional(state) && supports(p.tag)
+                    && RealModVfxSkillEngine.blockBreathCue(level, Vec3.atCenterOf(host.pos), key, Vec3.atLowerCornerOf(facing.getNormal()))
+                    : HeldItemPower.fromCarrier(host.pos, actor, p.tag,
                     () -> level.isLoaded(host.pos) && hosts.get(host.pos.asLong()) == host && host.papers.contains(p),
                     () -> {
                         data.setDirty();
@@ -970,6 +983,7 @@ public final class BlockSkillGrafts {
         if (FluidBody.paper(paperTag) || !supports(paperTag) || !level.isLoaded(BlockPos.containing(center))) return false;
         try {
             String key = paperTag.getString(TAG_KEY_ID);
+            if (SkillAssessment.breath(key)) return false; // No mobile or manual fallback for directional cues.
             if (BlockEssence.isPaper(paperTag)) {
                 LivingEntity target = null;
                 if (BlockEssence.family(paperTag) == BlockEssence.CONTACT) {

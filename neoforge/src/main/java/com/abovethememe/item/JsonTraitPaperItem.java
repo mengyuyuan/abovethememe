@@ -13,6 +13,7 @@ import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import com.abovethememe.core.conceptknife.BlockEssence;
 import com.abovethememe.core.conceptknife.EquipmentLoans;
+import com.abovethememe.core.conceptknife.SkillAssessment;
 import com.abovethememe.core.conceptknife.ItemPowerActivation;
 import com.abovethememe.core.conceptknife.FoodEffectTransfer;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
@@ -1491,6 +1492,7 @@ public class JsonTraitPaperItem extends Item {
         CompoundTag tag = StackData.getOrCreateTag(paper);
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyCheck = tag.getString(TAG_KEY_ID);
+        if (!SkillAssessment.available(tag)) return null;
         if (FluidBody.matches(keyCheck)) return FluidBody.learn(target,paper);
         if (("fluid_flow_water".equals(keyCheck) || "fluid_flow_lava".equals(keyCheck) || "fluid_flow_fire".equals(keyCheck))
                 && FluidBody.conflicts(target,keyCheck)) return null;
@@ -1609,14 +1611,14 @@ public class JsonTraitPaperItem extends Item {
                 return PlayerUniversalTraitHandler.applyItemTraitToEntity(sl, target, normalized);
             }
             String skillSpec = tag.getString(TAG_KEY_ID);
-            if (skillSpec.isEmpty()) {
-                return null;
-            }
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                cap.addBorrowedActiveSkill(skillSpec);
-                SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                ConceptKnifeDispatcher.syncSever(target);
-            });
+            var cap = SeveredCapabilityProvider.get(target).orElse(null);
+            if (skillSpec.isEmpty() || cap == null || cap.getBorrowedActiveSkills().contains(skillSpec)) return null;
+            if (SkillAssessment.originalBreath(skillSpec,target)) {
+                // Names change on rename or on another language client. Match the source type.
+                if (!cap.getSeveredKeys().removeIf(k -> k.startsWith("active_skill:dragon_breath|iceandfire:"))) return null;
+            } else cap.addBorrowedActiveSkill(skillSpec);
+            SeveredCapabilityProvider.syncToPersistentData(target, cap);
+            ConceptKnifeDispatcher.syncSever(target);
             return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
         }
 
@@ -2418,6 +2420,11 @@ public class JsonTraitPaperItem extends Item {
         if (ConceptRules.special(stack)) { ConceptRules.describe(stack,tooltip); return; }
         CompoundTag tag = StackData.getTag(stack);
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";
+        if (tag != null && !SkillAssessment.available(tag)) {
+            tooltip.add(Component.literal("继续观察 · 来源未加载或已失效，保留原纸").withStyle(ChatFormatting.YELLOW));
+            tooltip.add(Component.literal(tag.getString(TAG_KEY_ID)).withStyle(ChatFormatting.GRAY));
+            return;
+        }
         if (tag != null && tag.contains(TAG_EFFECT_ID)) {
             ResourceLocation id = ResourceLocation.tryParse(tag.getString(TAG_EFFECT_ID));
             MobEffect eff = id != null ? net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.get(id) : null;
@@ -2453,6 +2460,8 @@ public class JsonTraitPaperItem extends Item {
                     .withStyle(ChatFormatting.GREEN));
         } else if (tag != null && KIND_NATIVE_SKILL.equals(kind)) {
             String spec = tag.getString(TAG_KEY_ID);
+            String assessment = SkillAssessment.describe(spec);
+            if (!assessment.isEmpty()) tooltip.add(Component.literal(assessment).withStyle(ChatFormatting.AQUA));
             tooltip.add(Component.literal("主动绝技 [按 G 释放]: " + NativeMobMechanicEngine.extractSkillLabel(spec))
                     .withStyle(ChatFormatting.GOLD));
         } else if (tag != null && KIND_NATIVE_ON_HIT.equals(kind)) {

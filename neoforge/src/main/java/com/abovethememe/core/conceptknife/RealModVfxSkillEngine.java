@@ -1014,6 +1014,12 @@ public final class RealModVfxSkillEngine {
                 if (breath.targetUuid != null && sl.getEntity(breath.targetUuid) instanceof LivingEntity lt && lt.isAlive()) {
                     liveTarget = lt;
                 }
+                if (caster.isSpectator() || breath.targetUuid != null && (liveTarget == null
+                        || !LivingSkillActivation.validTarget(sl, caster, liveTarget)
+                        || !SkillAssessment.inRange(caster, liveTarget, "lightning".equals(breath.elem)))) {
+                    ACTIVE_DRAGON_BREATHS.remove(entry.getKey(), breath);
+                    continue;
+                }
                 executeDragonBreathPulse(sl, caster, liveTarget, breath.elem,
                         caster.getEyePosition(), caster.getLookAngle(), breath.tickCounter % 4 == 0, breath.mode);
             }
@@ -1067,16 +1073,37 @@ public final class RealModVfxSkillEngine {
         if (sl == null || caster == null) {
             return false;
         }
-        String idLower = mobTypeId == null ? "" : mobTypeId.substring(mobTypeId.indexOf(':')+1).toLowerCase(Locale.ROOT);
+        if (!SkillAssessment.installedDragon(mobTypeId) || caster.isSpectator() || caster.level() != sl
+                || explicitTarget != null && (!LivingSkillActivation.validTarget(sl,caster,explicitTarget)
+                || !SkillAssessment.inRange(caster,explicitTarget,mobTypeId.endsWith(":lightning_dragon")))) return false;
+        String idLower = mobTypeId.substring(mobTypeId.indexOf(':')+1);
         String elem = idLower.contains("lightning") ? "lightning"
                 : (idLower.contains("ice") || idLower.contains("frost")) ? "ice" : "fire";
         executeDragonBreathPulse(sl, caster, explicitTarget, elem, eye, look, true, mode);
+        if (!caster.isAddedToLevel()) return true;
         ACTIVE_DRAGON_BREATHS.put(caster.getUUID(), new ActiveDragonBreath(
                 caster.getUUID(), sl.dimension(),
                 explicitTarget != null && explicitTarget.isAlive() ? explicitTarget.getUUID() : null,
                 elem, 16, mode
         ));
         return true;
+    }
+
+    static boolean blockBreathCue(ServerLevel level, Vec3 center, String key, Vec3 direction) {
+        if (!SkillAssessment.blockCue(key)) return false;
+        String id = key.substring(key.indexOf('/') + 1, key.indexOf('|', key.indexOf('/') + 1));
+        Vec3 origin = center.add(direction.scale(.52));
+        var host = new net.minecraft.world.entity.decoration.ArmorStand(level, origin.x, origin.y, origin.z);
+        return castBreathChannel(level, host, null, id, origin, direction, SkillChannels.Mode.CUES);
+    }
+
+    // A directional block has no tracking entity. Use a local audience for its single pulse.
+    private static void sendBreath(LivingEntity caster, ConceptSlashPacket packet) {
+        if (caster.isAddedToLevel()) ModNetwork.sendToTracking(caster,packet);
+        else if (caster.level() instanceof ServerLevel level) {
+            for (var player : level.players())
+                if (player.distanceToSqr(caster) <= 64 * 64) ModNetwork.sendToPlayer(player,packet);
+        }
     }
 
     private static void executeDragonBreathPulse(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
@@ -1105,7 +1132,7 @@ public final class RealModVfxSkillEngine {
             Vec3 actualVec = endPos.subtract(beamStart);
             double beamLength = Math.max(1.0, actualVec.length());
             Vec3 actualDir = actualVec.scale(1.0 / beamLength);
-            if (cues) ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
+            if (cues) sendBreath(caster, new ConceptSlashPacket(
                     beamStart.x, beamStart.y, beamStart.z,
                     (float) actualDir.x, (float) actualDir.y, (float) actualDir.z,
                     0.0f, 1.0f, 0.0f,
@@ -1141,7 +1168,7 @@ public final class RealModVfxSkillEngine {
                     Vec3 arcVec = nearCenter.subtract(chainOrigin);
                     double arcLen = Math.max(0.5, arcVec.length());
                     Vec3 arcDir = arcVec.scale(1.0 / arcLen);
-                    if (cues) ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
+                    if (cues) sendBreath(caster, new ConceptSlashPacket(
                             chainOrigin.x, chainOrigin.y, chainOrigin.z,
                             (float) arcDir.x, (float) arcDir.y, (float) arcDir.z,
                             0.0f, 0.0f, 1.0f,
@@ -1171,7 +1198,7 @@ public final class RealModVfxSkillEngine {
         AABB coneBox = new AABB(eye, eye.add(coneDir.scale(maxRange))).inflate(11.0);
         boolean isIce = "ice".equals(elem);
         Vec3 emitOrigin = eye.add(coneDir.scale(0.95)).add(0.0, -0.22, 0.0);
-        if (cues) ModNetwork.sendToTracking(caster, new ConceptSlashPacket(
+        if (cues) sendBreath(caster, new ConceptSlashPacket(
                 emitOrigin.x, emitOrigin.y, emitOrigin.z,
                 (float) coneDir.x, (float) coneDir.y, (float) coneDir.z,
                 0.0f, 1.0f, 0.0f,

@@ -552,14 +552,20 @@ public final class ItemMechanicInspector {
         } else if (moddedItem) {
             String cbSummary = plan.callbacks();
             if (cbSummary.isEmpty() && ObservedItemUse.executable(stack)) cbSummary="实测触发";
+            String checked = ObservedItemUse.checkedHost(stack);
             if (!cbSummary.isEmpty()) {
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                         OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
                         0, "item_power:" + itemId,
-                        "[模组机制] " + srcName + " (" + cbSummary + ")",
-                        "切取已识别的物品回调。触发条件由原物品决定。",
+                        (checked.isEmpty() ? "[模组机制] " : "[原生可用] ") + srcName + " (" + cbSummary + ")",
+                        (checked.isEmpty() ? "原件回调可借用，载体尚待验证。" : "已核对 " + checked + " 的耐久、背包消耗与冷却。")
+                                + " 其他载体和私有按键需另验。",
                         specialSevered
                 ));
+            } else if (!specialSevered && !plan.detected()) {
+                entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                        OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL, 0, "observe_use:" + itemId,
+                        "[继续观察] " + srcName, "尚未识别使用行为。先用原物品触发，未确认的私有按键不能切取。", true));
             }
         } else if (itemId != null && !AboveTheMemeMod.MOD_ID.equals(itemId.getNamespace())) {
             String[] vanillaDesc = describeVanillaItemPower(stack);

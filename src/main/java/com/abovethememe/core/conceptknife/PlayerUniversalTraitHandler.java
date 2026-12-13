@@ -251,7 +251,8 @@ public final class PlayerUniversalTraitHandler {
         if (keyId.startsWith("item_power:") || tag.contains(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)) {
             boolean placement = keyId.startsWith(PlacementPower.KEY);
             if (placement && !PlacementPower.available(tag)) return null;
-            if ((placement || keyId.startsWith("item_power:")) && ItemPowerActivation.sanitize(tag).isEmpty()) return null;
+            if ((placement || keyId.startsWith("item_power:"))
+                    && (!SkillAssessment.available(tag) || ItemPowerActivation.sanitize(tag).isEmpty())) return null;
             String itemId = tag.getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID);
             if (itemId.isEmpty() && keyId.startsWith("item_power:")) {
                 itemId = keyId.substring("item_power:".length());

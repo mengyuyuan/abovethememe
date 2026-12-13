@@ -29,6 +29,7 @@
     "BannerCopyMixin",
     "StackCopyMixin",
     "MapCopyMixin",
+    "DragonBreathMixin",
     "DragonArmorMixin",
     "DragonArmorSlotMixin",
     "HippogryphArmorMixin",

@@ -1317,6 +1317,7 @@ public final class NativeMobMechanicEngine {
         if (spec == null || spec.isEmpty()) {
             return false;
         }
+        if (!SkillAssessment.ready(spec)) return false;
         if (spec.startsWith("item_power_cast|") && HeldItemPower.release(player, spec)) return true;
         long now = sl.getGameTime();
         long cdUntil = player.getPersistentData().getLong(TAG_SKILL_COOLDOWN);
@@ -1429,7 +1430,7 @@ public final class NativeMobMechanicEngine {
 
     /** Checks host compatibility, not the availability of the source mod or a required target. */
     public static boolean canCastSkillFromHost(@Nullable String spec) {
-        if (spec == null || spec.isBlank()) return false;
+        if (spec == null || spec.isBlank() || !SkillAssessment.ready(spec)) return false;
         int delimiter = spec.indexOf('|');
         if (spec.startsWith(NativeEffectInheritance.KIND + "|")) {
             int end = spec.indexOf('|', delimiter + 1);

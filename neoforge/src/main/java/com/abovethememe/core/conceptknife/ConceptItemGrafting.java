@@ -269,6 +269,9 @@ public final class ConceptItemGrafting {
         if (FluidBody.occupied(target) || pTag == null || pTag.isEmpty()) {
             return false;
         }
+        if (!SkillAssessment.available(pTag)) return false;
+        if (SkillAssessment.breath(pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))
+                && (StackData.isEdible(target) || hasGraftedFood(target) || NativeMeal.has(target))) return false;
         if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND))) {
             return !hasAnyGraft(paper) && getGraftedBlockUiPaperTag(target) == null
                     && getGraftedTraitsTag(target).size() < 64 && !pTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID).isEmpty();
@@ -1603,7 +1606,7 @@ public final class ConceptItemGrafting {
             CompoundTag c = list.getCompound(i);
             ItemStack proxy = buildProxyFromTraitEntry(c);
             if (!proxy.isEmpty()) {
-                CompoundTag beforeTag = StackData.hasTag(proxy) ? StackData.getTag(proxy).copy() : null;
+                CompoundTag beforeTag = PowerComponents.snapshot(proxy);
                 CompoundTag beforeCaps = trackCaps ? extractProxyCaps(proxy) : null;
                 raw.add(new ProxyEntry(i, raw.size(), c, proxy, beforeTag, beforeCaps));
             }
@@ -1700,7 +1703,7 @@ public final class ConceptItemGrafting {
         }
         ItemStack proxy = new ItemStack(proxyItem);
         if (!clean.isEmpty()) {
-            StackData.setTag(proxy, clean);
+            PowerComponents.restore(proxy, clean);
         }
         return proxy;
     }
@@ -1709,7 +1712,7 @@ public final class ConceptItemGrafting {
                                                  @javax.annotation.Nullable CompoundTag beforeTag,
                                                  @javax.annotation.Nullable CompoundTag beforeCaps) {
         CompoundTag pTag = entryTag.getCompound("paperTag");
-        CompoundTag afterTag = StackData.getTag(proxy);
+        CompoundTag afterTag = PowerComponents.snapshot(proxy);
         if (!java.util.Objects.equals(beforeTag, afterTag)) {
             if (afterTag == null || afterTag.isEmpty()) {
                 pTag.remove(JsonTraitPaperItem.TAG_SOURCE_ITEM_NBT);
@@ -1864,7 +1867,9 @@ public final class ConceptItemGrafting {
                 try (var armor = origProxyItem instanceof ArmorItem piece
                         ? BorrowedEquipment.open(player,BorrowedEquipment.index(player,piece.getEquipmentSlot()),pe.proxy)
                         : null) {
+                    var report = ObservedItemUse.watch(player,host,pe.proxy,ObservedItemUse.Trigger.USE,hand,null);
                     res = pe.proxy.use(level, player, hand);
+                    if (report != null && res != null && res.getResult() != InteractionResult.FAIL) report.run();
                 }
                 if (res != null) {
                     result = res.getResult();
@@ -2043,7 +2048,10 @@ public final class ConceptItemGrafting {
                 // virtual slot so the tool, its Forge events and the player see one stack.
                 var hit = new BlockHitResult(ctx.getClickLocation(),ctx.getClickedFace(),ctx.getClickedPos(),ctx.isInside());
                 var use = new UseOnContext(player,hand,hit);
+                var report = ObservedItemUse.watch(player,host,pe.proxy,
+                        first ? ObservedItemUse.Trigger.FIRST : ObservedItemUse.Trigger.BLOCK,hand,use);
                 action = first ? pe.proxy.onItemUseFirst(use) : pe.proxy.useOn(use);
+                if (report != null && action != InteractionResult.FAIL) report.run();
                 ItemStack after = equipment.result();
                 boolean replaced = after.isEmpty() || !after.is(source);
                 if (!replaced) result = after;
@@ -2448,7 +2456,7 @@ public final class ConceptItemGrafting {
         var proxy = channel ? HeldItemPower.channelItem((ServerLevel)level, player, paper) : choice.proxy;
         if (!toolUsable(proxy) || !proxy.is(choice.proxy.getItem())) return false;
         Item source = proxy.getItem();
-        var beforeTag = !level.isClientSide && StackData.hasTag(proxy) ? StackData.getTag(proxy).copy() : null;
+        var beforeTag = level.isClientSide ? null : PowerComponents.snapshot(proxy);
         var beforeCaps = level.isClientSide ? null : extractProxyCaps(proxy);
         if (!ItemPowerActivation.enterCallback(paper)) return false;
         IN_ITEM_POWER_PROXY.set(true);
@@ -2539,7 +2547,7 @@ public final class ConceptItemGrafting {
         boolean channel = level instanceof ServerLevel sl && HeldItemPower.channels(sl,owner,paper);
         ItemStack proxy = channel ? HeldItemPower.channelItem((ServerLevel)level,owner,paper) : buildProxyFromTraitEntry(entry);
         if (proxy.isEmpty() || !proxy.is(item)) return;
-        CompoundTag before = level.isClientSide || !StackData.hasTag(proxy) ? null : StackData.getTag(proxy).copy();
+        CompoundTag before = level.isClientSide ? null : PowerComponents.snapshot(proxy);
         CompoundTag caps = level.isClientSide ? null : extractProxyCaps(proxy);
         ItemStack result = proxy;
         if (!ItemPowerActivation.enterCallback(paper)) return;

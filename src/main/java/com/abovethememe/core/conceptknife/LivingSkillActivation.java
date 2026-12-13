@@ -119,7 +119,7 @@ final class LivingSkillActivation {
         String blast = null;
         for (int i = skills.size() - 1; i >= 0; --i) {
             String skill = skills.get(i);
-            if (!NativeMobMechanicEngine.canCastSkillFromHost(skill)) {
+            if (!NativeMobMechanicEngine.canCastSkillFromHost(skill) || !SkillAssessment.ownTarget(level, caster, skill)) {
                 skills.remove(i);
             } else if (skill.startsWith("creeper_blast|")) {
                 if (!(caster instanceof Creeper)) blast = skill;
