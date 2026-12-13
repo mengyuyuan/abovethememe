@@ -274,7 +274,7 @@ public final class BlockSkillGrafts {
         if (interactive) {
             if (returnable) stack.shrink(1);
             pulse(level, Vec3.atCenterOf(pos));
-            player.displayClientMessage(Component.literal("已嫁接 " + host.papers.size() + " 项 · "
+            ConceptSight.tell(player, Component.literal("已嫁接 " + host.papers.size() + " 项 · "
                     + (FluidBody.paper(tag) ? "踩上或进入方块时接触" + FluidBody.name(tag.getString(TAG_KEY_ID)) + "，赋予者豁免"
                         : LoomPattern.paper(tag) ? "站上方块，织布机图案槽留空即可共享"
                         : UpgradePart.paper(tag) ? "副手概念刀，主手单件物品，潜行右键移植组件"
@@ -745,7 +745,7 @@ public final class BlockSkillGrafts {
             var meal=host.papers.get(index);
             var outcome=NativeMealUse.serve(player,meal.tag);
             if (outcome==NativeMealUse.Serving.FAILED) {
-                player.displayClientMessage(Component.literal("现在无法食用，餐点已保留"),true);
+                ConceptSight.tell(player, Component.literal("现在无法食用，餐点已保留"),true);
                 return;
             }
             if (hosts.get(host.pos.asLong())!=host) return;
@@ -905,7 +905,7 @@ public final class BlockSkillGrafts {
         if (host.casting || host.papers.isEmpty()) return;
         if (!selectPower(host,edible(level,host.pos))) return;
         if (host.ready > now && host.ready <= now + COOLDOWN) {
-            if (actor != null) actor.displayClientMessage(Component.literal("方块冷却中 · " + (host.ready - now) + " 刻")
+            if (actor != null) ConceptSight.tell(actor, Component.literal("方块冷却中 · " + (host.ready - now) + " 刻")
                     .withStyle(ChatFormatting.GRAY), true);
             return;
         }
@@ -938,7 +938,7 @@ public final class BlockSkillGrafts {
             host.papers.remove(p);
             if (host.papers.isEmpty()) {
                 exhausted(level,host);
-                if (actor != null) actor.displayClientMessage(Component.literal("已耗尽此物品权能"), true);
+                if (actor != null) ConceptSight.tell(actor, Component.literal("已耗尽此物品权能"), true);
                 return;
             }
             host.cursor %= host.papers.size();
@@ -950,14 +950,14 @@ public final class BlockSkillGrafts {
         host.ready = now + (success ? (BlockEssence.isPaper(p.tag) ? 2 : COOLDOWN) : 3);
         data.setDirty();
         if (actor != null && !(success && BlockEssence.family(p.tag) == BlockEssence.SWITCH)) {
-            actor.displayClientMessage(Component.literal((success ? "已触发 · " : "未触发，检查目标或模组 · ")
+            ConceptSight.tell(actor, Component.literal((success ? "已触发 · " : "未触发，检查目标或模组 · ")
                     + p.stack().getHoverName().getString()).withStyle(success ? ChatFormatting.AQUA : ChatFormatting.GRAY), true);
         }
     }
 
     private static void pulse(ServerLevel level, Vec3 center) {
-        level.sendParticles(ParticleTypes.ENCHANT, center.x, center.y, center.z, 16, .4, .4, .4, .12);
-        level.playSound(null, BlockPos.containing(center), SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, .8f, 1.25f);
+        ConceptSight.particles(level, ParticleTypes.ENCHANT, center.x, center.y, center.z, 16, .4, .4, .4, .12);
+        ConceptSight.sound(level, BlockPos.containing(center), SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, .8f, 1.25f);
     }
 
     /** Both stationary and mobile hosts emit just outside their surface. No helper is added to the world. */

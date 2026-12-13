@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
@@ -79,12 +80,17 @@ public final class EntityHealthBarRenderer {
             return;
         }
 
-        boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
+        boolean canInspect = ConceptSight.canSee(player);
+        boolean hasTool = canInspect || com.abovethememe.item.AuthorBrushItem.hasAuthorBrushInInventory(player);
         boolean holdingBlade = ConceptBladeAttachment.isConceptBlade(player.getMainHandItem())
                 || ConceptBladeAttachment.isConceptBlade(player.getOffhandItem());
         boolean playerMemeBlind = player.getMainHandItem().getItem() instanceof KindnessSwordItem
                 || KindnessCapabilityProvider.get(player).map(c -> c.isInfected() || c.isSwordHost()).orElse(false);
 
+        if (!hasTool && !playerMemeBlind) {
+            cachedTarget = null;
+            return;
+        }
         LivingEntity aimed = raycastLiving(mc, player, 24.0);
         if (aimed != null) {
             cachedTarget = aimed;
@@ -102,10 +108,10 @@ public final class EntityHealthBarRenderer {
             return;
         }
 
-        ISeveredCapability cap = SeveredCapabilityProvider.get(aimed).orElse(null);
+        ISeveredCapability cap = canInspect ? SeveredCapabilityProvider.get(aimed).orElse(null) : null;
         boolean damagedOrSevered = aimed.getHealth() < aimed.getMaxHealth() - 0.05f
                 || (cap != null && (cap.getSeveredJsonMask() != 0 || cap.getMaxHealthCutFactor() < 0.999));
-        if ((!hasTool || (!holdingBlade && !damagedOrSevered)) && !playerMemeBlind) {
+        if (!holdingBlade && !damagedOrSevered && !playerMemeBlind) {
             return;
         }
 
@@ -233,10 +239,12 @@ public final class EntityHealthBarRenderer {
             return;
         }
 
-        boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
+        boolean canInspect = ConceptSight.canSee(player);
+        boolean hasTool = canInspect || com.abovethememe.item.AuthorBrushItem.hasAuthorBrushInInventory(player);
         boolean holdingBlade = ConceptBladeAttachment.isConceptBlade(player.getMainHandItem())
                 || ConceptBladeAttachment.isConceptBlade(player.getOffhandItem());
 
+        if (!hasTool) return;
         Camera camera = event.getCamera();
         Vec3 camPos = camera.getPosition();
         PoseStack pose = event.getPoseStack();
@@ -246,12 +254,12 @@ public final class EntityHealthBarRenderer {
         // 1. 3D floating health bars above nearby mobs (only shown to Knife/Brush holders)
         boolean drewAny = false;
         for (Entity e : mc.level.entitiesForRendering()) {
-            if (hasTool && e instanceof LivingEntity living && living.isAlive() && living != player) {
+            if (e instanceof LivingEntity living && living.isAlive() && living != player) {
                 double distSq = living.distanceToSqr(player);
                 if (distSq > 16.0 * 16.0) {
                     continue;
                 }
-                ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
+                ISeveredCapability cap = canInspect ? SeveredCapabilityProvider.get(living).orElse(null) : null;
                 boolean damagedOrSevered = living.getHealth() < living.getMaxHealth() - 0.05f
                         || (cap != null && (cap.getSeveredJsonMask() != 0 || cap.getMaxHealthCutFactor() < 0.999));
                 if (!holdingBlade && !damagedOrSevered) {
@@ -259,7 +267,7 @@ public final class EntityHealthBarRenderer {
                 }
                 renderWorldLivingBar(pose, buf, camera, camPos, mc, living, cap, pt);
                 drewAny = true;
-            } else if (e instanceof ItemEntity itemEnt && itemEnt.isAlive()
+            } else if (canInspect && e instanceof ItemEntity itemEnt && itemEnt.isAlive()
                     && itemEnt.getItem().getItem() instanceof SeveredHealthBarItem) {
                 if (itemEnt.distanceToSqr(player) <= 20.0 * 20.0) {
                     renderDroppedHealthBarVfx(pose, buf, camera, camPos, mc, itemEnt, pt);

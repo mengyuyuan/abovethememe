@@ -1,6 +1,7 @@
 package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptSight;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -126,9 +127,9 @@ public class SeveredHealthBarItem extends Item {
             attr.addPermanentModifier(new AttributeModifier(BONUS_HP_UUID, "Severed Health Bar Feast", nextBonus, AttributeModifier.Operation.ADDITION));
             sp.heal(gainHp);
             sp.getPersistentData().remove(TAG_EXPIRE_TICK);
-            sl.sendParticles(ParticleTypes.HEART, sp.getX(), sp.getY() + 1.2, sp.getZ(), 10, 0.4, 0.4, 0.4, 0.05);
+            ConceptSight.particles(sl, ParticleTypes.HEART, sp.getX(), sp.getY() + 1.2, sp.getZ(), 10, 0.4, 0.4, 0.4, 0.05);
             sl.playSound(null, sp.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 1.0f, 1.1f);
-            sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.consumed",
+            ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.consumed",
                     formatHp((float) nextBonus)).withStyle(ChatFormatting.RED), true);
         }
 
@@ -166,15 +167,15 @@ public class SeveredHealthBarItem extends Item {
         }
         if (target instanceof ServerPlayer && player.isShiftKeyDown()) {
             if (player instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal("✦ 已悄悄将血条 (+" + formatHp(gainHp) + " HP) 缝还给「"
+                ConceptSight.tell(sp, Component.literal("✦ 已悄悄将血条 (+" + formatHp(gainHp) + " HP) 缝还给「"
                                 + target.getDisplayName().getString() + "」！（对方无察觉）")
                         .withStyle(ChatFormatting.AQUA), true);
             }
         } else {
-            sl.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 16, 0.4, 0.4, 0.4, 0.04);
-            sl.playSound(null, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.35f);
+            ConceptSight.particles(sl, ParticleTypes.END_ROD, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 16, 0.4, 0.4, 0.4, 0.04);
+            ConceptSight.sound(sl, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9f, 1.35f);
             if (player instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.pasted",
+                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".health_bar.pasted",
                         target.getDisplayName(), formatHp(gainHp)).withStyle(ChatFormatting.GOLD), true);
             }
         }

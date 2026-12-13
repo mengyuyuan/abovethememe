@@ -38,7 +38,6 @@ import net.minecraftforge.fml.common.Mod;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.List;
 import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
@@ -92,21 +91,20 @@ public final class DayunManager {
         }
 
         UUID flatId = data.getActiveFlatUuid();
+        DayunFlatEntity prior=null;
         if (flatId != null) {
-            Entity existingFlat = findEntityInAnyLevel(server, flatId);
-            if (existingFlat instanceof DayunFlatEntity flat && flat.isAlive()) {
-                data.updateFlatPosition(flat.level().dimension().location().toString(), flat.blockPosition());
-                return;
-            }
-            // Re-instantiate unloaded DayunFlat near a 2D player if it exists logically in 2D sub-layer
-            if (data.hasFlatPos()) {
-                ServerPlayer nearest2d = findAny2dPlayer(server);
-                if (nearest2d != null && nearest2d.level() instanceof ServerLevel sl) {
-                    spawnFlatOnSurface(sl, data, nearest2d.position());
+            Entity existing=findEntityInAnyLevel(server,flatId);
+            if (existing instanceof DayunFlatEntity flat && flat.isAlive()) {
+                prior=flat;
+                data.updateFlatPosition(flat.level().dimension().location().toString(),flat.blockPosition());
+            } else if (data.hasFlatPos()) {
+                ServerPlayer finder=findAny2dPlayer(server);
+                if (finder!=null) {
+                    spawnFlatOnSurface(finder.serverLevel(),data,finder.position());
+                    return;
                 }
-                return;
-            }
-            data.clearActiveFlat();
+            } else data.clearActiveFlat();
+            if (DayunHunt.protectedFlat(data,prior)) return;
         }
 
         if (now < data.getNextTriggerTick()) {
@@ -115,7 +113,7 @@ public final class DayunManager {
 
         List<ServerPlayer> candidates = new ArrayList<>();
         for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
-            if (sp.isAlive() && !sp.isSpectator() && sp.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+            if (sp.isAlive() && !sp.isSpectator() && !sp.isCreative() && !sp.isInvulnerable() && !sp.isSleeping()) {
                 candidates.add(sp);
             }
         }
@@ -123,10 +121,17 @@ public final class DayunManager {
             return;
         }
 
+        var distracted=candidates.stream().filter(DayunHunt::distracted).toList();
+        if (!distracted.isEmpty() && server.overworld().random.nextFloat()<.70f) candidates=distracted;
         ServerPlayer anchorPlayer = candidates.get(server.overworld().random.nextInt(candidates.size()));
         ServerLevel sl = anchorPlayer.serverLevel();
         LivingEntity target = pickAmbushTarget(sl, anchorPlayer);
-        if (spawnBlindSpotTruck(sl, target, data)) {
+        if (spawn(sl,target,data,true)) {
+            // Commit only after a valid lane and a successful entity join.
+            if (flatId!=null) {
+                data.clearActiveFlat();
+                if (prior!=null) prior.discard();
+            }
             data.setNextTriggerTick(now + rollNextIntervalTicks(server));
         } else {
             data.setNextTriggerTick(now + 200L);
@@ -162,30 +167,12 @@ public final class DayunManager {
         if (sl == null || target == null || !target.isAlive()) {
             return false;
         }
-        float yawRad = (target.getYRot() + 180.0f + (sl.random.nextFloat() * 50.0f - 25.0f)) * ((float) Math.PI / 180.0f);
-        double behindX = -Math.sin(yawRad);
-        double behindZ = Math.cos(yawRad);
+        return spawn(sl,target,data,false);
+    }
 
-        Vec3 spawnPos = null;
-        for (double dist : new double[]{12.0, 14.0, 10.0, 8.0, 6.0}) {
-            double cx = target.getX() + behindX * dist;
-            double cz = target.getZ() + behindZ * dist;
-            BlockPos probe = BlockPos.containing(cx, target.getY() + 1.0, cz);
-            for (int dy = 0; dy >= -4; dy--) {
-                BlockPos feet = probe.offset(0, dy, 0);
-                if (!sl.getBlockState(feet.below()).isAir() && sl.getBlockState(feet).getCollisionShape(sl, feet).isEmpty()) {
-                    spawnPos = new Vec3(cx, feet.getY(), cz);
-                    break;
-                }
-            }
-            if (spawnPos != null) {
-                break;
-            }
-        }
-        if (spawnPos == null) {
-            spawnPos = new Vec3(target.getX() + behindX * 10.0, target.getY() + 0.2, target.getZ() + behindZ * 10.0);
-        }
-
+    private static boolean spawn(ServerLevel sl, LivingEntity target, DayunWorldData data, boolean natural) {
+        Vec3 spawnPos=DayunHunt.choose(sl,target,natural);
+        if (spawnPos==null) return false;
         DayunTruckEntity truck = ModEntities.DAYUN_TRUCK.get().create(sl);
         if (truck == null) {
             return false;
@@ -195,6 +182,7 @@ public final class DayunManager {
         float aimYaw = (float) (Mth.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
         truck.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, aimYaw, 0.0f);
         truck.beginAmbush(target, aimYaw);
+        if (natural) truck.lieInWait();
         if (!sl.addFreshEntity(truck)) {
             return false;
         }
@@ -202,7 +190,7 @@ public final class DayunManager {
             data.setContained(false);
             data.setActiveTruckUuid(truck.getUUID());
         }
-        sl.sendParticles(ParticleTypes.LARGE_SMOKE, spawnPos.x, spawnPos.y + 1.0, spawnPos.z, 24, 1.0, 0.8, 1.0, 0.06);
+        if (!natural) sl.sendParticles(ParticleTypes.LARGE_SMOKE, spawnPos.x, spawnPos.y + 1.0, spawnPos.z, 24, 1.0, 0.8, 1.0, 0.06);
         RealityLogLedger.appendEntry(RealityLogEntry.Category.ANOMALY,
                 "[DAYUN_AMBUSH] OOB-大运突袭刷新于 " + target.getName().getString() + " 身后",
                 false, sl.dimension().location().toString(), truck.blockPosition(),
@@ -297,7 +285,7 @@ public final class DayunManager {
                 18, 0.45, 0.35, 0.45, 0.08);
         sl.playSound(null, target.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.9f, 1.35f);
         if (target instanceof ServerPlayer sp
-                && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+                && com.abovethememe.core.conceptknife.ConceptSight.canSee(sp)) {
             sp.displayClientMessage(Component.literal(fromMech
                             ? "✦ 【MEME-006】你被汽车人拍成了二维纸片！飘落贴在方块表面后可用 WASD 在地面/墙面/天花板自由滑行（Space 弹起飘落）！"
                             : "✦ 【MEME-006】你被 OOB-大运 创成了二维纸片！飘落贴在方块表面后可用 WASD 贴面游走，在二维夹层驯服本体！")
@@ -494,9 +482,6 @@ public final class DayunManager {
     @Nullable
     public static DayunFlatEntity releaseWildFlatFromBox(ServerLevel sl, ServerPlayer sp, Vec3 hitPos) {
         DayunWorldData data = DayunWorldData.get(sl.getServer());
-        data.setContained(false);
-        data.setFlatTamed(false);
-        data.setFlatTameProgress(0);
         BlockPos bp = BlockPos.containing(hitPos.x, hitPos.y + 0.5, hitPos.z);
         BlockPos support = bp.below();
         for (int dy = 1; dy >= -4; dy--) {
@@ -512,7 +497,10 @@ public final class DayunManager {
         }
         flat.attachToSurface(support, Direction.UP, sp.getYRot(), 0, false);
         flat.setPos(support.getX() + 0.5, support.getY() + 1.05, support.getZ() + 0.5);
-        sl.addFreshEntity(flat);
+        if (!sl.addFreshEntity(flat)) return null;
+        data.setContained(false);
+        data.setFlatTamed(false);
+        data.setFlatTameProgress(0);
         data.setActiveFlat(flat.getUUID(), sl.dimension().location().toString(), flat.blockPosition());
         data.setNextTriggerTick(sl.getGameTime() + 1200L);
         return flat;

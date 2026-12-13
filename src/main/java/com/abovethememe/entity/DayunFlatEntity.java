@@ -295,7 +295,7 @@ public class DayunFlatEntity extends Entity {
             return;
         }
         DayunWorldData data = DayunWorldData.get(sl.getServer());
-        if (data.isContained() || (data.getActiveFlatUuid() != null && !this.getUUID().equals(data.getActiveFlatUuid()))) {
+        if (data.isContained() || data.getActiveTruckUuid()!=null || (data.getActiveFlatUuid() != null && !this.getUUID().equals(data.getActiveFlatUuid()))) {
             this.ejectPassengers();
             this.discard();
             return;

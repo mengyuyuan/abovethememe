@@ -435,7 +435,7 @@ public final class GraftedRedstone {
             source = source.setValue(DaylightDetectorBlock.INVERTED, data.getBoolean("inverted"));
             BlockEssence.setSource(paper, source);
         }
-        player.displayClientMessage(Component.literal(label(source) + " · 信号 " + power(data)), true);
+        ConceptSight.tell(player, Component.literal(label(source) + " · 信号 " + power(data)), true);
         return changed || source.getBlock() instanceof BasePressurePlateBlock || kind(source) != 0;
     }
 
@@ -462,12 +462,12 @@ public final class GraftedRedstone {
             if (kind(source) == DAYLIGHT && target.is(prior.host)
                     && prior.data.getBoolean("inverted") == prior.source.getValue(DaylightDetectorBlock.INVERTED)) {
                 update(level, pos, prior.source, prior.data, true);
-                player.displayClientMessage(Component.literal(prior.data.getBoolean("inverted")
+                ConceptSight.tell(player, Component.literal(prior.data.getBoolean("inverted")
                         ? "反相日光探测 · 再按撤下" : "日光探测 · 再按撤下"), true);
                 return true;
             }
             release(level, hosts, prior);
-            player.displayClientMessage(Component.literal("临时开关已撤下"), true);
+            ConceptSight.tell(player, Component.literal("临时开关已撤下"), true);
             return true;
         }
         if (hosts.size() >= MAX_REMOTE) return false;
@@ -477,7 +477,7 @@ public final class GraftedRedstone {
         refreshShapes(level, pos, true, false);
         if (kind(source) == DAYLIGHT) sampleSky(level, pos, source, remote.data);
         else update(level, pos, source, remote.data, true);
-        player.displayClientMessage(Component.literal(label(source) + (source.getBlock() instanceof ButtonBlock
+        ConceptSight.tell(player, Component.literal(label(source) + (source.getBlock() instanceof ButtonBlock
                 ? "" : kind(source) == DAYLIGHT ? " · 投射 30 秒，再按反相、第三次撤下" : " · 临时投射 30 秒，再按撤下")), true);
         return true;
     }

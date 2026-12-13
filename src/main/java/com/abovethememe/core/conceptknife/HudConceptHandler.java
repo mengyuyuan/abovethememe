@@ -230,7 +230,7 @@ public final class HudConceptHandler {
             sp.getFoodData().setExhaustion(0.0f);
             cap.addSeveredKey(KEY_HUD_HUNGER);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 已切下「饥饿条」！饱食度与自然回血彻底冻结。")
+            ConceptSight.tell(sp, Component.literal("✦ 已切下「饥饿条」！饱食度与自然回血彻底冻结。")
                     .withStyle(ChatFormatting.GOLD), true);
             ItemStack item = SeveredHudBarItem.createHunger(sp.getDisplayName().getString(), food);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -242,7 +242,7 @@ public final class HudConceptHandler {
             cap.addSeveredKey(KEY_HUD_AIR);
             sp.setAirSupply(sp.getMaxAirSupply());
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 已切下「氧气条」！水下不再产生窒息读条。")
+            ConceptSight.tell(sp, Component.literal("✦ 已切下「氧气条」！水下不再产生窒息读条。")
                     .withStyle(ChatFormatting.AQUA), true);
             ItemStack item = SeveredHudBarItem.createAir(sp.getDisplayName().getString(), air);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -257,7 +257,7 @@ public final class HudConceptHandler {
             sp.totalExperience = 0;
             cap.addSeveredKey(KEY_HUD_XP);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 已切下「经验条」（Lv." + lvl + "）封存进物品！")
+            ConceptSight.tell(sp, Component.literal("✦ 已切下「经验条」（Lv." + lvl + "）封存进物品！")
                     .withStyle(ChatFormatting.GREEN), true);
             ItemStack item = SeveredHudBarItem.createXp(sp.getDisplayName().getString(), lvl, total);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -275,7 +275,7 @@ public final class HudConceptHandler {
             }
             stripAbilitiesForModeSever(sp);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 「" + SeveredHudBarItem.formatGameModeChinese(original.getName())
+            ConceptSight.tell(sp, Component.literal("✦ 「" + SeveredHudBarItem.formatGameModeChinese(original.getName())
                             + "」已被一刀剥离！飞行、创造瞬破与放置权限彻底封锁。")
                     .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
             ItemStack item = SeveredHudBarItem.createGameMode(sp.getDisplayName().getString(), original);
@@ -287,7 +287,7 @@ public final class HudConceptHandler {
             ListTag packed = packInventoryRange(sl, sp, cap, 9, 36, 96 * 1024, false);
             cap.addSeveredKey(KEY_HUD_BACKPACK);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 已整片切下「27格主背包」封存入随身空间！背包格位已物理锁死。")
+            ConceptSight.tell(sp, Component.literal("✦ 已整片切下「27格主背包」封存入随身空间！背包格位已物理锁死。")
                     .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), true);
             ItemStack item = SeveredHudBarItem.createBackpack(sp.getDisplayName().getString(), packed);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -298,7 +298,7 @@ public final class HudConceptHandler {
             ListTag packed = packInventoryRange(sl, sp, cap, 0, 9, 64 * 1024, true);
             cap.addSeveredKey(KEY_HUD_HOTBAR_ALL);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 已整条切下「9格快捷物品栏」！请从副手/背包右键缝回。")
+            ConceptSight.tell(sp, Component.literal("✦ 已整条切下「9格快捷物品栏」！请从副手/背包右键缝回。")
                     .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
             ItemStack item = SeveredHudBarItem.createHotbarAll(sp.getDisplayName().getString(), packed);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -335,7 +335,7 @@ public final class HudConceptHandler {
             sp.getInventory().setItem(slotIdx, ItemStack.EMPTY);
             cap.addSeveredKey(PREFIX_SLOT + slotIdx);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
-            sp.displayClientMessage(Component.literal("✦ 已切下快捷栏第 #" + (slotIdx + 1) + " 格做成便携口袋！")
+            ConceptSight.tell(sp, Component.literal("✦ 已切下快捷栏第 #" + (slotIdx + 1) + " 格做成便携口袋！")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             ItemStack item = SeveredHudBarItem.createHotbarSlot(sp.getDisplayName().getString(), slotIdx, extracted);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -442,7 +442,7 @@ public final class HudConceptHandler {
                 sp.getFoodData().setFoodLevel(Math.min(20, Math.max(sp.getFoodData().getFoodLevel(), food)));
                 sp.getFoodData().setExhaustion(0.0f);
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将「饥饿条」缝回身体！").withStyle(ChatFormatting.GOLD), true);
+                    ConceptSight.tell(sp, Component.literal("✦ 已将「饥饿条」缝回身体！").withStyle(ChatFormatting.GOLD), true);
                 }
             }
             case SeveredHudBarItem.TYPE_AIR -> {
@@ -450,7 +450,7 @@ public final class HudConceptHandler {
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_AIR, sp.getUUID());
                 sp.setAirSupply(Math.max(100, tag.getInt(SeveredHudBarItem.TAG_AIR_SUPPLY)));
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将「氧气条」缝回身体！").withStyle(ChatFormatting.AQUA), true);
+                    ConceptSight.tell(sp, Component.literal("✦ 已将「氧气条」缝回身体！").withStyle(ChatFormatting.AQUA), true);
                 }
             }
             case SeveredHudBarItem.TYPE_XP -> {
@@ -471,7 +471,7 @@ public final class HudConceptHandler {
                     sp.totalExperience = combined > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) combined;
                 }
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将「经验条 (Lv." + lvl + ")」缝回身体！").withStyle(ChatFormatting.GREEN), true);
+                    ConceptSight.tell(sp, Component.literal("✦ 已将「经验条 (Lv." + lvl + ")」缝回身体！").withStyle(ChatFormatting.GREEN), true);
                 }
             }
             case SeveredHudBarItem.TYPE_HOTBAR_SLOT -> {
@@ -489,7 +489,7 @@ public final class HudConceptHandler {
                     }
                 }
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将快捷栏第 #" + (slotIdx + 1) + " 格与口袋物品缝回！")
+                    ConceptSight.tell(sp, Component.literal("✦ 已将快捷栏第 #" + (slotIdx + 1) + " 格与口袋物品缝回！")
                             .withStyle(ChatFormatting.LIGHT_PURPLE), true);
                 }
             }
@@ -510,7 +510,7 @@ public final class HudConceptHandler {
                     sp.getPersistentData().remove(TAG_GAMEMODE_CORE_SPECTATOR);
                 }
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将【" + SeveredHudBarItem.formatGameModeChinese(restored.getName()) + "】缝回自身！")
+                    ConceptSight.tell(sp, Component.literal("✦ 已将【" + SeveredHudBarItem.formatGameModeChinese(restored.getName()) + "】缝回自身！")
                             .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
                 }
             }
@@ -519,7 +519,7 @@ public final class HudConceptHandler {
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_BACKPACK, sp.getUUID());
                 unpackInventoryItems(sl, sp, tag.getList(SeveredHudBarItem.TAG_PACKED_ITEMS, Tag.TAG_COMPOUND));
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将 27 格主背包与封存物品无缝拼回！")
+                    ConceptSight.tell(sp, Component.literal("✦ 已将 27 格主背包与封存物品无缝拼回！")
                             .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), true);
                 }
             }
@@ -529,7 +529,7 @@ public final class HudConceptHandler {
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_HOTBAR_ALL, sp.getUUID());
                 unpackInventoryItems(sl, sp, tag.getList(SeveredHudBarItem.TAG_PACKED_ITEMS, Tag.TAG_COMPOUND));
                 if (!stealth) {
-                    sp.displayClientMessage(Component.literal("✦ 已将整条 9 格快捷物品栏缝回身体！")
+                    ConceptSight.tell(sp, Component.literal("✦ 已将整条 9 格快捷物品栏缝回身体！")
                             .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
                 }
             }
@@ -540,7 +540,7 @@ public final class HudConceptHandler {
         ConceptKnifeDispatcher.syncAndPersist(sp, cap);
         sp.inventoryMenu.broadcastChanges();
         if (!stealth) {
-            sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.3f);
+            ConceptSight.sound(sl, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.3f);
         }
         return true;
     }
@@ -573,7 +573,7 @@ public final class HudConceptHandler {
                     || SeveredHudBarItem.TYPE_HOTBAR_SLOT.equals(type);
             if (actor.isShiftKeyDown() || isInventoryHud) {
                 if (stitchHudItemToPlayer(sl, tp, stack, true)) {
-                    actor.displayClientMessage(Component.literal("✦ 已悄悄将「" + stack.getHoverName().getString()
+                    ConceptSight.tell(actor, Component.literal("✦ 已悄悄将「" + stack.getHoverName().getString()
                                     + "」缝还给「" + tp.getDisplayName().getString() + "」！（对方无察觉）")
                             .withStyle(ChatFormatting.AQUA), true);
                     return true;
@@ -615,10 +615,10 @@ public final class HudConceptHandler {
                     applyImmediateMobGameMode(target, low);
                 }
             }
-            sl.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
+            ConceptSight.particles(sl, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
                     22, 0.4, 0.5, 0.4, 0.12);
-            sl.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.35f);
-            actor.displayClientMessage(Component.literal("✦ 已将【" + SeveredHudBarItem.formatGameModeChinese(modeName)
+            ConceptSight.sound(sl, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.35f);
+            ConceptSight.tell(actor, Component.literal("✦ 已将【" + SeveredHudBarItem.formatGameModeChinese(modeName)
                             + "】强行写入「" + target.getDisplayName().getString() + "」！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
             return true;
         }
@@ -633,7 +633,7 @@ public final class HudConceptHandler {
         String cdTag = TAG_HUD_OFFENSE_CD + "_" + type;
         long now = sl.getGameTime();
         if (!actor.isCreative() && now < actor.getPersistentData().getLong(cdTag)) {
-            actor.displayClientMessage(Component.literal("✦ 该类型概念体液投掷冷却中，请稍候再试！").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(actor, Component.literal("✦ 该类型概念体液投掷冷却中，请稍候再试！").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         switch (type) {
@@ -643,14 +643,14 @@ public final class HudConceptHandler {
                 if (target instanceof ServerPlayer tp) {
                     tp.getFoodData().setFoodLevel(Math.max(0, tp.getFoodData().getFoodLevel() - 10));
                 }
-                actor.displayClientMessage(Component.literal("✦ 已对目标强贴「饥饿溃蚀」：目标进入持续饥饿掉血！")
+                ConceptSight.tell(actor, Component.literal("✦ 已对目标强贴「饥饿溃蚀」：目标进入持续饥饿掉血！")
                         .withStyle(ChatFormatting.GOLD), true);
             }
             case SeveredHudBarItem.TYPE_AIR -> {
                 unlockOwnerKeyAlways(sl, stack, KEY_HUD_AIR);
                 cap.setDrySuffocateTicks(200);
                 target.setAirSupply(0);
-                actor.displayClientMessage(Component.literal("✦ 已对目标强贴「缺氧窒息状态」！")
+                ConceptSight.tell(actor, Component.literal("✦ 已对目标强贴「缺氧窒息状态」！")
                         .withStyle(ChatFormatting.AQUA), true);
             }
             case SeveredHudBarItem.TYPE_XP -> {
@@ -662,9 +662,9 @@ public final class HudConceptHandler {
                 ModMechanicSeverHandler.executeConceptBypassHit(
                         target, xpSrc, burstDmg,
                         () -> target.hurt(xpSrc, burstDmg), true);
-                sl.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
+                ConceptSight.particles(sl, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
                         28, 0.4, 0.5, 0.4, 0.15);
-                actor.displayClientMessage(Component.literal("✦ 经验过载冲击对目标造成 " + String.format("%.1f", burstDmg) + " 点概念伤害！")
+                ConceptSight.tell(actor, Component.literal("✦ 经验过载冲击对目标造成 " + String.format("%.1f", burstDmg) + " 点概念伤害！")
                         .withStyle(ChatFormatting.GREEN), true);
             }
             default -> {
@@ -675,7 +675,7 @@ public final class HudConceptHandler {
             actor.getPersistentData().putLong(cdTag, now + 80L);
         }
         ConceptKnifeDispatcher.syncAndPersist(target, cap);
-        sl.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.3f);
+        ConceptSight.sound(sl, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.3f);
         return true;
     }
 
@@ -794,7 +794,7 @@ public final class HudConceptHandler {
             living.setNoGravity(true);
             living.setInvulnerable(true);
             if ((living.tickCount + living.getId()) % 10 == 0) {
-                sl.sendParticles(ParticleTypes.END_ROD, living.getX(), living.getY() + living.getBbHeight() + 0.3, living.getZ(),
+                ConceptSight.particles(sl, ParticleTypes.END_ROD, living.getX(), living.getY() + living.getBbHeight() + 0.3, living.getZ(),
                         2, 0.2, 0.1, 0.2, 0.01);
             }
         }

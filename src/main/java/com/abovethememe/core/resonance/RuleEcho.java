@@ -1,5 +1,6 @@
 package com.abovethememe.core.resonance;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.RuleEchoPacket;
@@ -75,7 +76,9 @@ public final class RuleEcho {
         int color = effect != null ? effect.getColor() : EchoSource.color(id);
         RuleEchoPacket packet = new RuleEchoPacket(mode, id, center, dir, radius, color);
         for (ServerPlayer viewer : level.players()) {
-            if (viewer.distanceToSqr(center) < 64 * 64) ModNetwork.sendToPlayer(viewer, packet);
+            if (viewer.distanceToSqr(center) >= 64 * 64) continue;
+            if ((mode == RuleEchoPacket.EXTRACT || mode == RuleEchoPacket.GRAFT) && !ConceptSight.canSee(viewer)) continue;
+            ModNetwork.sendToPlayer(viewer, packet);
         }
     }
 }

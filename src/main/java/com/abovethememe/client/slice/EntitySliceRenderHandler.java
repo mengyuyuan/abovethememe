@@ -1,5 +1,6 @@
 package com.abovethememe.client.slice;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.madubiao.IMadubiaoCapability;
 import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
@@ -181,7 +182,8 @@ public class EntitySliceRenderHandler {
         String explicitCacheKey = null;
         if (disguiseId.isEmpty()) {
             IMadubiaoCapability mCap = MadubiaoCapabilityProvider.get(entity).orElse(null);
-            if (mCap != null && mCap.isFullyTransformed()) {
+            if (mCap != null && mCap.isFullyTransformed()
+                    && !entity.getPersistentData().getBoolean(com.abovethememe.core.anomaly.Loan.VEIL)) {
                 disguiseId = "minecraft:horse";
                 explicitCacheKey = "minecraft:horse#v" + mCap.getHorseVariant() + "#s" + (mCap.isSaddled() ? 1 : 0);
                 if (!DISGUISE_PROXIES.containsKey(entity.getId() + "|" + explicitCacheKey)) {
@@ -628,6 +630,7 @@ public class EntitySliceRenderHandler {
 
     @SubscribeEvent
     public static void onReactionTooltip(ItemTooltipEvent event) {
+        if (!ConceptSight.canSee(event.getEntity())) return;
         String hint = switch (com.abovethememe.core.conceptknife.ConceptRules.key(event.getItemStack())) {
             case "fluid_flow_water" -> "液态反应 · 冰冻可凝固，铁砧重力可震地，染料可传色";
             case "gravity:sand" -> "沙落 · 贴给玩家后再挖下，或潜行贴给已放置的玩家方块";
@@ -640,6 +643,7 @@ public class EntitySliceRenderHandler {
 
     @SubscribeEvent
     public static void onLiquidBucketTooltip(ItemTooltipEvent event) {
+        if (!ConceptSight.canSee(event.getEntity())) return;
         ItemStack stack = event.getItemStack();
         boolean player = LivingLiquefactionHandler.isLiquidPlayerBucket(stack);
         if (!player && !LivingLiquefactionHandler.isLiquidMobBucket(stack)) {

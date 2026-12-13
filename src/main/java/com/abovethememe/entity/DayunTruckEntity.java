@@ -79,6 +79,14 @@ public class DayunTruckEntity extends Entity {
     private static final EntityDataAccessor<Float> DATA_STRIDE_WEIGHT =
             SynchedEntityData.defineId(DayunTruckEntity.class, EntityDataSerializers.FLOAT);
 
+    private int stakeout;
+    private boolean naturalProjection;
+
+    public void lieInWait() {
+        naturalProjection=true;
+        stakeout=180;
+    }
+
     private boolean hitPrimaryTarget = false;
     private int stalledChargeTicks = 0;
     private int smashCooldown = 0;
@@ -253,6 +261,17 @@ public class DayunTruckEntity extends Entity {
         if (!(this.level() instanceof ServerLevel sl)) {
             return;
         }
+        if (naturalProjection) {
+            var world=com.abovethememe.world.DayunWorldData.get(sl.getServer());
+            if (world.isContained() || !getUUID().equals(world.getActiveTruckUuid())) {
+                discard();
+                return;
+            }
+        }
+        if (stakeout>0) {
+            tickStakeout(sl);
+            return;
+        }
         int stTicks = getStateTicks() + 1;
         this.entityData.set(DATA_STATE_TICKS, stTicks);
 
@@ -278,6 +297,24 @@ public class DayunTruckEntity extends Entity {
                 this.discard();
             }
         }
+    }
+
+    private void tickStakeout(ServerLevel sl) {
+        LivingEntity target=resolvePrimaryTarget(sl);
+        if (stakeout==180) sl.playSound(null,blockPosition(),SoundEvents.PISTON_CONTRACT,SoundSource.HOSTILE,1.1f,.5f);
+        --stakeout;
+        if (target==null || !canContact(target) || target.distanceToSqr(this)>23*23 || stakeout==0) {
+            stakeout=0;
+            enterState(STATE_FOLD_INTO_2D);
+            return;
+        }
+        if (stakeout%5!=0 || stakeout>140) return;
+        if (stakeout>60 && target instanceof ServerPlayer p
+                && !com.abovethememe.core.dayun.DayunHunt.distracted(p)) return;
+        if (com.abovethememe.core.dayun.DayunHunt.watched(sl,position())
+                || !com.abovethememe.core.dayun.DayunHunt.lane(sl,position(),target.position())) return;
+        stakeout=0;
+        beginAmbush(target,aim(target));
     }
 
     private void tickTelegraph(ServerLevel sl, @Nullable LivingEntity primary, int stTicks) {
@@ -768,6 +805,8 @@ public class DayunTruckEntity extends Entity {
 
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
+        stakeout=Mth.clamp(tag.getInt("stakeout"),0,180);
+        naturalProjection=tag.getBoolean("naturalProjection");
         if (tag.contains("state")) {
             this.entityData.set(DATA_STATE, tag.getInt("state"));
         }
@@ -800,6 +839,8 @@ public class DayunTruckEntity extends Entity {
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
+        tag.putInt("stakeout",stakeout);
+        tag.putBoolean("naturalProjection",naturalProjection);
         tag.putInt("state", getDayunState());
         tag.putInt("stateTicks", getStateTicks());
         this.entityData.get(DATA_TARGET_UUID).ifPresent(u -> tag.putUUID("targetUuid", u));

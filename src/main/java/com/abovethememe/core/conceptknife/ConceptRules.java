@@ -30,7 +30,8 @@ public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
     private static final List<RuleLayer> LAYERS = List.of(new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
-            new com.abovethememe.core.dayun.SurfaceSeams());
+            new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
+            new com.abovethememe.core.anomaly.Loan(),new com.abovethememe.core.bitter.GriefRules());
 
     private ConceptRules() {}
 
@@ -103,7 +104,7 @@ public final class ConceptRules {
             ConceptKnifeDispatcher.giveOrDrop(focus.level(),player,player,result);
             player.getInventory().setChanged();
             player.containerMenu.broadcastChanges();
-            focus.level().playSound(null,player.blockPosition(),SoundEvents.AMETHYST_CLUSTER_BREAK,
+            ConceptSight.sound(focus.level(), player.blockPosition(),SoundEvents.AMETHYST_CLUSTER_BREAK,
                     SoundSource.PLAYERS,.75f,1.2f);
             return true;
         }
@@ -125,7 +126,7 @@ public final class ConceptRules {
             if (!layer.apply(focus,paper,key.substring(layer.prefix().length()))) return false;
             paper.shrink(1);
             user.getInventory().setChanged();
-            user.serverLevel().playSound(null,user.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,
+            ConceptSight.sound(user.serverLevel(), user.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,
                     SoundSource.PLAYERS,.8f,1.4f);
             return true;
         }

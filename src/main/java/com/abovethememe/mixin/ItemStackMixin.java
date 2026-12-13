@@ -71,19 +71,14 @@ public abstract class ItemStackMixin {
     @Inject(method = "hasFoil", at = @At("HEAD"), cancellable = true)
     private void abovethememe$conceptBladeGlint(CallbackInfoReturnable<Boolean> cir) {
         ItemStack self = (ItemStack) (Object) this;
-        if (ConceptItemGrafting.hasGraftedFoil(self)) {
-            cir.setReturnValue(true);
-            return;
-        }
-        if (ItemMechanicInspector.isFoilSevered(self)) {
-            cir.setReturnValue(false);
-            return;
-        }
+        boolean grafted = ConceptItemGrafting.hasGraftedFoil(self);
+        boolean severed = ItemMechanicInspector.isFoilSevered(self);
         if (FMLEnvironment.dist == Dist.CLIENT
                 && Boolean.FALSE.equals(ABOVE_IN_STEALTH_FOIL.get())
                 && !OobFrameConcept.isNativeOobItem(self)
                 && self.hasTag()
-                && (self.getTag().getBoolean(ItemMechanicInspector.TAG_ORIG_ENCHS_SAVED) || ConceptBladeAttachment.isAttached(self))
+                && (self.getTag().getBoolean(ItemMechanicInspector.TAG_ORIG_ENCHS_SAVED) || ConceptBladeAttachment.isAttached(self)
+                    || grafted || severed)
                 && !ConceptItemGrafting.canActiveClientSeeItemModifications()) {
             ABOVE_IN_STEALTH_FOIL.set(Boolean.TRUE);
             try {
@@ -92,6 +87,14 @@ public abstract class ItemStackMixin {
             } finally {
                 ABOVE_IN_STEALTH_FOIL.set(Boolean.FALSE);
             }
+            return;
+        }
+        if (grafted) {
+            cir.setReturnValue(true);
+            return;
+        }
+        if (severed) {
+            cir.setReturnValue(false);
             return;
         }
         if (ConceptBladeAttachment.isAttached(self)) {

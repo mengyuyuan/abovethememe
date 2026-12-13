@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.client.desktop.DesktopWalkController;
@@ -85,7 +86,7 @@ public final class ConceptBladeSlotOverlay {
             return false;
         }
         if (!ConceptKnifeDispatcher.isDissectableItemStack(hovered.getItem())) return false;
-        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(player)) {
+        if (!ConceptSight.canSee(player)) {
             return false;
         }
         return hovered.container == player.getInventory() || !(screen instanceof CreativeModeInventoryScreen);
@@ -152,7 +153,7 @@ public final class ConceptBladeSlotOverlay {
             if (!slot.isActive()) {
                 continue;
             }
-            if (player != null && slot.container == player.getInventory()
+            if (canSeeMods && player != null && slot.container == player.getInventory()
                     && com.abovethememe.core.conceptknife.HudConceptHandler.isInventorySlotSevered(player, slot.getContainerSlot())) {
                 int sx = left + slot.x;
                 int sy = top + slot.y;
@@ -229,7 +230,7 @@ public final class ConceptBladeSlotOverlay {
         }
 
         ItemStack carried = screen.getMenu().getCarried();
-        if (!carried.isEmpty() && carried.getItem() instanceof ConceptKnifeItem
+        if (canSeeMods && !carried.isEmpty() && carried.getItem() instanceof ConceptKnifeItem
                 && hovered != null && hovered.hasItem() && ConceptBladeAttachment.canAttachTo(hovered.getItem())) {
             String hint = "✦ 右键点击：将「刀」概念附着至 " + hovered.getItem().getHoverName().getString();
             int hw = mc.font.width(hint) + 12;

@@ -1427,7 +1427,8 @@ class ConceptAuthenticityRegressionTest {
 
         String graftingSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ConceptItemGrafting.java"), StandardCharsets.UTF_8);
         assertFalse(ConceptItemGrafting.canViewerSeeItemModifications(null));
-        assertTrue(graftingSrc.contains("ConceptKnifeDispatcher.hasConceptKnifeOrBrush(viewer)"));
+        assertTrue(graftingSrc.contains("ConceptSight.canSee(viewer)"));
+        assertFalse(graftingSrc.contains("ConceptKnifeDispatcher.hasConceptKnifeOrBrush(viewer)"));
         assertTrue(graftingSrc.contains("TAG_NO_PEARL_RECOIL"));
         assertTrue(graftingSrc.contains("new ItemStack(Items.GOLD_INGOT, 2)"));
         assertTrue(graftingSrc.contains("new ItemStack(Items.EXPERIENCE_BOTTLE, 3)"));

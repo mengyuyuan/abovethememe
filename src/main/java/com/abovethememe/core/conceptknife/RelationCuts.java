@@ -58,7 +58,7 @@ public final class RelationCuts implements RuleLayer {
     @Override public String prefix() { return "relation:"; }
 
     static void tell(ServerPlayer actor,String message) {
-        actor.displayClientMessage(Component.literal(message).withStyle(ChatFormatting.AQUA),true);
+        ConceptSight.tell(actor, Component.literal(message).withStyle(ChatFormatting.AQUA),true);
     }
 
     private static String name(String type) {
@@ -224,7 +224,7 @@ public final class RelationCuts implements RuleLayer {
             double t=(double)i/count;
             if (cut && t>.4 && t<.6) continue;
             Vec3 at=start.add(delta.scale(t)).add(0,-.16*Math.sin(Math.PI*t),0);
-            f.level().sendParticles(color,at.x,at.y,at.z,1,.004,.004,.004,.01);
+            ConceptSight.particles(f.level(), color,at.x,at.y,at.z,1,.004,.004,.004,.01);
         }
     }
 

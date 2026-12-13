@@ -153,12 +153,19 @@ public final class MadubiaoManager {
         return cap != null && !cap.hasBadge() && !cap.isFullyTransformed();
     }
 
+    private static SyncMadubiaoPacket snapshot(LivingEntity host,IMadubiaoCapability cap) {
+        var data=cap.serializeNBT();
+        String veil=com.abovethememe.core.anomaly.Loan.VEIL;
+        data.putBoolean(veil,host.getPersistentData().getBoolean(veil));
+        return new SyncMadubiaoPacket(host.getId(),data);
+    }
+
     public static void syncEntity(LivingEntity entity) {
         if (entity == null || entity.level().isClientSide) {
             return;
         }
         MadubiaoCapabilityProvider.get(entity).ifPresent(cap ->
-                ModNetwork.sendToTracking(entity, new SyncMadubiaoPacket(entity.getId(), cap.serializeNBT()))
+                ModNetwork.sendToTracking(entity, snapshot(entity,cap))
         );
     }
 
@@ -194,6 +201,7 @@ public final class MadubiaoManager {
         if (cap == null || cap.hasBadge() || cap.isFullyTransformed()) {
             return false;
         }
+        BadgeTransfer.clear(target);
         cap.setHasBadge(true);
         if (cap.getProgress() < 1.0f) {
             cap.setProgress(1.0f);
@@ -276,7 +284,7 @@ public final class MadubiaoManager {
             return true;
         }
 
-        // Complete extraction from host's flesh!
+        BadgeTransfer.clear(target);
         cap.setHasBadge(false);
         cap.setPullClicks(0);
         cap.setLastPullTick(0L);
@@ -305,7 +313,8 @@ public final class MadubiaoManager {
         playEerieHorseSoundForObservers(level, target, 3, 0.74f, 0.9f);
         int embedSec = Math.max(1, (ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() + 19) / 20);
         extractor.displayClientMessage(Component.translatable(
-                "message." + AboveTheMemeMod.MOD_ID + ".madubiao.extracted_urgent", embedSec)
+                "message." + AboveTheMemeMod.MOD_ID + ".madubiao.extracted_urgent", embedSec,
+                        (ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get()*3 + 19)/20)
                 .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
         return true;
     }
@@ -317,7 +326,8 @@ public final class MadubiaoManager {
             cap.setHorseVariant(pickVariantForEntity(entity));
         }
         if (cap.hasBadge()) {
-            cap.setMigrationDelayTicks(20);
+            BadgeTransfer.clear(entity);
+            cap.setMigrationDelayTicks(BadgeTransfer.TICKS);
         }
         if (entity instanceof Mob mob) {
             mob.setTarget(null);
@@ -352,29 +362,11 @@ public final class MadubiaoManager {
             return;
         }
 
-        double radius = ServerConfig.MADUBIAO_MIGRATION_RADIUS.get();
-        List<LivingEntity> mobCandidates = new ArrayList<>();
-        List<LivingEntity> playerCandidates = new ArrayList<>();
-        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, oldHost.getBoundingBox().inflate(radius))) {
-            if (e != oldHost && isEligibleTarget(e)) {
-                if (e instanceof Player) {
-                    playerCandidates.add(e);
-                } else {
-                    mobCandidates.add(e);
-                }
-            }
-        }
-        LivingEntity nextTarget = null;
-        if (!mobCandidates.isEmpty()) {
-            nextTarget = mobCandidates.get(level.random.nextInt(mobCandidates.size()));
-        } else if (!playerCandidates.isEmpty()) {
-            nextTarget = playerCandidates.get(level.random.nextInt(playerCandidates.size()));
-        }
-
-        if (nextTarget != null) {
+        LivingEntity nextTarget = BadgeTransfer.commit(level,oldHost);
+        if (nextTarget != null && attachBadgeToEntity(nextTarget, true)) {
+            com.abovethememe.core.anomaly.Loan.migrate(level,oldHost,nextTarget);
             spawnMigrationTrail(level, oldHost.position().add(0, oldHost.getBbHeight() * 0.6, 0),
                     nextTarget.position().add(0, nextTarget.getBbHeight() * 0.6, 0));
-            attachBadgeToEntity(nextTarget, true);
         } else {
             long delay = ServerConfig.MADUBIAO_SPROUT_INTERVAL_TICKS.get();
             ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
@@ -387,6 +379,7 @@ public final class MadubiaoManager {
         if (cap == null || cap.isFullyTransformed() || (!cap.hasBadge() && cap.getProgress() <= 0.0f)) {
             return false;
         }
+        BadgeTransfer.clear(entity);
         boolean hadBadge = cap.hasBadge();
         cap.setHasBadge(false);
         cap.setProgress(0.0f);
@@ -530,7 +523,8 @@ public final class MadubiaoManager {
             ServerPlayer anchor = players.get(server.overworld().random.nextInt(players.size()));
             ServerLevel lvl = anchor.serverLevel();
             List<LivingEntity> nearbyMobs = lvl.getEntitiesOfClass(LivingEntity.class, anchor.getBoundingBox().inflate(36.0),
-                    e -> !(e instanceof Player) && isEligibleTarget(e));
+                    e -> !(e instanceof Player) && isEligibleTarget(e)
+                            && com.abovethememe.core.anomaly.AnomalyRules.beforeHorseTransfer(lvl,null,e));
             if (!nearbyMobs.isEmpty()) {
                 LivingEntity chosen = nearbyMobs.get(lvl.random.nextInt(nearbyMobs.size()));
                 attachBadgeToEntity(chosen, true);
@@ -584,6 +578,7 @@ public final class MadubiaoManager {
         int stage = cap.getStage();
         int idOff = Math.abs(entity.getId());
 
+        if (!entity.isAlive()) return;
         // Progression toward complete horse transformation
         if (cap.hasBadge() && !cap.isFullyTransformed() && !isWorldContained(level)) {
             if (entity instanceof Player p && p.isSpectator()) {
@@ -620,6 +615,8 @@ public final class MadubiaoManager {
         if ((entity.tickCount + idOff) % 20 == 0 && stage >= 1) {
             applyEquineAttributes(entity, stage);
         }
+
+        EquineMemory.tick(level, entity, stage);
 
         // Uncanny horse vocalizations heard ONLY by others during Stages 1-2 (and all in Stage 3)
         if (stage >= 1 && stage <= 2) {
@@ -658,6 +655,7 @@ public final class MadubiaoManager {
             if (cap.hasBadge() && !isWorldContained(level)) {
                 int delay = cap.getMigrationDelayTicks();
                 if (delay > 1) {
+                    if (delay % 4 == 0) BadgeTransfer.preview(level,entity,delay);
                     cap.setMigrationDelayTicks(delay - 1);
                 } else {
                     migrateBadgeFrom(level, entity, cap);
@@ -716,7 +714,10 @@ public final class MadubiaoManager {
             vy = 0.64;
             level.playSound(null, mount.blockPosition(), SoundEvents.HORSE_JUMP, SoundSource.NEUTRAL, 0.7f, 1.0f);
         }
-        if (Math.abs(forward) > 0.01f || Math.abs(strafe) > 0.01f || jumpPressed) {
+        boolean steering = Math.abs(forward) > 0.01f || Math.abs(strafe) > 0.01f || jumpPressed;
+        double inherited = EquineMemory.ride(level,mount,rider,forward,jumpPressed,vy);
+        if (steering || inherited!=vy) {
+            vy=inherited;
             mount.setDeltaMovement(vx, vy, vz);
             mount.hasImpulse = true;
             mount.hurtMarked = true;
@@ -1066,7 +1067,7 @@ public final class MadubiaoManager {
         if (event.getTarget() instanceof LivingEntity living && event.getEntity() instanceof ServerPlayer tracker) {
             MadubiaoCapabilityProvider.get(living).ifPresent(cap -> {
                 if (cap.hasBadge() || cap.isFullyTransformed() || cap.getProgress() > 0.0f) {
-                    ModNetwork.sendToPlayer(tracker, new SyncMadubiaoPacket(living.getId(), cap.serializeNBT()));
+                    ModNetwork.sendToPlayer(tracker, snapshot(living,cap));
                 }
             });
         }

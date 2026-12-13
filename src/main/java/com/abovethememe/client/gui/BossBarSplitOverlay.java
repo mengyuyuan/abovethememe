@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -29,6 +30,7 @@ public class BossBarSplitOverlay {
                                     float remainingMaxHp, int barColor) {
         String norm = normalize(bossName);
         Minecraft mc = Minecraft.getInstance();
+        if (!ConceptSight.canSee(mc.player)) return;
         net.minecraft.world.entity.Entity e = mc.level != null ? mc.level.getEntity(entityId) : null;
         String clientDisplayNorm = e != null ? normalize(e.getDisplayName().getString()) : "";
         String clientTypeNorm = e != null ? normalize(e.getType().getDescription().getString()) : "";
@@ -90,6 +92,7 @@ public class BossBarSplitOverlay {
     @SubscribeEvent
     public static void onBossBarRender(CustomizeGuiOverlayEvent.BossEventProgress event) {
         long now = System.currentTimeMillis();
+        if (RECENT_SPLITS.isEmpty() || !ConceptSight.canSee(Minecraft.getInstance().player)) return;
         SplitEntry entry = findMatch(event.getBossEvent().getName(), now);
         if (entry == null) {
             return;

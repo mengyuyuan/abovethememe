@@ -122,7 +122,7 @@ public final class BlockPhysicalTraits {
             if ((remove & GRAFT_LIGHT) != 0 && light > 0) applyBlockGraft(level,pos,GRAFT_LIGHT,1.5f,light);
             if (flag == GRAFT_REDSTONE) level.updateNeighborsAt(pos,level.getBlockState(pos).getBlock());
             if (refund && (receiver == null || !receiver.getInventory().add(paper))) Block.popResource(level,pos,paper);
-            level.playSound(null,pos,SoundEvents.BOOK_PAGE_TURN,SoundSource.BLOCKS,0.8f,1.2f);
+            ConceptSight.sound(level, pos, SoundEvents.BOOK_PAGE_TURN,SoundSource.BLOCKS,0.8f,1.2f);
             return true;
         }
         return false;

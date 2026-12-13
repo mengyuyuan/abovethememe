@@ -1,5 +1,6 @@
 package com.abovethememe.block;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
@@ -289,7 +290,7 @@ public class MinedEntityBlock extends BaseEntityBlock {
                         20, 0.35, 0.45, 0.35, 0.08);
                 sl.playSound(null, pos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.9f, 1.3f);
                 if (player != null) {
-                    player.displayClientMessage(Component.literal("✦ 已切掉「" + be.getEntityName() + "」的方块化特性，使其重新恢复为活体生物！")
+                    ConceptSight.tell(player, Component.literal("✦ 已切掉「" + be.getEntityName() + "」的方块化特性，使其重新恢复为活体生物！")
                             .withStyle(ChatFormatting.AQUA), true);
                 }
                 return true;
@@ -314,11 +315,11 @@ public class MinedEntityBlock extends BaseEntityBlock {
             if (!(level instanceof ServerLevel sl) || !(level.getBlockEntity(pos) instanceof MinedEntityBlockEntity be)) {
                 return InteractionResult.PASS;
             }
-            boolean hasTool = com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player);
+            boolean hasTool = ConceptSight.canSee(player);
             boolean isMobStatue = !"minecraft:player".equals(be.getEntityType()) && !be.getEntityType().isEmpty();
             if (isMobStatue) {
                 if (hasTool) {
-                    player.displayClientMessage(Component.literal("✦ 「" + be.getEntityName() + "」已完全化为方块！持【OOB-概念刀】右键切掉其「方块化特性」可恢复为活体生物")
+                    ConceptSight.tell(player, Component.literal("✦ 「" + be.getEntityName() + "」已完全化为方块！持【OOB-概念刀】右键切掉其「方块化特性」可恢复为活体生物")
                             .withStyle(ChatFormatting.GOLD), true);
                 }
                 return InteractionResult.CONSUME;
@@ -338,7 +339,7 @@ public class MinedEntityBlock extends BaseEntityBlock {
             String hint = (isLivePlayer && hasTool)
                     ? "✦ 玩家「" + be.getEntityName() + "」正被活体封在此方块内（姿势：[" + poseName + "]）！持【OOB-概念刀】右键切掉方块特性可立即释放"
                     : "✦ 雕像「" + be.getEntityName() + "」切换展示姿势：[" + poseName + "]（直接右键可调整大小/底座/朝向）";
-            player.displayClientMessage(Component.literal(hint)
+            ConceptSight.tell(player, Component.literal(hint)
                     .withStyle((isLivePlayer && hasTool) ? ChatFormatting.AQUA : ChatFormatting.GOLD), true);
             return InteractionResult.CONSUME;
         }

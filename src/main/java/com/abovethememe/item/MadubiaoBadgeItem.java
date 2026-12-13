@@ -82,7 +82,7 @@ public class MadubiaoBadgeItem extends Item {
             }
             int remSec = Math.max(1, (remTicks + 19) / 20);
             sp.displayClientMessage(Component.translatable(
-                    "message." + AboveTheMemeMod.MOD_ID + ".madubiao.bare_hand_warning", remSec)
+                    "message." + AboveTheMemeMod.MOD_ID + (inHands ? ".madubiao.bare_hand_warning" : ".madubiao.pack_warning"), remSec)
                     .withStyle(ChatFormatting.RED), true);
         }
     }
@@ -213,5 +213,9 @@ public class MadubiaoBadgeItem extends Item {
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip." + AboveTheMemeMod.MOD_ID + ".madubiao_badge.desc")
                 .withStyle(ChatFormatting.GOLD));
+        int limit = ServerConfig.SPEC.isLoaded() ? ServerConfig.MADUBIAO_BARE_HAND_EMBED_TICKS.get() : 120;
+        int left = Math.max(1, limit - (stack.hasTag() ? stack.getTag().getInt(TAG_EMBED_TICKS) : 0));
+        tooltip.add(Component.literal("嵌入前剩余约 " + (left+19)/20 + " 秒（手持）或 " + (left*3+19)/20
+                + " 秒（背包）。换槽不会重置。").withStyle(ChatFormatting.RED));
     }
 }

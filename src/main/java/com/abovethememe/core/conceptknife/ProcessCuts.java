@@ -177,7 +177,7 @@ public final class ProcessCuts implements RuleLayer {
             if (!(target instanceof Mob) || !state.getBoolean("held")
                     || !DeathMeal.bind(f.stack(),tag.getUUID("id"))) return false;
             target.getPersistentData().remove(STATE);
-            f.actor().displayClientMessage(Component.literal("死亡已转移。原生物恢复行动，玩家吃完这份食物会立即死亡。")
+            ConceptSight.tell(f.actor(), Component.literal("死亡已转移。原生物恢复行动，玩家吃完这份食物会立即死亡。")
                     .withStyle(ChatFormatting.RED),true);
             return true;
         }
@@ -208,6 +208,10 @@ public final class ProcessCuts implements RuleLayer {
         return true;
     }
 
+    public static boolean waitingForDeath(LivingEntity target) {
+        return target instanceof Mob && armed(target,"death")!=null;
+    }
+
     private static CompoundTag armed(LivingEntity target,String kind) {
         if (!(target.level() instanceof ServerLevel) || !target.getPersistentData().contains(STATE)) return null;
         var state=target.getPersistentData().getCompound(STATE);
@@ -226,9 +230,9 @@ public final class ProcessCuts implements RuleLayer {
         state.putBoolean("held",true);
         var level=(ServerLevel)target.level();
         var owner=level.getServer().getPlayerList().getPlayer(state.getUUID("owner"));
-        if (owner!=null) owner.displayClientMessage(Component.literal("已截住 · "+title(state.getString("kind")))
+        if (owner!=null) ConceptSight.tell(owner, Component.literal("已截住 · "+title(state.getString("kind")))
                 .withStyle(ChatFormatting.AQUA),true);
-        level.sendParticles(ParticleTypes.REVERSE_PORTAL,target.getX(),target.getY()+.5,target.getZ(),24,.4,.7,.4,.02);
+        ConceptSight.particles(level, ParticleTypes.REVERSE_PORTAL,target.getX(),target.getY()+.5,target.getZ(),24,.4,.7,.4,.02);
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST) public static void arrival(EntityTeleportEvent event) {
@@ -307,7 +311,7 @@ public final class ProcessCuts implements RuleLayer {
             target.hurtMarked=true;
         }
         if (level.getGameTime()%6==0)
-            level.sendParticles(ParticleTypes.END_ROD,target.getX(),target.getY()+.12,target.getZ(),3,.24,.08,.24,.004);
+            ConceptSight.particles(level, ParticleTypes.END_ROD,target.getX(),target.getY()+.12,target.getZ(),3,.24,.08,.24,.004);
         if (target instanceof Mob) event.setCanceled(true);
     }
 }

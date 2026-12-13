@@ -24,6 +24,9 @@ public class BitterPotatoWorldData extends SavedData {
     private boolean hasRootPos = false;
     private long rootPosLong = 0L;
     private long nextScanTick = 0L;
+    // A dormant search is anchored to the incident, never to the next crop somebody breaks.
+    @Nullable private BlockPos searchOrigin;
+    private boolean retreated;
 
     public static BitterPotatoWorldData get(@Nullable MinecraftServer server) {
         if (server == null) {
@@ -55,6 +58,10 @@ public class BitterPotatoWorldData extends SavedData {
         data.hasRootPos = tag.getBoolean("hasRootPos");
         data.rootPosLong = tag.getLong("rootPosLong");
         data.nextScanTick = tag.getLong("nextScanTick");
+        if (data.state == PotatoState.SEEKING_ROOTS && tag.contains("searchOrigin")) {
+            data.searchOrigin = BlockPos.of(tag.getLong("searchOrigin"));
+        }
+        data.retreated = tag.getBoolean("retreated");
         return data;
     }
 
@@ -65,6 +72,9 @@ public class BitterPotatoWorldData extends SavedData {
         tag.putBoolean("hasRootPos", hasRootPos);
         tag.putLong("rootPosLong", rootPosLong);
         tag.putLong("nextScanTick", nextScanTick);
+        if (searchOrigin != null) tag.putLong("searchOrigin", searchOrigin.asLong());
+        else tag.remove("searchOrigin");
+        tag.putBoolean("retreated", retreated);
         return tag;
     }
 
@@ -89,6 +99,8 @@ public class BitterPotatoWorldData extends SavedData {
     }
 
     public void setContained() {
+        searchOrigin = null;
+        retreated = false;
         this.state = PotatoState.CONTAINED;
         this.hasRootPos = false;
         this.rootPosLong = 0L;
@@ -97,6 +109,8 @@ public class BitterPotatoWorldData extends SavedData {
     }
 
     public void setActiveItem() {
+        searchOrigin = null;
+        retreated = false;
         this.state = PotatoState.ACTIVE_ITEM;
         this.hasRootPos = false;
         this.rootPosLong = 0L;
@@ -105,6 +119,8 @@ public class BitterPotatoWorldData extends SavedData {
     }
 
     public void setInfestedRoot(String dimId, BlockPos pos) {
+        searchOrigin = null;
+        retreated = false;
         this.state = PotatoState.INFESTED_ROOT;
         this.dimensionId = dimId != null ? dimId : "minecraft:overworld";
         this.hasRootPos = true;
@@ -114,10 +130,32 @@ public class BitterPotatoWorldData extends SavedData {
     }
 
     public void setSeekingRoots(long nextScanTick) {
+        searchOrigin = null;
+        retreated = false;
         this.state = PotatoState.SEEKING_ROOTS;
         this.hasRootPos = false;
         this.rootPosLong = 0L;
         this.nextScanTick = nextScanTick;
+        setDirty();
+    }
+
+    public void seekFrom(ServerLevel level, BlockPos origin, long delay) {
+        setSeekingRoots(level.getServer().overworld().getGameTime() + delay);
+        dimensionId = level.dimension().location().toString();
+        searchOrigin = origin.immutable();
+    }
+
+    @Nullable public BlockPos getSearchOrigin() {
+        return searchOrigin;
+    }
+
+    public boolean hasRetreated() {
+        return retreated;
+    }
+
+    public void retreatTo(BlockPos pos) {
+        this.rootPosLong = pos.asLong();
+        this.retreated = true;
         setDirty();
     }
 }

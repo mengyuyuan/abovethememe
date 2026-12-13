@@ -272,7 +272,9 @@ final class RelationChests {
         };
         if (!inventory.stillValid(player)) return false;
         player.openMenu(new SimpleMenuProvider((id,inv,user)->ChestMenu.sixRows(id,inv,inventory),
-                Component.literal("相连的箱子 · " + (mobileEnd==null ? "远端" : mobileEnd.getName().getString()))));
+                ConceptSight.canSee(player)
+                        ? Component.literal("相连的箱子 · " + (mobileEnd==null ? "远端" : mobileEnd.getName().getString()))
+                        : Component.translatable("container.chestDouble")));
         return true;
     }
 }

@@ -1,5 +1,6 @@
 package com.abovethememe.client;
 
+import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
@@ -63,7 +64,7 @@ public final class ClientHooks {
 
     public static void appendConceptOverride(List<Component> tooltip) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
+        if (!ConceptSight.canSee(mc.player)) {
             return;
         }
         boolean overrideOn = SeveredCapabilityProvider.get(mc.player)
@@ -106,6 +107,8 @@ public final class ClientHooks {
         Entity entity = mc.level.getEntity(entityId);
         if (entity instanceof LivingEntity living) {
             MadubiaoCapabilityProvider.get(living).ifPresent(cap -> {
+                String veil=com.abovethememe.core.anomaly.Loan.VEIL;
+                living.getPersistentData().putBoolean(veil,data.getBoolean(veil));
                 boolean wasHorse = cap.isFullyTransformed();
                 cap.deserializeNBT(data);
                 if (wasHorse != cap.isFullyTransformed()) {
@@ -224,6 +227,8 @@ public final class ClientHooks {
                                          float dirX, float dirY, float dirZ,
                                          float nx, float ny, float nz,
                                          float radius, int colorArgb, int style) {
+        if (style == com.abovethememe.network.ConceptSlashPacket.STYLE_RULE_SEVER
+                && !ConceptSight.canSee(Minecraft.getInstance().player)) return;
         com.abovethememe.client.vfx.ConceptSlashVfxRenderer.spawn(
                 x, y, z, dirX, dirY, dirZ, nx, ny, nz, radius, colorArgb, style);
     }

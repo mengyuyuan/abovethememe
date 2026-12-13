@@ -46,6 +46,7 @@ public class MadubiaoVisualLayer<T extends LivingEntity, M extends EntityModel<T
             return;
         }
         IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(entity).orElse(null);
+        if (entity.getPersistentData().getBoolean(com.abovethememe.core.anomaly.Loan.VEIL)) return;
         if (cap == null || cap.isFullyTransformed() || (!cap.hasBadge() && cap.getProgress() <= 0.1f)) {
             return;
         }
@@ -203,7 +204,7 @@ public class MadubiaoVisualLayer<T extends LivingEntity, M extends EntityModel<T
         }
     }
 
-    private static void drawBox(VertexConsumer vc, PoseStack ps, int light,
+    static void drawBox(VertexConsumer vc, PoseStack ps, int light,
                                 float x0, float y0, float z0, float x1, float y1, float z1,
                                 int r, int g, int b, int a) {
         Matrix4f m = ps.last().pose();

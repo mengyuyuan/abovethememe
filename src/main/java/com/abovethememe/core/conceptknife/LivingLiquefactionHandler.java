@@ -1065,7 +1065,7 @@ public final class LivingLiquefactionHandler {
                 } else if (!sp.getInventory().add(filled)) {
                     sp.drop(filled, false);
                 }
-                sp.displayClientMessage(Component.literal(entity instanceof Player ? "成功将液态玩家装桶：" : "成功舀起液化生物：")
+                ConceptSight.tell(sp, Component.literal(entity instanceof Player ? "成功将液态玩家装桶：" : "成功舀起液化生物：")
                         .append(filled.getHoverName()).withStyle(ChatFormatting.AQUA), true);
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.SUCCESS);
@@ -1133,7 +1133,7 @@ public final class LivingLiquefactionHandler {
         if (playerBucket) {
             boolean poured = tryPourLiquefiedPlayer(sl, held, pourPos, sp);
             if (!poured) {
-                sp.displayClientMessage(Component.literal("✦ 该桶中的玩家已脱离或离线，桶已清空！")
+                ConceptSight.tell(sp, Component.literal("✦ 该桶中的玩家已脱离或离线，桶已清空！")
                         .withStyle(ChatFormatting.YELLOW), true);
             }
             ItemStack emptyBucket = new ItemStack(Items.BUCKET);

@@ -18,10 +18,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,7 +35,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.entity.PartEntity;
@@ -60,8 +56,6 @@ import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -185,7 +179,7 @@ public final class BitterPotatoManager {
         if (level == null || eater == null) {
             return;
         }
-        regrowInNearbyPotatoRoots(level, eater.blockPosition());
+        handleDestroyedOrBurned(level, eater.blockPosition(), false);
         float initial = switch (cookStage) {
             case 2 -> 18.0f;
             case 1 -> 15.0f;
@@ -203,11 +197,10 @@ public final class BitterPotatoManager {
             return;
         }
         BitterPotatoWorldData worldData = BitterPotatoWorldData.get(level.getServer());
-        if (worldData.getState() == BitterPotatoWorldData.PotatoState.ACTIVE_ITEM) {
-            long delay = isSpreadOrContagionBlocked() ? 400L : 20L;
-            worldData.setSeekingRoots(level.getServer().overworld().getGameTime() + delay);
-        }
-        if (isSpreadOrContagionBlocked()) {
+        // Vanilla destruction and the Forge departure hook can both report the same item.
+        if (worldData.getState() == BitterPotatoWorldData.PotatoState.INFESTED_ROOT) return;
+        worldData.seekFrom(level, origin, 20L);
+        if (isSpreadOrContagionBlocked() || !ServerConfig.BITTER_POTATO_ENABLED.get()) {
             return;
         }
         if (ashParticles) {
@@ -221,54 +214,15 @@ public final class BitterPotatoManager {
     }
 
     public static boolean regrowInNearbyPotatoRoots(ServerLevel level, BlockPos origin) {
-        if (level == null || !ServerConfig.BITTER_POTATO_ENABLED.get() || isWorldContained(level)) {
-            return false;
-        }
-        BitterPotatoWorldData worldData = BitterPotatoWorldData.get(level.getServer());
-        int radius = ServerConfig.BITTER_POTATO_ROOT_SEARCH_RADIUS.get();
-        List<BlockPos> candidates = new ArrayList<>();
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int inner = Math.min(radius, 8);
-        outerInner:
-        for (int dx = -inner; dx <= inner; dx++) {
-            for (int dz = -inner; dz <= inner; dz++) {
-                for (int dy = -4; dy <= 4; dy++) {
-                    cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-                    if (level.isLoaded(cursor) && level.getBlockState(cursor).is(Blocks.POTATOES)) {
-                        candidates.add(cursor.immutable());
-                        if (candidates.size() >= 16) {
-                            break outerInner;
-                        }
-                    }
-                }
-            }
-        }
-        if (candidates.isEmpty() && radius > 8) {
-            for (int i = 0; i < 512; i++) {
-                int dx = level.random.nextInt(radius * 2 + 1) - radius;
-                int dz = level.random.nextInt(radius * 2 + 1) - radius;
-                int dy = level.random.nextInt(9) - 4;
-                cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-                if (level.isLoaded(cursor) && level.getBlockState(cursor).is(Blocks.POTATOES)) {
-                    candidates.add(cursor.immutable());
-                    if (candidates.size() >= 8) {
-                        break;
-                    }
-                }
-            }
-        }
-        if (!candidates.isEmpty()) {
-            BlockPos chosen = candidates.get(level.random.nextInt(candidates.size()));
-            worldData.setInfestedRoot(level.dimension().location().toString(), chosen);
-            spawnAshTrail(level, Vec3.atCenterOf(origin), Vec3.atCenterOf(chosen));
-            return true;
-        }
-        ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
-        worldData.setSeekingRoots((ow != null ? ow.getGameTime() : level.getGameTime()) + 400L);
+        if (level == null || !ServerConfig.BITTER_POTATO_ENABLED.get() || isWorldContained(level)) return false;
+        BitterPotatoWorldData data = BitterPotatoWorldData.get(level.getServer());
+        if (data.getState() == BitterPotatoWorldData.PotatoState.INFESTED_ROOT) return true;
+        if (BitterRoots.germinate(level, origin, data)) return true;
+        data.seekFrom(level, origin, 400L);
         return false;
     }
 
-    private static void spawnAshTrail(ServerLevel level, Vec3 from, Vec3 to) {
+    static void spawnAshTrail(ServerLevel level, Vec3 from, Vec3 to) {
         int steps = 12;
         for (int i = 0; i <= steps; i++) {
             Vec3 p = from.lerp(to, i / (double) steps);
@@ -314,96 +268,35 @@ public final class BitterPotatoManager {
                 || isWorldContained(level)) {
             return;
         }
-        BlockState state = event.getState();
-        if (!state.is(Blocks.POTATOES)) {
-            return;
-        }
-        BitterPotatoWorldData worldData = BitterPotatoWorldData.get(level.getServer());
-        BitterPotatoWorldData.PotatoState st = worldData.getState();
-        if (st == BitterPotatoWorldData.PotatoState.CONTAINED || st == BitterPotatoWorldData.PotatoState.ACTIVE_ITEM) {
-            return;
-        }
-        BlockPos broken = event.getPos();
-        String dimId = level.dimension().location().toString();
-        boolean matchesInfested = st == BitterPotatoWorldData.PotatoState.INFESTED_ROOT
-                && worldData.hasRootPos()
-                && dimId.equals(worldData.getDimensionId())
-                && broken.equals(worldData.getRootPos());
-        if (matchesInfested || st == BitterPotatoWorldData.PotatoState.SEEKING_ROOTS) {
-            worldData.setActiveItem();
-            ItemEntity drop = new ItemEntity(level, broken.getX() + 0.5, broken.getY() + 0.35, broken.getZ() + 0.5,
-                    new ItemStack(ModItems.BITTER_POTATO.get()));
-            drop.setDefaultPickUpDelay();
-            level.addFreshEntity(drop);
-            level.sendParticles(ASH_SORROW_DUST, broken.getX() + 0.5, broken.getY() + 0.4, broken.getZ() + 0.5,
-                    14, 0.25, 0.2, 0.25, 0.02);
-            playFaintWeepAt(level, broken.getX() + 0.5, broken.getY() + 0.4, broken.getZ() + 0.5, 0.55f);
-            if (event.getPlayer() instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.translatable(
-                        "message." + AboveTheMemeMod.MOD_ID + ".bitter_potato.harvested_from_roots")
-                        .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), true);
-            }
-        }
+        if (!event.getState().is(Blocks.POTATOES)) return;
+        BitterRoots.harvest(level, event.getPos(), event.getPlayer());
     }
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !ServerConfig.BITTER_POTATO_ENABLED.get()) {
-            return;
-        }
+        if (event.phase != TickEvent.Phase.END) return;
         MinecraftServer server = event.getServer();
-        if (server == null || server.overworld() == null) {
-            return;
+        if (server != null && server.overworld()!=null && server.getTickCount() % 40 == 0) {
+            tendRoots(server);
         }
-        if (server.getTickCount() % 40 != 0) {
-            return;
+    }
+
+    public static void tendRoots(MinecraftServer server) {
+        if (ServerConfig.BITTER_POTATO_ENABLED.get() && !isSpreadOrContagionBlocked()) {
+            BitterRoots.update(server, BitterPotatoWorldData.get(server));
         }
-        BitterPotatoWorldData worldData = BitterPotatoWorldData.get(server);
-        BitterPotatoWorldData.PotatoState st = worldData.getState();
-        if (st == BitterPotatoWorldData.PotatoState.CONTAINED || st == BitterPotatoWorldData.PotatoState.ACTIVE_ITEM) {
-            return;
+    }
+
+    /** Healthy wearers can hear nearby cases even after containment paused their progression. */
+    public static int heartbeatPeriod(ServerPlayer wearer) {
+        int period = 240;
+        for (ServerPlayer patient : wearer.serverLevel().players()) {
+            if (patient == wearer || patient.isSpectator() || !patient.isAlive()) continue;
+            double square = wearer.distanceToSqr(patient);
+            if (square > 24 * 24 || !BitterRoots.afflicted(patient)) continue;
+            period = Math.min(period, square <= 16 ? 20 : square <= 100 ? 40 : 80);
         }
-        if (st == BitterPotatoWorldData.PotatoState.INFESTED_ROOT && worldData.hasRootPos()) {
-            ResourceLocation dimRl = ResourceLocation.tryParse(worldData.getDimensionId());
-            if (dimRl == null) {
-                return;
-            }
-            ServerLevel sl = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimRl));
-            if (sl == null) {
-                worldData.setSeekingRoots(server.overworld().getGameTime() + 400L);
-                return;
-            }
-            BlockPos rootPos = worldData.getRootPos();
-            if (!sl.isLoaded(rootPos)) {
-                return;
-            }
-            if (!sl.getBlockState(rootPos).is(Blocks.POTATOES)) {
-                worldData.setActiveItem();
-                ItemEntity drop = new ItemEntity(sl, rootPos.getX() + 0.5, rootPos.getY() + 0.35, rootPos.getZ() + 0.5,
-                        new ItemStack(ModItems.BITTER_POTATO.get()));
-                drop.setDefaultPickUpDelay();
-                sl.addFreshEntity(drop);
-                return;
-            }
-            sl.sendParticles(ASH_SORROW_DUST, rootPos.getX() + 0.5, rootPos.getY() + 0.35, rootPos.getZ() + 0.5,
-                    3, 0.22, 0.15, 0.22, 0.01);
-            if (sl.isNight() && server.getTickCount() % 200 == 0) {
-                playFaintWeepAt(sl, rootPos.getX() + 0.5, rootPos.getY() + 0.5, rootPos.getZ() + 0.5, 0.3f);
-            }
-            return;
-        }
-        if (st == BitterPotatoWorldData.PotatoState.SEEKING_ROOTS) {
-            long gameTime = server.overworld().getGameTime();
-            if (gameTime < worldData.getNextScanTick()) {
-                return;
-            }
-            List<ServerPlayer> players = server.getPlayerList().getPlayers();
-            if (players.isEmpty()) {
-                return;
-            }
-            ServerPlayer anchor = players.get(server.overworld().random.nextInt(players.size()));
-            regrowInNearbyPotatoRoots(anchor.serverLevel(), anchor.blockPosition());
-        }
+        return period;
     }
 
     @SubscribeEvent
@@ -426,7 +319,7 @@ public final class BitterPotatoManager {
             removeMelancholyAttributes(entity);
             return;
         }
-        if (cap.isAfflicted() && !cap.isFullyTransformed() && !isWorldContained(level)) {
+        if (cap.isAfflicted() && !cap.isFullyTransformed() && !isWorldContained(level) && !GriefRules.resting(entity)) {
             float step = entity instanceof Player
                     ? (100.0f / Math.max(200, ServerConfig.BITTER_POTATO_PLAYER_TRANSFORM_TICKS.get()))
                     : (100.0f / Math.max(100, ServerConfig.BITTER_POTATO_MOB_TRANSFORM_TICKS.get()));
@@ -664,7 +557,7 @@ public final class BitterPotatoManager {
     public static void onStartTracking(PlayerEvent.StartTracking event) {
         if (event.getTarget() instanceof LivingEntity living && event.getEntity() instanceof ServerPlayer tracker) {
             BitterMelancholyCapabilityProvider.get(living).ifPresent(cap -> {
-                if (cap.isAfflicted() || cap.isFullyTransformed() || cap.getProgress() > 0.0f) {
+                if (cap.isAfflicted() || cap.isFullyTransformed() || cap.getProgress() > 0.0f || cap.getShadow() > 0) {
                     ModNetwork.sendToPlayer(tracker, new SyncBitterMelancholyPacket(living.getId(), cap.serializeNBT()));
                 }
             });

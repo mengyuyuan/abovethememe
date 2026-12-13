@@ -10,6 +10,7 @@
   "item.abovethememe.json_trait_paper": "Severed JSON Trait Slip",
   "item.abovethememe.oob_archive_book": "OOB - Anomaly Archive Book",
   "block.abovethememe.mined_entity_block": "Mined Entity Block",
+  "item.abovethememe.statue": "Statue",
   "item.abovethememe.mined_entity_block": "Mined Entity Block",
 
   "entity.abovethememe.kindness_sword": "Sword of Kindness (Autonomous)",
@@ -32,7 +33,7 @@
   "tooltip.abovethememe.kindness_sword.pollution_note.stage3": " — [Hurt no one. Give everything you have to the world♥]",
 
   "tooltip.abovethememe.containment_box.sealed": "Containing MEME-001 (Right-click to release)",
-  "tooltip.abovethememe.containment_box.empty": "Empty Box (Right-click to seal Kindness Sword / Madubiao / Bitter Potato)",
+  "tooltip.abovethememe.containment_box.empty": "Seals Kindness, Madubiao, Bitter Potato, tamed Dayun or the impostor swarm",
   "tooltip.abovethememe.oob_archive_book.desc": "OOB-CN Headquarters Anomaly Archive Terminal · Right-click to inspect full dossiers",
   "gui.abovethememe.oob_archive.title": "OOB-CN Anomaly Archive Terminal",
 
@@ -219,7 +220,7 @@
   "tooltip.abovethememe.containment_box.sealed_madubiao": "Contained: [MEME-003] OOB-Madubiao · R-Click to extract (Sneak+R-Click release wild)",
   "message.abovethememe.madubiao.wearer_numb": "A brief chill brushes your chest, then fades...",
   "message.abovethememe.madubiao.extract_progress": "✦ Tugging OOB-Madubiao loose from flesh! [%1$s / %2$s]",
-  "message.abovethememe.madubiao.extracted_urgent": "⚠ Pulled OOB-Madubiao free! Seal it into a Containment Box within %1$ss!",
+  "message.abovethememe.madubiao.extracted_urgent": "Badge extracted. Seal quickly. Embeds in about %1$s s in hand or %2$s s in a pack.",
   "message.abovethememe.madubiao.bare_hand_warning": "⚠ OOB-Madubiao is sinking into your palm! (%1$ss left)",
   "message.abovethememe.madubiao.implanted": "✦ Embedded OOB-Madubiao onto %1$s.",
   "message.abovethememe.madubiao.fully_horse_self": "...Four hooves touch the earth; your mind settles into quiet pasture...",
@@ -279,9 +280,9 @@
   "death.attack.abovethememe.dayun_crash.player": "%1$s was sent into the 2D dimension by OOB-Dayun while fighting %2$s",
   "death.attack.abovethememe.impostor_assimilation": "%1$s could no longer tell who they were and dissolved into a borrowed shell",
   "death.attack.abovethememe.impostor_assimilation.player": "%1$s was cognitively assimilated by OOB-Impostor before %2$s",
-  "tooltip.abovethememe.containment_box.sealed_dayun": "Contained: [MEME-006] OOB-Dayun · R-Click to release to 2D surface",
+  "tooltip.abovethememe.containment_box.sealed_dayun": "Dayun · Use for an ambush! Sneak in air to release flat or on a block to toggle 2D.",
   "tooltip.abovethememe.containment_box.sealed_impostor": "Contained: [MEME-007] OOB-Impostor Swarm (%1$s entities) · R-Click for Abyssal Soil / Sneak+R-Click to release",
-  "message.abovethememe.containment.released_dayun": "✦ OOB-Dayun has been released back onto the nearby Overworld 2D surface.",
+  "message.abovethememe.containment.released_dayun": "Dayun released on a nearby surface.",
   "message.abovethememe.containment.released_impostor": "✦ A chill seeps from the box... the OOB-Impostor swarm slipped back into the shadows.",
   "item.abovethememe.dayun_spawn_egg": "OOB-Dayun (Truck / 2D Spawner)",
   "tooltip.abovethememe.dayun_spawn_egg.desc": "R-Click to summon OOB-Dayun charging ahead (sidestep to trigger Phase-2 Mecha); Sneak+R-Click to place 2D Dayun on a block surface.",
@@ -300,5 +301,8 @@
   "message.abovethememe.abyssal_soil.planted": "✦ Planted the Impostor meme into %1$s...",
   "message.abovethememe.abyssal_soil.scattered": "✦ Scattered Abyssal Soil completely! %1$s targets infected and natural spawns resumed.",
   "message.abovethememe.containment.sealed_impostor_soil": "✦ Sealed 【Abyssal Soil】 inside Containment Box! MEME-007 OOB-Impostor contained.",
-  "message.abovethememe.containment.released_impostor_soil": "✦ Retrieved 【Abyssal Soil】 from Containment Box (still suppresses spawns while carried)."
+  "message.abovethememe.containment.released_impostor_soil": "✦ Retrieved 【Abyssal Soil】 from Containment Box (still suppresses spawns while carried).",
+  "message.abovethememe.madubiao.pack_warning": "The badge in your pack is hot. About %1$s s left. Changing slots does not reset it.",
+  "tooltip.abovethememe.containment_box.inspect": "Sneak-use a block to scan. Frame for comparator. Cut to lend.",
+  "message.abovethememe.containment.released_truck": "Behind you! Dayun has locked its lane."
 }

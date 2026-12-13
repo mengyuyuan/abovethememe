@@ -282,12 +282,12 @@ public final class PlayerBlockCaptivityManager {
         ACTIVE_BY_PLAYER.put(victim.getUUID(), rec);
         TOKEN_TO_PLAYER.put(token, victim.getUUID());
 
-        victim.displayClientMessage(
+        ConceptSight.tell(victim,
                 Component.literal("⛏ 你已被彻底挖成实体方块！正作为掉落物留在原地（长按 [Shift] 可从内部挣脱）")
                         .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
                 true);
         if (miner != null && miner != victim) {
-            miner.displayClientMessage(
+            ConceptSight.tell(miner,
                     Component.literal("⛏ 成功将玩家「" + victim.getDisplayName().getString()
                                     + "」完整挖成了活体 3D 方块！捡起并摆下后可用【OOB-概念刀】释放")
                             .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
@@ -344,14 +344,14 @@ public final class PlayerBlockCaptivityManager {
                     ConceptKnifeDispatcher.syncSever(victim);
                 });
             }
-            victim.displayClientMessage(
+            ConceptSight.tell(victim,
                     Component.literal(rec.captiveKind == CaptiveKind.LIQUID_BUCKET
                                     ? "🪣 装有你的桶被「" + rec.carrierName + "」捡起了（无法挣脱）！"
                                     : "⛏ 你的方块形态被「" + rec.carrierName + "」拿到了手里/背包中（无法自行挣脱）！")
                             .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
                     true);
         }
-        picker.displayClientMessage(
+        ConceptSight.tell(picker,
                 Component.literal((rec.captiveKind == CaptiveKind.LIQUID_BUCKET
                                 ? "🪣 你捡起了装有液态玩家「"
                                 : "⛏ 你捡起了活体玩家方块「")
@@ -401,11 +401,11 @@ public final class PlayerBlockCaptivityManager {
         TOKEN_TO_PLAYER.put(token, victim.getUUID());
         teleportKeepLook(victim, scooper.serverLevel(), scooper.getX(), scooper.getY(), scooper.getZ(), true);
 
-        victim.displayClientMessage(
+        ConceptSight.tell(victim,
                 Component.literal("🪣 你已被「" + rec.carrierName + "」用桶装走，无法挣脱！")
                         .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
                 true);
-        scooper.displayClientMessage(
+        ConceptSight.tell(scooper,
                 Component.literal("🪣 成功将液态玩家「" + victim.getDisplayName().getString()
                                 + "」装进桶里（对方无法挣脱，右键方块倒出）！")
                         .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
@@ -440,7 +440,7 @@ public final class PlayerBlockCaptivityManager {
                     pourPos.x, pourPos.y + 0.15, pourPos.z, 20, 0.35, 0.12, 0.35, 0.06);
         }
         if (actor != null) {
-            actor.displayClientMessage(
+            ConceptSight.tell(actor,
                     Component.literal("🪣 已将液态玩家「" + victimName + "」从桶中倒出！")
                             .withStyle(ChatFormatting.AQUA),
                     true);
@@ -478,7 +478,7 @@ public final class PlayerBlockCaptivityManager {
 
         ServerPlayer victim = resolveVictim(level.getServer(), rec);
         if (victim != null) {
-            victim.displayClientMessage(
+            ConceptSight.tell(victim,
                     Component.literal(String.format("⛏ 你已被摆放在 (%d, %d, %d) 化作实体方块雕像！",
                             pos.getX(), pos.getY(), pos.getZ()))
                             .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD),
@@ -513,7 +513,7 @@ public final class PlayerBlockCaptivityManager {
         );
 
         if (rescuer != null) {
-            rescuer.displayClientMessage(
+            ConceptSight.tell(rescuer,
                     Component.literal("✦ 已切掉玩家「" + victimName + "」的方块化特性，使其恢复人形！")
                             .withStyle(ChatFormatting.AQUA),
                     true);
@@ -591,7 +591,7 @@ public final class PlayerBlockCaptivityManager {
             dest.playSound(null, bp, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.85f, 1.25f);
         }
         if (msg != null) {
-            freed.displayClientMessage(msg, true);
+            ConceptSight.tell(freed, msg, true);
         }
     }
 
@@ -679,7 +679,7 @@ public final class PlayerBlockCaptivityManager {
             if (rec.struggleTicks >= STRUGGLE_REQUIRED_TICKS) {
                 ServerPlayer carrier = resolveCarrier(server, rec);
                 if (carrier != null && carrier != sp) {
-                    carrier.displayClientMessage(
+                    ConceptSight.tell(carrier,
                             Component.literal("💥 你携带的玩家方块「" + sp.getDisplayName().getString() + "」从内部震碎逃脱了！")
                                     .withStyle(ChatFormatting.RED),
                             true);
@@ -705,6 +705,7 @@ public final class PlayerBlockCaptivityManager {
     }
 
     private static void sendHostStatusActionbar(ServerPlayer sp, CaptivityRecord rec) {
+        if (!ConceptSight.canSee(sp)) return;
         if (rec.captiveKind == CaptiveKind.LIQUID_BUCKET) {
             String bucketHost = switch (rec.hostKind) {
                 case ITEM_ENTITY -> "正作为水/岩浆桶掉落物留在地上";

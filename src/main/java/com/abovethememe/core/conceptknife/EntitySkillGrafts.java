@@ -275,7 +275,7 @@ public final class EntitySkillGrafts {
     }
 
     private static void message(ServerPlayer player, String text) {
-        player.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.AQUA), true);
+        ConceptSight.tell(player, Component.literal(text).withStyle(ChatFormatting.AQUA), true);
     }
 
     private static ItemStack paper(CompoundTag tag) {

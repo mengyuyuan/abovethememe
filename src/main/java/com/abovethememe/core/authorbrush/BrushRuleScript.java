@@ -46,6 +46,14 @@ public final class BrushRuleScript {
     // null means the legacy compiler should handle this clause. An empty list is invalid
     // explicit syntax: do not let it fall through to a broader world law or unrelated buff.
     static List<StoryAction> parse(String clause) {
+        String law = switch (clause.trim()) {
+            case "马騳骉只迁往伤过马的生物", "徽章只能选择伤害过马的生物", "撤销马騳骉迁徙律" -> "马騳骉迁徙律";
+            case "苦闷马铃薯只能在无人注视的农田里重生", "撤销苦闷寻根律" -> "苦闷寻根律";
+            case "善良之剑的最后一次奉献由世界承担", "让世界替他承担这次奉献", "撤销善良代偿律" -> "善良代偿律";
+            default -> "";
+        };
+        if (!law.isEmpty()) return List.of(new StoryAction(ActionKind.ANOMALY_RULE, law, "", 0,
+                !clause.trim().startsWith("撤销")));
         if (clause.contains("复写招式") || clause.contains("复写技能")) {
             return List.of(StoryAction.simple(ActionKind.REPLAY_BRUSH_SKILL, ""));
         }

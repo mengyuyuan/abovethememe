@@ -1116,7 +1116,7 @@ public final class Flat2dPhysicsHandler {
                 sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.WHITE_WOOL.defaultBlockState()),
                         victim.getX(), victim.getY() + 0.4, victim.getZ(), 6, 0.2, 0.2, 0.2, 0.04);
                 if (victim instanceof ServerPlayer sp
-                        && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+                        && com.abovethememe.core.conceptknife.ConceptSight.canSee(sp)) {
                     sp.displayClientMessage(net.minecraft.network.chat.Component.literal("✦ 纸片侧身躲开了来袭攻击！")
                             .withStyle(net.minecraft.ChatFormatting.AQUA), true);
                 }
@@ -1209,7 +1209,7 @@ public final class Flat2dPhysicsHandler {
         sl.playSound(null, dest, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.8f, 1.55f);
         sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.WHITE_WOOL.defaultBlockState()),
                 dest.getX() + 0.5, dest.getY() + 0.5, dest.getZ() + 0.5, 10, 0.2, 0.3, 0.2, 0.04);
-        if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+        if (com.abovethememe.core.conceptknife.ConceptSight.canSee(sp)) {
             sp.displayClientMessage(net.minecraft.network.chat.Component.literal("✦ 侧身化作纸刃，直接从缝隙中滑穿了过去！")
                     .withStyle(net.minecraft.ChatFormatting.AQUA), true);
         }
@@ -1303,7 +1303,7 @@ public final class Flat2dPhysicsHandler {
                 sp.getPersistentData().putBoolean(TAG_PAINTING_CAMO_INVIS, true);
                 if (newlyInvis) {
                     sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.5f, 1.6f);
-                    if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+                    if (com.abovethememe.core.conceptknife.ConceptSight.canSee(sp)) {
                         sp.displayClientMessage(Component.literal("✦ [入画隐匿] 已融入画布气息，彻底隐形。")
                                 .withStyle(net.minecraft.ChatFormatting.AQUA), true);
                     }
@@ -1428,7 +1428,7 @@ public final class Flat2dPhysicsHandler {
         sl.playSound(null, sp.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.7f, 1.35f);
         sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.8f, 1.45f);
         sl.sendParticles(ParticleTypes.PORTAL, tx, ty + 0.5, tz, 18, 0.3, 0.4, 0.3, 0.1);
-        if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
+        if (com.abovethememe.core.conceptknife.ConceptSight.canSee(sp)) {
             sp.displayClientMessage(Component.literal("✦ [画框穿梭] 已从画中跃迁至另一幅画作！")
                     .withStyle(net.minecraft.ChatFormatting.AQUA), true);
         }
@@ -1541,7 +1541,7 @@ public final class Flat2dPhysicsHandler {
         if (!player.getInventory().add(trappedPainting)) {
             player.drop(trappedPainting, false);
         }
-        if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+        if (com.abovethememe.core.conceptknife.ConceptSight.canSee(player)) {
             player.displayClientMessage(Component.literal("✦ 已将二维生物【" + mobName + "】封入画框！右键方块即可放出。")
                     .withStyle(net.minecraft.ChatFormatting.GOLD), true);
         }
@@ -1581,7 +1581,7 @@ public final class Flat2dPhysicsHandler {
                 });
                 if (spawned instanceof LivingEntity released) {
                     if (!sl.noCollision(released)) {
-                        if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+                        if (com.abovethememe.core.conceptknife.ConceptSight.canSee(player)) {
                             player.displayClientMessage(Component.literal("✦ 释放位置空间不足，【" + mobName + "】无法展开。")
                                     .withStyle(net.minecraft.ChatFormatting.YELLOW), true);
                         }
@@ -1616,7 +1616,7 @@ public final class Flat2dPhysicsHandler {
                                 }
                             }
                         }
-                        if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+                        if (com.abovethememe.core.conceptknife.ConceptSight.canSee(player)) {
                             player.displayClientMessage(Component.literal("✦ 已将【" + mobName + "】从画中放出。")
                                     .withStyle(net.minecraft.ChatFormatting.AQUA), true);
                         }

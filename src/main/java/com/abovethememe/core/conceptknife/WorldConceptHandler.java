@@ -416,7 +416,7 @@ public final class WorldConceptHandler {
         return entries;
     }
 
-    static boolean canModifyWorldGameRule(ServerLevel sl, @Nullable ServerPlayer actor) {
+    public static boolean canModifyWorldGameRule(ServerLevel sl, @Nullable ServerPlayer actor) {
         if (actor == null) {
             return true;
         }

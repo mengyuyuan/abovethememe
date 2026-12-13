@@ -289,7 +289,7 @@ public final class TraitParts implements RuleLayer {
             timer.putInt("prior",chicken.eggTime);
             chicken.getPersistentData().put(CLOCK,timer);
             chicken.eggTime = p.ticks;
-            focus.actor().displayClientMessage(Component.literal("熔炼产蛋 · 每 " + p.ticks + " 刻一枚"),true);
+            ConceptSight.tell(focus.actor(), Component.literal("熔炼产蛋 · 每 " + p.ticks + " 刻一枚"),true);
             return true;
         }
         var sibling = read(focus.stack());

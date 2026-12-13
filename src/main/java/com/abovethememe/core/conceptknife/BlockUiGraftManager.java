@@ -515,12 +515,12 @@ public final class BlockUiGraftManager {
         if (rec == null) return true;
         if (rec.detaching) return false;
         if (isMountedOpen(level,pos)) {
-            player.displayClientMessage(Component.literal("有人正在使用这台机器，请先关闭界面再挖。"),true);
+            ConceptSight.tell(player, Component.literal("有人正在使用这台机器，请先关闭界面再挖。"),true);
             return false;
         }
         if (rec.returnable && !player.getAbilities().instabuild && rec.hasBlockEntity && !rec.remoteLink
                 && captureMachine(level,pos,rec) == null) {
-            player.displayClientMessage(Component.literal("无法保存这台机器的当前状态，已保留原方块。"),true);
+            ConceptSight.tell(player, Component.literal("无法保存这台机器的当前状态，已保留原方块。"),true);
             return false;
         }
         return true;
@@ -1108,28 +1108,28 @@ public final class BlockUiGraftManager {
                                                       @Nullable String portableSessionUid) {
         ResourceLocation dimRl = ResourceLocation.tryParse(rec.remoteDimId);
         if (dimRl == null) {
-            sp.displayClientMessage(Component.literal("✦ 远程链接维度信息无效！").withStyle(ChatFormatting.RED), true);
+            ConceptSight.tell(sp, Component.literal("✦ 远程链接维度信息无效！").withStyle(ChatFormatting.RED), true);
             return InteractionResult.FAIL;
         }
         ServerLevel targetLevel = sl.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimRl));
         if (targetLevel == null) {
-            sp.displayClientMessage(Component.literal("✦ 远程链接目标维度不可用！").withStyle(ChatFormatting.RED), true);
+            ConceptSight.tell(sp, Component.literal("✦ 远程链接目标维度不可用！").withStyle(ChatFormatting.RED), true);
             return InteractionResult.FAIL;
         }
         BlockPos remotePos = BlockPos.of(rec.remotePackedPos);
         if (!targetLevel.isLoaded(remotePos)) {
-            sp.displayClientMessage(Component.literal("✦ 远程链接目标所在区块未加载！").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(sp, Component.literal("✦ 远程链接目标所在区块未加载！").withStyle(ChatFormatting.YELLOW), true);
             return InteractionResult.FAIL;
         }
         if (!targetLevel.mayInteract(sp, remotePos)) {
-            sp.displayClientMessage(Component.literal("✦ 你没有权限访问远程目标位置！").withStyle(ChatFormatting.RED), true);
+            ConceptSight.tell(sp, Component.literal("✦ 你没有权限访问远程目标位置！").withStyle(ChatFormatting.RED), true);
             return InteractionResult.FAIL;
         }
         BlockState rState = targetLevel.getBlockState(remotePos);
         ResourceLocation actualId = ForgeRegistries.BLOCKS.getKey(rState.getBlock());
         if (rState.isAir() || (rec.sourceBlockId != null && !rec.sourceBlockId.isEmpty()
                 && (actualId == null || !rec.sourceBlockId.equals(actualId.toString())))) {
-            sp.displayClientMessage(Component.literal("✦ 远程原方块已被破坏或替换，链接失效！").withStyle(ChatFormatting.RED), true);
+            ConceptSight.tell(sp, Component.literal("✦ 远程原方块已被破坏或替换，链接失效！").withStyle(ChatFormatting.RED), true);
             return InteractionResult.FAIL;
         }
 

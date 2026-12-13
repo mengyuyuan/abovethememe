@@ -605,6 +605,9 @@ public final class StoryDirectorScheduler {
                     if (!BrushImprint.applyStory(actor, targets, action)) return;
                     for (LivingEntity target : targets) updatedSubjects.add(target.getUUID());
                 }
+                case ANOMALY_RULE -> {
+                    com.abovethememe.core.anomaly.AnomalyRules.write(actor,action.paramA(),action.boolParam());
+                }
                 case MOD_SPAWN_RULE -> {
                     String namespace = action.paramA();
                     boolean blocked = AuthorRealityWorldData.get(level.getServer()).isSpawnNamespaceBlocked(namespace);

@@ -38,7 +38,7 @@ public final class UpgradeRelay {
         actor.setItemInHand(InteractionHand.MAIN_HAND,result);
         actor.getInventory().setChanged();
         actor.containerMenu.broadcastChanges();
-        actor.displayClientMessage(Component.literal("已移植 · ").append(UpgradePart.effective(result).getHoverName()),true);
+        ConceptSight.tell(actor, Component.literal("已移植 · ").append(UpgradePart.effective(result).getHoverName()),true);
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.CONSUME);
     }

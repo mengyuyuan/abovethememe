@@ -510,11 +510,11 @@ public final class PlayerUniversalTraitHandler {
         String itemId = entry.getString("itemId");
         ItemStack proxy = createProxyFromEntry(entry);
         if (proxy.isEmpty()) {
-            player.displayClientMessage(Component.literal("✦ 找不到对应的物品权能原型：" + itemId).withStyle(ChatFormatting.RED), true);
+            ConceptSight.tell(player, Component.literal("✦ 找不到对应的物品权能原型：" + itemId).withStyle(ChatFormatting.RED), true);
             return false;
         }
         if (player.getCooldowns().isOnCooldown(proxy.getItem())) {
-            player.displayClientMessage(Component.literal("✦ 「" + label + "」冷却中！").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(player, Component.literal("✦ 「" + label + "」冷却中！").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         CompoundTag beforeTag = proxy.hasTag() ? proxy.getTag().copy() : null;
@@ -611,12 +611,12 @@ public final class PlayerUniversalTraitHandler {
         boolean used = actionResult.consumesAction() || (actionResult == InteractionResult.PASS
                 && (consumedProxy || player.getCooldowns().isOnCooldown(origProxyItem)));
         if (threwException || !used) {
-            player.displayClientMessage(Component.literal("「" + label + "」未触发，请检查使用条件。")
+            ConceptSight.tell(player, Component.literal("「" + label + "」未触发，请检查使用条件。")
                     .withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, sl.getGameTime() + 16L);
-        if (!channel.running()) player.displayClientMessage(Component.literal(consumedProxy
+        if (!channel.running()) ConceptSight.tell(player, Component.literal(consumedProxy
                         ? "✦ 已消耗并施放一次性「" + label + "」！"
                         : "✦ 已施放「" + label + "」！").withStyle(ChatFormatting.GOLD), true);
         return true;
@@ -693,14 +693,14 @@ public final class PlayerUniversalTraitHandler {
         sl.addFreshEntity(pearl);
         sl.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.PLAYERS, 0.8f, 1.0f);
         player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, sl.getGameTime() + 30L);
-        player.displayClientMessage(Component.literal("✦ 发射末影瞬移珍珠！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+        ConceptSight.tell(player, Component.literal("✦ 发射末影瞬移珍珠！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
         return true;
     }
 
     public static boolean openEntityGraftedUi(ServerLevel sl, ServerPlayer viewer, LivingEntity holder) {
         CompoundTag pd = holder.getPersistentData();
         if (!pd.contains(TAG_PLAYER_GRAFTED_UI, Tag.TAG_COMPOUND)) {
-            viewer.displayClientMessage(Component.literal("✦ 目标身上尚未嫁接方块交互界面！").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(viewer, Component.literal("✦ 目标身上尚未嫁接方块交互界面！").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         CompoundTag uiTag = pd.getCompound(TAG_PLAYER_GRAFTED_UI);
@@ -719,7 +719,7 @@ public final class PlayerUniversalTraitHandler {
             pd.put(TAG_PLAYER_PORTAL_ANCHOR, anchor);
             sl.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 0.8, player.getZ(), 24, 0.35, 0.5, 0.35, 0.1);
             sl.playSound(null, player.blockPosition(), SoundEvents.RESPAWN_ANCHOR_CHARGE, SoundSource.PLAYERS, 0.8f, 1.4f);
-            player.displayClientMessage(Component.literal("✦ 已锚定随身空间门 A 端！（再次按 [G] 往返传送，潜行按 [G] 重设锚点）")
+            ConceptSight.tell(player, Component.literal("✦ 已锚定随身空间门 A 端！（再次按 [G] 往返传送，潜行按 [G] 重设锚点）")
                     .withStyle(ChatFormatting.AQUA), true);
             return true;
         }
@@ -746,14 +746,14 @@ public final class PlayerUniversalTraitHandler {
         dest.sendParticles(ParticleTypes.PORTAL, tx, ty + 0.8, tz, 24, 0.35, 0.5, 0.35, 0.12);
         dest.playSound(null, BlockPos.containing(tx, ty, tz), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.9f, 1.25f);
         player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, sl.getGameTime() + 30L);
-        player.displayClientMessage(Component.literal("✦ 穿过随身空间门！（已自动互换返程坐标）").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+        ConceptSight.tell(player, Component.literal("✦ 穿过随身空间门！（已自动互换返程坐标）").withStyle(ChatFormatting.LIGHT_PURPLE), true);
         return true;
     }
 
     private static boolean castTimeStopDome(ServerLevel sl, ServerPlayer player) {
         WorldConceptHandler.createTimeStopZone(sl, player.position(), 7.5f, 200, player.getUUID(), null);
         player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, sl.getGameTime() + 240L);
-        player.displayClientMessage(Component.literal("✦ 展开 7.5 格「局部时停力场」（10秒）！").withStyle(ChatFormatting.AQUA), true);
+        ConceptSight.tell(player, Component.literal("✦ 展开 7.5 格「局部时停力场」（10秒）！").withStyle(ChatFormatting.AQUA), true);
         return true;
     }
 
@@ -764,12 +764,12 @@ public final class PlayerUniversalTraitHandler {
         }
         String entityTypeId = player.getPersistentData().getString(TAG_GRAFTED_LOOT_ENTITY);
         if (!JsonTraitPaperItem.extractLootDrops(sl, player, lootStr, entityTypeId)) {
-            player.displayClientMessage(Component.literal("✦ 该战利品表为空或无法解析！").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(player, Component.literal("✦ 该战利品表为空或无法解析！").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         sl.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.35f);
         player.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, sl.getGameTime() + 200L);
-        player.displayClientMessage(Component.literal("✦ 触发战利品命运爆落！").withStyle(ChatFormatting.GOLD), true);
+        ConceptSight.tell(player, Component.literal("✦ 触发战利品命运爆落！").withStyle(ChatFormatting.GOLD), true);
         return true;
     }
 
@@ -777,7 +777,7 @@ public final class PlayerUniversalTraitHandler {
         String effectiveKey = WorldContagionRuleHandler.isContagionRuleKey(ruleKey)
                 ? ruleKey : resolveStoredContagionLaw(player);
         if (effectiveKey == null || !WorldContagionRuleHandler.isContagionRuleKey(effectiveKey)) {
-            player.displayClientMessage(Component.literal("✦ 未找到对应的传染/生态法则绑定！").withStyle(ChatFormatting.YELLOW), true);
+            ConceptSight.tell(player, Component.literal("✦ 未找到对应的传染/生态法则绑定！").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
         if (!WorldContagionRuleHandler.triggerContagionLawPulse(sl, player, effectiveKey)) {

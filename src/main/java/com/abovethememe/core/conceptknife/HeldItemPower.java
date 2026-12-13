@@ -170,7 +170,7 @@ public final class HeldItemPower {
             }
             binding.changed.run();
             if (end || remaining <= 0 || ItemPowerActivation.spent(state)) {
-                if (release && caster instanceof ServerPlayer player) player.displayClientMessage(Component.literal("已松手"), true);
+                if (release && caster instanceof ServerPlayer player) ConceptSight.tell(player, Component.literal("已松手"), true);
                 close();
             } else ++steps;
         } catch (RuntimeException | LinkageError error) {

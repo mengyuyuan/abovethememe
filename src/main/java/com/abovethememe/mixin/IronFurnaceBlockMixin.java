@@ -54,7 +54,7 @@ public abstract class IronFurnaceBlockMixin {
                                         @Local(ordinal=0) int socket) {
         if (player.isCreative() && level.getBlockEntity(pos) instanceof Container furnace
                 && UpgradePart.has(furnace.getItem(socket))) {
-            player.displayClientMessage(Component.literal("请先从熔炉升级槽取出已嫁接的物品"),true);
+            player.displayClientMessage(Component.literal("请先取出熔炉升级槽中的物品"),true);
             result.setReturnValue(InteractionResult.CONSUME);
         }
     }

@@ -7,6 +7,12 @@ public class BitterMelancholyCapabilityImpl implements IBitterMelancholyCapabili
     private float progress;
     private boolean fullyTransformed;
     private int despairTicks;
+    private float shadow;
+
+    @Override public float getShadow() { return shadow; }
+    @Override public void setShadow(float amount) {
+        shadow = Float.isFinite(amount) ? Math.max(0,Math.min(99.999f,amount)) : 0;
+    }
 
     @Override
     public boolean isAfflicted() {
@@ -86,11 +92,13 @@ public class BitterMelancholyCapabilityImpl implements IBitterMelancholyCapabili
         tag.putFloat("progress", progress);
         tag.putBoolean("fullyTransformed", fullyTransformed);
         tag.putInt("despairTicks", despairTicks);
+        tag.putFloat("shadow", shadow);
         return tag;
     }
 
     @Override
     public void deserializeNBT(CompoundTag tag) {
+        setShadow(tag.getFloat("shadow"));
         this.afflicted = tag.getBoolean("afflicted");
         this.fullyTransformed = tag.getBoolean("fullyTransformed");
         float raw = tag.getFloat("progress");

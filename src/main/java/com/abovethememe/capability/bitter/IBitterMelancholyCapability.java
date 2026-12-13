@@ -15,6 +15,8 @@ public interface IBitterMelancholyCapability extends IAlienationCapability {
         return getProgress();
     }
 
+    float getShadow();
+    void setShadow(float shadow);
     int getDespairTicks();
     void setDespairTicks(int ticks);
 

@@ -496,7 +496,7 @@ public class ConceptKnifeDispatcher {
             held.shrink(slippedCount);
             recipient.inventoryMenu.broadcastChanges();
             actor.inventoryMenu.broadcastChanges();
-            actor.displayClientMessage(Component.literal("✦ 已悄悄将「" + itemName + " x" + slippedCount + "」塞回「"
+            ConceptSight.tell(actor, Component.literal("✦ 已悄悄将「" + itemName + " x" + slippedCount + "」塞回「"
                             + recipient.getDisplayName().getString() + "」的背包/装备栏！（对方无察觉）")
                     .withStyle(ChatFormatting.AQUA), true);
             event.setCanceled(true);
@@ -1152,7 +1152,7 @@ public class ConceptKnifeDispatcher {
             }
         }
         giveOrDrop(level, target, receiver, paper);
-        level.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 14, 0.4, 0.4, 0.4, 0.1);
+        ConceptSight.particles(level, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 14, 0.4, 0.4, 0.4, 0.1);
         return true;
     }
 
@@ -2186,7 +2186,7 @@ public class ConceptKnifeDispatcher {
                         ie.setItem(targetOne);
                     }
                     giveOrDrop(level, sp, sp, extracted);
-                    level.playSound(null, ie.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
+                    ConceptSight.sound(level, ie.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                     openItemDissectionScreen(sp, wasStacked ? stack : targetOne, OpenTraitSeverScreenPacket.MODE_ITEM_ENTITY, ie.getId());
                 }
             }
@@ -2223,7 +2223,7 @@ public class ConceptKnifeDispatcher {
                     }
                     sp.inventoryMenu.broadcastChanges();
                     giveOrDrop(level, sp, sp, extracted);
-                    level.playSound(null, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
+                    ConceptSight.sound(level, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                     openItemDissectionScreen(sp, off, OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM, -1);
                 }
             }
@@ -2314,7 +2314,7 @@ public class ConceptKnifeDispatcher {
                         sp.containerMenu.broadcastChanges();
                     }
                     giveOrDrop(level, sp, sp, extracted);
-                    level.playSound(null, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
+                    ConceptSight.sound(level, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                     if (slotStack.isEmpty())
                         ModNetwork.sendToPlayer(sp,new OpenTraitSeverScreenPacket(-1,"","",0,0,0,0,List.of()));
                     else openItemDissectionScreen(sp, slotStack, OpenTraitSeverScreenPacket.MODE_CONTAINER_SLOT, msg.entityId());
@@ -2390,7 +2390,7 @@ public class ConceptKnifeDispatcher {
                                     "minecraft:block.stone.step", sp.getDisplayName().getString());
                             fp.getOrCreateTag().putString(JsonTraitPaperItem.TAG_DISPLAY_LABEL, "脚步震动声源 (Footstep Vibration)");
                             giveOrDrop(level, sp, sp, fp);
-                            level.playSound(null, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
+                            ConceptSight.sound(level, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                         }
                     } else {
                         ItemStack hudItem = HudConceptHandler.severHudTrait(level, sp, selfCap, msg.strParam());
@@ -2400,7 +2400,7 @@ public class ConceptKnifeDispatcher {
                             } else {
                                 giveOrDrop(level, sp, sp, hudItem);
                             }
-                            level.playSound(null, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
+                            ConceptSight.sound(level, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                         }
                     }
                 }
@@ -2501,7 +2501,7 @@ public class ConceptKnifeDispatcher {
                 ItemStack hudItem = HudConceptHandler.severHudTrait(level, otherPlayer, cap, msg.strParam());
                 if (!hudItem.isEmpty()) {
                     giveOrDrop(level, otherPlayer, sp, hudItem);
-                    level.playSound(null, otherPlayer.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.45f);
+                    ConceptSight.sound(level, otherPlayer.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.45f);
                 }
                 openTraitDissectionScreen(sp, otherPlayer);
             }
@@ -2629,10 +2629,10 @@ public class ConceptKnifeDispatcher {
                     (float) slashNorm.x, (float) slashNorm.y, (float) slashNorm.z,
                     Math.max(2.8f, target.getBbWidth() * 2.2f), ruleColor, ConceptSlashPacket.STYLE_RULE_SEVER
             ));
-            level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.45f);
+            ConceptSight.sound(level, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.45f);
             openTraitDissectionScreen(sp, target);
         } else {
-            level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.0f, 1.6f);
+            ConceptSight.sound(level, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.0f, 1.6f);
             ModNetwork.sendToPlayer(sp, new OpenTraitSeverScreenPacket(-1, "", "", 0.0f, 0.0f, 0.0, 0, List.of()));
         }
     }
@@ -2646,7 +2646,7 @@ public class ConceptKnifeDispatcher {
             ItemStack paper = LivingEnchantments.take(target, keySpec);
             if (!paper.isEmpty()) {
                 giveOrDrop(level, target, receiver, paper);
-                level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.55f);
+                ConceptSight.sound(level, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.55f);
             }
             return;
         }
@@ -2979,7 +2979,7 @@ public class ConceptKnifeDispatcher {
             SeveredCapabilityProvider.syncToPersistentData(target, cap);
             syncSever(target);
             giveOrDrop(level, target, receiver, backPaper);
-            level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.55f);
+            ConceptSight.sound(level, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.55f);
         }
     }
 
@@ -3179,9 +3179,9 @@ public class ConceptKnifeDispatcher {
         ItemStack paper = JsonTraitPaperItem.createGenericConceptPaper(
                 ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_explosive", "引爆爆炸法则 (Explosive)", "末影水晶");
         giveOrDrop(level, actor, actor, paper);
-        level.sendParticles(ParticleTypes.ENCHANT, crystal.getX(), crystal.getY() + 0.8, crystal.getZ(), 20, 0.35, 0.4, 0.35, 0.08);
-        level.playSound(null, crystal.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.45f);
-        actor.displayClientMessage(Component.literal("✦ 已切断「末影水晶」的爆炸特性！它不再会引爆，并已提取「触发爆破法则纸」。")
+        ConceptSight.particles(level, ParticleTypes.ENCHANT, crystal.getX(), crystal.getY() + 0.8, crystal.getZ(), 20, 0.35, 0.4, 0.35, 0.08);
+        ConceptSight.sound(level, crystal.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.45f);
+        ConceptSight.tell(actor, Component.literal("✦ 已切断「末影水晶」的爆炸特性！它不再会引爆，并已提取「触发爆破法则纸」。")
                 .withStyle(ChatFormatting.AQUA), true);
     }
 
@@ -4288,7 +4288,7 @@ public class ConceptKnifeDispatcher {
         revived.setHealth(Math.max(1.0f, revived.getMaxHealth() * 0.5f));
         destLevel.sendParticles(ParticleTypes.END_ROD, revived.getX(), revived.getY() + 1.0, revived.getZ(), 40, 0.6, 0.9, 0.6, 0.12);
         destLevel.playSound(null, revived.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 1.0f, 1.4f);
-        revived.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.death_severed")
+        ConceptSight.tell(revived, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".concept_knife.death_severed")
                 .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
     }
 

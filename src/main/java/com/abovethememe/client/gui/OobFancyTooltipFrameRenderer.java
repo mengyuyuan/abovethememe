@@ -85,9 +85,9 @@ public final class OobFancyTooltipFrameRenderer {
             cachedTooltipItem = stack.getItem();
             cachedTooltipTagHash = tagHash;
             cachedCanSeeMods = canSeeMods;
-            cachedFrameStyle = OobFrameConcept.resolveFrameStyle(stack);
-            cachedModFrameSource = cachedFrameStyle != null ? OobFrameConcept.resolveGraftedModFrameSource(stack) : "";
-            cachedFxFlags = cachedFrameStyle != null ? OobFrameConcept.detectTraitOverlayFlags(stack) : 0;
+            cachedFrameStyle = OobTooltipRenderer.frameForViewer(stack, canSeeMods);
+            cachedModFrameSource = canSeeMods && cachedFrameStyle != null ? OobFrameConcept.resolveGraftedModFrameSource(stack) : "";
+            cachedFxFlags = canSeeMods && cachedFrameStyle != null ? OobFrameConcept.detectTraitOverlayFlags(stack) : 0;
         }
         FrameStyle style = cachedFrameStyle;
         if (style == null) {

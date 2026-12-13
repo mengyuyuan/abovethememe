@@ -122,7 +122,7 @@ public final class ConceptItemGrafting {
     }
 
     public static boolean canViewerSeeItemModifications(@Nullable Player viewer) {
-        return ConceptKnifeDispatcher.hasConceptKnifeOrBrush(viewer);
+        return ConceptSight.canSee(viewer);
     }
 
     public static boolean isStealthModifiedItem(@Nullable ItemStack stack) {
@@ -2772,7 +2772,7 @@ public final class ConceptItemGrafting {
         if (hasGraftedConceptRule(stack, "world:time_stop") && !player.getCooldowns().isOnCooldown(stack.getItem())) {
             if (player instanceof ServerPlayer sp) {
                 WorldConceptHandler.createTimeStopZone(sp.serverLevel(), sp.position(), 7.5f, 240, sp.getUUID(), null);
-                sp.displayClientMessage(Component.literal("✦ 已展开 7.5 格「局部时停力场」！").withStyle(ChatFormatting.AQUA), true);
+                ConceptSight.tell(sp, Component.literal("✦ 已展开 7.5 格「局部时停力场」！").withStyle(ChatFormatting.AQUA), true);
                 sp.getCooldowns().addCooldown(stack.getItem(), 120);
             }
             event.setCanceled(true);
@@ -2797,7 +2797,7 @@ public final class ConceptItemGrafting {
         boolean allowReGraftUse = hasReGraftedActiveBehavior(stack);
         if ((tag.getBoolean(ItemMechanicInspector.TAG_SEVERED_FOOD) && !allowReGraftUse)
                 || (ItemMechanicInspector.isSpecialSevered(stack) && !allowReGraftUse)) {
-            if (!player.level().isClientSide && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(player)) {
+            if (!player.level().isClientSide && ConceptSight.canSee(player)) {
                 player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".item_severed_disabled")
                         .withStyle(ChatFormatting.GRAY), true);
             }
@@ -2867,9 +2867,9 @@ public final class ConceptItemGrafting {
                     com.abovethememe.capability.sever.SeveredCapabilityProvider.syncToPersistentData(sp, cap);
                     ConceptKnifeDispatcher.syncSever(sp);
                 });
-                sl.sendParticles(ParticleTypes.PORTAL, target.getX(), target.getY() + 0.6, target.getZ(), 24, 0.35, 0.4, 0.35, 0.12);
-                sl.playSound(null, target.blockPosition(), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.3f);
-                sp.displayClientMessage(Component.literal("✦ 已将你的重生点绑定到移动生物「" + target.getDisplayName().getString() + "」！")
+                ConceptSight.particles(sl, ParticleTypes.PORTAL, target.getX(), target.getY() + 0.6, target.getZ(), 24, 0.35, 0.4, 0.35, 0.12);
+                ConceptSight.sound(sl, target.blockPosition(), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.3f);
+                ConceptSight.tell(sp, Component.literal("✦ 已将你的重生点绑定到移动生物「" + target.getDisplayName().getString() + "」！")
                         .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             }
             event.setCanceled(true);
@@ -3372,10 +3372,10 @@ public final class ConceptItemGrafting {
         if (stack.isEmpty() || !stack.hasTag()) {
             return;
         }
-        DeathMeal.describe(stack,event.getToolTip());
-        if (!canViewerSeeItemModifications(event.getEntity()) && !OobFrameConcept.isNativeOobItem(stack)) {
+        if (!canViewerSeeItemModifications(event.getEntity())) {
             return;
         }
+        DeathMeal.describe(stack,event.getToolTip());
         CompoundTag tag = stack.getTag();
         if (UpgradePart.cut(stack))
             event.getToolTip().add(Component.literal("升级组件已切除").withStyle(ChatFormatting.DARK_GRAY));

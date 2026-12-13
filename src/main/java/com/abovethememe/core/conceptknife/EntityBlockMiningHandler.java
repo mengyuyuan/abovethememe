@@ -304,7 +304,7 @@ public final class EntityBlockMiningHandler {
             event.setCanceled(true);
             sl.playSound(null, victim.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.65f, 1.8f);
             if (src instanceof ServerPlayer miner) {
-                miner.displayClientMessage(Component.literal("⛏ 目标具备基岩不可破坏硬度！").withStyle(ChatFormatting.DARK_GRAY), true);
+                ConceptSight.tell(miner, Component.literal("⛏ 目标具备基岩不可破坏硬度！").withStyle(ChatFormatting.DARK_GRAY), true);
             }
             return;
         }
@@ -426,7 +426,7 @@ public final class EntityBlockMiningHandler {
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
                     6, 0.3, 0.3, 0.3, 0.05);
             if (miner != null) {
-                miner.displayClientMessage(Component.literal("⛏ 基岩级硬度，常规工具无法挖掘！").withStyle(ChatFormatting.DARK_GRAY), true);
+                ConceptSight.tell(miner, Component.literal("⛏ 基岩级硬度，常规工具无法挖掘！").withStyle(ChatFormatting.DARK_GRAY), true);
             }
             return false;
         }
@@ -470,11 +470,10 @@ public final class EntityBlockMiningHandler {
                 target.getDisplayName().getString(), mimic.getBlock().getName().getString(), barStr, pct))
                 .withStyle(ChatFormatting.GOLD);
         if (miner != null) {
-            miner.displayClientMessage(progressMsg, true);
+            ConceptSight.tell(miner, progressMsg, true);
         }
-        if (target instanceof ServerPlayer sp && sp != miner
-                && ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
-            sp.displayClientMessage(progressMsg, true);
+        if (target instanceof ServerPlayer sp && sp != miner) {
+            ConceptSight.tell(sp, progressMsg, true);
         }
 
         if (next >= 1.0f) {
@@ -528,7 +527,7 @@ public final class EntityBlockMiningHandler {
             PlayerBlockCaptivityManager.beginCaptivity(level, sp, miner, ie, capturedToken, blockId);
         } else {
             if (miner != null) {
-                miner.displayClientMessage(Component.literal("⛏ 成功将「" + target.getDisplayName().getString() + "」完整挖成了 3D 实体方块！")
+                ConceptSight.tell(miner, Component.literal("⛏ 成功将「" + target.getDisplayName().getString() + "」完整挖成了 3D 实体方块！")
                         .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD), true);
             }
             target.stopRiding();
@@ -717,7 +716,7 @@ public final class EntityBlockMiningHandler {
         sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
                 18, 0.45, 0.5, 0.45, 0.05);
         sl.playSound(null, target.blockPosition(), SoundEvents.BONE_MEAL_USE, SoundSource.PLAYERS, 1.0f, 1.15f);
-        applier.displayClientMessage(Component.literal("🌱 骨粉催熟「" + target.getDisplayName().getString()
+        ConceptSight.tell(applier, Component.literal("🌱 骨粉催熟「" + target.getDisplayName().getString()
                 + "」结出了 " + crop.getHoverName().getString() + " x" + count + "！").withStyle(ChatFormatting.GREEN), true);
     }
 
@@ -778,7 +777,7 @@ public final class EntityBlockMiningHandler {
 
     public static void triggerEdibleBite(ServerLevel sl, ServerPlayer eater, LivingEntity foodEntity) {
         if (!eater.canEat(false)) {
-            eater.displayClientMessage(Component.literal("🍰 当前饱食度已满，暂时吃不下！")
+            ConceptSight.tell(eater, Component.literal("🍰 当前饱食度已满，暂时吃不下！")
                     .withStyle(ChatFormatting.YELLOW), true);
             return;
         }
@@ -883,7 +882,7 @@ public final class EntityBlockMiningHandler {
         String msg = eater == foodEntity
                 ? "🍰 吃下 1 份「" + foodLabel + "」（+" + nutrition + " 饱食度，剩余 " + bitesLeft + " 份）"
                 : "🍰 咬了一口「" + foodEntity.getDisplayName().getString() + "」的" + foodLabel + "（+" + nutrition + " 饱食度，剩余 " + bitesLeft + " 份）";
-        eater.displayClientMessage(Component.literal(msg).withStyle(ChatFormatting.GOLD), true);
+        ConceptSight.tell(eater, Component.literal(msg).withStyle(ChatFormatting.GOLD), true);
     }
 
     private static SimpleContainer getOrCreatePortableChest(LivingEntity host, ISeveredCapability cap) {
@@ -918,7 +917,9 @@ public final class EntityBlockMiningHandler {
                                 && (checkPlayer == host || checkPlayer.distanceToSqr(host) <= 64.0);
                     }
                 },
-                Component.literal(host == viewer ? "随身方块箱子 (27格)" : host.getDisplayName().getString() + " 的体内箱子")
+                ConceptSight.canSee(viewer)
+                        ? Component.literal(host == viewer ? "随身方块箱子 (27格)" : host.getDisplayName().getString() + " 的体内箱子")
+                        : Component.translatable("container.chest")
         ));
     }
 
@@ -1004,7 +1005,7 @@ public final class EntityBlockMiningHandler {
     public static boolean usePortableBed(ServerLevel sl, ServerPlayer sp) {
         if (!sl.dimensionType().bedWorks()) {
             if (!sp.isShiftKeyDown()) {
-                sp.displayClientMessage(Component.literal("🛏 非自然维度无法设置重生点（潜行按 G 将在当前位置触发原版「刻意的游戏设计」爆炸！）")
+                ConceptSight.tell(sp, Component.literal("🛏 非自然维度无法设置重生点（潜行按 G 将在当前位置触发原版「刻意的游戏设计」爆炸！）")
                         .withStyle(ChatFormatting.YELLOW), true);
                 return false;
             }
@@ -1016,7 +1017,7 @@ public final class EntityBlockMiningHandler {
             long cdEnd = sp.getPersistentData().getLong(TAG_PORTABLE_BED_CD);
             if (!sp.isCreative() && now < cdEnd) {
                 long sec = Math.max(1L, (cdEnd - now + 19L) / 20L);
-                sp.displayClientMessage(Component.literal("🛏 便携床爆炸冷却中（剩余 " + sec + "s）")
+                ConceptSight.tell(sp, Component.literal("🛏 便携床爆炸冷却中（剩余 " + sec + "s）")
                         .withStyle(ChatFormatting.YELLOW), true);
                 return false;
             }
@@ -1086,7 +1087,7 @@ public final class EntityBlockMiningHandler {
             }
         }
         if (!useOffhand && chosenSlot < 0) {
-            sp.displayClientMessage(Component.literal(isDropper
+            ConceptSight.tell(sp, Component.literal(isDropper
                             ? "📦 副手或背包内没有可投掷的物品！"
                             : "🏹 副手或背包内没有可发射的物品！")
                     .withStyle(ChatFormatting.YELLOW), true);
@@ -1192,7 +1193,7 @@ public final class EntityBlockMiningHandler {
             }
         }
 
-        sp.displayClientMessage(Component.literal(highlighted > 0
+        ConceptSight.tell(sp, Component.literal(highlighted > 0
                         ? "🔔 钟声共鸣：高亮了 48 格内 " + highlighted + " 名袭击者！"
                         : "🔔 钟声清脆地敲响了。")
                 .withStyle(ChatFormatting.GOLD), true);
