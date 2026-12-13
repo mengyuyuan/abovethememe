@@ -30,7 +30,7 @@ record NativeItemSource(String prefix, Predicate<ItemStack> suitable) {
         if (id==null || !key.equals(prefix+id)) return ItemStack.EMPTY;
         var one=donor.copy();
         String title=one.getHoverName().getString();
-        var sheet=JsonTraitPaperItem.createItemSpecialPaper(key,title+" · "+label,title,id,StackData.getTag(one));
+        var sheet=JsonTraitPaperItem.createItemSpecialPaper(key,title+" · "+label,title,id,PowerComponents.snapshot(one));
         var caps=StackData.serializeNBT(one).getCompound("ForgeCaps");
         if (!caps.isEmpty()) StackData.getOrCreateTag(sheet).put(CAPS,caps.copy());
         var clean=sanitize(StackData.getTag(sheet));

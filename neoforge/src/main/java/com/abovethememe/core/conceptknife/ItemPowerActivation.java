@@ -141,7 +141,7 @@ public final class ItemPowerActivation {
         if (active(item,false)) hints.add("主动施放");
         if (item != null) {
             ItemStack preview = new ItemStack(item);
-            if (!state.isEmpty()) StackData.setTag(preview, state.copy());
+            if (!state.isEmpty()) PowerComponents.restore(preview, state);
             if (preview.isDamageableItem() && preview.getMaxDamage() > 0)
                 hints.add("耐久 " + Math.max(0,preview.getMaxDamage()-preview.getDamageValue()) + "/" + preview.getMaxDamage());
         }

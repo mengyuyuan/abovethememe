@@ -28,21 +28,17 @@ public final class SkillChannels implements RuleLayer {
                 || !KIND_NATIVE_SKILL.equals(StackData.getTag(sheet).getString(TAG_PAPER_KIND))) return null;
         var parts=ConceptRules.key(sheet).split("\\|",3);
         if (parts.length!=3 || parts[1].length()>294) return null;
-        if ("dragon_breath".equals(parts[0]) && dragon(parts[1])) return parts;
+        if ("dragon_breath".equals(parts[0]) && SkillAssessment.installedDragon(parts[1])) return parts;
         if (!KnifeCombatMemory.STRIKE.equals(parts[0]) && !KnifeCombatMemory.VOLLEY.equals(parts[0])) return null;
         var recording=parts[1].split("~",-1);
         return recording.length==3 && ActionMedia.validId(recording[1])?parts:null;
-    }
-
-    private static boolean dragon(String id) {
-        return id.equals("iceandfire:fire_dragon") || id.equals("iceandfire:ice_dragon") || id.equals("iceandfire:lightning_dragon");
     }
 
     @Override public void list(Focus focus,List<TraitEntry> rows) {
         if (!focus.item()) return;
         var spec=parts(focus.stack());
         if (spec==null) return;
-        row(rows,"cues","[技能拆分] 声音与表现","取走音效和可重放的画面，原纸保留实际效果。实体自身的渲染仍由原模组控制。");
+        row(rows,"cues","[仅表现] 声音与表现","取走音效和可重放的画面，原纸保留实际效果。实体自身的渲染仍由原模组控制。");
         row(rows,"effect","[技能拆分] 实际效果","原纸只播放表现。新纸发动原效果，不附带录下的声画。两张都能独立嫁接。");
     }
 
@@ -69,7 +65,7 @@ public final class SkillChannels implements RuleLayer {
         var value=param.substring(p+1);
         Mode mode=FORM.equals(kind)?Mode.CUES:Mode.EFFECT;
         return switch (type) {
-            case "dragon_breath" -> dragon(value) && RealModVfxSkillEngine.castBreathChannel(level,caster,target,value,eye,look,mode);
+            case "dragon_breath" -> SkillAssessment.installedDragon(value) && RealModVfxSkillEngine.castBreathChannel(level,caster,target,value,eye,look,mode);
             case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(level,caster,target,value,mode);
             case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.fireWave(level,caster,target,value,eye,look,-1,mode);
             default -> false;

@@ -181,6 +181,32 @@ public final class KnifeRuleGameTest {
             var user=actor(h);
             var skill=JsonTraitPaperItem.createNativeSkillPaper("dragon_breath|iceandfire:fire_dragon|Fire","fire_dragon");
             user.setItemInHand(InteractionHand.OFF_HAND,skill);
+            if (!net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.containsKey(
+                    net.minecraft.resources.ResourceLocation.tryParse("iceandfire:fire_dragon"))) {
+                var focus=ConceptRules.item(user,MODE_OFFHAND_ITEM,skill);
+                h.assertTrue(ConceptRules.entries(focus).stream().noneMatch(r->r.keyId().startsWith("channel:")),
+                        "Split exposed without the original dependency");
+                var source=h.spawnWithNoFreeWill(EntityType.PIG,4,2,5);
+                var target=h.spawnWithNoFreeWill(EntityType.COW,4,2,9);
+                float hp=target.getHealth();
+                for (String key:java.util.List.of(ConceptRules.key(skill),
+                        "skill_effect|dragon_breath/iceandfire:fire_dragon|Fire",
+                        "skill_cues|dragon_breath/iceandfire:fire_dragon|Fire")) {
+                    var old=JsonTraitPaperItem.createNativeSkillPaper(key,"fire_dragon");
+                    h.assertTrue(SkillAssessment.describe(key).contains("继续观察")
+                            && !NativeMobMechanicEngine.castSkillFromHost(h.getLevel(),source,target,key)
+                            && !NativeMobMechanicEngine.castSkillSpec(h.getLevel(),user,key)
+                            && JsonTraitPaperItem.applyPaperPermanentlyToEntity(h.getLevel(),target,old)==null
+                            && !ConceptItemGrafting.canGraft(new ItemStack(Items.STICK),old)
+                            && !BlockSkillGrafts.supports(StackData.getTag(old))
+                            && ConceptRules.key(old).equals(key) && old.getCount()==1,"Inactive sheet escaped: "+key);
+                }
+                h.assertTrue(target.getHealth()==hp && !target.isOnFire()
+                        && !user.getPersistentData().contains(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN),"Phantom cast");
+                System.out.println("SKILL_PROOF absent=iceandfire:fire_dragon retained=3 split=0 damage=0 cooldown=0");
+                h.succeed();
+                return;
+            }
             var fx=take(h,ConceptRules.item(user,MODE_OFFHAND_ITEM,skill),"channel:cues");
             var source=h.spawnWithNoFreeWill(EntityType.PIG,4,2,5);
             var target=h.spawnWithNoFreeWill(EntityType.COW,4,2,9);

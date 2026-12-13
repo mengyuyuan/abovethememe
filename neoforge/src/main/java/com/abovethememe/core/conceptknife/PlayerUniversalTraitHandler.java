@@ -251,7 +251,8 @@ public final class PlayerUniversalTraitHandler {
         if (keyId.startsWith("item_power:") || tag.contains(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)) {
             boolean placement = keyId.startsWith(PlacementPower.KEY);
             if (placement && !PlacementPower.available(tag)) return null;
-            if ((placement || keyId.startsWith("item_power:")) && ItemPowerActivation.sanitize(tag).isEmpty()) return null;
+            if ((placement || keyId.startsWith("item_power:"))
+                    && (!SkillAssessment.available(tag) || ItemPowerActivation.sanitize(tag).isEmpty())) return null;
             String itemId = tag.getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID);
             if (itemId.isEmpty() && keyId.startsWith("item_power:")) {
                 itemId = keyId.substring("item_power:".length());
@@ -517,7 +518,7 @@ public final class PlayerUniversalTraitHandler {
             ConceptSight.tell(player, Component.literal("✦ 「" + label + "」冷却中！").withStyle(ChatFormatting.YELLOW), true);
             return false;
         }
-        CompoundTag beforeTag = StackData.hasTag(proxy) ? StackData.getTag(proxy).copy() : null;
+        CompoundTag beforeTag = PowerComponents.snapshot(proxy);
         CompoundTag beforeCaps = ConceptItemGrafting.extractProxyCaps(proxy);
         ItemStack origMain = player.getMainHandItem();
         Item origProxyItem = proxy.getItem();
@@ -1382,7 +1383,7 @@ public final class PlayerUniversalTraitHandler {
         if (entry == null || proxy == null || proxy.isEmpty()) {
             return;
         }
-        CompoundTag afterTag = StackData.getTag(proxy);
+        CompoundTag afterTag = PowerComponents.snapshot(proxy);
         if (!java.util.Objects.equals(beforeTag, afterTag)) {
             if (afterTag == null || afterTag.isEmpty()) {
                 entry.remove("itemNbt");
@@ -1444,7 +1445,7 @@ public final class PlayerUniversalTraitHandler {
         }
         ItemStack proxy = new ItemStack(it);
         if (!nbt.isEmpty()) {
-            StackData.setTag(proxy, nbt);
+            PowerComponents.restore(proxy, nbt);
         }
         return proxy;
     }

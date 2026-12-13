@@ -275,6 +275,9 @@ public final class ConceptItemGrafting {
         if (FluidBody.occupied(target) || pTag == null || pTag.isEmpty()) {
             return false;
         }
+        if (!SkillAssessment.available(pTag)) return false;
+        if (SkillAssessment.breath(pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))
+                && (target.isEdible() || hasGraftedFood(target) || NativeMeal.has(target))) return false;
         if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND))) {
             return !hasAnyGraft(paper) && getGraftedBlockUiPaperTag(target) == null
                     && getGraftedTraitsTag(target).size() < 64 && !pTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID).isEmpty();
@@ -1870,7 +1873,9 @@ public final class ConceptItemGrafting {
                 try (var armor = origProxyItem instanceof ArmorItem piece
                         ? BorrowedEquipment.open(player,BorrowedEquipment.index(player,piece.getEquipmentSlot()),pe.proxy)
                         : null) {
+                    var report = ObservedItemUse.watch(player,host,pe.proxy,ObservedItemUse.Trigger.USE,hand,null);
                     res = pe.proxy.use(level, player, hand);
+                    if (report != null && res != null && res.getResult() != InteractionResult.FAIL) report.run();
                 }
                 if (res != null) {
                     result = res.getResult();
@@ -2049,7 +2054,10 @@ public final class ConceptItemGrafting {
                 // virtual slot so the tool, its Forge events and the player see one stack.
                 var hit = new BlockHitResult(ctx.getClickLocation(),ctx.getClickedFace(),ctx.getClickedPos(),ctx.isInside());
                 var use = new UseOnContext(player,hand,hit);
+                var report = ObservedItemUse.watch(player,host,pe.proxy,
+                        first ? ObservedItemUse.Trigger.FIRST : ObservedItemUse.Trigger.BLOCK,hand,use);
                 action = first ? pe.proxy.onItemUseFirst(use) : pe.proxy.useOn(use);
+                if (report != null && action != InteractionResult.FAIL) report.run();
                 ItemStack after = equipment.result();
                 boolean replaced = after.isEmpty() || !after.is(source);
                 if (!replaced) result = after;

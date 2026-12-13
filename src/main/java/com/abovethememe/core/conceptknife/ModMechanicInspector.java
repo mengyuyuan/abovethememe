@@ -316,8 +316,10 @@ public final class ModMechanicInspector {
                     0,
                     skillSpec,
                     "[主动绝技·按G] " + NativeMobMechanicEngine.extractSkillLabel(skillSpec),
-                    "切下贴于自身或武器后，按 [G] 释放真实招式/模组弹幕！",
-                    cap != null && cap.hasSeveredKey("active_skill:" + skillSpec)
+                    SkillAssessment.breath(skillSpec) ? SkillAssessment.describe(skillSpec) : "按 [G] 释放。可用行为依来源与载体而定。",
+                    cap != null && (cap.hasSeveredKey("active_skill:" + skillSpec)
+                            || SkillAssessment.originalBreath(skillSpec,target)
+                            && NativeMobMechanicEngine.hasSeveredActiveSkillPrefix(target,"dragon_breath|iceandfire:"))
             ));
         }
 
@@ -1117,6 +1119,9 @@ public final class ModMechanicInspector {
         if (skillSpec == null || skillSpec.isEmpty()) {
             return false;
         }
+        if (SkillAssessment.breath(skillSpec) && (!SkillAssessment.ready(skillSpec)
+                || !skillSpec.equals(NativeMobMechanicEngine.detectNativeActiveSkill(target))
+                || NativeMobMechanicEngine.hasSeveredActiveSkillPrefix(target,"dragon_breath|iceandfire:"))) return false;
         if (skillSpec.startsWith("ranged|") && !NativeRangedAttack.canCut(target, skillSpec)) return false;
         if (skillSpec.startsWith("transfer_skill|")) {
             for (String skill : List.copyOf(cap.getBorrowedActiveSkills())) {
@@ -1186,6 +1191,7 @@ public final class ModMechanicInspector {
         } else if (skillSpec.startsWith("gorgon_petrify|")) {
             stripMatchingGoalClasses(mob, "Gorgon", "Petrify", "Gaze");
         } else if (skillSpec.startsWith("dragon_breath|") || skillSpec.startsWith("dragon_charge|")) {
+            if (skillSpec.startsWith("dragon_breath|iceandfire:")) return; // DragonBreathMixin gates the exact callback.
             stripMatchingGoalClasses(mob, "Dragon", "Breath", "Charge", "Fireball");
         } else if (skillSpec.startsWith("ravager_roar|") || skillSpec.startsWith("ram_charge|")) {
             stripMatchingGoalClasses(mob, "Ram", "Charge", "Roar");

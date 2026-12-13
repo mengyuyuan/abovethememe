@@ -57,6 +57,55 @@ public final class ObservedItemUse extends SavedData {
     // extract a newly observed ability still requires the exact variant below.
     private final Map<String,EnumSet<Trigger>> hooks=new HashMap<>();
 
+    // A source observation alone does not prove that a different hand can pay
+    // the same cost. Keep the last matching host only until the next sample or reload.
+    private final Map<String,String> replays=new HashMap<>();
+
+    static String checkedHost(ItemStack source) {
+        var server=ServerLifecycleHooks.getCurrentServer();
+        if (server==null || !server.isSameThread() || server.overworld()==null || source.isEmpty()) return "";
+        var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(source.getItem());
+        return id==null ? "" : get(server.overworld()).replays.getOrDefault(key(id,source),"");
+    }
+
+    @Nullable static Runnable watch(net.minecraft.world.entity.player.Player player, ItemStack host, ItemStack proxy,
+                                   Trigger trigger, InteractionHand hand, @Nullable UseOnContext block) {
+        if (!(player instanceof ServerPlayer user) || user.getAbilities().instabuild) return null;
+        try {
+            var sample=profile(proxy).get(trigger);
+            if (sample==null || !sample.contains("Wear") || !sample.contains("Cooldown")) return null;
+            if (sample.getBoolean("Crouch")!=user.isShiftKeyDown()
+                    || sample.getBoolean("Offhand")!=(hand==InteractionHand.OFF_HAND)) return null;
+            if (block!=null && sample.contains("Target")) {
+                var target=block.getLevel().getBlockState(block.getClickedPos()).getBlock();
+                if (!sample.getString("Target").equals(String.valueOf(
+                        net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(target)))) return null;
+            }
+            var item=proxy.getItem();
+            var items=net.minecraft.core.registries.BuiltInRegistries.ITEM;
+            var source=key(items.getKey(item),proxy);
+            var recipient=items.getKey(host.getItem());
+            var wear=proxy.getDamageValue();
+            var supplies=new UseEvidence(user,item);
+            return () -> {
+                try {
+                    if (!proxy.is(item) || proxy.getDamageValue()-wear!=sample.getInt("Wear")
+                            || ItemPowerActivation.cooldownTicks(user,item)!=sample.getInt("Cooldown")) return;
+                    var costs=new CompoundTag();
+                    supplies.record(user,item,costs);
+                    if (!costs.getString("Supply").equals(sample.getString("Supply"))) return;
+                    var book=get(user.serverLevel());
+                    if (book.samples.containsKey(source) && book.samples.get(source).get(trigger)==sample)
+                        book.replays.put(source,recipient+" · "+trigger.label);
+                } catch (RuntimeException | LinkageError ignored) {
+                    // Evidence is optional and must never interrupt native settlement.
+                }
+            };
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
     private static ObservedItemUse get(ServerLevel level) {
         return level.getServer().overworld().getDataStorage().computeIfAbsent(
                 ObservedItemUse::load,ObservedItemUse::new,STORE);
@@ -76,6 +125,7 @@ public final class ObservedItemUse extends SavedData {
     }
 
     private void write(String key,Trigger action,CompoundTag note) {
+        replays.remove(key);
         EnumMap<Trigger,CompoundTag> profile=samples.remove(key);
         if (profile==null) profile=new EnumMap<>(Trigger.class);
         var last=profile.get(action);
@@ -85,6 +135,7 @@ public final class ObservedItemUse extends SavedData {
         samples.put(key,profile);
         if (samples.size()>LIMIT) {
             String removed=samples.keySet().iterator().next();
+            replays.remove(removed);
             samples.remove(removed);
             String item=ShotSignature.base(removed);
             hooks.remove(item);
@@ -186,6 +237,10 @@ public final class ObservedItemUse extends SavedData {
             if (sample.contains("Cooldown")) text.append(" · 冷却 ").append(sample.getInt("Cooldown")).append(" 刻");
             if (sample.contains("Wear")) text.append(" · 耐久 -").append(sample.getInt("Wear"));
             if (sample.contains("Cost")) text.append(" · 消耗 ").append(sample.getInt("Cost")).append(" 件");
+            if (sample.contains("Supply")) text.append(" · 背包减少 ").append(sample.getString("Supply"));
+            if (sample.contains("Accompany")) text.append(" · 同次生成 ").append(sample.getString("Accompany"));
+            if (!sample.contains("Cost") && !sample.contains("Supply") && !sample.contains("Wear")) text.append(" · 消耗未知");
+            if (!sample.contains("Cooldown")) text.append(" · 冷却未知");
             if (text.length()>=148) break;
         }
         return text.toString();
@@ -229,6 +284,7 @@ public final class ObservedItemUse extends SavedData {
         private final Item item;
         private final String key;
         private final Trigger trigger;
+        private final UseEvidence supplies;
         private final int count,damage,cooldown;
         private final CompoundTag note=new CompoundTag();
 
@@ -237,6 +293,7 @@ public final class ObservedItemUse extends SavedData {
             this.item=stack.getItem();
             this.key=key;
             this.trigger=trigger;
+            supplies=new UseEvidence(actor,item);
             count=stack.getCount();
             damage=stack.getDamageValue();
             cooldown=ItemPowerActivation.cooldownTicks(actor,item);
@@ -255,10 +312,12 @@ public final class ObservedItemUse extends SavedData {
                 if (after.is(item) && after.getDamageValue()>damage) note.putInt("Wear",after.getDamageValue()-damage);
                 int ticks=ItemPowerActivation.cooldownTicks(actor,item);
                 if (ticks>cooldown) note.putInt("Cooldown",ticks);
+                supplies.record(actor,item,note);
                 // Several mods return PASS even after firing. Conversely, a bare PASS,
                 // canceled attempt or early release is not evidence of an ability.
                 if ((result==null || !result.consumesAction()) && !note.contains("Cost")
-                        && !note.contains("Wear") && !note.contains("Cooldown") && !note.contains("Output")) return;
+                        && !note.contains("Wear") && !note.contains("Cooldown") && !note.contains("Output")
+                        && !note.contains("Supply")) return;
                 get(actor.serverLevel()).write(key,trigger,note);
             } catch (RuntimeException | LinkageError ignored) {
                 // An unavailable optional field cannot change the result of a native action.
@@ -271,8 +330,12 @@ public final class ObservedItemUse extends SavedData {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void emitted(EntityJoinLevelEvent event) {
         Attempt sample=ACTIVE.get();
-        if (sample==null || event.loadedFromDisk() || !(event.getEntity() instanceof Projectile shot)
-                || shot.getOwner()!=sample.actor) return;
+        if (sample==null || event.loadedFromDisk()) return;
+        if (!(event.getEntity() instanceof Projectile shot)) {
+            UseEvidence.companion(sample.actor,event.getEntity(),sample.note);
+            return;
+        }
+        if (shot.getOwner()!=sample.actor) return;
         var type=ForgeRegistries.ENTITY_TYPES.getKey(shot.getType());
         if (type==null) return;
         if (!sample.note.contains("Output")) sample.note.putString("Output",type.toString());
