@@ -3372,6 +3372,7 @@ public final class ConceptItemGrafting {
         if (stack.isEmpty() || !stack.hasTag()) {
             return;
         }
+        DeathMeal.describe(stack,event.getToolTip());
         if (!canViewerSeeItemModifications(event.getEntity()) && !OobFrameConcept.isNativeOobItem(stack)) {
             return;
         }
