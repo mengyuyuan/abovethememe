@@ -80,7 +80,7 @@ public class ConceptSlashVfxRenderer {
                 || style < 0 || style > ConceptSlashPacket.STYLE_GUARDIAN_LASER) return;
         if (style == ConceptSlashPacket.STYLE_DRAGON_FIRE_BREATH
                 || style == ConceptSlashPacket.STYLE_DRAGON_ICE_BREATH) {
-            spawnDragonBreathConeParticles(x, y, z, dirX, dirY, dirZ,
+            spawnDragonBreathConeParticles(x, y, z, dirX, dirY, dirZ, radius,
                     style == ConceptSlashPacket.STYLE_DRAGON_FIRE_BREATH);
             return;
         }
@@ -142,7 +142,7 @@ public class ConceptSlashVfxRenderer {
 
     private static void spawnDragonBreathConeParticles(double x, double y, double z,
                                                        float dirX, float dirY, float dirZ,
-                                                       boolean isFire) {
+                                                       float radius, boolean isFire) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             return;
@@ -157,8 +157,9 @@ public class ConceptSlashVfxRenderer {
         var rng = mc.level.random;
         boolean useDirect = IafClientVfxBridge.isDirectDragonParticleAvailable();
         boolean useProxy = !useDirect && IafClientVfxBridge.isParticleAvailable();
+        double reach = Mth.clamp(radius - 1.0, .2, 12.0);
         for (int i = 0; i < 28; i++) {
-            double dist = 0.4 + rng.nextDouble() * 11.6;
+            double dist = (.03 + rng.nextDouble() * .97) * reach;
             float coneRadius = 0.2f + (float) dist * 0.12f;
             float angle = rng.nextFloat() * Mth.TWO_PI;
             float radial = Mth.sqrt(rng.nextFloat()) * coneRadius;

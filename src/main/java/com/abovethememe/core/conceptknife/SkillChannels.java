@@ -4,7 +4,9 @@ import com.abovethememe.core.resonance.ActionMedia;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -22,14 +24,63 @@ public final class SkillChannels implements RuleLayer {
     @Override public String prefix() { return "channel:"; }
 
     private static String[] parts(ItemStack sheet) {
-        if (sheet.getCount()!=1 || !(sheet.getItem() instanceof JsonTraitPaperItem) || !sheet.hasTag()
-                || !KIND_NATIVE_SKILL.equals(sheet.getTag().getString(TAG_PAPER_KIND))) return null;
+        if (!plainPaper(sheet)) return null;
         var parts=ConceptRules.key(sheet).split("\\|",3);
         if (parts.length!=3 || parts[1].length()>294) return null;
         if ("dragon_breath".equals(parts[0]) && SkillAssessment.installedDragon(parts[1])) return parts;
         if (!KnifeCombatMemory.STRIKE.equals(parts[0]) && !KnifeCombatMemory.VOLLEY.equals(parts[0])) return null;
         var recording=parts[1].split("~",-1);
         return recording.length==3 && ActionMedia.validId(recording[1])?parts:null;
+    }
+
+    private static boolean plainPaper(ItemStack stack) {
+        return stack.getCount()==1 && stack.getItem() instanceof JsonTraitPaperItem && stack.hasTag()
+                && KIND_NATIVE_SKILL.equals(stack.getTag().getString(TAG_PAPER_KIND))
+                && !ConceptBladeAttachment.isAttached(stack) && !ConceptItemGrafting.hasAnyGraft(stack);
+    }
+
+    public static String pairHint(String key) {
+        var parts=key.split("\\|",3);
+        if (parts.length!=3 || !split(parts[0])) return "";
+        String serial=SkillPairBook.serial(parts[1]);
+        return serial.length()==36 ? "配对 "+serial.substring(0,8)+" · 双手各持一半，潜行对空右键合并"
+                : "旧版独立纸 · 无配对记录，可单独施放";
+    }
+
+    /** Reserve the gesture even on a mismatch. A failed join must not accidentally teach one half. */
+    public static boolean joining(Player player) {
+        if (!player.isShiftKeyDown()) return false;
+        var a=player.getMainHandItem();
+        var b=player.getOffhandItem();
+        return a.getItem() instanceof JsonTraitPaperItem && b.getItem() instanceof JsonTraitPaperItem
+                && (!pairHint(ConceptRules.key(a)).isEmpty() || !pairHint(ConceptRules.key(b)).isEmpty());
+    }
+
+    public static boolean join(ServerPlayer player) {
+        var main=player.getMainHandItem();
+        var off=player.getOffhandItem();
+        if (!joining(player) || !player.isAlive() || player.isSpectator() || main==off || !plainPaper(main) || !plainPaper(off))
+            return false;
+        String a=ConceptRules.key(main), b=ConceptRules.key(off);
+        var book=SkillLedger.get(player.serverLevel().getServer());
+        var pair=book.match(a,b);
+        if (pair==null || !SkillAssessment.ready(pair.original)) {
+            ConceptSight.tell(player,Component.literal("需要同次拆分的两半和可用来源。两张纸均保留。"),true);
+            return false;
+        }
+        long now=player.serverLevel().getGameTime();
+        if (pair.remaining(now)>0) {
+            ConceptSight.tell(player,Component.literal("技能冷却还剩 "+pair.remaining(now)+" 刻，两张纸均保留。"),true);
+            return false;
+        }
+        var whole=JsonTraitPaperItem.createNativeSkillPaper(pair.original,pair.source);
+        if (parts(whole)==null || !book.consume(pair,now)) return false;
+        off.shrink(1);
+        player.setItemInHand(InteractionHand.MAIN_HAND,whole);
+        player.getInventory().setChanged();
+        player.containerMenu.broadcastChanges();
+        ConceptSight.tell(player,Component.literal("已合并 · "+NativeMobMechanicEngine.extractSkillLabel(pair.original)),true);
+        return true;
     }
 
     @Override public void list(Focus focus,List<TraitEntry> rows) {
@@ -44,8 +95,10 @@ public final class SkillChannels implements RuleLayer {
         var spec=parts(focus.stack());
         if (spec==null || !"cues".equals(key) && !"effect".equals(key)) return ItemStack.EMPTY;
         String name=focus.stack().getTag().getString(TAG_SOURCE_NAME);
-        var cues=JsonTraitPaperItem.createNativeSkillPaper(FORM+"|"+spec[0]+"/"+spec[1]+"|声画 · "+spec[2],name);
-        var effect=JsonTraitPaperItem.createNativeSkillPaper(EFFECT+"|"+spec[0]+"/"+spec[1]+"|实效 · "+spec[2],name);
+        var pair=SkillLedger.get(focus.level().getServer()).create(ConceptRules.key(focus.stack()),name);
+        if (pair==null) return ItemStack.EMPTY;
+        var cues=JsonTraitPaperItem.createNativeSkillPaper(pair.key(true),name);
+        var effect=JsonTraitPaperItem.createNativeSkillPaper(pair.key(false),name);
         boolean takeCues="cues".equals(key);
         var rest=takeCues?effect:cues;
         for (String field:List.of(TAG_KEY_ID,TAG_DISPLAY_LABEL))
@@ -60,13 +113,13 @@ public final class SkillChannels implements RuleLayer {
         int p=param.indexOf('/');
         if (p<1 || !split(kind)) return false;
         var type=param.substring(0,p);
-        var value=param.substring(p+1);
+        var value=SkillPairBook.plain(param.substring(p+1));
         Mode mode=FORM.equals(kind)?Mode.CUES:Mode.EFFECT;
-        return switch (type) {
+        return SkillPairBook.cast(level,param,mode==Mode.CUES,caster instanceof Player ? 20 : 60,()-> switch (type) {
             case "dragon_breath" -> SkillAssessment.installedDragon(value) && RealModVfxSkillEngine.castBreathChannel(level,caster,target,value,eye,look,mode);
             case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(level,caster,target,value,mode);
             case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.fireWave(level,caster,target,value,eye,look,-1,mode);
             default -> false;
-        };
+        });
     }
 }

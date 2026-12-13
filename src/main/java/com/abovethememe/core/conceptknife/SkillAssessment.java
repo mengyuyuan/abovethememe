@@ -37,10 +37,11 @@ public final class SkillAssessment {
     }
 
     static boolean ready(String key) {
+        if (!SkillLedger.valid(key)) return false;
         if (!breath(key)) return true;
         int start = key.startsWith(RAW) ? key.indexOf('|') + 1 : key.indexOf('/') + 1;
         int end = key.indexOf('|',start);
-        return end > start && installedDragon(key.substring(start,end));
+        return end > start && installedDragon(key.startsWith(RAW) ? key.substring(start,end) : SkillPairBook.plain(key.substring(start,end)));
     }
 
     public static boolean available(CompoundTag paper) {
@@ -65,7 +66,7 @@ public final class SkillAssessment {
 
     static boolean ownTarget(ServerLevel level, LivingEntity caster, String skill) {
         if (!breath(skill)) return true;
-        return caster instanceof Mob mob && inRange(caster,mob.getTarget(),skill.contains(":lightning_dragon|"))
+        return caster instanceof Mob mob && inRange(caster,mob.getTarget(),skill.contains(":lightning_dragon"))
                 && LivingSkillActivation.validTarget(level,caster,mob.getTarget());
     }
 

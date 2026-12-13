@@ -878,7 +878,7 @@ public final class RealModVfxSkillEngine {
         }
         iafReflectionInit = true;
         try {
-            Class<?> dmgCls = Class.forName("com.github.alexthe666.iceandfire.misc.IafDamageRegistry");
+            Class<?> dmgCls = Class.forName("com.iafenvoy.iceandfire.registry.IafDamageTypes");
             iafCauseFireDmg = dmgCls.getMethod("causeDragonFireDamage", Entity.class);
             iafCauseIceDmg = dmgCls.getMethod("causeDragonIceDamage", Entity.class);
             iafCauseLightningDmg = dmgCls.getMethod("causeDragonLightningDamage", Entity.class);
@@ -886,7 +886,7 @@ public final class RealModVfxSkillEngine {
             logFailureOnce("iaf_damage_registry_init", t);
         }
         try {
-            iafSoundRegistryClass = Class.forName("com.github.alexthe666.iceandfire.misc.IafSoundRegistry");
+            iafSoundRegistryClass = Class.forName("com.iafenvoy.iceandfire.registry.IafSounds");
         } catch (Throwable t) {
             logFailureOnce("iaf_sound_registry_init", t);
         }
@@ -932,6 +932,7 @@ public final class RealModVfxSkillEngine {
             try {
                 Field f = iafSoundRegistryClass.getField(fieldName);
                 Object val = f.get(null);
+                if (val instanceof net.minecraft.core.Holder<?> holder && holder.isBound()) val=holder.value();
                 if (val instanceof SoundEvent resolved) {
                     IAF_SOUND_CACHE.put(fieldName, resolved);
                     se = resolved;
@@ -955,8 +956,10 @@ public final class RealModVfxSkillEngine {
         int remainingTicks;
         int tickCounter;
 
+        long lastTick;
         final SkillChannels.Mode mode;
-        ActiveDragonBreath(UUID casterUuid, ResourceKey<Level> dimension, @Nullable UUID targetUuid, String elem, int remainingTicks, SkillChannels.Mode mode) {
+        ActiveDragonBreath(UUID casterUuid, ResourceKey<Level> dimension, @Nullable UUID targetUuid, String elem, int remainingTicks, SkillChannels.Mode mode, long now) {
+            this.lastTick = now;
             this.mode = mode;
             this.casterUuid = casterUuid;
             this.dimension = dimension;
@@ -995,33 +998,41 @@ public final class RealModVfxSkillEngine {
         if (!ACTIVE_DRAGON_BREATHS.isEmpty()) {
             for (Map.Entry<UUID, ActiveDragonBreath> entry : ACTIVE_DRAGON_BREATHS.entrySet()) {
                 ActiveDragonBreath breath = entry.getValue();
-                breath.remainingTicks--;
-                if (breath.remainingTicks <= 0) {
-                    ACTIVE_DRAGON_BREATHS.remove(entry.getKey(), breath);
-                    continue;
-                }
-                breath.tickCounter++;
-                if (breath.tickCounter % 2 != 0) {
-                    continue;
-                }
                 ServerLevel sl = server.getLevel(breath.dimension);
                 Entity cEnt = sl != null ? sl.getEntity(breath.casterUuid) : null;
-                if (!(cEnt instanceof LivingEntity caster) || !caster.isAlive()) {
+                if (!(cEnt instanceof LivingEntity caster) || !caster.isAlive() || caster.isSpectator()) {
                     ACTIVE_DRAGON_BREATHS.remove(entry.getKey(), breath);
                     continue;
                 }
+                // The first pulse already ran synchronously. Do not advance again at the end of its tick.
+                if (breath.lastTick == sl.getGameTime()) continue;
+                breath.lastTick = sl.getGameTime();
+                if (WorldConceptHandler.isInsideActiveTimeStop(sl,caster)
+                        || com.abovethememe.capability.sever.SeveredCapabilityProvider.get(caster)
+                        .map(cap -> cap.getTimeFreezeTicks()>0).orElse(false)) continue;
+                if (--breath.remainingTicks <= 0) {
+                    ACTIVE_DRAGON_BREATHS.remove(entry.getKey(), breath);
+                    continue;
+                }
+                if (++breath.tickCounter % 2 != 0) continue;
                 LivingEntity liveTarget = null;
                 if (breath.targetUuid != null && sl.getEntity(breath.targetUuid) instanceof LivingEntity lt && lt.isAlive()) {
                     liveTarget = lt;
                 }
-                if (caster.isSpectator() || breath.targetUuid != null && (liveTarget == null
+                if (breath.targetUuid != null && (liveTarget == null
                         || !LivingSkillActivation.validTarget(sl, caster, liveTarget)
                         || !SkillAssessment.inRange(caster, liveTarget, "lightning".equals(breath.elem)))) {
                     ACTIVE_DRAGON_BREATHS.remove(entry.getKey(), breath);
                     continue;
                 }
-                executeDragonBreathPulse(sl, caster, liveTarget, breath.elem,
-                        caster.getEyePosition(), caster.getLookAngle(), breath.tickCounter % 4 == 0, breath.mode);
+                // Later pulses run outside the initiating cast. Never learn our own replay as a species skill.
+                DynamicModBehaviorSniffer.beginConceptKnifeCast();
+                try {
+                    executeDragonBreathPulse(sl, caster, liveTarget, breath.elem,
+                            caster.getEyePosition(), caster.getLookAngle(), breath.tickCounter % 4 == 0, breath.mode);
+                } finally {
+                    DynamicModBehaviorSniffer.endConceptKnifeCast();
+                }
             }
         }
         if (!ACTIVE_PLAYER_BEAMS.isEmpty()) {
@@ -1083,18 +1094,20 @@ public final class RealModVfxSkillEngine {
         if (!caster.isAddedToLevel()) return true;
         ACTIVE_DRAGON_BREATHS.put(caster.getUUID(), new ActiveDragonBreath(
                 caster.getUUID(), sl.dimension(),
-                explicitTarget != null && explicitTarget.isAlive() ? explicitTarget.getUUID() : null,
-                elem, 16, mode
+                explicitTarget != null ? explicitTarget.getUUID() : null,
+                elem, 16, mode, sl.getGameTime()
         ));
         return true;
     }
 
     static boolean blockBreathCue(ServerLevel level, Vec3 center, String key, Vec3 direction) {
         if (!SkillAssessment.blockCue(key)) return false;
-        String id = key.substring(key.indexOf('/') + 1, key.indexOf('|', key.indexOf('/') + 1));
+        String param = key.split("\\|",3)[1];
+        String id = SkillPairBook.plain(param.substring(param.indexOf('/') + 1));
         Vec3 origin = center.add(direction.scale(.52));
         var host = new net.minecraft.world.entity.decoration.ArmorStand(level, origin.x, origin.y, origin.z);
-        return castBreathChannel(level, host, null, id, origin, direction, SkillChannels.Mode.CUES);
+        return SkillPairBook.cast(level,param,true,20,
+                () -> castBreathChannel(level, host, null, id, origin, direction, SkillChannels.Mode.CUES));
     }
 
     // A directional block has no tracking entity. Use a local audience for its single pulse.
@@ -1142,7 +1155,8 @@ public final class RealModVfxSkillEngine {
             DamageSource ds = resolveIafDragonDamageSource(caster, "lightning");
             List<LivingEntity> primaryHits = new ArrayList<>();
             for (LivingEntity e : collectUniqueLivingTargets(sl, caster, beamBox)) {
-                if (canElementalHit(caster, e) && distanceToSegment(e.getBoundingBox().getCenter(), eye, endPos) <= 2.2) {
+                if (canElementalHit(caster, e) && caster.hasLineOfSight(e)
+                        && distanceToSegment(e.getBoundingBox().getCenter(), eye, endPos) <= 2.2) {
                     if (effects) {
                         e.invulnerableTime = 0;
                         e.hurt(ds, 5.5f);
@@ -1156,7 +1170,7 @@ public final class RealModVfxSkillEngine {
                 if (chained >= 3) {
                     break;
                 }
-                if (primaryHits.contains(near) || !canElementalHit(caster, near)) {
+                if (primaryHits.contains(near) || !canElementalHit(caster, near) || !caster.hasLineOfSight(near)) {
                     continue;
                 }
                 Vec3 nearCenter = near.getBoundingBox().getCenter();
@@ -1214,9 +1228,9 @@ public final class RealModVfxSkillEngine {
             if (dist < 0.2 || dist > maxRange) {
                 continue;
             }
-            if (toVictim.scale(1.0 / dist).dot(coneDir) >= 0.80) {
+            if (toVictim.scale(1.0 / dist).dot(coneDir) >= 0.80 && caster.hasLineOfSight(e)) {
                 e.invulnerableTime = 0;
-                e.hurt(ds, 5.0f);
+                if (!e.hurt(ds, 5.0f)) continue;
                 if (isIce) {
                     e.setTicksFrozen(Math.max(e.getTicksFrozen(), 300));
                     e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));

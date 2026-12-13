@@ -82,7 +82,7 @@ public class ConceptSlashVfxRenderer {
                 || style < 0 || style > ConceptSlashPacket.STYLE_GUARDIAN_LASER) return;
         if (style == ConceptSlashPacket.STYLE_DRAGON_FIRE_BREATH
                 || style == ConceptSlashPacket.STYLE_DRAGON_ICE_BREATH) {
-            spawnDragonBreathConeParticles(x, y, z, dirX, dirY, dirZ,
+            spawnDragonBreathConeParticles(x, y, z, dirX, dirY, dirZ, radius,
                     style == ConceptSlashPacket.STYLE_DRAGON_FIRE_BREATH);
             return;
         }
@@ -144,7 +144,7 @@ public class ConceptSlashVfxRenderer {
 
     private static void spawnDragonBreathConeParticles(double x, double y, double z,
                                                        float dirX, float dirY, float dirZ,
-                                                       boolean isFire) {
+                                                       float radius, boolean isFire) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             return;
@@ -159,8 +159,9 @@ public class ConceptSlashVfxRenderer {
         var rng = mc.level.random;
         boolean useDirect = IafClientVfxBridge.isDirectDragonParticleAvailable();
         boolean useProxy = !useDirect && IafClientVfxBridge.isParticleAvailable();
+        double reach = Mth.clamp(radius - 1.0, .2, 12.0);
         for (int i = 0; i < 28; i++) {
-            double dist = 0.4 + rng.nextDouble() * 11.6;
+            double dist = (.03 + rng.nextDouble() * .97) * reach;
             float coneRadius = 0.2f + (float) dist * 0.12f;
             float angle = rng.nextFloat() * Mth.TWO_PI;
             float radial = Mth.sqrt(rng.nextFloat()) * coneRadius;
@@ -927,6 +928,7 @@ public class ConceptSlashVfxRenderer {
         private static Object electricityInfo;
         private static Object spawnConsecutive;
 
+        private static net.minecraft.core.particles.ParticleOptions ceFire, ceIce;
         private static Constructor<?> dragonFlameCtor;
         private static Constructor<?> dragonFrostCtor;
 
@@ -946,10 +948,10 @@ public class ConceptSlashVfxRenderer {
                 return;
             }
             try {
-                Class<?> renderCls = Class.forName("com.github.alexthe666.iceandfire.client.particle.LightningRender");
-                Class<?> dataCls = Class.forName("com.github.alexthe666.iceandfire.client.particle.LightningBoltData");
-                Class<?> infoCls = Class.forName("com.github.alexthe666.iceandfire.client.particle.LightningBoltData$BoltRenderInfo");
-                Class<?> spawnFnCls = Class.forName("com.github.alexthe666.iceandfire.client.particle.LightningBoltData$SpawnFunction");
+                Class<?> renderCls = Class.forName("com.iafenvoy.iceandfire.render.misc.LightningRenderer");
+                Class<?> dataCls = Class.forName("com.iafenvoy.iceandfire.render.misc.LightningBoltData");
+                Class<?> infoCls = Class.forName("com.iafenvoy.iceandfire.render.misc.LightningBoltData$BoltRenderInfo");
+                Class<?> spawnFnCls = Class.forName("com.iafenvoy.iceandfire.render.misc.LightningBoltData$SpawnFunction");
 
                 lightningRenderCls = renderCls;
                 lightningRender = renderCls.getConstructor().newInstance();
@@ -970,6 +972,14 @@ public class ConceptSlashVfxRenderer {
             } catch (Throwable t) {
                 lightningRender = null;
                 logInitOnce("IAF LightningRender", t);
+            }
+            try {
+                ceFire=dragonOptions("DragonFlameParticleType");
+                ceIce=dragonOptions("DragonFrostParticleType");
+                return;
+            } catch (ReflectiveOperationException | LinkageError | ClassCastException unsupported) {
+                ceFire=null;
+                ceIce=null;
             }
             try {
                 Class<?> flameCls = Class.forName("com.github.alexthe666.iceandfire.client.particle.ParticleDragonFlame");
@@ -1032,9 +1042,15 @@ public class ConceptSlashVfxRenderer {
                     && boltDataCtor != null && electricityInfo != null && spawnConsecutive != null;
         }
 
+        private static net.minecraft.core.particles.ParticleOptions dragonOptions(String name)
+                throws ReflectiveOperationException {
+            return (net.minecraft.core.particles.ParticleOptions)Class.forName("com.iafenvoy.iceandfire.particle."+name)
+                    .getConstructor(float.class).newInstance(1f);
+        }
+
         static boolean isDirectDragonParticleAvailable() {
             ensureInit();
-            return dragonFlameCtor != null && dragonFrostCtor != null;
+            return ceFire != null && ceIce != null || dragonFlameCtor != null && dragonFrostCtor != null;
         }
 
         static boolean isParticleAvailable() {
@@ -1054,6 +1070,12 @@ public class ConceptSlashVfxRenderer {
 
         static boolean spawnDirectDragonParticle(Minecraft mc, ClientLevel level, boolean isFire,
                                                  double x, double y, double z, double vx, double vy, double vz) {
+            var options=isFire ? ceFire : ceIce;
+            if (options!=null && level!=null) {
+                // The CE particle provider owns its atlas and animation frames.
+                level.addParticle(options,x,y,z,vx,vy,vz);
+                return true;
+            }
             Constructor<?> ctor = isFire ? dragonFlameCtor : dragonFrostCtor;
             if (ctor == null || level == null) {
                 return false;
