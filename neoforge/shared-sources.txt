@@ -35,6 +35,8 @@ com/abovethememe/client/gui/TraitGuide.java
 com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
 com/abovethememe/client/render/PlayerAndLivingScaleHooks.java
 com/abovethememe/client/shader/ModShaders.java
+com/abovethememe/client/slice/GateMesh.java
+com/abovethememe/client/slice/SkinPattern.java
 com/abovethememe/client/vfx/BrushCosmicImpacts.java
 com/abovethememe/client/vfx/BrushElementImpacts.java
 com/abovethememe/client/vfx/BrushFrame.java
@@ -55,8 +57,11 @@ com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
 com/abovethememe/core/conceptknife/BorrowedUseAccess.java
 com/abovethememe/core/conceptknife/ConceptSight.java
+com/abovethememe/core/conceptknife/GateLinks.java
+com/abovethememe/core/conceptknife/GateTransit.java
 com/abovethememe/core/conceptknife/KnifeVolley.java
 com/abovethememe/core/conceptknife/LiquidReactions.java
+com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/WirePath.java

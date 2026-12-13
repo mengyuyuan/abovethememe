@@ -1557,6 +1557,16 @@ public final class WorldConceptHandler {
         double tx = landing.getX() + 0.5;
         double ty = landing.getY() + 0.1;
         double tz = landing.getZ() + 0.5;
+        if (!moveThroughPortal(sl,entity,destLevel,tx,ty,tz)) return false;
+        sl.sendParticles(ParticleTypes.PORTAL, srcX, srcY + 0.6, srcZ, 18, 0.3, 0.5, 0.3, 0.12);
+        sl.playSound(null, portalBlockPos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.9f, 1.15f);
+        destLevel.sendParticles(ParticleTypes.PORTAL, tx, ty + 0.6, tz, 18, 0.3, 0.5, 0.3, 0.12);
+        destLevel.playSound(null, landing, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.9f, 1.25f);
+        return true;
+    }
+
+    static boolean moveThroughPortal(ServerLevel sl, Entity entity, ServerLevel destLevel, double tx, double ty, double tz) {
+        if (sl != destLevel && !entity.canChangeDimensions(entity.level(), destLevel)) return false;
         if (entity instanceof ServerPlayer sp) {
             sp.getPersistentData().putLong(TAG_PORTAL_CD, destLevel.getGameTime() + 30L);
             ModNetwork.safeTeleport(sp, destLevel, tx, ty, tz, sp.getYRot(), sp.getXRot());
@@ -1564,7 +1574,7 @@ public final class WorldConceptHandler {
             sp.fallDistance = 0.0f;
             sp.hurtMarked = true;
         } else if (destLevel == sl) {
-            entity.getPersistentData().putLong(TAG_PORTAL_CD, now + 30L);
+            entity.getPersistentData().putLong(TAG_PORTAL_CD, sl.getGameTime() + 30L);
             entity.teleportTo(tx, ty, tz);
             entity.setDeltaMovement(Vec3.ZERO);
             entity.fallDistance = 0.0f;
@@ -1574,11 +1584,10 @@ public final class WorldConceptHandler {
             if (moved == null) {
                 return false;
             }
+            moved.getPersistentData().putLong(TAG_PORTAL_CD, destCooldownUntil);
+            moved.setDeltaMovement(Vec3.ZERO);
+            moved.fallDistance = 0.0f;
         }
-        sl.sendParticles(ParticleTypes.PORTAL, srcX, srcY + 0.6, srcZ, 18, 0.3, 0.5, 0.3, 0.12);
-        sl.playSound(null, portalBlockPos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.9f, 1.15f);
-        destLevel.sendParticles(ParticleTypes.PORTAL, tx, ty + 0.6, tz, 18, 0.3, 0.5, 0.3, 0.12);
-        destLevel.playSound(null, landing, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.9f, 1.25f);
         return true;
     }
 

@@ -1,0 +1,76 @@
+package com.abovethememe.client.slice;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.network.GateState;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+
+@EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
+public final class GateRenderer {
+    private static final String KIND = "abovethememe:gate_view", UNTIL = "abovethememe:gate_until";
+
+    public static void receive(GateState state) {
+        var level = Minecraft.getInstance().level;
+        if (level == null || !(level.getEntity(state.entityId()) instanceof Player p)
+                || !p.getUUID().equals(state.player())) return;
+        var tag = p.getPersistentData();
+        tag.putInt(KIND,state.kind());
+        tag.putInt(UNTIL,p.tickCount + 60);
+    }
+
+    private static int kind(Player p) {
+        if (p == null || !p.isAlive() || p.isSpectator() || p.isPassenger()) return 0;
+        var tag = p.getPersistentData();
+        return tag.getInt(UNTIL) > p.tickCount ? tag.getInt(KIND) : 0;
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void body(RenderPlayerEvent.Pre e) {
+        if (!(e.getEntity() instanceof AbstractClientPlayer p)) return;
+        int kind = kind(p);
+        if (kind == 0) return;
+        e.setCanceled(true);
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || p.isInvisibleTo(mc.player)) return;
+        float pt = e.getPartialTick();
+        float yaw = Mth.rotLerp(pt,p.yRotO,p.getYRot());
+        var stack = e.getPoseStack();
+        stack.pushPose();
+        try {
+            stack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-yaw));
+            var eye = mc.gameRenderer.getMainCamera().getPosition().subtract(p.getPosition(pt));
+            float side = eye.z * Mth.cos(yaw*Mth.DEG_TO_RAD) - eye.x * Mth.sin(yaw*Mth.DEG_TO_RAD) < 0 ? -1 : 1;
+            new GateMesh(stack.last(),e.getMultiBufferSource(),p,kind,p.tickCount+pt,side)
+                    .draw(p.getSkin().texture(),slim(p));
+        } finally {
+            stack.popPose();
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void hand(RenderHandEvent e) {
+        if (kind(Minecraft.getInstance().player) != 0) e.setCanceled(true);
+    }
+
+    static boolean slim(AbstractClientPlayer p) {
+        return "slim".equals(p.getSkin().model().id());
+    }
+
+    static void vertex(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z, float u, float v,
+                       int r, int g, int b, int alpha) {
+        out.addVertex(pose.pose(),x,y,z).setColor(r,g,b,alpha).setUv(u,v)
+                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(pose,0,1,0);
+    }
+}
