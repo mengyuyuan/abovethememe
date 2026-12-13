@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.DeathMeal;
 import com.abovethememe.core.conceptknife.AbilitySource;
 import com.abovethememe.core.conceptknife.ObservedItemUse;
 import com.abovethememe.core.conceptknife.ObservedItemUse.Trigger;
@@ -83,7 +84,9 @@ public abstract class ItemAbilitySourceMixin {
         ItemStack stack=(ItemStack)(Object)this;
         try (var context=AbilitySource.enter(owner,stack,0);
              var sample=ObservedItemUse.begin(stack,owner,Trigger.FINISH,null,0,null,null)) {
-            var result=original.call(level,owner);
+            var result=DeathMeal.has(stack)
+                    ? DeathMeal.finish(stack,owner,()->original.call(level,owner))
+                    : original.call(level,owner);
             if (sample!=null) sample.complete(null,result);
             return result;
         }

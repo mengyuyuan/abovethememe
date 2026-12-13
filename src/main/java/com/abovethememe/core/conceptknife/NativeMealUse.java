@@ -139,6 +139,7 @@ public final class NativeMealUse {
                 ConceptItemGrafting.discardConsumedPower(carrier,row);
         }
         ConceptItemGrafting.applyAllGraftedEffectsOnConsume(user.level(),user,carrier);
+        DeathMeal.settled(user,carrier);
     }
 
     static boolean creative(LivingEntity user) {

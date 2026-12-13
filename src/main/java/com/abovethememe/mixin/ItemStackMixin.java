@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
+import com.abovethememe.core.conceptknife.DeathMeal;
 import com.abovethememe.core.conceptknife.FoodEffectTransfer;
 import com.abovethememe.core.conceptknife.NativeMeal;
 import com.abovethememe.core.conceptknife.NativeMealUse;
@@ -101,7 +102,7 @@ public abstract class ItemStackMixin {
     @Inject(method = "getMaxStackSize()I", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideMaxStackSize(CallbackInfoReturnable<Integer> cir) {
         ItemStack self = (ItemStack) (Object) this;
-        if (NativeMeal.has(self) || NativeMeal.cut(self)
+        if (DeathMeal.has(self) || NativeMeal.has(self) || NativeMeal.cut(self)
                 || com.abovethememe.core.conceptknife.UpgradePart.has(self)
                 || com.abovethememe.core.conceptknife.UpgradePart.cut(self)
                 || com.abovethememe.core.conceptknife.MountArmor.has(self)

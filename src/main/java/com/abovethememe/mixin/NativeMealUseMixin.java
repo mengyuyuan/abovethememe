@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.DeathMeal;
 import com.abovethememe.core.conceptknife.NativeMealUse;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -26,7 +27,9 @@ public abstract class NativeMealUseMixin implements NativeMealUse.Access {
     @WrapMethod(method="completeUsingItem")
     private void abovethememe$mealComplete(Operation<Void> original) {
         var user=(LivingEntity)(Object)this;
-        if (!NativeMealUse.drive(user,user.getUseItem(),true,stack->original.call())) original.call();
+        if (NativeMealUse.drive(user,user.getUseItem(),true,stack->original.call())) return;
+        if (DeathMeal.has(user.getUseItem())) DeathMeal.complete(user,()->original.call());
+        else original.call();
     }
 
     @WrapMethod(method="releaseUsingItem")
