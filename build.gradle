@@ -17,7 +17,9 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 jarJar.enable()
 
-def loadCompatMods = !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
+def eggTest = project.hasProperty('eggTest')
+def gameTestDir = eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
+def loadCompatMods = !eggTest && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
 
 repositories {
     mavenCentral()
@@ -56,7 +58,7 @@ minecraft {
             jvmArgs '-Xmx2G'
         }
         gameTestServer {
-            workingDirectory project.file('run-compat-gametest')
+            workingDirectory project.file(gameTestDir)
             jvmArgs '-Xmx4G'
         }
         data {
@@ -70,7 +72,10 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
-if (project.hasProperty('compatExtremeTest')) {
+if (eggTest) {
+    sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/egg')
+    sourceSets.main.resources.srcDir('src/compatTest/resources')
+} else if (project.hasProperty('compatExtremeTest')) {
     sourceSets.main.java.srcDir('src/compatTest/java')
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 }
@@ -155,7 +160,7 @@ tasks.named('test', Test).configure {
 }
 
 tasks.withType(Jar).configureEach {
-    exclude 'com/abovethememe/gametest/**'
+    exclude 'com/abovethememe/gametest/**', '**/EggBondGameTest*.class'
     exclude 'data/abovethememe/structures/arena.nbt'
     manifest.attributes(
             'Specification-Title': mod_id,
@@ -176,7 +181,7 @@ tasks.named('jarJar') {
 
 def stageExtremeCompatMods = tasks.register('stageExtremeCompatMods') {
     doLast {
-        def runDir = project.file('run-compat-gametest')
+        def runDir = project.file(gameTestDir)
         def modsDir = new File(runDir, 'mods')
         modsDir.mkdirs()
 
@@ -198,7 +203,7 @@ def stageExtremeCompatMods = tasks.register('stageExtremeCompatMods') {
         }
 
         // Mod JARs are supplied via fg.deobf localRuntime on classpath; keep mods/ empty to avoid duplicate un-remapped jars
-        modsDir.listFiles()?.each { if (it.name.endsWith('.jar')) it.delete() }
+        if (!eggTest) modsDir.listFiles()?.each { if (it.name.endsWith('.jar')) it.delete() }
     }
 }
 

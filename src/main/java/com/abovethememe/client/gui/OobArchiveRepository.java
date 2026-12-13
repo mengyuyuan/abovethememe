@@ -172,6 +172,7 @@ public final class OobArchiveRepository {
         list.add(buildDayunEntry());
         list.add(buildImpostorEntry());
         list.add(buildAimuEntry());
+        list.add(buildEggEntry());
         list.add(buildAuthorBrushEntry());
         list.add(buildConceptSampleEntry());
         list.add(buildConceptGraftProtocolEntry());
@@ -528,6 +529,31 @@ public final class OobArchiveRepository {
                 "凶险级",0xB44954,AnomalyDepth.ADMIRATION.label() + " 级","来源分析级","将痛觉转成兴奋的心形额贴，原作者艾姆",map);
     }
 
+    private static ArchiveEntry buildEggEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("MEME-009　打不碎的鸡蛋"),
+                ArchiveBlock.para("两枚普通大小的鸡蛋。壳上没留下过一道划痕。把其中一枚贴在耳边，听见的只有自己的脉搏。"),
+                ArchiveBlock.bullet("主手拿至少两枚普通鸡蛋，副手拿回响碎片，潜行对空右键。每个世界仅一对。"),
+                ArchiveBlock.bullet("用一枚对空右键，另一枚交给生物或潜行配合的同伴。宠物须由主人交付。结契前潜行按共感键可取回，取回生物口中的蛋时须对准它。")));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("共感试验"),
+                ArchiveBlock.para("我正看着那头牛。右上角却有个人朝我走来。我后退了两步，那个人也后退了两步。"),
+                ArchiveBlock.bullet("按共感键结契。双方都是玩家时须各自确认。自己的视野和行动保留，共感键改为缩放。轻叩键传递敲击，潜行按轻叩键可向另一位玩家默念。"),
+                ArchiveBlock.note("含蛋时不能吃喝。结契后不能吐出。死亡、退出世界、跨维度都不会解开共感。")));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("收容记录"),
+                ArchiveBlock.bullet("两端相距不超过六格。其中一位站在发光的信标顶面，主手持空收容盒，连续潜行八秒。受伤或离开信标要重新计时。"),
+                ArchiveBlock.bullet("另一端失联或相距太远时，副手持概念刀可以跨越距离。若另一端的生物已经死亡，独自收容即可。"),
+                ArchiveBlock.bullet("两枚蛋会一起落进盒子。松开潜行对空右键打开，方可重新分配。")));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretNote("观察员夜班记录"),
+                ArchiveBlock.secretPara("三天前，另一端的羊死了。他仍然每晚把手放到嘴边，轻轻敲两下。"),
+                ArchiveBlock.secretPara("我问他还听得见什么。他说，没什么。只是怕它万一醒了，以为这头没人。")));
+        return new ArchiveEntry("quantum_egg","MEME-009","OOB-打不碎的鸡蛋",
+                "待定",0xC5AB7E,"待测","共感记录","一对跨越维度传递视野和心声的鸡蛋",map);
+    }
+
     private static ArchiveEntry buildEndstreamIndexEntry() {
         Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
         map.put(TruthLayer.SURFACE, List.of(
@@ -541,7 +567,7 @@ public final class OobArchiveRepository {
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("日常系与精神系在案异常"),
-                ArchiveBlock.bullet("OOB-打不碎的鸡蛋（一对）：绝对不可破坏与留痕，各自含入口中可跨越一切维度与距离进行量子通讯。"),
+                ArchiveBlock.bullet("OOB-打不碎的鸡蛋（一对，见 MEME-009）：绝对不可破坏与留痕，各自含入口中可跨越一切维度与距离进行量子通讯。"),
                 ArchiveBlock.bullet("OOB-马騳骉：融入皮肉且佩戴者无法察觉（他人可见）的马形徽章，意志薄弱者三日彻底化马。"),
                 ArchiveBlock.bullet("OOB-苦闷马铃薯：带忧伤人脸、毁坏/食用后必在附近马铃薯根系再生，食用者会陷入极度苦闷直到抑郁而终。"),
                 ArchiveBlock.bullet("OOB-鲁迅的八字胡：黏于人中使佩戴者文思泉涌并精准批判万事万物缺陷；停止抽烟则自动脱落。"),

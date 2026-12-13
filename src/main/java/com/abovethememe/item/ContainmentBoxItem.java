@@ -219,6 +219,14 @@ public class ContainmentBoxItem extends Item {
 
         String sealedType = getSealedType(stack);
         if (sp.isSpectator() || sp.getCooldowns().isOnCooldown(this)) return InteractionResultHolder.fail(stack);
+        if (com.abovethememe.core.egg.EggBond.SEALED.equals(sealedType)) {
+            if (sp.isShiftKeyDown()) {
+                sp.displayClientMessage(Component.literal("MEME-009 · 两枚鸡蛋均已封存。松开潜行右键放归。"), true);
+                return InteractionResultHolder.success(stack);
+            }
+            return com.abovethememe.core.egg.EggBond.openCase(sp, stack)
+                    ? InteractionResultHolder.success(stack) : InteractionResultHolder.fail(stack);
+        }
         if (Loan.intercept(sp,stack)) return InteractionResultHolder.success(stack);
         if (sealedType.isEmpty()) {
             if (sp.isShiftKeyDown() && AimuTattoo.contain(sp,sp,stack)) return InteractionResultHolder.success(stack);
@@ -781,6 +789,7 @@ public class ContainmentBoxItem extends Item {
         }
         String key = switch (sealedType) {
             case SEALED_KINDNESS -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed";
+            case com.abovethememe.core.egg.EggBond.SEALED -> "tooltip.abovethememe.containment_box.sealed_eggs";
             case SEALED_AIMU -> "tooltip.abovethememe.containment_box.sealed_aimu";
             case SEALED_MADUBIAO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_madubiao";
             case SEALED_BITTER_POTATO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_bitter_potato";

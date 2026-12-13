@@ -19,6 +19,8 @@ com/abovethememe/client/desktop/DesktopSandboxState.java
 com/abovethememe/client/desktop/DesktopWindowScanner.java
 com/abovethememe/client/desktop/Win32DesktopCapture.java
 com/abovethememe/client/desktop/WindowTransparencyHelper.java
+com/abovethememe/client/egg/EggHud.java
+com/abovethememe/client/egg/EggScene.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
 com/abovethememe/client/gui/AuthorUiStyle.java
 com/abovethememe/client/gui/ConceptDissectPromptComponent.java
@@ -56,10 +58,14 @@ com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/dayun/DayunMotion.java
+com/abovethememe/core/egg/EggBond.java
+com/abovethememe/core/egg/EggFrame.java
+com/abovethememe/core/egg/InnerVoice.java
 com/abovethememe/core/impostor/ImpostorMemory.java
 com/abovethememe/core/madubiao/BadgeTransfer.java
 com/abovethememe/core/resonance/ActionClip.java
 com/abovethememe/core/resonance/EchoSource.java
+com/abovethememe/item/QuantumEggItem.java
 com/abovethememe/mixin/AbstractContainerMenuMixin.java
 com/abovethememe/mixin/AreaCloudTargetsMixin.java
 com/abovethememe/mixin/ArmorReadMixin.java

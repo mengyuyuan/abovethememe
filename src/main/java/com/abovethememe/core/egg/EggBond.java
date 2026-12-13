@@ -1,0 +1,392 @@
+package com.abovethememe.core.egg;
+
+import com.abovethememe.network.EggAction;
+import com.abovethememe.network.EggSignal;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.registry.ModItems;
+import com.abovethememe.item.ContainmentBoxItem;
+import net.minecraft.world.level.block.entity.BeaconBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.ChatFormatting;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+
+import static com.abovethememe.network.EggSignal.*;
+
+/** One pair per world. Neither player approval nor a render request survives a change of wearer. */
+public final class EggBond {
+    private static final TicketType<ChunkPos> LISTENING = TicketType.create("abovethememe_egg",
+            Comparator.comparingLong(ChunkPos::toLong), 65);
+    private EggBond() {}
+
+    static final class Session {
+        int epoch = ThreadLocalRandom.current().nextInt();
+        final boolean[] approved = new boolean[2];
+        final int[] last = {-1,-1};
+        final long[] tapAfter = new long[2], sayAfter = new long[2], viewAfter = new long[2];
+        final String[] heard = {"",""};
+        final int[] offlineTicks = new int[2];
+        long repeatAt;
+        final int[] ritual = new int[2];
+        final ServerLevel[] ritualLevels = new ServerLevel[2];
+        final BlockPos[] anchors = new BlockPos[2];
+        void reset() {
+            epoch++;
+            Arrays.fill(approved, false);
+            Arrays.fill(last, -1);
+            Arrays.fill(heard, "");
+            Arrays.fill(offlineTicks, 0);
+            Arrays.fill(viewAfter, 0);
+            Arrays.fill(ritual, 0);
+            Arrays.fill(anchors, null);
+            Arrays.fill(ritualLevels, null);
+            repeatAt = 0;
+        }
+    }
+
+    private static void note(ServerPlayer p, String text) {
+        p.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.AQUA), true);
+    }
+
+    private static void give(LivingEntity recipient, ItemStack stack) {
+        // A full creative inventory silently consumes items reported as successfully added.
+        if (recipient instanceof Player p && p.getInventory().getFreeSlot() >= 0 && p.getInventory().add(stack)) return;
+        if (!stack.isEmpty()) recipient.spawnAtLocation(stack);
+    }
+
+    public static boolean awaken(ServerPlayer p, ItemStack eggs, ItemStack echo) {
+        if (!p.isAlive() || p.isSpectator() || !eggs.is(Items.EGG) || eggs.getCount() < 2
+                || !echo.is(Items.ECHO_SHARD)) return false;
+        var book = EggLedger.get(p.server);
+        if (!book.seats[0].isEmpty() || !book.seats[1].isEmpty()) {
+            note(p, "两枚蛋已经在这个世界上了。");
+            return false;
+        }
+        eggs.shrink(2);
+        echo.shrink(1);
+        for (int i = 0; i < 2; i++) give(p, book.issue(i, ItemStack.EMPTY));
+        note(p, "两声轻响。拿起一枚对空右键，再拿另一枚对准生物。");
+        return true;
+    }
+
+    private static boolean near(ServerPlayer p, LivingEntity e) {
+        return p.isAlive() && !p.isSpectator() && e.isAlive() && !e.isRemoved() && !e.isSpectator()
+                && e.level() == p.level() && (e == p || p.distanceToSqr(e) <= 25 && p.hasLineOfSight(e));
+    }
+
+    public static boolean place(ServerPlayer actor, LivingEntity host, ItemStack stack) {
+        if (!near(actor, host) || host instanceof Player && !(host instanceof ServerPlayer)) return false;
+        if (host != actor && host instanceof Player && !host.isShiftKeyDown()) {
+            note(actor, "请让对方潜行接过鸡蛋，双方确认后才会共享。");
+            return false;
+        }
+        if (host instanceof OwnableEntity pet && pet.getOwnerUUID() != null
+                && !actor.getUUID().equals(pet.getOwnerUUID())) {
+            note(actor, "只有主人能把鸡蛋交给它。");
+            return false;
+        }
+        var book = EggLedger.get(actor.server);
+        if (book.occupied(host.getUUID())) { note(actor, "嘴里已经有一枚了。"); return false; }
+        int i = book.free(stack);
+        if (i < 0) { note(actor, "两枚真蛋各有归属，这一枚没有回声。"); return false; }
+        var other = book.seats[1-i];
+        if (other.hasUUID("host") && !other.getBoolean("player")) {
+            if (!(host instanceof Player) || !host.getUUID().equals(other.getUUID("giver"))) {
+                note(actor, "另一端正在等待把蛋交给它的人。");
+                return false;
+            }
+        }
+        if (!(host instanceof Player) && other.hasUUID("host") && !actor.getUUID().equals(other.getUUID("host"))) {
+            note(actor, "请先让另一端的持有者亲自把蛋交给它。");
+            return false;
+        }
+        if (host.isUsingItem()) host.stopUsingItem();
+        var physical = book.issue(i, stack);
+        var seat = book.seats[i];
+        seat.put("item", EggLedger.pack(physical));
+        seat.putUUID("host", host.getUUID());
+        seat.putUUID("giver", actor.getUUID());
+        seat.putBoolean("player", host instanceof Player);
+        remember(book, seat, host);
+        stack.shrink(1);
+        book.session.reset();
+        if (host instanceof ServerPlayer p) note(p, "尚未结契。确认前可以潜行按共感键吐出。");
+        else note(actor, "它含住了蛋。靠近它，潜行按共感键取回。");
+        return true;
+    }
+
+    private static void remember(EggLedger book, CompoundTag seat, LivingEntity host) {
+        String dimension = host.level().dimension().location().toString();
+        long chunk = host.chunkPosition().toLong();
+        if (!dimension.equals(seat.getString("dimension")) || chunk != seat.getLong("chunk")) {
+            seat.putString("dimension", dimension);
+            seat.putLong("chunk", chunk);
+            book.setDirty();
+        }
+    }
+
+    public static boolean wearing(LivingEntity host) {
+        return host.level() instanceof ServerLevel level && EggLedger.get(level.getServer()).occupied(host.getUUID());
+    }
+
+    private static LivingEntity find(MinecraftServer server, CompoundTag seat, boolean ticket) {
+        if (!seat.hasUUID("host") || seat.getBoolean("silent")) return null;
+        UUID id = seat.getUUID("host");
+        if (seat.getBoolean("player")) return server.getPlayerList().getPlayer(id);
+        for (ServerLevel level : server.getAllLevels()) {
+            if (level.getEntity(id) instanceof LivingEntity e && !(e instanceof Player)) return e;
+        }
+        if (ticket) for (ServerLevel level : server.getAllLevels()) {
+            if (level.dimension().location().toString().equals(seat.getString("dimension"))) {
+                var pos = new ChunkPos(seat.getLong("chunk"));
+                level.getChunkSource().addRegionTicket(LISTENING, pos, 2, pos);
+                break;
+            }
+        }
+        return null;
+    }
+
+    private static void clear(EggLedger book, int i, LivingEntity recipient) {
+        var stored = EggLedger.unpack(book.seats[i].getCompound("item"));
+        give(recipient, book.issue(i, stored));
+        book.session.reset();
+        if (recipient instanceof ServerPlayer p && !book.occupied(p.getUUID()))
+            ModNetwork.sendToPlayer(p, new EggSignal(book.session.epoch, CLEAR, false, "", false, null));
+    }
+
+    public static void died(LivingEntity host) {
+        if (!(host.level() instanceof ServerLevel sl)) return;
+        var book = EggLedger.get(sl.getServer());
+        int i = book.index(host.getUUID());
+        if (i < 0) return;
+        if (book.locked()) {
+            if (!(host instanceof Player)) {
+                book.seats[i].putBoolean("silent", true);
+                book.setDirty();
+            }
+            return;
+        }
+        if (!(host instanceof Player)) clear(book, i, host);
+    }
+
+    public static void left(ServerPlayer p) {
+        var book = EggLedger.get(p.server);
+        if (book.occupied(p.getUUID())) book.session.reset();
+    }
+
+    public static boolean take(ServerPlayer player, LivingEntity host) {
+        if (!near(player, host)) return false;
+        var book = EggLedger.get(player.server);
+        int i = book.index(host.getUUID());
+        if (book.locked() || i < 0 || host != player && (host instanceof Player || !book.seats[i].getUUID("giver").equals(player.getUUID())))
+            return false;
+        clear(book, i, player);
+        return true;
+    }
+
+    private static boolean available(LivingEntity host) {
+        return host != null && host.isAlive() && !host.isRemoved() && !host.isSpectator();
+    }
+
+    static int mode(EggLedger book, int i, boolean ready) {
+        var other = book.seats[1-i];
+        if (!other.hasUUID("host")) return ALONE;
+        if (other.getBoolean("silent")) return SILENT;
+        if (!ready) return book.locked() ? AWAY : PENDING;
+        if (book.locked()) return OPEN;
+        return book.session.approved[i] ? WAITING : ASK;
+    }
+
+    public static void act(ServerPlayer p, EggAction a) {
+        if (!available(p)) return;
+        var book = EggLedger.get(p.server);
+        int i = book.index(p.getUUID());
+        var s = book.session;
+        if (a.action() == EggAction.RELEASE && p.isShiftKeyDown() && a.target() >= 0
+                && p.level().getEntity(a.target()) instanceof LivingEntity e && !(e instanceof Player)) {
+            take(p,e);
+            return;
+        }
+        if (i < 0 || a.session() != s.epoch) return;
+        if (a.action() == EggAction.RELEASE && book.locked()) {
+            note(p, "蛋壳已经与意识相连。双端靠近点亮信标，手持空收容盒在其上潜行八秒。");
+            return;
+        }
+        if (a.action() == EggAction.RELEASE) {
+            if (p.isShiftKeyDown()) take(p,p);
+            return;
+        }
+        var other = book.seats[1-i];
+        long now = p.server.overworld().getGameTime();
+        var peer = find(p.server,other,false);
+        if (!available(peer)) return;
+        if (a.action() == EggAction.VIEW && !book.locked()) {
+            confirm(book, i, now);
+            return;
+        }
+        int mode = mode(book,i,true);
+        if (mode != OPEN) return;
+        if (a.action() == EggAction.TAP && now >= s.tapAfter[i]) {
+            s.tapAfter[i] = now + 4;
+            ModNetwork.sendToPlayer(p, new EggSignal(s.epoch, mode, peer instanceof Player, "", true, null));
+            if (peer instanceof ServerPlayer to)
+                ModNetwork.sendToPlayer(to, new EggSignal(s.epoch, OPEN, true, "", true, null));
+            else if (peer instanceof Mob mob && mob.getTarget() == null && !mob.isSleeping())
+                mob.getLookControl().setLookAt(mob.getX(), mob.getEyeY()+1, mob.getZ()+1);
+        } else if (a.action() == EggAction.SAY && peer instanceof ServerPlayer to && now >= s.sayAfter[i]) {
+            s.sayAfter[i] = now + 20;
+            String line = a.text().replaceAll("[\\p{C}§]", "").strip();
+            if (line.isEmpty() || p.isTextFilteringEnabled() || to.isTextFilteringEnabled()) return;
+            ModNetwork.sendToPlayer(to, new EggSignal(s.epoch, OPEN, true, "「" + line + "」", false, null));
+        }
+    }
+
+    static void confirm(EggLedger book, int i, long now) {
+        var s = book.session;
+        if (book.locked() || !book.seats[i].getBoolean("player") || !book.seats[1-i].hasUUID("host")
+                || now < s.viewAfter[i]) return;
+        s.viewAfter[i] = now + 5;
+        s.approved[i] = !s.approved[i];
+        if (s.approved[i] && (!book.seats[1-i].getBoolean("player") || s.approved[1-i])) {
+            for (var seat : book.seats) seat.putBoolean("bound", true);
+            book.setDirty();
+            s.reset();
+        }
+        s.last[0] = s.last[1] = -1;
+    }
+
+    public static final String SEALED = "quantum_eggs";
+    static final String CASE = "abovethememe:egg_case";
+
+    /** The concept knife bridges an absent end, never the beacon or elapsed time. */
+    static boolean ritual(EggLedger book, int i, ServerPlayer p, LivingEntity other) {
+        if (!book.locked() || book.index(p.getUUID()) != i) return false;
+        var s = book.session;
+        var box = p.getMainHandItem();
+        var pos = p.blockPosition().below();
+        if (!available(p) || !p.isShiftKeyDown() || !p.onGround() || p.hurtTime != 0
+                || !box.is(ModItems.CONTAINMENT_BOX.get()) || box.getCount() != 1 || ContainmentBoxItem.isSealed(box)
+                || !(p.level().getBlockEntity(pos) instanceof BeaconBlockEntity beacon)
+                || beacon.getBeamSections().isEmpty()) {
+            s.ritual[i] = 0;
+            return false;
+        }
+        if (!pos.equals(s.anchors[i]) || s.ritualLevels[i] != p.level()) {
+            s.ritualLevels[i] = (ServerLevel)p.level();
+            s.anchors[i] = pos;
+            s.ritual[i] = 0;
+        }
+        boolean local = available(other) && other.level() == p.level() && other.distanceToSqr(p) <= 36;
+        if (!local && !book.seats[1-i].getBoolean("silent") && !p.getOffhandItem().is(ModItems.CONCEPT_KNIFE.get())) {
+            if (p.tickCount % 30 == 0) note(p, "另一端须在六格内，或在副手持概念刀切离远端。");
+            s.ritual[i] = 0;
+            return false;
+        }
+        int ticks = ++s.ritual[i];
+        if (ticks % 10 == 1) note(p, "收容共感  " + ticks * 100 / 160 + "%");
+        if (ticks < 160) return false;
+        seal(book, box);
+        for (var e : new LivingEntity[]{p,other}) if (e instanceof ServerPlayer sp) {
+            ModNetwork.sendToPlayer(sp, new EggSignal(s.epoch, CLEAR, false, "", false, null));
+            note(sp,"两声轻响。世界安静了。");
+        }
+        return true;
+    }
+
+    private static void seal(EggLedger book, ItemStack box) {
+        UUID id = UUID.randomUUID();
+        var tag = EggLedger.meta(box,true);
+        tag.putString(ContainmentBoxItem.TAG_SEALED_ANOMALY,SEALED);
+        tag.putUUID(CASE,id);
+        for (int j = 0; j < 2; j++) {
+            var stored = book.seats[j].getCompound("item");
+            book.seats[j] = new CompoundTag();
+            book.seats[j].putUUID("seal",id);
+            book.seats[j].putUUID(CASE,id);
+            book.seats[j].put("item",stored);
+        }
+        book.setDirty();
+        book.session.reset();
+    }
+
+    public static boolean openCase(ServerPlayer p, ItemStack box) {
+        var tag = EggLedger.meta(box,false);
+        if (tag == null || !tag.hasUUID(CASE) || !SEALED.equals(ContainmentBoxItem.getSealedType(box))) return false;
+        var book = EggLedger.get(p.server);
+        for (var seat : book.seats)
+            if (!seat.hasUUID(CASE) || !seat.getUUID(CASE).equals(tag.getUUID(CASE))) return false;
+        tag.remove(CASE);
+        ContainmentBoxItem.clearSeal(box);
+        for (int j = 0; j < 2; j++) give(p, book.issue(j,EggLedger.unpack(book.seats[j].getCompound("item"))));
+        return true;
+    }
+
+    public static boolean protectedItem(ItemStack stack) {
+        return stack.is(ModItems.QUANTUM_EGG.get()) || stack.is(ModItems.CONTAINMENT_BOX.get())
+                && SEALED.equals(ContainmentBoxItem.getSealedType(stack));
+    }
+
+    public static void tick(MinecraftServer server) {
+        var book = EggLedger.get(server);
+        var s = book.session;
+        long now = server.overworld().getGameTime();
+        for (int i = 0; i < 2; i++) {
+            var mine = book.seats[i];
+            if (!mine.getBoolean("player") || !(find(server, mine, false) instanceof ServerPlayer player)) continue;
+            var other = book.seats[1-i];
+            boolean human = other.getBoolean("player");
+            boolean renew = !human && available(player) && now % 40 == 0 && s.offlineTicks[i] < 200;
+            var peer = find(server, other, renew);
+            if (book.locked() && ritual(book, i, player, peer)) return;
+            boolean ready = available(player) && available(peer);
+            if (peer == null) s.offlineTicks[i] = Math.min(201, s.offlineTicks[i]+1);
+            else s.offlineTicks[i] = 0;
+            if (peer != null && !human) {
+                remember(book,other,peer);
+                if (renew) {
+                    var pos = peer.chunkPosition();
+                    ((ServerLevel)peer.level()).getChunkSource().addRegionTicket(LISTENING, pos, 2, pos);
+                }
+                if (peer.getLastHurtByMob() instanceof Player attacker && peer.hurtTime > 0) {
+                    other.putUUID("fear",attacker.getUUID());
+                    other.putLong("fearUntil",now+1200);
+                    book.setDirty();
+                }
+            }
+            if (!ready && human && (s.approved[0] || s.approved[1])) s.reset();
+            int mode = mode(book,i,ready);
+            boolean changed = mode != s.last[i];
+            if (changed) s.heard[i] = "";
+            boolean sample = mode == OPEN && (changed || now % 4 == 2*i);
+            boolean listen = mode == OPEN && (changed || now % 10 == 0 || peer.hurtTime == 9);
+            if (!changed && !sample && !listen && now % 80 != 0) continue;
+            String line = mode == ASK && peer instanceof ServerPlayer target
+                    ? target.getGameProfile().getName() : "";
+            if (listen) {
+                String current = peer instanceof ServerPlayer p ? InnerVoice.body(p) : InnerVoice.sense(peer,other);
+                if (!current.equals(s.heard[i]) || !human && now >= s.repeatAt) {
+                    line = current;
+                    s.heard[i] = current;
+                    s.repeatAt = now + 180;
+                }
+            }
+            if (changed || sample || !line.isEmpty() || now % 80 == 0) {
+                ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,false,
+                        sample ? EggFrame.capture(peer) : null));
+                s.last[i] = mode;
+            }
+        }
+    }
+}

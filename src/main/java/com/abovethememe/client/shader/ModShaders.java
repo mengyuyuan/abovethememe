@@ -14,6 +14,8 @@ public final class ModShaders {
     @Nullable
     public static ShaderInstance oceanSubmergePost;
     @Nullable
+    public static ShaderInstance eggVision;
+    @Nullable
     public static ShaderInstance entityElementalDissolve;
     @Nullable
     public static ShaderInstance voidCubeBarrier;
