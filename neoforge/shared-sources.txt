@@ -58,6 +58,7 @@ com/abovethememe/core/authorbrush/CodexSnapshot.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
 com/abovethememe/core/bitter/BitterRoots.java
+com/abovethememe/core/conceptknife/BladeBook.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
 com/abovethememe/core/conceptknife/BorrowedUseAccess.java
@@ -80,6 +81,7 @@ com/abovethememe/core/conceptknife/SteamPhase.java
 com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
 com/abovethememe/core/conceptknife/WirePath.java
+com/abovethememe/core/conceptknife/WireTransit.java
 com/abovethememe/core/dayun/DayunMotion.java
 com/abovethememe/core/egg/EggBond.java
 com/abovethememe/core/egg/EggFrame.java

@@ -229,6 +229,127 @@ public final class KnifeWirePulseGameTest {
         });
     }
 
+    private static net.minecraft.world.level.block.state.BlockState repeater(int delay) {
+        return Blocks.REPEATER.defaultBlockState().setValue(RepeaterBlock.FACING,Direction.NORTH)
+                .setValue(RepeaterBlock.DELAY,delay);
+    }
+
+    @GameTest(template="arena",batch="knife_wire_chain",timeoutTicks=120)
+    public static void eachDiodeSamplesItsOwnDelayAndOnlyLastDustTakesPower(GameTestHelper h) {
+        circuit(h,c->{
+            c.put(c.start.south(),repeater(1));
+            c.put(c.start.south(2),repeater(4));
+            c.put(c.start.south(3),repeater(2));
+            var actor=c.actor();
+            c.learn(actor);
+            var pulse=c.enter(actor);
+            actor.setYRot(0);
+            for (int i=1;i<=30;i++) {
+                c.drive(pulse,0,1,false);
+                int expected=i>=4 && i<=6 ? 6-i : i>=10 && i<=18 ? 18-i : i>=22 && i<=26 ? 26-i : 0;
+                h.assertTrue(pulse.delayRemaining()==expected,"Wrong pin delay at "+i+" actual "+pulse.delayRemaining());
+                h.assertTrue(WirePulsePower.supplies(c.level,c.start)==(i<30)
+                        && WirePulsePower.supplies(c.level,c.start.south(4))==(i==30),"Premature power transfer "+i);
+            }
+            h.assertTrue(pulse.blockPosition().equals(c.start.south(4)) && WirePath.neighbor(c.level,c.start.south(4),Direction.NORTH)==null,
+                    "Reverse traversal or wrong destination");
+            c.recover(actor,pulse);
+            AboveTheMemeMod.LOGGER.info("WIRE_CHAIN_PASS delays=2,8,4 travel=16 total=30 reverse=blocked");
+        });
+    }
+
+    @GameTest(template="arena",batch="knife_wire_chain",timeoutTicks=120)
+    public static void noGhostInputAndMidChainLockReturnsToExternallyPoweredDust(GameTestHelper h) {
+        circuit(h,c->{
+            var relay=c.start.south(2);
+            c.put(c.start.south(),repeater(2));
+            c.put(relay,repeater(3));
+            var actor=c.actor();
+            c.learn(actor);
+            var pulse=c.enter(actor);
+            actor.setYRot(0);
+            c.drive(pulse,0,0,true);
+            for(int i=0;i<20;i++) c.drive(pulse,0,1,false);
+            h.assertTrue(!pulse.powered() && c.power(c.start)==0 && pulse.blockPosition().equals(c.start),"Crossed without signal");
+            c.wire(c.start.north());
+            c.put(c.start.north(2),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            for(int i=0;i<13;i++) c.drive(pulse,0,1,false);
+            h.assertTrue(pulse.delayRemaining()==5 && pulse.blockPosition().equals(relay),"External signal did not reach second gate");
+            var lock=relay.east();
+            c.put(lock.below(),Blocks.STONE.defaultBlockState());
+            c.put(lock.east(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            c.put(lock,repeater(1).setValue(RepeaterBlock.FACING,Direction.EAST).setValue(RepeaterBlock.POWERED,true));
+            c.drive(pulse,0,1,false);
+            h.assertTrue(pulse.blockPosition().equals(c.start) && pulse.delayRemaining()==0,"Locked second gate did not roll back");
+            c.recover(actor,pulse);
+            h.assertTrue(!WirePulsePower.supplies(c.level,c.start) && c.power(c.start)==14,"Cut suppressed external power");
+            AboveTheMemeMod.LOGGER.info("WIRE_LOCK_PASS input=0 blocked input=14 allowed second=locked rollback=true cut=14");
+        });
+    }
+
+    @GameTest(template="arena",batch="knife_wire_chain",timeoutTicks=120)
+    public static void comparisonAndSubtractionCarryTheActualRemainder(GameTestHelper h) {
+        circuit(h,c->{
+            var first=c.start.south();
+            var second=first.south();
+            var compare=Blocks.COMPARATOR.defaultBlockState().setValue(RepeaterBlock.FACING,Direction.NORTH);
+            var subtract=compare.setValue(net.minecraft.world.level.block.ComparatorBlock.MODE,
+                    net.minecraft.world.level.block.state.properties.ComparatorMode.SUBTRACT);
+            c.put(first,compare);
+            c.put(first.east(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            var actor=c.actor();
+            c.learn(actor);
+            var pulse=c.enter(actor);
+            actor.setYRot(0);
+            h.assertTrue(second.equals(WirePath.neighbor(c.level,c.start,Direction.SOUTH)),"Equality rejected in compare");
+            c.put(first,subtract);
+            h.assertTrue(WirePath.neighbor(c.level,c.start,Direction.SOUTH)==null,"Equality allowed in subtract");
+            c.wire(first.east());
+            c.put(first.east(2),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            c.put(second,compare);
+            c.put(second.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            h.assertTrue(c.power(first.east())==15 && WirePath.neighbor(c.level,c.start,Direction.SOUTH)==null,"Side source");
+            c.level.removeBlock(first.east(2),false);
+            c.wire(first.east(2));
+            c.put(first.east(3),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            h.assertTrue(c.power(first.east())==14 && WirePath.neighbor(c.level,c.start,Direction.SOUTH)==null,
+                    "Second comparator reset 15 minus 14 to full");
+            c.level.removeBlock(second.west(),false);
+            for(int i=1;i<=16;i++) {
+                c.drive(pulse,0,1,false);
+                if (i==4 || i==10) h.assertTrue(pulse.delayRemaining()==2,"Comparator delay at "+i);
+            }
+            h.assertTrue(pulse.blockPosition().equals(c.start.south(3)) && WirePulsePower.supplies(c.level,c.start.south(3)),
+                    "Positive difference did not pass");
+            c.recover(actor,pulse);
+            AboveTheMemeMod.LOGGER.info("WIRE_COMPARE_PASS compare15=15 subtract15=0 subtract14=1 nextSide15=blocked nextSide0=pass delay=2,2");
+        });
+    }
+
+    @GameTest(template="arena",batch="knife_wire_chain",timeoutTicks=120)
+    public static void heldKeyStopsAfterOneDustRingAndReleaseRestarts(GameTestHelper h) {
+        circuit(h,c->{
+            c.level.removeBlock(c.start.south(3),false);
+            for(int i=0;i<=2;i++) c.wire(c.start.east(2).south(i));
+            c.wire(c.start.east());
+            c.wire(c.start.south(2).east());
+            var actor=c.actor();
+            c.learn(actor);
+            var pulse=c.enter(actor);
+            actor.setYRot(0);
+            for(int i=0;i<64;i++) {
+                c.drive(pulse,0,1,false);
+                if (i==15) h.assertTrue(pulse.blockPosition().equals(c.start.south(2).east(2)),"Did not follow ring");
+            }
+            h.assertTrue(pulse.blockPosition().equals(c.start) && WirePulsePower.supplies(c.level,c.start),"Ring did not stop");
+            c.drive(pulse,0,0,false);
+            for(int i=0;i<4;i++) c.drive(pulse,0,1,false);
+            h.assertTrue(pulse.blockPosition().equals(c.start.south()),"Release did not restart");
+            c.recover(actor,pulse);
+            AboveTheMemeMod.LOGGER.info("WIRE_RING_PASS steps=8 stop=true release=restart");
+        });
+    }
+
     @GameTest(template="arena",batch="knife_wire_pulse",timeoutTicks=120)
     public static void realDustLampTurnsOffOnEdgeAndOnSever(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->{

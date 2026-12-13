@@ -77,7 +77,7 @@ sourceSets.main.resources {
 if (bodyTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/conceptknife')
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/gametest')
-    sourceSets.main.java.exclude { it.file.path.contains('compatTest') && it.file.parentFile.name == 'gametest' && !(it.file.name in ['KnifeReactionGameTest.java', 'CarrierArena.java']) }
+    sourceSets.main.java.exclude { it.file.path.contains('compatTest') && it.file.parentFile.name == 'gametest' && !(it.file.name in ['KnifeReactionGameTest.java', 'KnifeWirePulseGameTest.java', 'CarrierArena.java']) }
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (eggTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/egg')

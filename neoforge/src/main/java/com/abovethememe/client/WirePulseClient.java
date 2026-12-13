@@ -100,7 +100,8 @@ public final class WirePulseClient {
         String hint = keys + " 选向   " + key(opts.keyJump) + (live ? " 断电   " : " 通电   ") + key(opts.keyShift) + " 还原";
         int color = live ? 0xffff7048 : 0xff96d7fa;
         int delay = pulse.delayRemaining();
-        String caption = delay > 0 ? "中继器  " + delay + " 刻" : "电流  /  " + compass(pulse.heading());
+        String caption = delay > 0 ? (pulse.level().getBlockState(pulse.blockPosition()).is(net.minecraft.world.level.block.Blocks.COMPARATOR)
+                ? "比较器  " : "中继器  ") + delay + " 刻" : "电流  /  " + compass(pulse.heading());
         int w = Math.max(185, font.width(hint) + 16);
         float scale = Math.min(1, (net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledWidth() - 16f) / w);
         gui.pose().pushPose();

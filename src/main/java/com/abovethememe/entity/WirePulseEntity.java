@@ -29,7 +29,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.RepeaterBlock;
+import com.abovethememe.core.conceptknife.WireTransit;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -55,8 +55,9 @@ public final class WirePulseEntity extends Entity {
     private static final EntityDataAccessor<Integer> DELAY =
             SynchedEntityData.defineId(WirePulseEntity.class,EntityDataSerializers.INT);
 
-    private BlockPos node, destination;
-    private int progress, repeaterWait;
+    private BlockPos node;
+    private WireTransit crossing;
+    private final WireTransit.Run run = new WireTransit.Run();
     private UUID owner;
     private Vec3 entrance;
     private float bodyWidth,bodyHeight;
@@ -263,41 +264,36 @@ public final class WirePulseEntity extends Entity {
         }
         Direction requested=WirePath.intent(player.getYRot(),strafe,forward);
         if (requested==null) lastIntent=null;
-        if (destination==null && requested!=null) {
+        run.input(requested);
+        if (crossing==null && requested!=null && run.canLeave(node)) {
             int mask=0;
             for (Direction d:Direction.Plane.HORIZONTAL) {
-                BlockPos next=neighbor(sl,node,d);
-                if (next!=null && sl.mayInteract(player,next)
-                        && (!WirePath.bridge(node,next) || sl.mayInteract(player,node.relative(d))))
+                BlockPos next=WirePath.neighbor(sl,node,d,player);
+                if (next!=null && sl.mayInteract(player,next))
                     mask|=WirePath.bit(d);
             }
             Direction direction=WirePath.choose(requested,heading(),lastIntent==requested,mask);
             if (direction!=null) {
                 entityData.set(HEADING,direction);
-                destination=neighbor(sl,node,direction);
-                repeaterWait=destination!=null && WirePath.bridge(node,destination)
-                        ? 2*sl.getBlockState(node.relative(direction)).getValue(RepeaterBlock.DELAY) : 0;
+                BlockPos dest=WirePath.neighbor(sl,node,direction,player);
+                if (dest!=null) crossing=new WireTransit(node,dest,direction);
                 lastIntent=requested;
             }
         }
-        if (destination==null) return;
-        if (!destination.equals(neighbor(sl,node,heading())) || !sl.mayInteract(player,destination)) {
-            destination=null;
-            progress=0;
+        if (crossing==null) return;
+        if (!crossing.valid(sl,player)) {
+            crossing=null;
             lastIntent=null;
             setPos(WirePath.point(node,node,0));
             entityData.set(DELAY,0);
             return;
         }
-        progress++;
-        setPos(WirePath.travel(node,destination,progress,repeaterWait));
-        if (repeaterWait>0 && progress>=WirePath.STEP_TICKS)
-            entityData.set(DELAY,Math.max(0,WirePath.STEP_TICKS+repeaterWait-progress));
-        int duration=repeaterWait>0 ? 2*WirePath.STEP_TICKS+repeaterWait : WirePath.STEP_TICKS;
-        if (progress==duration) {
-            node=destination;
-            destination=null;
-            progress=0;
+        setPos(crossing.advance(sl));
+        entityData.set(DELAY,crossing.remaining());
+        if (crossing.arrived()) {
+            run.left(node);
+            node=crossing.end();
+            crossing=null;
             rememberExit(player);
             if (powered()) WirePulsePower.set(sl,getUUID(),node);
         }
