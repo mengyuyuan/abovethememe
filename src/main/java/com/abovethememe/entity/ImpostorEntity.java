@@ -1072,6 +1072,16 @@ public class ImpostorEntity extends PathfinderMob {
         clearTemporaryMutation(true);
     }
 
+    /** Break the mask for the death animation without entering live containment or resetting HP. */
+    public void revealOnConceptDeath(ServerLevel sl) {
+        if (isAlive() || isMelting() || isExposed()) return;
+        ImpostorCourier.release(this);
+        entityData.set(DATA_LOCKED_BODY_YAW, yBodyRot);
+        entityData.set(DATA_MUTATION_MASK, MUT_MULTI_EYES | (isQuadrupedAnimalDisguise() ? MUT_PETAL_MAW : MUT_JAW_UNHINGE));
+        entityData.set(DATA_MUTATION_PROGRESS, 1.0f);
+        ImpostorManager.onImpostorExposedRipple(sl, this);
+    }
+
     public void markExposed(ServerLevel sl, String reason) {
         ImpostorCourier.release(this);
         setShiftKeyDown(false);
