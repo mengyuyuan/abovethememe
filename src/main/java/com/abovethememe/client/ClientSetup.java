@@ -37,6 +37,11 @@ import java.io.IOException;
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class ClientSetup {
 
+    public static final KeyMapping EGG_VIEW = new KeyMapping("key.abovethememe.egg_view",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, "key.categories.abovethememe");
+    public static final KeyMapping EGG_TAP = new KeyMapping("key.abovethememe.egg_tap",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.abovethememe");
+
     public static final KeyMapping KEY_CAST_STOLEN_SKILL = new KeyMapping(
             "key.abovethememe.cast_stolen_skill",
             InputConstants.Type.KEYSYM,
@@ -93,6 +98,8 @@ public class ClientSetup {
         event.register(KEY_TIME_CUT);
         event.register(KEY_SPACE_CUT);
         event.register(KEY_CONCEPT_UTILITY);
+        event.register(EGG_VIEW);
+        event.register(EGG_TAP);
     }
 
     @SubscribeEvent
@@ -130,6 +137,12 @@ public class ClientSetup {
                         ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "ocean_submerge_post"),
                         DefaultVertexFormat.POSITION_TEX),
                 shader -> ModShaders.oceanSubmergePost = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "egg_vision"),
+                        DefaultVertexFormat.POSITION_TEX),
+                shader -> ModShaders.eggVision = shader
         );
         event.registerShader(
                 new ShaderInstance(event.getResourceProvider(),

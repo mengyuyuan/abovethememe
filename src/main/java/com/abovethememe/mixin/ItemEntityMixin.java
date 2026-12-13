@@ -26,6 +26,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ItemEntity.class)
 public abstract class ItemEntityMixin {
+    @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
+    private void above$eggShell(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
+        if (com.abovethememe.core.egg.EggBond.protectedItem(((ItemEntity)(Object)this).getItem()))
+            cir.setReturnValue(false);
+    }
+
     @org.spongepowered.asm.mixin.Shadow private int health;
 
     @Inject(method="hurt", at=@At(value="INVOKE",
@@ -41,6 +47,13 @@ public abstract class ItemEntityMixin {
     @Inject(method = "tick", at = @At("HEAD"))
     private void abovethememe$rescueSoulboundFromVoid(CallbackInfo ci) {
         ItemEntity self = (ItemEntity) (Object) this;
+        if (com.abovethememe.core.egg.EggBond.protectedItem(self.getItem())) {
+            self.setUnlimitedLifetime();
+            if (self.level() instanceof net.minecraft.server.level.ServerLevel sl && self.getY() < sl.getMinBuildHeight() - 8) {
+                self.setPos(self.getX(), sl.getMinBuildHeight() - 8, self.getZ());
+                self.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            }
+        }
         if (self.level() instanceof net.minecraft.server.level.ServerLevel world)
             com.abovethememe.core.anomaly.Reliquary.drift(self,world);
         if (self.level() instanceof net.minecraft.server.level.ServerLevel sl

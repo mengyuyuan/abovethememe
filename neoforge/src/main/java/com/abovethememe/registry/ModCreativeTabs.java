@@ -25,6 +25,7 @@ public class ModCreativeTabs {
                         output.accept(ModItems.MANUSCRIPT_PAGE.get());
                         output.accept(ModItems.MADUBIAO_BADGE.get());
                         output.accept(ModItems.AIMU_TATTOO.get());
+                        output.accept(ModItems.QUANTUM_EGG.get());
                         output.accept(ModItems.BITTER_POTATO.get());
                         output.accept(ModItems.SEVERED_HEALTH_BAR.get());
                         output.accept(ModItems.JSON_TRAIT_PAPER.get());

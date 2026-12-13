@@ -323,5 +323,9 @@
   "message.abovethememe.containment.released_impostor_soil": "✦ 已从收容盒取出【深渊之土】。（带在背包仍可压制刷新，或右键生物种植伪人模因）",
   "message.abovethememe.madubiao.pack_warning": "背包里的铜章正在发烫，约 %1$s 秒后嵌入。换槽不会重置。",
   "tooltip.abovethememe.containment_box.inspect": "潜行右键方块探查 · 展示框接比较器 · 概念刀可借出能力",
-  "message.abovethememe.containment.released_truck": "当心身后！大运已经锁定车道。"
+  "message.abovethememe.containment.released_truck": "当心身后！大运已经锁定车道。",
+  "item.abovethememe.quantum_egg": "打不碎的鸡蛋",
+  "key.abovethememe.egg_view": "鸡蛋 · 结契／缩放（仅结契前可潜行取回）",
+  "key.abovethememe.egg_tap": "鸡蛋 · 轻叩（潜行默念）",
+  "tooltip.abovethememe.containment_box.sealed_eggs": "已封存 · 打不碎的鸡蛋（一对）"
 }

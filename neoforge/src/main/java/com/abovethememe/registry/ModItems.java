@@ -39,6 +39,7 @@ public class ModItems {
     public static final DeferredHolder<Item, Item> OOB_ARCHIVE_BOOK = ITEMS.register("oob_archive_book", OobArchiveBookItem::new);
     public static final DeferredHolder<Item, Item> MINED_ENTITY_BLOCK = ITEMS.register("mined_entity_block", MinedEntityBlockItem::new);
     public static final DeferredHolder<Item,AimuTattooItem> AIMU_TATTOO = ITEMS.register("aimu_tattoo", AimuTattooItem::new);
+    public static final DeferredHolder<Item,com.abovethememe.item.QuantumEggItem> QUANTUM_EGG = ITEMS.register("quantum_egg", com.abovethememe.item.QuantumEggItem::new);
     public static final DeferredHolder<Item, Item> MADUBIAO_BADGE = ITEMS.register("madubiao_badge", MadubiaoBadgeItem::new);
     public static final DeferredHolder<Item, Item> BITTER_POTATO = ITEMS.register("bitter_potato", () -> new BitterPotatoItem(0));
     public static final DeferredHolder<Item, Item> COOKED_BITTER_POTATO = ITEMS.register("cooked_bitter_potato", () -> new BitterPotatoItem(1));

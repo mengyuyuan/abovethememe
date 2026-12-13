@@ -319,5 +319,9 @@
   "message.abovethememe.containment.released_impostor_soil": "✦ Retrieved 【Abyssal Soil】 from Containment Box (still suppresses spawns while carried).",
   "message.abovethememe.madubiao.pack_warning": "The badge in your pack is hot. About %1$s s left. Changing slots does not reset it.",
   "tooltip.abovethememe.containment_box.inspect": "Sneak-use a block to scan. Frame for comparator. Cut to lend.",
-  "message.abovethememe.containment.released_truck": "Behind you! Dayun has locked its lane."
+  "message.abovethememe.containment.released_truck": "Behind you! Dayun has locked its lane.",
+  "item.abovethememe.quantum_egg": "Unbreakable Egg",
+  "key.abovethememe.egg_view": "Egg · Bind / resize (sneak to withdraw before binding only)",
+  "key.abovethememe.egg_tap": "Egg · Tap (sneak to whisper)",
+  "tooltip.abovethememe.containment_box.sealed_eggs": "Contained · Unbreakable Eggs (pair)"
 }
