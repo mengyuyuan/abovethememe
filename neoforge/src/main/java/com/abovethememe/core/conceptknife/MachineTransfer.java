@@ -1,0 +1,189 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.item.JsonTraitPaperItem;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.LecternBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+
+import javax.annotation.Nullable;
+
+/** Prepare the destination first. Only mark the original as severed once all of its local
+ * resources can be moved. Never extract through a double chest's combined inventory. */
+final class MachineTransfer {
+    private static final Direction[] PORTS = {null,Direction.DOWN,Direction.UP,Direction.NORTH,
+            Direction.SOUTH,Direction.WEST,Direction.EAST};
+
+    private MachineTransfer() {}
+
+    static ItemStack cut(ServerLevel level, BlockPos pos, BlockState state, String name, int mask) {
+        if (!BlockUiGraftManager.hasUiOrInteractiveFunction(level,pos,state)) return ItemStack.EMPTY;
+        var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (id == null) return ItemStack.EMPTY;
+        var be = state.hasBlockEntity() ? level.getChunkAt(pos).getBlockEntity(pos) : null;
+        if (be == null && state.hasBlockEntity()) return ItemStack.EMPTY;
+        var payload = be != null ? take(level,pos,state,be) : new CompoundTag();
+        if (payload == null) return ItemStack.EMPTY;
+
+        var paper = JsonTraitPaperItem.createBlockUiPaper(id.toString(),name,NbtUtils.writeBlockState(state),
+                be != null,payload,level.dimension().location().toString(),pos.asLong());
+        if ((mask & BlockEssence.AMBIENT) != 0) StackData.getOrCreateTag(paper).putBoolean(BlockUiGraftManager.MUTED,true);
+        BlockMechanicManager.setBlockFlag(level,pos,BlockMechanicManager.BLOCK_UI);
+        if (cooking(be,payload) && state.hasProperty(BlockStateProperties.LIT))
+            level.setBlock(pos,state.setValue(BlockStateProperties.LIT,false),3);
+        MachineAutomation.changed(level,pos);
+        return paper;
+    }
+
+    // Some Forge furnaces implement Container without extending the vanilla furnace.
+    // Recognize the complete cooking schema, never a lone custom timer or tag name.
+    private static boolean cooking(BlockEntity be, CompoundTag state) {
+        return be instanceof AbstractFurnaceBlockEntity || be instanceof Container
+                && state.contains("BurnTime",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
+                && state.contains("CookTime",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
+                && state.contains("CookTimeTotal",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC);
+    }
+
+    @Nullable private static CompoundTag take(ServerLevel level, BlockPos pos, BlockState state, BlockEntity be) {
+        CompoundTag snapshot = null;
+        boolean dirty = false;
+        boolean success = false;
+        try {
+            snapshot = Port.saveWithFullMetadata(be);
+            var trial = VirtualMachineScope.create(level,pos,state,snapshot);
+            if (trial == null) return null;
+            try {
+                if (!canMovePorts(be,trial)) return null;
+            } finally {
+                Port.invalidateCaps(trial);
+            }
+            dirty = true;
+            var payload = snapshot.copy();
+            if (!empty(be,payload)) return null;
+            if (cooking(be,snapshot) || be instanceof BrewingStandBlockEntity) {
+                // A fuel reserve, recipe experience and a brew in progress belong to the paper.
+                var blank = VirtualMachineScope.create(level,pos,state,null);
+                if (blank == null) return null;
+                CompoundTag reset;
+                try { reset = Port.saveWithFullMetadata(blank); }
+                finally { Port.invalidateCaps(blank); }
+                for (String key : new String[]{"CustomName","Lock"}) {
+                    if (snapshot.contains(key)) reset.put(key,snapshot.get(key).copy());
+                }
+                Port.load(be, reset);
+                if (cooking(be,snapshot)) {
+                    var cleared = Port.saveWithoutMetadata(be);
+                    if (cleared.getLong("BurnTime")!=0 || cleared.getLong("CookTime")!=0
+                            || be instanceof Container inventory && !inventory.isEmpty()) return null;
+                }
+            }
+            success = true;
+            return payload;
+        } catch (RuntimeException | LinkageError ex) {
+            AboveTheMemeMod.LOGGER.warn("Unable to transfer {} at {}",state,pos,ex);
+            return null;
+        } finally {
+            if (dirty) {
+                if (!success) {
+                    Port.load(be, snapshot);
+                    PortableMachineTicker.restore(be,snapshot);
+                }
+                be.setChanged();
+                level.sendBlockUpdated(pos,state,state,3);
+            }
+        }
+    }
+
+    /** A capability can expose an adjacent/shared network which is absent from its own NBT.
+     * Check all nonempty ports against the restored instance before touching the donor. */
+    private static boolean canMovePorts(BlockEntity source, BlockEntity trial) {
+        for (Direction side : PORTS) {
+            var energy = Port.getCapability(source, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
+            if (energy != null && energy.getEnergyStored() > 0) {
+                var stored = Port.getCapability(trial, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
+                if (stored == null || stored == energy || stored.getEnergyStored() != energy.getEnergyStored()
+                        || energy.extractEnergy(energy.getEnergyStored(),true) != energy.getEnergyStored()) return false;
+            }
+            var fluid = Port.getCapability(source, net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,side).orElse(null);
+            if (fluid != null) {
+                var tanks = Port.getCapability(trial, net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,side).orElse(null);
+                for (int i=0;i<fluid.getTanks();i++) {
+                    var content = fluid.getFluidInTank(i);
+                    if (content.isEmpty()) continue;
+                    if (tanks == null || tanks == fluid || i >= tanks.getTanks()
+                            || !content.isFluidStackIdentical(tanks.getFluidInTank(i))
+                            || !content.isFluidStackIdentical(fluid.drain(content.copy(),IFluidHandler.FluidAction.SIMULATE)))
+                        return false;
+                }
+            }
+            if (source instanceof Container) continue;
+            var original = Port.getCapability(source, net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,side).orElse(null);
+            if (original == null) continue;
+            var copy = Port.getCapability(trial, net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,side).orElse(null);
+            for (int i=0;i<original.getSlots();i++) {
+                var item = original.getStackInSlot(i);
+                if (item.isEmpty()) continue;
+                if (copy == null || copy == original || i >= copy.getSlots()
+                        || !ItemStack.matches(item,copy.getStackInSlot(i))
+                        || !ItemStack.matches(item,original.extractItem(i,item.getCount(),true))) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean empty(BlockEntity be, CompoundTag payload) {
+        if (be instanceof Container container) {
+            if (!container.isEmpty()) container.clearContent();
+            if (!container.isEmpty()) return false;
+        } else if (be instanceof LecternBlockEntity lectern && lectern.hasBook()) {
+            lectern.setBook(ItemStack.EMPTY);
+        }
+        boolean exposed = false;
+        for (Direction side : PORTS) {
+            if (!(be instanceof Container)) {
+                var items = Port.getCapability(be, net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,side).orElse(null);
+                if (items != null) {
+                    exposed = true;
+                    for (int i=0;i<items.getSlots();i++) {
+                        var item = items.getStackInSlot(i);
+                        if (item.isEmpty()) continue;
+                        int count = item.getCount();
+                        if (items.extractItem(i,count,false).getCount() != count
+                                || !items.getStackInSlot(i).isEmpty()) return false;
+                    }
+                }
+            }
+            var energy = Port.getCapability(be, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
+            if (energy != null && energy.getEnergyStored() > 0) {
+                energy.extractEnergy(energy.getEnergyStored(),false);
+                if (energy.getEnergyStored() != 0) return false;
+            }
+            var fluid = Port.getCapability(be, net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,side).orElse(null);
+            if (fluid != null) for (int i=0;i<fluid.getTanks();i++) {
+                var contents = fluid.getFluidInTank(i);
+                if (contents.isEmpty()) continue;
+                int amount = contents.getAmount();
+                if (fluid.drain(contents.copy(),IFluidHandler.FluidAction.EXECUTE).getAmount() != amount
+                        || !fluid.getFluidInTank(i).isEmpty()) return false;
+            }
+        }
+        if (!exposed && !(be instanceof Container) && !(be instanceof LecternBlockEntity)) {
+            for (String key : new String[]{"Items","Inventory","inventory","Item","Bees","item"}) payload.remove(key);
+        }
+        return true;
+    }
+}

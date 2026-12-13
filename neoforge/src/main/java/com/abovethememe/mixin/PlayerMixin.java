@@ -1,0 +1,142 @@
+package com.abovethememe.mixin;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.core.conceptknife.EnchantmentInheritance;
+import net.minecraft.world.item.ItemStack;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.conceptknife.BlockUiGraftManager;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.HudConceptHandler;
+import com.abovethememe.core.conceptknife.InPlaceReviveHelper;
+import com.abovethememe.core.conceptknife.ItemMechanicInspector;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
+import com.abovethememe.core.conceptknife.PlayerMeleeSkill;
+import com.abovethememe.core.kindness.KindnessDamageGuard;
+import com.abovethememe.registry.ModDamageTypes;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.Optional;
+
+@Mixin(Player.class)
+public abstract class PlayerMixin {
+
+
+    @Inject(method = "actuallyHurt", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$blockPlayerDesktopWalkAndKindnessHurt(DamageSource source, float amount, CallbackInfo ci) {
+        Player self = (Player) (Object) this;
+        if (self.level() == null || self.level().isClientSide) {
+            return;
+        }
+        if (SeveredCapabilityProvider.get(self).map(c -> c.getDesktopWalkTicks() > 0).orElse(false)) {
+            ci.cancel();
+            return;
+        }
+        if (source.typeHolder().unwrapKey().map(k -> k.equals(ModDamageTypes.OVER_KINDNESS)).orElse(false)) {
+            return;
+        }
+        if (KindnessDamageGuard.isKindnessAttacker(source.getEntity(), source.getDirectEntity())) {
+            KindnessCapabilityProvider.get(self).ifPresent(cap -> cap.setProtectHurtUntilTick(self.level().getGameTime() + 2));
+            ci.cancel();
+        }
+    }
+
+    @WrapOperation(method="tryToStartFallFlying", at=@At(value="INVOKE",remap=false,
+            target="Lnet/minecraft/world/item/ItemStack;canElytraFly(Lnet/minecraft/world/entity/LivingEntity;)Z"))
+    private boolean abovethememe$conceptElytraStart(ItemStack chest, LivingEntity pilot, Operation<Boolean> op) {
+        return op.call(chest,pilot) || com.abovethememe.core.conceptknife.FlightInheritance.select(pilot)!=null;
+    }
+
+    @Inject(method = "causeFoodExhaustion", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$freezeExhaustionWhenHungerSevered(float exhaustion, CallbackInfo ci) {
+        if (HudConceptHandler.isHungerSevered((Player) (Object) this)) {
+            ci.cancel();
+        }
+    }
+
+    @WrapOperation(
+            method = "tick",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z")
+    )
+    private boolean abovethememe$wrapProxiedStillValid(AbstractContainerMenu menu, Player player, Operation<Boolean> original) {
+        if (BlockUiGraftManager.isProxiedMenuInstance(player, menu)) {
+            return BlockUiGraftManager.isProxiedAnchorValid(player);
+        }
+        return original.call(menu, player);
+    }
+
+    @WrapMethod(method = "attack")
+    private void abovethememe$observePlayerMelee(Entity target, Operation<Void> original) {
+        PlayerMeleeSkill.observe((Player) (Object) this, target, () -> original.call(target));
+    }
+
+    // Leave Forge's item left-click callback and concept interactions intact.
+    @Inject(method = "attack", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isAttackable()Z"), cancellable = true)
+    private void abovethememe$checkPlayerMelee(Entity target, CallbackInfo ci) {
+        if (PlayerMeleeSkill.disabled((Player) (Object) this)) ci.cancel();
+    }
+
+    @WrapOperation(
+            method = "attack",
+            at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/common/CommonHooks;onPlayerAttackTarget(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/entity/Entity;)Z", remap = false),
+            require = 0
+    )
+    private boolean abovethememe$bypassSeveredLeftClickEntity(Player player, Entity target, Operation<Boolean> original) {
+        if (ItemMechanicInspector.isSpecialSevered(player.getMainHandItem())) {
+            if (!Port.post(NeoForge.EVENT_BUS, new AttackEntityEvent(player, target))) {
+                if (!ConceptItemGrafting.isInItemPowerProxy()
+                        && ConceptItemGrafting.hasGraftedItemPower(player.getMainHandItem())
+                        && ConceptItemGrafting.executeGraftedLeftClickEntity(player, target, player.getMainHandItem())) {
+                    return false;
+                }
+                return true;
+            }
+            return false;
+        }
+        if (!ConceptItemGrafting.isInItemPowerProxy()
+                && ConceptItemGrafting.hasGraftedItemPower(player.getMainHandItem())) {
+            if (!original.call(player, target)) {
+                return false;
+            }
+            return !ConceptItemGrafting.executeGraftedLeftClickEntity(player, target, player.getMainHandItem());
+        }
+        return original.call(player, target);
+    }
+
+    @WrapOperation(
+            method = "attack",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
+    )
+    private boolean abovethememe$bypassModDamageCapAndInvuln(Entity target, DamageSource source, float amount, Operation<Boolean> original) {
+        if (target != null && target.level() != null && !target.level().isClientSide) {
+            LivingEntity resolved = com.abovethememe.util.EntityUtils.unwrapLiving(target);
+            if (resolved != null && ModMechanicSeverHandler.shouldBypassSubclassDamageCap(resolved)) {
+                return ModMechanicSeverHandler.executeDamageCapBypassHit(
+                        resolved, source, amount, () -> original.call(target, source, amount));
+            }
+        }
+        return original.call(target, source, amount);
+    }
+
+}

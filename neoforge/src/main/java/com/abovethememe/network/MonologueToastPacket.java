@@ -1,0 +1,32 @@
+package com.abovethememe.network;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.client.ClientHooks;
+import net.minecraft.network.FriendlyByteBuf;
+import net.neoforged.api.distmarker.Dist;
+
+import java.util.function.Supplier;
+
+public class MonologueToastPacket {
+    private final String translationKey;
+
+    public MonologueToastPacket(String translationKey) {
+        this.translationKey = translationKey;
+    }
+
+    public static void encode(MonologueToastPacket msg, FriendlyByteBuf buf) {
+        buf.writeUtf(PacketWireUtil.clampUtf(msg.translationKey, 512), 512);
+    }
+
+    public static MonologueToastPacket decode(FriendlyByteBuf buf) {
+        return new MonologueToastPacket(buf.readUtf(512));
+    }
+
+    public static void handle(MonologueToastPacket msg, Supplier<Channel.Context> ctx) {
+        ctx.get().enqueueWork(() -> Port.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                ClientHooks.showMonologue(msg.translationKey)
+        ));
+
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:smelting",
+  "category": "food",
+  "cookingtime": 200,
+  "experience": 0.0,
+  "ingredient": {
+    "item": "abovethememe:cooked_bitter_potato"
+  },
+  "result": {
+    "id": "abovethememe:charred_bitter_potato"
+  }
+}

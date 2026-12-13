@@ -1,0 +1,320 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.port.*;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.authorbrush.VoidPrisonManager;
+import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.SaplingBlock;
+import net.minecraft.world.level.storage.ServerLevelData;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
+import net.neoforged.neoforge.event.entity.living.*;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
+
+import java.util.List;
+import java.util.UUID;
+
+/** For events shorter than a GUI round trip, arm a single cut in advance. The paper is
+ * a revocable handle. Entity, inventory, destination and execution state stay on the server. */
+@net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
+public final class ProcessCuts implements RuleLayer {
+    private static final String STATE="abovethememe:held_process";
+    @Override public String prefix() { return "process:"; }
+
+    @Override public void list(Focus f,List<TraitEntry> rows) {
+        if (f.item() && DeathMeal.has(f.stack())) {
+            row(rows,DeathMeal.KEY,"[过程] 取回死亡 · 最后一息","取走后可以正常食用。也可以把死亡转接到另一份食物。");
+        } else if (f.world()) {
+            if (f.level().getServer().overworld().isRaining())
+                row(rows,"rain","[过程] 带走这场雨","收起主世界这场雨的剩余时间。对方块使用，在当地继续下雨，下界也有效。");
+        } else if (f.block()) {
+            var field=ProcessFields.get(f.level()).find(f.pos());
+            if (field!=null && f.actor().getUUID().equals(field.getUUID("owner"))) {
+                if ("rain".equals(field.getString("kind")))
+                    row(rows,"rain","[过程] 收回余雨 · "+(field.getInt("time")+19)/20+" 秒","保留剩余时间，可换地点续下。");
+                return;
+            }
+            var state=f.level().getBlockState(f.pos());
+            if (state.getBlock() instanceof SaplingBlock && state.getValue(SaplingBlock.STAGE)==1)
+                row(rows,"growth","[过程] 树苗 · 即将成树","取走已积累的生长。贴建筑顶部，消耗背包同种方块，向上续长四层。");
+        } else if (f.target() instanceof LivingEntity target && (target==f.actor() || target instanceof Mob)) {
+            var state=target.getPersistentData().getCompound(STATE);
+            if (state.hasUUID("id")) {
+                if (target==f.actor() || f.actor().getUUID().equals(state.getUUID("owner")))
+                    row(rows,"recover","[过程] "+title(state.getString("kind"))+(state.getBoolean("held")?" · 已截住":" · 等待触发"),
+                            "重新提取接续纸，旧纸失效。持纸右键可继续，尚未触发则取消预切。");
+                return;
+            }
+            row(rows,"landing","[过程] 截住落地","预切下一次落地，悬在地面上方。用纸继续，玩家也可潜行退出。");
+            row(rows,"arrival","[过程] 截住抵达","预切下一次传送。传送前停下，对原目标用纸继续，潜行用纸取消。");
+            if (target instanceof Mob) row(rows,"death","[过程] 封存死亡","下一次致死时停在最后一息。用纸继续死亡，或转给一份食物让食用者立即死亡。");
+        }
+    }
+
+    private static String title(String kind) {
+        return switch(kind) {
+            case "death" -> "最后一息";
+            case "arrival" -> "尚未抵达";
+            default -> "差一点落地";
+        };
+    }
+
+    @Override public ItemStack cut(Focus f,String key) {
+        if (DeathMeal.KEY.equals(key) && f.item()) return DeathMeal.sever(f.stack());
+        if ("rain".equals(key)) {
+            int ticks;
+            boolean thunder;
+            CompoundTag from=null;
+            if (f.block()) {
+                var data=ProcessFields.get(f.level());
+                var field=data.find(f.pos());
+                if (field==null || !"rain".equals(field.getString("kind"))
+                        || !f.actor().getUUID().equals(field.getUUID("owner"))) return ItemStack.EMPTY;
+                ticks=field.getInt("time");
+                thunder=field.getBoolean("thunder");
+                from=field;
+                data.remove(field);
+            } else {
+                if (!f.world() || !WorldConceptHandler.canModifyWorldGameRule(f.level(),f.actor())) return ItemStack.EMPTY;
+                var world=f.level().getServer().overworld();
+                if (!world.isRaining() || !(world.getLevelData() instanceof ServerLevelData data)) return ItemStack.EMPTY;
+                ticks=Math.max(1,data.getRainTime());
+                thunder=world.isThundering();
+                world.setWeatherParameters(12000,0,false,false);
+                world.setRainLevel(0);
+                world.setThunderLevel(0);
+                world.updateSkyBrightness();
+            }
+            var sheet=paper("rain","余雨 · "+((long)ticks+19)/20+" 秒","右键方块续下这场雨，解构该方块可取回余下时间。");
+            StackData.getOrCreateTag(sheet).putInt("time",ticks);
+            StackData.getOrCreateTag(sheet).putBoolean("thunder",thunder);
+            if (from!=null) BladeRules.transferEdge(from,StackData.getTag(sheet));
+            return sheet;
+        }
+        if ("growth".equals(key) && f.block()) {
+            var state=f.level().getBlockState(f.pos());
+            if (state.getBlock() instanceof SaplingBlock && state.getValue(SaplingBlock.STAGE)==1
+                    && f.level().setBlock(f.pos(),state.setValue(SaplingBlock.STAGE,0),3))
+                return paper(key,"树苗 · 一段生长","贴回树苗，或对建筑顶部普通实心方块使用。背包备足相同建材。");
+            return ItemStack.EMPTY;
+        }
+        if (!(f.target() instanceof LivingEntity target) || target!=f.actor() && !(target instanceof Mob)
+                || target instanceof OwnableEntity pet && pet.getOwnerUUID()!=null
+                && !pet.getOwnerUUID().equals(f.actor().getUUID())) return ItemStack.EMPTY;
+        var state=target.getPersistentData().getCompound(STATE);
+        if ("recover".equals(key)) {
+            if (!state.hasUUID("id") || target!=f.actor() && !f.actor().getUUID().equals(state.getUUID("owner"))) return ItemStack.EMPTY;
+            key=state.getString("kind");
+            // A reissued continuation replaces the current owner's copy if it is still in their pack.
+            var inventory=f.actor().getInventory();
+            for (int i=0;i<inventory.getContainerSize();i++) {
+                var old=inventory.getItem(i);
+                if (ConceptRules.special(old) && ("process:"+key).equals(ConceptRules.key(old))
+                        && StackData.getTag(old).hasUUID("id") && state.getUUID("id").equals(StackData.getTag(old).getUUID("id")))
+                    inventory.removeItem(i,1);
+            }
+        } else {
+            if (state.hasUUID("id") || !("arrival".equals(key) || "landing".equals(key)
+                    || "death".equals(key) && target instanceof Mob)) return ItemStack.EMPTY;
+            state.putString("kind",key);
+            state.putUUID("owner",f.actor().getUUID());
+        }
+        UUID id=UUID.randomUUID();
+        state.putUUID("id",id);
+        target.getPersistentData().put(STATE,state);
+        var sheet=paper(key,title(key)+" · "+target.getName().getString(),
+                "death".equals(key) ? "截住死亡后在原生物 12 格内贴给食物，玩家吃完即死。对原生物用纸则继续死亡。"
+                        : "右键原目标或对空右键继续。触发前可取消预切，潜行可放弃传送。");
+        StackData.getOrCreateTag(sheet).putUUID("id",id);
+        StackData.getOrCreateTag(sheet).putUUID("subject",target.getUUID());
+        return sheet;
+    }
+
+    @Override public boolean apply(Focus f,ItemStack sheet,String key) {
+        var tag=StackData.getTag(sheet);
+        if ("rain".equals(key) && f.block()) {
+            var data=ProcessFields.get(f.level());
+            if (!data.start(f.actor(),f.pos(),key,tag.getInt("time"),tag.getBoolean("thunder"))) return false;
+            BladeRules.transferEdge(tag,data.find(f.pos()));
+            return true;
+        }
+        if ("growth".equals(key) && f.block()) {
+            var block=f.level().getBlockState(f.pos());
+            if (block.getBlock() instanceof SaplingBlock)
+                return block.getValue(SaplingBlock.STAGE)==0 && f.level().setBlock(f.pos(),block.setValue(SaplingBlock.STAGE,1),3);
+            return ProcessFields.get(f.level()).start(f.actor(),f.pos(),key,80,false);
+        }
+        if (DeathMeal.KEY.equals(key))
+            return f.item() && tag.hasUUID("id") && DeathMeal.bind(f.stack(),tag.getUUID("id"));
+        boolean toFood=f.item() && "death".equals(key);
+        if (!tag.hasUUID("subject") || !tag.hasUUID("id") || f.block() || (f.item() && !toFood)) return false;
+        var subject=tag.getUUID("subject");
+        var entity=f.actor().getUUID().equals(subject)?f.actor():f.level().getEntity(subject);
+        if (!(entity instanceof LivingEntity target) || !target.isAlive() || (!toFood && !f.self() && f.target()!=target)
+                || target.distanceToSqr(f.actor())>144) return false;
+        var state=target.getPersistentData().getCompound(STATE);
+        if (!state.hasUUID("id") || !tag.getUUID("id").equals(state.getUUID("id"))
+                || !key.equals(state.getString("kind")) || !state.getUUID("owner").equals(f.actor().getUUID())) return false;
+        if (toFood) {
+            if (!(target instanceof Mob) || !state.getBoolean("held")
+                    || !DeathMeal.bind(f.stack(),tag.getUUID("id"))) return false;
+            target.getPersistentData().remove(STATE);
+            ConceptSight.tell(f.actor(), Component.literal("死亡已转移。原生物恢复行动，玩家吃完这份食物会立即死亡。")
+                    .withStyle(ChatFormatting.RED),true);
+            return true;
+        }
+        if (state.getBoolean("held")) {
+            if ("arrival".equals(key) && !f.actor().isShiftKeyDown()) {
+                Vec3 dest=point(state);
+                if (!f.level().dimension().location().toString().equals(state.getString("dim"))
+                        || !f.level().isLoaded(BlockPos.containing(dest)) || !f.level().isInWorldBounds(BlockPos.containing(dest))
+                        || !f.level().getWorldBorder().isWithinBounds(BlockPos.containing(dest))
+                        || !f.level().noCollision(target,target.getBoundingBox().move(dest.subtract(target.position())))
+                        || VoidPrisonManager.shouldBlockDirectTeleport(target,dest.x,dest.y,dest.z,f.level().dimension())) {
+                    f.actor().displayClientMessage(Component.literal("落点不可用。潜行使用纸可放弃抵达。"),true);
+                    return false;
+                }
+                target.getPersistentData().remove(STATE);
+                target.teleportTo(dest.x,dest.y,dest.z);
+                target.fallDistance=0;
+                return true;
+            }
+            if ("death".equals(key) && target instanceof Mob mob) {
+                mob.getPersistentData().remove(STATE);
+                mob.setHealth(0);
+                mob.die(resumeCause(f.level(),mob,state));
+                return true;
+            }
+        }
+        target.getPersistentData().remove(STATE);
+        return true;
+    }
+
+    public static boolean waitingForDeath(LivingEntity target) {
+        return target instanceof Mob && armed(target,"death")!=null;
+    }
+
+    private static CompoundTag armed(LivingEntity target,String kind) {
+        if (!(target.level() instanceof ServerLevel) || !target.getPersistentData().contains(STATE)) return null;
+        var state=target.getPersistentData().getCompound(STATE);
+        return kind.equals(state.getString("kind")) && !state.getBoolean("held")?state:null;
+    }
+
+    private static Vec3 point(CompoundTag state) {
+        return new Vec3(state.getDouble("x"),state.getDouble("y"),state.getDouble("z"));
+    }
+
+    private static void hold(LivingEntity target,CompoundTag state,Vec3 at) {
+        state.putDouble("x",at.x);
+        state.putDouble("y",at.y);
+        state.putDouble("z",at.z);
+        state.putString("dim",target.level().dimension().location().toString());
+        state.putBoolean("held",true);
+        var level=(ServerLevel)target.level();
+        var owner=level.getServer().getPlayerList().getPlayer(state.getUUID("owner"));
+        if (owner!=null) ConceptSight.tell(owner, Component.literal("已截住 · "+title(state.getString("kind")))
+                .withStyle(ChatFormatting.AQUA),true);
+        ConceptSight.particles(level, ParticleTypes.REVERSE_PORTAL,target.getX(),target.getY()+.5,target.getZ(),24,.4,.7,.4,.02);
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST) public static void arrival(EntityTeleportEvent event) {
+        if (!(event.getEntity() instanceof LivingEntity target) || !(event instanceof net.neoforged.bus.api.ICancellableEvent)) return;
+        var state=armed(target,"arrival");
+        if (state==null) return;
+        event.setCanceled(true);
+        hold(target,state,new Vec3(event.getTargetX(),event.getTargetY(),event.getTargetZ()));
+    }
+
+    // Keep the type and attribution without retaining an entity instance or loading its chunk.
+    private static DamageSource resumeCause(ServerLevel level, Mob victim, CompoundTag state) {
+        var type=ResourceLocation.tryParse(state.getString("cause"));
+        if (type==null) return victim.damageSources().generic();
+        var holder=level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
+                .getHolder(ResourceKey.create(Registries.DAMAGE_TYPE,type));
+        if (holder.isEmpty()) return victim.damageSources().generic();
+        var direct=state.hasUUID("direct") ? level.getEntity(state.getUUID("direct")) : null;
+        var attacker=state.hasUUID("attacker") ? level.getEntity(state.getUUID("attacker")) : null;
+        return new DamageSource(holder.get(),direct,attacker);
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGHEST) public static void dying(LivingDeathEvent event) {
+        if (!(event.getEntity() instanceof Mob mob)) return;
+        var state=armed(mob,"death");
+        if (state==null) return;
+        event.setCanceled(true);
+        var damage=event.getSource();
+        damage.typeHolder().unwrapKey().ifPresent(key->state.putString("cause",key.location().toString()));
+        if (damage.getEntity()!=null) state.putUUID("attacker",damage.getEntity().getUUID());
+        if (damage.getDirectEntity()!=null) state.putUUID("direct",damage.getDirectEntity().getUUID());
+        mob.setHealth(1);
+        mob.setDeltaMovement(Vec3.ZERO);
+        hold(mob,state,mob.position());
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGHEST) public static void protect(LivingIncomingDamageEvent event) {
+        var tag=event.getEntity().getPersistentData();
+        if (tag.contains(STATE) && tag.getCompound(STATE).getBoolean("held") && "death".equals(tag.getCompound(STATE).getString("kind"))
+                && !event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        var data=event.getEntity().getPersistentData();
+        if ("landing".equals(data.getCompound(STATE).getString("kind"))) data.remove(STATE);
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGH) public static void tick(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity)) return;
+        var target=Port.living(event);
+        if (!target.isAlive() || !(target.level() instanceof ServerLevel level) || !target.getPersistentData().contains(STATE)) return;
+        var state=target.getPersistentData().getCompound(STATE);
+        var kind=state.getString("kind");
+        if ("arrival".equals(kind)) return;
+        if (!state.getBoolean("held")) {
+            if (!"landing".equals(kind) || target.onGround() || target.isPassenger() || target.fallDistance<.4f
+                    || target.getDeltaMovement().y>=0) return;
+            double probe=Math.max(1.0,-target.getDeltaMovement().y+.35);
+            double dy=net.minecraft.world.phys.shapes.Shapes.collide(net.minecraft.core.Direction.Axis.Y,
+                    target.getBoundingBox(),level.getBlockCollisions(target,target.getBoundingBox().expandTowards(0,-probe,0)),-probe);
+            if (dy<=-probe || dy>0) return;
+            hold(target,state,target.position().add(0,dy+.12,0));
+        }
+        if ("landing".equals(kind)) {
+            if (target.isShiftKeyDown() || target.isPassenger() || target.position().distanceToSqr(point(state))>16
+                    || !level.dimension().location().toString().equals(state.getString("dim"))) {
+                target.getPersistentData().remove(STATE);
+                return;
+            }
+            var here=point(state);
+            target.fallDistance=0;
+            if (target instanceof ServerPlayer sp) {
+                if (level.getGameTime()%5==0 || sp.distanceToSqr(here)>.01)
+                    sp.connection.teleport(here.x,here.y,here.z,sp.getYRot(),sp.getXRot());
+            } else target.setPos(here);
+            target.setDeltaMovement(Vec3.ZERO);
+            target.hurtMarked=true;
+        }
+        if (level.getGameTime()%6==0)
+            ConceptSight.particles(level, ParticleTypes.END_ROD,target.getX(),target.getY()+.12,target.getZ(),3,.24,.08,.24,.004);
+        if (target instanceof Mob) event.setCanceled(true);
+    }
+}
