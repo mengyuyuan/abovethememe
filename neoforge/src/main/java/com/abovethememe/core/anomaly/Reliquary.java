@@ -41,7 +41,7 @@ public final class Reliquary {
     private static final Set<ItemFrame> FRAMES=Collections.newSetFromMap(new WeakHashMap<>());
     private Reliquary() {}
 
-    private static boolean visible(Entity observer,LivingEntity other) {
+    static boolean visible(Entity observer,LivingEntity other) {
         return other.isAlive() && !other.isSpectator() && !other.isInvisible() && other!=observer
                 && observer.level().clip(new ClipContext(observer.getEyePosition(),other.getEyePosition(),
                     ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,observer)).getType()==HitResult.Type.MISS;
@@ -105,6 +105,18 @@ public final class Reliquary {
         };
     }
 
+    @SubscribeEvent public static void toss(net.neoforged.neoforge.event.entity.item.ItemTossEvent event) {
+        if (event.getPlayer() instanceof ServerPlayer player) SealLab.thrown(event.getEntity(),player);
+    }
+
+    @SubscribeEvent public static void select(PlayerInteractEvent.EntityInteract event) {
+        if (event.getHand()!=net.minecraft.world.InteractionHand.MAIN_HAND
+                || !(event.getTarget() instanceof ItemFrame frame) || !SealLab.gesture(event.getEntity(),frame)) return;
+        if (event.getEntity() instanceof ServerPlayer player) SealLab.interact(player,frame);
+        event.setCancellationResult(net.minecraft.world.InteractionResult.sidedSuccess(event.getLevel().isClientSide));
+        event.setCanceled(true);
+    }
+
     @SubscribeEvent public static void frame(EntityJoinLevelEvent e) {
         if (e.getLevel() instanceof ServerLevel && e.getEntity() instanceof ItemFrame frame) FRAMES.add(frame);
     }
@@ -113,7 +125,7 @@ public final class Reliquary {
         var stack=frame.getItem();
         if (!(stack.getItem() instanceof ContainmentBoxItem) || !isSealed(stack)) return;
         String seal=getSealedType(stack);
-        int strength=0;
+        int strength=Loan.lent(stack)?SealLab.signal(frame):0;
         if (!Loan.lent(stack)) for (var e:frame.level().getEntitiesOfClass(LivingEntity.class,frame.getBoundingBox().inflate(14),
                 e->e.isAlive() && !e.isSpectator() && !e.isInvisible() && reacts(seal,e))) {
             strength=Math.max(strength,7-(int)(frame.distanceTo(e)*.5));
@@ -123,11 +135,12 @@ public final class Reliquary {
     }
 
     @SubscribeEvent public static void monitor(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        SealLab.tick(event.getServer());
         var it=FRAMES.iterator();
         while(it.hasNext()) {
             ItemFrame frame=it.next();
             if (frame.isRemoved() || frame.getServer()!=event.getServer()) { it.remove(); continue; }
-            if ((event.getServer().getTickCount()+frame.getId())%20==0) update(frame);
+            if (Loan.lent(frame.getItem()) || (event.getServer().getTickCount()+frame.getId())%20==0) update(frame);
         }
     }
 
@@ -144,9 +157,13 @@ public final class Reliquary {
 
     @SubscribeEvent public static void flat(PlayerInteractEvent.RightClickBlock event) {
         var item=event.getItemStack();
-        if (!event.getEntity().isShiftKeyDown() || !Loan.has(item,Loan.Power.FLAT)) return;
+        if (!event.getEntity().isShiftKeyDown()) return;
+        boolean empty=item.isEmpty() && event.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND
+                && event.getEntity().getOffhandItem().isEmpty();
+        if (!Loan.has(item,Loan.Power.FLAT) && !(empty && event.getEntity() instanceof ServerPlayer player
+                && Loan.body(player.serverLevel(),player,Loan.Power.FLAT))) return;
         if (event.getEntity() instanceof ServerPlayer sp) {
-            if (!Loan.active(sp.serverLevel(),item,Loan.Power.FLAT)) return;
+            if (!empty && !Loan.active(sp.serverLevel(),item,Loan.Power.FLAT)) return;
             if (!sp.isSpectator() && !sp.getCooldowns().isOnCooldown(ModItems.CONTAINMENT_BOX.get())) {
                 DayunManager.toggle2dByBox(sp.serverLevel(),sp);
                 sp.getCooldowns().addCooldown(ModItems.CONTAINMENT_BOX.get(),60);
@@ -178,6 +195,7 @@ public final class Reliquary {
                 var owner=sl.getEntitiesOfClass(LivingEntity.class,drop.getBoundingBox().inflate(6),
                     e->!e.getMainHandItem().isEmpty() && visible(drop,e)).stream()
                     .min(Comparator.comparingDouble(e->e.distanceToSqr(drop))).orElse(null);
+                if (Loan.active(sl,next,Loan.Power.JUDGE)) owner=SealLab.face(sl,drop,owner);
                 if (owner!=null) model=net.minecraft.world.item.Item.getId(owner.getMainHandItem().getItem());
             }
             if (model!=StackData.getTag(stack).getInt(Loan.LOOK)) {
@@ -193,11 +211,12 @@ public final class Reliquary {
         if (!riding && !hunting) return;
         final String tag="abovethememe:follow";
         LivingEntity target=extra.hasUUID(tag) && sl.getEntity(extra.getUUID(tag)) instanceof LivingEntity le ? le:null;
-        if (target==null || !target.isAlive() || target.distanceToSqr(drop)>400 || !visible(drop,target)
+        boolean mirror=hunting && Loan.active(sl,stack,Loan.Power.COPY) && SealLab.mirrored(sl,drop);
+        if (mirror || target==null || !target.isAlive() || target.distanceToSqr(drop)>400 || !visible(drop,target)
                 || drop.tickCount%60==0) {
             var last=target;
             target=hunting?worst(drop):null;
-            if (riding && (target==null || last==target)) {
+            if (riding && (target==null || (last==target && !mirror))) {
                 var candidate=sl.getEntitiesOfClass(LivingEntity.class,drop.getBoundingBox().inflate(9),
                         e->e!=last && visible(drop,e)).stream()
                         .min(Comparator.comparingDouble(e->e.distanceToSqr(drop)-(e.isPassenger()?100:0))).orElse(null);

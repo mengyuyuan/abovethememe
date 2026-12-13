@@ -57,7 +57,7 @@ import java.util.Map;
 public final class GriefRules implements RuleLayer {
     private static final String LOAD = "abovethememe:grief";
     private static final String REST = "abovethememe:grief_rest_until";
-    private static final String HINT = "贴给单个普通土豆、箱桶、村钟、篝火、火下方块或生物影子。仰望晴空使用可降雨。";
+    private static final String HINT = "贴给单个普通土豆、箱桶、村钟、篝火、火下方块、坚实地面或生物影子。仰望晴空使用可降雨。";
 
     private record Mark(String kind, float amount) {}
 
@@ -99,17 +99,24 @@ public final class GriefRules implements RuleLayer {
         return n>0 && n<100 ? n : 0;
     }
 
-    private static String kind(BlockState state) {
+    private static String kind(ServerLevel sl,BlockPos pos) {
+        var state=sl.getBlockState(pos);
         if (state.is(Blocks.BELL)) return "钟";
         if (state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST)) return "箱";
         if (state.is(Blocks.BARREL)) return "桶";
         if (state.getBlock() instanceof BaseFireBlock || state.getBlock() instanceof CampfireBlock) return "冷火";
-        return "";
+        return state.isFaceSturdy(sl,pos,net.minecraft.core.Direction.UP)
+                ? "地面/"+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()) : "";
+    }
+
+    public static boolean ground(ServerLevel sl,BlockPos pos) {
+        if (!sl.hasChunkAt(pos) || mark(sl,pos)==null) return false;
+        return sl.getBlockState(pos).isFaceSturdy(sl,pos,net.minecraft.core.Direction.UP);
     }
 
     private static Mark mark(ServerLevel sl, BlockPos pos) {
         Mark v = fields(sl).sites.get(pos);
-        return v!=null && sl.hasChunkAt(pos) && v.kind().equals(kind(sl.getBlockState(pos))) ? v : null;
+        return v!=null && sl.hasChunkAt(pos) && v.kind().equals(kind(sl,pos)) ? v : null;
     }
 
     private static BlockPos site(Focus f) {
@@ -198,7 +205,7 @@ public final class GriefRules implements RuleLayer {
         if (editable(f)) {
             var at=site(f);
             var data=fields(sl);
-            String k=kind(sl.getBlockState(at));
+            String k=kind(sl,at);
             if (k.isEmpty() || data.sites.size()>=512 || mark(sl,at)!=null) return false;
             data.sites.put(at.immutable(),new Mark(k,burden));
             data.setDirty();
@@ -304,7 +311,7 @@ public final class GriefRules implements RuleLayer {
         var d=fields(sl);
         if (d.sky>0 && !sl.isRaining()) sl.setWeatherParameters(0,6000,true,false);
         if (d.sites.entrySet().removeIf(e -> sl.hasChunkAt(e.getKey())
-                && !e.getValue().kind().equals(kind(sl.getBlockState(e.getKey()))))) d.setDirty();
+                && !e.getValue().kind().equals(kind(sl,e.getKey())))) d.setDirty();
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)

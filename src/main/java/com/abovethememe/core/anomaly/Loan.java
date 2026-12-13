@@ -29,9 +29,10 @@ import static com.abovethememe.item.ContainmentBoxItem.*;
 public final class Loan implements RuleLayer {
     public enum Power {
         JUDGE(SEALED_KINDNESS,"择恶","手持时指向周围罪值最高者。丢出后追随目标。"),
-        RIDE(SEALED_MADUBIAO,"迁徙","丢出后在生物之间迁徙。附近有骑手时优先跟随骑手。"),
+        RIDE(SEALED_MADUBIAO,"迁徙","丢出后优先跟随骑手。贴给生物后铜印可在接触的宿主间迁徙。"),
         ROOT(SEALED_BITTER_POTATO,"根系重生","物品受损或生物濒死时，借附近一株马铃薯重生一次。也可嫁接给自己。"),
-        FLAT(SEALED_DAYUN,"夹层","掉落时贴地滑行。手持潜行右键方块可切换二维。"),
+        FLAT(SEALED_DAYUN,"夹层","掉落时贴地滑行。手持或贴给自己后空手潜行右键方块切换二维。"),
+        PULSE(SEALED_AIMU,"积拍","手持或贴给生物，受击后与痛觉反转共用三拍。借印不带贴纸和台词。"),
         COPY(SEALED_IMPOSTOR,"拟态","掉落时模仿附近生物手持物。贴给马化宿主，静止时伪装成原貌，随铜章迁徙。");
         public final String seal,name,hint;
         Power(String seal,String name,String hint) { this.seal=seal; this.name=name; this.hint=hint; }
@@ -74,19 +75,20 @@ public final class Loan implements RuleLayer {
         if (p==null) return false;
         var live=Ledger.get(sl).live;
         return live.hasUUID(ORIGIN+p.seal)
-                && (!lent(box) || !box.getTag().getUUID(OUT).equals(live.getUUID(ORIGIN+p.seal)));
+                && (!lent(box) || !box.getTag().getUUID(OUT).equals(live.getUUID(ORIGIN+p.seal)) || SealLab.otherBox(sl,p,box));
     }
 
 
-    /** Maximum five active transfers per world, matching the unique sealed anomalies. */
+    /** Maximum six active transfers per world, matching the unique sealed anomalies. */
     public static final class Ledger extends SavedData {
-        private final CompoundTag live=new CompoundTag();
+        final CompoundTag live=new CompoundTag();
         public static Ledger get(ServerLevel sl) {
             return sl.getServer().overworld().getDataStorage().computeIfAbsent(Ledger::load,Ledger::new,"abovethememe_loans");
         }
         static Ledger load(CompoundTag tag) { var l=new Ledger(); l.live.merge(tag); return l; }
         @Override public CompoundTag save(CompoundTag tag) { return tag.merge(live); }
         UUID move(Power p,UUID origin) {
+            if (p==Power.ROOT || p==Power.PULSE) SealLab.silence(this);
             var id=UUID.randomUUID();
             live.putUUID(p.seal,id);
             live.putUUID(ORIGIN+p.seal,origin);
@@ -98,13 +100,15 @@ public final class Loan implements RuleLayer {
                     && live.getUUID(p.seal).equals(data.getUUID(key));
         }
         void clear(Power p) {
+            SealLab.close(this,p);
+            SealLab.unseat(this,p);
             live.remove(p.seal);
             live.remove(ORIGIN+p.seal);
             setDirty();
         }
     }
 
-    private static Power find(String id) {
+    static Power find(String id) {
         for (var p:ALL) if (p.seal.equals(id)) return p;
         return null;
     }
@@ -115,6 +119,38 @@ public final class Loan implements RuleLayer {
     public static boolean active(ServerLevel sl,ItemStack s,Power p) {
         return s.getCount()==1 && has(s,p) && Ledger.get(sl).valid(p,s.getTag(),SLOT+p.seal);
     }
+    static UUID origin(ItemStack box) {
+        return lent(box)?box.getTag().getUUID(OUT):null;
+    }
+
+    static boolean body(ServerLevel sl,LivingEntity host,Power power) {
+        var tag=host.getPersistentData();
+        return tag.hasUUID(SLOT+power.seal) && Ledger.get(sl).valid(power,tag,SLOT+power.seal);
+    }
+
+    public static boolean pulse(LivingEntity host) {
+        return host.level() instanceof ServerLevel sl && (body(sl,host,Power.PULSE)
+                || active(sl,host.getMainHandItem(),Power.PULSE) || active(sl,host.getOffhandItem(),Power.PULSE));
+    }
+
+    private static boolean lends(ItemStack box,Power p) {
+        if (p!=Power.PULSE) return true;
+        var patch=com.abovethememe.core.aimu.AimuTattoo.unpack(box.copy());
+        return !patch.isEmpty() && !com.abovethememe.core.aimu.AimuTattoo.blank(patch);
+    }
+
+    static void moveCopper(ServerLevel sl,LivingEntity from,LivingEntity to,boolean carryFlat) {
+        if (!body(sl,from,Power.RIDE) || from==to) return;
+        var book=Ledger.get(sl);
+        for (var p:BODY_POWERS) {
+            if (p!=Power.RIDE && !(p==Power.FLAT && carryFlat && body(sl,from,p))) continue;
+            from.getPersistentData().remove(SLOT+p.seal);
+            to.getPersistentData().putUUID(SLOT+p.seal,book.move(p,book.live.getUUID(ORIGIN+p.seal)));
+        }
+    }
+
+    private static final List<Power> BODY_POWERS=List.of(Power.PULSE,Power.RIDE,Power.FLAT);
+
     public static boolean rooted(ServerLevel sl,LivingEntity host) {
         var tag=host.getPersistentData();
         return tag.hasUUID(ROOT_SLOT) && Ledger.get(sl).valid(Power.ROOT,tag,ROOT_SLOT);
@@ -127,23 +163,23 @@ public final class Loan implements RuleLayer {
         if (!lent(box)) return;
         Power p=find(getSealedType(box));
         Ledger l=Ledger.get(sl);
-        if (p!=null && l.live.hasUUID(ORIGIN+p.seal)
+        if (p!=null && l.live.hasUUID(ORIGIN+p.seal) && !SealLab.otherBox(sl,p,box)
                 && l.live.getUUID(ORIGIN+p.seal).equals(box.getTag().getUUID(OUT))) l.clear(p);
         box.getTag().remove(OUT);
     }
     public static boolean intercept(ServerPlayer user,ItemStack box) {
         if (user.isShiftKeyDown() && JUST_RECALLED.contains(user)) return true;
         if (foreign(user.serverLevel(),box)) {
-            user.displayClientMessage(Component.literal("同类异常已有借印。请使用当初借出的原盒。"),true);
+            ConceptSight.tell(user,Component.literal("同类异常已有借印。请使用当初借出的原盒。"),true);
             return true;
         }
         if (!lent(box)) return false;
         if (user.isShiftKeyDown()) {
             JUST_RECALLED.add(user);
             recall(user.serverLevel(),box);
-            user.displayClientMessage(Component.literal("能力已收回，旧纸和旧嫁接同时失效。封印仍在。"),true);
+            ConceptSight.tell(user,Component.literal("能力已收回，旧纸和旧嫁接同时失效。封印仍在。"),true);
             user.getCooldowns().addCooldown(box.getItem(),12);
-        } else user.displayClientMessage(Component.literal("能力借出中 · 潜行右键可收回，不会开盒。"),true);
+        } else ConceptSight.tell(user,Component.literal("能力借出中 · 潜行右键可收回，不会开盒。"),true);
         return true;
     }
 
@@ -179,6 +215,9 @@ public final class Loan implements RuleLayer {
         var host=event.getEntity();
         if (!(host.level() instanceof ServerLevel sl) || host.tickCount%4!=0) return;
         var tag=host.getPersistentData();
+        if (tag.contains(SLOT+SEALED_MADUBIAO) || tag.contains(CopperTrail.ROUTE)) CopperTrail.tick(sl,host);
+        for (var power:BODY_POWERS) if (tag.contains(SLOT+power.seal) && !body(sl,host,power))
+            tag.remove(SLOT+power.seal);
         if (!tag.hasUUID(MASK_SLOT) && !tag.contains(VEIL)) return;
         boolean active=mask(sl,host);
         if (!active) tag.remove(MASK_SLOT);
@@ -198,10 +237,11 @@ public final class Loan implements RuleLayer {
         if (f.item() && f.stack().getCount()==1) {
             if (f.stack().getItem() instanceof ContainmentBoxItem) {
                 var p=find(getSealedType(f.stack()));
-                if (p!=null && !lent(f.stack()) && !foreign(f.level(),f.stack())) row(rows,p.seal,"[封存] "+p.name,p.hint+" 借出期间封印锁定。");
+                if (p!=null && lends(f.stack(),p) && !lent(f.stack()) && !foreign(f.level(),f.stack())) row(rows,p.seal,"[封存] "+p.name,p.hint+" 借出期间封印锁定。");
             } else for (var p:ALL) if (active(f.level(),f.stack(),p))
                 row(rows,p.seal,"[转借] "+p.name,p.hint);
         } else if (f.target() instanceof LivingEntity le && accessible(f)) {
+            for (var p:BODY_POWERS) if (body(f.level(),le,p)) row(rows,p.seal,"[转借] "+p.name,p.hint);
             if (rooted(f.level(),le)) row(rows,Power.ROOT.seal,"[转借] 根系重生",Power.ROOT.hint);
             if (mask(f.level(),le)) row(rows,Power.COPY.seal,"[转借] 借面",Power.COPY.hint);
         }
@@ -213,13 +253,14 @@ public final class Loan implements RuleLayer {
         UUID origin;
         Ledger book=Ledger.get(f.level());
         if (f.item() && f.stack().getCount()==1 && f.stack().getItem() instanceof ContainmentBoxItem
-                && key.equals(getSealedType(f.stack())) && !lent(f.stack()) && !foreign(f.level(),f.stack())) {
+                && key.equals(getSealedType(f.stack())) && lends(f.stack(),p) && !lent(f.stack()) && !foreign(f.level(),f.stack())) {
             origin=UUID.randomUUID();
             f.stack().getOrCreateTag().putUUID(OUT,origin);
         } else {
             CompoundTag from;
             if (f.item() && active(f.level(),f.stack(),p)) from=f.stack().getTag();
-            else if (p==Power.ROOT && f.target() instanceof LivingEntity le && rooted(f.level(),le) && accessible(f))
+            else if ((p==Power.ROOT || BODY_POWERS.contains(p)) && f.target() instanceof LivingEntity le
+                    && body(f.level(),le,p) && accessible(f))
                 from=le.getPersistentData();
             else if (p==Power.COPY && f.target() instanceof LivingEntity le && mask(f.level(),le) && accessible(f)) {
                 from=le.getPersistentData();
@@ -227,6 +268,7 @@ public final class Loan implements RuleLayer {
             } else return ItemStack.EMPTY;
             origin=book.live.getUUID(ORIGIN+key);
             from.remove(SLOT+key);
+            if (p==Power.RIDE) from.remove(CopperTrail.ROUTE);
             if (p==Power.COPY) from.remove(LOOK);
             if (p==Power.FLAT) from.remove(THIN);
         }
@@ -244,14 +286,24 @@ public final class Loan implements RuleLayer {
             ItemStack target=f.stack();
             if (target.getItem() instanceof ContainmentBoxItem) {
                 if (!lent(target) || !getSealedType(target).equals(key) || !target.getTag().getUUID(OUT).equals(origin)) return false;
+                if (foreign(f.level(),target)) return false;
                 recall(f.level(),target);
             } else {
-                if (active(f.level(),target,p)) return false;
+                if (active(f.level(),target,p) || target.is(com.abovethememe.registry.ModItems.QUANTUM_EGG.get())
+                        || target.getItem() instanceof com.abovethememe.item.JsonTraitPaperItem) return false;
                 target.getOrCreateTag().putUUID(SLOT+key,book.move(p,origin));
             }
             return true;
         }
         if (!(f.target() instanceof LivingEntity host) || !accessible(f)) return false;
+        if (BODY_POWERS.contains(p)) {
+            if (body(f.level(),host,p)) return false;
+            if (p==Power.RIDE && !CopperTrail.accepts(host)) return false;
+            host.getPersistentData().putUUID(SLOT+p.seal,book.move(p,origin));
+            if (p==Power.RIDE) CopperTrail.start(host,f.actor());
+            if (p==Power.PULSE) com.abovethememe.core.aimu.AimuTattoo.refresh(host);
+            return true;
+        }
         if (p==Power.COPY && marked(host) && !mask(f.level(),host)) {
             host.getPersistentData().putUUID(MASK_SLOT,book.move(p,origin));
             show(host,true);
@@ -266,8 +318,11 @@ public final class Loan implements RuleLayer {
         ItemStack item=event.getItemStack();
         if (!item.hasTag()) return;
         var sealed=lent(item)?find(getSealedType(item)):null;
-        if (sealed!=null) event.getToolTip().add(Component.literal("封印锁定 · "+sealed.name+"已借出 · 潜行右键收回").withStyle(ChatFormatting.GOLD));
         if (!ConceptSight.canSee(event.getEntity())) return;
+        if (sealed!=null) {
+            event.getToolTip().add(Component.literal("封印锁定 · "+sealed.name+"已借出 · 潜行右键收回").withStyle(ChatFormatting.GOLD));
+            event.getToolTip().add(Component.literal("放入展示框，潜行用铜锭点选两只原盒。空手潜行右键召回。").withStyle(ChatFormatting.GRAY));
+        }
         for (Power p:ALL) if (has(item,p)) event.getToolTip().add(Component.literal("借印 · "+p.name+"（原盒可收回）").withStyle(ChatFormatting.AQUA));
     }
 }

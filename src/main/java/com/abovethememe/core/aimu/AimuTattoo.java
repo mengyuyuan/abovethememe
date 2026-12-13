@@ -1,5 +1,7 @@
 package com.abovethememe.core.aimu;
 
+import com.abovethememe.core.anomaly.Loan;
+import com.abovethememe.core.anomaly.SealLab;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.item.AimuTattooItem;
 import com.abovethememe.item.ContainmentBoxItem;
@@ -213,7 +215,7 @@ public final class AimuTattoo {
         if (!(host.level() instanceof ServerLevel)) return;
         boolean physical=marked(host);
         boolean intact=physical && intact(host);
-        boolean active=!host.isSpectator() && (intact || AimuCuts.grants(host));
+        boolean active=!host.isSpectator() && (intact || AimuCuts.grants(host) || Loan.pulse(host));
         Pulse pulse=LIVE.get(host);
         if (pulse==null && !physical && !active) return;
         if (pulse==null) {
@@ -252,8 +254,10 @@ public final class AimuTattoo {
         long now=sl.getGameTime();
         if (pulse==null || !pulse.active || now<pulse.nextHit) return;
         pulse.nextHit=now+8;
-        pulse.beats=Math.min(3,pulse.beats+1);
-        pulse.nextBeat=now+80;
+        if (pulse.beats+SealLab.stored(sl,host)<3 && !SealLab.store(sl,host)) {
+            pulse.beats++;
+            pulse.nextBeat=now+80;
+        }
         pulse.end=0;
         pulse.partner=null;
         speed(host,pulse.beats);
@@ -281,7 +285,7 @@ public final class AimuTattoo {
         if (!(host.level() instanceof ServerLevel sl) || !host.isAlive()) return;
         Pulse pulse=LIVE.get(host);
         if (host.tickCount<=1 || (pulse!=null && pulse.active && !pulse.intact)
-                || ((host.tickCount+host.getId())%10==0 && (pulse!=null || AimuCuts.grants(host)))) {
+                || ((host.tickCount+host.getId())%10==0 && (pulse!=null || AimuCuts.grants(host) || Loan.pulse(host)))) {
             refresh(host);
             pulse=LIVE.get(host);
         }
