@@ -23,6 +23,13 @@ final class BrushFrame {
         return held == rendering && tips.containsKey(caster);
     }
 
+    // Interpolate in projected space. A sky inscription is 24 blocks away, but the hand
+    // is less than one block from the camera. Linear world motion would snap at the end.
+    static float travel(float t, double startDepth, double endDepth) {
+        if (startDepth <= 0 || endDepth <= 0) return t;
+        return (float) (t * startDepth / ((1 - t) * endDepth + t * startDepth));
+    }
+
     static int side(HumanoidArm mainArm, @Nullable InteractionHand held) {
         HumanoidArm arm = held == InteractionHand.OFF_HAND ? mainArm.getOpposite() : mainArm;
         return arm == HumanoidArm.RIGHT ? 1 : -1;

@@ -41,6 +41,18 @@ class BrushFrameTest {
     }
 
     @Test
+    void singleVerdictMovesContinuouslyEvenFromSkyDepth() {
+        for (double depth : new double[] {2.85, 24}) {
+            for (int i = 0; i <= 20; i++) {
+                float t = i / 20f;
+                float u = BrushFrame.travel(t, depth, .84);
+                Vec3 tip = new Vec3(.1 * depth, 0, depth).lerp(new Vec3(.32, 0, .84), u);
+                assertEquals(.1 * (1 - t) + (.32 / .84) * t, tip.x / tip.z, 1e-5);
+            }
+        }
+    }
+
+    @Test
     void returnSideTracksBothHandPreferenceAndSlot() {
         assertEquals(1, BrushFrame.side(RIGHT, MAIN_HAND));
         assertEquals(-1, BrushFrame.side(RIGHT, OFF_HAND));

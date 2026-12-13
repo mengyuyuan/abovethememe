@@ -1231,6 +1231,7 @@ public final class AuthorCalligraphyRenderer {
                                 ? (isLocalCaster ? 1.25f : 1.45f)
                                 : (isLocalCaster ? 0.72f : 0.88f));
 
+                float writingScale = glyphScale;
                 if (surgeFrac > 0.0f) {
                     float moveFrac = smoothstep(0.22f, 1.0f, surgeFrac);
                     if (!isSkyDeath) {
@@ -1255,7 +1256,9 @@ public final class AuthorCalligraphyRenderer {
                 if (dynEntry != null && isLocalCaster && !isSkyDeath) {
                     float screenRatio = mc.getWindow().getWidth() / (float) Math.max(1, mc.getWindow().getHeight());
                     float maxWidth = Math.max(0.8f, screenRatio * 1.48f);
-                    glyphScale *= Math.min(1.0f, maxWidth / (0.52f * dynEntry.aspectRatio() * 1.25f));
+                    float fit = Math.min(1.0f, maxWidth / (0.52f * dynEntry.aspectRatio() * 1.25f));
+                    glyphScale *= fit;
+                    writingScale *= fit;
                 }
 
                 AuthorCalligraphySpell.StrokeSample sample = w.script.sample(writeProg);
@@ -1411,6 +1414,17 @@ public final class AuthorCalligraphyRenderer {
                     CalligraphyInkArt.stamp(bb, page, sx, surgeFrac, alpha);
                 } finally {
                     pose.popPose();
+                }
+
+                // The first flakes arrive after the last stroke. Carry the same nib back to
+                // the hand during that gap, independent of the stamp and the departing text.
+                if (writeProg >= .999f && isLocalCaster && w.spell == AuthorCalligraphySpell.DEATH
+                        && dynEntry != null && firstPerson(mc, mc.player) && brushHand(mc.player) != null) {
+                    Vec3 end = startCenter.subtract(camPos)
+                            .add(basisR.scale(.52f * writingScale * dynEntry.aspectRatio()))
+                            .add(basisU.scale(Mth.sin(14f) * .14f * writingScale));
+                    float t = smoothstep(0, 460, elapsed - w.writeDurationMs);
+                    renderReceiver(mc, pose, camPos, pt, mc.player, 1f, end, writingScale, t);
                 }
             }
 
@@ -1810,9 +1824,14 @@ public final class AuthorCalligraphyRenderer {
         if (alpha < .01f || mc.level == null || mc.player == null || BRUSHES.tip(caster) != null) return;
         var p = mc.level.getPlayerByUUID(caster);
         if (p == null || brushHand(p) == null) return;
+        renderReceiver(mc, pose, camera, pt, p, alpha, null, 0, 1);
+    }
+
+    private static void renderReceiver(Minecraft mc, PoseStack pose, Vec3 camera, float pt, Player p,
+                                       float alpha, @Nullable Vec3 from, float startScale, float t) {
+        UUID caster = p.getUUID();
         boolean local = firstPerson(mc, p);
-        Vec3 tip = getCasterBrushTipWorldPos(mc, caster, pt);
-        Vec3 origin = tip.subtract(camera);
+        Vec3 origin = getCasterBrushTipWorldPos(mc, caster, pt).subtract(camera);
         if (origin.lengthSqr() < .03 || origin.lengthSqr() > 70*70) return;
         Camera cam = mc.gameRenderer.getMainCamera();
         Vec3 forward = local ? new Vec3(cam.getLookVector()) : p.getViewVector(pt);
@@ -1821,16 +1840,25 @@ public final class AuthorCalligraphyRenderer {
         if (side.lengthSqr() < .001) side = new Vec3(1,0,0);
         int hand = BrushFrame.side(p.getMainArm(), brushHand(p));
         Vec3 axis = side.scale(.58*hand).subtract(up.scale(.63)).subtract(forward.scale(.48)).normalize();
+        float scale = local ? .41f : .84f;
+        if (from != null && t < 1) {
+            float travel = BrushFrame.travel(t, from.dot(forward), origin.dot(forward));
+            origin = from.lerp(origin, travel);
+            scale = Mth.lerp(travel, startScale, scale);
+            Vec3 writingAxis = side.scale(.44).add(up.scale(.84))
+                    .subtract(forward.scale(.32 + .09 * Mth.sin(7))).normalize();
+            axis = writingAxis.lerp(axis, t).normalize();
+        }
         Vec3 u = axis.cross(up).normalize();
         Vec3 v = axis.cross(u).normalize();
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        emitCalligraphyBrush(bb,pose.last().pose(),origin,axis,u,v,local?.41f:.84f,alpha);
+        emitCalligraphyBrush(bb,pose.last().pose(),origin,axis,u,v,scale,alpha);
         com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(),
                 com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
-        BRUSHES.drawn(caster, tip);
+        BRUSHES.drawn(caster, camera.add(origin));
     }
 
     private static void emitBrushCylinder3D(BufferBuilder bb, Matrix4f mat, Vec3 origin,
