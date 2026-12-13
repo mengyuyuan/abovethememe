@@ -213,7 +213,8 @@ public final class BlockMechanicManager {
     public static final int GRAFT_SOLID_COLLISION = 1 << 24;
     public static final int GRAFT_EDIBLE = 1 << 25;
     public static final int GRAFT_ABILITY = 1 << 26;
-    private static final int GRAFT_BITS = 27;
+    public static final int GRAFT_LAST_BREATH = 1 << 30;
+    private static final int GRAFT_BITS = 31;
 
     public record GraftEntry(int graftMask, float hardness, int light, String cropBlockId, int flowLevel) {
         public GraftEntry(int graftMask, float hardness, int light) {
@@ -1681,7 +1682,10 @@ public final class BlockMechanicManager {
         boolean hadGraft = data.getGraft(pos) != null;
         if (hadMask || hadGraft) {
             data.setMask(pos, 0);
-            GraftEntry retained = keepAbilityUntilRemoved ? new GraftEntry(GRAFT_ABILITY, 1.5f, 0) : null;
+            // The break event may still be cancelled. Only an actual replacement can refund a cake.
+            int keep = keepAbilityUntilRemoved ? GRAFT_ABILITY : 0;
+            if (hadGraft) keep |= data.getGraft(pos).graftMask() & GRAFT_LAST_BREATH;
+            GraftEntry retained = keep != 0 ? new GraftEntry(keep, 1.5f, 0) : null;
             data.setGraft(pos, retained);
             syncBlockEntryToClients(level, pos, 0, retained);
             updateBlockLightAndSky(level, pos);

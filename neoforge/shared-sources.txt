@@ -61,7 +61,9 @@ com/abovethememe/core/bitter/BitterRoots.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
 com/abovethememe/core/conceptknife/BorrowedUseAccess.java
+com/abovethememe/core/conceptknife/BreathBook.java
 com/abovethememe/core/conceptknife/BrewProgress.java
+com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptSight.java
 com/abovethememe/core/conceptknife/GateLinks.java
 com/abovethememe/core/conceptknife/GateTransit.java

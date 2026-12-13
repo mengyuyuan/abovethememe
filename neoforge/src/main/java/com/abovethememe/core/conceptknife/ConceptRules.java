@@ -183,7 +183,7 @@ public final class ConceptRules {
         if (apply(item(player,mode,target),paper)) return true;
         // Relation cuts already report the specific ownership or endpoint error.
         if ("process:death".equals(key(paper))) {
-            player.displayClientMessage(Component.literal("请先截住死亡，再在原生物 12 格内用有效的纸嫁接单份食物。纸已保留。")
+            player.displayClientMessage(Component.literal("请先截住死亡，再在原生物 12 格内用有效的纸嫁接单份食物、饲料或已放下的蛋糕。纸已保留。")
                     .withStyle(ChatFormatting.YELLOW),true);
         } else if (!key(paper).startsWith("relation:")) {
             player.displayClientMessage(Component.literal("无法嫁接到「" + target.getHoverName().getString()

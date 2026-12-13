@@ -31,10 +31,14 @@ public final class FoodBlockEffects {
 
     private static final class Bite {
         final FoodData food;
+        final CakeBreath cake;
+        final Bite previous;
         boolean ate;
 
-        Bite(Player player) {
+        Bite(Player player, CakeBreath cake, Bite previous) {
             food = player.getFoodData();
+            this.cake = cake;
+            this.previous = previous;
         }
     }
 
@@ -67,26 +71,40 @@ public final class FoodBlockEffects {
         if (bite != null && bite.food == food && nutrition > 0) bite.ate = true;
     }
 
+    static boolean biting(ServerLevel level, BlockPos pos) {
+        for (Bite b=ACTIVE.get(); b!=null; b=b.previous) {
+            if (b.cake!=null && b.cake.level()==level && b.cake.pos().equals(pos)) return true;
+        }
+        return false;
+    }
+
     public static InteractionResult use(BlockState state, Level world, BlockPos pos, Player eater,
                                         Supplier<InteractionResult> original) {
+        if (CakeBreath.isCake(state) && CakeBreath.toolsFirst(eater)) return InteractionResult.PASS;
         if (!(world instanceof ServerLevel level) || eater.level() != level || eater.isSpectator()
-                || !eater.isAlive() || !BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_ABILITY)
+                || !eater.isAlive() || !BlockMechanicManager.hasGraftFlag(level, pos,
+                    BlockMechanicManager.GRAFT_ABILITY | BlockMechanicManager.GRAFT_LAST_BREATH)
                 || !isFood(state) || level.getBlockState(pos) != state) return original.get();
         // Removing the very last slice also removes its graft record during the native
         // call. Keep only the current doses, never a second recoverable copy of a paper.
         List<CompoundTag> effects = BlockSkillGrafts.foodEffects(level, pos);
-        if (effects.isEmpty()) return original.get();
+        CakeBreath cake = CakeBreath.before(level,pos,state);
+        if (effects.isEmpty() && cake==null) return original.get();
         Bite previous = ACTIVE.get();
         if (previous != null && previous.food == eater.getFoodData()) return original.get();
-        Bite bite = new Bite(eater);
+        Bite bite = new Bite(eater,cake,previous);
         ACTIVE.set(bite);
         try {
             InteractionResult result = original.get();
-            if (bite.ate && result.consumesAction() && eater.level() == level) apply(eater, effects);
+            if (bite.ate && result.consumesAction() && eater.level() == level) {
+                if (cake!=null) cake.eaten(eater);
+                apply(eater, effects);
+            }
             return result;
         } finally {
             if (previous == null) ACTIVE.remove();
             else ACTIVE.set(previous);
+            if (cake!=null) CakeBreath.replaced(level,pos,level.getBlockState(pos));
         }
     }
 

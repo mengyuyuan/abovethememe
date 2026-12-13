@@ -40,6 +40,7 @@ public final class ProcessCuts implements RuleLayer {
     @Override public String prefix() { return "process:"; }
 
     @Override public void list(Focus f,List<TraitEntry> rows) {
+        CakeBreath.list(this,f,rows);
         if (f.item() && DeathMeal.has(f.stack())) {
             row(rows,DeathMeal.KEY,"[过程] 取回死亡 · 最后一息","取走后可以正常食用。也可以把死亡转接到另一份食物。");
         } else if (f.world()) {
@@ -68,7 +69,7 @@ public final class ProcessCuts implements RuleLayer {
             else if (!LandingWindow.protectedFromCut(target) && !LandingWindow.descending(target))
                 row(rows,"landing","[过程] 预切下一次落地","在触地前悬停。用纸继续，玩家也可潜行退出。");
             row(rows,"arrival","[过程] 截住抵达","预切下一次传送。传送前停下，对原目标用纸继续，潜行用纸取消。");
-            if (target instanceof Mob) row(rows,"death","[过程] 封存死亡","下一次致死时停在最后一息。用纸继续死亡，或转给一份食物让食用者立即死亡。");
+            if (target instanceof Mob) row(rows,"death","[过程] 封存死亡","下一次致死时停在最后一息。用纸继续死亡，或转给一份食物、饲料或已放下的蛋糕。");
         }
     }
 
@@ -81,7 +82,8 @@ public final class ProcessCuts implements RuleLayer {
     }
 
     @Override public ItemStack cut(Focus f,String key) {
-        if (DeathMeal.KEY.equals(key) && f.item()) return DeathMeal.sever(f.stack());
+        if (key.startsWith("cake/") || key.startsWith("return_cake/")) return CakeBreath.cut(f,key);
+        if (DeathMeal.KEY.equals(key) && f.item()) return DeathMeal.sever(f.level(),f.stack());
         if ("rain".equals(key)) {
             int ticks;
             boolean thunder;
@@ -163,7 +165,7 @@ public final class ProcessCuts implements RuleLayer {
             }
         }
         var sheet=paper(key,title(key)+" · "+target.getName().getString(),
-                "death".equals(key) ? "截住死亡后在原生物 12 格内贴给食物，玩家吃完即死。对原生物用纸则继续死亡。"
+                "death".equals(key) ? "截住死亡后在原生物 12 格内贴给食物、饲料或已放下的蛋糕。对原生物用纸则继续死亡。"
                         : "右键原目标或对空右键继续。触发前可取消预切，潜行可放弃传送。");
         sheet.getTag().putUUID("id",id);
         sheet.getTag().putUUID("subject",target.getUUID());
@@ -185,9 +187,9 @@ public final class ProcessCuts implements RuleLayer {
             return ProcessFields.get(f.level()).start(f.actor(),f.pos(),key,80,false);
         }
         if (DeathMeal.KEY.equals(key))
-            return f.item() && tag.hasUUID("id") && DeathMeal.bind(f.stack(),tag.getUUID("id"));
-        boolean toFood=f.item() && "death".equals(key);
-        if (!tag.hasUUID("subject") || !tag.hasUUID("id") || f.block() || (f.item() && !toFood)) return false;
+            return tag.hasUUID("id") && DeathMeal.bind(f,tag.getUUID("id"),false);
+        boolean toFood=(f.item() || f.block()) && "death".equals(key);
+        if (!tag.hasUUID("subject") || !tag.hasUUID("id") || ((f.block() || f.item()) && !toFood)) return false;
         var subject=tag.getUUID("subject");
         var entity=f.actor().getUUID().equals(subject)?f.actor():f.level().getEntity(subject);
         if (!(entity instanceof LivingEntity target) || !target.isAlive() || (!toFood && !f.self() && f.target()!=target)
@@ -197,9 +199,9 @@ public final class ProcessCuts implements RuleLayer {
                 || !key.equals(state.getString("kind")) || !state.getUUID("owner").equals(f.actor().getUUID())) return false;
         if (toFood) {
             if (!(target instanceof Mob) || !state.getBoolean("held")
-                    || !DeathMeal.bind(f.stack(),tag.getUUID("id"))) return false;
+                    || !DeathMeal.bind(f,tag.getUUID("id"),true)) return false;
             target.getPersistentData().remove(STATE);
-            ConceptSight.tell(f.actor(), Component.literal("死亡已转移。原生物恢复行动，玩家吃完这份食物会立即死亡。")
+            ConceptSight.tell(f.actor(), Component.literal("死亡已转移。原生物恢复行动，下一位真正吃下它的食用者将立即死亡。")
                     .withStyle(ChatFormatting.RED),true);
             return true;
         }
