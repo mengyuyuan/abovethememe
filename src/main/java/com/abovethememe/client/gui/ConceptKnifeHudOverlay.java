@@ -461,6 +461,7 @@ public class ConceptKnifeHudOverlay {
         }
         java.util.List<String> tags = new java.util.ArrayList<>();
         int m = ge.graftMask();
+        if ((m & BlockMechanicManager.GRAFT_LAST_BREATH) != 0) tags.add("最后一息 · 下一口致死");
         if ((m & BlockMechanicManager.GRAFT_HARDNESS) != 0) {
             tags.add(ge.hardness() < 0 ? "基岩硬度" : String.format(java.util.Locale.ROOT, "硬度%.1f", ge.hardness()));
         }

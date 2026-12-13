@@ -518,6 +518,7 @@ public final class BlockSkillGrafts {
 
     /** Called only after a successful replacement. Do not refund a canceled break or duplicate a harvest. */
     public static void replaced(ServerLevel level, BlockPos pos, BlockState actual) {
+        CakeBreath.replaced(level,pos,actual);
         com.abovethememe.core.aimu.AimuCuts.replaced(level,pos,actual);
         if (!hasAnyGraftInLevel(level, GRAFT_ABILITY) || !hasGraftFlag(level, pos, GRAFT_ABILITY)) return;
         Host host = BlockSeverSavedData.get(level).abilities.hosts.get(pos.asLong());

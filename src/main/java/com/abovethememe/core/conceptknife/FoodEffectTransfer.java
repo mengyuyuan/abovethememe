@@ -176,6 +176,13 @@ public final class FoodEffectTransfer {
     public static InteractionResult feed(Animal animal,Player feeder,InteractionHand hand,
                                          Supplier<InteractionResult> original) {
         ItemStack food = feeder.getItemInHand(hand);
+        if (DeathMeal.has(food))
+            return DeathMeal.feed(animal,feeder,food,() -> feedEffects(animal,feeder,food,original));
+        return feedEffects(animal,feeder,food,original);
+    }
+
+    private static InteractionResult feedEffects(Animal animal,Player feeder,ItemStack food,
+                                                  Supplier<InteractionResult> original) {
         var meal = snapshot(animal,food);
         if (meal == null || !animal.isFood(food)) return original.get();
         int before = food.getCount(), age = animal.getAge();

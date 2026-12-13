@@ -5,7 +5,15 @@ import com.abovethememe.port.*;
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -20,6 +28,9 @@ public final class DeathMeal {
     private static final String TAG = "abovethememe:death_meal";
     static final String KEY = "death_meal";
 
+    private static final TagKey<Item> FEED=TagKey.create(Registries.ITEM,
+            ResourceLocation.tryParse("abovethememe:animal_feed"));
+
     private final ServerPlayer eater;
     private final ItemStack serving;
     private boolean finished;
@@ -30,7 +41,7 @@ public final class DeathMeal {
     }
 
     public static boolean has(ItemStack stack) {
-        return StackData.hasTag(stack) && StackData.getTag(stack).hasUUID(TAG);
+        return !stack.isEmpty() && StackData.hasTag(stack) && StackData.getTag(stack).hasUUID(TAG);
     }
 
     private static boolean canEat(ItemStack stack) {
@@ -39,23 +50,49 @@ public final class DeathMeal {
                 || (!NativeMeal.cut(stack) && FoodEffectTransfer.nativeMeal(stack));
     }
 
-    static boolean bind(ItemStack food, UUID id) {
-        if (food.getCount()!=1 || ConceptRules.special(food) || has(food) || !canEat(food)) return false;
-        StackData.getOrCreateTag(food).putUUID(TAG,id);
+    static boolean bind(RuleLayer.Focus f,UUID id,boolean fromHeldMob) {
+        if (f.block()) return CakeBreath.bind(f,id,fromHeldMob);
+        var food=f.stack();
+        if (food.getCount()!=1 || ConceptRules.special(food) || has(food)
+                || !(food.is(FEED) || canEat(food))) return false;
+        UUID token=BreathLedger.get(f.level().getServer()).bind(id,fromHeldMob,null,f.actor().getUUID());
+        if (token==null) return false;
+        StackData.getOrCreateTag(food).putUUID(TAG,token);
         return true;
     }
 
-    static ItemStack sever(ItemStack food) {
+    static ItemStack sever(ServerLevel level,ItemStack food) {
         if (food.getCount()!=1 || !has(food)) return ItemStack.EMPTY;
-        var paper = ConceptRules.paper("process:"+KEY,"死亡 · 最后一息",
-                "接给一份食物或饮品。玩家吃完或喝完立即死亡。");
-        StackData.getOrCreateTag(paper).putUUID("id",StackData.getTag(food).getUUID(TAG));
+        var paper=paper(BreathLedger.get(level.getServer()).detach(StackData.getTag(food).getUUID(TAG)));
         StackData.removeTagKey(food, TAG);
         return paper;
     }
 
+    static ItemStack paper(UUID id) {
+        if (id==null) return ItemStack.EMPTY;
+        var paper=ConceptRules.paper("process:"+KEY,"死亡 · 最后一息",
+                "接给单份食物、饲料或已放下的蛋糕。仅第一次真正进食致死。拆掉蛋糕可持刀按 X 领回。");
+        StackData.getOrCreateTag(paper).putUUID("id",id);
+        return paper;
+    }
+
+    static InteractionResult feed(Animal animal,Player feeder,ItemStack food,Supplier<InteractionResult> original) {
+        if (!(feeder instanceof ServerPlayer player) || !animal.isFood(food)) return original.get();
+        if (!player.isAlive() || !PairRelations.near(player,animal) || animal.isInvulnerable())
+            return InteractionResult.FAIL;
+        int count=food.getCount();
+        UUID id=StackData.getTag(food).getUUID(TAG);
+        InteractionResult result=original.get();
+        if (result.consumesAction() && food.getCount()<count && !player.getAbilities().instabuild) {
+            unmark(food,id);
+            if (BreathLedger.get(player.serverLevel().getServer()).consume(id)
+                    && PairRelations.near(player,animal) && !animal.isInvulnerable()) endLife(animal);
+        }
+        return result;
+    }
+
     public static void describe(ItemStack stack,List<Component> tooltip) {
-        if (has(stack)) tooltip.add(Component.literal("死亡 · 玩家食用完毕立即死亡")
+        if (has(stack)) tooltip.add(Component.literal("死亡 · 食用或喂食成功后立即死亡")
                 .withStyle(ChatFormatting.RED,ChatFormatting.BOLD));
     }
 
@@ -91,6 +128,7 @@ public final class DeathMeal {
         // A reusable food, a creative stack or a replacement item must not retain a second dose.
         unmark(stack,id);
         if (result!=stack) unmark(result,id);
+        if (!BreathLedger.get(player.serverLevel().getServer()).consume(id)) return result;
         var meal=ACTIVE.get();
         if (meal!=null && meal.eater==player && meal.serving==stack) meal.finished=true;
         else endLife(player);
@@ -100,8 +138,9 @@ public final class DeathMeal {
     // Native meals run through a borrowed item. Only settle after it has actually completed.
     static void settled(LivingEntity user,ItemStack carrier) {
         if (user instanceof ServerPlayer player && !player.isSpectator() && has(carrier)) {
+            UUID id=StackData.getTag(carrier).getUUID(TAG);
             StackData.removeTagKey(carrier, TAG);
-            endLife(player);
+            if (BreathLedger.get(player.serverLevel().getServer()).consume(id)) endLife(player);
         }
     }
 
@@ -109,7 +148,7 @@ public final class DeathMeal {
         if (has(stack) && id.equals(StackData.getTag(stack).getUUID(TAG))) StackData.removeTagKey(stack, TAG);
     }
 
-    private static void endLife(ServerPlayer eater) {
+    static void endLife(LivingEntity eater) {
         if (!eater.isAlive() || eater.isSpectator()) return;
         var cause=new DamageSource(eater.damageSources().genericKill().typeHolder()) {
             @Override public Component getLocalizedDeathMessage(LivingEntity victim) {

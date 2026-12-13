@@ -1,0 +1,21 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:wheat",
+    "minecraft:wheat_seeds",
+    "minecraft:beetroot_seeds",
+    "minecraft:pumpkin_seeds",
+    "minecraft:melon_seeds",
+    "minecraft:torchflower_seeds",
+    "minecraft:hay_block",
+    "minecraft:sugar",
+    "minecraft:seagrass",
+    "minecraft:bamboo",
+    "minecraft:crimson_fungus",
+    "minecraft:warped_fungus",
+    "minecraft:dandelion",
+    "minecraft:cactus",
+    "minecraft:slime_ball",
+    "minecraft:tropical_fish_bucket"
+  ]
+}
