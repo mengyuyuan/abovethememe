@@ -614,8 +614,9 @@ public final class AuthorAnnotationManager {
                 if (dropStack.getItem() instanceof com.abovethememe.item.AuthorBrushItem) {
                     savedBrush = true;
                 }
-                if (dropStack.getItem() instanceof com.abovethememe.item.ConceptKnifeItem
-                        || com.abovethememe.core.conceptknife.ConceptBladeAttachment.isAttached(dropStack)) {
+                // A soulbound knife without its identity still returns through the vault,
+                // but must not authorize a death cut or a second fallback knife.
+                if (com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(dropStack)) {
                     savedKnife = true;
                 }
                 keep.add(dropStack.copy());

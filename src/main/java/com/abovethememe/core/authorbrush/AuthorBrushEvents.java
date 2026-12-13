@@ -208,7 +208,7 @@ public final class AuthorBrushEvents {
         Vec3 end = eye.add(look.scale(8.0));
         for (ItemEntity ie : sl.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().expandTowards(look.scale(8.0)).inflate(0.8))) {
             if (ie.isAlive() && ie.getBoundingBox().inflate(0.45).clip(eye, end).isPresent()) {
-                RealityLogLedger.recordItemEvent(player, ie.getItem());
+                RealityLogLedger.catalogGroundItem(player, ie);
                 sl.sendParticles(ParticleTypes.SQUID_INK, ie.getX(), ie.getY() + 0.3, ie.getZ(), 8, 0.2, 0.2, 0.2, 0.03);
                 return;
             }

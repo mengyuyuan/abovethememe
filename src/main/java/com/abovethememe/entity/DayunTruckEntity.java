@@ -5,10 +5,10 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.authorbrush.RealityLogEntry;
 import com.abovethememe.core.authorbrush.RealityLogLedger;
-import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.conceptknife.BladeRules;
+import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.dayun.DayunManager;
 import com.abovethememe.core.dayun.DayunMotion;
-import com.abovethememe.item.ConceptKnifeItem;
 import com.abovethememe.item.ContainmentBoxItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -220,9 +220,9 @@ public class DayunTruckEntity extends Entity {
     public boolean hurt(DamageSource source, float amount) {
         if (!this.level().isClientSide && this.level() instanceof ServerLevel sl) {
             Entity attacker = source.getEntity();
-            if (attacker instanceof LivingEntity le) {
-                ItemStack held = le.getMainHandItem();
-                if (held.getItem() instanceof ConceptKnifeItem || ConceptBladeAttachment.isAttached(held)) {
+            if (attacker instanceof LivingEntity le && source.getDirectEntity() == le
+                    && (!(le instanceof ServerPlayer sp) || (!sp.isSpectator() && !WorldConceptHandler.isActionFrozen(sp)))) {
+                if (BladeRules.canCutOutward(le.getMainHandItem())) {
                     DayunManager.forceFoldTruckByKnife(sl, this, le instanceof Player p ? p : null);
                     return true;
                 }

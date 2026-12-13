@@ -1,7 +1,7 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
-import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.item.ConceptKnifeItem;
 import com.abovethememe.network.AuthorCalligraphyVfxPacket;
@@ -291,9 +291,7 @@ public final class VoidPrisonManager {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        if (stack.getItem() instanceof ConceptKnifeItem
-                || ConceptBladeAttachment.isAttached(stack)
-                || stack.getItem() instanceof AuthorBrushItem) {
+        if (AnomalyDepth.isMetaItem(stack)) {
             return true;
         }
         if (stack.hasTag() && stack.getTag().contains(AuthorAnnotationManager.TAG_CUSTOM_ANOMALY, Tag.TAG_COMPOUND)) {

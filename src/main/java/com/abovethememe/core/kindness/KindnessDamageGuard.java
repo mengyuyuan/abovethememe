@@ -1,5 +1,6 @@
 package com.abovethememe.core.kindness;
 
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
@@ -69,7 +70,7 @@ public class KindnessDamageGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onPlayerAttackEntity(AttackEntityEvent event) {
         Player player = event.getEntity();
-        if (player.level().isClientSide) {
+        if (player.level().isClientSide || AnomalyDepth.bladeTakesPriority(player, AnomalyDepth.KINDNESS)) {
             return;
         }
         LivingEntity victim = EntityUtils.unwrapLiving(event.getTarget());

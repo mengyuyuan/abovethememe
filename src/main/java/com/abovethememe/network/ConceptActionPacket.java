@@ -47,12 +47,11 @@ public class ConceptActionPacket {
             }
             boolean usingKnife = ConceptKnifeDispatcher.isUsingConceptKnife(player);
             boolean hasKnife = usingKnife || ConceptKnifeDispatcher.hasConceptKnifeInInventory(player);
-            if (!hasKnife) {
+            if (!hasKnife || WorldConceptHandler.isActionFrozen(player)) {
                 return;
             }
             if (msg.action != Action.TOGGLE_OVERRIDE_SILENCE && msg.action != Action.OPEN_SELF_DISSECT) {
-                if (SpaceTimeSeverHandler.isPlayerInDesktopWalk(player)
-                        || WorldConceptHandler.isInsideActiveTimeStop(player.serverLevel(), player)) {
+                if (SpaceTimeSeverHandler.isPlayerInDesktopWalk(player)) {
                     return;
                 }
             }

@@ -455,7 +455,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 右键地面插地镇守，周围存在高罪恶/敌对目标时会自行拔剑升空飞击；再次右键剑体可温和召回。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 被感化生物停止攻击友好单位、获得极强自愈与三阶段奉献掉落，并自发传教周围敌怪。", OOB_BODY);
             addWrapped(elements, font, wrapW, "■ 3. 安全收容与模因解除", OOB_SECTION);
-            addWrapped(elements, font, wrapW, "• 用【异常收容盒】右键即可安全封存；100% 完全异化前可用【OOB-概念刀】切出「善良模因」词条救回，一旦 100% 完全异化便彻底不可逆！", OOB_DANGER);
+            addWrapped(elements, font, wrapW, "• 用【异常收容盒】右键即可安全封存；100% 完全异化前可用【OOB-概念刀】切出「善良模因」词条救回，满值后默认仍可用【作者之笔】改回。", OOB_DANGER);
         }
 
         if (item instanceof ContainmentBoxItem) {
@@ -483,7 +483,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 不吃水 / 煮不烂：掉入水中恒定漂浮保持完全干燥；可送入熔炉/烟熏炉/营火烤熟甚至碳烤，但无论销毁、燃灰还是被吃掉，都会立即转移至附近马铃薯作物根系中重新生长。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 别碰那个土豆：手持会诱发莫名心酸迟缓，夜间还会发出极轻的呜咽哭声；可用空置【异常收容盒】远距离右键地面实体直接无接触封存。", OOB_CONCEPT);
             addWrapped(elements, font, wrapW, "■ 食用致死警告", OOB_SECTION);
-            addWrapped(elements, font, wrapW, "• 切勿食用！食用者将陷入持续推进的苦闷抑郁；100% 完全异化前尚可用【OOB-概念刀】切除救回，一旦完全异化便彻底不可逆，最终抑郁而终。", OOB_DANGER);
+            addWrapped(elements, font, wrapW, "• 切勿食用！食用者将陷入持续推进的苦闷抑郁；100% 完全异化前尚可用【OOB-概念刀】切除救回，满值后默认仍可用【作者之笔】改回。", OOB_DANGER);
         }
 
         if (item instanceof AuthorBrushItem) {
@@ -493,7 +493,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• [G] 或潜行+右键展开【OOB-宇宙法典终端】（右键挥毫施法）：将物理重力、全服生物族群规则、合成/掉落/物品方块、全Mod规则、因果律与事件实录全部转为可编辑中文法典，支持实时差分改写与一键撤回。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 电脑文件热同步：单人模式下自动把法典同步至桌面 OOB_宇宙法典.txt 与游戏目录 oob_world_codex.txt，用记事本/VSCode Ctrl+S 即可热修改整个游戏规则。", OOB_CONCEPT);
             addWrapped(elements, font, wrapW, "• 快捷手势：[G] 直达宇宙法典 ｜ [Shift+Z] 局部撤回 ｜ [C] 收录进手稿页 ｜ [X] 直达生物NBT ｜ 潜行+右键生物/方块直达对应章节，副手持物写朱批。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 不可逆铁律与元理拒封：默认不可改写已 100% 完全异化 [LOCKED] 目标，且普通【异常收容盒】无法封存本笔。", OOB_DANGER);
+            addWrapped(elements, font, wrapW, "• 作者之笔默认可改回已完成的异化。若世界设置禁用此能力，终局记录会显示已锁定。普通【异常收容盒】无法封存本笔。", OOB_DANGER);
         }
 
         if (item instanceof OobArchiveBookItem) {

@@ -78,15 +78,18 @@ public final class SeedReturn {
     public static void death(LivingDeathEvent event) {
         LivingEntity host=event.getEntity();
         if (!(host.level() instanceof ServerLevel sl) || event.isCanceled() || host.isRemoved()
+                || host.getPersistentData().getBoolean("abovethememe:sever_killed")
                 || !Loan.rooted(sl,host) || com.abovethememe.core.conceptknife.ProcessCuts.waitingForDeath(host)
                 || host.isSpectator() || event.getSource().is(ModDamageTypes.OVER_KINDNESS)
                 || event.getSource().is(ModDamageTypes.BITTER_MELANCHOLY) || event.getSource().is(ModDamageTypes.IMPOSTOR_ASSIMILATION)
                 || event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
         BlockPos p=find(sl,host);
         if (p==null) return;
+        // Do not spend the loan or move a body if a death rule refused the rescue.
+        host.setHealth(Math.min(1,host.getMaxHealth()));
+        if (!host.isAlive()) return;
         event.setCanceled(true);
         Loan.spend(sl,host.getPersistentData());
-        host.setHealth(Math.min(1,host.getMaxHealth()));
         host.invulnerableTime=20;
         arrive(sl,host,p);
         var bud=new CompoundTag();

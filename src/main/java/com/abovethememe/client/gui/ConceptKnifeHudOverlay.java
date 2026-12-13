@@ -273,7 +273,7 @@ public class ConceptKnifeHudOverlay {
             if (kInfected || kBorrowed) {
                 String kText = kInfected
                         ? (kCap.isFullyTransformed()
-                            ? "♥ MEME-001 善良模因 · 完全异化 (不可逆)"
+                            ? "♥ MEME-001 善良模因 · 完全异化 (100%)"
                             : ("♥ MEME-001 善良模因 · Stage " + kCap.getStage() + " (" + Math.round(kCap.getKindnessProgress()) + "%)"))
                         : "♥ MEME-001 善良模因附体";
                 int mw = mc.font.width(kText) + 14;
@@ -287,7 +287,7 @@ public class ConceptKnifeHudOverlay {
             // 5b. MEME-004 Bitter Potato Melancholy Status Capsule
             if (bAfflicted) {
                 String bText = bCap.isFullyTransformed()
-                        ? "💧 MEME-004 苦闷抑郁 · 完全异化 (不可逆)"
+                        ? "💧 MEME-004 苦闷抑郁 · 完全异化 (100%)"
                         : ("💧 MEME-004 苦闷抑郁 · Stage " + bCap.getStage() + " (" + Math.round(bCap.getProgress()) + "%)");
                 int bw = mc.font.width(bText) + 14;
                 int bx = sw - bw - 10;
@@ -300,7 +300,7 @@ public class ConceptKnifeHudOverlay {
             // 5c. MEME-003 Madubiao Stage 3 Status Capsule (strictly Stage 3 only so Stage 1-2 blindspot stays intact)
             var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(player).orElse(null);
             if (mCap != null && mCap.isFullyTransformed()) {
-                String mText = "🐴 MEME-003 马騳骉 · 彻底化马 (不可逆)";
+                String mText = "🐴 MEME-003 马騳骉 · 彻底化马 (100%)";
                 int mw = mc.font.width(mText) + 14;
                 int mx = sw - mw - 10;
                 g.fill(mx, nextRightY, mx + mw, nextRightY + 15, 0x7724150C);
@@ -329,7 +329,7 @@ public class ConceptKnifeHudOverlay {
             var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(player).orElse(null);
             if (impCap != null && (impCap.isAfflicted() || impCap.isFullyTransformed() || impCap.getProgress() > 0.0f)) {
                 String iText = impCap.isFullyTransformed()
-                        ? "👁 MEME-007 伪人 · 身份替代 (不可逆)"
+                        ? "👁 MEME-007 伪人 · 身份替代 (100%)"
                         : ("👁 MEME-007 认知同化 · Stage " + impCap.getStage() + " (" + Math.round(impCap.getProgress()) + "%)");
                 int iw = mc.font.width(iText) + 14;
                 int ix = sw - iw - 10;

@@ -1,5 +1,6 @@
 package com.abovethememe.core.madubiao;
 
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.madubiao.IMadubiaoCapability;
 import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
@@ -372,6 +373,28 @@ public final class MadubiaoManager {
             ServerLevel ow = level.getServer() != null ? level.getServer().overworld() : null;
             MadubiaoWorldData.get(level.getServer()).setWandering((ow != null ? ow.getGameTime() : level.getGameTime()) + delay);
         }
+    }
+
+    /** A revised host must not retain the old migration countdown or a phantom saddle. */
+    public static void reviseTransformation(ServerLevel level, LivingEntity entity, IMadubiaoCapability cap, int pct) {
+        if (pct >= 100) {
+            forceFinishTransformation(level, entity, cap);
+            return;
+        }
+        BadgeTransfer.clear(entity);
+        cap.setMigrationDelayTicks(0);
+        if (cap.isSaddled()) {
+            cap.setSaddled(false);
+            entity.spawnAtLocation(Items.SADDLE);
+        }
+        if (pct == 0) {
+            cureAndReverse(level, entity);
+            return;
+        }
+        cap.setProgress(pct);
+        applyEquineAttributes(entity, cap.getStage());
+        MadubiaoCapabilityProvider.syncToPersistentData(entity, cap);
+        syncEntity(entity);
     }
 
     public static boolean cureAndReverse(ServerLevel level, LivingEntity entity) {
@@ -855,7 +878,7 @@ public final class MadubiaoManager {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onPlayerAttackEntity(AttackEntityEvent event) {
         Player player = event.getEntity();
-        if (player.level().isClientSide) {
+        if (player.level().isClientSide || AnomalyDepth.bladeTakesPriority(player, AnomalyDepth.MADUBIAO)) {
             return;
         }
         IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(player).orElse(null);

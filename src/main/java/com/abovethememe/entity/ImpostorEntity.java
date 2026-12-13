@@ -243,18 +243,10 @@ public class ImpostorEntity extends PathfinderMob {
         if (!(this.level() instanceof ServerLevel sl)) {
             return false;
         }
-        if (source.getEntity() instanceof ServerPlayer sp) {
-            if (com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(sp.getMainHandItem())) {
-                return super.hurt(source, amount);
-            }
-            // Player attacks are handled by ImpostorManager.onLivingAttack (4-stage probe)
-            if (isExposed()) {
-                return false;
-            }
-            if (this.hurtTime > 0) {
-                return false;
-            }
-            return false;
+        if (source.getEntity() instanceof ServerPlayer) {
+            // LivingEntity.hurt posts the Forge event that cancels lethal damage
+            // and drives the four-stage probe, subject to earlier attack vetoes.
+            return super.hurt(source, amount);
         }
         // Environmental / mob damage: play authentic hurt feedback in disguise without letting hazards kill it
         if (isExposed() || this.hurtTime > 0) {

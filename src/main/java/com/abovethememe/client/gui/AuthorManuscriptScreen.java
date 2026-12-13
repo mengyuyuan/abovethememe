@@ -467,7 +467,7 @@ public class AuthorManuscriptScreen extends Screen {
             int actY = y + 6;
             int actH = 17;
             if (e.locked()) {
-                actRight = drawInlineBadge(g, actRight, actY, actH, "🔒 已锁定", p.danger(), p);
+                actRight = drawInlineBadge(g, actRight, actY, actH, "已锁定", p.danger(), p);
             } else if (e.redacted()) {
                 actRight = drawInlineBadge(g, actRight, actY, actH, "████ 已涂黑修订", p.muted(), p);
             } else {
@@ -524,7 +524,18 @@ public class AuthorManuscriptScreen extends Screen {
                                         AuthorBrushActionPacket.Action.EDIT_LOG, e.id(), "minecraft:sheep x1", "")),
                                 List.of(Component.literal("将这批刷出的生物替换成温顺的绵羊").withStyle(ChatFormatting.GREEN)), p);
                     }
-                    case "ITEM", "ANOMALY", "TARGET" -> actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 62, actH,
+                    case "ANOMALY" -> {
+                        boolean flat = e.text().startsWith("[DAYUN_2D_FLATTEN]");
+                        if (flat || !(e.text().startsWith("[DAYUN_") || e.text().startsWith("[IMPOSTOR_"))) {
+                            actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 62, actH,
+                                    flat ? "恢复三维" : "撤销异化", p.jade(), false,
+                                    () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REDACT_LOG, e.id(), "", "")),
+                                    List.of(Component.literal(flat ? "还原本次降维" : "撤销这条记录对应的异化")), p);
+                        } else {
+                            actRight = drawInlineBadge(g, actRight, actY, actH, "已记入史册", p.muted(), p);
+                        }
+                    }
+                    case "ITEM", "TARGET" -> actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 62, actH,
                             "✕ 涂黑抹除", p.danger(), false,
                             () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REDACT_LOG, e.id(), "", "")),
                             List.of(Component.literal("涂黑并抹除该实录目标").withStyle(ChatFormatting.GRAY)), p);
@@ -883,6 +894,11 @@ public class AuthorManuscriptScreen extends Screen {
                     .replace("faction=NEUTRAL", "阵营=中立")
                     .replace("frozen=true", "已定身")
                     .replace("frozen=false", "");
+        } else if ("ANOMALY".equals(e.categoryName())) {
+            t = t.replace("[DAYUN_2D_FLATTEN] ", "").replace(" afflicted by ", " · ")
+                    .replace("OOB-Kindness", "善良之剑").replace("OOB-Madubiao", "马騳骉")
+                    .replace("OOB-BitterPotato", "苦闷马铃薯").replace("MEME-007 OOB-伪人", "伪人")
+                    .replace(" stage=", " · 阶段 ").replace(" progress=", " · 进度 ");
         } else if ("EXPLOSION".equals(e.categoryName())) {
             t = t.replace("destroyed ", "炸毁了 ").replace(" blocks at ", " 个方块 @ ");
         } else if ("DEATH".equals(e.categoryName())) {

@@ -236,8 +236,8 @@ public class ServerConfig {
                 .comment("Accumulate Narrative Tension (0-100) and apply brief exhaustion/backlash at 100.")
                 .define("enableNarrativeTension", true);
         AUTHOR_BRUSH_CAN_REWRITE_FINALIZED = builder
-                .comment("Allow Author's Brush to override 100% finalized [LOCKED] meme alienations (default false).")
-                .define("canRewriteFinalized", false);
+                .comment("Allow the Author's Brush to revise 100% alienation (default true). Set false to lock completed transformations.")
+                .define("canRewriteFinalized", true);
         AUTHOR_BRUSH_DEATH_REWRITE_COOLDOWN_SEC = builder
                 .comment("Cooldown in seconds between rewriting your own DeathScreen log.")
                 .defineInRange("deathRewriteCooldownSec", 120, 5, 3600);

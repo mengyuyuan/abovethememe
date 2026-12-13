@@ -1,6 +1,7 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
 import com.abovethememe.world.AuthorRealityWorldData;
@@ -33,7 +34,6 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -185,6 +185,7 @@ public final class RealityLogLedger {
 
     public static RealityLogEntry catalogEntity(ServerLevel level, LivingEntity living, @Nullable ServerPlayer actor) {
         CATALOGED_ENTITIES.add(living.getUUID());
+        refreshAnomalies(level, living);
         ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(living.getType());
         String reg = typeId != null ? typeId.toString() : "unknown";
         String faction = "NEUTRAL";
@@ -214,12 +215,35 @@ public final class RealityLogLedger {
         );
     }
 
+    /** A saved world retains the state even when its rolling log has expired. */
+    public static void refreshAnomalies(ServerLevel level, LivingEntity victim) {
+        for (AnomalyLog kind : AnomalyLog.values()) {
+            var cap = kind.state(victim);
+            if (cap != null && (cap.isFullyTransformed() || cap.getAlienationProgress() > 0))
+                recordAnomalyEvent(level, victim, kind.nameInLog, cap.getStage(), cap.getAlienationProgress());
+        }
+        if (com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(victim)
+                .map(cap -> cap.is2d()).orElse(false)) recordFlattening(level, victim);
+    }
+
+    public static synchronized void recordFlattening(ServerLevel level, LivingEntity victim) {
+        if (SUPPRESS_RECORDING.get()) return;
+        for (var row : ENTRIES) {
+            if (!row.redacted() && AnomalyLog.isFlattening(row) && row.entityUuids().contains(victim.getUUID())) return;
+        }
+        var meta = new CompoundTag();
+        meta.putString("memeName", "MEME-006 OOB-Dayun");
+        appendEntry(RealityLogEntry.Category.ANOMALY,
+                "[DAYUN_2D_FLATTEN] " + victim.getName().getString() + " 被降维为二维纸片态",
+                false, level.dimension().location().toString(), victim.blockPosition(), List.of(victim.getUUID()), meta);
+    }
+
     public static void recordAnomalyEvent(ServerLevel level, LivingEntity victim, String memeName, int stage, float progressPct) {
         if (SUPPRESS_RECORDING.get() || level == null || victim == null) {
             return;
         }
-        int pct = Math.max(0, Math.min(100, Math.round(progressPct)));
-        boolean locked = pct >= 100;
+        boolean locked = progressPct >= 100.0f;
+        int pct = locked ? 100 : Math.max(0, Math.min(99, Math.round(progressPct)));
         String text = String.format(Locale.ROOT, "%s afflicted by %s stage=%d progress=%d%%",
                 victim.getName().getString(), memeName, stage, pct);
         CompoundTag meta = new CompoundTag();
@@ -465,11 +489,9 @@ public final class RealityLogLedger {
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onItemPickup(EntityItemPickupEvent event) {
-        if (SUPPRESS_RECORDING.get() || event.isCanceled()) {
-            return;
-        }
-        recordItemEvent(event.getEntity(), event.getItem().getItem());
+    public static void onItemPickup(PlayerEvent.ItemPickupEvent event) {
+        // The pre-pickup hook sees the entire ground stack, even for a full inventory.
+        if (!SUPPRESS_RECORDING.get()) recordItemEvent(event.getEntity(), event.getStack());
     }
 
     @SubscribeEvent
@@ -478,6 +500,20 @@ public final class RealityLogLedger {
             return;
         }
         recordItemEvent(event.getEntity(), event.getCrafting());
+    }
+
+    public static void catalogGroundItem(ServerPlayer player, net.minecraft.world.entity.item.ItemEntity drop) {
+        ItemStack stack = drop.getItem();
+        if (stack.isEmpty() || !drop.isAlive()) return;
+        String item = String.valueOf(ForgeRegistries.ITEMS.getKey(stack.getItem()));
+        CompoundTag meta = new CompoundTag();
+        meta.putUUID("groundItem", drop.getUUID());
+        meta.putString("itemId", item);
+        meta.putInt("itemCount", stack.getCount());
+        meta.put("sample", stack.copyWithCount(1).serializeNBT());
+        appendEntry(RealityLogEntry.Category.ITEM, "Ground obtained " + item + " x" + stack.getCount(),
+                AnomalyDepth.isMetaItem(stack), drop.level().dimension().location().toString(), drop.blockPosition(),
+                List.of(player.getUUID()), meta);
     }
 
     public static void recordItemEvent(Player player, ItemStack stack) {
@@ -490,11 +526,15 @@ public final class RealityLogLedger {
         }
         String reg = itemId.toString();
         int count = stack.getCount();
+        CompoundTag sample = stack.copyWithCount(1).serializeNBT();
         synchronized (RealityLogLedger.class) {
             RealityLogEntry tail = ENTRIES.peekLast();
             if (tail != null && tail.category() == RealityLogEntry.Category.ITEM && !tail.redacted()
                     && !tail.entityUuids().isEmpty() && tail.entityUuids().get(0).equals(player.getUUID())
                     && reg.equals(tail.meta().getString("itemId"))
+                    && !tail.meta().hasUUID("groundItem")
+                    && sample.equals(tail.meta().getCompound("sample"))
+                    && tail.meta().getInt("itemCount") + count <= 64
                     && (System.currentTimeMillis() - tail.meta().getLong("createdMs")) <= 2000L) {
                 int newCount = Math.min(64, tail.meta().getInt("itemCount") + count);
                 tail.meta().putInt("itemCount", newCount);
@@ -507,6 +547,7 @@ public final class RealityLogLedger {
         }
         CompoundTag meta = new CompoundTag();
         meta.putString("itemId", reg);
+        meta.put("sample", sample);
         meta.putInt("itemCount", count);
         meta.putLong("createdMs", System.currentTimeMillis());
         String text = String.format(Locale.ROOT, "%s obtained %s x%d",
@@ -514,7 +555,7 @@ public final class RealityLogLedger {
         appendEntry(
                 RealityLogEntry.Category.ITEM,
                 text,
-                false,
+                AnomalyDepth.isMetaItem(stack),
                 sl.dimension().location().toString(),
                 player.blockPosition(),
                 List.of(player.getUUID()),

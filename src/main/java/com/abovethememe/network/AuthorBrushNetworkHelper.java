@@ -37,6 +37,7 @@ public final class AuthorBrushNetworkHelper {
             ExternalRealityLogWatcher.markDirty();
         }
 
+        if (openMode > 0) RealityLogLedger.refreshAnomalies(player.serverLevel(), player);
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
         AuthorRealityWorldData.PlayerNarrativeState st = data.getOrCreatePlayerState(player.getUUID());
         net.minecraft.server.level.ServerLevel ow = server.overworld();

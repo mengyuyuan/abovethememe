@@ -1,6 +1,7 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -459,6 +460,14 @@ public final class CalligraphyDeathLedger {
         }
         living.setUUID(UUID.randomUUID());
         living.getPersistentData().remove("abovethememe:sever_killed");
+        // A new body has its full max health. Its saved capability outlives the
+        // transient cut modifier, so a later graft must not reconstruct that wound.
+        SeveredCapabilityProvider.get(living).ifPresent(cap -> {
+            if (cap.getMaxHealthCutFactor() < 1.0) {
+                cap.setMaxHealthCutFactor(1.0);
+                SeveredCapabilityProvider.syncToPersistentData(living, cap);
+            }
+        });
         living.moveTo(rec.x(), rec.y(), rec.z(), sl.getRandom().nextFloat() * 360.0f, 0.0f);
         living.setHealth(living.getMaxHealth());
         living.deathTime = 0;

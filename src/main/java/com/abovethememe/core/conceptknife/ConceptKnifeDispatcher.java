@@ -1,5 +1,6 @@
 package com.abovethememe.core.conceptknife;
 
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
@@ -292,7 +293,12 @@ public class ConceptKnifeDispatcher {
         if (!(player instanceof ServerPlayer sp)) {
             return;
         }
-        if (!isUsingConceptKnife(sp) || sp.getMainHandItem().getItem() instanceof ConceptKnifeItem) {
+        if (WorldConceptHandler.isActionFrozen(sp)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (!isUsingConceptKnife(sp) || (sp.getMainHandItem().getItem() instanceof ConceptKnifeItem
+                && ConceptBladeAttachment.isConceptBlade(sp.getMainHandItem()))) {
             return;
         }
         event.setCanceled(true);
@@ -676,7 +682,8 @@ public class ConceptKnifeDispatcher {
      * while still respecting Spectator mode and (optionally) server PvP rules against other players.
      */
     public static boolean canConceptKnifeCut(@Nullable ServerPlayer actor, @Nullable LivingEntity target) {
-        if (target == null || !target.isAlive() || target.isRemoved()) {
+        if (target == null || !target.isAlive() || target.isRemoved()
+                || (target instanceof ImpostorEntity imp && imp.isMelting())) {
             return false;
         }
         if (target instanceof Player tp) {
@@ -863,57 +870,76 @@ public class ConceptKnifeDispatcher {
     public static void bisectAndSeverLiving(ServerPlayer player, LivingEntity target, BorrowedForm form) {
         // MEME-002 (10+) cuts through MEME-007 (5). Calling markExposed first would
         // refill the disguise to 30 HP and change the value of the severed bar.
-        if (target instanceof ImpostorEntity imp && imp.isMelting()) return;
+        if (WorldConceptHandler.isActionFrozen(player) || !canConceptKnifeCut(player, target)) return;
         boolean impostor = target instanceof ImpostorEntity;
-        boolean metaExecute = impostor || player.isShiftKeyDown();
+        boolean metaExecute = player.isShiftKeyDown()
+                || (impostor && AnomalyDepth.CONCEPT_KNIFE.outranks(AnomalyDepth.IMPOSTOR));
         target.invulnerableTime = 0;
         float cutFrac = metaExecute ? 1.0f : 0.5f;
         float cutHp = cutEntityHealthBar(player, target, form, cutFrac, !impostor, !impostor);
-        if (cutHp > 0.0f) {
-            if (impostor && target.isAlive()) return; // No kill confirmation before thaw.
-            Vec3 look = player.getLookAngle().normalize();
-            float rad = Math.max(2.6f, target.getBbWidth() * 2.4f);
-            ModNetwork.sendToTracking(target, new ConceptSlashPacket(
-                    target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
-                    (float) look.x, 0.0f, (float) look.z,
-                    0.0f, 1.0f, 0.0f,
-                    metaExecute ? rad * 1.45f : rad,
-                    metaExecute ? 0xFFFF3366 : 0xFF77EEFF,
-                    ConceptSlashPacket.STYLE_BISECT_EXECUTION
-            ));
-            if (metaExecute) {
-                player.serverLevel().playSound(null, target.blockPosition(), SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.1f, 1.55f);
-                player.displayClientMessage(Component.literal("✦ [概念抹杀·绝斩] 已一刀切断「")
-                        .append(impostor ? target.getType().getDescription() : Component.literal(target.getDisplayName().getString()))
-                        .append("」的存在线！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
-            }
+        if (cutHp > 0.0f && !(impostor && metaExecute)) showBisect(player, target, metaExecute);
+    }
+
+    private static void showBisect(ServerPlayer player, LivingEntity target, boolean metaExecute) {
+        Vec3 look = player.getLookAngle().normalize();
+        float rad = Math.max(2.6f, target.getBbWidth() * 2.4f);
+        ModNetwork.sendToTracking(target, new ConceptSlashPacket(
+                target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
+                (float) look.x, 0.0f, (float) look.z,
+                0.0f, 1.0f, 0.0f,
+                metaExecute ? rad * 1.45f : rad,
+                metaExecute ? 0xFFFF3366 : 0xFF77EEFF,
+                ConceptSlashPacket.STYLE_BISECT_EXECUTION
+        ));
+        if (metaExecute) {
+            player.serverLevel().playSound(null, target.blockPosition(), SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.1f, 1.55f);
+            player.displayClientMessage(Component.literal("✦ [概念抹杀·绝斩] 已一刀切断「")
+                    .append(target instanceof ImpostorEntity ? target.getType().getDescription() : Component.literal(target.getDisplayName().getString()))
+                    .append("」的存在线！").withStyle(ChatFormatting.LIGHT_PURPLE), true);
         }
+    }
+
+    /** Resolve the original cut once. No new aim/attack check or health sampling on thaw. */
+    static float executeImpostorCut(ServerLevel level, ImpostorEntity imp, @Nullable ServerPlayer cutter,
+                                     float hp, float max) {
+        if (!imp.isAlive() || imp.isMelting()) return 0;
+        imp.setLastHurtByPlayer(cutter);
+        ModMechanicSeverHandler.forceConceptKill(imp, cutter != null
+                ? level.damageSources().playerAttack(cutter) : level.damageSources().generic());
+        if (imp.isAlive()) return 0;
+        dropHealthBar(level, imp, 1.0f, hp, max, 0);
+        if (cutter != null) showBisect(cutter, imp, true);
+        return hp;
     }
 
     public static float cutEntityHealthBar(ServerPlayer player, LivingEntity target, BorrowedForm form,
                                            float cutFraction, boolean allowSplit, boolean allowAutoPeel) {
-        if (!Float.isFinite(cutFraction) || !canConceptKnifeCut(player, target)) {
+        if (!Float.isFinite(cutFraction) || WorldConceptHandler.isActionFrozen(player) || !canConceptKnifeCut(player, target)) {
             return 0.0f;
         }
         ServerLevel level = player.serverLevel();
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
 
-        // If target is time-frozen, accumulate delayed burst damage instead of immediate finish!
-        if (cap != null && cap.getTimeFreezeTicks() > 0) {
-            float half = Math.max(4.0f, target.getHealth() * Math.max(0.05f, Math.min(1.0f, cutFraction)));
-            cap.addDelayedBurstDamage(half);
-            if (target instanceof ImpostorEntity && cutFraction >= 0.99f) {
-                target.setLastHurtByPlayer(player);
-                target.getPersistentData().putUUID(WorldConceptHandler.TAG_FROZEN_IMPOSTOR_CUT, player.getUUID());
-            }
+        // An execution reserves a single bar. Ordinary cuts accumulate damage until thaw.
+        if (cap != null && (cap.getTimeFreezeTicks() > 0 || WorldConceptHandler.isInsideActiveTimeStop(level, target))) {
+            if (target instanceof ImpostorEntity
+                    && target.getPersistentData().hasUUID(WorldConceptHandler.TAG_FROZEN_IMPOSTOR_CUT)) return 0;
+            boolean execution = target instanceof ImpostorEntity && cutFraction >= 0.99f;
+            float pending = execution ? target.getHealth()
+                    : Math.max(4.0f, target.getHealth() * Math.max(0.05f, Math.min(1.0f, cutFraction)));
+            cap.addDelayedBurstDamage(pending);
+            if (execution) WorldConceptHandler.rememberImpostorCut(target, player);
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 10, 0.3, 0.3, 0.3, 0.05);
             level.playSound(null, target.blockPosition(), SoundEvents.TRIDENT_HIT, SoundSource.PLAYERS, 0.9f, 1.8f);
-            return half;
+            return pending;
         }
 
         float clampedFrac = Math.max(0.05f, Math.min(1.0f, cutFraction));
         float beforeMax = Math.max(1.0f, target.getMaxHealth());
         float beforeHp = Math.max(0.0f, target.getHealth());
+        if (target instanceof ImpostorEntity imp && clampedFrac >= 0.99f) {
+            return executeImpostorCut(level, imp, player, beforeHp, beforeMax);
+        }
         double keepRatio = Math.max(0.0, 1.0 - clampedFrac);
 
         if (cap != null) {
@@ -965,24 +991,7 @@ public class ConceptKnifeDispatcher {
 
         float afterMaxNow = Math.max(1.0f, target.getMaxHealth());
         float realCutHp = Math.max(1.0f, Math.max(beforeHp - afterHp, beforeMax - afterMaxNow));
-        boolean isBoss = com.abovethememe.core.sin.SinScoreTracker.isBossEntity(target);
-        int barColor = isBoss ? 0xCC22FF : (beforeMax >= 100.0f ? 0xFFAA22 : 0xE5253A);
-
-        // A slain impostor's bar belongs to MEME-007, never the player it copied.
-        String sourceName = target.getDisplayName().getString();
-        if (target instanceof ImpostorEntity imp && !imp.isAlive()) {
-            imp.revealOnConceptDeath(level);
-            sourceName = imp.getType().getDescription().getString();
-        }
-        ItemStack barStack = SeveredHealthBarItem.create(sourceName, realCutHp, beforeMax, barColor);
-        ItemEntity barDrop = new ItemEntity(level, target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(), barStack);
-        barDrop.setPickUpDelay(5);
-        barDrop.setDeltaMovement((level.random.nextDouble() - 0.5) * 0.28, 0.34, (level.random.nextDouble() - 0.5) * 0.28);
-        level.addFreshEntity(barDrop);
-
-        ModNetwork.sendToTracking(target, new BossBarSplitPacket(
-                target.getId(), sourceName, clampedFrac, realCutHp, afterMaxNow, barColor
-        ));
+        dropHealthBar(level, target, clampedFrac, realCutHp, beforeMax, afterMaxNow);
 
         if (allowAutoPeel && cap != null && (form == BorrowedForm.SHEARS_PRECISE || level.random.nextFloat() < 0.75f)) {
             int chosen = nextAvailableTraitBit(cap);
@@ -1014,6 +1023,28 @@ public class ConceptKnifeDispatcher {
         return realCutHp;
     }
 
+    private static void dropHealthBar(ServerLevel level, LivingEntity target, float clampedFrac, float realCutHp,
+                                      float beforeMax, float afterMaxNow) {
+        boolean isBoss = com.abovethememe.core.sin.SinScoreTracker.isBossEntity(target);
+        int barColor = isBoss ? 0xCC22FF : (beforeMax >= 100.0f ? 0xFFAA22 : 0xE5253A);
+
+        // A slain impostor's bar belongs to MEME-007, never the player it copied.
+        String sourceName = target.getDisplayName().getString();
+        if (target instanceof ImpostorEntity imp && !imp.isAlive()) {
+            imp.revealOnConceptDeath(level);
+            sourceName = imp.getType().getDescription().getString();
+        }
+        ItemStack barStack = SeveredHealthBarItem.create(sourceName, realCutHp, beforeMax, barColor);
+        ItemEntity barDrop = new ItemEntity(level, target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(), barStack);
+        barDrop.setPickUpDelay(5);
+        barDrop.setDeltaMovement((level.random.nextDouble() - 0.5) * 0.28, 0.34, (level.random.nextDouble() - 0.5) * 0.28);
+        level.addFreshEntity(barDrop);
+
+        ModNetwork.sendToTracking(target, new BossBarSplitPacket(
+                target.getId(), sourceName, clampedFrac, realCutHp, afterMaxNow, barColor
+        ));
+    }
+
     public static float restoreHealthBarCut(LivingEntity target, float restoreHp) {
         if (target == null || !target.isAlive() || restoreHp <= 0.0f) {
             return 0.0f;
@@ -1024,6 +1055,12 @@ public class ConceptKnifeDispatcher {
         }
         AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
         if (maxHpAttr == null) {
+            return 0.0f;
+        }
+        // Older resurrection snapshots could keep the coefficient but lose its transient modifier.
+        if (maxHpAttr.getModifier(BISECT_HP_UUID) == null) {
+            cap.setMaxHealthCutFactor(1.0);
+            syncAndPersist(target, cap);
             return 0.0f;
         }
         double curFactor = Math.max(0.005, cap.getMaxHealthCutFactor());
@@ -1653,7 +1690,7 @@ public class ConceptKnifeDispatcher {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:kindness_irreversible",
                     "[模因污染·MEME-001] 善良模因彻底感化 (完全异化)",
-                    "已完全异化（100%），不可逆，无法消除", true
+                    "已完全异化（100%），可尝试用作者之笔改写", true
             ));
         }
         var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(sp).orElse(null);
@@ -1669,7 +1706,7 @@ public class ConceptKnifeDispatcher {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:madubiao_irreversible",
                     "[模因融合·MEME-003] OOB-马騳骉彻底化马 (Stage 3)",
-                    "已完全异化（100%），不可逆，无法消除", true
+                    "已完全异化（100%），可尝试用作者之笔改写", true
             ));
         }
         var bCap = com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(sp).orElse(null);
@@ -1685,7 +1722,7 @@ public class ConceptKnifeDispatcher {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:bitter_potato_irreversible",
                     "[模因侵蚀·MEME-004] OOB-苦闷马铃薯彻底抑郁 (完全异化)",
-                    "已完全异化（100%），不可逆，无法消除", true
+                    "已完全异化（100%），可尝试用作者之笔改写", true
             ));
         }
         var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(sp).orElse(null);
@@ -1707,7 +1744,7 @@ public class ConceptKnifeDispatcher {
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:impostor_irreversible",
                     "[认知同化·MEME-007] OOB-伪人身份替代 (Stage 4)",
-                    "已完全异化（100%），不可逆，无法消除", true
+                    "已完全异化（100%），可尝试用作者之笔改写", true
             ));
         }
         if (cap != null) {
@@ -2074,6 +2111,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
+        if (WorldConceptHandler.isActionFrozen(sp)) return;
         boolean retrieveEyes = msg.targetMode()==OpenTraitSeverScreenPacket.MODE_SELF
                 && msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:eyes".equals(msg.strParam());
         boolean retrieveEdge = msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:drops".equals(msg.strParam());
@@ -2473,9 +2511,7 @@ public class ConceptKnifeDispatcher {
                     .withStyle(ChatFormatting.RED), true);
             return;
         }
-        if (WorldConceptHandler.isInsideActiveTimeStop(level, sp)) {
-            return;
-        }
+        if (target instanceof ImpostorEntity imp && imp.isMelting()) return;
         if (target instanceof ServerPlayer otherPlayer && !canConceptKnifeCut(sp, otherPlayer)) {
             sp.displayClientMessage(Component.literal("✦ 目标玩家处于旁观或受服务器 PvP 保护状态，无法解构！")
                     .withStyle(ChatFormatting.RED), true);
@@ -2719,7 +2755,7 @@ public class ConceptKnifeDispatcher {
                 backPaper = JsonTraitPaperItem.createBioPassivePaper(
                         NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY, srcName);
             } else if (iCap != null && iCap.isFullyTransformed() && receiver != null) {
-                receiver.displayClientMessage(Component.literal("⚠ 已完成伪人 100% 身份替代，不可逆转，无法消除！")
+                receiver.displayClientMessage(Component.literal("⚠ 已完成伪人 100% 身份替代，可尝试用作者之笔改写！")
                         .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
             }
         } else if (keySpec.startsWith("block_sp:")) {
@@ -3089,7 +3125,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleRightClick(ServerPlayer player) {
-        if (BladeRules.blind(player)) return;
+        if (WorldConceptHandler.isActionFrozen(player) || BladeRules.blind(player)) return;
         if (BladeRules.inward(player)) { openSelfDissectionScreen(player); return; }
         ServerLevel level = player.serverLevel();
         Vec3 eye = player.getEyePosition();
@@ -3187,6 +3223,7 @@ public class ConceptKnifeDispatcher {
     }
 
     private static void severEndCrystalExplosive(ServerLevel level, ServerPlayer actor, EndCrystal crystal) {
+        if (!BladeRules.permitsShortcut(actor)) return;
         crystal.getPersistentData().putBoolean(BlockPhysicsTraitHandler.TAG_SEVERED_EXPLOSIVE, true);
         ItemStack paper = JsonTraitPaperItem.createGenericConceptPaper(
                 ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_explosive", "引爆爆炸法则 (Explosive)", "末影水晶");
@@ -3221,6 +3258,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void triggerTimeFreeze(ServerPlayer player) {
+        if (WorldConceptHandler.isActionFrozen(player)) return;
         if (!consumeActionCooldown(player, "abovethememe:cd_freeze", 20)) {
             return;
         }
@@ -3270,6 +3308,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void triggerTimeRewind(ServerPlayer player) {
+        if (WorldConceptHandler.isActionFrozen(player)) return;
         Vec3 beforePos = player.position();
         Vec3 look = player.getLookAngle().normalize();
         if (SpaceTimeSeverHandler.rewindPlayerTwoSeconds(player)) {
@@ -3287,6 +3326,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void triggerSpaceWarp(ServerPlayer player) {
+        if (WorldConceptHandler.isActionFrozen(player)) return;
         if (!consumeActionCooldown(player, "abovethememe:cd_warp", 12)) {
             return;
         }
@@ -3351,6 +3391,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void triggerRiftShield(ServerPlayer player) {
+        if (WorldConceptHandler.isActionFrozen(player)) return;
         if (!consumeActionCooldown(player, "abovethememe:cd_rift", 20)) {
             return;
         }
@@ -3374,6 +3415,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void triggerSkyTear(ServerPlayer player) {
+        if (WorldConceptHandler.isActionFrozen(player)) return;
         if (!consumeActionCooldown(player, "abovethememe:cd_skytear", 40)) {
             return;
         }
@@ -3417,6 +3459,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void severPlayerUiCurseAndCooldown(ServerPlayer player) {
+        if (WorldConceptHandler.isActionFrozen(player)) return;
         if (!consumeActionCooldown(player, "abovethememe:cd_uisever", 20)) {
             return;
         }
@@ -4256,7 +4299,8 @@ public class ConceptKnifeDispatcher {
                         }
                     }
                     sp.getPersistentData().remove(TAG_KEPT_BLADE_STACKS);
-                } else if (!hasConceptKnifeInInventory(sp)) {
+                } else if (!hasConceptKnifeInInventory(sp)
+                        && !com.abovethememe.core.authorbrush.AuthorBrushEvents.isDeferRespawnBrushRestore()) {
                     sp.getInventory().add(new ItemStack(ModItems.CONCEPT_KNIFE.get()));
                 }
             }

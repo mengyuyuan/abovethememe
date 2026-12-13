@@ -4,9 +4,13 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.mimicry.IMimicryCapability;
 import com.abovethememe.capability.mimicry.MimicryCapabilityEvents;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.authorbrush.RealityLogEntry;
 import com.abovethememe.core.authorbrush.RealityLogLedger;
+import com.abovethememe.core.conceptknife.BladeRules;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.item.ContainmentBoxItem;
 import com.abovethememe.network.ImpostorFakeUiPacket;
@@ -1872,15 +1876,22 @@ public class ImpostorManager {
                     return;
                 }
                 // Cause 4: 4-stage physical attack probe (natural red flash + flee x2 -> silent micro-slip -> bloody ribcage split)
-                if (!com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(sp.getMainHandItem())) {
+                // An arrow does not gain a blade's identity when its owner switches slots.
+                boolean bladeHit = event.getSource().getDirectEntity() == sp
+                        && ConceptBladeAttachment.isConceptBlade(sp.getMainHandItem()) && BladeRules.permitsShortcut(sp);
+                if (!bladeHit) {
                     event.setCanceled(true);
-                    if (imp.hurtTime > 0) {
+                    // This probe writes HP itself, before LivingDamageEvent can defer
+                    // damage. A frozen mask cannot react or store a lethal burst.
+                    if (!imp.isAlive() || imp.hurtTime > 0 || !(event.getAmount() > 0)
+                            || SeveredCapabilityProvider.get(imp).map(c -> c.getTimeFreezeTicks() > 0).orElse(false)
+                            || WorldConceptHandler.isInsideActiveTimeStop(sl, imp)) {
                         return;
                     }
                     int hit = imp.recordAttackProbe();
                     if (hit <= 2 && !imp.isExposed()) {
                         float nextHp = Math.max(2.0f, imp.getHealth() - Math.min(4.0f, Math.max(1.0f, event.getAmount())));
-                        imp.setHealth(nextHp);
+                        imp.setHealth(Math.min(imp.getHealth(), nextHp));
                         imp.hurtTime = 10;
                         imp.hurtDuration = 10;
                         sl.getChunkSource().broadcast(imp, new ClientboundHurtAnimationPacket(imp));

@@ -1049,7 +1049,9 @@ class ConceptAuthenticityRegressionTest {
         assertTrue(swordEntSrc.contains("ContainmentBoxItem"));
         assertTrue(swordEntSrc.contains("InteractionResult.PASS"));
         String rewriterSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/RealityLogRewriter.java"), StandardCharsets.UTF_8);
-        assertTrue(rewriterSrc.contains("cap.setFullyTransformed(false)"));
+        assertTrue(rewriterSrc.contains("kind.revise("));
+        String anomalySrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/AnomalyLog.java"), StandardCharsets.UTF_8);
+        assertTrue(anomalySrc.contains("state.setFullyTransformed(false)"));
 
         for (String mgrPath : java.util.List.of(
                 "src/main/java/com/abovethememe/core/kindness/KindnessManager.java",
