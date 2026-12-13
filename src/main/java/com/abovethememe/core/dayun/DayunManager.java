@@ -291,10 +291,7 @@ public final class DayunManager {
                             : "✦ 【MEME-006】你被 OOB-大运 创成了二维纸片！飘落贴在方块表面后可用 WASD 贴面游走，在二维夹层驯服本体！")
                     .withStyle(ChatFormatting.GOLD), false);
         }
-        RealityLogLedger.appendEntry(RealityLogEntry.Category.ANOMALY,
-                "[DAYUN_2D_FLATTEN] " + target.getName().getString() + " 被降维为永久二维纸片态",
-                true, sl.dimension().location().toString(), target.blockPosition(),
-                List.of(target.getUUID()), null);
+        RealityLogLedger.recordFlattening(sl, target);
     }
 
     public static void reknock2dEntity(ServerLevel sl, LivingEntity victim, Vec3 pushVel, @Nullable Direction wallFace) {

@@ -111,6 +111,8 @@ public final class WorldConceptHandler {
 
     public static final String TAG_PORTAL_CD = "abovethememe:portal_cd";
     static final String TAG_FROZEN_IMPOSTOR_CUT = "abovethememe:frozen_impostor_cut";
+    private static final String TAG_CUT_HP = TAG_FROZEN_IMPOSTOR_CUT + "_hp";
+    private static final String TAG_CUT_MAX = TAG_FROZEN_IMPOSTOR_CUT + "_max";
     public static final String TAG_TS_SUSPENDED = "abovethememe:ts_suspended";
     private static final String TAG_TS_ORIG_NOGRAV = "abovethememe:ts_orig_nograv";
     private static final String TAG_TS_VX = "abovethememe:ts_vx";
@@ -1612,7 +1614,7 @@ public final class WorldConceptHandler {
         if (!(event.getLevel() instanceof ServerLevel sl) || !(event.getEntity() instanceof ServerPlayer sp)) {
             return;
         }
-        if (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp)) {
+        if (isActionFrozen(sp)) {
             event.setCanceled(true);
             return;
         }
@@ -1669,54 +1671,52 @@ public final class WorldConceptHandler {
         }
     }
 
+    public static boolean isActionFrozen(ServerPlayer sp) {
+        return isPlayerTimeFrozen(sp) || isInsideActiveTimeStop(sp.serverLevel(), sp);
+    }
+
     private static boolean isPlayerTimeFrozen(ServerPlayer sp) {
         return SeveredCapabilityProvider.get(sp).map(c -> c.getTimeFreezeTicks() > 0).orElse(false);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onTimeStopRightClickItem(PlayerInteractEvent.RightClickItem event) {
-        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onTimeStopLivingAttack(LivingAttackEvent event) {
-        if (event.getEntity().level() instanceof ServerLevel sl && event.getSource().getEntity() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getSource().getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTimeStopBlockBreak(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
-        if (event.getLevel() instanceof ServerLevel sl && event.getPlayer() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getPlayer() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTimeStopLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
-        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTimeStopEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTimeStopRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
             event.setCanceled(true);
         }
@@ -1724,8 +1724,7 @@ public final class WorldConceptHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTimeStopBlockPlace(net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent event) {
-        if (event.getLevel() instanceof ServerLevel sl && event.getEntity() instanceof ServerPlayer sp
-                && (isInsideActiveTimeStop(sl, sp) || isPlayerTimeFrozen(sp))) {
+        if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
         }
     }
@@ -1794,23 +1793,36 @@ public final class WorldConceptHandler {
                 () -> target.hurt(ds, amount), true);
     }
 
+    static void rememberImpostorCut(LivingEntity target, ServerPlayer cutter) {
+        CompoundTag data = target.getPersistentData();
+        if (data.hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) return;
+        data.putUUID(TAG_FROZEN_IMPOSTOR_CUT, cutter.getUUID());
+        data.putFloat(TAG_CUT_HP, target.getHealth());
+        data.putFloat(TAG_CUT_MAX, target.getMaxHealth());
+        target.setLastHurtByPlayer(cutter);
+    }
+
     public static void detonateTimeStopBurst(ServerLevel sl, LivingEntity living, ISeveredCapability cap) {
+        // A manual thaw or a shorter zone ending cannot release another clock's stored hit.
+        if (cap.getTimeFreezeTicks() > 0 || isInsideActiveTimeStop(sl, living)) return;
         float burst = cap.getDelayedBurstDamage();
         cap.setDelayedBurstDamage(0.0f);
-        // Ordinary burst damage is absorbed by a disguise. Replay only a recorded full cut.
-        if (living instanceof com.abovethememe.entity.ImpostorEntity imp
-                && imp.getPersistentData().hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) {
-            UUID cutter = imp.getPersistentData().getUUID(TAG_FROZEN_IMPOSTOR_CUT);
-            imp.getPersistentData().remove(TAG_FROZEN_IMPOSTOR_CUT);
+        CompoundTag data = living.getPersistentData();
+        if (living instanceof com.abovethememe.entity.ImpostorEntity imp && data.hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) {
+            UUID cutter = data.getUUID(TAG_FROZEN_IMPOSTOR_CUT);
+            // 0.8.2 only recorded the UUID. Do not treat accumulated damage as a health bar.
+            float hp = data.getFloat(TAG_CUT_HP);
+            float max = data.getFloat(TAG_CUT_MAX);
+            data.remove(TAG_FROZEN_IMPOSTOR_CUT);
+            data.remove(TAG_CUT_HP);
+            data.remove(TAG_CUT_MAX);
             if (burst <= 0.0f || !imp.isAlive() || imp.isMelting()) return;
             ServerPlayer player = imp.getKillCredit() instanceof ServerPlayer sp && sp.getUUID().equals(cutter)
                     ? sp : sl.getServer().getPlayerList().getPlayer(cutter);
-            if (player != null && player.level() == sl && !player.isRemoved()) {
-                ConceptKnifeDispatcher.bisectAndSeverLiving(player, imp, ConceptKnifeDispatcher.BorrowedForm.DEFAULT);
-            } else {
-                ModMechanicSeverHandler.forceConceptKill(imp, sl.damageSources().generic());
-                imp.revealOnConceptDeath(sl);
-            }
+            if (player != null && (player.level() != sl || player.isRemoved())) player = null;
+            ConceptKnifeDispatcher.executeImpostorCut(sl, imp, player,
+                    Float.isFinite(hp) && hp > 0 ? hp : imp.getHealth(),
+                    Float.isFinite(max) && max > 0 ? max : imp.getMaxHealth());
             return;
         }
         if (burst <= 0.0f || !living.isAlive()) {

@@ -703,7 +703,7 @@ public final class NativeMobMechanicEngine {
         if (BIO_LAVA_WALK.equals(passiveSpec)) return "可在岩浆表面自由行走并获得抗火保护";
         if (BIO_KINDNESS_MEME.equals(passiveSpec)) return "攻击转为 0 伤害善良感化并强制传播模因；切下即解除感染，可贴给他人或武器";
         if (BIO_MADUBIAO_MEME.equals(passiveSpec)) return "攻击概率植入皮肉马形徽章或加速 +15% 化马异化（旁观可见）";
-        if (BIO_BITTER_MELANCHOLY.equals(passiveSpec)) return "攻击概率传递苦闷抑郁侵蚀或加速 +15% 抑郁异化（100% 后不可逆直至抑郁而终）";
+        if (BIO_BITTER_MELANCHOLY.equals(passiveSpec)) return "攻击概率传递苦闷抑郁侵蚀或加速 +15% 抑郁异化（100% 后默认仍可用作者之笔改回）";
         if (BIO_FLAT_2D.equals(passiveSpec)) return "贴用即可将目标强行降维为二维纸片态（可贴壁爬行，再用概念刀可切回三维）";
         if (BIO_IMPOSTOR_MIMICRY.equals(passiveSpec)) return "剥离未满 100% 的伪人认知同化并固化成样本；贴用会令目标染上伪人同化阶段";
         if (BIO_COW_MILK.equals(passiveSpec)) return "拿空桶（潜行右键自己或他人右键你）真实挤出一桶牛奶！";
@@ -3786,6 +3786,8 @@ public final class NativeMobMechanicEngine {
                             mCap.setProgress(next);
                             com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.syncToPersistentData(victim, mCap);
                             com.abovethememe.core.madubiao.MadubiaoManager.syncEntity(victim);
+                            com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                                    sl, victim, "OOB-Madubiao", mCap.getStage(), mCap.getProgress());
                         }
                     }
                 }
@@ -3799,6 +3801,8 @@ public final class NativeMobMechanicEngine {
                         bCap.setProgress(bCap.getProgress() + 15.0f);
                         com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.syncToPersistentData(victim, bCap);
                         com.abovethememe.core.bitter.BitterPotatoManager.syncEntity(victim);
+                        com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(
+                                sl, victim, "OOB-BitterPotato", bCap.getStage(), bCap.getProgress());
                     }
                 }
             }

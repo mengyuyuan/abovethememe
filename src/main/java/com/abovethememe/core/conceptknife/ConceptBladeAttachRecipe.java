@@ -20,42 +20,35 @@ public class ConceptBladeAttachRecipe extends CustomRecipe {
 
     @Override
     public boolean matches(CraftingContainer inv, Level level) {
-        int knifeCount = 0;
-        int targetCount = 0;
+        return inputs(inv) != null;
+    }
+
+    private record Inputs(ItemStack knife, ItemStack target) {}
+
+    private static Inputs inputs(CraftingContainer inv) {
+        ItemStack knife = ItemStack.EMPTY;
+        ItemStack target = ItemStack.EMPTY;
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack st = inv.getItem(i);
-            if (st.isEmpty()) {
-                continue;
-            }
+            if (st.isEmpty()) continue;
             if (st.getItem() instanceof ConceptKnifeItem) {
-                if (BladeRules.altered(st)) return false;
-                knifeCount++;
-                if (knifeCount > 1) {
-                    return false;
-                }
-            } else if (ConceptBladeAttachment.canAttachTo(st)) {
-                targetCount++;
-                if (targetCount > 1) {
-                    return false;
-                }
+                if (!knife.isEmpty() || BladeRules.altered(st)) return null;
+                knife = st;
             } else {
-                return false;
+                if (!target.isEmpty() || !ConceptBladeAttachment.canAttachTo(st)) return null;
+                target = st;
             }
         }
-        return knifeCount == 1 && targetCount == 1;
+        return knife.isEmpty() || target.isEmpty() ? null : new Inputs(knife, target);
     }
 
     @Override
     public ItemStack assemble(CraftingContainer inv, RegistryAccess access) {
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack st = inv.getItem(i);
-            if (!st.isEmpty() && !(st.getItem() instanceof ConceptKnifeItem) && ConceptBladeAttachment.canAttachTo(st)) {
-                ItemStack out = st.copyWithCount(1);
-                ConceptBladeAttachment.attach(out);
-                return out;
-            }
-        }
-        return ItemStack.EMPTY;
+        Inputs pair = inputs(inv);
+        if (pair == null) return ItemStack.EMPTY;
+        ItemStack out = pair.target().copyWithCount(1);
+        ConceptBladeAttachment.attach(out, pair.knife());
+        return out;
     }
 
     @Override

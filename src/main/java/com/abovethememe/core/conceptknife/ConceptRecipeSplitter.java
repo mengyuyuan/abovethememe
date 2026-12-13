@@ -19,7 +19,8 @@ public final class ConceptRecipeSplitter {
 
     public static boolean trySplitItemEntity(ServerLevel level, ItemEntity itemEntity) {
         ItemStack stack = itemEntity.getItem();
-        if (itemEntity.isRemoved() || stack.isEmpty() || IngredientPower.altered(stack) || ArmorShell.cut(stack)
+        if (itemEntity.isRemoved() || stack.isEmpty() || ConceptBladeAttachment.isConceptBlade(stack)
+                || IngredientPower.altered(stack) || ArmorShell.cut(stack)
                 || UpgradePart.cut(stack) || UpgradePart.has(stack)
                 || MountArmor.cut(stack) || MountArmor.has(stack)
                 || LoomPattern.cut(stack) || LoomPattern.has(stack) || NativeMeal.cut(stack) || NativeMeal.has(stack)) {

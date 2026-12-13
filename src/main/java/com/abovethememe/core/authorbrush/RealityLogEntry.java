@@ -80,6 +80,11 @@ public class RealityLogEntry {
     }
 
     public boolean locked() {
+        // Completion is historical. Editability follows the current world policy.
+        if (category == Category.ANOMALY) {
+            if (AnomalyLog.isFlattening(this)) return false;
+            if (AnomalyLog.kind(this) != null && AnomalyLog.canReviseFinalized()) return false;
+        }
         return locked;
     }
 
@@ -117,7 +122,7 @@ public class RealityLogEntry {
 
     public String formattedLine() {
         String body = redacted ? "████████ [REDACTED BY AUTHOR]" : text;
-        String lockSuffix = (locked && !body.contains("[LOCKED]")) ? " [LOCKED]" : "";
+        String lockSuffix = (locked() && !body.contains("[LOCKED]")) ? " [LOCKED]" : "";
         return "[" + formattedId() + "] [" + category.name() + "] " + body + lockSuffix;
     }
 
@@ -149,6 +154,6 @@ public class RealityLogEntry {
     }
 
     public ClientView toClientView() {
-        return new ClientView(id, category.name(), timestamp, text, locked, redacted);
+        return new ClientView(id, category.name(), timestamp, text, locked(), redacted);
     }
 }

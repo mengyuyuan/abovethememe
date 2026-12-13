@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import com.abovethememe.world.AuthorManuscriptWorldData.CustomAnomalyArchiveRecord;
 import java.util.ArrayList;
@@ -275,7 +276,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "concept_knife", "OOB-概念刀", "定义切割者",
-                "元理/概念", 0x9B8ABF, "10+ 级（无限）", "本质研判级",
+                "元理/概念", 0x9B8ABF, AnomalyDepth.CONCEPT_KNIFE.label() + " 级（无限）", "本质研判级",
                 "切割对象为“定义”与“连续性”本身，跨越物理、时空与叙事次元", map
         );
     }
@@ -310,7 +311,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "kindness_sword", "OOB-善良之剑", "绝对奉献律",
-                "定律/凶险", 0xC06056, "6 级（闭环）", "行为记录级",
+                "定律/凶险", 0xC06056, AnomalyDepth.KINDNESS.label() + " 级（闭环）", "行为记录级",
                 "对最恶者产生强制绑定并传播不可违逆的零伤害善意传染闭环", map
         );
     }
@@ -375,7 +376,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "madubiao", "MEME-003 马騳骉", "跃迁马化徽章",
-                "异能级", 0xB87A3D, "5 级（自成规则）", "行为记录级",
+                "异能级", 0xB87A3D, AnomalyDepth.MADUBIAO.label() + " 级（自成规则）", "行为记录级",
                 "融入皮肉的认知盲区马形徽章，化马完成后自动迁徙至下一宿主", map
         );
     }
@@ -391,7 +392,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("异常特性与收容规程"),
                 ArchiveBlock.bullet("被毁、吃掉或放归后，它会在原维度附近重新寻根。找不到作物时会继续等待。误挖干地邻株可能惊走它，先灌溉再找那一格怎么也浇不湿的土。"),
                 ArchiveBlock.bullet("误食者白天也能听见地下的哭声，越靠近越密。健康的同伴能看见浅色根须和皱脸。独自调查时可以靠灌溉辨认干斑。"),
-                ArchiveBlock.bullet("玩家从零到满的基础时间约一小时，误食已有初始进度。满值不可逆。此前可用概念刀「移走苦闷」，转交给普通马铃薯、箱桶、火、村钟、影子或主世界晴空。"),
+                ArchiveBlock.bullet("玩家从零到满的基础时间约一小时，误食已有初始进度。满值后默认仍可用作者之笔改回。满值前可用概念刀「移走苦闷」，转交给普通马铃薯、箱桶、火、村钟、影子或主世界晴空。"),
                 ArchiveBlock.bullet("副手拿空盒采收目标植株，或用空盒对准落地的块茎右键。携盒接近其他受侵蚀者时，盒里的心跳会加快。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
@@ -402,7 +403,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "bitter_potato", "MEME-004 苦闷马铃薯", "苦痛根系块茎",
-                "凶险级", 0x7A6F5D, "4 级（根系再生）", "行为记录级",
+                "凶险级", 0x7A6F5D, AnomalyDepth.BITTER_POTATO.label() + " 级（根系再生）", "行为记录级",
                 "不吃水、烧不死、食之令人极度忧郁直至抑郁而终的奇异块茎", map
         );
     }
@@ -485,9 +486,9 @@ public final class OobArchiveRepository {
                 ArchiveBlock.note("拒封性确认：任何普通【异常收容盒】对其均告失效——“盒子本身只是我写下的两个字，如何装得住执笔人？”")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
-                ArchiveBlock.heading("解构层 · 叙事张力与不可逆法则边界"),
+                ArchiveBlock.heading("解构层 · 叙事张力与改写边界"),
                 ArchiveBlock.bullet("叙事张力（0–100）：每次增删现实日志或撰写真实故事都会推高张力；张力达 75 时视野边缘泛起墨痕噪点，满 100 时触发 15 秒笔锋枯竭与逻辑自洽修正。"),
-                ArchiveBlock.bullet("对 MEME-001/003/004 统一铁律：未满 100% 的异化日志可被删除改写；一旦达到 100% 完全异化，该行会被标记朱红 [LOCKED] 禁止涂改（除非服务端显式开启破例权限）。"),
+                ArchiveBlock.bullet("作者之笔能改写善良、化马、苦闷和伪人同化。即使进度达到 100%，默认仍能将对应记录涂销或改回早期阶段。若世界配置关闭终局改写，该记录会显示 [LOCKED]。"),
                 ArchiveBlock.secretNote("【小时】交叉观测：当它与 MEME-002【OOB-概念刀】正面相向时，两大 10+ 元理体互不承认对方的底层修改权，概念刀至多切下作者之笔外层裹着的【宣纸朱批框】。")
         ));
         map.put(TruthLayer.TRUTH, List.of(
@@ -497,7 +498,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "author_brush", "MEME-005", "OOB-作者之笔",
-                "元理级（META）", 0xC83E37, "10+ 级（无限信息）", "绝密级（执笔人档案）",
+                "元理级（META）", 0xC83E37, AnomalyDepth.AUTHOR_BRUSH.label() + " 级（无限信息）", "绝密级（执笔人档案）",
                 "直接篡改世界运行日志、续写分幕故事并总管全模组法则的最高叙事编写器", map
         );
     }
@@ -524,7 +525,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.secretPara("有人问艾姆，为什么要把它画成心形。"),
                 ArchiveBlock.secretPara("他说，疼的时候总会有人过来。我想把他们多留一会儿。")));
         return new ArchiveEntry("aimu_tattoo","MEME-008","OOB-爱慕纹身贴",
-                "凶险级",0xB44954,"3 级","来源分析级","将痛觉转成兴奋的心形额贴，原作者艾姆",map);
+                "凶险级",0xB44954,AnomalyDepth.ADMIRATION.label() + " 级","来源分析级","将痛觉转成兴奋的心形额贴，原作者艾姆",map);
     }
 
     private static ArchiveEntry buildEndstreamIndexEntry() {
@@ -533,7 +534,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("OOB-CN 终流待归档异常项目总录"),
                 ArchiveBlock.para("本目录收录总部档案库《终流》批次中已完成初筛登记的全部在案异常项目简报。"),
                 ArchiveBlock.bullet("OOB-玉净瓶：琉璃瓶内盛日光（磨骨肉）、月光（蚀魂魄）、星光（解真灵）三种神水，三水合一可转死为生。"),
-                ArchiveBlock.bullet("OOB-尼采的手指：枯朽褐色人类手指，可消除收容物感染症状并短暂压制收容物特性；完全异化后失效。"),
+                ArchiveBlock.bullet("OOB-尼采的手指（信息深度 " + AnomalyDepth.NIETZSCHE_FINGER.label() + " 级）：枯朽褐色人类手指，可消除收容物感染症状并短暂压制收容物特性；完全异化后失效。"),
                 ArchiveBlock.bullet("OOB-共享单车：黄色单车，车身叠加无数不可触碰的闪烁蓝色人影；【已被证实可用 OOB-概念刀从人影中切出完整的人】。"),
                 ArchiveBlock.bullet("OOB-酆都印：九条烛龙盘踞的黑玉四方印，自动择善主，掌生死轮回、册封鬼仙与调动阴兵。"),
                 ArchiveBlock.bullet("OOB-作者之笔：古朴毛笔，可直接修改当前所处现实。")
@@ -588,7 +589,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "dayun_truck", "MEME-006", "OOB-大运",
-                "凶险 / 异能", 0xC83E37, "5 级（维度夹层）", "本质研判级",
+                "凶险 / 异能", 0xC83E37, AnomalyDepth.DAYUN.label() + " 级（维度夹层）", "本质研判级",
                 "双阶段汽车人追击降维重卡，必须以二维纸片身份在墙面夹层驯服收容", map
         );
     }
@@ -608,7 +609,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.bullet("概念刀（10+ 级）普通左键即可斩灭伪人本体（5 级），无需先证伪或潜行。首次命中未证伪的空壳只会揭穿伪装。刀斩不累计喷壶的融化次数。"),
                 ArchiveBlock.bullet("极简主收容（除伪喷壶 → 深渊之土）：合成【OOB-除伪喷壶】（铁锭+水桶+玻璃瓶）向周围喷水排查。对真生物完全无害；喷中伪人本体或空壳体后目标会在 1 秒内塌缩融化成黑泥（空壳体则剥离黑泥、安全救回原生物），累计融化 5 个即可凝结出【深渊之土】。"),
                 ArchiveBlock.bullet("深渊之土四大用法：① 放在任意玩家背包内即可自动压制世界伪人自然刷新；② 对任意生物（含其他 Mod 生物与玩家）右键可免费种植伪人模因；③ 潜行+右键彻底撒出深渊之土爆开大片模因与伪人集群；④ 放到地上或直接持空【OOB-异常收容盒】右键装盒封存，即刻完成 MEME-007 永久收容。"),
-                ArchiveBlock.bullet("备选侦察/规则路径：仍保留【灵魂火把/灯笼】、【命名牌】、【敲钟】与潜行放盒【三不守则】锚点；未满 100% 认知同化可用概念刀或作者之笔剥离，100% 彻底替代则不可逆 [LOCKED]。")
+                ArchiveBlock.bullet("备选侦察/规则路径：仍保留【灵魂火把/灯笼】、【命名牌】、【敲钟】与潜行放盒【三不守则】锚点；未满 100% 认知同化可用概念刀或作者之笔剥离，达到 100% 后默认仍可用作者之笔改回。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.secretNote("【第四面墙与窃听日志】单人下绝不冒充任何人说话，只会在隔墙播放原版挖矿声或在睡前微调提示字句；联机分离后它会静默窃听并原样复读队友曾说过的话，或报出真实诱饵坐标诱你前去撞见面壁拧颈真身——封入收容盒瞬间即刻静默。")
@@ -618,7 +619,7 @@ public final class OobArchiveRepository {
         ));
         return new ArchiveEntry(
                 "impostor", "MEME-007", "OOB-伪人",
-                "认知渗透级", 0x9A84C8, "5 级（集群替代）", "绝密级",
+                "认知渗透级", 0x9A84C8, AnomalyDepth.IMPOSTOR.label() + " 级（集群替代）", "绝密级",
                 "因果触发器官异变与集群拟态异常，使用除伪喷壶融化 5 具凝聚深渊之土即可收容", map
         );
     }

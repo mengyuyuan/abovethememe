@@ -7,15 +7,13 @@ import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
-import com.abovethememe.core.bitter.BitterPotatoManager;
+import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
-import com.abovethememe.core.kindness.KindnessManager;
-import com.abovethememe.core.madubiao.MadubiaoManager;
 import com.abovethememe.item.AuthorBrushItem;
-import com.abovethememe.item.ConceptKnifeItem;
 import com.abovethememe.item.KindnessSwordItem;
 import com.abovethememe.registry.ModItems;
 import com.abovethememe.world.AuthorRealityWorldData;
@@ -42,6 +40,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
@@ -215,11 +214,11 @@ public final class RealityLogRewriter {
             return applyEnvEdit(server, actor, clean);
         }
         RealityLogEntry entry = RealityLogLedger.findById(entryId);
-        if (entry == null) {
+        if (entry == null || entry.redacted()) {
             return false;
         }
-        if (entry.locked() && !ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.get()) {
-            if (actor != null) {
+        if (entry.locked()) {
+            if (actor != null && entry.category() == RealityLogEntry.Category.ANOMALY) {
                 actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.locked_anomaly")
                         .withStyle(ChatFormatting.DARK_RED), true);
             }
@@ -265,8 +264,8 @@ public final class RealityLogRewriter {
         if (entry == null || entry.redacted()) {
             return false;
         }
-        if (entry.locked() && !ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.get()) {
-            if (actor != null) {
+        if (entry.locked()) {
+            if (actor != null && entry.category() == RealityLogEntry.Category.ANOMALY) {
                 actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.locked_anomaly")
                         .withStyle(ChatFormatting.DARK_RED), true);
             }
@@ -408,6 +407,9 @@ public final class RealityLogRewriter {
         } else if (clean.contains("frozen=false")) {
             SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                 cap.setTimeFreezeTicks(0);
+                if (target.level() instanceof ServerLevel targetLevel) {
+                    WorldConceptHandler.detonateTimeStopBurst(targetLevel, target, cap);
+                }
                 SeveredCapabilityProvider.syncToPersistentData(target, cap);
                 ConceptKnifeDispatcher.syncSever(target);
             });
@@ -699,10 +701,9 @@ public final class RealityLogRewriter {
             return false;
         }
         ServerPlayer owner = resolvePlayer(server, actor, entry.entityUuids().get(0));
-        if (owner == null) {
+        if (owner == null || entry.redacted()) {
             return false;
         }
-        String oldItemId = entry.meta().getString("itemId");
         int oldCount = Math.max(1, entry.meta().getInt("itemCount"));
 
         Item newItem = null;
@@ -730,61 +731,66 @@ public final class RealityLogRewriter {
         if (newItem == null) {
             return false;
         }
-        // Prevent conjuring 10+ Meta artifacts via Item log rewrite
-        if (newItem instanceof AuthorBrushItem || newItem instanceof ConceptKnifeItem || newItem instanceof KindnessSwordItem) {
-            return false;
-        }
-        if (!consumeTension(actor, 22)) {
-            return false;
-        }
-
-        // Remove old stack up to oldCount
-        int remaining = oldCount;
-        Item oldItem = StoryDictionary.resolveItem(oldItemId);
-        if (oldItem != null) {
-            for (int i = 0; i < owner.getInventory().getContainerSize() && remaining > 0; i++) {
-                ItemStack s = owner.getInventory().getItem(i);
-                if (!s.isEmpty() && s.is(oldItem)) {
-                    int take = Math.min(remaining, s.getCount());
-                    s.shrink(take);
-                    remaining -= take;
-                }
-            }
-        }
         ItemStack granted = new ItemStack(newItem, Math.min(newCount, newItem.getMaxStackSize()));
-        if (!owner.getInventory().add(granted)) {
-            owner.drop(granted, false);
-        }
-        ResourceLocation newRl = ForgeRegistries.ITEMS.getKey(newItem);
-        if (newRl != null) {
-            entry.meta().putString("itemId", newRl.toString());
-        }
-        entry.meta().putInt("itemCount", newCount);
+        if (granted.isEmpty() || AnomalyDepth.isMetaItem(granted) || newItem instanceof KindnessSwordItem) return false;
+        int count = granted.getCount();
+        CompoundTag sample = granted.copyWithCount(1).serializeNBT();
+        if (!replaceLoggedItems(server, actor, owner, entry, granted)) return false;
+        entry.meta().putString("itemId", ForgeRegistries.ITEMS.getKey(newItem).toString());
+        entry.meta().putInt("itemCount", count);
+        entry.meta().put("sample", sample);
         entry.setText(clean);
         return true;
     }
 
     private static boolean redactItemEntry(MinecraftServer server, @Nullable ServerPlayer actor, RealityLogEntry entry) {
-        if (entry.entityUuids().isEmpty() || !consumeTension(actor, 10)) {
-            return false;
-        }
+        if (entry.entityUuids().isEmpty()) return false;
         ServerPlayer owner = resolvePlayer(server, actor, entry.entityUuids().get(0));
-        if (owner == null) {
-            return false;
+        return owner != null && replaceLoggedItems(server, actor, owner, entry, ItemStack.EMPTY);
+    }
+
+    private static boolean replaceLoggedItems(MinecraftServer server, @Nullable ServerPlayer actor,
+                                               ServerPlayer owner, RealityLogEntry entry, ItemStack replacement) {
+        CompoundTag meta = entry.meta();
+        Item old = StoryDictionary.resolveItem(meta.getString("itemId"));
+        int count = meta.getInt("itemCount");
+        if (old == null || count < 1 || entry.locked()) return false;
+        // Old logs only had an id. They may touch plain stacks, never tagged replacements.
+        ItemStack sample = meta.contains("sample", Tag.TAG_COMPOUND)
+                ? ItemStack.of(meta.getCompound("sample")) : new ItemStack(old);
+        if (sample.isEmpty() || !sample.is(old) || AnomalyDepth.isMetaItem(sample)) return false;
+        int cost = replacement.isEmpty() ? 10 : 22;
+        if (meta.hasUUID("groundItem")) {
+            Entity entity = resolveDim(server, entry.dimensionId()).getEntity(meta.getUUID("groundItem"));
+            if (!(entity instanceof ItemEntity drop) || !drop.isAlive() || drop.getItem().getCount() != count
+                    || AnomalyDepth.isMetaItem(drop.getItem()) || !ItemStack.isSameItemSameTags(sample, drop.getItem())
+                    || !consumeTension(actor, cost)) return false;
+            if (replacement.isEmpty()) drop.discard();
+            else drop.setItem(replacement);
+            return true;
         }
-        Item oldItem = StoryDictionary.resolveItem(entry.meta().getString("itemId"));
-        if (oldItem == null) {
-            return false;
+        // Validate the complete debit before taking any items or charging tension.
+        var inventory = owner.getInventory();
+        var matches = new java.util.ArrayList<ItemStack>();
+        int remaining = count;
+        for (int i = 0; i < inventory.getContainerSize() && remaining > 0; i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.isEmpty() || AnomalyDepth.isMetaItem(stack) || !ItemStack.isSameItemSameTags(sample, stack)) continue;
+            matches.add(stack);
+            remaining -= Math.min(remaining, stack.getCount());
         }
-        int remaining = Math.max(1, entry.meta().getInt("itemCount"));
-        for (int i = 0; i < owner.getInventory().getContainerSize() && remaining > 0; i++) {
-            ItemStack s = owner.getInventory().getItem(i);
-            if (!s.isEmpty() && s.is(oldItem)) {
-                int take = Math.min(remaining, s.getCount());
-                s.shrink(take);
-                remaining -= take;
-            }
+        if (remaining > 0 || !consumeTension(actor, cost)) return false;
+        for (ItemStack stack : matches) {
+            int take = Math.min(count, stack.getCount());
+            stack.shrink(take);
+            count -= take;
         }
+        if (!replacement.isEmpty()) {
+            inventory.add(replacement);
+            if (!replacement.isEmpty()) owner.drop(replacement, false);
+        }
+        inventory.setChanged();
+        owner.containerMenu.broadcastChanges();
         return true;
     }
 
@@ -826,131 +832,53 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editAnomalyEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        LivingEntity victim = findLivingByUuids(level.getServer(), entry.entityUuids());
-        if (victim == null) {
-            return false;
-        }
-        Matcher pm = Pattern.compile("(\\d{1,3})%").matcher(clean);
-        int pct = pm.find() ? Math.max(0, Math.min(100, safeParseInt(pm.group(1), 0))) : 0;
-        if (pct == 0) {
+        Matcher pm = Pattern.compile("(?<![\\d.-])(\\d{1,3})%").matcher(clean);
+        if (AnomalyLog.isFlattening(entry) && (clean.equalsIgnoreCase("3d")
+                || clean.contains("恢复三维") || clean.contains("is2d=false"))) {
             return redactAnomalyEntry(level, actor, entry);
         }
-        if (!consumeTension(actor, 24)) {
-            return false;
-        }
-        String meme = entry.meta().getString("memeName");
-        if (meme.contains("Kindness")) {
-            KindnessCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                cap.setKindnessProgress(pct);
-                cap.updateStageFromProgress();
-                cap.setFullyTransformed(pct >= 100);
-                if (pct < 100) {
-                    com.abovethememe.core.kindness.KindnessStageHandler.clearAscensionState(victim);
-                    com.abovethememe.core.kindness.KindnessStageHandler.removeSpeedBoost(victim);
-                }
-                KindnessCapabilityProvider.syncToPersistentData(victim, cap);
-                KindnessManager.syncEntity(victim);
-            });
-            victim.refreshDimensions();
-        } else if (meme.contains("Madubiao")) {
-            MadubiaoCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                cap.setProgress(pct);
-                cap.setFullyTransformed(pct >= 100);
-                MadubiaoCapabilityProvider.syncToPersistentData(victim, cap);
-                MadubiaoManager.syncEntity(victim);
-            });
-            victim.refreshDimensions();
-        } else if (meme.contains("Bitter")) {
-            BitterMelancholyCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                cap.setProgress(pct);
-                if (pct < 100) {
-                    cap.setDespairTicks(0);
-                }
-                cap.setFullyTransformed(pct >= 100);
-                BitterMelancholyCapabilityProvider.syncToPersistentData(victim, cap);
-                BitterPotatoManager.syncEntity(victim);
-            });
-            victim.refreshDimensions();
-        } else if (meme.contains("Dayun") || meme.contains("大运") || meme.contains("MEME-006")) {
-            if (pct <= 0) {
-                com.abovethememe.core.dayun.DayunManager.restoreEntityTo3d(level, victim);
-            }
-            victim.refreshDimensions();
-        } else if (meme.contains("Impostor") || meme.contains("伪人") || meme.contains("MEME-007")) {
-            com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                if (pct <= 0) {
-                    cap.resetCurableProgress();
-                } else {
-                    cap.setProgress(pct);
-                    cap.setFullyTransformed(pct >= 100);
-                }
-                com.abovethememe.capability.mimicry.MimicryCapabilityEvents.syncToClient(victim);
-            });
-            victim.refreshDimensions();
-        }
-        entry.setLocked(pct >= 100);
-        entry.setText(clean);
-        return true;
+        if (!pm.find()) return false;
+        int pct = safeParseInt(pm.group(1), -1);
+        if (pct == 0) return redactAnomalyEntry(level, actor, entry);
+        return pct > 0 && pct <= 100 && reviseAnomaly(level, actor, entry, pct);
     }
 
     private static boolean redactAnomalyEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry) {
+        if (!reviseAnomaly(level, actor, entry, 0)) return false;
+        entry.setRedacted(true);
+        entry.setLocked(false);
+        return true;
+    }
+
+    private static boolean reviseAnomaly(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, int pct) {
         LivingEntity victim = findLivingByUuids(level.getServer(), entry.entityUuids());
-        if (victim == null || !consumeTension(actor, 22)) {
+        if (victim == null && actor != null && entry.entityUuids().contains(actor.getUUID())) victim = actor;
+        if (victim == null || !victim.isAlive() || !(victim.level() instanceof ServerLevel current)) return false;
+        if (AnomalyLog.isFlattening(entry)) {
+            return pct == 0 && com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(victim)
+                    .map(cap -> cap.is2d()).orElse(false) && consumeTension(actor, 22)
+                    && com.abovethememe.core.dayun.DayunManager.restoreEntityTo3d(current, victim);
+        }
+
+        AnomalyLog kind = AnomalyLog.kind(entry);
+        if (kind == null) return false;
+        var state = kind.state(victim);
+        if (state == null || (!state.isFullyTransformed() && state.getAlienationProgress() <= 0)) return false;
+        // Revalidate the *specific* infection, including a final hit after the last log refresh.
+        if (state.isFullyTransformed() && !AnomalyLog.canReviseFinalized()) {
+            entry.setLocked(true);
+            if (actor != null) actor.displayClientMessage(Component.translatable(
+                    "message." + AboveTheMemeMod.MOD_ID + ".author_brush.locked_anomaly").withStyle(ChatFormatting.DARK_RED), true);
             return false;
         }
-        String meme = entry.meta().getString("memeName");
-        if (meme.contains("Kindness")) {
-            KindnessManager.unbindFromHost(victim);
-            KindnessCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                cap.setInfected(false);
-                cap.setKindnessProgress(0.0f);
-                cap.updateStageFromProgress();
-                cap.setAttractedToSwordUuid(null);
-                KindnessCapabilityProvider.syncToPersistentData(victim, cap);
-                KindnessManager.syncEntity(victim);
-            });
-            victim.refreshDimensions();
-            return true;
-        } else if (meme.contains("Madubiao")) {
-            MadubiaoCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                if (!cap.hasBadge() && cap.getProgress() <= 0.0f) {
-                    cap.setHasBadge(true);
-                }
-            });
-            MadubiaoManager.cureAndReverse(level, victim);
-            victim.refreshDimensions();
-            return true;
-        } else if (meme.contains("Bitter")) {
-            BitterMelancholyCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                if (!cap.isAfflicted() && cap.getProgress() <= 0.0f) {
-                    cap.setAfflicted(true);
-                }
-            });
-            BitterPotatoManager.cureMelancholy(level, victim);
-            victim.getPersistentData().remove("abovethememe:died_of_melancholy");
-            victim.refreshDimensions();
-            return true;
-        } else if (meme.contains("Dayun") || meme.contains("大运") || meme.contains("MEME-006")) {
-            boolean ok = com.abovethememe.core.dayun.DayunManager.restoreEntityTo3d(level, victim);
-            victim.refreshDimensions();
-            return ok;
-        } else if (meme.contains("Impostor") || meme.contains("伪人") || meme.contains("MEME-007")) {
-            com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(victim).ifPresent(cap -> {
-                cap.setFullyTransformed(false);
-                cap.resetCurableProgress();
-            });
-            com.abovethememe.capability.mimicry.MimicryCapabilityEvents.syncToClient(victim);
-            victim.refreshDimensions();
-            return true;
-        }
-        return false;
+        if (!consumeTension(actor, pct == 0 ? 22 : 24)) return false;
+        kind.revise(current, victim, state, pct);
+        entry.meta().putInt("progress", pct);
+        entry.meta().putInt("stage", state.getStage());
+        entry.setLocked(state.isFullyTransformed());
+        entry.setText(String.format(Locale.ROOT, "%s afflicted by %s stage=%d progress=%d%%",
+                victim.getName().getString(), entry.meta().getString("memeName"), state.getStage(), pct));
+        return true;
     }
 
     public static boolean isLockedAnomalyTarget(@Nullable LivingEntity victim) {

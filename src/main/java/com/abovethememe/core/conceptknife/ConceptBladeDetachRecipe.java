@@ -1,6 +1,5 @@
 package com.abovethememe.core.conceptknife;
 
-import com.abovethememe.registry.ModItems;
 import com.abovethememe.registry.ModRecipes;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -24,7 +23,7 @@ public class ConceptBladeDetachRecipe extends CustomRecipe {
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack st = inv.getItem(i);
             if (!st.isEmpty()) {
-                if (!ConceptBladeAttachment.isAttached(st)) {
+                if (ConceptBladeAttachment.storedBlade(st).isEmpty()) {
                     return false;
                 }
                 found++;
@@ -41,7 +40,7 @@ public class ConceptBladeDetachRecipe extends CustomRecipe {
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack st = inv.getItem(i);
             if (ConceptBladeAttachment.isAttached(st)) {
-                return new ItemStack(ModItems.CONCEPT_KNIFE.get());
+                return ConceptBladeAttachment.storedBlade(st);
             }
         }
         return ItemStack.EMPTY;

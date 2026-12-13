@@ -4554,34 +4554,42 @@ public final class ExtremeModCompatGameTest {
                 "GOLD_BLOCK destroyed by explosion must be restored cleanly!");
         level.setBlock(expCenter, Blocks.AIR.defaultBlockState(), 3);
 
-        // 9. ANOMALY <100% redact vs 100% [LOCKED] rejection
-        var vPartial = EntityType.VILLAGER.create(level);
-        var vLocked = EntityType.VILLAGER.create(level);
-        h.assertTrue(vPartial != null && vLocked != null, "Villagers must instantiate");
-        level.addFreshEntity(vPartial);
-        level.addFreshEntity(vLocked);
-        MadubiaoCapabilityProvider.get(vPartial).ifPresent(c -> { c.setHasBadge(true); c.setProgress(40.0f); });
-        com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(level, vPartial, "OOB-Madubiao", 1, 40.0f);
-        com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(level, vLocked, "OOB-Madubiao", 3, 100.0f);
-        var partialEntry = com.abovethememe.core.authorbrush.RealityLogLedger.getEntriesSnapshot().stream()
-                .filter(e -> e.entityUuids().contains(vPartial.getUUID())
-                        && e.category() == com.abovethememe.core.authorbrush.RealityLogEntry.Category.ANOMALY)
-                .findFirst().orElse(null);
-        var lockedEntry = com.abovethememe.core.authorbrush.RealityLogLedger.getEntriesSnapshot().stream()
-                .filter(e -> e.entityUuids().contains(vLocked.getUUID())
-                        && e.category() == com.abovethememe.core.authorbrush.RealityLogEntry.Category.ANOMALY)
-                .findFirst().orElse(null);
-        h.assertTrue(partialEntry != null && !partialEntry.locked() && lockedEntry != null && lockedEntry.locked(),
-                "Partial anomaly must be unlocked while 100% anomaly must be [LOCKED]");
-        h.assertTrue(com.abovethememe.core.authorbrush.RealityLogRewriter.applyRedact(server, player, partialEntry.id()),
-                "Redacting <100% anomaly must succeed");
-        h.assertTrue(!MadubiaoCapabilityProvider.get(vPartial).map(IMadubiaoCapability::hasBadge).orElse(true),
-                "Partially afflicted villager must be cured after anomaly redact");
-        h.assertTrue(!com.abovethememe.core.authorbrush.RealityLogRewriter.applyEdit(server, player, lockedEntry.id(), "progress=10%")
-                        && !com.abovethememe.core.authorbrush.RealityLogRewriter.applyRedact(server, player, lockedEntry.id()),
-                "100% [LOCKED] anomaly must reject both EDIT and REDACT when canRewriteFinalized=false!");
-        vPartial.discard();
-        vLocked.discard();
+        boolean priorFinalized = ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.get();
+        try {
+            ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.set(false);
+            // 9. ANOMALY <100% redact vs 100% [LOCKED] rejection
+            var vPartial = EntityType.VILLAGER.create(level);
+            var vLocked = EntityType.VILLAGER.create(level);
+            h.assertTrue(vPartial != null && vLocked != null, "Villagers must instantiate");
+            level.addFreshEntity(vPartial);
+            level.addFreshEntity(vLocked);
+            MadubiaoCapabilityProvider.get(vLocked).ifPresent(c -> { c.setHasBadge(true); c.setProgress(100.0f); });
+            MadubiaoCapabilityProvider.get(vPartial).ifPresent(c -> { c.setHasBadge(true); c.setProgress(40.0f); });
+            com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(level, vPartial, "OOB-Madubiao", 1, 40.0f);
+            com.abovethememe.core.authorbrush.RealityLogLedger.recordAnomalyEvent(level, vLocked, "OOB-Madubiao", 3, 100.0f);
+            var partialEntry = com.abovethememe.core.authorbrush.RealityLogLedger.getEntriesSnapshot().stream()
+                    .filter(e -> e.entityUuids().contains(vPartial.getUUID())
+                            && e.category() == com.abovethememe.core.authorbrush.RealityLogEntry.Category.ANOMALY)
+                    .findFirst().orElse(null);
+            var lockedEntry = com.abovethememe.core.authorbrush.RealityLogLedger.getEntriesSnapshot().stream()
+                    .filter(e -> e.entityUuids().contains(vLocked.getUUID())
+                            && e.category() == com.abovethememe.core.authorbrush.RealityLogEntry.Category.ANOMALY)
+                    .findFirst().orElse(null);
+            h.assertTrue(partialEntry != null && !partialEntry.locked() && lockedEntry != null && lockedEntry.locked(),
+                    "Partial anomaly must be unlocked while 100% anomaly must be [LOCKED]");
+            h.assertTrue(com.abovethememe.core.authorbrush.RealityLogRewriter.applyRedact(server, player, partialEntry.id()),
+                    "Redacting <100% anomaly must succeed");
+            h.assertTrue(!MadubiaoCapabilityProvider.get(vPartial).map(IMadubiaoCapability::hasBadge).orElse(true),
+                    "Partially afflicted villager must be cured after anomaly redact");
+            h.assertTrue(!com.abovethememe.core.authorbrush.RealityLogRewriter.applyEdit(server, player, lockedEntry.id(), "progress=10%")
+                            && !com.abovethememe.core.authorbrush.RealityLogRewriter.applyRedact(server, player, lockedEntry.id()),
+                    "100% [LOCKED] anomaly must reject both EDIT and REDACT when canRewriteFinalized=false!");
+            vPartial.discard();
+            vLocked.discard();
+
+        } finally {
+            ServerConfig.AUTHOR_BRUSH_CAN_REWRITE_FINALIZED.set(priorFinalized);
+        }
 
         // 10. Real disk logs/oob_reality.log external Ctrl+S hot-sync test
         com.abovethememe.core.authorbrush.ExternalRealityLogWatcher.writeSnapshot(server);

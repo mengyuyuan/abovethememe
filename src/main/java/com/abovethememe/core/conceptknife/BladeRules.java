@@ -53,8 +53,8 @@ public final class BladeRules implements RuleLayer {
     }
 
     static ItemStack active(ServerPlayer actor) {
-        if (blade(actor.getMainHandItem()) || ConceptBladeAttachment.isAttached(actor.getMainHandItem())) return actor.getMainHandItem();
-        if (blade(actor.getOffhandItem()) || ConceptBladeAttachment.isAttached(actor.getOffhandItem())) return actor.getOffhandItem();
+        if (ConceptBladeAttachment.isConceptBlade(actor.getMainHandItem())) return actor.getMainHandItem();
+        if (ConceptBladeAttachment.isConceptBlade(actor.getOffhandItem())) return actor.getOffhandItem();
         if (actor.containerMenu!=null && ConceptBladeAttachment.isConceptBlade(actor.containerMenu.getCarried()))
             return actor.containerMenu.getCarried();
         for (int i=0;i<actor.getInventory().getContainerSize();i++) {
@@ -199,7 +199,9 @@ public final class BladeRules implements RuleLayer {
     }
 
     static boolean intercept(ServerPlayer actor) {
+        if (WorldConceptHandler.isActionFrozen(actor) || actor.isSpectator() || !actor.isAlive()) return true;
         var stack=active(actor);
+        if (stack.isEmpty()) return true;
         if (!altered(stack)) return false;
         if (lacks(stack,"identity") || lacks(stack,"edge")) return true;
         if (lacks(stack,"direction")) {
@@ -235,8 +237,12 @@ public final class BladeRules implements RuleLayer {
     }
 
     public static boolean permitsShortcut(ServerPlayer player) {
-        var stack=active(player);
-        return !lacks(stack,"edge") && !lacks(stack,"aim") && !lacks(stack,"identity");
+        return !WorldConceptHandler.isActionFrozen(player) && canCutOutward(active(player));
+    }
+
+    public static boolean canCutOutward(ItemStack stack) {
+        return ConceptBladeAttachment.isConceptBlade(stack)
+                && !lacks(stack,"edge") && !lacks(stack,"aim") && !lacks(stack,"direction");
     }
 
     @SubscribeEvent public static void gaze(TickEvent.PlayerTickEvent event) {

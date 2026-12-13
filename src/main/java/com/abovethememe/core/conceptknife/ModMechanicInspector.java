@@ -210,7 +210,7 @@ public final class ModMechanicInspector {
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                     "locked:kindness_irreversible",
                     "[模因污染·MEME-001] 善良模因彻底感化 (完全异化)",
-                    "已完全异化（100%），不可逆，无法消除", true));
+                    "已完全异化（100%），可尝试用作者之笔改写", true));
         }
 
         // -0.5. MEME-003 OOB-Madubiao Horse-Sigil Badge / Equine Metamorphosis
@@ -227,7 +227,7 @@ public final class ModMechanicInspector {
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                     "locked:madubiao_irreversible",
                     "[模因融合·MEME-003] 马騳骉彻底化马 (Stage 3)",
-                    "已完全异化（100%），不可逆，无法消除", true));
+                    "已完全异化（100%），可尝试用作者之笔改写", true));
         }
 
         // -0.25. MEME-004 OOB-Bitter Potato Melancholy Affliction
@@ -244,7 +244,7 @@ public final class ModMechanicInspector {
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                     "locked:bitter_potato_irreversible",
                     "[模因侵蚀·MEME-004] 苦闷马铃薯彻底抑郁 (完全异化)",
-                    "已完全异化（100%），不可逆，无法消除", true));
+                    "已完全异化（100%），可尝试用作者之笔改写", true));
         }
 
         // -0.30. MEME-006 OOB-Dayun Flat 2D Morphology
@@ -270,7 +270,7 @@ public final class ModMechanicInspector {
                     OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
                     "locked:impostor_irreversible",
                     "[认知同化·MEME-007] 伪人身份替代 (Stage 4)",
-                    "已完全异化（100%），不可逆 [LOCKED]", true));
+                    "已完全异化（100%），可尝试用作者之笔改写", true));
         }
 
         // 0. True Native On-Hit Mechanics (only for combat-capable mobs, never passive cows/pigs), Active Skills [G] & Biological Passives!
@@ -1343,7 +1343,7 @@ public final class ModMechanicInspector {
             var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(target).orElse(null);
             if (impCap == null || impCap.isFullyTransformed() || (!impCap.isAfflicted() && impCap.getProgress() <= 0.0f)) {
                 if (impCap != null && impCap.isFullyTransformed() && receiver != null) {
-                    receiver.displayClientMessage(Component.literal("⚠ 目标已完成伪人 100% 身份替代，不可逆转，无法消除！")
+                    receiver.displayClientMessage(Component.literal("⚠ 目标已完成伪人 100% 身份替代，可尝试用作者之笔改写！")
                             .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
                 }
                 return false;

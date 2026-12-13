@@ -591,7 +591,7 @@ public class TraitSeverScreen extends Screen {
         tipLine(entryTitle(row), 0xF1F9FF);
         boolean skill = row.kind() == OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL;
         if (row.severed() && row.keyId().startsWith("locked:")) {
-            tipLine("已达 100% 完全异化，彻底不可逆", 0xFF8987);
+            tipLine("已完全异化，可尝试用作者之笔改写", 0xFF8987);
         } else if (guide != TraitGuide.NONE) {
             tipLine(guide.route().label + " · " + guide.use(), guide.route().color);
             if (skill) tipLine("自身或装备 · " + cycleKey + " 切换 · " + castKey + " 施放", 0xC5E4FF);

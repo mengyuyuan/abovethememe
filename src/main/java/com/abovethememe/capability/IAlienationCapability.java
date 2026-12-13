@@ -2,7 +2,7 @@ package com.abovethememe.capability;
 
 /**
  * Shared progression contract for all autonomous alienation/transformation anomalies.
- * Anomalies are curable/reversible prior to 100% completion, and strictly irreversible once fully transformed.
+ * Ordinary cures stop at 100%. The Author’s Brush may revise completed states under server policy.
  */
 public interface IAlienationCapability {
     boolean isFullyTransformed();

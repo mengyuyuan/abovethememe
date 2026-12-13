@@ -2,6 +2,7 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.item.ConceptKnifeItem;
+import com.abovethememe.registry.ModItems;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
@@ -12,10 +13,12 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import java.util.Locale;
+import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class ConceptBladeAttachment {
     public static final String TAG_CONCEPT_BLADE = "abovethememe:concept_blade";
+    private static final String TAG_STORED_BLADE = "abovethememe:stored_blade";
     private static final String TAG_ANVIL_NAMED_TRANSFER = "abovethememe:anvil_named_transfer";
 
     private ConceptBladeAttachment() {
@@ -50,6 +53,23 @@ public final class ConceptBladeAttachment {
         target.getOrCreateTag().putBoolean(TAG_CONCEPT_BLADE, true);
     }
 
+    /** Keep the complete original stack, including grafts and Forge capabilities, separate from the host. */
+    public static void attach(ItemStack target, ItemStack knife) {
+        attach(target);
+        target.getOrCreateTag().put(TAG_STORED_BLADE, knife.copyWithCount(1).save(new CompoundTag()));
+    }
+
+    static ItemStack storedBlade(ItemStack target) {
+        if (!isAttached(target)) return ItemStack.EMPTY;
+        CompoundTag tag = target.getTag();
+        if (tag.hasUUID(TAG_ANVIL_NAMED_TRANSFER)) return ItemStack.EMPTY;
+        // Existing worlds only stored the attachment flag. Never substitute a fresh knife for malformed data.
+        if (!tag.contains(TAG_STORED_BLADE)) return new ItemStack(ModItems.CONCEPT_KNIFE.get());
+        ItemStack knife = ItemStack.of(tag.getCompound(TAG_STORED_BLADE).copy());
+        return knife.getItem() instanceof ConceptKnifeItem && knife.getCount() == 1
+                && !isAttached(knife) && !BladeRules.altered(knife) ? knife : ItemStack.EMPTY;
+    }
+
     public static void detach(ItemStack target) {
         if (target == null || target.isEmpty() || !target.hasTag()) {
             return;
@@ -57,6 +77,7 @@ public final class ConceptBladeAttachment {
         CompoundTag tag = target.getTag();
         if (tag != null) {
             tag.remove(TAG_CONCEPT_BLADE);
+            tag.remove(TAG_STORED_BLADE);
             tag.remove(TAG_ANVIL_NAMED_TRANSFER);
             if (tag.isEmpty()) {
                 target.setTag(null);
@@ -88,7 +109,7 @@ public final class ConceptBladeAttachment {
         // Method A: Combine any item + standalone 「刀」 in Anvil
         if (right.getItem() instanceof ConceptKnifeItem && !BladeRules.altered(right)) {
             ItemStack out = left.copyWithCount(1);
-            attach(out);
+            attach(out, right);
             String customName = event.getName();
             if (customName != null && !customName.isBlank()) {
                 out.setHoverName(Component.literal(customName));
@@ -109,7 +130,8 @@ public final class ConceptBladeAttachment {
                     ItemStack out = left.copyWithCount(1);
                     out.setHoverName(Component.literal(customName));
                     attach(out);
-                    out.getOrCreateTag().putBoolean(TAG_ANVIL_NAMED_TRANSFER, true);
+                    // The selected knife can change before the player takes the result.
+                    out.getOrCreateTag().putUUID(TAG_ANVIL_NAMED_TRANSFER, UUID.randomUUID());
                     event.setOutput(out);
                     event.setCost(1);
                     event.setMaterialCost(0);
@@ -121,20 +143,32 @@ public final class ConceptBladeAttachment {
     @SubscribeEvent
     public static void onAnvilRepair(AnvilRepairEvent event) {
         ItemStack out = event.getOutput();
-        if (out.isEmpty() || !out.hasTag()) {
-            return;
-        }
         CompoundTag tag = out.getTag();
-        if (tag == null || !tag.getBoolean(TAG_ANVIL_NAMED_TRANSFER)) {
+        if (tag == null || !tag.hasUUID(TAG_ANVIL_NAMED_TRANSFER)) return;
+
+        Player player = event.getEntity();
+        // Shift-click moves the output into inventory before onTake; the event then
+        // contains the zero-count source. Match only this preview's transferred copy.
+        if (out.isEmpty()) {
+            UUID transfer = tag.getUUID(TAG_ANVIL_NAMED_TRANSFER);
+            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                ItemStack candidate = player.getInventory().getItem(i);
+                if (isAttached(candidate) && candidate.getTag().hasUUID(TAG_ANVIL_NAMED_TRANSFER)
+                        && transfer.equals(candidate.getTag().getUUID(TAG_ANVIL_NAMED_TRANSFER))) {
+                    out = candidate;
+                    break;
+                }
+            }
+            if (out.isEmpty()) return;
+        }
+        out.removeTagKey(TAG_ANVIL_NAMED_TRANSFER);
+        int slot = findStandaloneKnifeSlot(player);
+        if (slot < 0) {
+            detach(out);
             return;
         }
-        tag.remove(TAG_ANVIL_NAMED_TRANSFER);
-        Player player = event.getEntity();
-        int slot = findStandaloneKnifeSlot(player);
-        if (slot >= 0) {
-            player.getInventory().getItem(slot).shrink(1);
-        } else {
-            detach(out);
-        }
+        ItemStack knife = player.getInventory().getItem(slot);
+        attach(out, knife);
+        knife.shrink(1);
     }
 }

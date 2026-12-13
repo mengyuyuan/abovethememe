@@ -101,18 +101,18 @@ public class ConceptKnifeItem extends Item {
             return false;
         }
         ItemStack candidate = target.copyWithCount(1);
-        ConceptBladeAttachment.attach(candidate);
+        ConceptBladeAttachment.attach(candidate, conceptStack);
         if (target.getCount() == 1 && !slot.mayPlace(candidate)) {
             return false;
         }
         ItemStack infused;
         if (target.getCount() == 1) {
-            ConceptBladeAttachment.attach(target);
+            ConceptBladeAttachment.attach(target, conceptStack);
             infused = target;
             slot.setChanged();
         } else {
             infused = target.split(1);
-            ConceptBladeAttachment.attach(infused);
+            ConceptBladeAttachment.attach(infused, conceptStack);
             slot.setChanged();
             if (!player.getInventory().add(infused)) {
                 player.drop(infused, false);
@@ -141,7 +141,7 @@ public class ConceptKnifeItem extends Item {
             return false;
         }
         ItemStack infused = other.copyWithCount(1);
-        ConceptBladeAttachment.attach(infused);
+        ConceptBladeAttachment.attach(infused, conceptStack);
         if (conceptStack.getCount() == 1) {
             if (!slot.mayPlace(infused)) {
                 return false;
