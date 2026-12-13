@@ -65,7 +65,10 @@ public final class ProcessCuts implements RuleLayer {
                             "重新提取接续纸，旧纸失效。持纸右键可继续，尚未触发则取消预切。");
                 return;
             }
-            row(rows,"landing","[过程] 截住落地","预切下一次落地，悬在地面上方。用纸继续，玩家也可潜行退出。");
+            if (LandingWindow.available(f.actor(),target))
+                row(rows,LandingWindow.key(target),"[过程] 截住这一次落地","只对眼前这次下落生效。触地后旧选择作废。用纸继续。");
+            else if (!LandingWindow.protectedFromCut(target) && !LandingWindow.descending(target))
+                row(rows,"landing","[过程] 预切下一次落地","在触地前悬停。用纸继续，玩家也可潜行退出。");
             row(rows,"arrival","[过程] 截住抵达","预切下一次传送。传送前停下，对原目标用纸继续，潜行用纸取消。");
             if (target instanceof Mob) row(rows,"death","[过程] 封存死亡","下一次致死时停在最后一息。用纸继续死亡，或转给一份食物让食用者立即死亡。");
         }
@@ -134,6 +137,13 @@ public final class ProcessCuts implements RuleLayer {
                     inventory.removeItem(i,1);
             }
         } else {
+            if (key.startsWith("fall/")) {
+                if (state.hasUUID("id") || !LandingWindow.take(f.actor(),target,key)) return ItemStack.EMPTY;
+                state.putBoolean("CurrentFall",true);
+                state.putString("dim",target.level().dimension().location().toString());
+                key="landing";
+            }
+            if ("landing".equals(key) && LandingWindow.protectedFromCut(target)) return ItemStack.EMPTY;
             if (state.hasUUID("id") || !("arrival".equals(key) || "landing".equals(key)
                     || "death".equals(key) && target instanceof Mob)) return ItemStack.EMPTY;
             state.putString("kind",key);
@@ -142,6 +152,18 @@ public final class ProcessCuts implements RuleLayer {
         UUID id=UUID.randomUUID();
         state.putUUID("id",id);
         target.getPersistentData().put(STATE,state);
+        if (state.getBoolean("CurrentFall") && !state.getBoolean("held")) {
+            var here=LandingWindow.ledge(target);
+            if (here!=null) {
+                hold(target,state,here);
+                if (target instanceof Mob) {
+                    target.setPos(here);
+                    target.setDeltaMovement(Vec3.ZERO);
+                    target.fallDistance=0;
+                    target.hurtMarked=true;
+                }
+            }
+        }
         var sheet=paper(key,title(key)+" · "+target.getName().getString(),
                 "death".equals(key) ? "截住死亡后在原生物 12 格内贴给食物，玩家吃完即死。对原生物用纸则继续死亡。"
                         : "右键原目标或对空右键继续。触发前可取消预切，潜行可放弃传送。");
@@ -285,18 +307,24 @@ public final class ProcessCuts implements RuleLayer {
     @SubscribeEvent(priority=EventPriority.HIGH) public static void tick(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
         if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity)) return;
         var target=Port.living(event);
-        if (!target.isAlive() || !(target.level() instanceof ServerLevel level) || !target.getPersistentData().contains(STATE)) return;
+        if (!target.isAlive() || !(target.level() instanceof ServerLevel level)) return;
+        LandingWindow.observe(target);
+        if (!target.getPersistentData().contains(STATE)) return;
         var state=target.getPersistentData().getCompound(STATE);
         var kind=state.getString("kind");
         if ("arrival".equals(kind)) return;
+        if ("landing".equals(kind) && (LandingWindow.protectedFromCut(target)
+                || state.getBoolean("CurrentFall") && !state.getBoolean("held")
+                && (!LandingWindow.descending(target) || !level.dimension().location().toString().equals(state.getString("dim"))))) {
+            target.getPersistentData().remove(STATE);
+            return;
+        }
         if (!state.getBoolean("held")) {
-            if (!"landing".equals(kind) || target.onGround() || target.isPassenger() || target.fallDistance<.4f
-                    || target.getDeltaMovement().y>=0) return;
-            double probe=Math.max(1.0,-target.getDeltaMovement().y+.35);
-            double dy=net.minecraft.world.phys.shapes.Shapes.collide(net.minecraft.core.Direction.Axis.Y,
-                    target.getBoundingBox(),level.getBlockCollisions(target,target.getBoundingBox().expandTowards(0,-probe,0)),-probe);
-            if (dy<=-probe || dy>0) return;
-            hold(target,state,target.position().add(0,dy+.12,0));
+            if (!"landing".equals(kind) || !LandingWindow.descending(target)
+                    || !state.getBoolean("CurrentFall") && target.fallDistance<.4f) return;
+            var ledge=LandingWindow.ledge(target);
+            if (ledge==null) return;
+            hold(target,state,ledge);
         }
         if ("landing".equals(kind)) {
             if (target.isShiftKeyDown() || target.isPassenger() || target.position().distanceToSqr(point(state))>16

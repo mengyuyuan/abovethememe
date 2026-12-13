@@ -9,6 +9,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(BrewingStandBlockEntity.class)
 public interface BrewingStandProgressMixin {
     @Accessor("brewTime") int above$time();
+    @Accessor("brewTime") void above$time(int time);
+    @Accessor("ingredient") Item above$ingredient();
     @Accessor("fuel") int above$fuel();
 
     @Accessor("ingredient")
