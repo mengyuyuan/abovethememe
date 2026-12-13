@@ -383,6 +383,12 @@ public final class MadubiaoManager {
         }
         BadgeTransfer.clear(entity);
         cap.setMigrationDelayTicks(0);
+        // Only players can mount through the badge. Keep unrelated mob passengers intact.
+        if (cap.getStage() == 3 || cap.isSaddled() || (!cap.hasBadge() && cap.getStage() >= 2)) {
+            for (Entity passenger : entity.getPassengers()) {
+                if (passenger instanceof Player) passenger.stopRiding();
+            }
+        }
         if (cap.isSaddled()) {
             cap.setSaddled(false);
             entity.spawnAtLocation(Items.SADDLE);
@@ -587,7 +593,7 @@ public final class MadubiaoManager {
     public static void onLivingTick(LivingEvent.LivingTickEvent event) {
         LivingEntity entity = event.getEntity();
         IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(entity).orElse(null);
-        if (cap == null || (!cap.hasBadge() && !cap.isFullyTransformed())) {
+        if (cap == null || cap.getStage() == 0) {
             return;
         }
 
@@ -878,7 +884,7 @@ public final class MadubiaoManager {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onPlayerAttackEntity(AttackEntityEvent event) {
         Player player = event.getEntity();
-        if (player.level().isClientSide || AnomalyDepth.bladeTakesPriority(player, AnomalyDepth.MADUBIAO)) {
+        if (player.level().isClientSide || AnomalyDepth.deferTransformedAttack(event, AnomalyDepth.MADUBIAO)) {
             return;
         }
         IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(player).orElse(null);

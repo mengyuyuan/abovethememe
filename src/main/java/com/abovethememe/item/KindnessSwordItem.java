@@ -1,6 +1,7 @@
 package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.client.ClientHooks;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.kindness.KindnessDamageGuard;
@@ -247,6 +248,8 @@ public class KindnessSwordItem extends Item {
         if (action == ClickAction.SECONDARY) {
             ItemStack other = slot.getItem();
             if (other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
+                // Let the box use SlotAccess to replace a carried sword with its original knife.
+                if (ConceptBladeAttachment.isAttached(stack)) return false;
                 if (!player.level().isClientSide || player.getAbilities().instabuild) {
                     ContainmentBoxItem.sealKindnessSword(other);
                     stack.shrink(1);
@@ -278,9 +281,13 @@ public class KindnessSwordItem extends Item {
     public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
         if (action == ClickAction.SECONDARY
                 && other.getItem() instanceof ContainmentBoxItem && !ContainmentBoxItem.isSealed(other)) {
+            ItemStack knife = ConceptBladeAttachment.storedBlade(stack);
+            if (ConceptBladeAttachment.isAttached(stack)
+                    && (knife.isEmpty() || !slot.allowModification(player) || !slot.mayPlace(knife))) return false;
             if (!player.level().isClientSide || player.getAbilities().instabuild) {
                 ContainmentBoxItem.sealKindnessSword(other);
-                stack.shrink(1);
+                if (knife.isEmpty()) stack.shrink(1);
+                else slot.set(knife);
             }
             if (player.level().isClientSide && player.getAbilities().instabuild) {
                 ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(

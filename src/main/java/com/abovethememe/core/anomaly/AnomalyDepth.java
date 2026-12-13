@@ -3,7 +3,10 @@ package com.abovethememe.core.anomaly;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.item.AuthorBrushItem;
+import com.abovethememe.core.conceptknife.WorldConceptHandler;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
@@ -39,9 +42,16 @@ public enum AnomalyDepth {
                 && (stack.getItem() instanceof AuthorBrushItem || ConceptBladeAttachment.isConceptBlade(stack));
     }
 
-    /** A blade action still goes through BladeRules, including missing and reversed parts. */
-    public static boolean bladeTakesPriority(Player actor, AnomalyDepth competing) {
-        return CONCEPT_KNIFE.outranks(competing) && actor.isAlive() && !actor.isSpectator()
-                && ConceptKnifeDispatcher.isUsingConceptKnife(actor);
+    /** Run before either high-priority transformation can replace the attack or spread by touch. */
+    public static boolean deferTransformedAttack(AttackEntityEvent event, AnomalyDepth competing) {
+        Player actor = event.getEntity();
+        if (actor instanceof ServerPlayer sp && WorldConceptHandler.isActionFrozen(sp)) {
+            event.setCanceled(true);
+            return true;
+        }
+        if (!actor.isAlive() || actor.isSpectator()) return false;
+        // Only the active action wins. Its own permissions and missing blade parts still apply.
+        return (CONCEPT_KNIFE.outranks(competing) && ConceptKnifeDispatcher.isUsingConceptKnife(actor))
+                || (AUTHOR_BRUSH.outranks(competing) && actor.getMainHandItem().getItem() instanceof AuthorBrushItem);
     }
 }

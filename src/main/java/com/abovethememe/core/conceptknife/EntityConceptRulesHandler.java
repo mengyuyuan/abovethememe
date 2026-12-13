@@ -108,7 +108,7 @@ public final class EntityConceptRulesHandler {
     private static final UUID SCALE_ENTITY_REACH_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00104");
     private static final UUID SCALE_BLOCK_REACH_UUID = UUID.fromString("92f01c2a-51c2-437b-a3e8-19f8c2a00105");
 
-    private static final String TAG_KEPT_INV_TEMP = "abovethememe:kept_inv_snapshot";
+    static final String TAG_KEPT_INV_TEMP = "abovethememe:kept_inv_snapshot";
     private static final String TAG_KEPT_XP_LEVEL = "abovethememe:kept_xp_level";
     private static final String TAG_KEPT_XP_PROG = "abovethememe:kept_xp_prog";
     private static final String TAG_KEPT_XP_TOTAL = "abovethememe:kept_xp_total";
@@ -813,6 +813,10 @@ public final class EntityConceptRulesHandler {
 
     // ==================== #15 PERSONAL KEEP INVENTORY & FORCE DROP ====================
 
+    public static boolean keepsInventoryOnDeath(Player player) {
+        return player.getPersistentData().getBoolean(TAG_HAS_KEPT_INV);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerDeathSaveKeepInv(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp) || sp.level().isClientSide || event.isCanceled()) {
@@ -838,7 +842,7 @@ public final class EntityConceptRulesHandler {
         pd.putFloat(TAG_KEPT_XP_PROG, sp.experienceProgress);
         pd.putInt(TAG_KEPT_XP_TOTAL, HudConceptHandler.computeExactPlayerXpPoints(sp));
         pd.putBoolean(TAG_HAS_KEPT_INV, true);
-        pd.putBoolean(TAG_KEPT_INV_HAS_KNIFE, ConceptKnifeDispatcher.hasConceptKnifeInInventory(sp));
+        pd.putBoolean(TAG_KEPT_INV_HAS_KNIFE, ConceptKnifeDispatcher.hasDeathBladeInInventory(sp));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

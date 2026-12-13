@@ -2,6 +2,7 @@ package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.ConceptSight;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
@@ -740,6 +741,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public InteractionResult useOn(UseOnContext context) {
+        if (ConceptBladeAttachment.isAttached(context.getItemInHand())) return InteractionResult.FAIL;
         if (ConceptRules.special(context.getItemInHand())) return ConceptRules.place(context);
         Player player = context.getPlayer();
         ItemStack stack = context.getItemInHand();
@@ -1098,6 +1100,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        if (ConceptBladeAttachment.isAttached(player.getItemInHand(hand))) return InteractionResultHolder.fail(player.getItemInHand(hand));
         if (ConceptRules.special(player.getItemInHand(hand))) return ConceptRules.use(player,hand);
         ItemStack stack = player.getItemInHand(hand);
         CompoundTag tag = stack.getTag();
@@ -1388,6 +1391,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
+        if (ConceptBladeAttachment.isAttached(stack)) return InteractionResult.FAIL;
         if (ConceptRules.special(stack)) return ConceptRules.touch(player,stack,target);
         CompoundTag tag = stack.getTag();
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";
@@ -1481,6 +1485,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Nullable
     private static Component applyPaperPermanentlyToEntity(ServerLevel sl, LivingEntity target, ItemStack paper, boolean returnable) {
+        if (ConceptBladeAttachment.isAttached(paper)) return null;
         if (ConceptRules.special(paper)) return null;
         CompoundTag tag = paper.getOrCreateTag();
         String kind = tag.getString(TAG_PAPER_KIND);
@@ -2152,6 +2157,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public boolean overrideStackedOnOther(ItemStack paperStack, Slot slot, ClickAction action, Player player) {
+        if (ConceptBladeAttachment.isAttached(paperStack)) return false;
         if (ConceptRules.special(paperStack)) return ConceptRules.attach(paperStack,slot,action,player);
         if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
@@ -2166,7 +2172,7 @@ public class JsonTraitPaperItem extends Item {
                 return false;
             }
             grafted = target;
-            slot.setChanged();
+            slot.set(target);
         } else {
             ItemStack single = target.copyWithCount(1);
             if (!ConceptItemGrafting.graftTraitOntoItem(single, paperStack)) {
@@ -2174,7 +2180,7 @@ public class JsonTraitPaperItem extends Item {
             }
             target.shrink(1);
             grafted = single;
-            slot.setChanged();
+            slot.set(target);
             if (!player.level().isClientSide && !player.getInventory().add(grafted)) {
                 player.drop(grafted, false);
             }
@@ -2218,7 +2224,7 @@ public class JsonTraitPaperItem extends Item {
             if (!player.getAbilities().instabuild) {
                 paperStack.shrink(1);
             }
-            slot.setChanged();
+            slot.set(paperStack);
             access.set(other);
             if (!player.level().isClientSide && !player.getInventory().add(grafted)) {
                 player.drop(grafted, false);

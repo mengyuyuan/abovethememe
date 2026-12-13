@@ -920,63 +920,42 @@ public class ConceptKnifeDispatcher {
         ServerLevel level = player.serverLevel();
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
 
+        float clampedFrac = Math.max(0.05f, Math.min(1.0f, cutFraction));
+        float beforeMax = Math.max(1.0f, target.getMaxHealth());
+        float beforeHp = target.getHealth();
+        float selected = SeveredHealthBarItem.previewCut(beforeHp, clampedFrac);
+        if (selected <= 0) return 0;
+        boolean executeImpostor = target instanceof ImpostorEntity && selected >= beforeHp;
+
         // An execution reserves a single bar. Ordinary cuts accumulate damage until thaw.
         if (cap != null && (cap.getTimeFreezeTicks() > 0 || WorldConceptHandler.isInsideActiveTimeStop(level, target))) {
             if (target instanceof ImpostorEntity
                     && target.getPersistentData().hasUUID(WorldConceptHandler.TAG_FROZEN_IMPOSTOR_CUT)) return 0;
-            boolean execution = target instanceof ImpostorEntity && cutFraction >= 0.99f;
-            float pending = execution ? target.getHealth()
-                    : Math.max(4.0f, target.getHealth() * Math.max(0.05f, Math.min(1.0f, cutFraction)));
+            float pending = allowSplit ? Math.max(4.0f, beforeHp * clampedFrac) : selected;
             cap.addDelayedBurstDamage(pending);
-            if (execution) WorldConceptHandler.rememberImpostorCut(target, player);
+            if (executeImpostor) WorldConceptHandler.rememberImpostorCut(target, player);
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 10, 0.3, 0.3, 0.3, 0.05);
             level.playSound(null, target.blockPosition(), SoundEvents.TRIDENT_HIT, SoundSource.PLAYERS, 0.9f, 1.8f);
             return pending;
         }
 
-        float clampedFrac = Math.max(0.05f, Math.min(1.0f, cutFraction));
-        float beforeMax = Math.max(1.0f, target.getMaxHealth());
-        float beforeHp = Math.max(0.0f, target.getHealth());
-        if (target instanceof ImpostorEntity imp && clampedFrac >= 0.99f) {
+        if (executeImpostor && target instanceof ImpostorEntity imp) {
             return executeImpostorCut(level, imp, player, beforeHp, beforeMax);
         }
-        double keepRatio = Math.max(0.0, 1.0 - clampedFrac);
 
+        // Physical bisection halves both pools. A precision cut removes the selected
+        // amount from each, even if only a sliver of the target's health remains.
+        float afterHp = allowSplit ? beforeHp * (1.0f - clampedFrac) : beforeHp - selected;
+        if (allowSplit && (clampedFrac >= 0.99f || beforeHp <= 2.0f || afterHp <= 0.5f)) afterHp = 0;
         if (cap != null) {
             cap.setBypassDamageCapUntilTick(level.getGameTime() + 3);
+            double keepRatio = allowSplit ? 1.0 - clampedFrac : 1.0 - (double) selected / beforeMax;
+            double factor = afterHp <= 0 ? 0.005 : Math.max(0.005, cap.getMaxHealthCutFactor() * keepRatio);
+            cap.setMaxHealthCutFactor(factor);
+            applyHealthModifier(target.getAttribute(Attributes.MAX_HEALTH), factor);
         }
 
-        float afterHp;
-        if (clampedFrac >= 0.99f || beforeHp <= 2.0f) {
-            afterHp = 0.0f;
-            if (cap != null) {
-                cap.setMaxHealthCutFactor(0.005);
-                AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
-                if (maxHpAttr != null) {
-                    maxHpAttr.removeModifier(BISECT_HP_UUID);
-                    maxHpAttr.addTransientModifier(new AttributeModifier(
-                            BISECT_HP_UUID, "Concept Knife Bisect", -0.995, AttributeModifier.Operation.MULTIPLY_TOTAL));
-                }
-            }
-        } else {
-            if (cap != null) {
-                double nextFactor = Math.max(0.005, cap.getMaxHealthCutFactor() * keepRatio);
-                cap.setMaxHealthCutFactor(nextFactor);
-                AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
-                if (maxHpAttr != null) {
-                    maxHpAttr.removeModifier(BISECT_HP_UUID);
-                    maxHpAttr.addTransientModifier(new AttributeModifier(
-                            BISECT_HP_UUID, "Concept Knife Bisect", nextFactor - 1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
-                }
-            }
-            float afterMax = Math.max(1.0f, target.getMaxHealth());
-            afterHp = Math.min(afterMax, Math.max(0.0f, beforeHp * (float) keepRatio));
-            if (afterHp <= 0.5f) {
-                afterHp = 0.0f;
-            }
-        }
-
-        final float finalAfterHp = afterHp;
+        final float finalAfterHp = Math.min(target.getMaxHealth(), afterHp);
         ModMechanicSeverHandler.runWithArcaneBypass(target, () -> {
             target.setLastHurtByPlayer(player);
             if (finalAfterHp <= 0.0f) {
@@ -990,7 +969,9 @@ public class ConceptKnifeDispatcher {
         });
 
         float afterMaxNow = Math.max(1.0f, target.getMaxHealth());
-        float realCutHp = Math.max(1.0f, Math.max(beforeHp - afterHp, beforeMax - afterMaxNow));
+        float realCutHp = allowSplit
+                ? Math.max(1.0f, Math.max(beforeHp - finalAfterHp, beforeMax - afterMaxNow))
+                : selected;
         dropHealthBar(level, target, clampedFrac, realCutHp, beforeMax, afterMaxNow);
 
         if (allowAutoPeel && cap != null && (form == BorrowedForm.SHEARS_PRECISE || level.random.nextFloat() < 0.75f)) {
@@ -1050,7 +1031,7 @@ public class ConceptKnifeDispatcher {
             return 0.0f;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(target).orElse(null);
-        if (cap == null || cap.getMaxHealthCutFactor() >= 0.999) {
+        if (cap == null || cap.getMaxHealthCutFactor() >= 1.0) {
             return 0.0f;
         }
         AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
@@ -1064,19 +1045,16 @@ public class ConceptKnifeDispatcher {
             return 0.0f;
         }
         double curFactor = Math.max(0.005, cap.getMaxHealthCutFactor());
-        float curMax = Math.max(1.0f, target.getMaxHealth());
-        double origMax = Math.max(curMax, curMax / curFactor);
+        // Vanilla clamps MAX_HEALTH to at least 1. Reading the clamped maximum and
+        // dividing by the factor would turn a 2 HP body cut to 25% into a 4 HP one.
+        maxHpAttr.removeModifier(BISECT_HP_UUID);
+        double origMax = Math.max(1.0, target.getMaxHealth());
+        double curMax = origMax * curFactor;
         double missingHp = Math.max(0.0, origMax - curMax);
         float usedForCut = (float) Math.min(restoreHp, missingHp);
-        double nextFactor = Math.min(1.0, (curMax + usedForCut) / Math.max(1.0, origMax));
-        if (nextFactor >= 0.995) {
-            nextFactor = 1.0;
-            maxHpAttr.removeModifier(BISECT_HP_UUID);
-        } else {
-            maxHpAttr.removeModifier(BISECT_HP_UUID);
-            maxHpAttr.addTransientModifier(new AttributeModifier(
-                    BISECT_HP_UUID, "Concept Knife Bisect", nextFactor - 1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
-        }
+        double nextFactor = Math.min(1.0, (curMax + usedForCut) / origMax);
+        if (missingHp - usedForCut < 0.0001) nextFactor = 1.0;
+        applyHealthModifier(maxHpAttr, nextFactor);
         cap.setMaxHealthCutFactor(nextFactor);
         syncAndPersist(target, cap);
         target.heal(usedForCut);
@@ -1237,6 +1215,31 @@ public class ConceptKnifeDispatcher {
         syncSever(target);
     }
 
+    private static void applyHealthModifier(@Nullable AttributeInstance attr, double factor) {
+        if (attr == null) return;
+        if (attr.getModifier(BISECT_HP_UUID) != null) attr.removeModifier(BISECT_HP_UUID);
+        if (factor < 1.0) {
+            attr.addTransientModifier(new AttributeModifier(BISECT_HP_UUID, "Concept Knife Bisect",
+                    Math.max(-0.995, factor - 1.0), AttributeModifier.Operation.MULTIPLY_TOTAL));
+        }
+    }
+
+    public static void reapplyHealthBarCut(LivingEntity target, ISeveredCapability cap) {
+        double factor = cap.getMaxHealthCutFactor();
+        if (factor >= 1.0) return;
+        AttributeInstance max = target.getAttribute(Attributes.MAX_HEALTH);
+        if (max == null) return;
+        // Older resurrected bodies saved full health together with the lethal coefficient.
+        if (factor <= 0.005 && max.getModifier(BISECT_HP_UUID) == null
+                && target.getHealth() >= target.getMaxHealth() && target.getMaxHealth() > 1) {
+            cap.setMaxHealthCutFactor(1.0);
+            SeveredCapabilityProvider.syncToPersistentData(target, cap);
+            return;
+        }
+        applyHealthModifier(max, factor);
+        if (target.getHealth() > target.getMaxHealth()) target.setHealth(target.getMaxHealth());
+    }
+
     public static void reapplySeveredTransientAttributes(LivingEntity target) {
         if (target == null || target.level().isClientSide) {
             return;
@@ -1245,16 +1248,7 @@ public class ConceptKnifeDispatcher {
         if (cap == null) {
             return;
         }
-        double cutFactor = cap.getMaxHealthCutFactor();
-        AttributeInstance maxHpAttr = target.getAttribute(Attributes.MAX_HEALTH);
-        if (maxHpAttr != null && cutFactor < 0.999) {
-            maxHpAttr.removeModifier(BISECT_HP_UUID);
-            maxHpAttr.addTransientModifier(new AttributeModifier(
-                    BISECT_HP_UUID, "Concept Knife Bisect", Math.max(-0.995, cutFactor - 1.0), AttributeModifier.Operation.MULTIPLY_TOTAL));
-            if (target.getHealth() > target.getMaxHealth()) {
-                target.setHealth(target.getMaxHealth());
-            }
-        }
+        reapplyHealthBarCut(target, cap);
         if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_ATTRIBUTES)) {
             double speedDelta = target instanceof Player ? -0.80 : -1.0;
             reapplyTransientZeroMod(target.getAttribute(Attributes.ATTACK_DAMAGE), SEVER_ATK_UUID, "Severed Attack", -1.0);
@@ -3275,17 +3269,14 @@ public class ConceptKnifeDispatcher {
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, zoneBox,
                 ent -> ent.isAlive() && ent != player && (ent == aimed || canConceptKnifeCut(player, ent)))) {
             SeveredCapabilityProvider.get(e).ifPresent(cap -> {
-                cap.setTimeFreezeTicks(freezeTicks);
-                cap.setNoGravityOverrideTicks(freezeTicks);
+                cap.extendTimeFreeze(freezeTicks);
                 SeveredCapabilityProvider.syncToPersistentData(e, cap);
                 syncSever(e);
             });
             frozenCount++;
         }
         for (Projectile proj : level.getEntitiesOfClass(Projectile.class, zoneBox, Entity::isAlive)) {
-            proj.setNoGravity(true);
-            proj.setDeltaMovement(Vec3.ZERO);
-            proj.hurtMarked = true;
+            WorldConceptHandler.freezeProjectile(proj, freezeTicks);
         }
         Vec3 look = player.getLookAngle().normalize();
         ModNetwork.sendToTracking(aimed, new ConceptSlashPacket(
@@ -3503,7 +3494,7 @@ public class ConceptKnifeDispatcher {
             Vec3 dir = e.position().subtract(eye);
             if (dir.dot(look) > 0.0 && dir.dot(right) >= 0.0) {
                 SeveredCapabilityProvider.get(e).ifPresent(cap -> {
-                    cap.setTimeFreezeTicks(80);
+                    cap.extendTimeFreeze(80);
                     SeveredCapabilityProvider.syncToPersistentData(e, cap);
                     syncSever(e);
                 });
@@ -3829,8 +3820,13 @@ public class ConceptKnifeDispatcher {
         }
     }
 
+    private static boolean canUseDesktopBlade(ServerPlayer player) {
+        return player.isAlive() && !player.isSpectator() && hasConceptKnifeInInventory(player)
+                && BladeRules.permitsShortcut(player);
+    }
+
     private static boolean checkDesktopActionAuth(ServerPlayer player) {
-        if (!player.isAlive() || player.isSpectator() || !hasConceptKnifeInInventory(player)) {
+        if (!canUseDesktopBlade(player)) {
             return false;
         }
         boolean walking = SeveredCapabilityProvider.get(player).map(c -> c.getDesktopWalkTicks() > 0).orElse(false);
@@ -3876,8 +3872,9 @@ public class ConceptKnifeDispatcher {
                 return;
             }
             ServerLevel level = player.serverLevel();
+            boolean canStrike = canUseDesktopBlade(player);
             forceExitDesktopWalk(player, true);
-            if (player.isAlive() && !player.isSpectator() && hasConceptKnifeInInventory(player)) {
+            if (canStrike) {
                 ModNetwork.sendToTracking(player, new ConceptSlashPacket(
                         player.getX(), player.getY() + 1.0, player.getZ(),
                         0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 7.5f, 0xFF66EEFF
@@ -3943,8 +3940,7 @@ public class ConceptKnifeDispatcher {
                 for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(18.0),
                         ent -> ent != player && ent.isAlive() && canConceptKnifeCut(player, ent))) {
                     SeveredCapabilityProvider.get(e).ifPresent(cap -> {
-                        cap.setTimeFreezeTicks(100);
-                        cap.setNoGravityOverrideTicks(100);
+                        cap.extendTimeFreeze(100);
                         SeveredCapabilityProvider.syncToPersistentData(e, cap);
                         syncSever(e);
                     });
@@ -3978,8 +3974,7 @@ public class ConceptKnifeDispatcher {
                     yankedList.add(net.minecraft.nbt.StringTag.valueOf(targetStr));
                     player.getPersistentData().put("abovethememe:desktop_yanked_uuids", yankedList);
                     SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                        cap.setTimeFreezeTicks(240);
-                        cap.setNoGravityOverrideTicks(240);
+                        cap.extendTimeFreeze(240);
                         SeveredCapabilityProvider.syncToPersistentData(target, cap);
                         syncSever(target);
                     });
@@ -4037,8 +4032,9 @@ public class ConceptKnifeDispatcher {
             case RECYCLE_BIN -> {
                 severPlayerUiCurseAndCooldown(player);
                 ItemStack main = player.getMainHandItem();
-                if (main.getItem() instanceof JsonTraitPaperItem && !ConceptRules.special(main)
-                        || main.getItem() instanceof SeveredHealthBarItem) {
+                if (!ConceptBladeAttachment.isAttached(main)
+                        && ((main.getItem() instanceof JsonTraitPaperItem && !ConceptRules.special(main))
+                        || main.getItem() instanceof SeveredHealthBarItem)) {
                     main.shrink(1);
                     player.giveExperiencePoints(60);
                     player.setHealth(player.getMaxHealth());
@@ -4230,14 +4226,52 @@ public class ConceptKnifeDispatcher {
         ModNetwork.sendToPlayer(player, new SeverSyncPacket(player.getId(), tag));
     }
 
+    public static boolean hasDeathBladeInInventory(Player player) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (BladeRules.canCutOutward(player.getInventory().getItem(i))) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasSavedItem(CompoundTag data, String key, java.util.function.Predicate<ItemStack> matches) {
+        ListTag stacks = data.getList(key, Tag.TAG_COMPOUND);
+        for (int i = 0; i < stacks.size(); i++) {
+            if (matches.test(ItemStack.of(stacks.getCompound(i)))) return true;
+        }
+        return false;
+    }
+
+    // Both death actions can be granted by the same physical stack, regardless of
+    // which event retained it. Old flags are only hints, never proof of ownership.
+    public static boolean hasRetainedDeathItem(ServerPlayer player, java.util.function.Predicate<ItemStack> matches) {
+        CompoundTag data = player.getPersistentData();
+        return hasSavedItem(data, TAG_KEPT_BLADE_STACKS, matches)
+                || EntityConceptRulesHandler.keepsInventoryOnDeath(player)
+                    && hasSavedItem(data, EntityConceptRulesHandler.TAG_KEPT_INV_TEMP, matches)
+                || hasSavedItem(data, com.abovethememe.core.authorbrush.AuthorAnnotationManager.TAG_SOULBOUND_VAULT, matches)
+                || hasSavedItem(data, com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, matches)
+                || data.contains(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, Tag.TAG_COMPOUND)
+                    && matches.test(ItemStack.of(data.getCompound(
+                            com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_NBT)));
+    }
+
+    public static boolean canSeverDeath(ServerPlayer player) {
+        return hasDeathBladeInInventory(player) || hasRetainedDeathItem(player, BladeRules::canCutOutward);
+    }
+
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
-            boolean savedKnife = sp.isDeadOrDying() && (hasConceptKnifeInInventory(sp)
-                    || sp.getPersistentData().getBoolean(TAG_KEEP_KNIFE_ON_RESPAWN)
-                    || sp.getPersistentData().contains(TAG_KEPT_BLADE_STACKS, Tag.TAG_LIST)
-                    || sp.getPersistentData().getBoolean(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE));
-            sendDeathKnifeStatus(sp, savedKnife);
+            sendDeathKnifeStatus(sp, sp.isDeadOrDying() && canSeverDeath(sp));
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW, receiveCanceled = true)
+    public static void syncDeathBladeAfterDrops(LivingDropsEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            boolean available = canSeverDeath(player);
+            player.getPersistentData().putBoolean(TAG_KEEP_KNIFE_ON_RESPAWN, available);
+            sendDeathKnifeStatus(player, available);
         }
     }
 
@@ -4249,25 +4283,19 @@ public class ConceptKnifeDispatcher {
                 Iterator<ItemEntity> it = event.getDrops().iterator();
                 while (it.hasNext()) {
                     ItemStack st = it.next().getItem();
-                    if (ConceptBladeAttachment.isConceptBlade(st)) {
+                    // An attached brush is saved once by AuthorBrushEvents and grants both actions.
+                    if (!(st.getItem() instanceof AuthorBrushItem) && ConceptBladeAttachment.isConceptBlade(st)) {
                         keptList.add(st.save(new CompoundTag()));
                         it.remove();
-                        player.getPersistentData().putBoolean(TAG_KEEP_KNIFE_ON_RESPAWN, true);
                     }
                 }
                 if (!keptList.isEmpty()) {
                     player.getPersistentData().put(TAG_KEPT_BLADE_STACKS, keptList);
                 }
             }
-            if (hasConceptKnifeInInventory(player)
-                    || player.getPersistentData().getBoolean(TAG_KEEP_KNIFE_ON_RESPAWN)
-                    || !keptList.isEmpty()
-                    || player.getPersistentData().getBoolean(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE)) {
-                sendDeathKnifeStatus(player, true);
-            }
             if (!event.isCanceled()
                     && SeveredCapabilityProvider.get(player).map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_LOOT_TABLE)).orElse(false)) {
-                event.getDrops().clear();
+                event.getDrops().removeIf(drop -> !(drop.getItem().getItem() instanceof AuthorBrushItem));
             }
         } else if (!event.isCanceled()) {
             LivingEntity victim = event.getEntity();
@@ -4280,42 +4308,20 @@ public class ConceptKnifeDispatcher {
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
-            boolean keepFlag = sp.getPersistentData().getBoolean(TAG_KEEP_KNIFE_ON_RESPAWN);
-            boolean keptInvKnife = sp.getPersistentData().getBoolean(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE);
-            sp.getPersistentData().remove(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE);
-            if (keepFlag) {
-                sp.getPersistentData().remove(TAG_KEEP_KNIFE_ON_RESPAWN);
-                if (keptInvKnife) {
-                    sp.getPersistentData().remove(TAG_KEPT_BLADE_STACKS);
-                    sendDeathKnifeStatus(sp, false);
-                    return;
-                }
-                if (sp.getPersistentData().contains(TAG_KEPT_BLADE_STACKS, Tag.TAG_LIST)) {
-                    ListTag kept = sp.getPersistentData().getList(TAG_KEPT_BLADE_STACKS, Tag.TAG_COMPOUND);
-                    for (int i = 0; i < kept.size(); i++) {
-                        ItemStack st = ItemStack.of(kept.getCompound(i));
-                        if (!st.isEmpty()) {
-                            sp.getInventory().add(st);
-                        }
-                    }
-                    sp.getPersistentData().remove(TAG_KEPT_BLADE_STACKS);
-                } else if (!hasConceptKnifeInInventory(sp)
-                        && !com.abovethememe.core.authorbrush.AuthorBrushEvents.isDeferRespawnBrushRestore()) {
-                    sp.getInventory().add(new ItemStack(ModItems.CONCEPT_KNIFE.get()));
-                }
+            CompoundTag data = sp.getPersistentData();
+            ListTag kept = data.getList(TAG_KEPT_BLADE_STACKS, Tag.TAG_COMPOUND);
+            data.remove(TAG_KEPT_BLADE_STACKS);
+            data.remove(TAG_KEEP_KNIFE_ON_RESPAWN);
+            data.remove(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE);
+            for (int i = 0; i < kept.size(); i++) {
+                ConceptBladeAttachment.returnKeptItem(sp, ItemStack.of(kept.getCompound(i)));
             }
             sendDeathKnifeStatus(sp, false);
         }
     }
 
     public static void trySeverDeathAndRevive(ServerPlayer player) {
-        if (!player.isDeadOrDying()) {
-            return;
-        }
-        boolean hasKnife = hasConceptKnifeInInventory(player)
-                || player.getPersistentData().getBoolean(TAG_KEEP_KNIFE_ON_RESPAWN)
-                || player.getPersistentData().getBoolean(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE);
-        if (!hasKnife) {
+        if (!player.isDeadOrDying() || !canSeverDeath(player)) {
             return;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(player).orElse(null);
@@ -4327,11 +4333,6 @@ public class ConceptKnifeDispatcher {
         InPlaceReviveHelper.DeathOrigin origin = InPlaceReviveHelper.resolveDeathOrigin(player);
         ServerPlayer revived = InPlaceReviveHelper.respawnInPlace(player, origin, true);
         ServerLevel destLevel = origin.level();
-
-        revived.getPersistentData().remove(EntityConceptRulesHandler.TAG_KEPT_INV_HAS_KNIFE);
-        if (!hasConceptKnifeInInventory(revived)) {
-            revived.getInventory().add(new ItemStack(ModItems.CONCEPT_KNIFE.get()));
-        }
 
         revived.invulnerableTime = 60;
         SeveredCapabilityProvider.get(revived).ifPresent(newCap -> {

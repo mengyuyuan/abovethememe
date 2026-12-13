@@ -162,6 +162,7 @@ public class ImpostorEntity extends PathfinderMob {
     private boolean pendingOutOfSightVanish = false;
     private boolean decoyRevealed = false;
     private int decoyRevealRemainTicks = 0;
+    private static final int PROBE_WINDOW = 400;
     private int interactProbeCount = 0;
     private int interactProbeDecayTicks = 0;
     private int attackProbeCount = 0;
@@ -253,7 +254,7 @@ public class ImpostorEntity extends PathfinderMob {
             return false;
         }
         float nextHp = Math.max(2.0f, this.getHealth() - Math.min(4.0f, Math.max(1.0f, amount)));
-        this.setHealth(nextHp);
+        this.setHealth(Math.min(this.getHealth(), nextHp));
         this.hurtTime = 10;
         this.hurtDuration = 10;
         sl.getChunkSource().broadcast(this, new ClientboundHurtAnimationPacket(this));
@@ -470,13 +471,20 @@ public class ImpostorEntity extends PathfinderMob {
     }
 
     public void syncDisguiseHealth(@Nullable String kind, boolean exposed) {
+        syncDisguiseHealth(kind, exposed, Float.NaN);
+    }
+
+    private void syncDisguiseHealth(@Nullable String kind, boolean exposed, float savedHealth) {
         double targetMax = resolveDisguiseMaxHealth(kind, exposed);
         var attr = this.getAttribute(Attributes.MAX_HEALTH);
         double prevMax = attr != null ? attr.getBaseValue() : 20.0;
         if (attr != null && Math.abs(prevMax - targetMax) > 0.05) {
             attr.setBaseValue(targetMax);
         }
-        if (exposed || this.getHealth() > (float) targetMax || this.tickCount <= 2
+        // Loading a disguise is not a fresh spawn or an exposure, even at tick zero.
+        if (Float.isFinite(savedHealth)) {
+            this.setHealth(savedHealth);
+        } else if (exposed || this.getHealth() > (float) targetMax || this.tickCount <= 2
                 || this.getHealth() >= (float) prevMax - 0.5f) {
             this.setHealth((float) targetMax);
         }
@@ -663,7 +671,7 @@ public class ImpostorEntity extends PathfinderMob {
         if (this.interactProbeDecayTicks <= 0) {
             this.interactProbeCount = 0;
         }
-        this.interactProbeDecayTicks = 400;
+        this.interactProbeDecayTicks = PROBE_WINDOW;
         return ++this.interactProbeCount;
     }
 
@@ -671,7 +679,7 @@ public class ImpostorEntity extends PathfinderMob {
         if (this.attackProbeDecayTicks <= 0) {
             this.attackProbeCount = 0;
         }
-        this.attackProbeDecayTicks = 400;
+        this.attackProbeDecayTicks = PROBE_WINDOW;
         return ++this.attackProbeCount;
     }
 
@@ -2065,6 +2073,15 @@ public class ImpostorEntity extends PathfinderMob {
         tag.putInt("MutationMask", getMutationMask());
         tag.putInt("VillagerVariant", getVillagerVariant());
         tag.putBoolean("DecoyLure", isDecoyLure());
+        if (attackProbeDecayTicks > 0 || interactProbeDecayTicks > 0 || silentHealDelayTicks > 0) {
+            var probes = new CompoundTag();
+            probes.putInt("Attack", attackProbeCount);
+            probes.putInt("AttackTicks", attackProbeDecayTicks);
+            probes.putInt("Interact", interactProbeCount);
+            probes.putInt("InteractTicks", interactProbeDecayTicks);
+            probes.putInt("HealDelay", silentHealDelayTicks);
+            tag.put("DisguiseProbes", probes);
+        }
         if (getMeltTicks() > 0) {
             tag.putInt("MeltTicks", getMeltTicks());
         }
@@ -2130,7 +2147,14 @@ public class ImpostorEntity extends PathfinderMob {
         if (tag.contains("VillagerVariant")) {
             setVillagerVariant(tag.getInt("VillagerVariant"));
         }
-        syncDisguiseHealth(getDisguiseKind(), isExposed());
+        var probes = tag.getCompound("DisguiseProbes");
+        attackProbeCount = Mth.clamp(probes.getInt("Attack"), 0, 4);
+        attackProbeDecayTicks = Mth.clamp(probes.getInt("AttackTicks"), 0, PROBE_WINDOW);
+        interactProbeCount = Mth.clamp(probes.getInt("Interact"), 0, 4);
+        interactProbeDecayTicks = Mth.clamp(probes.getInt("InteractTicks"), 0, PROBE_WINDOW);
+        silentHealDelayTicks = Mth.clamp(probes.getInt("HealDelay"), 0, 100);
+        syncDisguiseHealth(getDisguiseKind(), isExposed(),
+                tag.contains("Health", Tag.TAG_ANY_NUMERIC) ? tag.getFloat("Health") : Float.NaN);
         this.refreshDimensions();
         if (tag.contains("DecoyLure")) {
             this.entityData.set(DATA_DECOY_LURE, tag.getBoolean("DecoyLure"));

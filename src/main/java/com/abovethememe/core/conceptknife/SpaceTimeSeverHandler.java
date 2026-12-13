@@ -285,8 +285,7 @@ public class SpaceTimeSeverHandler {
         }
 
         if (entity instanceof ServerPlayer sp && cap.getTimeFreezeTicks() > 0) {
-            int next = cap.getTimeFreezeTicks() - 1;
-            cap.setTimeFreezeTicks(next);
+            int next = cap.tickTimeFreeze();
             net.minecraft.nbt.CompoundTag pd = sp.getPersistentData();
             if (next == 0) {
                 pd.remove("abovethememe:single_tf_active");

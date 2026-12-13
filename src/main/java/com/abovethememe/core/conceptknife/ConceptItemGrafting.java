@@ -264,7 +264,8 @@ public final class ConceptItemGrafting {
     }
 
     public static boolean canGraft(ItemStack target, ItemStack paper) {
-        if (ConceptRules.special(paper) || ConceptRules.special(target)) return false;
+        if (ConceptBladeAttachment.isAttached(paper)
+                || ConceptRules.special(paper) || ConceptRules.special(target)) return false;
         if (target == null || target.isEmpty()
                 || target == paper || paper == null || paper.isEmpty()
                 || !(paper.getItem() instanceof JsonTraitPaperItem)) {

@@ -4,6 +4,7 @@ import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.conceptknife.ItemCallbacks;
+import com.abovethememe.item.SeveredHealthBarItem;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
@@ -775,7 +776,7 @@ public class TraitSeverScreen extends Screen {
 
         if (mouseX >= barX && mouseX <= barX + barW && mouseY >= barY && mouseY <= barY + barH) {
             float cutFrac = Mth.clamp((barX + barW - mouseX) / (float) barW, 0.05f, 1.0f);
-            float cutHp = Math.max(1.0f, data.currentHp() * cutFrac);
+            float cutHp = SeveredHealthBarItem.previewCut(data.currentHp(), cutFrac);
             g.fill(mouseX - 1, barY - 4, mouseX + 1, barY + barH + 4, 0xFFFFFFFF);
             g.fill(mouseX - 2, barY - 3, mouseX + 2, barY + barH + 3, 0x8866EEFF);
             String preview = String.format(Locale.ROOT, "切下 %.1f HP (%d%%)", cutHp, Math.round(cutFrac * 100.0f));
@@ -861,7 +862,7 @@ public class TraitSeverScreen extends Screen {
         if ((data.targetMode() == OpenTraitSeverScreenPacket.MODE_ENTITY
                 || data.targetMode() == OpenTraitSeverScreenPacket.MODE_SELF)
                 && mouseX >= barX && mouseX <= barX + barW && mouseY >= barY && mouseY <= barY + barH) {
-            float cutFrac = Mth.clamp((float) ((barX + barW - mouseX) / barW), 0.05f, 1.0f);
+            float cutFrac = Mth.clamp((barX + barW - (int) mouseX) / (float) barW, 0.05f, 1.0f);
             fireCutHealthBar(cutFrac, (float) mouseX, (float) (barY - 6), (float) mouseX, (float) (barY + barH + 6));
             return true;
         }

@@ -113,6 +113,7 @@ public final class WorldConceptHandler {
     static final String TAG_FROZEN_IMPOSTOR_CUT = "abovethememe:frozen_impostor_cut";
     private static final String TAG_CUT_HP = TAG_FROZEN_IMPOSTOR_CUT + "_hp";
     private static final String TAG_CUT_MAX = TAG_FROZEN_IMPOSTOR_CUT + "_max";
+    private static final String TAG_PROJECTILE_THAW = "abovethememe:projectile_thaw";
     public static final String TAG_TS_SUSPENDED = "abovethememe:ts_suspended";
     private static final String TAG_TS_ORIG_NOGRAV = "abovethememe:ts_orig_nograv";
     private static final String TAG_TS_VX = "abovethememe:ts_vx";
@@ -1708,6 +1709,14 @@ public final class WorldConceptHandler {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onTimeStopEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
+            event.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTimeStopEntityInteract(PlayerInteractEvent.EntityInteract event) {
         if (event.getEntity() instanceof ServerPlayer sp && isActionFrozen(sp)) {
             event.setCanceled(true);
@@ -1793,6 +1802,13 @@ public final class WorldConceptHandler {
                 () -> target.hurt(ds, amount), true);
     }
 
+    public static void clearFrozenImpostorCut(LivingEntity entity) {
+        CompoundTag data = entity.getPersistentData();
+        data.remove(TAG_FROZEN_IMPOSTOR_CUT);
+        data.remove(TAG_CUT_HP);
+        data.remove(TAG_CUT_MAX);
+    }
+
     static void rememberImpostorCut(LivingEntity target, ServerPlayer cutter) {
         CompoundTag data = target.getPersistentData();
         if (data.hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) return;
@@ -1813,9 +1829,7 @@ public final class WorldConceptHandler {
             // 0.8.2 only recorded the UUID. Do not treat accumulated damage as a health bar.
             float hp = data.getFloat(TAG_CUT_HP);
             float max = data.getFloat(TAG_CUT_MAX);
-            data.remove(TAG_FROZEN_IMPOSTOR_CUT);
-            data.remove(TAG_CUT_HP);
-            data.remove(TAG_CUT_MAX);
+            clearFrozenImpostorCut(living);
             if (burst <= 0.0f || !imp.isAlive() || imp.isMelting()) return;
             ServerPlayer player = imp.getKillCredit() instanceof ServerPlayer sp && sp.getUUID().equals(cutter)
                     ? sp : sl.getServer().getPlayerList().getPlayer(cutter);
@@ -2114,6 +2128,20 @@ public final class WorldConceptHandler {
         pd.remove(TAG_TS_DIM);
     }
 
+    // Direct freezes and world zones share the first snapshot, but have independent lifetimes.
+    public static void freezeProjectile(net.minecraft.world.entity.projectile.Projectile projectile, int ticks) {
+        if (ticks <= 0) return;
+        CompoundTag data = projectile.getPersistentData();
+        data.putLong(TAG_PROJECTILE_THAW,
+                Math.max(data.getLong(TAG_PROJECTILE_THAW), projectile.level().getGameTime() + ticks));
+        suspendEntityInTimeStop(projectile);
+    }
+
+    public static boolean isProjectileFrozen(Entity entity) {
+        return entity instanceof net.minecraft.world.entity.projectile.Projectile
+                && entity.getPersistentData().getLong(TAG_PROJECTILE_THAW) > entity.level().getGameTime();
+    }
+
     public static void suspendEntityInTimeStop(Entity ent) {
         if (ent instanceof LivingEntity living) {
             if (living instanceof ServerPlayer sp) {
@@ -2146,11 +2174,7 @@ public final class WorldConceptHandler {
                 mob.getNavigation().stop();
                 mob.setTarget(null);
             }
-            SeveredCapabilityProvider.get(living).ifPresent(cap -> {
-                if (cap.getTimeFreezeTicks() < 4) {
-                    cap.setTimeFreezeTicks(4);
-                }
-            });
+            SeveredCapabilityProvider.get(living).ifPresent(cap -> cap.setZoneFreezeTicks(4));
             return;
         }
         CompoundTag pd = ent.getPersistentData();
@@ -2175,9 +2199,11 @@ public final class WorldConceptHandler {
             return;
         }
         CompoundTag pd = ent.getPersistentData();
-        if (!pd.getBoolean(TAG_TS_SUSPENDED)) {
+        if (!pd.getBoolean(TAG_TS_SUSPENDED) || isProjectileFrozen(ent)
+                || (ent.level() instanceof ServerLevel sl && isInsideActiveTimeStop(sl, ent))) {
             return;
         }
+        pd.remove(TAG_PROJECTILE_THAW);
         boolean origNoGrav = pd.getBoolean(TAG_TS_ORIG_NOGRAV);
         double vx = pd.getDouble(TAG_TS_VX);
         double vy = pd.getDouble(TAG_TS_VY);
@@ -2203,9 +2229,7 @@ public final class WorldConceptHandler {
                     clearTimeStopPlayerTags(pd);
                 }
                 SeveredCapabilityProvider.get(living).ifPresent(cap -> {
-                    if (cap.getTimeFreezeTicks() <= 5) {
-                        cap.setTimeFreezeTicks(0);
-                    }
+                    cap.setZoneFreezeTicks(0);
                     detonateTimeStopBurst(sl, living, cap);
                     ConceptKnifeDispatcher.syncAndPersist(living, cap);
                 });

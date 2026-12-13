@@ -55,11 +55,7 @@ public final class AuthorBrushNetworkHelper {
         }
         boolean canOpenLocalLog = !server.isDedicatedServer() && server.isSingleplayerOwner(player.getGameProfile());
         String logPath = canOpenLocalLog ? ExternalRealityLogWatcher.resolveRealityLogPath(server).toAbsolutePath().toString() : "";
-        net.minecraft.nbt.CompoundTag pd = player.getPersistentData();
-        boolean hasBrushForDeath = com.abovethememe.item.AuthorBrushItem.hasAuthorBrushInInventory(player)
-                || pd.getBoolean(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
-                || pd.contains(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_NBT)
-                || pd.contains(com.abovethememe.core.authorbrush.AuthorBrushEvents.TAG_SAVED_BRUSH_LIST);
+        boolean hasBrushForDeath = com.abovethememe.core.authorbrush.AuthorBrushEvents.canRewriteDeath(player);
 
         ModNetwork.sendToPlayer(player, new AuthorBrushSyncPacket(
                 RealityLogLedger.buildEnvLine(player.serverLevel()),

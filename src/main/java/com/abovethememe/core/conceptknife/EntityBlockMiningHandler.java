@@ -360,8 +360,12 @@ public final class EntityBlockMiningHandler {
         }
     }
 
+    private static boolean canAct(ServerPlayer miner) {
+        return miner != null && miner.isAlive() && !miner.isSpectator() && !WorldConceptHandler.isActionFrozen(miner);
+    }
+
     public static boolean allowMinePulsePacket(ServerPlayer miner) {
-        if (miner == null || !miner.isAlive() || miner.isSpectator()) {
+        if (!canAct(miner)) {
             return false;
         }
         long now = miner.serverLevel().getGameTime();
@@ -374,7 +378,7 @@ public final class EntityBlockMiningHandler {
     }
 
     public static void handleMinePulse(ServerPlayer miner, int targetEntityId, boolean selfMine) {
-        if (!miner.isAlive() || miner.isSpectator()) {
+        if (!canAct(miner)) {
             return;
         }
         ServerLevel level = miner.serverLevel();
@@ -402,7 +406,7 @@ public final class EntityBlockMiningHandler {
 
     public static boolean advanceMining(ServerLevel level, @Nullable ServerPlayer miner,
                                         LivingEntity target, ItemStack tool, float pulseScale) {
-        if (!target.isAlive() || target.isRemoved()) {
+        if (!target.isAlive() || target.isRemoved() || (miner != null && !canAct(miner))) {
             return false;
         }
         if (target instanceof Player tp && PlayerBlockCaptivityManager.isPlayerCaptive(tp)) {

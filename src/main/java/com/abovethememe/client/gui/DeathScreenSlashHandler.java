@@ -96,7 +96,7 @@ public class DeathScreenSlashHandler {
                 return;
             }
         }
-        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player) && !hasKnifeForDeath) {
+        if (!ConceptKnifeDispatcher.hasDeathBladeInInventory(mc.player) && !hasKnifeForDeath) {
             return;
         }
         dragging = true;
@@ -174,7 +174,7 @@ public class DeathScreenSlashHandler {
             g.drawCenteredString(mc.font, btnTxt, midX, by + 6, 0xFFA82E26);
         }
 
-        if (!ConceptKnifeDispatcher.hasConceptKnifeInInventory(mc.player) && !hasKnifeForDeath) {
+        if (!ConceptKnifeDispatcher.hasDeathBladeInInventory(mc.player) && !hasKnifeForDeath) {
             return;
         }
 

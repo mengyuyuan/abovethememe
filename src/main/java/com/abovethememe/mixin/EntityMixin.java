@@ -77,8 +77,27 @@ public abstract class EntityMixin {
         }
     }
 
+    @Unique
+    private boolean abovethememe$savingGravity;
+
+    // Save vanilla/other mods' gravity, not our temporary view of it. Timers and traits
+    // are serialized by their own capabilities and may expire after reload or rebirth.
+    @WrapOperation(method = "saveWithoutId",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isNoGravity()Z"))
+    private boolean abovethememe$saveBaseGravity(Entity entity, Operation<Boolean> original) {
+        if (!(entity instanceof LivingEntity)) return original.call(entity);
+        boolean wasSaving = abovethememe$savingGravity;
+        abovethememe$savingGravity = true;
+        try {
+            return original.call(entity);
+        } finally {
+            abovethememe$savingGravity = wasSaving;
+        }
+    }
+
     @Inject(method = "isNoGravity", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideNoGravity(CallbackInfoReturnable<Boolean> cir) {
+        if (abovethememe$savingGravity) return;
         if ((Object) this instanceof LivingEntity living) {
             if (com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(living)
                     .map(c -> c.is2d()
@@ -99,7 +118,7 @@ public abstract class EntityMixin {
             }
             ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
             if (cap != null) {
-                if (cap.getNoGravityOverrideTicks() > 0
+                if (cap.getTimeFreezeTicks() > 0 || cap.getNoGravityOverrideTicks() > 0
                         || cap.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS)
                         || hasGraftedZeroG) {
                     cir.setReturnValue(true);

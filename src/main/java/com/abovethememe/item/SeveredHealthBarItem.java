@@ -42,19 +42,30 @@ public class SeveredHealthBarItem extends Item {
         super(new Properties().stacksTo(16).rarity(Rarity.RARE));
     }
 
+    /** Both panel preview and settlement use current HP. Never mint a whole point from a fraction. */
+    public static float previewCut(float currentHp, float fraction) {
+        if (!Float.isFinite(currentHp) || !Float.isFinite(fraction) || currentHp <= 0) return 0;
+        if (fraction >= 0.99f) return currentHp;
+        return Math.min(currentHp, Math.max(1.0f, currentHp * Math.max(0.05f, fraction)));
+    }
+
+    private static float validAmount(float hp) {
+        return Float.isFinite(hp) && hp > 0 ? hp : 1.0f;
+    }
+
     public static ItemStack create(String sourceName, float severedHp, float sourceMaxHp, int barColor) {
         ItemStack stack = new ItemStack(com.abovethememe.registry.ModItems.SEVERED_HEALTH_BAR.get());
         CompoundTag tag = stack.getOrCreateTag();
         tag.putString(TAG_SOURCE_NAME, sourceName == null ? "" : sourceName);
-        tag.putFloat(TAG_SEVERED_HP, Math.max(1.0f, severedHp));
-        tag.putFloat(TAG_SOURCE_MAX_HP, Math.max(Math.max(1.0f, severedHp), sourceMaxHp));
+        tag.putFloat(TAG_SEVERED_HP, validAmount(severedHp));
+        tag.putFloat(TAG_SOURCE_MAX_HP, Math.max(validAmount(severedHp), validAmount(sourceMaxHp)));
         tag.putInt(TAG_BAR_COLOR, barColor & 0xFFFFFF);
         return stack;
     }
 
     public static float getSeveredHp(ItemStack stack) {
         if (stack.hasTag() && stack.getTag().contains(TAG_SEVERED_HP)) {
-            return Math.max(1.0f, stack.getTag().getFloat(TAG_SEVERED_HP));
+            return validAmount(stack.getTag().getFloat(TAG_SEVERED_HP));
         }
         return 10.0f;
     }

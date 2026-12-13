@@ -107,13 +107,13 @@ public class ConceptKnifeItem extends Item {
         }
         ItemStack infused;
         if (target.getCount() == 1) {
-            ConceptBladeAttachment.attach(target, conceptStack);
-            infused = target;
-            slot.setChanged();
+            infused = candidate;
+            // A crafting grid recomputes its preview from setItem, not setChanged.
+            slot.set(infused);
         } else {
             infused = target.split(1);
             ConceptBladeAttachment.attach(infused, conceptStack);
-            slot.setChanged();
+            slot.set(target);
             if (!player.getInventory().add(infused)) {
                 player.drop(infused, false);
             }
@@ -152,7 +152,7 @@ public class ConceptKnifeItem extends Item {
         } else {
             other.shrink(1);
             conceptStack.shrink(1);
-            slot.setChanged();
+            slot.set(conceptStack);
             access.set(other);
             if (!player.getInventory().add(infused)) {
                 player.drop(infused, false);
