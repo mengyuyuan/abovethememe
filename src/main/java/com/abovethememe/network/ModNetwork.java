@@ -15,7 +15,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "18";
+    private static final String PROTOCOL_VERSION = "19";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -203,6 +203,8 @@ public class ModNetwork {
                 EggAction::encode, EggAction::decode, EggAction::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(nextId(), EggSignal.class,
                 EggSignal::encode, EggSignal::decode, EggSignal::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), GateState.class,
+                GateState::encode, GateState::decode, GateState::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(nextId(), EggUpload.class,
                 EggUpload::encode, EggUpload::decode, EggUpload::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(nextId(), EggDelivery.class,

@@ -17,9 +17,11 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 jarJar.enable()
 
+def bodyTest = project.hasProperty('bodyTest')
 def eggTest = project.hasProperty('eggTest')
-def gameTestDir = eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
-def loadCompatMods = !eggTest && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
+def isolatedTest = eggTest || bodyTest
+def gameTestDir = bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
+def loadCompatMods = !isolatedTest && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
 
 repositories {
     mavenCentral()
@@ -72,7 +74,12 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
-if (eggTest) {
+if (bodyTest) {
+    sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/conceptknife')
+    sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/gametest')
+    sourceSets.main.java.exclude { it.file.path.contains('compatTest') && it.file.parentFile.name == 'gametest' && !(it.file.name in ['KnifeReactionGameTest.java', 'CarrierArena.java']) }
+    sourceSets.main.resources.srcDir('src/compatTest/resources')
+} else if (eggTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/egg')
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (project.hasProperty('compatExtremeTest')) {
@@ -160,7 +167,7 @@ tasks.named('test', Test).configure {
 }
 
 tasks.withType(Jar).configureEach {
-    exclude 'com/abovethememe/gametest/**', '**/EggBondGameTest*.class'
+    exclude 'com/abovethememe/gametest/**', '**/*GameTest*.class'
     exclude 'data/abovethememe/structures/arena.nbt'
     manifest.attributes(
             'Specification-Title': mod_id,
@@ -203,7 +210,7 @@ def stageExtremeCompatMods = tasks.register('stageExtremeCompatMods') {
         }
 
         // Mod JARs are supplied via fg.deobf localRuntime on classpath; keep mods/ empty to avoid duplicate un-remapped jars
-        if (!eggTest) modsDir.listFiles()?.each { if (it.name.endsWith('.jar')) it.delete() }
+        if (!isolatedTest) modsDir.listFiles()?.each { if (it.name.endsWith('.jar')) it.delete() }
     }
 }
 
