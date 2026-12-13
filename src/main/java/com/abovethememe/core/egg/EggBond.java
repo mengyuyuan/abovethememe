@@ -43,7 +43,8 @@ public final class EggBond {
         final long[] tapAfter = new long[2], sayAfter = new long[2], viewAfter = new long[2];
         final String[] heard = {"",""};
         final int[] offlineTicks = new int[2];
-        long repeatAt;
+        final EggResonance[] interaction = {new EggResonance(),new EggResonance()};
+        final int[] distress = {-1,-1};
         final int[] ritual = new int[2];
         final ServerLevel[] ritualLevels = new ServerLevel[2];
         final BlockPos[] anchors = new BlockPos[2];
@@ -61,7 +62,10 @@ public final class EggBond {
             Arrays.fill(ritual, 0);
             Arrays.fill(anchors, null);
             Arrays.fill(ritualLevels, null);
-            repeatAt = 0;
+            Arrays.fill(distress,-1);
+            Arrays.fill(tapAfter,0);
+            Arrays.fill(sayAfter,0);
+            Arrays.setAll(interaction, i -> new EggResonance());
         }
     }
 
@@ -182,12 +186,37 @@ public final class EggBond {
         if (i < 0) return;
         if (book.locked()) {
             if (!(host instanceof Player)) {
-                book.seats[i].putBoolean("silent", true);
+                var seat = book.seats[i];
+                if (seat.getBoolean("silent")) return;
+                remember(book,seat,host);
+                seat.remove("returned");
+                seat.remove("knocks");
+                seat.putLong("lastPos",host.blockPosition().asLong());
+                seat.putString("lastWords",book.session.heard[1-i]);
+                seat.putBoolean("silent", true);
                 book.setDirty();
             }
             return;
         }
         if (!(host instanceof Player)) clear(book, i, host);
+    }
+
+    /** 「生」 gives the reconstructed body a new UUID. Only its own death record can inherit the shell. */
+    public static void reconstructed(UUID original, LivingEntity body) {
+        if (body instanceof Player || !available(body) || !(body.level() instanceof ServerLevel level)) return;
+        var book = EggLedger.get(level.getServer());
+        int i = book.index(original);
+        if (i < 0 || !book.locked() || book.occupied(body.getUUID())) return;
+        var seat = book.seats[i];
+        if (seat.getBoolean("player") || !seat.getBoolean("silent")) return;
+        seat.putUUID("host",body.getUUID());
+        seat.remove("silent");
+        seat.putBoolean("returned",true);
+        seat.remove("lastPos");
+        seat.remove("lastWords");
+        remember(book,seat,body);
+        book.session.reset();
+        book.setDirty();
     }
 
     public static void left(ServerPlayer p) {
@@ -240,6 +269,11 @@ public final class EggBond {
         var other = book.seats[1-i];
         long now = p.server.overworld().getGameTime();
         var peer = find(p.server,other,false);
+        var interaction = s.interaction[i];
+        if (a.action() == EggAction.TRACE) {
+            interaction.trace(book,i,p,peer,now);
+            return;
+        }
         if (!available(peer)) return;
         if (a.action() == EggAction.VIEW && !book.locked()) {
             confirm(book, i, now);
@@ -252,13 +286,19 @@ public final class EggBond {
             s.last[0] = s.last[1] = -1;
             return;
         }
-        if (a.action() == EggAction.TAP && now >= s.tapAfter[i]) {
+        if (a.action() == EggAction.BEGIN) {
+            interaction.begin(now,peer);
+        } else if (a.action() == EggAction.CANCEL) {
+            interaction.cancel();
+        } else if (a.action() == EggAction.GIVE) {
+            interaction.request();
+        } else if (a.action() == EggAction.TAP && now >= s.tapAfter[i]) {
+            interaction.cancel();
             s.tapAfter[i] = now + 4;
             ModNetwork.sendToPlayer(p, new EggSignal(s.epoch, mode, peer instanceof Player, "", true, null));
             if (peer instanceof ServerPlayer to)
                 ModNetwork.sendToPlayer(to, new EggSignal(s.epoch, OPEN, true, "", true, null));
-            else if (peer instanceof Mob mob && mob.getTarget() == null && !mob.isSleeping())
-                mob.getLookControl().setLookAt(mob.getX(), mob.getEyeY()+1, mob.getZ()+1);
+            else interaction.ask(now);
         } else if (a.action() == EggAction.SAY && peer instanceof ServerPlayer to && now >= s.sayAfter[i]) {
             s.sayAfter[i] = now + 20;
             String line = a.text().replaceAll("[\\p{C}§]", "").strip();
@@ -400,7 +440,9 @@ public final class EggBond {
                     var pos = peer.chunkPosition();
                     ((ServerLevel)peer.level()).getChunkSource().addRegionTicket(LISTENING, pos, 2, pos);
                 }
-                if (peer.getLastHurtByMob() instanceof Player attacker && peer.hurtTime > 0) {
+                if (peer.getLastHurtByMob() instanceof Player attacker && peer.hurtTime > 0
+                        && peer.tickCount - peer.getLastHurtByMobTimestamp() <= 1) {
+                    other.remove("rescuer");
                     other.putUUID("fear",attacker.getUUID());
                     other.putLong("fearUntil",now+1200);
                     book.setDirty();
@@ -409,25 +451,41 @@ public final class EggBond {
             if (!ready && human && (s.approved[0] || s.approved[1])) s.reset();
             int mode = mode(book,i,ready);
             boolean changed = mode != s.last[i];
-            if (changed) s.heard[i] = "";
+            if (changed) {
+                s.heard[i] = "";
+                s.distress[i] = -1;
+                if (mode != OPEN) s.interaction[i] = new EggResonance();
+            }
+            var interaction = s.interaction[i];
+            if (mode == OPEN) interaction.tick(book,i,player,peer,now);
+            boolean reunion = mode == OPEN && !human && other.getBoolean("returned");
+            if (reunion) {
+                interaction.reunion(now);
+                book.setDirty();
+            }
+            boolean answer = mode == OPEN && !human && (interaction.answer(now,player,peer,other) || reunion);
             boolean sample = mode == OPEN && (changed || now % 4 == 2*i)
                     && (!human || changed || now >= s.freshUntil[1-i]);
-            boolean listen = mode == OPEN && (changed || now % 10 == 0 || peer.hurtTime == 9);
+            boolean listen = mode == OPEN && (changed || answer || now % 10 == 0 || peer.hurtTime == 9);
             if (!changed && !sample && !listen && now % 80 != 0) continue;
             String line = "";
-            if (listen) {
-                String current = peer instanceof ServerPlayer p ? InnerVoice.body(p) : InnerVoice.sense(peer,other);
-                if (!current.equals(s.heard[i]) || !human && now >= s.repeatAt) {
+            int state = listen ? EggResonance.distress(peer) : s.distress[i];
+            boolean vitalChange = state != s.distress[i];
+            if (listen && (answer || !interaction.quiet(now) || vitalChange && state > SAFE)) {
+                String current = reunion ? InnerVoice.reunion(other)
+                        : answer ? InnerVoice.reply(peer,player,other)
+                        : peer instanceof ServerPlayer p ? InnerVoice.body(p) : InnerVoice.sense(peer,other);
+                if (answer || !current.equals(s.heard[i])) {
                     line = current;
                     s.heard[i] = current;
-                    s.repeatAt = now + 180;
                 }
             }
-            if (changed || sample || !line.isEmpty() || now % 80 == 0) {
+            s.distress[i] = state;
+            if (changed || sample || vitalChange || !line.isEmpty() || now % 80 == 0) {
                 int access = (s.share[i] ? 1 : 0) | (s.share[1-i] ? 2 : 0);
                 String partner = peer instanceof ServerPlayer target ? target.getGameProfile().getName() : "";
-                ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,false,
-                        sample ? EggFrame.capture(peer) : null,access,partner));
+                ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,answer,
+                        sample ? EggFrame.capture(peer) : null,access,partner,state,null));
                 s.last[i] = mode;
             }
         }

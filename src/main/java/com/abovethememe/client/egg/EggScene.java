@@ -40,7 +40,7 @@ final class EggScene {
         var mc = Minecraft.getInstance();
         if (frame != previous) {
             gui.flush();
-            if (image == null) image = new TextureTarget(448, 252, true, Minecraft.ON_OSX);
+            if (image == null) image = new TextureTarget(768, 432, true, Minecraft.ON_OSX);
             int color = frame.sky();
             image.setClearColor(((color >> 16) & 255)/255f, ((color >> 8) & 255)/255f, (color & 255)/255f, 1);
             image.clear(Minecraft.ON_OSX);

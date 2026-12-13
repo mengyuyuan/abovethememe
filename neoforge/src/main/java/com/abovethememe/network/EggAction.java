@@ -7,7 +7,8 @@ import com.abovethememe.core.egg.EggBond;
 
 /** The client can never specify a remote camera, world, receiving player or arbitrary coordinates. */
 public record EggAction(int session, int action, int target, String text) {
-    public static final int VIEW = 1, TAP = 2, SAY = 3, RELEASE = 4, SHARE_UI = 5;
+    public static final int VIEW = 1, TAP = 2, SAY = 3, RELEASE = 4, SHARE_UI = 5,
+            BEGIN = 6, GIVE = 7, TRACE = 8, CANCEL = 9;
     public static void encode(EggAction p, FriendlyByteBuf out) {
         out.writeInt(p.session);
         out.writeByte(p.action);

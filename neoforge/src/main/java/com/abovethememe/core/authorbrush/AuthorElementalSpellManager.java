@@ -691,6 +691,7 @@ public final class AuthorElementalSpellManager {
         applyElementalDamage(sl, target, source, lethal);
         if (target.isAlive() && !target.isRemoved()) {
             CalligraphyDeathLedger.recordDeath(sl, target, System.currentTimeMillis());
+            com.abovethememe.core.egg.EggBond.died(target);
             if (target.isMultipartEntity() && target.getParts() != null) {
                 for (PartEntity<?> part : target.getParts()) {
                     if (part != null && !part.isRemoved()) {

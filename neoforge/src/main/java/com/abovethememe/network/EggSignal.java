@@ -9,7 +9,14 @@ import com.abovethememe.port.Port;
 import com.abovethememe.core.egg.EggFrame;
 
 public record EggSignal(int session, int mode, boolean human, String thought, boolean knock, EggFrame frame,
-                        int access, String partner) {
+                        int access, String partner, int distress, Trail trail) {
+    public static final int SAFE = 0, BREATH = 1, WEAK = 2, INJURY = 3;
+    public record Trail(String dimension, net.minecraft.core.BlockPos pos) {}
+
+    public EggSignal(int session, int mode, boolean human, String thought, boolean knock, EggFrame frame,
+                     int access, String partner) {
+        this(session,mode,human,thought,knock,frame,access,partner,-1,null);
+    }
     public EggSignal(int session, int mode, boolean human, String thought, boolean knock, EggFrame frame) {
         this(session,mode,human,thought,knock,frame,-1,"");
     }
@@ -24,6 +31,12 @@ public record EggSignal(int session, int mode, boolean human, String thought, bo
         out.writeBoolean(p.knock);
         out.writeByte(p.access);
         out.writeUtf(p.partner, 64);
+        out.writeByte(p.distress);
+        out.writeBoolean(p.trail != null);
+        if (p.trail != null) {
+            out.writeUtf(p.trail.dimension, 256);
+            out.writeBlockPos(p.trail.pos);
+        }
         out.writeBoolean(p.frame != null);
         if (p.frame != null) p.frame.write(out);
     }
@@ -35,7 +48,10 @@ public record EggSignal(int session, int mode, boolean human, String thought, bo
         boolean knock = in.readBoolean();
         int access = in.readByte();
         String partner = in.readUtf(64);
-        return new EggSignal(session,mode,human,line,knock,in.readBoolean() ? EggFrame.read(in) : null,access,partner);
+        int distress = in.readByte();
+        Trail trail = in.readBoolean() ? new Trail(in.readUtf(256),in.readBlockPos()) : null;
+        return new EggSignal(session,mode,human,line,knock,in.readBoolean() ? EggFrame.read(in) : null,
+                access,partner,distress,trail);
     }
 
     public static void handle(EggSignal p, Supplier<Channel.Context> ctx) {

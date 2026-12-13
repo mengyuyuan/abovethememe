@@ -541,9 +541,12 @@ public final class OobArchiveRepository {
                 ArchiveBlock.para("我正看着那头牛。右上角却有个人朝我走来。我后退了两步，那个人也后退了两步。"),
                 ArchiveBlock.bullet("按共感键结契。双方都是玩家时须各自确认。自己的视野和行动保留，共感键改为缩放。轻叩键传递敲击，潜行按轻叩键可向另一位玩家默念。"),
                 ArchiveBlock.bullet("双方确认后能看见彼此的快捷栏、背包、容器和物品提示。重新联机须双方再按共感键确认界面共享。聊天、菜单和桌面行走时只保留世界视野。"),
+                ArchiveBlock.bullet("长按轻叩键一秒半，将自己的一口气或最多两颗心渡给另一端。优先渡气，自己至少留两颗心。每次成功后等十秒。"),
+                ArchiveBlock.bullet("另一端是生物时，轻叩可以听它回应。潜行轻叩能辨别它的位置。它记得伤过它的手，也记得谁出手救了它。"),
                 ArchiveBlock.note("含蛋时不能吃喝。结契后不能吐出。死亡、退出世界、跨维度都不会解开共感。")));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.heading("收容记录"),
+                ArchiveBlock.bullet("生物死亡后，轻叩能找到它最后停留的地方。本次共感还会留下几秒余响。若在死亡记录有效期内以作者之笔写「生」重建它，原来的共感将随它回来。"),
                 ArchiveBlock.bullet("两端相距不超过六格。其中一位站在发光的信标顶面，主手持空收容盒，连续潜行八秒。受伤或离开信标要重新计时。"),
                 ArchiveBlock.bullet("另一端失联或相距太远时，副手持概念刀可以跨越距离。若另一端的生物已经死亡，独自收容即可。"),
                 ArchiveBlock.bullet("两枚蛋会一起落进盒子。松开潜行对空右键打开，方可重新分配。")));
