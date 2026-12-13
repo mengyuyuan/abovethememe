@@ -54,6 +54,7 @@ com/abovethememe/core/ai/KindnessEvangelizeGoal.java
 com/abovethememe/core/ai/KindnessSeekSwordGoal.java
 com/abovethememe/core/authorbrush/AnomalyLog.java
 com/abovethememe/core/authorbrush/BrushRuleScript.java
+com/abovethememe/core/authorbrush/CodexSnapshot.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
 com/abovethememe/core/bitter/BitterRoots.java
@@ -67,9 +68,12 @@ com/abovethememe/core/conceptknife/KnifeVolley.java
 com/abovethememe/core/conceptknife/LiquidReactions.java
 com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/MachineWait.java
+com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
+com/abovethememe/core/conceptknife/SeatTransfer.java
 com/abovethememe/core/conceptknife/SteamPhase.java
+com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/dayun/DayunMotion.java
@@ -148,6 +152,7 @@ com/abovethememe/mixin/RelationProjectileMixin.java
 com/abovethememe/mixin/RuleFreezeMixin.java
 com/abovethememe/mixin/RulePiglinMixin.java
 com/abovethememe/mixin/RuleSnowMixin.java
+com/abovethememe/mixin/SeatTransferMixin.java
 com/abovethememe/mixin/ServerActionMediaMixin.java
 com/abovethememe/mixin/ServerGamePacketListenerImplMixin.java
 com/abovethememe/mixin/ServerLevelMixin.java
@@ -163,6 +168,7 @@ com/abovethememe/mixin/SlimeMixin.java
 com/abovethememe/mixin/SpiderMixin.java
 com/abovethememe/mixin/SpongeBlockMixin.java
 com/abovethememe/mixin/VibrationSystemListenerMixin.java
+com/abovethememe/mixin/VillagerPriceMixin.java
 com/abovethememe/mixin/VirtualMachineDirtyMixin.java
 com/abovethememe/mixin/WaitRemovalMixin.java
 com/abovethememe/mixin/WebBlockMixin.java

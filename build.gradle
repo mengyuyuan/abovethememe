@@ -92,6 +92,10 @@ mixin {
     config 'abovethememe.mixins.json'
 }
 
+tasks.named('compileTestJava', JavaCompile) {
+    options.encoding = 'UTF-8'
+}
+
 tasks.named('compileJava', JavaCompile) {
     options.encoding = 'UTF-8'
     options.compilerArgs += ['-Xmaxerrs', '1000']

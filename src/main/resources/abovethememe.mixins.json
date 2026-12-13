@@ -97,6 +97,8 @@
     "MachineNeighborMixin",
     "MachineChestMixin",
     "MachineInventoryMixin",
+    "SeatTransferMixin",
+    "VillagerPriceMixin",
     "HopperWaitMixin",
     "BrewingWaitMixin",
     "WaitRemovalMixin",
