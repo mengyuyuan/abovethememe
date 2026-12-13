@@ -558,7 +558,8 @@ public final class OobArchiveRepository {
         Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
         map.put(TruthLayer.SURFACE, List.of(
                 ArchiveBlock.heading("表象观测记录 · MEME-007"),
-                ArchiveBlock.para("潜伏于世界视野边缘与村落内部的集群拟态异常：单人时仅伪装村民、流浪商人、牛羊狼猫等原生生物；联机队友分离超过 32 格时，会在双方身边各自生成不在场队友的拟态体，并镜像其近期挖矿/建筑/农耕行为。"),
+                ArchiveBlock.para("独行时留心村民和畜群。联机分开 32 格后，队友再出现时，看看他是否还穿着上次见面时的旧衣服。有人回来，它会试图沿路离开。把出口看住。"),
+                ArchiveBlock.bullet("联机调查：留意一个只认旧路的同伴。看到旧习惯或遇见两个同名者时，对准可疑者，在聊天里说出名字和怀疑。两位目击者也可以先后点名同一个目标。单说「伪人」只会让它警觉。钟、灵魂火、命名牌与收容工具仍有效。"),
                 ArchiveBlock.bullet("五大因果器官异变：背身时家畜偷偷直立 / 村民拆手（回头瞬收）；持续直视触发长颈多眼反盯；黑暗矿洞 9-26 格外体表睁开微光针孔复眼眨眼（靠近或照亮即合眼）；村民伪人首次右键可打开「诡异假交易界面」（交易尾项触发裂颌异变）；连续挑衅/劈砍会触发撕裂异变，但普通攻击杀不死它。")
         ));
         map.put(TruthLayer.COGNITION, List.of(

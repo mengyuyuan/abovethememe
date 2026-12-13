@@ -81,6 +81,7 @@ public class ServerConfig {
     public static final ForgeConfigSpec.IntValue IMPOSTOR_MAX_INTERVAL_SECONDS;
     public static final ForgeConfigSpec.IntValue IMPOSTOR_MAX_ACTIVE_PER_WORLD;
     public static final ForgeConfigSpec.IntValue IMPOSTOR_MAX_SHELL_PER_VILLAGE;
+    public static final ForgeConfigSpec.BooleanValue IMPOSTOR_IMMERSIVE;
     public static final ForgeConfigSpec.BooleanValue IMPOSTOR_ENABLE_FAKE_UI;
     public static final ForgeConfigSpec.IntValue IMPOSTOR_SILENT_CONTAIN_SECONDS;
     public static final ForgeConfigSpec.ConfigValue<String> IMPOSTOR_FAKE_CHAT_SCOPE;
@@ -297,6 +298,9 @@ public class ServerConfig {
         IMPOSTOR_MAX_SHELL_PER_VILLAGE = builder
                 .comment("Maximum villagers/pets converted into silent uncanny shells near a settlement.")
                 .defineInRange("impostorMaxShellPerVillage", 6, 1, 16);
+        IMPOSTOR_IMMERSIVE = builder
+                .comment("Multiplayer impostors remember witnessed gear, help travellers and require a targeted accusation with evidence.")
+                .define("impostorImmersive", true);
         IMPOSTOR_ENABLE_FAKE_UI = builder
                 .comment("Allow safe client-only fourth-wall fake chat/TAB/container edge-peek glitches while Impostors are active.")
                 .define("impostorEnableFakeUi", true);
