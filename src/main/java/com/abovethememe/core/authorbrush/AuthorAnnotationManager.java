@@ -1,6 +1,7 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.config.ServerConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
@@ -600,12 +601,14 @@ public final class AuthorAnnotationManager {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onPlayerDropsSoulbound(LivingDropsEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer sp)) {
+        // A personal keep-inventory snapshot already owns every stack. Both listeners run
+        // at HIGHEST, so event cancellation alone cannot prevent a second vault copy.
+        if (!(event.getEntity() instanceof ServerPlayer sp)
+                || com.abovethememe.core.conceptknife.EntityConceptRulesHandler.keepsInventoryOnDeath(sp)) {
             return;
         }
         List<ItemStack> keep = new ArrayList<>();
         boolean savedBrush = false;
-        boolean savedKnife = false;
         Iterator<ItemEntity> it = event.getDrops().iterator();
         while (it.hasNext()) {
             ItemEntity ie = it.next();
@@ -613,11 +616,6 @@ public final class AuthorAnnotationManager {
             if (isSoulbound(dropStack)) {
                 if (dropStack.getItem() instanceof com.abovethememe.item.AuthorBrushItem) {
                     savedBrush = true;
-                }
-                // A soulbound knife without its identity still returns through the vault,
-                // but must not authorize a death cut or a second fallback knife.
-                if (com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(dropStack)) {
-                    savedKnife = true;
                 }
                 keep.add(dropStack.copy());
                 it.remove();
@@ -636,11 +634,6 @@ public final class AuthorAnnotationManager {
                 sp.getPersistentData().putBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN, true);
                 com.abovethememe.network.ModNetwork.sendToPlayer(sp,
                         com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(true));
-            }
-            if (savedKnife) {
-                sp.getPersistentData().putBoolean(
-                        com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.TAG_KEEP_KNIFE_ON_RESPAWN, true);
-                com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.sendDeathKnifeStatus(sp, true);
             }
         }
     }
@@ -687,9 +680,7 @@ public final class AuthorAnnotationManager {
         sp.getPersistentData().remove(TAG_SOULBOUND_VAULT);
         if (kept != null && !kept.isEmpty()) {
             for (ItemStack st : kept) {
-                if (!sp.getInventory().add(st)) {
-                    sp.drop(st, false);
-                }
+                ConceptBladeAttachment.returnKeptItem(sp, st);
             }
             if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
                 sp.displayClientMessage(Component.literal("✦ [朱批归位] 已自动取回 " + kept.size() + " 件防毁绑定物品！")

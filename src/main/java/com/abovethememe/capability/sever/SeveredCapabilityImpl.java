@@ -20,6 +20,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     private int severedJsonMask;
     private double maxHealthCutFactor = 1.0;
     private int timeFreezeTicks;
+    private int zoneFreezeTicks;
     private float delayedBurstDamage;
     private int noGravityOverrideTicks;
     private final Map<Integer, Integer> borrowedTraits = new HashMap<>();
@@ -113,7 +114,24 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
 
     @Override
     public int getTimeFreezeTicks() {
-        return timeFreezeTicks;
+        return Math.max(timeFreezeTicks, zoneFreezeTicks);
+    }
+
+    @Override
+    public void setZoneFreezeTicks(int ticks) {
+        zoneFreezeTicks = Math.min(4, Math.max(0, ticks));
+    }
+
+    @Override
+    public void extendTimeFreeze(int ticks) {
+        timeFreezeTicks = Math.max(timeFreezeTicks, ticks);
+    }
+
+    @Override
+    public int tickTimeFreeze() {
+        if (timeFreezeTicks > 0) timeFreezeTicks--;
+        if (zoneFreezeTicks > 0) zoneFreezeTicks--;
+        return getTimeFreezeTicks();
     }
 
     @Override
@@ -554,6 +572,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         tag.putInt("severedJsonMask", severedJsonMask);
         tag.putDouble("maxHealthCutFactor", maxHealthCutFactor);
         tag.putInt("timeFreezeTicks", timeFreezeTicks);
+        tag.putInt("zoneFreezeTicks", zoneFreezeTicks);
         tag.putFloat("delayedBurstDamage", delayedBurstDamage);
         tag.putInt("noGravityOverrideTicks", noGravityOverrideTicks);
         tag.putInt("halfDeadTicks", halfDeadTicks);
@@ -893,6 +912,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
         double rawCut = tag.contains("maxHealthCutFactor") ? tag.getDouble("maxHealthCutFactor") : 1.0;
         setMaxHealthCutFactor(Double.isFinite(rawCut) ? rawCut : 1.0);
         timeFreezeTicks = Math.max(0, tag.getInt("timeFreezeTicks"));
+        setZoneFreezeTicks(tag.getInt("zoneFreezeTicks"));
         float rawBurst = tag.getFloat("delayedBurstDamage");
         delayedBurstDamage = (Float.isFinite(rawBurst) && rawBurst > 0.0f) ? rawBurst : 0.0f;
         noGravityOverrideTicks = Math.max(0, tag.getInt("noGravityOverrideTicks"));

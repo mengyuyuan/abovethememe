@@ -9,7 +9,6 @@ import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.core.conceptknife.RuleLayer;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
-import com.abovethememe.registry.ModItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -399,7 +398,7 @@ public final class SurfaceSeams implements RuleLayer {
         for (Link l:List.copyOf(data.links.values())) if (!l.valid(level)) data.remove(l);
         for (var sp:level.players()) {
             boolean flat=Flat2dCapabilityProvider.get(sp).map(IFlat2dCapability::is2d).orElse(false);
-            if (!flat && !sp.getMainHandItem().is(ModItems.CONCEPT_KNIFE.get())
+            if (!flat && !ConceptSight.canSee(sp)
                     && !"seam:stitch".equals(ConceptRules.key(sp.getMainHandItem()))) continue;
             int shown=0;
             for (var row:data.exits.entrySet()) {

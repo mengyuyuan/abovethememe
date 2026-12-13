@@ -1234,7 +1234,9 @@ class ConceptAuthenticityRegressionTest {
         // 6. AuthorAnnotationManager soulbound sync, wall block, bucket & totalMatching; DEFER_RESPAWN_BRUSH_RESTORE
         String annSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/AuthorAnnotationManager.java"), StandardCharsets.UTF_8);
         assertTrue(annSrc.contains("TAG_KEEP_BRUSH_ON_RESPAWN"));
-        assertTrue(annSrc.contains("TAG_KEEP_KNIFE_ON_RESPAWN"));
+        // Soulbound storage preserves the stack. Death actions recheck its actual ability.
+        assertTrue(annSrc.contains("TAG_SOULBOUND_VAULT"));
+        assertTrue(annSrc.contains("keepsInventoryOnDeath(sp)"));
         assertTrue(annSrc.contains("placedBlock.asItem() == bi"));
         assertTrue(annSrc.contains("PENDING_INFINITE_ARROWS.remove("));
         com.abovethememe.core.authorbrush.AuthorBrushEvents.setDeferRespawnBrushRestore(true);
@@ -1248,6 +1250,9 @@ class ConceptAuthenticityRegressionTest {
         assertFalse(bonusTitle.isBlank());
         assertFalse(bonusTitle.contains("bio:rule_bonus_drops"));
         String dispSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ConceptKnifeDispatcher.java"), StandardCharsets.UTF_8);
+        assertTrue(dispSrc.contains("AuthorAnnotationManager.TAG_SOULBOUND_VAULT"));
+        assertTrue(dispSrc.contains("!canSeverDeath(player)"));
+        assertTrue(dispSrc.contains("BladeRules.canCutOutward"));
         assertTrue(dispSrc.contains("contagion_pulse|"));
         assertTrue(dispSrc.contains("BIO_RULE_CONTAGION_PREFIX"));
         assertTrue(dispSrc.contains("BIO_RULE_BONUS_DROPS"));

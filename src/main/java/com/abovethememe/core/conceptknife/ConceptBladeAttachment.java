@@ -2,17 +2,25 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.item.ConceptKnifeItem;
+import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.registry.ModItems;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraftforge.event.entity.player.AnvilRepairEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
@@ -32,6 +40,22 @@ public final class ConceptBladeAttachment {
         return tag != null && tag.getBoolean(TAG_CONCEPT_BLADE);
     }
 
+    public static boolean hasAttachment(CraftingContainer grid) {
+        for (int i = 0; i < grid.getContainerSize(); i++) {
+            if (isAttached(grid.getItem(i))) return true;
+        }
+        return false;
+    }
+
+    /** Only these operations preserve the embedded knife. Respect disabled recipes and alternate data pack IDs. */
+    public static Optional<CraftingRecipe> attachedRecipe(RecipeManager manager, CraftingContainer grid, Level level) {
+        for (CraftingRecipe recipe : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
+            if ((recipe instanceof ConceptBladeDetachRecipe || recipe instanceof ConceptTraitGraftRecipe)
+                    && recipe.matches(grid, level)) return Optional.of(recipe);
+        }
+        return Optional.empty();
+    }
+
     public static boolean isConceptBlade(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return false;
@@ -43,6 +67,8 @@ public final class ConceptBladeAttachment {
         return target != null
                 && !target.isEmpty()
                 && !(target.getItem() instanceof ConceptKnifeItem)
+                // Papers are consumed by grafting. Knife + paper means graft onto the knife.
+                && !(target.getItem() instanceof JsonTraitPaperItem)
                 && !ConceptRules.special(target) && !isAttached(target);
     }
 
@@ -59,7 +85,7 @@ public final class ConceptBladeAttachment {
         target.getOrCreateTag().put(TAG_STORED_BLADE, knife.copyWithCount(1).save(new CompoundTag()));
     }
 
-    static ItemStack storedBlade(ItemStack target) {
+    public static ItemStack storedBlade(ItemStack target) {
         if (!isAttached(target)) return ItemStack.EMPTY;
         CompoundTag tag = target.getTag();
         if (tag.hasUUID(TAG_ANVIL_NAMED_TRANSFER)) return ItemStack.EMPTY;
@@ -81,6 +107,34 @@ public final class ConceptBladeAttachment {
             tag.remove(TAG_ANVIL_NAMED_TRANSFER);
             if (tag.isEmpty()) {
                 target.setTag(null);
+            }
+        }
+    }
+
+    /** Inventory.add skips the offhand and can discard overflow in creative mode. */
+    public static void returnKeptItem(Player player, ItemStack stack) {
+        Inventory inventory = player.getInventory();
+        while (!stack.isEmpty()) {
+            int slot = inventory.getSlotWithRemainingSpace(stack);
+            if (slot < 0) slot = inventory.getFreeSlot();
+            if (slot < 0 && player.getOffhandItem().isEmpty()) slot = Inventory.SLOT_OFFHAND;
+            if (slot < 0) {
+                player.drop(stack, false);
+                return;
+            }
+            ItemStack existing = inventory.getItem(slot);
+            int room = Math.min(stack.getMaxStackSize(), inventory.getMaxStackSize()) - existing.getCount();
+            int count = Math.min(stack.getCount(), room);
+            if (count <= 0) {
+                player.drop(stack, false);
+                return;
+            }
+            if (existing.isEmpty()) {
+                inventory.setItem(slot, stack.split(count));
+            } else {
+                existing.grow(count);
+                stack.shrink(count);
+                inventory.setChanged();
             }
         }
     }

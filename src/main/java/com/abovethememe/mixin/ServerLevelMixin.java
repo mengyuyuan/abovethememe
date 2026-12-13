@@ -4,7 +4,6 @@ import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
-import com.abovethememe.core.conceptknife.WorldConceptSavedData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -59,13 +58,8 @@ public abstract class ServerLevelMixin {
     private void abovethememe$handleTimeStopTick(Entity entity, CallbackInfo ci) {
         ServerLevel sl = (ServerLevel) (Object) this;
         if (!(entity instanceof LivingEntity)) {
-            if (!WorldConceptSavedData.hasActiveTimeStopZones()) {
-                if (entity.getPersistentData().getBoolean(WorldConceptHandler.TAG_TS_SUSPENDED)) {
-                    WorldConceptHandler.thawNonLivingIfSuspended(entity);
-                }
-                return;
-            }
-            if (entity.isAlive() && WorldConceptHandler.isInsideActiveTimeStop(sl, entity)) {
+            if (entity.isAlive() && (WorldConceptHandler.isProjectileFrozen(entity)
+                    || WorldConceptHandler.isInsideActiveTimeStop(sl, entity))) {
                 WorldConceptHandler.suspendEntityInTimeStop(entity);
                 ci.cancel();
                 return;
@@ -80,8 +74,7 @@ public abstract class ServerLevelMixin {
             if (cap == null || cap.getTimeFreezeTicks() <= 0) {
                 return;
             }
-            int next = cap.getTimeFreezeTicks() - 1;
-            cap.setTimeFreezeTicks(next);
+            int next = cap.tickTimeFreeze();
             if (next == 0) {
                 WorldConceptHandler.detonateTimeStopBurst(sl, living, cap);
                 ConceptKnifeDispatcher.syncAndPersist(living, cap);

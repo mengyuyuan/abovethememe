@@ -42,7 +42,8 @@ public class MadubiaoCapabilityImpl implements IMadubiaoCapability {
 
     @Override
     public int getStage() {
-        if (!hasBadge && !fullyTransformed) {
+        // A former host can retain partial transformation after the badge migrated.
+        if (!hasBadge && !fullyTransformed && progress <= 0.0f) {
             return 0;
         }
         if (fullyTransformed || progress >= 100.0f) {

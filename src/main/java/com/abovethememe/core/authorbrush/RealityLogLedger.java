@@ -188,6 +188,14 @@ public final class RealityLogLedger {
         refreshAnomalies(level, living);
         ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(living.getType());
         String reg = typeId != null ? typeId.toString() : "unknown";
+        CompoundTag meta = new CompoundTag();
+        meta.putString("entityType", reg);
+        meta.putFloat("prevHp", living.getHealth());
+        return appendEntry(RealityLogEntry.Category.ENTITY, describeEntity(living, actor, reg), false,
+                level.dimension().location().toString(), living.blockPosition(), List.of(living.getUUID()), meta);
+    }
+
+    static String describeEntity(LivingEntity living, @Nullable ServerPlayer actor, String reg) {
         String faction = "NEUTRAL";
         if (actor != null && living.getPersistentData().hasUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER)
                 && actor.getUUID().equals(living.getPersistentData().getUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER))) {
@@ -198,21 +206,9 @@ public final class RealityLogLedger {
         boolean frozen = SeveredCapabilityProvider.get(living).map(c -> c.getTimeFreezeTicks() > 0).orElse(false);
         BlockPos bp = living.blockPosition();
         String name = living.getName().getString();
-        String text = String.format(Locale.ROOT,
+        return String.format(Locale.ROOT,
                 "%s (%s) hp=%.1f/%.1f pos=(%d,%d,%d) faction=%s frozen=%s",
                 name, reg, living.getHealth(), living.getMaxHealth(), bp.getX(), bp.getY(), bp.getZ(), faction, frozen);
-        CompoundTag meta = new CompoundTag();
-        meta.putString("entityType", reg);
-        meta.putFloat("prevHp", living.getHealth());
-        return appendEntry(
-                RealityLogEntry.Category.ENTITY,
-                text,
-                false,
-                level.dimension().location().toString(),
-                bp,
-                List.of(living.getUUID()),
-                meta
-        );
     }
 
     /** A saved world retains the state even when its rolling log has expired. */

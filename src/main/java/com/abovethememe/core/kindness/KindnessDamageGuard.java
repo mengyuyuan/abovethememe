@@ -70,7 +70,7 @@ public class KindnessDamageGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onPlayerAttackEntity(AttackEntityEvent event) {
         Player player = event.getEntity();
-        if (player.level().isClientSide || AnomalyDepth.bladeTakesPriority(player, AnomalyDepth.KINDNESS)) {
+        if (player.level().isClientSide || AnomalyDepth.deferTransformedAttack(event, AnomalyDepth.KINDNESS)) {
             return;
         }
         LivingEntity victim = EntityUtils.unwrapLiving(event.getTarget());

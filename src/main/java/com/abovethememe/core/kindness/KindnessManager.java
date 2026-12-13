@@ -1,6 +1,7 @@
 package com.abovethememe.core.kindness;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.capability.kindness.IKindnessCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
@@ -309,15 +310,22 @@ public class KindnessManager {
         }
     }
 
+    private static ItemStack afterSwordRemoval(ItemStack sword) {
+        if (!ConceptBladeAttachment.isAttached(sword)) return ItemStack.EMPTY;
+        ItemStack knife = ConceptBladeAttachment.storedBlade(sword);
+        // Keep unreadable attachments intact rather than minting or destroying a knife.
+        return knife.isEmpty() ? sword : knife;
+    }
+
     public static void removeSwordFromPlayerInventory(Player player) {
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             ItemStack s = player.getInventory().getItem(i);
             if (s.getItem() instanceof KindnessSwordItem) {
-                player.getInventory().setItem(i, ItemStack.EMPTY);
+                player.getInventory().setItem(i, afterSwordRemoval(s));
             }
         }
         if (player.containerMenu != null && player.containerMenu.getCarried().getItem() instanceof KindnessSwordItem) {
-            player.containerMenu.setCarried(ItemStack.EMPTY);
+            player.containerMenu.setCarried(afterSwordRemoval(player.containerMenu.getCarried()));
             player.containerMenu.broadcastChanges();
         }
     }
@@ -808,12 +816,12 @@ public class KindnessManager {
                     if (!keptOne) {
                         keptOne = true;
                     } else {
-                        player.getInventory().setItem(i, ItemStack.EMPTY);
+                        player.getInventory().setItem(i, afterSwordRemoval(player.getInventory().getItem(i)));
                     }
                 }
             }
             if (keptOne && player.containerMenu != null && player.containerMenu.getCarried().getItem() instanceof KindnessSwordItem) {
-                player.containerMenu.setCarried(ItemStack.EMPTY);
+                player.containerMenu.setCarried(afterSwordRemoval(player.containerMenu.getCarried()));
                 player.containerMenu.broadcastChanges();
             }
             level.sendParticles(ParticleTypes.CHERRY_LEAVES, player.getX(), player.getY() + 1.0, player.getZ(),
@@ -831,7 +839,11 @@ public class KindnessManager {
         ItemStack tossed = event.getEntity().getItem();
         if (tossed.getItem() instanceof KindnessSwordItem && isBoundBySword(event.getPlayer())) {
             event.setCanceled(true);
-            ensureSwordInPlayerInventory(event.getPlayer());
+            if (ConceptBladeAttachment.isAttached(tossed)) {
+                ConceptBladeAttachment.returnKeptItem(event.getPlayer(), tossed);
+            } else {
+                ensureSwordInPlayerInventory(event.getPlayer());
+            }
             if (event.getPlayer() instanceof ServerPlayer sp) {
                 ModNetwork.sendToPlayer(sp, new MonologueToastPacket("message." + AboveTheMemeMod.MOD_ID + ".kindness.cannot_drop"));
             }
@@ -843,14 +855,15 @@ public class KindnessManager {
         if (event.getEntity() instanceof Player player && isBoundBySword(player)) {
             Iterator<ItemEntity> it = event.getDrops().iterator();
             while (it.hasNext()) {
-                if (it.next().getItem().getItem() instanceof KindnessSwordItem) {
+                ItemStack sword = it.next().getItem();
+                if (sword.getItem() instanceof KindnessSwordItem && !ConceptBladeAttachment.isAttached(sword)) {
                     it.remove();
                 }
             }
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOW)
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
             KindnessCapabilityProvider.get(sp).ifPresent(cap -> {

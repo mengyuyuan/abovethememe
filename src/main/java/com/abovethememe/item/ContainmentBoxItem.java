@@ -267,8 +267,12 @@ public class ContainmentBoxItem extends Item {
                     sp.getCooldowns().addCooldown(this,16);
                     msgKey = ".containment.sealed_aimu";
                 } else if (groundItem instanceof KindnessSwordItem) {
+                    ItemStack knife = ConceptBladeAttachment.storedBlade(sealEnt.getItem());
+                    if (ConceptBladeAttachment.isAttached(sealEnt.getItem()) && knife.isEmpty())
+                        return InteractionResultHolder.fail(stack);
                     KindnessManager.unbindPreviousWorldSwordHolder(serverLevel.getServer(), null);
-                    sealEnt.discard();
+                    if (knife.isEmpty()) sealEnt.discard();
+                    else sealEnt.setItem(knife);
                     sealKindnessSword(stack);
                     KindnessWorldData.get(serverLevel.getServer()).setContained();
                     msgKey = ".containment.sealed";
@@ -655,9 +659,13 @@ public class ContainmentBoxItem extends Item {
                 return true;
             }
             if (other.getItem() instanceof KindnessSwordItem) {
+                ItemStack knife = ConceptBladeAttachment.storedBlade(other);
+                if (ConceptBladeAttachment.isAttached(other)
+                        && (knife.isEmpty() || !slot.allowModification(player))) return false;
                 if (!player.level().isClientSide || player.getAbilities().instabuild) {
+                    if (!knife.isEmpty() && !access.set(knife)) return false;
                     sealKindnessSword(stack);
-                    other.shrink(1);
+                    if (knife.isEmpty()) other.shrink(1);
                 }
                 if (player.level().isClientSide && player.getAbilities().instabuild) {
                     ModNetwork.CHANNEL.sendToServer(new CreativeSealContainmentPacket(

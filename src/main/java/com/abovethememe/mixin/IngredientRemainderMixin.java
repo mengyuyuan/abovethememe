@@ -1,6 +1,10 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.IngredientPower;
+import com.mojang.datafixers.util.Pair;
+import net.minecraft.resources.ResourceLocation;
+import java.util.List;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,6 +26,36 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(RecipeManager.class)
 public abstract class IngredientRemainderMixin {
+    // Preview and ResultSlot's second lookup for remainders must agree. Also guard the
+    // cached lookup and all-matches API, which can otherwise still pick e.g. oak planks.
+    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/Container;Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",
+            at=@At("HEAD"),cancellable=true)
+    private void abovethememe$reserveBlade(RecipeType<?> type, Container inputs, Level level,
+                                             CallbackInfoReturnable<Optional<?>> cir) {
+        if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid && ConceptBladeAttachment.hasAttachment(grid)) {
+            cir.setReturnValue(ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level));
+        }
+    }
+
+    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/Container;Lnet/minecraft/world/level/Level;Lnet/minecraft/resources/ResourceLocation;)Ljava/util/Optional;",
+            at=@At("HEAD"),cancellable=true)
+    private void abovethememe$reserveCachedBlade(RecipeType<?> type, Container inputs, Level level, ResourceLocation lastRecipe,
+                                                  CallbackInfoReturnable<Optional<?>> cir) {
+        if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid && ConceptBladeAttachment.hasAttachment(grid)) {
+            var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
+            cir.setReturnValue(recipe.map(r -> Pair.of(r.getId(), r)));
+        }
+    }
+
+    @Inject(method="getRecipesFor",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$reserveAllBlades(RecipeType<?> type, Container inputs, Level level,
+                                                CallbackInfoReturnable<List<?>> cir) {
+        if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid && ConceptBladeAttachment.hasAttachment(grid)) {
+            var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
+            cir.setReturnValue(recipe.stream().toList());
+        }
+    }
+
     @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/Container;Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",
             at=@At("RETURN"),cancellable=true)
     private void abovethememe$prefer(RecipeType<?> type, Container inputs, Level world,

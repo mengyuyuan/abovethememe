@@ -440,7 +440,7 @@ public final class StoryDirectorScheduler {
                     for (LivingEntity le : targets) {
                         if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         SeveredCapabilityProvider.get(le).ifPresent(cap -> {
-                            cap.setTimeFreezeTicks(Math.max(40, action.intParam()));
+                            cap.extendTimeFreeze(Math.max(40, action.intParam()));
                             SeveredCapabilityProvider.syncToPersistentData(le, cap);
                             ConceptKnifeDispatcher.syncSever(le);
                         });
@@ -929,7 +929,7 @@ public final class StoryDirectorScheduler {
                 }
                 case "ICE" -> {
                     SeveredCapabilityProvider.get(le).ifPresent(cap -> {
-                        cap.setTimeFreezeTicks(140);
+                        cap.extendTimeFreeze(140);
                         SeveredCapabilityProvider.syncToPersistentData(le, cap);
                         ConceptKnifeDispatcher.syncSever(le);
                     });

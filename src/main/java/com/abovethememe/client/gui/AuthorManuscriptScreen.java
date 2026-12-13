@@ -477,29 +477,30 @@ public class AuthorManuscriptScreen extends Screen {
                                 () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REDACT_LOG, e.id(), "", "")),
                                 List.of(Component.literal("直接抹除该实体").withStyle(ChatFormatting.RED)), p);
                         actRight -= 3;
-                        boolean isFrozen = e.text().contains("frozen=true");
+                        // A card is a snapshot. Send only the user's action, never the other fields.
+                        boolean isFrozen = e.text().endsWith("frozen=true");
                         actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 28, actH, isFrozen ? "解冻" : "定身", p.cyan(), false,
                                 () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(
                                         AuthorBrushActionPacket.Action.EDIT_LOG, e.id(),
-                                        patchLogToken(e.text(), "frozen=", isFrozen ? "false" : "true"), "")),
+                                        "frozen=" + !isFrozen, "")),
                                 List.of(Component.literal(isFrozen ? "解除该实体时间定身" : "定身该实体 6 秒不动").withStyle(ChatFormatting.AQUA)), p);
                         actRight -= 3;
                         actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 28, actH, "友军", p.jade(), false,
                                 () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(
                                         AuthorBrushActionPacket.Action.EDIT_LOG, e.id(),
-                                        patchLogToken(e.text(), "faction=", "ALLY"), "")),
+                                        "faction=ALLY", "")),
                                 List.of(Component.literal("把该实体改为你的友军护卫").withStyle(ChatFormatting.GREEN)), p);
                         actRight -= 3;
                         actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 28, actH, "满血", p.amber(), false,
                                 () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(
                                         AuthorBrushActionPacket.Action.EDIT_LOG, e.id(),
-                                        patchLogToken(e.text(), "hp=", "FULL"), "")),
+                                        "hp=FULL", "")),
                                 List.of(Component.literal("把该实体生命直接补满").withStyle(ChatFormatting.GOLD)), p);
                         actRight -= 3;
                         actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 26, actH, "1血", p.vermilion(), false,
                                 () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(
                                         AuthorBrushActionPacket.Action.EDIT_LOG, e.id(),
-                                        patchLogToken(e.text(), "hp=", "1.0"), "")),
+                                        "hp=1.0", "")),
                                 List.of(Component.literal("无视锁血与减伤，强行将生命改成 1 点").withStyle(ChatFormatting.RED)), p);
                     }
                     case "DEATH" -> actRight = addCardBtn(g, mouseX, mouseY, visualLogHits, actRight, actY, 82, actH,
@@ -919,14 +920,6 @@ public class AuthorManuscriptScreen extends Screen {
             case "SPAWN" -> "可把生成单位变绵羊或抹除";
             default -> "事件实录";
         };
-    }
-
-    private static String patchLogToken(String text, String key, String value) {
-        String regex = key + "[^\\s]+";
-        if (text.matches(".*" + regex + ".*")) {
-            return text.replaceFirst(regex, key + value);
-        }
-        return text + " " + key + value;
     }
 
     // ==================== MODE 2: 言出法随 (Natural Language) ====================

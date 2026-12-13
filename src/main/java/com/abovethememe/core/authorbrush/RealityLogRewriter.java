@@ -4,7 +4,6 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
-import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.anomaly.AnomalyDepth;
@@ -13,9 +12,7 @@ import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
-import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.item.KindnessSwordItem;
-import com.abovethememe.registry.ModItems;
 import com.abovethememe.world.AuthorRealityWorldData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -54,8 +51,10 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -70,6 +69,9 @@ public final class RealityLogRewriter {
     private static final Pattern NUM_PATTERN = Pattern.compile("(-?\\d+(?:\\.\\d+)?)");
     private static final Pattern POS_PATTERN = Pattern.compile("pos=\\((-?\\d+),\\s*(-?\\d+),\\s*(-?\\d+)\\)");
     private static final Pattern HP_PATTERN = Pattern.compile("hp=([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern ENTITY_FIELD = Pattern.compile(
+            "(?i)(?<!\\S)(?:(?:hp=FULL|" + HP_PATTERN.pattern() + ")(?:/\\d+(?:\\.\\d+)?)?|status=DEAD|"
+                    + "faction=(?:ALLY|HOSTILE|NEUTRAL)|frozen=(?:true|false)|" + POS_PATTERN.pattern() + ")(?!\\S)");
     private static final Pattern COUNT_PATTERN = Pattern.compile("\\bx(\\d+)\\b");
 
     private RealityLogRewriter() {
@@ -345,79 +347,82 @@ public final class RealityLogRewriter {
         return true;
     }
 
+    private static Map<String, String> entityFields(String text, String type) {
+        // Do not interpret tokens in custom names as instructions.
+        String marker = "(" + type + ") ";
+        int prefix = text.lastIndexOf(marker);
+        Matcher tokens = ENTITY_FIELD.matcher(prefix < 0 ? text : text.substring(prefix + marker.length()));
+        Map<String, String> fields = new HashMap<>();
+        while (tokens.find()) {
+            String token = tokens.group();
+            int split = token.indexOf('=');
+            String key = token.substring(0, split).toLowerCase(Locale.ROOT);
+            String value = token.substring(split + 1).toUpperCase(Locale.ROOT);
+            if (key.equals("hp") && value.contains("/")) value = value.substring(0, value.indexOf('/'));
+            fields.put(key, value);
+        }
+        return fields;
+    }
+
     private static boolean editEntityEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
         LivingEntity target = findLivingByUuids(level.getServer(), entry.entityUuids());
         if (target == null) {
             return false;
         }
-        boolean severe = clean.contains("status=DEAD") || clean.contains("hp=0");
-        int cost = (target.getMaxHealth() >= 80.0f && severe) ? 50 : 25;
+        String type = entry.meta().getString("entityType");
+        var fields = entityFields(clean, type);
+        // The external editor and earlier clients submit an entire historical line.
+        // A single explicit instruction (including frozen=false) must always take effect.
+        if (fields.size() > 1) fields.entrySet().removeAll(entityFields(entry.text(), type).entrySet());
+        if (fields.isEmpty()) return false;
+        String hp = fields.containsKey("status") ? "0" : fields.get("hp");
+        float wantHp = Float.NaN;
+        if (hp != null) {
+            wantHp = "FULL".equals(hp) ? target.getMaxHealth() : safeParseFloat(hp, Float.NaN, 0.0f, 100000.0f);
+            if (!Float.isFinite(wantHp)) return false;
+        }
+        int cost = (target.getMaxHealth() >= 80.0f && wantHp == 0.0f) ? 50 : 25;
         if (!consumeTension(actor, cost)) {
             return false;
         }
-        boolean healedFull = false;
-        if (clean.toUpperCase(Locale.ROOT).contains("HP=FULL")) {
-            forceSetHealthOrKill(level, target, actor, target.getMaxHealth());
-            healedFull = true;
-        } else {
-            Matcher hpM = HP_PATTERN.matcher(clean);
-            Matcher prevHpM = entry.text() != null ? HP_PATTERN.matcher(entry.text()) : null;
-            if (hpM.find()) {
-                float wantHp = safeParseFloat(hpM.group(1), target.getHealth(), 0.0f, 100000.0f);
-                boolean hpChanged = prevHpM == null || !prevHpM.find() || !hpM.group(1).equals(prevHpM.group(1));
-                if (hpChanged) {
-                    forceSetHealthOrKill(level, target, actor, wantHp);
-                }
-            }
+        if (Float.isFinite(wantHp)) {
+            forceSetHealthOrKill(level, target, actor, wantHp);
         }
-        if (clean.toUpperCase(Locale.ROOT).contains("STATUS=DEAD")) {
-            forceSetHealthOrKill(level, target, actor, 0.0f);
+        Matcher pm = POS_PATTERN.matcher("pos=" + fields.getOrDefault("pos", ""));
+        if (pm.matches()) {
+            double x = safeParseInt(pm.group(1), target.blockPosition().getX()) + 0.5;
+            double y = safeParseInt(pm.group(2), target.blockPosition().getY());
+            double z = safeParseInt(pm.group(3), target.blockPosition().getZ()) + 0.5;
+            double clampedX = net.minecraft.util.Mth.clamp(x, target.getX() - 128.0, target.getX() + 128.0);
+            double clampedY = net.minecraft.util.Mth.clamp(y, level.getMinBuildHeight() + 1.0, level.getMaxBuildHeight() - 2.0);
+            double clampedZ = net.minecraft.util.Mth.clamp(z, target.getZ() - 128.0, target.getZ() + 128.0);
+            target.teleportTo(clampedX, clampedY, clampedZ);
         }
-        Matcher pm = POS_PATTERN.matcher(clean);
-        Matcher prevPm = entry.text() != null ? POS_PATTERN.matcher(entry.text()) : null;
-        if (pm.find()) {
-            boolean posChanged = prevPm == null || !prevPm.find()
-                    || !pm.group(1).equals(prevPm.group(1))
-                    || !pm.group(2).equals(prevPm.group(2))
-                    || !pm.group(3).equals(prevPm.group(3));
-            if (posChanged) {
-                double x = safeParseInt(pm.group(1), target.blockPosition().getX()) + 0.5;
-                double y = safeParseInt(pm.group(2), target.blockPosition().getY());
-                double z = safeParseInt(pm.group(3), target.blockPosition().getZ()) + 0.5;
-                double clampedX = net.minecraft.util.Mth.clamp(x, target.getX() - 128.0, target.getX() + 128.0);
-                double clampedY = net.minecraft.util.Mth.clamp(y, level.getMinBuildHeight() + 1.0, level.getMaxBuildHeight() - 2.0);
-                double clampedZ = net.minecraft.util.Mth.clamp(z, target.getZ() - 128.0, target.getZ() + 128.0);
-                target.teleportTo(clampedX, clampedY, clampedZ);
-            }
-        }
-        if (clean.contains("faction=ALLY") && actor != null && !(target instanceof Player)) {
+        String faction = fields.get("faction");
+        if ("ALLY".equals(faction) && actor != null && !(target instanceof Player)) {
             target.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, actor.getUUID());
             if (target instanceof Mob mob) {
                 mob.setTarget(null);
             }
-        } else if (clean.contains("faction=HOSTILE") || clean.contains("faction=NEUTRAL")) {
+        } else if ("HOSTILE".equals(faction) || "NEUTRAL".equals(faction)) {
             target.getPersistentData().remove(NativeMobMechanicEngine.TAG_ALLIED_OWNER);
         }
-        if (clean.contains("frozen=true")) {
+        String frozen = fields.get("frozen");
+        if (frozen != null) {
             SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                cap.setTimeFreezeTicks(120);
-                SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                ConceptKnifeDispatcher.syncSever(target);
-            });
-        } else if (clean.contains("frozen=false")) {
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                cap.setTimeFreezeTicks(0);
-                if (target.level() instanceof ServerLevel targetLevel) {
-                    WorldConceptHandler.detonateTimeStopBurst(targetLevel, target, cap);
+                if (Boolean.parseBoolean(frozen)) {
+                    cap.extendTimeFreeze(120);
+                } else {
+                    cap.setTimeFreezeTicks(0);
+                    if (target.level() instanceof ServerLevel targetLevel) {
+                        WorldConceptHandler.detonateTimeStopBurst(targetLevel, target, cap);
+                    }
                 }
                 SeveredCapabilityProvider.syncToPersistentData(target, cap);
                 ConceptKnifeDispatcher.syncSever(target);
             });
         }
-        String storedText = healedFull
-                ? clean.replaceFirst("(?i)hp=FULL", String.format(Locale.ROOT, "hp=%.1f", target.getHealth()))
-                : clean;
-        entry.setText(storedText);
+        entry.setText(RealityLogLedger.describeEntity(target, actor, type));
         return true;
     }
 
@@ -441,12 +446,6 @@ public final class RealityLogRewriter {
         if (target == null) {
             return;
         }
-        SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-            cap.addSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP);
-            cap.removeSeveredTrait(ISeveredCapability.TRAIT_REBIRTH_SUMMON);
-            SeveredCapabilityProvider.syncToPersistentData(target, cap);
-            ConceptKnifeDispatcher.syncSever(target);
-        });
         float clamped = Math.min(target.getMaxHealth(), Math.max(0.0f, wantHp));
         if (clamped <= 0.0f) {
             ModMechanicSeverHandler.forceConceptKill(target,
@@ -456,7 +455,17 @@ public final class RealityLogRewriter {
             }
         } else {
             ModMechanicSeverHandler.runWithArcaneBypass(target, () -> {
-                target.setHealth(clamped);
+                // Bypass guards for this assignment only. No concept was cut or restored.
+                var cap = SeveredCapabilityProvider.get(target).orElse(null);
+                long previous = cap == null ? 0L : cap.getBypassDamageCapUntilTick();
+                long now = target.level().getGameTime();
+                if (cap != null && previous < now) cap.setBypassDamageCapUntilTick(now);
+                try {
+                    target.setHealth(clamped);
+                } finally {
+                    if (cap != null && previous < now && cap.getBypassDamageCapUntilTick() == now)
+                        cap.setBypassDamageCapUntilTick(previous);
+                }
                 if (target instanceof Player p && ModMechanicSeverHandler.isArcaneProtectedPlayer(p)) {
                     ModMechanicSeverHandler.suppressArcaneProtection(p, 100L, clamped, false);
                 }
@@ -697,13 +706,6 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editItemEntry(MinecraftServer server, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        if (entry.entityUuids().isEmpty()) {
-            return false;
-        }
-        ServerPlayer owner = resolvePlayer(server, actor, entry.entityUuids().get(0));
-        if (owner == null || entry.redacted()) {
-            return false;
-        }
         int oldCount = Math.max(1, entry.meta().getInt("itemCount"));
 
         Item newItem = null;
@@ -735,7 +737,7 @@ public final class RealityLogRewriter {
         if (granted.isEmpty() || AnomalyDepth.isMetaItem(granted) || newItem instanceof KindnessSwordItem) return false;
         int count = granted.getCount();
         CompoundTag sample = granted.copyWithCount(1).serializeNBT();
-        if (!replaceLoggedItems(server, actor, owner, entry, granted)) return false;
+        if (!replaceLoggedItems(server, actor, entry, granted)) return false;
         entry.meta().putString("itemId", ForgeRegistries.ITEMS.getKey(newItem).toString());
         entry.meta().putInt("itemCount", count);
         entry.meta().put("sample", sample);
@@ -744,24 +746,26 @@ public final class RealityLogRewriter {
     }
 
     private static boolean redactItemEntry(MinecraftServer server, @Nullable ServerPlayer actor, RealityLogEntry entry) {
-        if (entry.entityUuids().isEmpty()) return false;
-        ServerPlayer owner = resolvePlayer(server, actor, entry.entityUuids().get(0));
-        return owner != null && replaceLoggedItems(server, actor, owner, entry, ItemStack.EMPTY);
+        return replaceLoggedItems(server, actor, entry, ItemStack.EMPTY);
     }
 
     private static boolean replaceLoggedItems(MinecraftServer server, @Nullable ServerPlayer actor,
-                                               ServerPlayer owner, RealityLogEntry entry, ItemStack replacement) {
+                                               RealityLogEntry entry, ItemStack replacement) {
         CompoundTag meta = entry.meta();
         Item old = StoryDictionary.resolveItem(meta.getString("itemId"));
         int count = meta.getInt("itemCount");
-        if (old == null || count < 1 || entry.locked()) return false;
+        if (old == null || count < 1 || entry.locked() || entry.redacted()) return false;
         // Old logs only had an id. They may touch plain stacks, never tagged replacements.
         ItemStack sample = meta.contains("sample", Tag.TAG_COMPOUND)
                 ? ItemStack.of(meta.getCompound("sample")) : new ItemStack(old);
         if (sample.isEmpty() || !sample.is(old) || AnomalyDepth.isMetaItem(sample)) return false;
         int cost = replacement.isEmpty() ? 10 : 22;
-        if (meta.hasUUID("groundItem")) {
-            Entity entity = resolveDim(server, entry.dimensionId()).getEntity(meta.getUUID("groundItem"));
+        // Ground rows identify a specific drop. The recorder is not its inventory owner.
+        if (meta.contains("groundItem")) {
+            if (!meta.hasUUID("groundItem")) return false;
+            ServerLevel level = resolveDim(server, entry.dimensionId());
+            if (!level.dimension().location().toString().equals(entry.dimensionId())) return false;
+            Entity entity = level.getEntity(meta.getUUID("groundItem"));
             if (!(entity instanceof ItemEntity drop) || !drop.isAlive() || drop.getItem().getCount() != count
                     || AnomalyDepth.isMetaItem(drop.getItem()) || !ItemStack.isSameItemSameTags(sample, drop.getItem())
                     || !consumeTension(actor, cost)) return false;
@@ -770,6 +774,9 @@ public final class RealityLogRewriter {
             return true;
         }
         // Validate the complete debit before taking any items or charging tension.
+        if (entry.entityUuids().isEmpty()) return false;
+        ServerPlayer owner = resolvePlayer(server, actor, entry.entityUuids().get(0));
+        if (owner == null) return false;
         var inventory = owner.getInventory();
         var matches = new java.util.ArrayList<ItemStack>();
         int remaining = count;
@@ -904,12 +911,7 @@ public final class RealityLogRewriter {
         if (server == null || !hasPermission(server, operator)) {
             return false;
         }
-        CompoundTag opPd = operator.getPersistentData();
-        boolean hasBrush = AuthorBrushItem.hasAuthorBrushInInventory(operator)
-                || opPd.getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
-                || opPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, net.minecraft.nbt.Tag.TAG_LIST)
-                || opPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, net.minecraft.nbt.Tag.TAG_COMPOUND);
-        if (!hasBrush) {
+        if (!AuthorBrushEvents.canRewriteDeath(operator)) {
             return false;
         }
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
@@ -937,26 +939,10 @@ public final class RealityLogRewriter {
         AuthorAnnotationManager.restoreSoulboundVault(revived);
         CompoundTag deadPd = deadPlayer.getPersistentData();
         CompoundTag revivedPd = revived.getPersistentData();
-        boolean revivedStillPending = revivedPd.getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
-                || revivedPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, net.minecraft.nbt.Tag.TAG_LIST)
-                || revivedPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, net.minecraft.nbt.Tag.TAG_COMPOUND);
-        boolean deadHadSavedBrush = deadPd.getBoolean(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN)
-                || deadPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST, net.minecraft.nbt.Tag.TAG_LIST)
-                || deadPd.contains(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT, net.minecraft.nbt.Tag.TAG_COMPOUND);
-        if (revivedStillPending) {
-            AuthorBrushEvents.restoreSavedBrushes(revived, revivedPd);
-        } else if (deadPlayer == operator && !deadHadSavedBrush && !AuthorBrushItem.hasAuthorBrushInInventory(revived)) {
-            ItemStack fallback = new ItemStack(ModItems.AUTHOR_BRUSH.get());
-            if (!revived.getInventory().add(fallback)) {
-                revived.drop(fallback, false);
-            }
-        }
+        AuthorBrushEvents.restoreSavedBrushes(revived, revivedPd);
         deadPd.remove(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN);
         deadPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT);
         deadPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST);
-        revivedPd.remove(AuthorBrushEvents.TAG_KEEP_BRUSH_ON_RESPAWN);
-        revivedPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_NBT);
-        revivedPd.remove(AuthorBrushEvents.TAG_SAVED_BRUSH_LIST);
         com.abovethememe.network.ModNetwork.sendToPlayer(revived,
                 com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(false));
         revived.invulnerableTime = 80;

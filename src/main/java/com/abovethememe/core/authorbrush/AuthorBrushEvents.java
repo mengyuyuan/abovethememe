@@ -1,6 +1,10 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
+import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
+import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.item.AuthorBrushItem;
@@ -149,6 +153,7 @@ public final class AuthorBrushEvents {
 
     public static void handleBrushSweep(ServerPlayer player, @Nullable Entity directTarget) {
         if (!(player.level() instanceof ServerLevel sl) || !ServerConfig.AUTHOR_BRUSH_ENABLED.get()
+                || WorldConceptHandler.isActionFrozen(player)
                 || !RealityLogRewriter.hasPermission(sl.getServer(), player)) {
             return;
         }
@@ -249,6 +254,21 @@ public final class AuthorBrushEvents {
                 .withStyle(ChatFormatting.GOLD), true);
         AuthorBrushNetworkHelper.sendSync(player, 0, -1);
         return true;
+    }
+
+    public static boolean canRewriteDeath(ServerPlayer player) {
+        if (!player.isDeadOrDying()) return AuthorBrushItem.hasAuthorBrushInInventory(player);
+        return player.getInventory().countItem(ModItems.AUTHOR_BRUSH.get()) > 0
+                || ConceptKnifeDispatcher.hasRetainedDeathItem(player, stack -> stack.getItem() instanceof AuthorBrushItem);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW, receiveCanceled = true)
+    public static void syncKeptBrushAfterDrops(LivingDropsEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && EntityConceptRulesHandler.keepsInventoryOnDeath(player)) {
+            boolean available = canRewriteDeath(player);
+            player.getPersistentData().putBoolean(TAG_KEEP_BRUSH_ON_RESPAWN, available);
+            ModNetwork.sendToPlayer(player, com.abovethememe.network.AuthorBrushSyncPacket.forDeathBrushState(available));
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -359,6 +379,8 @@ public final class AuthorBrushEvents {
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
+            // The full sync carries this status too. Refresh old saves before cloning.
+            if (sp.isDeadOrDying()) sp.getPersistentData().putBoolean(TAG_KEEP_BRUSH_ON_RESPAWN, canRewriteDeath(sp));
             AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
             AuthorBrushNetworkHelper.sendFeatureSync(sp, -1, null, null);
             WorldCodexNetworkHelper.sendCodex(sp, 0, null, null, false, "");
@@ -406,9 +428,7 @@ public final class AuthorBrushEvents {
             for (int i = 0; i < list.size(); i++) {
                 ItemStack st = ItemStack.of(list.getCompound(i));
                 if (!st.isEmpty() && st.getItem() instanceof AuthorBrushItem) {
-                    if (!sp.getInventory().add(st)) {
-                        sp.drop(st, false);
-                    }
+                    ConceptBladeAttachment.returnKeptItem(sp, st);
                     restoredAny = true;
                 }
             }
@@ -416,18 +436,12 @@ public final class AuthorBrushEvents {
         if (!restoredAny && sourcePd.contains(TAG_SAVED_BRUSH_NBT, Tag.TAG_COMPOUND)) {
             ItemStack st = ItemStack.of(sourcePd.getCompound(TAG_SAVED_BRUSH_NBT));
             if (!st.isEmpty() && st.getItem() instanceof AuthorBrushItem) {
-                if (!sp.getInventory().add(st)) {
-                    sp.drop(st, false);
-                }
+                ConceptBladeAttachment.returnKeptItem(sp, st);
                 restoredAny = true;
             }
         }
-        if (!restoredAny && !AuthorBrushItem.hasAuthorBrushInInventory(sp)) {
-            ItemStack fallback = new ItemStack(ModItems.AUTHOR_BRUSH.get());
-            if (!sp.getInventory().add(fallback)) {
-                sp.drop(fallback, false);
-            }
-        }
+        // A soulbound brush or a full inventory snapshot has its own restore path.
+        // A UI flag alone must never create a second brush.
         sourcePd.remove(TAG_KEEP_BRUSH_ON_RESPAWN);
         sourcePd.remove(TAG_SAVED_BRUSH_NBT);
         sourcePd.remove(TAG_SAVED_BRUSH_LIST);

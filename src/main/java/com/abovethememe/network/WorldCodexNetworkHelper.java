@@ -1,6 +1,7 @@
 package com.abovethememe.network;
 
 import com.abovethememe.core.authorbrush.AuthorFourthWallManager;
+import com.abovethememe.core.authorbrush.RealityLogLedger;
 import com.abovethememe.core.authorbrush.WorldCodexEngine;
 import com.abovethememe.core.authorbrush.WorldCodexFileSync;
 import com.abovethememe.world.AuthorManuscriptWorldData;
@@ -24,6 +25,10 @@ public final class WorldCodexNetworkHelper {
 
     public static void openCodex(ServerPlayer player, int focusChapter,
                                  @Nullable LivingEntity inspectedEntity, @Nullable BlockPos inspectedBlock) {
+        if (player == null) return;
+        // Codex uses a passive brush packet so the separate brush screen doesn't open.
+        // Rebuild the rolling log from saved capabilities before taking that packet's snapshot.
+        RealityLogLedger.refreshAnomalies(player.serverLevel(), player);
         AuthorBrushNetworkHelper.sendSync(player, 0, -1);
         AuthorBrushNetworkHelper.sendFeatureSync(player, -1, inspectedEntity, inspectedBlock);
         sendCodex(player, focusChapter, inspectedEntity, inspectedBlock, true, "");

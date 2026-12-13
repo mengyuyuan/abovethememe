@@ -47,7 +47,11 @@ public interface ISeveredCapability {
     void setMaxHealthCutFactor(double factor);
 
     int getTimeFreezeTicks();
+    /** The visible countdown is the longer clock. Setting a personal freeze never cancels a zone. */
     void setTimeFreezeTicks(int ticks);
+    void extendTimeFreeze(int ticks);
+    void setZoneFreezeTicks(int ticks);
+    int tickTimeFreeze();
 
     float getDelayedBurstDamage();
     void setDelayedBurstDamage(float dmg);

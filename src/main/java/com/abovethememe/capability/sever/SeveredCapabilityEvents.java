@@ -11,11 +11,13 @@ import com.abovethememe.item.SeveredHealthBarItem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -37,6 +39,28 @@ public class SeveredCapabilityEvents {
     }
 
     @SubscribeEvent
+    public static void onLivingJoin(EntityJoinLevelEvent event) {
+        // Player login, dimension changes and respawns restore their own modifiers below.
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof LivingEntity living)
+                || living instanceof Player) return;
+        SeveredCapabilityProvider.get(living).ifPresent(cap ->
+                ConceptKnifeDispatcher.reapplyHealthBarCut(living, cap));
+    }
+
+    /** A new body neither owes the old body's queued damage nor inherits its wounds. */
+    public static void clearPreviousBodyDamage(ISeveredCapability cap) {
+        cap.setDelayedBurstDamage(0.0f);
+        cap.setTimeFreezeTicks(0);
+        cap.setZoneFreezeTicks(0);
+        cap.setHalfDeadTicks(0);
+        cap.setNoGravityOverrideTicks(0);
+        cap.setBypassDamageCapUntilTick(0);
+        cap.setSliceHalfSign(0);
+        cap.setSplitDepth(0);
+        cap.setMaxHealthCutFactor(1.0);
+    }
+
+    @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
         event.getOriginal().reviveCaps();
         try {
@@ -44,16 +68,10 @@ public class SeveredCapabilityEvents {
                     SeveredCapabilityProvider.get(event.getEntity()).ifPresent(newCap -> {
                         newCap.copyFrom(oldCap);
                         if (event.isWasDeath()) {
-                            newCap.setDelayedBurstDamage(0.0f);
-                            newCap.setTimeFreezeTicks(0);
-                            newCap.setHalfDeadTicks(0);
-                            newCap.setNoGravityOverrideTicks(0);
+                            clearPreviousBodyDamage(newCap);
                             newCap.setDesktopWalkTicks(0);
                             newCap.setPhaseWalkTicks(0);
                             newCap.setLiquidSolidifyTicks(0);
-                            newCap.setSliceHalfSign(0);
-                            newCap.setSplitDepth(0);
-                            newCap.setMaxHealthCutFactor(1.0);
                             newCap.setSeveredJsonMask(0);
                             newCap.setEntityMineProgress(0.0f);
                             newCap.setStarvationDrainTicks(0);
