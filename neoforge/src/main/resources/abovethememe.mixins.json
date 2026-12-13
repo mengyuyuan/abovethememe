@@ -169,6 +169,7 @@
     "client.AgeableHeadParts",
     "client.ArmorLayerMixin",
     "client.LoomScreenMixin",
+    "client.EggInputMixin",
     "client.HorseArmorLayerMixin",
     "client.FlightLayerMixin",
     "client.NativeBlockDisplayMixin",

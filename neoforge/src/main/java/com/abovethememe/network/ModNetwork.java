@@ -199,6 +199,10 @@ public class ModNetwork {
                 EggAction::encode, EggAction::decode, EggAction::handle, Optional.of(Channel.PLAY_TO_SERVER));
         CHANNEL.registerMessage(nextId(), EggSignal.class,
                 EggSignal::encode, EggSignal::decode, EggSignal::handle, Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), EggUpload.class,
+                EggUpload::encode, EggUpload::decode, EggUpload::handle, Optional.of(Channel.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), EggDelivery.class,
+                EggDelivery::encode, EggDelivery::decode, EggDelivery::handle, Optional.of(Channel.PLAY_TO_CLIENT));
     }
 
     public static int nextId() {

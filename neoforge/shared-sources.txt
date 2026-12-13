@@ -19,7 +19,9 @@ com/abovethememe/client/desktop/DesktopSandboxState.java
 com/abovethememe/client/desktop/DesktopWindowScanner.java
 com/abovethememe/client/desktop/Win32DesktopCapture.java
 com/abovethememe/client/desktop/WindowTransparencyHelper.java
+com/abovethememe/client/egg/EggCodec.java
 com/abovethememe/client/egg/EggHud.java
+com/abovethememe/client/egg/EggLens.java
 com/abovethememe/client/egg/EggScene.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
 com/abovethememe/client/gui/AuthorUiStyle.java
@@ -60,6 +62,7 @@ com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/dayun/DayunMotion.java
 com/abovethememe/core/egg/EggBond.java
 com/abovethememe/core/egg/EggFrame.java
+com/abovethememe/core/egg/EggPhoto.java
 com/abovethememe/core/egg/InnerVoice.java
 com/abovethememe/core/impostor/ImpostorMemory.java
 com/abovethememe/core/madubiao/BadgeTransfer.java
@@ -153,6 +156,7 @@ com/abovethememe/mixin/client/AimuHurtCameraMixin.java
 com/abovethememe/mixin/client/AimuPoseMixin.java
 com/abovethememe/mixin/client/CalligraphyCloudMixin.java
 com/abovethememe/mixin/client/DefaultTooltipPositionerMixin.java
+com/abovethememe/mixin/client/EggInputMixin.java
 com/abovethememe/mixin/client/EntityRenderDispatcherMixin.java
 com/abovethememe/mixin/client/FlightInputMixin.java
 com/abovethememe/mixin/client/FlightLayerMixin.java

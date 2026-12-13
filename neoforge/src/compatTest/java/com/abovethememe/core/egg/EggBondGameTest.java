@@ -66,19 +66,28 @@ public final class EggBondGameTest {
             h.assertTrue(EggBond.place(a,b,shell()),"Second shell");
             EggBond.confirm(book,0,0);
             h.assertTrue(EggBond.mode(book,0,true)==EggSignal.WAITING && EggBond.mode(book,1,true)==EggSignal.ASK,"One-sided stream");
+            h.assertTrue(!EggBond.canRelay(book,0,book.session.epoch,1),"Images before both confirmations");
             EggBond.left(a);
             EggBond.confirm(book,1,12);
             h.assertTrue(!book.locked(),"Stale consent");
             EggBond.confirm(book,0,19);
             h.assertTrue(book.locked() && EggBond.mode(book,0,true)==EggSignal.OPEN,"Mutual lock");
+            int epoch = book.session.epoch;
+            h.assertTrue(EggBond.canRelay(book,0,epoch,22) && EggBond.canRelay(book,1,epoch,22),"No video after confirmation");
+            h.assertTrue(!EggBond.canRelay(book,-1,epoch,22) && !EggBond.canRelay(book,0,epoch-1,22),"Third party or stale video");
+            book.session.nextFrame[0] = 24;
+            h.assertTrue(!EggBond.canRelay(book,0,epoch,23),"No rate limit");
             EggBond.died(a);
             EggBond.left(b);
+            h.assertTrue(!EggBond.canRelay(book,0,epoch,100) && !EggBond.canRelay(book,0,book.session.epoch,100),
+                    "Logout retained image permission");
             EggBond.act(b,new EggAction(book.session.epoch,EggAction.RELEASE,-1,""));
             h.assertTrue(!EggBond.take(b,b) && !EggBond.take(a,a),"Key or direct withdrawal");
             h.assertTrue(EggBond.mode(book,0,false)==EggSignal.AWAY,"Offline status");
             var loaded = EggLedger.load(book.save(new CompoundTag(),h.getLevel().registryAccess()));
             h.assertTrue(loaded.locked() && loaded.occupied(a.getUUID()) && loaded.occupied(b.getUUID()),"Pair lost on reload");
             h.assertTrue(EggBond.mode(loaded,1,true)==EggSignal.OPEN,"No reconnect");
+            h.assertTrue(!EggBond.canRelay(loaded,0,loaded.session.epoch,101),"Image permission persisted on disk");
             b.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.MILK_BUCKET));
             b.startUsingItem(InteractionHand.MAIN_HAND);
             h.assertTrue(!b.isUsingItem(),"Drank while wearing");
@@ -105,6 +114,7 @@ public final class EggBondGameTest {
             h.assertTrue(!book.locked(),"Stale key accepted");
             EggBond.act(a,new EggAction(epoch,EggAction.VIEW,-1,""));
             h.assertTrue(book.locked() && !EggBond.take(a,cow),"Creature link removable");
+            h.assertTrue(!EggBond.canRelay(book,0,book.session.epoch,100),"Mob accepted private game frames");
             a.setShiftKeyDown(true);
             EggBond.act(a,new EggAction(book.session.epoch,EggAction.RELEASE,cow.getId(),""));
             h.assertTrue(book.locked(),"Remote withdrawal");

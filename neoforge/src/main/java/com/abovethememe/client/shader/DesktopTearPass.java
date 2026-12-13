@@ -60,6 +60,10 @@ public final class DesktopTearPass {
         desktopRiftVisibleThisFrame = visible;
     }
 
+    public static boolean eggViewBlocked() {
+        return desktopRiftVisibleThisFrame || desktopSnapshotTex != null || localWalkFallbackTex != null;
+    }
+
     public static boolean consumeDesktopRiftVisible() {
         boolean v = desktopRiftVisibleThisFrame;
         desktopRiftVisibleThisFrame = false;

@@ -540,6 +540,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("共感试验"),
                 ArchiveBlock.para("我正看着那头牛。右上角却有个人朝我走来。我后退了两步，那个人也后退了两步。"),
                 ArchiveBlock.bullet("按共感键结契。双方都是玩家时须各自确认。自己的视野和行动保留，共感键改为缩放。轻叩键传递敲击，潜行按轻叩键可向另一位玩家默念。"),
+                ArchiveBlock.bullet("双方确认后能看见彼此的快捷栏、背包、容器和物品提示。重新联机须双方再按共感键确认界面共享。聊天、菜单和桌面行走时只保留世界视野。"),
                 ArchiveBlock.note("含蛋时不能吃喝。结契后不能吐出。死亡、退出世界、跨维度都不会解开共感。")));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.heading("收容记录"),

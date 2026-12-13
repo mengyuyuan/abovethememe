@@ -2,6 +2,7 @@ package com.abovethememe.client.egg;
 
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.egg.EggFrame;
+import com.abovethememe.core.egg.EggPhoto;
 import com.abovethememe.network.EggAction;
 import com.abovethememe.network.EggSignal;
 import com.abovethememe.network.ModNetwork;
@@ -24,13 +25,30 @@ public final class EggHud {
     private static String thought = "";
     private static boolean wide, human;
 
+    private static int access;
+    private static boolean granted, prompted;
+    private static String partner = "";
+
+    static int session() { return epoch; }
+    static boolean sharing() { return human && mode == OPEN && granted && access == 3; }
+
+    public static void picture(EggPhoto photo) {
+        if (sharing() && photo.session() == epoch) {
+            received = clock;
+            EggLens.receive(photo);
+        }
+    }
+
     static boolean wearing() { return mode != CLEAR; }
 
     public static void leave() {
         epoch = mode = 0;
         thought = "";
         image = null;
-        wide = human = false;
+        wide = human = granted = prompted = false;
+        partner = "";
+        access = 0;
+        EggLens.clear();
         tappedAt = -100;
         EggScene.clear();
     }
@@ -38,6 +56,13 @@ public final class EggHud {
     public static void receive(EggSignal signal) {
         if (signal.mode() == CLEAR) { leave(); return; }
         if (signal.session() != epoch || signal.mode() != mode) {
+            EggLens.clear();
+            prompted = false;
+            if (signal.session() != epoch) {
+                granted = false;
+                access = 0;
+                partner = "";
+            }
             if (mode == OPEN) EggScene.clear();
             thought = "";
             image = null;
@@ -48,6 +73,10 @@ public final class EggHud {
         epoch = signal.session();
         mode = signal.mode();
         human = signal.human();
+        if (signal.access() >= 0) {
+            access = signal.access();
+            partner = signal.partner();
+        }
         if (signal.frame() != null && mode == OPEN) {
             image = signal.frame();
             frameAt = clock;
@@ -79,8 +108,17 @@ public final class EggHud {
                 } else if (mc.hitResult instanceof EntityHitResult hit) {
                     send(EggAction.RELEASE, hit.getEntity().getId(), "");
                 } else if (mode != CLEAR) send(EggAction.RELEASE,-1,"");
-            } else if (mode == OPEN) wide = !wide;
-            else if (mode == ASK || mode == WAITING) send(EggAction.VIEW,-1,"");
+            } else if (mode == OPEN) {
+                if (human && !granted) {
+                    if (prompted) {
+                        granted = true;
+                        send(EggAction.SHARE_UI,-1,"");
+                    }
+                } else wide = !wide;
+            } else if ((mode == ASK && prompted) || mode == WAITING) {
+                granted = mode == ASK && human;
+                send(EggAction.VIEW,-1,"");
+            }
         }
         while (ClientSetup.EGG_TAP.consumeClick()) {
             if (mode != OPEN || mc.screen != null) continue;
@@ -95,10 +133,11 @@ public final class EggHud {
         int sw = g.guiWidth(), sh = g.guiHeight();
         String key = ClientSetup.EGG_VIEW.getTranslatedKeyMessage().getString();
         String tap = ClientSetup.EGG_TAP.getTranslatedKeyMessage().getString();
-        if (mode != OPEN || image == null || clock-frameAt > 38) {
+        boolean live = sharing() && EggLens.live();
+        if (mode != OPEN || !live && (image == null || clock-frameAt > 38)) {
             String line = switch (mode) {
                 case ALONE -> "只听见自己的呼吸。";
-                case ASK -> "[" + key + "] 结契 · " + (human ? "与 " + thought + " 双向共享视野" : "听它心声，看它所见");
+                case ASK -> "[" + key + "] 结契 · " + (human ? "与 " + partner + " 双向共享" : "听它心声，看它所见");
                 case WAITING -> "另一端尚未应答。";
                 case SILENT -> "再也听不见它的心跳了。";
                 case PENDING -> "另一端暂时不在。";
@@ -111,33 +150,54 @@ public final class EggHud {
                 case ALONE, WAITING, PENDING -> "[潜行 + " + key + "] 结契前可取回";
                 default -> "等待另一端返回";
             };
-            int width = Math.max(mc.font.width(line),mc.font.width(detail)) + 14;
+            String info = mode == ASK && human ? "含背包、容器、提示及 HUD · 排除聊天" : "";
+            int width = Math.max(mc.font.width(info),Math.max(mc.font.width(line),mc.font.width(detail))) + 14;
             int left = (sw-width)/2;
             int top = mode == ASK ? 36 : 8;
-            g.fill(left,top,left+width,top+29,0xCD151B20);
-            g.fill(left,top,left+2,top+29,0xFFDDBE80);
+            int bottom = top + (info.isEmpty() ? 29 : 41);
+            g.fill(left,top,left+width,bottom,0xCD151B20);
+            g.fill(left,top,left+2,bottom,0xFFDDBE80);
+            if (!info.isEmpty()) g.drawCenteredString(mc.font,info,sw/2,top+29,0xFFACDBD7);
+            if (mode == ASK) prompted = true;
             g.drawCenteredString(mc.font,line,sw/2,top+5,0xFFFBE4B0);
             g.drawCenteredString(mc.font,detail,sw/2,top+17,0xFFD0DADD);
             return;
         }
-        int w = Math.min((int)(sw*(wide ? .445 : .315)), (int)(sh*(wide ? .72 : .53))) & ~1;
+        if (human && !granted) {
+            String ask = "[" + key + "] 与 " + partner + " 共享背包、容器及 HUD";
+            int width = mc.font.width(ask) + 12;
+            g.fill((sw-width)/2,5,(sw+width)/2,21,0xCE121A24);
+            g.drawCenteredString(mc.font,ask,sw/2,9,0xFFFBE4B0);
+            prompted = true;
+        }
+        boolean menu = live && EggLens.menu();
+        double fraction = human ? (wide ? .64 : menu ? .45 : .36) : (wide ? .445 : .315);
+        int w = Math.min((int)(sw*fraction), (int)(sh*(human && wide ? 1.08 : .78))) & ~1;
         int h = w*9/16;
         int x = sw-w-10, y = 36;
         if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.isUsingConceptKnife(mc.player)) y = 49;
-        if (y+h > sh-42) y = 9;
+        if (y+h > sh-42) y = human ? 17 : 9;
         int pulse = clock-tappedAt;
         float age = (clock-openedAt)/20f;
         int edge = pulse < 8 ? 0xFFFFF5CF : 0xFFB49F78;
         g.fill(x-3,y-3,x+w+3,y+h+3,0xC30B1116);
         g.fill(x-1,y-1,x+w+1,y+h+1,0xB37B735F);
-        EggScene.show(g,image,x,y,w,h,age);
+        if (live) EggLens.show(g,x,y,w,h);
+        else EggScene.show(g,image,x,y,w,h,age);
         for (int side : new int[]{x-2,x+w-7}) {
             g.fill(side,y-2,side+9,y-1,edge);
             g.fill(side,y+h+1,side+9,y+h+2,edge);
         }
-        if (age < 6) {
-            String hint = key + " 缩放   " + tap + " 轻叩" + (human ? "   ⇧+" + tap + " 默念" : "");
-            if (mc.font.width(hint)>w-6) hint = key + " 缩放  " + tap + " 轻叩";
+        if (human && granted) {
+            String status = access != 3 ? "等待对方同意共享界面" :
+                    (live ? (menu ? "容器视野" : "同步视野") : "世界视野") + "  ·  " + key + " 缩放";
+            if (age < 6 && access == 3 && !menu) status = key + " 缩放   " + tap + " 轻叩   ⇧+" + tap + " 默念";
+            int right = x+w;
+            g.fill(right-mc.font.width(status)-7,y-14,right+3,y-3,0xCD121923);
+            g.drawString(mc.font,status,right-mc.font.width(status)-2,y-12,0xFFE5D6B3);
+        }
+        if (age < 6 && !human) {
+            String hint = key + " 缩放   " + tap + " 轻叩";
             g.fill(x,y+h-12,x+w,y+h,0x9A101618);
             g.drawCenteredString(mc.font,hint,x+w/2,y+h-10,0xFFFBECD3);
         }
