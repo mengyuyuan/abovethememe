@@ -17,8 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.security.MessageDigest;
-import java.util.HexFormat;
+import java.nio.channels.FileChannel;
 
 /**
  * Lock-free two-way mirror of the live World Codex:
@@ -30,8 +29,9 @@ import java.util.HexFormat;
 public final class WorldCodexFileSync {
 
     private static volatile boolean dirty = true;
-    private static volatile String lastWrittenText = "";
-    private static volatile String lastWrittenHash = "";
+    private static volatile CodexSnapshot snapshot;
+    private static FileChannel desktopLease;
+    private static boolean desktopChecked;
     private static volatile long lastPollTimeMs = 0L;
 
     private WorldCodexFileSync() {
@@ -44,8 +44,10 @@ public final class WorldCodexFileSync {
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         dirty = true;
-        lastWrittenText = "";
-        lastWrittenHash = "";
+        snapshot = null;
+        CodexSnapshot.release(desktopLease);
+        desktopLease = null;
+        desktopChecked = false;
         lastPollTimeMs = 0L;
         WorldCodexEngine.clearUndoHistory();
     }
@@ -53,8 +55,10 @@ public final class WorldCodexFileSync {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         dirty = false;
-        lastWrittenText = "";
-        lastWrittenHash = "";
+        snapshot = null;
+        CodexSnapshot.release(desktopLease);
+        desktopLease = null;
+        desktopChecked = false;
         WorldCodexEngine.clearUndoHistory();
     }
 
@@ -66,7 +70,7 @@ public final class WorldCodexFileSync {
     }
 
     @Nullable
-    public static Path resolveDesktopCodexPath(MinecraftServer server) {
+    public static synchronized Path resolveDesktopCodexPath(MinecraftServer server) {
         if (server == null || server.isDedicatedServer() || !ServerConfig.AUTHOR_BRUSH_DESKTOP_CODEX_MIRROR.get()) {
             return null;
         }
@@ -78,7 +82,12 @@ public final class WorldCodexFileSync {
         if (home.isEmpty()) return null;
         Path desktop = Paths.get(home).resolve("Desktop");
         if (!Files.isDirectory(desktop)) return null;
-        return desktop.resolve("OOB_宇宙法典.txt");
+        Path file = desktop.resolve("OOB_宇宙法典.txt");
+        if (!desktopChecked) {
+            desktopLease = CodexSnapshot.claimDesktop(file);
+            desktopChecked = true;
+        }
+        return desktopLease != null ? file : null;
     }
 
     @SubscribeEvent
@@ -93,7 +102,7 @@ public final class WorldCodexFileSync {
         if (server.isDedicatedServer() && !ServerConfig.AUTHOR_BRUSH_ALLOW_DEDICATED_FILE_WATCH.get()) {
             return;
         }
-        if (!dirty && !lastWrittenHash.isEmpty()) {
+        if (!dirty && snapshot != null) {
             pollExternalEdits(server);
         }
         if (dirty) {
@@ -106,8 +115,8 @@ public final class WorldCodexFileSync {
             return;
         }
         ServerPlayer actor = pickHostPlayer(server);
-        String text = WorldCodexEngine.renderFullCodex(server.overworld(), actor);
-        String hash = sha256(text);
+        CodexSnapshot next = CodexSnapshot.create(WorldCodexEngine.renderFullCodex(server.overworld(), actor));
+        String text = next.text();
 
         Path gamePath = resolveGameCodexPath(server);
         writeSafely(gamePath, text, false);
@@ -116,12 +125,13 @@ public final class WorldCodexFileSync {
         if (desktopPath != null) {
             writeSafely(desktopPath, text, true);
         }
-        lastWrittenText = text;
-        lastWrittenHash = hash;
+        snapshot = next;
         dirty = false;
     }
 
     private static synchronized void pollExternalEdits(MinecraftServer server) {
+        CodexSnapshot current = snapshot;
+        if (current == null) return;
         long now = System.currentTimeMillis();
         if (now - lastPollTimeMs < 800L) {
             return;
@@ -131,11 +141,10 @@ public final class WorldCodexFileSync {
         for (Path p : candidates) {
             if (p == null || !Files.isRegularFile(p)) continue;
             try {
-                String content = Files.readString(p, StandardCharsets.UTF_8);
-                String hash = sha256(content);
-                if (!hash.equals(lastWrittenHash) && content.contains("OOB-宇宙法典")) {
+                String content = current.editedBody(Files.readString(p, StandardCharsets.UTF_8));
+                if (content != null) {
                     ServerPlayer actor = pickHostPlayer(server);
-                    WorldCodexEngine.ApplyResult res = WorldCodexEngine.applyFullCodexDiff(server, actor, lastWrittenText, content);
+                    WorldCodexEngine.ApplyResult res = WorldCodexEngine.applyFullCodexDiff(server, actor, current.body(), content);
                     if (res.applied() > 0 && actor != null) {
                         actor.displayClientMessage(Component.literal("✦ [现世文件热同步] 已从 " + p.getFileName()
                                         + " 编译改写 " + res.applied() + " 条现实规则！")
@@ -172,14 +181,5 @@ public final class WorldCodexFileSync {
             if (!(sp instanceof FakePlayer)) return sp;
         }
         return null;
-    }
-
-    private static String sha256(String s) {
-        try {
-            byte[] dig = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(dig);
-        } catch (Exception e) {
-            return String.valueOf(s.hashCode());
-        }
     }
 }

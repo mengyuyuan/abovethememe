@@ -69,7 +69,7 @@ public final class RelationCuts implements RuleLayer {
             case MAGNET -> "吸引 · 经验球与玩家";
             case LINE -> "钓线 · 鱼竿与浮漂";
             case SHOT -> "归属 · 投射物与发射者";
-            default -> "";
+            default -> PairRelations.name(type);
         };
     }
 
@@ -81,11 +81,11 @@ public final class RelationCuts implements RuleLayer {
             case MAGNET -> "背包中右键单件物品。手持或丢出吸引 12 格经验球，贴空气恢复自己。";
             case LINE -> "副手拿钓竿，右键生物或潜行的玩家，收竿时实际拉动对方。";
             case SHOT -> "30 秒内右键新主人，或对空气归还自己。超时自动还原。";
-            default -> "";
+            default -> PairRelations.hint(type);
         };
     }
 
-    private static boolean allowed(ServerPlayer actor, LivingEntity target) {
+    static boolean allowed(ServerPlayer actor, LivingEntity target) {
         if (actor==target) return true;
         if (target.level()!=actor.level() || target.distanceToSqr(actor)>144
                 || !actor.serverLevel().mayInteract(actor,target.blockPosition())
@@ -104,6 +104,7 @@ public final class RelationCuts implements RuleLayer {
         ServerPlayer p=f.actor();
         RelationBook book=RelationBook.get(f.level());
         UUID owner=p.getUUID();
+        PairRelations.list(this,f,book,entries);
         if (f.self()) {
             Edge xp=book.current(owner,MAGNET);
             if (xp==null) row(entries,MAGNET,"[关系] "+name(MAGNET),hint(MAGNET));
@@ -174,9 +175,14 @@ public final class RelationCuts implements RuleLayer {
             data.putUUID("From",p.fishing.getUUID());
             p.fishing.discard();
             edge=book.issue(p.getUUID(),LINE,data);
+        } else {
+            edge=PairRelations.cut(f,book,key);
         }
         if (edge==null) return ItemStack.EMPTY;
-        ItemStack sheet=paper(edge.kind(),"关系 · "+name(edge.kind()),hint(edge.kind()));
+        boolean paired=!PairRelations.name(edge.kind()).isEmpty();
+        String title=paired ? PairRelations.label(edge) : name(edge.kind());
+        String help=hint(edge.kind())+(paired ? " 对空使用可撤销。" : "");
+        ItemStack sheet=paper(edge.kind(),"关系 · "+title,help);
         sheet.getOrCreateTag().putUUID(STAMP,edge.id());
         thread(f,true);
         return sheet;
@@ -187,7 +193,7 @@ public final class RelationCuts implements RuleLayer {
         ServerPlayer p=f.actor();
         RelationBook book=RelationBook.get(f.level());
         Edge edge=book.stamped(sheet.getTag());
-        if (edge==null || edge.live() || !edge.signed(p.getUUID(),key)) {
+        if (sheet.getCount()!=1 || edge==null || edge.live() || !edge.signed(p.getUUID(),key)) {
             tell(p,"联系已失效或属于另一位玩家。");
             return false;
         }
@@ -202,7 +208,7 @@ public final class RelationCuts implements RuleLayer {
             case MAGNET -> bindMagnet(f,book,edge);
             case PAIR -> RelationChests.connect(f,book,edge);
             case SHOT -> f.target() instanceof LivingEntity target && RelationShots.bind(p,edge,target);
-            default -> false;
+            default -> PairRelations.bind(f,book,edge);
         };
         if (!bound) {
             tell(p,"无法接线。"+hint(key));
@@ -281,6 +287,7 @@ public final class RelationCuts implements RuleLayer {
     @SubscribeEvent
     public static void protect(LivingChangeTargetEvent event) {
         if (event.getNewTarget()==null) return;
+        if (PairRelations.severed(event.getEntity(),event.getNewTarget())) { event.setCanceled(true); return; }
         var tag=event.getEntity().getPersistentData();
         if (tag.hasUUID(COMPANION) && event.getNewTarget().getUUID().equals(tag.getUUID(COMPANION))) event.setCanceled(true);
     }
@@ -443,5 +450,51 @@ public final class RelationCuts implements RuleLayer {
         } else if (!RelationChests.open(p,mob.blockPosition(),mob)) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
+    }
+
+    static Vec3 seatPosition(Entity vehicle,LivingEntity rider) {
+        return vehicle.position().add(0,vehicle.getPassengersRidingOffset()+rider.getMyRidingOffset(),0);
+    }
+
+    @SubscribeEvent
+    public static void tickPairs(net.minecraftforge.event.TickEvent.ServerTickEvent event) {
+        if (event.phase==net.minecraftforge.event.TickEvent.Phase.END) PairRelations.tick(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void logoutPairs(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) PairRelations.leave(p);
+    }
+
+    @SubscribeEvent
+    public static void dimensionPairs(net.minecraftforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) PairRelations.leave(p);
+    }
+
+    // Vehicles have no LivingEntity path through the paper item.
+    private static boolean vehicle(PlayerInteractEvent event, Entity target) {
+        var stack=event.getItemStack();
+        if (!SeatTransfer.vehicle(target) || !ConceptRules.special(stack)
+                || !ConceptRules.key(stack).equals("relation:seat")) return false;
+        if (event.getEntity() instanceof ServerPlayer p)
+            ConceptRules.apply(new Focus(p,com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_ENTITY,
+                    target,BlockPos.ZERO,ItemStack.EMPTY),stack);
+        return true;
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOW)
+    public static void seatAt(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (vehicle(event,event.getTarget())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+        }
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOW)
+    public static void seatOn(PlayerInteractEvent.EntityInteract event) {
+        if (vehicle(event,event.getTarget())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+        }
     }
 }

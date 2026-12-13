@@ -74,7 +74,8 @@ public final class ConceptRules {
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
         tooltip.add(Component.literal(stack.getTag().getString(HINT)).withStyle(ChatFormatting.AQUA));
-        if (key(stack).startsWith("gate:") || key(stack).startsWith("wait:")) return;
+        if (key(stack).startsWith("gate:") || key(stack).startsWith("wait:")
+                || key(stack).startsWith("relation:") && !key(stack).equals("relation:xp")) return;
         tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("也可在生存背包或容器中拿起此纸，右键目标。").withStyle(ChatFormatting.GRAY));
     }
