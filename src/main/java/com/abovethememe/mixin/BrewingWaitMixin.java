@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.BrewProgress;
 import com.abovethememe.core.conceptknife.MachineWait;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
@@ -17,7 +18,13 @@ public abstract class BrewingWaitMixin {
     @Inject(method="serverTick",at=@At("HEAD"),cancellable=true)
     private static void above$betweenBatches(Level level, BlockPos pos, BlockState state, BrewingStandBlockEntity be,
                                               CallbackInfo ci) {
-        if (MachineWait.brewingPaused(be)) ci.cancel();
+        if (BrewProgress.paused(be) || MachineWait.brewingPaused(be)) ci.cancel();
+    }
+
+    @Inject(method="serverTick",at=@At("TAIL"))
+    private static void above$afterProgress(Level level, BlockPos pos, BlockState state, BrewingStandBlockEntity be,
+                                            CallbackInfo ci) {
+        BrewProgress.advanced(be);
     }
 
     // The event is reached only after the loader's cancellable brew hook,

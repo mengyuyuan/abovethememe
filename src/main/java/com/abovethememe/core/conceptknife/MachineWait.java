@@ -37,7 +37,7 @@ public final class MachineWait implements RuleLayer {
         return level.dimension().location()+"/"+pos.asLong();
     }
 
-    private static BlockEntity machine(Focus f) {
+    static BlockEntity machine(Focus f) {
         if (!f.block() || !f.actor().mayBuild() || !f.level().hasChunkAt(f.pos())
                 || f.pos().distToCenterSqr(f.actor().position())>100
                 || !f.level().getWorldBorder().isWithinBounds(f.pos())
@@ -59,7 +59,7 @@ public final class MachineWait implements RuleLayer {
     }
 
     static boolean attached(BlockEntity be) {
-        return (be instanceof HopperBlockEntity || be instanceof BrewingStandBlockEntity) && link(be)!=null;
+        return BrewProgress.attached(be) || (be instanceof HopperBlockEntity || be instanceof BrewingStandBlockEntity) && link(be)!=null;
     }
 
     private static void mark(BlockEntity be, Clock clock) {

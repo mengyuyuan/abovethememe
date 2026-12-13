@@ -333,6 +333,13 @@ public class ConceptKnifeDispatcher {
                 return;
             }
             if (mainIsConceptBlade && p.isShiftKeyDown()) {
+                if (p.getOffhandItem().isEmpty() && target instanceof net.minecraft.world.entity.Mob
+                        && LandingWindow.descending(target)) {
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.SUCCESS);
+                    if (p instanceof ServerPlayer sp) LandingWindow.quick(sp,target);
+                    return;
+                }
                 if (!p.getOffhandItem().isEmpty() && isDissectableItemStack(p.getOffhandItem())) {
                     event.setCanceled(true);
                     event.setCancellationResult(InteractionResult.CONSUME);
@@ -419,6 +426,13 @@ public class ConceptKnifeDispatcher {
             return;
         }
         if (mainIsConceptBlade && p.isShiftKeyDown()) {
+            if (p.getOffhandItem().isEmpty() && target instanceof net.minecraft.world.entity.Mob
+                    && LandingWindow.descending(target)) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                if (p instanceof ServerPlayer sp) LandingWindow.quick(sp,target);
+                return;
+            }
             if (!p.getOffhandItem().isEmpty() && isDissectableItemStack(p.getOffhandItem())) {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.CONSUME);
