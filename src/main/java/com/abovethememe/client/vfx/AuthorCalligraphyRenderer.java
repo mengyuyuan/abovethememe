@@ -56,6 +56,7 @@ import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.client.model.data.ModelData;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
@@ -71,7 +72,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Photorealistic cinema VFX & first-person brush choreographer for Author's Brush spells:
- * - Lower-right non-blocking brush writing motion + unobstructed floating sumi-e ink calligraphy
+ * - One active brush per caster, shared by the inscription and returning ash
  * - Natural 46x42x46 asymmetric Minecraft mountain baked into a single static GPU VertexBuffer (1 draw call)
  * - Theme-matched randomized rock/mineral/crystal debris & rolling pyroclastic dust walls
  * - Seeded, layered void fracture with an inward dust current around the target
@@ -282,6 +283,7 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
+    private static final BrushFrame BRUSHES = new BrushFrame();
     private static final List<ActiveWritingVfx> WRITINGS = new CopyOnWriteArrayList<>();
     private static final List<InkDroplet> INK_DROPLETS = new CopyOnWriteArrayList<>();
     private static final List<ActiveBanishRiftVfx> RIFTS = new CopyOnWriteArrayList<>();
@@ -400,6 +402,7 @@ public final class AuthorCalligraphyRenderer {
     }
 
     private static void clearAllClientVfx(boolean clearOceanPost) {
+        BRUSHES.clear();
         WRITINGS.clear();
         INK_DROPLETS.clear();
         RIFTS.clear();
@@ -431,8 +434,21 @@ public final class AuthorCalligraphyRenderer {
         FLASHES.add(new ScreenFlashEvent(x, y, z, rgb, maxAlpha, durationMs));
     }
 
+    @Nullable
+    private static InteractionHand brushHand(Player player) {
+        if (player.getMainHandItem().getItem() instanceof AuthorBrushItem) return InteractionHand.MAIN_HAND;
+        if (player.getOffhandItem().getItem() instanceof AuthorBrushItem) return InteractionHand.OFF_HAND;
+        return null;
+    }
+
+    private static boolean firstPerson(Minecraft mc, Player caster) {
+        return caster == mc.player && mc.getCameraEntity() == caster && mc.options.getCameraType().isFirstPerson();
+    }
+
     public static Vec3 getCasterBrushTipWorldPos(Minecraft mc, UUID casterUuid, float partialTick) {
-        if (mc.player != null && mc.player.getUUID().equals(casterUuid) && mc.options.getCameraType().isFirstPerson()) {
+        Vec3 drawn = BRUSHES.tip(casterUuid);
+        if (drawn != null) return drawn;
+        if (mc.player != null && mc.player.getUUID().equals(casterUuid) && firstPerson(mc, mc.player)) {
             Camera cam = mc.gameRenderer.getMainCamera();
             Vec3 cPos = cam.getPosition();
             Vec3 fwd = new Vec3(cam.getLookVector()).normalize();
@@ -443,8 +459,7 @@ public final class AuthorCalligraphyRenderer {
             } else {
                 right = right.normalize();
             }
-            float handSign = (!(mc.player.getMainHandItem().getItem() instanceof AuthorBrushItem)
-                    && (mc.player.getOffhandItem().getItem() instanceof AuthorBrushItem)) ? -1.0f : 1.0f;
+            float handSign = BrushFrame.side(mc.player.getMainArm(), brushHand(mc.player));
             return cPos.add(fwd.scale(0.84)).add(right.scale(0.32 * handSign)).subtract(up.scale(0.24));
         }
         if (mc.level != null && casterUuid != null) {
@@ -455,8 +470,7 @@ public final class AuthorCalligraphyRenderer {
                 Vec3 right = look.cross(new Vec3(0, 1, 0));
                 if (right.lengthSqr() < 1e-5) right = new Vec3(1, 0, 0);
                 right = right.normalize();
-                float handSign = (!(p.getMainHandItem().getItem() instanceof AuthorBrushItem)
-                        && (p.getOffhandItem().getItem() instanceof AuthorBrushItem)) ? -1.0f : 1.0f;
+                float handSign = BrushFrame.side(p.getMainArm(), brushHand(p));
                 return eye.add(look.scale(0.68)).add(right.scale(0.36 * handSign)).add(0.0, -0.24, 0.0);
             }
         }
@@ -599,101 +613,23 @@ public final class AuthorCalligraphyRenderer {
         event.setRoll(event.getRoll() + rollOff);
     }
 
-    // ---------- 1. Non-Blocking Lower-Right First-Person Brush Choreography ----------
-
+    // The world pass has already drawn the moving brush. Never alter the hand matrix
+    // or draw another glow here. Other items (including the opposite hand) stay intact.
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
-        if (DesktopWalkController.isActive()) {
-            return;
-        }
-        if (!(event.getItemStack().getItem() instanceof AuthorBrushItem)) {
-            return;
-        }
+        if (!(event.getItemStack().getItem() instanceof AuthorBrushItem) || DesktopWalkController.isActive()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        ActiveWritingVfx active = null;
-        UUID myId = mc.player.getUUID();
-        for (ActiveWritingVfx w : WRITINGS) {
-            if (w.casterUuid.equals(myId) && (now - w.startMs) <= w.writeDurationMs) {
-                active = w;
-                break;
-            }
-        }
-        if (active == null) {
-            return;
-        }
-
-        float p = Mth.clamp((now - active.startMs) / (float) active.writeDurationMs, 0.0f, 1.0f);
-        float env = smoothstep(0.0f, 0.14f, p) * smoothstep(1.0f, 0.86f, p);
-        AuthorCalligraphySpell.StrokeSample sample = active.script.sample(p);
-
-        PoseStack pose = event.getPoseStack();
-        float sideSign = event.getHand() == InteractionHand.MAIN_HAND ? 1.0f : -1.0f;
-        float tx = (0.04f * sideSign + sample.x() * 0.13f) * env;
-        float ty = (-0.05f + sample.y() * 0.12f + (sample.penDown() ? -0.015f : 0.04f)) * env;
-        float tz = (-0.11f - (sample.penDown() ? 0.045f : 0.0f)) * env;
-
-        pose.translate(tx, ty, tz);
-        pose.mulPose(Axis.XP.rotationDegrees((-18.0f + sample.dy() * 12.0f) * env));
-        pose.mulPose(Axis.YP.rotationDegrees((-sample.dx() * 14.0f) * env));
-        pose.mulPose(Axis.ZP.rotationDegrees((sideSign * 10.0f - sample.x() * 14.0f) * env));
-
-        if (sample.penDown()) {
-            pose.pushPose();
-            try {
-                pose.translate(sideSign * 0.34f, -0.01f, -0.50f);
-                Matrix4f mat = pose.last().pose();
-                float s = 0.065f * env;
-                int a = Math.round(180 * env);
-                if (com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()) {
-                    CalligraphyVfxTextures.ensureInitialized();
-                    net.minecraft.resources.ResourceLocation haloRl = com.abovethememe.client.shader.ShaderCompatBridge.resolveTextureRl(
-                            CalligraphyVfxTextures.getLensingHaloId());
-                    VertexConsumer vc = event.getMultiBufferSource().getBuffer(RenderType.entityTranslucentEmissive(haloRl));
-                    org.joml.Matrix3f norm = pose.last().normal();
-                    int fullLight = LightTexture.FULL_BRIGHT;
-                    vc.vertex(mat, -s, -s, 0f).color(245, 220, 175, a).uv(0f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
-                    vc.vertex(mat, s, -s, 0f).color(245, 220, 175, a).uv(1f, 0f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
-                    vc.vertex(mat, s, s, 0f).color(245, 220, 175, a).uv(1f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
-                    vc.vertex(mat, -s, s, 0f).color(245, 220, 175, a).uv(0f, 1f).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(fullLight).normal(norm, 0f, 0f, 1f).endVertex();
-                } else {
-                    BufferBuilder bb = Tesselator.getInstance().getBuilder();
-                    try {
-                        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-                        RenderSystem.enableBlend();
-                        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                        RenderSystem.disableCull();
-                        RenderSystem.depthMask(false);
-                        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-                        RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLensingHaloId());
-
-                        bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                        bb.vertex(mat, -s, -s, 0f).color(245, 220, 175, a).uv(0f, 0f).endVertex();
-                        bb.vertex(mat, s, -s, 0f).color(245, 220, 175, a).uv(1f, 0f).endVertex();
-                        bb.vertex(mat, s, s, 0f).color(245, 220, 175, a).uv(1f, 1f).endVertex();
-                        bb.vertex(mat, -s, s, 0f).color(245, 220, 175, a).uv(0f, 1f).endVertex();
-                        BufferUploader.drawWithShader(bb.end());
-                    } finally {
-                        abortBufferBuilder(bb);
-                        RenderSystem.defaultBlendFunc();
-                        RenderSystem.disableBlend();
-                        RenderSystem.depthMask(true);
-                        RenderSystem.enableCull();
-                    }
-                }
-            } finally {
-                pose.popPose();
-            }
+        Player player = mc.player;
+        if (player != null && firstPerson(mc, player)
+                && BRUSHES.replaces(player.getUUID(), brushHand(player), event.getHand())) {
+            event.setCanceled(true);
         }
     }
 
-    // ---------- 2. World-Space Rendering Entry ----------
-
-    @SubscribeEvent
+    // Draw the inscription before the normal-priority ash pass at the same stage.
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) BRUSHES.clear();
         if (DesktopWalkController.isActive()) {
             return;
         }
@@ -1469,6 +1405,7 @@ public final class AuthorCalligraphyRenderer {
                         emitCalligraphyBrush(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB, s, alpha);
                         com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
                                 bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
+                        BRUSHES.drawn(w.casterUuid, renderCenter.add(activeTipPos));
                     }
 
                     CalligraphyInkArt.stamp(bb, page, sx, surgeFrac, alpha);
@@ -1870,19 +1807,19 @@ public final class AuthorCalligraphyRenderer {
 
     /** The writing brush turns back to receive the residue. The same anchor drives all ash paths. */
     static void renderReceivingBrush(Minecraft mc, PoseStack pose, Vec3 camera, float pt, UUID caster, float alpha) {
-        if (alpha < .01f || mc.level == null || mc.player == null) return;
+        if (alpha < .01f || mc.level == null || mc.player == null || BRUSHES.tip(caster) != null) return;
         var p = mc.level.getPlayerByUUID(caster);
-        if (p == null) return;
-        boolean local = p == mc.player && mc.options.getCameraType().isFirstPerson();
-        Vec3 origin = getCasterBrushTipWorldPos(mc, caster, pt).subtract(camera);
+        if (p == null || brushHand(p) == null) return;
+        boolean local = firstPerson(mc, p);
+        Vec3 tip = getCasterBrushTipWorldPos(mc, caster, pt);
+        Vec3 origin = tip.subtract(camera);
         if (origin.lengthSqr() < .03 || origin.lengthSqr() > 70*70) return;
         Camera cam = mc.gameRenderer.getMainCamera();
         Vec3 forward = local ? new Vec3(cam.getLookVector()) : p.getViewVector(pt);
         Vec3 up = local ? new Vec3(cam.getUpVector()) : new Vec3(0,1,0);
         Vec3 side = forward.cross(up).normalize();
         if (side.lengthSqr() < .001) side = new Vec3(1,0,0);
-        int hand = !(p.getMainHandItem().getItem() instanceof AuthorBrushItem)
-                && p.getOffhandItem().getItem() instanceof AuthorBrushItem ? -1 : 1;
+        int hand = BrushFrame.side(p.getMainArm(), brushHand(p));
         Vec3 axis = side.scale(.58*hand).subtract(up.scale(.63)).subtract(forward.scale(.48)).normalize();
         Vec3 u = axis.cross(up).normalize();
         Vec3 v = axis.cross(u).normalize();
@@ -1893,6 +1830,7 @@ public final class AuthorCalligraphyRenderer {
         emitCalligraphyBrush(bb,pose.last().pose(),origin,axis,u,v,local?.41f:.84f,alpha);
         com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(),
                 com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
+        BRUSHES.drawn(caster, tip);
     }
 
     private static void emitBrushCylinder3D(BufferBuilder bb, Matrix4f mat, Vec3 origin,
