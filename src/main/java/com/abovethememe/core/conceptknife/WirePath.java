@@ -2,6 +2,9 @@ package com.abovethememe.core.conceptknife;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.state.properties.ComparatorMode;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedStoneWireBlock;
@@ -15,6 +18,8 @@ import javax.annotation.Nullable;
 public final class WirePath {
     public static final int STEP_TICKS = 4;
 
+    public static final int MAX_DIODES = 16;
+
     private WirePath() {}
 
     public static boolean intact(Level level, BlockPos pos) {
@@ -25,6 +30,10 @@ public final class WirePath {
     }
 
     @Nullable public static BlockPos neighbor(Level level, BlockPos from, Direction dir) {
+        return neighbor(level,from,dir,null);
+    }
+
+    @Nullable public static BlockPos neighbor(Level level, BlockPos from, Direction dir, @Nullable Player rider) {
         if (!dir.getAxis().isHorizontal() || !intact(level,from)) return null;
         var side=level.getBlockState(from).getValue(RedStoneWireBlock.PROPERTY_BY_DIRECTION.get(dir));
         if (side==RedstoneSide.NONE) return null;
@@ -32,14 +41,10 @@ public final class WirePath {
         if (!level.hasChunkAt(across)) return null;
         var back=RedStoneWireBlock.PROPERTY_BY_DIRECTION.get(dir.getOpposite());
         var middle=level.getBlockState(across);
-        if (middle.is(Blocks.REPEATER)) {
-            if (middle.getValue(RepeaterBlock.FACING)!=dir.getOpposite()
-                    || middle.getValue(RepeaterBlock.LOCKED)
-                    || BlockMechanicManager.hasFlag(level,across,BlockMechanicManager.BLOCK_SPECIAL)
-                    || GraftedRedstone.cut(level,across)) return null;
-            var other=across.relative(dir);
-            return intact(level,other) && level.getBlockState(other).getValue(back)==RedstoneSide.SIDE
-                    ? other : null;
+        if (middle.is(Blocks.REPEATER) || middle.is(Blocks.COMPARATOR)) {
+            if (side!=RedstoneSide.SIDE) return null;
+            BlockPos end=crossing(level,from,dir,rider);
+            return end!=null && level.getBlockState(end).getValue(back)==RedstoneSide.SIDE ? end : null;
         }
         if (intact(level,across)) {
             return level.getBlockState(across).getValue(back)==RedstoneSide.SIDE
@@ -57,6 +62,40 @@ public final class WirePath {
                 && level.getBlockState(across).getCollisionShape(level,across).isEmpty())
             return low;
         return null;
+    }
+
+    // Only evaluate a straight run between two real dust cells. Do not follow forks,
+    // request missing chunks, or inject power into intermediate components.
+    @Nullable private static BlockPos crossing(Level level,BlockPos from,Direction dir,@Nullable Player rider) {
+        int signal=level.getBlockState(from).getValue(RedStoneWireBlock.POWER);
+        for (int i=1; i<=MAX_DIODES+1 && signal>0; i++) {
+            BlockPos pos=from.relative(dir,i);
+            if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)
+                    || rider!=null && !level.mayInteract(rider,pos)) return null;
+            if (intact(level,pos)) return pos;
+            var state=level.getBlockState(pos);
+            boolean repeater=state.is(Blocks.REPEATER);
+            if (i>MAX_DIODES || !(repeater || state.is(Blocks.COMPARATOR))
+                    || state.getValue(RepeaterBlock.FACING)!=dir.getOpposite()
+                    || BlockMechanicManager.hasFlag(level,pos,BlockMechanicManager.BLOCK_SPECIAL)
+                    || GraftedRedstone.cut(level,pos)) return null;
+            Direction side=dir.getClockWise(), other=side.getOpposite();
+            BlockPos a=pos.relative(side), b=pos.relative(other);
+            if (!level.hasChunkAt(a) || !level.hasChunkAt(b)) return null;
+            int control=Math.max(level.getControlInputSignal(a,side,repeater),
+                    level.getControlInputSignal(b,other,repeater));
+            if (repeater) {
+                if (state.getValue(RepeaterBlock.LOCKED) || control>0) return null;
+                signal=15;
+            } else {
+                signal=compare(signal,control,state.getValue(ComparatorBlock.MODE)==ComparatorMode.SUBTRACT);
+            }
+        }
+        return null;
+    }
+
+    static int compare(int main,int side,boolean subtract) {
+        return subtract ? Math.max(0,main-side) : main<side ? 0 : main;
     }
 
     /** xxa is positive to the left. Snap to the nearest cardinal before approaching a fork. */
@@ -81,7 +120,7 @@ public final class WirePath {
     public static int bit(Direction d) { return 1 << d.get2DDataValue(); }
 
     public static boolean bridge(BlockPos from,BlockPos to) {
-        return from.getY()==to.getY() && from.distManhattan(to)==2;
+        return from.getY()==to.getY() && from.distManhattan(to)>=2;
     }
 
     /** A repeater samples its delay when the pulse departs. The next edge checks it anew. */

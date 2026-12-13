@@ -16,7 +16,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -69,53 +68,98 @@ public final class BladeRules implements RuleLayer {
         return f.self()?active(f.actor()):f.stack();
     }
 
+    private static BladeBook book(ServerLevel level) { return BladeLedger.get(level.getServer()); }
+
+    static boolean recoveryKey(String key) {
+        return "blade:eyes".equals(key) || key.startsWith("blade:recall/");
+    }
+
+    private static BladeBook.Part eyes(ServerPlayer actor) {
+        var tag=actor.getPersistentData();
+        if (!tag.hasUUID(EYES)) return null;
+        return book(actor.serverLevel()).match(tag.getUUID(EYES),"read",BladeBook.EYES,tag,actor.getUUID());
+    }
+
+    private static void clearEyes(CompoundTag tag) {
+        tag.remove(EYES);
+        tag.remove(BladeBook.SEAL);
+    }
+
+    private static BladeBook.Part missing(ServerPlayer actor,ItemStack stack,String key) {
+        if (!blade(stack) || !lacks(stack,key)) return null;
+        return book(actor.serverLevel()).recoverable(StackData.getTag(stack).getCompound(PARTS).getUUID(key),key,actor.getUUID());
+    }
+
     @Override public void list(Focus f, List<TraitEntry> rows) {
-        if (f.self() && f.actor().getPersistentData().hasUUID(EYES))
+        if (f.self() && eyes(f.actor())!=null)
             row(rows,"eyes","[双眼] 取回解构","不再显示视线中的概念，把解构纸接回原刀。");
         if (f.block()) {
             var field=ProcessFields.get(f.level()).find(f.pos());
-            if (field!=null && field.getBoolean("blade") && f.actor().getUUID().equals(field.getUUID("owner")))
+            if (field!=null && f.actor().getUUID().equals(field.getUUID("owner"))
+                    && edge(f.level(),field,true,f.actor().getUUID())!=null)
                 row(rows,"drops","[雨滴] 取回切割","降雨仍将继续，锋刃可以接回原刀。");
         }
-        if (f.item() && "process:rain".equals(ConceptRules.key(f.stack())) && StackData.getTag(f.stack()).getBoolean("blade"))
+        if (f.item() && "process:rain".equals(ConceptRules.key(f.stack()))
+                && edge(f.level(),StackData.getTag(f.stack()),false,f.actor().getUUID())!=null)
             row(rows,"drops","[余雨] 取回切割","将锋刃从余雨纸上取下。");
         var stack=chosen(f);
         if (!blade(stack) || lacks(stack,"identity")) return;
-        for (int i=0;i<PART.size();i++) if (!lacks(stack,PART.get(i)))
-            row(rows,PART.get(i),"[刀自身] "+NAME.get(i),HELP.get(i));
+        for (int i=0;i<PART.size();i++) {
+            String key=PART.get(i);
+            if (!lacks(stack,key)) row(rows,key,"[刀自身] "+NAME.get(i),HELP.get(i));
+            else if (f.self()) {
+                var part=missing(f.actor(),stack,key);
+                if (part!=null) row(rows,part.recall(),"[原刀] 召回"+NAME.get(i)+" · "+part.label(),
+                        "取回唯一有效的部件纸。原来那张纸、余雨中的锋刃或双眼中的能力会立即失效。");
+            }
+        }
     }
 
-    private ItemStack fragment(String key,UUID id) {
+    private ItemStack fragment(BladeBook.Part part) {
+        String key=part.kind();
         int i=PART.indexOf(key);
         var result=paper(key,"刀自身 · "+NAME.get(i),HELP.get(i));
-        StackData.getOrCreateTag(result).putUUID(TOKEN,id);
+        StackData.getOrCreateTag(result).putUUID(TOKEN,part.id());
+        part.stamp(StackData.getOrCreateTag(result));
         return result;
     }
 
     @Override public ItemStack cut(Focus f,String key) {
         var actor=f.actor();
-        if ("eyes".equals(key) && f.self() && actor.getPersistentData().hasUUID(EYES)) {
-            var id=actor.getPersistentData().getUUID(EYES);
-            actor.getPersistentData().remove(EYES);
-            return fragment("read",id);
+        var book=book(f.level());
+        if ("eyes".equals(key) && f.self()) {
+            var old=eyes(actor);
+            if (old==null) return ItemStack.EMPTY;
+            clearEyes(actor.getPersistentData());
+            return fragment(book.rotate(old,BladeBook.PAPER));
         }
         if ("drops".equals(key)) {
             var data=ProcessFields.get(f.level());
             var field=f.block()?data.find(f.pos()):StackData.getTag(f.stack());
-            if (field==null || !field.hasUUID(TOKEN) || !field.getBoolean("blade")) return ItemStack.EMPTY;
-            var id=field.getUUID(TOKEN);
-            field.remove(TOKEN);
-            field.remove("blade");
-            data.setDirty();
-            return fragment("edge",id);
+            if (field==null || f.block() && !actor.getUUID().equals(field.getUUID("owner"))) return ItemStack.EMPTY;
+            var old=edge(f.level(),field,f.block(),actor.getUUID());
+            if (old==null) return ItemStack.EMPTY;
+            strip(field);
+            if (f.block()) data.setDirty();
+            return fragment(book.rotate(old,BladeBook.PAPER));
         }
         var stack=chosen(f);
+        if (f.self() && key.startsWith("recall/")) {
+            for (String kind:PART) {
+                var old=missing(actor,stack,kind);
+                if (old!=null && key.equals(old.recall())) {
+                    if (old.equals(eyes(actor))) clearEyes(actor.getPersistentData());
+                    return fragment(book.rotate(old,BladeBook.PAPER));
+                }
+            }
+            return ItemStack.EMPTY;
+        }
         if (!blade(stack) || !PART.contains(key) || lacks(stack,key) || lacks(stack,"identity")) return ItemStack.EMPTY;
-        var id=UUID.randomUUID();
+        var part=book.issue(actor.getUUID(),key);
         var missing=StackData.getOrCreateTagElement(stack, PARTS);
-        missing.putUUID(key,id);
+        missing.putUUID(key,part.id());
         if ("identity".equals(key)) missing.putInt("ticks",1200);
-        return fragment(key,id);
+        return fragment(part);
     }
 
     static void repair(ItemStack blade,String key) {
@@ -134,16 +178,29 @@ public final class BladeRules implements RuleLayer {
         else missing.putInt("ticks",ticks);
     }
 
+    public static void tickIdentity(ItemStack blade,ServerLevel level) {
+        if (!lacks(blade,"identity")) return;
+        var missing=StackData.getTag(blade).getCompound(PARTS);
+        if (missing.getInt("ticks")<=1) book(level).close(missing.getUUID("identity"));
+        tickIdentity(blade);
+    }
+
     @Override public boolean apply(Focus f,ItemStack sheet,String key) {
-        if (!StackData.getTag(sheet).hasUUID(TOKEN)) return false;
+        if (!PART.contains(key) || !StackData.getTag(sheet).hasUUID(TOKEN)) return false;
         var id=StackData.getTag(sheet).getUUID(TOKEN);
-        if (f.item() && blade(f.stack()) && PART.contains(key) && lacks(f.stack(),key)
+        var book=book(f.level());
+        var part=book.match(id,key,BladeBook.PAPER,StackData.getTag(sheet),f.actor().getUUID());
+        if (part==null) return false;
+        if (f.item() && blade(f.stack()) && lacks(f.stack(),key)
                 && id.equals(StackData.getTag(f.stack()).getCompound(PARTS).getUUID(key))) {
+            book.close(id);
             repair(f.stack(),key);
             return true;
         }
-        if ("read".equals(key) && f.self() && !f.actor().getPersistentData().hasUUID(EYES)) {
-            f.actor().getPersistentData().putUUID(EYES,id);
+        if ("read".equals(key) && f.self() && eyes(f.actor())==null) {
+            var tag=f.actor().getPersistentData();
+            tag.putUUID(EYES,id);
+            book.rotate(part,BladeBook.EYES).stamp(tag);
             return true;
         }
         if ("edge".equals(key)) {
@@ -154,28 +211,58 @@ public final class BladeRules implements RuleLayer {
                 field=data.find(f.pos());
                 if (field!=null && (!"rain".equals(field.getString("kind")) || !f.actor().getUUID().equals(field.getUUID("owner")))) return false;
             }
-            if (field==null || field.getBoolean("blade")) return false;
-            field.putBoolean("blade",true);
-            field.putUUID(TOKEN,id);
-            data.setDirty();
+            if (field==null || edge(f.level(),field,f.block(),f.actor().getUUID())!=null) return false;
+            mount(field,book.rotate(part,f.block()?BladeBook.FIELD:BladeBook.RAIN));
+            if (f.block()) data.setDirty();
             return true;
         }
         return false;
     }
 
-    static void transferEdge(CompoundTag from,CompoundTag to) {
-        if (from.getBoolean("blade") && from.hasUUID(TOKEN)) {
-            to.putBoolean("blade",true);
-            to.putUUID(TOKEN,from.getUUID(TOKEN));
-        }
+    private static BladeBook.Part edge(ServerLevel level,CompoundTag tag,boolean placed,UUID owner) {
+        if (!tag.getBoolean("blade") || !tag.hasUUID(TOKEN)) return null;
+        return book(level).match(tag.getUUID(TOKEN),"edge",placed?BladeBook.FIELD:BladeBook.RAIN,tag,owner);
     }
 
-    static void returnEdge(ServerLevel level,CompoundTag field,BlockPos pos) {
-        if (!field.hasUUID(TOKEN)) return;
-        var owner=level.getServer().getPlayerList().getPlayer(field.getUUID("owner"));
-        var edge=new BladeRules().fragment("edge",field.getUUID(TOKEN));
-        if (owner!=null) ConceptKnifeDispatcher.giveOrDrop(owner.serverLevel(),owner,owner,edge);
-        else level.addFreshEntity(new ItemEntity(level,pos.getX()+.5,pos.getY()+1,pos.getZ()+.5,edge));
+    private static void strip(CompoundTag tag) {
+        tag.remove(TOKEN);
+        tag.remove("blade");
+        tag.remove(BladeBook.SEAL);
+    }
+
+    private static void mount(CompoundTag tag,BladeBook.Part part) {
+        tag.putBoolean("blade",true);
+        tag.putUUID(TOKEN,part.id());
+        part.stamp(tag);
+    }
+
+    static boolean transferEdge(ServerPlayer actor,CompoundTag from,CompoundTag to,boolean placing) {
+        if (!from.getBoolean("blade")) return true;
+        var part=edge(actor.serverLevel(),from,!placing,actor.getUUID());
+        if (part==null) return false;
+        mount(to,book(actor.serverLevel()).rotate(part,placing?BladeBook.FIELD:BladeBook.RAIN));
+        return true;
+    }
+
+    static boolean armed(ServerLevel level,CompoundTag field) {
+        if (!field.getBoolean("blade")) return false;
+        if (edge(level,field,true,field.getUUID("owner"))!=null) return true;
+        strip(field);
+        return false;
+    }
+
+    static void returnEdge(ServerLevel level,CompoundTag field) {
+        var part=edge(level,field,true,field.getUUID("owner"));
+        if (part==null) return;
+        strip(field);
+        var owner=level.getServer().getPlayerList().getPlayer(part.owner());
+        var book=book(level);
+        if (owner==null || !owner.isAlive() || owner.getInventory().getFreeSlot()<0) {
+            book.rotate(part,BladeBook.WAITING);
+            return;
+        }
+        var edge=new BladeRules().fragment(book.rotate(part,BladeBook.PAPER));
+        ConceptKnifeDispatcher.giveOrDrop(owner.serverLevel(),owner,owner,edge);
     }
 
     private static boolean peel(ServerPlayer actor, LivingEntity target) {
@@ -234,7 +321,11 @@ public final class BladeRules implements RuleLayer {
 
     @SubscribeEvent public static void preserveEyes(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone event) {
         var data=event.getOriginal().getPersistentData();
-        if (data.hasUUID(EYES)) event.getEntity().getPersistentData().putUUID(EYES,data.getUUID(EYES));
+        if (data.hasUUID(EYES)) {
+            var next=event.getEntity().getPersistentData();
+            next.putUUID(EYES,data.getUUID(EYES));
+            if (data.hasUUID(BladeBook.SEAL)) next.putUUID(BladeBook.SEAL,data.getUUID(BladeBook.SEAL));
+        }
     }
 
     public static boolean permitsShortcut(ServerPlayer player) {
@@ -249,6 +340,10 @@ public final class BladeRules implements RuleLayer {
     @SubscribeEvent public static void gaze(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer sp) || sp.tickCount%10!=0
                 || !sp.getPersistentData().hasUUID(EYES) || !sp.isAlive() || sp.isSpectator() || !ConceptSight.canSee(sp)) return;
+        if (eyes(sp)==null) {
+            clearEyes(sp.getPersistentData());
+            return;
+        }
         var level=sp.serverLevel();
         var target=ConceptKnifeDispatcher.findAimedLiving(level,sp,9);
         List<TraitEntry> rows;

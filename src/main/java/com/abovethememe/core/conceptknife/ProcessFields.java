@@ -110,7 +110,7 @@ public final class ProcessFields extends SavedData {
             if (!level.isLoaded(pos)) continue;
             BlockState root=level.getBlockState(pos);
             if (root.isAir() || !field.getString("root").equals(ForgeRegistries.BLOCKS.getKey(root.getBlock()).toString())) {
-                if (field.getBoolean("blade")) BladeRules.returnEdge(level,field,pos);
+                if (field.getBoolean("blade")) BladeRules.returnEdge(level,field);
                 remove(field);
                 continue;
             }
@@ -127,11 +127,11 @@ public final class ProcessFields extends SavedData {
                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER,pos.getX()+.5,pos.getY()+field.getInt("height")+1.2,pos.getZ()+.5,8,1,.25,1,.02);
             } else {
                 WorldConceptHandler.tickStormCloudAt(level,pos.getX()+.5,pos.getY()+2.8,pos.getZ()+.5,field.getBoolean("thunder"),owner);
-                if (field.getBoolean("blade") && owner!=null && owner.level()==level)
+                if (BladeRules.armed(level,field) && owner!=null && owner.level()==level)
                     BladeRules.rain(level,owner,pos);
             }
             if (left<=5) {
-                if (field.getBoolean("blade")) BladeRules.returnEdge(level,field,pos);
+                if (field.getBoolean("blade")) BladeRules.returnEdge(level,field);
                 remove(field);
             } else field.putInt("time",left-5);
             setDirty();

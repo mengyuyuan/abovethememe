@@ -83,7 +83,7 @@ public class ConceptKnifeItem extends Item {
 
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
-        if (!level.isClientSide) BladeRules.tickIdentity(stack);
+        if (level instanceof net.minecraft.server.level.ServerLevel server) BladeRules.tickIdentity(stack,server);
     }
 
     @Override

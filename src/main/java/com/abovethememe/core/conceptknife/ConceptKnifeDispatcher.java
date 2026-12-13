@@ -1669,10 +1669,10 @@ public class ConceptKnifeDispatcher {
 
     public static void openSelfDissectionScreen(ServerPlayer sp) {
         if (BladeRules.blind(sp)) {
-            if (sp.getPersistentData().hasUUID("abovethememe:concept_eyes"))
+            var recovery=ConceptRules.entries(ConceptRules.self(sp)).stream().filter(r->BladeRules.recoveryKey(r.keyId())).toList();
+            if (!recovery.isEmpty())
                 ModNetwork.sendToPlayer(sp,new OpenTraitSeverScreenPacket(OpenTraitSeverScreenPacket.MODE_SELF,
-                        sp.getId(),BlockPos.ZERO,ItemStack.EMPTY,"双眼","player",sp.getHealth(),sp.getMaxHealth(),1,0x66CCFF,
-                        ConceptRules.entries(ConceptRules.self(sp)).stream().filter(r->r.keyId().equals("blade:eyes")).toList()));
+                        sp.getId(),BlockPos.ZERO,ItemStack.EMPTY,"原刀","player",sp.getHealth(),sp.getMaxHealth(),1,0x66CCFF,recovery));
             else ModNetwork.sendToPlayer(sp,new OpenTraitSeverScreenPacket(-1,"","",0,0,0,0,List.of()));
             return;
         }
@@ -2123,7 +2123,7 @@ public class ConceptKnifeDispatcher {
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
         if (WorldConceptHandler.isActionFrozen(sp)) return;
         boolean retrieveEyes = msg.targetMode()==OpenTraitSeverScreenPacket.MODE_SELF
-                && msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:eyes".equals(msg.strParam());
+                && msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && BladeRules.recoveryKey(msg.strParam());
         boolean retrieveEdge = msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:drops".equals(msg.strParam());
         if (!retrieveEyes && (BladeRules.blind(sp) || BladeRules.inward(sp)
                 && (msg.targetMode()!=OpenTraitSeverScreenPacket.MODE_SELF

@@ -111,7 +111,7 @@ public final class ProcessCuts implements RuleLayer {
             var sheet=paper("rain","余雨 · "+((long)ticks+19)/20+" 秒","右键方块续下这场雨，解构该方块可取回余下时间。");
             sheet.getTag().putInt("time",ticks);
             sheet.getTag().putBoolean("thunder",thunder);
-            if (from!=null) BladeRules.transferEdge(from,sheet.getTag());
+            if (from!=null) BladeRules.transferEdge(f.actor(),from,sheet.getTag(),false);
             return sheet;
         }
         if ("growth".equals(key) && f.block()) {
@@ -177,7 +177,11 @@ public final class ProcessCuts implements RuleLayer {
         if ("rain".equals(key) && f.block()) {
             var data=ProcessFields.get(f.level());
             if (!data.start(f.actor(),f.pos(),key,tag.getInt("time"),tag.getBoolean("thunder"))) return false;
-            BladeRules.transferEdge(tag,data.find(f.pos()));
+            var field=data.find(f.pos());
+            if (!BladeRules.transferEdge(f.actor(),tag,field,true)) {
+                data.remove(field);
+                return false;
+            }
             return true;
         }
         if ("growth".equals(key) && f.block()) {
