@@ -1,6 +1,8 @@
 package com.abovethememe.core.egg;
 
 import com.abovethememe.network.EggAction;
+import com.abovethememe.network.EggDelivery;
+import com.abovethememe.network.EggUpload;
 import com.abovethememe.network.EggSignal;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.registry.ModItems;
@@ -34,6 +36,9 @@ public final class EggBond {
     static final class Session {
         int epoch = ThreadLocalRandom.current().nextInt();
         final boolean[] approved = new boolean[2];
+        final boolean[] share = new boolean[2];
+        final EggPhoto.Assembly[] uploads = {new EggPhoto.Assembly(), new EggPhoto.Assembly()};
+        final long[] nextFrame = new long[2], freshUntil = new long[2];
         final int[] last = {-1,-1};
         final long[] tapAfter = new long[2], sayAfter = new long[2], viewAfter = new long[2];
         final String[] heard = {"",""};
@@ -45,6 +50,10 @@ public final class EggBond {
         void reset() {
             epoch++;
             Arrays.fill(approved, false);
+            Arrays.fill(share, false);
+            for (var upload : uploads) upload.clear();
+            Arrays.fill(nextFrame, 0);
+            Arrays.fill(freshUntil, 0);
             Arrays.fill(last, -1);
             Arrays.fill(heard, "");
             Arrays.fill(offlineTicks, 0);
@@ -238,6 +247,11 @@ public final class EggBond {
         }
         int mode = mode(book,i,true);
         if (mode != OPEN) return;
+        if (a.action() == EggAction.SHARE_UI && peer instanceof ServerPlayer && !s.share[i]) {
+            s.share[i] = true;
+            s.last[0] = s.last[1] = -1;
+            return;
+        }
         if (a.action() == EggAction.TAP && now >= s.tapAfter[i]) {
             s.tapAfter[i] = now + 4;
             ModNetwork.sendToPlayer(p, new EggSignal(s.epoch, mode, peer instanceof Player, "", true, null));
@@ -262,9 +276,36 @@ public final class EggBond {
         if (s.approved[i] && (!book.seats[1-i].getBoolean("player") || s.approved[1-i])) {
             for (var seat : book.seats) seat.putBoolean("bound", true);
             book.setDirty();
-            s.reset();
+            // Keep this exact pair's consent epoch through the ASK -> OPEN transition.
+            // A seat change, containment or logout always rotates it.
+            if (book.seats[1-i].getBoolean("player")) Arrays.fill(s.share, true);
+            Arrays.fill(s.approved,false);
         }
         s.last[0] = s.last[1] = -1;
+    }
+
+    static boolean canRelay(EggLedger book, int i, int epoch, long now) {
+        var s = book.session;
+        return i >= 0 && i < 2 && book.locked() && epoch == s.epoch
+                && book.seats[0].getBoolean("player") && book.seats[1].getBoolean("player")
+                && s.share[0] && s.share[1] && now >= s.nextFrame[i];
+    }
+
+    /** Route to the other live seat only. No client-specified recipients, disk cache or server-side image decoder. */
+    public static void relay(ServerPlayer sender, EggUpload packet) {
+        if (!available(sender)) return;
+        var book = EggLedger.get(sender.server);
+        int i = book.index(sender.getUUID());
+        long now = sender.server.overworld().getGameTime();
+        if (!canRelay(book,i,packet.session(),now)) return;
+        var s = book.session;
+        var photo = s.uploads[i].accept(packet.session(),packet.menu(),packet.total(),packet.offset(),packet.part(),now);
+        if (photo == null) return;
+        s.nextFrame[i] = now + 2;
+        if (!(find(sender.server,book.seats[1-i],false) instanceof ServerPlayer peer)
+                || !available(peer) || sender == peer) return;
+        ModNetwork.sendToPlayer(peer,new EggDelivery(photo));
+        s.freshUntil[i] = now + 14;
     }
 
     public static final String SEALED = "quantum_eggs";
@@ -369,11 +410,11 @@ public final class EggBond {
             int mode = mode(book,i,ready);
             boolean changed = mode != s.last[i];
             if (changed) s.heard[i] = "";
-            boolean sample = mode == OPEN && (changed || now % 4 == 2*i);
+            boolean sample = mode == OPEN && (changed || now % 4 == 2*i)
+                    && (!human || changed || now >= s.freshUntil[1-i]);
             boolean listen = mode == OPEN && (changed || now % 10 == 0 || peer.hurtTime == 9);
             if (!changed && !sample && !listen && now % 80 != 0) continue;
-            String line = mode == ASK && peer instanceof ServerPlayer target
-                    ? target.getGameProfile().getName() : "";
+            String line = "";
             if (listen) {
                 String current = peer instanceof ServerPlayer p ? InnerVoice.body(p) : InnerVoice.sense(peer,other);
                 if (!current.equals(s.heard[i]) || !human && now >= s.repeatAt) {
@@ -383,8 +424,10 @@ public final class EggBond {
                 }
             }
             if (changed || sample || !line.isEmpty() || now % 80 == 0) {
+                int access = (s.share[i] ? 1 : 0) | (s.share[1-i] ? 2 : 0);
+                String partner = peer instanceof ServerPlayer target ? target.getGameProfile().getName() : "";
                 ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,false,
-                        sample ? EggFrame.capture(peer) : null));
+                        sample ? EggFrame.capture(peer) : null,access,partner));
                 s.last[i] = mode;
             }
         }
