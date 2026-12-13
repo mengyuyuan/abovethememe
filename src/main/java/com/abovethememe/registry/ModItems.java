@@ -2,6 +2,7 @@ package com.abovethememe.registry;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.item.AbyssalSoilItem;
+import com.abovethememe.item.AimuTattooItem;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.item.BitterPotatoAshItem;
 import com.abovethememe.item.BitterPotatoItem;
@@ -38,6 +39,7 @@ public class ModItems {
     public static final RegistryObject<Item> JSON_TRAIT_PAPER = ITEMS.register("json_trait_paper", JsonTraitPaperItem::new);
     public static final RegistryObject<Item> OOB_ARCHIVE_BOOK = ITEMS.register("oob_archive_book", OobArchiveBookItem::new);
     public static final RegistryObject<Item> MINED_ENTITY_BLOCK = ITEMS.register("mined_entity_block", MinedEntityBlockItem::new);
+    public static final RegistryObject<AimuTattooItem> AIMU_TATTOO = ITEMS.register("aimu_tattoo", AimuTattooItem::new);
     public static final RegistryObject<Item> MADUBIAO_BADGE = ITEMS.register("madubiao_badge", MadubiaoBadgeItem::new);
     public static final RegistryObject<Item> BITTER_POTATO = ITEMS.register("bitter_potato", () -> new BitterPotatoItem(0));
     public static final RegistryObject<Item> COOKED_BITTER_POTATO = ITEMS.register("cooked_bitter_potato", () -> new BitterPotatoItem(1));

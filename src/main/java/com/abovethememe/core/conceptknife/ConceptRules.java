@@ -31,7 +31,8 @@ public final class ConceptRules {
     private static final List<RuleLayer> LAYERS = List.of(new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
-            new com.abovethememe.core.anomaly.Loan(),new com.abovethememe.core.bitter.GriefRules());
+            new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
+            new com.abovethememe.core.aimu.AimuCuts());
 
     private ConceptRules() {}
 

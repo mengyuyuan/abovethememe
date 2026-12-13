@@ -1,0 +1,14 @@
+{
+  "aimu_pulse": {
+    "subtitle": "subtitles.abovethememe.aimu_pulse",
+    "sounds": [
+      "abovethememe:aimu_pulse"
+    ]
+  },
+  "aimu_peel": {
+    "subtitle": "subtitles.abovethememe.aimu_peel",
+    "sounds": [
+      "abovethememe:aimu_peel"
+    ]
+  }
+}

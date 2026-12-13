@@ -194,6 +194,7 @@ public final class OobFrameConcept {
                 || item instanceof KindnessSwordItem
                 || item instanceof ContainmentBoxItem
                 || item instanceof OobArchiveBookItem
+                || item instanceof com.abovethememe.item.AimuTattooItem
                 || item instanceof MadubiaoBadgeItem
                 || item instanceof BitterPotatoItem
                 || item instanceof AuthorBrushItem

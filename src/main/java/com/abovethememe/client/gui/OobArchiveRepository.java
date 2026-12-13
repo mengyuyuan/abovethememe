@@ -170,6 +170,7 @@ public final class OobArchiveRepository {
         list.add(buildBitterPotatoEntry());
         list.add(buildDayunEntry());
         list.add(buildImpostorEntry());
+        list.add(buildAimuEntry());
         list.add(buildAuthorBrushEntry());
         list.add(buildConceptSampleEntry());
         list.add(buildConceptGraftProtocolEntry());
@@ -323,7 +324,7 @@ public final class OobArchiveRepository {
         ));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("现场收容规程"),
-                ArchiveBlock.bullet("空盒可封存善良之剑、马騳骉徽章、苦闷马铃薯、已驯服的二维大运和深渊之土。副手带上空盒，直接采收苦闷根床也能完成封存。"),
+                ArchiveBlock.bullet("空盒可封存善良之剑、马騳骉徽章、苦闷马铃薯、已驯服的二维大运、深渊之土和爱慕纹身贴。副手带上空盒，直接采收苦闷根床也能完成封存。"),
                 ArchiveBlock.bullet("剥离自身绑定：当玩家自身已被迫绑定成为宿主且剑在背包内时，直接右键空置收容盒即可安全剥离并封存。"),
                 ArchiveBlock.bullet("持封存盒潜行右键方块，可探查对应异常、回放伪人指认记录，或用大运切换二维。对空使用会开盒，马、薯和伪人可潜行对空放归。"),
                 ArchiveBlock.bullet("把封存盒放进展示框，在支撑方块背面接比较器。静默信号为 1，目标越近越强，最高为 8。"),
@@ -501,6 +502,31 @@ public final class OobArchiveRepository {
         );
     }
 
+    private static ArchiveEntry buildAimuEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("MEME-008　爱慕纹身贴"),
+                ArchiveBlock.para("艾姆留下的心形转印贴。背纸上有四句不同的笔迹，每一句都是同一个人写的。"),
+                ArchiveBlock.bullet("将纸、红色染料、蜜脾和紫水晶碎片各一份合成。对空右键贴上自己的额头，也能贴给生物或潜行配合的同伴。"),
+                ArchiveBlock.note("佩戴者依然会受伤。请看真实血量。")));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("观察记录"),
+                ArchiveBlock.para("当事人说每次受伤时，视野边缘都有一点暖光。到第三次他已经跑在所有人前面。"),
+                ArchiveBlock.bullet("每次有效受击最多积一拍，最多三拍。每拍提高移动速度，疾跑起跳消耗一拍向前跃出。约四秒消退一拍。"),
+                ArchiveBlock.bullet("佩戴者在同伴附近站定时会转过身，弯腰回头，开口求打。潜行、离开或受击能让动作停下。")));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("分离试验"),
+                ArchiveBlock.para("我们用概念刀取走了「痛觉反转」。贴纸只剩一圈灰线。送进来的第二位研究员踩上那块地板时，说他也听见了心跳。"),
+                ArchiveBlock.bullet("可从额头或副手中的原贴取出，转接给生物、玩家、手持物品或脚下方块。只有完整的额贴会让人开口。"),
+                ArchiveBlock.bullet("拿空盒潜行对空右键收回自己的贴纸。也可以浸过头顶潜行两秒。折好的原贴可用收容盒封存。")));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretNote("当班记录　03:17"),
+                ArchiveBlock.secretPara("有人问艾姆，为什么要把它画成心形。"),
+                ArchiveBlock.secretPara("他说，疼的时候总会有人过来。我想把他们多留一会儿。")));
+        return new ArchiveEntry("aimu_tattoo","MEME-008","OOB-爱慕纹身贴",
+                "凶险级",0xB44954,"3 级","来源分析级","将痛觉转成兴奋的心形额贴，原作者艾姆",map);
+    }
+
     private static ArchiveEntry buildEndstreamIndexEntry() {
         Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
         map.put(TruthLayer.SURFACE, List.of(
@@ -519,7 +545,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.bullet("OOB-苦闷马铃薯：带忧伤人脸、毁坏/食用后必在附近马铃薯根系再生，食用者会陷入极度苦闷直到抑郁而终。"),
                 ArchiveBlock.bullet("OOB-鲁迅的八字胡：黏于人中使佩戴者文思泉涌并精准批判万事万物缺陷；停止抽烟则自动脱落。"),
                 ArchiveBlock.bullet("OOB-睡梦枕 / 迷惑菇 / 奇异脖事：深度满额八小时强体质眠枕 / 让人归大自然的粉紫鲜菇 / 会传染的摇头 RNA 逆转录病毒。"),
-                ArchiveBlock.bullet("OOB-艾姆纹身贴 / 荣格的痛苦 / 灭火器 / 未来之眼 / 愚者：痛觉转狂喜心形贴、集体无意识阴影审讯光球与命运嘲弄器。")
+                ArchiveBlock.bullet("OOB-爱慕纹身贴（艾姆原作，见 MEME-008） / 荣格的痛苦 / 灭火器 / 未来之眼 / 愚者。记录中还提到集体无意识阴影审讯光球与命运嘲弄器。")
         ));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.heading("交叉实验：OOB-共享单车 × OOB-概念刀"),

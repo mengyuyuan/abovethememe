@@ -62,6 +62,17 @@ public final class ClientHooks {
         }
     }
 
+    public static void tattoo(com.abovethememe.network.AimuPacket packet) {
+        com.abovethememe.client.aimu.AimuClient.accept(packet);
+        com.abovethememe.client.aimu.AimuPose.accept(packet);
+        Minecraft mc=Minecraft.getInstance();
+        if (packet.impact() && packet.active() && mc.player!=null && mc.player.getUUID().equals(packet.uuid())
+                && mc.player.getId()==packet.entityId()) {
+            mc.player.playSound(com.abovethememe.core.aimu.AimuTattoo.PULSE.get(), .48f+.09f*packet.beats(),
+                    .94f+packet.beats()*.055f);
+        }
+    }
+
     public static void appendConceptOverride(List<Component> tooltip) {
         Minecraft mc = Minecraft.getInstance();
         if (!ConceptSight.canSee(mc.player)) {

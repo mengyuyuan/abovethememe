@@ -10,6 +10,7 @@ import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
 import com.abovethememe.capability.mimicry.IMimicryCapability;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
+import com.abovethememe.core.aimu.AimuTattoo;
 import com.abovethememe.core.bitter.BitterPotatoManager;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.dayun.DayunManager;
@@ -75,6 +76,7 @@ public class ContainmentBoxItem extends Item {
     public static final String SEALED_MADUBIAO = "madubiao";
     public static final String SEALED_BITTER_POTATO = "bitter_potato";
     public static final String SEALED_DAYUN = "dayun_truck";
+    public static final String SEALED_AIMU = "aimu_tattoo";
     public static final String SEALED_IMPOSTOR = "impostor";
 
     public ContainmentBoxItem() {
@@ -154,6 +156,7 @@ public class ContainmentBoxItem extends Item {
         tag.remove(TAG_BITTER_COOK_STAGE);
         tag.remove(TAG_SEALED_IMPOSTOR_COUNT);
         tag.remove("abovethememe:casebook");
+        AimuTattoo.clearBox(stack);
     }
 
     @Override
@@ -218,6 +221,7 @@ public class ContainmentBoxItem extends Item {
         if (sp.isSpectator() || sp.getCooldowns().isOnCooldown(this)) return InteractionResultHolder.fail(stack);
         if (Loan.intercept(sp,stack)) return InteractionResultHolder.success(stack);
         if (sealedType.isEmpty()) {
+            if (sp.isShiftKeyDown() && AimuTattoo.contain(sp,sp,stack)) return InteractionResultHolder.success(stack);
             if (sp.getVehicle() instanceof DayunFlatEntity ridingFlat) {
                 if (ridingFlat.trySealIntoBox(sp, stack)) {
                     return InteractionResultHolder.success(stack);
@@ -236,10 +240,11 @@ public class ContainmentBoxItem extends Item {
             for (ItemEntity ie : serverLevel.getEntitiesOfClass(ItemEntity.class, box)) {
                 Item groundItem = ie.getItem().getItem();
                 if (ie.isAlive() && (groundItem instanceof BitterPotatoItem
-                        || groundItem instanceof MadubiaoBadgeItem
+                        || groundItem instanceof AimuTattooItem || groundItem instanceof MadubiaoBadgeItem
                         || groundItem instanceof KindnessSwordItem
                         || groundItem instanceof AbyssalSoilItem)
                         && ie.getBoundingBox().inflate(0.55).clip(eye, eye.add(look.scale(5.5))).isPresent()) {
+                    if (groundItem instanceof AimuTattooItem && !AimuTattoo.canCollect(sp,ie)) continue;
                     double d = ie.distanceToSqr(sp);
                     if (d < bestGroundDist) {
                         bestGroundDist = d;
@@ -256,7 +261,12 @@ public class ContainmentBoxItem extends Item {
                     return InteractionResultHolder.success(stack);
                 }
                 String msgKey;
-                if (groundItem instanceof KindnessSwordItem) {
+                if (groundItem instanceof AimuTattooItem) {
+                    if (!AimuTattoo.seal(stack,sealEnt.getItem())) return InteractionResultHolder.fail(stack);
+                    sealEnt.discard();
+                    sp.getCooldowns().addCooldown(this,16);
+                    msgKey = ".containment.sealed_aimu";
+                } else if (groundItem instanceof KindnessSwordItem) {
                     KindnessManager.unbindPreviousWorldSwordHolder(serverLevel.getServer(), null);
                     sealEnt.discard();
                     sealKindnessSword(stack);
@@ -492,6 +502,17 @@ public class ContainmentBoxItem extends Item {
             sp.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".containment.empty")
                     .withStyle(ChatFormatting.GRAY), true);
             return InteractionResultHolder.pass(stack);
+        } else if (SEALED_AIMU.equals(sealedType)) {
+            if (sp.isShiftKeyDown()) {
+                com.abovethememe.core.anomaly.Reliquary.inspect(sp,stack);
+                return InteractionResultHolder.success(stack);
+            }
+            var patch=AimuTattoo.unpack(stack);
+            if (patch.isEmpty()) return InteractionResultHolder.fail(stack);
+            AimuTattoo.returnPatch(sp,patch);
+            sp.getCooldowns().addCooldown(this,16);
+            serverLevel.playSound(null,sp.blockPosition(),AimuTattoo.PEEL.get(),SoundSource.PLAYERS,.6f,.8f);
+            return InteractionResultHolder.success(stack);
         } else if (SEALED_DAYUN.equals(sealedType)) {
             DayunWorldData dData = DayunWorldData.get(serverLevel.getServer());
             if (!dData.isContained() && !sp.getAbilities().instabuild) {
@@ -628,6 +649,11 @@ public class ContainmentBoxItem extends Item {
     @Override
     public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
         if (action == ClickAction.SECONDARY && !isSealed(stack)) {
+            if (other.getItem() instanceof AimuTattooItem) {
+                if (!slot.allowModification(player)) return false;
+                if (!player.level().isClientSide || player.getAbilities().instabuild) return AimuTattoo.seal(stack,other);
+                return true;
+            }
             if (other.getItem() instanceof KindnessSwordItem) {
                 if (!player.level().isClientSide || player.getAbilities().instabuild) {
                     sealKindnessSword(stack);
@@ -747,6 +773,7 @@ public class ContainmentBoxItem extends Item {
         }
         String key = switch (sealedType) {
             case SEALED_KINDNESS -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed";
+            case SEALED_AIMU -> "tooltip.abovethememe.containment_box.sealed_aimu";
             case SEALED_MADUBIAO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_madubiao";
             case SEALED_BITTER_POTATO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_bitter_potato";
             case SEALED_DAYUN -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_dayun";
