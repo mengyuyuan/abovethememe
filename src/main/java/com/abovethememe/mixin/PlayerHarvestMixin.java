@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.core.conceptknife.EnchantmentInheritance;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -53,7 +54,8 @@ public abstract class PlayerHarvestMixin {
             target="Lnet/minecraft/world/item/ItemStack;useOn(Lnet/minecraft/world/item/context/UseOnContext;)Lnet/minecraft/world/InteractionResult;"))
     private InteractionResult abovethememe$useAfterHand(ItemStack stack, UseOnContext context, Operation<InteractionResult> op) {
         var user = context.getPlayer();
-        if (user==null || !user.isShiftKeyDown() || stack.isEmpty() || user.getMainHandItem()!=stack)
+        if (user==null || stack.isEmpty() || user.getMainHandItem()!=stack
+                || !user.isShiftKeyDown() && !ToolWork.available(user))
             return op.call(stack,context);
         int count = stack.getCount();
         int wear = stack.getDamageValue();

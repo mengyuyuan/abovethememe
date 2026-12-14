@@ -244,9 +244,11 @@ public final class BorrowedItemCallbacks {
 
     public static InteractionResult useOn(UseOnContext context) {
         Player player = context.getPlayer();
-        if (context.getHand()!=InteractionHand.MAIN_HAND || player==null || !player.isShiftKeyDown()
+        if (context.getHand()!=InteractionHand.MAIN_HAND || player==null
                 || player.isUsingItem() || player.isSpectator() || !player.mayBuild()
                 || !context.getLevel().mayInteract(player,context.getClickedPos())) return InteractionResult.PASS;
+        var work=ToolWork.borrowed(context);
+        if (work!=InteractionResult.PASS || !player.isShiftKeyDown()) return work;
         var request = new BorrowedInteraction(player,context);
         dispatch(player,Hook.USE_ON,null,null,request);
         return request.result;

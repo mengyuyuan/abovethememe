@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.port.*;
 
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
@@ -233,9 +234,17 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
                 return;
             }
         }
-        if (ItemMechanicInspector.isSpecialSevered(self) || PlacementPower.cut(self)) {
-            cir.setReturnValue(InteractionResult.PASS);
+        if (ToolWork.installed(self)) {
+            // The server enters through PlacementSurfaceMixin, inside the loader's
+            // cancellation/rollback boundary. Client prediction has no such hook.
+            if (!context.getLevel().isClientSide) return;
+            var work=ToolWork.held(context);
+            if (work!=InteractionResult.PASS) {
+                cir.setReturnValue(work);
+                return;
+            }
         }
+        if (ToolWork.blocked(self)) cir.setReturnValue(InteractionResult.PASS);
     }
 
     @Inject(method = "onItemUseFirst", at = @At("HEAD"), cancellable = true, remap = false, require = 0)

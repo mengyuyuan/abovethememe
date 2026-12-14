@@ -14,40 +14,82 @@ import java.util.UUID;
 import static com.abovethememe.item.JsonTraitPaperItem.*;
 import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 
-/** A rating is a read-only query on a block state. It never lends use, mining
- * callbacks, loot predicates, energy, enchantments or a copy of the tool itself. */
+/** Keep one detachable ticket for each native tool operation. The original
+ * speed and drops keys are also used by existing saves and papers. */
 public final class ToolRatings implements RuleLayer {
     static final String PREFIX="tool_rating:";
     // These two fields travel inside the existing item_power snapshot.
-    private static final String SPEED="above$speedCut", DROPS="above$harvestCut";
+    enum Part {
+        SPEED("speed","above$speedCut","挖掘速度","按目标方块计算挖掘速度。保留原件采集资格、耐久和其他能力。"),
+        DROPS("drops","above$harvestCut","采集资格","判断工具能否采出需要合适工具的方块。速度、时运和精准采集留在原件。"),
+        STRIP("axe_strip","原木去皮","右键可去皮的木材，保留纹理方向。"),
+        SCRAPE("axe_scrape","铜块除锈","右键氧化的铜，每次去掉一层氧化。"),
+        WAX("axe_wax_off","铜块去蜡","右键涂蜡的铜，保留原有氧化程度。"),
+        PATH("shovel_flatten","铲出土径","右键可铺路的地面，上方需要留空。"),
+        TILL("till","锄地","右键可耕地面，按目标方块的规则翻土。");
+
+        final String name, prefix, field, title, description;
+        Part(String name,String title,String description) {
+            this(name,"above$cut_"+name,title,description);
+        }
+        Part(String name,String field,String title,String description) {
+            this.name=name;
+            prefix=name+"/";
+            this.field=field;
+            this.title=title;
+            this.description=description;
+        }
+        boolean action() { return this!=SPEED && this!=DROPS; }
+        boolean missing(ItemStack stack) {
+            var data=ConceptRules.data(stack);
+            return data!=null && data.hasUUID(field);
+        }
+        static Part action(String name) {
+            for (var part:PARTS) if (part.action() && part.name.equals(name)) return part;
+            return null;
+        }
+        static Part parse(String key) {
+            for (var part:PARTS) if (key.startsWith(part.prefix)) return part;
+            return null;
+        }
+    }
+    private static final Part[] PARTS=Part.values();
     private static final String PAYLOAD="abovethememe:rating_source";
     private static final String HINT="持物挖掘，或贴给玩家、脚下方块和坐骑。可切回，贴回原件恢复。";
 
     @Override public String prefix() { return PREFIX; }
 
-    private static String title(boolean speed) { return speed ? "挖掘速度" : "采集资格"; }
-    private static String field(boolean speed) { return speed ? SPEED : DROPS; }
-    private static String channel(boolean speed) { return speed ? "speed/" : "drops/"; }
+    private static Part rating(boolean speed) { return speed ? Part.SPEED : Part.DROPS; }
 
     public static boolean missing(ItemStack stack,boolean speed) {
-        var data=ConceptRules.data(stack);
-        return data!=null && data.hasUUID(field(speed));
+        return rating(speed).missing(stack);
+    }
+    static boolean altered(ItemStack stack) {
+        for (var part:PARTS) if (part.missing(stack)) return true;
+        return false;
+    }
+    static void transferred(ItemStack stack) {
+        for (var part:PARTS) if (part.missing(stack)) ConceptRules.clear(stack,part.field);
     }
 
-    static void transferred(ItemStack stack) {
-        for (String key:List.of(SPEED,DROPS)) ConceptRules.clear(stack,key);
+    private static boolean supports(ItemStack stack,Part part) {
+        return switch (part) {
+            case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
+            case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
+            default -> ToolWork.nativeAction(stack,part);
+        };
     }
 
     private record Source(String path,ItemStack stack,CompoundTag whole) {
         String id() { return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
-        String key(boolean speed) { return channel(speed)+path+id(); }
-        void change(boolean speed,UUID origin) {
-            if (origin==null) ConceptRules.clear(stack,field(speed));
-            else ConceptRules.write(stack).putUUID(field(speed),origin);
+        String key(Part part) { return part.prefix+path+id(); }
+        void change(Part part,UUID origin) {
+            if (origin==null) ConceptRules.clear(stack,part.field);
+            else ConceptRules.write(stack).putUUID(part.field,origin);
             if (whole!=null) {
                 var tag=whole.getCompound(TAG_SOURCE_ITEM_NBT);
-                if (origin==null) tag.remove(field(speed));
-                else tag.putUUID(field(speed),origin);
+                if (origin==null) tag.remove(part.field);
+                else tag.putUUID(part.field,origin);
                 if (tag.isEmpty()) whole.remove(TAG_SOURCE_ITEM_NBT);
                 else whole.put(TAG_SOURCE_ITEM_NBT,tag);
             }
@@ -65,8 +107,7 @@ public final class ToolRatings implements RuleLayer {
             }
             if (payload.isEmpty()) return payload;
             var nbt=payload.getCompound(TAG_SOURCE_ITEM_NBT);
-            nbt.remove(SPEED);
-            nbt.remove(DROPS);
+            for (var part:PARTS) nbt.remove(part.field);
             if (nbt.isEmpty()) payload.remove(TAG_SOURCE_ITEM_NBT);
             return payload;
         }
@@ -81,7 +122,7 @@ public final class ToolRatings implements RuleLayer {
         if (ItemPowerActivation.inUse(whole) || !whole.getString(TAG_KEY_ID).startsWith("item_power:")) return;
         try {
             var tool=preview(ItemPowerActivation.sanitize(whole));
-            if (!tool.isEmpty() && ItemCallbacks.ratingMask(tool)!=0)
+            if (!tool.isEmpty())
                 sources.add(new Source(path,tool,whole));
         } catch (RuntimeException | LinkageError unavailable) {
             // Leave the intact power and any other independent ratings accessible.
@@ -92,7 +133,7 @@ public final class ToolRatings implements RuleLayer {
         if (!f.item() || f.stack().getCount()!=1) return List.of();
         var host=f.stack();
         var result=new ArrayList<Source>();
-        if (!ItemMechanicInspector.isSpecialSevered(host) && ItemCallbacks.ratingMask(host)!=0
+        if (!ItemMechanicInspector.isSpecialSevered(host)
                 && InheritanceEngine.canTransfer(host))
             result.add(new Source("item/",host,null));
         if (ConceptRules.key(host).startsWith("item_power:")) embedded(result,"paper/",ConceptRules.data(host));
@@ -109,24 +150,28 @@ public final class ToolRatings implements RuleLayer {
         var mounts=MiningGrants.read(f);
         if (mounts!=null) for (var key:mounts.getAllKeys()) {
             var source=mounts.getCompound(key);
-            row(entries,"take/"+key,"[已嫁接] "+title(key.startsWith("speed/"))+" · "+source.getString(TAG_SOURCE_ITEM_ID),HINT);
+            var part=Part.parse(key);
+            if (part!=null) row(entries,"take/"+key,"[已嫁接] "+part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part));
         }
         for (var src:sources(f)) {
-            int mask=ItemCallbacks.ratingMask(src.stack);
-            for (int bit=1;bit<=2;bit*=2) {
-                if ((mask&bit)==0) continue;
-                boolean speed=bit==1;
-                entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(speed),
-                        (src.whole==null ? "[工具] " : "[器物权能] ")+title(speed)+" · "+src.id(),
-                        speed ? "按目标方块计算挖掘速度。保留原件采集资格、耐久和其他能力。"
-                                : "判断工具能否采出需要合适工具的方块。速度、时运和精准采集留在原件。",
-                        missing(src.stack,speed)));
+            for (var part:PARTS) {
+                boolean missing=part.missing(src.stack);
+                if (!missing && !supports(src.stack,part)) continue;
+                entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part),
+                        (src.whole==null ? "[工具] " : "[器物权能] ")+part.title+" · "+src.id(),
+                        part.description,missing));
             }
         }
     }
 
+    private static String hint(Part part) {
+        return part.action() ? part.description+"贴给玩家、脚下方块或坐骑后可空手使用。" : HINT;
+    }
+
     static ItemStack sheet(String key,CompoundTag source) {
-        var paper=ConceptRules.paper(PREFIX+key,title(key.startsWith("speed/"))+" · "+source.getString(TAG_SOURCE_ITEM_ID),HINT);
+        var part=Part.parse(key);
+        if (part==null) return ItemStack.EMPTY;
+        var paper=ConceptRules.paper(PREFIX+key,part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part));
         ConceptRules.write(paper).put(PAYLOAD,source.copy());
         return paper;
     }
@@ -137,43 +182,48 @@ public final class ToolRatings implements RuleLayer {
             String ticket=key.substring(5);
             if (mounts==null || !mounts.contains(ticket)) return ItemStack.EMPTY;
             var paper=sheet(ticket,mounts.getCompound(ticket));
+            if (paper.isEmpty()) return ItemStack.EMPTY;
             var next=mounts.copy();
             next.remove(ticket);
-            MiningGrants.store(f,next);
-            return paper;
+            return MiningGrants.store(f,next) ? paper : ItemStack.EMPTY;
         }
-        boolean speed=key.startsWith("speed/");
+        var part=Part.parse(key);
+        if (part==null) return ItemStack.EMPTY;
         for (var src:sources(f)) {
-            if (!src.key(speed).equals(key) || missing(src.stack,speed)
-                    || (ItemCallbacks.ratingMask(src.stack)&(speed ? 1 : 2))==0) continue;
+            if (!src.key(part).equals(key) || part.missing(src.stack) || !supports(src.stack,part)) continue;
             CompoundTag payload;
             try { payload=src.snapshot(); }
             catch (RuntimeException | LinkageError unavailable) { return ItemStack.EMPTY; }
             if (payload.isEmpty()) return ItemStack.EMPTY;
             var origin=UUID.randomUUID();
-            var result=sheet(channel(speed)+origin,payload);
-            src.change(speed,origin);
+            var result=sheet(part.prefix+origin,payload);
+            src.change(part,origin);
             return result;
         }
         return ItemStack.EMPTY;
     }
 
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
-        boolean speed=key.startsWith("speed/");
-        if (!speed && !key.startsWith("drops/")) return false;
+        var part=Part.parse(key);
+        if (part==null) return false;
         UUID id;
-        try { id=UUID.fromString(key.substring(channel(speed).length())); }
+        try { id=UUID.fromString(key.substring(part.prefix.length())); }
         catch (IllegalArgumentException invalid) { return false; }
         var payload=ItemPowerActivation.sanitize(ConceptRules.data(paper).getCompound(PAYLOAD));
         if (payload.isEmpty() || !payload.getString(TAG_KEY_ID).startsWith("item_power:")) return false;
         for (var src:sources(f)) {
-            if (missing(src.stack,speed) && id.equals(ConceptRules.data(src.stack).getUUID(field(speed)))
+            if (part.missing(src.stack) && id.equals(ConceptRules.data(src.stack).getUUID(part.field))
                     && src.id().equals(payload.getString(TAG_SOURCE_ITEM_ID))) {
-                src.change(speed,null);
+                src.change(part,null);
                 return true;
             }
         }
         if (ItemPowerActivation.source(payload)==null) return false;
+        if (part.action()) {
+            try {
+                if (!supports(preview(payload),part)) return false;
+            } catch (RuntimeException | LinkageError unavailable) { return false; }
+        }
         var mounts=MiningGrants.read(f);
         if (mounts!=null && mounts.contains(key)) return false;
         var next=mounts==null ? new CompoundTag() : mounts.copy();
@@ -193,7 +243,7 @@ public final class ToolRatings implements RuleLayer {
         var grants=MiningGrants.on(host);
         if (grants==null) return base;
         for (var key:grants.getAllKeys()) {
-            if (!key.startsWith(channel(speed))) continue;
+            if (!key.startsWith(rating(speed).prefix)) continue;
             try {
                 var tool=preview(grants.getCompound(key));
                 if (tool.isEmpty()) continue;
