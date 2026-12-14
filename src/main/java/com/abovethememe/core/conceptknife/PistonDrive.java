@@ -101,13 +101,17 @@ public final class PistonDrive {
         for (var part:Part.values()) {
             if (!part.portable() || (mask&part.bit)==0) continue;
             if (!user.isAlive() || !bind(user,part,true))
-                ConceptKnifeDispatcher.giveOrDrop(level,user,user instanceof ServerPlayer player ? player : null,part.sheet());
+                ConceptKnifeDispatcher.returnFromMeal(level,user,part.sheet());
         }
     }
 
-    public static void laid(Chicken chicken) { automatic(chicken); }
+    public static void laid(Chicken chicken) {
+        automatic(chicken);
+        ActionRoutes.natural(chicken,false);
+    }
 
     static void landed(LivingEntity entity) {
+        ActionRoutes.natural(entity,true);
         if (!(entity instanceof Player || entity instanceof Chicken)) automatic(entity);
     }
 
@@ -126,7 +130,7 @@ public final class PistonDrive {
         if ((mask&Part.PULL.bit)!=0) move(level,at.relative(face,2),face.getOpposite(),null,true);
     }
 
-    private static boolean aim(ServerPlayer player,int mask) {
+    static boolean aim(ServerPlayer player,int mask) {
         var eye=player.getEyePosition();
         var view=Vec3.directionFromRotation(player.getXRot(),player.getYRot());
         var hit=player.level().clip(new ClipContext(eye,

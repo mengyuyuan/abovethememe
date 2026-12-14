@@ -1314,6 +1314,7 @@ public final class NativeMobMechanicEngine {
     }
 
     public static boolean castSkillSpec(ServerLevel sl, ServerPlayer player, String spec) {
+        if (ActionRoutes.skill(spec)) return ActionRoutes.cast(player,spec);
         if (PistonDrive.skill(spec)) return PistonDrive.cast(player,spec);
         if (spec == null || spec.isEmpty()) {
             return false;

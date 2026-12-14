@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ActionRoutes;
 import com.abovethememe.core.conceptknife.PistonDrive;
 import com.abovethememe.core.conceptknife.DeathMeal;
 import com.abovethememe.core.conceptknife.AbilitySource;
@@ -39,7 +40,7 @@ public abstract class ItemAbilitySourceMixin {
              var use=new ActionMedia.ItemUse(player,-1);
              var sample=ObservedItemUse.begin(stack,player,Trigger.USE,hand,-1,null,null)) {
             var result=original.call(level,player,hand);
-            if (result!=null && result.getResult()==InteractionResult.PASS && PistonDrive.use(player,stack))
+            if (result!=null && result.getResult()==InteractionResult.PASS && (ActionRoutes.use(player,stack) || PistonDrive.use(player,stack)))
                 return InteractionResultHolder.consume(stack);
             if (sample!=null && result!=null) sample.complete(result.getResult(),result.getObject());
             return result;
@@ -87,10 +88,12 @@ public abstract class ItemAbilitySourceMixin {
         ItemStack stack=(ItemStack)(Object)this;
         try (var context=AbilitySource.enter(owner,stack,0);
              var sample=ObservedItemUse.begin(stack,owner,Trigger.FINISH,null,0,null,null)) {
+            var meal=ActionRoutes.meal(owner,stack);
             int stroke=PistonDrive.meal(stack);
             var result=DeathMeal.has(stack)
                     ? DeathMeal.finish(stack,owner,()->original.call(level,owner))
                     : original.call(level,owner);
+            if (meal!=null) ActionRoutes.eaten(owner,stack,result,meal);
             if (stroke!=0) PistonDrive.eaten(owner,stack,result,stroke);
             if (sample!=null) sample.complete(null,result);
             return result;

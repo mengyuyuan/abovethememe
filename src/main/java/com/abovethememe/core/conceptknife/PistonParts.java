@@ -54,9 +54,10 @@ public final class PistonParts implements RuleLayer {
     }
 
     static final class Book {
+        final ActionSites sites=new ActionSites();
         final PistonSurfaces surfaces=new PistonSurfaces();
-        boolean empty() { return entries.isEmpty() && surfaces.empty(); }
-        boolean bound(BlockPos pos) { return entries.containsKey(pos.asLong()) || surfaces.bound(pos); }
+        boolean empty() { return entries.isEmpty() && surfaces.empty() && sites.empty(); }
+        boolean bound(BlockPos pos) { return entries.containsKey(pos.asLong()) || surfaces.bound(pos) || sites.bound(pos); }
         private final Map<Long,Integer> entries=new HashMap<>();
         int changes(BlockPos pos,int type) {
             int value=entries.getOrDefault(pos.asLong(),0);
@@ -67,6 +68,7 @@ public final class PistonParts implements RuleLayer {
             else entries.put(pos.asLong(),type|(flags&BITS));
         }
         void load(CompoundTag tag) {
+            sites.load(tag);
             surfaces.load(tag);
             var list=tag.getList("pistonParts",Tag.TAG_COMPOUND);
             for (int i=0;i<list.size();i++) {
@@ -78,6 +80,7 @@ public final class PistonParts implements RuleLayer {
             }
         }
         void save(CompoundTag tag) {
+            sites.save(tag);
             surfaces.save(tag);
             var list=new ListTag();
             entries.forEach((pos,value)->{
@@ -162,6 +165,7 @@ public final class PistonParts implements RuleLayer {
         if (!(level instanceof ServerLevel server) || (before>0)==(after>0)) return;
         int type=kind(state);
         if (type!=CHEST && type!=TRAPPED) return;
+        if (after>0) ActionSites.opened(server,pos);
         int parts=BlockSeverSavedData.get(server).pistons.changes(pos,type);
         if (after>0 && (parts&CHANGE_HEAD)!=0) PistonMotion.open(server,pos,state.getBlock());
         if ((parts&CHANGE_SOUND)!=0)

@@ -1298,6 +1298,17 @@ public class ConceptKnifeDispatcher {
     }
 
     static void giveOrDrop(ServerLevel level, LivingEntity source, @Nullable ServerPlayer receiver, ItemStack item) {
+        giveOrDrop(level,source,receiver,item,-1);
+    }
+
+    // The food callback returns before vanilla replaces the held stack with its remainder.
+    static void returnFromMeal(ServerLevel level, LivingEntity eater, ItemStack item) {
+        var receiver=eater instanceof ServerPlayer player && player.isAlive() ? player : null;
+        giveOrDrop(level,eater,receiver,item,receiver==null ? -1 : receiver.getInventory().selected);
+    }
+
+    private static void giveOrDrop(ServerLevel level,LivingEntity source,@Nullable ServerPlayer receiver,
+                                   ItemStack item,int reserved) {
         if (item.isEmpty()) {
             return;
         }
@@ -1306,7 +1317,7 @@ public class ConceptKnifeDispatcher {
             // Skip any severed inventory slots so items never vanish into Void-locked slots
             var inv = receiver.getInventory();
             for (int s = 0; s < 36 && !remaining.isEmpty(); s++) {
-                if (HudConceptHandler.isInventorySlotSevered(receiver, s)) continue;
+                if (s==reserved || HudConceptHandler.isInventorySlotSevered(receiver, s)) continue;
                 ItemStack existing = inv.getItem(s);
                 if (!existing.isEmpty() && ItemStack.isSameItemSameTags(existing, remaining)
                         && existing.getCount() < existing.getMaxStackSize()) {
@@ -1316,7 +1327,7 @@ public class ConceptKnifeDispatcher {
                 }
             }
             for (int s = 0; s < 36 && !remaining.isEmpty(); s++) {
-                if (HudConceptHandler.isInventorySlotSevered(receiver, s)) continue;
+                if (s==reserved || HudConceptHandler.isInventorySlotSevered(receiver, s)) continue;
                 if (inv.getItem(s).isEmpty()) {
                     inv.setItem(s, remaining.copy());
                     remaining.setCount(0);
@@ -2047,7 +2058,7 @@ public class ConceptKnifeDispatcher {
 
     // Portable piston parts have their own rule sheet and exactly one recovery action.
     static boolean isAutoBundledActiveSkill(ISeveredCapability cap, String spec) {
-        if (PistonDrive.skill(spec)) return true;
+        if (PistonDrive.skill(spec) || ActionRoutes.skill(spec)) return true;
         if (cap == null || spec == null || spec.isEmpty()) {
             return false;
         }

@@ -94,6 +94,7 @@ public final class ConceptDirectory {
             case "open_chest", "open_ender_chest" -> tags.addAll(EnumSet.of(Group.UI,Group.STORAGE));
             case "gate" -> tags.addAll(EnumSet.of(Group.FORM,Group.SPACE,Group.RELATION));
             case "redstone", "switch" -> tags.add(Group.REDSTONE);
+            case "wiring", "relay" -> tags.addAll(EnumSet.of(Group.SKILL,Group.INTERACTION,Group.CAUSE,Group.LIFE));
             case "piston" -> {
                 tags.add(Group.REDSTONE);
                 tags.add(switch (key) {

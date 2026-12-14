@@ -565,9 +565,11 @@ public class TraitSeverScreen extends Screen {
                     if (rowHover && btnHover) {
                         hoveringCutBtn = true;
                     }
-                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, btnHover ? 0xCCF43F7A : 0x9935183C);
+                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, ActionRouteScreen.editable(entry)
+                            ? (btnHover ? 0xFF218170 : 0xFF15554F) : (btnHover ? 0xCCF43F7A : 0x9935183C));
                     g.fill(btnX, btnY, btnX + btnW, btnY + 1, 0xEEFFFFFF);
-                    g.drawCenteredString(font, Component.translatable("gui.abovethememe.trait_sever.cut_btn"),
+                    g.drawCenteredString(font, ActionRouteScreen.editable(entry) ? Component.literal("接法")
+                            : Component.translatable("gui.abovethememe.trait_sever.cut_btn"),
                             btnX + btnW / 2, btnY + 3, 0xFFFFFFFF);
                 }
             }
@@ -960,7 +962,8 @@ public class TraitSeverScreen extends Screen {
                         int ry = listY + idx * ROW_HEIGHT - scrollOffset;
                         int rowTop = Math.max(listY, ry);
                         int rowBot = Math.min(listY + listH, ry + ROW_HEIGHT - 2);
-                        if (rowBot > rowTop && rowBot >= minY && rowTop <= maxY && !entries.get(idx).severed()) {
+                        if (rowBot > rowTop && rowBot >= minY && rowTop <= maxY && !entries.get(idx).severed()
+                                && !ActionRouteScreen.editable(entries.get(idx))) {
                             toCut.add(entries.get(idx));
                         }
                     }
@@ -1049,6 +1052,10 @@ public class TraitSeverScreen extends Screen {
     }
 
     private void fireCutEntry(OpenTraitSeverScreenPacket.TraitEntry entry, float x0, float y0, float x1, float y1) {
+        if (ActionRouteScreen.editable(entry)) {
+            Minecraft.getInstance().setScreen(new ActionRouteScreen(this,data,entry));
+            return;
+        }
         playSlashFeedback(x0, y0, x1, y1);
         ModNetwork.sendToServer(new SeverTraitRequestPacket(
                 data.targetMode(), data.entityId(), data.targetPos(),

@@ -1,0 +1,149 @@
+package com.abovethememe.client.gui;
+
+import com.abovethememe.core.conceptknife.ActionSettings;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.OpenTraitSeverScreenPacket;
+import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
+import com.abovethememe.network.SeverTraitRequestPacket;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+import static com.abovethememe.core.conceptknife.ActionSettings.*;
+
+/** The editor sends a choice, never a tool stack, cost, target or permission. */
+final class ActionRouteScreen extends Screen {
+    private static final String[] LABELS={"吃完以后","方块触发","玩家与生物","作用方向"};
+    private static final String[][] CHOICES={MEALS,WALLS,LIVES,DIRECTIONS};
+    private final Screen parent;
+    private final OpenTraitSeverScreenPacket target;
+    private final TraitEntry row;
+    private final String kind,host;
+    private ActionSettings settings;
+    private int x,y,w,h,focus;
+
+    static boolean editable(TraitEntry row) {
+        return row.kind()==OpenTraitSeverScreenPacket.KIND_RULE && row.keyId().startsWith(EDIT);
+    }
+
+    ActionRouteScreen(Screen parent,OpenTraitSeverScreenPacket target,TraitEntry row) {
+        super(Component.literal("概念刀 · 接法"));
+        this.parent=parent;
+        this.target=target;
+        this.row=row;
+        var fields=row.keyId().split(":");
+        kind=fields[1];
+        host=fields[2];
+        settings=new ActionSettings(Integer.parseInt(fields[3]));
+    }
+
+    private int count() { return kind.equals("tool") ? 3 : 4; }
+    @Override protected void init() {
+        w=Math.min(394,width-12);
+        h=134+count()*22;
+        x=(width-w)/2;
+        y=(height-h)/2;
+    }
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public void onClose() { minecraft.setScreen(parent); }
+
+    private String direction() {
+        if (kind.equals("tool")) return "触地 · 取脚下方块的上表面";
+        return (kind.equals("pull") ^ settings.reverse()) ? "回拉 · 从外侧拉近一格" : "推出 · 向外移动一格";
+    }
+
+    private String hint(int index) {
+        return switch (index) {
+            case MEAL -> switch (settings.meal()) {
+                case INHERIT -> "本次不发动。吃完后技能转给食用者。";
+                case ONCE -> "发动成功后用尽。没有发动则退回一张纸。";
+                default -> "吃完发动一次，剩余耐久与冷却交给食用者。";
+            };
+            case WALL -> switch (settings.wall()) {
+                case RISE -> "从无电到有电时触发。持续供电只算一次。";
+                case FALL -> "从有电到无电时触发，重新供电后可再触发。";
+                case STEP -> "踏上方块时触发，离开再踩可再次触发。";
+                default -> "门和箱子打开时触发，其他方块按原通断方向。";
+            };
+            case LIVING -> settings.landing() ? "玩家或生物落地时发动。鸡下蛋时不再发动。"
+                    : "玩家用技能键。鸡在下蛋时发动，其他生物落地发动。";
+            default -> "只反转动作，触发时机和所点的面保持不变。";
+        };
+    }
+
+    private boolean inside(double mx,double my,int left,int top,int width) {
+        return mx>=left && mx<left+width && my>=top && my<top+18;
+    }
+    private void chip(GuiGraphics g,int mx,int my,int left,int top,int width,String text,boolean selected) {
+        boolean hover=inside(mx,my,left,top,width);
+        g.fill(left,top,left+width,top+18,selected ? 0xFF185752 : hover ? 0xFF2B4755 : 0xFF1A3040);
+        if (selected || hover) g.fill(left,top+17,left+width,top+18,selected ? 0xFF60E5C8 : 0xFF95ABBF);
+        g.drawCenteredString(font,font.plainSubstrByWidth(text,width-4),left+width/2,top+5,
+                selected ? 0xFFCCFFF3 : hover ? 0xFFFFFFFF : 0xFFABC2D4);
+    }
+    private int choices(int r) { return (w-88)/CHOICES[r].length; }
+    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
+        g.fill(0,0,width,height,0xA606101B);
+        g.fill(x-1,y-1,x+w+1,y+h+1,0xFF415968);
+        g.fill(x,y,x+w,y+h,0xFF0D1A27);
+        g.fill(x,y,x+w,y+2,0xFF60E5C8);
+        g.drawString(font,"概念刀   /   接法",x+12,y+10,0xFF73E7CE);
+        String tag=switch(host) {
+            case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
+            case "item" -> "物品"; default -> "生物";
+        };
+        g.drawString(font,tag,x+w-12-font.width(tag),y+10,0xFFAFC6DA);
+        g.drawString(font,font.plainSubstrByWidth(row.title().replace("[接法] ",""),w-24),x+12,y+26,0xFFF8D392);
+        g.fill(x+12,y+41,x+w-12,y+42,0xFF253A4C);
+        int hover=focus;
+        for (int i=0;i<count();i++) {
+            int top=y+48+22*i;
+            if (inside(mx,my,x,top,w)) hover=i;
+            g.drawString(font,LABELS[i],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            for (int j=0;j<CHOICES[i].length;j++)
+                chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,CHOICES[i][j],settings.selected(i)==j);
+        }
+        int t=y+h-82;
+        g.fill(x+12,t,x+w-12,t+46,0xFF112838);
+        g.drawString(font,direction(),x+18,t+5,0xFF8FE5D4);
+        g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
+        g.drawString(font,"普通物品优先开界面，右键未被占用时才发动。",x+18,t+33,0xFFA0BACE);
+        int bottom=y+h-27;
+        if (host.equals("paper")) chip(g,mx,my,x+12,bottom,86,"还原普通纸",false);
+        chip(g,mx,my,x+w-150,bottom,58,"取消",false);
+        chip(g,mx,my,x+w-88,bottom,76,"保存接法",true);
+    }
+
+    private void send(int value) {
+        onClose();
+        ModNetwork.sendToServer(new SeverTraitRequestPacket(target.targetMode(),target.entityId(),target.targetPos(),
+                SeverTraitRequestPacket.ACTION_RULE,0,row.keyId()+"/"+value,0));
+    }
+    @Override public boolean mouseClicked(double mx,double my,int button) {
+        if (button!=0) return super.mouseClicked(mx,my,button);
+        for (int i=0;i<count();i++) for (int j=0;j<CHOICES[i].length;j++) {
+            if (inside(mx,my,x+77+j*choices(i),y+48+22*i,choices(i)-2)) {
+                settings=settings.with(i,j);
+                focus=i;
+                return true;
+            }
+        }
+        if (host.equals("paper") && inside(mx,my,x+12,y+h-27,86)) send(RESTORE);
+        else if (inside(mx,my,x+w-150,y+h-27,58)) onClose();
+        else if (inside(mx,my,x+w-88,y+h-27,76)) send(settings.bits());
+        else return false;
+        return true;
+    }
+    @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        switch (key) {
+            case GLFW.GLFW_KEY_UP -> focus=Math.floorMod(focus-1,count());
+            case GLFW.GLFW_KEY_DOWN -> focus=(focus+1)%count();
+            case GLFW.GLFW_KEY_LEFT,GLFW.GLFW_KEY_RIGHT ->
+                    settings=settings.with(focus,Math.floorMod(settings.selected(focus)+(key==GLFW.GLFW_KEY_LEFT ? -1 : 1),CHOICES[focus].length));
+            case GLFW.GLFW_KEY_ENTER,GLFW.GLFW_KEY_KP_ENTER -> send(settings.bits());
+            default -> { return super.keyPressed(key,scan,modifiers); }
+        }
+        return true;
+    }
+}

@@ -28,6 +28,7 @@ com/abovethememe/client/egg/EggHud.java
 com/abovethememe/client/egg/EggLens.java
 com/abovethememe/client/egg/EggMouth.java
 com/abovethememe/client/egg/EggScene.java
+com/abovethememe/client/gui/ActionRouteScreen.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
 com/abovethememe/client/gui/AuthorUiStyle.java
 com/abovethememe/client/gui/ConceptDissectPromptComponent.java
@@ -87,6 +88,10 @@ com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
 com/abovethememe/core/bitter/BitterRoots.java
 com/abovethememe/core/bitter/MachineCare.java
+com/abovethememe/core/conceptknife/ActionBook.java
+com/abovethememe/core/conceptknife/ActionRoutes.java
+com/abovethememe/core/conceptknife/ActionSettings.java
+com/abovethememe/core/conceptknife/ActionSites.java
 com/abovethememe/core/conceptknife/BladeBook.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
@@ -98,6 +103,7 @@ com/abovethememe/core/conceptknife/ConceptDirectory.java
 com/abovethememe/core/conceptknife/ConceptSight.java
 com/abovethememe/core/conceptknife/GateLinks.java
 com/abovethememe/core/conceptknife/GateTransit.java
+com/abovethememe/core/conceptknife/GroundAction.java
 com/abovethememe/core/conceptknife/KnifeVolley.java
 com/abovethememe/core/conceptknife/LandingWindow.java
 com/abovethememe/core/conceptknife/LiquidReactions.java

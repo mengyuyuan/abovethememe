@@ -29,7 +29,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -37,6 +37,12 @@ public final class ConceptRules {
             new com.abovethememe.core.egg.EggCord());
 
     private ConceptRules() {}
+
+    static CompoundTag data(ItemStack stack) { return stack.getTag(); }
+    static CompoundTag write(ItemStack stack) { return stack.getOrCreateTag(); }
+    static void clear(ItemStack stack,String key) { stack.removeTagKey(key); }
+    static void replace(ItemStack stack,CompoundTag tag) { stack.setTag(tag); }
+    static CompoundTag snapshot(ItemStack stack) { return stack.hasTag() ? stack.getTag().copy() : null; }
 
     static double reach(ServerPlayer player) { return player.getBlockReach(); }
 
@@ -89,6 +95,10 @@ public final class ConceptRules {
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
         tooltip.add(Component.literal(stack.getTag().getString(HINT)).withStyle(ChatFormatting.AQUA));
+        if (ActionRoutes.routed(stack)) {
+            tooltip.add(Component.literal("主手持刀解构副手纸可调整接法。食物可整叠点选，只接一份。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
         if (key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
                 || key(stack).equals("process:landing")
                 || key(stack).startsWith("relation:") && !key(stack).equals("relation:xp")) return;
@@ -114,6 +124,12 @@ public final class ConceptRules {
         if (request.actionKind() != KIND_RULE || request.intParam()!=0 || request.targetMode()!=focus.mode()
                 || !player.isAlive() || player.isSpectator()) return false;
         var key = request.strParam();
+        if (key.startsWith(ActionSettings.EDIT)) {
+            if (!ActionRoutes.configure(focus,key)) return false;
+            player.getInventory().setChanged();
+            player.containerMenu.broadcastChanges();
+            return true;
+        }
         for (RuleLayer layer : LAYERS) {
             if (!key.startsWith(layer.prefix())) continue;
             List<TraitEntry> fresh = new ArrayList<>();
@@ -189,6 +205,13 @@ public final class ConceptRules {
     }
 
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
+        if (target.getCount()>1 && ActionRoutes.routed(paper)) {
+            var unit=target.copyWithCount(1);
+            if (!apply(item(player,mode,unit),paper)) return false;
+            target.shrink(1);
+            if (!player.getInventory().add(unit)) player.drop(unit,false);
+            return true;
+        }
         if (target.getCount()!=1) {
             player.displayClientMessage(Component.literal("请先把目标分成单个物品，特性纸已保留。")
                     .withStyle(ChatFormatting.YELLOW),true);
@@ -209,7 +232,10 @@ public final class ConceptRules {
     public static boolean attach(ItemStack paper, Slot slot, ClickAction action, Player player) {
         if (action != ClickAction.SECONDARY || !slot.hasItem() || !slot.allowModification(player)) return false;
         if (player instanceof ServerPlayer sp) {
-            if (attachToItem(sp,MODE_CONTAINER_SLOT,slot.getItem(),paper)) slot.setChanged();
+            if (attachToItem(sp,MODE_CONTAINER_SLOT,slot.getItem(),paper)) {
+                slot.setChanged();
+                sp.containerMenu.broadcastChanges();
+            }
         } else if (player.isCreative() && player.containerMenu.containerId==0) {
             player.displayClientMessage(Component.literal("创造背包内请主手持纸，副手放单个目标，潜行对空右键。")
                     .withStyle(ChatFormatting.AQUA),true);
