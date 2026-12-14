@@ -41,24 +41,24 @@ public final class BorrowedMining {
     /** Vanilla reads both Inventory.items[selected] and getMainHandItem in getDigSpeed.
      * Only the read-only calculations see the tool and the hand's extra enchantments. */
     public static @Nullable BorrowedEquipment view(Player player, BlockState state) {
-        var query = find(player,state);
-        ItemStack proxy;
-        if (query != null) proxy = query.selected;
-        else {
-            var hand = player.getMainHandItem();
-            if (!ConceptItemGrafting.hasGraftedItemPower(hand)
-                    || BorrowedEquipment.current(player,player.getInventory().selected) != null
-                    || ConceptItemGrafting.isInItemPowerProxy()) return null;
-            proxy = ConceptItemGrafting.graftedTool(hand,state);
-            if (proxy.isEmpty()) return null;
-        }
-        return BorrowedEquipment.open(player,player.getInventory().selected,
-                EnchantmentInheritance.combine(proxy,player.getMainHandItem()));
+        return view(player,state,true);
+    }
+
+    private static @Nullable BorrowedEquipment view(Player player,BlockState state,boolean ratings) {
+        if (BorrowedEquipment.current(player,player.getInventory().selected)!=null
+                || ConceptItemGrafting.isInItemPowerProxy()) return null;
+        var hand=player.getMainHandItem();
+        var query=find(player,state);
+        var proxy=query!=null ? query.selected : ConceptItemGrafting.hasGraftedItemPower(hand)
+                ? ConceptItemGrafting.graftedTool(hand,state) : ItemStack.EMPTY;
+        if (!proxy.isEmpty()) proxy=EnchantmentInheritance.combine(proxy,hand);
+        if (ratings && !player.isSpectator()) proxy=MiningGrants.view(player,hand,proxy);
+        return proxy.isEmpty() ? null : BorrowedEquipment.open(player,player.getInventory().selected,proxy);
     }
 
     public static ItemStack experience(Player player, BlockState state, ItemStack hand) {
         if (player == null || state == null) return hand;
-        try (var view = view(player,state)) {
+        try (var view = view(player,state,false)) {
             return EnchantmentInheritance.tool(player,view == null ? hand : view.result(),false);
         }
     }

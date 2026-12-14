@@ -181,6 +181,12 @@ public final class ItemCallbacks {
     public static boolean enderMask(Item item) { return profile(item).hooks.contains(Hook.ENDER_MASK); }
     public static boolean startBreak(Item item) { return profile(item).hooks.contains(Hook.START_BREAK); }
     public static boolean mine(Item item) { return profile(item).hooks.contains(Hook.MINE); }
+    static int ratingMask(ItemStack stack) {
+        var hooks=profile(stack.getItem()).hooks;
+        int mask=hooks.contains(Hook.SPEED) ? 1 : 0;
+        if (hooks.contains(Hook.CORRECT) || hooks.contains(Hook.FORGE_CORRECT)) mask|=2;
+        return mask;
+    }
     static boolean hasMiningRatings(Item item) {
         var hooks = profile(item).hooks;
         return hooks.contains(Hook.SPEED) || hooks.contains(Hook.CORRECT) || hooks.contains(Hook.FORGE_CORRECT);

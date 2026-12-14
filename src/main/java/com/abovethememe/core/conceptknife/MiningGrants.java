@@ -1,0 +1,141 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.core.conceptknife.BlockMechanicManager.BlockSeverSavedData;
+import com.abovethememe.core.conceptknife.RuleLayer.Focus;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Grants stay on their carriers. A player's prediction uses the existing private
+ * borrowed-item channel, with a plain paper that exposes no native callbacks. */
+final class MiningGrants {
+    private static final String MOUNT="abovethememe:tool_ratings";
+    private final Map<Long,CompoundTag> sites=new HashMap<>();
+
+    private static CompoundTag get(CompoundTag data) {
+        return data!=null && data.contains(MOUNT,Tag.TAG_COMPOUND) ? data.getCompound(MOUNT) : null;
+    }
+    static CompoundTag on(ItemStack stack) { return get(ConceptRules.data(stack)); }
+
+    static CompoundTag read(Focus f) {
+        if (f.item()) return on(f.stack());
+        if (f.block()) return ActionSites.get(f.level()).ratings.sites.get(f.pos().asLong());
+        return f.target() instanceof LivingEntity entity ? get(entity.getPersistentData()) : null;
+    }
+
+    static void placed(ServerLevel level,BlockPos pos,ItemStack source) {
+        var grants=on(source);
+        if (grants==null) return;
+        var sites=ActionSites.get(level).ratings.sites;
+        sites.put(pos.asLong(),add(sites.get(pos.asLong()),grants));
+        BlockSeverSavedData.get(level).setDirty();
+    }
+
+    static boolean store(Focus f,CompoundTag next) {
+        if (f.item()) {
+            if (next.isEmpty()) ConceptRules.clear(f.stack(),MOUNT);
+            else ConceptRules.write(f.stack()).put(MOUNT,next);
+        } else if (f.block()) {
+            if (f.level().getBlockState(f.pos()).isAir()) return false;
+            var sites=ActionSites.get(f.level()).ratings.sites;
+            if (next.isEmpty()) sites.remove(f.pos().asLong());
+            else sites.put(f.pos().asLong(),next);
+            BlockSeverSavedData.get(f.level()).setDirty();
+        } else if (f.target() instanceof LivingEntity entity) {
+            if (next.isEmpty()) entity.getPersistentData().remove(MOUNT);
+            else entity.getPersistentData().put(MOUNT,next);
+        } else return false;
+        return true;
+    }
+
+    private static CompoundTag add(CompoundTag result,CompoundTag extra) {
+        if (extra==null) return result;
+        if (result==null) result=new CompoundTag();
+        for (var key:extra.getAllKeys()) result.put(key,extra.getCompound(key));
+        return result;
+    }
+
+    private static CompoundTag active(Player player) {
+        if (!(player.level() instanceof ServerLevel level)) {
+            for (var stack:BorrowedItemCallbacks.preview(player))
+                if (stack.is(Items.PAPER) && on(stack)!=null) return on(stack);
+            return null;
+        }
+        if (!level.getServer().isSameThread()) return null;
+        var data=add(null,get(player.getPersistentData()));
+        var sites=ActionSites.get(level).ratings.sites;
+        if (!sites.isEmpty()) {
+            var feet=player.blockPosition();
+            var support=BlockPos.containing(player.getX(),player.getY()-.04,player.getZ());
+            data=add(data,sites.get(feet.asLong()));
+            if (!support.equals(feet)) data=add(data,sites.get(support.asLong()));
+        }
+        if (player.getVehicle()!=null) data=add(data,get(player.getVehicle().getPersistentData()));
+        return data;
+    }
+
+    static List<ItemStack> sync(Player player,List<ItemStack> tools) {
+        var grants=active(player);
+        if (grants==null) return tools;
+        var view=new ItemStack(Items.PAPER);
+        ConceptRules.write(view).put(MOUNT,grants);
+        var next=new ArrayList<ItemStack>();
+        next.add(view);
+        if (tools!=null) next.addAll(tools);
+        return next;
+    }
+
+    /** Scope this copy strictly to the two read operations. Loot, start-break and
+     * mineBlock continue to use the same real hand / full tool selected previously. */
+    static ItemStack view(Player player,ItemStack hand,ItemStack chosen) {
+        var extras=active(player);
+        if (!chosen.isEmpty()) extras=add(extras,on(hand));
+        if (extras==null) return chosen;
+        var base=chosen.isEmpty() ? hand : chosen;
+        var shadow=base.isEmpty() ? new ItemStack(Items.PAPER) : base.copy();
+        ConceptRules.write(shadow).put(MOUNT,add(extras,on(base)));
+        return shadow;
+    }
+
+    boolean empty() { return sites.isEmpty(); }
+    boolean bound(BlockPos pos) { return sites.containsKey(pos.asLong()); }
+    void removed(ServerLevel level,BlockPos pos) {
+        var grants=sites.remove(pos.asLong());
+        if (grants==null) return;
+        BlockSeverSavedData.get(level).setDirty();
+        for (var key:grants.getAllKeys())
+            Block.popResource(level,pos,ToolRatings.sheet(key,grants.getCompound(key)));
+    }
+    void save(CompoundTag tag) {
+        if (empty()) return;
+        var list=new ListTag();
+        sites.forEach((pos,grants)->{
+            var row=new CompoundTag();
+            row.putLong("pos",pos);
+            row.put(MOUNT,grants.copy());
+            list.add(row);
+        });
+        tag.put("toolRatings",list);
+    }
+    void load(CompoundTag tag) {
+        var list=tag.getList("toolRatings",Tag.TAG_COMPOUND);
+        for (int i=0;i<list.size();i++) {
+            var row=list.getCompound(i);
+            var grants=get(row);
+            if (row.contains("pos",Tag.TAG_LONG) && grants!=null && !grants.isEmpty())
+                sites.put(row.getLong("pos"),grants.copy());
+        }
+    }
+}

@@ -8,6 +8,7 @@ import com.abovethememe.core.conceptknife.NativeMealUse;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
+import com.abovethememe.core.conceptknife.ToolRatings;
 import com.abovethememe.core.conceptknife.PlacementPower;
 import com.abovethememe.core.conceptknife.OobFrameConcept;
 import com.google.common.collect.ImmutableMultimap;
@@ -306,10 +307,17 @@ public abstract class ItemStackMixin {
         boolean severed = ItemMechanicInspector.isSpecialSevered(self);
         ItemStack tool = ConceptItemGrafting.graftedTool(self, state);
         if (!tool.isEmpty()) {
-            cir.setReturnValue(tool.getDestroySpeed(state));
-        } else if (severed) {
-            cir.setReturnValue(1.0f);
+            cir.setReturnValue(ToolRatings.speed(self,state,tool.getDestroySpeed(state)));
+        } else if (severed || ToolRatings.missing(self,true)) {
+            cir.setReturnValue(ToolRatings.speed(self,state,1.0f));
         }
+    }
+
+    @Inject(method = "getDestroySpeed", at = @At("RETURN"), cancellable = true)
+    private void above$extraSpeed(BlockState state, CallbackInfoReturnable<Float> cir) {
+        float base=cir.getReturnValueF();
+        float next=ToolRatings.speed((ItemStack)(Object)this,state,base);
+        if (next!=base) cir.setReturnValue(next);
     }
 
     @Inject(method = "isCorrectToolForDrops", at = @At("HEAD"), cancellable = true)
@@ -318,10 +326,16 @@ public abstract class ItemStackMixin {
         if (!self.hasTag()) return;
         ItemStack tool = ConceptItemGrafting.graftedTool(self, state);
         if (!tool.isEmpty()) {
-            cir.setReturnValue(tool.isCorrectToolForDrops(state));
-        } else if (ItemMechanicInspector.isSpecialSevered(self)) {
-            cir.setReturnValue(false);
+            cir.setReturnValue(ToolRatings.harvest(self,state,tool.isCorrectToolForDrops(state)));
+        } else if (ItemMechanicInspector.isSpecialSevered(self) || ToolRatings.missing(self,false)) {
+            cir.setReturnValue(ToolRatings.harvest(self,state,false));
         }
+    }
+
+    @Inject(method = "isCorrectToolForDrops", at = @At("RETURN"), cancellable = true)
+    private void above$extraHarvest(BlockState state, CallbackInfoReturnable<Boolean> cir) {
+        if (!cir.getReturnValueZ() && ToolRatings.harvest((ItemStack)(Object)this,state,false))
+            cir.setReturnValue(true);
     }
 
     @Inject(method = "mineBlock", at = @At("HEAD"), cancellable = true)

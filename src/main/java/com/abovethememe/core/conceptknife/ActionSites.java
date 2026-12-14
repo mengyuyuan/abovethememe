@@ -45,11 +45,12 @@ public final class ActionSites {
     private final Map<UUID,BlockPos> standing=new HashMap<>();
     final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
 
+    final MiningGrants ratings=new MiningGrants();
     final ImpactTracks.Sites cues=new ImpactTracks.Sites();
     final MagneticBlocks magnets=new MagneticBlocks();
     static ActionSites get(ServerLevel level) { return BlockSeverSavedData.get(level).pistons.sites; }
-    boolean empty() { return sites.isEmpty() && magnets.empty() && cues.empty(); }
-    boolean bound(BlockPos pos) { return magnets.bound(pos) || sites.containsKey(pos.asLong()) || cues.at(pos).mask()!=0; }
+    boolean empty() { return sites.isEmpty() && magnets.empty() && cues.empty() && ratings.empty(); }
+    boolean bound(BlockPos pos) { return magnets.bound(pos) || sites.containsKey(pos.asLong()) || cues.at(pos).mask()!=0 || ratings.bound(pos); }
 
     static BlockPos base(ServerLevel level,BlockPos pos) {
         var state=level.getBlockState(pos);
@@ -184,6 +185,7 @@ public final class ActionSites {
         if (old.hasBlockEntity()) ActionRoutes.book(level).removed(net.minecraft.core.GlobalPos.of(level.dimension(),pos));
         var data=get(level);
         data.cues.removed(level,pos);
+        data.ratings.removed(level,pos);
         data.magnets.removed(level,pos);
         var site=data.sites.remove(pos.asLong());
         if (site==null) return;
@@ -250,6 +252,7 @@ public final class ActionSites {
 
     void save(CompoundTag tag) {
         cues.save(tag);
+        ratings.save(tag);
         magnets.save(tag);
         var out=new ListTag();
         sites.forEach((pos,site)->{
@@ -265,6 +268,7 @@ public final class ActionSites {
 
     void load(CompoundTag tag) {
         cues.load(tag);
+        ratings.load(tag);
         magnets.load(tag);
         var rows=tag.getList("actionSites",Tag.TAG_COMPOUND);
         for (int i=0;i<rows.size();i++) {

@@ -125,6 +125,8 @@ com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/MachineWait.java
 com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
+com/abovethememe/core/conceptknife/MiningGrants.java
+com/abovethememe/core/conceptknife/ToolRatings.java
 com/abovethememe/core/conceptknife/MountedSkill.java
 com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/PaperAssembly.java
