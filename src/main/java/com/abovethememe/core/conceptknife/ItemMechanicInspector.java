@@ -558,7 +558,7 @@ public final class ItemMechanicInspector {
                         OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
                         0, "item_power:" + itemId,
                         (checked.isEmpty() ? "[模组机制] " : "[原生可用] ") + srcName + " (" + cbSummary + ")",
-                        (checked.isEmpty() ? "原件回调可借用，载体尚待验证。" : "已核对 " + checked + " 的耐久、背包消耗与冷却。")
+                        (checked.isEmpty() ? "原件回调可借用，载体尚待验证。" : "已核对 " + checked + "。")
                                 + " 其他载体和私有按键需另验。",
                         specialSevered
                 ));

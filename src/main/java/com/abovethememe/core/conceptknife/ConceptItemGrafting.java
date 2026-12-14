@@ -1873,9 +1873,10 @@ public final class ConceptItemGrafting {
                 try (var armor = origProxyItem instanceof ArmorItem piece
                         ? BorrowedEquipment.open(player,BorrowedEquipment.index(player,piece.getEquipmentSlot()),pe.proxy)
                         : null) {
-                    var report = ObservedItemUse.watch(player,host,pe.proxy,ObservedItemUse.Trigger.USE,hand,null);
-                    res = pe.proxy.use(level, player, hand);
-                    if (report != null && res != null && res.getResult() != InteractionResult.FAIL) report.run();
+                    try (var report=ObservedItemUse.watch(player,host,pe.proxy,ObservedItemUse.Trigger.USE,hand,null,null)) {
+                        res = pe.proxy.use(level, player, hand);
+                        if (report!=null && res!=null) report.complete(res.getResult(),res.getObject());
+                    }
                 }
                 if (res != null) {
                     result = res.getResult();
@@ -2054,10 +2055,11 @@ public final class ConceptItemGrafting {
                 // virtual slot so the tool, its Forge events and the player see one stack.
                 var hit = new BlockHitResult(ctx.getClickLocation(),ctx.getClickedFace(),ctx.getClickedPos(),ctx.isInside());
                 var use = new UseOnContext(player,hand,hit);
-                var report = ObservedItemUse.watch(player,host,pe.proxy,
-                        first ? ObservedItemUse.Trigger.FIRST : ObservedItemUse.Trigger.BLOCK,hand,use);
-                action = first ? pe.proxy.onItemUseFirst(use) : pe.proxy.useOn(use);
-                if (report != null && action != InteractionResult.FAIL) report.run();
+                try (var report=ObservedItemUse.watch(player,host,pe.proxy,
+                        first ? ObservedItemUse.Trigger.FIRST : ObservedItemUse.Trigger.BLOCK,hand,use,null)) {
+                    action = first ? pe.proxy.onItemUseFirst(use) : pe.proxy.useOn(use);
+                    if (report!=null) report.complete(action,equipment.result());
+                }
                 ItemStack after = equipment.result();
                 boolean replaced = after.isEmpty() || !after.is(source);
                 if (!replaced) result = after;
@@ -2110,7 +2112,10 @@ public final class ConceptItemGrafting {
                 if (swapped) {
                     player.setItemInHand(hand, pe.proxy);
                 }
-                res = pe.proxy.interactLivingEntity(player, target, hand);
+                try (var report=ObservedItemUse.watch(player,host,pe.proxy,ObservedItemUse.Trigger.ENTITY,hand,null,target)) {
+                    res = pe.proxy.interactLivingEntity(player, target, hand);
+                    if (report!=null) report.complete(res,pe.proxy);
+                }
                 ItemStack heldAfter = player.getItemInHand(hand);
                 if (!player.level().isClientSide && !player.getAbilities().instabuild && res.consumesAction()
                         && (pe.proxy.isEmpty() || pe.proxy.getItem() != origProxyItem || pe.proxy.getCount() < 1

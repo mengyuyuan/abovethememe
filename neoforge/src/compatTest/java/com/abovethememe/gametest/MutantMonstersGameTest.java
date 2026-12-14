@@ -123,7 +123,19 @@ public final class MutantMonstersGameTest {
                 h.assertTrue(last>0 && ConceptItemGrafting.createGraftedProxyStack(book).getDamageValue()==3,
                         "Cannot reuse after real cooldown");
                 System.out.println("SKILL_PROOF hammer waves="+nativeWaves+"/"+moved+"/"+last+" sourceCut=0 face=up side=0 wear=1/2/3 cooldown=25 receiver=second");
-                h.succeed();
+                var returned=ItemMechanicInspector.severItemTrait(book,OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,0,"ungraft:0");
+                h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(hammer,returned),"Mechanism failed to return to hammer");
+                receiver.setItemInHand(hand,hammer);
+                // FakePlayer is not ticked by the server player list. Advance the same elapsed vanilla cooldown.
+                h.runAfterDelay(26,()->{
+                    for (int tick=0;tick<26;tick++) receiver.getCooldowns().tick();
+                    hammer.useOn(new net.minecraft.world.item.context.UseOnContext(receiver,hand,hit));
+                    int restored=waves(receiver);
+                    h.assertTrue(restored>0 && restored<128 && ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue()==4,
+                            "Return waves="+restored+" wear="+ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue()+" cooldown="+receiver.getCooldowns().isOnCooldown(hammer.getItem()));
+                    System.out.println("SKILL_RETURN "+id+" waves="+restored+" wear=4");
+                    h.succeed();
+                });
             });
         });
     }

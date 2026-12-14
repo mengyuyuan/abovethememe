@@ -144,6 +144,7 @@ public class TraitSeverScreen extends Screen {
     private int listX, listY, listW, listH;
     private int scrollOffset = 0;
 
+    private final DirectoryMenu directory;
     private FilterTab activeTab = FilterTab.ALL;
     private String searchQuery = "";
     private EditBox searchBox;
@@ -162,6 +163,7 @@ public class TraitSeverScreen extends Screen {
     private TraitSeverScreen(OpenTraitSeverScreenPacket data, Screen returnScreen) {
         super(Component.translatable("gui.abovethememe.trait_sever.title", data.entityName()));
         this.data = data;
+        directory = new DirectoryMenu(data.entries());
         this.returnScreen = returnScreen;
     }
 
@@ -180,6 +182,7 @@ public class TraitSeverScreen extends Screen {
                         || (existing.data.entityId() == packet.entityId()
                             && existing.data.targetPos().equals(packet.targetPos())));
             existing.data = packet;
+            existing.directory.refresh(packet.entries(),sameTarget);
             existing.guides.clear();
             existing.filteredEntries = null;
             existing.tipEntry = null;
@@ -281,6 +284,8 @@ public class TraitSeverScreen extends Screen {
         listY = tabY + tabH + 4;
         listW = rightColW;
         listH = Math.max(40, panelY + panelH - listY - 10);
+        directory.layout(panelX + panelW - Math.min(126, Math.max(82, listW / 3)) - 18,
+                panelY + 6, listX,listY,listW,listH);
 
         if (searchBox != null) {
             int searchW = Math.min(126, Math.max(82, listW / 3));
@@ -355,7 +360,7 @@ public class TraitSeverScreen extends Screen {
         String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
         List<OpenTraitSeverScreenPacket.TraitEntry> out = new ArrayList<>();
         for (OpenTraitSeverScreenPacket.TraitEntry entry : data.entries()) {
-            if (!matchesTab(entry, activeTab)) {
+            if (!directory.includes(entry) || !matchesTab(entry, activeTab)) {
                 continue;
             }
             if (!q.isEmpty()) {
@@ -363,7 +368,7 @@ public class TraitSeverScreen extends Screen {
                 String d = entry.detail() == null ? "" : mappedKeys(entry.detail()).toLowerCase(Locale.ROOT);
                 String k = entry.keyId() == null ? "" : entry.keyId().toLowerCase(Locale.ROOT);
                 if (!t.contains(q) && !d.contains(q) && !k.contains(q) && !entry.sourceItem().contains(q)
-                        && !guide(entry).matches(q)
+                        && !directory.matches(entry,q) && !guide(entry).matches(q)
                         && (entry.sourceItem().isEmpty() || !sourceIcon(entry).getHoverName().getString().toLowerCase(Locale.ROOT).contains(q))) {
                     continue;
                 }
@@ -404,7 +409,7 @@ public class TraitSeverScreen extends Screen {
         String headerStr = Component.translatable("gui.abovethememe.trait_sever.header",
                 modeTag + " · " + data.entityName(), "player".equals(data.modNamespace())
                         ? Component.translatable("entity.minecraft.player") : data.modNamespace()).getString();
-        int maxHeaderW = Math.max(40, (searchBox != null ? searchBox.getX() : (panelX + panelW - 94)) - (panelX + 12) - 6);
+        int maxHeaderW = Math.max(40, directory.headerEnd() - panelX - 12);
         String clippedHeader = font.plainSubstrByWidth(headerStr, maxHeaderW);
         g.drawString(font, clippedHeader, panelX + 12, panelY + 10, 0xFFF2FBFF);
 
@@ -442,6 +447,14 @@ public class TraitSeverScreen extends Screen {
             String label = font.width(tabs[ti].label) <= tabW - 2 ? tabs[ti].label : tabs[ti].compact;
             g.drawCenteredString(font, fitText(label, tabW - 2), tx + tabW / 2, tabY + 3,
                     selected ? 0xFFFFFFFF : 0xFF9AC8E8);
+        }
+
+        // The directory replaces the rows. Text from the list can otherwise
+        // pass the depth test even through an opaque menu background.
+        if (directory.open) {
+            super.render(g, mouseX, mouseY, partialTick);
+            directory.draw(g, font, mouseX, mouseY);
+            return;
         }
 
         // Scrollable Trait List
@@ -575,6 +588,7 @@ public class TraitSeverScreen extends Screen {
 
         renderSlashEffects(g, mouseX, mouseY);
         super.render(g, mouseX, mouseY, partialTick);
+        directory.draw(g,font,mouseX,mouseY);
         if (hoveredRow != null && !hoveringCutBtn && !draggingSlash) renderTip(g, hoveredRow, mouseX, mouseY);
         else tipEntry = null;
     }
@@ -591,6 +605,7 @@ public class TraitSeverScreen extends Screen {
         // Keep the cursor and its row accessible on either side, even at a large GUI scale.
         tipWidth = Math.max(52, Math.min(268, width / 2 - 26));
         tipLine(entryTitle(row), 0xF1F9FF);
+        if (tipExpanded) tipLine("目录 · " + directory.labels(row), 0x8EDBCB);
         boolean skill = row.kind() == OpenTraitSeverScreenPacket.KIND_NATIVE_ACTIVE_SKILL;
         if (row.severed() && row.keyId().startsWith("locked:")) {
             tipLine("已完全异化，可尝试用作者之笔改写", 0xFF8987);
@@ -813,6 +828,22 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && directory.button(mouseX,mouseY)) {
+            searchBox.setFocused(false);
+            directory.open=!directory.open;
+            tipEntry=null;
+            return true;
+        }
+        if (directory.open) {
+            if (button == 0 && directory.select(mouseX,mouseY)) {
+                activeTab=FilterTab.ALL;
+                filteredEntries=null;
+                scrollOffset=0;
+                clampScroll();
+            }
+            directory.open=false;
+            return true;
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -826,6 +857,7 @@ public class TraitSeverScreen extends Screen {
             for (int ti = 0; ti < tabs.length; ti++) {
                 int tx = listX + ti * (tabW + gap);
                 if (mouseX >= tx && mouseX <= tx + tabW) {
+                    directory.reset();
                     activeTab = tabs[ti];
                     filteredEntries = null;
                     scrollOffset = 0;
@@ -951,6 +983,10 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (directory.open) {
+            directory.scroll(delta);
+            return true;
+        }
         if (tipEntry != null && hasShiftDown() && !draggingSlash
                 && mouseY >= listY && mouseY < listY + listH && mouseX >= listX && mouseX < listX + listW) {
             if (!tipExpanded) prepareTip(tipEntry, guide(tipEntry));
@@ -966,6 +1002,10 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (directory.open && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            directory.open=false;
+            return true;
+        }
         if (searchBox != null && searchBox.isFocused()) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 searchBox.setFocused(false);
