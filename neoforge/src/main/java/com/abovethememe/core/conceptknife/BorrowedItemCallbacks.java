@@ -142,8 +142,9 @@ public final class BorrowedItemCallbacks {
             if (curios != null) return curios.use(source,state,anchor,learned);
             // A stripped copy cannot claim the source ID ahead of a working copy.
             if (wearable!=null && wearable.missing(state,learned)) return false;
+            if (hook==Hook.HIT && ToolRatings.Part.HIT.missing(state,learned)) return false;
             if (flight == null) {
-                if (rule==null && ConceptItemGrafting.hasHeldSource(owner,source)) return false;
+                if (rule==null && ConceptItemGrafting.hasHeldSource(owner,source,hook==Hook.HIT)) return false;
                 if (visited == null) visited = new HashSet<>();
                 if (!visited.add(source)) return false;
             }
@@ -185,10 +186,7 @@ public final class BorrowedItemCallbacks {
                     } else try (var equipment = BorrowedEquipment.open(owner,slot,stack)) {
                         switch (hook) {
                             case LEFT -> cancelled = source.onLeftClickEntity(stack,(Player)owner,target);
-                            case HIT -> {
-                                if (owner instanceof Player p) stack.hurtEnemy((LivingEntity)target,p);
-                                else source.hurtEnemy(stack,(LivingEntity)target,owner);
-                            }
+                            case HIT -> ToolWorkHooks.wholeHit(stack,(LivingEntity)target,owner);
                             case SWING -> cancelled = stack.onEntitySwing(owner);
                             case TOOL -> cancelled = tool.invoke(stack);
                             case USE_ON -> cancelled = interaction.invoke(stack,equipment);
@@ -333,8 +331,10 @@ public final class BorrowedItemCallbacks {
                 && event.getSource().getDirectEntity()==attacker && attacker!=event.getEntity()
                 && (event.getSource().is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
                     || event.getSource().is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK)
-                    || event.getSource().is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK_NO_AGGRO)))
+                    || event.getSource().is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK_NO_AGGRO))) {
+            MiningGrants.hit(attacker,event.getEntity());
             dispatch(attacker,Hook.HIT,event.getEntity());
+        }
         // Only now may the held source spend its last durability. The direct grant was skipped above.
         ConceptItemGrafting.hitWithNonPlayerGear(event);
     }

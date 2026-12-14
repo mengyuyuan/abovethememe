@@ -39,6 +39,7 @@ public final class FoodEffectTransfer {
         final ItemStack stack;
         final List<Dose> effects;
         final List<CompoundTag> skills;
+        final CompoundTag hits;
         final int count;
         final BatchPlan.Meal batch;
         boolean confirmed;
@@ -47,10 +48,12 @@ public final class FoodEffectTransfer {
             this.stack = stack;
             this.effects = effects;
             this.skills = skills;
+            this.hits = MiningGrants.on(stack);
             this.count = stack.getCount();
             this.batch = BatchPlan.Meal.capture(stack);
         }
         void apply(@Nullable LivingEntity source) {
+            NativeHit.meal(consumer,source,hits,stack.getCount()<count);
             MealSkills.finish(consumer,skills,stack.getCount()<count);
             if (batch==null) serve(source,consumer);
             else batch.distribute(consumer,consumer.getRandom()::nextFloat,target->serve(source,target));
@@ -121,7 +124,9 @@ public final class FoodEffectTransfer {
     }
 
     @Nullable private static Meal snapshot(LivingEntity consumer,ItemStack stack) {
-        if (consumer.level().isClientSide || !ConceptItemGrafting.hasAnyGraft(stack)) return null;
+        if (consumer.level().isClientSide) return null;
+        boolean hits=NativeHit.present(MiningGrants.on(stack));
+        if (!hits && !ConceptItemGrafting.hasAnyGraft(stack)) return null;
         var list = ConceptItemGrafting.getGraftedTraitsTag(stack);
         List<Dose> doses = new ArrayList<>();
         List<CompoundTag> skills = new ArrayList<>();
@@ -131,7 +136,7 @@ public final class FoodEffectTransfer {
             var effect = CarrierEffects.fromDescriptor(descriptor);
             if (effect != null) doses.add(new Dose(effect,chance(descriptor.getCompound("paperTag"))));
         }
-        return doses.isEmpty() && skills.isEmpty() ? null : new Meal(consumer,stack,doses,skills);
+        return !hits && doses.isEmpty() && skills.isEmpty() ? null : new Meal(consumer,stack,doses,skills);
     }
 
     private static void restore(@Nullable Meal previous) {

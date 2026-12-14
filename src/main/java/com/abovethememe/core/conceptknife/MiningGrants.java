@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -85,6 +86,36 @@ final class MiningGrants {
         }
         if (player.getVehicle()!=null) data=add(data,get(player.getVehicle().getPersistentData()));
         return data;
+    }
+
+    /** Resolve the real owners on the server. active() is a prediction view:
+     * writing to that aggregate would leave spent tickets in their locations. */
+    static void hit(LivingEntity user,LivingEntity target) {
+        if (!(user.level() instanceof ServerLevel level) || user.isSpectator() || !level.getServer().isSameThread()
+                || ConceptItemGrafting.isInItemPowerProxy()) return;
+        var hand=user.getMainHandItem();
+        var held=on(hand);
+        var personal=get(user.getPersistentData());
+        var mount=user.getVehicle();
+        var ridden=mount==null ? null : get(mount.getPersistentData());
+        var sites=ActionSites.get(level).ratings.sites;
+        if (!NativeHit.present(held) && !NativeHit.present(personal) && !NativeHit.present(ridden) && sites.isEmpty())
+            return;
+        var seen=new HashSet<String>();
+        var feet=user.blockPosition();
+        var under=BlockPos.containing(user.getX(),user.getY()-.04,user.getZ());
+        if (NativeHit.run(user,target,held,seen) && held.isEmpty() && on(hand)==held) ConceptRules.clear(hand,MOUNT);
+        if (NativeHit.run(user,target,personal,seen) && personal.isEmpty() && get(user.getPersistentData())==personal)
+            user.getPersistentData().remove(MOUNT);
+        if (NativeHit.run(user,target,ridden,seen) && ridden.isEmpty() && get(mount.getPersistentData())==ridden)
+            mount.getPersistentData().remove(MOUNT);
+        if (sites.isEmpty()) return;
+        for (var pos:List.of(feet,under)) {
+            var grants=sites.get(pos.asLong());
+            if (!NativeHit.run(user,target,grants,seen)) continue;
+            if (grants.isEmpty()) sites.remove(pos.asLong(),grants);
+            BlockSeverSavedData.get(level).setDirty();
+        }
     }
 
     static ItemStack actionView(CompoundTag grants) {

@@ -2,6 +2,7 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.ItemAbility;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.bus.api.EventPriority;
@@ -14,6 +15,20 @@ public final class ToolWorkHooks {
 
     static boolean supports(ItemStack source,String name) {
         return source.getItem().canPerformAction(source,ItemAbility.get(name));
+    }
+
+    // 1.21 moved normal tool wear into a second callback. A virtual item has
+    // no outer Player.attack to finish that step for us.
+    static void wholeHit(ItemStack stack,LivingEntity target,LivingEntity attacker) {
+        if (attacker instanceof net.minecraft.world.entity.player.Player player) {
+            if (stack.hurtEnemy(target,player) && !stack.isEmpty()) stack.postHurtEnemy(target,player);
+        } else hit(stack,target,attacker);
+    }
+
+    static void hit(ItemStack stack,LivingEntity target,LivingEntity attacker) {
+        var item=stack.getItem();
+        if (item.hurtEnemy(stack,target,attacker) && !stack.isEmpty() && stack.is(item))
+            item.postHurtEnemy(stack,target,attacker);
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)

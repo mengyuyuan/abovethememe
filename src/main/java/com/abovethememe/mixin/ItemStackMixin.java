@@ -292,7 +292,7 @@ public abstract class ItemStackMixin {
                 && ConceptItemGrafting.hasGraftedItemPower(self)) {
             ConceptItemGrafting.executeGraftedHurtEnemy(target, attacker, self);
         }
-        if (ItemMechanicInspector.isSpecialSevered(self)) {
+        if (ItemMechanicInspector.isSpecialSevered(self) || ToolRatings.hitMissing(self)) {
             ci.cancel();
         }
     }

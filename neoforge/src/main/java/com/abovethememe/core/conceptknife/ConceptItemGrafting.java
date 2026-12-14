@@ -2264,6 +2264,10 @@ public final class ConceptItemGrafting {
     /** Physical hand grants win over learned / nearby copies of the same source.
      * Cutting a host's native callback has no bearing on the papers grafted onto it. */
     public static boolean hasHeldSource(LivingEntity owner, Item source) {
+        return hasHeldSource(owner,source,false);
+    }
+
+    static boolean hasHeldSource(LivingEntity owner,Item source,boolean hit) {
         if (owner == null || source == null) return false;
         ItemStack hand = owner.getMainHandItem();
         if (hand.getCount() != 1 || !StackData.hasTag(hand) || !StackData.getTag(hand).contains(TAG_GRAFTED_TRAITS)) return false;
@@ -2271,7 +2275,8 @@ public final class ConceptItemGrafting {
         for (int i=0; i<grafts.size(); ++i) {
             var entry = grafts.getCompound(i);
             if (entry.getString("keyId").startsWith("item_power:")
-                    && ItemPowerActivation.source(entry.getCompound("paperTag")) == source) return true;
+                    && ItemPowerActivation.source(entry.getCompound("paperTag")) == source
+                    && (!hit || !ToolRatings.Part.HIT.missing(entry.getCompound("paperTag"),false))) return true;
         }
         return false;
     }
@@ -2549,6 +2554,7 @@ public final class ConceptItemGrafting {
                     var paper = entry.getCompound("paperTag");
                     var source = ItemPowerActivation.source(paper);
                     if (source != null && !ItemPowerActivation.inUse(paper)
+                            && (target==null || !ToolRatings.Part.HIT.missing(paper,false))
                             && (unique == null || unique.add(source)))
                         runGraftedCallback(level,owner,host,entry,paper,source,slot,selected,target);
                 }
@@ -2578,8 +2584,7 @@ public final class ConceptItemGrafting {
         try {
             if (target != null && owner instanceof LivingEntity attacker) {
                 try (var hand = BorrowedEquipment.open(attacker,slot,proxy)) {
-                    if (attacker instanceof Player player) proxy.hurtEnemy(target,player);
-                    else item.hurtEnemy(proxy,target,attacker);
+                    ToolWorkHooks.wholeHit(proxy,target,attacker);
                     result = hand.result();
                 }
             } else if (owner instanceof LivingEntity user) result = ItemGraftTick.run(level,user,proxy,slot,selected);

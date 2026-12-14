@@ -1,0 +1,144 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ToolRatings.Part;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** A successful melee hit lends only the donor's original hit callback. The
+ * carrier still supplies attack attributes, enchantments and other actions. */
+final class NativeHit {
+    private static final String WEAR="above$hitWear";
+    private static final Set<Item> WARNED=ConcurrentHashMap.newKeySet();
+
+    private NativeHit() {}
+
+    // Ordinary inherited sword/tool wear alone is not a special effect.
+    static boolean supports(Item item) {
+        return item!=null && ItemCallbacks.customHookNames(item).contains("HIT");
+    }
+
+    static boolean present(CompoundTag grants) {
+        if (grants==null) return false;
+        for (String key:grants.getAllKeys()) if (key.startsWith(Part.HIT.prefix)) return true;
+        return false;
+    }
+
+    static String describe(CompoundTag state) {
+        try {
+            var proxy=ToolRatings.preview(state);
+            if (proxy.isEmpty()) return "暂时缺少来源模组，仍可取回。";
+            if (!proxy.isDamageableItem()) return "";
+            return "剩余耐久 "+(proxy.getMaxDamage()-proxy.getDamageValue())+"/"+proxy.getMaxDamage()
+                    +"，已用 "+state.getInt(WEAR)+"，归还时计入原件。";
+        } catch (RuntimeException | LinkageError unavailable) {
+            return "暂时无法读取原件耐久。";
+        }
+    }
+
+    static void copyUsage(CompoundTag source,CompoundTag payload) {
+        if (source.getInt(WEAR)>0) payload.putInt(WEAR,source.getInt(WEAR));
+    }
+
+    /** Only charge wear incurred while detached. Never rewind repairs, other
+     * callbacks, or the state of a different instance of the same item. */
+    static void restore(ServerPlayer player,ItemStack source,CompoundTag whole,CompoundTag payload) {
+        int debt=payload.getInt(WEAR);
+        if (source.isDamageableItem() && debt>0) {
+            long total=(long)source.getDamageValue()+debt;
+            source.setDamageValue((int)Math.min(total,source.getMaxDamage()));
+            if (whole!=null) {
+                var entry=InheritanceEngine.sourceEntry(whole,false);
+                PlayerUniversalTraitHandler.persistEntryItemPowerNbt(entry,source,null,null);
+                ItemPowerActivation.save(player,whole,entry);
+            }
+        }
+        long until=payload.getLong(ItemPowerActivation.READY);
+        if (whole!=null) {
+            if (until>whole.getLong(ItemPowerActivation.READY)) whole.putLong(ItemPowerActivation.READY,until);
+        } else {
+            long remaining=until-player.level().getGameTime();
+            if (remaining>ItemPowerActivation.cooldownTicks(player,source.getItem()))
+                player.getCooldowns().addCooldown(source.getItem(),(int)Math.min(Integer.MAX_VALUE,remaining));
+        }
+    }
+
+    // The meal dispatcher captures the live compound before vanilla consumes
+    // the stack. Only completed meals (including accepted animal feed) arrive.
+    static void meal(LivingEntity eater,LivingEntity feeder,CompoundTag grants,boolean consumed) {
+        if (!present(grants) || !(eater.level() instanceof ServerLevel level)) return;
+        var user=feeder==null ? eater : feeder;
+        for (var key:List.copyOf(grants.getAllKeys())) {
+            if (!key.startsWith(Part.HIT.prefix)) continue;
+            var state=grants.getCompound(key);
+            if (!invoke(user,eater,state) && consumed && !ItemPowerActivation.spent(state))
+                ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));
+            if (ItemPowerActivation.spent(state)) grants.remove(key);
+        }
+    }
+
+    static boolean run(LivingEntity user,LivingEntity target,CompoundTag grants,Set<String> seen) {
+        if (!present(grants)) return false;
+        boolean changed=false;
+        for (var key:List.copyOf(grants.getAllKeys())) {
+            if (!key.startsWith(Part.HIT.prefix) || !seen.add(key)) continue;
+            var state=grants.getCompound(key);
+            if (invoke(user,target,state)) changed=true;
+            if (ItemPowerActivation.spent(state)) grants.remove(key);
+        }
+        return changed;
+    }
+
+    private static boolean invoke(LivingEntity user,LivingEntity target,CompoundTag state) {
+        var source=ItemPowerActivation.source(state);
+        if (!(user.level() instanceof ServerLevel level) || target.level()!=level || !supports(source)
+                || level.getGameTime()<state.getLong(ItemPowerActivation.READY)
+                || user instanceof Player p && p.getCooldowns().isOnCooldown(source)
+                || !ItemPowerActivation.enterCallback(state)) return false;
+        try {
+            var entry=InheritanceEngine.sourceEntry(state,false);
+            var proxy=PlayerUniversalTraitHandler.createProxyFromEntry(entry);
+            if (proxy.isEmpty() || !proxy.is(source)) return false;
+            int initial=proxy.getDamageValue();
+            try (var hand=BorrowedEquipment.open(user,BorrowedEquipment.index(user,EquipmentSlot.MAINHAND),proxy)) {
+                try {
+                    ToolWorkHooks.hit(proxy,target,user);
+                } catch (RuntimeException | LinkageError failure) {
+                    // Never retry after a partially executed callback. Commit any cost.
+                    warn(source,failure);
+                }
+                proxy=hand.result();
+            }
+            if (proxy.isEmpty() || !proxy.is(source) || proxy.isDamageableItem() && proxy.getDamageValue()>=proxy.getMaxDamage()) {
+                state.putBoolean(ItemPowerActivation.SPENT,true);
+                return true;
+            }
+            int cost=proxy.getDamageValue()-initial;
+            if (cost>0) state.putInt(WEAR,(int)Math.min(Integer.MAX_VALUE,(long)state.getInt(WEAR)+cost));
+            PlayerUniversalTraitHandler.persistEntryItemPowerNbt(entry,proxy,entry.getCompound("itemNbt"),
+                    entry.getCompound("source_item_caps"));
+            if (user instanceof Player player) ItemPowerActivation.rememberCooldown(player,source,entry);
+            ItemPowerActivation.save(user instanceof ServerPlayer p ? p : null,state,entry);
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            warn(source,failure);
+            return false;
+        } finally {
+            ItemPowerActivation.leaveCallback();
+        }
+    }
+
+    private static void warn(Item source,Throwable failure) {
+        if (WARNED.add(source)) AboveTheMemeMod.LOGGER.warn("Could not run borrowed hit for {}",source,failure);
+    }
+}

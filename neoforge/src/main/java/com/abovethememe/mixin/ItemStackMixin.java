@@ -325,7 +325,7 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
                 && ConceptItemGrafting.hasGraftedItemPower(self)) {
             ConceptItemGrafting.executeGraftedHurtEnemy(target, attacker, self);
         }
-        if (ItemMechanicInspector.isSpecialSevered(self)) {
+        if (ItemMechanicInspector.isSpecialSevered(self) || ToolRatings.hitMissing(self)) {
             ci.setReturnValue(false);
         }
     }

@@ -129,11 +129,18 @@ public final class ItemCallbacks {
         return label.isEmpty() ? "工具组件" : label+"·工具组件";
     }
     public static java.util.Set<String> customHookNames(Item item) {
-        if (item==null) return java.util.Set.of();
+        return item==null ? java.util.Set.of() : CUSTOM.get(item.getClass());
+    }
+    private static final ClassValue<java.util.Set<String>> CUSTOM = new ClassValue<>() {
+        @Override protected java.util.Set<String> computeValue(Class<?> type) {
+            return customHooks(type);
+        }
+    };
+    private static java.util.Set<String> customHooks(Class<?> implementation) {
         var custom = EnumSet.noneOf(Hook.class);
         var queue = new java.util.ArrayDeque<Class<?>>();
         var visited = new java.util.HashSet<Class<?>>();
-        queue.add(item.getClass());
+        queue.add(implementation);
         while (!queue.isEmpty()) {
             Class<?> type = queue.removeFirst();
             String name = type.getName();
