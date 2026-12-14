@@ -187,7 +187,7 @@ public final class BorrowedItemCallbacks {
                             case LEFT -> cancelled = source.onLeftClickEntity(stack,(Player)owner,target);
                             case HIT -> {
                                 if (owner instanceof Player p) stack.hurtEnemy((LivingEntity)target,p);
-                                else source.hurtEnemy(stack,(LivingEntity)target,owner);
+                                else ToolWorkHooks.hit(stack,(LivingEntity)target,owner);
                             }
                             case SWING -> cancelled = stack.onEntitySwing(owner);
                             case TOOL -> cancelled = tool.invoke(stack);

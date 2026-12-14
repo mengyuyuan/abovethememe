@@ -30,8 +30,13 @@ final class NativeHit {
 
     static boolean present(CompoundTag grants) {
         if (grants==null) return false;
-        for (String key:grants.getAllKeys()) if (key.startsWith(Part.HIT.prefix)) return true;
+        for (String key:grants.getAllKeys()) if (channel(key)!=null) return true;
         return false;
+    }
+
+    private static Part channel(String key) {
+        var part=Part.parse(key);
+        return part!=null && (part==Part.HIT || part.hitPart()) ? part : null;
     }
 
     static String describe(CompoundTag state) {
@@ -79,9 +84,10 @@ final class NativeHit {
         if (!present(grants) || !(eater.level() instanceof ServerLevel level)) return;
         var user=feeder==null ? eater : feeder;
         for (var key:List.copyOf(grants.getAllKeys())) {
-            if (!key.startsWith(Part.HIT.prefix)) continue;
+            var part=channel(key);
+            if (part==null) continue;
             var state=grants.getCompound(key);
-            if (!invoke(user,eater,state) && consumed && !ItemPowerActivation.spent(state))
+            if (!invoke(part,user,eater,state) && consumed && !ItemPowerActivation.spent(state))
                 ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));
             if (ItemPowerActivation.spent(state)) grants.remove(key);
         }
@@ -91,15 +97,17 @@ final class NativeHit {
         if (!present(grants)) return false;
         boolean changed=false;
         for (var key:List.copyOf(grants.getAllKeys())) {
-            if (!key.startsWith(Part.HIT.prefix) || !seen.add(key)) continue;
+            var part=channel(key);
+            if (part==null || !seen.add(key)) continue;
             var state=grants.getCompound(key);
-            if (invoke(user,target,state)) changed=true;
+            if (invoke(part,user,target,state) && part==Part.HIT) changed=true;
             if (ItemPowerActivation.spent(state)) grants.remove(key);
         }
         return changed;
     }
 
-    private static boolean invoke(LivingEntity user,LivingEntity target,CompoundTag state) {
+    private static boolean invoke(Part part,LivingEntity user,LivingEntity target,CompoundTag state) {
+        if (part.hitPart()) return HitEffects.apply(part,user,target,state);
         var source=ItemPowerActivation.source(state);
         if (!(user.level() instanceof ServerLevel level) || target.level()!=level || !supports(source)
                 || level.getGameTime()<state.getLong(ItemPowerActivation.READY)

@@ -318,6 +318,14 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
         }
     }
 
+    @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="hurtEnemy",
+            at=@At(value="INVOKE",target="Lnet/minecraft/world/item/Item;hurtEnemy(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/LivingEntity;)Z"))
+    private boolean above$observeHit(net.minecraft.world.item.Item item,ItemStack stack,LivingEntity target,
+                                      LivingEntity user,com.llamalad7.mixinextras.injector.wrapoperation.Operation<Boolean> original) {
+        return com.abovethememe.core.conceptknife.HitEffects.call(stack,user,target,true,
+                ()->original.call(item,stack,target,user));
+    }
+
     @Inject(method = "hurtEnemy", at = @At("HEAD"), cancellable = true)
     private void abovethememe$blockSeveredHurtEnemy(LivingEntity target, Player attacker, CallbackInfoReturnable<Boolean> ci) {
         ItemStack self = (ItemStack) (Object) this;

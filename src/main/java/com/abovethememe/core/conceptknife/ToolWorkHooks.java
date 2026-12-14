@@ -17,8 +17,12 @@ public final class ToolWorkHooks {
         return source.getItem().canPerformAction(source,ToolAction.get(name));
     }
 
+    static void ignite(LivingEntity victim,float seconds) {
+        victim.setSecondsOnFire((int)seconds);
+    }
+
     static void hit(ItemStack stack,LivingEntity target,LivingEntity attacker) {
-        stack.getItem().hurtEnemy(stack,target,attacker);
+        HitEffects.call(stack,attacker,target,false,()->stack.getItem().hurtEnemy(stack,target,attacker));
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)
