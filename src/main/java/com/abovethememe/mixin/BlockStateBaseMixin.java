@@ -39,8 +39,10 @@ public abstract class BlockStateBaseMixin {
     private void above$removePistonParts(Level level,BlockPos pos,BlockState next,boolean moving,CallbackInfo ci) {
         BlockState state=(BlockState)(Object)this;
         if (level instanceof ServerLevel sl) com.abovethememe.core.conceptknife.ActionSites.transition(sl,pos,state,next);
-        if (level instanceof ServerLevel server && state.getBlock()!=next.getBlock())
+        if (level instanceof ServerLevel server && state.getBlock()!=next.getBlock()) {
+            com.abovethememe.core.conceptknife.MiningException.removed(server,pos,state);
             PistonParts.removed(server,pos,state,next);
+        }
     }
 
     @Inject(method = "getCollisionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",

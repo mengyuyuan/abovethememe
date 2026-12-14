@@ -418,6 +418,8 @@ public final class ItemPowerActivation {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void attributeProjectile(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide && !event.loadedFromDisk() && event.getEntity() instanceof AbstractArrow)
+            BowCallbacks.shot(event.getEntity());
         if (RUNNING.get() == null || event.getLevel().isClientSide || event.loadedFromDisk()) return;
         if (event.getEntity() instanceof Projectile shot && shot.getOwner() instanceof PowerUser user) {
             shot.setOwner(user.host);
