@@ -2,6 +2,7 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.common.ToolAction;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -14,6 +15,10 @@ public final class ToolWorkHooks {
 
     static boolean supports(ItemStack source,String name) {
         return source.getItem().canPerformAction(source,ToolAction.get(name));
+    }
+
+    static void hit(ItemStack stack,LivingEntity target,LivingEntity attacker) {
+        stack.getItem().hurtEnemy(stack,target,attacker);
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)

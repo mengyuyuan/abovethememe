@@ -31,7 +31,8 @@ public final class ToolRatings implements RuleLayer {
         SNOW("snow_walk","踏行细雪","在细雪表面行走，仍可能受冻。"),
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
-        MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。");
+        MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
+        HIT("on_hit","命中效果","单独取走模组的命中效果和随之发生的损耗。原件保留基础攻击和其他用途。");
 
         final String name, prefix, field, title, description;
         Part(String name,String title,String description) {
@@ -47,7 +48,12 @@ public final class ToolRatings implements RuleLayer {
         boolean wearable() {
             return this==SNOW || this==WARMTH || this==PIGLINS || this==MASK;
         }
-        boolean action() { return this!=SPEED && this!=DROPS && !wearable(); }
+        boolean action() {
+            return switch (this) {
+                case STRIP, SCRAPE, WAX, PATH, TILL -> true;
+                default -> false;
+            };
+        }
         boolean missing(ItemStack stack) {
             var data=ConceptRules.data(stack);
             return data!=null && data.hasUUID(field);
@@ -75,6 +81,8 @@ public final class ToolRatings implements RuleLayer {
     public static boolean missing(ItemStack stack,boolean speed) {
         return rating(speed).missing(stack);
     }
+    public static boolean hitGranted(ItemStack stack) { return NativeHit.present(MiningGrants.on(stack)); }
+    public static boolean hitMissing(ItemStack stack) { return Part.HIT.missing(stack); }
     static boolean altered(ItemStack stack) {
         for (var part:PARTS) if (part.missing(stack)) return true;
         return false;
@@ -85,6 +93,7 @@ public final class ToolRatings implements RuleLayer {
 
     private static boolean supports(ItemStack stack,Part part) {
         return switch (part) {
+            case HIT -> NativeHit.supports(stack.getItem());
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
             case STRIP, SCRAPE, WAX, PATH, TILL -> ToolWork.nativeAction(stack,part);
@@ -125,7 +134,7 @@ public final class ToolRatings implements RuleLayer {
         }
     }
 
-    private static ItemStack preview(CompoundTag payload) {
+    static ItemStack preview(CompoundTag payload) {
         if (payload.isEmpty() || ItemPowerActivation.source(payload)==null) return ItemStack.EMPTY;
         return PlayerUniversalTraitHandler.createProxyFromEntry(InheritanceEngine.sourceEntry(payload,false));
     }
@@ -163,7 +172,7 @@ public final class ToolRatings implements RuleLayer {
         if (mounts!=null) for (var key:mounts.getAllKeys()) {
             var source=mounts.getCompound(key);
             var part=Part.parse(key);
-            if (part!=null) row(entries,"take/"+key,"[已嫁接] "+part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part));
+            if (part!=null) row(entries,"take/"+key,"[已嫁接] "+part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
         }
         for (var src:sources(f)) {
             for (var part:PARTS) {
@@ -176,7 +185,8 @@ public final class ToolRatings implements RuleLayer {
         }
     }
 
-    private static String hint(Part part) {
+    private static String hint(Part part,CompoundTag source) {
+        if (part==Part.HIT) return "近战命中发动，吃下或喂食时作用于食用者。"+NativeHit.describe(source);
         if (part.wearable()) return part.description+"手持、穿戴或直接贴给生物。脚下方块与坐骑也能借给你。";
         return part.action() ? part.description+"贴给玩家、脚下方块或坐骑后可空手使用。" : HINT;
     }
@@ -184,7 +194,7 @@ public final class ToolRatings implements RuleLayer {
     static ItemStack sheet(String key,CompoundTag source) {
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
-        var paper=ConceptRules.paper(PREFIX+key,part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part));
+        var paper=ConceptRules.paper(PREFIX+key,part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
         ConceptRules.write(paper).put(PAYLOAD,source.copy());
         return paper;
     }
@@ -193,7 +203,8 @@ public final class ToolRatings implements RuleLayer {
         if (key.startsWith("take/")) {
             var mounts=MiningGrants.read(f);
             String ticket=key.substring(5);
-            if (mounts==null || !mounts.contains(ticket)) return ItemStack.EMPTY;
+            if (mounts==null || !mounts.contains(ticket) || ItemPowerActivation.inUse(mounts.getCompound(ticket)))
+                return ItemStack.EMPTY;
             var paper=sheet(ticket,mounts.getCompound(ticket));
             if (paper.isEmpty()) return ItemStack.EMPTY;
             var next=mounts.copy();
@@ -208,6 +219,7 @@ public final class ToolRatings implements RuleLayer {
             try { payload=src.snapshot(); }
             catch (RuntimeException | LinkageError unavailable) { return ItemStack.EMPTY; }
             if (payload.isEmpty()) return ItemStack.EMPTY;
+            if (part==Part.HIT && src.whole==null) ItemPowerActivation.rememberCooldown(f.actor(),src.stack.getItem(),payload);
             var origin=UUID.randomUUID();
             var result=sheet(part.prefix+origin,payload);
             src.change(part,origin);
@@ -222,17 +234,20 @@ public final class ToolRatings implements RuleLayer {
         UUID id;
         try { id=UUID.fromString(key.substring(part.prefix.length())); }
         catch (IllegalArgumentException invalid) { return false; }
-        var payload=ItemPowerActivation.sanitize(ConceptRules.data(paper).getCompound(PAYLOAD));
+        var raw=ConceptRules.data(paper).getCompound(PAYLOAD);
+        var payload=ItemPowerActivation.sanitize(raw);
         if (payload.isEmpty() || !payload.getString(TAG_KEY_ID).startsWith("item_power:")) return false;
+        if (part==Part.HIT) NativeHit.copyUsage(raw,payload);
         for (var src:sources(f)) {
             if (part.missing(src.stack) && id.equals(ConceptRules.data(src.stack).getUUID(part.field))
                     && src.id().equals(payload.getString(TAG_SOURCE_ITEM_ID))) {
+                if (part==Part.HIT) NativeHit.restore(f.actor(),src.stack,src.whole,payload);
                 src.change(part,null);
                 return true;
             }
         }
         if (ItemPowerActivation.source(payload)==null) return false;
-        if (part.action() || part.wearable()) {
+        if (part.action() || part.wearable() || part==Part.HIT) {
             try {
                 if (!supports(preview(payload),part)) return false;
             } catch (RuntimeException | LinkageError unavailable) { return false; }

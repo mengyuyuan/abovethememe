@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.ToolRatings;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,7 +17,8 @@ public abstract class MealFinishMixin {
             "Lnet/minecraft/world/item/Item;finishUsingItem(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/item/ItemStack;"))
     private ItemStack abovethememe$afterMeal(Item item, ItemStack stack, Level level, LivingEntity consumer,
                                                Operation<ItemStack> original) {
-        if (level.isClientSide || !ConceptItemGrafting.hasAnyGraft(stack)) return original.call(item,stack,level,consumer);
+        if (level.isClientSide || !ConceptItemGrafting.hasAnyGraft(stack) && !ToolRatings.hitGranted(stack))
+            return original.call(item,stack,level,consumer);
         return ConceptItemGrafting.onLivingUseItemFinishGraftedEffects(stack,consumer,
                 () -> original.call(item,stack,level,consumer));
     }
