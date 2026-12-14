@@ -285,12 +285,13 @@ public final class CalligraphyLightningVfx {
                 Vec3 a = from.subtract(camPos), b = to.subtract(camPos);
                 Vec3 side = b.subtract(a).cross(a).normalize();
                 if (side.lengthSqr() < 1.e-6) return;
-                int alpha = Math.round(255*dragonFade*power);
+                // The pack adds bloom to both passes. Keep the forks legible against a bright sky.
+                int alpha = Math.round((custom ? 255 : 204)*dragonFade*power);
                 emitRibbonSeg(arcs, idMat, a, b, side, w0, w1, .2f, .8f,
                         tint >> 16, tint >> 8 & 255, tint & 255, alpha);
                 if (!custom) {
                     // A pack owns the fragment shader. Trace the hot core on the identical path.
-                    emitRibbonSeg(arcs, idMat, a, b, side, w0*.38f, w1*.38f, .2f, .8f,
+                    emitRibbonSeg(arcs, idMat, a, b, side, w0*.47f, w1*.47f, .2f, .8f,
                             217, 249, 255, alpha);
                 }
             });
@@ -301,7 +302,7 @@ public final class CalligraphyLightningVfx {
                 Vec3 a0 = spine[anchorIdx].subtract(camPos);
                 float bang = b * 2.15f + sec * 3.4f + (ld.seed & 15);
                 Vec3 bEnd = a0.add(Math.cos(bang) * 8.2, -2.8 + Math.sin(bang * 1.7f) * 4.0, Math.sin(bang) * 8.2);
-                emitRecursiveFractalBolt(bb, idMat, a0, bEnd, 5, 0.95f, 0.12f, 0.015f, ld.seed + b * 97L, sec,
+                emitRecursiveFractalBolt(bb, idMat, a0, bEnd, 7, 0.95f, 0.24f, 0.048f, ld.seed + b * 97L, sec,
                         75, 130, 255, Math.round(142 * dragonFade), 2);
             }
 
@@ -313,7 +314,7 @@ public final class CalligraphyLightningVfx {
                     float ang = (pIdx / 6.0f) * Mth.TWO_PI + sec * 1.3f;
                     Vec3 groundStart = tCam.add(Math.cos(ang) * 6.2, -0.5, Math.sin(ang) * 6.2);
                     Vec3 skyReach = tCam.add(Math.cos(ang) * 0.8, 4.5 + 6.0 * t, Math.sin(ang) * 0.8);
-                    emitRecursiveFractalBolt(bb, idMat, groundStart, skyReach, 5, 0.55f, 0.09f, 0.020f, ld.seed ^ pIdx, sec,
+                    emitRecursiveFractalBolt(bb, idMat, groundStart, skyReach, 6, 0.55f, 0.18f, 0.036f, ld.seed ^ pIdx, sec,
                             81, 157, 255, Math.round(131 * leaderFade), 1);
                 }
             }

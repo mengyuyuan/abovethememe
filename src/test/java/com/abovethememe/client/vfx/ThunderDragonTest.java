@@ -75,6 +75,24 @@ class ThunderDragonTest {
     }
 
     @Test
+    void bothDensitiesKeepAHeavyCoreAndDistinctBranches() {
+        Vec3[] spine = new Vec3[33];
+        for (int i=0; i<spine.length; i++) spine[i] = new Vec3(0, 24-i*.75, 0);
+        for (boolean low : new boolean[]{true, false}) {
+            var crossing = new ArrayList<Vec3>();
+            double[] widest = {0};
+            ThunderDragon.draw(spine, .44, 57, low, (a,b,w0,w1,rgb,power) -> {
+                if (a.y < 12 && b.y >= 12) {
+                    crossing.add(a.lerp(b,(12-a.y)/(b.y-a.y)));
+                    widest[0] = Math.max(widest[0],Math.max(w0,w1));
+                }
+            });
+            assertTrue(widest[0] > .72);
+            assertTrue(crossing.stream().filter(p -> p.horizontalDistanceSqr() > .8).count() >= (low ? 4 : 9));
+        }
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named="ATM_LIGHTNING_STRESS",matches="1")
     void repeatedDischargesStayOnLoadedTerrain() {
         for (int seed=0;seed<1000;seed++) {
