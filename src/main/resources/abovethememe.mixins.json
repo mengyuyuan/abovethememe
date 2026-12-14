@@ -167,6 +167,8 @@
     "WitherSkeletonMixin"
   ],
   "client": [
+    "client.ChestMotionMixin",
+    "client.HeadMotionMixin",
     "client.AimuPoseMixin",
     "client.WindowMixin",
     "client.ClientToolMixin",

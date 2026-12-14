@@ -105,6 +105,7 @@ com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/MachineWait.java
 com/abovethememe/core/conceptknife/MountedSkill.java
 com/abovethememe/core/conceptknife/PairRelations.java
+com/abovethememe/core/conceptknife/PistonMotion.java
 com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
@@ -232,11 +233,13 @@ com/abovethememe/mixin/client/AimuHurtCameraMixin.java
 com/abovethememe/mixin/client/AimuPoseMixin.java
 com/abovethememe/mixin/client/CalligraphyCloudMixin.java
 com/abovethememe/mixin/client/CalligraphyHandMixin.java
+com/abovethememe/mixin/client/ChestMotionMixin.java
 com/abovethememe/mixin/client/DefaultTooltipPositionerMixin.java
 com/abovethememe/mixin/client/EggInputMixin.java
 com/abovethememe/mixin/client/EntityRenderDispatcherMixin.java
 com/abovethememe/mixin/client/FlightInputMixin.java
 com/abovethememe/mixin/client/FlightLayerMixin.java
+com/abovethememe/mixin/client/HeadMotionMixin.java
 com/abovethememe/mixin/client/LivingEntityRendererMixin.java
 com/abovethememe/mixin/client/LoomScreenMixin.java
 com/abovethememe/mixin/client/NativeBlockDisplayMixin.java

@@ -167,6 +167,8 @@
     "ShotWeaponAccess"
   ],
   "client": [
+    "client.ChestMotionMixin",
+    "client.HeadMotionMixin",
     "client.ChatLinesAccess",
     "client.AimuPoseMixin",
     "client.WindowMixin",
