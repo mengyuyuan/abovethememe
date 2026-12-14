@@ -41,4 +41,28 @@ public final class HeldPulseGameTest {
     public static void splitHeldEffects(GameTestHelper h) {
         ready(h,()->HeldPulseGameTestCases.split(h));
     }
+
+    static net.minecraft.network.FriendlyByteBuf wire(GameTestHelper h) {
+        return new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+    }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void cutMiddleWave(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.oneWave(h));
+    }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void rhythmicMovement(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.rhythm(h));
+    }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void changingVolley(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.volleys(h));
+    }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void heldWaveOnPaperAndHost(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.recut(h));
+    }
 }

@@ -271,12 +271,11 @@ public final class HitEffects {
         if (part.release()) return ReleaseSamples.slots(ObservedItemUse.get(level).hits.values,
                 UseEmissions.key(stack,part),stack,part);
         var slots=new java.util.TreeSet<String>();
-        var suffix=part.continuous() ? HeldPulse.suffix(UseEmissions.key(stack,part)) : "";
         var last=lastHit(level,stack,part,"");
-        if (last!=null) for (var id:last.getCompound(part.channel().name).getAllKeys()) slots.add(id+suffix);
-        if (part.missing(stack)) for (var id:ConceptRules.data(stack).getCompound(part.field).getAllKeys()) {
-            if (id.endsWith(suffix)) slots.add(id);
-        }
+        if (part.continuous()) return HeldWaves.slots(last==null ? new CompoundTag()
+                : last.getCompound(part.channel().name),stack,part,HeldPulse.suffix(UseEmissions.key(stack,part)));
+        if (last!=null) slots.addAll(last.getCompound(part.channel().name).getAllKeys());
+        if (part.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(part.field).getAllKeys());
         return slots;
     }
 
@@ -287,10 +286,15 @@ public final class HitEffects {
     static ListTag observed(ServerLevel level,ItemStack stack,Part part,String slot) {
         var last=lastHit(level,stack,part,slot);
         if (last==null) return null;
+        int time=part.continuous() ? HeldWaves.tick(slot) : -1;
         if (part.release() || part.continuous()) slot=ReleaseSamples.id(slot);
         part=part.channel();
         var rows=part.grouped() ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
                 : last.getList(part.name,Tag.TAG_COMPOUND);
+        if (time>=0) {
+            rows=HeldWaves.select(rows,time);
+            if (rows==null) return null;
+        }
         if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
         if (part==Part.SPAWN && !slot.equals(HitSpawns.slot(rows))) return null;
@@ -340,7 +344,11 @@ public final class HitEffects {
     // The child carries only the observed operation. Calling the entire donor
     // again here would also spend its durability and repeat unrelated effects.
     static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant) {
-        var rows=read(grant);
+        var rows=HeldWaves.once(read(grant));
+        return rows!=null && apply(part,user,target,grant,rows);
+    }
+
+    static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant,ListTag rows) {
         if (!valid(part,rows) || !(user.level() instanceof ServerLevel) || target.level()!=user.level()
                 || !ItemPowerActivation.enterCallback(grant)) return false;
         // A hit can synchronously trigger another borrowed action. Do not

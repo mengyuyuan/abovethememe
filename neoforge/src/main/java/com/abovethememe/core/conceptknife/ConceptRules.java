@@ -157,6 +157,7 @@ public final class ConceptRules {
 
     static List<TraitEntry> extend(Focus focus, List<TraitEntry> base) {
         var rows = entries(focus);
+        WavePicker.fold(rows);
         rows.addAll(base);
         TraitOrder.sort(focus.mode(),rows,null);
         return rows;

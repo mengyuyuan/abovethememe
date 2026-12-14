@@ -6,6 +6,7 @@ import com.abovethememe.core.conceptknife.ConceptSight;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.conceptknife.ItemCallbacks;
+import com.abovethememe.core.conceptknife.WavePicker;
 import com.abovethememe.item.SeveredHealthBarItem;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.core.conceptknife.TraitOrder;
@@ -363,6 +364,8 @@ public class TraitSeverScreen extends Screen {
         };
     }
 
+    private final WavePicker wavePicker=new WavePicker();
+
     private List<OpenTraitSeverScreenPacket.TraitEntry> getFilteredEntries() {
         if (filteredEntries != null) return filteredEntries;
         String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
@@ -384,6 +387,7 @@ public class TraitSeverScreen extends Screen {
             out.add(entry);
         }
         TraitOrder.sort(data.targetMode(),out,activeTab == FilterTab.SKILL ? TraitGuide::sampled : null);
+        wavePicker.expand(out);
         return filteredEntries = out;
     }
 
@@ -582,10 +586,11 @@ public class TraitSeverScreen extends Screen {
                     if (rowHover && btnHover) {
                         hoveringCutBtn = true;
                     }
-                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, ActionRouteScreen.editable(entry)
+                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, WavePicker.page(entry) || ActionRouteScreen.editable(entry)
                             ? (btnHover ? 0xFF218170 : 0xFF15554F) : (btnHover ? 0xCCF43F7A : 0x9935183C));
                     g.fill(btnX, btnY, btnX + btnW, btnY + 1, 0xEEFFFFFF);
-                    g.drawCenteredString(font, ActionRouteScreen.editable(entry) ? Component.literal("接法")
+                    g.drawCenteredString(font, WavePicker.page(entry) ? Component.literal(wavePicker.caption(entry))
+                            : ActionRouteScreen.editable(entry) ? Component.literal("接法")
                             : Component.translatable("gui.abovethememe.trait_sever.cut_btn"),
                             btnX + btnW / 2, btnY + 3, 0xFFFFFFFF);
                 }
@@ -980,7 +985,7 @@ public class TraitSeverScreen extends Screen {
                         int rowTop = Math.max(listY, ry);
                         int rowBot = Math.min(listY + listH, ry + ROW_HEIGHT - 2);
                         if (rowBot > rowTop && rowBot >= minY && rowTop <= maxY && !entries.get(idx).severed()
-                                && !ActionRouteScreen.editable(entries.get(idx))) {
+                                && !WavePicker.page(entries.get(idx)) && !ActionRouteScreen.editable(entries.get(idx))) {
                             toCut.add(entries.get(idx));
                         }
                     }
@@ -1069,6 +1074,12 @@ public class TraitSeverScreen extends Screen {
     }
 
     private void fireCutEntry(OpenTraitSeverScreenPacket.TraitEntry entry, float x0, float y0, float x1, float y1) {
+        if (wavePicker.toggle(entry)) {
+            filteredEntries=null;
+            tipEntry=null;
+            clampScroll();
+            return;
+        }
         if (ActionRouteScreen.editable(entry)) {
             Minecraft.getInstance().setScreen(new ActionRouteScreen(this,data,entry));
             return;

@@ -19,11 +19,9 @@ final class HeldPulse {
     private static final String FIRST="above$firstTick", PERIOD="above$period";
     private static final WeakHashMap<LivingEntity,HeldPulse> SESSIONS=new WeakHashMap<>();
     private final WeakReference<ItemStack> stack;
-    private final HashMap<String,Beat> beats=new HashMap<>();
+    private final HashMap<String,HeldWaves> beats=new HashMap<>();
     private final String profile;
     private int elapsed=-1;
-
-    private record Beat(int first,int last) {}
 
     private HeldPulse(ItemStack stack,String profile) {
         this.stack=new WeakReference<>(stack);
@@ -50,48 +48,43 @@ final class HeldPulse {
         return session;
     }
 
-    // Keep a compact interval per output, not one saved row per use tick.
-    // A later tap must not erase a repeat interval already measured.
+    static String current(ItemStack stack,LivingEntity actor,String profile) {
+        var source=AbilitySource.current(actor);
+        int time=source==null ? -1 : source.heldTicks(stack);
+        return suffix(profile)+(time<0 ? "" : "!"+time);
+    }
+
     void stamp(Part channel,CompoundTag group,CompoundTag last) {
-        if (group==null || group.isEmpty()) return;
-        for (var id:group.getAllKeys()) {
+        var item=stack.get();
+        if (item==null || group==null || group.isEmpty()) return;
+        var part=switch (channel) {
+            case SPAWN -> Part.HOLD_SHOT;
+            case MOTION -> Part.HOLD_MOTION;
+            case SOUND -> Part.HOLD_SOUND;
+            case PARTICLE -> Part.HOLD_PARTICLE;
+            default -> throw new IllegalArgumentException(channel.name);
+        };
+        var holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
+        var prior=last==null ? new CompoundTag() : last.getCompound(channel.name);
+        for (var id:java.util.List.copyOf(group.getAllKeys())) {
             var rows=group.getList(id,Tag.TAG_COMPOUND);
             if (rows.isEmpty()) continue;
-            var first=rows.getCompound(0);
-            var key=channel.name+"/"+id;
-            var previous=beats.get(key);
-            int start=previous==null ? elapsed : previous.first;
-            int period=0;
-            if (previous!=null) period=elapsed-previous.last;
-            else if (last!=null) {
-                var older=last.getCompound(channel.name).getList(id,Tag.TAG_COMPOUND);
-                if (!older.isEmpty() && older.getCompound(0).getInt(FIRST)==start)
-                    period=older.getCompound(0).getInt(PERIOD);
+            // A partly cut demonstration cannot replace the original timeline.
+            if (holes!=null && HeldWaves.split(holes,id+suffix(UseEmissions.key(item,part)))) {
+                group.remove(id);
+                continue;
             }
-            first.putInt(FIRST,start);
-            first.putInt(PERIOD,period);
-            beats.put(key,new Beat(start,elapsed));
+            var track=beats.computeIfAbsent(channel.name+"/"+id,k->new HeldWaves());
+            int budget=channel==Part.SPAWN ? HitSpawns.MAX_FORMATION_BYTES : UseHistory.MAX_BYTES;
+            group.put(id,track.record(elapsed,rows,prior.getList(id,Tag.TAG_COMPOUND),budget));
         }
-    }
-
-    static void copy(ListTag rows,ListTag ref) {
-        var first=rows.getCompound(0);
-        var out=ref.getCompound(0);
-        out.putInt(FIRST,first.getInt(FIRST));
-        out.putInt(PERIOD,first.getInt(PERIOD));
-    }
-
-    static boolean due(CompoundTag state,int elapsed) {
-        var rows=HitEffects.read(state);
-        if (rows.isEmpty()) return false;
-        var first=rows.getCompound(0);
-        int start=first.getInt(FIRST);
-        int period=first.getInt(PERIOD);
-        return elapsed==start || start>=0 && elapsed>start && period>0 && (elapsed-start)%period==0;
     }
 
     static String describe(ListTag rows) {
         var sample=rows.getCompound(0);
+        String pattern=HeldWaves.describe(sample);
+        if (!pattern.isEmpty()) return pattern;
+        if (HeldWaves.tick(ReleaseSamples.selected(rows))>=0) return "单独发动这一波，无需蓄力。";
         int start=sample.getInt(FIRST);
         int period=sample.getInt(PERIOD);
         return (start>0 ? "按住 "+start+" 刻后" : "按下即")+"触发"

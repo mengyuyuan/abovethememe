@@ -4,6 +4,7 @@ import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
@@ -110,6 +111,11 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (continuous() && HeldWaves.tick(slot)>=0) {
+                var id=ReleaseSamples.id(slot);
+                var action=channel()==MOTION ? HitMotion.actionTitle(id) : title+" · "+id.substring(id.indexOf(':')+1);
+                return "第 "+HeldWaves.tick(slot)+" 刻 · "+action;
+            }
             if (activeUse() && channel()==MOTION)
                 return (release() ? "松手 · "+ReleaseSamples.title(slot) : continuous() ? "按住" : "右键")+" · "
                         +HitMotion.actionTitle(ReleaseSamples.id(slot));
@@ -249,9 +255,7 @@ public final class ToolRatings implements RuleLayer {
                 if (!minimal.isEmpty()) {
                     var rows=HitEffects.observed(f.level(),stack,selected,slot);
                     if (selected.channel()==Part.SPAWN) {
-                        var ref=HitSpawns.freeze(f.level(),rows);
-                        if (selected.continuous()) HeldPulse.copy(rows,ref);
-                        rows=ref;
+                        rows=selected.continuous() ? HeldWaves.freeze(f.level(),rows) : HitSpawns.freeze(f.level(),rows);
                     }
                     HitEffects.write(minimal,rows);
                     if (selected.release() || selected.continuous()) ReleaseSamples.tag(minimal,slot);
@@ -326,7 +330,77 @@ public final class ToolRatings implements RuleLayer {
         if (!meal.isEmpty()) sources.add(new Source(path,meal,whole));
     }
 
+    // A whole held action can be split again on its sheet or on the current
+    // carrier. The missing sub-actions travel inside the parent sample.
+    private record Stream(String ticket,Part part,CompoundTag state,CompoundTag mounts) {
+        ListTag rows() { return HitEffects.read(state); }
+        String slot() { return part.slot(state); }
+        String source() { return state.getString(TAG_SOURCE_ITEM_ID); }
+        String key(int time) { return ticket+"/wave@held!"+time; }
+
+        void list(List<TraitEntry> entries) {
+            var cuts=HeldWaves.holes(rows());
+            for (int time:HeldWaves.times(rows())) {
+                entries.add(new TraitEntry(KIND_RULE,0,PREFIX+key(time),
+                        "[单波] "+part.label(slot()+"!"+time)+" · "+source(),
+                        "只取这一波，保留其余时刻。",cuts.hasUUID(Integer.toString(time)),source()));
+            }
+        }
+
+        void change(Focus f,int time,UUID origin) {
+            HeldWaves.change(rows(),time,origin);
+            if (mounts!=null) MiningGrants.store(f,mounts);
+            else ConceptRules.write(f.stack()).put(PAYLOAD,state);
+        }
+
+        ItemStack cut(Focus f,String key) {
+            int time=HeldWaves.tick(key);
+            if (time<0 || !key.equals(key(time)) || ItemPowerActivation.inUse(state)
+                    || HeldWaves.holes(rows()).hasUUID(Integer.toString(time))) return ItemStack.EMPTY;
+            var frame=HeldWaves.select(rows(),time);
+            if (frame==null) return ItemStack.EMPTY;
+            var payload=ItemPowerActivation.sanitize(state);
+            if (payload.isEmpty()) return ItemStack.EMPTY;
+            HitEffects.write(payload,frame);
+            ReleaseSamples.tag(payload,slot()+"!"+time);
+            UUID origin=UUID.randomUUID();
+            var sheet=sheet(part.prefix+origin,payload);
+            if (!sheet.isEmpty()) change(f,time,origin);
+            return sheet;
+        }
+
+        boolean restore(Focus f,Part child,String id,String slot,UUID token) {
+            int time=HeldWaves.tick(slot);
+            if (child!=part || time<0 || !source().equals(id) || !slot.equals(slot()+"!"+time)
+                    || ItemPowerActivation.inUse(state)) return false;
+            var cuts=HeldWaves.holes(rows());
+            String at=Integer.toString(time);
+            if (!cuts.hasUUID(at) || !token.equals(cuts.getUUID(at))) return false;
+            change(f,time,null);
+            return true;
+        }
+    }
+
+    private static void stream(List<Stream> into,String key,CompoundTag source,CompoundTag mounts) {
+        var part=Part.parse(key);
+        if (part!=null && part.continuous() && HeldWaves.times(HitEffects.read(source)).length>1)
+            into.add(new Stream(key,part,source,mounts));
+    }
+
+    private static List<Stream> streams(Focus f) {
+        var result=new ArrayList<Stream>();
+        var mounts=MiningGrants.read(f);
+        if (mounts!=null) for (var key:mounts.getAllKeys()) stream(result,key,mounts.getCompound(key),mounts);
+        if (f.item() && f.stack().getCount()==1) {
+            String key=ConceptRules.key(f.stack());
+            if (key.startsWith(PREFIX))
+                stream(result,key.substring(PREFIX.length()),ConceptRules.data(f.stack()).getCompound(PAYLOAD),null);
+        }
+        return result;
+    }
+
     @Override public void list(Focus f,List<TraitEntry> entries) {
+        for (var stream:streams(f)) stream.list(entries);
         var mounts=MiningGrants.read(f);
         if (mounts!=null) for (var key:mounts.getAllKeys()) {
             var source=mounts.getCompound(key);
@@ -342,6 +416,8 @@ public final class ToolRatings implements RuleLayer {
                     var rows=part.sampled() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
                     if (!missing && (part.sampled() ? rows==null : !src.has(f,part,slot))) continue;
                     String detail=part.sampled() ? HitEffects.describe(part,rows) : part.description;
+                    if (part.continuous() && HeldWaves.tick(slot)>=0)
+                        detail="单切这个时刻，贴给新载体后立即发动一次。";
                     if (part.release()) detail+=ReleaseSamples.suffix(slot).isEmpty()
                             ? "取走所有蓄力时长的这一项，新载体使用最近一次的结果。"
                             : "只取走这个蓄力时长的结果，新载体无需蓄力。";
@@ -360,6 +436,8 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String hint(Part part,CompoundTag source) {
+        if (part.continuous() && HeldWaves.tick(part.slot(source))>=0)
+            return HitEffects.describe(part,HitEffects.read(source));
         if (part.continuous()) return HitEffects.describe(part,HitEffects.read(source))
                 +"手持按住右键，松开停止。吃完、玩家技能、落地、下蛋或"
                 +(part.contact() ? "踩踏" : "方块通电")+"触发一次。";
@@ -437,6 +515,13 @@ public final class ToolRatings implements RuleLayer {
         }
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
+        if (part.continuous() && key.contains("/wave@held!")) {
+            for (var stream:streams(f)) {
+                var piece=stream.cut(f,key);
+                if (!piece.isEmpty()) return piece;
+            }
+            return ItemStack.EMPTY;
+        }
         for (var src:sources(f)) for (var slot:src.slots(f,part)) {
             if (!src.key(part,slot).equals(key) || src.hole(part,slot)!=null || !src.has(f,part,slot)) continue;
             CompoundTag payload;
@@ -469,6 +554,10 @@ public final class ToolRatings implements RuleLayer {
         if (part==Part.HIT) NativeHit.copyUsage(raw,payload);
         if (part.sampled() && !HitEffects.copy(part,raw,payload)) return false;
         String slot=part.slot(payload);
+        if (part.continuous() && HeldWaves.tick(slot)>=0) {
+            for (var stream:streams(f))
+                if (stream.restore(f,part,payload.getString(TAG_SOURCE_ITEM_ID),slot,id)) return true;
+        }
         for (var src:sources(f)) {
             if (id.equals(src.hole(part,slot))
                     && src.id().equals(payload.getString(TAG_SOURCE_ITEM_ID))) {
@@ -479,6 +568,13 @@ public final class ToolRatings implements RuleLayer {
                         if (child.hitPart() && nested.contains(child.field)) src.marker(child,nested.get(child.field));
                 }
                 src.change(part,slot,null);
+                if (part.continuous()) {
+                    var cuts=HeldWaves.holes(HitEffects.read(payload));
+                    for (int time:HeldWaves.times(HitEffects.read(payload))) {
+                        String at=Integer.toString(time);
+                        if (cuts.hasUUID(at)) src.change(part,slot+"!"+at,cuts.getUUID(at));
+                    }
+                }
                 src.dirty(f);
                 return true;
             }
