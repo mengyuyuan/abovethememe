@@ -5,6 +5,10 @@ import net.minecraft.server.level.ServerLevel;
 /** NeoForge's FakePlayer cannot ride and has no connection for menu negotiation. */
 final class PortFixtures {
     static net.minecraft.server.level.ServerPlayer rider(ServerLevel level,com.mojang.authlib.GameProfile profile) {
+        return rider(level,profile,packet->{});
+    }
+    static net.minecraft.server.level.ServerPlayer rider(ServerLevel level,com.mojang.authlib.GameProfile profile,
+            java.util.function.Consumer<net.minecraft.network.protocol.Packet<?>> sink) {
         var actor=new net.minecraft.server.level.ServerPlayer(level.getServer(),level,profile,net.minecraft.server.level.ClientInformation.createDefault());
         actor.connection=new net.minecraft.server.network.ServerGamePacketListenerImpl(level.getServer(),
                 new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND) {
@@ -12,7 +16,7 @@ final class PortFixtures {
                     @Override public io.netty.channel.Channel channel() { return local; }
                 }, actor,
                 net.minecraft.server.network.CommonListenerCookie.createInitial(profile,false)) {
-            @Override public void send(net.minecraft.network.protocol.Packet<?> packet) {}
+            @Override public void send(net.minecraft.network.protocol.Packet<?> packet) { sink.accept(packet); }
         };
         return actor;
     }

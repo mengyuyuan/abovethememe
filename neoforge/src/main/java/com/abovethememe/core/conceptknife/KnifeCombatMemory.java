@@ -506,8 +506,8 @@ public final class KnifeCombatMemory {
         CompoundTag row = attached.getCompound(0);
         float strength = row.contains("amount") ? row.getFloat("amount") : tenths / 10f;
         if (!Float.isFinite(strength) || strength <= 0 || strength > 2048) return false;
-        if (mode==SkillChannels.Mode.CUES)
-            return ActionMedia.replay(level,caster,id,capture.media(),target,point.subtract(caster.getEyePosition()));
+        if (mode.presentation())
+            return ActionMedia.replay(level,caster,id,capture.media(),target,point.subtract(caster.getEyePosition()),mode.track());
         if (!target.hurt(new DamageSource(type, caster), strength)) return false;
         StrikeInheritance.apply(caster, target, row);
         if (mode!=SkillChannels.Mode.EFFECT) ActionMedia.replay(level, caster, id, capture.media(), target, point.subtract(caster.getEyePosition()));
@@ -642,13 +642,15 @@ public final class KnifeCombatMemory {
             motions = ProjectileInheritance.velocities(settings, aim);
             if (motions.isEmpty()) return false;
         }
-        if (mode==SkillChannels.Mode.CUES) {
+        if (mode.presentation()) {
             for (int i=0; i<settings.size(); i++) {
                 var row=settings.getCompound(i);
                 if (row.getInt("after")==delay && row.contains("waveMedia")) media=row.getString("waveMedia");
             }
             if (delay>0 && media.isEmpty()) return true;
-            return ActionMedia.replay(level,caster,id,media,target,aim);
+            boolean played=ActionMedia.replay(level,caster,id,media,target,aim,mode.track());
+            // A silent wave between two recorded sounds must not cancel the tail.
+            return played || delay>0 && mode!=SkillChannels.Mode.CUES;
         }
         ListTag imprints = imprints(caster, param);
         int spawned = 0;

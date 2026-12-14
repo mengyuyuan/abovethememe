@@ -130,7 +130,9 @@ public final class ConceptDirectory {
             case "loom_pattern" -> tags.add(Group.TEXTURE);
             case "channel", "skill_cues" -> {
                 tags.add(Group.SKILL);
-                if (!key.equals("channel:effect")) tags.addAll(EnumSet.of(Group.SOUND,Group.FX));
+                if (key.equals("channel:sound") || key.startsWith("skill_cues|sound/")) tags.add(Group.SOUND);
+                else if (key.equals("channel:particles") || key.startsWith("skill_cues|particles/")) tags.add(Group.FX);
+                else if (!key.equals("channel:effect")) tags.addAll(EnumSet.of(Group.SOUND,Group.FX));
             }
             case "item_prop" -> {
                 if (key.equals("item_prop:foil")) tags.add(Group.RENDER);

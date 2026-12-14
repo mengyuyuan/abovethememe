@@ -46,6 +46,26 @@ public final class SkillContextGameTest {
     }
 
     @GameTest(template="arena",batch="skill_context")
+     public static void splitSoundAndParticlesRemainPairedAcrossSave(GameTestHelper h) {
+         var book=new SkillPairBook(()->{});
+         var pair=book.create("observed_strike|test:action;30~1234567812345678~|sample","test");
+         String body=pair.key(false), form=pair.key(true);
+         h.assertTrue(book.separate(pair) && book.valid(body) && !book.valid(form),"Parent remained usable");
+         String audio=pair.trackKey(true),fx=pair.trackKey(false);
+         h.assertTrue(book.playTrack(pair.trackParam(true),true,1,60,param->true),"Sound did not start");
+         var saved=new SkillPairBook(()->{});
+         saved.read(book.write(new CompoundTag()));
+         var found=saved.tracks(fx,audio);
+         h.assertTrue(found!=null && saved.valid(audio) && saved.valid(fx) && saved.valid(body)
+                 && !saved.valid(form) && saved.match(body,form)==null,"Lost split after save");
+         h.assertTrue(!saved.playTrack(found.trackParam(true),true,2,60,param->true)
+                 && saved.playTrack(found.trackParam(false),false,2,20,param->true),"Cooldown crossed tracks");
+         h.assertTrue(saved.reunite(found) && saved.valid(form) && !saved.valid(fx) && !saved.valid(audio)
+                 && !saved.consume(found,60) && saved.consume(found,61) && !saved.valid(body),"Reassembly duplicated power");
+         h.succeed();
+     }
+
+     @GameTest(template="arena",batch="skill_context")
     public static void differentShotsKeepTheirOwnLateImpacts(GameTestHelper h) {
         var a=actor(h);
         var b=actor(h);
