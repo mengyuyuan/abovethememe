@@ -31,6 +31,7 @@ com/abovethememe/client/egg/EggScene.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
 com/abovethememe/client/gui/AuthorUiStyle.java
 com/abovethememe/client/gui/ConceptDissectPromptComponent.java
+com/abovethememe/client/gui/DirectoryMenu.java
 com/abovethememe/client/gui/LoomPatternSync.java
 com/abovethememe/client/gui/MinedEntityConfigScreen.java
 com/abovethememe/client/gui/OobArchiveRepository.java
@@ -93,6 +94,7 @@ com/abovethememe/core/conceptknife/BorrowedUseAccess.java
 com/abovethememe/core/conceptknife/BreathBook.java
 com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
+com/abovethememe/core/conceptknife/ConceptDirectory.java
 com/abovethememe/core/conceptknife/ConceptSight.java
 com/abovethememe/core/conceptknife/GateLinks.java
 com/abovethememe/core/conceptknife/GateTransit.java
@@ -111,6 +113,7 @@ com/abovethememe/core/conceptknife/SkillPairBook.java
 com/abovethememe/core/conceptknife/SteamPhase.java
 com/abovethememe/core/conceptknife/TraitOrder.java
 com/abovethememe/core/conceptknife/UseEvidence.java
+com/abovethememe/core/conceptknife/UseHistory.java
 com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
 com/abovethememe/core/conceptknife/WirePath.java

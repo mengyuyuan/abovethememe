@@ -15,6 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SpawnEggItem;
@@ -69,40 +70,22 @@ public final class ObservedItemUse extends SavedData {
         return id==null ? "" : get(server.overworld()).replays.getOrDefault(key(id,source),"");
     }
 
-    @Nullable static Runnable watch(net.minecraft.world.entity.player.Player player, ItemStack host, ItemStack proxy,
-                                   Trigger trigger, InteractionHand hand, @Nullable UseOnContext block) {
-        if (!(player instanceof ServerPlayer user) || user.getAbilities().instabuild) return null;
+    // A graft enters the same event scope as the original. Its result can corroborate an
+    // existing demonstration, but may never create a demonstration of its own.
+    @Nullable static Attempt watch(Player player, ItemStack host, ItemStack proxy,
+                                   Trigger trigger, InteractionHand hand, UseOnContext block, LivingEntity target) {
+        if (!(player instanceof ServerPlayer user) || user.getAbilities().instabuild || ACTIVE.get()!=null) return null;
         try {
             var sample=profile(proxy).get(trigger);
-            if (sample==null || !sample.contains("Wear") || !sample.contains("Cooldown")) return null;
-            if (sample.getBoolean("Crouch")!=user.isShiftKeyDown()
-                    || sample.getBoolean("Offhand")!=(hand==InteractionHand.OFF_HAND)) return null;
-            if (block!=null && sample.contains("Target")) {
-                var target=block.getLevel().getBlockState(block.getClickedPos()).getBlock();
-                if (!sample.getString("Target").equals(String.valueOf(
-                        net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(target)))) return null;
-            }
-            var item=proxy.getItem();
+            if (sample==null) return null;
             var items=net.minecraft.core.registries.BuiltInRegistries.ITEM;
-            var source=key(items.getKey(item),proxy);
-            var recipient=items.getKey(host.getItem());
-            var wear=proxy.getDamageValue();
-            var supplies=new UseEvidence(user,item);
-            return () -> {
-                try {
-                    if (!proxy.is(item) || proxy.getDamageValue()-wear!=sample.getInt("Wear")
-                            || ItemPowerActivation.cooldownTicks(user,item)!=sample.getInt("Cooldown")) return;
-                    var costs=new CompoundTag();
-                    supplies.record(user,item,costs);
-                    if (!costs.getString("Supply").equals(sample.getString("Supply"))) return;
-                    var book=get(user.serverLevel());
-                    if (book.samples.containsKey(source) && book.samples.get(source).get(trigger)==sample)
-                        book.replays.put(source,recipient+" · "+trigger.label);
-                } catch (RuntimeException | LinkageError ignored) {
-                    // Evidence is optional and must never interrupt native settlement.
-                }
-            };
-        } catch (RuntimeException | LinkageError ignored) {
+            var probe=new Attempt(user,proxy,key(items.getKey(proxy.getItem()),proxy),trigger);
+            probe.host=items.getKey(host.getItem()).toString();
+            probe.expected=sample;
+            probe.inputs(hand,block,target);
+            ACTIVE.set(probe);
+            return probe;
+        } catch (RuntimeException | LinkageError unavailable) {
             return null;
         }
     }
@@ -129,8 +112,7 @@ public final class ObservedItemUse extends SavedData {
         EnumMap<Trigger,CompoundTag> profile=samples.remove(key);
         if (profile==null) profile=new EnumMap<>(Trigger.class);
         var last=profile.get(action);
-        int count=last==null?0:last.getInt("Samples");
-        note.putInt("Samples",Math.min(999,count+1));
+        UseHistory.merge(last,note);
         profile.put(action,note);
         samples.put(key,profile);
         if (samples.size()>LIMIT) {
@@ -169,7 +151,7 @@ public final class ObservedItemUse extends SavedData {
             var notes=new EnumMap<Trigger,CompoundTag>(Trigger.class);
             for (Trigger trigger:Trigger.values()) {
                 var value=row.getCompound(trigger.name());
-                if (value.getInt("Samples")>0 && value.sizeInBytes()<=2048) notes.put(trigger,value);
+                if (value.getInt("Samples")>0 && value.sizeInBytes()<=UseHistory.MAX_BYTES) notes.put(trigger,value);
             }
             if (!notes.isEmpty()) data.samples.put(item,notes);
         }
@@ -243,6 +225,11 @@ public final class ObservedItemUse extends SavedData {
             if (!sample.contains("Cooldown")) text.append(" · 冷却未知");
             if (text.length()>=148) break;
         }
+        for (var action:Trigger.values()) {
+            var samples=UseHistory.examples(notes.get(action));
+            for (int i=1;i<samples.size() && text.length()<202;i++)
+                text.append("\n").append(action.label).append(" · ").append(UseHistory.alternate(samples.get(i)));
+        }
         return text.toString();
     }
 
@@ -261,13 +248,7 @@ public final class ObservedItemUse extends SavedData {
             var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
             if (id==null || id.getNamespace().equals(AboveTheMemeMod.MOD_ID) || id.toString().length()>160) return null;
             var sample=new Attempt(p,stack,key(id,stack),trigger);
-            if (p.isShiftKeyDown()) sample.note.putBoolean("Crouch",true);
-            if (hand==InteractionHand.OFF_HAND) sample.note.putBoolean("Offhand",true);
-            if (target!=null) sample.target(target);
-            if (block!=null && block.getLevel().hasChunkAt(block.getClickedPos())) {
-                var kind=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block.getLevel().getBlockState(block.getClickedPos()).getBlock());
-                if (kind!=null) sample.note.putString("Target",kind.toString());
-            }
+            sample.inputs(hand,block,target);
             if (remaining>=0) {
                 int elapsed=stack.getUseDuration(null)-remaining;
                 if (elapsed>0 && elapsed<=72000) sample.note.putInt("Hold",elapsed);
@@ -287,6 +268,21 @@ public final class ObservedItemUse extends SavedData {
         private final UseEvidence supplies;
         private final int count,damage,cooldown;
         private final CompoundTag note=new CompoundTag();
+        private String host;
+        private CompoundTag expected;
+        private net.minecraft.core.BlockPos clicked;
+        private net.minecraft.world.level.block.state.BlockState before;
+
+        private void inputs(InteractionHand hand,UseOnContext block,LivingEntity target) {
+            if (actor.isShiftKeyDown()) note.putBoolean("Crouch",true);
+            if (hand==InteractionHand.OFF_HAND) note.putBoolean("Offhand",true);
+            if (target!=null) target(target);
+            if (block!=null && block.getLevel().hasChunkAt(block.getClickedPos())) {
+                clicked=block.getClickedPos().immutable();
+                before=block.getLevel().getBlockState(clicked);
+                note.putString("Target",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(before.getBlock()).toString());
+            }
+        }
 
         private Attempt(ServerPlayer actor,ItemStack stack,String key,Trigger trigger) {
             this.actor=actor;
@@ -313,6 +309,20 @@ public final class ObservedItemUse extends SavedData {
                 int ticks=ItemPowerActivation.cooldownTicks(actor,item);
                 if (ticks>cooldown) note.putInt("Cooldown",ticks);
                 supplies.record(actor,item,note);
+                if (clicked!=null && actor.serverLevel().hasChunkAt(clicked) && !note.contains("Output")) {
+                    var changed=actor.serverLevel().getBlockState(clicked);
+                    if (before!=changed) note.putString("Output",
+                            net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(changed.getBlock()).toString());
+                }
+                if (host!=null) {
+                    var book=get(actor.serverLevel());
+                    var current=book.samples.get(key);
+                    if (current==null || current.get(trigger)!=expected) return;
+                    var proof=UseHistory.compare(expected,note);
+                    if (!proof.isEmpty()) book.replays.put(key,host+" · "+trigger.label+" · "+proof);
+                    else book.replays.remove(key);
+                    return;
+                }
                 // Several mods return PASS even after firing. Conversely, a bare PASS,
                 // canceled attempt or early release is not evidence of an ability.
                 if ((result==null || !result.consumesAction()) && !note.contains("Cost")
