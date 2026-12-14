@@ -1,5 +1,6 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.core.conceptknife.BatchPlan;
 import com.abovethememe.core.conceptknife.PowerOptions;
 import com.abovethememe.core.conceptknife.ActionSettings;
 import com.abovethememe.network.ModNetwork;
@@ -42,6 +43,7 @@ final class ActionRouteScreen extends Screen {
         settings=new ActionSettings(Integer.parseInt(fields[3]));
     }
 
+    private boolean chance() { return kind.equals("chance"); }
     private boolean axis() { return kind.equals("axis"); }
     private String[] axes() {
         return switch(host) {
@@ -59,14 +61,16 @@ final class ActionRouteScreen extends Screen {
             && (host.equals("new") || host.equals("paper") || host.equals("item")); }
     private int field(int i) { return tool() && i>=REVERSE ? i+1 : i; }
     private int count() {
+        if (chance()) return 2;
         if (axis() || link() || power()) return axis() ? 1 : link() ? 2 : 3;
         return (tool()?3:4)+(custody() ? settings.custody()==PARASITE ? 2 : 1 : 0);
     }
-    private String[] options(int index) { return axis() ? axes() : power() ? PowerOptions.CHOICES[index] : link() ? LINK_CHOICES[index] : field(index)==CUSTODY
+    private String[] options(int index) { return chance() ? BatchPlan.OPTIONS[index] : axis() ? axes() : power() ? PowerOptions.CHOICES[index] : link() ? LINK_CHOICES[index] : field(index)==CUSTODY
             && !row.keyId().endsWith(":origin") ? WITHOUT_ORIGIN : CHOICES[field(index)]; }
-    private int selected(int i) { return axis() ? settings.bits() : power() ? supply().choice(i) : link() ? settings.bits()>>i&1 : settings.selected(field(i)); }
+    private int selected(int i) { return chance() ? (i==0 ? settings.bits()&7 : settings.bits()>>3) : axis() ? settings.bits() : power() ? supply().choice(i) : link() ? settings.bits()>>i&1 : settings.selected(field(i)); }
     private void select(int i,int j) {
-        if (axis()) settings=new ActionSettings(j);
+        if (chance()) settings=new ActionSettings(i==0 ? (settings.bits()&8)|j : (settings.bits()&7)|(j<<3));
+        else if (axis()) settings=new ActionSettings(j);
         else if (power()) settings=new ActionSettings(supply().edit(i,j));
         else settings=link() ? new ActionSettings((settings.bits()&~(1<<i))|(j<<i)) : settings.with(field(i),j);
         if (custody()) init();
@@ -82,12 +86,18 @@ final class ActionRouteScreen extends Screen {
     @Override public void onClose() { minecraft.setScreen(parent); }
 
     private String direction() {
+        if (chance()) return BatchPlan.preview(settings.bits());
         if (axis() || link() || power()) return row.detail().split("\n",2)[0];
         if (kind.equals("tool")) return "触地 · 取脚下方块的上表面";
         return (kind.equals("pull") ^ settings.reverse()) ? "回拉 · 从外侧拉近一格" : "推出 · 向外移动一格";
     }
 
     private String hint(int index) {
+        if (chance()) return switch(host) {
+            case "egg" -> "接入三份后，命中产三枚，未命中仍产一枚。";
+            case "meal" -> "只判定嫁接的药效。每个目标仍保留药效本身的概率。";
+            default -> "贴给鸡控制增产。贴给食物控制附加药效。";
+        };
         if (axis()) return switch(host) {
             case "radial" -> settings.bits()==0 ? "向中心靠拢。" : "从中心向外散开。";
             case "vertical" -> settings.bits()==0 ? "沿原重力方向下落。" : "沿重力反方向上浮。";
@@ -144,7 +154,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x,y,x+w,y+h,0xFF0D1A27);
         g.fill(x,y,x+w,y+2,0xFF60E5C8);
         g.drawString(font,"概念刀   /   接法",x+12,y+10,0xFF73E7CE);
-        String tag=axis() ? "方向反转" : switch(host) {
+        String tag=chance() ? "概率" : axis() ? "方向反转" : switch(host) {
             case "machine" -> "供能连接"; case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
@@ -155,7 +165,7 @@ final class ActionRouteScreen extends Screen {
         for (int i=0;i<count();i++) {
             int top=y+48+stride*i;
             if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            g.drawString(font,chance() ? (i==0 ? "命中率" : "抽取时机") : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
             for (int j=0;j<options(i).length;j++)
                 chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
         }
@@ -163,7 +173,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x+12,t,x+w-12,t+46,0xFF112838);
         g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
-        String note=axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
+        String note=chance() ? row.detail() : axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
                 : link() ? "原方块保管动作。拆除或取回动作后触发连接失效。"
                 : custody() && field(hover)>=CUSTODY ? "仅管物品损毁。吃完按进食接法，主动切下仍退纸。"
                 : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"

@@ -29,7 +29,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new DirectionRules(), new ArrowRules(), new MiningException(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new BatchRules(), new DirectionRules(), new ArrowRules(), new MiningException(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -101,6 +101,16 @@ public final class ConceptRules {
         }
         if (key(stack).startsWith(ArrowRules.PREFIX)) {
             tooltip.add(Component.literal("右键骷髅，或在背包贴给弓、弓的权能纸和已嫁接的物品。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        if (key(stack).startsWith(BatchRules.PREFIX)) {
+            if (key(stack).equals(BatchRules.PREFIX+"chance")) {
+                var roll=data(stack).getCompound(BatchPlan.ROLL);
+                if (BatchPlan.valid(roll.getInt("mode")))
+                    tooltip.add(Component.literal(BatchPlan.preview(roll.getInt("mode"))).withStyle(ChatFormatting.GOLD));
+                if (roll.hasUUID("batch"))
+                    tooltip.add(Component.literal("保留上次未完成的判定。").withStyle(ChatFormatting.GRAY));
+            }
             return;
         }
         if (key(stack).startsWith(DirectionRules.PREFIX)) {
@@ -235,7 +245,7 @@ public final class ConceptRules {
     }
 
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
-        if (target.getCount()>1 && ActionRoutes.routed(paper)) {
+        if (target.getCount()>1 && (ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX))) {
             var unit=target.copyWithCount(1);
             if (!apply(item(player,mode,unit),paper)) return false;
             target.shrink(1);

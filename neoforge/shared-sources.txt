@@ -98,6 +98,8 @@ com/abovethememe/core/conceptknife/ActionRoutes.java
 com/abovethememe/core/conceptknife/ActionSettings.java
 com/abovethememe/core/conceptknife/ActionSites.java
 com/abovethememe/core/conceptknife/ArrowRules.java
+com/abovethememe/core/conceptknife/BatchPlan.java
+com/abovethememe/core/conceptknife/BatchRules.java
 com/abovethememe/core/conceptknife/BladeBook.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
@@ -169,6 +171,7 @@ com/abovethememe/mixin/AreaCloudTargetsMixin.java
 com/abovethememe/mixin/ArmorReadMixin.java
 com/abovethememe/mixin/AvoidEntityGoalMixin.java
 com/abovethememe/mixin/BaseFireBlockMixin.java
+com/abovethememe/mixin/BeaconRangeMixin.java
 com/abovethememe/mixin/BellBlockMusicMixin.java
 com/abovethememe/mixin/BlockLightEngineMixin.java
 com/abovethememe/mixin/BlockMixin.java
