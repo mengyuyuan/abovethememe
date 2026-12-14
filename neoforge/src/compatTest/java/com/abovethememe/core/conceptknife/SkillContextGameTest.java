@@ -1,5 +1,7 @@
 package com.abovethememe.core.conceptknife;
 
+import net.minecraft.world.entity.projectile.Projectile;
+import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import com.abovethememe.core.conceptknife.ConceptDirectory.Group;
 import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 
@@ -27,6 +29,84 @@ import static net.minecraft.world.InteractionHand.MAIN_HAND;
 @GameTestHolder("abovethememe")
 @PrefixGameTestTemplate(false)
 public final class SkillContextGameTest {
+    private static Projectile fire(GameTestHelper h, FakePlayer shooter, ItemStack tool, int hold) {
+        shooter.setItemInHand(MAIN_HAND,tool);
+        tool.use(h.getLevel(),shooter,MAIN_HAND);
+        if (hold>0) {
+            tool.releaseUsing(h.getLevel(),shooter,tool.getUseDuration(shooter)-hold);
+            shooter.stopUsingItem();
+        }
+        var hits=h.getLevel().getEntitiesOfClass(Projectile.class,shooter.getBoundingBox().inflate(4),
+                q->q.getOwner()==shooter && !q.isNoGravity());
+        h.assertTrue(hits.size()==1,"Expected one new shot for "+tool+" held "+hold+" ticks, got "+hits.size()+" "+ObservedItemUse.describe(tool));
+        var shot=hits.get(0);
+        shot.setNoGravity(true);
+        shot.setDeltaMovement(0,0,0);
+        shot.setPos(shooter.getX(),shooter.getY()+4,shooter.getZ());
+        return shot;
+    }
+
+    @GameTest(template="arena",batch="skill_context")
+    public static void differentShotsKeepTheirOwnLateImpacts(GameTestHelper h) {
+        var a=actor(h);
+        var b=actor(h);
+        a.getInventory().setItem(8,new ItemStack(Items.ARROW,12));
+        b.getInventory().setItem(8,new ItemStack(Items.ARROW,12));
+        var bow=new ItemStack(Items.BOW);
+        var other=new ItemStack(Items.BOW);
+        StackData.getOrCreateTag(bow).putString("mode","trace:light");
+        StackData.getOrCreateTag(other).putString("mode","trace:frost");
+        var snow=new ItemStack(Items.SNOWBALL,3);
+        var left=fire(h,a,bow,7);
+        var right=fire(h,b,snow,0);
+        var strong=fire(h,a,bow,20);
+        var again=fire(h,b,bow.copy(),7);
+        var variant=fire(h,b,other,7);
+        var cow=h.spawnWithNoFreeWill(EntityType.COW,3,3,3);
+        var pig=h.spawnWithNoFreeWill(EntityType.PIG,7,3,3);
+        var sheep=h.spawnWithNoFreeWill(EntityType.SHEEP,6,3,7);
+        h.spawnWithNoFreeWill(EntityType.CHICKEN,7,3,7);
+        // Deliberately reverse the order of arrival. The real damage event comes
+        // from the projectile after the shooter has already changed tools.
+        h.runAfterDelay(3,()->{
+            var sources=h.getLevel().damageSources();
+            h.assertTrue(pig.hurt(sources.thrown(right,b),2) && cow.hurt(sources.thrown(strong,a),3)
+                    && sheep.hurt(sources.thrown(variant,b),1),"Late damage did not reach its recipient");
+            String arrows=ObservedItemUse.describe(bow);
+            String frost=ObservedItemUse.describe(other);
+            String ball=ObservedItemUse.describe(snow);
+            System.out.println("KNIFE_TRACE "+arrows+" / "+frost+" / "+ball);
+            h.assertTrue(arrows.contains("实测×2") && arrows.contains("按住 7 刻") && arrows.contains("按住 20 刻")
+                    && arrows.contains("minecraft:cow") && arrows.indexOf("minecraft:cow")>arrows.indexOf("按住 20 刻")
+                    && !arrows.contains("minecraft:pig") && !arrows.contains("minecraft:sheep") && !arrows.contains("chicken")
+                    && arrows.contains("trace:light"),"A/B/A samples or late shot attribution mixed");
+            h.assertTrue(ball.contains("minecraft:pig") && !ball.contains("minecraft:cow")
+                    && frost.contains("trace:frost") && frost.contains("minecraft:sheep") && !frost.contains("minecraft:cow"),
+                    "A second tool or variant inherited the wrong hit");
+            for (var shot:java.util.List.of(left,right,strong,again,variant)) shot.discard();
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",batch="skill_context")
+    public static void notebookPacketPreservesLongDetailsOnlyOnTheSource(GameTestHelper h) {
+        var buf=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            String record="主手蓄力与副手松开 · 下一种用法\n".repeat(74)+"最后一次命中";
+            var action=new TraitEntry(KIND_ITEM_SPECIAL,0,"item_power:test:tool","原件",record,false);
+            var other=new TraitEntry(KIND_ITEM_SPECIAL,0,"item_power:test:other","其他",record,false);
+            var data=new OpenTraitSeverScreenPacket(MODE_OFFHAND_ITEM,0,BlockPos.ZERO,ItemStack.EMPTY,
+                    "test","test",0,0,0,0,java.util.List.of(action,other));
+            OpenTraitSeverScreenPacket.encode(data,buf);
+            var read=OpenTraitSeverScreenPacket.decode(buf);
+            h.assertTrue(read.entries().get(0).detail().equals(record)
+                    && read.entries().get(1).detail().length()==256 && !buf.isReadable(),"Notebook cut off or budget repeated");
+            h.succeed();
+        } finally {
+            buf.release();
+        }
+    }
+
     @GameTest(template="arena",batch="skill_context")
     public static void conceptDirectoryOnlyFiltersExistingRows(GameTestHelper h) {
         var display=new TraitEntry(KIND_RULE,0,"part:display","", "",false);

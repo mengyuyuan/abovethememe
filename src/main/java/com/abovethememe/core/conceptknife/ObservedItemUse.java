@@ -60,6 +60,7 @@ public final class ObservedItemUse extends SavedData {
 
     // A source observation alone does not prove that a different hand can pay
     // the same cost. Keep the last matching host only until the next sample or reload.
+    private final Map<Projectile,ShotTrace> flights=new java.util.WeakHashMap<>();
     private final Map<String,String> replays=new HashMap<>();
 
     static String checkedHost(ItemStack source) {
@@ -73,7 +74,12 @@ public final class ObservedItemUse extends SavedData {
     // existing demonstration, but may never create a demonstration of its own.
     @Nullable static Attempt watch(Player player, ItemStack host, ItemStack proxy,
                                    Trigger trigger, InteractionHand hand, UseOnContext block, LivingEntity target) {
-        if (!(player instanceof ServerPlayer user) || user.getAbilities().instabuild || ACTIVE.get()!=null) return null;
+        return watch(player,host,proxy,trigger,hand,block,target,-1);
+    }
+
+    @Nullable static Attempt watch(LivingEntity actor, ItemStack host, ItemStack proxy,
+                                   Trigger trigger, InteractionHand hand, UseOnContext block, LivingEntity target, int remaining) {
+        if (!(actor instanceof ServerPlayer user) || user.getAbilities().instabuild || ACTIVE.get()!=null) return null;
         try {
             var sample=profile(proxy).get(trigger);
             if (sample==null) return null;
@@ -82,6 +88,7 @@ public final class ObservedItemUse extends SavedData {
             probe.host=items.getKey(host.getItem()).toString();
             probe.expected=sample;
             probe.inputs(hand,block,target);
+            probe.duration(proxy,remaining);
             ACTIVE.set(probe);
             return probe;
         } catch (RuntimeException | LinkageError unavailable) {
@@ -203,32 +210,38 @@ public final class ObservedItemUse extends SavedData {
         var notes=profile(stack);
         var text=new StringBuilder();
         for (var action : Trigger.values()) {
-            var sample=notes.get(action);
-            if (sample==null) continue;
-            if (!text.isEmpty()) text.append('\n');
-            text.append("实测×").append(sample.getInt("Samples")).append("  ");
-            if (sample.getBoolean("Offhand")) text.append("副手");
-            if (sample.getBoolean("Crouch")) text.append("潜行");
-            text.append(action.label);
-            if (sample.contains("Hold")) text.append("（按住 ").append(sample.getInt("Hold")).append(" 刻）");
-            if (sample.contains("Target")) text.append(" → ").append(sample.getString("Target"));
-            if (sample.contains("Output")) {
-                text.append(" · ").append(sample.getString("Output"));
-                if (sample.getInt("Shots")>1) text.append(" ×").append(sample.getInt("Shots"));
+            var cases=UseHistory.examples(notes.get(action));
+            for (int i=0;i<cases.size();i++) {
+                var sample=cases.get(i);
+                if (!text.isEmpty()) text.append('\n');
+                if (i>0) text.append("另一次 · ");
+                text.append("实测×").append(sample.getInt("Samples")).append("  ");
+                text.append(sample.getBoolean("Offhand") ? "副手" : "主手");
+                if (sample.getBoolean("Crouch")) text.append("潜行");
+                text.append(action.label);
+                if (sample.contains("Hold")) text.append("（按住 ").append(sample.getInt("Hold")).append(" 刻）");
+                if (sample.contains("Target")) text.append(" → ").append(sample.getString("Target"));
+                if (sample.contains("Output")) {
+                    text.append(" · ").append(sample.getString("Output"));
+                    if (sample.getInt("Shots")>1) text.append(" ×").append(sample.getInt("Shots"));
+                }
+                if (sample.contains("Cooldown")) text.append(" · 冷却 ").append(sample.getInt("Cooldown")).append(" 刻");
+                if (sample.contains("Wear")) text.append(" · 耐久 -").append(sample.getInt("Wear"));
+                if (sample.contains("Cost")) text.append(" · 消耗 ").append(sample.getInt("Cost")).append(" 件");
+                if (sample.contains("Supply")) text.append(" · 背包减少 ").append(sample.getString("Supply"));
+                if (sample.contains("Accompany")) text.append(" · 归属待确认 ").append(sample.getString("Accompany"));
+                if (!sample.contains("Cost") && !sample.contains("Supply") && !sample.contains("Wear")) text.append(" · 消耗未知");
+                if (!sample.contains("Cooldown")) text.append(" · 冷却未知");
+                ShotTrace.describe(text,sample);
             }
-            if (sample.contains("Cooldown")) text.append(" · 冷却 ").append(sample.getInt("Cooldown")).append(" 刻");
-            if (sample.contains("Wear")) text.append(" · 耐久 -").append(sample.getInt("Wear"));
-            if (sample.contains("Cost")) text.append(" · 消耗 ").append(sample.getInt("Cost")).append(" 件");
-            if (sample.contains("Supply")) text.append(" · 背包减少 ").append(sample.getString("Supply"));
-            if (sample.contains("Accompany")) text.append(" · 同次生成 ").append(sample.getString("Accompany"));
-            if (!sample.contains("Cost") && !sample.contains("Supply") && !sample.contains("Wear")) text.append(" · 消耗未知");
-            if (!sample.contains("Cooldown")) text.append(" · 冷却未知");
-            if (text.length()>=148) break;
         }
-        for (var action:Trigger.values()) {
-            var samples=UseHistory.examples(notes.get(action));
-            for (int i=1;i<samples.size() && text.length()<202;i++)
-                text.append("\n").append(action.label).append(" · ").append(UseHistory.alternate(samples.get(i)));
+        if (!text.isEmpty()) {
+            var variant=ShotSignature.discriminators(stack.getTag());
+            if (!variant.isEmpty()) {
+                text.append("\n变体");
+                for (var field:new java.util.TreeSet<>(variant.getAllKeys()))
+                    text.append(" · ").append(field).append("=").append(variant.get(field).getAsString());
+            }
         }
         return text.toString();
     }
@@ -249,10 +262,7 @@ public final class ObservedItemUse extends SavedData {
             if (id==null || id.getNamespace().equals(AboveTheMemeMod.MOD_ID) || id.toString().length()>160) return null;
             var sample=new Attempt(p,stack,key(id,stack),trigger);
             sample.inputs(hand,block,target);
-            if (remaining>=0) {
-                int elapsed=stack.getUseDuration()-remaining;
-                if (elapsed>0 && elapsed<=72000) sample.note.putInt("Hold",elapsed);
-            }
+            sample.duration(stack,remaining);
             ACTIVE.set(sample);
             return sample;
         } catch (RuntimeException | LinkageError unavailable) {
@@ -268,10 +278,17 @@ public final class ObservedItemUse extends SavedData {
         private final UseEvidence supplies;
         private final int count,damage,cooldown;
         private final CompoundTag note=new CompoundTag();
+        private java.util.List<Projectile> shots;
         private String host;
         private CompoundTag expected;
         private net.minecraft.core.BlockPos clicked;
         private net.minecraft.world.level.block.state.BlockState before;
+
+        private void duration(ItemStack stack,int remaining) {
+            if (remaining<0) return;
+            int elapsed=stack.getUseDuration()-remaining;
+            if (elapsed>0 && elapsed<=72000) note.putInt("Hold",elapsed);
+        }
 
         private void inputs(InteractionHand hand,UseOnContext block,LivingEntity target) {
             if (actor.isShiftKeyDown()) note.putBoolean("Crouch",true);
@@ -328,7 +345,12 @@ public final class ObservedItemUse extends SavedData {
                 if ((result==null || !result.consumesAction()) && !note.contains("Cost")
                         && !note.contains("Wear") && !note.contains("Cooldown") && !note.contains("Output")
                         && !note.contains("Supply")) return;
-                get(actor.serverLevel()).write(key,trigger,note);
+                var book=get(actor.serverLevel());
+                book.write(key,trigger,note);
+                if (shots!=null) {
+                    var trace=new ShotTrace(key,trigger,UseHistory.signature(note),actor.getUUID(),actor.level().getGameTime());
+                    for (var shot:shots) book.flights.put(shot,trace);
+                }
             } catch (RuntimeException | LinkageError ignored) {
                 // An unavailable optional field cannot change the result of a native action.
             }
@@ -345,7 +367,11 @@ public final class ObservedItemUse extends SavedData {
             UseEvidence.companion(sample.actor,event.getEntity(),sample.note);
             return;
         }
-        if (shot.getOwner()!=sample.actor) return;
+        if (shot.getOwner()!=sample.actor || shot.level()!=sample.actor.level()) return;
+        if (sample.host==null) {
+            if (sample.shots==null) sample.shots=new java.util.ArrayList<>();
+            sample.shots.add(shot);
+        }
         var type=ForgeRegistries.ENTITY_TYPES.getKey(shot.getType());
         if (type==null) return;
         if (!sample.note.contains("Output")) sample.note.putString("Output",type.toString());
@@ -353,10 +379,24 @@ public final class ObservedItemUse extends SavedData {
             sample.note.putInt("Shots",Math.min(999,sample.note.getInt("Shots")+1));
     }
 
+    private static void impact(Projectile shot,LivingEntity victim,String result) {
+        if (!(victim.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
+        var book=get(level);
+        var trace=book.flights.get(shot);
+        if (trace==null) return;
+        var profile=book.samples.get(trace.key());
+        if (profile!=null && trace.record(shot,victim,result,profile.get(trace.trigger()))) book.setDirty();
+    }
+
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void damage(LivingDamageEvent event) {
+        if (!(event.getAmount()>0)) return;
+        if (event.getSource().getDirectEntity() instanceof Projectile shot) {
+            if (shot.getOwner()==event.getSource().getEntity()) impact(shot,event.getEntity(),"伤害 "+event.getAmount());
+            return;
+        }
         Attempt sample=ACTIVE.get();
-        if (sample==null || event.getAmount()<=0 || event.getSource().getEntity()!=sample.actor) return;
+        if (sample==null || event.getSource().getEntity()!=sample.actor) return;
         sample.target(event.getEntity());
         if (!sample.note.contains("Output")) sample.note.putString("Output","直接伤害");
     }
@@ -364,9 +404,14 @@ public final class ObservedItemUse extends SavedData {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void applied(MobEffectEvent.Added event) {
         Attempt sample=ACTIVE.get();
-        if (sample==null || event.getEntity()!=sample.actor && event.getEffectSource()!=sample.actor) return;
+        if (sample==null && !(event.getEffectSource() instanceof Projectile)) return;
         var type=ForgeRegistries.MOB_EFFECTS.getKey(event.getEffectInstance().getEffect());
         if (type==null) return;
+        if (event.getEffectSource() instanceof Projectile shot) {
+            impact(shot,event.getEntity(),type.toString());
+            return;
+        }
+        if (sample==null || event.getEntity()!=sample.actor && event.getEffectSource()!=sample.actor) return;
         sample.target(event.getEntity());
         if (!sample.note.contains("Output")) sample.note.putString("Output",type.toString());
     }

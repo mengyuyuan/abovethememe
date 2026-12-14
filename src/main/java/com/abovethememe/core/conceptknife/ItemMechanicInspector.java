@@ -68,6 +68,14 @@ import java.util.Set;
  */
 public final class ItemMechanicInspector {
 
+    private static String observationDetail(String observed, String instructions) {
+        if (observed.length()>7600) {
+            int end=observed.lastIndexOf('\n',7600);
+            observed=observed.substring(0,Math.max(0,end))+"\n较早记录已省略";
+        }
+        return observed+"\n"+instructions;
+    }
+
     public static final String TAG_SEVERED_FOOD = "abovethememe:severed_food";
     public static final String TAG_SEVERED_FOOD_EFFECTS = "abovethememe:severed_food_effects";
     public static final String TAG_SEVERED_ALWAYS_EAT = "abovethememe:severed_always_eat";
@@ -587,7 +595,7 @@ public final class ItemMechanicInspector {
                     var row=entries.get(i);
                     if (!row.keyId().equals("item_power:"+itemId)) continue;
                     entries.set(i,new OpenTraitSeverScreenPacket.TraitEntry(row.kind(),row.traitBit(),row.keyId(),
-                            row.title(),observed+"\n"+row.detail(),row.severed(),row.sourceItem()));
+                            row.title(),observationDetail(observed,row.detail()),row.severed(),row.sourceItem()));
                     break;
                 }
             }

@@ -31,10 +31,11 @@ final class UseHistory {
     }
 
     // A nearby summon is not proof of an action, and must not change its identity.
-    private static CompoundTag signature(CompoundTag sample) {
+    static CompoundTag signature(CompoundTag sample) {
         var copy=one(sample);
         copy.remove("Samples");
         copy.remove("Accompany");
+        copy.remove(ShotTrace.HITS);
         return copy;
     }
 
@@ -44,6 +45,10 @@ final class UseHistory {
         int repeats=1;
         for (var candidate:examples(last)) {
             if (signature.equals(signature(candidate))) {
+                if (candidate.contains(ShotTrace.HITS,Tag.TAG_LIST)) {
+                    fresh.put(ShotTrace.HITS,candidate.getList(ShotTrace.HITS,Tag.TAG_STRING).copy());
+                    if (fresh.sizeInBytes()>MAX_BYTES) fresh.remove(ShotTrace.HITS);
+                }
                 repeats=Math.min(999,1+Math.min(999,candidate.getInt("Samples")));
             } else if (earlier.size()<LIMIT-1) earlier.add(one(candidate));
         }
@@ -60,24 +65,10 @@ final class UseHistory {
         var sig=signature(actual);
         for (var candidate:examples(original)) {
             if (!signature(candidate).equals(sig)) continue;
+            if (sig.contains("Shots")) return "发射相符，后续命中另计";
             if (sig.contains("Output")) return "结果相符";
             if (sig.contains("Wear") && sig.contains("Cooldown")) return "扣费与冷却相符，实效待核";
         }
         return "";
-    }
-
-    static String alternate(CompoundTag note) {
-        var text=new StringBuilder("另一次 · ");
-        if (note.getBoolean("Offhand")) text.append("副手");
-        if (note.getBoolean("Crouch")) text.append("潜行");
-        if (note.contains("Hold")) text.append("按住 ").append(note.getInt("Hold")).append(" 刻 · ");
-        if (note.contains("Target")) text.append(note.getString("Target")).append(" → ");
-        if (note.contains("Output")) text.append(note.getString("Output"));
-        if (note.getInt("Shots")>1) text.append(" ×").append(note.getInt("Shots"));
-        if (note.contains("Wear")) text.append(" 耐久 -").append(note.getInt("Wear"));
-        if (note.contains("Cost")) text.append(" 消耗 ").append(note.getInt("Cost")).append(" 件");
-        if (note.contains("Supply")) text.append(" 减少 ").append(note.getString("Supply"));
-        if (note.contains("Cooldown")) text.append(" 冷却 ").append(note.getInt("Cooldown")).append(" 刻");
-        return text.append(" · 实测×").append(note.getInt("Samples")).toString();
     }
 }

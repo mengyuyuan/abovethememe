@@ -108,6 +108,7 @@ com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/SeatTransfer.java
+com/abovethememe/core/conceptknife/ShotTrace.java
 com/abovethememe/core/conceptknife/SkillAssessment.java
 com/abovethememe/core/conceptknife/SkillPairBook.java
 com/abovethememe/core/conceptknife/SteamPhase.java
