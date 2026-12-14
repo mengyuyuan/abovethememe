@@ -108,6 +108,7 @@ public final class SkillChannels implements RuleLayer {
         var pair=SkillLedger.get(focus.level().getServer()).composite(key);
         if (pair==null) return null;
         String[] skill=pair.original.split("\\|",3);
+        if ("dragon_breath".equals(skill[0])) return SkillAssessment.installedDragon(skill[1]) ? pair : null;
         if (!KnifeCombatMemory.STRIKE.equals(skill[0]) && !KnifeCombatMemory.VOLLEY.equals(skill[0])) return null;
         String[] recording=skill[1].split("~",-1);
         if (recording.length!=3) return null;
@@ -116,7 +117,13 @@ public final class SkillChannels implements RuleLayer {
     }
 
     @Override public void list(Focus focus,List<TraitEntry> rows) {
-        if (separable(focus)!=null) {
+        var pair=separable(focus);
+        if (pair!=null) {
+            if (pair.original.startsWith("dragon_breath|")) {
+                row(rows,"sound","[声画再切] 龙息声","取走声音，原纸只留下无声的画面。两者都不伤人。");
+                row(rows,"particles","[声画再切] 龙息画面","取走火焰、冰雾或电弧，原纸只留下声音。两者都不伤人。");
+                return;
+            }
             row(rows,"sound","[声画再切] 声音","取走录下的动作声，原纸留下粒子。两者都不发动实效。");
             row(rows,"particles","[声画再切] 粒子","取走录下的粒子，原纸留下声音。双手各持一张可合回声画。");
             return;
@@ -161,16 +168,20 @@ public final class SkillChannels implements RuleLayer {
         int p=param.indexOf('/');
         if (p<1 || !split(kind)) return false;
         var type=param.substring(0,p);
+        boolean blockBreath=!caster.isAddedToWorld() && (type.equals("dragon_breath")
+                || param.startsWith("sound/dragon_breath/") || param.startsWith("particles/dragon_breath/"));
+        int cooldown=caster instanceof Player || blockBreath ? 20 : 60;
         if (type.equals("sound") || type.equals("particles")) {
             if (!FORM.equals(kind)) return false;
             boolean sound=type.equals("sound");
             Mode track=sound ? Mode.SOUND : Mode.PARTICLES;
             return SkillLedger.get(level.getServer()).playTrack(param,sound,level.getGameTime(),
-                    caster instanceof Player ? 20 : 60,original->{
+                    cooldown,original->{
                 int separator=original.indexOf('/');
                 if (separator<1) return false;
                 String payload=original.substring(separator+1);
                 return switch(original.substring(0,separator)) {
+                    case "dragon_breath" -> RealModVfxSkillEngine.castBreathChannel(level,caster,target,payload,eye,look,track);
                     case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(level,caster,target,payload,track);
                     case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.fireWave(level,caster,target,payload,eye,look,-1,track);
                     default -> false;
@@ -179,7 +190,7 @@ public final class SkillChannels implements RuleLayer {
         }
         var value=SkillPairBook.plain(param.substring(p+1));
         Mode mode=FORM.equals(kind)?Mode.CUES:Mode.EFFECT;
-        return SkillPairBook.cast(level,param,mode==Mode.CUES,caster instanceof Player ? 20 : 60,()-> switch (type) {
+        return SkillPairBook.cast(level,param,mode==Mode.CUES,cooldown,()-> switch (type) {
             case "dragon_breath" -> SkillAssessment.installedDragon(value) && RealModVfxSkillEngine.castBreathChannel(level,caster,target,value,eye,look,mode);
             case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(level,caster,target,value,mode);
             case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.fireWave(level,caster,target,value,eye,look,-1,mode);

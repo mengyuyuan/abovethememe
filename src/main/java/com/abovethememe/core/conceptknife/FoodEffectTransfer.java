@@ -38,15 +38,20 @@ public final class FoodEffectTransfer {
         final LivingEntity consumer;
         final ItemStack stack;
         final List<Dose> effects;
+        final List<CompoundTag> skills;
+        final int count;
         final BatchPlan.Meal batch;
         boolean confirmed;
-        Meal(LivingEntity consumer, ItemStack stack, List<Dose> effects) {
+        Meal(LivingEntity consumer, ItemStack stack, List<Dose> effects, List<CompoundTag> skills) {
             this.consumer = consumer;
             this.stack = stack;
             this.effects = effects;
+            this.skills = skills;
+            this.count = stack.getCount();
             this.batch = BatchPlan.Meal.capture(stack);
         }
         void apply(@Nullable LivingEntity source) {
+            MealSkills.finish(consumer,skills,stack.getCount()<count);
             if (batch==null) serve(source,consumer);
             else batch.distribute(consumer,consumer.getRandom()::nextFloat,target->serve(source,target));
         }
@@ -119,12 +124,14 @@ public final class FoodEffectTransfer {
         if (consumer.level().isClientSide || !ConceptItemGrafting.hasAnyGraft(stack)) return null;
         var list = ConceptItemGrafting.getGraftedTraitsTag(stack);
         List<Dose> doses = new ArrayList<>();
+        List<CompoundTag> skills = new ArrayList<>();
         for (int i=0;i<list.size();i++) {
             var descriptor = list.getCompound(i);
+            if (MealSkills.attached(descriptor)) skills.add(descriptor.getCompound("paperTag").copy());
             var effect = CarrierEffects.fromDescriptor(descriptor);
             if (effect != null) doses.add(new Dose(effect,chance(descriptor.getCompound("paperTag"))));
         }
-        return doses.isEmpty() ? null : new Meal(consumer,stack,doses);
+        return doses.isEmpty() && skills.isEmpty() ? null : new Meal(consumer,stack,doses,skills);
     }
 
     private static void restore(@Nullable Meal previous) {

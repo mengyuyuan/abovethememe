@@ -815,7 +815,7 @@ public class JsonTraitPaperItem extends Item {
         if (fluidHitMatch && fluidHitPos != null) {
             return applyBlockGraftFromPaper(sl, player, fluidHitPos, stack, traitBit, keyId, tag);
         }
-        return applyBlockGraftFromPaper(sl, player, pos, stack, traitBit, keyId, tag);
+        return applyBlockGraftInternal(sl, player, pos, stack, traitBit, keyId, tag,true,context.getClickedFace());
     }
 
     public static boolean isBlockGraftableTrait(String kind, int traitBit, String keyId) {
@@ -891,21 +891,21 @@ public class JsonTraitPaperItem extends Item {
 
     public static boolean applyBlockGraftFromPaperSilent(ServerLevel sl, @Nullable Player player, BlockPos pos,
                                                        ItemStack stack, int traitBit, String keyId, CompoundTag tag) {
-        return applyBlockGraftInternal(sl, player, pos, stack, traitBit, keyId, tag, false).consumesAction();
+        return applyBlockGraftInternal(sl, player, pos, stack, traitBit, keyId, tag, false,null).consumesAction();
     }
 
     private static InteractionResult applyBlockGraftFromPaper(ServerLevel sl, Player player, BlockPos pos,
                                                             ItemStack stack, int traitBit, String keyId, CompoundTag tag) {
-        return applyBlockGraftInternal(sl, player, pos, stack, traitBit, keyId, tag, true);
+        return applyBlockGraftInternal(sl, player, pos, stack, traitBit, keyId, tag, true,null);
     }
 
     private static InteractionResult applyBlockGraftInternal(ServerLevel sl, @Nullable Player player, BlockPos pos,
                                                              ItemStack stack, int traitBit, String keyId, CompoundTag tag,
-                                                             boolean interactive) {
+                                                             boolean interactive, @Nullable net.minecraft.core.Direction face) {
         var reaction = com.abovethememe.core.conceptknife.TraitReactions.onBlockPaper(sl, player, pos, stack, keyId, interactive);
         if (reaction != InteractionResult.PASS) return reaction;
         if (com.abovethememe.core.conceptknife.BlockSkillGrafts.isAbility(tag.getString(TAG_PAPER_KIND), keyId)) {
-            return com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive);
+            return com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive,face);
         }
         if (("portal_pair".equals(keyId) || "portal".equals(keyId))) {
             if (interactive && player instanceof ServerPlayer sp) {

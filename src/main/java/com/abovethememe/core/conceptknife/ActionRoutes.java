@@ -224,6 +224,7 @@ public final class ActionRoutes implements RuleLayer {
         return a!=null && !a.settings.landing() && living(player,id);
     }
     static void natural(LivingEntity owner,boolean land) {
+        SkillAssessment.natural(owner,land);
         WaveCues.natural(owner,land);
         ActionLinks.natural(owner,land);
         UUID id=ticket(owner.getPersistentData());
