@@ -79,6 +79,10 @@ public final class BrushImpactRenderer {
         };
         if (length <= 0) return;
         ACTIVE.removeIf(b -> now-b.start >= b.length);
+        if (phase == PHASE_BANISH_IMPLODE) {
+            ACTIVE.removeIf(b -> b.packet.phase() == PHASE_BANISH_RIFT
+                    && b.packet.seed() == p.seed() && b.packet.casterUuid().equals(p.casterUuid()));
+        }
         var burst = new Burst(p,now,length);
         for (var b : ACTIVE) {
             var prev = b.packet;
@@ -131,7 +135,8 @@ public final class BrushImpactRenderer {
                 Vec3 eye = cam.subtract(b.anchor);
                 boolean mountain = phase == PHASE_MOUNTAIN_IMPACT || phase == PHASE_FALLING_MOUNTAIN;
                 double distance = eye.length();
-                if (distance > (mountain ? 310 : 170)) continue;
+                boolean banish = phase == PHASE_BANISH_RIFT || phase == PHASE_BANISH_IMPLODE;
+                if (distance > (mountain ? 310 : banish ? 288 : 170)) continue;
                 boolean close = phase == PHASE_IMPRINT_IMPACT && distance < 1.55;
                 double scale = distance / (mountain ? 150 : 45);
                 double density = quality * (scale>2?.36:scale>1?.7:1) * (visible++>=4?.42:1);

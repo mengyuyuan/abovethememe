@@ -153,32 +153,6 @@ public final class AuthorCalligraphyRenderer {
         }
     }
 
-    private static final class ActiveBanishRiftVfx {
-        final int targetEntityId;
-        final double x, y, z;
-        final long startMs;
-        final long durationMs;
-        final long seed;
-        final int biomeStyle;
-
-        ActiveBanishRiftVfx(int targetEntityId, double x, double y, double z,
-                            int durationTicks, long seed, int biomeStyle) {
-            this.targetEntityId = targetEntityId;
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.startMs = System.currentTimeMillis();
-            this.durationMs = Math.max(500L, durationTicks * 50L + 180L);
-            this.seed = seed;
-            this.biomeStyle = biomeStyle;
-        }
-
-        boolean isExpired(long now) {
-            return now - startMs > durationMs;
-        }
-    }
-
-
     private static final class ActiveFallingMountainVfx {
         final double impactX, impactY, impactZ;
         final double startY;
@@ -289,7 +263,7 @@ public final class AuthorCalligraphyRenderer {
     private static final BrushFrame BRUSHES = new BrushFrame();
     private static final List<ActiveWritingVfx> WRITINGS = new CopyOnWriteArrayList<>();
     private static final List<InkDroplet> INK_DROPLETS = new CopyOnWriteArrayList<>();
-    private static final List<ActiveBanishRiftVfx> RIFTS = new CopyOnWriteArrayList<>();
+    private static final List<BanishRift> RIFTS = new CopyOnWriteArrayList<>();
     private static final List<ActiveFallingMountainVfx> MOUNTAINS = new CopyOnWriteArrayList<>();
     private static final List<ActiveImpactRingVfx> IMPACT_RINGS = new CopyOnWriteArrayList<>();
     private static long resumeMountainPreview;
@@ -300,6 +274,9 @@ public final class AuthorCalligraphyRenderer {
     }
 
     public static void handlePacket(AuthorCalligraphyVfxPacket msg) {
+        if ((msg.phase() == AuthorCalligraphyVfxPacket.PHASE_BANISH_RIFT
+                || msg.phase() == AuthorCalligraphyVfxPacket.PHASE_BANISH_IMPLODE)
+                && !BanishRift.receive(RIFTS, msg, System.currentTimeMillis())) return;
         if (!msg.isWriting()) BrushImpactRenderer.accept(msg);
         switch (msg.phase()) {
             case AuthorCalligraphyVfxPacket.PHASE_WRITING, AuthorCalligraphyVfxPacket.PHASE_OFFHAND_WRITING -> {
@@ -326,16 +303,9 @@ public final class AuthorCalligraphyRenderer {
                         msg.customText(), msg.seed()
                 ));
             }
-            case AuthorCalligraphyVfxPacket.PHASE_BANISH_RIFT -> RIFTS.add(new ActiveBanishRiftVfx(
-                    msg.targetEntityId(), msg.x(), msg.y(), msg.z(),
-                    msg.durationTicks(), msg.seed(), Math.round(msg.lookX())));
             case AuthorCalligraphyVfxPacket.PHASE_BANISH_IMPLODE -> {
-                if (msg.targetEntityId() >= 0) {
-                    RIFTS.removeIf(r -> r.targetEntityId == msg.targetEntityId());
-                }
-                // BrushCosmicImpacts owns the collapse geometry and the timed release of fragments.
-                SHAKES.add(new CameraShakeEvent(msg.x(), msg.y(), msg.z(), 4.4f, 900L));
-                FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xFFFFFF, 0.34f, 180L));
+                SHAKES.add(new CameraShakeEvent(msg.x(), msg.y(), msg.z(), 1.45f, 480L));
+                FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xC3DAE6, 0.085f, 145L));
             }
             case AuthorCalligraphyVfxPacket.PHASE_FALLING_MOUNTAIN -> {
                 MOUNTAINS.add(new ActiveFallingMountainVfx(msg.x(), msg.lookY(), msg.z(), msg.y(),
@@ -358,39 +328,31 @@ public final class AuthorCalligraphyRenderer {
     }
 
 
-    /**
-     * Called by LivingEntityRendererMixin.scale() to stretch & shrink targets devoured by a black-hole rift.
-     * Returns true when a banish transform was applied so incompatible squash transforms can skip.
-     */
-    public static boolean applyBanishSpaghettifyTransform(LivingEntity living, PoseStack poseStack) {
-        if (living == null || RIFTS.isEmpty()) {
-            return false;
-        }
+    public static boolean hasBanishRifts() {
+        return !RIFTS.isEmpty();
+    }
+
+    /** World-space deformation before the renderer's own rotations, including modded models. */
+    public static void applyBanishPull(LivingEntity living, PoseStack pose, float pt) {
+        if (RIFTS.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null) {
-            return false;
-        }
-        int id = living.getId();
+        if (living.level() != mc.level || mc.screen != null) return;
+        BanishRift nearest = null;
+        double best = 8 * 8;
         long now = System.currentTimeMillis();
-        for (ActiveBanishRiftVfx rift : RIFTS) {
-            if (rift.targetEntityId == id) {
-                if (living.distanceToSqr(rift.x, rift.y, rift.z) > 28.0 * 28.0) {
-                    return false;
-                }
-                float p = Mth.clamp((now - rift.startMs) / (float) rift.durationMs, 0.0f, 1.0f);
-                if (p <= 0.0f) {
-                    return false;
-                }
-                float shrink = Mth.clamp(1.0f - p * 0.92f, 0.08f, 1.0f);
-                float xz = Mth.clamp(shrink * (1.0f - p * 0.42f), 0.06f, 1.0f);
-                float yStretch = Mth.clamp(shrink * (1.0f + p * 1.45f), 0.08f, 2.2f);
-                poseStack.mulPose(Axis.YP.rotationDegrees(p * 1180.0f));
-                poseStack.mulPose(Axis.ZP.rotationDegrees(Mth.sin(p * 18.0f) * 14.0f * p));
-                poseStack.scale(xz, yStretch, xz);
-                return true;
+        for (BanishRift rift : RIFTS) {
+            if (!rift.pulling(now)) continue;
+            double d = living.distanceToSqr(rift.center);
+            if (rift.targetEntityId == living.getId() && d < 28 * 28) {
+                rift.pull(living, pt, pose, now, true);
+                return;
+            }
+            if (d < best && !living.getUUID().equals(rift.caster)) {
+                best = d;
+                nearest = rift;
             }
         }
-        return false;
+        if (nearest != null) nearest.pull(living, pt, pose, now, false);
     }
 
     @SubscribeEvent
@@ -521,7 +483,7 @@ public final class AuthorCalligraphyRenderer {
         long now = System.currentTimeMillis();
         Vec3 pPos = mc.player.position();
         float riftBlend = 0.0f;
-        for (ActiveBanishRiftVfx rift : RIFTS) {
+        for (BanishRift rift : RIFTS) {
             double dist = pPos.distanceTo(new Vec3(rift.x, rift.y, rift.z));
             if (dist < 96.0) {
                 float p = Mth.clamp((now - rift.startMs) / (float) rift.durationMs, 0.0f, 1.0f);
@@ -573,7 +535,7 @@ public final class AuthorCalligraphyRenderer {
         Vec3 pPos = mc.player.position();
 
         float eclipse = 0.0f;
-        for (ActiveBanishRiftVfx r : RIFTS) {
+        for (BanishRift r : RIFTS) {
             double dist = pPos.distanceTo(new Vec3(r.x, r.y, r.z));
             if (dist < 96.0) {
                 float p = Mth.clamp((now - r.startMs) / (float) r.durationMs, 0.0f, 1.0f);
@@ -1485,26 +1447,6 @@ public final class AuthorCalligraphyRenderer {
 
     // ---------- Torn void surface ----------
 
-    private static final int FISSURE_SLICES = 42;
-
-    private static float fissureYawDeg(Vec3 camPos, double rx, double rz) {
-        return (float) (Math.atan2(camPos.x - rx, camPos.z - rz) * Mth.RAD_TO_DEG);
-    }
-
-    private static float fissureHalfWidth(int i, float baseHalfW, float timeSec, long seed) {
-        float u = i / (float) FISSURE_SLICES;
-        float env = Mth.sin(u * Mth.PI);
-        float jagged = 1.0f + 0.19f * Mth.sin(i * 0.72f + timeSec * 1.4f + (seed & 0xF))
-                + 0.11f * Mth.cos(i * 1.24f - timeSec * 1.7f) + 0.22f * (shardHash(seed, i, 1) - 0.5f);
-        return Math.max(0.03f, baseHalfW * env * jagged);
-    }
-
-    private static float fissureShiftX(int i, float s, float timeSec) {
-        float u = i / (float) FISSURE_SLICES;
-        float env = Mth.sin(u * Mth.PI);
-        return (0.48f * Mth.sin(u * 7.2f + timeSec * 0.9f) + 0.16f * Mth.cos(i * 2.7f)) * env * Math.max(0.4f, s);
-    }
-
     private static float shardHash(long seed, int index, int channel) {
         long h = seed ^ (index * 0x9E3779B97F4A7C15L) ^ (channel * 0xBF58476D1CE4E5B9L);
         h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
@@ -1512,135 +1454,47 @@ public final class AuthorCalligraphyRenderer {
         return (h & 0xFFFFL) / 65535.0f;
     }
 
-    /** The slit has its own irregular profile. Both walls and the suspended grains use
-     * identical samples, so the grains stay inside the opening as it pinches closed. */
-    private static void emitVoidInterior(BufferBuilder bb, Matrix4f mat, float scale,
-                                         float time, long seed, float alpha) {
-        int opacity = Math.round(251 * alpha);
-        for (int i = 0; i < FISSURE_SLICES; i++) {
-            float y0 = (22f * i / FISSURE_SLICES - 11f) * scale;
-            float y1 = (22f * (i + 1) / FISSURE_SLICES - 11f) * scale;
-            float x0 = fissureShiftX(i, scale, time);
-            float x1 = fissureShiftX(i + 1, scale, time);
-            float w0 = fissureHalfWidth(i, scale * 2.55f, time, seed);
-            float w1 = fissureHalfWidth(i + 1, scale * 2.55f, time, seed);
-            for (int side = -1; side <= 1; side += 2) {
-                int low = side > 0 ? 18 : 27;
-                Meshes.vertex(bb, mat, x0, y0, -.45f * scale).setColor(2, 3, 7, opacity);
-                Meshes.vertex(bb, mat, x1, y1, -.45f * scale).setColor(2, 3, 7, opacity);
-                Meshes.vertex(bb, mat, x1 + side * w1, y1, 0).setColor(low, low + 5, low + 14, opacity);
-                Meshes.vertex(bb, mat, x0 + side * w0, y0, 0).setColor(low, low + 5, low + 14, opacity);
-            }
-            for (int j = 0; j < 3; j++) {
-                int k = i * 3 + j;
-                float d = shardHash(seed, k, 2);
-                float y = Mth.lerp(d, y0, y1);
-                float s = shardHash(seed, k, 3) * 2f - 1f;
-                float fraction = .78f * s + .09f * Mth.sin(time * 1.7f + 5f * d + k);
-                float x = Mth.lerp(d, x0, x1) + Mth.lerp(d, w0, w1) * fraction;
-                float z = scale * (.08f + .26f * d);
-                float r = scale * (.009f + .024f * shardHash(seed, k, 4));
-                int a = Math.round(alpha * (87 + 73 * Mth.sin(time * (1 + d) + k)));
-                Meshes.vertex(bb, mat, x-r, y-r, z).setColor(207, 214, 221, a);
-                Meshes.vertex(bb, mat, x+r, y-r, z).setColor(207, 214, 221, a);
-                Meshes.vertex(bb, mat, x+r, y+r, z).setColor(207, 214, 221, a);
-                Meshes.vertex(bb, mat, x-r, y+r, z).setColor(207, 214, 221, a);
-            }
-        }
-    }
-
     private static void renderBanishRifts(Minecraft mc, RenderLevelStageEvent event,
                                           PoseStack pose, Vec3 camPos, long now) {
-        BufferBuilder bb = null;
-        Camera cam = event.getCamera();
-        Vec3 camDirNorm = new Vec3(cam.getLookVector()).normalize();
-        // Use the age of the cast for motion, independent of the wall-clock minute.
-
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-
-        for (ActiveBanishRiftVfx rift : RIFTS) {
-            float p = Mth.clamp((now - rift.startMs) / (float) rift.durationMs, 0.0f, 1.0f);
-            float openCurve = smoothstep(0.0f, 0.14f, p);
-            float collapseCurve = p < 0.86f ? 1.0f : smoothstep(1.0f, 0.86f, p);
-            float s = openCurve * (0.12f + 0.88f * collapseCurve);
-            float alpha = Mth.clamp(openCurve * smoothstep(1.0f, 0.93f, p), 0.0f, 1.0f);
-            if (s <= 0.005f || alpha <= 0.005f) {
-                continue;
-            }
-            float yawDeg = fissureYawDeg(camPos, rift.x, rift.z);
-            float timeSec = (now - rift.startMs) * .001f;
-
+        Vec3 camera = new Vec3(event.getCamera().getLookVector()).normalize();
+        float pt = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        float density = com.abovethememe.config.ClientConfig.getVfxDensityMultiplier();
+        for (BanishRift rift : RIFTS) {
+            float p = rift.progress(now);
+            double distance = camPos.distanceTo(rift.center);
+            if (p <= 0 || distance > 288 || rift.isExpired(now)) continue;
+            BanishSurface surface = new BanishSurface(rift, now, density, distance);
             pose.pushPose();
             try {
                 pose.translate(rift.x - camPos.x, rift.y - camPos.y, rift.z - camPos.z);
-
-                RenderSystem.defaultBlendFunc();
-                bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                pose.pushPose();
-                pose.mulPose(Axis.YP.rotationDegrees(yawDeg));
-                Matrix4f fissureMat = pose.last().pose();
-                emitVoidInterior(bb, fissureMat, s, timeSec, rift.seed, alpha);
-                emitFissureEdgeBand(bb, fissureMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.79f, 1.47f, 0.015f, 12, 13, 19, Math.round(220 * alpha));
-                pose.popPose();
-                if (rift.targetEntityId >= 0 && mc.level != null && p < 0.93f) {
-                    Entity target = mc.level.getEntity(rift.targetEntityId);
-                    if (target != null && !target.isRemoved()) {
-                        Vec3 relTarget = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0)
-                                .subtract(rift.x, rift.y, rift.z);
-                        emitMonochromeSuctionFilaments(bb, pose.last().pose(), relTarget, camDirNorm,
-                                timeSec * 3.6f, 0.09f, alpha, 4, 18, 7, 8, 15, 184);
+                Matrix4f matrix = pose.last().pose();
+                for (int pass = 0; pass < 2; pass++) {
+                    boolean light = pass == 1;
+                    RenderSystem.setShader(GameRenderer::getPositionColorShader);
+                    if (light) RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+                    else RenderSystem.defaultBlendFunc();
+                    BufferBuilder bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                    surface.draw((x,y,z,r,g,b,a) -> Meshes.vertex(bb, matrix, x, y, z).setColor(r, g, b, a), light);
+                    if (!light && rift.pulling(now) && p < .86f && mc.level != null) {
+                        Entity target = mc.level.getEntity(rift.targetEntityId);
+                        if (target != null && !target.isRemoved()) {
+                            Vec3 from = target.getPosition(pt).add(0, target.getBbHeight() * .5, 0).subtract(rift.center);
+                            if (from.lengthSqr() > .25 && from.lengthSqr() < 28*28) {
+                                float fade = BanishRift.ease(p/.15) * BanishRift.ease((.86-p)/.19);
+                                emitMonochromeSuctionFilaments(bb, matrix, from, camera, p * 9, .046f, fade,
+                                        density < .6f ? 2 : 4, 18, 9, 12, 21, 170);
+                            }
+                        }
                     }
+                    ShaderCompatBridge.drawVfxBuffer(Meshes.end(bb), light
+                            ? ShaderCompatBridge.VfxRenderMode.ADDITIVE : ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
                 }
-                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                        Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
-
-                // A muted grazing reflection follows the changing contour.
-                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                pose.pushPose();
-                pose.mulPose(Axis.YP.rotationDegrees(yawDeg));
-                Matrix4f rimMat = pose.last().pose();
-                emitFissureEdgeBand(bb, rimMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.77f, 1.31f, 0.025f, 114, 136, 154, Math.round(58 * alpha));
-                emitFissureEdgeBand(bb, rimMat, 22.0f * s, 2.55f * s, timeSec, rift.seed,
-                        0.94f, 1.04f, 0.032f, 190, 201, 207, Math.round(134 * alpha));
-                pose.popPose();
-                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                        Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
             } finally {
+                RenderSystem.defaultBlendFunc();
                 pose.popPose();
             }
         }
     }
-
-    private static void emitFissureEdgeBand(BufferBuilder bb, Matrix4f mat, float height, float baseHalfW,
-                                            float timeSec, long seed, float innerFrac, float outerFrac, float zOff,
-                                            int r, int g, int b, int a) {
-        if (a <= 0) return;
-        float yStart = -height * 0.5f;
-        for (int i = 0; i < FISSURE_SLICES; i++) {
-            float y0 = yStart + (i / (float) FISSURE_SLICES) * height;
-            float y1 = yStart + ((i + 1) / (float) FISSURE_SLICES) * height;
-            float cx0 = fissureShiftX(i, baseHalfW / 2.55f, timeSec);
-            float cx1 = fissureShiftX(i + 1, baseHalfW / 2.55f, timeSec);
-            float w0 = fissureHalfWidth(i, baseHalfW, timeSec, seed);
-            float w1 = fissureHalfWidth(i + 1, baseHalfW, timeSec, seed);
-
-            // Left rim
-            Meshes.vertex(bb, mat, cx0 - w0 * outerFrac, y0, zOff).setColor(r, g, b, 0);
-            Meshes.vertex(bb, mat, cx0 - w0 * innerFrac, y0, zOff).setColor(r, g, b, a);
-            Meshes.vertex(bb, mat, cx1 - w1 * innerFrac, y1, zOff).setColor(r, g, b, a);
-            Meshes.vertex(bb, mat, cx1 - w1 * outerFrac, y1, zOff).setColor(r, g, b, 0);
-
-            // Right rim
-            Meshes.vertex(bb, mat, cx0 + w0 * innerFrac, y0, zOff).setColor(r, g, b, a);
-            Meshes.vertex(bb, mat, cx0 + w0 * outerFrac, y0, zOff).setColor(r, g, b, 0);
-            Meshes.vertex(bb, mat, cx1 + w1 * outerFrac, y1, zOff).setColor(r, g, b, 0);
-            Meshes.vertex(bb, mat, cx1 + w1 * innerFrac, y1, zOff).setColor(r, g, b, a);
-        }
-    }
-
 
     private static void emitMonochromeSuctionFilaments(BufferBuilder bb, Matrix4f mat, Vec3 fromPos, Vec3 camDir,
                                                        float phase, float baseHalfW, float alpha, int streams, int steps,

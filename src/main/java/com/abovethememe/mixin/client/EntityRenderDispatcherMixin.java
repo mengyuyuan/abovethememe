@@ -5,6 +5,7 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.client.vfx.AuthorCalligraphyRenderer;
 import com.abovethememe.client.render.PlayerAndLivingScaleHooks;
 import com.abovethememe.client.slice.EntitySliceRenderHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
@@ -49,15 +50,19 @@ public abstract class EntityRenderDispatcherMixin {
                 instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight)) {
             return;
         }
-        if (entity instanceof LivingEntity living && !(instance instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?>)) {
-            poseStack.pushPose();
-            try {
-                PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTicks, true);
-                original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
-            } finally {
-                poseStack.popPose();
+        if (entity instanceof LivingEntity living) {
+            boolean custom = !(instance instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?>);
+            if (custom || AuthorCalligraphyRenderer.hasBanishRifts()) {
+                poseStack.pushPose();
+                try {
+                    AuthorCalligraphyRenderer.applyBanishPull(living, poseStack, partialTicks);
+                    if (custom) PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTicks, true);
+                    original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
+                } finally {
+                    poseStack.popPose();
+                }
+                return;
             }
-            return;
         }
         original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
     }
