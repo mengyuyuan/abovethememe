@@ -104,6 +104,8 @@ public final class AuthorCalligraphyManager {
         BlockPos impactPos;
         int biomeStyle;
         double fallStartY;
+        float waterDepth;
+        float approach;
         boolean capturedNoGravity = false;
         AuthorElementalSpellManager.DeathTargetInfo deathInfo = AuthorElementalSpellManager.DeathTargetInfo.NONE;
 
@@ -317,19 +319,13 @@ public final class AuthorCalligraphyManager {
         Vec3 targetAnchor;
         if (aimed != null) {
             targetAnchor = aimed.position().add(0.0, aimed.getBbHeight() * 0.5, 0.0);
-            impactPos = snapToGround(sl, aimed.blockPosition(), 10);
+            impactPos = spell == AuthorCalligraphySpell.MOUNTAIN
+                    ? MountainSite.bed(sl, aimed.blockPosition(), 10) : snapToGround(sl, aimed.blockPosition(), 10);
         } else if (deathInfo.blockPos() != null) {
             impactPos = deathInfo.blockPos();
             targetAnchor = Vec3.atCenterOf(impactPos);
         } else if (spell == AuthorCalligraphySpell.MOUNTAIN) {
-            BlockPos loadedHit = pickLoadedBlockOrFluid(sl, actor, spellReach);
-            if (loadedHit != null) {
-                impactPos = sl.getBlockState(loadedHit).getCollisionShape(sl, loadedHit).isEmpty()
-                        ? snapToGround(sl, loadedHit, 12)
-                        : loadedHit.above();
-            } else {
-                impactPos = resolveDistantMountainFallback(sl, actor);
-            }
+            impactPos = MountainSite.locate(sl, actor, actor.getEyePosition(), actor.getLookAngle().normalize(), spellReach);
             targetAnchor = Vec3.atBottomCenterOf(impactPos);
         } else {
             HitResult hit = actor.pick(spellReach, 0.0f, false);
@@ -368,6 +364,7 @@ public final class AuthorCalligraphyManager {
         Vec3 look = actor.getLookAngle().normalize();
         Vec3 writeOrigin = actor.getEyePosition().add(look.scale(2.15));
         long seed = sl.getRandom().nextLong();
+        if (spell == AuthorCalligraphySpell.MOUNTAIN) seed = MountainSite.seed(impactPos, actor.getUUID(), seed);
         int targetId = aimed != null ? aimed.getId() : -1;
         String targetName = aimed != null ? aimed.getName().getString()
                 : String.format("(%d,%d,%d)", impactPos.getX(), impactPos.getY(), impactPos.getZ());
@@ -725,8 +722,10 @@ public final class AuthorCalligraphyManager {
         cast.stage = CastStage.FALLING_MOUNTAIN;
         cast.stageTick = 0;
         if (target != null && target.isAlive()) {
-            cast.impactPos = snapToGround(sl, target.blockPosition(), 10);
+            cast.impactPos = MountainSite.bed(sl, target.blockPosition(), 10);
         }
+        cast.waterDepth = MountainSite.waterDepth(sl, cast.impactPos);
+        cast.approach = (float) Math.atan2(cast.lookVec.z, cast.lookVec.x);
         cast.biomeStyle = AuthorCalligraphySpell.pickRandomMountainTheme(cast.seed);
         cast.fallStartY = Math.max(cast.impactPos.getY() + 16.0,
                 Math.min(sl.getMaxBuildHeight() - 44.0, cast.impactPos.getY() + MOUNTAIN_START_HEIGHT));
@@ -747,7 +746,7 @@ public final class AuthorCalligraphyManager {
                 cast.impactPos.getX() + 0.5,
                 cast.fallStartY,
                 cast.impactPos.getZ() + 0.5,
-                (float) cast.biomeStyle, (float) cast.impactPos.getY(), 0f,
+                (float) cast.biomeStyle, (float) cast.impactPos.getY(), cast.waterDepth,
                 MOUNTAIN_FALL_TICKS,
                 cast.seed
         ));
@@ -926,7 +925,7 @@ public final class AuthorCalligraphyManager {
                 cast.casterUuid,
                 -1,
                 center.getX() + 0.5, center.getY() + 0.08, center.getZ() + 0.5,
-                (float) cast.biomeStyle, 0f, 0f,
+                (float) cast.biomeStyle, cast.waterDepth, cast.approach,
                 12,
                 cast.seed
         ));
@@ -1119,86 +1118,6 @@ public final class AuthorCalligraphyManager {
             return g;
         }
         return null;
-    }
-
-    @Nullable
-    private static BlockPos pickLoadedBlockOrFluid(ServerLevel sl, Player actor, double maxDist) {
-        Vec3 eye = actor.getEyePosition();
-        Vec3 look = actor.getLookAngle();
-        if (look.lengthSqr() < 1e-6) {
-            return null;
-        }
-        Vec3 dir = look.normalize();
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int lastChunkX = Integer.MIN_VALUE;
-        int lastChunkZ = Integer.MIN_VALUE;
-        for (double d = 1.0; d <= maxDist; d += 0.5) {
-            Vec3 p = eye.add(dir.scale(d));
-            cursor.set(Mth.floor(p.x), Mth.floor(p.y), Mth.floor(p.z));
-            if (cursor.getY() < sl.getMinBuildHeight() || cursor.getY() >= sl.getMaxBuildHeight()) {
-                continue;
-            }
-            int cx = cursor.getX() >> 4;
-            int cz = cursor.getZ() >> 4;
-            if (cx != lastChunkX || cz != lastChunkZ) {
-                if (!sl.hasChunk(cx, cz)) {
-                    return null;
-                }
-                lastChunkX = cx;
-                lastChunkZ = cz;
-            }
-            BlockState st = sl.getBlockState(cursor);
-            if (!st.isAir() && (!st.getCollisionShape(sl, cursor).isEmpty() || !st.getFluidState().isEmpty())) {
-                return cursor.immutable();
-            }
-        }
-        return null;
-    }
-
-    private static BlockPos clampMountainToLoadedChunk(ServerLevel sl, Player actor, BlockPos candidate) {
-        if (sl.isLoaded(candidate)) {
-            return candidate;
-        }
-        Vec3 start = actor.position();
-        Vec3 target = Vec3.atCenterOf(candidate);
-        Vec3 delta = target.subtract(start);
-        double total = delta.length();
-        if (total < 1.0) {
-            return actor.blockPosition();
-        }
-        Vec3 dir = delta.scale(1.0 / total);
-        for (double dist = total - 12.0; dist >= 12.0; dist -= 12.0) {
-            BlockPos stepBp = BlockPos.containing(start.add(dir.scale(dist)));
-            if (sl.isLoaded(stepBp)) {
-                return stepBp;
-            }
-        }
-        return actor.blockPosition();
-    }
-
-    private static BlockPos resolveDistantMountainFallback(ServerLevel sl, Player actor) {
-        Vec3 eye = actor.getEyePosition();
-        Vec3 look = actor.getLookAngle().normalize();
-        Vec3 projected;
-        if (look.y < -0.05) {
-            double planeY = actor.getY() - 2.0;
-            double t = Mth.clamp((planeY - eye.y) / look.y, 32.0, 180.0);
-            projected = eye.add(look.scale(t));
-        } else {
-            Vec3 horiz = new Vec3(look.x, 0.0, look.z);
-            Vec3 dir = horiz.lengthSqr() > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
-            projected = actor.position().add(dir.scale(72.0));
-        }
-        BlockPos clamped = clampMountainToLoadedChunk(sl, actor, BlockPos.containing(projected));
-        int minY = sl.getMinBuildHeight() + 1;
-        int maxY = sl.dimensionType().hasCeiling() ? 122 : sl.getMaxBuildHeight() - 2;
-        if (!sl.dimensionType().hasCeiling()) {
-            int topY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, clamped.getX(), clamped.getZ());
-            if (topY > minY && topY < maxY) {
-                return new BlockPos(clamped.getX(), topY, clamped.getZ());
-            }
-        }
-        return snapToGround(sl, clamped, 64);
     }
 
     public static void broadcastNearby(ServerLevel sl, Vec3 origin, AuthorCalligraphyVfxPacket packet) {
