@@ -228,6 +228,6 @@ final class HeldWaves {
             text.append(times[i]);
         }
         return text.append(times.length>8 ? "… 刻" : " 刻").append("，共 ").append(times.length)
-                .append(" 波。按住继续循环，松开即停。").toString();
+                .append(" 波。默认按住循环，解构整段纸或载体可切换为整轮连发或截留。").toString();
     }
 }
