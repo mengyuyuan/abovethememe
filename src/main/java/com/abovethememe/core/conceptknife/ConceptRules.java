@@ -94,6 +94,11 @@ public final class ConceptRules {
     }
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
+        String problem=ToolRatings.pending(stack);
+        if (!problem.isEmpty()) {
+            tooltip.add(Component.literal(problem+"。原纸可保留，补齐后继续使用。").withStyle(ChatFormatting.YELLOW));
+            return;
+        }
         tooltip.add(Component.literal(stack.getTag().getString(HINT)).withStyle(ChatFormatting.AQUA));
         if (key(stack).startsWith(ToolRatings.PREFIX)) {
             tooltip.add(Component.literal("对空贴自己，右键贴目标。背包里拿纸右键物品，整叠只取一件。").withStyle(ChatFormatting.GRAY));

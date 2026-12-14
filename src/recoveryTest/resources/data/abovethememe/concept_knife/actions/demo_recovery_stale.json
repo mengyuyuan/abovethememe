@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "item": "iceandfire:lich_staff",
+  "trigger": "use",
+  "requires": [
+    "iceandfire"
+  ],
+  "output": "iceandfire:dread_lich_skull",
+  "version": "0.0.0-test"
+}
