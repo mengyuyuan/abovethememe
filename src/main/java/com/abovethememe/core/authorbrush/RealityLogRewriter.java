@@ -171,6 +171,10 @@ public final class RealityLogRewriter {
         if (!consumeTension(actor, 16)) {
             return false;
         }
+        return AuthoredLaws.apply(server,actor,key,value);
+    }
+
+    static boolean setLawValue(MinecraftServer server,String key,String value) {
         AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
         String k = key.trim().toLowerCase(Locale.ROOT);
         String v = value.trim();

@@ -1233,7 +1233,7 @@ public final class AuthorCalligraphyRenderer {
                                 ? w.lastTarget
                                 : startCenter.add((isLocalCaster ? liveCamFwd : w.forwardVec).scale(3.8));
                         renderCenter = CalligraphyInkArt.flight(startCenter, destination, basisR, basisU, moveFrac);
-                        CalligraphyInkArt.trail(bb, pose.last().pose(), camPos, startCenter, destination, basisR,
+                        CalligraphyInkArt.trail(pose.last().pose(), camPos, startCenter, destination, basisR,
                                 basisU, moveFrac, w.spell.primaryGlowColor(), detail);
                     }
                     glyphScale *= (1.0f + 0.08f * smoothstep(0.0f, 0.25f, surgeFrac) - (isSkyDeath ? 0.16f : 0.52f) * moveFrac);
@@ -1305,7 +1305,7 @@ public final class AuthorCalligraphyRenderer {
 
                     Matrix4f page = CalligraphyInkArt.writingPlane(mat, basisR, basisU, glyphScale);
                     float banner = dynEntry == null ? 0 : 0.52f * dynEntry.aspectRatio();
-                    CalligraphyInkArt.write(bb, page, w.script, w.spell, banner, writeProg, surgeFrac, alpha, detail, w.phase);
+                    CalligraphyInkArt.write(page, w.script, w.spell, banner, writeProg, surgeFrac, alpha, detail, w.phase);
                     int rimCol = w.spell.primaryGlowColor();
                     int rr = (rimCol >> 16) & 0xFF;
                     int rg = (rimCol >> 8) & 0xFF;
@@ -1405,7 +1405,7 @@ public final class AuthorCalligraphyRenderer {
                         BRUSHES.drawn(w.casterUuid, renderCenter.add(activeTipPos));
                     }
 
-                    CalligraphyInkArt.stamp(bb, page, sx, surgeFrac, alpha);
+                    CalligraphyInkArt.stamp(page, sx, surgeFrac, alpha);
                 } finally {
                     pose.popPose();
                 }

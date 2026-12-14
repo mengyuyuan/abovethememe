@@ -347,7 +347,7 @@ public final class BrushImprint {
         return true;
     }
 
-    private static boolean validTarget(ServerPlayer actor, LivingEntity target) {
+    static boolean validTarget(ServerPlayer actor, LivingEntity target) {
         return actor.level() == target.level() && actor.distanceToSqr(target) <= 32 * 32
                 && ConceptKnifeDispatcher.canPlayerConceptAttack(actor, target)
                 && (actor == target || !(target instanceof Player other)

@@ -44,12 +44,12 @@ final class CalligraphyInkArt {
                 .setUv(u, v);
     }
 
-    private static void begin(BufferBuilder bb, int texture) {
+    private static BufferBuilder begin(int texture) {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.setShaderTexture(0, texture);
-        bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        return Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
     }
 
     static Matrix4f writingPlane(Matrix4f mat, Vec3 right, Vec3 up, float scale) {
@@ -66,7 +66,7 @@ final class CalligraphyInkArt {
         return script.annotation || spell.glyph().length() == 1 ? 1.02f : 1.44f;
     }
 
-    static void write(BufferBuilder bb, Matrix4f mat, CalligraphyScript script, AuthorCalligraphySpell spell,
+    static void write(Matrix4f mat, CalligraphyScript script, AuthorCalligraphySpell spell,
                       float textHalfWidth, float written, float surge, float alpha, float detail, float phase) {
         if (alpha < 0.003f || written <= 0.001f) return;
         int pigment = spell.primaryGlowColor(), shade = spell.secondaryGlowColor();
@@ -74,7 +74,7 @@ final class CalligraphyInkArt {
         float dry = ease(0.03f, 0.85f, written);
         // Keep the page clear around the strokes. A seal and the final vermilion
         // correction are enough to indicate the instant of completion.
-        begin(bb, CalligraphyVfxTextures.getInkStrokeId());
+        BufferBuilder bb = begin(CalligraphyVfxTextures.getInkStrokeId());
         if (textHalfWidth <= 0) {
             float ignition = ease(0, 0.12f, surge) * (1 - ease(0.14f, 0.6f, surge));
             int ink = blend(INK, shade, 0.10f + ignition * 0.38f);
@@ -163,7 +163,7 @@ final class CalligraphyInkArt {
         }
     }
 
-    static void stamp(BufferBuilder bb, Matrix4f mat, float sx, float surge, float alpha) {
+    static void stamp(Matrix4f mat, float sx, float surge, float alpha) {
         if (surge <= 0 || alpha < 0.01f) return;
         float strike = ease(0, 0.095f, surge);
         float bounce = ease(0.095f, 0.16f, surge) - ease(0.16f, 0.25f, surge);
@@ -171,7 +171,7 @@ final class CalligraphyInkArt {
         float opacity = 255 * alpha * ease(0, 0.07f, surge);
         Matrix4f seal = new Matrix4f(mat).translate(sx, -0.68f, 0.01f + 0.42f * (1 - strike))
                 .rotateZ(-0.081f + 0.19f * (1 - strike)).scale(radius);
-        begin(bb, CalligraphyVfxTextures.getSealId());
+        BufferBuilder bb = begin(CalligraphyVfxTextures.getSealId());
         vertex(bb, seal, -1, -1, 0, 0xFFFFFF, opacity, 0, 1);
         vertex(bb, seal, 1, -1, 0, 0xFFFFFF, opacity, 1, 1);
         vertex(bb, seal, 1, 1, 0, 0xFFFFFF, opacity, 1, 0);
@@ -186,13 +186,13 @@ final class CalligraphyInkArt {
     }
 
     /** Twin ink tails trace the arc rather than using a screen-space smear. */
-    static void trail(BufferBuilder bb, Matrix4f mat, Vec3 camera, Vec3 start, Vec3 end, Vec3 right, Vec3 up,
+    static void trail(Matrix4f mat, Vec3 camera, Vec3 start, Vec3 end, Vec3 right, Vec3 up,
                       float motion, int pigment, float detail) {
         if (motion < 0.015f || motion > 0.995f || start.distanceToSqr(end) < 0.25) return;
         int n = detail > 0.5f ? 16 : 8;
         float strength = ease(0.01f, 0.24f, motion) * (1 - ease(0.62f, 1.0f, motion));
         float lo = Math.max(0, motion - 0.43f);
-        begin(bb, CalligraphyVfxTextures.getInkStrokeId());
+        BufferBuilder bb = begin(CalligraphyVfxTextures.getInkStrokeId());
         for (int pass = 0; pass < (detail > 0.5f ? 3 : 2); pass++) {
             int color = pass == 0 ? INK : (pass == 1 ? pigment : GOLD);
             float span = pass == 0 ? 0.15f : pass == 1 ? 0.049f : 0.022f;

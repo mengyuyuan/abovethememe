@@ -98,6 +98,7 @@ public final class StoryDirectorScheduler {
         final ResourceKey<Level> dim;
         final List<StoryScriptCompiler.StoryBeat> beats;
         int cursor = 0;
+        UUID reviewedTarget;
         int remainingTensionBudget;
         long nextBeatTick;
         final List<UUID> lastSubjects = new ArrayList<>();
@@ -130,6 +131,7 @@ public final class StoryDirectorScheduler {
     public static void onPlayerLoggedOut(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp && !sp.level().isClientSide) {
             UUID uid = sp.getUUID();
+            StoryProof.forget(sp);
             ACTOR_KEEPALIVE.remove(uid);
             STORIES.removeIf(story -> story.actorUuid.equals(uid));
             clearTempInvuln(sp);
@@ -172,11 +174,20 @@ public final class StoryDirectorScheduler {
     }
 
     public static void enqueueStory(ServerPlayer actor, String script) {
+        enqueueReviewed(actor, script, null);
+    }
+
+    static void enqueueReviewed(ServerPlayer actor, String script, UUID confirmed) {
         if (actor == null || script == null || script.isBlank() || actor.level().isClientSide) {
             return;
         }
         MinecraftServer server = actor.getServer();
         if (server == null || !RealityLogRewriter.hasPermission(server, actor)) {
+            return;
+        }
+        if (script.trim().startsWith(AuthoredLaws.RECALL)) return;
+        if (DawnClause.read(script) != null) {
+            actor.displayClientMessage(Component.literal("请在手稿校对页圈定钟和院界，再确认落笔"), true);
             return;
         }
         List<StoryScriptCompiler.StoryBeat> beats = StoryScriptCompiler.compile(script);
@@ -194,6 +205,7 @@ public final class StoryDirectorScheduler {
         ServerLevel ow = server.overworld();
         long now = ow != null ? ow.getGameTime() : actor.serverLevel().getGameTime();
         RunningStory story = new RunningStory(actor, beats, now);
+        story.reviewedTarget = confirmed;
         story.remainingTensionBudget = Math.max(0, 24 - cost);
         STORIES.add(story);
         advanceStoryIfDue(server, story, now);
@@ -208,6 +220,7 @@ public final class StoryDirectorScheduler {
         if (server == null || server.overworld() == null) {
             return;
         }
+        DawnBook.tick(server);
         tickAll(server, server.overworld().getGameTime());
     }
 
@@ -312,7 +325,12 @@ public final class StoryDirectorScheduler {
         if (adaptive && (level != actor.level() || !BrushImprint.allowed(actor)
                 || !RealityLogRewriter.canSpendTension(actor))) return;
         List<LivingEntity> targets;
-        if (adaptive && beat.subject() == StoryScriptCompiler.SubjectSelector.NEARBY_HOSTILES) {
+        if (st.reviewedTarget != null && StoryProof.targeted(beat)
+                && beat.subject() == StoryScriptCompiler.SubjectSelector.AIMED_OR_NEAREST) {
+            if (!(level.getEntity(st.reviewedTarget) instanceof LivingEntity target)
+                    || !BrushImprint.validTarget(actor, target)) return;
+            targets = List.of(target);
+        } else if (adaptive && beat.subject() == StoryScriptCompiler.SubjectSelector.NEARBY_HOSTILES) {
             targets = level.getEntitiesOfClass(LivingEntity.class, actor.getBoundingBox().inflate(18.0),
                             entity -> entity.isAlive() && AuthorWorldLawManager.isHostileEntity(entity)
                                     && !NativeMobMechanicEngine.isAlliedTo(entity, actor))
@@ -320,6 +338,7 @@ public final class StoryDirectorScheduler {
         } else {
             targets = resolveSubjects(level, actor, st, beat.subject());
         }
+        if (beat.subject() == StoryScriptCompiler.SubjectSelector.LAST_SUBJECT && targets.isEmpty()) return;
         List<UUID> updatedSubjects = new ArrayList<>();
 
         for (StoryScriptCompiler.StoryAction action : beat.actions()) {
@@ -706,7 +725,7 @@ public final class StoryDirectorScheduler {
                 case ADD_ECONOMY_NL -> executeEconomyNl(level.getServer(), actor, beat.clause(), action);
                 case REWRITE_VILLAGER_TRADE -> executeRewriteVillagerTrade(level, actor, targets, action);
                 case SET_GAMERULE_NL -> {
-                    AuthorWorldLawManager.setGameRule(level.getServer(), action.paramA(), action.paramB());
+                    AuthoredLaws.apply(level.getServer(), actor, "gamerule:" + action.paramA(), action.paramB());
                     WorldCodexFileSync.markDirty();
                     actor.displayClientMessage(Component.literal("✦ [言出法随] GameRule " + action.paramA() + " = " + action.paramB())
                             .withStyle(ChatFormatting.GREEN), true);
@@ -1315,6 +1334,11 @@ public final class StoryDirectorScheduler {
         return List.of(actor);
     }
 
+    static LivingEntity proofTarget(ServerPlayer author) {
+        var list = resolveSubjects(author.serverLevel(), author, null, StoryScriptCompiler.SubjectSelector.AIMED_OR_NEAREST);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
     private static List<LivingEntity> resolveSubjects(ServerLevel level, ServerPlayer actor,
                                                       RunningStory st, StoryScriptCompiler.SubjectSelector sel) {
         List<LivingEntity> out = new ArrayList<>();
@@ -1322,12 +1346,12 @@ public final class StoryDirectorScheduler {
             out.add(actor);
             return out;
         }
-        if (sel == StoryScriptCompiler.SubjectSelector.LAST_SUBJECT && !st.lastSubjects.isEmpty()) {
+        if (sel == StoryScriptCompiler.SubjectSelector.LAST_SUBJECT) {
             for (UUID uid : st.lastSubjects) {
                 LivingEntity found = RealityLogRewriter.findLivingByUuids(level.getServer(), List.of(uid));
                 if (found != null) out.add(found);
             }
-            if (!out.isEmpty()) return out;
+            return out;
         }
         if (sel == StoryScriptCompiler.SubjectSelector.NEARBY_HOSTILES) {
             AABB box = actor.getBoundingBox().inflate(18.0);

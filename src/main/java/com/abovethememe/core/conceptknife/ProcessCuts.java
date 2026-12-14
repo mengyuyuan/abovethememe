@@ -1,6 +1,7 @@
 package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.authorbrush.DawnBook;
 import com.abovethememe.core.authorbrush.VoidPrisonManager;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.ChatFormatting;
@@ -124,6 +125,7 @@ public final class ProcessCuts implements RuleLayer {
         if (!(f.target() instanceof LivingEntity target) || target!=f.actor() && !(target instanceof Mob)
                 || target instanceof OwnableEntity pet && pet.getOwnerUUID()!=null
                 && !pet.getOwnerUUID().equals(f.actor().getUUID())) return ItemStack.EMPTY;
+        if (DawnBook.held(target)) return ItemStack.EMPTY;
         var state=target.getPersistentData().getCompound(STATE);
         if ("recover".equals(key)) {
             if (!state.hasUUID("id") || target!=f.actor() && !f.actor().getUUID().equals(state.getUUID("owner"))) return ItemStack.EMPTY;
@@ -272,7 +274,7 @@ public final class ProcessCuts implements RuleLayer {
     }
 
     // Keep the type and attribution without retaining an entity instance or loading its chunk.
-    private static DamageSource resumeCause(ServerLevel level, Mob victim, CompoundTag state) {
+    public static DamageSource resumeCause(ServerLevel level, Mob victim, CompoundTag state) {
         var type=ResourceLocation.tryParse(state.getString("cause"));
         if (type==null) return victim.damageSources().generic();
         var holder=level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
@@ -283,15 +285,23 @@ public final class ProcessCuts implements RuleLayer {
         return new DamageSource(holder.get(),direct,attacker);
     }
 
+    public static void rememberCause(CompoundTag state,DamageSource damage) {
+        damage.typeHolder().unwrapKey().ifPresent(key->state.putString("cause",key.location().toString()));
+        if (damage.getEntity()!=null) state.putUUID("attacker",damage.getEntity().getUUID());
+        if (damage.getDirectEntity()!=null) state.putUUID("direct",damage.getDirectEntity().getUUID());
+    }
+
     @SubscribeEvent(priority=EventPriority.HIGHEST) public static void dying(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof Mob mob)) return;
+        if (DawnBook.intercept(mob,event.getSource())) {
+            event.setCanceled(true);
+            return;
+        }
         var state=armed(mob,"death");
         if (state==null) return;
         event.setCanceled(true);
         var damage=event.getSource();
-        damage.typeHolder().unwrapKey().ifPresent(key->state.putString("cause",key.location().toString()));
-        if (damage.getEntity()!=null) state.putUUID("attacker",damage.getEntity().getUUID());
-        if (damage.getDirectEntity()!=null) state.putUUID("direct",damage.getDirectEntity().getUUID());
+        rememberCause(state,damage);
         mob.setHealth(1);
         mob.setDeltaMovement(Vec3.ZERO);
         hold(mob,state,mob.position());
@@ -311,6 +321,10 @@ public final class ProcessCuts implements RuleLayer {
     @SubscribeEvent(priority=EventPriority.HIGH) public static void tick(LivingEvent.LivingTickEvent event) {
         var target=event.getEntity();
         if (!target.isAlive() || !(target.level() instanceof ServerLevel level)) return;
+        if (DawnBook.pause(target)) {
+            event.setCanceled(true);
+            return;
+        }
         LandingWindow.observe(target);
         if (!target.getPersistentData().contains(STATE)) return;
         var state=target.getPersistentData().getCompound(STATE);

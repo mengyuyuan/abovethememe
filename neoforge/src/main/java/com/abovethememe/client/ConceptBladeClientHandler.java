@@ -266,6 +266,7 @@ public final class ConceptBladeClientHandler {
     @SubscribeEvent
     public static void onClientTick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        com.abovethememe.client.gui.StoryProofScreen.tickPick(mc);
         if (System.currentTimeMillis() <= suppressSocialScreenUntilMs) {
             while (mc.options.keySocialInteractions.consumeClick()) {}
             if (mc.screen instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
@@ -355,6 +356,15 @@ public final class ConceptBladeClientHandler {
                 && event.getNewScreen() instanceof net.minecraft.client.gui.screens.social.SocialInteractionsScreen) {
             suppressSocialScreenUntilMs = 0L;
             event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onManuscriptPick(InputEvent.InteractionKeyMappingTriggered event) {
+        if ((event.isAttack() || event.isUseItem()) &&
+                com.abovethememe.client.gui.StoryProofScreen.pick(event.isUseItem())) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
         }
     }
 

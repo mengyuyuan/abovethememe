@@ -25,6 +25,14 @@ public abstract class BellBlockMusicMixin {
                 && BlockInstrumentPower.severedInstrument(level, pos)) cir.setReturnValue(false);
     }
 
+    @Inject(method = "attemptToRing(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Z",
+            at = @At("RETURN"))
+    private void abovethememe$hearBell(Entity actor, Level level, BlockPos pos, Direction direction,
+                                       CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ() && level instanceof net.minecraft.server.level.ServerLevel sl)
+            com.abovethememe.core.authorbrush.DawnBook.heard(sl,pos);
+    }
+
     @WrapOperation(method = "attemptToRing(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Z",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getBlockEntity(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"))
     private BlockEntity abovethememe$borrowBell(Level level, BlockPos pos, Operation<BlockEntity> original) {

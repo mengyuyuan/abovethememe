@@ -101,6 +101,8 @@ public final class StoryScriptCompiler {
     public record StoryTemplate(String title, String script) {}
 
     public static final List<StoryTemplate> TEMPLATES = List.of(
+            new StoryTemplate("院落 · 钟响候晓", DawnClause.SAMPLE),
+            new StoryTemplate("法则 · 撤回本人修改", AuthoredLaws.RECALL),
             new StoryTemplate("立律 · 归责", "马騳骉只迁往伤过马的生物"),
             new StoryTemplate("立律 · 背光", "苦闷马铃薯只能在无人注视的农田里重生"),
             new StoryTemplate("立律 · 代偿", "善良之剑的最后一次奉献由世界承担"),
@@ -132,6 +134,15 @@ public final class StoryScriptCompiler {
         List<StoryBeat> beats = new ArrayList<>();
         if (script == null || script.isBlank()) {
             return beats;
+        }
+        if (script.trim().startsWith(AuthoredLaws.RECALL))
+            return List.of(new StoryBeat(1, 0, script, SubjectSelector.SELF,
+                    List.of(StoryAction.simple(ActionKind.NARRATION_ONLY, script)), "校对本人法则 · 查看原值和撤回结果", false));
+        var dawn = DawnClause.read(script);
+        if (dawn != null) {
+            String note = dawn.problem().isEmpty() ? "待圈定钟和院界 · " + dawn.strikes() + " 响后候晓" : dawn.problem();
+            return List.of(new StoryBeat(1, 0, script, SubjectSelector.SELF,
+                    List.of(StoryAction.simple(ActionKind.NARRATION_ONLY, script)), note, false));
         }
         String normalized = script.replace("\r\n", "\n")
                 .replace("然后", "，随后")
@@ -177,7 +188,7 @@ public final class StoryScriptCompiler {
                 preview = String.format(Locale.ROOT, "✓ 第%d幕：%s", idx, pb);
             } else {
                 actions = List.of(StoryAction.simple(ActionKind.NARRATION_ONLY, clause));
-                preview = String.format(Locale.ROOT, "· 第%d幕：[仅作旁白记入日志]", idx);
+                preview = String.format(Locale.ROOT, "· 第%d幕：[仅作旁白] 未识别「%s」", idx, clause);
             }
             beats.add(new StoryBeat(idx, delayTicks, clause, subj, actions, preview, understood));
             idx++;
