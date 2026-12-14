@@ -113,7 +113,8 @@ public final class HitEffects {
 
     public static HitMotion motion(Entity entity) {
         var call=ACTIVE.get();
-        return call!=null && call.motion!=null && call.motion.participant(entity) ? call.motion : null;
+        var motion=call==null ? UseEmissions.motion() : call.motion;
+        return motion!=null && motion.participant(entity) ? motion : null;
     }
 
     public static HitMedia media() {
@@ -247,7 +248,7 @@ public final class HitEffects {
 
     private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part,String slot) {
         if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
-        if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part.release())
+        if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part)
                 +(part.release() ? ReleaseSamples.time(slot) : ""));
         if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
         return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
@@ -259,7 +260,7 @@ public final class HitEffects {
 
     static java.util.Set<String> slots(ServerLevel level,ItemStack stack,Part part) {
         if (part.release()) return ReleaseSamples.slots(ObservedItemUse.get(level).hits.values,
-                UseEmissions.key(stack,true),stack,part);
+                UseEmissions.key(stack,part),stack,part);
         var last=lastHit(level,stack,part,"");
         var slots=new java.util.TreeSet<String>();
         if (last!=null) slots.addAll(last.getCompound(part.channel().name).getAllKeys());
@@ -333,6 +334,7 @@ public final class HitEffects {
         // make the outer donor learn (or silence) the detached action.
         var previous=ACTIVE.get();
         if (previous!=null) ACTIVE.remove();
+        var casting=UseEmissions.suspend();
         try {
             if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target);
             if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
@@ -351,6 +353,7 @@ public final class HitEffects {
             return true;
         } finally {
             if (previous!=null) ACTIVE.set(previous);
+            UseEmissions.resume(casting);
             ItemPowerActivation.leaveCallback();
         }
     }

@@ -104,7 +104,7 @@ public final class UseGrants {
         if (grants==null) return false;
         for (String key:grants.getAllKeys()) {
             var part=part(key);
-            if (part!=null && part.meal()) return true;
+            if (part!=null && part.contact()) return true;
         }
         return false;
     }
@@ -113,7 +113,7 @@ public final class UseGrants {
         if (ItemPowerActivation.inCallback()) return;
         for (String key:List.copyOf(grants.getAllKeys())) {
             var part=part(key);
-            if (part!=null && part.meal())
+            if (part!=null && part.contact())
                 HitEffects.apply(part.channel(),visitor,visitor,grants.getCompound(key));
         }
     }
@@ -121,7 +121,7 @@ public final class UseGrants {
     static void attach(ServerLevel level,BlockPos pos,Direction face,CompoundTag grants) {
         for (String key:grants.getAllKeys()) {
             var part=part(key);
-            if (part==null || part.meal()) continue;
+            if (part==null || part.contact()) continue;
             var state=grants.getCompound(key);
             if (state.contains(FACE)) continue;
             state.putString(FACE,face.getName());
@@ -134,7 +134,7 @@ public final class UseGrants {
         boolean high=level.hasNeighborSignal(pos);
         for (String key:List.copyOf(grants.getAllKeys())) {
             var part=part(key);
-            if (part==null || part.meal()) continue;
+            if (part==null || part.contact()) continue;
             var state=grants.getCompound(key);
             if (high==state.getBoolean(POWERED)) continue;
             state.putBoolean(POWERED,high);
