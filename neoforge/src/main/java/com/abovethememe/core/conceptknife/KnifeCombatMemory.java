@@ -523,6 +523,10 @@ public final class KnifeCombatMemory {
         return (emitter instanceof Projectile projectile && isReplay(projectile)) || borrowedEffect(emitter);
     }
 
+    static void markReplay(Projectile shot) {
+        shot.getPersistentData().putBoolean(REPLAY, true);
+    }
+
     static boolean isReplay(Projectile shot) {
         return shot.getPersistentData().getBoolean(REPLAY);
     }
@@ -688,7 +692,7 @@ public final class KnifeCombatMemory {
                     hurting.accelerationPower = 0.1;
                 }
                 if (!settings.isEmpty()) ProjectileInheritance.apply(projectile, settings.getCompound(index), direction);
-                projectile.getPersistentData().putBoolean(REPLAY, true);
+                markReplay(projectile);
                 if (!imprints.isEmpty()) projectile.getPersistentData().put(IMPRINTS, imprints.copy());
                 projectile.setOwner(caster);
                 // AbstractArrow.setOwner(Player) changes pickup back to ALLOWED.
