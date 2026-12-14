@@ -99,6 +99,13 @@ public final class ConceptDirectory {
         if (key.startsWith("batch:range/")) tags.add(Group.RANGE);
         if (key.startsWith(PowerLinks.EDIT)) tags.add(Group.ENERGY);
         switch (family) {
+            case "wave" -> {
+                var fields=key.split("/");
+                if (fields.length>1) {
+                    if (fields[1].equals("1") || fields[1].equals("3")) tags.add(Group.SOUND);
+                    if (fields[1].equals("2") || fields[1].equals("3")) tags.add(Group.FX);
+                }
+            }
             case "arrow_rule" -> {
                 tags.add(Group.SKILL);
                 if (key.contains(":cost/")) tags.addAll(EnumSet.of(Group.COUNT,Group.ENERGY));

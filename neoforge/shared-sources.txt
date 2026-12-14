@@ -66,6 +66,7 @@ com/abovethememe/client/vfx/ImpactCanvas.java
 com/abovethememe/client/vfx/MountainBreakers.java
 com/abovethememe/client/vfx/MountainDescent.java
 com/abovethememe/client/vfx/MountainImprint.java
+com/abovethememe/client/vfx/ShockRing.java
 com/abovethememe/client/vfx/SurfaceMesh.java
 com/abovethememe/client/vfx/ThunderDragon.java
 com/abovethememe/client/vfx/WindExposure.java
@@ -115,6 +116,7 @@ com/abovethememe/core/conceptknife/DirectionRules.java
 com/abovethememe/core/conceptknife/GateLinks.java
 com/abovethememe/core/conceptknife/GateTransit.java
 com/abovethememe/core/conceptknife/GroundAction.java
+com/abovethememe/core/conceptknife/ImpactTracks.java
 com/abovethememe/core/conceptknife/KnifeVolley.java
 com/abovethememe/core/conceptknife/LandingWindow.java
 com/abovethememe/core/conceptknife/LiquidReactions.java
@@ -147,6 +149,7 @@ com/abovethememe/core/conceptknife/UseEvidence.java
 com/abovethememe/core/conceptknife/UseHistory.java
 com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
+com/abovethememe/core/conceptknife/WaveCues.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/conceptknife/WireTransit.java
 com/abovethememe/core/dayun/DayunAmbush.java
@@ -200,6 +203,7 @@ com/abovethememe/mixin/FlowingFluidMixin.java
 com/abovethememe/mixin/FoodBlockNutritionMixin.java
 com/abovethememe/mixin/GraftedRedstoneSignalMixin.java
 com/abovethememe/mixin/GraftedRedstoneWireMixin.java
+com/abovethememe/mixin/HammerStrikeMixin.java
 com/abovethememe/mixin/HarvestLootMixin.java
 com/abovethememe/mixin/HippogryphArmorMixin.java
 com/abovethememe/mixin/HoneyBlockMixin.java
