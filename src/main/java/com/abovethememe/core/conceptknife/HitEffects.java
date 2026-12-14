@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -13,19 +14,22 @@ import net.minecraft.world.item.ItemStack;
 import java.util.LinkedHashMap;
 import java.util.function.BooleanSupplier;
 
-/** Narrow observation and suppression to the donor's own callback and its exact
- * victim. Ordinary attack knockback and enchantments run outside this scope. */
+/** Narrow observation and suppression to the donor's own callback and its
+ * participants. Ordinary attack knockback and enchantments run outside this scope. */
 public final class HitEffects {
     private static final ThreadLocal<HitEffects> ACTIVE=new ThreadLocal<>();
     private static final String SAMPLE="above$hitSample";
-    private final LivingEntity victim;
+    private final LivingEntity user,victim;
+    private final CompoundTag missingStatuses;
     private final boolean noFire,noPush;
     private final double direction;
     private final String key;
     private final CompoundTag observed=new CompoundTag();
 
     private HitEffects(ItemStack stack,LivingEntity user,LivingEntity victim,boolean nativeCall) {
+        this.user=user;
         this.victim=victim;
+        missingStatuses=Part.STATUS.missing(stack) ? ConceptRules.data(stack).getCompound(Part.STATUS.field) : null;
         noFire=Part.IGNITE.missing(stack);
         noPush=Part.KNOCKBACK.missing(stack);
         direction=bearing(user,victim);
@@ -82,6 +86,28 @@ public final class HitEffects {
         return false;
     }
 
+    private boolean participant(LivingEntity recipient,Entity source) {
+        return (recipient==victim || recipient==user) && (source==null || source==user || source==victim);
+    }
+
+    public static boolean blockStatus(LivingEntity recipient,MobEffectInstance effect,Entity source) {
+        var scope=ACTIVE.get();
+        if (scope==null || scope.missingStatuses==null || !scope.participant(recipient,source)) return false;
+        var id=ToolWorkHooks.statusId(effect);
+        return id!=null && scope.missingStatuses.hasUUID(HitStatuses.slot(recipient!=scope.victim,id.toString()));
+    }
+
+    // Observe successful additions, not a rejected attempt against an immune mob.
+    public static void applied(LivingEntity recipient,MobEffectInstance effect,Entity source,boolean forced) {
+        var scope=ACTIVE.get();
+        if (scope==null || scope.key==null || !scope.participant(recipient,source)) return;
+        var id=ToolWorkHooks.statusId(effect);
+        if (id==null) return;
+        boolean self=recipient!=scope.victim;
+        HitStatuses.record(scope.observed,HitStatuses.slot(self,id.toString()),self,id.toString(),
+                effect,forced,source,scope.user);
+    }
+
     private void note(Part part,double value,double turn) {
         var actions=observed.getList(part.name,Tag.TAG_COMPOUND);
         var row=new CompoundTag();
@@ -123,16 +149,35 @@ public final class HitEffects {
         }
     }
 
-    static ListTag observed(ServerLevel level,ItemStack stack,Part part) {
+    private static CompoundTag lastHit(ServerLevel level,ItemStack stack) {
         if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
-        var last=ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
+        return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
+    }
+
+    static java.util.Set<String> statuses(ServerLevel level,ItemStack stack) {
+        var last=lastHit(level,stack);
+        var slots=new java.util.TreeSet<String>();
+        if (last!=null) slots.addAll(last.getCompound(Part.STATUS.name).getAllKeys());
+        if (Part.STATUS.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(Part.STATUS.field).getAllKeys());
+        return slots;
+    }
+
+    static ListTag observed(ServerLevel level,ItemStack stack,Part part) {
+        return observed(level,stack,part,"");
+    }
+
+    static ListTag observed(ServerLevel level,ItemStack stack,Part part,String slot) {
+        var last=lastHit(level,stack);
         if (last==null) return null;
-        var rows=last.getList(part.name,Tag.TAG_COMPOUND);
-        return valid(part,rows) ? rows : null;
+        var rows=part==Part.STATUS ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
+                : last.getList(part.name,Tag.TAG_COMPOUND);
+        if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
+        return rows;
     }
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part==Part.STATUS) return HitStatuses.describe(rows);
         var value=rows.getCompound(0).getDouble("value");
         String text=part==Part.IGNITE ? "点燃 "+value+" 秒" : "击退力度 "+value;
         return text+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。"+part.description;
@@ -140,6 +185,7 @@ public final class HitEffects {
 
     private static boolean valid(Part part,ListTag rows) {
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
+        if (part==Part.STATUS) return HitStatuses.valid(rows);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             double value=row.getDouble("value");
@@ -166,6 +212,7 @@ public final class HitEffects {
         if (!valid(part,rows) || !(user.level() instanceof ServerLevel) || target.level()!=user.level()
                 || !ItemPowerActivation.enterCallback(grant)) return false;
         try {
+            if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);
             double angle=bearing(user,target);
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);

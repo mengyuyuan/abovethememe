@@ -80,7 +80,8 @@ public class TraitSeverScreen extends Screen {
     }
 
     private String entryTitle(OpenTraitSeverScreenPacket.TraitEntry entry) {
-        String text=entry.title()==null ? "" : entry.title();
+        String text=com.abovethememe.core.conceptknife.HitStatuses.localTitle(
+                entry.keyId(),entry.title()==null ? "" : entry.title());
         if (entry.keyId()!=null && text.startsWith("[流体化身]")) {
             String key=entry.keyId().replaceFirst("^block_sp:","");
             if (com.abovethememe.core.conceptknife.FluidBody.matches(key))

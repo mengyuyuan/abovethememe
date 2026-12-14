@@ -127,6 +127,7 @@ com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MiningGrants.java
 com/abovethememe/core/conceptknife/HitEffects.java
+com/abovethememe/core/conceptknife/HitStatuses.java
 com/abovethememe/core/conceptknife/NativeHit.java
 com/abovethememe/core/conceptknife/ToolRatings.java
 com/abovethememe/core/conceptknife/ToolWork.java
