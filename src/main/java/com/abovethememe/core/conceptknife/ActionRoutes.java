@@ -82,7 +82,9 @@ public final class ActionRoutes implements RuleLayer {
                     : RightClickBinding.hint(f.stack(),"relay","原交互优先 · 对空右键发动") : f.block() ? ActionSites.explain(f,a)
                     : a.settings.landing() ? "落地" : f.target() instanceof Player ? "按技能键"
                     : f.target() instanceof Chicken ? "下蛋成功" : "落地";
-            row(rows,"take/"+id,"[已嫁接] "+a.title(),use+" · 切下可取回\n"+detail);
+            boolean shared=f.block() && a.group.size()>1;
+            row(rows,"take/"+id,"[已嫁接] "+a.title()+(shared ? " · 取回全部" : ""),
+                    use+(shared ? " · 切下会撤掉全部 "+a.group.size()+" 处连接" : " · 切下可取回")+"\n"+detail);
         }
         rows.add(new TraitEntry(com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE,0,
                 editor(a,id),"[接法] "+a.title(),detail,false));
@@ -122,7 +124,7 @@ public final class ActionRoutes implements RuleLayer {
         }
         if (a.host.equals(PAPER)) ConceptRules.replace(f.stack(),ConceptRules.data(sheet(book,id)).copy());
         if (a.host.equals(LIVING)) sync((LivingEntity)f.target(),id,a);
-        if (a.host.equals(BLOCK)) ActionSites.reconfigured(f.level(),f.pos());
+        if (a.host.equals(BLOCK)) ActionSites.refresh(f,id,a,false);
         return true;
     }
 
@@ -138,13 +140,14 @@ public final class ActionRoutes implements RuleLayer {
         UUID id=ticket(f);
         if (id==null || !key.equals("take/"+id) || host(f).equals(PAPER)) return ItemStack.EMPTY;
         var book=book(f.level());
+        var old=book.get(id,host(f));
         var next=book.transfer(id,host(f),PAPER);
         if (next==null) return ItemStack.EMPTY;
         if (f.item()) {
             ConceptRules.clear(f.stack(),TICKET);
             RightClickBinding.prune(f.stack());
         }
-        else if (f.block()) ActionSites.detach(f.level(),f.pos());
+        else if (f.block()) ActionSites.refresh(f,id,old,true);
         else unbind((LivingEntity)f.target(),id);
         return sheet(book,next);
     }
@@ -185,7 +188,7 @@ public final class ActionRoutes implements RuleLayer {
         return bind(book,id,PAPER,living);
     }
 
-    private static boolean bind(ActionBook book,UUID id,String from,LivingEntity target) {
+    static boolean bind(ActionBook book,UUID id,String from,LivingEntity target) {
         if (!target.isAlive() || ticket(target.getPersistentData())!=null) return false;
         var next=book.transfer(id,from,LIVING);
         if (next==null) return false;
@@ -202,7 +205,7 @@ public final class ActionRoutes implements RuleLayer {
             ConceptKnifeDispatcher.syncSever(owner);
         });
     }
-    private static void unbind(LivingEntity owner,UUID id) {
+    static void unbind(LivingEntity owner,UUID id) {
         if (!id.equals(ticket(owner.getPersistentData()))) return;
         owner.getPersistentData().remove(TICKET);
         sync(owner,id,null);
@@ -283,6 +286,11 @@ public final class ActionRoutes implements RuleLayer {
             return ActionPower.run(level,action,()->perform(level,action,who,at,dir));
         } finally {
             action.busy=false;
+            if (action.death!=null) {
+                var owner=action.death;
+                action.death=null;
+                ActionInheritance.died(owner);
+            }
             book(level).dirty();
         }
     }

@@ -89,6 +89,8 @@ public class SeveredCapabilityEvents {
             );
             CompoundTag oldPd = event.getOriginal().getPersistentData();
             CompoundTag newPd = event.getEntity().getPersistentData();
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
+                com.abovethememe.core.conceptknife.ActionInheritance.restore(player,oldPd);
             if (oldPd.getBoolean("abovethememe:keep_knife_respawn")) {
                 newPd.putBoolean("abovethememe:keep_knife_respawn", true);
             }

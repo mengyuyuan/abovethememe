@@ -58,13 +58,22 @@ public final class ActionSites {
     static UUID at(ServerLevel level,BlockPos pos) {
         var sites=get(level).sites;
         if (sites.isEmpty() || !level.isLoaded(pos)) return null;
-        var site=sites.get(base(level,pos).asLong());
-        return site==null ? null : site.id;
+        var at=base(level,pos);
+        var site=sites.get(at.asLong());
+        if (site==null) return null;
+        var action=ActionRoutes.book(level).get(site.id,ActionBook.BLOCK);
+        if (action!=null && action.group.end(site.id,SharedActions.address(level,at))!=null) return site.id;
+        // Another dimension may have been unavailable when the entire action was removed.
+        detach(level,pos);
+        return null;
     }
 
     static void attach(Focus f,UUID id) {
         var pos=base(f.level(),f.pos());
         Direction face=f.face()==null ? f.actor().getDirection().getOpposite() : f.face();
+        var book=ActionRoutes.book(f.level());
+        book.ends.add(id,book.get(id,ActionBook.BLOCK),SharedActions.address(f.level(),pos));
+        book.dirty();
         get(f.level()).sites.put(pos.asLong(),new Site(id,face,f.level().hasNeighborSignal(pos)));
         BlockSeverSavedData.get(f.level()).setDirty();
     }
@@ -80,6 +89,27 @@ public final class ActionSites {
         BlockSeverSavedData.get(level).setDirty();
     }
 
+    static void refresh(Focus f,UUID id,ActionBook.Action a,boolean remove) {
+        refresh(f.level(),base(f.level(),f.pos()),id,a,remove);
+    }
+
+    private static void refresh(ServerLevel here,BlockPos pos,UUID id,ActionBook.Action a,boolean remove) {
+        var sites=a.group.sites;
+        var places=sites.isEmpty() ? java.util.Set.of(SharedActions.address(here,pos)) : sites.keySet();
+        for (var address:places) {
+            var level=here.getServer().getLevel(address.dimension());
+            if (level==null) continue;
+            var at=address.pos();
+            var map=get(level).sites;
+            var current=map.get(at.asLong());
+            if (current==null || !id.equals(current.id)) continue;
+            // Work from saved addresses. Never load a distant chunk to remove a connection.
+            if (remove) map.remove(at.asLong());
+            else map.put(at.asLong(),new Site(id,current.face,level.isLoaded(at) ? level.hasNeighborSignal(at) : current.powered));
+            BlockSeverSavedData.get(level).setDirty();
+        }
+    }
+
     private static int trigger(BlockState state,ActionBook.Action a) {
         if (a.settings.wall()!=ActionSettings.AUTO) return a.settings.wall();
         if (state.hasProperty(BlockStateProperties.OPEN) || state.getBlock() instanceof ChestBlock) return OPEN;
@@ -92,13 +122,16 @@ public final class ActionSites {
     }
 
     static String explain(Focus f,ActionBook.Action a) {
-        if (a.link!=null) return "原触发已断开 · 取走动作会解除连接";
+        if (ActionRoutes.book(f.level()).ends.link(SharedActions.end(f))!=null) return "本端触发已断开 · 取走动作会解除连接";
         return eventName(f,a)+" · "+(a.piston() ? "贴纸所在面" : "贴纸面外一格触地");
     }
 
     private void request(ServerLevel level,BlockPos pos,Site site,int event) {
-        var a=ActionRoutes.book(level).get(site.id,ActionBook.BLOCK);
-        if (a!=null && a.link==null && !a.busy && trigger(level.getBlockState(pos),a)==event)
+        var book=ActionRoutes.book(level);
+        var a=book.get(site.id,ActionBook.BLOCK);
+        if (a==null || a.busy) return;
+        var end=a.group.end(site.id,SharedActions.address(level,pos));
+        if (end!=null && book.ends.link(end)==null && trigger(level.getBlockState(pos),a)==event)
             pending.add(new Edge(pos.immutable(),site));
     }
 
@@ -141,6 +174,14 @@ public final class ActionSites {
         if (site==null) return;
         BlockSeverSavedData.get(level).setDirty();
         var book=ActionRoutes.book(level);
+        var action=book.get(site.id,ActionBook.BLOCK);
+        var where=SharedActions.address(level,pos);
+        if (action==null || action.group.end(site.id,where)==null) return;
+        if (action.group.size()>1) {
+            book.ends.remove(action,where);
+            book.dirty();
+            return;
+        }
         var nextId=book.transfer(site.id,ActionBook.BLOCK,ActionBook.PAPER);
         if (nextId!=null) Block.popResource(level,pos,ActionRoutes.sheet(book,nextId));
     }
@@ -168,18 +209,26 @@ public final class ActionSites {
     static void fire(ServerLevel level,BlockPos pos,UUID id,LivingEntity trigger) {
         if (!level.isLoaded(pos)) return;
         var site=get(level).sites.get(pos.asLong());
-        if (site==null || !site.id.equals(id)) return;
+        if (site==null) return;
         var book=ActionRoutes.book(level);
-        var a=book.get(id,ActionBook.BLOCK);
+        var a=book.get(site.id,ActionBook.BLOCK);
         if (a==null || a.busy) return;
-        if (trigger==null ? a.link!=null : a.link==null || !trigger.getUUID().equals(a.link.owner())) return;
-        if (trigger!=null && a.link.feet()) {
+        var end=a.group.end(site.id,SharedActions.address(level,pos));
+        if (end==null || !id.equals(trigger==null ? site.id : end)) return;
+        var link=book.ends.link(end);
+        if (trigger==null ? link!=null : link==null || !trigger.getUUID().equals(link.owner())) return;
+        if (trigger!=null && link.feet()) {
             // The trigger selects the origin and facing. Its hands, inventory and cooldown are not the source.
             ActionRoutes.fire((ServerLevel)trigger.level(),a,null,trigger.blockPosition(),trigger.getDirection());
         } else ActionRoutes.fire(level,a,null,a.piston() ? pos : pos.relative(site.face),site.face);
-        if (ItemPowerActivation.spent(a.source) && get(level).sites.get(pos.asLong())==site) {
-            book.consume(id);
-            detach(level,pos);
+        if (ItemPowerActivation.spent(a.source)) {
+            book.consume(site.id);
+            refresh(level,pos,site.id,a,true);
+        } else if (get(level).sites.get(pos.asLong())!=site
+                && a.group.end(site.id,SharedActions.address(level,pos))!=null) {
+            // The native callback destroyed its last host while the action was busy.
+            var next=book.transfer(site.id,ActionBook.BLOCK,ActionBook.PAPER);
+            if (next!=null) Block.popResource(level,pos,ActionRoutes.sheet(book,next));
         }
     }
 

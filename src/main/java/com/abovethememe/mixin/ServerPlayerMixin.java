@@ -21,6 +21,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
+    @Inject(method="die", at=@At("TAIL"))
+    private void above$passOnServerPlayer(net.minecraft.world.damagesource.DamageSource source,CallbackInfo ci) {
+        com.abovethememe.core.conceptknife.ActionInheritance.died((ServerPlayer)(Object)this);
+    }
+
 
     @Inject(method = "setPlayerInput", at = @At("TAIL"))
     private void abovethememe$wireControls(float strafe, float ahead, boolean jump, boolean sneak, CallbackInfo ci) {

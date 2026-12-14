@@ -62,6 +62,7 @@ public final class ActionCustody {
             detail="本次能力已经结算。";
         } else {
             state=switch (a.host) {
+                case ActionInheritance.WAITING -> "待领 · 指定继承";
                 case RETURN -> "待归还原件";
                 case REFUND -> "待领 · 回收纸";
                 case PAPER -> "仍在特性纸上";
@@ -186,8 +187,13 @@ public final class ActionCustody {
     static void collect(ActionBook book,ServerPlayer player) {
         var inv=player.getInventory();
         for (var id:book.pending(player.getUUID())) {
+            if (book.get(id,ActionInheritance.WAITING)!=null) {
+                ActionInheritance.deliver(book,player,id);
+                continue;
+            }
             int slot=inv.getFreeSlot();
-            if (slot<0) break;
+            // A later inheritance can still go directly to the player without an inventory slot.
+            if (slot<0) continue;
             var next=book.transfer(id,REFUND,PAPER);
             if (next==null) continue;
             inv.setItem(slot,ActionRoutes.sheet(book,next));
