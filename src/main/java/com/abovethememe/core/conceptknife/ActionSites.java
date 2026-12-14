@@ -178,7 +178,7 @@ public final class ActionSites {
             ActionRoutes.fire((ServerLevel)trigger.level(),a,null,trigger.blockPosition(),trigger.getDirection());
         } else ActionRoutes.fire(level,a,null,a.piston() ? pos : pos.relative(site.face),site.face);
         if (ItemPowerActivation.spent(a.source) && get(level).sites.get(pos.asLong())==site) {
-            book.remove(id);
+            book.consume(id);
             detach(level,pos);
         }
     }

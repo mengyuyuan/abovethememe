@@ -205,6 +205,7 @@ public final class ItemPowerActivation {
         }
         if (paper.contains(TAG_SOURCE_ITEM_NBT, Tag.TAG_COMPOUND)) out.put(TAG_SOURCE_ITEM_NBT, paper.getCompound(TAG_SOURCE_ITEM_NBT).copy());
         if (paper.contains(CAPS, Tag.TAG_COMPOUND)) out.put(CAPS, paper.getCompound(CAPS).copy());
+        ActionCustody.copyOrigin(paper,out);
         if (paper.contains(READY)) out.putLong(READY, paper.getLong(READY));
         return out;
     }

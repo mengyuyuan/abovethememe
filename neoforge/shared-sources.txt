@@ -90,6 +90,7 @@ com/abovethememe/core/authorbrush/StoryScriptCompiler.java
 com/abovethememe/core/bitter/BitterRoots.java
 com/abovethememe/core/bitter/MachineCare.java
 com/abovethememe/core/conceptknife/ActionBook.java
+com/abovethememe/core/conceptknife/ActionCustody.java
 com/abovethememe/core/conceptknife/ActionLinks.java
 com/abovethememe/core/conceptknife/ActionPower.java
 com/abovethememe/core/conceptknife/ActionRoutes.java

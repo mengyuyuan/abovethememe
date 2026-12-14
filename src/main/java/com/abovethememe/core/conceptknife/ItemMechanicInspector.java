@@ -1484,6 +1484,8 @@ public final class ItemMechanicInspector {
                     return ItemStack.EMPTY;
                 }
                 if (ItemPowerActivation.sanitize(paper.getOrCreateTag()).isEmpty()) return ItemStack.EMPTY;
+                if (strParam.startsWith("item_power:") && ItemPowerActivation.blockAction(target.getItem()))
+                    ActionCustody.identify(target,paper);
             }
             target.getOrCreateTag().putBoolean(TAG_SEVERED_SPECIAL, true);
             return paper;

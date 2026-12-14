@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
+import com.abovethememe.core.conceptknife.ActionCustody;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
@@ -44,9 +45,25 @@ public abstract class ItemEntityMixin {
         }
     }
 
+    // Only after expiry extensions and damage rescues. Never on unloading, merging or pickup.
+    @Inject(method="tick", at=@At(value="INVOKE", ordinal=1,
+            target="Lnet/minecraft/world/entity/item/ItemEntity;discard()V"))
+    private void above$expired(CallbackInfo ci) {
+        var self=(ItemEntity)(Object)this;
+        ActionCustody.destroyed(self,ActionCustody.watch(self.getItem()));
+    }
+
+    @Inject(method="hurt", at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/entity/item/ItemEntity;discard()V"))
+    private void above$destroyed(DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
+        var self=(ItemEntity)(Object)this;
+        ActionCustody.destroyed(self,ActionCustody.watch(self.getItem()));
+    }
+
     @Inject(method = "tick", at = @At("HEAD"))
     private void abovethememe$rescueSoulboundFromVoid(CallbackInfo ci) {
         ItemEntity self = (ItemEntity) (Object) this;
+        ActionCustody.dropped(self);
         if (com.abovethememe.core.egg.EggBond.protectedItem(self.getItem())) {
             self.setUnlimitedLifetime();
             if (self.level() instanceof net.minecraft.server.level.ServerLevel sl && self.getY() < sl.getMinBuildHeight() - 8) {

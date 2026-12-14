@@ -15,8 +15,9 @@ import static com.abovethememe.core.conceptknife.ActionSettings.*;
 
 /** The editor sends a choice, never a tool stack, cost, target or permission. */
 final class ActionRouteScreen extends Screen {
-    private static final String[] LABELS={"吃完以后","方块触发","玩家与生物","作用方向"};
-    private static final String[][] CHOICES={MEALS,WALLS,LIVES,DIRECTIONS};
+    private static final String[] LABELS={"吃完以后","方块触发","玩家与生物","作用方向","物品损毁","寄生目标"};
+    private static final String[][] CHOICES={MEALS,WALLS,LIVES,DIRECTIONS,MODES,TOOLS};
+    private static final String[] WITHOUT_ORIGIN={MODES[PERMANENT],MODES[PARASITE]};
     private static final String[] LINK_LABELS={"发动位置","触发方式"};
     private static final String[][] LINK_CHOICES={{"原方块","触发者脚下"},{"随生物","落地"}};
     private final Screen parent;
@@ -24,7 +25,7 @@ final class ActionRouteScreen extends Screen {
     private final TraitEntry row;
     private final String kind,host;
     private ActionSettings settings;
-    private int x,y,w,h,focus;
+    private int x,y,w,h,focus,stride;
 
     static boolean editable(TraitEntry row) {
         return row.kind()==OpenTraitSeverScreenPacket.KIND_RULE && row.keyId().startsWith(EDIT);
@@ -53,17 +54,27 @@ final class ActionRouteScreen extends Screen {
     private boolean link() { return kind.equals("link"); }
     private boolean power() { return kind.equals("power"); }
     private PowerOptions supply() { return new PowerOptions(settings.bits()); }
-    private int count() { return axis() ? 1 : link() ? 2 : power() || kind.equals("tool") ? 3 : 4; }
-    private String[] options(int index) { return axis() ? axes() : power() ? PowerOptions.CHOICES[index] : link() ? LINK_CHOICES[index] : CHOICES[index]; }
-    private int selected(int i) { return axis() ? settings.bits() : power() ? supply().choice(i) : link() ? settings.bits()>>i&1 : settings.selected(i); }
+    private boolean tool() { return kind.equals("tool"); }
+    private boolean custody() { return !axis() && !link() && !power()
+            && (host.equals("new") || host.equals("paper") || host.equals("item")); }
+    private int field(int i) { return tool() && i>=REVERSE ? i+1 : i; }
+    private int count() {
+        if (axis() || link() || power()) return axis() ? 1 : link() ? 2 : 3;
+        return (tool()?3:4)+(custody() ? settings.custody()==PARASITE ? 2 : 1 : 0);
+    }
+    private String[] options(int index) { return axis() ? axes() : power() ? PowerOptions.CHOICES[index] : link() ? LINK_CHOICES[index] : field(index)==CUSTODY
+            && !row.keyId().endsWith(":origin") ? WITHOUT_ORIGIN : CHOICES[field(index)]; }
+    private int selected(int i) { return axis() ? settings.bits() : power() ? supply().choice(i) : link() ? settings.bits()>>i&1 : settings.selected(field(i)); }
     private void select(int i,int j) {
         if (axis()) settings=new ActionSettings(j);
         else if (power()) settings=new ActionSettings(supply().edit(i,j));
-        else settings=link() ? new ActionSettings((settings.bits()&~(1<<i))|(j<<i)) : settings.with(i,j);
+        else settings=link() ? new ActionSettings((settings.bits()&~(1<<i))|(j<<i)) : settings.with(field(i),j);
+        if (custody()) init();
     }
     @Override protected void init() {
         w=Math.min(394,width-12);
-        h=134+count()*22;
+        stride=Math.max(18,Math.min(22,(height-132)/count()));
+        h=132+count()*stride;
         x=(width-w)/2;
         y=(height-h)/2;
     }
@@ -92,7 +103,13 @@ final class ActionRouteScreen extends Screen {
             if (index==0) return selected(0)==1 ? "从触发者脚下沿它的朝向发动。" : "保留原方块的贴纸面。震波从面外第一格发动。";
             return selected(1)==1 ? "改在落地时发动，鸡下蛋时不再触发。" : "鸡下蛋成功时发动，其他生物在落地时发动。";
         }
-        return switch (index) {
+        return switch (field(index)) {
+            case CUSTODY -> switch (settings.custody()) {
+                case PARASITE -> "在 8 格内就近转移一次，找不到工具就退纸。";
+                case BOUND -> "只还给切出能力的原件。原件离线时等它回来。";
+                default -> "可反复发动。物品损毁后退纸，背包满时暂存。";
+            };
+            case FILTER -> "先看持有者的工具，再看附近手持和地上的工具。";
             case MEAL -> switch (settings.meal()) {
                 case INHERIT -> "本次不发动。吃完后技能转给食用者。";
                 case ONCE -> "发动成功后用尽。没有发动则退回一张纸。";
@@ -136,9 +153,9 @@ final class ActionRouteScreen extends Screen {
         g.fill(x+12,y+41,x+w-12,y+42,0xFF253A4C);
         int hover=focus;
         for (int i=0;i<count();i++) {
-            int top=y+48+22*i;
+            int top=y+48+stride*i;
             if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[i],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            g.drawString(font,axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
             for (int j=0;j<options(i).length;j++)
                 chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
         }
@@ -148,6 +165,7 @@ final class ActionRouteScreen extends Screen {
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
         String note=axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
                 : link() ? "原方块保管动作。拆除或取回动作后触发连接失效。"
+                : custody() && field(hover)>=CUSTODY ? "仅管物品损毁。吃完按进食接法，主动切下仍退纸。"
                 : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"
                 : "普通物品优先开界面，右键未被占用时才发动。";
         g.drawString(font,font.plainSubstrByWidth(note,w-36),x+18,t+33,0xFFA0BACE);
@@ -165,7 +183,7 @@ final class ActionRouteScreen extends Screen {
     @Override public boolean mouseClicked(double mx,double my,int button) {
         if (button!=0) return super.mouseClicked(mx,my,button);
         for (int i=0;i<count();i++) for (int j=0;j<options(i).length;j++) {
-            if (inside(mx,my,x+77+j*choices(i),y+48+22*i,choices(i)-2)) {
+            if (inside(mx,my,x+77+j*choices(i),y+48+stride*i,choices(i)-2)) {
                 select(i,j);
                 focus=i;
                 return true;
