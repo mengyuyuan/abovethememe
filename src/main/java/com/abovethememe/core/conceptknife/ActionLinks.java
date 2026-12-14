@@ -92,7 +92,7 @@ final class ActionLinks implements RuleLayer {
 
     private static String describe(Link l) {
         return "原方块 · "+l.address()+"\n起点 · "+(l.feet() ? "触发者脚下" : "原方块")
-                +"\n原方块保管能力并支付代价。拆除或取回动作会断开。";
+                +"\n原方块保管能力。供能接法独立，取回动作会断开触发。";
     }
 
     @Override public void list(Focus f,List<TraitEntry> rows) {

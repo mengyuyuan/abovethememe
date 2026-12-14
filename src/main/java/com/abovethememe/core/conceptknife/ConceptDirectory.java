@@ -89,11 +89,13 @@ public final class ConceptDirectory {
         if (key.startsWith("active_skill:")) key=key.substring(13);
         if (key.startsWith("skill:")) key=key.substring(6);
         String family=key.split("[:|]",2)[0];
+        if (key.startsWith(PowerLinks.EDIT)) tags.add(Group.ENERGY);
         switch (family) {
             case "fluid_body" -> tags.addAll(EnumSet.of(Group.FORM,Group.MATERIAL,Group.MOTION));
             case "open_chest", "open_ender_chest" -> tags.addAll(EnumSet.of(Group.UI,Group.STORAGE));
             case "gate" -> tags.addAll(EnumSet.of(Group.FORM,Group.SPACE,Group.RELATION));
             case "redstone", "switch" -> tags.add(Group.REDSTONE);
+            case "supply" -> tags.addAll(EnumSet.of(Group.ENERGY,Group.RELATION,Group.CAUSE));
             case "trigger" -> tags.addAll(EnumSet.of(Group.RELATION,Group.CAUSE,Group.INTERACTION,Group.SKILL));
             case "wiring", "relay" -> tags.addAll(EnumSet.of(Group.SKILL,Group.INTERACTION,Group.CAUSE,Group.LIFE));
             case "piston" -> {

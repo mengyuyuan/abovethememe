@@ -22,14 +22,14 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Retarget an existing block-use callback. The real source stack pays and
- * the native return value, wear and cooldown go back to its single paper. */
+/** Retarget a block-use callback. Keep the native result, resource state
+ * and cooldown on the same action, even when a separate machine pays wear. */
 final class GroundAction {
     private static final String CAPS="source_item_caps";
     private static final InteractionHand HAND=InteractionHand.MAIN_HAND;
     private GroundAction() {}
 
-    static boolean fire(ServerLevel level,CompoundTag state,LivingEntity owner,BlockPos feet,Direction facing) {
+    static boolean fire(ServerLevel level,CompoundTag state,LivingEntity owner,BlockPos feet,Direction facing,boolean sponsored) {
         var at=feet.below();
         if (!level.isLoaded(at) || level.isEmptyBlock(at) || !level.getWorldBorder().isWithinBounds(at)
                 || level.getGameTime()<state.getLong(ItemPowerActivation.READY)) return false;
@@ -63,7 +63,8 @@ final class GroundAction {
             var held=user.getMainHandItem();
             var result=InteractionResult.PASS;
             boolean failed=false;
-            try {
+            var wear=sponsored ? new ActionPower.Wear(tool) : null;
+            try (wear) {
                 user.setItemInHand(HAND,tool);
                 var hit=new BlockHitResult(Vec3.atCenterOf(at).add(0,.5,0),Direction.UP,at,false);
                 var context=new UseOnContext(user,HAND,hit);
@@ -84,7 +85,7 @@ final class GroundAction {
                 ItemPowerActivation.save(user,state,entry);
             }
             boolean used=!failed && (result.consumesAction() || result==InteractionResult.PASS
-                    && (ItemPowerActivation.spent(state) || user.getCooldowns().isOnCooldown(source)));
+                    && (ItemPowerActivation.spent(state) || user.getCooldowns().isOnCooldown(source) || wear!=null && wear.requested));
             if (used && proxy!=null && continueNative(level,proxy,item,state.getLong(ItemPowerActivation.READY))) proxy=null;
             return used;
         } finally {

@@ -33,7 +33,7 @@ import static net.minecraft.world.InteractionHand.MAIN_HAND;
 public final class ActionRouteGameTest {
     private static final String HAMMER="mutantmonsters:hulk_hammer";
 
-    private static ServerPlayer player(GameTestHelper h,BlockPos at) {
+    static ServerPlayer player(GameTestHelper h,BlockPos at) {
         var p=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"RouteQA"));
         p.setGameMode(GameType.SURVIVAL);
         p.getAbilities().mayBuild=true;
@@ -42,15 +42,15 @@ public final class ActionRouteGameTest {
         p.setItemInHand(MAIN_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
         return p;
     }
-    private static Focus held(ServerPlayer p,ItemStack stack) {
+    static Focus held(ServerPlayer p,ItemStack stack) {
         return ConceptRules.item(p,MODE_OFFHAND_ITEM,stack);
     }
-    private static void edit(GameTestHelper h,Focus f,int choice) {
+    static void edit(GameTestHelper h,Focus f,int choice) {
         var option=ConceptRules.entries(f).stream().filter(r->r.keyId().startsWith("wiring:")).findFirst().orElseThrow();
         var packet=new SeverTraitRequestPacket(f.mode(),0,f.pos(),KIND_RULE,0,option.keyId()+"/"+choice,0);
         h.assertTrue(ConceptRules.cut(f,packet),"Route edit failed "+choice+" "+option);
     }
-    private static ItemStack cut(GameTestHelper h,Focus f) {
+    static ItemStack cut(GameTestHelper h,Focus f) {
         var row=ConceptRules.entries(f).stream().filter(r->r.keyId().startsWith("relay:take/")).findFirst().orElseThrow();
         var key=row.keyId().substring(6);
         var route=new ActionRoutes();
@@ -58,7 +58,7 @@ public final class ActionRouteGameTest {
         h.assertTrue(!paper.isEmpty() && route.cut(f,key).isEmpty(),"Missing or repeated cut");
         return paper;
     }
-    private static void attach(GameTestHelper h,Focus f,ItemStack paper) {
+    static void attach(GameTestHelper h,Focus f,ItemStack paper) {
         var stale=paper.copy();
         h.assertTrue(ConceptRules.apply(f,paper) && paper.isEmpty(),"Attach failed "+ConceptRules.key(stale));
         h.assertTrue(!ConceptRules.apply(held(f.actor(),new ItemStack(Items.BOOK)),stale),"Replayed old paper");
@@ -80,7 +80,7 @@ public final class ActionRouteGameTest {
         return p.getInventory().items.stream().filter(s->s.is(Items.APPLE) && ActionRoutes.meal(p,s)!=null)
                 .findFirst().orElseThrow();
     }
-    private static void ready(GameTestHelper h,Runnable task) {
+    static void ready(GameTestHelper h,Runnable task) {
         var start=h.absolutePos(new BlockPos(5,4,2));
         if (h.getLevel().isPositionEntityTicking(start) && h.getLevel().isPositionEntityTicking(start.south(8))) task.run();
         else if (h.getTick()<40) h.runAfterDelay(1,()->ready(h,task));
@@ -279,7 +279,7 @@ public final class ActionRouteGameTest {
         });
     }
 
-    private static ItemStack ability(GameTestHelper h,ServerPlayer user,ItemStack hammer,int mode) {
+    static ItemStack ability(GameTestHelper h,ServerPlayer user,ItemStack hammer,int mode) {
         var row=ItemMechanicInspector.collectItemEntries(hammer).stream()
                 .filter(r->r.keyId().equals("item_power:"+HAMMER)).findFirst().orElseThrow();
         var paper=ItemMechanicInspector.severItemTrait(user,hammer,row.kind(),row.traitBit(),row.keyId());
@@ -287,7 +287,7 @@ public final class ActionRouteGameTest {
         return paper;
     }
 
-    private static ItemStack connection(GameTestHelper h,Focus f) {
+    static ItemStack connection(GameTestHelper h,Focus f) {
         var key=ConceptRules.entries(f).stream().map(r->r.keyId())
                 .filter(k->k.startsWith("trigger:cut/")).findFirst().orElseThrow();
         var request=new SeverTraitRequestPacket(f.mode(),0,f.pos(),KIND_RULE,0,key,0);
@@ -298,7 +298,7 @@ public final class ActionRouteGameTest {
         throw new AssertionError("No connection returned");
     }
 
-    private static void door(GameTestHelper h,BlockPos base) {
+    static void door(GameTestHelper h,BlockPos base) {
         var level=h.getLevel();
         var state=Blocks.OAK_DOOR.defaultBlockState();
         level.setBlock(base,state,2);
@@ -307,7 +307,7 @@ public final class ActionRouteGameTest {
         h.assertTrue(level.getBlockState(base).is(Blocks.OAK_DOOR),"Missing door");
     }
 
-    private static void openClose(GameTestHelper h,BlockPos base) {
+    static void openClose(GameTestHelper h,BlockPos base) {
         var level=h.getLevel();
         var door=(net.minecraft.world.level.block.DoorBlock)Blocks.OAK_DOOR;
         for (var open:new boolean[]{true,false}) {
@@ -317,14 +317,14 @@ public final class ActionRouteGameTest {
         }
     }
 
-    private static net.minecraft.world.entity.animal.Cow witness(GameTestHelper h,BlockPos start) {
+    static net.minecraft.world.entity.animal.Cow witness(GameTestHelper h,BlockPos start) {
         var at=start.south(3);
         var cow=h.spawn(EntityType.COW,h.relativePos(at));
         cow.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,0,0);
         cow.setNoAi(true);
         return cow;
     }
-    private static void lay(GameTestHelper h,net.minecraft.world.entity.animal.Chicken hen,BlockPos at) {
+    static void lay(GameTestHelper h,net.minecraft.world.entity.animal.Chicken hen,BlockPos at) {
         hen.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,0,0);
         hen.setYHeadRot(0);
         hen.eggTime=1;

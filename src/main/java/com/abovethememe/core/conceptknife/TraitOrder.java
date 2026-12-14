@@ -18,7 +18,7 @@ public final class TraitOrder {
             // Entity inspection replaces the long active_skill key with a compact recut key.
             case KIND_NATIVE_ACTIVE_SKILL -> key.startsWith("transfer_skill|");
             // These rules return something on the body, unlike offers to start a new relation or process.
-            case KIND_RULE -> key.startsWith(ActionLinks.PREFIX) || key.startsWith("relay:take/") || key.startsWith("wiring:")
+            case KIND_RULE -> key.startsWith(PowerLinks.PREFIX) || key.startsWith(ActionLinks.PREFIX) || key.startsWith("relay:take/") || key.startsWith("wiring:")
                     || key.startsWith("piston:") || key.equals("gate:body") || key.startsWith("reaction:") || key.startsWith("part:")
                     || key.equals("blade:eyes") || key.startsWith("anomaly:") || key.startsWith("egg:")
                     || key.startsWith("relation:recall:") || key.equals("process:recover");

@@ -26,6 +26,7 @@ public abstract class ItemAbilitySourceMixin {
     @WrapMethod(method = "hurtAndBreak(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;Ljava/util/function/Consumer;)V")
     private void abovethememe$wear(int amount, net.minecraft.server.level.ServerLevel level, LivingEntity owner, java.util.function.Consumer<net.minecraft.world.item.Item> onBreak,
                                    Operation<Void> original) {
+        if (com.abovethememe.core.conceptknife.ActionPower.replacesWear((ItemStack)(Object)this,amount)) return;
         try (var scope = AbilitySource.enter(owner,(ItemStack)(Object)this,-1)) {
             original.call(amount,level,owner,onBreak);
         }
