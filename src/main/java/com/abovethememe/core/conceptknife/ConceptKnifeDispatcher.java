@@ -2045,7 +2045,9 @@ public class ConceptKnifeDispatcher {
         return false;
     }
 
+    // Portable piston parts have their own rule sheet and exactly one recovery action.
     static boolean isAutoBundledActiveSkill(ISeveredCapability cap, String spec) {
+        if (PistonDrive.skill(spec)) return true;
         if (cap == null || spec == null || spec.isEmpty()) {
             return false;
         }

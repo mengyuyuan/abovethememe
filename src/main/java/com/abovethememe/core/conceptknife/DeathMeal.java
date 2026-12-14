@@ -42,7 +42,7 @@ public final class DeathMeal {
         return !stack.isEmpty() && stack.hasTag() && stack.getTag().hasUUID(TAG);
     }
 
-    private static boolean canEat(ItemStack stack) {
+    static boolean canEat(ItemStack stack) {
         return NativeMeal.has(stack) || ConceptItemGrafting.hasGraftedFood(stack)
                 || AuthorAnnotationManager.isEdibleOverride(stack)
                 || (!NativeMeal.cut(stack) && FoodEffectTransfer.nativeMeal(stack));

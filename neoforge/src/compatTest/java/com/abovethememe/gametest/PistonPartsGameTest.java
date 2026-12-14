@@ -201,6 +201,157 @@ public final class PistonPartsGameTest {
         });
     }
 
+    @GameTest(template="arena",batch="piston_parts",timeoutTicks=125)
+    public static void onePullFromSkillThroughAnEggStickMealAndWall(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->{
+            var at=h.absolutePos(new BlockPos(3,3,3));
+            var base=at.north();
+            var bird=at.south(2);
+            var wall=at.south(4);
+            var p=user(h,at);
+            var level=h.getLevel();
+            p.moveTo(at.getX()+.5,at.getY()-1.1,at.getZ()+.5,-90,0);
+            p.setYHeadRot(-90);
+            var origin=ConceptRules.block(p,base);
+            var self=ConceptRules.self(p);
+            var load=at.east(3);
+            level.setBlockAndUpdate(base,Blocks.STICKY_PISTON.defaultBlockState());
+            level.setBlockAndUpdate(load,Blocks.STONE.defaultBlockState());
+            h.assertTrue(p.pick(4.5,1,false) instanceof net.minecraft.world.phys.BlockHitResult hit
+                    && hit.getBlockPos().equals(load),"Fixture sight misses stone "+p.pick(4.5,1,false));
+            attach(h,self,take(h,origin,"pull"));
+            com.abovethememe.core.conceptknife.NativeMobMechanicEngine.castActiveSkill(p,false);
+            h.runAfterDelay(6,()->{
+                h.assertTrue(level.getBlockState(load.west()).is(Blocks.STONE) && level.isEmptyBlock(load),"G failed to pull");
+                var chicken=h.spawn(net.minecraft.world.entity.EntityType.CHICKEN,h.relativePos(bird));
+                chicken.setNoAi(true);
+                chicken.setNoGravity(true);
+                chicken.moveTo(bird.getX()+.5,bird.getY(),bird.getZ()+.5,-90,0);
+                chicken.setYHeadRot(-90);
+                var mob=ConceptRules.entity(p,chicken);
+                attach(h,mob,take(h,self,"pull"));
+                com.abovethememe.core.conceptknife.NativeMobMechanicEngine.castActiveSkill(p,false);
+                level.setBlockAndUpdate(bird.east(2),Blocks.COBBLESTONE.defaultBlockState());
+                chicken.eggTime=1;
+                chicken.aiStep();
+                h.runAfterDelay(6,()->{
+                    h.assertTrue(level.getBlockState(load.west()).is(Blocks.STONE),"Former player host still active");
+                    h.assertTrue(chicken.eggTime>1 && level.getBlockState(bird.east()).is(Blocks.COBBLESTONE)
+                            && level.isEmptyBlock(bird.east(2)),"Actual laying failed to pull");
+                    var stick=new ItemStack(net.minecraft.world.item.Items.STICK);
+                    var tool=ConceptRules.item(p,com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,stick);
+                    p.setItemInHand(InteractionHand.MAIN_HAND,stick);
+                    attach(h,tool,take(h,mob,"pull"));
+                    level.removeBlock(bird.east(),false);
+                    level.setBlockAndUpdate(bird.east(2),Blocks.COBBLESTONE.defaultBlockState());
+                    chicken.eggTime=1;
+                    chicken.aiStep();
+                    h.assertTrue(stick.use(level,p,InteractionHand.MAIN_HAND).getResult().consumesAction(),"Stick use ignored");
+                    h.runAfterDelay(6,()->{
+                        h.assertTrue(level.isEmptyBlock(bird.east()) && level.getBlockState(load.west(2)).is(Blocks.STONE),
+                                "Former chicken host fired or stick failed");
+                        level.removeBlock(load.west(2),false);
+                        level.setBlockAndUpdate(load,Blocks.STONE.defaultBlockState());
+                        var apple=new ItemStack(net.minecraft.world.item.Items.APPLE);
+                        var food=ConceptRules.item(p,com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,apple);
+                        attach(h,food,take(h,tool,"pull"));
+                        stick.use(level,p,InteractionHand.MAIN_HAND);
+                        p.setItemInHand(InteractionHand.MAIN_HAND,apple);
+                        p.getFoodData().setFoodLevel(8);
+                        apple.use(level,p,InteractionHand.MAIN_HAND);
+                        apple.releaseUsing(level,p,22);
+                        p.stopUsingItem();
+                        h.assertTrue(level.getBlockState(load).is(Blocks.STONE) && apple.getCount()==1
+                                && RULES.cut(self,"pull").isEmpty(),"Aborted meal fired or inherited");
+                        apple.use(level,p,InteractionHand.MAIN_HAND);
+                        apple.finishUsingItem(level,p);
+                        p.stopUsingItem();
+                        h.runAfterDelay(6,()->{
+                            h.assertTrue(apple.isEmpty() && p.getFoodData().getFoodLevel()>8
+                                    && level.getBlockState(load.west()).is(Blocks.STONE),"Finished meal did not pull once and feed");
+                            level.setBlockAndUpdate(wall,Blocks.STONE_BRICKS.defaultBlockState());
+                            level.setBlockAndUpdate(wall.east(2),Blocks.GOLD_BLOCK.defaultBlockState());
+                            var surface=ConceptRules.block(p,wall).on(Direction.EAST);
+                            var paper=take(h,self,"pull");
+                            p.setItemInHand(InteractionHand.MAIN_HAND,paper);
+                            ConceptRules.place(new net.minecraft.world.item.context.UseOnContext(p,InteractionHand.MAIN_HAND,
+                                    new net.minecraft.world.phys.BlockHitResult(wall.getCenter(),Direction.EAST,wall,false)));
+                            h.assertTrue(paper.isEmpty(),"Wall rejected paper");
+                            level.setBlockAndUpdate(wall.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+                            h.runAfterDelay(6,()->{
+                                h.assertTrue(level.isEmptyBlock(wall.east()),"Pull fired before falling edge");
+                                level.removeBlock(wall.west(),false);
+                                h.runAfterDelay(6,()->{
+                                    h.assertTrue(level.getBlockState(wall.east()).is(Blocks.GOLD_BLOCK)
+                                            && level.isEmptyBlock(wall.east(2)),"Wrong face or pull missed falling edge");
+                                    attach(h,origin,take(h,surface,"pull"));
+                                    level.removeBlock(wall.east(),false);
+                                    level.setBlockAndUpdate(wall.east(2),Blocks.GOLD_BLOCK.defaultBlockState());
+                                    level.setBlockAndUpdate(wall.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+                                    level.removeBlock(wall.west(),false);
+                                    h.runAfterDelay(5,()->{
+                                        h.assertTrue(level.isEmptyBlock(wall.east()) && PistonParts.eventData(level,base,0)==0,
+                                                "Detached wall fired or origin not restored");
+                                        System.out.println("PISTON_RELAY skill -> egg -> stick -> interrupted apple -> eat -> skill -> east wall -> restore");
+                                        h.succeed();
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(template="arena",batch="piston_parts",timeoutTicks=85)
+    public static void pushOnlyOnRisingEdgeAndKeepBlockedLoads(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->{
+            var a=h.absolutePos(new BlockPos(4,3,3));
+            var b=a.south(4);
+            var p=user(h,a);
+            var level=h.getLevel();
+            level.setBlockAndUpdate(a,Blocks.PISTON.defaultBlockState());
+            level.setBlockAndUpdate(b,Blocks.STONE_BRICKS.defaultBlockState());
+            var base=ConceptRules.block(p,a);
+            var wall=ConceptRules.block(p,b).on(Direction.EAST);
+            attach(h,wall,take(h,base,"push"));
+            level.setBlockAndUpdate(b.east(),Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(b.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            h.runAfterDelay(6,()->{
+                h.assertTrue(level.getBlockState(b.east(2)).is(Blocks.STONE) && level.isEmptyBlock(b.east()),"No rising stroke");
+                level.removeBlock(b.east(2),false);
+                level.setBlockAndUpdate(b.east(),Blocks.COBBLESTONE.defaultBlockState());
+                level.updateNeighborsAt(b.west(),Blocks.REDSTONE_BLOCK);
+                h.runAfterDelay(6,()->{
+                    h.assertTrue(level.isEmptyBlock(b.east(2)),"Steady power repeated");
+                    level.removeBlock(b.west(),false);
+                    level.setBlockAndUpdate(b.east(2),Blocks.OBSIDIAN.defaultBlockState());
+                    level.setBlockAndUpdate(b.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+                    h.runAfterDelay(6,()->{
+                        h.assertTrue(level.getBlockState(b.east()).is(Blocks.COBBLESTONE)
+                                && level.getBlockState(b.east(2)).is(Blocks.OBSIDIAN),"Overwrote occupied target");
+                        level.removeBlock(b.west(),false);
+                        level.removeBlock(b.east(2),false);
+                        level.setBlockAndUpdate(b.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+                        var part=take(h,wall,"push");
+                        attach(h,wall,part);
+                        h.runAfterDelay(5,()->{
+                            h.assertTrue(level.isEmptyBlock(b.east(2)),"New attachment inherited an old pulse");
+                            level.removeBlock(b.west(),false);
+                            level.setBlockAndUpdate(b.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+                            h.runAfterDelay(6,()->{
+                                h.assertTrue(level.getBlockState(b.east(2)).is(Blocks.COBBLESTONE),"Next real pulse lost");
+                                attach(h,base,take(h,wall,"push"));
+                                h.succeed();
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
     public static final class SoundProbe {
         final BlockPos chest,piston;
         int opens,closes,strokes;

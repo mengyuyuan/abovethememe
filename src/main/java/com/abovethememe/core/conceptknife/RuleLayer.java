@@ -1,6 +1,7 @@
 package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
+import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,7 +13,11 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 
 /** Server-authoritative extensions to the knife's existing dissection UI. */
 public interface RuleLayer {
-    record Focus(ServerPlayer actor, int mode, Entity target, BlockPos pos, ItemStack stack) {
+    record Focus(ServerPlayer actor, int mode, Entity target, BlockPos pos, ItemStack stack, Direction face) {
+        public Focus(ServerPlayer actor,int mode,Entity target,BlockPos pos,ItemStack stack) {
+            this(actor,mode,target,pos,stack,null);
+        }
+        public Focus on(Direction side) { return new Focus(actor,mode,target,pos,stack,side); }
         public ServerLevel level() { return actor.serverLevel(); }
         public boolean self() { return mode == MODE_SELF; }
         public boolean block() { return mode == MODE_BLOCK; }
