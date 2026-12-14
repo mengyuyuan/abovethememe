@@ -41,7 +41,7 @@ public final class CalligraphyConceptualVfx {
 
     private static final int MAX_LIVE_MOTES = 1400;
 
-    private record WindVortexVfx(int targetEntityId, double x, double y, double z,
+    private record WindVortexVfx(UUID caster, double x, double y, double z,
                                  float dirX, float dirY, float dirZ, long seed, long startMs, long durationMs) {
         boolean isExpired(long now) {
             return now - startMs > durationMs;
@@ -158,6 +158,7 @@ public final class CalligraphyConceptualVfx {
     }
 
     public static void prune(long now) {
+        CalligraphyEntityDissolveRenderer.prune(now);
         WIND_VORTICES.removeIf(w -> w.isExpired(now));
         FIRE_VORTICES.removeIf(f -> f.isExpired(now));
         PRISON_RIPPLES.removeIf(r -> r.isExpired(now));
@@ -186,18 +187,14 @@ public final class CalligraphyConceptualVfx {
                 && DEATH_ASH_MOTES.isEmpty() && LIFE_SPORES.isEmpty();
     }
 
-    public static void addWindVortex(int targetId, double x, double y, double z, float dx, float dy, float dz, long seed, long durMs) {
+    public static void addWindVortex(UUID caster, double x, double y, double z, float dx, float dy, float dz, long seed, long durMs) {
         long now = System.currentTimeMillis();
-        // Deduplicate: AOE hurricane broadcasts per caught entity; keep 1 massive hurricane field per cast
+        // One field per cast. Opposite gusts may legitimately intersect.
         for (WindVortexVfx existing : WIND_VORTICES) {
-            if (!existing.isExpired(now)) {
-                double dxE = existing.x - x, dzE = existing.z - z;
-                if (dxE * dxE + dzE * dzE < 16.0 * 16.0) {
-                    return;
-                }
-            }
+            if (existing.caster.equals(caster) && !existing.isExpired(now)
+                    && (existing.seed==seed || now-existing.startMs<120)) return;
         }
-        WIND_VORTICES.add(new WindVortexVfx(targetId, x, y, z, dx, dy, dz, seed, now, durMs));
+        WIND_VORTICES.add(new WindVortexVfx(caster, x, y, z, dx, dy, dz, seed, now, durMs));
         AuthorCalligraphyRenderer.addCameraShake(x, y, z, 3.8f, 2200L);
     }
 
@@ -351,12 +348,14 @@ public final class CalligraphyConceptualVfx {
         if (FLESH_SHREDS.size() >= MAX_LIVE_MOTES) return;
         long now = System.currentTimeMillis();
         SplittableRandom r = new SplittableRandom(Double.doubleToLongBits(x * 31.7 + y * 13.3 + z * 47.1) ^ now);
-        float speed = 7.5f + (float) r.nextDouble() * 6.5f;
+        // Advect faster than the swept body. Turbulence stays perpendicular to the gust.
+        float speed = 15.5f + (float)r.nextDouble()*6f - kind*.6f;
+        float drift = (float)(r.nextDouble()-.5)*3.4f;
         FLESH_SHREDS.add(new FleshShred(
                 x, y, z,
-                dx * speed + (float) (r.nextDouble() - 0.5) * 2.8f,
+                dx * speed - dz * drift,
                 0.8f + (float) r.nextDouble() * 2.2f,
-                dz * speed + (float) (r.nextDouble() - 0.5) * 2.8f,
+                dz * speed + dx * drift,
                 0.042f + (float) r.nextDouble() * 0.045f,
                 (float) (r.nextDouble() - 0.5) * 18.0f,
                 kind, now, 950L + r.nextLong(600L)));
@@ -672,9 +671,11 @@ public final class CalligraphyConceptualVfx {
         ShaderInstance ribbonShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(ModShaders.volumetricRibbonGlow)
                 ? ModShaders.volumetricRibbonGlow : null;
 
+        // Emissive render types under shader packs can wash out the full corridor.
+        float transmission = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive() ? .36f : 1;
         for (WindVortexVfx wv : WIND_VORTICES) {
             float t = Mth.clamp((now - wv.startMs) / (float) wv.durationMs, 0.0f, 1.0f);
-            float env = smoothstep(0.0f, 0.10f, t) * smoothstep(1.0f, 0.85f, t);
+            float env = transmission * smoothstep(0.0f, 0.10f, t) * smoothstep(1.0f, 0.85f, t);
 
             Vec3 center = new Vec3(wv.x, wv.y + 0.8, wv.z);
             Vec3 windDir = new Vec3(wv.dirX, 0.0, wv.dirZ);
@@ -801,7 +802,7 @@ public final class CalligraphyConceptualVfx {
                 if (velDir.lengthSqr() < 1e-4) velDir = new Vec3(1, 0, 0);
                 velDir = velDir.normalize();
                 Vec3 cur = new Vec3(px, py, pz);
-                Vec3 side = velDir.cross(camPos.subtract(new Vec3(fs.x + fs.vx * age, fs.y + fs.vy * age, fs.z + fs.vz * age)));
+                Vec3 side = velDir.cross(camPos.subtract(new Vec3(fs.x + fs.vx * age, fs.y + fs.vy * age - 1.15 * age * age, fs.z + fs.vz * age)));
                 if (side.lengthSqr() < 1e-5) side = new Vec3(0, 1, 0);
                 else side = side.normalize();
 
@@ -810,7 +811,9 @@ public final class CalligraphyConceptualVfx {
                 int g = fs.kind == 1 ? 18 : (fs.kind == 2 ? 210 : 126);
                 int b = fs.kind == 1 ? 22 : (fs.kind == 2 ? 192 : 104);
                 float halfLen = fs.size * (1.85f - lt * 0.45f);
-                float halfW = fs.size * (0.72f - lt * 0.25f);
+                float roll = fs.rotSpeed * age;
+                float halfW = fs.size * (0.72f - lt * 0.25f)*(.18f+.82f*Math.abs(Mth.cos(roll)));
+                side = side.scale(Mth.cos(roll*.5f)).add(velDir.cross(side).scale(Mth.sin(roll*.5f)));
                 emitRibbonSeg(bb, idMat, cur.subtract(velDir.scale(halfLen)), cur.add(velDir.scale(halfLen)),
                         side, halfW * 0.7f, halfW, 0f, 1f, r, g, b, a);
             }

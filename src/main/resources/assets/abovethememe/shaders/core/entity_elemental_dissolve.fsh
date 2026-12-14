@@ -7,7 +7,6 @@ uniform float Progress;
 uniform float Time;
 uniform float Seed;
 uniform float LayerPass;
-uniform vec3 WindDir;
 uniform vec3 EntityBounds;
 
 in vec4 vertexColor;
@@ -16,6 +15,7 @@ in vec2 texCoord0;
 in vec3 localPos;
 in vec3 viewNormal;
 in float diffuseShade;
+in float windOnset;
 
 out vec4 fragColor;
 
@@ -92,19 +92,23 @@ void main() {
 
     // ---------- MODE 1: WIND (Skin -> Organic Cellular Striated Muscle -> Ivory Bone + Bump Relief) ----------
     if (abs(Mode - 1.0) < 0.25) {
-        vec2 wDir = length(WindDir.xz) > 0.001 ? normalize(WindDir.xz) : vec2(1.0, 0.0);
-        float windDot = dot(localPos.xz / bbW, wDir);
-        float wNoise = fbm3(localPos * 3.6 + nSeed);
-        float skinThresh = clamp(0.06 + wNoise * 0.26 + windDot * 0.14 + normY * 0.08, 0.06, 0.44);
-        float fleshThresh = skinThresh + 0.28;
-        float boneThresh = fleshThresh + 0.26;
+        // Interpolate the same moving exposure grid as the shader-pack renderer.
+        // A small tear along the original UVs keeps the seam attached through animation.
+        float fiber = noise3(vec3(texCoord0 * vec2(312.0, 208.0), Seed));
+        float skinThresh = windOnset + (fiber - .5) * .018;
+        float fleshThresh = skinThresh + .269;
+        float boneThresh = skinThresh + .53;
 
         if (LayerPass < 0.5) {
             if (Progress > skinThresh) {
                 discard;
             }
-            float edge = smoothstep(skinThresh - 0.115, skinThresh, Progress);
+            float edge = smoothstep(skinThresh - 0.027, skinThresh, Progress);
             float microTear = fbm3(localPos * 16.0 + nSeed);
+            if (skinThresh>.6) {
+                fragColor = vec4(litBase * (1.0-.40*edge),tex.a*vertexColor.a) * ColorModulator;
+                return;
+            }
             vec3 tornArtery = vec3(0.18, 0.014, 0.018) * diffuseShade;
             vec3 frayedSkin = mix(litBase, tornArtery, smoothstep(0.08, 0.78, edge) * (0.72 + 0.28 * microTear));
             float wetRim = smoothstep(0.68, 0.98, edge) * (0.55 + 0.45 * microTear);
@@ -112,7 +116,7 @@ void main() {
             fragColor = vec4(frayedSkin, tex.a * vertexColor.a) * ColorModulator;
             return;
         } else {
-            if (Progress < skinThresh - 0.02 || Progress > boneThresh) {
+            if (Progress <= skinThresh || Progress > boneThresh) {
                 discard;
             }
             float shade = diffuseShade * (0.78 + 0.22 * abs(viewNormal.y));

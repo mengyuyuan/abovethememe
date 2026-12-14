@@ -23,6 +23,7 @@ out vec2 texCoord0;
 out vec3 localPos;
 out vec3 viewNormal;
 out float diffuseShade;
+out float windOnset;
 
 void main() {
     vec3 n = length(Normal) > 0.0001 ? normalize(Normal) : vec3(0.0, 1.0, 0.0);
@@ -34,6 +35,7 @@ void main() {
     }
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
     localPos = (InvEntityMat * vec4(Position, 1.0)).xyz;
+    windOnset = float(UV1.x) / 30000.0;
     vertexColor = Color;
     texCoord0 = UV0;
     lightMapColor = texelFetch(Sampler2, clamp(UV2 / 16, ivec2(0), ivec2(15)), 0);

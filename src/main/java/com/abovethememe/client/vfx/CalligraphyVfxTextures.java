@@ -685,8 +685,9 @@ public final class CalligraphyVfxTextures {
                 float ty = v * 6.0f + (float) Math.cos(u * Math.PI * 2.0f) * 0.25f;
                 float fiber = 0.5f + 0.5f * (float) Math.sin(tx * 4.2f + fbm(tx * 1.4f, ty * 1.4f, 3) * 3.4f);
                 float wet = (float) Math.pow(clamp01(fbm(u * 8.0f + 5.1f, v * 8.0f + 2.3f, 3)), 2.2);
-                float fascia = smoothstep(0.76f, 0.90f, fbm(u * 10.0f + 1.7f, v * 10.0f + 9.2f, 3));
-                int r = Math.round(lerp(132.0f, 224.0f, fiber * 0.72f + wet * 0.28f));
+                float grain = fbm(tx * 6.1f, ty * 1.3f, 3);
+                float fascia = 1-smoothstep(.012f,.06f,Math.abs(fbm(u * 10.0f + 1.7f, v * 10.0f + 9.2f, 3)-.5f));
+                int r = Math.round(lerp(52, 201, fiber * .52f + wet * .20f + grain * .28f));
                 int g = Math.round(lerp(12.0f, 36.0f, wet) + fascia * 86.0f);
                 int b = Math.round(lerp(16.0f, 42.0f, wet) + fascia * 78.0f);
                 img.setPixelRGBA(x, y, packAbgr(Math.min(255, r + Math.round(fascia * 28.0f)),
@@ -705,8 +706,8 @@ public final class CalligraphyVfxTextures {
                 // Tileable bleached ivory bone with longitudinal rib ridges, osteon pores & hairline cracks
                 float ridge = 0.5f + 0.5f * (float) Math.sin(v * Math.PI * 10.0f + Math.sin(u * Math.PI * 4.0f) * 0.65f);
                 float n = fbm(u * 9.0f + 3.7f, v * 9.0f + 6.1f, 3);
-                float crack = smoothstep(0.47f, 0.50f, Math.abs(fbm(u * 12.0f + 8.1f, v * 12.0f + 1.4f, 3) - 0.5f) * 2.0f);
-                float lum = clamp01(0.78f + ridge * 0.16f + (n - 0.5f) * 0.14f - crack * 0.24f);
+                float crack = 1-smoothstep(.008f,.041f, Math.abs(fbm(u * 12.0f + 8.1f, v * 12.0f + 1.4f, 3) - 0.5f));
+                float lum = clamp01(0.66f + ridge * 0.17f + (n - 0.5f) * 0.32f - crack * 0.21f);
                 int r = Math.round(244.0f * lum);
                 int g = Math.round(234.0f * lum);
                 int b = Math.round(208.0f * lum);

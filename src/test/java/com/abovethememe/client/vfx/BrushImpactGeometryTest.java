@@ -161,6 +161,10 @@ class BrushImpactGeometryTest {
 
     @Test
     void windRetainsOneEyePerCasterAndTimeWindow() {
+        // The first victim can arrive before the field and with the entire 110 ticks.
+        BrushImpactRenderer.add(new AuthorCalligraphyVfxPacket(PHASE_WIND_FLAY, 0,
+                CASTER, 37, 0, 70, 0, 1, 0, 0, 110, 19, "@wind:body"), 0);
+        assertEquals(0, BrushImpactRenderer.size());
         add(PHASE_WIND_FLAY, 109, 1, 0, 0, 0);
         add(PHASE_WIND_FLAY, 110, 2, 0, 0, 1);
         add(PHASE_WIND_FLAY, 110, 3, 12, 119, 1);

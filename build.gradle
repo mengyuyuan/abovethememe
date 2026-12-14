@@ -78,7 +78,7 @@ if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.s
 if (bodyTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/conceptknife')
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/gametest')
-    sourceSets.main.java.exclude { it.file.path.contains('compatTest') && it.file.parentFile.name == 'gametest' && !(it.file.name in ['BrushMountainGameTest.java', 'BrushBanishGameTest.java', 'BrushWaterGameTest.java', 'BrushRebirthGameTest.java', 'KnifeReactionGameTest.java', 'KnifeWirePulseGameTest.java', 'CarrierArena.java', 'KnifeRuleGameTest.java', 'AnomalyLoanGameTest.java', 'SealLabGameTest.java', 'KindnessAidGameTest.java', 'MadubiaoBondGameTest.java']) }
+    sourceSets.main.java.exclude { it.file.path.contains('compatTest') && it.file.parentFile.name == 'gametest' && !(it.file.name in ['BrushWindGameTest.java', 'BrushMountainGameTest.java', 'BrushBanishGameTest.java', 'BrushWaterGameTest.java', 'BrushRebirthGameTest.java', 'KnifeReactionGameTest.java', 'KnifeWirePulseGameTest.java', 'CarrierArena.java', 'KnifeRuleGameTest.java', 'AnomalyLoanGameTest.java', 'SealLabGameTest.java', 'KindnessAidGameTest.java', 'MadubiaoBondGameTest.java']) }
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (eggTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/egg')

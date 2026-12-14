@@ -355,7 +355,7 @@ public final class AuthorElementalSpellManager {
                 sl.playSound(null, BlockPos.containing(origin), SoundEvents.PHANTOM_FLAP, SoundSource.PLAYERS, 1.7f, 0.62f);
                 AuthorCalligraphyManager.broadcastNearby(sl, origin, new AuthorCalligraphyVfxPacket(
                         AuthorCalligraphyVfxPacket.PHASE_WIND_FLAY,
-                        spell.ordinal(), casterUuid, target != null ? target.getId() : -1,
+                        spell.ordinal(), casterUuid, -1,
                         origin.x, origin.y, origin.z,
                         (float) horizLook.x, 0f, (float) horizLook.z, WIND_FLAY_TICKS, seed));
                 WindHurricaneEffect hurricane = new WindHurricaneEffect(sl.dimension(), casterUuid, origin, horizLook, seed);
@@ -982,6 +982,7 @@ public final class AuthorElementalSpellManager {
         final UUID casterUuid;
         final Vec3 origin;
         final Vec3 windDir;
+        final AABB search;
         final long seed;
         final Map<UUID, Float> caughtStartHp = new LinkedHashMap<>();
         final Map<BlockPos, AuthorRollbackManager.BlockChangeRecord> foliageSnaps = new LinkedHashMap<>();
@@ -994,6 +995,13 @@ public final class AuthorElementalSpellManager {
             this.origin = origin;
             Vec3 flat = new Vec3(windDir.x, 0.0, windDir.z);
             this.windDir = flat.lengthSqr() > 1e-4 ? flat.normalize() : new Vec3(1, 0, 0);
+            // The projected rectangle includes both rear corners and both far
+            // corners even on a diagonal. The oriented test still decides membership.
+            var from = origin.subtract(this.windDir.scale(6));
+            var to = origin.add(this.windDir.scale(WIND_HURRICANE_LENGTH));
+            search = new AABB(from,to).inflate(
+                    Math.abs(this.windDir.z)*WIND_HURRICANE_HALF_WIDTH + .01, 8.51,
+                    Math.abs(this.windDir.x)*WIND_HURRICANE_HALF_WIDTH + .01);
             this.seed = seed;
         }
 
@@ -1004,11 +1012,9 @@ public final class AuthorElementalSpellManager {
 
         void sweepAndCatch(ServerLevel sl) {
             ServerPlayer actor = sl.getServer().getPlayerList().getPlayer(casterUuid);
-            Vec3 mid = origin.add(windDir.scale(WIND_HURRICANE_LENGTH * 0.42));
-            AABB box = new AABB(mid, mid).inflate(16.0, 9.0, 16.0);
-            int remainingTicks = Math.max(20, WIND_FLAY_TICKS - tick);
+            int remainingTicks = WIND_FLAY_TICKS - tick;
 
-            for (Entity raw : sl.getEntities(actor, box)) {
+            for (Entity raw : sl.getEntities(actor, search)) {
                 LivingEntity target = EntityUtils.unwrapLiving(raw);
                 if (target == null || target == actor || !target.isAlive() || target.isRemoved()) {
                     continue;
@@ -1031,7 +1037,7 @@ public final class AuthorElementalSpellManager {
                             AuthorCalligraphyVfxPacket.PHASE_WIND_FLAY,
                             AuthorCalligraphySpell.WIND.ordinal(), casterUuid, target.getId(),
                             target.getX(), target.getY(), target.getZ(),
-                            (float) windDir.x, 0f, (float) windDir.z, remainingTicks, seed ^ target.getId()));
+                            (float) windDir.x, 0f, (float) windDir.z, remainingTicks, seed ^ target.getId(), "@wind:body"));
                 }
             }
         }
@@ -1070,9 +1076,7 @@ public final class AuthorElementalSpellManager {
 
             // Sweep loose items, projectiles, XP & falling blocks violently downwind
             if (tick % 2 == 0) {
-                Vec3 mid = origin.add(windDir.scale(WIND_HURRICANE_LENGTH * 0.42));
-                AABB box = new AABB(mid, mid).inflate(16.0, 9.0, 16.0);
-                for (Entity raw : sl.getEntities(actor, box)) {
+                for (Entity raw : sl.getEntities(actor, search)) {
                     if (!raw.isAlive() || raw.isRemoved() || VoidPrisonManager.isImprisoned(raw.getUUID())) {
                         continue;
                     }
