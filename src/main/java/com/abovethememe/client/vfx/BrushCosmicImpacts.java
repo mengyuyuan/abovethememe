@@ -53,7 +53,10 @@ final class BrushCosmicImpacts {
             case PHASE_BANISH_RIFT -> inflow(c, new BanishRift(p, 0, false), t);
             case PHASE_BANISH_IMPLODE -> sealRift(c, new BanishRift(p, 0, true), t);
             case PHASE_FALLING_MOUNTAIN -> descent(c, p, t);
-            case PHASE_MOUNTAIN_IMPACT -> fracture(c, p, t);
+            case PHASE_MOUNTAIN_IMPACT -> {
+                if (p.lookY() > 0 && p.lookY() <= 13) MountainBreakers.draw(c, p, t, terrain);
+                else fracture(c, p, t);
+            }
             case PHASE_IMPRISON_SYNC -> {
                 if (p.durationTicks() > 0) seal(c, p.seed(), half(p), t);
             }
@@ -173,7 +176,7 @@ final class BrushCosmicImpacts {
     }
 
     private static double drop(double t) {
-        return .08 * t + .92 * t * t * t;
+        return MountainDescent.drop(t);
     }
 
     private static void descent(ImpactCanvas c, AuthorCalligraphyVfxPacket p, double t) {
@@ -198,7 +201,7 @@ final class BrushCosmicImpacts {
             c.plume(at,wake,width,width * 1.41,i % 4 == 0 ? 0x48494d : 0xe0ddd0,.64*f,i & 3);
             c.puff(at,width*.77,width*.42,a + u,i % 3 == 0 ? 0x323337 : 0xc7c8c5,.52*f,(i+1) & 3);
             double compression = smooth((t - .6 - .23 * noise(seed,k+6)) / .2);
-            if (compression > 0) {
+            if (compression > 0 && p.lookZ() <= 0) {
                 Vec3 dirt = radial(a).scale(r + compression * 10).add(0,gap + 1.4,0);
                 c.puff(dirt,width,width*.47,.29*drift(seed,k+7), mineral(p),.63*compression*alpha,i & 3);
             }
@@ -268,6 +271,29 @@ final class BrushCosmicImpacts {
         int rgb = mineral(p);
         double shock = sat(t * (3200.0 / 1900.0));
         double fade = smooth((1-t)/.48);
+        // Broken, low banks travel faster than the higher suspended dust.
+        // Each foot samples its own column so the front can roll over steps.
+        if (shock < 1) {
+            int sectors = Math.max(25, count(c,60));
+            double speed = 1 - Math.pow(1-shock,1.9);
+            double lift = Math.sin(Math.PI * shock);
+            Vec3 prev = null;
+            for (int i=0; i<=sectors; i++) {
+                double a = TAU*i/sectors;
+                Vec3 d = radial(a);
+                double r = 17.8 + 1.9*Math.sin(a*5+seed%71) + speed*(22+3.1*Math.cos(a*3));
+                Vec3 at = ground(terrain,p,d.scale(r).add(0,.34,0));
+                double u = noise(seed,920+i%sectors);
+                double opacity = smooth((1-shock)/.52)*(.62+.36*u);
+                Vec3 lip = at.add(d.scale(-1.6)).add(0,.84+lift*(1.8+u*2),0);
+                if (prev!=null && Math.abs(prev.y-at.y)<2.1) {
+                    c.plume(prev,at,3.4,3.9,0x382c22,opacity*.9,i&3);
+                }
+                c.puff(at,3.5+u,1+lift,.13,rgb,opacity,i&3);
+                c.plume(at,lip,3.3,3.8,rgb,opacity,(i+1)&3);
+                prev=at;
+            }
+        }
         // At first contact the foundation kicks out short, dense streaks of displaced soil.
         // They precede the airborne grit, which has a slower, staggered release.
         if (shock < .36) {

@@ -43,10 +43,8 @@ import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
+import com.abovethememe.core.authorbrush.MountainSite;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -154,8 +152,9 @@ public final class AuthorCalligraphyRenderer {
     private static final class ActiveFallingMountainVfx {
         final double impactX, impactY, impactZ;
         final double startY;
-        final long startMs;
-        final long durationMs;
+        final MountainDescent flight;
+        final UUID caster;
+        final MountainImprint imprint;
         final long seed;
         final int biomeStyle;
         VertexBuffer vbo;
@@ -169,20 +168,25 @@ public final class AuthorCalligraphyRenderer {
                 float u0, float v0, float u1, float v1,
                 int r, int g, int b, float nx, float ny, float nz) {}
 
-        ActiveFallingMountainVfx(double impactX, double impactY, double impactZ, double startY,
-                                 int durationTicks, long seed, int biomeStyle) {
-            this.impactX = impactX;
-            this.impactY = impactY;
-            this.impactZ = impactZ;
-            this.startY = startY;
-            this.startMs = System.currentTimeMillis();
-            this.durationMs = Math.max(350L, durationTicks * 50L);
-            this.seed = seed;
-            this.biomeStyle = biomeStyle;
+        ActiveFallingMountainVfx(AuthorCalligraphyVfxPacket p) {
+            impactX = p.x();
+            impactY = p.lookY();
+            impactZ = p.z();
+            startY = p.y();
+            caster = p.casterUuid();
+            seed = p.seed();
+            biomeStyle = Math.round(p.lookX());
+            flight = new MountainDescent(System.currentTimeMillis(), p.durationTicks());
+            imprint = new MountainImprint(BlockPos.containing(impactX, impactY, impactZ), seed,
+                    Minecraft.getInstance().level, p.lookZ());
         }
 
         boolean isExpired(long now) {
-            return now - startMs > durationMs + 160L;
+            var level = Minecraft.getInstance().level;
+            BlockPos at = imprint.origin;
+            boolean ready = flight.landed() && level != null && level.hasChunkAt(at)
+                    && !level.getBlockState(at).isAir() && !level.getBlockState(at.above(2)).isAir();
+            return flight.expired(now, ready);
         }
 
         void closeVbo() {
@@ -199,16 +203,17 @@ public final class AuthorCalligraphyRenderer {
         final long startMs;
         final long durationMs = 2600L;
         final int biomeStyle;
-
         final long seed;
+        final boolean wet;
 
-        ActiveImpactRingVfx(double x, double y, double z, int biomeStyle, long seed) {
-            this.seed = seed;
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.startMs = System.currentTimeMillis();
-            this.biomeStyle = biomeStyle;
+        ActiveImpactRingVfx(AuthorCalligraphyVfxPacket p) {
+            seed = p.seed();
+            x = p.x();
+            y = p.y();
+            z = p.z();
+            startMs = System.currentTimeMillis();
+            biomeStyle = Math.round(p.lookX());
+            wet = p.lookY() > 0;
         }
 
         boolean isExpired(long now) {
@@ -265,6 +270,7 @@ public final class AuthorCalligraphyRenderer {
     private static final List<ActiveFallingMountainVfx> MOUNTAINS = new CopyOnWriteArrayList<>();
     private static final List<ActiveImpactRingVfx> IMPACT_RINGS = new CopyOnWriteArrayList<>();
     private static long resumeMountainPreview;
+    private static MountainImprint preview;
     private static final List<CameraShakeEvent> SHAKES = new CopyOnWriteArrayList<>();
     private static final List<ScreenFlashEvent> FLASHES = new CopyOnWriteArrayList<>();
 
@@ -275,9 +281,24 @@ public final class AuthorCalligraphyRenderer {
         if ((msg.phase() == AuthorCalligraphyVfxPacket.PHASE_BANISH_RIFT
                 || msg.phase() == AuthorCalligraphyVfxPacket.PHASE_BANISH_IMPLODE)
                 && !BanishRift.receive(RIFTS, msg, System.currentTimeMillis())) return;
+        if (msg.phase() == AuthorCalligraphyVfxPacket.PHASE_FALLING_MOUNTAIN
+                && MOUNTAINS.stream().anyMatch(m -> m.seed == msg.seed() && m.caster.equals(msg.casterUuid()))) return;
+        if (msg.phase() == AuthorCalligraphyVfxPacket.PHASE_MOUNTAIN_IMPACT) {
+            if (IMPACT_RINGS.stream().anyMatch(r -> r.seed == msg.seed())) return;
+            for (ActiveFallingMountainVfx m : MOUNTAINS) {
+                if (m.seed == msg.seed() && m.caster.equals(msg.casterUuid())) m.flight.land(System.currentTimeMillis());
+            }
+        }
         if (!msg.isWriting()) BrushImpactRenderer.accept(msg);
         switch (msg.phase()) {
             case AuthorCalligraphyVfxPacket.PHASE_WRITING, AuthorCalligraphyVfxPacket.PHASE_OFFHAND_WRITING -> {
+                // Once the inscription is committed, looking up must not draw a second target.
+                Player author = Minecraft.getInstance().player;
+                if (msg.spellOrdinal() == AuthorCalligraphySpell.MOUNTAIN.ordinal() && author != null
+                        && author.getUUID().equals(msg.casterUuid())) {
+                    resumeMountainPreview = Math.max(resumeMountainPreview,
+                            System.currentTimeMillis() + msg.durationTicks()*50L + 350);
+                }
                 BRUSHES.start(msg.casterUuid(), msg.phase() == AuthorCalligraphyVfxPacket.PHASE_OFFHAND_WRITING,
                         System.currentTimeMillis(), msg.durationTicks() * 50L);
                 WRITINGS.removeIf(w -> w.casterUuid.equals(msg.casterUuid()));
@@ -306,17 +327,15 @@ public final class AuthorCalligraphyRenderer {
                 FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xC3DAE6, 0.085f, 145L));
             }
             case AuthorCalligraphyVfxPacket.PHASE_FALLING_MOUNTAIN -> {
-                MOUNTAINS.add(new ActiveFallingMountainVfx(msg.x(), msg.lookY(), msg.z(), msg.y(),
-                        msg.durationTicks(), msg.seed(), Math.round(msg.lookX())));
+                MOUNTAINS.add(new ActiveFallingMountainVfx(msg));
                 // Hide only this caster's targeting guide during the fall and first dust wave.
                 Player local = Minecraft.getInstance().player;
                 if (local != null && local.getUUID().equals(msg.casterUuid())) {
-                    resumeMountainPreview = System.currentTimeMillis() + msg.durationTicks() * 50L + 900L;
+                    resumeMountainPreview = System.currentTimeMillis() + msg.durationTicks() * 50L + 3200L;
                 }
             }
             case AuthorCalligraphyVfxPacket.PHASE_MOUNTAIN_IMPACT -> {
-                int biomeStyle = Math.round(msg.lookX());
-                IMPACT_RINGS.add(new ActiveImpactRingVfx(msg.x(), msg.y(), msg.z(), biomeStyle, msg.seed()));
+                IMPACT_RINGS.add(new ActiveImpactRingVfx(msg));
                 SHAKES.add(new CameraShakeEvent(msg.x(), msg.y(), msg.z(), 5.2f, 1250L));
                 FLASHES.add(new ScreenFlashEvent(msg.x(), msg.y(), msg.z(), 0xEDE4D0, 0.12f, 210L));
             }
@@ -382,6 +401,7 @@ public final class AuthorCalligraphyRenderer {
         }
         IMPACT_RINGS.clear();
         resumeMountainPreview = 0L;
+        preview = null;
         SHAKES.clear();
         FLASHES.clear();
         CalligraphyElementalVfxRenderer.clearAll();
@@ -494,7 +514,7 @@ public final class AuthorCalligraphyRenderer {
         for (ActiveFallingMountainVfx m : MOUNTAINS) {
             double dist = pPos.distanceTo(new Vec3(m.impactX, m.impactY, m.impactZ));
             if (dist < 240.0) {
-                float p = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
+                float p = m.flight.progress(now);
                 float env = smoothstep(0.0f, 0.15f, p);
                 float dFade = (float) Mth.clamp(1.0 - dist / 240.0, 0.0, 1.0);
                 mountBlend = Math.max(mountBlend, 0.44f * env * dFade);
@@ -619,6 +639,8 @@ public final class AuthorCalligraphyRenderer {
     // Draw the inscription before the normal-priority ash pass at the same stage.
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
+        // Shadow cascades reuse world render stages with a different projection.
+        if (ShaderCompatBridge.isRenderingShadowPass()) return;
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) BRUSHES.beginFrame(System.currentTimeMillis());
         if (DesktopWalkController.isActive()) {
             return;
@@ -642,7 +664,8 @@ public final class AuthorCalligraphyRenderer {
         FLASHES.removeIf(f -> f.isExpired(now));
 
         RenderLevelStageEvent.Stage stage = event.getStage();
-        if (stage == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
+        if (stage == (ShaderCompatBridge.isShaderPackActive() ? RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                : RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS)) {
             if (!MOUNTAINS.isEmpty()) {
                 renderSolidMountain(mc, event, now);
             }
@@ -705,9 +728,8 @@ public final class AuthorCalligraphyRenderer {
                 MultiBufferSource.BufferSource mBuf = mc.renderBuffers().bufferSource();
                 VertexConsumer mVc = mBuf.getBuffer(RenderType.entitySolid(InventoryMenu.BLOCK_ATLAS));
                 for (ActiveFallingMountainVfx m : MOUNTAINS) {
-                    float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
-                    float eased = 0.08f * t + 0.92f * t * t * t;
-                    double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
+                    if (m.flight.progress(now) < .085f) continue;
+                    double curBaseY = m.flight.base(now, m.startY, m.impactY);
                     pose.pushPose();
                     try {
                         pose.translate((m.impactX - 0.5) - cam.x, curBaseY - cam.y, (m.impactZ - 0.5) - cam.z);
@@ -734,9 +756,8 @@ public final class AuthorCalligraphyRenderer {
                     if (m.vbo == null) {
                         continue;
                     }
-                    float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
-                    float eased = 0.08f * t + 0.92f * t * t * t;
-                    double curBaseY = Mth.lerp(eased, m.startY, m.impactY);
+                    if (m.flight.progress(now) < .085f) continue;
+                    double curBaseY = m.flight.base(now, m.startY, m.impactY);
 
                     pose.pushPose();
                     try {
@@ -1545,11 +1566,12 @@ public final class AuthorCalligraphyRenderer {
         RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
 
         for (ActiveFallingMountainVfx m : MOUNTAINS) {
-            float t = Mth.clamp((now - m.startMs) / (float) m.durationMs, 0.0f, 1.0f);
-            float eased = 0.08f * t + 0.92f * t * t * t;
+            float t = m.flight.progress(now);
+            float eased = (float) MountainDescent.drop(t);
             double skySealY = m.startY + 14.0;
             float fade = t < 0.88f ? smoothstep(0.0f, 0.12f, t) : smoothstep(1.0f, 0.88f, t);
 
+            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
             // A broken cloud bank remains above the descending peak.
             pose.pushPose();
             try {
@@ -1580,23 +1602,15 @@ public final class AuthorCalligraphyRenderer {
             }
 
 
-            // 3. Soft Feathered Colossal Ground Shadow beneath 46x46 massif
-            pose.pushPose();
-            try {
-                pose.translate(m.impactX - camPos.x, m.impactY + 0.08 - camPos.y, m.impactZ - camPos.z);
-                RenderSystem.defaultBlendFunc();
-                RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getVoidCoreId());
-                bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                emitGroundTexturedQuad(bb, pose.last().pose(), 29.0f - 5.0f * eased, 255, 255, 255, Math.round(60 + 151 * eased));
-                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                        bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
-            } finally {
-                pose.popPose();
+            if (!m.flight.landed()) {
+                drawImprint(pose, camPos, m.imprint, eased, false);
             }
         }
 
+        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
         // Fine dust rises behind the leading, terrain-following grit front.
         for (ActiveImpactRingVfx ring : IMPACT_RINGS) {
+            if (ring.wet) continue;
             float t = Mth.clamp((now - ring.startMs) / (float) ring.durationMs, 0.0f, 1.0f);
             float easeOut = 1.0f - (1.0f - t) * (1.0f - t);
             float fade = 1.0f - smoothstep(0.17f, 0.76f, t);
@@ -1821,12 +1835,8 @@ public final class AuthorCalligraphyRenderer {
         return off.getItem() instanceof AuthorBrushItem && AuthorCalligraphySpell.getSelected(off) == AuthorCalligraphySpell.MOUNTAIN;
     }
 
-    @Nullable
-    private static Vec3 resolveClientMountainPreview(Minecraft mc, float partialTick) {
+    private static BlockPos resolveClientMountainPreview(Minecraft mc, float partialTick) {
         Player player = mc.player;
-        if (player == null || mc.level == null) {
-            return null;
-        }
         double reach = com.abovethememe.core.authorbrush.AuthorCalligraphyManager.MOUNTAIN_SPELL_RANGE;
         Vec3 eye = player.getEyePosition(partialTick);
         Vec3 look = player.getViewVector(partialTick).normalize();
@@ -1848,140 +1858,52 @@ public final class AuthorCalligraphyRenderer {
                 }
             }
         }
-        if (bestLiving != null) {
-            BlockPos gp = snapClientGround(mc, bestLiving.blockPosition(), 10);
-            return new Vec3(gp.getX() + 0.5, gp.getY() + 0.12, gp.getZ() + 0.5);
-        }
-
-        HitResult hit = player.pick(reach, partialTick, true);
-        if (hit instanceof BlockHitResult bhr && hit.getType() == HitResult.Type.BLOCK) {
-            BlockPos bp = bhr.getBlockPos();
-            if (!mc.level.hasChunk(bp.getX() >> 4, bp.getZ() >> 4)) {
-                bp = clampClientLoaded(mc, player, bp);
-            }
-            BlockPos gp = mc.level.getBlockState(bp).getCollisionShape(mc.level, bp).isEmpty()
-                    ? snapClientGround(mc, bp, 12)
-                    : bp.above();
-            return new Vec3(gp.getX() + 0.5, gp.getY() + 0.12, gp.getZ() + 0.5);
-        }
-
-        Vec3 projected;
-        if (look.y < -0.05) {
-            double planeY = player.getY() - 2.0;
-            double t = Mth.clamp((planeY - eye.y) / look.y, 32.0, 180.0);
-            projected = eye.add(look.scale(t));
-        } else {
-            Vec3 horiz = new Vec3(look.x, 0.0, look.z);
-            Vec3 dir = horiz.lengthSqr() > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
-            projected = player.position().add(dir.scale(72.0));
-        }
-        BlockPos cand = clampClientLoaded(mc, player, BlockPos.containing(projected));
-        int minY = mc.level.getMinBuildHeight() + 1;
-        int maxY = mc.level.dimensionType().hasCeiling() ? 122 : mc.level.getMaxBuildHeight() - 2;
-        if (!mc.level.dimensionType().hasCeiling() && mc.level.hasChunk(cand.getX() >> 4, cand.getZ() >> 4)) {
-            int topY = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cand.getX(), cand.getZ());
-            if (topY > minY && topY < maxY) {
-                return new Vec3(cand.getX() + 0.5, topY + 0.12, cand.getZ() + 0.5);
-            }
-        }
-        BlockPos gp = snapClientGround(mc, cand, 32);
-        return new Vec3(gp.getX() + 0.5, gp.getY() + 0.12, gp.getZ() + 0.5);
-    }
-
-    private static BlockPos clampClientLoaded(Minecraft mc, Player player, BlockPos candidate) {
-        if (mc.level == null || mc.level.hasChunk(candidate.getX() >> 4, candidate.getZ() >> 4)) {
-            return candidate;
-        }
-        Vec3 start = player.position();
-        Vec3 delta = Vec3.atCenterOf(candidate).subtract(start);
-        double total = delta.length();
-        if (total < 1.0) {
-            return player.blockPosition();
-        }
-        Vec3 dir = delta.scale(1.0 / total);
-        for (double d = total - 12.0; d >= 12.0; d -= 12.0) {
-            BlockPos step = BlockPos.containing(start.add(dir.scale(d)));
-            if (mc.level.hasChunk(step.getX() >> 4, step.getZ() >> 4)) {
-                return step;
-            }
-        }
-        return player.blockPosition();
-    }
-
-    private static BlockPos snapClientGround(Minecraft mc, BlockPos start, int maxDrop) {
-        if (mc.level == null) {
-            return start;
-        }
-        int minY = mc.level.getMinBuildHeight() + 1;
-        BlockPos.MutableBlockPos cur = start.mutable();
-        for (int up = 0; up < 4; up++) {
-            if (mc.level.getBlockState(cur).getCollisionShape(mc.level, cur).isEmpty()) {
-                break;
-            }
-            cur.move(0, 1, 0);
-        }
-        for (int down = 0; down < maxDrop && cur.getY() > minY; down++) {
-            BlockPos below = cur.below();
-            if (!mc.level.getBlockState(below).getCollisionShape(mc.level, below).isEmpty()) {
-                return cur.immutable();
-            }
-            cur.move(0, -1, 0);
-        }
-        return start;
+        return bestLiving != null ? MountainSite.bed(mc.level, bestLiving.blockPosition(), 10)
+                : MountainSite.locate(mc.level, player, eye, look, reach);
     }
 
     private static void renderMountainLandingReticle(Minecraft mc, RenderLevelStageEvent event,
-                                                   PoseStack pose, Vec3 camPos, long now) {
-        Vec3 target = resolveClientMountainPreview(mc, event.getPartialTick());
-        if (target == null) {
-            return;
+                                                     PoseStack pose, Vec3 camPos, long now) {
+        if (mc.player == null || mc.level == null) return;
+        BlockPos at = resolveClientMountainPreview(mc, event.getPartialTick());
+        long seed = MountainSite.seed(at, mc.player.getUUID(), 0);
+        if (preview == null || !preview.origin.equals(at) || preview.shape != (int)seed
+                || mc.level.getGameTime() - preview.sampled >= 10) {
+            preview = new MountainImprint(at, seed, mc.level, MountainSite.waterDepth(mc.level, at));
         }
-        float pulse = 0.78f + 0.22f * Mth.sin((now % 60000L) * 0.0042f);
-        BufferBuilder bb = Tesselator.getInstance().getBuilder();
-        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        float pulse = .82f + .18f * Mth.sin((now % 60000L) * .0042f);
+        drawImprint(pose, camPos, preview, pulse, true);
+    }
 
+    private static void drawImprint(PoseStack pose, Vec3 cam, MountainImprint mark, float intensity, boolean aiming) {
         pose.pushPose();
         try {
-            pose.translate(target.x - camPos.x, target.y - camPos.y, target.z - camPos.z);
+            pose.translate(mark.origin.getX()+.5-cam.x, mark.origin.getY()-cam.y, mark.origin.getZ()+.5-cam.z);
             Matrix4f mat = pose.last().pose();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            if (aiming) RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            else RenderSystem.defaultBlendFunc();
+            BufferBuilder bb = Tesselator.getInstance().getBuilder();
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-            // Outer 22-block footprint ring (46x46 massif preview)
-            emitFlatRingQuad(bb, mat, 22.0f, 0.34f, 48, 218, 172, 88, Math.round(110 * pulse));
-            // Inner lock-on ring
-            emitFlatRingQuad(bb, mat, 3.2f, 0.16f, 24, 245, 208, 128, Math.round(185 * pulse));
-
-            // Center crosshair arms
-            float arm = 2.6f;
-            float hw = 0.10f;
-            int ca = Math.round(190 * pulse);
-            bb.vertex(mat, -arm, 0.02f, -hw).color(250, 220, 145, ca).endVertex();
-            bb.vertex(mat, arm, 0.02f, -hw).color(250, 220, 145, ca).endVertex();
-            bb.vertex(mat, arm, 0.02f, hw).color(250, 220, 145, ca).endVertex();
-            bb.vertex(mat, -arm, 0.02f, hw).color(250, 220, 145, ca).endVertex();
-
-            bb.vertex(mat, -hw, 0.02f, -arm).color(250, 220, 145, ca).endVertex();
-            bb.vertex(mat, hw, 0.02f, -arm).color(250, 220, 145, ca).endVertex();
-            bb.vertex(mat, hw, 0.02f, arm).color(250, 220, 145, ca).endVertex();
-            bb.vertex(mat, -hw, 0.02f, arm).color(250, 220, 145, ca).endVertex();
-
-            // Vertical golden guide pillar visible up to 220 blocks
-            float pw = 0.14f;
-            float ph = 18.0f;
-            int ba = Math.round(145 * pulse);
-            bb.vertex(mat, -pw, 0f, 0f).color(240, 198, 110, ba).endVertex();
-            bb.vertex(mat, pw, 0f, 0f).color(240, 198, 110, ba).endVertex();
-            bb.vertex(mat, pw * 0.4f, ph, 0f).color(240, 198, 110, 0).endVertex();
-            bb.vertex(mat, -pw * 0.4f, ph, 0f).color(240, 198, 110, 0).endVertex();
-
-            bb.vertex(mat, 0f, 0f, -pw).color(240, 198, 110, ba).endVertex();
-            bb.vertex(mat, 0f, 0f, pw).color(240, 198, 110, ba).endVertex();
-            bb.vertex(mat, 0f, ph, pw * 0.4f).color(240, 198, 110, 0).endVertex();
-            bb.vertex(mat, 0f, ph, -pw * 0.4f).color(240, 198, 110, 0).endVertex();
-
-            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                    bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
+            MountainImprint.Sink point = (x,y,z,r,g,b,a) -> bb.vertex(mat,x,y,z).color(r,g,b,a).endVertex();
+            if (aiming) {
+                mark.outline(point,intensity);
+                mat.translate(0,mark.centre()+.09f,0);
+                emitFlatRingQuad(bb, mat, 2.6f, .12f, 32, 245, 208, 128, Math.round(185*intensity));
+                // A short vertical stroke keeps the centre visible when aiming over a ridge.
+                for (int axis = 0; axis < 2; axis++) {
+                    float dx = axis == 0 ? .13f : 0, dz = axis == 1 ? .13f : 0;
+                    int alpha = Math.round(192*intensity);
+                    point.point(-dx,0,-dz,250,215,145,alpha);
+                    point.point(dx,0,dz,250,215,145,alpha);
+                    point.point(dx,9,dz,250,215,145,0);
+                    point.point(-dx,9,-dz,250,215,145,0);
+                }
+            } else {
+                mark.shadow(point,intensity);
+            }
+            ShaderCompatBridge.drawVfxBuffer(bb.end(), aiming
+                    ? ShaderCompatBridge.VfxRenderMode.ADDITIVE : ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
         } finally {
             pose.popPose();
             RenderSystem.defaultBlendFunc();

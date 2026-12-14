@@ -79,6 +79,10 @@ public final class BrushImpactRenderer {
         };
         if (length <= 0) return;
         ACTIVE.removeIf(b -> now-b.start >= b.length);
+        if (phase == PHASE_MOUNTAIN_IMPACT) {
+            ACTIVE.removeIf(b -> b.packet.phase() == PHASE_FALLING_MOUNTAIN
+                    && b.packet.seed() == p.seed() && b.packet.casterUuid().equals(p.casterUuid()));
+        }
         if (phase == PHASE_BANISH_IMPLODE) {
             ACTIVE.removeIf(b -> b.packet.phase() == PHASE_BANISH_RIFT
                     && b.packet.seed() == p.seed() && b.packet.casterUuid().equals(p.casterUuid()));

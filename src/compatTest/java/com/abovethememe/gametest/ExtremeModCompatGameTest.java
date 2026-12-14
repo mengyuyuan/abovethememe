@@ -6553,10 +6553,10 @@ public final class ExtremeModCompatGameTest {
         storm.setPersistenceRequired();
         level.addFreshEntity(storm);
 
-        // Phayriosis can replace a zombie mid-burst with a converted human.
-        // Use a stable target so all twenty hits exercise the same live entity.
-        Mob dummy = EntityType.RAVAGER.create(level);
-        h.assertTrue(dummy != null, "Ravager dummy must instantiate");
+        // Phayriosis can convert zombies and ravagers mid-burst. Keep all 20 hits
+        // on one living target outside the phayriosis:convertable tag.
+        Mob dummy = EntityType.ZOGLIN.create(level);
+        h.assertTrue(dummy != null, "Zoglin dummy must instantiate");
         BlockPos zPos = h.absolutePos(new BlockPos(8, 2, 8));
         dummy.moveTo(zPos.getX() + 0.5, zPos.getY(), zPos.getZ() + 0.5);
         dummy.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0);
@@ -6581,7 +6581,8 @@ public final class ExtremeModCompatGameTest {
                 h.assertTrue(NativeMobMechanicEngine.executeNativeOnHit(level, player, dummy, "witherstormmod:wither_storm"),
                         "executeNativeOnHit for witherstormmod:wither_storm must succeed cleanly on iter=" + i);
                 h.assertTrue(dummy.isAlive() && dummy.getHealth() < before,
-                        "Wither Storm must damage the same live target on iter=" + i);
+                        "Wither Storm must damage the same live target on iter=" + i
+                                + " before=" + before + " after=" + dummy.getHealth() + " removed=" + dummy.isRemoved());
             }
             int stormCount = 0;
             for (Entity e : level.getEntities(dummy, dummy.getBoundingBox().inflate(96.0))) {

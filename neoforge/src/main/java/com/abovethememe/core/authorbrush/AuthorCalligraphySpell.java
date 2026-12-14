@@ -570,7 +570,73 @@ public enum AuthorCalligraphySpell {
      */
     public static List<MountainBlockSpec> buildMountainLayout(long seed, int theme) {
         int normTheme = Math.floorMod(theme, MOUNTAIN_THEME_COUNT);
-        SplittableRandom rng = new SplittableRandom(seed);
+        WildThemePalette wildPalette = normTheme == THEME_WILD_RANDOM_CRAG ? buildWildThemePalette(seed) : null;
+        MountainRelief relief = mountainRelief(seed);
+        int[][] colH = relief.columns();
+        double strataPhase = relief.strataPhase();
+        final int radius = 23; // 47x47 grid: dx, dz in [-23, 23]
+        final int gridSize = radius * 2 + 1; // 47
+        final int maxHeight = 42; // 43 blocks max height: dy in [0, 42]
+        // Fast O(1) padded boolean occupancy grid [x+24][y][z+24]
+        final int pad = 1;
+        final int occSpan = gridSize + 2; // 49
+        final int occY = maxHeight + 3;   // 45
+        boolean[][][] occ = new boolean[occSpan][occY][occSpan];
+        for (int gx = 0; gx < gridSize; gx++) {
+            for (int gz = 0; gz < gridSize; gz++) {
+                int h = colH[gx][gz];
+                for (int dy = 0; dy < h; dy++) {
+                    occ[gx + pad][dy][gz + pad] = true;
+                }
+            }
+        }
+
+        List<MountainBlockSpec> out = new ArrayList<>(16000);
+        for (int gx = 0; gx < gridSize; gx++) {
+            int dx = gx - radius;
+            for (int gz = 0; gz < gridSize; gz++) {
+                int h = colH[gx][gz];
+                if (h <= 0) {
+                    continue;
+                }
+                int dz = gz - radius;
+
+                // Neighbor column heights determine whether this is a steep bare cliff vs gentle terraced ledge
+                int hN = gz > 0 ? colH[gx][gz - 1] : 0;
+                int hS = gz + 1 < gridSize ? colH[gx][gz + 1] : 0;
+                int hW = gx > 0 ? colH[gx - 1][gz] : 0;
+                int hE = gx + 1 < gridSize ? colH[gx + 1][gz] : 0;
+                int maxDrop = Math.max(Math.max(h - hN, h - hS), Math.max(h - hW, h - hE));
+                boolean steepCliff = maxDrop >= 2;
+                double strataNoise = fbm2d(dx * 0.14 + strataPhase, dz * 0.14 - strataPhase, 2);
+
+                for (int dy = 0; dy < h; dy++) {
+                    boolean isSurface = (dy == h - 1);
+                    int ox = gx + pad;
+                    int oz = gz + pad;
+                    boolean exterior = isSurface
+                            || dy == 0
+                            || !occ[ox + 1][dy][oz]
+                            || !occ[ox - 1][dy][oz]
+                            || !occ[ox][dy][oz + 1]
+                            || !occ[ox][dy][oz - 1];
+
+                    double patch = patchNoise(dx, dy, dz, strataPhase);
+                    MountainMaterial mat = pickGeologicalMaterial(
+                            normTheme, dx, dy, dz, h, steepCliff, isSurface,
+                            strataNoise, patch, seed, wildPalette);
+                    out.add(new MountainBlockSpec(dx, dy, dz, mat, exterior));
+                }
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    public record MountainRelief(int[][] columns, double strataPhase) {}
+
+    /** The reticle only needs the height field, without allocating the material list. */
+    public static MountainRelief mountainRelief(long seed) {
+        SplittableRandom rng = new SplittableRandom((int) seed);
         double azimuth = rng.nextDouble() * Math.PI * 2.0;
         double cosA = Math.cos(azimuth);
         double sinA = Math.sin(azimuth);
@@ -578,7 +644,6 @@ public enum AuthorCalligraphySpell {
         double warpOffZ = rng.nextDouble() * 40.0;
         double ridgeOff = rng.nextDouble() * 50.0;
         double strataPhase = rng.nextDouble() * 6.0;
-        WildThemePalette wildPalette = normTheme == THEME_WILD_RANDOM_CRAG ? buildWildThemePalette(seed) : null;
 
         final int radius = 23; // 47x47 grid: dx, dz in [-23, 23]
         final int gridSize = radius * 2 + 1; // 47
@@ -638,59 +703,7 @@ public enum AuthorCalligraphySpell {
             }
         }
 
-        // Fast O(1) padded boolean occupancy grid [x+24][y][z+24]
-        final int pad = 1;
-        final int occSpan = gridSize + 2; // 49
-        final int occY = maxHeight + 3;   // 45
-        boolean[][][] occ = new boolean[occSpan][occY][occSpan];
-        for (int gx = 0; gx < gridSize; gx++) {
-            for (int gz = 0; gz < gridSize; gz++) {
-                int h = colH[gx][gz];
-                for (int dy = 0; dy < h; dy++) {
-                    occ[gx + pad][dy][gz + pad] = true;
-                }
-            }
-        }
-
-        List<MountainBlockSpec> out = new ArrayList<>(16000);
-        for (int gx = 0; gx < gridSize; gx++) {
-            int dx = gx - radius;
-            for (int gz = 0; gz < gridSize; gz++) {
-                int h = colH[gx][gz];
-                if (h <= 0) {
-                    continue;
-                }
-                int dz = gz - radius;
-
-                // Neighbor column heights determine whether this is a steep bare cliff vs gentle terraced ledge
-                int hN = gz > 0 ? colH[gx][gz - 1] : 0;
-                int hS = gz + 1 < gridSize ? colH[gx][gz + 1] : 0;
-                int hW = gx > 0 ? colH[gx - 1][gz] : 0;
-                int hE = gx + 1 < gridSize ? colH[gx + 1][gz] : 0;
-                int maxDrop = Math.max(Math.max(h - hN, h - hS), Math.max(h - hW, h - hE));
-                boolean steepCliff = maxDrop >= 2;
-                double strataNoise = fbm2d(dx * 0.14 + strataPhase, dz * 0.14 - strataPhase, 2);
-
-                for (int dy = 0; dy < h; dy++) {
-                    boolean isSurface = (dy == h - 1);
-                    int ox = gx + pad;
-                    int oz = gz + pad;
-                    boolean exterior = isSurface
-                            || dy == 0
-                            || !occ[ox + 1][dy][oz]
-                            || !occ[ox - 1][dy][oz]
-                            || !occ[ox][dy][oz + 1]
-                            || !occ[ox][dy][oz - 1];
-
-                    double patch = patchNoise(dx, dy, dz, strataPhase);
-                    MountainMaterial mat = pickGeologicalMaterial(
-                            normTheme, dx, dy, dz, h, steepCliff, isSurface,
-                            strataNoise, patch, seed, wildPalette);
-                    out.add(new MountainBlockSpec(dx, dy, dz, mat, exterior));
-                }
-            }
-        }
-        return Collections.unmodifiableList(out);
+        return new MountainRelief(colH, strataPhase);
     }
 
     private record WildThemePalette(
