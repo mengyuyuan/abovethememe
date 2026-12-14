@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "item": "alexsmobs:pocket_sand",
+  "trigger": "use",
+  "hand": "main",
+  "wear": 1,
+  "cooldown": 2,
+  "output": "alexsmobs:sand_shot"
+}

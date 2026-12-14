@@ -46,10 +46,6 @@ public class OpenTraitSeverScreenPacket {
     // A block can have 64 installed sheets as well as its own machine/physics entries.
     // Keep the all-UTF worst case below the custom payload limit.
     private static final int MAX_ROWS = 512;
-    // The inspected item has one native-use row. Let its paged observations
-    // exceed one tooltip, without multiplying that allowance by MAX_ROWS.
-    private static final int NOTEBOOK_LIMIT = 8192;
-
     public record TraitEntry(int kind, int traitBit, String keyId, String title, String detail,
                              boolean severed, String sourceItem) {
         public TraitEntry(int kind, int traitBit, String keyId, String title, String detail, boolean severed) {
@@ -124,21 +120,17 @@ public class OpenTraitSeverScreenPacket {
         buf.writeInt(msg.barColor);
         int count = Math.min(MAX_ROWS, msg.entries.size());
         buf.writeInt(count);
-        boolean sentNotebook = false;
         for (int i = 0; i < count; i++) {
             TraitEntry e = msg.entries.get(i);
             buf.writeInt(e.kind());
             buf.writeInt(e.traitBit());
             buf.writeUtf(PacketWireUtil.clampUtf(e.keyId(), 256), 256);
             buf.writeUtf(PacketWireUtil.clampUtf(e.title(), 128), 128);
-            boolean notebook = !sentNotebook && e.kind() == KIND_ITEM_SPECIAL
-                    && e.keyId() != null && e.keyId().startsWith("item_power:");
-            sentNotebook |= notebook;
-            int limit = notebook ? NOTEBOOK_LIMIT : 256;
-            buf.writeUtf(PacketWireUtil.clampUtf(e.detail(), limit), limit);
+            buf.writeUtf(PacketWireUtil.clampUtf(e.detail(),256),256);
             buf.writeBoolean(e.severed());
             buf.writeUtf(PacketWireUtil.clampUtf(e.sourceItem(),160),160);
         }
+        ToolPages.write(buf,msg.entries,count);
     }
 
     public static OpenTraitSeverScreenPacket decode(FriendlyByteBuf buf) {
@@ -155,21 +147,19 @@ public class OpenTraitSeverScreenPacket {
         int count = buf.readInt();
         if (count<0 || count>MAX_ROWS) throw new IllegalArgumentException("Invalid trait count");
         List<TraitEntry> entries = new ArrayList<>(count);
-        boolean readNotebook = false;
         for (int i = 0; i < count; i++) {
             int kind = buf.readInt();
             int bit = buf.readInt();
             String key = buf.readUtf(256);
-            boolean notebook = !readNotebook && kind == KIND_ITEM_SPECIAL && key.startsWith("item_power:");
-            readNotebook |= notebook;
             entries.add(new TraitEntry(
                     kind, bit, key,
                     buf.readUtf(128),
-                    buf.readUtf(notebook ? NOTEBOOK_LIMIT : 256),
+                    buf.readUtf(256),
                     buf.readBoolean(),
                     buf.readUtf(160)
             ));
         }
+        ToolPages.read(buf,entries);
         return new OpenTraitSeverScreenPacket(mode, entityId, pos, preview, name, ns, hp, maxHp, cutFactor, barColor, entries);
     }
 

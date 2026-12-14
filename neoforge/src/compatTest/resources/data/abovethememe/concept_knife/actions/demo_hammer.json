@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "item": "mutantmonsters:hulk_hammer",
+  "trigger": "block",
+  "hand": "main",
+  "face": "up",
+  "wear": 1,
+  "cooldown": 25
+}

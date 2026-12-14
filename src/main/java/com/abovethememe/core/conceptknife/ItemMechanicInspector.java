@@ -590,10 +590,12 @@ public final class ItemMechanicInspector {
 
         if (itemId!=null) {
             String observed=ObservedItemUse.describe(stack);
+            String declared=ObservedItemUse.declared(itemId,stack);
+            if (!declared.isEmpty()) observed=observed.isEmpty() ? declared : observed+"\n"+declared;
             if (!observed.isEmpty()) {
                 for (int i=0;i<entries.size();i++) {
                     var row=entries.get(i);
-                    if (!row.keyId().equals("item_power:"+itemId)) continue;
+                    if (!row.keyId().equals("item_power:"+itemId) && !row.keyId().equals("observe_use:"+itemId)) continue;
                     entries.set(i,new OpenTraitSeverScreenPacket.TraitEntry(row.kind(),row.traitBit(),row.keyId(),
                             row.title(),observationDetail(observed,row.detail()),row.severed(),row.sourceItem()));
                     break;

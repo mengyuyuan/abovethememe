@@ -109,10 +109,12 @@ com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/SeatTransfer.java
+com/abovethememe/core/conceptknife/ShotOwner.java
 com/abovethememe/core/conceptknife/ShotTrace.java
 com/abovethememe/core/conceptknife/SkillAssessment.java
 com/abovethememe/core/conceptknife/SkillPairBook.java
 com/abovethememe/core/conceptknife/SteamPhase.java
+com/abovethememe/core/conceptknife/ToolDeclarations.java
 com/abovethememe/core/conceptknife/TraitOrder.java
 com/abovethememe/core/conceptknife/UseEvidence.java
 com/abovethememe/core/conceptknife/UseHistory.java
@@ -240,6 +242,7 @@ com/abovethememe/mixin/client/LoomScreenMixin.java
 com/abovethememe/mixin/client/NativeBlockDisplayMixin.java
 com/abovethememe/mixin/client/TooltipRenderUtilMixin.java
 com/abovethememe/network/PacketWireUtil.java
+com/abovethememe/network/ToolPages.java
 com/abovethememe/registry/ModDamageTypes.java
 com/abovethememe/util/LightLevelAccessor.java
 com/abovethememe/util/LivingEntityJumpAccessor.java
