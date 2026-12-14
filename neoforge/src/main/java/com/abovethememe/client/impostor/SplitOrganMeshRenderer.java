@@ -512,8 +512,9 @@ public final class SplitOrganMeshRenderer {
         float swing = Mth.cos(limbSwing * 0.6662f) * 18.0f * limbSwingAmount;
         float idleSway = Mth.sin(ageInTicks * 0.055f) * 3.0f;
 
-        VertexConsumer texVc = buffer.getBuffer(RenderType.entityCutoutNoCull(armTex));
-        VertexConsumer solidVc = buffer.getBuffer(RenderType.entityCutoutNoCull(ORGANS_TEX));
+        // Switching render types can finish the previous batch. Acquire each arm segment in draw order.
+        RenderType skin = RenderType.entityCutoutNoCull(armTex);
+        RenderType tissue = RenderType.entityCutoutNoCull(ORGANS_TEX);
 
         for (int side = -1; side <= 1; side += 2) {
             poseStack.pushPose();
@@ -521,18 +522,20 @@ public final class SplitOrganMeshRenderer {
             poseStack.mulPose(Axis.ZP.rotationDegrees(side * (9.0f * p + idleSway)));
             poseStack.mulPose(Axis.XP.rotationDegrees(18.0f * p + side * swing));
 
+            VertexConsumer upper = buffer.getBuffer(villagerRobe ? tissue : skin);
             // Segment 1: Upper Arm
             if (villagerRobe) {
-                drawSolidColoredBoxPx(solidVc, poseStack.last(),
+                drawSolidColoredBoxPx(upper, poseStack.last(),
                         -halfW, 0.0f, -halfW, halfW, upperLenPx, halfW,
                         86, 58, 41, 255, packedLight);
             } else {
-                drawUvSlicedBox(texVc, poseStack.last(),
+                drawUvSlicedBox(upper, poseStack.last(),
                         -halfW, 0.0f, -halfW, armW, 12.0f, 4.0f,
                         0.0f, armW, 0.0f, Math.min(12.0f, upperLenPx), 0.0f, 4.0f,
                         baseU, baseV, texW, texH, 0.0f, packedLight);
             }
 
+            VertexConsumer solidVc = buffer.getBuffer(tissue);
             // Reverse-jointed snapped elbow hinge with protruding fractured bone spur & arterial wound
             poseStack.translate(0.0f, upperLenPx / 16.0f, 0.0f);
             drawSolidColoredBoxPx(solidVc, poseStack.last(),
@@ -555,12 +558,13 @@ public final class SplitOrganMeshRenderer {
             } else {
                 float drawForeLen = Math.min(8.0f, foreLenPx);
                 float sy0 = 12.0f - drawForeLen;
-                drawUvSlicedBox(texVc, poseStack.last(),
+                drawUvSlicedBox(buffer.getBuffer(skin), poseStack.last(),
                         -halfW * 0.85f, -sy0, -2.0f, armW, 12.0f, 4.0f,
                         0.0f, armW, sy0, 12.0f, 0.0f, 4.0f,
                         baseU, baseV, texW, texH, 0.0f, packedLight);
             }
 
+            solidVc = buffer.getBuffer(tissue);
             // Segment 3: Three separate 2-joint crooked skeletal fingers tipped with blood-caked claws
             poseStack.translate(0.0f, foreLenPx / 16.0f, 0.0f);
             for (int f = -1; f <= 1; f++) {

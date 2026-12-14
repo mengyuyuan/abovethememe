@@ -2,6 +2,7 @@ package com.abovethememe.core.impostor;
 
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.entity.ImpostorEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -19,15 +20,15 @@ import java.util.UUID;
 public final class ImpostorMemory {
     private ImpostorMemory() {}
     private record Sighting(long time, EnumMap<EquipmentSlot,ItemStack> clothes,
-                            ImpostorManager.PlayerActivityKind activity) {}
+                            ImpostorManager.PlayerActivityKind activity, long worked) {}
     private static final LinkedHashMap<UUID,Sighting> SEEN = new LinkedHashMap<>();
-    private static final long LIFETIME = 20L * 60 * 30;
+    static final long LIFETIME = 20L * 60 * 30;
 
     public static boolean enabled() {
         return !ServerConfig.SPEC.isLoaded() || ServerConfig.IMPOSTOR_IMMERSIVE.get();
     }
 
-    static void clear() { SEEN.clear(); }
+    static void clear() { SEEN.clear(); DoorHabit.clear(); }
 
     public static boolean sees(LivingEntity observer, LivingEntity other, double range, double cosine) {
         if (observer == other || !observer.isAlive() || !other.isAlive() || observer.level() != other.level()
@@ -49,13 +50,32 @@ public final class ImpostorMemory {
         var clothes = new EnumMap<EquipmentSlot,ItemStack>(EquipmentSlot.class);
         for (var slot : EquipmentSlot.values())
             clothes.put(slot,ImpostorEntity.sanitizeCosmeticCopy(subject.getItemBySlot(slot)));
-        var act = ImpostorManager.getRecentActivity(id,now,12);
-        var habit = last != null && now - last.time < LIFETIME ? last.activity : null;
-        if (act != null && act.pos() != null && act.pos().distToCenterSqr(subject.position()) < 36)
-            habit = act.kind();
+        boolean keep = last!=null && now>=last.worked && now-last.worked<=LIFETIME;
         SEEN.remove(id);
-        SEEN.put(id,new Sighting(now,clothes,habit));
+        SEEN.put(id,new Sighting(now,clothes,keep ? last.activity : null,keep ? last.worked : now));
         if (SEEN.size() > 128) SEEN.remove(SEEN.keySet().iterator().next());
+    }
+
+    static boolean seesBlock(LivingEntity observer, BlockPos at, double range) {
+        Vec3 eyes = observer.getEyePosition(), target = Vec3.atCenterOf(at);
+        Vec3 line = target.subtract(eyes);
+        if (line.lengthSqr()>range*range || observer.getLookAngle().dot(line)<.2*line.length()) return false;
+        var hit = observer.level().clip(new ClipContext(eyes,target,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,observer));
+        return hit.getType()==HitResult.Type.MISS || hit.getBlockPos().equals(at);
+    }
+
+    // Never infer work from the global activity log when someone comes back into view.
+    static void observeWork(ServerPlayer player, ImpostorManager.PlayerActivityKind activity, BlockPos at) {
+        var level = player.serverLevel();
+        if (!enabled() || player.isSpectator() || level.getServer().getPlayerCount()<2
+                || at.distToCenterSqr(player.position())>=36) return;
+        for (var observer : ImpostorManager.collectActiveSwarmWithin(level,player.position(),24)) {
+            if (!DoorHabit.witness(observer,player,at,24)) continue;
+            observe(observer,player);
+            Sighting seen = SEEN.get(player.getUUID());
+            SEEN.put(player.getUUID(),new Sighting(seen.time,seen.clothes,activity,level.getGameTime()));
+            break;
+        }
     }
 
     private static Sighting recall(ServerPlayer source) {
@@ -77,7 +97,7 @@ public final class ImpostorMemory {
                 imp.setItemSlot(slot,sight==null ? ItemStack.EMPTY : sight.clothes.get(slot).copy());
             imp.setDropChance(slot,0);
         }
-        return sight==null ? null : sight.activity;
+        return sight==null || source.level().getGameTime()-sight.worked>LIFETIME ? null : sight.activity;
     }
 
     public static boolean canLeaveUnseen(ServerLevel level, ImpostorEntity imp) {
