@@ -34,7 +34,8 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
-        HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，能逐项取走声音、粒子、状态、点燃和击退。"),
+        HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，能逐项取走声音、粒子、状态、点燃、击退和位移。"),
+        MOTION("hit_motion","命中位移","按命中时的实测速度分开取走竖直或水平方向的运动。"),
         SOUND("hit_sound","命中音效","仅转移这一种命中音效，原件保留其他声音和实效。"),
         PARTICLE("hit_particle","命中粒子","按当前命中位置与方向重放这一种粒子，不附带伤害。"),
         STATUS("hit_status","命中状态","只转移这一种状态，其他状态和击退留在原处。"),
@@ -53,14 +54,16 @@ public final class ToolRatings implements RuleLayer {
             this.description=description;
         }
         boolean media() { return this==SOUND || this==PARTICLE; }
-        boolean grouped() { return this==STATUS || media(); }
+        boolean grouped() { return this==STATUS || this==MOTION || media(); }
         boolean hitPart() { return this==IGNITE || this==KNOCKBACK || grouped(); }
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
+            if (this==MOTION) return HitMotion.slot(rows);
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (this==MOTION) return HitMotion.title(slot);
             if (this==STATUS) return HitStatuses.title(slot);
             if (media()) return (this==SOUND ? "音效" : "粒子")+" · "+slot.substring(slot.indexOf(':')+1);
             return title;
@@ -114,7 +117,7 @@ public final class ToolRatings implements RuleLayer {
     private static boolean supports(ItemStack stack,Part part) {
         return switch (part) {
             case HIT -> NativeHit.supports(stack.getItem());
-            case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE -> false; // Offered only by a measured hit below.
+            case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION -> false; // Offered only by a measured hit below.
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
             case STRIP, SCRAPE, WAX, PATH, TILL -> ToolWork.nativeAction(stack,part);

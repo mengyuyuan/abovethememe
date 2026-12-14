@@ -39,6 +39,22 @@ public abstract class EntityMixin {
     @Shadow
     public float fallDistance;
 
+    @org.spongepowered.asm.mixin.injection.ModifyVariable(
+            method="setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V",at=@At("HEAD"),argsOnly=true)
+    private Vec3 above$hitVelocity(Vec3 next) {
+        var entity=(Entity)(Object)this;
+        var motion=com.abovethememe.core.conceptknife.HitEffects.motion(entity);
+        return motion==null ? next : motion.write(entity,next);
+    }
+
+    @WrapOperation(method={"push(DDD)V","addDeltaMovement"},at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/entity/Entity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"))
+    private void above$addHitVelocity(Entity entity,Vec3 next,Operation<Void> original) {
+        var motion=com.abovethememe.core.conceptknife.HitEffects.motion(entity);
+        if (motion==null) original.call(entity,next);
+        else motion.addition(()->original.call(entity,next));
+    }
+
     // Entity.playSound becomes a positional event. Keep its actual emitter
     // for the duration of the call, even when two mobs overlap.
     @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="playSound(Lnet/minecraft/sounds/SoundEvent;FF)V")
