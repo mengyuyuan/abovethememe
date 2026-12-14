@@ -1941,7 +1941,12 @@ public final class ConceptItemGrafting {
             }
             BorrowedUseAccess.substitute(entity, host, pe.proxy);
             boolean consumedMeal = FoodEffectTransfer.consumable(pe.proxy);
-            ItemStack finished = pe.proxy.finishUsingItem(level, entity);
+            ItemStack finished;
+            try (var report=ObservedItemUse.watch(entity,host,pe.proxy,
+                    ObservedItemUse.Trigger.FINISH,hand,null,null,0)) {
+                finished=pe.proxy.finishUsingItem(level, entity);
+                if (report!=null && finished!=null) report.complete(null,finished);
+            }
             if (consumedMeal && !level.isClientSide) {
                 ate = true;
                 if (finished != null && !finished.isEmpty() && !finished.is(origProxyItem)) remainder = finished.copy();
@@ -2159,7 +2164,11 @@ public final class ConceptItemGrafting {
                 entity.setItemInHand(hand, pe.proxy);
             }
             BorrowedUseAccess.substitute(entity, host, pe.proxy);
-            pe.proxy.releaseUsing(level, entity, timeLeft);
+            try (var report=ObservedItemUse.watch(entity,host,pe.proxy,
+                    ObservedItemUse.Trigger.RELEASE,hand,null,null,timeLeft)) {
+                pe.proxy.releaseUsing(level, entity, timeLeft);
+                if (report!=null) report.complete(null,pe.proxy);
+            }
             ItemStack heldAfter = entity.getItemInHand(hand);
             if (!level.isClientSide && !(entity instanceof Player p && p.getAbilities().instabuild)
                     && (pe.proxy.isEmpty() || pe.proxy.getItem() != origProxyItem || pe.proxy.getCount() < 1

@@ -621,6 +621,13 @@ public class TraitSeverScreen extends Screen {
             // Older servers still advertise unlimited snowballs and eggs.
             if (row.keyId().startsWith("item_power:") && detail.contains("无限发射"))
                 detail = "手持右键投掷。一次性权能用尽后无法再取回。";
+            if (row.keyId().startsWith("item_power:") && detail.contains("实测×")) {
+                if (tipExpanded) {
+                    tipLine("当前使用键 · " + Minecraft.getInstance().options.keyUse.getTranslatedKeyMessage().getString(), 0x8EDBCB);
+                } else if (detail.contains("\n")) {
+                    detail = detail.substring(0,detail.indexOf('\n')) + "\nShift 查看其他用法和命中记录";
+                }
+            }
             tipLine(detail, 0xBCCDE1);
         }
         if (tipExpanded) {
