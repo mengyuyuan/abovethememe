@@ -52,6 +52,10 @@ public final class SkillProofGameTest {
             user.getCooldowns().removeCooldown(source.getItem());
             var row=ItemMechanicInspector.collectItemEntries(source).stream().filter(r->r.keyId().equals("item_power:"+id))
                     .findFirst().orElseThrow();
+            h.assertTrue(row.detail().contains("声明字段与实测相符")
+                    && ItemMechanicInspector.collectItemEntries(source).stream()
+                    .filter(e->e.keyId().equals("item_power:"+id)).count()==1,"Declaration missing or doubled "+row.detail());
+            System.out.println("DECLARATION_OK "+id+" one native callback");
             h.assertTrue(row.detail().contains("minecraft:sand ×1") && row.detail().contains("alexsmobs:sand_shot"),"Incomplete blind observation "+row.detail());
             var paper=ItemMechanicInspector.severItemTrait(user,source,row.kind(),row.traitBit(),row.keyId());
             source.use(level,user,MAIN_HAND);

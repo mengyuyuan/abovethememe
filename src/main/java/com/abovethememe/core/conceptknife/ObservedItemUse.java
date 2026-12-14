@@ -45,6 +45,23 @@ import java.util.UUID;
  */
 @Mod.EventBusSubscriber(modid=AboveTheMemeMod.MOD_ID)
 public final class ObservedItemUse extends SavedData {
+    @SubscribeEvent
+    public static void declarations(net.minecraftforge.event.AddReloadListenerEvent event) {
+        event.addListener(new ToolDeclarations());
+    }
+
+    private static String version(String mod) {
+        return net.minecraftforge.fml.ModList.get().getModContainerById(mod)
+                .map(container->container.getModInfo().getVersion().toString()).orElse("");
+    }
+
+    static String declared(ResourceLocation item,ItemStack stack) {
+        var server=ServerLifecycleHooks.getCurrentServer();
+        if (server==null || !server.isSameThread() || server.overworld()==null) return "";
+        return ToolDeclarations.describe(item,ShotSignature.discriminators(stack.getTag()),
+                profile(stack),ObservedItemUse::version);
+    }
+
     public enum Trigger {
         RELEASE("松手"), FINISH("完成使用"), ENTITY("对生物"), FIRST("优先方块交互"), BLOCK("对方块"), USE("右键");
         final String label;
@@ -60,7 +77,7 @@ public final class ObservedItemUse extends SavedData {
 
     // A source observation alone does not prove that a different hand can pay
     // the same cost. Keep the last matching host only until the next sample or reload.
-    private final Map<Projectile,ShotTrace> flights=new java.util.WeakHashMap<>();
+    private final Map<Entity,ShotTrace> flights=new java.util.WeakHashMap<>();
     private final Map<String,String> replays=new HashMap<>();
 
     static String checkedHost(ItemStack source) {
@@ -221,6 +238,7 @@ public final class ObservedItemUse extends SavedData {
                 text.append(action.label);
                 if (sample.contains("Hold")) text.append("（按住 ").append(sample.getInt("Hold")).append(" 刻）");
                 if (sample.contains("Target")) text.append(" → ").append(sample.getString("Target"));
+                if (sample.contains("Face")) text.append(" · ").append(sample.getString("Face"));
                 if (sample.contains("Output")) {
                     text.append(" · ").append(sample.getString("Output"));
                     if (sample.getInt("Shots")>1) text.append(" ×").append(sample.getInt("Shots"));
@@ -232,6 +250,7 @@ public final class ObservedItemUse extends SavedData {
                 if (sample.contains("Accompany")) text.append(" · 归属待确认 ").append(sample.getString("Accompany"));
                 if (!sample.contains("Cost") && !sample.contains("Supply") && !sample.contains("Wear")) text.append(" · 消耗未知");
                 if (!sample.contains("Cooldown")) text.append(" · 冷却未知");
+                if (sample.contains("SourceVersion")) text.append(" · 版本 ").append(sample.getString("SourceVersion"));
                 ShotTrace.describe(text,sample);
             }
         }
@@ -278,7 +297,7 @@ public final class ObservedItemUse extends SavedData {
         private final UseEvidence supplies;
         private final int count,damage,cooldown;
         private final CompoundTag note=new CompoundTag();
-        private java.util.List<Projectile> shots;
+        private java.util.List<Entity> shots;
         private String host;
         private CompoundTag expected;
         private net.minecraft.core.BlockPos clicked;
@@ -296,6 +315,7 @@ public final class ObservedItemUse extends SavedData {
             if (target!=null) target(target);
             if (block!=null && block.getLevel().hasChunkAt(block.getClickedPos())) {
                 clicked=block.getClickedPos().immutable();
+                note.putString("Face",block.getClickedFace().getName());
                 before=block.getLevel().getBlockState(clicked);
                 note.putString("Target",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(before.getBlock()).toString());
             }
@@ -304,6 +324,8 @@ public final class ObservedItemUse extends SavedData {
         private Attempt(ServerPlayer actor,ItemStack stack,String key,Trigger trigger) {
             this.actor=actor;
             this.item=stack.getItem();
+            String source=version(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).getNamespace());
+            if (!source.isEmpty()) note.putString("SourceVersion",source);
             this.key=key;
             this.trigger=trigger;
             supplies=new UseEvidence(actor,item);
@@ -363,11 +385,12 @@ public final class ObservedItemUse extends SavedData {
     public static void emitted(EntityJoinLevelEvent event) {
         Attempt sample=ACTIVE.get();
         if (sample==null || event.loadedFromDisk()) return;
-        if (!(event.getEntity() instanceof Projectile shot)) {
-            UseEvidence.companion(sample.actor,event.getEntity(),sample.note);
+        var shot=event.getEntity();
+        if (shot.level()!=sample.actor.level()) return;
+        if (!ShotOwner.belongs(shot,sample.actor.getUUID())) {
+            if (!(shot instanceof Projectile)) UseEvidence.companion(sample.actor,shot,sample.note);
             return;
         }
-        if (shot.getOwner()!=sample.actor || shot.level()!=sample.actor.level()) return;
         if (sample.host==null) {
             if (sample.shots==null) sample.shots=new java.util.ArrayList<>();
             sample.shots.add(shot);
@@ -379,11 +402,11 @@ public final class ObservedItemUse extends SavedData {
             sample.note.putInt("Shots",Math.min(999,sample.note.getInt("Shots")+1));
     }
 
-    private static void impact(Projectile shot,LivingEntity victim,String result) {
+    private static void impact(Entity shot,Entity owner,LivingEntity victim,String result) {
         if (!(victim.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
         var book=get(level);
         var trace=book.flights.get(shot);
-        if (trace==null) return;
+        if (trace==null || owner!=null && !trace.owner().equals(owner.getUUID())) return;
         var profile=book.samples.get(trace.key());
         if (profile!=null && trace.record(shot,victim,result,profile.get(trace.trigger()))) book.setDirty();
     }
@@ -391,8 +414,9 @@ public final class ObservedItemUse extends SavedData {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void damage(LivingDamageEvent event) {
         if (!(event.getAmount()>0)) return;
-        if (event.getSource().getDirectEntity() instanceof Projectile shot) {
-            if (shot.getOwner()==event.getSource().getEntity()) impact(shot,event.getEntity(),"伤害 "+event.getAmount());
+        var direct=event.getSource().getDirectEntity();
+        if (direct!=null && !(direct instanceof LivingEntity)) {
+            impact(direct,event.getSource().getEntity(),event.getEntity(),"伤害 "+event.getAmount());
             return;
         }
         Attempt sample=ACTIVE.get();
@@ -404,11 +428,12 @@ public final class ObservedItemUse extends SavedData {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void applied(MobEffectEvent.Added event) {
         Attempt sample=ACTIVE.get();
-        if (sample==null && !(event.getEffectSource() instanceof Projectile)) return;
+        var source=event.getEffectSource();
+        if (sample==null && (source==null || source instanceof LivingEntity)) return;
         var type=ForgeRegistries.MOB_EFFECTS.getKey(event.getEffectInstance().getEffect());
         if (type==null) return;
-        if (event.getEffectSource() instanceof Projectile shot) {
-            impact(shot,event.getEntity(),type.toString());
+        if (source!=null && !(source instanceof LivingEntity)) {
+            impact(source,null,event.getEntity(),type.toString());
             return;
         }
         if (sample==null || event.getEntity()!=sample.actor && event.getEffectSource()!=sample.actor) return;

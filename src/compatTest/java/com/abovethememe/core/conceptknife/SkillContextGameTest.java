@@ -46,6 +46,34 @@ public final class SkillContextGameTest {
     }
 
     @GameTest(template="arena",batch="skill_context")
+     public static void declarationsDoNotAuthorizeAnUnobservedAction(GameTestHelper h) {
+         var json=com.google.gson.JsonParser.parseString("""
+                 {"item":"test:tool","trigger":"release","schema":1,"version":"v2",
+                  "variant":{"mode":"frost"},"hand":"off","hold":20,"cooldown":7,
+                  "output":"test:wave","requires":["provider"]}
+                 """).getAsJsonObject();
+         var action=ToolDeclarations.parse(ResourceLocation.tryParse("test:wave"),json);
+         var tag=new CompoundTag();
+         tag.putString("mode","wind");
+         h.assertTrue(!action.matches(tag),"Variant mismatch");
+         tag.putString("mode","frost");
+         var demo=observed("test:ring",20);
+         demo.putString("SourceVersion","v2");
+         demo.putBoolean("Offhand",true);
+         demo.putInt("Cooldown",7);
+         var notes=java.util.Map.of(ObservedItemUse.Trigger.RELEASE,demo);
+         h.assertTrue(action.matches(tag) && action.report(notes,id->"v2").contains("声明差异")
+                 && action.report(notes,id->"v3").contains("版本待复核")
+                 && action.report(notes,id->id.equals("provider") ? "" : "v2").contains("缺依赖")
+                 && action.report(java.util.Map.of(),id->"v2").contains("待实测"),"Unverified declaration was trusted");
+         demo.putString("Output","test:wave");
+         h.assertTrue(action.report(notes,id->"v2").contains("与实测相符"),"Unable to recheck after repair");
+         demo.putString("SourceVersion","v1");
+         h.assertTrue(action.report(notes,id->"v2").contains("待实测"),"Verified old observation on new release");
+         h.succeed();
+     }
+
+     @GameTest(template="arena",batch="skill_context")
      public static void splitSoundAndParticlesRemainPairedAcrossSave(GameTestHelper h) {
          var book=new SkillPairBook(()->{});
          var pair=book.create("observed_strike|test:action;30~1234567812345678~|sample","test");
@@ -111,7 +139,7 @@ public final class SkillContextGameTest {
     public static void notebookPacketPreservesLongDetailsOnlyOnTheSource(GameTestHelper h) {
         var buf=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         try {
-            String record="主手蓄力与副手松开 · 下一种用法\n".repeat(74)+"最后一次命中";
+            String record="测".repeat(255)+"🌀"+"主手蓄力与副手松开 · 下一种用法\n".repeat(74)+"最后一次命中";
             var action=new TraitEntry(KIND_ITEM_SPECIAL,0,"item_power:test:tool","原件",record,false);
             var other=new TraitEntry(KIND_ITEM_SPECIAL,0,"item_power:test:other","其他",record,false);
             var data=new OpenTraitSeverScreenPacket(MODE_OFFHAND_ITEM,0,BlockPos.ZERO,ItemStack.EMPTY,
@@ -119,7 +147,7 @@ public final class SkillContextGameTest {
             OpenTraitSeverScreenPacket.encode(data,buf);
             var read=OpenTraitSeverScreenPacket.decode(buf);
             h.assertTrue(read.entries().get(0).detail().equals(record)
-                    && read.entries().get(1).detail().length()==256 && !buf.isReadable(),"Notebook cut off or budget repeated");
+                    && read.entries().get(1).detail().length()==255 && !buf.isReadable(),"Notebook cut off or budget repeated");
             h.succeed();
         } finally {
             buf.release();

@@ -86,6 +86,10 @@ public final class MutantMonstersGameTest {
             user.getCooldowns().removeCooldown(hammer.getItem());
             var row=ItemMechanicInspector.collectItemEntries(hammer).stream().filter(e->e.keyId().equals("item_power:"+id))
                     .findFirst().orElseThrow();
+            h.assertTrue(row.detail().contains("声明字段与实测相符")
+                    && ItemMechanicInspector.collectItemEntries(hammer).stream()
+                    .filter(e->e.keyId().equals("item_power:"+id)).count()==1,"Declaration missing or doubled "+row.detail());
+            System.out.println("DECLARATION_OK "+id+" one native callback");
             var sheet=ItemMechanicInspector.severItemTrait(user,hammer,row.kind(),row.traitBit(),row.keyId());
             h.assertTrue(!sheet.isEmpty() && !hammer.useOn(up).consumesAction() && waves(user)==0 && hammer.getDamageValue()==1,
                     "Source can still use the hammer "+row.detail());

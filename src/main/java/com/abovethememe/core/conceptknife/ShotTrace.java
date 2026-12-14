@@ -7,7 +7,7 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.Entity;
 
 import java.util.UUID;
 
@@ -16,12 +16,12 @@ import java.util.UUID;
 record ShotTrace(String key, ObservedItemUse.Trigger trigger, CompoundTag signature, UUID owner, long start) {
     static final String HITS="ObservedHits";
 
-    boolean record(Projectile shot, LivingEntity victim, String result, CompoundTag group) {
+    boolean record(Entity shot, LivingEntity victim, String result, CompoundTag group) {
         if (group==null || !(shot.level() instanceof ServerLevel level) || level!=victim.level()
-                || shot.getOwner()==null || !owner.equals(shot.getOwner().getUUID())) return false;
+                || !ShotOwner.belongs(shot,owner)) return false;
         var id=BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
         if (id==null || id.toString().length()>160 || result.length()>160) return false;
-        String target=victim==shot.getOwner() ? "自身" : id.toString();
+        String target=owner.equals(victim.getUUID()) ? "自身" : id.toString();
         long delay=level.getGameTime()-start;
         if (delay<0) return false;
         var line=StringTag.valueOf("+"+delay+" 刻 · "+target+" · "+result);
