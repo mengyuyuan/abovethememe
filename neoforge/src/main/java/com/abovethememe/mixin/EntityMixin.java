@@ -39,6 +39,14 @@ public abstract class EntityMixin {
     @Shadow
     public float fallDistance;
 
+    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="move")
+    private void above$useTravel(net.minecraft.world.entity.MoverType kind,Vec3 delta,Operation<Void> original) {
+        var motion=kind==net.minecraft.world.entity.MoverType.SELF
+                ? com.abovethememe.core.conceptknife.HitEffects.motion((Entity)(Object)this) : null;
+        if (motion==null) original.call(kind,delta);
+        else motion.travel(delta,rest->original.call(kind,rest));
+    }
+
     @org.spongepowered.asm.mixin.injection.ModifyVariable(
             method="setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V",at=@At("HEAD"),argsOnly=true)
     private Vec3 above$hitVelocity(Vec3 next) {

@@ -41,8 +41,8 @@ public abstract class ItemAbilitySourceMixin {
     @WrapMethod(method = "use")
     private InteractionResultHolder<ItemStack> abovethememe$sourceUse(Level level, Player player, InteractionHand hand,
                                                                       Operation<InteractionResultHolder<ItemStack>> original) {
-        if (level.isClientSide) return original.call(level, player, hand);
         ItemStack stack=(ItemStack)(Object)this;
+        if (level.isClientSide) return UseEmissions.predict(stack,player,-1,()->original.call(level,player,hand));
         InteractionResultHolder<ItemStack> result;
         try (var context=AbilitySource.enter(player,stack,-1);
              var use=new ActionMedia.ItemUse(player,-1);
@@ -114,11 +114,11 @@ public abstract class ItemAbilitySourceMixin {
 
     @WrapMethod(method="releaseUsing")
     private void abovethememe$sourceRelease(Level level,LivingEntity owner,int remaining,Operation<Void> original) {
+        ItemStack stack=(ItemStack)(Object)this;
         if (level.isClientSide) {
-            original.call(level,owner,remaining);
+            UseEmissions.predict(stack,owner,remaining,()->original.call(level,owner,remaining));
             return;
         }
-        ItemStack stack=(ItemStack)(Object)this;
         try (var context=AbilitySource.enter(owner,stack,remaining);
              var use=new ActionMedia.ItemUse(owner,remaining);
              var sample=ObservedItemUse.begin(stack,owner,Trigger.RELEASE,null,remaining,null,null)) {

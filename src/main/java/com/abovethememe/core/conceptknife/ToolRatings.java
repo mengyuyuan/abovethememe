@@ -41,6 +41,8 @@ public final class ToolRatings implements RuleLayer {
         FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
         FINISH_SOUND("finish_sound","食用音效","只取走吃完时播放的这一种声音。"),
         FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
+        USE_MOTION("use_motion","右键位移","只取按下时实测到的这一段运动。"),
+        RELEASE_MOTION("release_motion","松手位移","只取松手时实测到的这一段运动。"),
         USE_SHOT("use_shot","右键发射","只发射这一种投射物。"),
         USE_SOUND("use_sound","右键音效","只播放这一种施法声。"),
         USE_PARTICLE("use_particle","右键粒子","只显示这一种施法粒子。"),
@@ -70,6 +72,7 @@ public final class ToolRatings implements RuleLayer {
         boolean media() { return this==SOUND || this==PARTICLE; }
         Part channel() {
             return switch (this) {
+                case USE_MOTION, RELEASE_MOTION -> MOTION;
                 case FINISH_FIRE -> IGNITE;
                 case FINISH_STATUS -> STATUS;
                 case FINISH_SPAWN, USE_SHOT, RELEASE_SHOT -> SPAWN;
@@ -80,7 +83,8 @@ public final class ToolRatings implements RuleLayer {
         }
         boolean activeUse() { return channel()!=this; }
         boolean meal() { return name.startsWith("finish_"); }
-        boolean release() { return this==RELEASE_SHOT || this==RELEASE_SOUND || this==RELEASE_PARTICLE; }
+        boolean contact() { return meal() || activeUse() && channel()==MOTION; }
+        boolean release() { return this==RELEASE_MOTION || this==RELEASE_SHOT || this==RELEASE_SOUND || this==RELEASE_PARTICLE; }
         boolean grouped() { return activeUse() ? channel().grouped() : this==STATUS || this==SPAWN || this==MOTION || media(); }
         boolean sampled() { return activeUse() || this==IGNITE || this==KNOCKBACK || grouped(); }
         boolean hitPart() { return !activeUse() && sampled(); }
@@ -89,7 +93,11 @@ public final class ToolRatings implements RuleLayer {
             var rows=HitEffects.read(source);
             if (this==FINISH_STATUS) return HitStatuses.slot(rows);
             if (activeUse()) {
-                String id=channel()==SPAWN ? HitSpawns.slot(rows) : HitMedia.slot(rows);
+                String id=switch (channel()) {
+                    case SPAWN -> HitSpawns.slot(rows);
+                    case MOTION -> HitMotion.slot(rows);
+                    default -> HitMedia.slot(rows);
+                };
                 return release() ? id+ReleaseSamples.selected(rows) : id;
             }
             if (this==SPAWN) return HitSpawns.slot(rows);
@@ -97,6 +105,9 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (activeUse() && channel()==MOTION)
+                return (release() ? "松手 · "+ReleaseSamples.title(slot) : "右键")+" · "
+                        +HitMotion.actionTitle(ReleaseSamples.id(slot));
             if (this==FINISH_FIRE) return title;
             if (this==FINISH_STATUS) return title+" · ["+slot.substring(slot.indexOf('/')+1)+"]";
             if (this==FINISH_SPAWN) return "食用"+HitSpawns.title(slot);
@@ -167,7 +178,7 @@ public final class ToolRatings implements RuleLayer {
             case HIT -> NativeHit.supports(stack.getItem());
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
-                 USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
+                 USE_MOTION, RELEASE_MOTION, USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
             case STRIP, SCRAPE, WAX, PATH, TILL -> ToolWork.nativeAction(stack,part);
@@ -339,7 +350,7 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String hint(Part part,CompoundTag source) {
-        if (part.meal()) return HitEffects.describe(part,HitEffects.read(source))
+        if (part.contact()) return HitEffects.describe(part,HitEffects.read(source))
                 +"吃完、手持右键、玩家技能、动物落地或下蛋时触发。贴给方块后，踩上去触发。";
         if (part.activeUse()) return HitEffects.describe(part,HitEffects.read(source))
                 +"手持右键、玩家技能、进食、动物落地或下蛋、方块通电。";
