@@ -29,6 +29,8 @@ public final class FurnaceCycle {
     private FurnaceCycle() {}
 
     public interface Host {
+        @Nullable CookingTime abovethememe$schedule();
+        void abovethememe$schedule(@Nullable CookingTime clock);
         int abovethememe$missing();
         void abovethememe$missing(int missing);
         ContainerData abovethememe$timer();
@@ -41,6 +43,15 @@ public final class FurnaceCycle {
     public static void save(CompoundTag tag, int missing) {
         if (missing == 0) tag.remove(TraitParts.MISSING);
         else tag.putInt(TraitParts.MISSING,missing);
+    }
+
+    static void resumeNative(ServerLevel level,Host host,int fallback) {
+        var timer=host.abovethememe$timer();
+        var recipe=host.abovethememe$lookup(level);
+        int nativeTotal=recipe==null ? fallback : Math.max(1,recipe.getCookingTime());
+        timer.set(DATA_COOKING_TOTAL_TIME,nativeTotal);
+        // Vanilla finishes only at equality. Leave an already paid batch one tick from completion.
+        if (timer.get(DATA_COOKING_PROGRESS)>=nativeTotal) timer.set(DATA_COOKING_PROGRESS,nativeTotal-1);
     }
 
     private static boolean kept(int missing, int bits) { return (missing & bits) == 0; }
@@ -155,11 +166,10 @@ public final class FurnaceCycle {
         int next = progress;
         if (running) {
             int total = recipe != null ? Math.max(1,recipe.getCookingTime()) : BURN_TIME_STANDARD;
-            // Keep the recipe total native. Reattaching a stage mid-cycle can never leave
-            // progress above the vanilla equality threshold and hang the furnace.
-            timer.set(DATA_COOKING_TOTAL_TIME,total);
-            int target = (kept(missing,TIME.first) ? (total+1)/2 : 0)
+            var schedule=host.abovethememe$schedule();
+            int target = schedule!=null ? schedule.ticks() : (kept(missing,TIME.first) ? (total+1)/2 : 0)
                     + (kept(missing,TIME.second) ? total/2 : 0);
+            timer.set(DATA_COOKING_TOTAL_TIME,schedule==null ? total : target);
             if (++next >= Math.max(1,target)) {
                 next = 0;
                 if (pass) {

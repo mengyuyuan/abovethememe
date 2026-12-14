@@ -414,7 +414,10 @@ public class TraitSeverScreen extends Screen {
                 modeTag + " · " + data.entityName(), "player".equals(data.modNamespace())
                         ? Component.translatable("entity.minecraft.player") : data.modNamespace()).getString();
         int maxHeaderW = Math.max(40, directory.headerEnd() - panelX - 12);
-        String clippedHeader = font.plainSubstrByWidth(headerStr, maxHeaderW);
+        int suffix=headerStr.lastIndexOf("  [");
+        if (suffix>0 && headerStr.endsWith("]") && font.width(headerStr)>maxHeaderW)
+            headerStr=headerStr.substring(0,suffix);
+        String clippedHeader = fitText(headerStr,maxHeaderW);
         g.drawString(font, clippedHeader, panelX + 12, panelY + 10, 0xFFF2FBFF);
 
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = getFilteredEntries();

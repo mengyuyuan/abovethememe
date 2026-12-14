@@ -186,6 +186,67 @@ public final class PowerLinksGameTest {
         ActionSites.flush(level);
     }
 
+    @GameTest(template="arena",batch="external_power",timeoutTicks=90)
+    public static void pullAndPushShareOneBatteryAtDifferentRates(GameTestHelper h) {
+        if (cube()==null) {
+            System.out.println("POWER_TWO_RATES_UNAVAILABLE");
+            h.succeed();
+            return;
+        }
+        var level=h.getLevel();
+        var at=h.absolutePos(new BlockPos(3,3,3));
+        var p=player(h,at.south(2));
+        var push=install(h,ConceptRules.block(p,at));
+        var pull=ConceptRules.block(p,at.south(5));
+        level.setBlockAndUpdate(pull.pos(),Blocks.STONE_BRICKS.defaultBlockState());
+        var sheet=PistonParts.Part.PULL.sheet();
+        edit(h,held(p,sheet),0);
+        attach(h,pull.on(Direction.EAST),sheet);
+        var cell=device(h,ConceptRules.block(p,at.east(5)),160);
+        var pushId=ActionSites.at(level,push.pos());
+        var pullId=ActionSites.at(level,pull.pos());
+        var pushLine=power(h,push,pushId);
+        configure(h,held(p,pushLine),new PowerOptions(PowerOptions.DEFAULT).edit(0,1));
+        attach(h,cell.output,pushLine);
+        attach(h,cell.output,power(h,pull,pullId));
+        h.assertTrue(ConceptRules.entries(cell.output).stream().filter(r->r.keyId().startsWith("supply:cut/")
+                && r.detail().contains("另 1 个")).count()==2,"Missing shared battery preview");
+        var front=pull.pos().east();
+        level.setBlockAndUpdate(front.east(),Blocks.GOLD_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(pull.pos().west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+        push(push,Blocks.STONE);
+        // NeoForge Mekanism 10.7 reports only 4 FE for a 5 FE request at its default ratio.
+        var action=ActionRoutes.book(level).find(pushId);
+        h.assertTrue(cell.stored()==160 && action.payment!=null && action.payment.contains("4 / 5 FE")
+                && level.getBlockState(at.east()).is(Blocks.STONE),"Short delivery changed the balance or moved the load: "
+                +cell.stored()+" "+action.payment);
+        configure(h,push,new PowerOptions(PowerOptions.DEFAULT).edit(0,3));
+        push(push,Blocks.STONE);
+        h.assertTrue(cell.stored()==60,"Rising edge did not cost exactly 100");
+        level.removeBlock(pull.pos().west(),false);
+        ActionSites.flush(level);
+        h.assertTrue(cell.stored()==40,"Falling edge did not cost exactly 20");
+        h.runAfterDelay(6,()->{
+            h.assertTrue(level.getBlockState(at.east(2)).is(Blocks.STONE)
+                    && level.getBlockState(front).is(Blocks.GOLD_BLOCK),"Wrong action paid");
+            var loose=power(h,cell.output,pushId);
+            h.assertTrue(!loose.isEmpty() && cell.stored()==40
+                    && ConceptRules.entries(cell.output).stream().noneMatch(r->r.detail().contains("共用电源")),
+                    "Cut changed balance or retained old preview");
+            level.removeBlock(front,false);
+            level.setBlockAndUpdate(front.east(),Blocks.IRON_BLOCK.defaultBlockState());
+            level.setBlockAndUpdate(pull.pos().west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            level.removeBlock(pull.pos().west(),false);
+            ActionSites.flush(level);
+            h.runAfterDelay(6,()->{
+                h.assertTrue(level.getBlockState(front).is(Blocks.IRON_BLOCK) && cell.stored()==20,
+                        "Pull no longer paid from its original account");
+                System.out.println("POWER_TWO_RATES_OK FE=160>60>40 cut=40 remaining=20 push=100 pull=20+20 short=4/5 refused");
+                h.succeed();
+            });
+        });
+    }
+
     @GameTest(template="arena",batch="external_power",timeoutTicks=95)
     public static void sharedCubeAndSwitching(GameTestHelper h) {
         if (cube()==null) {
