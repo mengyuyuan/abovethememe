@@ -199,12 +199,17 @@ public final class SkillContextGameTest {
         var expected=observed("shock",20);
         expected.putInt("Wear",1);
         expected.putInt("Cooldown",25);
+        expected.putString("Target","minecraft:cow");
         var wrong=expected.copy();
+        wrong.putString("Target","minecraft:chicken");
+        h.assertTrue(UseHistory.compare(expected,wrong).isEmpty(),"Matching costs hid a different recipient");
+        wrong=expected.copy();
         wrong.putString("Output","ring");
         h.assertTrue(UseHistory.compare(expected,wrong).isEmpty(),"Matching wear and cooldown hid a missing shock");
         wrong=expected.copy();
         wrong.putString("Accompany","minecraft:cow");
         h.assertTrue(!UseHistory.compare(expected,wrong).isEmpty(),"Nearby entity became a required output");
+        System.out.println("DRAW_EVIDENCE no_cost=output same_cost=wrong_target_rejected,wrong_result_rejected");
         h.succeed();
     }
 

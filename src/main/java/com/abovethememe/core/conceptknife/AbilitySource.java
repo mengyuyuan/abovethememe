@@ -47,6 +47,12 @@ public final class AbilitySource implements AutoCloseable {
     }
 
     ResourceLocation item() { return item; }
+
+    int heldTicks(ItemStack requested) {
+        if (requested!=stack || remaining<0) return -1;
+        try { return stack.getUseDuration()-remaining; }
+        catch (RuntimeException | LinkageError unavailable) { return -1; }
+    }
     CompoundTag fields() { return ShotSignature.discriminators(stack.getTag()); }
 
     // The tick countdown is compared to elapsed world time. Never join shots

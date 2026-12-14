@@ -77,12 +77,16 @@ public final class ToolRatings implements RuleLayer {
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
-            if (channel()==SPAWN) return HitSpawns.slot(rows);
-            if (activeUse()) return HitMedia.slot(rows);
+            if (activeUse()) {
+                String id=channel()==SPAWN ? HitSpawns.slot(rows) : HitMedia.slot(rows);
+                return release() ? id+ReleaseSamples.selected(rows) : id;
+            }
+            if (this==SPAWN) return HitSpawns.slot(rows);
             if (this==MOTION) return HitMotion.slot(rows);
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (release()) return title+" · "+ReleaseSamples.title(slot)+" · "+ReleaseSamples.id(slot).substring(slot.indexOf(':')+1);
             if (activeUse()) return title+" · "+slot.substring(slot.indexOf(':')+1);
             if (this==SPAWN) return HitSpawns.title(slot);
             if (this==MOTION) return HitMotion.title(slot);
@@ -204,6 +208,7 @@ public final class ToolRatings implements RuleLayer {
                     var rows=HitEffects.observed(f.level(),stack,selected,slot);
                     if (selected.channel()==Part.SPAWN) rows=HitSpawns.freeze(f.level(),rows);
                     HitEffects.write(minimal,rows);
+                    if (selected.release()) ReleaseSamples.tag(minimal,slot);
                 }
                 return minimal;
             }
@@ -282,6 +287,9 @@ public final class ToolRatings implements RuleLayer {
                     var rows=part.sampled() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
                     if (!missing && (part.sampled() ? rows==null : !src.has(f,part,slot))) continue;
                     String detail=part.sampled() ? HitEffects.describe(part,rows) : part.description;
+                    if (part.release()) detail+=ReleaseSamples.suffix(slot).isEmpty()
+                            ? "取走所有蓄力时长的这一项，新载体使用最近一次的结果。"
+                            : "只取走这个蓄力时长的结果，新载体无需蓄力。";
                     String label=part.label(slot);
                     entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part,slot),
                             (part.activeUse() ? "[主动] " : part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),

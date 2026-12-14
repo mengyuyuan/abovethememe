@@ -40,6 +40,7 @@ public final class HitSpawns {
     CompoundTag groups() { return groups; }
     private boolean inside;
     private final boolean cast;
+    private final String hold;
     private java.util.List<Projectile> launched;
 
     // A staff may call shoot a second time after addFreshEntity. Read the
@@ -57,10 +58,11 @@ public final class HitSpawns {
     }
 
     HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn) {
-        this(user,target,item,learn,Part.SPAWN);
+        this(user,target,item,learn,Part.SPAWN,"");
     }
 
-    HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part part) {
+    HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part part,String hold) {
+        this.hold=hold;
         this.user=user;
         this.target=target;
         this.learn=learn;
@@ -100,7 +102,7 @@ public final class HitSpawns {
             } catch (RuntimeException | LinkageError ex) {
                 AboveTheMemeMod.LOGGER.debug("Cannot identify hit entity {}",e.getType(),ex);
             }
-            if (id!=null && holes!=null && holes.hasUUID(id.toString())) return false;
+            if (id!=null && ReleaseSamples.removed(holes,id.toString(),hold)) return false;
             boolean added=original.getAsBoolean();
             if (added && id!=null && learn && !e.isRemoved()) {
                 if (cast) {
@@ -177,6 +179,11 @@ public final class HitSpawns {
 
     static String slot(ListTag rows) { return rows.isEmpty() ? "" : rows.getCompound(0).getString("type"); }
 
+    static double launchSpeed(CompoundTag first) {
+        if (first.contains("key")) return first.getDouble("launchSpeed");
+        return new Vec3(first.getDouble("vx"),first.getDouble("vy"),first.getDouble("vz")).length();
+    }
+
     static String title(String slot) {
         return switch(slot) {
             case "minecraft:lightning_bolt" -> "召唤 · 落雷";
@@ -216,6 +223,8 @@ public final class HitSpawns {
         ref.putString("key",key);
         ref.putString("type",id);
         ref.putInt("count",rows.size());
+        var first=rows.getCompound(0);
+        if (first.getBoolean("cast")) ref.putDouble("launchSpeed",launchSpeed(first));
         var result=new ListTag();
         result.add(ref);
         return result;
