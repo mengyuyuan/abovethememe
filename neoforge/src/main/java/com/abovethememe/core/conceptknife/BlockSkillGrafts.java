@@ -204,6 +204,7 @@ public final class BlockSkillGrafts {
             copy.putInt(TAG_EFFECT_AMP, Math.max(0, Math.min(255, tag.getInt(TAG_EFFECT_AMP))));
             copy.putInt(TAG_EFFECT_DUR, duration(tag));
             CarrierEffects.copyAppearance(tag, copy);
+            DirectionRules.copyEffectDirection(tag,copy);
             if (tag.contains(FoodEffectTransfer.CHANCE))
                 copy.putFloat(FoodEffectTransfer.CHANCE,FoodEffectTransfer.chance(tag));
             copy.putInt(TAG_TRAIT_BIT, com.abovethememe.capability.sever.ISeveredCapability.TRAIT_IMMUNITIES);

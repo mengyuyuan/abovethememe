@@ -209,6 +209,7 @@ public final class PlayerUniversalTraitHandler {
             SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                 if (stackLimit >= 16) {
                     cap.addBorrowedBioPassive(BIO_ITEM_STACK_MAGNET);
+                    DirectionRules.installDrop(target,paper);
                     addCustomAttrDelta(cap, "minecraft:generic.movement_speed", 0.02);
                 } else {
                     cap.addBorrowedBioPassive(BIO_ITEM_STACK_HEAVY);
@@ -861,11 +862,11 @@ public final class PlayerUniversalTraitHandler {
             }
         }
 
-        if (phase % 5 == 0 && cap.getBorrowedBioPassives().contains(BIO_ITEM_STACK_MAGNET)) {
+        if (phase % 5 == 0 && cap.getBorrowedBioPassives().contains(BIO_ITEM_STACK_MAGNET) && DirectionRules.dropSign(living)!=0) {
             AABB magBox = living.getBoundingBox().inflate(6.0);
             for (ItemEntity ie : sl.getEntitiesOfClass(ItemEntity.class, magBox, Entity::isAlive)) {
                 if (ie.distanceToSqr(living) > 1.0) {
-                    Vec3 pull = living.position().add(0, 0.6, 0).subtract(ie.position()).normalize().scale(0.32);
+                    Vec3 pull = living.position().add(0, 0.6, 0).subtract(ie.position()).normalize().scale(0.32 * DirectionRules.dropSign(living));
                     ie.setDeltaMovement(pull);
                     ie.hurtMarked = true;
                 }

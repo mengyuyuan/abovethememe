@@ -380,7 +380,7 @@ public final class RelationCuts implements RuleLayer {
         return false;
     }
 
-    private static Edge magnet(RelationBook book,ItemStack item) {
+    static Edge magnet(RelationBook book,ItemStack item) {
         if (!StackData.hasTag(item) || item.getCount()!=1) return null;
         Edge edge=book.stamped(StackData.getTag(item).getCompound(ATTRACTION));
         return edge!=null && edge.live() && edge.kind().equals(MAGNET) ? edge : null;
@@ -394,7 +394,11 @@ public final class RelationCuts implements RuleLayer {
         CompoundTag tag=new CompoundTag();
         tag.putUUID(STAMP,edge.id());
         StackData.getOrCreateTag(f.stack()).put(ATTRACTION,tag);
-        tell(f.actor(),"手持或丢出此物即可吸引经验球。按 X 可收回。");
+        tell(f.actor(),switch(DirectionRules.sign(edge.data())) {
+            case 0 -> "经验球关系缺少方向。贴回方向纸即可生效。";
+            case -1 -> "手持或丢出此物即可排斥经验球。按 X 可收回。";
+            default -> "手持或丢出此物即可吸引经验球。按 X 可收回。";
+        });
         return true;
     }
 
@@ -410,13 +414,16 @@ public final class RelationCuts implements RuleLayer {
 
     public static void attract(Entity center,ItemStack item) {
         if (!StackData.hasTag(item) || !StackData.getTag(item).contains(ATTRACTION) || !(center.level() instanceof ServerLevel level)) return;
-        if (magnet(RelationBook.get(level),item)==null) return;
+        var edge=magnet(RelationBook.get(level),item);
+        if (edge==null) return;
+        int sign=DirectionRules.sign(edge.data());
+        if (sign==0) return;
         Vec3 point=center.position().add(0,center.getBbHeight()*.45,0);
         for (ExperienceOrb orb : level.getEntitiesOfClass(ExperienceOrb.class,center.getBoundingBox().inflate(12),Entity::isAlive)) {
             Vec3 delta=point.subtract(orb.position());
             if (delta.lengthSqr()>144) continue;
             orb.getPersistentData().putLong(PULLED,level.getGameTime()+2);
-            orb.setDeltaMovement(delta.normalize().scale(Math.min(.52,delta.length())));
+            orb.setDeltaMovement(delta.normalize().scale(sign*Math.min(.52,delta.length())));
         }
     }
 

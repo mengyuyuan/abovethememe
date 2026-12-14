@@ -88,6 +88,7 @@ public final class ActionRoutes implements RuleLayer {
 
     /** Server rebuilds the eligible row and compares the prior settings and the ticket. */
     static boolean configure(Focus f,String request) {
+        if (request.startsWith(DirectionRules.EDIT)) return DirectionRules.configure(f,request);
         if (request.startsWith(PowerLinks.EDIT)) return PowerLinks.configure(f,request);
         if (request.startsWith(ActionLinks.EDIT)) return ActionLinks.configure(f,request);
         var id=ticket(f);

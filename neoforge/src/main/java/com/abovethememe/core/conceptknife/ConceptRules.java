@@ -31,7 +31,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new ActionLinks(), new PowerLinks(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new ActionLinks(), new PowerLinks(), new DirectionRules(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -97,6 +97,10 @@ public final class ConceptRules {
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
         tooltip.add(Component.literal(StackData.getTag(stack).getString(HINT)).withStyle(ChatFormatting.AQUA));
+        if (key(stack).startsWith(DirectionRules.PREFIX)) {
+            tooltip.add(Component.literal("持刀解构本纸可翻面。右键缺少方向的目标，或在背包贴回物品。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
         if (key(stack).startsWith(PowerLinks.PREFIX)) {
             tooltip.add(Component.literal("右键机器供电面。用刀解构本纸，可选电量、充电面和收支方向。").withStyle(ChatFormatting.GRAY));
             return;
@@ -160,12 +164,19 @@ public final class ConceptRules {
 
     public static boolean apply(Focus focus, ItemStack paper) {
         ServerPlayer user = focus.actor();
-        if (!special(paper) || paper.isEmpty() || user.isSpectator() || !user.isAlive()) return false;
+        boolean field = focus.block() && MagneticBlocks.supports(paper);
+        if ((!field && !special(paper)) || paper.isEmpty() || user.isSpectator() || !user.isAlive()) return false;
         if (focus.block() && (!user.mayBuild() || !focus.level().hasChunkAt(focus.pos())
                 || !focus.level().mayInteract(user,focus.pos()) || focus.pos().distToCenterSqr(user.position())>100)) return false;
         if (focus.target() instanceof LivingEntity living && (living.level()!=focus.level()
                 || !living.isAlive() || living.isSpectator())) return false;
         if (focus.item() && (focus.stack().getCount()!=1 || focus.stack()==paper)) return false;
+        if (field) {
+            if (!MagneticBlocks.install(focus,paper)) return false;
+            paper.shrink(1);
+            user.getInventory().setChanged();
+            return true;
+        }
         String key = key(paper);
         for (RuleLayer layer : LAYERS) {
             if (!key.startsWith(layer.prefix())) continue;

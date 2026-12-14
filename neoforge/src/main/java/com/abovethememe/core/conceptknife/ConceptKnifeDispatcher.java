@@ -529,7 +529,8 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (ConceptRules.special(event.getItemStack())) {
+        if (ConceptRules.special(event.getItemStack())
+                || !event.getEntity().isShiftKeyDown() && MagneticBlocks.supports(event.getItemStack())) {
             // Bypass the creative-mode stack restoration in useItemOn. The cut is unique.
             event.setCanceled(true);
             event.setCancellationResult(ConceptRules.place(new net.minecraft.world.item.context.UseOnContext(
@@ -1168,6 +1169,7 @@ public class ConceptKnifeDispatcher {
                     paper = JsonTraitPaperItem.createGenericConceptPaper(
                             ISeveredCapability.TRAIT_PHYSICS, "physics_gravity",
                             "重力概念 (Gravity)", target.getDisplayName().getString());
+                    DirectionRules.transferGravity(target,paper);
                 }
                 if (target instanceof Player pl) {
                     if (wasFlier) {
@@ -2981,6 +2983,7 @@ public class ConceptKnifeDispatcher {
                 }
                 NativeMobMechanicEngine.refreshEvolutionAttributes(target);
                 backPaper = createConceptOrBioPaper(bio, srcName);
+                if (PlayerUniversalTraitHandler.BIO_ITEM_STACK_MAGNET.equals(bio)) DirectionRules.recoverDrop(target,backPaper);
                 if (PlayerUniversalTraitHandler.BIO_GRAVITY_SLAM.equals(bio)) {
                     String gravKey = target.getPersistentData().getString(PlayerUniversalTraitHandler.TAG_GRAVITY_SLAM_KEY);
                     target.getPersistentData().remove(PlayerUniversalTraitHandler.TAG_GRAVITY_SLAM_KEY);
