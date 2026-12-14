@@ -18,7 +18,7 @@ public final class TraitOrder {
             // Entity inspection replaces the long active_skill key with a compact recut key.
             case KIND_NATIVE_ACTIVE_SKILL -> key.startsWith("transfer_skill|");
             // These rules return something on the body, unlike offers to start a new relation or process.
-            case KIND_RULE -> key.startsWith(ToolRatings.PREFIX+"take/")
+            case KIND_RULE -> key.startsWith(ToolRatings.PREFIX+"take/") || key.startsWith(ToolRatings.EDIT)
                     || key.startsWith("assembly:") || key.startsWith("wave:mount/") || key.startsWith("batch:") && key.contains("/take")
                     || key.startsWith(DirectionRules.PREFIX) && !key.startsWith("direction:split/vertical/")
                     || key.startsWith(SharedActions.PREFIX) || key.startsWith(ActionInheritance.PREFIX)
@@ -34,8 +34,9 @@ public final class TraitOrder {
     /** Apply before the packet row limit and again when the skills tab prioritises observed actions. */
     public static void sort(int mode, List<TraitEntry> rows, Predicate<TraitEntry> sampled) {
         boolean living = mode == MODE_SELF || mode == MODE_ENTITY;
-        if (!living && sampled == null) return;
+        if (!living && sampled == null && mode!=MODE_BLOCK) return;
         rows.sort(Comparator.comparingInt(row -> {
+            if (row.kind()==KIND_RULE && row.keyId()!=null && row.keyId().startsWith(ToolRatings.PREFIX+PulseRuns.CUT)) return -1;
             if (living && attached(row)) return 0;
             return sampled != null && sampled.test(row) ? 1 : 2;
         }));

@@ -508,4 +508,260 @@ final class HeldPulseGameTestCases {
         System.out.println("WAVE_RECUT "+SHOT+" paper=101 stick=101 player=000/001 native=101/111 duplicate=blocked");
         h.succeed();
     }
+
+    private static void mode(GameTestHelper h,RuleLayer.Focus focus,int before) {
+        var row=ConceptRules.entries(focus).stream().filter(WavePicker::cadence).findFirst().orElseThrow();
+        h.assertTrue(row.keyId().endsWith("/"+before),"Wrong mode "+row);
+        var packet=new SeverTraitRequestPacket(focus.mode(),0,focus.pos(),row.kind(),row.traitBit(),row.keyId(),0);
+        h.assertTrue(ConceptRules.cut(focus,packet) && !ConceptRules.cut(focus,packet),"Old cadence request applied twice");
+    }
+
+    private static ItemStack recorded(GameTestHelper h,ServerPlayer p,String tag) {
+        var s=donor();
+        ConceptRules.write(s).putString("mode",tag);
+        three(h,p,s,false);
+        var paper=take(h,held(p,s),"hold_shot/item",SHOT+suffix(s,Part.HOLD_SHOT));
+        mode(h,held(p,paper),0);
+        return reload(paper);
+    }
+
+    private static void advance(GameTestHelper h,int time) {
+        var level=h.getLevel();
+        var data=ActionSites.get(level).pulses;
+        int now=level.getServer().getTickCount()+time;
+        data.tick(level,now);
+        data.tick(level,now);
+    }
+
+    private static void roundTrip(GameTestHelper h) {
+        var runs=ActionSites.get(h.getLevel()).pulses;
+        var state=new net.minecraft.nbt.CompoundTag();
+        runs.save(state);
+        h.assertTrue(!state.isEmpty(),"Nothing persisted");
+        var copy=new PulseRuns();
+        copy.load(state.copy());
+        var loaded=new net.minecraft.nbt.CompoundTag();
+        copy.save(loaded);
+        h.assertTrue(state.equals(loaded),"Lost paused or active wave data");
+        runs.load(loaded);
+    }
+
+    static void relay(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,pos);
+        var q=player(h,pos.south(7));
+        var self=ConceptRules.self(p);
+        var paper=recorded(h,p,"transfer");
+        give(h,self,paper);
+        var spec=NativeMobMechanicEngine.collectAllAvailableActiveSkills(p).stream().filter(UseGrants::skill)
+                .findFirst().orElseThrow();
+        h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level,p,spec),"Full skill");
+        var first=level.getEntitiesOfClass(Entity.class,new AABB(pos).inflate(2),e->!e.isRemoved()
+                && BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(SHOT));
+        h.assertTrue(first.size()==1,"Missing first shot");
+        var tail=take(h,self,"rest","");
+        var stale=tail.copy();
+        roundTrip(h);
+        give(h,ConceptRules.entity(p,q),reload(tail));
+        h.assertTrue(!ConceptRules.apply(self,stale),"Old ticket replayed");
+        level.addNewPlayer(q);
+        h.assertTrue(level.getEntity(q.getUUID())==q,"Recipient not present");
+        var id=q.getUUID();
+        int t=0;
+        for (;t<EVERY-1;t++) advance(h,t+1);
+        count(h,q.position(),null,true,0);
+        level.removePlayerImmediately(q,Entity.RemovalReason.UNLOADED_WITH_PLAYER);
+        roundTrip(h);
+        for (int i=0;i<6;i++) advance(h,++t);
+        count(h,q.position(),null,true,0);
+        var back=player(h,pos.south(7));
+        back.setUUID(id);
+        level.addNewPlayer(back);
+        try {
+            h.assertTrue(level.getEntity(id)==back,"Returning player not tracked");
+            for (int i=0;i<=EVERY+2;i++) {
+                advance(h,++t);
+                count(h,back.position(),back,true,i==0 || i==EVERY ? 1 : 0);
+            }
+            h.assertTrue(first.get(0).isAlive() && ShotOwner.belongs(first.get(0),p.getUUID()),"First changed owner");
+            count(h,p.position(),p,true,1);
+            h.assertTrue(ConceptRules.entries(ConceptRules.self(back)).stream()
+                    .noneMatch(e->e.keyId().startsWith("tool_rating:rest/")),"Already finished");
+        } finally { level.removePlayerImmediately(back,Entity.RemovalReason.DISCARDED); }
+        System.out.println("RELAY_REST "+SHOT+" original=1 recipient=2 gap="+EVERY+" absent=6 tracked=return save=ok stale=blocked");
+        h.succeed();
+    }
+
+    static void latch(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,pos);
+        var q=player(h,pos.south(7));
+        var stick=new ItemStack(Items.STICK);
+        var held=held(p,stick);
+        give(h,held,recorded(h,p,"catch"));
+        mode(h,held,1);
+        p.setItemInHand(MAIN_HAND,stick);
+        stick.use(level,p,MAIN_HAND);
+        count(h,p.position(),p,true,1);
+        h.assertTrue(!p.isUsingItem(),"Catch repeated");
+        var inv=p.getInventory();
+        ItemStack tail=ItemStack.EMPTY;
+        for (int i=0;i<inv.getContainerSize();i++) {
+            if (PulseRuns.tail(ConceptRules.key(inv.getItem(i)))) {
+                h.assertTrue(tail.isEmpty(),"Duplicate remainder");
+                tail=inv.removeItemNoUpdate(i);
+            }
+        }
+        h.assertTrue(!tail.isEmpty(),"No auto-caught paper");
+        mode(h,held,2);
+        h.assertTrue(UseGrants.canHold(stick),"Failed to restore original mode");
+        var stale=tail.copy();
+        var apple=new ItemStack(Items.APPLE);
+        give(h,held(p,apple),reload(tail));
+        h.assertTrue(!ConceptRules.apply(ConceptRules.self(p),stale),"Paper replay while attached to food");
+        apple=reload(apple);
+        q.getFoodData().setFoodLevel(7);
+        start(h,q,apple);
+        q.stopUsingItem();
+        for (int i=1;i<=4;i++) advance(h,i);
+        count(h,q.position(),null,true,0);
+        var again=take(h,held(p,apple),"take/hold_shot","");
+        h.assertTrue(PulseRuns.tail(ConceptRules.key(again)),"Remaining process became whole");
+        give(h,held(p,apple),again);
+        level.addNewPlayer(q);
+        try {
+            finish(q,apple);
+            h.assertTrue(apple.isEmpty(),"No apple spent");
+            count(h,q.position(),null,true,0);
+            for (int i=1;i<=2*EVERY+2;i++) {
+                advance(h,4+i);
+                count(h,q.position(),q,true,i==EVERY || i==2*EVERY ? 1 : 0);
+                count(h,p.position(),null,true,0);
+            }
+        } finally { level.removePlayerImmediately(q,Entity.RemovalReason.DISCARDED); }
+        System.out.println("RELAY_CATCH "+SHOT+" stick=1 auto=1 apple=0/2 recut=ok mode=hold stale=blocked");
+        h.succeed();
+    }
+
+    static void installation(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,pos);
+        var hen=h.spawn(EntityType.CHICKEN,new BlockPos(5,4,9));
+        hen.setNoAi(true);
+        var bird=ConceptRules.entity(p,hen);
+        give(h,bird,recorded(h,p,"lifetime"));
+        ActionRoutes.natural(hen,false);
+        count(h,hen.position(),hen,true,1);
+        // Taking the ability changes the next trigger. It does not steal the
+        // pending two waves from an independent, already started action.
+        level.setBlockAndUpdate(pos,Blocks.BRICKS.defaultBlockState());
+        var site=ConceptRules.block(p,pos).on(Direction.EAST);
+        give(h,site,take(h,bird,"take/hold_shot",""));
+        ActionRoutes.natural(hen,false);
+        count(h,hen.position(),null,true,0);
+        roundTrip(h);
+        for (int i=1;i<=2*EVERY+1;i++) {
+            advance(h,i);
+            count(h,hen.position(),hen,true,i%EVERY==0 && i<=2*EVERY ? 1 : 0);
+        }
+        level.setBlockAndUpdate(pos.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+        ActionSites.power(level,pos);
+        ActionSites.power(level,pos);
+        var shot=count(h,Vec3.atCenterOf(pos),null,true,1);
+        h.assertTrue(shot.getDeltaMovement().x>0,"First not east");
+        var tail=take(h,site,"rest","");
+        var book=new ItemStack(Items.BOOK);
+        give(h,held(p,book),tail);
+        p.setItemInHand(MAIN_HAND,book);
+        level.addNewPlayer(p);
+        try {
+            book.use(level,p,MAIN_HAND);
+            book.use(level,p,MAIN_HAND);
+            h.assertTrue(MiningGrants.on(book)==null,"Spent one-shot remains attached");
+            for (int i=1;i<=2*EVERY+1;i++) {
+                advance(h,10+i);
+                count(h,p.position(),p,true,i%EVERY==0 && i<=2*EVERY ? 1 : 0);
+            }
+        } finally { level.removePlayerImmediately(p,Entity.RemovalReason.DISCARDED); }
+        System.out.println("RELAY_ROUTE "+SHOT+" chicken=3 after_take=0 redstone=1 book=2 spent=clear");
+        h.succeed();
+    }
+
+    private static void balls(GameTestHelper h,BlockPos pos,LivingEntity owner,int expected) {
+        var balls=h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.projectile.Snowball.class,
+                new AABB(pos).inflate(3),e->!e.isRemoved());
+        h.assertTrue(balls.size()==expected,"Clock expected "+expected+" near "+pos+" found "+balls.size());
+        for (var ball:balls) {
+            if (owner!=null) h.assertTrue(ball.getOwner()==owner,"Last owner did not change");
+            ball.discard();
+        }
+    }
+
+    // This case runs in its own batch. Only the server's level tick advances
+    // the recording, including while the receiving animal is unloaded.
+    static void clock(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,pos);
+        var s=donor();
+        ConceptRules.write(s).putString("mode","timed_removal");
+        start(h,p,s);
+        for (int t:new int[]{0,6,14}) {
+            effect(p,s,t,()->{
+                var ball=EntityType.SNOWBALL.create(level);
+                ball.setOwner(p);
+                ball.setPos(p.getX(),p.getEyeY(),p.getZ());
+                ball.setDeltaMovement(0,0,.23);
+                h.assertTrue(level.addFreshEntity(ball),"Could not show wave");
+            });
+            balls(h,pos,p,1);
+        }
+        p.stopUsingItem();
+        var sheet=take(h,held(p,s),"hold_shot/item","minecraft:snowball"+suffix(s,Part.HOLD_SHOT));
+        mode(h,held(p,sheet),0);
+        level.setBlockAndUpdate(pos,Blocks.BRICKS.defaultBlockState());
+        var wall=ConceptRules.block(p,pos).on(Direction.EAST);
+        give(h,wall,sheet);
+        level.setBlockAndUpdate(pos.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+        ActionSites.power(level,pos);
+        balls(h,pos,null,1);
+        h.assertTrue(ConceptRules.extend(wall,java.util.List.of()).get(0).keyId().startsWith("tool_rating:rest/"),
+                "Pending time not first in block menu");
+        h.runAfterDelay(3,()->balls(h,pos,null,0));
+        h.runAfterDelay(9,()->{
+            balls(h,pos,null,1);
+            level.removeBlock(pos,false);
+            level.setBlockAndUpdate(pos,Blocks.BRICKS.defaultBlockState());
+            var tails=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new AABB(pos).inflate(2),e->PulseRuns.tail(ConceptRules.key(e.getItem())));
+            h.assertTrue(tails.size()==1,"Expected one unfinished process on break, got "+tails.size());
+            var last=tails.get(0).getItem().copy();
+            tails.get(0).discard();
+            var cage=pos.south(7);
+            var hen=h.spawn(EntityType.CHICKEN,new BlockPos(5,4,9));
+            hen.setNoAi(true);
+            hen.setNoGravity(true);
+            give(h,ConceptRules.entity(p,hen),last);
+            var tag=hen.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+            hen.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            h.assertTrue(level.getEntity(hen.getUUID())==null,"Still tracked");
+            h.runAfterDelay(9,()->{
+                balls(h,pos,null,0);
+                balls(h,cage,null,0);
+                var back=EntityType.CHICKEN.create(level);
+                back.load(tag);
+                h.assertTrue(back.getUUID().equals(hen.getUUID()) && level.addFreshEntity(back),"Animal did not return");
+                h.runAfterDelay(2,()->balls(h,cage,null,0));
+                h.runAfterDelay(8,()->{
+                    balls(h,cage,back,1);
+                    balls(h,pos,null,0);
+                    System.out.println("RELAY_CLOCK controlled server_ticks=0,6,14 block=2 broken_tail=1 absent=9 animal=1 replacement=0");
+                    h.succeed();
+                });
+            });
+        });
+    }
 }

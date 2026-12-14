@@ -14,6 +14,15 @@ public final class WavePicker {
     private static final String PAGE="!waves";
     private String expanded;
 
+    public static boolean cadence(TraitEntry row) {
+        return row.kind()==KIND_RULE && row.keyId()!=null && row.keyId().startsWith(ToolRatings.EDIT);
+    }
+
+    public static String nextMode(TraitEntry row) {
+        String key=row.keyId();
+        return key.endsWith("/0") ? "整轮" : key.endsWith("/1") ? "截留" : "还原";
+    }
+
     public static boolean page(TraitEntry row) {
         String key=row.keyId();
         return row.kind()==KIND_RULE && key!=null && key.startsWith(ToolRatings.PREFIX+"hold_")

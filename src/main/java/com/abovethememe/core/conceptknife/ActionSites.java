@@ -45,11 +45,12 @@ public final class ActionSites {
     private final Map<UUID,BlockPos> standing=new HashMap<>();
     final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
 
+    final PulseRuns pulses=new PulseRuns();
     final MiningGrants ratings=new MiningGrants();
     final ImpactTracks.Sites cues=new ImpactTracks.Sites();
     final MagneticBlocks magnets=new MagneticBlocks();
     static ActionSites get(ServerLevel level) { return BlockSeverSavedData.get(level).pistons.sites; }
-    boolean empty() { return sites.isEmpty() && magnets.empty() && cues.empty() && ratings.empty(); }
+    boolean empty() { return sites.isEmpty() && magnets.empty() && cues.empty() && ratings.empty() && pulses.empty(); }
     boolean bound(BlockPos pos) { return magnets.bound(pos) || sites.containsKey(pos.asLong()) || cues.at(pos).mask()!=0 || ratings.bound(pos); }
 
     static BlockPos base(ServerLevel level,BlockPos pos) {
@@ -168,7 +169,14 @@ public final class ActionSites {
         boolean contact=entity instanceof LivingEntity && UseGrants.contact(grants);
         if (site==null && !contact || pos.equals(data.standing.put(entity.getUUID(),pos.immutable()))) return;
         if (site!=null) data.request(level,pos,site,ActionSettings.STEP);
-        if (contact) UseGrants.step((LivingEntity)entity,grants);
+        if (contact) {
+            int count=grants.size();
+            UseGrants.step((LivingEntity)entity,grants);
+            if (count!=grants.size()) {
+                MiningGrants.clearSpent(level,pos,grants);
+                BlockSeverSavedData.get(level).setDirty();
+            }
+        }
     }
 
     public static void transition(ServerLevel level,BlockPos pos,BlockState old,BlockState next) {
@@ -190,6 +198,7 @@ public final class ActionSites {
         var data=get(level);
         data.cues.removed(level,pos);
         data.ratings.removed(level,pos);
+        PulseRuns.removed(level,pos);
         data.magnets.removed(level,pos);
         var site=data.sites.remove(pos.asLong());
         if (site==null) return;
@@ -209,6 +218,7 @@ public final class ActionSites {
 
     static void flush(ServerLevel level) {
         var data=get(level);
+        data.pulses.tick(level,level.getServer().getTickCount());
         data.magnets.tick(level);
         WetPath.tick(level,data.waves);
         data.standing.entrySet().removeIf(entry->{
@@ -257,6 +267,7 @@ public final class ActionSites {
     void save(CompoundTag tag) {
         cues.save(tag);
         ratings.save(tag);
+        pulses.save(tag);
         magnets.save(tag);
         var out=new ListTag();
         sites.forEach((pos,site)->{
@@ -273,6 +284,7 @@ public final class ActionSites {
     void load(CompoundTag tag) {
         cues.load(tag);
         ratings.load(tag);
+        pulses.load(tag);
         magnets.load(tag);
         var rows=tag.getList("actionSites",Tag.TAG_COMPOUND);
         for (int i=0;i<rows.size();i++) {

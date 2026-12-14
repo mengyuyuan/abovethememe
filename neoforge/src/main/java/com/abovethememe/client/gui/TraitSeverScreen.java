@@ -586,10 +586,11 @@ public class TraitSeverScreen extends Screen {
                     if (rowHover && btnHover) {
                         hoveringCutBtn = true;
                     }
-                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, WavePicker.page(entry) || ActionRouteScreen.editable(entry)
+                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, WavePicker.page(entry) || WavePicker.cadence(entry) || ActionRouteScreen.editable(entry)
                             ? (btnHover ? 0xFF218170 : 0xFF15554F) : (btnHover ? 0xCCF43F7A : 0x9935183C));
                     g.fill(btnX, btnY, btnX + btnW, btnY + 1, 0xEEFFFFFF);
                     g.drawCenteredString(font, WavePicker.page(entry) ? Component.literal(wavePicker.caption(entry))
+                            : WavePicker.cadence(entry) ? Component.literal(WavePicker.nextMode(entry))
                             : ActionRouteScreen.editable(entry) ? Component.literal("接法")
                             : Component.translatable("gui.abovethememe.trait_sever.cut_btn"),
                             btnX + btnW / 2, btnY + 3, 0xFFFFFFFF);
@@ -985,7 +986,8 @@ public class TraitSeverScreen extends Screen {
                         int rowTop = Math.max(listY, ry);
                         int rowBot = Math.min(listY + listH, ry + ROW_HEIGHT - 2);
                         if (rowBot > rowTop && rowBot >= minY && rowTop <= maxY && !entries.get(idx).severed()
-                                && !WavePicker.page(entries.get(idx)) && !ActionRouteScreen.editable(entries.get(idx))) {
+                                && !WavePicker.page(entries.get(idx)) && !WavePicker.cadence(entries.get(idx))
+                                && !ActionRouteScreen.editable(entries.get(idx))) {
                             toCut.add(entries.get(idx));
                         }
                     }

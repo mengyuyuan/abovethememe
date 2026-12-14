@@ -133,6 +133,7 @@ com/abovethememe/core/conceptknife/HitSpawns.java
 com/abovethememe/core/conceptknife/UseEmissions.java
 com/abovethememe/core/conceptknife/HeldPulse.java
 com/abovethememe/core/conceptknife/HeldWaves.java
+com/abovethememe/core/conceptknife/PulseRuns.java
 com/abovethememe/core/conceptknife/WavePicker.java
 com/abovethememe/core/conceptknife/ReleaseSamples.java
 com/abovethememe/core/conceptknife/UseGrants.java

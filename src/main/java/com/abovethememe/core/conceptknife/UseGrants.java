@@ -33,7 +33,7 @@ public final class UseGrants {
     }
 
     private static String spec(String key,CompoundTag grant,Part part) {
-        return CAST+key+"|"+part.label(part.slot(grant));
+        return CAST+key+"|"+(PulseRuns.tail(key) ? PulseRuns.title(part,grant) : part.label(part.slot(grant)));
     }
 
     static boolean skill(String spec) { return spec!=null && spec.startsWith(CAST); }
@@ -74,7 +74,10 @@ public final class UseGrants {
         for (var hand:net.minecraft.world.InteractionHand.values()) {
             var host=player.getItemInHand(hand);
             grants=MiningGrants.on(host);
-            if (grants!=null && !DeathMeal.canEat(host) && fire(player,grants,spec)) return true;
+            if (grants!=null && !DeathMeal.canEat(host) && fire(player,grants,spec)) {
+                MiningGrants.clearSpent(host,grants);
+                return true;
+            }
         }
         return false;
     }
@@ -83,8 +86,8 @@ public final class UseGrants {
         return fire(actor,grants,selected,-1);
     }
 
-    // One-shot hosts (food, selector, natural events, redstone) get a single
-    // pulse. Only the real hand-use stream gets continuing ticks.
+    // Existing sheets keep their hold/release behaviour. Finite recordings
+    // respond to the edge only, even on a host with its own use countdown.
     private static boolean fire(LivingEntity actor,CompoundTag grants,String selected,int elapsed) {
         if (grants==null || ItemPowerActivation.inCallback()) return false;
         boolean done=false;
@@ -93,6 +96,10 @@ public final class UseGrants {
             if (part==null) continue;
             var state=grants.getCompound(key);
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
+            if (part.continuous() && PulseRuns.finite(state)) {
+                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null);
+                continue;
+            }
             if (!part.continuous() && elapsed>0) continue;
             var rows=HitEffects.read(state);
             if (part.continuous()) rows=elapsed>=0 ? HeldWaves.due(rows,elapsed) : HeldWaves.once(rows);
@@ -101,12 +108,24 @@ public final class UseGrants {
         return done;
     }
 
+    static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face) {
+        var state=grants.getCompound(key);
+        if (part.continuous() && PulseRuns.tail(key)) {
+            if (!PulseRuns.resume(key,actor,pos,face)) return false;
+            grants.remove(key);
+            return true;
+        }
+        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face);
+        return HitEffects.apply(part.channel(),actor,actor,state);
+    }
+
     public static boolean canHold(ItemStack stack) {
         var grants=MiningGrants.on(stack);
         if (grants==null) return false;
         for (var key:grants.getAllKeys()) {
             var part=part(key);
-            if (part!=null && part.continuous() && HeldWaves.tick(part.slot(grants.getCompound(key)))<0)
+            if (part!=null && part.continuous() && !PulseRuns.finite(grants.getCompound(key))
+                    && HeldWaves.tick(part.slot(grants.getCompound(key)))<0)
                 return !DeathMeal.canEat(stack);
         }
         return false;
@@ -131,9 +150,11 @@ public final class UseGrants {
 
     public static boolean held(Player player,ItemStack host) {
         var grants=MiningGrants.on(host);
-        return grants!=null && !player.isSpectator() && !DeathMeal.canEat(host)
-                && !ConceptItemGrafting.isInItemPowerProxy()
-                && fire(player,grants,null,player.getUseItem()==host ? 0 : -1);
+        if (grants==null || player.isSpectator() || DeathMeal.canEat(host)
+                || ConceptItemGrafting.isInItemPowerProxy()) return false;
+        boolean used=fire(player,grants,null,player.getUseItem()==host ? 0 : -1);
+        if (used) MiningGrants.clearSpent(host,grants);
+        return used;
     }
 
     static void natural(LivingEntity actor,boolean landing) {
@@ -154,8 +175,7 @@ public final class UseGrants {
         if (ItemPowerActivation.inCallback()) return;
         for (String key:List.copyOf(grants.getAllKeys())) {
             var part=part(key);
-            if (part!=null && part.contact())
-                HitEffects.apply(part.channel(),visitor,visitor,grants.getCompound(key));
+            if (part!=null && part.contact()) trigger(visitor,grants,key,part,null,null);
         }
     }
 
@@ -183,12 +203,17 @@ public final class UseGrants {
             if (!high) continue;
             var face=Direction.byName(state.getString(FACE));
             if (face==null) face=Direction.UP;
-            var eye=Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(.7));
-            var source=new ArmorStand(level,eye.x,eye.y,eye.z);
-            source.moveTo(eye.x,eye.y-source.getEyeHeight(),eye.z,face.toYRot(),
-                    face==Direction.UP ? -90 : face==Direction.DOWN ? 90 : 0);
-            source.setYHeadRot(source.getYRot());
-            HitEffects.apply(part.channel(),source,source,state);
+            trigger(emitter(level,pos,face),grants,key,part,pos,face);
         }
+        MiningGrants.clearSpent(level,pos,grants);
+    }
+
+    static ArmorStand emitter(ServerLevel level,BlockPos pos,Direction face) {
+        var eye=Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(.7));
+        var source=new ArmorStand(level,eye.x,eye.y,eye.z);
+        source.moveTo(eye.x,eye.y-source.getEyeHeight(),eye.z,face.toYRot(),
+                face==Direction.UP ? -90 : face==Direction.DOWN ? 90 : 0);
+        source.setYHeadRot(source.getYRot());
+        return source;
     }
 }

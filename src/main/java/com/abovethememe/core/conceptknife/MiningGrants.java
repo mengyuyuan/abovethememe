@@ -32,6 +32,14 @@ final class MiningGrants {
     CompoundTag at(BlockPos pos) { return sites.get(pos.asLong()); }
     static CompoundTag on(ItemStack stack) { return get(ConceptRules.data(stack)); }
 
+    static void clearSpent(ItemStack host,CompoundTag grants) {
+        if (grants.isEmpty() && on(host)==grants) ConceptRules.clear(host,MOUNT);
+    }
+    static void clearSpent(ServerLevel level,BlockPos pos,CompoundTag grants) {
+        if (grants.isEmpty() && ActionSites.get(level).ratings.sites.remove(pos.asLong(),grants))
+            BlockSeverSavedData.get(level).setDirty();
+    }
+
     static CompoundTag read(Focus f) {
         if (f.item()) return on(f.stack());
         if (f.block()) return ActionSites.get(f.level()).ratings.sites.get(f.pos().asLong());

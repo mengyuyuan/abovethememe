@@ -407,6 +407,9 @@ public final class BorrowedItemCallbacks {
     }
 
     @SubscribeEvent public static void left(EntityLeaveLevelEvent e) {
+        if (e.getLevel() instanceof ServerLevel level && e.getEntity() instanceof LivingEntity actor
+                && actor.getRemovalReason()!=null && actor.getRemovalReason().shouldDestroy())
+            PulseRuns.removed(level,actor);
         if (e.getEntity() instanceof ServerPlayer player) SENT.remove(player);
         else if (e.getLevel().isClientSide && e.getEntity() instanceof Player player) LOCAL.remove(player);
     }

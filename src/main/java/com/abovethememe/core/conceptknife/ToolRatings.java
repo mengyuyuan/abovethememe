@@ -156,6 +156,7 @@ public final class ToolRatings implements RuleLayer {
         }
     }
     private static final Part[] PARTS=Part.values();
+    static final String EDIT=PREFIX+"cadence/";
     private static final String PAYLOAD="abovethememe:rating_source";
     private static final String HINT="持物挖掘，或贴给玩家、脚下方块和坐骑。可切回，贴回原件恢复。";
 
@@ -338,7 +339,20 @@ public final class ToolRatings implements RuleLayer {
         String source() { return state.getString(TAG_SOURCE_ITEM_ID); }
         String key(int time) { return ticket+"/wave@held!"+time; }
 
+        int mode() { return state.getInt(PulseRuns.MODE); }
+        String edit() { return EDIT+ticket+"/"+mode(); }
         void list(List<TraitEntry> entries) {
+            String name=switch(mode()) {
+                case PulseRuns.BURST -> "整轮连发";
+                case PulseRuns.CATCH -> "首波后截留";
+                default -> "按住循环";
+            };
+            entries.add(new TraitEntry(KIND_RULE,0,edit(),"[触发] "+name+" · "+part.label(slot()),
+                    switch(mode()) {
+                        case PulseRuns.BURST -> "切换为截留。只发首波，剩余过程自动成纸。";
+                        case PulseRuns.CATCH -> "恢复按住循环，其他触发只发一波。";
+                        default -> "切换为整轮连发。触发一次放完实测波次，途中可从施放者或方块切走剩余过程。";
+                    },false,source()));
             var cuts=HeldWaves.holes(rows());
             for (int time:HeldWaves.times(rows())) {
                 entries.add(new TraitEntry(KIND_RULE,0,PREFIX+key(time),
@@ -350,7 +364,13 @@ public final class ToolRatings implements RuleLayer {
         void change(Focus f,int time,UUID origin) {
             HeldWaves.change(rows(),time,origin);
             if (mounts!=null) MiningGrants.store(f,mounts);
-            else ConceptRules.write(f.stack()).put(PAYLOAD,state);
+            else savePaper(f);
+        }
+
+        void savePaper(Focus f) {
+            ConceptRules.write(f.stack()).put(PAYLOAD,state);
+            ConceptRules.write(f.stack()).putString(TAG_DISPLAY_LABEL,title(part,state)+" · "+source());
+            ConceptRules.hint(f.stack(),hint(part,state));
         }
 
         ItemStack cut(Focus f,String key) {
@@ -399,7 +419,21 @@ public final class ToolRatings implements RuleLayer {
         return result;
     }
 
+    static boolean configure(Focus f,String key) {
+        for (var stream:streams(f)) {
+            if (!stream.edit().equals(key) || ItemPowerActivation.inUse(stream.state)) continue;
+            int next=(stream.mode()+1)%3;
+            if (next==0) stream.state.remove(PulseRuns.MODE);
+            else stream.state.putInt(PulseRuns.MODE,next);
+            if (stream.mounts!=null) return MiningGrants.store(f,stream.mounts);
+            stream.savePaper(f);
+            return true;
+        }
+        return false;
+    }
+
     @Override public void list(Focus f,List<TraitEntry> entries) {
+        PulseRuns.list(f,entries);
         for (var stream:streams(f)) stream.list(entries);
         var mounts=MiningGrants.read(f);
         if (mounts!=null) for (var key:mounts.getAllKeys()) {
@@ -431,11 +465,21 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String title(Part part,CompoundTag source) {
+        if (part.continuous() && PulseRuns.finite(source)) {
+            if (HitEffects.read(source).isEmpty()) return PulseRuns.title(part,source);
+            return (source.getInt(PulseRuns.MODE)==PulseRuns.CATCH ? "截留 · " : "整轮 · ")+part.label(part.slot(source));
+        }
         if (part.activeUse()) return part.label(part.slot(source));
         return part.grouped() ? "命中 · "+part.label(part.slot(source)) : part.title;
     }
 
     private static String hint(Part part,CompoundTag source) {
+        if (part.continuous() && PulseRuns.finite(source)) {
+            if (HitEffects.read(source).isEmpty()) return PulseRuns.hint(source);
+            String behavior=source.getInt(PulseRuns.MODE)==PulseRuns.CATCH
+                    ? "只发首波，余下自动成纸。" : "一次触发按实测间隔连发一整轮。";
+            return behavior+"再次解构可切换。手持右键、技能、吃完、下蛋、落地或"+(part.contact() ? "踩踏" : "方块通电")+"触发。";
+        }
         if (part.continuous() && HeldWaves.tick(part.slot(source))>=0)
             return HitEffects.describe(part,HitEffects.read(source));
         if (part.continuous()) return HitEffects.describe(part,HitEffects.read(source))
@@ -457,7 +501,7 @@ public final class ToolRatings implements RuleLayer {
         if (!part.sampled()) return ItemPowerActivation.source(source)==null
                 ? "缺少原物品 "+source.getString(TAG_SOURCE_ITEM_ID) : "";
         var rows=HitEffects.read(source);
-        if (rows.isEmpty()) return "缺少实测记录";
+        if (rows.isEmpty()) return part.continuous() && PulseRuns.finite(source) ? "" : "缺少实测记录";
         var channel=part.channel();
         String name=switch (channel) {
             case SPAWN -> HitSpawns.slot(rows);
@@ -502,6 +546,7 @@ public final class ToolRatings implements RuleLayer {
     }
 
     @Override public ItemStack cut(Focus f,String key) {
+        if (key.startsWith(PulseRuns.CUT)) return PulseRuns.cut(f,key);
         if (key.startsWith("take/")) {
             var mounts=MiningGrants.read(f);
             String ticket=key.substring(5);
@@ -545,6 +590,7 @@ public final class ToolRatings implements RuleLayer {
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
         var part=Part.parse(key);
         if (part==null) return false;
+        if (part.continuous() && PulseRuns.tail(key)) return PulseRuns.give(f,key);
         UUID id;
         try { id=UUID.fromString(key.substring(part.prefix.length())); }
         catch (IllegalArgumentException invalid) { return false; }
@@ -553,6 +599,10 @@ public final class ToolRatings implements RuleLayer {
         if (payload.isEmpty() || !payload.getString(TAG_KEY_ID).startsWith("item_power:")) return false;
         if (part==Part.HIT) NativeHit.copyUsage(raw,payload);
         if (part.sampled() && !HitEffects.copy(part,raw,payload)) return false;
+        if (part.continuous() && HeldWaves.times(HitEffects.read(payload)).length>1) {
+            int mode=raw.getInt(PulseRuns.MODE);
+            if (mode==PulseRuns.BURST || mode==PulseRuns.CATCH) payload.putInt(PulseRuns.MODE,mode);
+        }
         String slot=part.slot(payload);
         if (part.continuous() && HeldWaves.tick(slot)>=0) {
             for (var stream:streams(f))

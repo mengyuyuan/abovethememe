@@ -40,6 +40,8 @@ public final class ConceptRules {
 
     private ConceptRules() {}
 
+    static void hint(ItemStack stack,String text) { write(stack).putString(HINT,text); }
+
     static CompoundTag data(ItemStack stack) { return StackData.getTag(stack); }
     static CompoundTag write(ItemStack stack) { return StackData.getOrCreateTag(stack); }
     static void clear(ItemStack stack,String key) { StackData.removeTagKey(stack,key); }
@@ -168,8 +170,9 @@ public final class ConceptRules {
         if (request.actionKind() != KIND_RULE || request.intParam()!=0 || request.targetMode()!=focus.mode()
                 || !player.isAlive() || player.isSpectator()) return false;
         var key = request.strParam();
-        if (key.startsWith(ActionSettings.EDIT)) {
-            if (!ActionRoutes.configure(focus,key)) return false;
+        if (key.startsWith(ActionSettings.EDIT) || key.startsWith(ToolRatings.EDIT)) {
+            boolean changed=key.startsWith(ToolRatings.EDIT) ? ToolRatings.configure(focus,key) : ActionRoutes.configure(focus,key);
+            if (!changed) return false;
             player.getInventory().setChanged();
             player.containerMenu.broadcastChanges();
             return true;

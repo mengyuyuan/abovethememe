@@ -95,4 +95,24 @@ public final class HeldPulseGameTest {
     public static void heldWaveOnPaperAndHost(GameTestHelper h) {
         ready(h,()->HeldPulseGameTestCases.recut(h));
     }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void burstRelay(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.relay(h));
+    }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void burstLatch(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.latch(h));
+    }
+
+    @GameTest(template="arena",batch="held_pulse",timeoutTicks=160)
+    public static void burstInstallation(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.installation(h));
+    }
+
+    @GameTest(template="arena",batch="burst_clock",timeoutTicks=160)
+    public static void burstClock(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.clock(h));
+    }
 }
