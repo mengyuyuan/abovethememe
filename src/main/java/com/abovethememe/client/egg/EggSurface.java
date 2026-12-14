@@ -45,7 +45,7 @@ final class EggSurface {
         RenderSystem.disableCull();
         try {
             var shader = ModShaders.eggVision;
-            if (shader != null) {
+            if (vision >= 0 && shader != null) {
                 shader.safeGetUniform("Vision").set((float) vision);
                 shader.safeGetUniform("Age").set(age);
                 RenderSystem.setShader(() -> shader);
