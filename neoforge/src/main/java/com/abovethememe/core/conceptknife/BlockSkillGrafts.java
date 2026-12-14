@@ -69,10 +69,13 @@ public final class BlockSkillGrafts {
         this.data = data;
     }
 
-    private record Paper(UUID id, UUID owner, CompoundTag tag, boolean returnable, BlockState source,
+    private record Paper(UUID id, UUID owner, CompoundTag tag, boolean returnable, @Nullable Direction face, BlockState source,
                          @Nullable Fluid fluid) {
         Paper(UUID id, UUID owner, CompoundTag tag, boolean returnable) {
-            this(id, owner, tag, returnable, BlockEssence.source(tag),
+            this(id,owner,tag,returnable,null);
+        }
+        Paper(UUID id, UUID owner, CompoundTag tag, boolean returnable, @Nullable Direction face) {
+            this(id, owner, tag, returnable, face, BlockEssence.source(tag),
                     FluidBody.paper(tag) ? FluidBody.resolve(tag.getString(TAG_KEY_ID)) : null);
         }
 
@@ -127,7 +130,7 @@ public final class BlockSkillGrafts {
         if (tag == null) return false;
         String kind = tag.getString(TAG_PAPER_KIND);
         String key = tag.getString(TAG_KEY_ID);
-        if (SkillAssessment.breath(key)) return KIND_NATIVE_SKILL.equals(kind) && SkillAssessment.blockCue(key);
+        if (SkillAssessment.breath(key)) return KIND_NATIVE_SKILL.equals(kind) && SkillAssessment.ready(key);
         if (!isAbility(kind, key)) return false;
         if (KIND_BLOCK_TRAIT.equals(kind) && FluidBody.matches(key))
             return FluidBody.paper(tag) && FluidBody.resolve(key)!=null;
@@ -167,7 +170,7 @@ public final class BlockSkillGrafts {
 
     /** No class whitelist. Liquids keep a coordinate-bound effect, never a spreading clone. */
     public static boolean canHost(BlockState state, CompoundTag tag) {
-        if (SkillAssessment.breath(tag.getString(TAG_KEY_ID))) return SkillAssessment.directional(state) && supports(tag);
+        if (SkillAssessment.breath(tag.getString(TAG_KEY_ID))) return !state.isAir() && supports(tag);
         if (FluidBody.paper(tag)) {
             var nativeSource = FluidBody.source(state.getFluidState().getType());
             return !state.isAir() && (nativeSource==null || !FluidBody.key(nativeSource).equals(tag.getString(TAG_KEY_ID)));
@@ -244,6 +247,11 @@ public final class BlockSkillGrafts {
 
     public static InteractionResult install(ServerLevel level, @Nullable Player player, BlockPos pos, ItemStack stack,
                                             boolean interactive) {
+        return install(level,player,pos,stack,interactive,null);
+    }
+
+    public static InteractionResult install(ServerLevel level, @Nullable Player player, BlockPos pos, ItemStack stack,
+                                            boolean interactive,@Nullable Direction face) {
         if (player == null || player.isSpectator() || player.level() != level || !level.isLoaded(pos)
                 || !(stack.getItem() instanceof JsonTraitPaperItem) || !StackData.hasTag(stack)) return InteractionResult.FAIL;
         BlockState state = level.getBlockState(pos);
@@ -270,7 +278,9 @@ public final class BlockSkillGrafts {
             return InteractionResult.FAIL;
         }
         boolean returnable = !player.getAbilities().instabuild;
-        host.papers.add(new Paper(UUID.randomUUID(), player.getUUID(), tag.copy(), returnable));
+        Direction outlet=KIND_NATIVE_SKILL.equals(tag.getString(TAG_PAPER_KIND))
+                ? (face!=null ? face : player.getDirection().getOpposite()) : null;
+        host.papers.add(new Paper(UUID.randomUUID(), player.getUUID(), tag.copy(), returnable,outlet));
         applyBlockGraft(level, pos, GRAFT_ABILITY, 1.5f, 0);
         if (BlockEssence.family(tag) == BlockEssence.SWITCH)
             GraftedRedstone.installed(level,pos,host.papers.get(host.papers.size()-1).tag);
@@ -280,7 +290,7 @@ public final class BlockSkillGrafts {
             pulse(level, Vec3.atCenterOf(pos));
             ConceptSight.tell(player, Component.literal("已嫁接 " + host.papers.size() + " 项 · "
                     + (FluidBody.paper(tag) ? "踩上或进入方块时接触" + FluidBody.name(tag.getString(TAG_KEY_ID)) + "，赋予者豁免"
-                        : SkillAssessment.blockCue(tag.getString(TAG_KEY_ID)) ? "红石上升沿朝方块正面回放首波声画，无实效"
+                        : SkillAssessment.breath(tag.getString(TAG_KEY_ID)) ? SkillAssessment.blockHint(state,tag)
                         : LoomPattern.paper(tag) ? "站上方块，织布机图案槽留空即可共享"
                         : UpgradePart.paper(tag) ? "副手概念刀，主手单件物品，潜行右键移植组件"
                         : MountArmor.paper(tag) ? "站上方块借坐骑护甲，离开解除"
@@ -313,6 +323,7 @@ public final class BlockSkillGrafts {
             t.putUUID("id", p.id);
             t.putUUID("owner", p.owner);
             t.putBoolean("returnable", p.returnable);
+            if (p.face!=null) t.putString("face",p.face.getName());
             t.put("paper", p.tag.copy());
             sheets.add(t);
         }
@@ -334,7 +345,8 @@ public final class BlockSkillGrafts {
             }
             if (t.hasUUID("id") && t.hasUUID("owner")
                     && isAbility(paper.getString(TAG_PAPER_KIND), paper.getString(TAG_KEY_ID))) {
-                host.papers.add(new Paper(t.getUUID("id"), t.getUUID("owner"), paper.copy(), t.getBoolean("returnable")));
+                host.papers.add(new Paper(t.getUUID("id"), t.getUUID("owner"), paper.copy(), t.getBoolean("returnable"),
+                        Direction.byName(t.getString("face"))));
             }
         }
         host.materialCuts = Math.min(64,Math.max(0,tag.getInt("materialCuts")));
@@ -363,7 +375,7 @@ public final class BlockSkillGrafts {
             String detail = operatorSkill(p.tag.getString(TAG_KEY_ID)) ? "潜行空手右键 · 仅作用于操作者"
                     : "潜行空手右键或红石上升沿轮流触发";
             if (SkillAssessment.breath(p.tag.getString(TAG_KEY_ID)))
-                detail = supports(p.tag) ? "红石上升沿 · 按方块朝向回放首波声画" : "龙息实效缺少资源校验或来源未加载，暂停施放";
+                detail = SkillAssessment.blockHint(level.getBlockState(pos),p.tag);
             if (BlockEssence.isPaper(p.tag)) {
                 title = (i == host.cursor ? "▶ " : "") + "[已赋予特性] " + p.tag.getString(TAG_DISPLAY_LABEL);
                 detail = BlockEssence.instructions(BlockEssence.family(p.tag), false);
@@ -920,22 +932,14 @@ public final class BlockSkillGrafts {
             return;
         }
         BlockState state = level.getBlockState(host.pos);
+        Paper p = host.papers.get(host.cursor);
         Direction facing = state.hasProperty(BlockStateProperties.FACING) ? state.getValue(BlockStateProperties.FACING)
                 : state.hasProperty(BlockStateProperties.HORIZONTAL_FACING) ? state.getValue(BlockStateProperties.HORIZONTAL_FACING)
-                : face == null ? Direction.UP : face;
-        Paper p = host.papers.get(host.cursor);
-        String key = p.tag.getString(TAG_KEY_ID);
-        boolean breath = SkillAssessment.breath(key);
-        if (breath && actor != null) {
-            ConceptSight.tell(actor,Component.literal("龙息声画仅由红石上升沿触发"),true);
-            return;
-        }
+                : p.face != null ? p.face : face == null ? Direction.UP : face;
         host.casting = true;
         boolean success;
         try {
-            success = breath ? p.owner != null && SkillAssessment.directional(state) && supports(p.tag)
-                    && RealModVfxSkillEngine.blockBreathCue(level, Vec3.atCenterOf(host.pos), key, Vec3.atLowerCornerOf(facing.getNormal()))
-                    : HeldItemPower.fromCarrier(host.pos, actor, p.tag,
+            success = HeldItemPower.fromCarrier(host.pos, actor, p.tag,
                     () -> level.isLoaded(host.pos) && hosts.get(host.pos.asLong()) == host && host.papers.contains(p),
                     () -> {
                         data.setDirty();
@@ -984,7 +988,8 @@ public final class BlockSkillGrafts {
         if (FluidBody.paper(paperTag) || !supports(paperTag) || !level.isLoaded(BlockPos.containing(center))) return false;
         try {
             String key = paperTag.getString(TAG_KEY_ID);
-            if (SkillAssessment.breath(key)) return false; // No mobile or manual fallback for directional cues.
+            // A directed breath must keep the outlet's line even when a closer mob walks behind it.
+            boolean directed = SkillAssessment.breath(key);
             if (BlockEssence.isPaper(paperTag)) {
                 LivingEntity target = null;
                 if (BlockEssence.family(paperTag) == BlockEssence.CONTACT) {
@@ -1006,7 +1011,7 @@ public final class BlockSkillGrafts {
             if (owner != null) caster.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, owner);
             MobEffect effect = KIND_EFFECT.equals(paperTag.getString(TAG_PAPER_KIND)) ? effect(paperTag) : null;
             boolean boon = effect != null && effect.isBeneficial();
-            LivingEntity target = selectTarget(level, center, caster, actor, boon);
+            LivingEntity target = directed ? null : selectTarget(level, center, caster, actor, boon);
             Vec3 dir = target != null ? target.getEyePosition().subtract(center) : fallbackAim;
             if (dir == null || dir.lengthSqr() < 1.0e-6) dir = new Vec3(0, 1, 0);
             dir = dir.normalize();
@@ -1029,7 +1034,7 @@ public final class BlockSkillGrafts {
             } else if (!NativeMobMechanicEngine.castSkillFromHost(level, caster, target, paperTag.getString(TAG_KEY_ID))) {
                 return false;
             }
-            pulse(level, center);
+            if (!directed) pulse(level, center);
             return true;
         } catch (RuntimeException | LinkageError missingDependency) {
             AboveTheMemeMod.LOGGER.debug("Block ability unavailable at {}", center, missingDependency);

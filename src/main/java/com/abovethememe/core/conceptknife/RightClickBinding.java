@@ -59,12 +59,14 @@ final class RightClickBinding {
             }
             var entries=getGraftedTraitsTag(host);
             for (int i=0;i<entries.size();i++) {
+                if (MealSkills.onFood(host,entries.getCompound(i))) continue;
                 String key=action(entries.getCompound(i).getCompound("paperTag"));
                 if (!key.isEmpty()) return key;
             }
             return "";
         }
         if (!menu(host)) return "";
+        if (DeathMeal.canEat(host) && MealSkills.compatible(data.getString(TAG_PAPER_KIND),data.getString(TAG_KEY_ID))) return "";
         if (!ConceptRules.special(paper)) return action(data);
         if (DeathMeal.canEat(host)) return "";
         if (ActionRoutes.routed(paper)) return RELAY;

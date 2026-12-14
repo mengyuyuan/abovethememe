@@ -39,7 +39,9 @@ final class SkillPairBook {
         }
 
         String trackParam(boolean sound) {
-            return (sound ? "sound/" : "particles/")+tracks+"!"+serial(parameter);
+            // Identify the dragon dependency on both sides without copying its damage onto a track.
+            String source=parameter.startsWith("dragon_breath/") ? plain(parameter)+"/" : "";
+            return (sound ? "sound/" : "particles/")+source+tracks+"!"+serial(parameter);
         }
 
         String trackKey(boolean sound) {

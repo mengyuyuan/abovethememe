@@ -270,8 +270,8 @@ public final class ConceptItemGrafting {
             return false;
         }
         if (!SkillAssessment.available(pTag)) return false;
-        if (SkillAssessment.breath(pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))
-                && (StackData.isEdible(target) || hasGraftedFood(target) || NativeMeal.has(target))) return false;
+        if (MealSkills.compatible(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND),pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))
+                && getGraftedTraitsTag(target).size()>=64) return false;
         if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND))) {
             return !hasAnyGraft(paper) && getGraftedBlockUiPaperTag(target) == null
                     && getGraftedTraitsTag(target).size() < 64 && !pTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID).isEmpty();
@@ -650,6 +650,7 @@ public final class ConceptItemGrafting {
         if (graftAttrId != null && !graftAttrId.isEmpty()) {
             desc.putString("graftAttrId", graftAttrId);
         }
+        MealSkills.mark(desc);
         desc.put("paperTag", sourcePaperTag.copy());
         list.add(desc);
         root.put(TAG_GRAFTED_TRAITS, list);
@@ -741,7 +742,7 @@ public final class ConceptItemGrafting {
         java.util.List<String> out = new java.util.ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             CompoundTag c = list.getCompound(i);
-            if (kind.equals(c.getString("graftKind"))) {
+            if (kind.equals(c.getString("graftKind")) && !MealSkills.onFood(stack,c)) {
                 String k = c.getString("keyId");
                 if (!k.isEmpty()) {
                     out.add(k);

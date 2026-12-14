@@ -200,7 +200,7 @@ final class BreathScenarioGameTest {
             effect=reverse ? detached : rest;
             sound=reverse ? rest : detached;
             require(ConceptRules.key(effect).startsWith("skill_effect|") && ConceptRules.key(sound).startsWith("skill_cues|"),"Wrong cut");
-            require(!ConceptItemGrafting.canGraft(new ItemStack(Items.APPLE),effect),"Guessed food target");
+            require(ConceptItemGrafting.canGraft(new ItemStack(Items.APPLE),effect),"Apple did not accept directed effect");
             var other=JsonTraitPaperItem.createNativeSkillPaper(key,"same species");
             var misplaced=new SkillChannels().cut(ConceptRules.item(actor,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,other),"cues");
             require(!join(misplaced,effect),"Mixed different cuts of same species");

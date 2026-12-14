@@ -145,6 +145,7 @@ com/abovethememe/core/conceptknife/SharedActions.java
 com/abovethememe/core/conceptknife/ShotOwner.java
 com/abovethememe/core/conceptknife/ShotTrace.java
 com/abovethememe/core/conceptknife/SkillAssessment.java
+com/abovethememe/core/conceptknife/MealSkills.java
 com/abovethememe/core/conceptknife/SkillPairBook.java
 com/abovethememe/core/conceptknife/SteamPhase.java
 com/abovethememe/core/conceptknife/ToolDeclarations.java

@@ -78,6 +78,7 @@ public final class CarrierEffects {
     }
 
     static String itemInstructions(ItemStack stack, CompoundTag descriptor) {
+        if (MealSkills.onFood(stack,descriptor)) return "吃完或喝完时由食用者朝视线施放，吃前可切回原纸";
         var tag = descriptor.getCompound("paperTag");
         if (UpgradePart.paper(tag)) return UpgradePart.hint(tag);
         if (MountArmor.paper(tag)) return MountArmor.hint(tag);

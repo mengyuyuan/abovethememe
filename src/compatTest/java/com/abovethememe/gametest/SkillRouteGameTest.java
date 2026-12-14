@@ -116,12 +116,13 @@ public final class SkillRouteGameTest {
     }
 
     @GameTest(template="arena",batch="skill_directed_mob",timeoutTicks=100)
-    public static void noAutomaticAttackOrEatingWithoutDirection(GameTestHelper h) {
+    public static void wolfUsesItsOwnTargetAndFoodWaitsForConsumption(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->{
             var level=h.getLevel();
             var paper=JsonTraitPaperItem.createNativeSkillPaper(FIRE,"Fire");
-            h.assertTrue(!ConceptItemGrafting.graftTraitOntoItem(new ItemStack(Items.APPLE),paper)
-                    && paper.getCount()==1 && ConceptRules.key(paper).equals(FIRE),"Food claimed an aimed attack");
+            var apple=new ItemStack(Items.APPLE);
+            h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(apple,paper)
+                    && ConceptItemGrafting.getGraftedActiveSkills(apple).isEmpty(),"Apple became a free hand cast");
             var host=h.spawnWithNoFreeWill(EntityType.WOLF,4,2,5);
             var owner=KnifeRuleGameTest.actor(h);
             host.tame(owner);
@@ -136,7 +137,7 @@ public final class SkillRouteGameTest {
             h.assertTrue(target.getHealth()<hp && target.isOnFire() && owner.getUUID().equals(host.getOwnerUUID())
                     && host.getPersistentData().getLong("abovethememe:mob_skill_cd")==level.getGameTime()+60,
                     "Aimed host did not fire or changed owner");
-            System.out.println("SKILL_PROOF wolf=0/1 owner=kept cooldown=60 apple=refused paper=1");
+            System.out.println("SKILL_PROOF wolf=0/1 owner=kept cooldown=60 apple=meal");
             host.discard();
             target.discard();
             h.succeed();
@@ -163,11 +164,9 @@ public final class SkillRouteGameTest {
             var skill=JsonTraitPaperItem.createNativeSkillPaper(FIRE,"Fire");
             owner.setItemInHand(InteractionHand.OFF_HAND,skill);
             var cue=KnifeRuleGameTest.take(h,ConceptRules.item(owner,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,skill),"channel:cues");
-            h.assertTrue(!BlockSkillGrafts.install(level,owner,at,cue,true).consumesAction() && cue.getCount()==1,
-                    "A block with no declared direction guessed an aim");
+            h.assertTrue(BlockSkillGrafts.canHost(level.getBlockState(at),cue.getTag()),"Stone needs a face outlet");
             level.setBlockAndUpdate(at,Blocks.BARREL.defaultBlockState().setValue(BlockStateProperties.FACING,Direction.SOUTH));
-            h.assertTrue(!BlockSkillGrafts.install(level,owner,at,skill,true).consumesAction() && skill.getCount()==1,
-                    "Unverified resource context permitted real effects");
+            h.assertTrue(BlockSkillGrafts.canHost(level.getBlockState(at),skill.getTag()),"Barrel rejected the effect");
             var victim=h.spawnWithNoFreeWill(EntityType.COW,4,2,9);
             victim.setNoGravity(true);
             float hp=victim.getHealth();
@@ -181,7 +180,7 @@ public final class SkillRouteGameTest {
                 h.runAfterDelay(22,()->{
                     h.assertTrue(saved(h,at).getLong("ready")==ready && !victim.isOnFire() && victim.getHealth()==hp,
                             "High signal refired or cue damaged victim");
-                    System.out.println("SKILL_PROOF barrel=cue/1 held=0 damage=0 stone=refused real=refused");
+                    System.out.println("SKILL_PROOF barrel=cue/1 held=0 damage=0");
                     h.succeed();
                 });
             });

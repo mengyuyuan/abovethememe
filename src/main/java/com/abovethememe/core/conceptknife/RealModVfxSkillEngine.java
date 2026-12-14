@@ -1104,16 +1104,6 @@ public final class RealModVfxSkillEngine {
         return true;
     }
 
-    static boolean blockBreathCue(ServerLevel level, Vec3 center, String key, Vec3 direction) {
-        if (!SkillAssessment.blockCue(key)) return false;
-        String param = key.split("\\|",3)[1];
-        String id = SkillPairBook.plain(param.substring(param.indexOf('/') + 1));
-        Vec3 origin = center.add(direction.scale(.52));
-        var host = new net.minecraft.world.entity.decoration.ArmorStand(level, origin.x, origin.y, origin.z);
-        return SkillPairBook.cast(level,param,true,20,
-                () -> castBreathChannel(level, host, null, id, origin, direction, SkillChannels.Mode.CUES));
-    }
-
     // A directional block has no tracking entity. Use a local audience for its single pulse.
     private static void sendBreath(LivingEntity caster, ConceptSlashPacket packet) {
         if (caster.isAddedToWorld()) ModNetwork.sendToTracking(caster,packet);
@@ -1125,8 +1115,9 @@ public final class RealModVfxSkillEngine {
 
     private static void executeDragonBreathPulse(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity explicitTarget,
                                                  String elem, Vec3 eye, Vec3 look, boolean playMainSound, SkillChannels.Mode mode) {
-        boolean effects = mode != SkillChannels.Mode.CUES;
-        boolean cues = mode != SkillChannels.Mode.EFFECT;
+        boolean effects = !mode.presentation();
+        boolean sound = mode != SkillChannels.Mode.EFFECT && mode != SkillChannels.Mode.PARTICLES;
+        boolean visuals = mode != SkillChannels.Mode.EFFECT && mode != SkillChannels.Mode.SOUND;
         Vec3 safeLook = look.lengthSqr() > 1e-6 ? look.normalize() : new Vec3(0, 0, 1);
 
         if ("lightning".equals(elem)) {
@@ -1149,7 +1140,7 @@ public final class RealModVfxSkillEngine {
             Vec3 actualVec = endPos.subtract(beamStart);
             double beamLength = Math.max(1.0, actualVec.length());
             Vec3 actualDir = actualVec.scale(1.0 / beamLength);
-            if (cues) sendBreath(caster, new ConceptSlashPacket(
+            if (visuals) sendBreath(caster, new ConceptSlashPacket(
                     beamStart.x, beamStart.y, beamStart.z,
                     (float) actualDir.x, (float) actualDir.y, (float) actualDir.z,
                     0.0f, 1.0f, 0.0f,
@@ -1186,7 +1177,7 @@ public final class RealModVfxSkillEngine {
                     Vec3 arcVec = nearCenter.subtract(chainOrigin);
                     double arcLen = Math.max(0.5, arcVec.length());
                     Vec3 arcDir = arcVec.scale(1.0 / arcLen);
-                    if (cues) sendBreath(caster, new ConceptSlashPacket(
+                    if (visuals) sendBreath(caster, new ConceptSlashPacket(
                             chainOrigin.x, chainOrigin.y, chainOrigin.z,
                             (float) arcDir.x, (float) arcDir.y, (float) arcDir.z,
                             0.0f, 0.0f, 1.0f,
@@ -1195,13 +1186,13 @@ public final class RealModVfxSkillEngine {
                     chained++;
                 }
             }
-            if (cues && playMainSound) {
+            if (sound && playMainSound) {
                 boolean played = playIafDragonSound(sl, caster, "LIGHTNINGDRAGON_BREATH", 1.1f, 1.0f);
                 if (!played) {
                     sl.playSound(null, caster.blockPosition(), SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 0.85f, 1.2f);
                 }
             }
-            if (cues) playIafDragonSound(sl, caster, "LIGHTNINGDRAGON_BREATH_CRACKLE", 0.75f, 1.05f);
+            if (sound) playIafDragonSound(sl, caster, "LIGHTNINGDRAGON_BREATH_CRACKLE", 0.75f, 1.05f);
             return;
         }
 
@@ -1216,7 +1207,7 @@ public final class RealModVfxSkillEngine {
         AABB coneBox = new AABB(eye, eye.add(coneDir.scale(maxRange))).inflate(11.0);
         boolean isIce = "ice".equals(elem);
         Vec3 emitOrigin = eye.add(coneDir.scale(0.95)).add(0.0, -0.22, 0.0);
-        if (cues) sendBreath(caster, new ConceptSlashPacket(
+        if (visuals) sendBreath(caster, new ConceptSlashPacket(
                 emitOrigin.x, emitOrigin.y, emitOrigin.z,
                 (float) coneDir.x, (float) coneDir.y, (float) coneDir.z,
                 0.0f, 1.0f, 0.0f,
@@ -1243,7 +1234,7 @@ public final class RealModVfxSkillEngine {
                 }
             }
         }
-        if (cues && playMainSound) {
+        if (sound && playMainSound) {
             boolean played = playIafDragonSound(sl, caster, isIce ? "ICEDRAGON_BREATH" : "FIREDRAGON_BREATH", 1.1f, 1.0f);
             if (!played) {
                 sl.playSound(null, caster.blockPosition(),
