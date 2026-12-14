@@ -20,6 +20,7 @@ public class OpenTraitSeverScreenPacket {
     public static final int MODE_SELF = 4;
     public static final int MODE_CONTAINER_SLOT = 5;
     public static final int MODE_WORLD = 6;
+    public static final int MODE_CLICK_CHOICE = 7;
 
     public static final int KIND_CORE_JSON = 0;
     public static final int KIND_ACTIVE_EFFECT = 1;

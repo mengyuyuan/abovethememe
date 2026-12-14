@@ -943,6 +943,7 @@ public final class NativeMobMechanicEngine {
             CarrierEffects.appendEquipped(entity, set);
             BlockEssence.appendEquipped(entity, set);
             MachineActivation.append((Player) entity,set);
+            RightClickBinding.append((Player) entity,set);
         }
         return new ArrayList<>(set);
     }
@@ -1314,6 +1315,7 @@ public final class NativeMobMechanicEngine {
     }
 
     public static boolean castSkillSpec(ServerLevel sl, ServerPlayer player, String spec) {
+        if (RightClickBinding.skill(spec)) return RightClickBinding.cast(player,spec);
         if (ActionRoutes.skill(spec)) return ActionRoutes.cast(player,spec);
         if (PistonDrive.skill(spec)) return PistonDrive.cast(player,spec);
         if (spec == null || spec.isEmpty()) {

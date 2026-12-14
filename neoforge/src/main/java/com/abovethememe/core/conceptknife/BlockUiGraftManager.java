@@ -803,6 +803,10 @@ public final class BlockUiGraftManager {
             "ender_chest", EntityBlockMiningHandler::openPortableEnderChestMenu);
 
     @Nullable
+    static boolean isMenuKey(String key) {
+        return "chest".equals(key) || PORTABLE_MENUS.containsKey(key);
+    }
+
     static java.util.function.Consumer<ServerPlayer> menuTrait(ItemStack stack) {
         var traits = ConceptItemGrafting.getGraftedTraitsTag(stack);
         for (int i = 0; i < traits.size(); i++) {

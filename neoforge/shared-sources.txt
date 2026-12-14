@@ -37,6 +37,7 @@ com/abovethememe/client/gui/LoomPatternSync.java
 com/abovethememe/client/gui/MinedEntityConfigScreen.java
 com/abovethememe/client/gui/OobArchiveRepository.java
 com/abovethememe/client/gui/OobTooltipHeaderComponent.java
+com/abovethememe/client/gui/RightClickScreen.java
 com/abovethememe/client/gui/StoryProofScreen.java
 com/abovethememe/client/gui/TraitGuide.java
 com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
@@ -125,6 +126,8 @@ com/abovethememe/core/conceptknife/PistonSurfaces.java
 com/abovethememe/core/conceptknife/PowerLinks.java
 com/abovethememe/core/conceptknife/PowerOptions.java
 com/abovethememe/core/conceptknife/RelationChests.java
+com/abovethememe/core/conceptknife/RightClickBinding.java
+com/abovethememe/core/conceptknife/RightClickChoices.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/SeatTransfer.java
 com/abovethememe/core/conceptknife/ShotOwner.java

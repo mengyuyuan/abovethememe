@@ -50,7 +50,7 @@ public final class PistonDrive {
     static String describe(Focus f,Part part) {
         if (f.item() && (ConceptRules.stroke(f.stack())&part.bit)!=0)
             return DeathMeal.canEat(f.stack()) ? "吃完沿准星发动一次并由食用者继承，中断可取回"
-                    : "右键沿准星发动，保留原物品优先交互";
+                    : RightClickBinding.hint(f.stack(),"piston:"+part.key,"右键沿准星发动，保留原物品优先交互");
         if (f.target() instanceof LivingEntity living && has(living,part)) {
             if (living instanceof Player) return "按技能键沿准星发动，多个技能可切换";
             return living instanceof Chicken ? "每次下蛋沿鸡的朝向发动" : "落地时沿生物朝向发动";
@@ -64,6 +64,7 @@ public final class PistonDrive {
             int mask=ConceptRules.stroke(f.stack());
             if (((mask&part.bit)!=0)==install) return false;
             ConceptRules.stroke(f.stack(),mask^part.bit);
+            if (!install) RightClickBinding.prune(f.stack());
             return true;
         }
         if (f.target() instanceof LivingEntity living) return bind(living,part,install);

@@ -3,8 +3,8 @@ package com.abovethememe.gametest;
 import net.minecraft.server.level.ServerLevel;
 
 /** NeoForge's FakePlayer cannot ride and has no connection for menu negotiation. */
-final class PortFixtures {
-    static net.minecraft.server.level.ServerPlayer rider(ServerLevel level,com.mojang.authlib.GameProfile profile) {
+public final class PortFixtures {
+    public static net.minecraft.server.level.ServerPlayer rider(ServerLevel level,com.mojang.authlib.GameProfile profile) {
         return rider(level,profile,packet->{});
     }
     static net.minecraft.server.level.ServerPlayer rider(ServerLevel level,com.mojang.authlib.GameProfile profile,

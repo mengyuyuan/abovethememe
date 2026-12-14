@@ -94,7 +94,7 @@ public class SeverTraitRequestPacket {
             ServerPlayer sp = ctx.get().getSender();
             if (sp != null && sp.isAlive() && !sp.isSpectator()
                     && msg.targetMode() >= OpenTraitSeverScreenPacket.MODE_ENTITY
-                    && msg.targetMode() <= OpenTraitSeverScreenPacket.MODE_WORLD
+                    && msg.targetMode() <= OpenTraitSeverScreenPacket.MODE_CLICK_CHOICE
                     && Float.isFinite(msg.floatParam())
                     && (msg.actionKind() != ACTION_HEALTH_BAR || msg.floatParam() > 0.0f)) {
                 ConceptKnifeDispatcher.handleTraitSeverRequest(sp, msg);
