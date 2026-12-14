@@ -308,8 +308,13 @@ public final class CalligraphyDeathLedger {
     }
 
     private static boolean canRevive(@Nullable ServerPlayer player) {
-        return player != null && !player.isRemoved() && (player.isDeadOrDying()
-                || (player.isSpectator() && player.serverLevel().getServer().isHardcore()));
+        // A client may leave the death screen open long after the body has been
+        // removed from the world. Both callers look up the current online session.
+        if (player == null) return false;
+        if (player.isDeadOrDying()) {
+            return !player.isRemoved() || player.getRemovalReason() == Entity.RemovalReason.KILLED;
+        }
+        return !player.isRemoved() && player.isSpectator() && player.serverLevel().getServer().isHardcore();
     }
 
     /**

@@ -181,6 +181,7 @@
     "client.NativeBlockDisplayMixin",
     "client.MinecraftClientMixin",
     "client.CalligraphyCloudMixin",
+    "client.CalligraphyHandMixin",
     "client.LivingEntityRendererMixin",
     "client.EntityRenderDispatcherMixin",
     "client.BlockRenderDispatcherMixin",

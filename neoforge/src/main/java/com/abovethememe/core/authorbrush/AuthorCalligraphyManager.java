@@ -352,7 +352,8 @@ public final class AuthorCalligraphyManager {
         sl.playSound(null, actor.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.9f, 0.92f);
 
         broadcastNearby(sl, actor.position(), new AuthorCalligraphyVfxPacket(
-                AuthorCalligraphyVfxPacket.PHASE_WRITING,
+                hand == InteractionHand.OFF_HAND ? AuthorCalligraphyVfxPacket.PHASE_OFFHAND_WRITING
+                        : AuthorCalligraphyVfxPacket.PHASE_WRITING,
                 spell.ordinal(),
                 actor.getUUID(),
                 targetId,
