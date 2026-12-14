@@ -93,7 +93,11 @@ public final class ConceptDirectory {
             case "fluid_body" -> tags.addAll(EnumSet.of(Group.FORM,Group.MATERIAL,Group.MOTION));
             case "open_chest", "open_ender_chest" -> tags.addAll(EnumSet.of(Group.UI,Group.STORAGE));
             case "gate" -> tags.addAll(EnumSet.of(Group.FORM,Group.SPACE,Group.RELATION));
-            case "redstone", "switch", "piston" -> tags.add(Group.REDSTONE);
+            case "redstone", "switch" -> tags.add(Group.REDSTONE);
+            case "piston" -> {
+                tags.add(Group.REDSTONE);
+                tags.add(key.equals("piston:sound") ? Group.SOUND : Group.MOTION);
+            }
             case "block_ui", "ui_graft" -> tags.addAll(EnumSet.of(Group.UI,Group.STORAGE));
             case "wait", "brew", "part" -> {
                 tags.add(Group.FUNCTION);
