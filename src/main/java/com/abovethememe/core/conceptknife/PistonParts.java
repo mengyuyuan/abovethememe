@@ -25,13 +25,14 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 /** Store only deviations from the original block. In a piston event the low
  * three bits remain vanilla's direction. The same event reaches observers. */
 public final class PistonParts implements RuleLayer {
-    public static final int CHANGE_PULL=8, NO_PUSH=16, CHANGE_SOUND=32;
-    private static final int BITS=CHANGE_PULL|NO_PUSH|CHANGE_SOUND;
+    public static final int CHANGE_PULL=8, NO_PUSH=16, CHANGE_SOUND=32, CHANGE_HEAD=64;
+    private static final int BITS=CHANGE_PULL|NO_PUSH|CHANGE_SOUND|CHANGE_HEAD;
     private static final int PLAIN=1, STICKY=2, CHEST=3, TRAPPED=4;
 
     private enum Part {
         PULL("pull",CHANGE_PULL,"回拉方块","完全伸出后断电，拉回前方方块。可贴给普通活塞"),
         PUSH("push",NO_PUSH,"推出方块","切走后仍可伸入空气，不再推出挡在前面的方块"),
+        HEAD("head",CHANGE_HEAD,"头部动画","切走后活塞头直接到位，仍能推拉。贴给箱子，打开时只演出一次伸缩"),
         SOUND("sound",CHANGE_SOUND,"伸缩声","可贴给箱子。打开时响起伸出声，关上时响起收回声");
         final String key,title,hint;
         final int bit;
@@ -43,7 +44,7 @@ public final class PistonParts implements RuleLayer {
             return null;
         }
         boolean supports(int type) {
-            return type==PLAIN || type==STICKY || this==SOUND && (type==CHEST || type==TRAPPED);
+            return type==PLAIN || type==STICKY || (this==SOUND || this==HEAD) && (type==CHEST || type==TRAPPED);
         }
         boolean nativeTo(int type) {
             return type==STICKY || type==PLAIN && this!=PULL;
@@ -148,8 +149,10 @@ public final class PistonParts implements RuleLayer {
     public static void lid(Level level,BlockPos pos,BlockState state,int before,int after) {
         if (!(level instanceof ServerLevel server) || (before>0)==(after>0)) return;
         int type=kind(state);
-        if ((type==CHEST || type==TRAPPED)
-                && (BlockSeverSavedData.get(server).pistons.changes(pos,type)&CHANGE_SOUND)!=0)
+        if (type!=CHEST && type!=TRAPPED) return;
+        int parts=BlockSeverSavedData.get(server).pistons.changes(pos,type);
+        if (after>0 && (parts&CHANGE_HEAD)!=0) PistonMotion.open(server,pos,state.getBlock());
+        if ((parts&CHANGE_SOUND)!=0)
             level.playSound(null,pos,after>0 ? SoundEvents.PISTON_EXTEND : SoundEvents.PISTON_CONTRACT,
                     SoundSource.BLOCKS,.5f,after>0 ? .72f : .66f);
     }

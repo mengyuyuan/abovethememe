@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.PistonMotion;
 import com.abovethememe.core.conceptknife.PistonParts;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -84,6 +85,8 @@ public abstract class ReactionPistonMixin {
     @Inject(method = "triggerEvent", at = @At("RETURN"))
     private void abovethememe$pullBody(BlockState state, Level world, BlockPos base, int action, int data,
                                        CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValue() && world.isClientSide)
+            PistonMotion.stroke(world,base,state.getValue(PistonBaseBlock.FACING),action,data);
         if (world instanceof ServerLevel level && action == PistonBaseBlock.TRIGGER_CONTRACT
                 && PistonParts.pull(state.is(Blocks.STICKY_PISTON),data) && cir.getReturnValue()) {
             Direction dir = state.getValue(PistonBaseBlock.FACING);

@@ -96,7 +96,11 @@ public final class ConceptDirectory {
             case "redstone", "switch" -> tags.add(Group.REDSTONE);
             case "piston" -> {
                 tags.add(Group.REDSTONE);
-                tags.add(key.equals("piston:sound") ? Group.SOUND : Group.MOTION);
+                tags.add(switch (key) {
+                    case "piston:sound" -> Group.SOUND;
+                    case "piston:head" -> Group.ANIMATION;
+                    default -> Group.MOTION;
+                });
             }
             case "block_ui", "ui_graft" -> tags.addAll(EnumSet.of(Group.UI,Group.STORAGE));
             case "wait", "brew", "part" -> {

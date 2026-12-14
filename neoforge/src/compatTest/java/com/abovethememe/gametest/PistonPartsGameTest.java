@@ -133,6 +133,74 @@ public final class PistonPartsGameTest {
         });
     }
 
+    private static net.minecraft.world.entity.animal.Pig witness(GameTestHelper h,BlockPos pos) {
+        var pig=h.spawn(net.minecraft.world.entity.EntityType.PIG,h.relativePos(pos));
+        pig.setNoAi(true);
+        pig.setNoGravity(true);
+        pig.moveTo(pos.getX()+.5,pos.getY()+.1,pos.getZ()+.5,0,0);
+        return pig;
+    }
+
+    @GameTest(template="arena",batch="piston_parts",timeoutTicks=85)
+    public static void takeHeadWithoutLosingCollisionAndGiveOnlyMotionToLid(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->{
+            var a=h.absolutePos(new BlockPos(3,3,3));
+            var b=a.south(4);
+            var p=user(h,a);
+            var level=h.getLevel();
+            level.setBlockAndUpdate(a,Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING,Direction.EAST));
+            level.setBlockAndUpdate(b,Blocks.CHEST.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.ChestBlock.FACING,Direction.EAST));
+            var base=ConceptRules.block(p,a);
+            var box=ConceptRules.block(p,b);
+            attach(h,box,take(h,base,"head"));
+            var push=take(h,base,"push");
+            var sound=take(h,base,"sound");
+            int data=PistonParts.eventData(level,a,Direction.EAST.get3DDataValue());
+            h.assertTrue((data&7)==Direction.EAST.get3DDataValue() && (data&PistonParts.CHANGE_HEAD)!=0
+                    && (data&PistonParts.CHANGE_SOUND)!=0 && (data&PistonParts.NO_PUSH)!=0,"Lost flags");
+            var pushed=witness(h,a.east());
+            var idle=witness(h,b.east());
+            var start=idle.position();
+            var chest=(ChestBlockEntity)level.getBlockEntity(b);
+            chest.startOpen(p);
+            level.setBlockAndUpdate(a.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            h.runAfterDelay(12,()->{
+                h.assertTrue(level.getBlockState(a.east()).is(Blocks.PISTON_HEAD)
+                        && pushed.getX()>a.getX()+2,"Motion cut changed real collision");
+                h.assertTrue(level.isEmptyBlock(b.east()) && start.distanceToSqr(idle.position())<.001
+                        && !level.hasNeighborSignal(b.east()),"Visual stroke displaced witness or powered neighbor");
+                level.removeBlock(a.west(),false);
+                chest.stopOpen(p);
+                idle.discard();
+                pushed.discard();
+                h.runAfterDelay(7,()->{
+                    attach(h,base,push);
+                    attach(h,base,sound);
+                    attach(h,box,take(h,base,"sound"));
+                    level.setBlockAndUpdate(b.east(),Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(a.east(),Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(a.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+                    chest.startOpen(p);
+                    h.runAfterDelay(12,()->{
+                        h.assertTrue(level.getBlockState(a.east(2)).is(Blocks.STONE)
+                                && level.getBlockState(b.east()).is(Blocks.STONE) && level.isEmptyBlock(b.east(2))
+                                && level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                    new net.minecraft.world.phys.AABB(b).inflate(2)).isEmpty(),"Visual moved stone, dropped loot or stopped real load");
+                        level.removeBlock(a.west(),false);
+                        chest.stopOpen(p);
+                        h.runAfterDelay(7,()->{
+                            attach(h,base,take(h,box,"head"));
+                            attach(h,base,take(h,box,"sound"));
+                            h.assertTrue(PistonParts.eventData(level,a,0)==0,"Lost native motion after return");
+                            h.succeed();
+                        });
+                    });
+                });
+            });
+        });
+    }
+
     public static final class SoundProbe {
         final BlockPos chest,piston;
         int opens,closes,strokes;
