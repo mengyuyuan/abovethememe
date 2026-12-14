@@ -26,21 +26,39 @@ public final class EggHud {
     private static final EggEcho echo = new EggEcho();
     private static int press = -1, distress;
     private static String thought = "";
-    private static boolean wide, human;
+    private static boolean wide, human, directionDown;
 
     private static int access;
     private static boolean granted, prompted;
     private static String partner = "";
 
     static int session() { return epoch; }
-    static boolean sharing() { return human && mode == OPEN && granted && access == 3; }
+    private static boolean watchOnly() { return (access & WATCH_ONLY) != 0; }
+    private static boolean peerWatchOnly() { return (access & PEER_WATCH_ONLY) != 0; }
+    private static boolean sharing() {
+        return human && mode == OPEN && granted && (access & (SELF_UI | PEER_UI)) == (SELF_UI | PEER_UI);
+    }
+    static boolean sending() { return sharing() && !watchOnly(); }
+    static boolean receiving() { return sharing() && !peerWatchOnly(); }
+
+    private static void updateAccess(int flags) {
+        int changed = flags ^ access;
+        access = flags;
+        if ((changed & WATCH_ONLY) != 0 && watchOnly()) EggLens.stopSending();
+        if ((changed & PEER_WATCH_ONLY) != 0 && peerWatchOnly()) {
+            EggLens.stopReceiving();
+            image = null;
+            EggScene.clear();
+        }
+    }
 
     public static void picture(int session, int serial, EggPhoto photo) {
         if (!sharing() || session != epoch || serial < 1) return;
         if (photo == null) {
-            EggLens.acknowledge(serial);
+            if (sending()) EggLens.acknowledge(serial);
             return;
         }
+        if (!receiving()) return;
         received = clock;
         send(EggAction.RECEIVED,serial,"");
         EggLens.receive(photo);
@@ -54,7 +72,7 @@ public final class EggHud {
         echo.clear();
         thought = "";
         image = null;
-        wide = human = granted = prompted = false;
+        wide = human = directionDown = granted = prompted = false;
         partner = "";
         access = 0;
         EggLens.clear();
@@ -91,10 +109,10 @@ public final class EggHud {
         if (!human && signal.trail() != null) echo.trace(signal.trail(),clock);
         echo.remember(signal);
         if (signal.access() >= 0) {
-            access = signal.access();
+            updateAccess(signal.access());
             partner = signal.partner();
         }
-        if (signal.frame() != null && mode == OPEN) {
+        if (signal.frame() != null && mode == OPEN && !peerWatchOnly()) {
             image = signal.frame();
             frameAt = clock;
         }
@@ -117,6 +135,17 @@ public final class EggHud {
         if (mc.level == null || mc.player == null) return;
         ++clock;
         if (clock-received > 140 && mode != CLEAR) leave();
+        var oneWay = ClientSetup.EGG_ONE_WAY;
+        boolean toggle = false;
+        while (oneWay.consumeClick()) toggle = true;
+        if (toggle && !directionDown && mc.screen == null && human && (mode == OPEN || mode == AWAY)
+                && mc.player.isAlive() && !mc.player.isSpectator()) {
+            boolean watch = !watchOnly();
+            // Stop locally at once. Resume only after the server has restored our direction.
+            if (watch) updateAccess(access | WATCH_ONLY);
+            send(EggAction.SET_WATCH_ONLY,watch ? 1 : 0,"");
+        }
+        directionDown = oneWay.isDown();
         while (ClientSetup.EGG_VIEW.consumeClick()) {
             if (mc.screen != null) continue;
             if (mode != CLEAR && com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(mc.player.getMainHandItem())) {
@@ -176,7 +205,20 @@ public final class EggHud {
         int sw = g.guiWidth(), sh = g.guiHeight();
         String key = ClientSetup.EGG_VIEW.getTranslatedKeyMessage().getString();
         String tap = ClientSetup.EGG_TAP.getTranslatedKeyMessage().getString();
-        boolean live = sharing() && EggLens.live();
+        String toggle = ClientSetup.EGG_ONE_WAY.getTranslatedKeyMessage().getString();
+        if (mode == OPEN && human && peerWatchOnly()) {
+            String status = watchOnly() ? "双方只看 · " + toggle + " 恢复发送"
+                    : "单向 · " + partner + (sending() ? " 正在看你的游戏画面" : " 正在看你的世界视野");
+            caption(g,status,sw-8,10,0xFFFFD9A0);
+            if (!granted && !watchOnly()) {
+                caption(g,"[" + key + "] 共享实时画面、背包和 HUD",sw-8,23,0xFFACDBD7);
+                prompted = true;
+            } else if (!watchOnly() && !sharing()) caption(g,"等待对方开启界面共享",sw-8,23,0xFFACDBD7);
+            if (clock-tappedAt < 8) caption(g,"· 轻叩 ·",sw-8,36,0xFFFBE4B0);
+            messages(g,sw,sw-8,52,Math.min(sw-16,170),tap,"",(clock-openedAt)/20f);
+            return;
+        }
+        boolean live = receiving() && EggLens.live();
         EggFrame memory = mode == SILENT ? echo.frame(clock) : null;
         String direction = echo.direction(clock,mode == SILENT);
         if (memory == null && (mode != OPEN || !live && (image == null || clock-frameAt > 38))) {
@@ -217,7 +259,8 @@ public final class EggHud {
             return;
         }
         if (human && !granted) {
-            String ask = "[" + key + "] 与 " + partner + " 共享实时画面、背包和 HUD";
+            String ask = "[" + key + "] " + (watchOnly() ? "接收 " : "与 ") + partner
+                    + (watchOnly() ? " 的实时画面、背包和 HUD" : " 共享实时画面、背包和 HUD");
             int width = mc.font.width(ask) + 12;
             g.fill((sw-width)/2,5,(sw+width)/2,21,0xCE121A24);
             g.drawCenteredString(mc.font,ask,sw/2,9,0xFFFBE4B0);
@@ -248,21 +291,27 @@ public final class EggHud {
             g.fill(side,y-2,side+9,y-1,edge);
             g.fill(side,y+h+1,side+9,y+h+2,edge);
         }
-        if (human && granted) {
-            String status = access != 3 ? "等待对方同意共享界面" :
+        if (human && (granted || watchOnly())) {
+            String status = !sharing() ? (granted ? "等待对方同意共享界面" : "世界视野") :
                     (live ? (menu ? "实时背包" : "实时画面") : "世界视野") + "  ·  " + key + " 缩放";
-            if (age < 6 && access == 3 && !menu) status = key + " 缩放   " + tap + " 轻叩   ⇧+" + tap + " 默念";
+            if (watchOnly()) status = "只看 " + partner + (live ? " · 实时" : " · 世界视野") + "  ·  " + toggle + " 恢复双向";
+            else if (age < 6 && sharing() && !menu) status = key + " 缩放   " + toggle + " 单向   " + tap + " 轻叩";
             int right = x+w;
             g.fill(right-mc.font.width(status)-7,y-14,right+3,y-3,0xCD121923);
             g.drawString(mc.font,status,right-mc.font.width(status)-2,y-12,0xFFE5D6B3);
         }
         if (memory == null && age < 6 && !human)
             caption(g,key+" 缩放   "+tap+" 轻叩   潜行+"+tap+" 寻迹",x+w+2,y-14,0xFFE5D6B3);
-        int yy = y+h+5;
+        messages(g,sw,x+w,y+h+5,w,tap,direction,age);
+    }
+
+    private static void messages(GuiGraphics g, int sw, int right, int yy, int w, String tap, String direction, float age) {
+        var mc = Minecraft.getInstance();
+        int x = right-w;
         if (press >= 0 && clock-press >= 4) {
             int progress = Math.min(w,(clock-press)*w/EggResonance.HOLD);
-            g.fill(x,y+h-2,x+w,y+h,0xCC17212A);
-            g.fill(x,y+h-2,x+progress,y+h,0xFFF1C885);
+            g.fill(x,yy-7,right,yy-5,0xCC17212A);
+            g.fill(x,yy-7,x+progress,yy-5,0xFFF1C885);
             String cost = distress == BREATH ? "渡气 · 最多 5 秒" : "渡血 · 最多两颗心";
             caption(g,cost+"   松开取消",x+w+2,yy,0xFFFFDA99);
             yy += 13;

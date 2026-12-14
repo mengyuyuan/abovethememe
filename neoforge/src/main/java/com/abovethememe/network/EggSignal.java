@@ -10,6 +10,8 @@ import com.abovethememe.core.egg.EggFrame;
 
 public record EggSignal(int session, int mode, boolean human, String thought, boolean knock, EggFrame frame,
                         int access, String partner, int distress, Trail trail) {
+    // The lower two bits are the existing per-session UI grants. Direction never grants access.
+    public static final int SELF_UI = 1, PEER_UI = 2, WATCH_ONLY = 4, PEER_WATCH_ONLY = 8;
     public static final int SAFE = 0, BREATH = 1, WEAK = 2, INJURY = 3;
     public record Trail(String dimension, net.minecraft.core.BlockPos pos) {}
 

@@ -55,7 +55,7 @@ public final class EggLens {
     private static ByteBuffer pixels;
     private static TextureTarget small;
     private static DynamicTexture remote;
-    private static int generation;
+    private static int sendGeneration, receiveGeneration;
     private static long lastImage;
     private static boolean menu, warned;
     private static Screen guarded;
@@ -64,21 +64,32 @@ public final class EggLens {
     private EggLens() {}
 
     static void clear() {
-        generation++;
+        stopSending();
+        stopReceiving();
+        pixels = null;
+    }
+
+    // Keep the other direction's reference image and acknowledgements live during a switch.
+    static void stopSending() {
+        sendGeneration++;
         guarded = null;
         inputs.clear();
-        menu = false;
-        lastImage = 0;
         codec = new EggCodec.Encoder();
-        decoder = new EggCodec.Decoder();
-        latest = reference = null;
         pending = null;
-        encoding = decoding = false;
+        encoding = false;
         flow.reset();
         if (fence != 0) { GL32.glDeleteSync(fence); fence = 0; }
         if (pbo != 0) { GL15.glDeleteBuffers(pbo); pbo = pboSize = 0; }
-        pixels = null;
         if (small != null) { small.destroyBuffers(); small = null; }
+    }
+
+    static void stopReceiving() {
+        receiveGeneration++;
+        menu = false;
+        lastImage = 0;
+        decoder = new EggCodec.Decoder();
+        latest = reference = null;
+        decoding = false;
         if (remote != null) { remote.close(); remote = null; }
     }
 
@@ -95,7 +106,7 @@ public final class EggLens {
     }
 
     private static boolean safe(Minecraft mc) {
-        return EggHud.sharing() && mc.level != null && mc.player != null && mc.player.isAlive()
+        return EggHud.sending() && mc.level != null && mc.player != null && mc.player.isAlive()
                 && mc.getOverlay() == null && !mc.options.hideGui && !DesktopWalkController.isActive()
                 && !DesktopTearPass.isActive() && !DesktopTearPass.eggViewBlocked()
                 && !ClientSharedDesktopState.isVisitingRemote();
@@ -250,7 +261,7 @@ public final class EggLens {
         byte[] raw = new byte[area.size()];
         data.get(raw);
         area.mask(raw);
-        int epoch = EggHud.session(), stamp = generation;
+        int epoch = EggHud.session(), stamp = sendGeneration;
         var current = codec;
         encoding = true;
         ENCODE.execute(() -> {
@@ -261,7 +272,7 @@ public final class EggLens {
             } catch (RuntimeException | IOException ex) { failed(ex); }
             EggPhoto result = photo;
             mc.execute(() -> {
-                if (stamp != generation) return;
+                if (stamp != sendGeneration) return;
                 encoding = false;
                 if (result != null && safe(mc) && mc.screen == area.screen && EggHud.session() == epoch)
                     EggUpload.send(result,flow.sent(System.nanoTime(),result.bytes().length));
@@ -283,7 +294,7 @@ public final class EggLens {
         }
         var current = decoder;
         decoding = true;
-        int stamp = generation;
+        int stamp = receiveGeneration;
         var mc = Minecraft.getInstance();
         DECODE.execute(() -> {
             EggCodec.Pixels decoded = null;
@@ -291,9 +302,9 @@ public final class EggLens {
             catch (RuntimeException | IOException ex) { failed(ex); }
             var result = decoded;
             mc.execute(() -> {
-                if (stamp != generation) return;
+                if (stamp != receiveGeneration) return;
                 try {
-                    if (result != null && EggHud.sharing() && EggHud.session() == photo.session()) {
+                    if (result != null && EggHud.receiving() && EggHud.session() == photo.session()) {
                         upload(result);
                         menu = photo.menu();
                         lastImage = System.nanoTime();
