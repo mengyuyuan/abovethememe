@@ -20,6 +20,7 @@ com/abovethememe/client/desktop/DesktopSandboxState.java
 com/abovethememe/client/desktop/DesktopWindowScanner.java
 com/abovethememe/client/desktop/Win32DesktopCapture.java
 com/abovethememe/client/desktop/WindowTransparencyHelper.java
+com/abovethememe/client/egg/CheekMesh.java
 com/abovethememe/client/egg/EggCodec.java
 com/abovethememe/client/egg/EggEcho.java
 com/abovethememe/client/egg/EggHud.java
