@@ -1,0 +1,37 @@
+package com.abovethememe.core.conceptknife;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Predicate;
+
+import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
+
+/** Only presentation order changes. Keep the server's key, payload and relative order within each group. */
+public final class TraitOrder {
+    private TraitOrder() {}
+
+    private static boolean attached(TraitEntry row) {
+        String key = row.keyId();
+        if (row.severed() || key == null || key.isEmpty()) return false;
+        return switch (row.kind()) {
+            case KIND_SELF_BORROWED -> !key.startsWith("locked:") && !key.endsWith("_meme:self");
+            // Entity inspection replaces the long active_skill key with a compact recut key.
+            case KIND_NATIVE_ACTIVE_SKILL -> key.startsWith("transfer_skill|");
+            // These rules return something on the body, unlike offers to start a new relation or process.
+            case KIND_RULE -> key.equals("gate:body") || key.startsWith("reaction:") || key.startsWith("part:")
+                    || key.equals("blade:eyes") || key.startsWith("anomaly:") || key.startsWith("egg:")
+                    || key.startsWith("relation:recall:") || key.equals("process:recover");
+            default -> false;
+        };
+    }
+
+    /** Apply before the packet row limit and again when the skills tab prioritises observed actions. */
+    public static void sort(int mode, List<TraitEntry> rows, Predicate<TraitEntry> sampled) {
+        boolean living = mode == MODE_SELF || mode == MODE_ENTITY;
+        if (!living && sampled == null) return;
+        rows.sort(Comparator.comparingInt(row -> {
+            if (living && attached(row)) return 0;
+            return sampled != null && sampled.test(row) ? 1 : 2;
+        }));
+    }
+}

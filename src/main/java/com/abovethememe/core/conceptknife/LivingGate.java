@@ -177,7 +177,7 @@ public final class LivingGate implements RuleLayer {
         book.setDirty();
         String label = link.kind == END ? "末地传送门" : link.kind == GATEWAY ? "末地折跃门" : "下界传送门";
         return paper(link.ticket.toString(),"[门身] " + label + " · " + link.base.toShortString(),
-                "对空右键化身，或右键其他玩家。潜行合门，持刀 X 切回，贴回原框复原。");
+                "对空右键化身，或右键其他玩家。潜行时门面保持、暂停通行，松开重开。持刀 X 切回，贴回原框复原。");
     }
 
     @Override public boolean apply(Focus f, ItemStack paper, String key) {

@@ -56,6 +56,28 @@ public final class KnifeRuleGameTest {
         throw new AssertionError("Server refused "+key);
     }
 
+    @GameTest(template="arena",batch="rule_process",timeoutTicks=80)
+    public static void graftsLeadSelfAndTargetMenus(GameTestHelper h) {
+        var offer=new TraitEntry(KIND_RULE,0,"process:landing","","",false);
+        var sample=new TraitEntry(KIND_NATIVE_ACTIVE_SKILL,0,"observed_strike|example:type|a","","",false);
+        var locked=new TraitEntry(KIND_SELF_BORROWED,0,"locked:irreversible","","",true);
+        var body=new TraitEntry(KIND_RULE,0,"gate:body","","",false);
+        var item=new TraitEntry(KIND_SELF_BORROWED,0,"block_sp:example","","",false);
+        for (int mode : new int[]{MODE_SELF,MODE_ENTITY}) {
+            var skill=mode==MODE_SELF ? new TraitEntry(KIND_SELF_BORROWED,0,"active_skill:test","","",false)
+                    : new TraitEntry(KIND_NATIVE_ACTIVE_SKILL,0,"transfer_skill|test","","",false);
+            var rows=new java.util.ArrayList<>(java.util.List.of(offer,locked,sample,body,item,skill));
+            TraitOrder.sort(mode,rows,null);
+            h.assertTrue(rows.equals(java.util.List.of(body,item,skill,offer,locked,sample)),"Grafts buried or reordered");
+            TraitOrder.sort(mode,rows,r->r==sample);
+            h.assertTrue(rows.equals(java.util.List.of(body,item,skill,sample,offer,locked)),"Skill sample displaced a graft");
+            var block=new java.util.ArrayList<>(java.util.List.of(offer,item));
+            TraitOrder.sort(MODE_BLOCK,block,null);
+            h.assertTrue(block.get(0)==offer,"Block menu changed");
+        }
+        h.succeed();
+    }
+
     @GameTest(template="arena",batch="rule_process",timeoutTicks=100)
     public static void creativeCutKeepsSurvivalBuilding(GameTestHelper h) {
         var p=actor(h);

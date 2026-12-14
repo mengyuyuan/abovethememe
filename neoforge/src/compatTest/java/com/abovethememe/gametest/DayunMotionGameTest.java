@@ -2,6 +2,7 @@ package com.abovethememe.gametest;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.core.dayun.PaperWater;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.network.Flat2dInputPacket;
 import com.abovethememe.core.dayun.DayunMotion;
@@ -53,6 +54,32 @@ public final class DayunMotionGameTest {
         tag.putFloat("mechProgress",1);
         mech.load(tag);
         return new Site(level,feet,mech,target);
+    }
+
+    @GameTest(template="arena",batch="dayun_motion",timeoutTicks=80)
+    public static void boatClimbsOnlyClearBanks(GameTestHelper h) {
+        var p=KnifeRuleGameTest.actor(h);
+        var level=h.getLevel();
+        var water=h.absolutePos(new BlockPos(4,4,4));
+        var bank=water.east();
+        var forward=new Vec3(1,0,0);
+        level.setBlock(water,Blocks.WATER.defaultBlockState(),18);
+        p.setPos(Vec3.atBottomCenterOf(water).add(.18,.81,0));
+        p.setOnGround(false);
+        h.assertTrue(PaperWater.bank(p,forward)==null,"Open water launched boat");
+        level.setBlock(bank,Blocks.STONE.defaultBlockState(),18);
+        var low=PaperWater.bank(p,forward);
+        h.assertTrue(low!=null && low.advance(p,forward) && p.getDeltaMovement().y>0,"Waterline caught boat");
+        h.assertTrue(PaperWater.bank(p,Vec3.ZERO)==null && !low.advance(p,forward.scale(-1)),"Drifting or reversing still climbed");
+        level.setBlock(bank.above(),Blocks.STONE.defaultBlockState(),18);
+        var high=PaperWater.bank(p,forward);
+        h.assertTrue(high!=null && high.top()==bank.getY()+2,"One-block shore rejected");
+        level.setBlock(bank.above(2),Blocks.STONE.defaultBlockState(),18);
+        h.assertTrue(PaperWater.bank(p,forward)==null,"Climbed a wall");
+        level.setBlock(bank.above(2),Blocks.AIR.defaultBlockState(),18);
+        level.setBlock(water.above(3),Blocks.STONE.defaultBlockState(),18);
+        h.assertTrue(PaperWater.bank(p,forward)==null,"Ignored overhead collision");
+        h.succeed();
     }
 
     @GameTest(template="arena",batch="dayun_motion",timeoutTicks=80)

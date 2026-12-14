@@ -4,6 +4,7 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
 import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode;
+import com.abovethememe.core.dayun.PaperWater;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix.SurfaceCategory;
@@ -48,6 +49,7 @@ public class Flat2dCameraHandler {
     private static boolean prevShiftDown = false;
     private static boolean prevJumpDown = false;
     private static boolean clientManagedNoGrav = false;
+    private static PaperWater.Landing landing;
     private static int paperAirplaneGraceTicks = 0;
     private static float smoothedCameraRoll = 0.0f;
     private static long lastRollNanos = 0L;
@@ -67,6 +69,7 @@ public class Flat2dCameraHandler {
     }
 
     private static void resetClientTracking() {
+        landing = null;
         prevShiftDown = false;
         prevJumpDown = false;
         clientManagedNoGrav = false;
@@ -89,6 +92,7 @@ public class Flat2dCameraHandler {
     }
 
     public static void clearLocal2dState() {
+        landing = null;
         syncClientNoGravity(Minecraft.getInstance(), false);
         paperAirplaneGraceTicks = 0;
     }
@@ -145,6 +149,7 @@ public class Flat2dCameraHandler {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         if (mc.screen != null) {
+            landing = null;
             if (!mc.isPaused() && Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
                 paperAirplaneGraceTicks = 0;
                 Flat2dPhysicsHandler.floatPaperBoat(mc.player);
@@ -173,10 +178,13 @@ public class Flat2dCameraHandler {
 
         IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
         if (cap == null || !cap.is2d()) {
+            landing = null;
             syncClientNoGravity(mc, false);
             paperAirplaneGraceTicks = 0;
             return;
         }
+        if (cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER || mc.player.isPassenger()
+                || mc.player.onGround() || mc.player.getAbilities().flying) landing = null;
         if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
         boolean boat = Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player);
         if (boat) paperAirplaneGraceTicks = 0;
@@ -231,7 +239,7 @@ public class Flat2dCameraHandler {
         // Paper-Boat water floating + Paper-flutter descent & 3D Paper-Airplane glide when airborne
         if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
             syncClientNoGravity(mc, false);
-            if (boat) {
+            if (boat || landing != null) {
                 Vec3 v = mc.player.getDeltaMovement();
                 float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
                 float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
@@ -240,6 +248,13 @@ public class Flat2dCameraHandler {
                 fVec = fVec.lengthSqr() < 1e-4 ? new Vec3(0.0, 0.0, 1.0) : fVec.normalize();
                 Vec3 rVec = fVec.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
                 Vec3 inputDir = fVec.scale(fwd).add(rVec.scale(str));
+                if (landing == null && boat && !mc.player.getAbilities().flying)
+                    landing = PaperWater.bank(mc.player,inputDir);
+                if (landing != null) {
+                    if (landing.advance(mc.player,inputDir)) return;
+                    landing = null;
+                    if (!boat) return;
+                }
                 double nextX = v.x;
                 double nextZ = v.z;
                 if (inputDir.lengthSqr() > 1e-4) {
@@ -480,7 +495,7 @@ public class Flat2dCameraHandler {
         } else if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
             if (Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
                 gg.drawCenteredString(mc.font,
-                        Component.literal("✦ [折纸小船漂浮中] WASD 划行 · 离水后长按 Space 滑翔" + knifeHint),
+                        Component.literal("✦ [折纸小船漂浮中] WASD 划行靠岸 · 离水后长按 Space 滑翔" + knifeHint),
                         w / 2, h - 52, 0x77EEFF);
             } else {
                 boolean gliding = Flat2dPaperAirplaneRenderer.isPaperAirplaneActive(mc.player);

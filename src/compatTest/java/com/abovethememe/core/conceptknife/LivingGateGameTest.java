@@ -126,7 +126,7 @@ public final class LivingGateGameTest {
         level.setBlock(base.west(),Blocks.AIR.defaultBlockState(),18);
         p.setShiftKeyDown(true);
         GateTransit.update(p,links,link);
-        h.assertTrue(link.shown==0,"Close");
+        h.assertTrue(link.shown==link.kind,"Crouching exposed the gate owner");
         p.setShiftKeyDown(false);
         GateTransit.update(p,links,link);
         h.assertTrue(link.shown>0 && level.isEmptyBlock(base),"Lost body after breaking frame");
@@ -139,6 +139,11 @@ public final class LivingGateGameTest {
             var scaled = GateTransit.scaled(p,nether);
             h.assertTrue(scaled.equals(BlockPos.containing(p.getX()/8,p.getY(),p.getZ()/8)),"Wrong target");
             walker.setPos(p.position());
+            p.setShiftKeyDown(true);
+            walker.setPortalCooldown(0);
+            GateTransit.update(p,links,link);
+            h.assertTrue(walker.level()==level && link.shown==link.kind,"Closed gate allowed travel or lost its surface");
+            p.setShiftKeyDown(false);
             walker.setPortalCooldown();
             GateTransit.update(p,links,link);
             h.assertTrue(walker.level()==level,"Bounced back during vanilla return cooldown");
