@@ -56,7 +56,8 @@ public final class ActionRoutes implements RuleLayer {
     private static String editor(Action a,UUID id) {
         String kind=a.piston() ? a.key().endsWith("pull") ? "pull" : "push" : "tool";
         String identity=id==null ? Integer.toHexString(a.source.hashCode()) : id.toString();
-        return ActionSettings.EDIT+kind+":"+(id==null ? "new" : a.host)+":"+a.settings.bits()+":"+identity;
+        return ActionSettings.EDIT+kind+":"+(id==null ? "new" : a.host)+":"+a.settings.bits()+":"+identity
+                +(ActionCustody.origin(a)!=null ? ":origin" : "");
     }
 
     static String preview(Action a,long now) {
@@ -71,6 +72,7 @@ public final class ActionRoutes implements RuleLayer {
     }
 
     @Override public void list(Focus f,List<TraitEntry> rows) {
+        if (f.item()) ActionCustody.status(f,rows);
         UUID id=ticket(f);
         var a=id==null ? raw(f) : book(f.level()).get(id,host(f));
         if (a==null) return;
@@ -107,8 +109,11 @@ public final class ActionRoutes implements RuleLayer {
             return true;
         }
         var settings=new ActionSettings(value);
-        if (!settings.valid(a.piston())) return false;
+        if (!settings.valid(a.piston()) || settings.custody()==ActionSettings.BOUND && ActionCustody.origin(a)==null)
+            return false;
         if (id==null) {
+            var origin=ActionCustody.origin(a);
+            if (origin!=null && (book.fromOrigin(origin)!=null || book.spent(origin))) return false;
             id=book.put(a.source,settings,PAPER);
             a=book.get(id,PAPER);
         } else {
@@ -153,13 +158,15 @@ public final class ActionRoutes implements RuleLayer {
         if (f.item()) {
             if (f.stack().getItem() instanceof JsonTraitPaperItem) return false;
             // Rejoining the source uses its real restore path, including spent wear and cooldown.
-            if (!a.piston() && f.stack().getItem()==ItemPowerActivation.source(a.source)) {
+            if (!a.piston() && f.stack().getItem()==ItemPowerActivation.source(a.source)
+                    && (a.settings.custody()!=ActionSettings.BOUND || ActionCustody.matches(a,f.stack()))) {
                 var original=paper.copy();
                 ConceptRules.replace(original,a.source.copy());
                 if (!ConceptItemGrafting.graftTraitOntoItem(f.stack(),original)) return false;
                 book.remove(id);
                 return true;
             }
+            a.recipient=f.actor().getUUID();
             ConceptRules.write(f.stack()).putUUID(TICKET,book.transfer(id,PAPER,ITEM));
             return true;
         }
@@ -222,7 +229,7 @@ public final class ActionRoutes implements RuleLayer {
         boolean used=fire(level,book.get(id,LIVING),owner,owner.blockPosition(),owner.getDirection());
         var action=book.get(id,LIVING);
         if (action!=null && ItemPowerActivation.spent(action.source)) {
-            book.remove(id);
+            book.consume(id);
             unbind(owner,id);
         }
         return used;
@@ -237,7 +244,7 @@ public final class ActionRoutes implements RuleLayer {
         if (action==null) return false;
         boolean used=fire(level,action,who,who.blockPosition(),who.getDirection());
         if (ItemPowerActivation.spent(action.source)) {
-            book(level).remove(id);
+            book(level).consume(id);
             ConceptRules.clear(stack,TICKET);
             RightClickBinding.prune(stack);
         }
@@ -261,7 +268,7 @@ public final class ActionRoutes implements RuleLayer {
         boolean used=mode!=ActionSettings.INHERIT && owner.isAlive()
                 && fire(level,action,owner,owner.blockPosition(),owner.getDirection());
         if (ItemPowerActivation.spent(action.source) || mode==ActionSettings.ONCE && used) {
-            book.remove(id);
+            book.consume(id);
             return;
         }
         if (mode!=ActionSettings.ONCE && bind(book,id,ITEM,owner)) return;

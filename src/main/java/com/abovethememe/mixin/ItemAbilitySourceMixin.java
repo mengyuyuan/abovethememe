@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ActionCustody;
 import com.abovethememe.core.conceptknife.ActionRoutes;
 import com.abovethememe.core.conceptknife.PistonDrive;
 import com.abovethememe.core.conceptknife.DeathMeal;
@@ -27,8 +28,11 @@ public abstract class ItemAbilitySourceMixin {
     private void abovethememe$wear(int amount, LivingEntity owner, java.util.function.Consumer<LivingEntity> onBreak,
                                    Operation<Void> original) {
         if (com.abovethememe.core.conceptknife.ActionPower.replacesWear((ItemStack)(Object)this,amount)) return;
+        var stack=(ItemStack)(Object)this;
+        var loss=ActionCustody.watch(stack);
         try (var scope = AbilitySource.enter(owner,(ItemStack)(Object)this,-1)) {
             original.call(amount,owner,onBreak);
+            if (loss!=null && owner!=null && stack.isEmpty()) ActionCustody.destroyed(owner,loss);
         }
     }
 

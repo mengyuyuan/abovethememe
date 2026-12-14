@@ -490,7 +490,7 @@ public class TraitSeverScreen extends Screen {
                 if (rowHover) {
                     hoveredRow = entry;
                 }
-                boolean arrowStatus = "arrow_rule:status".equals(entry.keyId());
+                boolean statusRow = "arrow_rule:status".equals(entry.keyId()) || "relay:status".equals(entry.keyId());
                 int bgCol = entry.severed() ? 0x661C1226 : (rowHover ? 0x881A3254 : 0x66122038);
                 g.fill(listX + 2, ry + 1, listX + listW - (needsScroll ? 6 : 2), ry + ROW_HEIGHT - 2, bgCol);
                 int accentCol = switch (entry.kind()) {
@@ -518,7 +518,7 @@ public class TraitSeverScreen extends Screen {
                 };
                 g.fill(listX + 2, ry + 1, listX + 5, ry + ROW_HEIGHT - 2, entry.severed() ? 0xFF554466 : accentCol);
 
-                int titleCol = arrowStatus ? 0xFFFFD28D : entry.severed() ? 0xFF7D859B : TraitGuide.sampled(entry) ? 0xFFFFDA93 : 0xFFF2FBFF;
+                int titleCol = statusRow ? 0xFFFFD28D : entry.severed() ? 0xFF7D859B : TraitGuide.sampled(entry) ? 0xFFFFDA93 : 0xFFF2FBFF;
                 ItemStack icon = previewIcon(entry);
                 int indent = icon.isEmpty() || maxTextW < 95 ? 0 : 21;
                 if (indent > 0) g.renderItem(icon,listX + 9,ry + 4);
@@ -558,16 +558,16 @@ public class TraitSeverScreen extends Screen {
                     summary = hint.use();
                 }
                 if (!summary.isEmpty()) g.drawString(font,fitText(summary,textWidth),textX,ry+14,
-                        entry.severed() && !arrowStatus ? 0xFF5D657A : 0xFF9AC8E8);
+                        entry.severed() && !statusRow ? 0xFF5D657A : 0xFF9AC8E8);
 
                 int btnY = ry + 4;
                 int btnH = 15;
                 if (entry.severed()) {
                     boolean locked = entry.keyId() != null && entry.keyId().startsWith("locked:");
-                    String caption = arrowStatus ? "当前状态" : Component.translatable(locked ? "gui.abovethememe.trait_sever.irreversible"
+                    String caption = statusRow ? "当前状态" : Component.translatable(locked ? "gui.abovethememe.trait_sever.irreversible"
                             : "gui.abovethememe.trait_sever.cut_done").getString();
                     g.drawCenteredString(font, fitText(caption, btnW),
-                            btnX + btnW / 2, btnY + 3, arrowStatus ? 0xFFFFD28D : locked ? 0xFFCC5555 : 0xFF887799);
+                            btnX + btnW / 2, btnY + 3, statusRow ? 0xFFFFD28D : locked ? 0xFFCC5555 : 0xFF887799);
                 } else {
                     boolean btnHover = mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;
                     if (rowHover && btnHover) {
