@@ -153,6 +153,7 @@ public final class ItemCallbacks {
     }
     public static String describeClass(Class<? extends Item> type) { return PROFILES.get(type).label; }
 
+    static boolean useTick(Item item) { return profile(item).hooks.contains(Hook.USE_TICK); }
     public static boolean use(Item item) {
         return profile(item).hooks.contains(Hook.USE) || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.USE);
     }

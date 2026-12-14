@@ -7,6 +7,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -77,6 +80,12 @@ public final class UseGrants {
     }
 
     private static boolean fire(LivingEntity actor,CompoundTag grants,String selected) {
+        return fire(actor,grants,selected,-1);
+    }
+
+    // One-shot hosts (food, selector, natural events, redstone) get a single
+    // pulse. Only the real hand-use stream gets continuing ticks.
+    private static boolean fire(LivingEntity actor,CompoundTag grants,String selected,int elapsed) {
         if (grants==null || ItemPowerActivation.inCallback()) return false;
         boolean done=false;
         for (String key:List.copyOf(grants.getAllKeys())) {
@@ -84,15 +93,45 @@ public final class UseGrants {
             if (part==null) continue;
             var state=grants.getCompound(key);
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
+            if (part.continuous() && elapsed>=0 && !HeldPulse.due(state,elapsed)) continue;
+            if (!part.continuous() && elapsed>0) continue;
             done|=HitEffects.apply(part.channel(),actor,actor,state);
         }
         return done;
     }
 
+    public static boolean canHold(ItemStack stack) {
+        var grants=MiningGrants.on(stack);
+        if (grants==null) return false;
+        for (var key:grants.getAllKeys()) {
+            var part=part(key);
+            if (part!=null && part.continuous()) return !DeathMeal.canEat(stack);
+        }
+        return false;
+    }
+
+    // Ordinary items have no use action. Start vanilla hand tracking on both
+    // sides. A bow or menu keeps the result and lifetime of its original use.
+    public static InteractionResultHolder<ItemStack> start(Player player,InteractionHand hand,ItemStack stack,
+                                                            InteractionResultHolder<ItemStack> result) {
+        if (result==null || result.getResult()!=InteractionResult.PASS || player.isUsingItem()
+                || player.isSpectator() || player.getItemInHand(hand)!=stack || !canHold(stack)
+                || ConceptItemGrafting.isInItemPowerProxy()) return result;
+        player.startUsingItem(hand);
+        return player.getUseItem()==stack ? InteractionResultHolder.consume(stack) : result;
+    }
+
+    static void tick(LivingEntity actor,ItemStack host,int elapsed) {
+        var grants=MiningGrants.on(host);
+        if (grants!=null && !DeathMeal.canEat(host) && !ConceptItemGrafting.isInItemPowerProxy())
+            fire(actor,grants,null,elapsed);
+    }
+
     public static boolean held(Player player,ItemStack host) {
         var grants=MiningGrants.on(host);
         return grants!=null && !player.isSpectator() && !DeathMeal.canEat(host)
-                && !ConceptItemGrafting.isInItemPowerProxy() && fire(player,grants,null);
+                && !ConceptItemGrafting.isInItemPowerProxy()
+                && fire(player,grants,null,player.getUseItem()==host ? 0 : -1);
     }
 
     static void natural(LivingEntity actor,boolean landing) {

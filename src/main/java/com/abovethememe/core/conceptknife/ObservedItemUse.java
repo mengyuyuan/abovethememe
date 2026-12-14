@@ -115,6 +115,8 @@ public final class ObservedItemUse extends SavedData {
 
     final HitEffects.History hits=new HitEffects.History(this);
 
+    static String heldKey(ItemStack stack) { return hitKey(stack); }
+
     static String hitKey(ItemStack stack) {
         var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
         return key(id,stack)+"@"+version(id.getNamespace());

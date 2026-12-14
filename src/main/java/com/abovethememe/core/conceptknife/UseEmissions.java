@@ -4,26 +4,47 @@ import com.abovethememe.core.conceptknife.ToolRatings.Part;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.function.Supplier;
 
-/** Capture only the use or release callback itself. Each phase has its own
+/** Capture the press, ongoing use or release callback itself. Each phase has its own
  * samples and cuts, even if both phases emit the same resource. */
 public final class UseEmissions {
     private static final ThreadLocal<UseEmissions> ACTIVE=new ThreadLocal<>();
+    private enum Phase {
+        PRESS(Part.USE_MOTION,Part.USE_SHOT,Part.USE_SOUND,Part.USE_PARTICLE),
+        HELD(Part.HOLD_MOTION,Part.HOLD_SHOT,Part.HOLD_SOUND,Part.HOLD_PARTICLE),
+        RELEASE(Part.RELEASE_MOTION,Part.RELEASE_SHOT,Part.RELEASE_SOUND,Part.RELEASE_PARTICLE);
+
+        final Part motion,shots,sound,particles;
+        Phase(Part motion,Part shots,Part sound,Part particles) {
+            this.motion=motion;
+            this.shots=shots;
+            this.sound=sound;
+            this.particles=particles;
+        }
+
+        boolean cut(ItemStack stack) {
+            return motion.missing(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack);
+        }
+    }
+
     private final HitMedia media;
     private final HitSpawns spawns;
     private final HitMotion motion;
     private final String key,hold,motionKey;
     private final CompoundTag moves;
 
-    private UseEmissions(ItemStack stack,LivingEntity user,boolean release,boolean learn,boolean client) {
-        var part=release ? Part.RELEASE_MOTION : Part.USE_MOTION;
-        String base=key(stack,release);
+    private UseEmissions(ItemStack stack,LivingEntity user,Phase phase,boolean learn,boolean client) {
+        var part=phase.motion;
+        boolean release=phase==Phase.RELEASE;
+        String base=phase==Phase.HELD ? heldKey(stack) : key(stack,release);
         key=learn ? base : null;
-        hold=release ? ReleaseSamples.hold(stack,user,base) : "";
+        hold=release ? ReleaseSamples.hold(stack,user,base)
+                : phase==Phase.HELD ? HeldPulse.suffix(base) : "";
         motionKey=learn || part.missing(stack) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
         motion=motionKey==null ? null : new HitMotion(user,user,stack,moves,part,
@@ -33,9 +54,8 @@ public final class UseEmissions {
             spawns=null;
             return;
         }
-        media=new HitMedia(user,user,stack,learn,release ? Part.RELEASE_SOUND : Part.USE_SOUND,
-                release ? Part.RELEASE_PARTICLE : Part.USE_PARTICLE,hold);
-        spawns=new HitSpawns(user,user,stack,learn,release ? Part.RELEASE_SHOT : Part.USE_SHOT,hold);
+        media=new HitMedia(user,user,stack,learn,phase.sound,phase.particles,hold);
+        spawns=new HitSpawns(user,user,stack,learn,phase.shots,hold);
     }
 
     static UseEmissions suspend() {
@@ -83,26 +103,26 @@ public final class UseEmissions {
     }
 
     static String key(ItemStack stack,Part part) {
-        String base=key(stack,part.release());
+        String base=part.continuous() ? heldKey(stack) : key(stack,part.release());
         return part.channel()==Part.MOTION ? motionKey(stack,base) : base;
     }
 
-    private static boolean cut(ItemStack stack,boolean release) {
-        return release ? Part.RELEASE_MOTION.missing(stack) || Part.RELEASE_SHOT.missing(stack) || Part.RELEASE_SOUND.missing(stack)
-                || Part.RELEASE_PARTICLE.missing(stack) : Part.USE_MOTION.missing(stack) || Part.USE_SHOT.missing(stack)
-                || Part.USE_SOUND.missing(stack) || Part.USE_PARTICLE.missing(stack);
+    private static String heldKey(ItemStack stack) {
+        return ObservedItemUse.heldKey(stack)+"/held";
     }
 
     // Some items push the local player on both logical sides. Mirror only
     // the cut, never learn or fire a graft from client prediction.
     public static <T> T predict(ItemStack stack,LivingEntity user,int remaining,Supplier<T> original) {
-        boolean release=remaining>=0;
-        var part=release ? Part.RELEASE_MOTION : Part.USE_MOTION;
+        return predict(stack,user,remaining,remaining>=0 ? Phase.RELEASE : Phase.PRESS,original);
+    }
+
+    private static <T> T predict(ItemStack stack,LivingEntity user,int remaining,Phase phase,Supplier<T> original) {
         var parent=suspend();
         try {
-            if (!part.missing(stack)) return original.get();
+            if (!phase.motion.missing(stack)) return original.get();
             try (var context=AbilitySource.enter(user,stack,remaining)) {
-                ACTIVE.set(new UseEmissions(stack,user,release,false,true));
+                ACTIVE.set(new UseEmissions(stack,user,phase,false,true));
                 return original.get();
             }
         } finally {
@@ -112,36 +132,59 @@ public final class UseEmissions {
     }
 
     public static <T> T invoke(ItemStack stack,LivingEntity user,boolean release,boolean observed,Supplier<T> nativeUse) {
+        if (!release && user.level() instanceof ServerLevel server && server.getServer().isSameThread())
+            HeldPulse.reset(user);
+        return invoke(stack,user,release ? Phase.RELEASE : Phase.PRESS,observed,0,nativeUse);
+    }
+
+    public static void tick(ItemStack stack,LivingEntity user,int remaining,Runnable original) {
+        if (user.level().isClientSide) {
+            predict(stack,user,remaining,Phase.HELD,()->{ original.run(); return null; });
+            return;
+        }
+        var context=AbilitySource.current(user);
+        boolean held=user instanceof ServerPlayer && !user.isSpectator() && !stack.isEmpty()
+                && user.getUseItem()==stack && user.getItemInHand(user.getUsedItemHand())==stack;
+        int elapsed=held && context!=null ? context.heldTicks(stack) : -1;
+        boolean observe=elapsed>=0 && !(user instanceof ItemPowerActivation.PowerUser)
+                && ItemCallbacks.useTick(stack.getItem());
+        invoke(stack,user,Phase.HELD,observe,elapsed,()->{ original.run(); return null; });
+        if (elapsed>=0 && user.getUseItem()==stack && !stack.isEmpty())
+            UseGrants.tick(user,stack,elapsed+1);
+    }
+
+    private static <T> T invoke(ItemStack stack,LivingEntity user,Phase phase,boolean observed,int elapsed,Supplier<T> nativeUse) {
         if (!(user.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return nativeUse.get();
         var parent=ACTIVE.get();
         boolean learn=observed && parent==null && !ItemPowerActivation.inCallback()
                 && !ConceptItemGrafting.isInItemPowerProxy() && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress();
-        var scope=learn || cut(stack,release) ? new UseEmissions(stack,user,release,learn,false) : null;
+        var scope=learn || phase.cut(stack) ? new UseEmissions(stack,user,phase,learn,false) : null;
         if (scope==null && parent==null) return nativeUse.get();
         if (scope==null) ACTIVE.remove();
         else ACTIVE.set(scope);
         try {
             T result=nativeUse.get();
             if (scope!=null && scope.key!=null) {
-                if (!scope.moves.isEmpty()) {
-                    var history=ObservedItemUse.get(level).hits;
-                    if (!scope.hold.isEmpty())
-                        history.remember(scope.motionKey+ReleaseSamples.time(scope.hold),scope.moves,null);
-                    history.remember(scope.motionKey,scope.moves,null);
-                }
+                var pulse=phase==Phase.HELD ? HeldPulse.tick(user,stack,scope.motionKey,elapsed) : null;
+                if (!scope.moves.isEmpty()) scope.save(level,scope.motionKey,scope.moves,null,pulse);
                 var note=new CompoundTag();
                 scope.media.finish(note);
                 var shots=scope.spawns.finishCast();
-                if (shots!=null || !note.isEmpty()) {
-                    var history=ObservedItemUse.get(level).hits;
-                    if (!scope.hold.isEmpty()) history.remember(scope.key+ReleaseSamples.time(scope.hold),note,shots);
-                    history.remember(scope.key,note,shots);
-                }
+                if (shots!=null || !note.isEmpty()) scope.save(level,scope.key,note,shots,pulse);
             }
             return result;
         } finally {
             if (parent==null) ACTIVE.remove();
             else ACTIVE.set(parent);
+        }
+    }
+
+    private void save(ServerLevel level,String profile,CompoundTag sample,CompoundTag shots,HeldPulse pulse) {
+        var history=ObservedItemUse.get(level).hits;
+        if (pulse!=null) history.rememberHeld(profile,sample,shots,pulse);
+        else {
+            if (!hold.isEmpty()) history.remember(profile+ReleaseSamples.time(hold),sample,shots);
+            history.remember(profile,sample,shots);
         }
     }
 

@@ -57,6 +57,10 @@ record ShotSignature(String key, String profile, String label, CompoundTag row, 
         return safe;
     }
 
+    static boolean modeSelector(ResourceLocation id) {
+        return id!=null && (id.getPath().equals("mode") || id.getPath().endsWith("_mode"));
+    }
+
     static String base(String key) {
         int split = key.indexOf('#');
         return split < 0 ? key : key.substring(0, split);
@@ -88,6 +92,7 @@ record ShotSignature(String key, String profile, String label, CompoundTag row, 
         append(profile, "tag.", forge);
         append(profile, "nbt.", discriminators(row.getCompound("nbt")));
         append(profile, "sync.", discriminators(row.getCompound("sync")));
+        append(profile, "mode.",row.getCompound("nbt").getCompound("neoforge:attachments"));
 
         if (shot instanceof ThrownPotion potion) {
             var stack = potion.getItem();

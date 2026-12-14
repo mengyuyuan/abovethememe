@@ -42,7 +42,8 @@ public abstract class ItemAbilitySourceMixin {
     private InteractionResultHolder<ItemStack> abovethememe$sourceUse(Level level, Player player, InteractionHand hand,
                                                                       Operation<InteractionResultHolder<ItemStack>> original) {
         ItemStack stack=(ItemStack)(Object)this;
-        if (level.isClientSide) return UseEmissions.predict(stack,player,-1,()->original.call(level,player,hand));
+        if (level.isClientSide) return UseGrants.start(player,hand,stack,
+                UseEmissions.predict(stack,player,-1,()->original.call(level,player,hand)));
         InteractionResultHolder<ItemStack> result;
         try (var context=AbilitySource.enter(player,stack,-1);
              var use=new ActionMedia.ItemUse(player,-1);
@@ -52,9 +53,11 @@ public abstract class ItemAbilitySourceMixin {
         }
         // Detached effects run after observation so a host cannot learn a copy.
         if (result!=null && result.getResult()!=InteractionResult.FAIL) {
+            var started=UseGrants.start(player,hand,stack,result);
             boolean used=UseGrants.held(player,stack);
             if (result.getResult()==InteractionResult.PASS && (ActionRoutes.use(player,stack) || PistonDrive.use(player,stack) || used))
                 return InteractionResultHolder.consume(stack);
+            return started;
         }
         return result;
     }
@@ -129,15 +132,14 @@ public abstract class ItemAbilitySourceMixin {
 
     @WrapMethod(method = "onUseTick")
     private void abovethememe$sourceTick(Level level, LivingEntity owner, int remaining, Operation<Void> original) {
+        ItemStack stack=(ItemStack)(Object)this;
         if (level.isClientSide) {
-            original.call(level, owner, remaining);
+            UseEmissions.tick(stack,owner,remaining,()->original.call(level,owner,remaining));
             return;
         }
-        AbilitySource context = AbilitySource.enter(owner, (ItemStack)(Object)this, remaining);
-        try (var use = new ActionMedia.ItemUse(owner, remaining)) {
-            original.call(level, owner, remaining);
-        } finally {
-            context.close();
+        try (var context=AbilitySource.enter(owner,stack,remaining);
+             var use=new ActionMedia.ItemUse(owner,remaining)) {
+            UseEmissions.tick(stack,owner,remaining,()->original.call(level,owner,remaining));
         }
     }
 }
