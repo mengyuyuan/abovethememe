@@ -20,7 +20,14 @@ import static com.abovethememe.item.JsonTraitPaperItem.*;
  * even for delayed waves and repeated breath ticks. Do not simulate unsupported callbacks. */
 public final class SkillChannels implements RuleLayer {
     static final String FORM="skill_cues", EFFECT="skill_effect";
-    enum Mode { BOTH, CUES, EFFECT }
+    enum Mode {
+        BOTH, CUES, EFFECT, SOUND, PARTICLES;
+        boolean presentation() { return this==CUES || this==SOUND || this==PARTICLES; }
+        ActionMedia.Track track() {
+            return this==SOUND ? ActionMedia.Track.SOUND
+                    : this==PARTICLES ? ActionMedia.Track.PARTICLES : ActionMedia.Track.BOTH;
+        }
+    }
     @Override public String prefix() { return "channel:"; }
 
     private static String[] parts(ItemStack sheet) {
@@ -63,6 +70,17 @@ public final class SkillChannels implements RuleLayer {
             return false;
         String a=ConceptRules.key(main), b=ConceptRules.key(off);
         var book=SkillLedger.get(player.serverLevel().getServer());
+        var tracks=book.tracks(a,b);
+        if (tracks!=null) {
+            var combined=JsonTraitPaperItem.createNativeSkillPaper(tracks.key(true),tracks.source);
+            if (combined.isEmpty() || !book.reunite(tracks)) return false;
+            off.shrink(1);
+            player.setItemInHand(InteractionHand.MAIN_HAND,combined);
+            player.getInventory().setChanged();
+            player.containerMenu.broadcastChanges();
+            ConceptSight.tell(player,Component.literal("声音和粒子已合回声画纸，原冷却保留。"),true);
+            return true;
+        }
         var pair=book.match(a,b);
         if (pair==null || !SkillAssessment.ready(pair.original)) {
             ConceptSight.tell(player,Component.literal("需要同次拆分的两半和可用来源。两张纸均保留。"),true);
@@ -83,7 +101,26 @@ public final class SkillChannels implements RuleLayer {
         return true;
     }
 
+    private static SkillPairBook.Pair separable(Focus focus) {
+        if (!focus.item() || !plainPaper(focus.stack())) return null;
+        var key=ConceptRules.key(focus.stack());
+        if (!key.startsWith(FORM+"|")) return null;
+        var pair=SkillLedger.get(focus.level().getServer()).composite(key);
+        if (pair==null) return null;
+        String[] skill=pair.original.split("\\|",3);
+        if (!KnifeCombatMemory.STRIKE.equals(skill[0]) && !KnifeCombatMemory.VOLLEY.equals(skill[0])) return null;
+        String[] recording=skill[1].split("~",-1);
+        if (recording.length!=3) return null;
+        var id=net.minecraft.resources.ResourceLocation.tryParse(recording[0].split(";",2)[0]);
+        return id!=null && ActionMedia.hasBothTracks(focus.level(),id,recording[1]) ? pair : null;
+    }
+
     @Override public void list(Focus focus,List<TraitEntry> rows) {
+        if (separable(focus)!=null) {
+            row(rows,"sound","[声画再切] 声音","取走录下的动作声，原纸留下粒子。两者都不发动实效。");
+            row(rows,"particles","[声画再切] 粒子","取走录下的粒子，原纸留下声音。双手各持一张可合回声画。");
+            return;
+        }
         if (!focus.item()) return;
         var spec=parts(focus.stack());
         if (spec==null) return;
@@ -91,7 +128,21 @@ public final class SkillChannels implements RuleLayer {
         row(rows,"effect","[技能拆分] 实际效果","原纸只播放表现。新纸发动原效果，不附带录下的声画。两张都能独立嫁接。");
     }
 
+    private static ItemStack replace(ItemStack sheet,ItemStack keep,ItemStack take) {
+        for (String field:List.of(TAG_KEY_ID,TAG_DISPLAY_LABEL))
+            sheet.getTag().putString(field,keep.getTag().getString(field));
+        return take;
+    }
+
+    // A split changes the existing sheet in place and returns its complement.
     @Override public ItemStack cut(Focus focus,String key) {
+        if ("sound".equals(key) || "particles".equals(key)) {
+            var pair=separable(focus);
+            if (pair==null || !SkillLedger.get(focus.level().getServer()).separate(pair)) return ItemStack.EMPTY;
+            boolean sound="sound".equals(key);
+            return replace(focus.stack(),JsonTraitPaperItem.createNativeSkillPaper(pair.trackKey(!sound),pair.source),
+                    JsonTraitPaperItem.createNativeSkillPaper(pair.trackKey(sound),pair.source));
+        }
         var spec=parts(focus.stack());
         if (spec==null || !"cues".equals(key) && !"effect".equals(key)) return ItemStack.EMPTY;
         String name=focus.stack().getTag().getString(TAG_SOURCE_NAME);
@@ -100,10 +151,7 @@ public final class SkillChannels implements RuleLayer {
         var cues=JsonTraitPaperItem.createNativeSkillPaper(pair.key(true),name);
         var effect=JsonTraitPaperItem.createNativeSkillPaper(pair.key(false),name);
         boolean takeCues="cues".equals(key);
-        var rest=takeCues?effect:cues;
-        for (String field:List.of(TAG_KEY_ID,TAG_DISPLAY_LABEL))
-            focus.stack().getTag().putString(field,rest.getTag().getString(field));
-        return takeCues?cues:effect;
+        return replace(focus.stack(),takeCues?effect:cues,takeCues?cues:effect);
     }
 
     static boolean split(String kind) { return FORM.equals(kind) || EFFECT.equals(kind); }
@@ -113,6 +161,22 @@ public final class SkillChannels implements RuleLayer {
         int p=param.indexOf('/');
         if (p<1 || !split(kind)) return false;
         var type=param.substring(0,p);
+        if (type.equals("sound") || type.equals("particles")) {
+            if (!FORM.equals(kind)) return false;
+            boolean sound=type.equals("sound");
+            Mode track=sound ? Mode.SOUND : Mode.PARTICLES;
+            return SkillLedger.get(level.getServer()).playTrack(param,sound,level.getGameTime(),
+                    caster instanceof Player ? 20 : 60,original->{
+                int separator=original.indexOf('/');
+                if (separator<1) return false;
+                String payload=original.substring(separator+1);
+                return switch(original.substring(0,separator)) {
+                    case KnifeCombatMemory.STRIKE -> KnifeCombatMemory.castStrike(level,caster,target,payload,track);
+                    case KnifeCombatMemory.VOLLEY -> KnifeCombatMemory.fireWave(level,caster,target,payload,eye,look,-1,track);
+                    default -> false;
+                };
+            });
+        }
         var value=SkillPairBook.plain(param.substring(p+1));
         Mode mode=FORM.equals(kind)?Mode.CUES:Mode.EFFECT;
         return SkillPairBook.cast(level,param,mode==Mode.CUES,caster instanceof Player ? 20 : 60,()-> switch (type) {

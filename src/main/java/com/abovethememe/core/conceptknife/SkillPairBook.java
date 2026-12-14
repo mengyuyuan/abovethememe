@@ -22,6 +22,8 @@ final class SkillPairBook {
     static final class Pair {
         final String original, source, parameter;
         private long cueReady, effectReady;
+        private String tracks="";
+        private long soundReady, particlesReady;
         private boolean casting;
 
         Pair(String original, String source, String id) {
@@ -34,6 +36,20 @@ final class SkillPairBook {
         String key(boolean cues) {
             return (cues ? SkillChannels.FORM : SkillChannels.EFFECT)+"|"+parameter
                     +(cues ? "|声画 · " : "|实效 · ")+original.split("\\|",3)[2];
+        }
+
+        String trackParam(boolean sound) {
+            return (sound ? "sound/" : "particles/")+tracks+"!"+serial(parameter);
+        }
+
+        String trackKey(boolean sound) {
+            return SkillChannels.FORM+"|"+trackParam(sound)
+                    +(sound ? "|声音 · " : "|粒子 · ")+original.split("\\|",3)[2];
+        }
+
+        private boolean allows(String spec,boolean cues) {
+            if (!cues || tracks.isEmpty()) return key(cues).equals(spec);
+            return trackKey(true).equals(spec) || trackKey(false).equals(spec);
         }
 
         long remaining(long now) { return Math.max(cueReady,effectReady)-now; }
@@ -66,8 +82,8 @@ final class SkillPairBook {
     boolean valid(String key) {
         String[] parts=key.split("\\|",3);
         if (parts.length!=3 || !SkillChannels.split(parts[0]) || !parts[1].contains("!")) return true;
-        var pair=find(parts[1]);
-        return pair!=null && pair.key(SkillChannels.FORM.equals(parts[0])).equals(key);
+        var pair=pairs.get(serial(parts[1]));
+        return pair!=null && pair.allows(key,SkillChannels.FORM.equals(parts[0]));
     }
 
     Pair match(String first,String second) {
@@ -75,11 +91,60 @@ final class SkillPairBook {
         if (parts.length!=3 || !SkillChannels.split(parts[0])) return null;
         var pair=find(parts[1]);
         boolean cues=SkillChannels.FORM.equals(parts[0]);
-        return pair!=null && !pair.casting && pair.key(cues).equals(first) && pair.key(!cues).equals(second) ? pair : null;
+        return pair!=null && pair.tracks.isEmpty() && !pair.casting && pair.key(cues).equals(first) && pair.key(!cues).equals(second) ? pair : null;
+    }
+
+    Pair composite(String key) {
+        String[] parts=key.split("\\|",3);
+        if (parts.length!=3 || !SkillChannels.FORM.equals(parts[0])) return null;
+        Pair pair=find(parts[1]);
+        return pair!=null && !pair.casting && pair.tracks.isEmpty() && pair.key(true).equals(key) ? pair : null;
+    }
+
+    boolean separate(Pair pair) {
+        if (pair==null || composite(pair.key(true))!=pair) return false;
+        pair.tracks=UUID.randomUUID().toString();
+        pair.soundReady=pair.particlesReady=pair.cueReady;
+        dirty.run();
+        return true;
+    }
+
+    Pair tracks(String first,String second) {
+        String[] parts=first.split("\\|",3);
+        if (parts.length!=3) return null;
+        Pair pair=pairs.get(serial(parts[1]));
+        if (pair==null || pair.tracks.isEmpty() || pair.casting) return null;
+        boolean sound=first.equals(pair.trackKey(true));
+        return first.equals(pair.trackKey(sound)) && second.equals(pair.trackKey(!sound)) ? pair : null;
+    }
+
+    boolean reunite(Pair pair) {
+        if (pair.tracks.isEmpty() || pair.casting || find(pair.parameter)!=pair) return false;
+        // Rejoining does not erase the outstanding cost of either component.
+        pair.cueReady=Math.max(pair.soundReady,pair.particlesReady);
+        pair.tracks="";
+        dirty.run();
+        return true;
+    }
+
+    boolean playTrack(String param,boolean sound,long now,int cooldown,java.util.function.Predicate<String> play) {
+        var pair=pairs.get(serial(param));
+        if (pair==null || pair.casting || pair.tracks.isEmpty() || !pair.trackParam(sound).equals(param)
+                || now<(sound ? pair.soundReady : pair.particlesReady)) return false;
+        pair.casting=true;
+        try {
+            if (!play.test(plain(pair.parameter))) return false;
+            if (sound) pair.soundReady=now+cooldown;
+            else pair.particlesReady=now+cooldown;
+            dirty.run();
+            return true;
+        } finally {
+            pair.casting=false;
+        }
     }
 
     boolean consume(Pair pair, long now) {
-        if (pair.casting || pair.remaining(now)>0 || !pairs.remove(serial(pair.parameter),pair)) return false;
+        if (!pair.tracks.isEmpty() || pair.casting || pair.remaining(now)>0 || !pairs.remove(serial(pair.parameter),pair)) return false;
         dirty.run();
         return true;
     }
@@ -89,7 +154,7 @@ final class SkillPairBook {
         SkillPairBook book=SkillLedger.get(level.getServer());
         Pair pair=book.find(param);
         long now=level.getGameTime();
-        if (pair==null || pair.casting || now<(cues ? pair.cueReady : pair.effectReady)) return false;
+        if (pair==null || pair.casting || (cues && !pair.tracks.isEmpty()) || now<(cues ? pair.cueReady : pair.effectReady)) return false;
         pair.casting=true;
         try {
             if (!action.getAsBoolean()) return false;
@@ -111,6 +176,11 @@ final class SkillPairBook {
             row.putString("source",pair.source);
             row.putLong("cueReady",pair.cueReady);
             row.putLong("effectReady",pair.effectReady);
+            if (!pair.tracks.isEmpty()) {
+                row.putString("tracks",pair.tracks);
+                row.putLong("soundReady",pair.soundReady);
+                row.putLong("particlesReady",pair.particlesReady);
+            }
             rows.add(row);
         });
         data.put("pairs",rows);
@@ -126,6 +196,11 @@ final class SkillPairBook {
             var pair=new Pair(skill,source,id);
             pair.cueReady=row.getLong("cueReady");
             pair.effectReady=row.getLong("effectReady");
+            if (row.getString("tracks").length()==36) {
+                pair.tracks=row.getString("tracks");
+                pair.soundReady=row.getLong("soundReady");
+                pair.particlesReady=row.getLong("particlesReady");
+            }
             pairs.putIfAbsent(id,pair);
             if (pairs.size()>=LIMIT) break;
         }

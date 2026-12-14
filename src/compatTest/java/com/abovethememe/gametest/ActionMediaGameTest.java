@@ -15,6 +15,9 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import com.abovethememe.core.conceptknife.SkillChannels;
+import com.abovethememe.core.conceptknife.ConceptRules;
+import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
@@ -364,6 +367,57 @@ public final class ActionMediaGameTest {
                     effectSheet.getTag().getString(JsonTraitPaperItem.TAG_KEY_ID))
                     && witness.getHealth()<healthy && witness.getLastDamageSource().is(acid)
                     && probe.sounds.size()==3 && listener.particles.size()==3,"Silent damage must not replay the recording");
+            // Reassemble all three before spending cooldown, then take them apart and actually fire each track.
+            var musician=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,7);
+            var painter=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,8);
+            var sourceHit=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,9);
+            var fresh=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,10);
+            var tracks=new SkillChannels();
+            var sample=JsonTraitPaperItem.createNativeSkillPaper(skill,"spore:mound");
+            var recording=ConceptRules.item(cutter,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,sample);
+            var body=tracks.cut(recording,"effect");
+            String parent=ConceptRules.key(sample);
+            var audio=tracks.cut(recording,"sound");
+            h.assertTrue(!audio.isEmpty() && ConceptRules.key(sample).startsWith("skill_cues|particles/")
+                    && !NativeMobMechanicEngine.castSkillFromHost(level,fresh,witness,parent),
+                    "Missing tracks or stale parent");
+            var oldSound=ConceptRules.key(audio);
+            cutter.setShiftKeyDown(true);
+            cutter.setItemInHand(InteractionHand.MAIN_HAND,audio);
+            cutter.setItemInHand(InteractionHand.OFF_HAND,body);
+            h.assertTrue(!SkillChannels.join(cutter) && !body.isEmpty() && !audio.isEmpty(),"Audio joined to wrong half");
+            cutter.setItemInHand(InteractionHand.OFF_HAND,sample);
+            h.assertTrue(SkillChannels.join(cutter) && parent.equals(ConceptRules.key(cutter.getMainHandItem()))
+                    && cutter.getOffhandItem().isEmpty(),"Could not restore combined cues");
+            cutter.setItemInHand(InteractionHand.OFF_HAND,body);
+            h.assertTrue(SkillChannels.join(cutter) && skill.equals(ConceptRules.key(cutter.getMainHandItem()))
+                    && cutter.getOffhandItem().isEmpty(),"Could not restore original");
+            cutter.setShiftKeyDown(false);
+            var joined=cutter.getMainHandItem();
+            var current=ConceptRules.item(cutter,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,joined);
+            var mech=tracks.cut(current,"effect");
+            var lights=tracks.cut(current,"particles");
+            var watcher=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.COW,9,2,8);
+            float life=watcher.getHealth();
+            int sounds=probe.sounds.size(), visuals=listener.particles.size();
+            h.assertTrue(!NativeMobMechanicEngine.castSkillFromHost(level,fresh,watcher,oldSound),"Stale sound became usable");
+            h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,musician,watcher,ConceptRules.key(joined))
+                    && probe.sounds.size()==sounds+1 && listener.particles.size()==visuals && watcher.getHealth()==life,"Audio leaked visuals or damage");
+            h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,painter,watcher,ConceptRules.key(lights))
+                    && probe.sounds.size()==sounds+1 && listener.particles.size()==visuals+1 && watcher.getHealth()==life,"Particle track leaked sound or damage");
+            h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,sourceHit,watcher,ConceptRules.key(mech))
+                    && probe.sounds.size()==sounds+1 && listener.particles.size()==visuals+1 && watcher.getHealth()<life,"Effect leaked media");
+            cutter.setItemInHand(InteractionHand.OFF_HAND,lights);
+            cutter.setShiftKeyDown(true);
+            h.assertTrue(SkillChannels.join(cutter) && !NativeMobMechanicEngine.castSkillFromHost(
+                    level,fresh,watcher,ConceptRules.key(cutter.getMainHandItem())),"Rejoining cleared cooldown");
+            cutter.setShiftKeyDown(false);
+            System.out.println("MEDIA_TRACKS spore:mound joined=true sound=1/0 particles=0/1 hp="+life+"->"+watcher.getHealth());
+            musician.discard();
+            painter.discard();
+            sourceHit.discard();
+            fresh.discard();
+            watcher.discard();
             mute.discard();
             actor.discard();
             witness.discard();

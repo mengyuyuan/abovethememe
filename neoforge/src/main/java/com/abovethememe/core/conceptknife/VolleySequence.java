@@ -63,7 +63,7 @@ public final class VolleySequence {
         String prefix=switch(mode) {
             case BOTH -> "";
             case EFFECT -> SkillChannels.EFFECT+"|";
-            case CUES -> SkillChannels.FORM+"|";
+            case CUES, SOUND, PARTICLES -> SkillChannels.FORM+"|";
         };
         String skill=prefix+KnifeCombatMemory.VOLLEY+(prefix.isEmpty()?"|":"/")+param+"|";
         NativeGoalRun.Binding binding = NativeGoalRun.attachment(caster,skill);

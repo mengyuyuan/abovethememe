@@ -2,6 +2,9 @@ package com.abovethememe.gametest;
 
 import com.abovethememe.core.conceptknife.*;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
+import net.minecraft.world.InteractionHand;
+import com.abovethememe.core.resonance.ActionMedia;
+import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.port.Attachments;
 import com.abovethememe.port.Port;
 import com.abovethememe.port.StackData;
@@ -165,10 +168,22 @@ public final class MutantMonstersGameTest {
             var sound=BuiltInRegistries.SOUND_EVENT.getOptional(ResourceLocation.parse("mutantmonsters:entity.mutant_zombie.attack")).orElseThrow();
             var probe=new SoundProbe();
             var bus=net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
+            int[] flames={0};
+            var viewer=PortFixtures.rider(level,new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"MediaQA"),packet->{
+                if (packet instanceof net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket particles
+                        && particles.getParticle().getType()==net.minecraft.core.particles.ParticleTypes.FLAME) flames[0]++;
+            });
+            viewer.moveTo(source.getX(),source.getY()+1,source.getZ());
+            level.players().add(viewer);
             bus.register(probe);
             try {
                 h.assertTrue(target.hurt(new net.minecraft.world.damagesource.DamageSource(damage,source),3f),"Control hit failed");
                 level.playSound(null,source,sound,net.minecraft.sounds.SoundSource.HOSTILE,.8f,1f);
+                // Controlled visible signal, tagged to this exact caster. The sound and damage are registered by the mod.
+                var previous=ActionMedia.swapEmitter(source);
+                try {
+                    level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME,source.getX(),source.getY(),source.getZ(),4,0,0,0,0);
+                } finally { ActionMedia.swapEmitter(previous); }
                 var cap=com.abovethememe.capability.sever.SeveredCapabilityProvider.get(source).orElseThrow();
                 var seen=DynamicModBehaviorSniffer.collectObservedEntries(source,cap).stream()
                         .filter(e->e.keyId().startsWith("observed_strike|"+key.location()+"|")).findFirst().orElseThrow();
@@ -186,6 +201,7 @@ public final class MutantMonstersGameTest {
                     }
                 }
                 var focus=ConceptRules.item(player,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,sheet);
+                String actualSkill=ConceptRules.key(sheet);
                 var effect=new SkillChannels().cut(focus,"effect");
                 var actor=h.spawnWithNoFreeWill(type,3,2,7);
                 h.assertTrue(!effect.isEmpty() && NativeMobMechanicEngine.castSkillFromHost(level,actor,other,ConceptRules.key(sheet))
@@ -193,9 +209,60 @@ public final class MutantMonstersGameTest {
                 var second=h.spawnWithNoFreeWill(type,3,2,8);
                 h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,second,other,ConceptRules.key(effect))
                         && probe.heard==2 && other.getHealth()==hp-3 && other.getLastDamageSource().is(key),"Effect-only channel failed");
+                // Reassemble all three before spending cooldown, then take them apart and actually fire each track.
+                var musician=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,7);
+                var painter=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,8);
+                var sourceHit=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,9);
+                var fresh=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.PIG,8,2,10);
+                var tracks=new SkillChannels();
+                var sample=JsonTraitPaperItem.createNativeSkillPaper(actualSkill,"mutantmonsters");
+                var recording=ConceptRules.item(player,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,sample);
+                var body=tracks.cut(recording,"effect");
+                String parent=ConceptRules.key(sample);
+                var audio=tracks.cut(recording,"sound");
+                h.assertTrue(!audio.isEmpty() && ConceptRules.key(sample).startsWith("skill_cues|particles/")
+                        && !NativeMobMechanicEngine.castSkillFromHost(level,fresh,other,parent),
+                        "Missing tracks or stale parent");
+                var oldSound=ConceptRules.key(audio);
+                player.setShiftKeyDown(true);
+                player.setItemInHand(InteractionHand.MAIN_HAND,audio);
+                player.setItemInHand(InteractionHand.OFF_HAND,body);
+                h.assertTrue(!SkillChannels.join(player) && !body.isEmpty() && !audio.isEmpty(),"Audio joined to wrong half");
+                player.setItemInHand(InteractionHand.OFF_HAND,sample);
+                h.assertTrue(SkillChannels.join(player) && parent.equals(ConceptRules.key(player.getMainHandItem()))
+                        && player.getOffhandItem().isEmpty(),"Could not restore combined cues");
+                player.setItemInHand(InteractionHand.OFF_HAND,body);
+                h.assertTrue(SkillChannels.join(player) && actualSkill.equals(ConceptRules.key(player.getMainHandItem()))
+                        && player.getOffhandItem().isEmpty(),"Could not restore original");
+                player.setShiftKeyDown(false);
+                var joined=player.getMainHandItem();
+                var current=ConceptRules.item(player,OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM,joined);
+                var mech=tracks.cut(current,"effect");
+                var lights=tracks.cut(current,"particles");
+                var watcher=h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.COW,9,2,8);
+                float life=watcher.getHealth();
+                int sounds=probe.heard, visuals=flames[0];
+                h.assertTrue(!NativeMobMechanicEngine.castSkillFromHost(level,fresh,watcher,oldSound),"Stale sound became usable");
+                h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,musician,watcher,ConceptRules.key(joined))
+                        && probe.heard==sounds+1 && flames[0]==visuals && watcher.getHealth()==life,"Audio leaked visuals or damage");
+                h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,painter,watcher,ConceptRules.key(lights))
+                        && probe.heard==sounds+1 && flames[0]==visuals+1 && watcher.getHealth()==life,"Particle track leaked sound or damage");
+                h.assertTrue(NativeMobMechanicEngine.castSkillFromHost(level,sourceHit,watcher,ConceptRules.key(mech))
+                        && probe.heard==sounds+1 && flames[0]==visuals+1 && watcher.getHealth()<life,"Effect leaked media");
+                player.setItemInHand(InteractionHand.OFF_HAND,lights);
+                player.setShiftKeyDown(true);
+                h.assertTrue(SkillChannels.join(player) && !NativeMobMechanicEngine.castSkillFromHost(
+                        level,fresh,watcher,ConceptRules.key(player.getMainHandItem())),"Rejoining cleared cooldown");
+                player.setShiftKeyDown(false);
+                System.out.println("MEDIA_TRACKS mutantmonsters joined=true sound=1/0 particles=0/1 hp="+life+"->"+watcher.getHealth());
+                musician.discard();
+                painter.discard();
+                sourceHit.discard();
+                fresh.discard();
+                watcher.discard();
                 System.out.println("SKILL_PROOF registeredHit=mutant_zombie_seismic_wave sourceCut=0 cueSounds=1 cueDamage=0 effectDamage=3 effectSounds=0");
                 h.succeed();
-            } finally {bus.unregister(probe);}
+            } finally {level.players().remove(viewer);bus.unregister(probe);}
         });
     }
 }

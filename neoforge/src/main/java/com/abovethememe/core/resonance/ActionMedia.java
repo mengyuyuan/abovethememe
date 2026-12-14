@@ -149,9 +149,28 @@ public final class ActionMedia {
         if (validId(sampleId) && level.getServer().isSameThread()) ActionLibrary.get(level).retain(sampleId);
     }
 
+    public enum Track { BOTH, SOUND, PARTICLES }
+
+    public static boolean hasBothTracks(ServerLevel level,ResourceLocation ability,String id) {
+        if (!level.getServer().isSameThread() || !validId(id)) return false;
+        var clip=ActionLibrary.get(level).find(id,ability);
+        if (clip==null) return false;
+        boolean sound=false,particles=false;
+        for (var cue:clip.snapshot()) {
+            if (cue.source()==null) particles=true;
+            else sound=true;
+        }
+        return sound && particles;
+    }
+
     /** Call only after the mechanic succeeds. Replay is not a condition for the mechanic itself. */
     public static boolean replay(ServerLevel level, LivingEntity host, ResourceLocation ability, String sampleId,
                                  @Nullable Entity target, @Nullable Vec3 direction) {
+        return replay(level,host,ability,sampleId,target,direction,Track.BOTH);
+    }
+
+    public static boolean replay(ServerLevel level, LivingEntity host, ResourceLocation ability, String sampleId,
+                                 @Nullable Entity target,@Nullable Vec3 direction,Track track) {
         if (emitting || !validId(sampleId) || host.level() != level || !level.getServer().isSameThread()
                 || !usable(ability)) return false;
         ActionClip clip = ActionLibrary.get(level).find(sampleId, ability);
@@ -160,7 +179,10 @@ public final class ActionMedia {
         if (stage.playing.size() >= 64 || stage.starts >= 16) return false;
         Basis aim = Basis.of(finite(direction) && direction.lengthSqr() > 1e-8 ? direction : host.getLookAngle());
         if (target != null && (target.level() != level || host.distanceToSqr(target) > 64*64)) target = null;
-        var play = new Playback(level, host, aim, target, clip.snapshot());
+        var cues=clip.snapshot();
+        if (track!=Track.BOTH) cues=cues.stream().filter(c->(c.source()!=null)==(track==Track.SOUND)).toList();
+        if (cues.isEmpty()) return false;
+        var play = new Playback(level, host, aim, target, cues);
         stage.starts++;
         boolean more = play.advance(level);
         if (more) stage.playing.addLast(play);
