@@ -23,6 +23,7 @@ com/abovethememe/client/desktop/WindowTransparencyHelper.java
 com/abovethememe/client/egg/CheekMesh.java
 com/abovethememe/client/egg/EggCodec.java
 com/abovethememe/client/egg/EggEcho.java
+com/abovethememe/client/egg/EggFlow.java
 com/abovethememe/client/egg/EggHud.java
 com/abovethememe/client/egg/EggLens.java
 com/abovethememe/client/egg/EggMouth.java

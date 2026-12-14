@@ -40,6 +40,8 @@ public final class EggBond {
         final boolean[] approved = new boolean[2];
         final boolean[] share = new boolean[2];
         final EggPhoto.Assembly[] uploads = {new EggPhoto.Assembly(), new EggPhoto.Assembly()};
+        final int[] uploading = new int[2], sent = new int[2], seen = new int[2];
+        final long[] lastFrame = {-1,-1};
         final long[] nextFrame = new long[2], freshUntil = new long[2];
         final int[] last = {-1,-1};
         final long[] tapAfter = new long[2], sayAfter = new long[2], viewAfter = new long[2];
@@ -55,6 +57,10 @@ public final class EggBond {
             Arrays.fill(approved, false);
             Arrays.fill(share, false);
             for (var upload : uploads) upload.clear();
+            Arrays.fill(uploading,0);
+            Arrays.fill(sent,0);
+            Arrays.fill(seen,0);
+            Arrays.fill(lastFrame,-1);
             Arrays.fill(nextFrame, 0);
             Arrays.fill(freshUntil, 0);
             Arrays.fill(last, -1);
@@ -307,6 +313,15 @@ public final class EggBond {
         }
         int mode = mode(book,i,true);
         if (mode != OPEN) return;
+        if (a.action() == EggAction.RECEIVED) {
+            int source = 1-i;
+            if (peer instanceof ServerPlayer to && s.share[i] && s.share[source]
+                    && a.target() > s.seen[source] && a.target() <= s.sent[source]) {
+                s.seen[source] = a.target();
+                ModNetwork.sendToPlayer(to,new EggDelivery(s.epoch,a.target(),null));
+            }
+            return;
+        }
         if (a.action() == EggAction.SHARE_UI && peer instanceof ServerPlayer && !s.share[i]) {
             s.share[i] = true;
             s.last[0] = s.last[1] = -1;
@@ -365,13 +380,19 @@ public final class EggBond {
         long now = sender.server.overworld().getGameTime();
         if (!canRelay(book,i,packet.session(),now)) return;
         var s = book.session;
+        if (packet.serial() <= s.sent[i]) return;
+        if (packet.offset() == 0) s.uploading[i] = packet.serial();
+        if (s.uploading[i] != packet.serial()) return;
         var photo = s.uploads[i].accept(packet.session(),packet.menu(),packet.total(),packet.offset(),packet.part(),now);
         if (photo == null) return;
-        s.nextFrame[i] = now + 2;
+        // Two frames may arrive in the same server tick at 30 fps.
+        s.nextFrame[i] = s.lastFrame[i] == now ? now + 1 : now;
+        s.lastFrame[i] = now;
         if (!(find(sender.server,book.seats[1-i],false) instanceof ServerPlayer peer)
                 || !available(peer) || sender == peer) return;
-        ModNetwork.sendToPlayer(peer,new EggDelivery(photo));
-        s.freshUntil[i] = now + 14;
+        s.sent[i] = packet.serial();
+        ModNetwork.sendToPlayer(peer,new EggDelivery(s.epoch,packet.serial(),photo));
+        s.freshUntil[i] = now + 20;
     }
 
     public static final String SEALED = "quantum_eggs";

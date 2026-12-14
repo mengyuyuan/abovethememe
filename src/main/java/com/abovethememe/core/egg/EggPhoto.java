@@ -2,9 +2,27 @@ package com.abovethememe.core.egg;
 
 import net.minecraft.network.FriendlyByteBuf;
 
-/** Fixed-size, baseline JPEG. The upload is split to fit the Forge serverbound limit. */
+/** Bounded, independent frames. Baseline JPEG or lossless zlib BGR. The upload is split to fit the Forge serverbound limit. */
 public record EggPhoto(int session, boolean menu, byte[] bytes) {
-    public static final int WIDTH = 1152, HEIGHT = 648, CHUNK = 30000, MAX_BYTES = 4 * CHUNK;
+    public static final int WIDTH = 1280, HEIGHT = 720, CHUNK = 30000, MAX_BYTES = 8 * CHUNK;
+    public static final int MAX_WIDTH = 1920, MAX_HEIGHT = 1080;
+    public static final int RGB = 0x45474731; // EGG1, two big-endian dimensions, zlib data
+
+    public static final int DELTA = 0x45474732; // EGG2 adds the checksum of an exact reference
+
+    public boolean differential() {
+        return bytes.length > 12 && word(0) == (DELTA >>> 16) && word(2) == (DELTA & 65535);
+    }
+
+    public boolean reference() {
+        return bytes.length > 8 && word(0) == (RGB >>> 16) && word(2) == (RGB & 65535);
+    }
+
+    public static boolean dimensions(int width, int height) {
+        return width >= 4 && width <= MAX_WIDTH && width % 4 == 0 && height >= 2 && height <= MAX_HEIGHT;
+    }
+
+    public boolean lossless() { return reference() || differential(); }
 
     /** One in-order upload at a time per seat. Never allocate from an unchecked length. */
     public static final class Assembly {
@@ -16,7 +34,7 @@ public record EggPhoto(int session, boolean menu, byte[] bytes) {
         public void clear() { data = null; next = 0; }
 
         public EggPhoto accept(int session, boolean inventory, int length, int offset, byte[] chunk, long now) {
-            if (length < 64 || length > MAX_BYTES || offset < 0 || offset >= length ||
+            if (length < 16 || length > MAX_BYTES || offset < 0 || offset >= length ||
                     chunk.length != Math.min(CHUNK,length-offset)) {
                 clear();
                 return null;
@@ -52,10 +70,12 @@ public record EggPhoto(int session, boolean menu, byte[] bytes) {
 
     private int word(int i) { return (bytes[i] & 255) << 8 | (bytes[i+1] & 255); }
 
-    // Reject metadata, alternate sizes, progressive scans and trailing data before relaying/decoding.
+    // Validate the format and dimensions without decompressing any pixels on the server.
     public boolean valid() {
         int n = bytes.length;
-        if (n < 64 || n > MAX_BYTES || word(0) != 0xffd8 || word(n-2) != 0xffd9) return false;
+        if (n < 16 || n > MAX_BYTES) return false;
+        if (lossless()) return dimensions(word(4),word(6)) && (bytes[differential() ? 12 : 8] & 255) == 0x78;
+        if (n < 64 || word(0) != 0xffd8 || word(n-2) != 0xffd9) return false;
         boolean size = false;
         int pos = 2;
         for (int segment = 0; segment < 20 && pos+4 < n; segment++) {
@@ -67,8 +87,7 @@ public record EggPhoto(int session, boolean menu, byte[] bytes) {
                 }
                 case 0xffdb, 0xffc4 -> { if (len > 512) return false; }
                 case 0xffc0 -> {
-                    if (size || len != 17 || bytes[pos+4] != 8 || word(pos+5) != HEIGHT
-                            || word(pos+7) != WIDTH || bytes[pos+9] != 3) return false;
+                    if (size || len != 17 || bytes[pos+4] != 8 || !dimensions(word(pos+7),word(pos+5)) || bytes[pos+9] != 3) return false;
                     size = true;
                 }
                 case 0xffda -> {

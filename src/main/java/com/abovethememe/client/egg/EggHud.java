@@ -35,11 +35,15 @@ public final class EggHud {
     static int session() { return epoch; }
     static boolean sharing() { return human && mode == OPEN && granted && access == 3; }
 
-    public static void picture(EggPhoto photo) {
-        if (sharing() && photo.session() == epoch) {
-            received = clock;
-            EggLens.receive(photo);
+    public static void picture(int session, int serial, EggPhoto photo) {
+        if (!sharing() || session != epoch || serial < 1) return;
+        if (photo == null) {
+            EggLens.acknowledge(serial);
+            return;
         }
+        received = clock;
+        send(EggAction.RECEIVED,serial,"");
+        EggLens.receive(photo);
     }
 
     static boolean wearing() { return mode != CLEAR; }
@@ -213,7 +217,7 @@ public final class EggHud {
             return;
         }
         if (human && !granted) {
-            String ask = "[" + key + "] 与 " + partner + " 共享背包、容器及 HUD";
+            String ask = "[" + key + "] 与 " + partner + " 共享实时画面、背包和 HUD";
             int width = mc.font.width(ask) + 12;
             g.fill((sw-width)/2,5,(sw+width)/2,21,0xCE121A24);
             g.drawCenteredString(mc.font,ask,sw/2,9,0xFFFBE4B0);
@@ -222,7 +226,11 @@ public final class EggHud {
         boolean menu = live && EggLens.menu();
         double fraction = human ? (wide ? .64 : menu ? .45 : .36) : (wide ? .445 : .315);
         int w = Math.min((int)(sw*fraction), (int)(sh*(human && wide ? 1.08 : .78))) & ~1;
-        int h = w*9/16;
+        int h = live ? EggLens.height(w) : w*9/16;
+        if (live && h > sh-64) {
+            w = Math.max(4, w*Math.max(4,sh-64)/h) & ~1;
+            h = EggLens.height(w);
+        }
         int x = sw-w-10, y = 36;
         if (com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.isUsingConceptKnife(mc.player)) y = 49;
         if (y+h > sh-42) y = human ? 17 : 9;
@@ -242,7 +250,7 @@ public final class EggHud {
         }
         if (human && granted) {
             String status = access != 3 ? "等待对方同意共享界面" :
-                    (live ? (menu ? "容器视野" : "同步视野") : "世界视野") + "  ·  " + key + " 缩放";
+                    (live ? (menu ? "实时背包" : "实时画面") : "世界视野") + "  ·  " + key + " 缩放";
             if (age < 6 && access == 3 && !menu) status = key + " 缩放   " + tap + " 轻叩   ⇧+" + tap + " 默念";
             int right = x+w;
             g.fill(right-mc.font.width(status)-7,y-14,right+3,y-3,0xCD121923);

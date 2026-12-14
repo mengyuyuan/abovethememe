@@ -26,25 +26,37 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.List;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL21;
+import org.lwjgl.opengl.GL32;
 
-import static com.abovethememe.core.egg.EggPhoto.*;
 
 /** The only source is Minecraft's main render target. All GL operations stay on the render thread. */
 public final class EggLens {
-    private static final Executor WORKER = Executors.newSingleThreadExecutor(job -> {
-        var t = new Thread(job,"ATM egg pictures");
-        t.setDaemon(true);
-        return t;
-    });
-    private static final AtomicBoolean encoding = new AtomicBoolean(), decoding = new AtomicBoolean();
+    private static Executor worker(String name) {
+        return Executors.newSingleThreadExecutor(job -> {
+            var t = new Thread(job,name);
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    private static final Executor ENCODE = worker("ATM egg sender"), DECODE = worker("ATM egg viewer");
     private static final ArrayList<Mask> inputs = new ArrayList<>();
-    private static final int BYTES = WIDTH * HEIGHT * 3;
+    private static final EggFlow flow = new EggFlow();
+    private static EggCodec.Encoder codec = new EggCodec.Encoder();
+    private static EggCodec.Decoder decoder = new EggCodec.Decoder();
+    private static EggPhoto latest, reference;
+    private static boolean encoding, decoding;
+    private static Capture pending;
+    private static long fence;
+    private static int pbo, pboSize, remoteW, remoteH;
     private static ByteBuffer pixels;
     private static TextureTarget small;
     private static DynamicTexture remote;
     private static int generation;
-    private static long lastRead, lastImage;
+    private static long lastImage;
     private static boolean menu, warned;
     private static Screen guarded;
     private record Mask(int left, int top, int right, int bottom) {}
@@ -56,7 +68,16 @@ public final class EggLens {
         guarded = null;
         inputs.clear();
         menu = false;
-        lastRead = lastImage = 0;
+        lastImage = 0;
+        codec = new EggCodec.Encoder();
+        decoder = new EggCodec.Decoder();
+        latest = reference = null;
+        pending = null;
+        encoding = decoding = false;
+        flow.reset();
+        if (fence != 0) { GL32.glDeleteSync(fence); fence = 0; }
+        if (pbo != 0) { GL15.glDeleteBuffers(pbo); pbo = pboSize = 0; }
+        pixels = null;
         if (small != null) { small.destroyBuffers(); small = null; }
         if (remote != null) { remote.close(); remote = null; }
     }
@@ -65,10 +86,12 @@ public final class EggLens {
         return remote != null && System.nanoTime()-lastImage < 1_400_000_000L;
     }
 
+    static int height(int w) { return Math.max(1,Math.round((float)w*remoteH/remoteW)); }
+
     static boolean menu() { return menu; }
 
     static void show(GuiGraphics g, int x, int y, int w, int h) {
-        EggSurface.blit(g,remote.getId(),0,1,x,y,w,h);
+        EggSurface.blit(g,remote.getId(),-1,1,x,y,w,h);
     }
 
     private static boolean safe(Minecraft mc) {
@@ -84,6 +107,7 @@ public final class EggLens {
     }
 
     static void beginFrame() {
+        if (pending != null) poll();
         guarded = null;
         inputs.clear();
     }
@@ -124,54 +148,170 @@ public final class EggLens {
 
     private static void capture(GuiGraphics g, Screen screen) {
         long now = System.nanoTime();
-        if (now-lastRead < 128_000_000L || !encoding.compareAndSet(false,true)) return;
-        lastRead = now;
-        int epoch = EggHud.session(), stamp = generation;
         var mc = Minecraft.getInstance();
-        boolean inventory = screen != null;
+        if (pending != null || !flow.ready(now)) return;
         try {
             g.flush();
-            byte[] raw = read(mc);
-            WORKER.execute(() -> {
-                try {
-                    var encoded = EggCodec.compress(epoch,inventory,raw);
-                    mc.execute(() -> {
-                        try {
-                            if (encoded != null && generation == stamp && EggHud.session() == epoch
-                                    && mc.screen == screen && safe(mc)) EggUpload.send(encoded);
-                        } finally { encoding.set(false); }
-                    });
-                } catch (RuntimeException | IOException ex) {
-                    encoding.set(false);
-                    failed(ex);
-                }
-            });
-        } catch (RuntimeException ex) {
-            encoding.set(false);
-            failed(ex);
+            var target = mc.getMainRenderTarget();
+            int srcW = target.viewWidth, srcH = target.viewHeight;
+            if (srcW < 4 || srcH < 2) return;
+            int limit = flow.width(screen != null);
+            double scale = Math.min(1,Math.min((double)limit/srcW,limit*9.0/16/srcH));
+            int w = Math.max(4,(int)(scale*srcW)&~3);
+            int h = Math.max(2,(int)Math.round(scale*srcH));
+            if (small != null && (small.width != w || small.height != h)) {
+                small.destroyBuffers();
+                small = null;
+            }
+            if (small == null) {
+                small = new TextureTarget(w,h,false,Minecraft.ON_OSX);
+                target.bindWrite(true);
+            }
+            var area = new Capture(screen,w,h,srcW,srcH,mc.getWindow().getGuiScale(),List.copyOf(inputs));
+            read(mc,area);
+            flow.sampled(now);
+        } catch (RuntimeException ex) { failed(ex); }
+    }
+
+    private record Capture(Screen screen,int width,int height,int srcW,int srcH,double scale,List<Mask> masks) {
+        int size() { return width*height*3; }
+
+        void mask(byte[] raw) {
+            for (Mask box : masks) {
+                int l = Math.max(0,(int)(box.left*scale*width/srcW)-2);
+                int r = Math.min(width,(int)(box.right*scale*width/srcW)+2);
+                if (r <= l) continue;
+                int bottom = (int)((srcH-box.bottom*scale)*height/srcH);
+                int top = (int)((srcH-box.top*scale)*height/srcH);
+                for (int row=Math.max(0,bottom-2);row<Math.min(height,top+2);row++)
+                    Arrays.fill(raw,(row*width+l)*3,(row*width+r)*3,(byte)23);
+            }
         }
     }
 
+    // Queue the GPU copy. Poll its fence on a later render frame, never wait for a busy GPU.
+    private static void read(Minecraft mc,Capture area) {
+        int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+        boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        int stride = GL11.glGetInteger(GL11.GL_PACK_ROW_LENGTH);
+        int skipX = GL11.glGetInteger(GL11.GL_PACK_SKIP_PIXELS);
+        int skipY = GL11.glGetInteger(GL11.GL_PACK_SKIP_ROWS);
+        int alignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
+        try {
+            if (scissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,mc.getMainRenderTarget().frameBufferId);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER,small.frameBufferId);
+            GL30.glBlitFramebuffer(0,0,area.srcW,area.srcH,0,0,area.width,area.height,
+                    GL11.GL_COLOR_BUFFER_BIT,GL11.GL_LINEAR);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,small.frameBufferId);
+            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,0);
+            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,0);
+            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,0);
+            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,1);
+            if (pbo == 0) pbo = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
+            if (pboSize < area.size()) {
+                GL15.glBufferData(GL21.GL_PIXEL_PACK_BUFFER,area.size(),GL15.GL_STREAM_READ);
+                pboSize = area.size();
+            }
+            GL11.glReadPixels(0,0,area.width,area.height,GL12.GL_BGR,GL11.GL_UNSIGNED_BYTE,0L);
+            fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+            pending = area;
+        } finally {
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack);
+            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,alignment);
+            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,stride);
+            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,skipX);
+            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,skipY);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,prevRead);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER,prevDraw);
+            if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
+        }
+    }
+
+    private static void poll() {
+        if (pending == null) return;
+        int status = GL32.glClientWaitSync(fence,0,0);
+        if (status == GL32.GL_TIMEOUT_EXPIRED) return;
+        GL32.glDeleteSync(fence);
+        fence = 0;
+        var area = pending;
+        pending = null;
+        var mc = Minecraft.getInstance();
+        if (status == GL32.GL_WAIT_FAILED || !safe(mc) || mc.screen != area.screen || encoding) return;
+        var data = buffer(area.size());
+        int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+        try {
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
+            GL15.glGetBufferSubData(GL21.GL_PIXEL_PACK_BUFFER,0,data);
+        } finally { GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack); }
+        byte[] raw = new byte[area.size()];
+        data.get(raw);
+        area.mask(raw);
+        int epoch = EggHud.session(), stamp = generation;
+        var current = codec;
+        encoding = true;
+        ENCODE.execute(() -> {
+            EggPhoto photo = null;
+            try {
+                photo = current.next(epoch,area.screen != null,
+                        new EggCodec.Pixels(area.width,area.height,raw),System.nanoTime());
+            } catch (RuntimeException | IOException ex) { failed(ex); }
+            EggPhoto result = photo;
+            mc.execute(() -> {
+                if (stamp != generation) return;
+                encoding = false;
+                if (result != null && safe(mc) && mc.screen == area.screen && EggHud.session() == epoch)
+                    EggUpload.send(result,flow.sent(System.nanoTime(),result.bytes().length));
+            });
+        });
+    }
+
+    static void acknowledge(int serial) {
+        flow.acknowledge(serial,System.nanoTime());
+    }
+
     static void receive(EggPhoto photo) {
-        if (!decoding.compareAndSet(false,true)) return;
+        if (decoding) {
+            if (photo.reference()) {
+                reference = photo;
+                latest = null;
+            } else latest = photo;
+            return;
+        }
+        var current = decoder;
+        decoding = true;
         int stamp = generation;
         var mc = Minecraft.getInstance();
-        WORKER.execute(() -> {
-            try {
-                byte[] bgr = EggCodec.expand(photo);
-                mc.execute(() -> {
-                    try {
-                        if (bgr == null || generation != stamp || !EggHud.sharing() || EggHud.session()!=photo.session()) return;
-                        upload(bgr);
+        DECODE.execute(() -> {
+            EggCodec.Pixels decoded = null;
+            try { decoded = current.next(photo); }
+            catch (RuntimeException | IOException ex) { failed(ex); }
+            var result = decoded;
+            mc.execute(() -> {
+                if (stamp != generation) return;
+                try {
+                    if (result != null && EggHud.sharing() && EggHud.session() == photo.session()) {
+                        upload(result);
                         menu = photo.menu();
                         lastImage = System.nanoTime();
-                    } catch (RuntimeException ex) { failed(ex); }
-                    finally { decoding.set(false); }
-                });
-            } catch (RuntimeException | IOException ex) {
-                decoding.set(false);
-                failed(ex);
-            }
+                    }
+                } catch (RuntimeException ex) { failed(ex); }
+                finally {
+                    decoding = false;
+                    if (reference != null) {
+                        var next = reference;
+                        reference = null;
+                        receive(next);
+                    } else if (latest != null) {
+                        var next = latest;
+                        latest = null;
+                        receive(next);
+                    }
+                }
+            });
         });
     }
 
@@ -180,85 +320,28 @@ public final class EggLens {
         warned = true;
     }
 
-    private static ByteBuffer buffer() {
-        if (pixels == null) pixels = BufferUtils.createByteBuffer(BYTES);
-        return pixels.clear();
+    private static ByteBuffer buffer(int size) {
+        if (pixels == null || pixels.capacity() < size) pixels = BufferUtils.createByteBuffer(size);
+        return pixels.clear().limit(size);
     }
 
-    private static byte[] read(Minecraft mc) {
-        var target = mc.getMainRenderTarget();
-        int srcW = target.viewWidth, srcH = target.viewHeight;
-        // With a low GUI scale on a 4K monitor a whole inventory can occupy less than
-        // a tenth of the width. Centre a stable crop on the slots, not the moving mouse.
-        int fromX = 0, fromY = 0, areaW = srcW, areaH = srcH;
-        if (guarded instanceof AbstractContainerScreen<?> container) {
-            double guiScale = mc.getWindow().getGuiScale();
-            int desiredH = Math.max(234, Math.max(container.getYSize()+46,(container.getXSize()+224)*9/16));
-            areaH = Math.min(srcH,(int)Math.ceil(desiredH*guiScale));
-            areaW = Math.min(srcW,areaH*16/9);
-            int cx = (int)((container.getGuiLeft()+container.getXSize()*.5)*guiScale);
-            int cy = srcH-(int)((container.getGuiTop()+container.getYSize()*.5)*guiScale);
-            fromX = Math.max(0,Math.min(srcW-areaW,cx-areaW/2));
-            fromY = Math.max(0,Math.min(srcH-areaH,cy-areaH/2));
+    private static void upload(EggCodec.Pixels frame) {
+        int w = frame.width(), h = frame.height();
+        if (remote == null || remoteW != w || remoteH != h) {
+            if (remote != null) remote.close();
+            remote = new DynamicTexture(w,h,false);
+            remoteW = w;
+            remoteH = h;
         }
-        float scale = Math.min((float)WIDTH/areaW,(float)HEIGHT/areaH);
-        int w = Math.round(areaW*scale), h = Math.round(areaH*scale);
-        int x = (WIDTH-w)/2, y = (HEIGHT-h)/2;
-        int[] viewport = new int[4];
-        GL11.glGetIntegerv(GL11.GL_VIEWPORT,viewport);
-        int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        int prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
-        int stride = GL11.glGetInteger(GL11.GL_PACK_ROW_LENGTH);
-        int skipX = GL11.glGetInteger(GL11.GL_PACK_SKIP_PIXELS);
-        int skipY = GL11.glGetInteger(GL11.GL_PACK_SKIP_ROWS);
-        var raw = new byte[BYTES];
-        try {
-            if (scissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
-            if (small == null) small = new TextureTarget(WIDTH,HEIGHT,false,Minecraft.ON_OSX);
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,target.frameBufferId);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER,small.frameBufferId);
-            if (w != WIDTH || h != HEIGHT)
-                GL30.glClearBufferfv(GL11.GL_COLOR,0,new float[]{0,0,0,1});
-            GL30.glBlitFramebuffer(fromX,fromY,fromX+areaW,fromY+areaH,x,y,x+w,y+h,
-                    GL11.GL_COLOR_BUFFER_BIT,GL11.GL_LINEAR);
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,small.frameBufferId);
-            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,0);
-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,0);
-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,0);
-            ByteBuffer tmp = buffer();
-            GL11.glReadPixels(0,0,WIDTH,HEIGHT,GL12.GL_BGR,GL11.GL_UNSIGNED_BYTE,tmp);
-            tmp.get(raw);
-        } finally {
-            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,stride);
-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,skipX);
-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,skipY);
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,prevRead);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER,prevDraw);
-            GL11.glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
-            if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        }
-        double guiScale = mc.getWindow().getGuiScale();
-        for (Mask box : inputs) {
-            int l = Math.max(0,x+(int)((box.left*guiScale-fromX)*w/areaW)-2);
-            int r = Math.min(WIDTH,x+(int)((box.right*guiScale-fromX)*w/areaW)+2);
-            if (r <= l) continue;
-            int bottom = y+(int)((srcH-box.bottom*guiScale-fromY)*h/areaH);
-            int top = y+(int)((srcH-box.top*guiScale-fromY)*h/areaH);
-            for (int row=Math.max(0,bottom-2);row<Math.min(HEIGHT,top+2);row++) {
-                Arrays.fill(raw,(row*WIDTH+l)*3,(row*WIDTH+r)*3,(byte)23);
-            }
-        }
-        return raw;
-    }
-
-    private static void upload(byte[] bgr) {
-        if (remote == null) remote = new DynamicTexture(WIDTH,HEIGHT,false);
         int stride = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
         int skipX = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
         int skipY = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
         int texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int alignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+        int unpack = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
         try {
+            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER,0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT,1);
             GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH,0);
             GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS,0);
             GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS,0);
@@ -268,11 +351,13 @@ public final class EggLens {
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL12.GL_TEXTURE_MAX_LOD,3);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL11.GL_TEXTURE_MIN_FILTER,GL11.GL_LINEAR_MIPMAP_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL11.GL_TEXTURE_MAG_FILTER,GL11.GL_LINEAR);
-            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D,0,0,0,WIDTH,HEIGHT,GL12.GL_BGR,
-                    GL11.GL_UNSIGNED_BYTE,buffer().put(bgr).flip());
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D,0,0,0,w,h,GL12.GL_BGR,
+                    GL11.GL_UNSIGNED_BYTE,buffer(frame.bgr().length).put(frame.bgr()).flip());
             GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
         } finally {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D,texture);
+            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER,unpack);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT,alignment);
             GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH,stride);
             GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS,skipX);
             GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS,skipY);
