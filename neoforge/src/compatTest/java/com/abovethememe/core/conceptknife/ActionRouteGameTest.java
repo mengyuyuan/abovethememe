@@ -278,4 +278,196 @@ public final class ActionRouteGameTest {
             });
         });
     }
+
+    private static ItemStack ability(GameTestHelper h,ServerPlayer user,ItemStack hammer,int mode) {
+        var row=ItemMechanicInspector.collectItemEntries(hammer).stream()
+                .filter(r->r.keyId().equals("item_power:"+HAMMER)).findFirst().orElseThrow();
+        var paper=ItemMechanicInspector.severItemTrait(user,hammer,row.kind(),row.traitBit(),row.keyId());
+        edit(h,held(user,paper),mode);
+        return paper;
+    }
+
+    private static ItemStack connection(GameTestHelper h,Focus f) {
+        var key=ConceptRules.entries(f).stream().map(r->r.keyId())
+                .filter(k->k.startsWith("trigger:cut/")).findFirst().orElseThrow();
+        var request=new SeverTraitRequestPacket(f.mode(),0,f.pos(),KIND_RULE,0,key,0);
+        h.assertTrue(ConceptRules.cut(f,request),"Could not isolate the connection at "+f.pos());
+        var inv=f.actor().getInventory();
+        for (int i=0;i<inv.getContainerSize();i++)
+            if (ConceptRules.key(inv.getItem(i)).startsWith("trigger:")) return inv.removeItemNoUpdate(i);
+        throw new AssertionError("No connection returned");
+    }
+
+    private static void door(GameTestHelper h,BlockPos base) {
+        var level=h.getLevel();
+        var state=Blocks.OAK_DOOR.defaultBlockState();
+        level.setBlock(base,state,2);
+        level.setBlock(base.above(),state.setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER),2);
+        h.assertTrue(level.getBlockState(base).is(Blocks.OAK_DOOR),"Missing door");
+    }
+
+    private static void openClose(GameTestHelper h,BlockPos base) {
+        var level=h.getLevel();
+        var door=(net.minecraft.world.level.block.DoorBlock)Blocks.OAK_DOOR;
+        for (var open:new boolean[]{true,false}) {
+            door.setOpen(null,level,level.getBlockState(base),base,open);
+            h.assertTrue(door.isOpen(level.getBlockState(base))==open
+                    && door.isOpen(level.getBlockState(base.above()))==open,"Door stopped working");
+        }
+    }
+
+    private static net.minecraft.world.entity.animal.Cow witness(GameTestHelper h,BlockPos start) {
+        var at=start.south(3);
+        var cow=h.spawn(EntityType.COW,h.relativePos(at));
+        cow.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,0,0);
+        cow.setNoAi(true);
+        return cow;
+    }
+    private static void lay(GameTestHelper h,net.minecraft.world.entity.animal.Chicken hen,BlockPos at) {
+        hen.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,0,0);
+        hen.setYHeadRot(0);
+        hen.eggTime=1;
+        hen.aiStep();
+        h.assertTrue(hen.eggTime>1 && h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                hen.getBoundingBox().inflate(1.5),e->e.getItem().is(Items.EGG)).size()>0,"Egg did not drop");
+    }
+
+    @GameTest(template="arena",batch="door_link",timeoutTicks=190)
+    public static void onlyMoveTheTrigger(GameTestHelper h) {
+        if (ItemPowerActivation.resolve(HAMMER)==null) {
+            System.out.println("DOOR_HAMMER_UNAVAILABLE");
+            h.succeed();
+            return;
+        }
+        ready(h,()->{
+            var level=h.getLevel();
+            var exit=h.absolutePos(new BlockPos(2,4,2));
+            var base=exit.north();
+            var yard=exit.east(7);
+            for (var start:new BlockPos[]{exit,yard}) for (int z=-1;z<=8;z++) for (int x=-1;x<=1;x++)
+                level.setBlockAndUpdate(start.offset(x,-1,z),Blocks.STONE.defaultBlockState());
+            door(h,base);
+            var p=player(h,exit.east(3));
+            var frame=ConceptRules.block(p,base.above()).on(Direction.SOUTH);
+            var lower=ConceptRules.block(p,base);
+            var hammer=new ItemStack(ItemPowerActivation.resolve(HAMMER));
+            attach(h,frame,ability(h,p,hammer,0));
+            var book=ActionRoutes.book(level);
+            var id=ActionSites.at(level,base);
+            var a=book.get(id,ActionBook.BLOCK);
+            var hen=h.spawn(EntityType.CHICKEN,h.relativePos(yard));
+            hen.setNoAi(true);
+            var chicken=ConceptRules.entity(p,hen);
+            var first=witness(h,exit);
+            openClose(h,base);
+            h.runAfterDelay(28,()->{
+                h.assertTrue(first.getHealth()<10,"Door wave did not launch "+a.source);
+                first.discard();
+                var second=witness(h,exit);
+                var third=witness(h,yard);
+                openClose(h,base);
+                var wire=connection(h,lower);
+                var stale=wire.copy();
+                var paid=a.source.copy();
+                openClose(h,base);
+                ActionSites.flush(level);
+                h.assertTrue(paid.equals(a.source),"Detached or queued event consumed a second charge");
+                attach(h,chicken,wire);
+                h.assertTrue(!ConceptRules.apply(lower,stale),"Old ticket stole the chicken's connection");
+                var saved=new ActionBook(()->{});
+                saved.read(book.write(new CompoundTag()));
+                h.assertTrue(saved.get(id,ActionBook.BLOCK).link.equals(a.link)
+                        && saved.triggeredBy(hen.getUUID()).equals(java.util.List.of(id)),"Lost trigger on read");
+                openClose(h,base);
+                ActionSites.flush(level);
+                h.assertTrue(paid.equals(a.source),"Door stole event from chicken");
+                lay(h,hen,yard);
+                h.assertTrue(a.source.getLong(ItemPowerActivation.READY)>level.getGameTime(),"No remote cast");
+                h.runAfterDelay(28,()->{
+                    h.assertTrue(second.getHealth()<10 && third.getHealth()==10,"Wrong remote origin, door="
+                            +second.getHealth()+" bird="+third.getHealth());
+                    second.discard();
+                    var fourth=witness(h,exit);
+                    edit(h,chicken,1);
+                    openClose(h,base);
+                    lay(h,hen,yard);
+                    h.runAfterDelay(28,()->{
+                        h.assertTrue(third.getHealth()<10 && fourth.getHealth()==10,"Origin did not follow the chicken");
+                        third.discard();
+                        var back=connection(h,chicken);
+                        h.assertTrue(book.triggeredBy(hen.getUUID()).isEmpty(),"Chicken stayed connected");
+                        var last=a.source.copy();
+                        lay(h,hen,yard);
+                        h.assertTrue(a.source.equals(last),"Spent charge after disconnect");
+                        attach(h,frame,back);
+                        openClose(h,base);
+                        h.runAfterDelay(28,()->{
+                            h.assertTrue(fourth.getHealth()<10 && a.link==null,"Reconnection failed");
+                            var invalid=connection(h,frame);
+                            var old=invalid.copy();
+                            attach(h,chicken,invalid);
+                            var reclaimed=connection(h,lower);
+                            h.assertTrue(book.triggeredBy(hen.getUUID()).isEmpty() && !ConceptRules.apply(chicken,old),
+                                    "Original endpoint recovery failed");
+                            level.removeBlock(base,false);
+                            door(h,base);
+                            h.assertTrue(!ConceptRules.apply(frame,reclaimed) && ActionSites.at(level,base)==null
+                                    && book.get(id,ActionBook.BLOCK)==null,"Replacement door inherited old trigger");
+                            openClose(h,base);
+                            var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                    new net.minecraft.world.phys.AABB(base).inflate(2),e->ActionRoutes.routed(e.getItem()));
+                            h.assertTrue(drops.size()==1,"Expected exactly one recovered ability "+drops.size());
+                            attach(h,held(p,hammer),drops.get(0).getItem());
+                            var wear=ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue();
+                            h.assertTrue(wear==4,"Expected one payment per wave, got "+wear);
+                            System.out.println("DOOR_LINK_OK local=1 remote=1 feet=1 rejoin=1 wear="+wear+" replacement=clean");
+                            h.succeed();
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(template="arena",batch="action_routes",timeoutTicks=90)
+    public static void nativeHammerMealAlternatives(GameTestHelper h) {
+        if (ItemPowerActivation.resolve(HAMMER)==null) {
+            System.out.println("HAMMER_CHOICES_UNAVAILABLE");
+            h.succeed();
+            return;
+        }
+        ready(h,()->{
+            var level=h.getLevel();
+            var at=h.absolutePos(new BlockPos(5,4,2));
+            for (int i=0;i<=8;i++) for(int x=-1;x<=1;x++)
+                level.setBlockAndUpdate(at.offset(x,-1,i),Blocks.STONE.defaultBlockState());
+            var cow=witness(h,at);
+            for (int mode:new int[]{1,3,2}) {
+                // The last two choices are both single-use. One lacks a surface.
+                var p=player(h,mode==3 ? at.above(2) : at);
+                var hammer=new ItemStack(ItemPowerActivation.resolve(HAMMER));
+                var apple=split(h,p,ability(h,p,hammer,Math.min(mode,2)));
+                var id=ActionRoutes.meal(p,apple);
+                p.getInventory().removeItemNoUpdate(p.getInventory().items.indexOf(apple));
+                finish(p,apple);
+                tickHammer(p);
+                h.assertTrue(ActionRoutes.book(level).get(id,ActionBook.ITEM)==null,"Meal was still usable");
+                var receipt=p.getInventory().items.stream().filter(ActionRoutes::routed).toList();
+                boolean attached=p.getPersistentData().hasUUID(ActionRoutes.TICKET);
+                h.assertTrue(attached==(mode==1) && receipt.size()==(mode==3 ? 1 : 0),"Wrong result "+mode);
+                if (mode==2) {
+                    h.assertTrue(cow.getHealth()<10 && p.getCooldowns().isOnCooldown(hammer.getItem()),"No one-shot wave");
+                } else {
+                    h.assertTrue(cow.getHealth()==10 && !p.getCooldowns().isOnCooldown(hammer.getItem()),"Charged on no wave");
+                    var back=mode==1 ? cut(h,ConceptRules.self(p)) : receipt.get(0);
+                    attach(h,held(p,hammer),back);
+                    var original=ConceptItemGrafting.createGraftedProxyStack(hammer);
+                    h.assertTrue(!original.isEmpty() && original.getDamageValue()==0,"Missing or charged unused tool");
+                }
+            }
+            System.out.println("HAMMER_CHOICES_OK inherit=unspent once=hit failed=paper");
+            h.succeed();
+        });
+    }
 }

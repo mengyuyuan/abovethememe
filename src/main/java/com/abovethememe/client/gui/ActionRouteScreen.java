@@ -16,6 +16,8 @@ import static com.abovethememe.core.conceptknife.ActionSettings.*;
 final class ActionRouteScreen extends Screen {
     private static final String[] LABELS={"吃完以后","方块触发","玩家与生物","作用方向"};
     private static final String[][] CHOICES={MEALS,WALLS,LIVES,DIRECTIONS};
+    private static final String[] LINK_LABELS={"发动位置","触发方式"};
+    private static final String[][] LINK_CHOICES={{"原方块","触发者脚下"},{"随生物","落地"}};
     private final Screen parent;
     private final OpenTraitSeverScreenPacket target;
     private final TraitEntry row;
@@ -38,7 +40,13 @@ final class ActionRouteScreen extends Screen {
         settings=new ActionSettings(Integer.parseInt(fields[3]));
     }
 
-    private int count() { return kind.equals("tool") ? 3 : 4; }
+    private boolean link() { return kind.equals("link"); }
+    private int count() { return link() ? 2 : kind.equals("tool") ? 3 : 4; }
+    private String[] options(int index) { return link() ? LINK_CHOICES[index] : CHOICES[index]; }
+    private int selected(int i) { return link() ? settings.bits()>>i&1 : settings.selected(i); }
+    private void select(int i,int j) {
+        settings=link() ? new ActionSettings((settings.bits()&~(1<<i))|(j<<i)) : settings.with(i,j);
+    }
     @Override protected void init() {
         w=Math.min(394,width-12);
         h=134+count()*22;
@@ -49,11 +57,16 @@ final class ActionRouteScreen extends Screen {
     @Override public void onClose() { minecraft.setScreen(parent); }
 
     private String direction() {
+        if (link()) return row.detail().split("\n",2)[0];
         if (kind.equals("tool")) return "触地 · 取脚下方块的上表面";
         return (kind.equals("pull") ^ settings.reverse()) ? "回拉 · 从外侧拉近一格" : "推出 · 向外移动一格";
     }
 
     private String hint(int index) {
+        if (link()) {
+            if (index==0) return selected(0)==1 ? "从触发者脚下沿它的朝向发动。" : "保留原方块的贴纸面。震波从面外第一格发动。";
+            return selected(1)==1 ? "改在落地时发动，鸡下蛋时不再触发。" : "鸡下蛋成功时发动，其他生物在落地时发动。";
+        }
         return switch (index) {
             case MEAL -> switch (settings.meal()) {
                 case INHERIT -> "本次不发动。吃完后技能转给食用者。";
@@ -82,7 +95,7 @@ final class ActionRouteScreen extends Screen {
         g.drawCenteredString(font,font.plainSubstrByWidth(text,width-4),left+width/2,top+5,
                 selected ? 0xFFCCFFF3 : hover ? 0xFFFFFFFF : 0xFFABC2D4);
     }
-    private int choices(int r) { return (w-88)/CHOICES[r].length; }
+    private int choices(int r) { return (w-88)/options(r).length; }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         g.fill(0,0,width,height,0xA606101B);
         g.fill(x-1,y-1,x+w+1,y+h+1,0xFF415968);
@@ -90,7 +103,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x,y,x+w,y+2,0xFF60E5C8);
         g.drawString(font,"概念刀   /   接法",x+12,y+10,0xFF73E7CE);
         String tag=switch(host) {
-            case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
+            case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
         g.drawString(font,tag,x+w-12-font.width(tag),y+10,0xFFAFC6DA);
@@ -100,15 +113,18 @@ final class ActionRouteScreen extends Screen {
         for (int i=0;i<count();i++) {
             int top=y+48+22*i;
             if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,LABELS[i],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
-            for (int j=0;j<CHOICES[i].length;j++)
-                chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,CHOICES[i][j],settings.selected(i)==j);
+            g.drawString(font,link() ? LINK_LABELS[i] : LABELS[i],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            for (int j=0;j<options(i).length;j++)
+                chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
         }
         int t=y+h-82;
         g.fill(x+12,t,x+w-12,t+46,0xFF112838);
-        g.drawString(font,direction(),x+18,t+5,0xFF8FE5D4);
+        g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
-        g.drawString(font,"普通物品优先开界面，右键未被占用时才发动。",x+18,t+33,0xFFA0BACE);
+        String note=link() ? "原方块承担代价。拆除或取回动作后连接失效。"
+                : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"
+                : "普通物品优先开界面，右键未被占用时才发动。";
+        g.drawString(font,font.plainSubstrByWidth(note,w-36),x+18,t+33,0xFFA0BACE);
         int bottom=y+h-27;
         if (host.equals("paper")) chip(g,mx,my,x+12,bottom,86,"还原普通纸",false);
         chip(g,mx,my,x+w-150,bottom,58,"取消",false);
@@ -122,9 +138,9 @@ final class ActionRouteScreen extends Screen {
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
         if (button!=0) return super.mouseClicked(mx,my,button);
-        for (int i=0;i<count();i++) for (int j=0;j<CHOICES[i].length;j++) {
+        for (int i=0;i<count();i++) for (int j=0;j<options(i).length;j++) {
             if (inside(mx,my,x+77+j*choices(i),y+48+22*i,choices(i)-2)) {
-                settings=settings.with(i,j);
+                select(i,j);
                 focus=i;
                 return true;
             }
@@ -140,7 +156,7 @@ final class ActionRouteScreen extends Screen {
             case GLFW.GLFW_KEY_UP -> focus=Math.floorMod(focus-1,count());
             case GLFW.GLFW_KEY_DOWN -> focus=(focus+1)%count();
             case GLFW.GLFW_KEY_LEFT,GLFW.GLFW_KEY_RIGHT ->
-                    settings=settings.with(focus,Math.floorMod(settings.selected(focus)+(key==GLFW.GLFW_KEY_LEFT ? -1 : 1),CHOICES[focus].length));
+                    select(focus,Math.floorMod(selected(focus)+(key==GLFW.GLFW_KEY_LEFT ? -1 : 1),options(focus).length));
             case GLFW.GLFW_KEY_ENTER,GLFW.GLFW_KEY_KP_ENTER -> send(settings.bits());
             default -> { return super.keyPressed(key,scan,modifiers); }
         }

@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ChestBlock;
@@ -47,7 +48,7 @@ public final class ActionSites {
     boolean empty() { return sites.isEmpty(); }
     boolean bound(BlockPos pos) { return sites.containsKey(pos.asLong()); }
 
-    private static BlockPos base(ServerLevel level,BlockPos pos) {
+    static BlockPos base(ServerLevel level,BlockPos pos) {
         var state=level.getBlockState(pos);
         return state.getBlock() instanceof DoorBlock && state.getValue(DoorBlock.HALF)==DoubleBlockHalf.UPPER
                 ? pos.below() : pos;
@@ -84,14 +85,19 @@ public final class ActionSites {
         return a.piston() && a.key().equals("piston:pull") ? ActionSettings.FALL : ActionSettings.RISE;
     }
 
-    static String explain(Focus f,ActionBook.Action a) {
+    static String eventName(Focus f,ActionBook.Action a) {
         int when=trigger(f.level().getBlockState(f.pos()),a);
-        return (when==OPEN ? "打开" : ActionSettings.WALLS[when])+" · "+(a.piston() ? "贴纸所在面" : "贴纸面外一格触地");
+        return when==OPEN ? "打开" : ActionSettings.WALLS[when];
+    }
+
+    static String explain(Focus f,ActionBook.Action a) {
+        if (a.link!=null) return "原触发已断开 · 取走动作会解除连接";
+        return eventName(f,a)+" · "+(a.piston() ? "贴纸所在面" : "贴纸面外一格触地");
     }
 
     private void request(ServerLevel level,BlockPos pos,Site site,int event) {
         var a=ActionRoutes.book(level).get(site.id,ActionBook.BLOCK);
-        if (a!=null && !a.busy && trigger(level.getBlockState(pos),a)==event)
+        if (a!=null && a.link==null && !a.busy && trigger(level.getBlockState(pos),a)==event)
             pending.add(new Edge(pos.immutable(),site));
     }
 
@@ -149,14 +155,27 @@ public final class ActionSites {
             var pos=edge.pos;
             var site=edge.site;
             if (!level.isLoaded(pos) || data.sites.get(pos.asLong())!=site) continue;
-            var book=ActionRoutes.book(level);
-            var a=book.get(site.id,ActionBook.BLOCK);
-            if (a==null) continue;
-            ActionRoutes.fire(level,a,null,a.piston() ? pos : pos.relative(site.face),site.face);
-            if (ItemPowerActivation.spent(a.source)) {
-                book.remove(site.id);
-                detach(level,pos);
-            }
+            fire(level,pos,site.id,null);
+        }
+    }
+
+    // A block can be replaced with the very same block type between a cut and the next event.
+    // Require the actual installation, and do not load an absent endpoint to deliver an event.
+    static void fire(ServerLevel level,BlockPos pos,UUID id,LivingEntity trigger) {
+        if (!level.isLoaded(pos)) return;
+        var site=get(level).sites.get(pos.asLong());
+        if (site==null || !site.id.equals(id)) return;
+        var book=ActionRoutes.book(level);
+        var a=book.get(id,ActionBook.BLOCK);
+        if (a==null || a.busy) return;
+        if (trigger==null ? a.link!=null : a.link==null || !trigger.getUUID().equals(a.link.owner())) return;
+        if (trigger!=null && a.link.feet()) {
+            // The trigger selects the origin and facing. Its hands, inventory and cooldown are not the source.
+            ActionRoutes.fire((ServerLevel)trigger.level(),a,null,trigger.blockPosition(),trigger.getDirection());
+        } else ActionRoutes.fire(level,a,null,a.piston() ? pos : pos.relative(site.face),site.face);
+        if (ItemPowerActivation.spent(a.source) && get(level).sites.get(pos.asLong())==site) {
+            book.remove(id);
+            detach(level,pos);
         }
     }
 
