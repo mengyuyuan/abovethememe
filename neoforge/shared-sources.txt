@@ -130,6 +130,8 @@ com/abovethememe/core/conceptknife/HitEffects.java
 com/abovethememe/core/conceptknife/HitMedia.java
 com/abovethememe/core/conceptknife/HitMotion.java
 com/abovethememe/core/conceptknife/HitSpawns.java
+com/abovethememe/core/conceptknife/UseEmissions.java
+com/abovethememe/core/conceptknife/UseGrants.java
 com/abovethememe/core/conceptknife/HitStatuses.java
 com/abovethememe/core/conceptknife/NativeHit.java
 com/abovethememe/core/conceptknife/ToolRatings.java

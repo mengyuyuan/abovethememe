@@ -34,6 +34,12 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
+        USE_SHOT("use_shot","右键发射","只发射这一种投射物。"),
+        USE_SOUND("use_sound","右键音效","只播放这一种施法声。"),
+        USE_PARTICLE("use_particle","右键粒子","只显示这一种施法粒子。"),
+        RELEASE_SHOT("release_shot","松手发射","只发射蓄力结束时的这一种投射物。"),
+        RELEASE_SOUND("release_sound","松手音效","只播放松手时的这一种声音。"),
+        RELEASE_PARTICLE("release_particle","松手粒子","只显示松手时的这一种粒子。"),
         HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，能逐项取走声音、粒子、状态、点燃、击退、位移和召唤。"),
         SPAWN("hit_spawn","命中召唤","取走一种命中时生成的攻击实体，保留其他召唤和普通攻击。"),
         MOTION("hit_motion","命中位移","按命中时的实测速度分开取走竖直或水平方向的运动。"),
@@ -55,16 +61,29 @@ public final class ToolRatings implements RuleLayer {
             this.description=description;
         }
         boolean media() { return this==SOUND || this==PARTICLE; }
-        boolean grouped() { return this==STATUS || this==SPAWN || this==MOTION || media(); }
-        boolean hitPart() { return this==IGNITE || this==KNOCKBACK || grouped(); }
+        Part channel() {
+            return switch (this) {
+                case USE_SHOT, RELEASE_SHOT -> SPAWN;
+                case USE_SOUND, RELEASE_SOUND -> SOUND;
+                case USE_PARTICLE, RELEASE_PARTICLE -> PARTICLE;
+                default -> this;
+            };
+        }
+        boolean activeUse() { return channel()!=this; }
+        boolean release() { return this==RELEASE_SHOT || this==RELEASE_SOUND || this==RELEASE_PARTICLE; }
+        boolean grouped() { return activeUse() || this==STATUS || this==SPAWN || this==MOTION || media(); }
+        boolean sampled() { return this==IGNITE || this==KNOCKBACK || grouped(); }
+        boolean hitPart() { return !activeUse() && sampled(); }
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
-            if (this==SPAWN) return HitSpawns.slot(rows);
+            if (channel()==SPAWN) return HitSpawns.slot(rows);
+            if (activeUse()) return HitMedia.slot(rows);
             if (this==MOTION) return HitMotion.slot(rows);
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (activeUse()) return title+" · "+slot.substring(slot.indexOf(':')+1);
             if (this==SPAWN) return HitSpawns.title(slot);
             if (this==MOTION) return HitMotion.title(slot);
             if (this==STATUS) return HitStatuses.title(slot);
@@ -120,7 +139,8 @@ public final class ToolRatings implements RuleLayer {
     private static boolean supports(ItemStack stack,Part part) {
         return switch (part) {
             case HIT -> NativeHit.supports(stack.getItem());
-            case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN -> false; // Offered only by a measured hit below.
+            case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
+                 USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
             case STRIP, SCRAPE, WAX, PATH, TILL -> ToolWork.nativeAction(stack,part);
@@ -168,21 +188,21 @@ public final class ToolRatings implements RuleLayer {
         }
         boolean onlyHit() { return path.startsWith("hit/"); }
         boolean has(Focus focus,Part part,String slot) {
-            return part.hitPart() ? HitEffects.observed(focus.level(),stack,part,slot)!=null
+            return part.sampled() ? HitEffects.observed(focus.level(),stack,part,slot)!=null
                     : !onlyHit() && supports(stack,part);
         }
         void dirty(Focus f) {
             if (onlyHit() && f.block()) BlockMechanicManager.BlockSeverSavedData.get(f.level()).setDirty();
         }
         CompoundTag snapshot(Part selected,Focus f,String slot) {
-            if (selected.hitPart()) {
+            if (selected.sampled()) {
                 // A separated operation needs no copy of the donor's energy or inventory.
                 var id=BuiltInRegistries.ITEM.getKey(stack.getItem());
                 var sheet=JsonTraitPaperItem.createItemSpecialPaper("item_power:"+id,"","",id,null);
                 var minimal=ItemPowerActivation.sanitize(ConceptRules.data(sheet));
                 if (!minimal.isEmpty()) {
                     var rows=HitEffects.observed(f.level(),stack,selected,slot);
-                    if (selected==Part.SPAWN) rows=HitSpawns.freeze(f.level(),rows);
+                    if (selected.channel()==Part.SPAWN) rows=HitSpawns.freeze(f.level(),rows);
                     HitEffects.write(minimal,rows);
                 }
                 return minimal;
@@ -259,12 +279,12 @@ public final class ToolRatings implements RuleLayer {
                 if (src.onlyHit() && !part.hitPart()) continue;
                 for (var slot:src.slots(f,part)) {
                     boolean missing=src.hole(part,slot)!=null;
-                    var rows=part.hitPart() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
-                    if (!missing && (part.hitPart() ? rows==null : !src.has(f,part,slot))) continue;
-                    String detail=part.hitPart() ? HitEffects.describe(part,rows) : part.description;
+                    var rows=part.sampled() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
+                    if (!missing && (part.sampled() ? rows==null : !src.has(f,part,slot))) continue;
+                    String detail=part.sampled() ? HitEffects.describe(part,rows) : part.description;
                     String label=part.label(slot);
                     entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part,slot),
-                            (part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),
+                            (part.activeUse() ? "[主动] " : part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),
                             detail,missing,src.id()));
                 }
             }
@@ -272,10 +292,13 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String title(Part part,CompoundTag source) {
+        if (part.activeUse()) return part.label(part.slot(source));
         return part.grouped() ? "命中 · "+part.label(part.slot(source)) : part.title;
     }
 
     private static String hint(Part part,CompoundTag source) {
+        if (part.activeUse()) return HitEffects.describe(part,HitEffects.read(source))
+                +"手持右键、玩家技能、进食、动物落地或下蛋、方块通电。";
         if (part.hitPart()) return HitEffects.describe(part,HitEffects.read(source))+"近战、进食或喂食触发。";
         if (part==Part.HIT) return "近战命中发动，吃下或喂食时作用于食用者。"+NativeHit.describe(source);
         if (part.wearable()) return part.description+"手持、穿戴或直接贴给生物。脚下方块与坐骑也能借给你。";
@@ -334,7 +357,7 @@ public final class ToolRatings implements RuleLayer {
         var payload=ItemPowerActivation.sanitize(raw);
         if (payload.isEmpty() || !payload.getString(TAG_KEY_ID).startsWith("item_power:")) return false;
         if (part==Part.HIT) NativeHit.copyUsage(raw,payload);
-        if (part.hitPart() && !HitEffects.copy(part,raw,payload)) return false;
+        if (part.sampled() && !HitEffects.copy(part,raw,payload)) return false;
         String slot=part.slot(payload);
         for (var src:sources(f)) {
             if (id.equals(src.hole(part,slot))
@@ -350,7 +373,7 @@ public final class ToolRatings implements RuleLayer {
                 return true;
             }
         }
-        if (!part.hitPart() && ItemPowerActivation.source(payload)==null) return false;
+        if (!part.sampled() && ItemPowerActivation.source(payload)==null) return false;
         if (part.action() || part.wearable() || part==Part.HIT) {
             try {
                 if (!supports(preview(payload),part)) return false;

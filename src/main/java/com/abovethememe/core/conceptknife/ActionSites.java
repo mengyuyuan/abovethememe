@@ -141,6 +141,7 @@ public final class ActionSites {
 
     static void power(ServerLevel level,BlockPos pos) {
         var data=get(level);
+        UseGrants.power(level,pos,data.ratings.at(pos));
         var site=data.sites.get(pos.asLong());
         if (site==null) return;
         if (level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ButtonBlock

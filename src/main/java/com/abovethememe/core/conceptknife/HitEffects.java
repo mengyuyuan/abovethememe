@@ -49,7 +49,7 @@ public final class HitEffects {
 
     public static HitSpawns spawns() {
         var call=ACTIVE.get();
-        return call==null ? null : call.spawns;
+        return call==null ? UseEmissions.spawns() : call.spawns;
     }
 
     public static HitMotion motion(Entity entity) {
@@ -59,7 +59,7 @@ public final class HitEffects {
 
     public static HitMedia media() {
         var call=ACTIVE.get();
-        return call==null ? null : call.media;
+        return call==null ? UseEmissions.media() : call.media;
     }
 
     private static double bearing(LivingEntity user,LivingEntity target) {
@@ -191,7 +191,8 @@ public final class HitEffects {
         }
     }
 
-    private static CompoundTag lastHit(ServerLevel level,ItemStack stack) {
+    private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part) {
+        if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part.release()));
         if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
         return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
     }
@@ -201,9 +202,9 @@ public final class HitEffects {
     }
 
     static java.util.Set<String> slots(ServerLevel level,ItemStack stack,Part part) {
-        var last=lastHit(level,stack);
+        var last=lastHit(level,stack,part);
         var slots=new java.util.TreeSet<String>();
-        if (last!=null) slots.addAll(last.getCompound(part.name).getAllKeys());
+        if (last!=null) slots.addAll(last.getCompound(part.channel().name).getAllKeys());
         if (part.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(part.field).getAllKeys());
         return slots;
     }
@@ -213,8 +214,9 @@ public final class HitEffects {
     }
 
     static ListTag observed(ServerLevel level,ItemStack stack,Part part,String slot) {
-        var last=lastHit(level,stack);
+        var last=lastHit(level,stack,part);
         if (last==null) return null;
+        part=part.channel();
         var rows=part.grouped() ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
                 : last.getList(part.name,Tag.TAG_COMPOUND);
         if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
@@ -226,6 +228,7 @@ public final class HitEffects {
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part.activeUse()) return UseEmissions.describe(part,rows);
         if (part==Part.SPAWN) return HitSpawns.describe(rows);
         if (part==Part.MOTION) return HitMotion.describe(rows);
         if (part.media()) return HitMedia.describe(part,rows);
@@ -255,7 +258,7 @@ public final class HitEffects {
 
     static boolean copy(Part part,CompoundTag from,CompoundTag to) {
         var rows=read(from);
-        if (!valid(part,rows)) return false;
+        if (!valid(part.channel(),rows)) return false;
         write(to,rows);
         return true;
     }

@@ -28,6 +28,8 @@ final class MiningGrants {
     private static CompoundTag get(CompoundTag data) {
         return data!=null && data.contains(MOUNT,Tag.TAG_COMPOUND) ? data.getCompound(MOUNT) : null;
     }
+    static CompoundTag body(LivingEntity actor) { return get(actor.getPersistentData()); }
+    CompoundTag at(BlockPos pos) { return sites.get(pos.asLong()); }
     static CompoundTag on(ItemStack stack) { return get(ConceptRules.data(stack)); }
 
     static CompoundTag read(Focus f) {
@@ -40,6 +42,7 @@ final class MiningGrants {
         var grants=on(source);
         if (grants==null) return;
         var sites=ActionSites.get(level).ratings.sites;
+        UseGrants.attach(level,pos,net.minecraft.core.Direction.UP,grants);
         sites.put(pos.asLong(),add(sites.get(pos.asLong()),grants));
         BlockSeverSavedData.get(level).setDirty();
     }
@@ -52,11 +55,15 @@ final class MiningGrants {
             if (f.level().getBlockState(f.pos()).isAir()) return false;
             var sites=ActionSites.get(f.level()).ratings.sites;
             if (next.isEmpty()) sites.remove(f.pos().asLong());
-            else sites.put(f.pos().asLong(),next);
+            else {
+                UseGrants.attach(f.level(),f.pos(),f.face()==null ? net.minecraft.core.Direction.UP : f.face(),next);
+                sites.put(f.pos().asLong(),next);
+            }
             BlockSeverSavedData.get(f.level()).setDirty();
         } else if (f.target() instanceof LivingEntity entity) {
             if (next.isEmpty()) entity.getPersistentData().remove(MOUNT);
             else entity.getPersistentData().put(MOUNT,next);
+            UseGrants.sync(entity,next);
         } else return false;
         return true;
     }
