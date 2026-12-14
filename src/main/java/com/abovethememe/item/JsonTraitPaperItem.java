@@ -8,6 +8,7 @@ import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.RightClickChoices;
 import com.abovethememe.core.conceptknife.ConceptRules;
+import com.abovethememe.core.conceptknife.PaperAssembly;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import com.abovethememe.core.conceptknife.BlockEssence;
@@ -1110,6 +1111,8 @@ public class JsonTraitPaperItem extends Item {
                 return InteractionResultHolder.fail(player.getItemInHand(hand));
             return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand),level.isClientSide);
         }
+        if (PaperAssembly.inHand(player,hand))
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand),level.isClientSide);
         if (player.isCreative() && hand==InteractionHand.MAIN_HAND && player.isShiftKeyDown()
                 && !player.getOffhandItem().isEmpty() && !ConceptRules.special(player.getMainHandItem())
                 && ConceptItemGrafting.canGraft(player.getOffhandItem(),player.getMainHandItem())
@@ -1406,6 +1409,7 @@ public class JsonTraitPaperItem extends Item {
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
         if (ConceptBladeAttachment.isAttached(stack)) return InteractionResult.FAIL;
+        if (PaperAssembly.channel(stack,player,target)) return InteractionResult.sidedSuccess(player.level().isClientSide);
         if (ConceptRules.special(stack)) return ConceptRules.touch(player,stack,target);
         CompoundTag tag = stack.getTag();
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";
@@ -2175,6 +2179,7 @@ public class JsonTraitPaperItem extends Item {
     @Override
     public boolean overrideStackedOnOther(ItemStack paperStack, Slot slot, ClickAction action, Player player) {
         if (ConceptBladeAttachment.isAttached(paperStack)) return false;
+        if (PaperAssembly.inSlot(paperStack,slot,action,player)) return true;
         if (ConceptRules.special(paperStack)) return ConceptRules.attach(paperStack,slot,action,player);
         if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
@@ -2434,6 +2439,7 @@ public class JsonTraitPaperItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+        if (PaperAssembly.describe(stack,tooltip)) return;
         if (ConceptRules.special(stack)) { ConceptRules.describe(stack,tooltip); return; }
         CompoundTag tag = stack.getTag();
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";

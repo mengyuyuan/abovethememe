@@ -26,6 +26,7 @@ final class ActionRouteScreen extends Screen {
     private final TraitEntry row;
     private final String kind,host;
     private ActionSettings settings;
+    private final RouteLibrary library;
     private int x,y,w,h,focus,stride;
 
     static boolean editable(TraitEntry row) {
@@ -40,9 +41,21 @@ final class ActionRouteScreen extends Screen {
         var fields=row.keyId().split(":");
         kind=fields[1];
         host=fields[2];
+        library=new RouteLibrary(axis() ? host : kind);
         settings=new ActionSettings(Integer.parseInt(fields[3]));
     }
 
+    private void load(int bits) {
+        var imported=new ActionSettings(bits);
+        if ((tool() || kind.equals("pull") || kind.equals("push")) && imported.custody()==BOUND
+                && !row.keyId().endsWith(":origin")) {
+            library.message("此接法需要当地原件的绑定，当前选择保留");
+            return;
+        }
+        settings=imported;
+        focus=0;
+        init();
+    }
     private boolean chance() { return kind.equals("chance"); }
     private boolean axis() { return kind.equals("axis"); }
     private String[] axes() {
@@ -56,7 +69,7 @@ final class ActionRouteScreen extends Screen {
     private boolean link() { return kind.equals("link"); }
     private boolean power() { return kind.equals("power"); }
     private PowerOptions supply() { return new PowerOptions(settings.bits()); }
-    private boolean tool() { return kind.equals("tool"); }
+    private boolean tool() { return kind.equals("tool") || kind.equals("mix"); }
     private boolean custody() { return !axis() && !link() && !power()
             && (host.equals("new") || host.equals("paper") || host.equals("item")); }
     private int field(int i) { return tool() && i>=REVERSE ? i+1 : i; }
@@ -88,6 +101,7 @@ final class ActionRouteScreen extends Screen {
     private String direction() {
         if (chance()) return BatchPlan.preview(settings.bits());
         if (axis() || link() || power()) return row.detail().split("\n",2)[0];
+        if (kind.equals("mix")) return row.detail().split("\n",2)[0];
         if (kind.equals("tool")) return "触地 · 取脚下方块的上表面";
         return (kind.equals("pull") ^ settings.reverse()) ? "回拉 · 从外侧拉近一格" : "推出 · 向外移动一格";
     }
@@ -153,12 +167,12 @@ final class ActionRouteScreen extends Screen {
         g.fill(x-1,y-1,x+w+1,y+h+1,0xFF415968);
         g.fill(x,y,x+w,y+h,0xFF0D1A27);
         g.fill(x,y,x+w,y+2,0xFF60E5C8);
-        g.drawString(font,"概念刀   /   接法",x+12,y+10,0xFF73E7CE);
+        library.draw(g,mx,my,x+w-184,y+5);
         String tag=chance() ? "概率" : axis() ? "方向反转" : switch(host) {
             case "machine" -> "供能连接"; case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
-        g.drawString(font,tag,x+w-12-font.width(tag),y+10,0xFFAFC6DA);
+        g.drawString(font,"接法  /  "+tag,x+12,y+10,0xFF73E7CE);
         g.drawString(font,font.plainSubstrByWidth(row.title().replace("[接法] ",""),w-24),x+12,y+26,0xFFF8D392);
         g.fill(x+12,y+41,x+w-12,y+42,0xFF253A4C);
         int hover=focus;
@@ -178,9 +192,9 @@ final class ActionRouteScreen extends Screen {
                 : custody() && field(hover)>=CUSTODY ? "仅管物品损毁。吃完按进食接法，主动切下仍退纸。"
                 : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"
                 : "普通物品优先开界面，右键未被占用时才发动。";
-        g.drawString(font,font.plainSubstrByWidth(note,w-36),x+18,t+33,0xFFA0BACE);
+        g.drawString(font,font.plainSubstrByWidth(library.messageOr(note),w-36),x+18,t+33,0xFFA0BACE);
         int bottom=y+h-27;
-        if (host.equals("paper")) chip(g,mx,my,x+12,bottom,86,"还原普通纸",false);
+        if (host.equals("paper")) chip(g,mx,my,x+12,bottom,86,kind.equals("mix") ? "拆回原纸" : "还原普通纸",false);
         chip(g,mx,my,x+w-150,bottom,58,"取消",false);
         chip(g,mx,my,x+w-88,bottom,76,"保存接法",true);
     }
@@ -192,6 +206,7 @@ final class ActionRouteScreen extends Screen {
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
         if (button!=0) return super.mouseClicked(mx,my,button);
+        if (library.click(mx,my,x+w-184,y+5,settings.bits(),this::load)) return true;
         for (int i=0;i<count();i++) for (int j=0;j<options(i).length;j++) {
             if (inside(mx,my,x+77+j*choices(i),y+48+stride*i,choices(i)-2)) {
                 select(i,j);
@@ -206,6 +221,7 @@ final class ActionRouteScreen extends Screen {
         return true;
     }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if (hasControlDown() && library.shortcut(key,settings.bits(),this::load)) return true;
         switch (key) {
             case GLFW.GLFW_KEY_UP -> focus=Math.floorMod(focus-1,count());
             case GLFW.GLFW_KEY_DOWN -> focus=(focus+1)%count();

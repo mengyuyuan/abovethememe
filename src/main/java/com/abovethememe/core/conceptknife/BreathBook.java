@@ -36,6 +36,7 @@ final class BreathBook {
         return true;
     }
 
+    boolean spendPaper(UUID id) { return spend(paper,id); }
     boolean consume(UUID id) { return spend(food,id); }
 
     UUID bind(UUID source, boolean fromHeldMob, Seat seat, UUID owner) {
