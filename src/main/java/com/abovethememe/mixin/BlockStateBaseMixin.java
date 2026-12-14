@@ -38,6 +38,7 @@ public abstract class BlockStateBaseMixin {
     @Inject(method="onRemove",at=@At("HEAD"))
     private void above$removePistonParts(Level level,BlockPos pos,BlockState next,boolean moving,CallbackInfo ci) {
         BlockState state=(BlockState)(Object)this;
+        if (level instanceof ServerLevel sl) com.abovethememe.core.conceptknife.ActionSites.transition(sl,pos,state,next);
         if (level instanceof ServerLevel server && state.getBlock()!=next.getBlock())
             PistonParts.removed(server,pos,state,next);
     }

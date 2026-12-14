@@ -813,6 +813,8 @@ public final class PlayerUniversalTraitHandler {
     public static void onPlayerClone(PlayerEvent.Clone event) {
         CompoundTag oldPd = event.getOriginal().getPersistentData();
         CompoundTag newPd = event.getEntity().getPersistentData();
+        if (oldPd.hasUUID(ActionRoutes.TICKET))
+            newPd.putUUID(ActionRoutes.TICKET,oldPd.getUUID(ActionRoutes.TICKET));
         if (oldPd.contains(UpgradePart.LEARNED,Tag.TAG_LIST))
             newPd.put(UpgradePart.LEARNED,oldPd.getList(UpgradePart.LEARNED,Tag.TAG_COMPOUND).copy());
         if (oldPd.contains(MountArmor.LEARNED,Tag.TAG_LIST))

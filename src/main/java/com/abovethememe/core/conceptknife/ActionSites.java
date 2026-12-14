@@ -1,0 +1,185 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.core.conceptknife.BlockMechanicManager.BlockSeverSavedData;
+import com.abovethememe.core.conceptknife.RuleLayer.Focus;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** All queued edges carry the exact installation. Replacing a block or
+ * changing its settings never makes a new host replay an old event. */
+public final class ActionSites {
+    private static final int OPEN=4;
+    private static final class Site {
+        final UUID id;
+        final Direction face;
+        boolean powered;
+        Site(UUID id,Direction face,boolean powered) {
+            this.id=id;
+            this.face=face;
+            this.powered=powered;
+        }
+    }
+    private record Edge(BlockPos pos,Site site) {}
+    private final Map<Long,Site> sites=new HashMap<>();
+    private final List<Edge> pending=new ArrayList<>();
+    private final Map<UUID,BlockPos> standing=new HashMap<>();
+    final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
+
+    static ActionSites get(ServerLevel level) { return BlockSeverSavedData.get(level).pistons.sites; }
+    boolean empty() { return sites.isEmpty(); }
+    boolean bound(BlockPos pos) { return sites.containsKey(pos.asLong()); }
+
+    private static BlockPos base(ServerLevel level,BlockPos pos) {
+        var state=level.getBlockState(pos);
+        return state.getBlock() instanceof DoorBlock && state.getValue(DoorBlock.HALF)==DoubleBlockHalf.UPPER
+                ? pos.below() : pos;
+    }
+
+    static UUID at(ServerLevel level,BlockPos pos) {
+        var sites=get(level).sites;
+        if (sites.isEmpty() || !level.isLoaded(pos)) return null;
+        var site=sites.get(base(level,pos).asLong());
+        return site==null ? null : site.id;
+    }
+
+    static void attach(Focus f,UUID id) {
+        var pos=base(f.level(),f.pos());
+        Direction face=f.face()==null ? f.actor().getDirection().getOpposite() : f.face();
+        get(f.level()).sites.put(pos.asLong(),new Site(id,face,f.level().hasNeighborSignal(pos)));
+        BlockSeverSavedData.get(f.level()).setDirty();
+    }
+
+    static void detach(ServerLevel level,BlockPos pos) {
+        get(level).sites.remove(base(level,pos).asLong());
+        BlockSeverSavedData.get(level).setDirty();
+    }
+
+    static void reconfigured(ServerLevel level,BlockPos pos) {
+        var at=base(level,pos);
+        get(level).sites.computeIfPresent(at.asLong(),(key,old)->new Site(old.id,old.face,level.hasNeighborSignal(at)));
+        BlockSeverSavedData.get(level).setDirty();
+    }
+
+    private static int trigger(BlockState state,ActionBook.Action a) {
+        if (a.settings.wall()!=ActionSettings.AUTO) return a.settings.wall();
+        if (state.hasProperty(BlockStateProperties.OPEN) || state.getBlock() instanceof ChestBlock) return OPEN;
+        return a.piston() && a.key().equals("piston:pull") ? ActionSettings.FALL : ActionSettings.RISE;
+    }
+
+    static String explain(Focus f,ActionBook.Action a) {
+        int when=trigger(f.level().getBlockState(f.pos()),a);
+        return (when==OPEN ? "打开" : ActionSettings.WALLS[when])+" · "+(a.piston() ? "贴纸所在面" : "贴纸面外一格触地");
+    }
+
+    private void request(ServerLevel level,BlockPos pos,Site site,int event) {
+        var a=ActionRoutes.book(level).get(site.id,ActionBook.BLOCK);
+        if (a!=null && !a.busy && trigger(level.getBlockState(pos),a)==event)
+            pending.add(new Edge(pos.immutable(),site));
+    }
+
+    static void power(ServerLevel level,BlockPos pos) {
+        var data=get(level);
+        var site=data.sites.get(pos.asLong());
+        if (site==null) return;
+        boolean high=level.hasNeighborSignal(pos);
+        if (high==site.powered) return;
+        site.powered=high;
+        BlockSeverSavedData.get(level).setDirty();
+        data.request(level,pos,site,high ? ActionSettings.RISE : ActionSettings.FALL);
+    }
+
+    public static void opened(ServerLevel level,BlockPos pos) {
+        var data=get(level);
+        var site=data.sites.get(pos.asLong());
+        if (site!=null) data.request(level,pos,site,OPEN);
+    }
+
+    public static void stepped(Level world,BlockPos pos,Entity entity) {
+        if (!(world instanceof ServerLevel level) || entity.isSpectator()) return;
+        var data=get(level);
+        var site=data.sites.get(pos.asLong());
+        if (site!=null && !pos.equals(data.standing.put(entity.getUUID(),pos.immutable())))
+            data.request(level,pos,site,ActionSettings.STEP);
+    }
+
+    public static void transition(ServerLevel level,BlockPos pos,BlockState old,BlockState next) {
+        if (!level.getServer().isSameThread()) return;
+        if (old.getBlock()==next.getBlock()) {
+            if (old.hasProperty(BlockStateProperties.OPEN) && !old.getValue(BlockStateProperties.OPEN)
+                    && next.getValue(BlockStateProperties.OPEN)) opened(level,pos);
+            return;
+        }
+        var data=get(level);
+        var site=data.sites.remove(pos.asLong());
+        if (site==null) return;
+        BlockSeverSavedData.get(level).setDirty();
+        var book=ActionRoutes.book(level);
+        var nextId=book.transfer(site.id,ActionBook.BLOCK,ActionBook.PAPER);
+        if (nextId!=null) Block.popResource(level,pos,ActionRoutes.sheet(book,nextId));
+    }
+
+    static void flush(ServerLevel level) {
+        var data=get(level);
+        data.standing.entrySet().removeIf(entry->{
+            var entity=level.getEntity(entry.getKey());
+            return entity==null || !entity.onGround() || !entity.getOnPos().equals(entry.getValue());
+        });
+        if (data.pending.isEmpty()) return;
+        var work=List.copyOf(data.pending);
+        data.pending.clear();
+        for (var edge:work) {
+            var pos=edge.pos;
+            var site=edge.site;
+            if (!level.isLoaded(pos) || data.sites.get(pos.asLong())!=site) continue;
+            var book=ActionRoutes.book(level);
+            var a=book.get(site.id,ActionBook.BLOCK);
+            if (a==null) continue;
+            ActionRoutes.fire(level,a,null,a.piston() ? pos : pos.relative(site.face),site.face);
+            if (ItemPowerActivation.spent(a.source)) {
+                book.remove(site.id);
+                detach(level,pos);
+            }
+        }
+    }
+
+    void save(CompoundTag tag) {
+        var out=new ListTag();
+        sites.forEach((pos,site)->{
+            var row=new CompoundTag();
+            row.putUUID("id",site.id);
+            row.putLong("pos",pos);
+            row.putString("face",site.face.getName());
+            row.putBoolean("high",site.powered);
+            out.add(row);
+        });
+        if (!out.isEmpty()) tag.put("actionSites",out);
+    }
+
+    void load(CompoundTag tag) {
+        var rows=tag.getList("actionSites",Tag.TAG_COMPOUND);
+        for (int i=0;i<rows.size();i++) {
+            var row=rows.getCompound(i);
+            var dir=Direction.byName(row.getString("face"));
+            if (dir!=null && row.hasUUID("id") && row.contains("pos",Tag.TAG_LONG))
+                sites.put(row.getLong("pos"),new Site(row.getUUID("id"),dir,row.getBoolean("high")));
+        }
+    }
+}

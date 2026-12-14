@@ -63,6 +63,7 @@ public final class PistonSurfaces {
 
     public static void changed(ServerLevel level,BlockPos pos) {
         if (!level.getServer().isSameThread()) return;
+        ActionSites.power(level,pos);
         var data=BlockSeverSavedData.get(level);
         var surfaces=data.pistons.surfaces;
         var links=surfaces.mounted.get(pos.asLong());

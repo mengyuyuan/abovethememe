@@ -2925,6 +2925,8 @@ public final class BlockMechanicManager {
             return;
         }
         PistonSurfaces.flush(sl);
+        ActionSites.flush(sl);
+        GroundAction.tick(sl);
         Set<Long> freezeQueue = PENDING_FREEZE_CHECKS.remove(sl.dimension());
         if (freezeQueue != null && !freezeQueue.isEmpty()) {
             for (Long pLong : freezeQueue) {
