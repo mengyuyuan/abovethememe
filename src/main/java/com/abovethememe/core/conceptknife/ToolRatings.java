@@ -4,6 +4,8 @@ import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -32,7 +34,8 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
-        HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，可再查看点燃和击退。"),
+        HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，可再查看状态、点燃和击退。"),
+        STATUS("hit_status","命中状态","只转移这一种状态，其他状态和击退留在原处。"),
         IGNITE("hit_fire","命中点燃","按实测时长点燃目标，保留目标自身的防火判定。"),
         KNOCKBACK("hit_push","命中击退","保留原力度和相对方向，按当前使用者和目标重新计算。");
 
@@ -47,7 +50,7 @@ public final class ToolRatings implements RuleLayer {
             this.title=title;
             this.description=description;
         }
-        boolean hitPart() { return this==IGNITE || this==KNOCKBACK; }
+        boolean hitPart() { return this==IGNITE || this==KNOCKBACK || this==STATUS; }
         boolean wearable() {
             return this==SNOW || this==WARMTH || this==PIGLINS || this==MASK;
         }
@@ -59,7 +62,7 @@ public final class ToolRatings implements RuleLayer {
         }
         boolean missing(ItemStack stack) {
             var data=ConceptRules.data(stack);
-            return data!=null && data.hasUUID(field);
+            return data!=null && (this==STATUS ? !data.getCompound(field).isEmpty() : data.hasUUID(field));
         }
         boolean missing(CompoundTag source,boolean learned) {
             return source.getCompound(learned ? "itemNbt" : TAG_SOURCE_ITEM_NBT).hasUUID(field);
@@ -97,7 +100,7 @@ public final class ToolRatings implements RuleLayer {
     private static boolean supports(ItemStack stack,Part part) {
         return switch (part) {
             case HIT -> NativeHit.supports(stack.getItem());
-            case IGNITE, KNOCKBACK -> false; // Offered only by a measured hit below.
+            case IGNITE, KNOCKBACK, STATUS -> false; // Offered only by a measured hit below.
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
             case STRIP, SCRAPE, WAX, PATH, TILL -> ToolWork.nativeAction(stack,part);
@@ -107,33 +110,57 @@ public final class ToolRatings implements RuleLayer {
 
     private record Source(String path,ItemStack stack,CompoundTag whole) {
         String id() { return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
-        String key(Part part) { return part.prefix+path+id(); }
-        void change(Part part,UUID origin) {
-            if (origin==null) ConceptRules.clear(stack,part.field);
-            else ConceptRules.write(stack).putUUID(part.field,origin);
+        private static final List<String> SINGLE=List.of("");
+        Iterable<String> slots(Focus f,Part part) {
+            return part==Part.STATUS ? HitEffects.statuses(f.level(),stack) : SINGLE;
+        }
+        String key(Part part,String slot) { return part.prefix+path+id()+(slot.isEmpty() ? "" : "/"+slot); }
+        UUID hole(Part part,String slot) {
+            var data=ConceptRules.data(stack);
+            if (data==null) return null;
+            if (part==Part.STATUS) {
+                var group=data.getCompound(part.field);
+                return group.hasUUID(slot) ? group.getUUID(slot) : null;
+            }
+            return data.hasUUID(part.field) ? data.getUUID(part.field) : null;
+        }
+        void change(Part part,String slot,UUID origin) {
+            if (part!=Part.STATUS) {
+                marker(part,origin==null ? null : NbtUtils.createUUID(origin));
+                return;
+            }
+            var data=ConceptRules.data(stack);
+            var group=data==null ? new CompoundTag() : data.getCompound(part.field).copy();
+            if (origin==null) group.remove(slot);
+            else group.putUUID(slot,origin);
+            marker(part,group.isEmpty() ? null : group);
+        }
+        void marker(Part part,Tag marker) {
+            if (marker==null) ConceptRules.clear(stack,part.field);
+            else ConceptRules.write(stack).put(part.field,marker.copy());
             if (whole!=null) {
                 var tag=whole.getCompound(TAG_SOURCE_ITEM_NBT);
-                if (origin==null) tag.remove(part.field);
-                else tag.putUUID(part.field,origin);
+                if (marker==null) tag.remove(part.field);
+                else tag.put(part.field,marker.copy());
                 if (tag.isEmpty()) whole.remove(TAG_SOURCE_ITEM_NBT);
                 else whole.put(TAG_SOURCE_ITEM_NBT,tag);
             }
         }
         boolean onlyHit() { return path.startsWith("hit/"); }
-        boolean has(Focus focus,Part part) {
-            return part.hitPart() ? HitEffects.observed(focus.level(),stack,part)!=null
+        boolean has(Focus focus,Part part,String slot) {
+            return part.hitPart() ? HitEffects.observed(focus.level(),stack,part,slot)!=null
                     : !onlyHit() && supports(stack,part);
         }
         void dirty(Focus f) {
             if (onlyHit() && f.block()) BlockMechanicManager.BlockSeverSavedData.get(f.level()).setDirty();
         }
-        CompoundTag snapshot(Part selected,Focus f) {
+        CompoundTag snapshot(Part selected,Focus f,String slot) {
             if (selected.hitPart()) {
                 // A separated operation needs no copy of the donor's energy or inventory.
                 var id=BuiltInRegistries.ITEM.getKey(stack.getItem());
                 var sheet=JsonTraitPaperItem.createItemSpecialPaper("item_power:"+id,"","",id,null);
                 var minimal=ItemPowerActivation.sanitize(ConceptRules.data(sheet));
-                if (!minimal.isEmpty()) HitEffects.write(minimal,HitEffects.observed(f.level(),stack,selected));
+                if (!minimal.isEmpty()) HitEffects.write(minimal,HitEffects.observed(f.level(),stack,selected,slot));
                 return minimal;
             }
             CompoundTag payload;
@@ -199,20 +226,29 @@ public final class ToolRatings implements RuleLayer {
         if (mounts!=null) for (var key:mounts.getAllKeys()) {
             var source=mounts.getCompound(key);
             var part=Part.parse(key);
-            if (part!=null) row(entries,"take/"+key,"[已嫁接] "+part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
+            if (part!=null) entries.add(new TraitEntry(KIND_RULE,0,PREFIX+"take/"+key,
+                    "[已嫁接] "+title(part,source)+" · "+source.getString(TAG_SOURCE_ITEM_ID),
+                    hint(part,source),false,source.getString(TAG_SOURCE_ITEM_ID)));
         }
         for (var src:sources(f)) {
             for (var part:PARTS) {
                 if (src.onlyHit() && !part.hitPart()) continue;
-                boolean missing=part.missing(src.stack);
-                if (!missing && !src.has(f,part)) continue;
-                String detail=part.hitPart() ? HitEffects.describe(part,HitEffects.observed(f.level(),src.stack,part))
-                        : part.description;
-                entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part),
-                        (part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+part.title+" · "+src.id(),
-                        detail,missing));
+                for (var slot:src.slots(f,part)) {
+                    boolean missing=src.hole(part,slot)!=null;
+                    var rows=part.hitPart() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
+                    if (!missing && (part.hitPart() ? rows==null : !src.has(f,part,slot))) continue;
+                    String detail=part.hitPart() ? HitEffects.describe(part,rows) : part.description;
+                    String label=part==Part.STATUS ? HitStatuses.title(slot) : part.title;
+                    entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part,slot),
+                            (part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),
+                            detail,missing,src.id()));
+                }
             }
         }
+    }
+
+    private static String title(Part part,CompoundTag source) {
+        return part==Part.STATUS ? "命中 · "+HitStatuses.title(HitStatuses.slot(HitEffects.read(source))) : part.title;
     }
 
     private static String hint(Part part,CompoundTag source) {
@@ -225,7 +261,7 @@ public final class ToolRatings implements RuleLayer {
     static ItemStack sheet(String key,CompoundTag source) {
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
-        var paper=ConceptRules.paper(PREFIX+key,part.title+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
+        var paper=ConceptRules.paper(PREFIX+key,title(part,source)+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
         ConceptRules.write(paper).put(PAYLOAD,source.copy());
         return paper;
     }
@@ -244,10 +280,10 @@ public final class ToolRatings implements RuleLayer {
         }
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
-        for (var src:sources(f)) {
-            if (!src.key(part).equals(key) || part.missing(src.stack) || !src.has(f,part)) continue;
+        for (var src:sources(f)) for (var slot:src.slots(f,part)) {
+            if (!src.key(part,slot).equals(key) || src.hole(part,slot)!=null || !src.has(f,part,slot)) continue;
             CompoundTag payload;
-            try { payload=src.snapshot(part,f); }
+            try { payload=src.snapshot(part,f,slot); }
             catch (RuntimeException | LinkageError unavailable) { return ItemStack.EMPTY; }
             if (payload.isEmpty()) return ItemStack.EMPTY;
             if (part==Part.HIT && src.whole==null) ItemPowerActivation.rememberCooldown(f.actor(),src.stack.getItem(),payload);
@@ -256,8 +292,8 @@ public final class ToolRatings implements RuleLayer {
             // Move the holes with the parent. Only its current holder can
             // receive them back, even after cutting the rest of the tool.
             if (part==Part.HIT) for (var child:PARTS)
-                if (child.hitPart() && child.missing(src.stack)) src.change(child,null);
-            src.change(part,origin);
+                if (child.hitPart() && child.missing(src.stack)) src.marker(child,null);
+            src.change(part,slot,origin);
             src.dirty(f);
             return result;
         }
@@ -275,16 +311,17 @@ public final class ToolRatings implements RuleLayer {
         if (payload.isEmpty() || !payload.getString(TAG_KEY_ID).startsWith("item_power:")) return false;
         if (part==Part.HIT) NativeHit.copyUsage(raw,payload);
         if (part.hitPart() && !HitEffects.copy(part,raw,payload)) return false;
+        String slot=part==Part.STATUS ? HitStatuses.slot(HitEffects.read(payload)) : "";
         for (var src:sources(f)) {
-            if (part.missing(src.stack) && id.equals(ConceptRules.data(src.stack).getUUID(part.field))
+            if (id.equals(src.hole(part,slot))
                     && src.id().equals(payload.getString(TAG_SOURCE_ITEM_ID))) {
                 if (part==Part.HIT) {
                     NativeHit.restore(f.actor(),src.stack,src.whole,payload);
                     var nested=payload.getCompound(TAG_SOURCE_ITEM_NBT);
                     for (var child:PARTS)
-                        if (child.hitPart() && nested.hasUUID(child.field)) src.change(child,nested.getUUID(child.field));
+                        if (child.hitPart() && nested.contains(child.field)) src.marker(child,nested.get(child.field));
                 }
-                src.change(part,null);
+                src.change(part,slot,null);
                 src.dirty(f);
                 return true;
             }

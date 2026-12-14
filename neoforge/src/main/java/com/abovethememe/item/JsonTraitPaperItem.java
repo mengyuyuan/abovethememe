@@ -652,7 +652,8 @@ public class JsonTraitPaperItem extends Item {
                 || KIND_CONCEPT_RULE.equals(kind))
                 && tag.contains(TAG_DISPLAY_LABEL)) {
             return Component.translatable("item." + AboveTheMemeMod.MOD_ID + ".json_trait_paper.named",
-                    tag.getString(TAG_DISPLAY_LABEL));
+                    com.abovethememe.core.conceptknife.HitStatuses.localTitle(
+                            tag.getString(TAG_KEY_ID),tag.getString(TAG_DISPLAY_LABEL)));
         }
         if (tag.contains(TAG_EFFECT_ID)) {
             ResourceLocation id = ResourceLocation.tryParse(tag.getString(TAG_EFFECT_ID));

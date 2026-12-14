@@ -25,6 +25,10 @@ public final class ToolWorkHooks {
         } else hit(stack,target,attacker);
     }
 
+    static net.minecraft.resources.ResourceLocation statusId(net.minecraft.world.effect.MobEffectInstance effect) {
+        return net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect().value());
+    }
+
     static void ignite(LivingEntity victim,float seconds) {
         victim.igniteForSeconds(seconds);
     }

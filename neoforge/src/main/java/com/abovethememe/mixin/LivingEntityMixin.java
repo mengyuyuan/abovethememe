@@ -1,5 +1,7 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.HitEffects;
+
 import com.abovethememe.port.*;
 
 import com.abovethememe.core.conceptknife.FlightInheritance;
@@ -61,12 +63,26 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, Bor
     @Inject(method="addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
             at=@At("HEAD"),cancellable=true)
     private void abovethememe$serverStatus(MobEffectInstance effect, Entity source, CallbackInfoReturnable<Boolean> cir) {
-        if (BorrowedEquipment.clientCallback()) cir.setReturnValue(false);
+        if (BorrowedEquipment.clientCallback() || HitEffects.blockStatus((LivingEntity)(Object)this,effect,source))
+            cir.setReturnValue(false);
+    }
+
+    @Inject(method="addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+            at=@At("RETURN"))
+    private void above$learnStatus(MobEffectInstance effect,Entity source,CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ()) HitEffects.applied((LivingEntity)(Object)this,effect,source,false);
     }
 
     @Inject(method="forceAddEffect",at=@At("HEAD"),cancellable=true)
-    private void abovethememe$serverForcedStatus(CallbackInfo ci) {
-        if (BorrowedEquipment.clientCallback()) ci.cancel();
+    private void abovethememe$serverForcedStatus(MobEffectInstance effect,Entity source,CallbackInfo ci) {
+        if (BorrowedEquipment.clientCallback() || HitEffects.blockStatus((LivingEntity)(Object)this,effect,source))
+            ci.cancel();
+    }
+
+    @Inject(method="forceAddEffect",at=@At("RETURN"))
+    private void above$learnForcedStatus(MobEffectInstance effect,Entity source,CallbackInfo ci) {
+        LivingEntity recipient=(LivingEntity)(Object)this;
+        if (recipient.getEffect(effect.getEffect())==effect) HitEffects.applied(recipient,effect,source,true);
     }
 
     @Inject(method={"removeEffect","removeAllEffects"},at=@At("HEAD"),cancellable=true)
