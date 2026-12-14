@@ -61,6 +61,7 @@ com/abovethememe/core/authorbrush/BrushRuleScript.java
 com/abovethememe/core/authorbrush/CodexSnapshot.java
 com/abovethememe/core/authorbrush/DawnBook.java
 com/abovethememe/core/authorbrush/DawnClause.java
+com/abovethememe/core/authorbrush/OceanPassage.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
 com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java

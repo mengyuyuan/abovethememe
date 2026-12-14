@@ -899,7 +899,7 @@ public final class AuthorElementalSpellManager {
                     double dx = center.x - le.getX();
                     double dz = center.z - le.getZ();
                     double hDist = Math.sqrt(dx * dx + dz * dz);
-                    if (hDist > VORTEX_RADIUS) {
+                    if (hDist > VORTEX_RADIUS || AbyssalOceanManager.plunging(le.getUUID())) {
                         continue;
                     }
                     le.clearFire();

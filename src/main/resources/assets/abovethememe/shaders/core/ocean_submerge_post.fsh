@@ -3,6 +3,7 @@
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
 uniform float PreviousWeight;
+uniform float Rising;
 uniform float Turbulence;
 uniform vec4 ColorModulator;
 uniform float Time;
@@ -51,12 +52,10 @@ vec3 filtered(sampler2D image, vec2 uv) {
     return mix(lo, hi, f.y);
 }
 
-vec3 scene(vec2 uv) {
-    if (PreviousWeight < .001) return filtered(Sampler0, uv);
-    if (PreviousWeight > .999) return filtered(Sampler1, uv);
-    vec3 oldFrame = filtered(Sampler1, uv);
-    vec3 live = filtered(Sampler0, uv);
-    return sqrt(mix(live*live,oldFrame*oldFrame,PreviousWeight));
+// All taps for one pixel see the same world, even along the refracted seam.
+vec3 scene(vec2 uv, float front) {
+    if (front < 0.) return filtered(Sampler1, uv);
+    return filtered(Sampler0, uv);
 }
 
 float bubbles(vec2 p, float speed, float scale) {
@@ -89,8 +88,10 @@ void main() {
     float depth = WaterLevel+swellY-uv.y;
     float aa = max(1.45*px,fwidth(depth)*1.18);
     float wet = smoothstep(-aa-.0009,aa+.0009,depth);
+    float travel = mix(uv.y, 1.-uv.y, Rising);
+    float front = 1.64*(1.-PreviousWeight)-.32-travel + 1.5*swellY;
     if (depth < -.038) {
-        fragColor = vec4(scene(uv),1.);
+        fragColor = vec4(scene(uv,front),1.);
         return;
     }
 
@@ -101,12 +102,12 @@ void main() {
     vec2 flow = vec2(swell(4.3*p+vec2(.41*t,-.56*t)),swell(4.8*p.yx+vec2(.32*t,.46*t)))-.5;
     float lens = exp(-abs(depth)*104.);
     vec2 warped = uv + edge*(flow*RefractionStrength*wet+vec2(.003*flow.x,.012)*lens)/ratio;
-    vec3 base = scene(warped);
+    vec3 base = scene(warped,front);
     float radial = length(uv-.5);
     vec2 offset = (uv-.5)*ChromaticStrength*wet*edge;
     vec2 scatter = vec2(.43,.72)*px/ratio*edge*(.54+2.64*Turbulence+1.77*lens);
-    vec3 redSide = scene(warped+offset+scatter);
-    vec3 blueSide = scene(warped-offset-scatter);
+    vec3 redSide = scene(warped+offset+scatter,front);
+    vec3 blueSide = scene(warped-offset-scatter,front);
     // Forward-scatter the active surge, leaving the settled scene legible.
     vec3 diffuse = (redSide+blueSide)*.5;
     base = mix(base,diffuse,(.13+.34*Turbulence+.27*lens)*wet);
@@ -131,8 +132,9 @@ void main() {
     sea += vec3(.71,.89,.90)*foam*(.19+Turbulence+.6*lens);
     sea *= 1.-.32*smoothstep(.29,.79,radial);
     // A veil of entrained air conceals motion mismatch between the two scenes.
-    float veil = 4.*PreviousWeight*(1.-PreviousWeight);
-    sea = mix(sea, vec3(.044,.178,.215)+.076*flow.x,veil*(.34+.43*shaft));
+    float veil = 1.-smoothstep(.023,.20,abs(front));
+    vec3 entrained = vec3(.041,.18,.231) + vec3(.07,.14,.15)*(shaft + .6*flow.x + foam);
+    sea = mix(sea, entrained, veil);
     vec3 col = mix(base,sea,wet);
     float fleck = swell(vec2(23.*p.x+2.2*t,31.*depth-t));
     float rim = 1.-smoothstep(0.,aa+.0044,abs(depth-.002));

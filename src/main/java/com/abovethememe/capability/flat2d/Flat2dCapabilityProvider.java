@@ -21,7 +21,7 @@ public class Flat2dCapabilityProvider implements ICapabilitySerializable<Compoun
     public static final String TAG_MIRROR = "abovethememe:flat2d_mirror";
 
     private final Flat2dCapabilityImpl backend = new Flat2dCapabilityImpl();
-    private final LazyOptional<IFlat2dCapability> optional = LazyOptional.of(() -> backend);
+    private LazyOptional<IFlat2dCapability> optional = LazyOptional.of(() -> backend);
 
     @Override
     public @NotNull <T> LazyOptional<T> getCapability(@NotNull Capability<T> cap, @Nullable Direction side) {
@@ -29,7 +29,11 @@ public class Flat2dCapabilityProvider implements ICapabilitySerializable<Compoun
     }
 
     public void invalidate() {
-        optional.invalidate();
+        // Forge revives the same provider after a dimension transfer. Keep the data
+        // but retire every cached handle from the old level.
+        var previous = optional;
+        optional = LazyOptional.of(() -> backend);
+        previous.invalidate();
     }
 
     @Override
