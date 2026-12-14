@@ -323,6 +323,7 @@
   "message.abovethememe.containment.released_truck": "Behind you! Dayun has locked its lane.",
   "item.abovethememe.quantum_egg": "Unbreakable Egg",
   "key.abovethememe.egg_view": "Egg · Shared view / sever with a Concept Knife",
+  "key.abovethememe.egg_one_way": "Egg · Toggle watch-only / two-way view",
   "key.abovethememe.egg_tap": "Egg · Knock / Hold to give / Sneak to whisper or trace",
   "tooltip.abovethememe.containment_box.sealed_eggs": "Contained · Unbreakable Eggs (pair)"
 }

@@ -38,6 +38,8 @@ public class ClientSetup {
 
     public static final KeyMapping EGG_VIEW = new KeyMapping("key.abovethememe.egg_view",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, "key.categories.abovethememe");
+    public static final KeyMapping EGG_ONE_WAY = new KeyMapping("key.abovethememe.egg_one_way",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_U, "key.categories.abovethememe");
     public static final KeyMapping EGG_TAP = new KeyMapping("key.abovethememe.egg_tap",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.abovethememe");
 
@@ -98,6 +100,7 @@ public class ClientSetup {
         event.register(KEY_SPACE_CUT);
         event.register(KEY_CONCEPT_UTILITY);
         event.register(EGG_VIEW);
+        event.register(EGG_ONE_WAY);
         event.register(EGG_TAP);
     }
 

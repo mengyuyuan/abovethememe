@@ -272,6 +272,33 @@ public final class EggBond {
         return book.session.approved[i] ? WAITING : ASK;
     }
 
+    private static final String WATCH_FLAG = "watchOnly";
+
+    // Each player controls only their own outgoing views. The flag belongs to this pair of shells.
+    static boolean sendsView(EggLedger book, int source) {
+        return !book.seats[source].getBoolean(WATCH_FLAG);
+    }
+
+    static int access(EggLedger book, int i) {
+        return (book.session.share[i] ? SELF_UI : 0) | (book.session.share[1-i] ? PEER_UI : 0)
+                | (sendsView(book,i) ? 0 : WATCH_ONLY) | (sendsView(book,1-i) ? 0 : PEER_WATCH_ONLY);
+    }
+
+    private static void setWatchOnly(EggLedger book, int i, boolean watch) {
+        if (!book.locked() || !book.seats[i].getBoolean("player") || !book.seats[1-i].getBoolean("player")
+                || book.seats[i].getBoolean(WATCH_FLAG) == watch) return;
+        if (watch) book.seats[i].putBoolean(WATCH_FLAG,true);
+        else book.seats[i].remove(WATCH_FLAG);
+        book.setDirty();
+        var s = book.session;
+        s.uploads[i].clear();
+        s.uploading[i] = 0;
+        s.seen[i] = s.sent[i];
+        s.freshUntil[i] = s.nextFrame[i] = 0;
+        s.lastFrame[i] = -1;
+        s.last[0] = s.last[1] = -1;
+    }
+
     public static void act(ServerPlayer p, EggAction a) {
         if (!available(p)) return;
         var book = EggLedger.get(p.server);
@@ -283,6 +310,10 @@ public final class EggBond {
             return;
         }
         if (i < 0 || a.session() != s.epoch) return;
+        if (a.action() == EggAction.SET_WATCH_ONLY) {
+            if (a.target() == 0 || a.target() == 1) setWatchOnly(book,i,a.target() == 1);
+            return;
+        }
         if (a.action() == EggAction.SEVER) {
             if (BladeRules.canCutOutward(p.getMainHandItem()) && BladeRules.permitsShortcut(p)) {
                 var shell = sever(p,p,EggCord.key(book,i));
@@ -315,7 +346,7 @@ public final class EggBond {
         if (mode != OPEN) return;
         if (a.action() == EggAction.RECEIVED) {
             int source = 1-i;
-            if (peer instanceof ServerPlayer to && s.share[i] && s.share[source]
+            if (peer instanceof ServerPlayer to && sendsView(book,source) && s.share[i] && s.share[source]
                     && a.target() > s.seen[source] && a.target() <= s.sent[source]) {
                 s.seen[source] = a.target();
                 ModNetwork.sendToPlayer(to,new EggDelivery(s.epoch,a.target(),null));
@@ -369,7 +400,7 @@ public final class EggBond {
         var s = book.session;
         return i >= 0 && i < 2 && book.locked() && epoch == s.epoch
                 && book.seats[0].getBoolean("player") && book.seats[1].getBoolean("player")
-                && s.share[0] && s.share[1] && now >= s.nextFrame[i];
+                && sendsView(book,i) && s.share[0] && s.share[1] && now >= s.nextFrame[i];
     }
 
     /** Route to the other live seat only. No client-specified recipients, disk cache or server-side image decoder. */
@@ -513,7 +544,7 @@ public final class EggBond {
                 book.setDirty();
             }
             boolean answer = mode == OPEN && !human && (interaction.answer(now,player,peer,other) || reunion);
-            boolean sample = mode == OPEN && (changed || now % 4 == 2*i)
+            boolean sample = mode == OPEN && sendsView(book,1-i) && (changed || now % 4 == 2*i)
                     && (!human || changed || now >= s.freshUntil[1-i]);
             boolean listen = mode == OPEN && (changed || answer || now % 10 == 0 || peer.hurtTime == 9);
             if (!changed && !sample && !listen && now % 80 != 0) continue;
@@ -531,10 +562,9 @@ public final class EggBond {
             }
             s.distress[i] = state;
             if (changed || sample || vitalChange || !line.isEmpty() || now % 80 == 0) {
-                int access = (s.share[i] ? 1 : 0) | (s.share[1-i] ? 2 : 0);
                 String partner = peer instanceof ServerPlayer target ? target.getGameProfile().getName() : "";
                 ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,answer,
-                        sample ? EggFrame.capture(peer) : null,access,partner,state,null));
+                        sample ? EggFrame.capture(peer) : null,access(book,i),partner,state,null));
                 s.last[i] = mode;
             }
         }

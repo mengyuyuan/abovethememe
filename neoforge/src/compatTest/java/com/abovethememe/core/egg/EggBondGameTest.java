@@ -61,6 +61,50 @@ public final class EggBondGameTest {
     }
 
     @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void oneWayWorldAndInterface(GameTestHelper h) {
+        scenario(h, book -> {
+            var a = player(h,4);
+            var b = player(h,6);
+            h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(a,b,shell()),"Pair setup");
+            var s = book.session;
+            var on = new EggAction(s.epoch,EggAction.SET_WATCH_ONLY,1,"");
+            var off = new EggAction(s.epoch,EggAction.SET_WATCH_ONLY,0,"");
+            EggBond.act(a,on);
+            EggBond.act(a,on);
+            h.assertTrue(!EggBond.sendsView(book,0) && EggBond.sendsView(book,1)
+                    && EggBond.access(book,0)==EggSignal.WATCH_ONLY
+                    && EggBond.access(book,1)==EggSignal.PEER_WATCH_ONLY,"World directions or duplicate update");
+            h.assertTrue(!EggBond.canRelay(book,1,s.epoch,100),"Direction granted live access");
+            s.share[0] = s.share[1] = true;
+            h.assertTrue(!EggBond.canRelay(book,0,s.epoch,100) && EggBond.canRelay(book,1,s.epoch,100),
+                    "Watcher must not transmit, source must still transmit");
+            EggBond.act(player(h,8),off);
+            EggBond.act(b,off);
+            h.assertTrue(!EggBond.sendsView(book,0),"Another player enabled the watcher's outgoing view");
+            EggBond.act(b,on);
+            h.assertTrue(!EggBond.canRelay(book,0,s.epoch,100) && !EggBond.canRelay(book,1,s.epoch,100),
+                    "Both opted out of sending");
+            EggBond.act(a,off);
+            h.assertTrue(EggBond.canRelay(book,0,s.epoch,100) && !EggBond.canRelay(book,1,s.epoch,100),
+                    "Reverse direction");
+            EggBond.act(b,off);
+            h.assertTrue(EggBond.canRelay(book,0,s.epoch,100) && EggBond.canRelay(book,1,s.epoch,100),
+                    "Two-way recovery required a second interface grant");
+            EggBond.act(a,on);
+            var loaded = EggLedger.load(book.save(new CompoundTag(),h.getLevel().registryAccess()));
+            h.assertTrue(!EggBond.sendsView(loaded,0) && EggBond.sendsView(loaded,1)
+                    && !EggBond.canRelay(loaded,1,loaded.session.epoch,100),"Persist direction only");
+            EggBond.left(b);
+            EggBond.act(a,off);
+            h.assertTrue(!EggBond.sendsView(book,0) && !s.share[0] && !s.share[1],"Stale switch after logout");
+            a.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            EggBond.act(a,new EggAction(s.epoch,EggAction.SEVER,-1,""));
+            h.assertTrue(!book.locked() && EggBond.sendsView(book,0) && EggBond.sendsView(book,1),
+                    "Reissued eggs kept a previous pair's direction");
+        });
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
     public static void directClickAndPersistence(GameTestHelper h) {
         scenario(h, book -> {
             var a = player(h,4);
