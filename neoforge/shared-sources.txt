@@ -103,6 +103,7 @@ com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptDirectory.java
 com/abovethememe/core/conceptknife/ConceptSight.java
+com/abovethememe/core/conceptknife/DirectionRules.java
 com/abovethememe/core/conceptknife/GateLinks.java
 com/abovethememe/core/conceptknife/GateTransit.java
 com/abovethememe/core/conceptknife/GroundAction.java
@@ -111,6 +112,7 @@ com/abovethememe/core/conceptknife/LandingWindow.java
 com/abovethememe/core/conceptknife/LiquidReactions.java
 com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/MachineWait.java
+com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MountedSkill.java
 com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/PistonDrive.java

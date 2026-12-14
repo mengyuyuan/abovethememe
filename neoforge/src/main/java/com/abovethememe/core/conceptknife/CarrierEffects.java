@@ -62,6 +62,13 @@ public final class CarrierEffects {
         return read(entry.getCompound("paperTag"), id);
     }
 
+    static String effectLabel(CompoundTag tag) {
+        var spec=read(tag,"");
+        if (spec==null) return tag.getString(TAG_EFFECT_ID);
+        return spec.getEffect().value().getDisplayName().getString()+" "+(spec.getAmplifier()+1)+" 级 · "
+                +durationLabel(spec)+FoodEffectTransfer.chanceLabel(tag);
+    }
+
     static String durationLabel(MobEffectInstance spec) {
         if (spec.getEffect().value().isInstantenous()) return "瞬间";
         if (spec.isInfiniteDuration()) return "永久";
@@ -84,7 +91,7 @@ public final class CarrierEffects {
         if (spec == null) return "切下即可无损拆回为特性纸";
         String meal = FoodEffectTransfer.instructions(stack);
         if (!meal.isEmpty()) return meal + FoodEffectTransfer.chanceLabel(tag) + "\n切下可取回原效果纸";
-        String target = spec.getEffect().value().isBeneficial() ? "自身" : "瞄准目标";
+        String target = DirectionRules.selfTarget(descriptor,spec.getEffect().value().isBeneficial()) ? "自身" : "瞄准目标";
         return "手持或穿戴 · V 选择 · G 施放至" + target + "\n切下可取回原效果纸";
     }
 
@@ -109,7 +116,7 @@ public final class CarrierEffects {
                 };
                 out.add(KIND + "|" + address(slot, i, effect) + "|" + label + " · " + name
                         + (effect.getAmplifier() == 0 ? "" : " " + (effect.getAmplifier() + 1))
-                        + (effect.getEffect().value().isBeneficial() ? " · 自身" : " · 瞄准"));
+                        + (DirectionRules.selfTarget(list.getCompound(i),effect.getEffect().value().isBeneficial()) ? " · 自身" : " · 瞄准"));
             }
         }
     }
@@ -134,7 +141,7 @@ public final class CarrierEffects {
             MobEffectInstance effect = fromDescriptor(list.getCompound(index));
             if (effect == null || !address(slot, index, effect).equals(address)) return false;
             LivingEntity target = actor;
-            if (!effect.getEffect().value().isBeneficial()) {
+            if (!DirectionRules.selfTarget(list.getCompound(index),effect.getEffect().value().isBeneficial())) {
                 target = NativeMobMechanicEngine.findAimedLivingEntity(level, actor, 32, actor.getEyePosition(), actor.getLookAngle());
                 if (target == null || KnifeCombatMemory.protectedTarget(actor, target)
                         || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, target)) {

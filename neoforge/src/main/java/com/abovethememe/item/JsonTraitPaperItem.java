@@ -1740,6 +1740,7 @@ public class JsonTraitPaperItem extends Item {
                 return Component.literal("不透明遮光性（实体显形）");
             }
             if ("physics_gravity".equals(ruleKey)) {
+                int gravityAxis = com.abovethememe.core.conceptknife.DirectionRules.state(tag);
                 target.removeEffect(net.minecraft.world.effect.MobEffects.LEVITATION);
                 target.setNoGravity(false);
                 SeveredCapabilityProvider.get(target).ifPresent(cap -> {
@@ -1747,7 +1748,8 @@ public class JsonTraitPaperItem extends Item {
                             || cap.hasBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS);
                     ConceptKnifeDispatcher.restoreSeveredCoreTrait(target, cap, ISeveredCapability.TRAIT_PHYSICS);
                     cap.removeBorrowedTrait(ISeveredCapability.TRAIT_PHYSICS);
-                    if (!hadSeveredOrBorrowed) {
+                    com.abovethememe.core.conceptknife.GravityAxis.set(target,gravityAxis);
+                    if (!hadSeveredOrBorrowed && gravityAxis==0) {
                         cap.addBorrowedBioPassive(EntityConceptRulesHandler.BIO_HEAVY_GRAVITY);
                         target.setDeltaMovement(target.getDeltaMovement().x, Math.min(target.getDeltaMovement().y, -1.6), target.getDeltaMovement().z);
                         target.hurtMarked = true;

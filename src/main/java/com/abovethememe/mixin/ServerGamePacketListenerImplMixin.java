@@ -46,6 +46,7 @@ public abstract class ServerGamePacketListenerImplMixin {
         boolean lowGrav = WorldConceptSavedData.hasAnyLowGravityDim()
                 && WorldConceptSavedData.get(sl.getServer()).isLowGravityDim(sl.dimension().location().toString());
         boolean exempt = this.player.isNoGravity()
+                || com.abovethememe.core.conceptknife.GravityAxis.state(this.player)!=0
                 || this.player.getVehicle() instanceof com.abovethememe.entity.DayunFlatEntity
                 || com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(this.player)
                         .map(com.abovethememe.capability.flat2d.IFlat2dCapability::is2d)

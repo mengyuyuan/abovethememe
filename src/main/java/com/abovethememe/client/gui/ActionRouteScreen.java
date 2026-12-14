@@ -41,14 +41,24 @@ final class ActionRouteScreen extends Screen {
         settings=new ActionSettings(Integer.parseInt(fields[3]));
     }
 
+    private boolean axis() { return kind.equals("axis"); }
+    private String[] axes() {
+        return switch(host) {
+            case "vertical" -> new String[]{"向下","向上"};
+            case "radial" -> new String[]{"吸引","排斥"};
+            case "harm" -> new String[]{"瞬间伤害","瞬间治疗"};
+            default -> new String[]{"瞬间治疗","瞬间伤害"};
+        };
+    }
     private boolean link() { return kind.equals("link"); }
     private boolean power() { return kind.equals("power"); }
     private PowerOptions supply() { return new PowerOptions(settings.bits()); }
-    private int count() { return link() ? 2 : power() || kind.equals("tool") ? 3 : 4; }
-    private String[] options(int index) { return power() ? PowerOptions.CHOICES[index] : link() ? LINK_CHOICES[index] : CHOICES[index]; }
-    private int selected(int i) { return power() ? supply().choice(i) : link() ? settings.bits()>>i&1 : settings.selected(i); }
+    private int count() { return axis() ? 1 : link() ? 2 : power() || kind.equals("tool") ? 3 : 4; }
+    private String[] options(int index) { return axis() ? axes() : power() ? PowerOptions.CHOICES[index] : link() ? LINK_CHOICES[index] : CHOICES[index]; }
+    private int selected(int i) { return axis() ? settings.bits() : power() ? supply().choice(i) : link() ? settings.bits()>>i&1 : settings.selected(i); }
     private void select(int i,int j) {
-        if (power()) settings=new ActionSettings(supply().edit(i,j));
+        if (axis()) settings=new ActionSettings(j);
+        else if (power()) settings=new ActionSettings(supply().edit(i,j));
         else settings=link() ? new ActionSettings((settings.bits()&~(1<<i))|(j<<i)) : settings.with(i,j);
     }
     @Override protected void init() {
@@ -61,12 +71,17 @@ final class ActionRouteScreen extends Screen {
     @Override public void onClose() { minecraft.setScreen(parent); }
 
     private String direction() {
-        if (link() || power()) return row.detail().split("\n",2)[0];
+        if (axis() || link() || power()) return row.detail().split("\n",2)[0];
         if (kind.equals("tool")) return "触地 · 取脚下方块的上表面";
         return (kind.equals("pull") ^ settings.reverse()) ? "回拉 · 从外侧拉近一格" : "推出 · 向外移动一格";
     }
 
     private String hint(int index) {
+        if (axis()) return switch(host) {
+            case "radial" -> settings.bits()==0 ? "向中心靠拢。" : "从中心向外散开。";
+            case "vertical" -> settings.bits()==0 ? "沿原重力方向下落。" : "沿重力反方向上浮。";
+            default -> "仍作用于原来的目标，改为"+axes()[settings.bits()]+"。";
+        };
         if (power()) {
             if (index==2) return "只影响充电。输入和输出分面时，在这里选输入面。";
             int n=supply().amount();
@@ -112,7 +127,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x,y,x+w,y+h,0xFF0D1A27);
         g.fill(x,y,x+w,y+2,0xFF60E5C8);
         g.drawString(font,"概念刀   /   接法",x+12,y+10,0xFF73E7CE);
-        String tag=switch(host) {
+        String tag=axis() ? "方向反转" : switch(host) {
             case "machine" -> "供能连接"; case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
@@ -123,7 +138,7 @@ final class ActionRouteScreen extends Screen {
         for (int i=0;i<count();i++) {
             int top=y+48+22*i;
             if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[i],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            g.drawString(font,axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[i],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
             for (int j=0;j<options(i).length;j++)
                 chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
         }
@@ -131,7 +146,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x+12,t,x+w-12,t+46,0xFF112838);
         g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
-        String note=power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
+        String note=axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
                 : link() ? "原方块保管动作。拆除或取回动作后触发连接失效。"
                 : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"
                 : "普通物品优先开界面，右键未被占用时才发动。";

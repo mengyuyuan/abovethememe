@@ -89,6 +89,11 @@ public final class ConceptDirectory {
         if (key.startsWith("active_skill:")) key=key.substring(13);
         if (key.startsWith("skill:")) key=key.substring(6);
         String family=key.split("[:|]",2)[0];
+        if (key.startsWith(DirectionRules.PREFIX) || key.startsWith(DirectionRules.EDIT)) {
+            if (key.startsWith(DirectionRules.EDIT+"heal:") || key.startsWith(DirectionRules.EDIT+"harm:"))
+                tags.addAll(EnumSet.of(Group.SKILL,Group.LIFE));
+            else tags.addAll(EnumSet.of(Group.PHYSICS,Group.MOTION,Group.RELATION));
+        }
         if (key.startsWith(PowerLinks.EDIT)) tags.add(Group.ENERGY);
         switch (family) {
             case "fluid_body" -> tags.addAll(EnumSet.of(Group.FORM,Group.MATERIAL,Group.MOTION));
