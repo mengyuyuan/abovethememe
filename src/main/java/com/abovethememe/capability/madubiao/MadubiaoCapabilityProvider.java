@@ -21,7 +21,7 @@ public class MadubiaoCapabilityProvider implements ICapabilitySerializable<Compo
     public static final String TAG_MIRROR = "abovethememe:madubiao";
 
     private final MadubiaoCapabilityImpl backend = new MadubiaoCapabilityImpl();
-    private final LazyOptional<IMadubiaoCapability> optional = LazyOptional.of(() -> backend);
+    private LazyOptional<IMadubiaoCapability> optional = LazyOptional.of(() -> backend);
 
     @Override
     public @NotNull <T> LazyOptional<T> getCapability(@NotNull Capability<T> cap, @Nullable Direction side) {
@@ -29,7 +29,11 @@ public class MadubiaoCapabilityProvider implements ICapabilitySerializable<Compo
     }
 
     public void invalidate() {
-        optional.invalidate();
+        // Forge revives the same provider after a dimension transfer. Keep the data
+        // but retire every cached handle from the old level.
+        var previous = optional;
+        optional = LazyOptional.of(() -> backend);
+        previous.invalidate();
     }
 
     @Override

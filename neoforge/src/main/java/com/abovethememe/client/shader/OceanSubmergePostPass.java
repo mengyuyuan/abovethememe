@@ -29,7 +29,7 @@ import javax.annotation.Nullable;
 /**
  * Full-screen FBO post-processing pass for 「水」(WATER) seamless underwater dimension shift.
  * Holds a live GPU framebuffer snapshot across cross-dimension chunk reload while running
- * an animated waterline, spectral absorption and a single-pass, refracted cross-dissolve.
+ * an animated waterline, spectral absorption and one refracted front between worlds.
  */
 public final class OceanSubmergePostPass {
 
@@ -46,6 +46,8 @@ public final class OceanSubmergePostPass {
     private static Phase phase = Phase.IDLE;
     private static long phaseStartMs = 0L;
     private static boolean snapshotCaptured = false;
+    private static boolean serverReady;
+    private static int readyFrames;
 
     @Nullable
     private static TextureTarget snapshotFbo = null;
@@ -60,23 +62,23 @@ public final class OceanSubmergePostPass {
                 phase = Phase.PLUNGING;
                 phaseStartMs = now;
                 snapshotCaptured = false;
+                serverReady = false;
+                readyFrames = 0;
             }
             case WaterDimensionTransitionPacket.STATE_DIM_READY -> {
                 if (phase == Phase.PLUNGING || phase == Phase.HOLDING_SNAPSHOT) {
-                    phase = Phase.REVEALING_OCEAN;
-                    phaseStartMs = now;
+                    serverReady = true;
                 }
             }
             case WaterDimensionTransitionPacket.STATE_BEGIN_RETURN -> {
                 phase = Phase.HOLDING_RETURN_SNAPSHOT;
                 phaseStartMs = now;
                 snapshotCaptured = false;
+                serverReady = false;
+                readyFrames = 0;
             }
             case WaterDimensionTransitionPacket.STATE_RETURN_READY -> {
-                if (phase == Phase.HOLDING_RETURN_SNAPSHOT || phase == Phase.PLUNGING || phase == Phase.HOLDING_SNAPSHOT) {
-                    phase = Phase.REVEALING_RETURN;
-                    phaseStartMs = now;
-                }
+                if (phase == Phase.HOLDING_RETURN_SNAPSHOT) serverReady = true;
             }
             default -> clear();
         }
@@ -132,13 +134,27 @@ public final class OceanSubmergePostPass {
         float sec = (System.nanoTime() - CLOCK_ORIGIN) * 1.e-9f;
         long elapsed = Math.max(0, now - phaseStartMs);
         boolean ocean = isInAbyssalDimension(mc);
-        if (phase == Phase.PLUNGING && elapsed >= 320) {
-            // Capture before the server moves the player at tick 11. Continue the same
-            // waterline animation over the snapshot until it clears the top of the frame.
-            snapshotCaptured = !ocean && captureSnapshotFbo(target, width, height);
-            phase = Phase.HOLDING_SNAPSHOT;
+        if (phase == Phase.PLUNGING) {
+            // Save one early frame for a slow renderer, then refresh just before the transfer.
+            if (!ocean && (!snapshotCaptured || elapsed >= 320)) {
+                snapshotCaptured = captureSnapshotFbo(target, width, height) || snapshotCaptured;
+            }
+            if (elapsed >= 320 || ocean) phase = Phase.HOLDING_SNAPSHOT;
         } else if (phase == Phase.HOLDING_RETURN_SNAPSHOT && !snapshotCaptured && ocean) {
             snapshotCaptured = captureSnapshotFbo(target, width, height);
+        }
+        // A packet alone says nothing about local chunk upload. Keep the last view moving
+        // under the surface until the destination is actually present on the client.
+        boolean entering = phase == Phase.HOLDING_SNAPSHOT;
+        if (serverReady && (entering || phase == Phase.HOLDING_RETURN_SNAPSHOT)) {
+            boolean loaded = ocean == entering && mc.level != null && mc.player != null
+                    && mc.player.level() == mc.level && mc.level.hasChunkAt(mc.player.blockPosition());
+            readyFrames = loaded ? readyFrames + 1 : 0;
+            if (readyFrames >= 2 && (!entering || elapsed >= 455)) {
+                phase = entering ? Phase.REVEALING_OCEAN : Phase.REVEALING_RETURN;
+                phaseStartMs = now;
+                elapsed = 0;
+            }
         }
 
         float water = 1, turbulence = 0, previous = 0;
@@ -146,7 +162,7 @@ public final class OceanSubmergePostPass {
             case PLUNGING, HOLDING_SNAPSHOT -> {
                 water = ramp(elapsed, 0, 455);
                 turbulence = ramp(elapsed, 0, 380);
-                previous = 1;
+                previous = phase == Phase.HOLDING_SNAPSHOT ? 1 : 0;
             }
             case REVEALING_OCEAN -> {
                 previous = 1 - ramp(elapsed, 18, 615);
@@ -158,7 +174,7 @@ public final class OceanSubmergePostPass {
             }
             case REVEALING_RETURN -> {
                 previous = 1 - ramp(elapsed, 0, 415);
-                water = 1 - ramp(elapsed, 155, 850);
+                water = 1 - ramp(elapsed, 285, 850);
                 turbulence = 1 - ramp(elapsed, 0, 700);
             }
             case IDLE -> {
@@ -199,6 +215,7 @@ public final class OceanSubmergePostPass {
                 shader.safeGetUniform("Time").set(sec);
                 shader.safeGetUniform("SubmergeProgress").set(water);
                 shader.safeGetUniform("PreviousWeight").set(previous);
+                shader.safeGetUniform("Rising").set(phase == Phase.REVEALING_RETURN ? 1f : 0f);
                 shader.safeGetUniform("Turbulence").set(turbulence);
                 shader.safeGetUniform("WaterLevel").set(waterLevel);
                 shader.safeGetUniform("RefractionStrength").set(refract);

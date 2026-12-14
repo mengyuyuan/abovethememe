@@ -20,7 +20,7 @@ public class KindnessCapabilityProvider implements ICapabilitySerializable<Compo
     public static final Capability<IKindnessCapability> CAPABILITY = CapabilityManager.get(new CapabilityToken<>() {});
 
     private final KindnessCapabilityImpl backend = new KindnessCapabilityImpl();
-    private final LazyOptional<IKindnessCapability> optional = LazyOptional.of(() -> backend);
+    private LazyOptional<IKindnessCapability> optional = LazyOptional.of(() -> backend);
 
     @Override
     public @NotNull <T> LazyOptional<T> getCapability(@NotNull Capability<T> cap, @Nullable Direction side) {
@@ -28,7 +28,11 @@ public class KindnessCapabilityProvider implements ICapabilitySerializable<Compo
     }
 
     public void invalidate() {
-        optional.invalidate();
+        // Forge revives the same provider after a dimension transfer. Keep the data
+        // but retire every cached handle from the old level.
+        var previous = optional;
+        optional = LazyOptional.of(() -> backend);
+        previous.invalidate();
     }
 
     @Override

@@ -60,6 +60,10 @@ public final class BrushElementTimingGameTest {
             server.getPlayerList().placeNewPlayer(connection, actor);
             actor.teleportTo(home, origin.x, origin.y, origin.z, 36f, 12f);
             actor.setHealth(20.0f);
+            var key = com.abovethememe.capability.sever.SeveredCapabilityProvider.CAPABILITY;
+            var old = actor.getCapability(key);
+            old.orElseThrow(AssertionError::new).getSeveredKeys().add("qa_water");
+            actor.setDeltaMovement(-.08, 0, .14);
             h.assertTrue(cast(home, actor, AuthorCalligraphySpell.WATER), "Water must accept a live player");
             for (int tick = 0; tick < 10; ++tick) AbyssalOceanManager.tickServer(server);
             h.assertTrue(actor.level() == home && actor.getAirSupply() < 0,
@@ -67,6 +71,11 @@ public final class BrushElementTimingGameTest {
             AbyssalOceanManager.tickServer(server);
             h.assertTrue(actor.level() == ocean && actor.getHealth() == 20.0f && ocean.getEntity(actor.getUUID()) == actor,
                     "Tick 11 must transfer the same living player to the deep sea");
+            h.assertTrue(actor.getYRot() == 36 && actor.getXRot() == 12
+                    && actor.getDeltaMovement().x < 0 && actor.getDeltaMovement().z > 0,
+                    "plunge changed the passenger pose or heading");
+            h.assertTrue(!old.isPresent() && actor.getCapability(key).orElseThrow(AssertionError::new)
+                    .getSeveredKeys().contains("qa_water"), "stale or lost capability on transfer");
             h.assertTrue(Math.abs(actor.getY() - AbyssalOceanManager.ABYSSAL_SUBMERGE_Y) < 0.01,
                     "Submerge at the configured abyss depth");
             h.assertTrue(AuthorElementalSpellManager.beginElementalEffect(ocean, actor, null,
@@ -78,6 +87,8 @@ public final class BrushElementTimingGameTest {
             h.assertTrue(actor.level() == home && actor.position().distanceToSqr(origin) < 1e-6
                     && actor.isAlive() && actor.getDeltaMovement().lengthSqr() < 1e-6,
                     "Return must restore the original world and position without residual undertow");
+            h.assertTrue(actor.getCapability(key).orElseThrow(AssertionError::new).getSeveredKeys().contains("qa_water"),
+                    "return lost severed data");
             h.assertTrue(!AbyssalOceanManager.returnFromOcean(ocean, actor), "Return tickets must be single-use");
             // A delayed death notification for an already-respawned player is not a teleport request.
             long now = System.currentTimeMillis();

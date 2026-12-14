@@ -69,7 +69,6 @@ public final class AbyssalOceanManager {
     private static final int ABYSSAL_STAY_TICKS = 135;
     private static final int RETURN_DELAY_TICKS = ABYSSAL_STAY_TICKS + 40;
     private static final int DESCENT_TICKS = 60;
-    private static final double TARGET_FORWARD_DIST = 7.5;
     private static final double CROSSHAIR_SPLASH_RADIUS = 3.8;
     private static final int OVERWORLD_WATER_VFX_TICKS = 76;
 
@@ -142,50 +141,32 @@ public final class AbyssalOceanManager {
         }
     }
 
+    private record Passenger(UUID id, WeakReference<LivingEntity> entity, OceanPassage entry) {}
+    private record Sample(ResourceKey<Level> dimension, Vec3 position) {}
+    private static final Map<UUID, Sample> LAST_POSITION = new java.util.HashMap<>();
+
     private static final class PendingPlunge {
         final ResourceKey<Level> originDim;
         final UUID casterUuid;
-        final List<UUID> targetUuids;
-        final List<WeakReference<LivingEntity>> targetRefs;
-        final double centerX, centerY, centerZ;
-        final float casterYaw, casterPitch;
-        final long seed;
-        int tick = 0;
+        final List<Passenger> passengers;
+        final Vec3 center;
+        int tick;
 
-        PendingPlunge(ResourceKey<Level> originDim, UUID casterUuid,
-                      List<UUID> targetUuids, List<WeakReference<LivingEntity>> targetRefs,
-                      double cx, double cy, double cz, float casterYaw, float casterPitch, long seed) {
+        PendingPlunge(ResourceKey<Level> originDim, UUID casterUuid, List<Passenger> passengers, Vec3 center) {
             this.originDim = originDim;
             this.casterUuid = casterUuid;
-            this.targetUuids = targetUuids;
-            this.targetRefs = targetRefs;
-            this.centerX = cx;
-            this.centerY = cy;
-            this.centerZ = cz;
-            this.casterYaw = casterYaw;
-            this.casterPitch = casterPitch;
-            this.seed = seed;
+            this.passengers = passengers;
+            this.center = center;
         }
     }
 
-    private static final class ActiveExecution {
-        final UUID casterUuid;
-        final UUID targetUuid;
-        final double anchorX, anchorY, anchorZ;
-        final double targetPinX, targetPinZ;
-        int oceanTick = 0;
-        int targetKilledTick = -1;
-
-        ActiveExecution(UUID casterUuid, UUID targetUuid, double anchorX, double anchorY, double anchorZ,
-                        double targetPinX, double targetPinZ) {
-            this.casterUuid = casterUuid;
-            this.targetUuid = targetUuid;
-            this.anchorX = anchorX;
-            this.anchorY = anchorY;
-            this.anchorZ = anchorZ;
-            this.targetPinX = targetPinX;
-            this.targetPinZ = targetPinZ;
+    static boolean plunging(UUID id) {
+        synchronized (PENDING_PLUNGES) {
+            for (PendingPlunge p : PENDING_PLUNGES) {
+                for (Passenger passenger : p.passengers) if (passenger.id.equals(id)) return true;
+            }
         }
+        return false;
     }
 
     private static final class PendingDimReady {
@@ -211,9 +192,9 @@ public final class AbyssalOceanManager {
         }
     }
 
+    private static final Map<UUID, Long> RETRY_AFTER = new java.util.HashMap<>();
     private static final Map<UUID, ReturnRecord> RETURN_RECORDS = new ConcurrentHashMap<>();
     private static final List<PendingPlunge> PENDING_PLUNGES = new ArrayList<>();
-    private static final List<ActiveExecution> ACTIVE_EXECUTIONS = new ArrayList<>();
     private static final List<PendingDimReady> PENDING_DIM_READY = new ArrayList<>();
     private static final List<PendingPlayerReturn> PENDING_RETURNS = new ArrayList<>();
     private static volatile boolean loadedFromDisk = false;
@@ -237,9 +218,8 @@ public final class AbyssalOceanManager {
         synchronized (PENDING_PLUNGES) {
             PENDING_PLUNGES.clear();
         }
-        synchronized (ACTIVE_EXECUTIONS) {
-            ACTIVE_EXECUTIONS.clear();
-        }
+        RETRY_AFTER.clear();
+        LAST_POSITION.clear();
         synchronized (PENDING_DIM_READY) {
             PENDING_DIM_READY.clear();
         }
@@ -299,12 +279,14 @@ public final class AbyssalOceanManager {
             return returnFromOcean(oceanLevel, caster);
         }
 
-        if (explicitTarget == null || !explicitTarget.isAlive() || explicitTarget == caster
+        if (explicitTarget == null || explicitTarget.level() != originLevel || !explicitTarget.isAlive() || explicitTarget == caster
                 || explicitTarget.getUUID().equals(casterUuid)
                 || VoidPrisonManager.isImprisoned(explicitTarget.getUUID())
                 || (caster != null && !ConceptKnifeDispatcher.canPlayerConceptAttack(caster, explicitTarget))) {
             return false;
         }
+
+        if (plunging(explicitTarget.getUUID())) return true;
 
         // Collect strictly entities inside the crosshair judgment zone (caster is NEVER dragged in!)
         List<LivingEntity> targets = new ArrayList<>();
@@ -316,7 +298,7 @@ public final class AbyssalOceanManager {
         for (Entity e : originLevel.getEntities(caster, splashBox)) {
             LivingEntity le = EntityUtils.unwrapLiving(e);
             if (le != null && le != explicitTarget && le != caster && !le.getUUID().equals(casterUuid) && le.isAlive()
-                    && seen.add(le)
+                    && seen.add(le) && !plunging(le.getUUID())
                     && !VoidPrisonManager.isImprisoned(le.getUUID())
                     && le.distanceToSqr(targetPos) <= CROSSHAIR_SPLASH_RADIUS * CROSSHAIR_SPLASH_RADIUS
                     && (caster == null || ConceptKnifeDispatcher.canPlayerConceptAttack(caster, le))) {
@@ -324,18 +306,19 @@ public final class AbyssalOceanManager {
             }
         }
 
-        float casterYaw = caster != null ? caster.getYRot() : 0.0f;
-        float casterPitch = caster != null ? caster.getXRot() : 0.0f;
-        double fwdRad = Math.toRadians(casterYaw);
-        double fwdX = -Math.sin(fwdRad);
-        double fwdZ = Math.cos(fwdRad);
-        double destX = targetPos.x;
-        double destZ = targetPos.z;
-
-        // Preload destination chunks in abyssal_ocean
-        BlockPos destAnchor = BlockPos.containing(destX + fwdX * (TARGET_FORWARD_DIST * 0.5),
-                ABYSSAL_SUBMERGE_Y, destZ + fwdZ * (TARGET_FORWARD_DIST * 0.5));
-        oceanLevel.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, new ChunkPos(destAnchor), 3, explicitTarget.getId());
+        List<Passenger> passengers = new ArrayList<>(targets.size());
+        Set<ChunkPos> tickets = new HashSet<>();
+        for (LivingEntity target : targets) {
+            Sample last = LAST_POSITION.get(target.getUUID());
+            Vec3 delta = last != null && last.dimension.equals(originLevel.dimension())
+                    ? target.position().subtract(last.position) : Vec3.ZERO;
+            OceanPassage entry = OceanPassage.capture(target, delta);
+            passengers.add(new Passenger(target.getUUID(), new WeakReference<>(target), entry));
+            ChunkPos chunk = new ChunkPos(target.blockPosition());
+            if (tickets.add(chunk)) {
+                oceanLevel.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, chunk, 3, target.getId());
+            }
+        }
 
         long seed = originLevel.getRandom().nextLong();
         // Broadcast Overworld chasm & waterspout swallow VFX to nearby players (caster watches from dry land!)
@@ -345,30 +328,19 @@ public final class AbyssalOceanManager {
                 targetPos.x, targetPos.y, targetPos.z,
                 16.0f, 16.0f, 0f, OVERWORLD_WATER_VFX_TICKS, seed));
 
-        List<UUID> targetUuids = new ArrayList<>(targets.size());
-        List<WeakReference<LivingEntity>> targetRefs = new ArrayList<>(targets.size());
-        for (LivingEntity t : targets) {
+        for (Passenger passenger : passengers) {
+            LivingEntity t = passenger.entity.get();
+            if (t == null) continue;
             t.setAirSupply(t instanceof Player ? -1 : -20);
-            t.setDeltaMovement(0.0, -0.25, 0.0);
+            t.setDeltaMovement(passenger.entry.drift().add(0, -.25, 0));
             t.hurtMarked = true;
-            targetUuids.add(t.getUUID());
-            targetRefs.add(new WeakReference<>(t));
             if (t instanceof ServerPlayer targetPlayer && !(targetPlayer instanceof FakePlayer)) {
                 ModNetwork.sendToPlayer(targetPlayer, new WaterDimensionTransitionPacket(
                         WaterDimensionTransitionPacket.STATE_BEGIN_PLUNGE, ABYSSAL_STAY_TICKS));
             }
         }
 
-        PendingPlunge plunge = new PendingPlunge(
-                originLevel.dimension(),
-                casterUuid,
-                targetUuids,
-                targetRefs,
-                destX, targetPos.y, destZ,
-                casterYaw, casterPitch,
-                seed
-        );
-
+        PendingPlunge plunge = new PendingPlunge(originLevel.dimension(), casterUuid, passengers, targetPos);
         synchronized (PENDING_PLUNGES) {
             PENDING_PLUNGES.add(plunge);
         }
@@ -377,33 +349,25 @@ public final class AbyssalOceanManager {
 
     public static boolean returnFromOcean(ServerLevel oceanLevel, ServerPlayer actor) {
         MinecraftServer server = oceanLevel.getServer();
-        ReturnRecord rec = RETURN_RECORDS.remove(actor.getUUID());
-        if (rec == null) {
-            return false;
-        }
-        List<UUID> linkedTargets = new ArrayList<>();
-        synchronized (ACTIVE_EXECUTIONS) {
-            var it = ACTIVE_EXECUTIONS.iterator();
-            while (it.hasNext()) {
-                ActiveExecution ex = it.next();
-                if (ex.casterUuid.equals(actor.getUUID())) {
-                    linkedTargets.add(ex.targetUuid);
-                    it.remove();
-                }
-            }
-        }
-        restoreEntityFromOcean(server, actor, rec);
-        for (UUID tUid : linkedTargets) {
-            ReturnRecord tRec = RETURN_RECORDS.remove(tUid);
-            if (tRec != null) {
-                Entity ent = findEntityInOcean(server, oceanLevel, tUid);
-                if (ent != null && !ent.isRemoved() && ent.isAlive()) {
-                    restoreEntityFromOcean(server, ent, tRec);
-                }
-            }
-        }
+        UUID id = actor.getUUID();
+        ReturnRecord rec = RETURN_RECORDS.get(id);
+        if (rec == null || actor.level() != oceanLevel || !oceanLevel.dimension().equals(ABYSSAL_OCEAN_KEY)
+                || VoidPrisonManager.isImprisoned(id) || !actor.isAlive() || returning(id)
+                || server.overworld().getGameTime() < RETRY_AFTER.getOrDefault(id, 0L)) return false;
+        // Store the requested departure before starting the animation. A disconnect or
+        // restart during the five-tick warmup must resume the return, not lose it.
+        ReturnRecord due = new ReturnRecord(id, rec.originDim(), rec.ox(), rec.oy(), rec.oz(),
+                rec.yaw(), rec.pitch(), server.overworld().getGameTime());
+        RETURN_RECORDS.put(id, due);
         markDirty(server);
+        beginReturn(server, actor, due);
         return true;
+    }
+
+    private static boolean returning(UUID id) {
+        synchronized (PENDING_RETURNS) {
+            return PENDING_RETURNS.stream().anyMatch(r -> r.playerUuid.equals(id));
+        }
     }
 
     @SubscribeEvent
@@ -414,27 +378,22 @@ public final class AbyssalOceanManager {
         ModNetwork.sendToPlayer(sp, new WaterDimensionTransitionPacket(WaterDimensionTransitionPacket.STATE_CLEAR, 0));
         MinecraftServer server = sp.getServer();
         ensureLoaded(server);
-        if (server != null && sp.level().dimension().equals(ABYSSAL_OCEAN_KEY)) {
-            ReturnRecord rec = RETURN_RECORDS.get(sp.getUUID());
-            long nowTick = server.overworld() != null ? server.overworld().getGameTime() : 0L;
-            if (rec != null && nowTick >= rec.returnAtGameTime()) {
-                RETURN_RECORDS.remove(sp.getUUID());
-                markDirty(server);
-                executePlayerReturnTeleport(server, sp, rec);
-            } else if (rec == null) {
-                ServerLevel fallback = server.getLevel(sp.getRespawnDimension());
-                if (fallback == null) {
-                    fallback = server.overworld();
-                }
-                if (fallback != null) {
-                    BlockPos spawn = sp.getRespawnPosition() != null ? sp.getRespawnPosition() : fallback.getSharedSpawnPos();
-                    ModNetwork.safeTeleport(sp, fallback, spawn.getX() + 0.5, spawn.getY() + 0.5, spawn.getZ() + 0.5,
-                            sp.getYRot(), sp.getXRot());
-                    sp.setSwimming(false);
-                    sp.setAirSupply(sp.getMaxAirSupply());
-                }
-            }
+        if (server == null) return;
+        if (!sp.level().dimension().equals(ABYSSAL_OCEAN_KEY)) {
+            if (RETURN_RECORDS.remove(sp.getUUID()) != null) markDirty(server);
+            return;
         }
+        if (!RETURN_RECORDS.containsKey(sp.getUUID())) {
+            ServerLevel home = server.getLevel(sp.getRespawnDimension());
+            BlockPos spawn = home == null ? null : sp.getRespawnPosition();
+            if (home == null) home = server.overworld();
+            if (spawn == null) spawn = home.getSharedSpawnPos();
+            RETURN_RECORDS.put(sp.getUUID(), new ReturnRecord(sp.getUUID(), home.dimension().location(),
+                    spawn.getX() + .5, spawn.getY(), spawn.getZ() + .5, sp.getYRot(), sp.getXRot(),
+                    server.overworld().getGameTime()));
+            markDirty(server);
+        }
+        // Due tickets are picked up by the regular server tick after the login completes.
     }
 
     @SubscribeEvent
@@ -443,6 +402,11 @@ public final class AbyssalOceanManager {
             return;
         }
         UUID uid = sp.getUUID();
+        RETRY_AFTER.remove(uid);
+        LAST_POSITION.remove(uid);
+        synchronized (PENDING_PLUNGES) {
+            for (PendingPlunge p : PENDING_PLUNGES) p.passengers.removeIf(t -> t.id.equals(uid));
+        }
         synchronized (PENDING_DIM_READY) {
             PENDING_DIM_READY.removeIf(p -> uid.equals(p.playerUuid));
         }
@@ -466,6 +430,10 @@ public final class AbyssalOceanManager {
         ensureLoaded(server);
         ServerLevel oceanLevel = server.getLevel(ABYSSAL_OCEAN_KEY);
 
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            LAST_POSITION.put(player.getUUID(), new Sample(player.level().dimension(), player.position()));
+        }
+
         // 0. Deliver delayed dim/return ready packets after client chunk sync (~3 ticks after teleport)
         List<PendingDimReady> readyPackets = new ArrayList<>();
         synchronized (PENDING_DIM_READY) {
@@ -481,7 +449,8 @@ public final class AbyssalOceanManager {
         }
         for (PendingDimReady pdr : readyPackets) {
             ServerPlayer sp = server.getPlayerList().getPlayer(pdr.playerUuid);
-            if (sp != null && !(sp instanceof FakePlayer)) {
+            if (sp != null && !(sp instanceof FakePlayer)
+                    && (sp.level() == oceanLevel) == (pdr.packetState == WaterDimensionTransitionPacket.STATE_DIM_READY)) {
                 ModNetwork.sendToPlayer(sp, new WaterDimensionTransitionPacket(pdr.packetState, ABYSSAL_STAY_TICKS));
             }
         }
@@ -501,7 +470,7 @@ public final class AbyssalOceanManager {
         }
         for (PendingPlayerReturn pr : readyReturns) {
             ServerPlayer sp = server.getPlayerList().getPlayer(pr.playerUuid);
-            if (sp != null && !sp.isRemoved()) {
+            if (sp != null && sp.isAlive() && sp.level() == oceanLevel && RETURN_RECORDS.get(pr.playerUuid) == pr.rec) {
                 executePlayerReturnTeleport(server, sp, pr.rec);
             }
         }
@@ -553,16 +522,13 @@ public final class AbyssalOceanManager {
                 ReturnRecord trip = RETURN_RECORDS.get(sp.getUUID());
                 boolean descending = trip != null && trip.returnAtGameTime() - server.overworld().getGameTime()
                         > RETURN_DELAY_TICKS - DESCENT_TICKS;
-                if (trip == null) {
-                    synchronized (PENDING_RETURNS) {
-                        if (PENDING_RETURNS.stream().anyMatch(r -> r.playerUuid.equals(sp.getUUID()))) continue;
-                    }
-                }
+                if (trip != null && trip.returnAtGameTime() <= server.overworld().getGameTime()) continue;
                 if (descending) {
                     // Empty oxygen without triggering vanilla drowning during the visual descent.
                     sp.setAirSupply(-1);
                     Vec3 v = sp.getDeltaMovement();
-                    sp.setDeltaMovement(v.x * .68, -.31, v.z * .68);
+                    double drag = trip.returnAtGameTime() - server.overworld().getGameTime() == RETURN_DELAY_TICKS ? 1 : .85;
+                    sp.setDeltaMovement(v.x * drag, -.31, v.z * drag);
                     sp.hurtMarked = true;
                     sp.fallDistance = 0;
                     continue;
@@ -594,39 +560,17 @@ public final class AbyssalOceanManager {
         }
         ServerLevel ow = server.overworld();
         long nowTick = ow != null ? ow.getGameTime() : oceanLevel.getGameTime();
-        List<ReturnRecord> dueReturns = new ArrayList<>();
-        boolean dirty = false;
         for (ReturnRecord rec : RETURN_RECORDS.values()) {
-            Entity e = findEntityInOcean(server, oceanLevel, rec.entityUuid());
-            if (e == null) {
-                // Keep offline players' ReturnRecords until expired by 1-hour fallback so disconnect never strands them
-                if (nowTick >= rec.returnAtGameTime() + 20L * 60L * 60L) {
-                    RETURN_RECORDS.remove(rec.entityUuid());
-                    dirty = true;
-                }
-                continue;
+            ServerPlayer sp = server.getPlayerList().getPlayer(rec.entityUuid());
+            if (sp == null) continue; // Offline: the saved origin remains valid across restarts.
+            if (sp.level() != oceanLevel || !sp.isAlive()) {
+                RETRY_AFTER.remove(rec.entityUuid());
+                if (RETURN_RECORDS.remove(rec.entityUuid(), rec)) markDirty(server);
+            } else if (nowTick >= rec.returnAtGameTime() && !returning(rec.entityUuid())
+                    && nowTick >= RETRY_AFTER.getOrDefault(rec.entityUuid(), 0L)
+                    && !VoidPrisonManager.isImprisoned(rec.entityUuid())) {
+                beginReturn(server, sp, rec);
             }
-            if (e.isRemoved() || !e.isAlive()) {
-                RETURN_RECORDS.remove(rec.entityUuid());
-                dirty = true;
-                continue;
-            }
-            if (nowTick >= rec.returnAtGameTime()) {
-                dueReturns.add(rec);
-            }
-        }
-        if (dirty && dueReturns.isEmpty()) {
-            markDirty(server);
-        }
-        if (!dueReturns.isEmpty()) {
-            for (ReturnRecord rec : dueReturns) {
-                RETURN_RECORDS.remove(rec.entityUuid());
-                Entity e = findEntityInOcean(server, oceanLevel, rec.entityUuid());
-                if (e != null && !e.isRemoved() && e.isAlive()) {
-                    restoreEntityFromOcean(server, e, rec);
-                }
-            }
-            markDirty(server);
         }
     }
 
@@ -635,29 +579,24 @@ public final class AbyssalOceanManager {
         if (originLevel == null) {
             return;
         }
-        for (int i = 0; i < plunge.targetUuids.size(); i++) {
-            UUID tUid = plunge.targetUuids.get(i);
+        for (Passenger passenger : plunge.passengers) {
+            UUID tUid = passenger.id;
             if (tUid.equals(plunge.casterUuid) || VoidPrisonManager.isImprisoned(tUid)) {
                 continue;
             }
-            LivingEntity target = resolveLiving(originLevel, tUid, plunge.targetRefs.get(i));
-            if (target == null || !target.isAlive() || target.isRemoved()) {
+            LivingEntity target = passenger.entity.get();
+            if (target == null || target.level() != originLevel || !target.isAlive() || target.isRemoved()) {
                 continue;
             }
             target.clearFire();
             target.setAirSupply(target instanceof Player ? -1 : -20);
-            double dx = plunge.centerX - target.getX();
-            double dz = plunge.centerZ - target.getZ();
-            double hDist = Math.sqrt(dx * dx + dz * dz);
-            Vec3 inDir = hDist > 0.25 ? new Vec3(dx / hDist, 0.0, dz / hDist) : Vec3.ZERO;
-            Vec3 swirlDir = new Vec3(-inDir.z, 0.0, inDir.x);
-            Vec3 undertow = inDir.scale(0.35).add(swirlDir.scale(0.25)).add(0.0, -0.32, 0.0);
-            // The throat carries even low-health targets into the destination before applying pressure.
-            if (target.isAlive() && !target.isRemoved()) {
-                target.setDeltaMovement(undertow);
-                target.hurtMarked = true;
-                target.fallDistance = 0.0f;
-            }
+            Vec3 drift = passenger.entry.drift();
+            double pull = Math.min(.14, drift.horizontalDistance() * .25);
+            Vec3 toward = plunge.center.subtract(target.position()).multiply(1, 0, 1);
+            if (drift.lengthSqr() == 0) pull = Math.min(.22, toward.length() * .2);
+            target.setDeltaMovement(drift.scale(.6).add(toward.normalize().scale(pull)).add(0, -.32, 0));
+            target.hurtMarked = true;
+            target.fallDistance = 0;
         }
     }
 
@@ -669,60 +608,54 @@ public final class AbyssalOceanManager {
             return;
         }
         ServerPlayer caster = server.getPlayerList().getPlayer(plunge.casterUuid);
-        double targetDestX = plunge.centerX;
-        double targetDestY = ABYSSAL_SUBMERGE_Y;
-        double targetDestZ = plunge.centerZ;
-        boolean anyPlunged = false;
-        int plungedCount = 0;
+        List<UUID> plunged = new ArrayList<>();
 
-        for (int i = 0; i < plunge.targetUuids.size(); i++) {
-            UUID tUid = plunge.targetUuids.get(i);
-            if (tUid.equals(plunge.casterUuid) || VoidPrisonManager.isImprisoned(tUid)) {
-                continue;
-            }
-            LivingEntity target = resolveLiving(originLevel, tUid, plunge.targetRefs.get(i));
-            if (target == null || !target.isAlive() || target.isRemoved() || target == caster) {
-                continue;
-            }
-            if (caster != null && !ConceptKnifeDispatcher.canPlayerConceptAttack(caster, target)) {
+        for (Passenger passenger : plunge.passengers) {
+            UUID tUid = passenger.id;
+            LivingEntity target = passenger.entity.get();
+            if (target == null || target.level() != originLevel || !target.isAlive() || target.isRemoved()
+                    || target == caster || tUid.equals(plunge.casterUuid) || VoidPrisonManager.isImprisoned(tUid)
+                    || (caster != null && !ConceptKnifeDispatcher.canPlayerConceptAttack(caster, target))) {
+                if (target instanceof ServerPlayer sp && !sp.isRemoved()) cancelTransition(sp);
                 continue;
             }
             target.setAirSupply(target instanceof Player ? -1 : -20);
 
+            OceanPassage entry = passenger.entry;
+            Vec3 destination = new Vec3(entry.origin().x, ABYSSAL_SUBMERGE_Y, entry.origin().z);
             if (target instanceof ServerPlayer tp) {
-                anyPlunged = true;
-                plungedCount++;
-                RETURN_RECORDS.put(tUid, new ReturnRecord(
-                        tUid, tp.level().dimension().location(),
-                        tp.getX(), tp.getY(), tp.getZ(),
-                        tp.getYRot(), tp.getXRot(), returnTick));
-                tp.teleportTo(oceanLevel, targetDestX, targetDestY, targetDestZ, plunge.casterYaw + 180.0f, 0.0f);
+                tp.teleportTo(oceanLevel, destination.x, destination.y, destination.z, entry.yaw(), entry.pitch());
+                if (tp.level() != oceanLevel) {
+                    cancelTransition(tp);
+                    continue;
+                }
+                RETURN_RECORDS.put(tUid, new ReturnRecord(tUid, plunge.originDim.location(),
+                        entry.origin().x, entry.origin().y, entry.origin().z, entry.yaw(), entry.pitch(), returnTick));
                 tp.setSwimming(true);
-                tp.setDeltaMovement(0.0, -0.38, 0.0);
+                tp.setDeltaMovement(entry.drift().add(0, -.31, 0));
+                tp.fallDistance = 0;
                 tp.hurtMarked = true;
                 if (!(tp instanceof FakePlayer)) {
+                    tp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(tp));
                     synchronized (PENDING_DIM_READY) {
-                        PENDING_DIM_READY.add(new PendingDimReady(tp.getUUID(), WaterDimensionTransitionPacket.STATE_DIM_READY, 3));
+                        PENDING_DIM_READY.add(new PendingDimReady(tUid, WaterDimensionTransitionPacket.STATE_DIM_READY, 3));
                     }
                 }
             } else {
-                anyPlunged = true;
-                plungedCount++;
-                double offX = (i == 0) ? 0.0 : Math.cos(i * 1.9) * 1.6;
-                double offZ = (i == 0) ? 0.0 : Math.sin(i * 1.9) * 1.6;
+                Vec3 velocity = entry.drift().add(0, -.45, 0);
                 Entity movedTarget = target.changeDimension(oceanLevel, new ITeleporter() {
                     @Override
                     public PortalInfo getPortalInfo(Entity e, ServerLevel dest, Function<ServerLevel, PortalInfo> def) {
-                        return new PortalInfo(new Vec3(targetDestX + offX, targetDestY, targetDestZ + offZ),
-                                new Vec3(0.0, -0.45, 0.0), e.getYRot(), e.getXRot());
+                        return new PortalInfo(destination,
+                                velocity, entry.yaw(), entry.pitch());
                     }
 
                     @Override
                     public Entity placeEntity(Entity oldEnt, ServerLevel cur, ServerLevel dest, float yaw, Function<Boolean, Entity> repos) {
                         Entity placed = repos.apply(false);
                         if (placed != null) {
-                            placed.moveTo(targetDestX + offX, targetDestY, targetDestZ + offZ, yaw, oldEnt.getXRot());
-                            placed.setDeltaMovement(0.0, -0.45, 0.0);
+                            placed.moveTo(destination.x, destination.y, destination.z, entry.yaw(), entry.pitch());
+                            placed.setDeltaMovement(velocity);
                             placed.fallDistance = 0.0f;
                         }
                         return placed;
@@ -744,116 +677,92 @@ public final class AbyssalOceanManager {
                             originLevel, target, originLevel.damageSources().fellOutOfWorld());
                 }
             }
+            plunged.add(tUid);
         }
-        if (anyPlunged) {
-            originLevel.playSound(null, BlockPos.containing(plunge.centerX, plunge.centerY, plunge.centerZ),
+        if (!plunged.isEmpty()) {
+            originLevel.playSound(null, BlockPos.containing(plunge.center),
                     SoundEvents.GENERIC_SPLASH, SoundSource.PLAYERS, 2.0f, 0.55f);
-            originLevel.playSound(null, BlockPos.containing(plunge.centerX, plunge.centerY, plunge.centerZ),
+            originLevel.playSound(null, BlockPos.containing(plunge.center),
                     SoundEvents.ELDER_GUARDIAN_CURSE, SoundSource.PLAYERS, 1.5f, 0.68f);
             RealityLogLedger.appendEntry(
                     RealityLogEntry.Category.STORY,
-                    "凌空朱批「水」：渊海裂缝吞噬并沉没了 " + plungedCount + " 个目标",
+                    "凌空朱批「水」：渊海裂缝吞噬并沉没了 " + plunged.size() + " 个目标",
                     false,
                     originLevel.dimension().location().toString(),
-                    BlockPos.containing(plunge.centerX, plunge.centerY, plunge.centerZ),
-                    plunge.targetUuids,
+                    BlockPos.containing(plunge.center),
+                    plunged,
                     new CompoundTag()
             );
             markDirty(server);
         }
     }
 
-    private static void restoreEntityFromOcean(MinecraftServer server, Entity e, ReturnRecord rec) {
-        ServerLevel finalDest = resolveOriginLevel(server, rec);
-        if (e instanceof ServerPlayer sp) {
-            if (sp instanceof FakePlayer) {
-                executePlayerReturnTeleport(server, sp, rec);
-                return;
-            }
-            BlockPos destBp = BlockPos.containing(rec.ox(), rec.oy(), rec.oz());
-            finalDest.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, new ChunkPos(destBp), 3, sp.getId());
-            ModNetwork.sendToPlayer(sp, new WaterDimensionTransitionPacket(
-                    WaterDimensionTransitionPacket.STATE_BEGIN_RETURN, 32));
-            synchronized (PENDING_RETURNS) {
-                PENDING_RETURNS.add(new PendingPlayerReturn(sp.getUUID(), rec));
-            }
-        } else if (e.isAlive()) {
-            e.changeDimension(finalDest, new ITeleporter() {
-                @Override
-                public PortalInfo getPortalInfo(Entity ent, ServerLevel d, Function<ServerLevel, PortalInfo> def) {
-                    return new PortalInfo(new Vec3(rec.ox(), rec.oy(), rec.oz()), Vec3.ZERO, rec.yaw(), rec.pitch());
-                }
-
-                @Override
-                public Entity placeEntity(Entity oldEnt, ServerLevel cur, ServerLevel d, float yaw, Function<Boolean, Entity> repos) {
-                    Entity placed = repos.apply(false);
-                    if (placed != null) {
-                        placed.moveTo(rec.ox(), rec.oy(), rec.oz(), rec.yaw(), rec.pitch());
-                        placed.setDeltaMovement(Vec3.ZERO);
-                        placed.fallDistance = 0.0f;
-                    }
-                    return placed;
-                }
-
-                @Override
-                public boolean isVanilla() {
-                    return false;
-                }
-            });
+    private static void cancelTransition(ServerPlayer sp) {
+        sp.setAirSupply(sp.getMaxAirSupply());
+        if (!(sp instanceof FakePlayer)) {
+            ModNetwork.sendToPlayer(sp, new WaterDimensionTransitionPacket(WaterDimensionTransitionPacket.STATE_CLEAR, 0));
         }
     }
 
     private static ServerLevel resolveOriginLevel(MinecraftServer server, ReturnRecord rec) {
-        for (ServerLevel lvl : server.getAllLevels()) {
-            if (lvl.dimension().location().equals(rec.originDim())) {
-                return lvl;
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, rec.originDim()));
+        return level == null || level.dimension().equals(ABYSSAL_OCEAN_KEY) ? server.overworld() : level;
+    }
+
+    private static Vec3 anchor(ServerLevel home, ReturnRecord rec) {
+        if (home.dimension().location().equals(rec.originDim())) {
+            Vec3 point = new Vec3(rec.ox(), rec.oy(), rec.oz());
+            if (Double.isFinite(point.lengthSqr()) && home.getWorldBorder().isWithinBounds(BlockPos.containing(point))) {
+                return point;
             }
         }
-        return server.overworld();
+        return Vec3.atBottomCenterOf(home.getSharedSpawnPos());
+    }
+
+    private static void beginReturn(MinecraftServer server, ServerPlayer sp, ReturnRecord rec) {
+        if (sp instanceof FakePlayer) {
+            executePlayerReturnTeleport(server, sp, rec);
+            return;
+        }
+        ServerLevel home = resolveOriginLevel(server, rec);
+        ChunkPos chunk = new ChunkPos(BlockPos.containing(anchor(home, rec)));
+        home.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, chunk, 3, sp.getId());
+        ModNetwork.sendToPlayer(sp, new WaterDimensionTransitionPacket(WaterDimensionTransitionPacket.STATE_BEGIN_RETURN, 32));
+        synchronized (PENDING_RETURNS) {
+            PENDING_RETURNS.add(new PendingPlayerReturn(sp.getUUID(), rec));
+        }
     }
 
     private static void executePlayerReturnTeleport(MinecraftServer server, ServerPlayer sp, ReturnRecord rec) {
-        ServerLevel finalDest = resolveOriginLevel(server, rec);
-        ModNetwork.safeTeleport(sp, finalDest, rec.ox(), rec.oy(), rec.oz(), rec.yaw(), rec.pitch());
+        if (VoidPrisonManager.isImprisoned(sp.getUUID())) {
+            cancelTransition(sp);
+            return;
+        }
+        ServerLevel home = resolveOriginLevel(server, rec);
+        var safe = OceanPassage.landing(home, sp, anchor(home, rec), rec.yaw())
+                .or(() -> OceanPassage.landing(home, sp, Vec3.atBottomCenterOf(home.getSharedSpawnPos()), rec.yaw()));
+        if (safe.isPresent()) {
+            Vec3 pos = safe.get();
+            ModNetwork.safeTeleport(sp, home, pos.x, pos.y, pos.z, rec.yaw(), rec.pitch());
+        }
+        if (safe.isEmpty() || sp.level() != home) {
+            RETRY_AFTER.put(sp.getUUID(), server.overworld().getGameTime() + 60);
+            cancelTransition(sp);
+            return;
+        }
+        RETRY_AFTER.remove(sp.getUUID());
+        RETURN_RECORDS.remove(sp.getUUID(), rec);
+        markDirty(server);
         sp.setDeltaMovement(Vec3.ZERO);
-        sp.fallDistance = 0.0f;
+        sp.fallDistance = 0;
         sp.hurtMarked = true;
         sp.setSwimming(false);
         sp.setAirSupply(sp.getMaxAirSupply());
-        finalDest.playSound(null, sp.blockPosition(), SoundEvents.AMBIENT_UNDERWATER_EXIT, SoundSource.PLAYERS, 1.3f, 0.92f);
+        home.playSound(null, sp.blockPosition(), SoundEvents.AMBIENT_UNDERWATER_EXIT, SoundSource.PLAYERS, 1.3f, .92f);
         if (!(sp instanceof FakePlayer)) {
             synchronized (PENDING_DIM_READY) {
                 PENDING_DIM_READY.add(new PendingDimReady(sp.getUUID(), WaterDimensionTransitionPacket.STATE_RETURN_READY, 3));
             }
         }
-    }
-
-    @Nullable
-    private static Entity findEntityInOcean(MinecraftServer server, ServerLevel oceanLevel, UUID uid) {
-        ServerPlayer sp = server.getPlayerList().getPlayer(uid);
-        if (sp != null && sp.level() == oceanLevel) {
-            return sp;
-        }
-        return oceanLevel.getEntity(uid);
-    }
-
-    @Nullable
-    private static LivingEntity resolveLiving(ServerLevel sl, UUID uid, @Nullable WeakReference<LivingEntity> ref) {
-        Entity e = sl.getEntity(uid);
-        LivingEntity u = EntityUtils.unwrapLiving(e);
-        if (u != null) {
-            return u;
-        }
-        ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(uid);
-        if (sp != null && sp.level() == sl) {
-            return sp;
-        }
-        if (ref != null) {
-            LivingEntity r = ref.get();
-            if (r != null && r.level() == sl && !r.isRemoved()) {
-                return r;
-            }
-        }
-        return null;
     }
 }
