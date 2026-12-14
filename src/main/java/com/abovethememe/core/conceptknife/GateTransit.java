@@ -60,11 +60,13 @@ final class GateTransit {
     }
 
     static void update(ServerPlayer p, GateLinks links, Link link) {
-        if (p.isShiftKeyDown() || !available(p)) {
+        if (!available(p)) {
             show(p,link,0);
             return;
         }
+        // Closing the passage does not remove the body. Refresh it even during a long crouch.
         show(p,link,link.kind);
+        if (p.isShiftKeyDown()) return;
         AABB box = p.getBoundingBox().inflate(1.5,.15,1.5).expandTowards(0,2,0);
         Exit exit = null;
         for (Entity traveller : p.serverLevel().getEntities(p,box,e -> eligible(e,links))) {

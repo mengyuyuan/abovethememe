@@ -8,6 +8,7 @@ import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.conceptknife.ItemCallbacks;
 import com.abovethememe.item.SeveredHealthBarItem;
 import com.abovethememe.network.ModNetwork;
+import com.abovethememe.core.conceptknife.TraitOrder;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import com.abovethememe.network.SeverTraitRequestPacket;
@@ -372,7 +373,7 @@ public class TraitSeverScreen extends Screen {
             }
             out.add(entry);
         }
-        if (activeTab == FilterTab.SKILL) out.sort(java.util.Comparator.comparing(e -> !TraitGuide.sampled(e)));
+        TraitOrder.sort(data.targetMode(),out,activeTab == FilterTab.SKILL ? TraitGuide::sampled : null);
         return filteredEntries = out;
     }
 
