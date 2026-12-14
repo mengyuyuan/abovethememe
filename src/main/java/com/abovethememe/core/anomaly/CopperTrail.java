@@ -50,7 +50,7 @@ public final class CopperTrail {
             return false;
         if (next instanceof OwnableEntity pet && pet.getOwnerUUID()!=null && !actor.equals(pet.getOwnerUUID())) return false;
         var player=sl.getServer().getPlayerList().getPlayer(actor);
-        return (!(next instanceof Player) || player!=null && next.isShiftKeyDown())
+        return (!(next instanceof Player) || player!=null)
                 && ConceptKnifeDispatcher.canConceptKnifeCut(player,next);
     }
 

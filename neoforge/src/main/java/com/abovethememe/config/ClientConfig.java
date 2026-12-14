@@ -17,6 +17,7 @@ public class ClientConfig {
     public static final ModConfigSpec.IntValue VFX_DENSITY_LEVEL;
     public static final ModConfigSpec.BooleanValue ENABLE_RULE_ECHO;
     public static final ModConfigSpec.BooleanValue HIDE_MINED_ENTITY_BASE;
+    public static final ModConfigSpec.BooleanValue ENABLE_FORM_SKINS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -40,6 +41,9 @@ public class ClientConfig {
         VFX_DENSITY_LEVEL = builder
                 .comment("Detail level for Concept Knife, rule echoes, Author Calligraphy and Dissolve VFX (1=Low, 2=Medium, 3=High).")
                 .defineInRange("vfxDensityLevel", 3, 1, 3);
+        ENABLE_FORM_SKINS = builder
+                .comment("Show the player's skin on portal and liquid forms. Leave disabled for the original portal and fluid materials.")
+                .define("enableFormSkins", false);
         HIDE_MINED_ENTITY_BASE = builder
                 .comment("Globally hide the plinth base under all mined entity/player statues.")
                 .define("hideMinedEntityBase", false);
@@ -61,6 +65,10 @@ public class ClientConfig {
         builder.pop();
 
         SPEC = builder.build();
+    }
+
+    public static boolean useFormSkins() {
+        return SPEC.isLoaded() && ENABLE_FORM_SKINS.get();
     }
 
     public static float getVfxDensityMultiplier() {

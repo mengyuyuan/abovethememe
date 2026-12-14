@@ -232,8 +232,8 @@ public final class Loan implements RuleLayer {
         return f.target() instanceof LivingEntity le && le.isAlive() && !le.isSpectator()
                 && (!(le instanceof net.minecraft.world.entity.OwnableEntity pet) || pet.getOwnerUUID()==null
                         || pet.getOwnerUUID().equals(f.actor().getUUID()))
-                && (le==f.actor() || (!(le instanceof ServerPlayer) || le.isShiftKeyDown()) &&
-                le.distanceToSqr(f.actor())<=100 && ConceptKnifeDispatcher.canConceptKnifeCut(f.actor(),le));
+                && (le==f.actor() || le.distanceToSqr(f.actor())<=100
+                        && ConceptKnifeDispatcher.canConceptKnifeCut(f.actor(),le));
     }
     @Override public String prefix() { return "anomaly:"; }
     @Override public void list(Focus f,List<TraitEntry> rows) {

@@ -100,7 +100,10 @@ public final class AimuClient {
     }
 
     @SubscribeEvent public static void left(EntityLeaveLevelEvent event) {
-        if (event.getLevel().isClientSide) marks.remove(event.getEntity());
+        if (event.getLevel().isClientSide) {
+            marks.remove(event.getEntity());
+            com.abovethememe.client.egg.EggMouth.forget(event.getEntity());
+        }
     }
 
     @SubscribeEvent public static void unload(LevelEvent.Unload event) {
@@ -112,6 +115,7 @@ public final class AimuClient {
     }
 
     private static void clear() {
+        com.abovethememe.client.egg.EggMouth.clear();
         marks.clear();
         pending.clear();
         clock = 0;

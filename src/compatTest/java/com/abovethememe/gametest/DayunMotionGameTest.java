@@ -2,6 +2,8 @@ package com.abovethememe.gametest;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
+import com.abovethememe.network.Flat2dInputPacket;
 import com.abovethememe.core.dayun.DayunMotion;
 import com.abovethememe.entity.DayunTruckEntity;
 import com.abovethememe.registry.ModEntities;
@@ -51,6 +53,54 @@ public final class DayunMotionGameTest {
         tag.putFloat("mechProgress",1);
         mech.load(tag);
         return new Site(level,feet,mech,target);
+    }
+
+    @GameTest(template="arena",batch="dayun_motion",timeoutTicks=80)
+    public static void paperBoatStaysAfloatAcrossTheWaterline(GameTestHelper h) {
+        var p=KnifeRuleGameTest.actor(h);
+        var pos=h.absolutePos(new BlockPos(4,4,4));
+        h.getLevel().setBlock(pos,Blocks.WATER.defaultBlockState(),18);
+        Vec3 here=Vec3.atBottomCenterOf(pos);
+        p.setPos(here.add(0,.79,0));
+        p.setOnGround(false);
+        var cap=Flat2dCapabilityProvider.get(p).orElseThrow();
+        cap.set2d(true);
+        cap.setWetTicks(240);
+        p.setDeltaMovement(.24,-.1,0);
+        Flat2dPhysicsHandler.floatPaperBoat(p);
+        h.assertTrue(p.getDeltaMovement().y>0,"Soaked boat did not float");
+        p.setPos(here.add(0,1.01,0));
+        p.setDeltaMovement(.24,.07,0);
+        h.assertTrue(Flat2dPhysicsHandler.onPaperWater(p),"Boat disappeared while bobbing");
+        Flat2dPhysicsHandler.floatPaperBoat(p);
+        Vec3 velocity=p.getDeltaMovement();
+        h.assertTrue(velocity.y<0,"Buoyancy launched the boat");
+        Flat2dPhysicsHandler.handleClientInput(p,new Flat2dInputPacket(
+            Flat2dInputPacket.Action.PAPER_GLIDE_TICK,0,BlockPos.ZERO,0,0,1,0,1,0));
+        h.assertTrue(p.getDeltaMovement().equals(velocity),"Glide took over at the waterline");
+        p.setPos(here.add(0,1.4,0));
+        h.assertTrue(!Flat2dPhysicsHandler.onPaperWater(p),"Boat persisted in midair");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",batch="dayun_motion",timeoutTicks=80)
+    public static void creativeDriverTargetCanBeHitWithoutLosingHealth(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->{
+            var s=site(h,5.25);
+            var user=KnifeRuleGameTest.actor(h);
+            user.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+            user.setPos(Vec3.atBottomCenterOf(s.feet).add(0,0,4.5));
+            user.setDeltaMovement(Vec3.ZERO);
+            float health=user.getHealth();
+            s.mech.beginAmbush(user,0);
+            s.tick(20);
+            h.assertTrue(user.isCreative() && !s.flat(user),"Hit before the truck moved");
+            for(int i=0;i<8 && !s.flat(user);i++) s.tick(1);
+            var cap=Flat2dCapabilityProvider.get(user).orElseThrow();
+            h.assertTrue(cap.is2d() && !cap.isFlattenedByMech() && user.getDeltaMovement().z>0
+                    && user.isCreative() && user.getHealth()==health,"Creative collision or damage immunity lost");
+            h.succeed();
+        });
     }
 
     @GameTest(template="arena",batch="dayun_motion",timeoutTicks=80)

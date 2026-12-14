@@ -4,6 +4,11 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.authorbrush.CalligraphyDeathLedger;
 import com.abovethememe.item.ContainmentBoxItem;
 import com.abovethememe.network.EggAction;
+import com.abovethememe.core.conceptknife.ConceptRules;
+import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.network.SeverTraitRequestPacket;
+import com.abovethememe.network.OpenTraitSeverScreenPacket;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import com.abovethememe.network.EggSignal;
 import com.abovethememe.registry.ModItems;
 import com.mojang.authlib.GameProfile;
@@ -56,23 +61,21 @@ public final class EggBondGameTest {
     }
 
     @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
-    public static void eggsConsentAndPersistence(GameTestHelper h) {
+    public static void directClickAndPersistence(GameTestHelper h) {
         scenario(h, book -> {
             var a = player(h,4);
             var b = player(h,6);
             var original = shell();
             h.assertTrue(EggBond.place(a,a,original) && original.isEmpty(),"First shell");
-            h.assertTrue(!EggBond.place(a,b,shell()),"Unwilling recipient");
-            b.setShiftKeyDown(true);
-            h.assertTrue(EggBond.place(a,b,shell()),"Second shell");
-            EggBond.confirm(book,0,0);
-            h.assertTrue(EggBond.mode(book,0,true)==EggSignal.WAITING && EggBond.mode(book,1,true)==EggSignal.ASK,"One-sided stream");
-            h.assertTrue(!EggBond.canRelay(book,0,book.session.epoch,1),"Images before both confirmations");
-            EggBond.left(a);
-            EggBond.confirm(book,1,12);
-            h.assertTrue(!book.locked(),"Stale consent");
-            EggBond.confirm(book,0,19);
-            h.assertTrue(book.locked() && EggBond.mode(book,0,true)==EggSignal.OPEN,"Mutual lock");
+            a.setItemInHand(InteractionHand.MAIN_HAND,shell());
+            var event = new PlayerInteractEvent.EntityInteract(a,InteractionHand.MAIN_HAND,b);
+            EggEvents.contact(event);
+            h.assertTrue(!b.isShiftKeyDown() && event.isCanceled() && a.getMainHandItem().isEmpty()
+                    && book.locked() && EggBond.mode(book,0,true)==EggSignal.OPEN,"Direct contact did not connect");
+            h.assertTrue(!EggBond.canRelay(book,0,book.session.epoch,1),"Contact must not grant GUI sharing");
+            book.session.share[0]=true;
+            h.assertTrue(!EggBond.canRelay(book,0,book.session.epoch,1),"One-sided image stream");
+            book.session.share[1]=true;
             int epoch = book.session.epoch;
             h.assertTrue(EggBond.canRelay(book,0,epoch,22) && EggBond.canRelay(book,1,epoch,22),"No video after confirmation");
             h.assertTrue(!EggBond.canRelay(book,-1,epoch,22) && !EggBond.canRelay(book,0,epoch-1,22),"Third party or stale video");
@@ -92,6 +95,14 @@ public final class EggBondGameTest {
             b.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.MILK_BUCKET));
             b.startUsingItem(InteractionHand.MAIN_HAND);
             h.assertTrue(!b.isUsingItem(),"Drank while wearing");
+            var action=new EggAction(book.session.epoch,EggAction.SEVER,-1,"");
+            EggBond.act(a,action);
+            h.assertTrue(book.locked(),"Empty hand cut a bond");
+            a.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            EggBond.act(a,action);
+            EggBond.act(a,action);
+            h.assertTrue(!book.locked() && !EggBond.wearing(a) && !EggBond.wearing(b)
+                    && a.getInventory().countItem(ModItems.QUANTUM_EGG.get())==2,"Quick cut or stale action failed");
         });
     }
 
@@ -112,7 +123,7 @@ public final class EggBondGameTest {
             h.assertTrue(EggBond.place(a,cow,a.getInventory().getItem(1)),"Feed creature");
             int epoch = book.session.epoch;
             EggBond.act(a,new EggAction(epoch-1,EggAction.VIEW,-1,""));
-            h.assertTrue(!book.locked(),"Stale key accepted");
+            h.assertTrue(book.locked() && !book.session.share[0],"Stale key changed bond");
             EggBond.act(a,new EggAction(epoch,EggAction.VIEW,-1,""));
             h.assertTrue(book.locked() && !EggBond.take(a,cow),"Creature link removable");
             h.assertTrue(!EggBond.canRelay(book,0,book.session.epoch,100),"Mob accepted private game frames");
@@ -121,22 +132,40 @@ public final class EggBondGameTest {
             h.assertTrue(book.locked(),"Remote withdrawal");
             EggBond.died(cow);
             h.assertTrue(book.locked() && EggBond.mode(book,0,false)==EggSignal.SILENT,"Death freed the survivor");
+            a.setShiftKeyDown(false);
+            a.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            var focus=ConceptRules.self(a);
+            var key=ConceptRules.entries(focus).stream().map(OpenTraitSeverScreenPacket.TraitEntry::keyId)
+                    .filter(k->k.startsWith("egg:")).findFirst().orElseThrow();
+            var request=new SeverTraitRequestPacket(focus.mode(),a.getId(),focus.pos(),
+                    OpenTraitSeverScreenPacket.KIND_RULE,0,key,0);
+            ConceptKnifeDispatcher.handleTraitSeverRequest(a,request);
+            h.assertTrue(!book.locked() && a.getInventory().countItem(ModItems.QUANTUM_EGG.get())==2,
+                    "Cutting a silent bond failed");
+            h.assertTrue(EggBond.place(a,a,a.getInventory().getItem(1)),"Recovered shell invalid");
+            h.assertTrue(new EggCord().cut(focus,key.substring(4)).isEmpty() && EggBond.wearing(a),
+                    "Stale menu claimed a new shell");
         }));
     }
 
     @GameTest(template="arena", batch="egg_pair", timeoutTicks=190)
     public static void eggsBeaconAndCase(GameTestHelper h) {
-        var base = new BlockPos(4,3,4);
-        for (int x=-1;x<=1;x++) for (int z=-1;z<=1;z++) h.setBlock(base.offset(x,-1,z),Blocks.IRON_BLOCK);
-        h.setBlock(base,Blocks.BEACON);
+        // Some Forge GameTest arenas are deep underground with stone above the cleared volume.
+        var level=h.getLevel();
+        var anchor=h.absolutePos(new BlockPos(4,3,4));
+        int top=level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,anchor.getX(),anchor.getZ());
+        var pos=anchor.atY(Math.max(anchor.getY(),top+1));
+        for (int x=-1;x<=1;x++) for (int z=-1;z<=1;z++)
+            level.setBlockAndUpdate(pos.offset(x,-1,z),Blocks.IRON_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(pos,Blocks.BEACON.defaultBlockState());
         h.runAfterDelay(104, () -> scenario(h, book -> {
             var a = player(h,4);
             var b = player(h,6);
-            var beacon = (BeaconBlockEntity)h.getLevel().getBlockEntity(h.absolutePos(base));
-            h.assertTrue(beacon != null && !beacon.getBeamSections().isEmpty(),"Beacon not lit");
+            a.setPos(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5);
+            b.setPos(pos.getX()+2.5,pos.getY()+1,pos.getZ()+.5);
+            var beacon = (BeaconBlockEntity)level.getBlockEntity(pos);
+            h.assertTrue(beacon != null && !beacon.getBeamSections().isEmpty(),"Beacon not lit at "+pos);
             h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(b,b,shell()),"Pair");
-            EggBond.confirm(book,0,0);
-            EggBond.confirm(book,1,0);
             var box = new ItemStack(ModItems.CONTAINMENT_BOX.get());
             a.setItemInHand(InteractionHand.MAIN_HAND,box);
             a.setShiftKeyDown(true);
@@ -157,11 +186,11 @@ public final class EggBondGameTest {
             a.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
             h.assertTrue(EggBond.place(a,a,a.getInventory().getItem(1))
                     && EggBond.place(b,b,a.getInventory().getItem(2)), "Reissued pair unusable");
-            EggBond.confirm(book,0,20);
-            EggBond.confirm(book,1,20);
             for (int tick=0;tick<160;tick++) EggBond.ritual(book,0,a,b);
             h.assertTrue(!book.locked() && ContainmentBoxItem.isSealed(box), "Local containment failed");
             h.assertTrue(!EggBond.openCase(a,copy), "Old seal valid after new containment");
+            level.removeBlock(pos,false);
+            for (int x=-1;x<=1;x++) for (int z=-1;z<=1;z++) level.removeBlock(pos.offset(x,-1,z),false);
         }));
     }
 
@@ -192,12 +221,10 @@ public final class EggBondGameTest {
             var a = player(h,4);
             var b = player(h,6);
             var stranger = player(h,7);
+            h.assertTrue(EggResonance.transfer(book,0,a,b,100)==EggResonance.Gift.INVALID,"Unbound gift");
             h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(b,b,shell()),"Pair");
             a.setHealth(20); b.setHealth(18);
             a.setAirSupply(300); b.setAirSupply(15);
-            h.assertTrue(EggResonance.transfer(book,0,a,b,100)==EggResonance.Gift.INVALID,"Unbound gift");
-            EggBond.confirm(book,0,0);
-            EggBond.confirm(book,1,0);
             h.assertTrue(EggResonance.transfer(book,0,a,stranger,100)==EggResonance.Gift.INVALID,"Third party accepted");
             h.assertTrue(EggResonance.transfer(book,0,a,b,100)==EggResonance.Gift.AIR
                     && a.getAirSupply()==200 && b.getAirSupply()==115 && a.getHealth()==20,"Oxygen priority");
@@ -219,7 +246,6 @@ public final class EggBondGameTest {
         scenario(h, book -> {
             var a = player(h,4);
             h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(a,cow,shell()),"Pair");
-            EggBond.confirm(book,0,0);
             var memory = book.seats[1];
             var gesture = book.session.interaction[0];
             gesture.begin(0,cow);
@@ -258,7 +284,6 @@ public final class EggBondGameTest {
         scenario(h, book -> {
             var a = player(h,4);
             h.assertTrue(EggBond.place(a,a,shell()) && EggBond.place(a,cow,shell()),"Pair");
-            EggBond.confirm(book,0,0);
             int epoch = book.session.epoch;
             book.session.heard[0] = "你还在吗？";
             var id = cow.getUUID();

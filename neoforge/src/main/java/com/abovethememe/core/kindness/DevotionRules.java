@@ -61,7 +61,6 @@ public final class DevotionRules implements RuleLayer {
         if (actor==donor) return true;
         if (actor.distanceToSqr(donor)>144 || !actor.serverLevel().mayInteract(actor,donor.blockPosition())
                 || !ConceptKnifeDispatcher.canConceptKnifeCut(actor,donor)) return false;
-        if (donor instanceof Player other) return other.isShiftKeyDown();
         return !(donor instanceof OwnableEntity pet) || pet.getOwnerUUID()==null || pet.getOwnerUUID().equals(actor.getUUID());
     }
 

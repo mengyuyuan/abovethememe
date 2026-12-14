@@ -3,6 +3,7 @@ package com.abovethememe.capability.sever;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
+import com.abovethememe.core.conceptknife.HudConceptHandler;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.SharedDesktopRoomManager;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
@@ -141,9 +142,11 @@ public class SeveredCapabilityEvents {
                 ConceptKnifeDispatcher.forceExitDesktopWalk(sp, true);
             }
             WorldConceptHandler.clearTimeStopPlayerTags(sp.getPersistentData());
+            if (HudConceptHandler.isGameModeSevered(sp)) HudConceptHandler.enforceModeCut(sp);
             var pendingUnlocks = WorldConceptSavedData.get(sp.getServer()).consumePendingHudUnlocks(sp.getUUID());
             if (!pendingUnlocks.isEmpty()) {
                 SeveredCapabilityProvider.get(sp).ifPresent(c -> {
+                    if (pendingUnlocks.contains(HudConceptHandler.KEY_HUD_GAMEMODE)) HudConceptHandler.forgetModeCut(sp);
                     if (c.getSeveredKeys().removeAll(pendingUnlocks)) {
                         SeveredCapabilityProvider.syncToPersistentData(sp, c);
                     }

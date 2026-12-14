@@ -191,7 +191,7 @@ public final class HudConceptOverlay {
         }
 
         if (cap.hasSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE)) {
-            String badge = "⚠ [无模式态] 游戏模式已被概念刀剥离 (冒险封锁)";
+            String badge = "✦ 游戏模式已切下 · 贴回核心可恢复";
             int bw = mc.font.width(badge) + 18;
             int bx = cx - bw / 2;
             g.fill(bx, 24, bx + bw, 38, 0xCC160820);

@@ -67,6 +67,7 @@ public final class HudConceptHandler {
     public static final String TAG_MOB_GAMEMODE_UNTIL = "abovethememe:mob_gamemode_until";
     public static final String TAG_GAMEMODE_CORE_SPECTATOR = "abovethememe:gamemode_core_spectator";
 
+    private static final String CUT_CREATIVE = "abovethememe:cut_creative";
     private static final ThreadLocal<Boolean> INTERNAL_GAMEMODE_CHANGE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private HudConceptHandler() {
@@ -215,6 +216,7 @@ public final class HudConceptHandler {
         if (owner != null) {
             SeveredCapabilityProvider.get(owner).ifPresent(ocap -> {
                 if (ocap.getSeveredKeys().remove(hudKey)) {
+                    if (KEY_HUD_GAMEMODE.equals(hudKey)) forgetModeCut(owner);
                     ConceptKnifeDispatcher.syncAndPersist(owner, ocap);
                 }
             });
@@ -267,16 +269,11 @@ public final class HudConceptHandler {
             if (cap.hasSeveredKey(KEY_HUD_GAMEMODE)) return ItemStack.EMPTY;
             GameType original = sp.gameMode.getGameModeForPlayer();
             cap.addSeveredKey(KEY_HUD_GAMEMODE);
-            INTERNAL_GAMEMODE_CHANGE.set(Boolean.TRUE);
-            try {
-                sp.setGameMode(GameType.ADVENTURE);
-            } finally {
-                INTERNAL_GAMEMODE_CHANGE.set(Boolean.FALSE);
-            }
-            stripAbilitiesForModeSever(sp);
+            rememberModeCut(sp, original == GameType.CREATIVE);
+            enforceModeCut(sp);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
             ConceptSight.tell(sp, Component.literal("✦ 「" + SeveredHudBarItem.formatGameModeChinese(original.getName())
-                            + "」已被一刀剥离！飞行、创造瞬破与放置权限彻底封锁。")
+                            + (original == GameType.CREATIVE ? "」已切下，现为生存模式。" : "」已切下，现为冒险模式。"))
                     .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
             ItemStack item = SeveredHudBarItem.createGameMode(sp.getDisplayName().getString(), original);
             item.getOrCreateTag().putUUID(SeveredHudBarItem.TAG_OWNER_UUID, sp.getUUID());
@@ -411,7 +408,42 @@ public final class HudConceptHandler {
         sl.addFreshEntity(drop);
     }
 
-    private static void stripAbilitiesForModeSever(ServerPlayer sp) {
+    private static void rememberModeCut(ServerPlayer sp, boolean creative) {
+        var root = sp.getPersistentData();
+        var saved = root.getCompound(Player.PERSISTED_NBT_TAG);
+        saved.putBoolean(CUT_CREATIVE, creative);
+        root.put(Player.PERSISTED_NBT_TAG, saved);
+    }
+
+    public static void forgetModeCut(ServerPlayer sp) {
+        sp.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).remove(CUT_CREATIVE);
+    }
+
+    /** The card keeps the original mode. Only a cut from creative leaves normal survival gameplay. */
+    public static void enforceModeCut(ServerPlayer sp) {
+        var saved = sp.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        GameType current = sp.gameMode.getGameModeForPlayer();
+        boolean creative = saved.getBoolean(CUT_CREATIVE);
+        if (!saved.contains(CUT_CREATIVE)) {
+            // Old cuts forced adventure. Vanilla can leave the previous mode unset,
+            // so migrate an unidentified old cut to survival once, never to creative.
+            var previous = sp.gameMode.getPreviousGameModeForPlayer();
+            creative = current == GameType.CREATIVE || current == GameType.ADVENTURE
+                    && (previous == null || previous == GameType.CREATIVE);
+            rememberModeCut(sp, creative);
+        }
+        GameType fallback = creative ? GameType.SURVIVAL : GameType.ADVENTURE;
+        if (current != fallback) {
+            INTERNAL_GAMEMODE_CHANGE.set(Boolean.TRUE);
+            try {
+                sp.setGameMode(fallback);
+            } finally {
+                INTERNAL_GAMEMODE_CHANGE.set(Boolean.FALSE);
+            }
+        }
+        // Vanilla already updated the abilities. Leave survival and other mods' bonuses alone.
+        if (creative) return;
+
         boolean changed = false;
         if (sp.getAbilities().mayfly) { sp.getAbilities().mayfly = false; changed = true; }
         if (sp.getAbilities().flying) { sp.getAbilities().flying = false; changed = true; }
@@ -497,6 +529,7 @@ public final class HudConceptHandler {
                 String modeName = tag.getString(SeveredHudBarItem.TAG_GAMEMODE);
                 GameType restored = GameType.byName(modeName, GameType.SURVIVAL);
                 cap.getSeveredKeys().remove(KEY_HUD_GAMEMODE);
+                forgetModeCut(sp);
                 unlockOwnerKeyIfDifferent(sl, stack, KEY_HUD_GAMEMODE, sp.getUUID());
                 INTERNAL_GAMEMODE_CHANGE.set(Boolean.TRUE);
                 try {
@@ -591,6 +624,7 @@ public final class HudConceptHandler {
                 GameType gt = GameType.byName(modeName, GameType.SURVIVAL);
                 SeveredCapabilityProvider.get(tp).ifPresent(tcap -> {
                     tcap.getSeveredKeys().remove(KEY_HUD_GAMEMODE);
+                    forgetModeCut(tp);
                     ConceptKnifeDispatcher.syncAndPersist(tp, tcap);
                 });
                 INTERNAL_GAMEMODE_CHANGE.set(Boolean.TRUE);
@@ -748,23 +782,28 @@ public final class HudConceptHandler {
         return false;
     }
 
+    private static boolean blocksBuilding(Player player) {
+        return player instanceof ServerPlayer sp && sp.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+                && isGameModeSevered(sp);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onModeSeveredBreakBlock(BlockEvent.BreakEvent event) {
-        if (!event.getLevel().isClientSide() && isGameModeSevered(event.getPlayer())) {
+        if (!event.getLevel().isClientSide() && blocksBuilding(event.getPlayer())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onModeSeveredLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
-        if (!event.getLevel().isClientSide() && isGameModeSevered(event.getEntity())) {
+        if (!event.getLevel().isClientSide() && blocksBuilding(event.getEntity())) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onModeSeveredPlaceBlock(BlockEvent.EntityPlaceEvent event) {
-        if (!event.getLevel().isClientSide() && event.getEntity() instanceof Player p && isGameModeSevered(p)) {
+        if (!event.getLevel().isClientSide() && event.getEntity() instanceof Player p && blocksBuilding(p)) {
             event.setCanceled(true);
         }
     }
@@ -843,15 +882,7 @@ public final class HudConceptHandler {
             return;
         }
         if (cap.hasSeveredKey(KEY_HUD_GAMEMODE)) {
-            if (sp.gameMode.getGameModeForPlayer() != GameType.ADVENTURE) {
-                INTERNAL_GAMEMODE_CHANGE.set(Boolean.TRUE);
-                try {
-                    sp.setGameMode(GameType.ADVENTURE);
-                } finally {
-                    INTERNAL_GAMEMODE_CHANGE.set(Boolean.FALSE);
-                }
-            }
-            stripAbilitiesForModeSever(sp);
+            enforceModeCut(sp);
         }
         if (cap.hasSeveredKey(KEY_HUD_HUNGER)) {
             sp.getFoodData().setExhaustion(0.0f);

@@ -285,7 +285,8 @@ class DayunAndImpostorTest {
     void testPaperBoatDivePacketAndImpostorContextHelpers() {
         assertTrue(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, true, 0));
         assertTrue(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, true, 219));
-        assertFalse(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, true, 220));
+        assertTrue(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, true, 220));
+        assertTrue(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, true, 240));
         assertFalse(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, true, true, 10));
         assertFalse(Flat2dPhysicsHandler.shouldPaperBoatFloat(false, false, true, 0));
         assertFalse(Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, false, 0));

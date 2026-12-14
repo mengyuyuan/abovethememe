@@ -26,7 +26,7 @@ public final class EggEvents {
     public static void ritual(PlayerInteractEvent.RightClickItem e) {
         var p = e.getEntity();
         var eggs = e.getItemStack();
-        if (e.getHand() != InteractionHand.MAIN_HAND || !p.isShiftKeyDown() || !eggs.is(Items.EGG)
+        if (e.getHand() != InteractionHand.MAIN_HAND || !eggs.is(Items.EGG)
                 || eggs.getCount() < 2 || !p.getOffhandItem().is(Items.ECHO_SHARD)) return;
         if (p instanceof ServerPlayer sp) EggBond.awaken(sp, eggs, p.getOffhandItem());
         e.setCancellationResult(InteractionResult.sidedSuccess(e.getLevel().isClientSide));
@@ -59,8 +59,22 @@ public final class EggEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void died(LivingDropsEvent event) { EggBond.died(event.getEntity()); }
 
+    @SubscribeEvent public static void watch(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer viewer && event.getTarget() instanceof LivingEntity host
+                && EggBond.wearing(host))
+            com.abovethememe.network.ModNetwork.sendToPlayer(viewer,
+                    new com.abovethememe.network.EggMouthPacket(host.getId(),host.getUUID(),true));
+    }
+
+    @SubscribeEvent public static void arrived(PlayerEvent.PlayerLoggedInEvent event) { refresh(event); }
+    @SubscribeEvent public static void moved(PlayerEvent.PlayerChangedDimensionEvent event) { refresh(event); }
+    private static void refresh(PlayerEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p && EggBond.wearing(p)) EggBond.mouth(p,true);
+    }
+
     @SubscribeEvent public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!event.isEndConquered() && event.getEntity() instanceof ServerPlayer p) EggBond.died(p);
+        refresh(event);
     }
 
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {

@@ -1,5 +1,7 @@
 package com.abovethememe.core.egg;
 
+import com.abovethememe.core.conceptknife.BladeRules;
+import com.abovethememe.network.EggMouthPacket;
 import com.abovethememe.network.EggAction;
 import com.abovethememe.network.EggDelivery;
 import com.abovethememe.network.EggUpload;
@@ -101,28 +103,13 @@ public final class EggBond {
 
     public static boolean place(ServerPlayer actor, LivingEntity host, ItemStack stack) {
         if (!near(actor, host) || host instanceof Player && !(host instanceof ServerPlayer)) return false;
-        if (host != actor && host instanceof Player && !host.isShiftKeyDown()) {
-            note(actor, "请让对方潜行接过鸡蛋，双方确认后才会共享。");
-            return false;
-        }
-        if (host instanceof OwnableEntity pet && pet.getOwnerUUID() != null
-                && !actor.getUUID().equals(pet.getOwnerUUID())) {
-            note(actor, "只有主人能把鸡蛋交给它。");
-            return false;
-        }
         var book = EggLedger.get(actor.server);
         if (book.occupied(host.getUUID())) { note(actor, "嘴里已经有一枚了。"); return false; }
         int i = book.free(stack);
         if (i < 0) { note(actor, "两枚真蛋各有归属，这一枚没有回声。"); return false; }
         var other = book.seats[1-i];
-        if (other.hasUUID("host") && !other.getBoolean("player")) {
-            if (!(host instanceof Player) || !host.getUUID().equals(other.getUUID("giver"))) {
-                note(actor, "另一端正在等待把蛋交给它的人。");
-                return false;
-            }
-        }
-        if (!(host instanceof Player) && other.hasUUID("host") && !actor.getUUID().equals(other.getUUID("host"))) {
-            note(actor, "请先让另一端的持有者亲自把蛋交给它。");
+        if (other.hasUUID("host") && !other.getBoolean("player") && !(host instanceof Player)) {
+            note(actor, "还需要一位玩家听见它的心声。");
             return false;
         }
         if (host.isUsingItem()) host.stopUsingItem();
@@ -135,9 +122,39 @@ public final class EggBond {
         remember(book, seat, host);
         stack.shrink(1);
         book.session.reset();
-        if (host instanceof ServerPlayer p) note(p, "尚未结契。确认前可以潜行按共感键吐出。");
-        else note(actor, "它含住了蛋。靠近它，潜行按共感键取回。");
+        // The second egg connects the pair. Inventory images remain separate from the bond.
+        if (other.hasUUID("host")) {
+            for (var end : book.seats) end.putBoolean("bound",true);
+            book.setDirty();
+        }
+        mouth(host,true);
+        if (host instanceof ServerPlayer p) note(p,book.locked() ? "听见另一端的呼吸了。" : "另一枚蛋在等着回应。");
+        else note(actor,"它含住了蛋。");
         return true;
+    }
+
+    static void mouth(LivingEntity host, boolean held) {
+        if (host != null) ModNetwork.sendToTracking(host,new EggMouthPacket(host.getId(),host.getUUID(),held));
+    }
+
+    // The menu returns one actual shell via the normal knife result. Only occupied seats
+    // are reissued, so a loose shell, a sealed case and a replayed menu can never duplicate one.
+    static ItemStack sever(ServerPlayer actor, LivingEntity host, String key) {
+        var book = EggLedger.get(actor.server);
+        int i = book.index(host.getUUID());
+        if (i < 0 || !EggCord.key(book,i).equals(key)) return ItemStack.EMPTY;
+        var other = book.seats[1-i];
+        boolean pair = book.locked();
+        var peer = pair ? find(actor.server,other,false) : null;
+        var shell = book.issue(i,EggLedger.unpack(book.seats[i].getCompound("item")));
+        if (pair) give(actor,book.issue(1-i,EggLedger.unpack(other.getCompound("item"))));
+        book.session.reset();
+        for (var end : new LivingEntity[]{host,peer}) {
+            mouth(end,false);
+            if (end instanceof ServerPlayer p)
+                ModNetwork.sendToPlayer(p,new EggSignal(book.session.epoch,CLEAR,false,"",false,null));
+        }
+        return shell;
     }
 
     private static void remember(EggLedger book, CompoundTag seat, LivingEntity host) {
@@ -172,6 +189,7 @@ public final class EggBond {
     }
 
     private static void clear(EggLedger book, int i, LivingEntity recipient) {
+        mouth(find(recipient.getServer(),book.seats[i],false),false);
         var stored = EggLedger.unpack(book.seats[i].getCompound("item"));
         give(recipient, book.issue(i, stored));
         book.session.reset();
@@ -215,6 +233,7 @@ public final class EggBond {
         seat.remove("lastPos");
         seat.remove("lastWords");
         remember(book,seat,body);
+        mouth(body,true);
         book.session.reset();
         book.setDirty();
     }
@@ -258,8 +277,15 @@ public final class EggBond {
             return;
         }
         if (i < 0 || a.session() != s.epoch) return;
+        if (a.action() == EggAction.SEVER) {
+            if (BladeRules.canCutOutward(p.getMainHandItem()) && BladeRules.permitsShortcut(p)) {
+                var shell = sever(p,p,EggCord.key(book,i));
+                if (!shell.isEmpty()) give(p,shell);
+            }
+            return;
+        }
         if (a.action() == EggAction.RELEASE && book.locked()) {
-            note(p, "蛋壳已经与意识相连。双端靠近点亮信标，手持空收容盒在其上潜行八秒。");
+            note(p, "主手持概念刀按共感键，即可切开联系。");
             return;
         }
         if (a.action() == EggAction.RELEASE) {
@@ -378,6 +404,8 @@ public final class EggBond {
         int ticks = ++s.ritual[i];
         if (ticks % 10 == 1) note(p, "收容共感  " + ticks * 100 / 160 + "%");
         if (ticks < 160) return false;
+        mouth(p,false);
+        mouth(other,false);
         seal(book, box);
         for (var e : new LivingEntity[]{p,other}) if (e instanceof ServerPlayer sp) {
             ModNetwork.sendToPlayer(sp, new EggSignal(s.epoch, CLEAR, false, "", false, null));

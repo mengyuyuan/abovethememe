@@ -3,6 +3,7 @@ package com.abovethememe.client.slice;
 import com.abovethememe.port.Meshes;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.config.ClientConfig;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -52,7 +53,8 @@ final class FluidSurfaceOverlay {
                        int light, FluidAppearance material, float melt, float time, float span,
                        float centerY, float[][] x, float[][] y, float[][] z) {
         FluidSurfaceOverlay mesh = new FluidSurfaceOverlay(pose, light, centerY, x, y, z);
-        if (entity instanceof AbstractClientPlayer player && !player.isInvisible() && melt > 0.20f) {
+        if (entity instanceof AbstractClientPlayer player && !player.isInvisible()
+                && melt > 0.20f && ClientConfig.useFormSkins()) {
             mesh.skin(player, partialTick, buffers, material, melt, time);
         }
         // Different batches keep the thin reflective film out of the atlas quad depth sort.

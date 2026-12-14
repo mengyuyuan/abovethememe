@@ -55,6 +55,34 @@ public final class KnifeRuleGameTest {
     }
 
     @GameTest(template="arena",batch="rule_process",timeoutTicks=100)
+    public static void creativeCutKeepsSurvivalBuilding(GameTestHelper h) {
+        var p=actor(h);
+        var cap=SeveredCapabilityProvider.get(p).orElseThrow();
+        p.setGameMode(GameType.CREATIVE);
+        var card=HudConceptHandler.severHudTrait(h.getLevel(),p,cap,HudConceptHandler.KEY_HUD_GAMEMODE);
+        h.assertTrue(!card.isEmpty() && HudConceptHandler.isGameModeSevered(p)
+                && p.gameMode.getGameModeForPlayer()==GameType.SURVIVAL,"Creative did not fall back to survival");
+        HudConceptHandler.onPlayerTickHud(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
+        var a=p.getAbilities();
+        h.assertTrue(p.gameMode.getGameModeForPlayer()==GameType.SURVIVAL && a.mayBuild && !a.mayfly
+                && !a.instabuild && !a.invulnerable,"Survival abilities changed on tick");
+        var hit=new net.minecraftforge.event.level.BlockEvent.BreakEvent(h.getLevel(),p.blockPosition().below(),Blocks.DIRT.defaultBlockState(),p);
+        HudConceptHandler.onModeSeveredBreakBlock(hit);
+        h.assertFalse(hit.isCanceled(),"Survival mining was blocked");
+        p.setItemInHand(InteractionHand.MAIN_HAND,card);
+        card.use(h.getLevel(),p,InteractionHand.MAIN_HAND);
+        h.assertTrue(card.isEmpty() && !HudConceptHandler.isGameModeSevered(p) && p.isCreative()
+                && a.mayfly && a.instabuild,"Original creative core did not restore creative");
+
+        // Old worlds recorded the forced adventure transition and the cut, but no source flag.
+        p.setGameMode(GameType.ADVENTURE);
+        cap.addSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE);
+        HudConceptHandler.enforceModeCut(p);
+        h.assertTrue(p.gameMode.getGameModeForPlayer()==GameType.SURVIVAL && p.mayBuild(),"Legacy creative cut stayed in adventure");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",batch="rule_process",timeoutTicks=100)
     public static void pauseAndResumeOneRealDeath(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->{
             var actor=actor(h);

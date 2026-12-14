@@ -4792,22 +4792,23 @@ public final class ExtremeModCompatGameTest {
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 
         try {
-            // 1. Sever Player GameMode (CREATIVE -> ADVENTURE) & restore
+            // 1. Sever Player GameMode (CREATIVE -> SURVIVAL) & restore
             player.setGameMode(GameType.CREATIVE);
             ItemStack modeItem = com.abovethememe.core.conceptknife.HudConceptHandler.severHudTrait(
                     level, player, cap, com.abovethememe.core.conceptknife.HudConceptHandler.KEY_HUD_GAMEMODE);
             h.assertTrue(!modeItem.isEmpty()
                             && com.abovethememe.core.conceptknife.HudConceptHandler.isGameModeSevered(player)
-                            && player.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+                            && player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+                            && player.mayBuild()
                             && !player.getAbilities().mayfly
                             && !player.getAbilities().instabuild,
-                    "Severing player GameMode must drop CREATIVE to ADVENTURE and revoke flight/instabuild!");
+                    "Severing player GameMode must drop CREATIVE to SURVIVAL and revoke flight/instabuild!");
             BlockPos breakPos = h.absolutePos(new BlockPos(2, 1, 2));
             level.setBlock(breakPos, Blocks.STONE.defaultBlockState(), 3);
             var breakEvt = new net.minecraftforge.event.level.BlockEvent.BreakEvent(
                     level, breakPos, Blocks.STONE.defaultBlockState(), player);
             MinecraftForge.EVENT_BUS.post(breakEvt);
-            h.assertTrue(breakEvt.isCanceled(), "Mode-severed player must have BlockEvent.BreakEvent cancelled!");
+            h.assertFalse(breakEvt.isCanceled(), "Creative cut blocked normal survival mining");
             level.setBlock(breakPos, Blocks.AIR.defaultBlockState(), 3);
 
             // Stitch GameMode back to self -> restores CREATIVE

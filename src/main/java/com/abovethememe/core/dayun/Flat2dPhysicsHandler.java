@@ -99,7 +99,15 @@ public final class Flat2dPhysicsHandler {
     }
 
     public static boolean shouldPaperBoatFloat(boolean is2d, boolean clingingOrSplat, boolean inWater, int wetTicks) {
-        return is2d && !clingingOrSplat && inWater && wetTicks < 220;
+        return is2d && !clingingOrSplat && inWater;
+    }
+
+    public static boolean onPaperWater(LivingEntity living) {
+        return !living.isPassenger() && Double.isFinite(PaperWater.surface(living));
+    }
+
+    public static void floatPaperBoat(LivingEntity living) {
+        PaperWater.floatAt(living,PaperWater.surface(living));
     }
 
     private static void clearDiveState(LivingEntity living) {
@@ -198,7 +206,7 @@ public final class Flat2dPhysicsHandler {
             sp.getPersistentData().putLong(TAG_PAPER_DIVE_TICK_STAMP, nowTick);
             if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER
                     && !sp.onGround()
-                    && !sp.isInWater()
+                    && !onPaperWater(sp)
                     && !sp.getAbilities().flying
                     && !sp.isPassenger()) {
                 Vec3 fwd = new Vec3(pkt.forwardX(), 0.0, pkt.forwardZ());
@@ -224,7 +232,7 @@ public final class Flat2dPhysicsHandler {
             sp.getPersistentData().putLong("abovethememe:f2d_last_glide_tick", nowTick);
             if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER
                     && !sp.onGround()
-                    && !sp.isInWater()
+                    && !onPaperWater(sp)
                     && !sp.getAbilities().flying
                     && !sp.isPassenger()) {
                 clearDiveState(sp);
@@ -705,7 +713,8 @@ public final class Flat2dPhysicsHandler {
         int prevWet = cap.getWetTicks();
         boolean wasWet = prevWet > 0;
         boolean wasChar = cap.getCharTicks() > 0;
-        boolean inWater = living.isInWater();
+        boolean afloat = onPaperWater(living);
+        boolean inWater = afloat || living.isInWater();
         boolean inWaterOrRain = inWater || living.isInWaterRainOrBubble();
         if (inWater) {
             cap.setWetTicks(Math.min(240, Math.max(prevWet + 2, 2)));
@@ -734,16 +743,15 @@ public final class Flat2dPhysicsHandler {
             cap.setCharTicks(cap.getCharTicks() - 1);
         }
         int newWet = cap.getWetTicks();
-        boolean crossedWaterlog = (prevWet < 220) != (newWet < 220);
         boolean periodicWetSync = newWet > 0 && (living.tickCount % 10 == 0);
-        if (wasWet != (newWet > 0) || wasChar != (cap.getCharTicks() > 0) || crossedWaterlog || periodicWetSync) {
+        if (wasWet != (newWet > 0) || wasChar != (cap.getCharTicks() > 0) || periodicWetSync) {
             Flat2dCapabilityEvents.syncToClient(living);
         }
 
         // 3. Validate cling before chunk-safe surface queries (never force-load unloaded chunks or hang in mid-air)
         if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
             BlockPos attached = cap.getAttachedBlockPos();
-            boolean invalidCling = !sl.isLoaded(attached)
+            boolean invalidCling = afloat || !sl.isLoaded(attached)
                     || attached.distToCenterSqr(living.getX(), living.getY() + living.getBbHeight() * 0.5, living.getZ()) > 9.0
                     || !Flat2dSurfaceMatrix.isAttachableSurface(sl, attached)
                     || (living instanceof ServerPlayer spFly && spFly.getAbilities().flying);
@@ -829,17 +837,18 @@ public final class Flat2dPhysicsHandler {
             if (living.getPersistentData().getBoolean(TAG_PAPER_DIVE_ACTIVE)) {
                 long diveStamp = living.getPersistentData().getLong(TAG_PAPER_DIVE_TICK_STAMP);
                 boolean diveStale = sl.getGameTime() - diveStamp > 2L;
-                boolean abortDive = living.isInWater() || living.isPassenger()
+                boolean abortDive = inWater || living.isPassenger()
                         || (living instanceof ServerPlayer spFly && spFly.getAbilities().flying)
                         || (!living.onGround() && diveStale);
                 if (abortDive) {
                     clearDiveState(living);
                 }
             }
-            if (shouldPaperBoatFloat(true, false, living.isInWater(), cap.getWetTicks())) {
+            if (shouldPaperBoatFloat(true, false, afloat, cap.getWetTicks())) {
                 living.setAirSupply(living.getMaxAirSupply());
+                floatPaperBoat(living);
                 if (!(living instanceof ServerPlayer)) {
-                    double nextY = Math.max(vel.y, 0.07);
+                    double nextY = living.getDeltaMovement().y;
                     double nextX = vel.x * 1.45;
                     double nextZ = vel.z * 1.45;
                     double scaledLen = Math.sqrt(nextX * nextX + nextZ * nextZ);
@@ -851,8 +860,7 @@ public final class Flat2dPhysicsHandler {
                     living.setDeltaMovement(nextX, nextY, nextZ);
                     living.hurtMarked = true;
                 }
-            }
-            if (!living.onGround()) {
+            } else if (!living.onGround()) {
                 if (isAboveHeatUpdraft(sl, living.blockPosition())) {
                     double liftY = Math.min(0.28, vel.y + 0.12);
                     living.setDeltaMovement(vel.x, liftY, vel.z);
@@ -890,7 +898,7 @@ public final class Flat2dPhysicsHandler {
                     }
                 }
             }
-            if (living instanceof ServerPlayer sp && detachGrace <= 0 && !sp.isPassenger() && !sp.getAbilities().flying) {
+            if (!afloat && living instanceof ServerPlayer sp && detachGrace <= 0 && !sp.isPassenger() && !sp.getAbilities().flying) {
                 WallContact wallHit = !sp.onGround() ? findWallInContact(sl, sp, 0.48) : null;
                 BlockPos ceilingHit = (wallHit == null && !sp.onGround() && sp.getDeltaMovement().y > -0.02)
                         ? findCeilingInContact(sl, sp, cap, 0.35)

@@ -3,8 +3,8 @@ package com.abovethememe.client.dayun;
 import com.abovethememe.port.Meshes;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
-import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -35,45 +35,43 @@ public final class Flat2dPaperAirplaneRenderer {
     private Flat2dPaperAirplaneRenderer() {
     }
 
-    public static boolean isPaperAirplaneActive(Player player) {
-        if (player == null || player.isSpectator() || player.isPassenger() || player.onGround()
-                || com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) {
-            return false;
-        }
-        IFlat2dCapability cap = Flat2dCapabilityProvider.get(player).orElse(null);
-        if (cap == null || !cap.is2d() || cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER) {
-            return false;
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (player == mc.player && Flat2dCameraHandler.isLocalPaperAirplaneActive()) {
-            return true;
-        }
+    private enum Fold { NONE, BOAT, PLANE }
+
+    // A fast boat also satisfies the old glide speed heuristic. Decide on one
+    // shape before handling speed or local glide memory, including for observers.
+    private static Fold fold(Player player) {
+        if (player == null || player.isSpectator() || player.isPassenger()) return Fold.NONE;
+        var cap = Flat2dCapabilityProvider.get(player).orElse(null);
+        if (cap == null || !cap.is2d() || cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER) return Fold.NONE;
+        if (Flat2dPhysicsHandler.onPaperWater(player)) return Fold.BOAT;
+        if (player.onGround()) return Fold.NONE;
+        if (player == Minecraft.getInstance().player)
+            return Flat2dCameraHandler.isLocalPaperAirplaneActive() ? Fold.PLANE : Fold.NONE;
         double dx = player.getX() - player.xo;
         double dz = player.getZ() - player.zo;
-        return (dx * dx + dz * dz) > 0.045;
+        return dx*dx + dz*dz > .045 ? Fold.PLANE : Fold.NONE;
+    }
+
+    public static boolean isPaperAirplaneActive(Player player) {
+        return fold(player) == Fold.PLANE;
     }
 
     public static boolean isPaperBoatActive(Player player) {
-        if (player == null || player.isSpectator() || player.isPassenger() || !player.isInWater()
-                || com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) {
-            return false;
-        }
-        IFlat2dCapability cap = Flat2dCapabilityProvider.get(player).orElse(null);
-        return cap != null && cap.is2d()
-                && cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER
-                && cap.getWetTicks() < 220;
+        return fold(player) == Fold.BOAT;
     }
 
     @SubscribeEvent
     public static void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
+        if (com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) return;
         Player player = event.getEntity();
-        if (isPaperBoatActive(player)) {
+        Fold shape = fold(player);
+        if (shape == Fold.BOAT) {
             event.setCanceled(true);
             renderOrigamiPaperBoat(player, event.getPoseStack(), event.getMultiBufferSource(),
                     event.getPartialTick(), event.getPackedLight());
             return;
         }
-        if (!isPaperAirplaneActive(player)) {
+        if (shape != Fold.PLANE) {
             return;
         }
         event.setCanceled(true);
@@ -198,7 +196,9 @@ public final class Flat2dPaperAirplaneRenderer {
 
         poseStack.pushPose();
         try {
-            poseStack.translate(0.0, 0.24 + bobY, 0.0);
+            // PaperWater holds the feet .07 below the surface. Let the keel sit
+            // just below the waterline even at the highest point of the bob.
+            poseStack.translate(0.0, 0.11 + bobY, 0.0);
             poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - yaw));
             poseStack.mulPose(Axis.ZP.rotationDegrees(roll));
 

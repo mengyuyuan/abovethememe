@@ -109,7 +109,7 @@ public final class DayunManager {
 
         List<ServerPlayer> candidates = new ArrayList<>();
         for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
-            if (sp.isAlive() && !sp.isSpectator() && !sp.isCreative() && !sp.isInvulnerable() && !sp.isSleeping()) {
+            if (DayunAmbush.canContact(sp) && !sp.isSleeping()) {
                 candidates.add(sp);
             }
         }

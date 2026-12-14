@@ -1,6 +1,7 @@
 package com.abovethememe.client.slice;
 
 import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -38,6 +39,7 @@ record FluidBlockView(Level level, BlockPos origin, FluidState fluid) implements
             var layer=RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS,false);
             var vertices=new FluidVertices(buffers.getBuffer(layer),stack.last(),pos,cap.getPigment(),lava);
             Minecraft.getInstance().getBlockRenderer().renderLiquid(pos,view,vertices,state.createLegacyBlock(),state);
+            if (!ClientConfig.useFormSkins()) return;
             if (buffers instanceof MultiBufferSource.BufferSource source) source.endBatch(layer);
             float height=vertices.top>0 ? vertices.top : state.getOwnHeight();
             // Keep the footprint on the block grid. Rotate the texture by quarter turns.

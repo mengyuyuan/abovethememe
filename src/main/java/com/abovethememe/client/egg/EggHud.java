@@ -115,9 +115,13 @@ public final class EggHud {
         if (clock-received > 140 && mode != CLEAR) leave();
         while (ClientSetup.EGG_VIEW.consumeClick()) {
             if (mc.screen != null) continue;
+            if (mode != CLEAR && com.abovethememe.core.conceptknife.ConceptBladeAttachment.isConceptBlade(mc.player.getMainHandItem())) {
+                send(EggAction.SEVER,-1,"");
+                continue;
+            }
             if (mc.player.isShiftKeyDown()) {
                 if (mode == OPEN || mode == AWAY || mode == SILENT) {
-                    mc.player.displayClientMessage(Component.literal(mode == SILENT ? "可独自收容 · 持空收容盒站在点亮信标上潜行八秒" : "点亮信标上持空收容盒潜行八秒 · 双端靠近或副手持概念刀"), true);
+                    mc.player.displayClientMessage(Component.literal("主手持概念刀按共感键切开，或在信标上用空盒收容。"), true);
                 } else if (mc.hitResult instanceof EntityHitResult hit) {
                     send(EggAction.RELEASE, hit.getEntity().getId(), "");
                 } else if (mode != CLEAR) send(EggAction.RELEASE,-1,"");
@@ -191,7 +195,7 @@ public final class EggHud {
                 default -> "回声沉寂。";
             };
             String detail = switch (mode) {
-                case ASK -> "死后仍相连，无法吃喝。须用信标与收容盒解除。";
+                case ASK -> "死后仍相连，无法吃喝。主手持概念刀按共感键可解除。";
                 case ALONE, WAITING, PENDING -> "[潜行 + " + key + "] 结契前可取回";
                 default -> "等待另一端返回";
             };

@@ -32,7 +32,8 @@ public final class ConceptRules {
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
-            new com.abovethememe.core.aimu.AimuCuts());
+            new com.abovethememe.core.aimu.AimuCuts(),
+            new com.abovethememe.core.egg.EggCord());
 
     private ConceptRules() {}
 

@@ -1,6 +1,13 @@
 package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.TheEndGatewayBlockEntity;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -26,6 +33,33 @@ public final class GateLedger extends SavedData {
 
     @Override public CompoundTag save(CompoundTag tag) {
         return links.write(tag);
+    }
+
+
+    // The two Minecraft versions expose different portal search and block-entity APIs.
+    static BlockPos existing(ServerLevel level, BlockPos at) {
+        return level.getPortalForcer().findPortalAround(at,level.dimension()==Level.NETHER,level.getWorldBorder())
+                .map(rect -> rect.minCorner).orElse(null);
+    }
+
+    static CompoundTag snapshot(TheEndGatewayBlockEntity gateway) { return gateway.saveWithoutMetadata(); }
+    static void restore(TheEndGatewayBlockEntity gateway, CompoundTag data) { gateway.load(data); }
+
+    public interface GatewayExit {
+        Vec3 abovethememe$exit(ServerLevel level, BlockPos pos);
+    }
+
+    static Vec3 gatewayExit(TheEndGatewayBlockEntity gateway, ServerLevel level, BlockPos pos) {
+        return ((GatewayExit)gateway).abovethememe$exit(level,pos);
+    }
+
+    static void platform(ServerLevel level) { ServerLevel.makeObsidianPlatform(level); }
+
+    static Vec3 respawn(ServerPlayer player, ServerLevel level) {
+        var pos = player.getRespawnPosition();
+        if (pos == null || player.getRespawnDimension()!=level.dimension()) return null;
+        return Player.findRespawnPositionAndUseSpawnBlock(level,pos,player.getRespawnAngle(),
+                player.isRespawnForced(),false).orElse(null);
     }
 
     @SubscribeEvent public static void tick(TickEvent.ServerTickEvent e) {
