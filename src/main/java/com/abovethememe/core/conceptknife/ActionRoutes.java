@@ -32,12 +32,12 @@ public final class ActionRoutes implements RuleLayer {
     private static UUID ticket(CompoundTag tag) {
         return tag!=null && tag.hasUUID(TICKET) ? tag.getUUID(TICKET) : null;
     }
-    private static UUID ticket(Focus f) {
+    static UUID ticket(Focus f) {
         if (f.item()) return ticket(ConceptRules.data(f.stack()));
         if (f.target() instanceof LivingEntity living) return ticket(living.getPersistentData());
         return f.block() ? ActionSites.at(f.level(),f.pos()) : null;
     }
-    private static String host(Focus f) {
+    static String host(Focus f) {
         if (f.item()) return routed(f.stack()) ? PAPER : ITEM;
         return f.block() ? BLOCK : LIVING;
     }
@@ -88,6 +88,7 @@ public final class ActionRoutes implements RuleLayer {
 
     /** Server rebuilds the eligible row and compares the prior settings and the ticket. */
     static boolean configure(Focus f,String request) {
+        if (request.startsWith(PowerLinks.EDIT)) return PowerLinks.configure(f,request);
         if (request.startsWith(ActionLinks.EDIT)) return ActionLinks.configure(f,request);
         var id=ticket(f);
         var book=book(f.level());
@@ -267,16 +268,20 @@ public final class ActionRoutes implements RuleLayer {
         if (action==null || action.busy) return false;
         action.busy=true;
         try {
-            if (action.piston()) {
-                boolean pull=action.pulls();
-                if (who instanceof ServerPlayer player)
-                    return PistonDrive.aim(player,pull ? PistonParts.CHANGE_PULL : PistonParts.NO_PUSH);
-                return PistonDrive.move(level,at.relative(dir,pull ? 2 : 1),pull ? dir.getOpposite() : dir,null,pull);
-            }
-            return GroundAction.fire(level,action.source,who,at,dir);
+            return ActionPower.run(level,action,()->perform(level,action,who,at,dir));
         } finally {
             action.busy=false;
             book(level).dirty();
         }
+    }
+
+    private static boolean perform(ServerLevel level,Action action,LivingEntity who,BlockPos at,Direction dir) {
+        if (action.piston()) {
+            boolean pull=action.pulls();
+            if (who instanceof ServerPlayer player)
+                return PistonDrive.aim(player,pull ? PistonParts.CHANGE_PULL : PistonParts.NO_PUSH);
+            return PistonDrive.move(level,at.relative(dir,pull ? 2 : 1),pull ? dir.getOpposite() : dir,null,pull);
+        }
+        return GroundAction.fire(level,action.source,who,at,dir,action.supply!=null && !action.supply.loose());
     }
 }

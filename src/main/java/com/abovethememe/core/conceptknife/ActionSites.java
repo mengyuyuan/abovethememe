@@ -133,6 +133,7 @@ public final class ActionSites {
                     && next.getValue(BlockStateProperties.OPEN)) opened(level,pos);
             return;
         }
+        if (old.hasBlockEntity()) ActionRoutes.book(level).removed(net.minecraft.core.GlobalPos.of(level.dimension(),pos));
         var data=get(level);
         var site=data.sites.remove(pos.asLong());
         if (site==null) return;

@@ -90,6 +90,7 @@ com/abovethememe/core/bitter/BitterRoots.java
 com/abovethememe/core/bitter/MachineCare.java
 com/abovethememe/core/conceptknife/ActionBook.java
 com/abovethememe/core/conceptknife/ActionLinks.java
+com/abovethememe/core/conceptknife/ActionPower.java
 com/abovethememe/core/conceptknife/ActionRoutes.java
 com/abovethememe/core/conceptknife/ActionSettings.java
 com/abovethememe/core/conceptknife/ActionSites.java
@@ -116,6 +117,8 @@ com/abovethememe/core/conceptknife/PistonDrive.java
 com/abovethememe/core/conceptknife/PistonMotion.java
 com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/PistonSurfaces.java
+com/abovethememe/core/conceptknife/PowerLinks.java
+com/abovethememe/core/conceptknife/PowerOptions.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/SeatTransfer.java

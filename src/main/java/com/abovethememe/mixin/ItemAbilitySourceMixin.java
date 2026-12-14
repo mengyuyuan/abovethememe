@@ -26,6 +26,7 @@ public abstract class ItemAbilitySourceMixin {
     @WrapMethod(method = "hurtAndBreak")
     private void abovethememe$wear(int amount, LivingEntity owner, java.util.function.Consumer<LivingEntity> onBreak,
                                    Operation<Void> original) {
+        if (com.abovethememe.core.conceptknife.ActionPower.replacesWear((ItemStack)(Object)this,amount)) return;
         try (var scope = AbilitySource.enter(owner,(ItemStack)(Object)this,-1)) {
             original.call(amount,owner,onBreak);
         }
