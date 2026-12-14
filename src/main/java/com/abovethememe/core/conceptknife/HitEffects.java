@@ -22,6 +22,7 @@ public final class HitEffects {
     private final LivingEntity user,victim;
     private final CompoundTag missingStatuses;
     private final HitMedia media;
+    private final HitMotion motion;
     private final boolean noFire,noPush;
     private final double direction;
     private final String key;
@@ -39,6 +40,13 @@ public final class HitEffects {
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
         media=new HitMedia(user,victim,stack,key!=null);
+        motion=key!=null || Part.MOTION.missing(stack)
+                ? new HitMotion(user,victim,stack,key!=null ? observed : null) : null;
+    }
+
+    public static HitMotion motion(Entity entity) {
+        var call=ACTIVE.get();
+        return call!=null && call.motion!=null && call.motion.participant(entity) ? call.motion : null;
     }
 
     public static HitMedia media() {
@@ -186,11 +194,13 @@ public final class HitEffects {
                 : last.getList(part.name,Tag.TAG_COMPOUND);
         if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
+        if (part==Part.MOTION && !slot.equals(HitMotion.slot(rows))) return null;
         return rows;
     }
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part==Part.MOTION) return HitMotion.describe(rows);
         if (part.media()) return HitMedia.describe(part,rows);
         if (part==Part.STATUS) return HitStatuses.describe(rows);
         var value=rows.getCompound(0).getDouble("value");
@@ -200,6 +210,7 @@ public final class HitEffects {
 
     private static boolean valid(Part part,ListTag rows) {
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
+        if (part==Part.MOTION) return HitMotion.valid(rows);
         if (part.media()) return HitMedia.valid(part,rows);
         if (part==Part.STATUS) return HitStatuses.valid(rows);
         for (int i=0;i<rows.size();i++) {
@@ -232,6 +243,7 @@ public final class HitEffects {
         var previous=ACTIVE.get();
         if (previous!=null) ACTIVE.remove();
         try {
+            if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
             if (part.media()) return HitMedia.apply(part,rows,user,target);
             if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);
             double angle=bearing(user,target);

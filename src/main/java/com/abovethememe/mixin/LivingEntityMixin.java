@@ -1,6 +1,8 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.HitEffects;
+import com.abovethememe.core.conceptknife.HitMotion;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 
 import com.abovethememe.core.conceptknife.FlightInheritance;
 import com.llamalad7.mixinextras.sugar.Share;
@@ -44,10 +46,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
-    @Inject(method="knockback",at=@At("HEAD"),cancellable=true)
-    private void above$hitPush(double strength,double x,double z,CallbackInfo ci) {
-        if (com.abovethememe.core.conceptknife.HitEffects.knockback((LivingEntity)(Object)this,strength,x,z))
-            ci.cancel();
+    @WrapMethod(method="knockback")
+    private void above$hitPush(double strength,double x,double z,Operation<Void> original) {
+        var entity=(LivingEntity)(Object)this;
+        if (HitEffects.knockback(entity,strength,x,z)) return;
+        var motion=HitEffects.motion(entity);
+        if (motion==null) original.call(strength,x,z);
+        else motion.knockback(()->original.call(strength,x,z));
+    }
+
+    @WrapMethod(method="hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
+    private boolean above$afterHitMotion(DamageSource source,float damage,Operation<Boolean> original) {
+        return HitMotion.damage((LivingEntity)(Object)this,source,()->original.call(source,damage));
     }
 
     @Inject(method="die", at=@At("TAIL"))
