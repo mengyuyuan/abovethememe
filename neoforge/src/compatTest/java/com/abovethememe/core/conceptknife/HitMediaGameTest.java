@@ -93,7 +93,7 @@ public final class HitMediaGameTest {
         public void noteHitSound(PlayLevelSoundEvent e) {
             if (e.isCanceled() || e.getLevel()!=level || e.getSound()==null) return;
             String id=BuiltInRegistries.SOUND_EVENT.getKey(e.getSound().value()).toString();
-            if (!id.equals(FLOP) && !id.equals(GUST) && !id.equals(BLOCK) && !id.equals("minecraft:entity.zombie.infect")) return;
+            if (!id.equals(FLOP) && !id.equals(GUST) && !id.equals(BLOCK) && !id.equals("minecraft:entity.zombie.infect") && !id.equals("minecraft:entity.arrow.shoot")) return;
             point=e instanceof PlayLevelSoundEvent.AtEntity at ? at.getEntity().position()
                     : ((PlayLevelSoundEvent.AtPosition)e).getPosition();
             sounds.add(id);

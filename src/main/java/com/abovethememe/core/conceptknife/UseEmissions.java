@@ -15,13 +15,14 @@ public final class UseEmissions {
     private static final ThreadLocal<UseEmissions> ACTIVE=new ThreadLocal<>();
     private final HitMedia media;
     private final HitSpawns spawns;
-    private final String key;
+    private final String key,hold;
 
     private UseEmissions(ItemStack stack,LivingEntity user,boolean release,boolean learn) {
         key=learn ? key(stack,release) : null;
+        hold=release ? ReleaseSamples.hold(stack,user,learn ? key : key(stack,true)) : "";
         media=new HitMedia(user,user,stack,learn,release ? Part.RELEASE_SOUND : Part.USE_SOUND,
-                release ? Part.RELEASE_PARTICLE : Part.USE_PARTICLE);
-        spawns=new HitSpawns(user,user,stack,learn,release ? Part.RELEASE_SHOT : Part.USE_SHOT);
+                release ? Part.RELEASE_PARTICLE : Part.USE_PARTICLE,hold);
+        spawns=new HitSpawns(user,user,stack,learn,release ? Part.RELEASE_SHOT : Part.USE_SHOT,hold);
     }
 
     static HitSpawns spawns() {
@@ -59,7 +60,11 @@ public final class UseEmissions {
                 var note=new CompoundTag();
                 scope.media.finish(note);
                 var shots=scope.spawns.finishCast();
-                if (shots!=null || !note.isEmpty()) ObservedItemUse.get(level).hits.remember(scope.key,note,shots);
+                if (shots!=null || !note.isEmpty()) {
+                    var history=ObservedItemUse.get(level).hits;
+                    if (!scope.hold.isEmpty()) history.remember(scope.key+ReleaseSamples.time(scope.hold),note,shots);
+                    history.remember(scope.key,note,shots);
+                }
             }
             return result;
         } finally {
@@ -72,7 +77,9 @@ public final class UseEmissions {
         if (part.channel()==Part.SPAWN) {
             var first=rows.getCompound(0);
             int count=first.contains("key") ? first.getInt("count") : rows.size();
-            return "按新朝向发射 "+count+" 个 "+HitSpawns.slot(rows)+"。";
+            double speed=HitSpawns.launchSpeed(first);
+            return "按新朝向发射 "+count+" 个 "+HitSpawns.slot(rows)+"。"
+                    +(speed>0 ? (count>1 ? "首发" : "")+"初速约 "+Math.round(speed*100)/100.0+" 格/刻。" : "");
         }
         return HitMedia.describe(part,rows);
     }

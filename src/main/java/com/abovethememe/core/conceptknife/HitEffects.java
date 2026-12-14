@@ -191,8 +191,9 @@ public final class HitEffects {
         }
     }
 
-    private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part) {
-        if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part.release()));
+    private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part,String slot) {
+        if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part.release())
+                +(part.release() ? ReleaseSamples.time(slot) : ""));
         if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
         return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
     }
@@ -202,7 +203,9 @@ public final class HitEffects {
     }
 
     static java.util.Set<String> slots(ServerLevel level,ItemStack stack,Part part) {
-        var last=lastHit(level,stack,part);
+        if (part.release()) return ReleaseSamples.slots(ObservedItemUse.get(level).hits.values,
+                UseEmissions.key(stack,true),stack,part);
+        var last=lastHit(level,stack,part,"");
         var slots=new java.util.TreeSet<String>();
         if (last!=null) slots.addAll(last.getCompound(part.channel().name).getAllKeys());
         if (part.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(part.field).getAllKeys());
@@ -214,8 +217,9 @@ public final class HitEffects {
     }
 
     static ListTag observed(ServerLevel level,ItemStack stack,Part part,String slot) {
-        var last=lastHit(level,stack,part);
+        var last=lastHit(level,stack,part,slot);
         if (last==null) return null;
+        if (part.release()) slot=ReleaseSamples.id(slot);
         part=part.channel();
         var rows=part.grouped() ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
                 : last.getList(part.name,Tag.TAG_COMPOUND);

@@ -199,7 +199,9 @@ public final class UseEmissionsGameTest {
 
     private static void release(GameTestHelper h,ServerPlayer p,ItemStack bow,int duration) {
         p.setItemInHand(MAIN_HAND,bow);
-        p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,new ItemStack(Items.ARROW,3));
+        var ammo=bow.is(Items.BOW) ? new ItemStack(Items.ARROW) : tool("dragonbone_arrow");
+        ammo.setCount(3);
+        p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,ammo);
         bow.use(h.getLevel(),p,MAIN_HAND);
         h.assertTrue(p.isUsingItem(),"Bow draw failed");
         bow.releaseUsing(h.getLevel(),p,bow.getUseDuration(p)-duration);
@@ -269,6 +271,200 @@ public final class UseEmissionsGameTest {
                 UseEmissions.invoke(s,p,false,true,emit);
                 witness.expect(h,1);
                 System.out.println("CAST_PARTICLES same=cloud press=1 release=1 borrowed_cut=quiet restored=both");
+            }
+            h.succeed();
+        });
+    }
+
+    private static final String ARROW="iceandfire:dragon_arrow";
+    private static final String DRAW="minecraft:entity.arrow.shoot";
+    private static final ToolRatings.Part RELEASE=ToolRatings.Part.RELEASE_SHOT;
+
+    private static ItemStack dragonBow(String variant) {
+        var bow=tool("dragonbone_bow");
+        ConceptRules.write(bow).putString("mode",variant);
+        return bow;
+    }
+
+    private static AbstractArrow draw(GameTestHelper h,ServerPlayer p,ItemStack bow,int ticks,int count) {
+        release(h,p,bow,ticks);
+        var shot=collect(h,p.position(),ARROW,count);
+        if (shot!=null) h.assertTrue(shot.getOwner()==p && shot.isCritArrow()==(ticks>=20)
+                && !KnifeCombatMemory.isReplay(shot),"Wrong original draw "+ticks);
+        return shot;
+    }
+
+    private static String detail(ItemStack stack,String id,String ticks) {
+        return id+"@"+ticks+ReleaseSamples.mode(UseEmissions.key(stack,true));
+    }
+
+    private static String key(Focus src,String slot) {
+        return ConceptRules.entries(src).stream().map(row->row.keyId())
+                .filter(k->k.startsWith(ToolRatings.PREFIX+"release_shot/item/") && k.endsWith("/"+slot))
+                .map(k->k.substring(ToolRatings.PREFIX.length())).findFirst().orElseThrow();
+    }
+
+    @GameTest(template="arena",batch="use_emissions",timeoutTicks=160)
+    public static void splitTwoDrawsOfOneModBow(GameTestHelper h) {
+        ready(h,()->{
+            var pos=h.absolutePos(new BlockPos(5,4,2));
+            var p=player(h,pos);
+            var q=player(h,pos.east(2));
+            var bow=dragonBow("n28_red");
+            var src=held(p,bow);
+            var quick=detail(bow,ARROW,"5");
+            var full=detail(bow,ARROW,"20+");
+            double fast=0;
+            for (String variant:java.util.List.of("n28_red","n28_blue")) {
+                var fresh=dragonBow(variant);
+                h.assertTrue(HitEffects.slots(h.getLevel(),fresh,RELEASE).isEmpty(),"Variant learned another mode");
+                for (var user:java.util.List.of(p,q)) {
+                    var donor=user==p && variant.equals("n28_red") ? bow : dragonBow(variant);
+                    int light=variant.equals("n28_red") ? 5 : 9;
+                    int before=donor.getDamageValue();
+                    draw(h,user,donor,light,1);
+                    var hard=draw(h,user,donor,user==p ? 20 : 32,1);
+                    var soft=draw(h,user,donor,light,1);
+                    h.assertTrue(donor.getDamageValue()==before+3,"Unexpected original wear");
+                    h.assertTrue(HitEffects.slots(h.getLevel(),donor,RELEASE).equals(java.util.Set.of(
+                            ARROW,detail(donor,ARROW,""+light),detail(donor,ARROW,"20+"))),
+                            "Draws merged or leaked between modes "+HitEffects.slots(h.getLevel(),donor,RELEASE));
+                    h.assertTrue(soft.getDeltaMovement().length()<hard.getDeltaMovement().length(),"Draws had same speed");
+                    if (variant.equals("n28_red")) fast=hard.getDeltaMovement().length();
+                }
+            }
+            var backup=new CompoundTag();
+            ObservedItemUse.get(h.getLevel()).hits.save(backup);
+            var reloaded=ObservedItemUse.load(backup);
+            var again=new CompoundTag();
+            reloaded.hits.save(again);
+            h.assertTrue(backup.equals(again),"Charge history did not round-trip");
+            var allKey=key(src,ARROW);
+            var entry=ConceptRules.entries(src).stream().filter(e->e.keyId().endsWith("/"+full)).findFirst().orElseThrow();
+            h.assertTrue(entry.title().contains("20") && entry.detail().contains("初速"),"Missing charge preview");
+            var stick=new ItemStack(Items.STICK);
+            give(h,held(p,stick),take(h,src,"release_shot/item",full));
+            h.assertTrue(LAYER.cut(src,allKey).isEmpty(),"Whole cut duplicated detached full draw");
+            draw(h,p,bow,27,0);
+            ConceptRules.write(bow).putString("mode","n28_blue");
+            draw(h,p,bow,27,1);
+            ConceptRules.write(bow).putString("mode","n28_red");
+            draw(h,p,bow,27,0);
+            // Each release has its own random spread. The cut must replay the latest sample of this draw.
+            double slow=draw(h,p,bow,5,1).getDeltaMovement().length();
+            var bone=new ItemStack(Items.BONE);
+            give(h,held(p,bone),take(h,src,"release_shot/item",quick));
+            draw(h,p,bow,5,0);
+            draw(h,p,bow,20,0);
+            draw(h,p,bow,9,1);
+            stick=com.abovethememe.port.StackData.load(com.abovethememe.port.StackData.serializeNBT(stick));
+            use(q,stick);
+            var strong=collect(h,q.position(),ARROW,1);
+            use(q,bone);
+            var weak=collect(h,q.position(),ARROW,1);
+            h.assertTrue(strong.isCritArrow() && !weak.isCritArrow() && strong.getOwner()==q && weak.getOwner()==q
+                    && Math.abs(strong.getDeltaMovement().length()-fast)<1e-5
+                    && Math.abs(weak.getDeltaMovement().length()-slow)<1e-5 && fast>slow*3,"Wrong charge on new host "
+                    +strong.isCritArrow()+"/"+weak.isCritArrow()+" fast="+fast+"/"+strong.getDeltaMovement().length()
+                    +" slow="+slow+"/"+weak.getDeltaMovement().length());
+            give(h,src,take(h,held(p,bone),"take/release_shot",""));
+            draw(h,p,bow,5,1);
+            draw(h,p,bow,20,0);
+            give(h,src,take(h,held(p,stick),"take/release_shot",""));
+            draw(h,p,bow,20,1);
+            h.assertTrue(!ToolRatings.altered(bow),"Holes after restoring both charges");
+            System.out.println("DRAW_SPLIT real=iceandfire:dragonbone_bow users=2 variants=2 quick/full/quick wear=3 quick="
+                    +slow+" full="+fast+" crit=false/true modeSwitch=off/on/off saved=yes independent=5/9/20+ restored=both");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",batch="use_emissions",timeoutTicks=160)
+    public static void wholeAndIndividualDrawsExcludeEachOther(GameTestHelper h) {
+        ready(h,()->{
+            var p=player(h,h.absolutePos(new BlockPos(5,4,2)));
+            var bow=dragonBow("n28_all");
+            var src=held(p,bow);
+            draw(h,p,bow,6,1);
+            draw(h,p,bow,20,1);
+            var oldKey=key(src,detail(bow,ARROW,"6"));
+            var all=take(h,src,"release_shot/item",ARROW);
+            h.assertTrue(LAYER.cut(src,oldKey).isEmpty(),"Stale request duplicated whole release");
+            draw(h,p,bow,6,0);
+            draw(h,p,bow,27,0);
+            draw(h,p,bow,13,0);
+            give(h,src,all);
+            draw(h,p,bow,6,1);
+            draw(h,p,bow,20,1);
+            h.assertTrue(!ToolRatings.altered(bow) && !key(src,detail(bow,ARROW,"6")).isEmpty(),"Legacy slot failed");
+            System.out.println("DRAW_WHOLE legacy=all blocked=6/13/27 stale=off restored=all");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",batch="use_emissions",timeoutTicks=160)
+    public static void separateBowSoundByCharge(GameTestHelper h) {
+        ready(h,()->{
+            var p=player(h,h.absolutePos(new BlockPos(5,4,2)));
+            var bow=dragonBow("n28_voice");
+            var src=held(p,bow);
+            try (var sounds=new HitMediaWitness(p)) {
+                draw(h,p,bow,5,1);
+                sounds.expect(h,0,DRAW);
+                draw(h,p,bow,20,1);
+                sounds.expect(h,0,DRAW);
+                float pitch=sounds.pitch;
+                var bone=new ItemStack(Items.BONE);
+                give(h,held(p,bone),take(h,src,"release_sound/item",detail(bow,DRAW,"20+")));
+                draw(h,p,bow,25,1);
+                sounds.expect(h,0);
+                draw(h,p,bow,5,1);
+                sounds.expect(h,0,DRAW);
+                use(p,bone);
+                sounds.expect(h,0,DRAW);
+                collect(h,p.position(),ARROW,0);
+                h.assertTrue(pitch==sounds.pitch,"Transferred pitch changed");
+                give(h,src,take(h,held(p,bone),"take/release_sound",""));
+                draw(h,p,bow,24,1);
+                sounds.expect(h,0,DRAW);
+                System.out.println("DRAW_VOICE arrow=present quick=audible full=silent bone=original_pitch restored=yes");
+            }
+            h.succeed();
+        });
+    }
+
+    private static void burst(ServerPlayer p,ItemStack stack,int duration,int count) {
+        try (var source=AbilitySource.enter(p,stack,stack.getUseDuration(p)-duration)) {
+            UseEmissions.invoke(stack,p,true,true,()->p.serverLevel().sendParticles(ParticleTypes.CLOUD,
+                    p.getX(),p.getEyeY(),p.getZ(),count,.1,.05,.1,0));
+        }
+    }
+
+    @GameTest(template="arena",batch="use_emissions",timeoutTicks=160)
+    public static void longDrawsOfNonBowsRemainDistinct(GameTestHelper h) {
+        ready(h,()->{
+            var p=player(h,h.absolutePos(new BlockPos(5,4,2)));
+            var tool=new ItemStack(Items.SPYGLASS);
+            ConceptRules.write(tool).putString("mode","n28_cloud");
+            var src=held(p,tool);
+            try (var witness=new HitMediaWitness(p)) {
+                burst(p,tool,25,3);
+                burst(p,tool,45,13);
+                witness.expect(h,2);
+                var piece=take(h,src,"release_particle/item",detail(tool,"minecraft:cloud","45"));
+                burst(p,tool,45,13);
+                witness.expect(h,0);
+                burst(p,tool,25,3);
+                witness.expect(h,1);
+                var bone=new ItemStack(Items.BONE);
+                give(h,held(p,bone),piece);
+                use(p,bone);
+                h.assertTrue(witness.particles.size()==1 && witness.particles.get(0).getCount()==13,"Wrong particle preset");
+                witness.expect(h,1);
+                give(h,src,take(h,held(p,bone),"take/release_particle",""));
+                burst(p,tool,45,13);
+                witness.expect(h,1);
+                System.out.println("DRAW_CLOUD nonbow=25/45 free=true count=13 quick=kept restored=yes");
             }
             h.succeed();
         });

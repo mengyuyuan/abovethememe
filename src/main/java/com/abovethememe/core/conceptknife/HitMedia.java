@@ -25,16 +25,18 @@ import java.util.LinkedHashMap;
 public final class HitMedia {
     private final LivingEntity user,target;
     private final CompoundTag silent,hidden;
+    private final String hold;
     private final boolean learn;
     private final float yaw;
     private Entity emitter;
     private LinkedHashMap<Track,ArrayList<Batch>> tracks;
 
     HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn) {
-        this(user,target,item,learn,Part.SOUND,Part.PARTICLE);
+        this(user,target,item,learn,Part.SOUND,Part.PARTICLE,"");
     }
 
-    HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part sound,Part particles) {
+    HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part sound,Part particles,String hold) {
+        this.hold=hold;
         this.user=user;
         this.target=target;
         this.learn=learn;
@@ -79,7 +81,7 @@ public final class HitMedia {
         var id=BuiltInRegistries.SOUND_EVENT.getKey(sound);
         if (id==null || !audible(id,category)) return false;
         String name=id.toString();
-        if (silent!=null && silent.hasUUID(name)) return true;
+        if (ReleaseSamples.removed(silent,name,hold)) return true;
         if (learn && volume>0 && Float.isFinite(volume) && pitch>0 && Float.isFinite(pitch)) {
             boolean self=actor==null ? atUser(point) : actor==user && user!=target;
             var header=new CompoundTag();
@@ -119,7 +121,7 @@ public final class HitMedia {
             var id=BuiltInRegistries.PARTICLE_TYPE.getKey(type);
             if (id==null) return false;
             String name=id.toString();
-            if (hidden!=null && hidden.hasUUID(name)) return true;
+            if (ReleaseSamples.removed(hidden,name,hold)) return true;
             if (!learn || count<0 || !Double.isFinite(x+y+z+dx+dy+dz+speed)) return false;
             var header=new CompoundTag();
             if (type!=options) {
