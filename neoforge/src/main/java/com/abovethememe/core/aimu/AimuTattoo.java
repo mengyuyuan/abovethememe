@@ -11,10 +11,9 @@ import com.abovethememe.network.AimuPacket;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.registry.ModItems;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.registries.Registries;
+import com.abovethememe.registry.ModSounds;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -53,13 +52,9 @@ public final class AimuTattoo {
     private static final String BOX = "abovethememe:aimu_folded";
     public static final String BLANK = "abovethememe:aimu_blank";
     private static final UUID SPEED = UUID.fromString("4f7755d8-3a7d-41ad-bdf8-5454d8e28177");
-    public static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(Registries.SOUND_EVENT, AboveTheMemeMod.MOD_ID);
-    public static final DeferredHolder<SoundEvent, SoundEvent> PULSE = sound("aimu_pulse");
-    public static final DeferredHolder<SoundEvent, SoundEvent> PEEL = sound("aimu_peel");
-    private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
-        return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(
-                ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, name)));
-    }
+    public static final DeferredRegister<SoundEvent> SOUNDS = ModSounds.SOUNDS;
+    public static final DeferredHolder<SoundEvent, SoundEvent> PULSE = ModSounds.PULSE;
+    public static final DeferredHolder<SoundEvent, SoundEvent> PEEL = ModSounds.PEEL;
 
     // Accessed only on the logical server. Neither the cache nor its values keep a world alive.
     private static final Map<LivingEntity, Pulse> LIVE = new WeakHashMap<>();

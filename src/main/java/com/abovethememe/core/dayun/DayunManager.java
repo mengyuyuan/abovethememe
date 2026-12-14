@@ -126,12 +126,7 @@ public final class DayunManager {
         ServerPlayer anchorPlayer = candidates.get(server.overworld().random.nextInt(candidates.size()));
         ServerLevel sl = anchorPlayer.serverLevel();
         LivingEntity target = pickAmbushTarget(sl, anchorPlayer);
-        if (spawn(sl,target,data,true)) {
-            // Commit only after a valid lane and a successful entity join.
-            if (flatId!=null) {
-                data.clearActiveFlat();
-                if (prior!=null) prior.discard();
-            }
+        if (DayunAmbush.begin(sl,target,data,prior)) {
             data.setNextTriggerTick(now + rollNextIntervalTicks(server));
         } else {
             data.setNextTriggerTick(now + 200L);
@@ -167,12 +162,16 @@ public final class DayunManager {
         if (sl == null || target == null || !target.isAlive()) {
             return false;
         }
-        return spawn(sl,target,data,false);
+        Vec3 spawnPos = DayunHunt.choose(sl,target,false);
+        return spawnPos!=null && spawn(sl,target,data,spawnPos,false);
     }
 
-    private static boolean spawn(ServerLevel sl, LivingEntity target, DayunWorldData data, boolean natural) {
-        Vec3 spawnPos=DayunHunt.choose(sl,target,natural);
-        if (spawnPos==null) return false;
+    static boolean unfold(ServerLevel sl, LivingEntity target, DayunWorldData data, Vec3 exit) {
+        return spawn(sl,target,data,exit,true);
+    }
+
+    private static boolean spawn(ServerLevel sl, LivingEntity target, @Nullable DayunWorldData data,
+                                 Vec3 spawnPos, boolean natural) {
         DayunTruckEntity truck = ModEntities.DAYUN_TRUCK.get().create(sl);
         if (truck == null) {
             return false;
@@ -182,7 +181,7 @@ public final class DayunManager {
         float aimYaw = (float) (Mth.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
         truck.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, aimYaw, 0.0f);
         truck.beginAmbush(target, aimYaw);
-        if (natural) truck.lieInWait();
+        if (natural) truck.markNaturalProjection();
         if (!sl.addFreshEntity(truck)) {
             return false;
         }

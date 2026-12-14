@@ -110,7 +110,9 @@ com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/conceptknife/WireTransit.java
+com/abovethememe/core/dayun/DayunAmbush.java
 com/abovethememe/core/dayun/DayunMotion.java
+com/abovethememe/core/dayun/DayunSurfacePath.java
 com/abovethememe/core/egg/EggBond.java
 com/abovethememe/core/egg/EggFrame.java
 com/abovethememe/core/egg/EggPhoto.java
