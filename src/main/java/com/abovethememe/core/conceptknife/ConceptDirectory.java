@@ -94,6 +94,9 @@ public final class ConceptDirectory {
                 tags.addAll(EnumSet.of(Group.SKILL,Group.LIFE));
             else tags.addAll(EnumSet.of(Group.PHYSICS,Group.MOTION,Group.RELATION));
         }
+        if (key.startsWith(BatchRules.EDIT) || key.startsWith("batch:chance/")) tags.add(Group.CHANCE);
+        if (key.startsWith("batch:count/")) tags.add(Group.COUNT);
+        if (key.startsWith("batch:range/")) tags.add(Group.RANGE);
         if (key.startsWith(PowerLinks.EDIT)) tags.add(Group.ENERGY);
         switch (family) {
             case "arrow_rule" -> {

@@ -38,15 +38,21 @@ public final class FoodEffectTransfer {
         final LivingEntity consumer;
         final ItemStack stack;
         final List<Dose> effects;
+        final BatchPlan.Meal batch;
         boolean confirmed;
         Meal(LivingEntity consumer, ItemStack stack, List<Dose> effects) {
             this.consumer = consumer;
             this.stack = stack;
             this.effects = effects;
+            this.batch = BatchPlan.Meal.capture(stack);
         }
         void apply(@Nullable LivingEntity source) {
+            if (batch==null) serve(source,consumer);
+            else batch.distribute(consumer,consumer.getRandom()::nextFloat,target->serve(source,target));
+        }
+        private void serve(@Nullable LivingEntity source,LivingEntity target) {
             for (var dose : effects) {
-                if (roll(consumer,dose.chance)) CarrierEffects.apply(source,consumer,dose.effect);
+                if (roll(consumer,dose.chance)) CarrierEffects.apply(source,target,dose.effect);
             }
         }
     }

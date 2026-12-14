@@ -82,7 +82,7 @@ public final class ItemEnchantments {
         return isBook(stack) ? "StoredEnchantments" : "Enchantments";
     }
 
-    private static ListTag rows(ItemStack stack) {
+    static ListTag rows(ItemStack stack) {
         return stack.hasTag() ? stack.getTag().getList(listKey(stack),Tag.TAG_COMPOUND) : new ListTag();
     }
 
