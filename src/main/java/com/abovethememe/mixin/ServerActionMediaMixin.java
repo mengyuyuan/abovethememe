@@ -36,6 +36,15 @@ public abstract class ServerActionMediaMixin {
         }
     }
 
+    @Inject(method="sendParticles(Lnet/minecraft/core/particles/ParticleOptions;DDDIDDDD)I",
+            at=@At("HEAD"),cancellable=true)
+    private void above$hitParticles(ParticleOptions options,double x,double y,double z,int count,
+                                    double dx,double dy,double dz,double speed,CallbackInfoReturnable<Integer> cir) {
+        var media=com.abovethememe.core.conceptknife.HitEffects.media();
+        if (media!=null && media.level()==(Object)this && media.particles(options,x,y,z,count,dx,dy,dz,speed))
+            cir.setReturnValue(0);
+    }
+
     @Inject(method = "sendParticles(Lnet/minecraft/core/particles/ParticleOptions;DDDIDDDD)I",
             at = @At("RETURN"), require = 0)
     private void abovethememe$observeParticle(ParticleOptions options, double x, double y, double z, int count,

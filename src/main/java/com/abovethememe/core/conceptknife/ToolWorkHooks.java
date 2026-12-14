@@ -1,6 +1,7 @@
 package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
+import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.common.ToolAction;
@@ -19,6 +20,18 @@ public final class ToolWorkHooks {
 
     static net.minecraft.resources.ResourceLocation statusId(net.minecraft.world.effect.MobEffectInstance effect) {
         return net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect());
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOW)
+    public static void hitSound(PlayLevelSoundEvent event) {
+        var media=HitEffects.media();
+        if (media==null || event.isCanceled() || event.getLevel()!=media.level()
+                || event.getSound()==null || !event.getSound().isBound()) return;
+        var actor=event instanceof PlayLevelSoundEvent.AtEntity at ? at.getEntity() : null;
+        var point=event instanceof PlayLevelSoundEvent.AtPosition at ? at.getPosition()
+                : actor==null ? null : actor.position();
+        if (media.sound(actor,point,event.getSound().value(),event.getSource(),
+                event.getNewVolume(),event.getNewPitch())) event.setCanceled(true);
     }
 
     static void ignite(LivingEntity victim,float seconds) {

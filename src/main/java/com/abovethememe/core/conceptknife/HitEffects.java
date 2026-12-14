@@ -21,6 +21,7 @@ public final class HitEffects {
     private static final String SAMPLE="above$hitSample";
     private final LivingEntity user,victim;
     private final CompoundTag missingStatuses;
+    private final HitMedia media;
     private final boolean noFire,noPush;
     private final double direction;
     private final String key;
@@ -37,6 +38,12 @@ public final class HitEffects {
                 && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
+        media=new HitMedia(user,victim,stack,key!=null);
+    }
+
+    public static HitMedia media() {
+        var call=ACTIVE.get();
+        return call==null ? null : call.media;
     }
 
     private static double bearing(LivingEntity user,LivingEntity target) {
@@ -57,8 +64,10 @@ public final class HitEffects {
         else ACTIVE.set(scope);
         try {
             boolean result=original.getAsBoolean();
-            if (scope!=null && scope.key!=null && !scope.observed.isEmpty())
-                ObservedItemUse.get(level).hits.remember(scope.key,scope.observed);
+            if (scope!=null && scope.key!=null) {
+                scope.media.finish(scope.observed);
+                if (!scope.observed.isEmpty()) ObservedItemUse.get(level).hits.remember(scope.key,scope.observed);
+            }
             return result;
         } finally {
             if (previous==null) ACTIVE.remove();
@@ -155,10 +164,14 @@ public final class HitEffects {
     }
 
     static java.util.Set<String> statuses(ServerLevel level,ItemStack stack) {
+        return slots(level,stack,Part.STATUS);
+    }
+
+    static java.util.Set<String> slots(ServerLevel level,ItemStack stack,Part part) {
         var last=lastHit(level,stack);
         var slots=new java.util.TreeSet<String>();
-        if (last!=null) slots.addAll(last.getCompound(Part.STATUS.name).getAllKeys());
-        if (Part.STATUS.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(Part.STATUS.field).getAllKeys());
+        if (last!=null) slots.addAll(last.getCompound(part.name).getAllKeys());
+        if (part.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(part.field).getAllKeys());
         return slots;
     }
 
@@ -169,14 +182,16 @@ public final class HitEffects {
     static ListTag observed(ServerLevel level,ItemStack stack,Part part,String slot) {
         var last=lastHit(level,stack);
         if (last==null) return null;
-        var rows=part==Part.STATUS ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
+        var rows=part.grouped() ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
                 : last.getList(part.name,Tag.TAG_COMPOUND);
         if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
+        if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
         return rows;
     }
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part.media()) return HitMedia.describe(part,rows);
         if (part==Part.STATUS) return HitStatuses.describe(rows);
         var value=rows.getCompound(0).getDouble("value");
         String text=part==Part.IGNITE ? "点燃 "+value+" 秒" : "击退力度 "+value;
@@ -185,6 +200,7 @@ public final class HitEffects {
 
     private static boolean valid(Part part,ListTag rows) {
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
+        if (part.media()) return HitMedia.valid(part,rows);
         if (part==Part.STATUS) return HitStatuses.valid(rows);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
@@ -211,7 +227,12 @@ public final class HitEffects {
         var rows=read(grant);
         if (!valid(part,rows) || !(user.level() instanceof ServerLevel) || target.level()!=user.level()
                 || !ItemPowerActivation.enterCallback(grant)) return false;
+        // A hit can synchronously trigger another borrowed action. Do not
+        // make the outer donor learn (or silence) the detached action.
+        var previous=ACTIVE.get();
+        if (previous!=null) ACTIVE.remove();
         try {
+            if (part.media()) return HitMedia.apply(part,rows,user,target);
             if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);
             double angle=bearing(user,target);
             for (int i=0;i<rows.size();i++) {
@@ -225,6 +246,7 @@ public final class HitEffects {
             }
             return true;
         } finally {
+            if (previous!=null) ACTIVE.set(previous);
             ItemPowerActivation.leaveCallback();
         }
     }
