@@ -70,6 +70,10 @@ final class PowerLinks implements RuleLayer {
     private void show(Focus f,List<TraitEntry> rows,UUID id,Action a,boolean wire) {
         var line=a.supply;
         String detail=wire ? line.location() : ActionPower.summary(f.level(),a);
+        if (line!=null && !line.loose() && !line.removed()) {
+            int total=ActionRoutes.book(f.level()).supplyCount(line.machine());
+            if (total>1) detail="共用电源 · "+total+" 个动作。切走本线后，另 "+(total-1)+" 个继续使用。\n"+detail;
+        }
         if (line==null) detail+="\n默认每次 "+new PowerOptions(PowerOptions.DEFAULT).amount()+" FE，解构供能纸可改。";
         detail+="\n只替代普通耐久。工具内部的其他资源仍按原规则消耗。";
         if (!wire) {

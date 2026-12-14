@@ -49,6 +49,10 @@ final class ActionBook {
     Action find(UUID id) { return actions.get(id); }
     boolean reserve(GlobalPos pos) { return reserved.add(pos); }
     void release(GlobalPos pos) { reserved.remove(pos); }
+    int supplyCount(GlobalPos pos) {
+        var ids=consumers.get(pos);
+        return ids==null ? 0 : ids.size();
+    }
     List<UUID> supplies(GlobalPos pos) {
         var ids=consumers.get(pos);
         return ids==null ? List.of() : List.copyOf(ids);

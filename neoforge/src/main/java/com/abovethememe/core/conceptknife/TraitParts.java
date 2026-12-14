@@ -27,8 +27,6 @@ import static com.abovethememe.item.JsonTraitPaperItem.*;
  */
 public final class TraitParts implements RuleLayer {
     static final String MISSING = "abovethememe:furnace_parts";
-    private static final String DURATION = "abovethememe:cycle_ticks";
-    private static final String CLOCK = "abovethememe:egg_clock";
     private static final String PREFIX = "part:";
 
     // Explicit, permanent bit positions. A parent is exactly the union of its two children.
@@ -77,28 +75,18 @@ public final class TraitParts implements RuleLayer {
     private static final Part[] PARTS = Part.values();
     private static final int ALL = java.util.Arrays.stream(PARTS).mapToInt(p -> p.both).reduce(0, (a,b) -> a|b);
 
-    /** Carries the real cycle duration at the time of extraction, including custom cooking recipes. */
-    private record Piece(Part part, int bits, int ticks) {
+    private record Piece(Part part,int bits) {
         String key() { return part.key(bits); }
-        String name() { return part.title(bits) + (part == Part.TIME ? " · " + ticks + " 刻" : ""); }
+        String name() { return part.title(bits); }
         String hint() {
-            return "接回缺件的熔炉或机器纸。" + (part == Part.TIME ? "右键鸡可改变下蛋周期。" : "")
-                    + (bits == part.both ? "再次解构可分成两张。" : "与另一半合回整张。");
+            return "接回缺件的熔炉或机器纸。" + (bits == part.both ? "再次解构可分成两张。" : "与另一半合回整张。");
         }
-
-        Piece half(int bit) {
-            int duration = part != Part.TIME ? 0 : bit == part.first ? (ticks + 1) / 2 : ticks / 2;
-            return new Piece(part, bit, duration);
-        }
-
-        boolean valid() {
-            return bits != 0 && (bits & ~part.both) == 0
-                    && (part != Part.TIME || ticks >= Integer.bitCount(bits) && ticks <= Short.MAX_VALUE);
-        }
+        Piece half(int bit) { return new Piece(part,bit); }
+        boolean valid() { return bits!=0 && (bits & ~part.both)==0; }
     }
 
     /** Access to the actual furnace and its saved block entity on a machine sheet share one mask. */
-    private record Source(@Nullable AbstractFurnaceBlockEntity live, @Nullable CompoundTag saved, int duration,
+    record Source(@Nullable AbstractFurnaceBlockEntity live, @Nullable CompoundTag saved, int duration,
                           @Nullable BlockUiGraftManager.UiGraftRecord mount, boolean muted) {
         int missing() {
             return live != null ? ((FurnaceCycle.Host)live).abovethememe$missing() : saved.getInt(MISSING);
@@ -107,8 +95,7 @@ public final class TraitParts implements RuleLayer {
         Piece present(Part part) {
             int bits = part.both & ~missing();
             if (part == Part.DISPLAY && muted) bits = 0;
-            var piece = new Piece(part, part.both, part == Part.TIME ? duration : 0);
-            return bits == part.both ? piece : piece.half(bits);
+            return new Piece(part,bits);
         }
 
         void set(Focus focus, int missing) {
@@ -131,13 +118,13 @@ public final class TraitParts implements RuleLayer {
     }
 
     private static int cycle(int recorded, boolean regular) {
-        return recorded >= 2 && recorded <= Short.MAX_VALUE ? recorded : regular ? 200 : 100;
+        return recorded >= 1 && recorded <= Short.MAX_VALUE ? recorded : regular ? 200 : 100;
     }
 
     /** Carry only the cut mask on the single actual furnace drop. The normal drop path
      * handles the inventory and XP separately. Vanilla reads this tag on placement. */
     public static List<ItemStack> carryMissing(List<ItemStack> drops, BlockState state, @Nullable BlockEntity be) {
-        if (!(be instanceof FurnaceCycle.Host host) || host.abovethememe$missing()==0
+        if (!(be instanceof FurnaceCycle.Host host) || host.abovethememe$missing()==0 && host.abovethememe$schedule()==null
                 || !be.getType().isValid(state)) return drops;
         for (int i=0; i<drops.size(); i++) {
             var drop = drops.get(i);
@@ -145,6 +132,7 @@ public final class TraitParts implements RuleLayer {
             var copy = drop.copyWithCount(1);
             var payload = StackData.getOrCreateTagElement(copy, "BlockEntityTag");
             FurnaceCycle.save(payload,host.abovethememe$missing());
+            CookingTime.save(payload,host.abovethememe$schedule());
             BlockItem.setBlockEntityData(copy,be.getType(),payload);
             var result = new ArrayList<>(drops);
             result.set(i,copy);
@@ -202,16 +190,13 @@ public final class TraitParts implements RuleLayer {
                     : key.equals(PREFIX+part.key+"/1") ? part.first
                     : key.equals(PREFIX+part.key+"/2") ? part.second : 0;
             if (bits == 0) continue;
-            var p = new Piece(part,bits,part == Part.TIME ? StackData.getTag(paper).getInt(DURATION) : 0);
-            return p.valid() ? p : null;
+            return part==Part.TIME ? null : new Piece(part,bits);
         }
         return null;
     }
 
     private ItemStack write(Piece p) {
-        var result = paper(p.key(), "熔炼 · " + p.name(), p.hint());
-        if (p.part == Part.TIME) StackData.getOrCreateTag(result).putInt(DURATION,p.ticks);
-        return result;
+        return paper(p.key(), "熔炼 · " + p.name(), p.hint());
     }
 
     private void reshape(ItemStack paper, Piece p) {
@@ -222,10 +207,8 @@ public final class TraitParts implements RuleLayer {
     @Override public String prefix() { return PREFIX; }
 
     @Override public void list(Focus focus, List<TraitEntry> entries) {
-        if (focus.target() instanceof Chicken chicken) {
-            var installed = clock(chicken);
-            if (installed != null) row(entries, installed.key(), "[产蛋] 取回" + installed.name(),
-                    "当前还剩 " + chicken.eggTime + " 刻。切回后恢复安装前的产蛋倒计时");
+        if (focus.target() instanceof Chicken || ConceptRules.key(focus.stack()).startsWith("part:time")) {
+            CookingTime.list(this,focus,entries,null);
             return;
         }
         var parent = read(focus.stack());
@@ -242,19 +225,20 @@ public final class TraitParts implements RuleLayer {
         var machine = source(focus);
         if (machine == null || (machine.missing() & ~ALL)!=0) return;
         for (var part : PARTS) {
+            if (part==Part.TIME) {
+                CookingTime.list(this,focus,entries,machine);
+                continue;
+            }
             var p = machine.present(part);
             if (p.valid()) row(entries,p.key(),"[熔炼] " + p.name(),part.hint(p.bits));
         }
     }
 
     @Override public ItemStack cut(Focus focus, String key) {
-        if (focus.target() instanceof Chicken chicken) {
-            var installed = clock(chicken);
-            if (installed == null || !installed.key().equals(key)) return ItemStack.EMPTY;
-            var data = chicken.getPersistentData();
-            chicken.eggTime = Math.max(1,data.getCompound(CLOCK).getInt("prior"));
-            data.remove(CLOCK);
-            return write(installed);
+        if (key.equals("time") || key.startsWith("time/")) {
+            var machine=source(focus);
+            if (machine!=null && (machine.missing() & ~ALL)!=0) return ItemStack.EMPTY;
+            return CookingTime.cut(focus,key,machine);
         }
         var parent = read(focus.stack());
         if (parent != null) {
@@ -270,6 +254,7 @@ public final class TraitParts implements RuleLayer {
         var machine = source(focus);
         if (machine == null || (machine.missing() & ~ALL)!=0) return ItemStack.EMPTY;
         for (var part : PARTS) {
+            if (part==Part.TIME) continue;
             var p = machine.present(part);
             if (p.valid() && p.key().equals(key)) {
                 machine.set(focus,machine.missing() | p.bits);
@@ -280,24 +265,17 @@ public final class TraitParts implements RuleLayer {
     }
 
     @Override public boolean apply(Focus focus, ItemStack paper, String key) {
+        if (key.equals("time") || key.startsWith("time/")) {
+            var machine=source(focus);
+            if (machine!=null && (machine.missing() & ~ALL)!=0) return false;
+            return CookingTime.apply(focus,paper,key,machine);
+        }
         var p = read(paper);
         if (p == null || !p.key().equals(key)) return false;
-        if (focus.target() instanceof Chicken chicken && p.part == Part.TIME) {
-            if (chicken.getPersistentData().contains(CLOCK)
-                    || NativeMobMechanicEngine.hasSeveredBio(chicken,NativeMobMechanicEngine.BIO_CHICKEN_EGG)) return false;
-            var timer = new CompoundTag();
-            timer.putInt("bits",p.bits);
-            timer.putInt(DURATION,p.ticks);
-            timer.putInt("prior",chicken.eggTime);
-            chicken.getPersistentData().put(CLOCK,timer);
-            chicken.eggTime = p.ticks;
-            ConceptSight.tell(focus.actor(), Component.literal("熔炼产蛋 · 每 " + p.ticks + " 刻一枚"),true);
-            return true;
-        }
         var sibling = read(focus.stack());
         if (sibling != null) {
             if (sibling.part != p.part || (sibling.bits & p.bits)!=0) return false;
-            var whole = new Piece(p.part,sibling.bits | p.bits,sibling.ticks + p.ticks);
+            var whole = new Piece(p.part,sibling.bits | p.bits);
             if (!whole.valid()) return false;
             reshape(focus.stack(),whole);
             return true;
@@ -311,16 +289,8 @@ public final class TraitParts implements RuleLayer {
         return true;
     }
 
-    @Nullable private static Piece clock(Chicken chicken) {
-        if (!chicken.getPersistentData().contains(CLOCK,Tag.TAG_COMPOUND)) return null;
-        var timer = chicken.getPersistentData().getCompound(CLOCK);
-        var p = new Piece(Part.TIME,timer.getInt("bits"),timer.getInt(DURATION));
-        return p.valid() ? p : null;
-    }
-
     /** Called only after vanilla actually laid an egg. Vanilla owns the countdown and drops. */
     public static void afterEgg(Chicken chicken) {
-        var installed = clock(chicken);
-        if (installed != null) chicken.eggTime = installed.ticks;
+        CookingTime.afterEgg(chicken);
     }
 }

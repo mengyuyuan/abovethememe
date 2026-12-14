@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.CookingTime;
 import com.abovethememe.core.conceptknife.FurnaceCycle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
@@ -34,17 +35,22 @@ public abstract class FurnacePartsMixin implements FurnaceCycle.Host {
     }
 
     @Unique private int abovethememe$parts;
+    @Unique private CookingTime abovethememe$clock;
 
     @Inject(method="loadAdditional",at=@At("TAIL"))
     private void abovethememe$loadParts(CompoundTag data, net.minecraft.core.HolderLookup.Provider registries, CallbackInfo ci) {
         abovethememe$parts = FurnaceCycle.load(data);
+        abovethememe$clock = CookingTime.load(data);
     }
 
     @Inject(method="saveAdditional",at=@At("TAIL"))
     private void abovethememe$saveParts(CompoundTag data, net.minecraft.core.HolderLookup.Provider registries, CallbackInfo ci) {
         if (abovethememe$parts!=0) FurnaceCycle.save(data,abovethememe$parts);
+        if (abovethememe$clock!=null) CookingTime.save(data,abovethememe$clock);
     }
 
+    @Override public CookingTime abovethememe$schedule() { return abovethememe$clock; }
+    @Override public void abovethememe$schedule(CookingTime clock) { abovethememe$clock = clock; }
     @Override public int abovethememe$missing() { return abovethememe$parts; }
     @Override public void abovethememe$missing(int value) { abovethememe$parts = value; }
     @Override public ContainerData abovethememe$timer() { return dataAccess; }
@@ -67,7 +73,7 @@ public abstract class FurnacePartsMixin implements FurnaceCycle.Host {
         }
         var host = (FurnaceCycle.Host)machine;
         int missing = host.abovethememe$missing();
-        if (missing == 0 || !(level instanceof ServerLevel server)) return;
+        if ((missing == 0 && host.abovethememe$schedule()==null) || !(level instanceof ServerLevel server)) return;
         FurnaceCycle.tick(server,machine,host,missing);
         ci.cancel();
     }
