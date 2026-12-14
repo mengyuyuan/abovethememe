@@ -15,18 +15,18 @@ public abstract class RuleStackMixin implements IItemStackExtension {
     @Override
     public boolean canWalkOnPowderedSnow(LivingEntity wearer) {
         ItemStack stack = (ItemStack)(Object)this;
-        return !WearableRules.disabled(stack) && stack.getItem().canWalkOnPowderedSnow(stack,wearer);
+        return !WearableRules.disabled(stack,WearableRules.Rule.SNOW) && stack.getItem().canWalkOnPowderedSnow(stack,wearer);
     }
 
     @Override
     public boolean makesPiglinsNeutral(LivingEntity wearer) {
         ItemStack stack = (ItemStack)(Object)this;
-        return !WearableRules.disabled(stack) && stack.getItem().makesPiglinsNeutral(stack,wearer);
+        return !WearableRules.disabled(stack,WearableRules.Rule.PIGLINS) && stack.getItem().makesPiglinsNeutral(stack,wearer);
     }
 
     @Override
     public boolean isEnderMask(Player player, EnderMan enderman) {
         ItemStack stack = (ItemStack)(Object)this;
-        return !WearableRules.disabled(stack) && stack.getItem().isEnderMask(stack,player,enderman);
+        return !WearableRules.disabled(stack,WearableRules.Rule.MASK) && stack.getItem().isEnderMask(stack,player,enderman);
     }
 }

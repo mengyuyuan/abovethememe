@@ -112,7 +112,9 @@ public final class CurioQueries {
         List<ItemStack> hosts = null;
         for (int i=0; i<real.getSlots(); i++) {
             ItemStack stack = real.getStackInSlot(i);
-            if (stack.isEmpty() || !StackData.hasTag(stack) || !StackData.getTag(stack).contains(ConceptItemGrafting.TAG_GRAFTED_TRAITS)) continue;
+            var data=ConceptRules.data(stack);
+            if (stack.isEmpty() || data==null || !data.contains(ConceptItemGrafting.TAG_GRAFTED_TRAITS)
+                    && MiningGrants.on(stack)==null) continue;
             if (hosts==null) hosts = new ArrayList<>();
             hosts.add(stack);
         }

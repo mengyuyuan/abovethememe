@@ -67,9 +67,10 @@ final class MiningGrants {
         return result;
     }
 
-    static CompoundTag active(Player player) {
+    static CompoundTag active(LivingEntity player) {
         if (!(player.level() instanceof ServerLevel level)) {
-            for (var stack:BorrowedItemCallbacks.preview(player))
+            if (!(player instanceof Player local)) return null;
+            for (var stack:BorrowedItemCallbacks.preview(local))
                 if (stack.is(Items.PAPER) && on(stack)!=null) return add(null,on(stack));
             return null;
         }

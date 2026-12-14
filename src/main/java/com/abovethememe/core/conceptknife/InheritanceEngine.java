@@ -85,6 +85,11 @@ public final class InheritanceEngine {
     }
 
     private static void carrier(BorrowedItemCallbacks.Session visit, ItemStack host) {
+        if (visit.wearable!=null && !host.isEmpty()
+                && ToolRatings.matches(MiningGrants.on(host),visit.wearable,visit.rule)) {
+            visit.cancelled=true;
+            return;
+        }
         if (!tagged(host)) return;
         var traits = ConceptItemGrafting.getGraftedTraitsTag(host);
         for (int i=0;i<Math.min(64,traits.size()) && !visit.stopped();++i) {
@@ -112,25 +117,32 @@ public final class InheritanceEngine {
 
     // Public for conditional Forge hooks. Never call the predicate during detection.
     public static boolean any(LivingEntity wearer, Predicate<Item> supports, Predicate<ItemStack> test) {
+        return any(wearer,supports,test,null);
+    }
+
+    static boolean any(LivingEntity wearer, Predicate<Item> supports, Predicate<ItemStack> test, ToolRatings.Part part) {
         if (wearer==null || wearer.level()==null || !wearer.isAlive() || wearer.isRemoved() || wearer.isSpectator()
                 || TESTING.get()!=null || ConceptItemGrafting.isInItemPowerProxy()) return false;
         TESTING.set(Boolean.TRUE);
         try {
+            if (part!=null && ToolRatings.matches(MiningGrants.active(wearer),part,test)) return true;
             if (wearer.level().isClientSide) {
                 Set<Item> seen = new HashSet<>();
                 for (var slot : HELD_FIRST)
-                    if (preview(wearer.getItemBySlot(slot),supports,test,seen)) return true;
+                    if (preview(wearer.getItemBySlot(slot),supports,test,seen,part)) return true;
                 if (CurioApiBridge.available())
                     for (var stack : CurioQueries.equipped(wearer))
-                        if (preview(stack,supports,test,seen)) return true;
+                        if (preview(stack,supports,test,seen,part)) return true;
                 if (wearer instanceof Player player)
                     for (var stack : BorrowedItemCallbacks.preview(player))
-                        if (!stack.isEmpty() && supports.test(stack.getItem()) && seen.add(stack.getItem())
+                        if (!stack.isEmpty() && (part==null || !part.missing(stack))
+                                && supports.test(stack.getItem()) && seen.add(stack.getItem())
                                 && test.test(stack.copy())) return true;
                 return false;
             }
             if (!(wearer.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return false;
             var visit = BorrowedItemCallbacks.Session.rule(level,wearer,supports,test);
+            visit.wearable=part;
             equipment(visit,HELD_FIRST,CurioApiBridge.available() ? CurioQueries.equipped(wearer) : List.of());
             if (!visit.stopped()) visit.learned();
             surroundings(visit,hasAnyGraftInLevel(level,GRAFT_ABILITY));
@@ -138,13 +150,16 @@ public final class InheritanceEngine {
         } finally { TESTING.remove(); }
     }
 
-    private static boolean preview(ItemStack host,Predicate<Item> supports,Predicate<ItemStack> test,Set<Item> seen) {
+    private static boolean preview(ItemStack host,Predicate<Item> supports,Predicate<ItemStack> test,Set<Item> seen,
+                                   ToolRatings.Part part) {
+        if (part!=null && !host.isEmpty() && ToolRatings.matches(MiningGrants.on(host),part,test)) return true;
         if (!tagged(host)) return false;
         var traits = ConceptItemGrafting.getGraftedTraitsTag(host);
         for (int i=0;i<Math.min(64,traits.size());++i) {
             var paper = traits.getCompound(i).getCompound("paperTag");
             var item = ItemPowerActivation.source(paper);
-            if (item==null || !ItemPowerActivation.isPower(paper) || !supports.test(item) || !seen.add(item)) continue;
+            if (item==null || !ItemPowerActivation.isPower(paper) || !supports.test(item)
+                    || part!=null && part.missing(paper,false) || !seen.add(item)) continue;
             var entry = sourceEntry(paper,false);
             if (test.test(PlayerUniversalTraitHandler.createProxyFromEntry(entry))) return true;
         }

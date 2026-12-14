@@ -80,6 +80,7 @@ public final class BorrowedItemCallbacks {
         CurioInheritance curios;
         java.util.function.Predicate<Item> supports;
         java.util.function.Predicate<ItemStack> rule;
+        ToolRatings.Part wearable;
 
         static Session rule(ServerLevel level,LivingEntity owner,java.util.function.Predicate<Item> supports,
                             java.util.function.Predicate<ItemStack> test) {
@@ -139,6 +140,8 @@ public final class BorrowedItemCallbacks {
                     || ItemPowerActivation.blockAction(source) || WearableRules.supports(source));
             if (!invoke && !input) return false;
             if (curios != null) return curios.use(source,state,anchor,learned);
+            // A stripped copy cannot claim the source ID ahead of a working copy.
+            if (wearable!=null && wearable.missing(state,learned)) return false;
             if (flight == null) {
                 if (rule==null && ConceptItemGrafting.hasHeldSource(owner,source)) return false;
                 if (visited == null) visited = new HashSet<>();

@@ -1,6 +1,5 @@
 package com.abovethememe.mixin;
 
-import com.abovethememe.core.conceptknife.ItemMechanicInspector;
 import com.abovethememe.core.conceptknife.WearableRules;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -19,7 +18,7 @@ public abstract class RuleFreezeMixin {
     @WrapOperation(method = "canFreeze", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/tags/TagKey;)Z"))
     private boolean abovethememe$warmth(ItemStack stack, TagKey<Item> tag, Operation<Boolean> original) {
-        return (tag != ItemTags.FREEZE_IMMUNE_WEARABLES || !ItemMechanicInspector.isSpecialSevered(stack))
+        return (tag != ItemTags.FREEZE_IMMUNE_WEARABLES || !WearableRules.disabled(stack,WearableRules.Rule.WARMTH))
                 && original.call(stack,tag);
     }
 
