@@ -60,6 +60,8 @@ public final class BrushImpactRenderer {
                 return;
             }
         }
+        // The attached ignition has its own surface trail. Never cover it with a second ground detonation.
+        if (phase == PHASE_FIRE_ASH && com.abovethememe.core.authorbrush.FireContact.TAG.equals(p.customText())) return;
         if (phase == PHASE_FIRE_ASH && p.customText().startsWith("@fireblock:") && p.lookY() < .5f) return;
         if (phase == PHASE_WIND_FLAY && ("@wind:body".equals(p.customText()) || p.durationTicks() < 110)) return;
         if (phase == PHASE_IMPRINT_IMPACT && !("摹".equals(p.customText()) || "赋".equals(p.customText())

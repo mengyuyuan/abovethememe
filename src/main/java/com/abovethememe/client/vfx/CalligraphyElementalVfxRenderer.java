@@ -78,11 +78,13 @@ public final class CalligraphyElementalVfxRenderer {
                     CalligraphyConceptualVfx.addFireBlockAsh(
                             msg.x(), msg.y(), msg.z(),
                             msg.lookX(), msg.lookY(),
-                            msg.seed(), durMs, cText.substring(11));
+                            msg.seed(), durMs, msg.lookZ(), cText.substring(11));
                 } else {
+                    boolean contact = com.abovethememe.core.authorbrush.FireContact.TAG.equals(cText);
                     CalligraphyEntityDissolveRenderer.putEffect(
                             msg.targetEntityId(), CalligraphyEntityDissolveRenderer.MODE_FIRE_ASH,
-                            msg.casterUuid(), durMs, msg.seed(), msg.lookX(), msg.lookY(), msg.lookZ());
+                            msg.casterUuid(), durMs, msg.seed(), contact ? msg.lookX() : -msg.lookX()*.5f,
+                            contact ? msg.lookY() : .5f, contact ? msg.lookZ() : -msg.lookZ()*.5f);
                     CalligraphyConceptualVfx.addFireVortex(
                             msg.targetEntityId(), msg.x(), msg.y(), msg.z(), msg.seed(), durMs);
                 }

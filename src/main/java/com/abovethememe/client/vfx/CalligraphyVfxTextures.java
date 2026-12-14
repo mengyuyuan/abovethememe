@@ -725,7 +725,7 @@ public final class CalligraphyVfxTextures {
                 float u = x / (float) size;
                 float n1 = fbm(u * 8.0f + 4.2f, v * 8.0f + 7.9f, 4);
                 float n2 = fbm(u * 16.0f + 1.1f, v * 16.0f + 3.3f, 3);
-                float crackBand = 1.0f - smoothstep(0.015f, 0.13f, Math.abs(n1 - 0.5f));
+                float crackBand = 1.0f - smoothstep(.006f, .064f, Math.abs(n1 - .5f));
                 float hole = smoothstep(0.24f, 0.36f, n2);
                 int r = Math.round(lerp(24.0f + n2 * 18.0f, 255.0f, crackBand));
                 int g = Math.round(lerp(18.0f + n2 * 14.0f, 178.0f, (float) Math.pow(crackBand, 1.3)));

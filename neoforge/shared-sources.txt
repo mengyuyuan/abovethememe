@@ -52,10 +52,13 @@ com/abovethememe/client/vfx/CalligraphyRenderTypes.java
 com/abovethememe/client/vfx/CalligraphyScript.java
 com/abovethememe/client/vfx/CalligraphyVfxTextures.java
 com/abovethememe/client/vfx/ConceptCutMesh.java
+com/abovethememe/client/vfx/FireSkin.java
+com/abovethememe/client/vfx/FireSpread.java
 com/abovethememe/client/vfx/ImpactCanvas.java
 com/abovethememe/client/vfx/MountainBreakers.java
 com/abovethememe/client/vfx/MountainDescent.java
 com/abovethememe/client/vfx/MountainImprint.java
+com/abovethememe/client/vfx/SurfaceMesh.java
 com/abovethememe/client/vfx/WindExposure.java
 com/abovethememe/client/vfx/WindSkin.java
 com/abovethememe/core/ai/KindnessEvangelizeGoal.java
@@ -68,6 +71,7 @@ com/abovethememe/core/authorbrush/BrushRuleScript.java
 com/abovethememe/core/authorbrush/CodexSnapshot.java
 com/abovethememe/core/authorbrush/DawnBook.java
 com/abovethememe/core/authorbrush/DawnClause.java
+com/abovethememe/core/authorbrush/FireContact.java
 com/abovethememe/core/authorbrush/MountainSite.java
 com/abovethememe/core/authorbrush/OceanPassage.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java

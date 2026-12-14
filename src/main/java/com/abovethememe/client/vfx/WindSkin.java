@@ -15,10 +15,9 @@ import java.util.List;
 import java.util.Map;
 
 /** Surface history for one wind inscription. Patches are attached to model UVs, never to the camera. */
-final class WindSkin {
+final class WindSkin extends SurfaceMesh {
     private final WindExposure field;
     private final int seed;
-    private final Vector3f[] local = {new Vector3f(),new Vector3f(),new Vector3f(),new Vector3f()};
     private final Vector3f normal = new Vector3f();
     private final List<Part> parts = new ArrayList<>();
     private final float[] moteX = new float[32], moteY = new float[32], moteZ = new float[32];
@@ -57,19 +56,6 @@ final class WindSkin {
     WindSkin(float dx, float dz, long seed) {
         this.field = new WindExposure(dx,dz);
         this.seed = (int)(seed^(seed>>>32));
-    }
-
-    private static float noise(int key) {
-        key = (key ^ (key>>>16))*0x7feb352d;
-        key = (key ^ (key>>>15))*0x846ca68b;
-        return ((key ^ (key>>>16))>>>8)*0x1p-24f;
-    }
-
-    private void pose(CapturedBucket b, int base, Matrix4f inverse) {
-        for (int i=0;i<4;i++) {
-            int p=base+i;
-            inverse.transformPosition(local[i].set(b.px[p],b.py[p],b.pz[p]));
-        }
     }
 
     void apply(Map<ResourceLocation,List<CapturedBucket>> groups, ResourceLocation body,
@@ -189,35 +175,9 @@ final class WindSkin {
                 float u = a/(float)patch.cols, v = c/(float)patch.rows;
                 float t = patch.threshold[k]+patch.lag[k];
                 if (out.windShield) t = .68f+t*.57f;
-                out.appendVertex(i,sample(b.px,base,u,v),sample(b.py,base,u,v),sample(b.pz,base,u,v),
-                        sample(b.pr,base,u,v),sample(b.pg,base,u,v),sample(b.pb,base,u,v),sample(b.pa,base,u,v),
-                        sample(b.pu,base,u,v),sample(b.pv,base,u,v),b.pl[base+i],
-                        sample(b.pnx,base,u,v),sample(b.pny,base,u,v),sample(b.pnz,base,u,v));
-                if (out.windEdge==null || out.windEdge.length<out.px.length)
-                    out.windEdge=out.windEdge==null ? new float[out.px.length] : java.util.Arrays.copyOf(out.windEdge,out.px.length);
-                int index = 4*out.quadCount+i;
-                out.windEdge[index]=t;
-                // Each interior face gets the full procedural texture. A small
-                // patch of the original skin atlas would stretch into a flat tint.
-                if (compatibility && out.windBody) {
-                    if (out.tissueUv==null) out.tissueUv=new int[out.px.length];
-                    if (index>=out.tissueUv.length) out.tissueUv=java.util.Arrays.copyOf(out.tissueUv,out.px.length);
-                    out.tissueUv[index]=(Math.round(65535*u)<<16) | Math.round(65535*v);
-                }
+                append(b,out,base,i,u,v,t,compatibility && out.windBody);
             }
             out.quadCount++;
         }
-    }
-
-    private static float mix(float a,float b,float c,float d,float u,float v) {
-        return (a+u*(b-a))*(1-v)+(d+u*(c-d))*v;
-    }
-
-    private static float sample(float[] data,int base,float u,float v) {
-        return mix(data[base],data[base+1],data[base+2],data[base+3],u,v);
-    }
-
-    private static int sample(int[] data,int base,float u,float v) {
-        return Math.round(mix(data[base],data[base+1],data[base+2],data[base+3],u,v));
     }
 }

@@ -308,6 +308,21 @@ public final class AuthorElementalSpellManager {
                                                BlockPos impactPos,
                                                long seed,
                                                DeathTargetInfo deathInfo) {
+        return beginElementalEffect(sl, actor, target, spell, casterUuid, targetUuid, anchorPos,
+                impactPos, seed, deathInfo, null);
+    }
+
+    static boolean beginElementalEffect(ServerLevel sl,
+                                               @Nullable ServerPlayer actor,
+                                               @Nullable LivingEntity target,
+                                               AuthorCalligraphySpell spell,
+                                               UUID casterUuid,
+                                               @Nullable UUID targetUuid,
+                                               Vec3 anchorPos,
+                                               BlockPos impactPos,
+                                               long seed,
+                                               DeathTargetInfo deathInfo,
+                                               @Nullable FireContact fireContact) {
         Vec3 look = actor != null ? actor.getLookAngle().normalize() : new Vec3(0, 0, 1);
         switch (spell) {
             case WATER -> {
@@ -364,15 +379,19 @@ public final class AuthorElementalSpellManager {
                 return true;
             }
             case FIRE -> {
+                // Do not turn a lost entity lock into a destructive ground strike.
+                if (targetUuid != null && (target == null || !target.isAlive() || target.isRemoved()
+                        || target.level() != sl || !targetUuid.equals(target.getUUID()))) return false;
                 if (target != null && target.isAlive()) {
+                    if (!ConceptKnifeDispatcher.canPlayerConceptAttack(actor, target)) return false;
+                    if (isBurningToAsh(target.getUUID())) return true;
+                    FireContact contact = fireContact != null ? fireContact : actor != null
+                            ? FireContact.aim(target, actor.getEyePosition(), look)
+                            : FireContact.aim(target, target.getBoundingBox().getCenter().subtract(look.scale(target.getBbWidth()+1)), look);
                     sl.playSound(null, target.blockPosition(), SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.4f, 0.72f);
                     sl.playSound(null, target.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 1.2f, 0.65f);
-                    AuthorCalligraphyManager.broadcastNearby(sl, target.position(), new AuthorCalligraphyVfxPacket(
-                            AuthorCalligraphyVfxPacket.PHASE_FIRE_ASH,
-                            spell.ordinal(), casterUuid, target.getId(),
-                            target.getX(), target.getY(), target.getZ(),
-                            (float) look.x, (float) look.y, (float) look.z, FIRE_ASH_TICKS, seed));
-                    addActive(new FireAshEffect(sl.dimension(), casterUuid, target.getUUID(), target));
+                    ignite(sl, casterUuid, target, contact, seed);
+                    Vec3 spark = contact.world(target);
 
                     // Splash ignition onto up to 6 nearby living creatures within 3.2 blocks
                     int splashed = 0;
@@ -384,12 +403,9 @@ public final class AuthorElementalSpellManager {
                                 && splashSeen.add(adj)
                                 && adj.distanceToSqr(target) <= FIRE_SPLASH_RADIUS * FIRE_SPLASH_RADIUS
                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(actor, adj)) {
-                            AuthorCalligraphyManager.broadcastNearby(sl, adj.position(), new AuthorCalligraphyVfxPacket(
-                                    AuthorCalligraphyVfxPacket.PHASE_FIRE_ASH,
-                                    spell.ordinal(), casterUuid, adj.getId(),
-                                    adj.getX(), adj.getY(), adj.getZ(),
-                                    (float) look.x, (float) look.y, (float) look.z, FIRE_ASH_TICKS, seed ^ (adj.getId() * 31L)));
-                            addActive(new FireAshEffect(sl.dimension(), casterUuid, adj.getUUID(), adj));
+                            if (isBurningToAsh(adj.getUUID())) continue;
+                            ignite(sl, casterUuid, adj, FireContact.aim(adj, spark,
+                                    adj.getBoundingBox().getCenter().subtract(spark)), seed ^ (adj.getId() * 31L));
                             if (++splashed >= 6) break;
                         }
                     }
@@ -428,12 +444,9 @@ public final class AuthorElementalSpellManager {
                             && fireSeen.add(adj)
                             && adj.distanceToSqr(originCenter) <= FIRE_SPLASH_RADIUS * FIRE_SPLASH_RADIUS
                             && ConceptKnifeDispatcher.canPlayerConceptAttack(actor, adj)) {
-                        AuthorCalligraphyManager.broadcastNearby(sl, adj.position(), new AuthorCalligraphyVfxPacket(
-                                AuthorCalligraphyVfxPacket.PHASE_FIRE_ASH,
-                                spell.ordinal(), casterUuid, adj.getId(),
-                                adj.getX(), adj.getY(), adj.getZ(),
-                                (float) look.x, (float) look.y, (float) look.z, FIRE_ASH_TICKS, seed ^ (adj.getId() * 31L)));
-                        addActive(new FireAshEffect(sl.dimension(), casterUuid, adj.getUUID(), adj));
+                        if (isBurningToAsh(adj.getUUID())) continue;
+                        ignite(sl, casterUuid, adj, FireContact.aim(adj, originCenter,
+                                adj.getBoundingBox().getCenter().subtract(originCenter)), seed ^ (adj.getId() * 31L));
                         if (++ignited >= 6) break;
                     }
                 }
@@ -601,6 +614,14 @@ public final class AuthorElementalSpellManager {
                 return false;
             }
         }
+    }
+
+    private static void ignite(ServerLevel level, UUID caster, LivingEntity target, FireContact hit, long seed) {
+        AuthorCalligraphyManager.broadcastNearby(level, target.position(), new AuthorCalligraphyVfxPacket(
+                AuthorCalligraphyVfxPacket.PHASE_FIRE_ASH, AuthorCalligraphySpell.FIRE.ordinal(),
+                caster, target.getId(), target.getX(), target.getY(), target.getZ(),
+                hit.x(), hit.y(), hit.z(), FIRE_ASH_TICKS, seed, FireContact.TAG));
+        addActive(new FireAshEffect(level.dimension(), caster, target.getUUID(), target));
     }
 
     private static synchronized void addActive(ActiveElemental e) {
@@ -1319,6 +1340,7 @@ public final class AuthorElementalSpellManager {
             return;
         }
         int total = blocks.size();
+        FireBlockAshEffect fire = new FireBlockAshEffect(sl, casterUuid, blocks);
         for (int i = 0; i < total; i++) {
             BlockPos bp = blocks.get(i);
             BlockState st = sl.isLoaded(bp) ? sl.getBlockState(bp) : Blocks.AIR.defaultBlockState();
@@ -1332,12 +1354,12 @@ public final class AuthorElementalSpellManager {
                     casterUuid,
                     -1,
                     bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5,
-                    delayFrac, primaryFlag, 0f,
+                    delayFrac, primaryFlag, fire.burnTicks[i],
                     FIRE_ASH_TICKS,
                     seed ^ (i * 131L),
                     "@fireblock:" + regId));
         }
-        addActive(new FireBlockAshEffect(sl.dimension(), casterUuid, blocks));
+        addActive(fire);
     }
 
     private static final class FireBlockAshEffect implements ActiveElemental {
@@ -1345,13 +1367,15 @@ public final class AuthorElementalSpellManager {
         final UUID casterUuid;
         final List<BlockPos> blocks;
         final int[] burnTicks;
+        final BlockState[] original;
         final Map<BlockPos, AuthorRollbackManager.BlockChangeRecord> rollbackSnaps = new LinkedHashMap<>();
         final BlockPos centerBp;
         int tick = 0;
         boolean logged = false;
 
-        FireBlockAshEffect(ResourceKey<Level> dim, UUID casterUuid, List<BlockPos> blocks) {
-            this.dim = dim;
+        FireBlockAshEffect(ServerLevel sl, UUID casterUuid, List<BlockPos> blocks) {
+            this.dim = sl.dimension();
+            this.original = blocks.stream().map(sl::getBlockState).toArray(BlockState[]::new);
             this.casterUuid = casterUuid;
             this.blocks = new ArrayList<>(blocks);
             this.centerBp = blocks.isEmpty() ? BlockPos.ZERO : blocks.get(0);
@@ -1406,7 +1430,7 @@ public final class AuthorElementalSpellManager {
                         continue;
                     }
                     BlockState old = sl.getBlockState(bp);
-                    if (!old.isAir()
+                    if (old == original[i] && !old.isAir()
                             && old.getFluidState().isEmpty()
                             && old.getDestroySpeed(sl, bp) >= 0.0f
                             && sl.getBlockEntity(bp) == null
