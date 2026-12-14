@@ -370,6 +370,9 @@ public class DayunTruckEntity extends Entity {
                 victims.add(le);
             }
         }
+        // A freshly joined player can be resolved by UUID before appearing in the spatial index.
+        if (canContact(primary) && primary.level()==sl && hitBox.intersects(primary.getBoundingBox())
+                && visible(sl,position(),primary.position())) victims.add(primary);
         Direction splatFace = Direction.getNearest(fwd.x, 0.0, fwd.z).getOpposite();
         for (LivingEntity le : victims) {
             boolean already2d = Flat2dCapabilityProvider.get(le).map(IFlat2dCapability::is2d).orElse(false);
@@ -474,13 +477,22 @@ public class DayunTruckEntity extends Entity {
             tickSmash(sl,primary,stTicks>=maxTicks);
             return;
         }
-        if (stTicks>=maxTicks || !canContact(primary)) {
+        // On reload the truck can start ticking before the original target is indexed.
+        // Use the same loss window as a distant target, without switching to a bystander.
+        boolean pending = primary == null && entityData.get(DATA_TARGET_UUID).isPresent();
+        if (stTicks>=maxTicks || (!pending && !canContact(primary))) {
             enterState(STATE_FOLD_INTO_2D);
             return;
         }
-        if (distanceToSqr(primary)>42*42) {
+        if (pending || distanceToSqr(primary)>42*42) {
             if (++loseTargetTicks>=30) {
                 enterState(STATE_FOLD_INTO_2D);
+                return;
+            }
+            if (pending) {
+                setDeltaMovement(0,fallSpeed(),0);
+                move(MoverType.SELF,getDeltaMovement());
+                walk(sl,0);
                 return;
             }
         } else loseTargetTicks = 0;
@@ -594,7 +606,7 @@ public class DayunTruckEntity extends Entity {
         int t = getSmashTicks()+1;
         if (t>DayunMotion.END) {
             entityData.set(DATA_SMASH_TICKS,0);
-            if (expired || hitPrimaryTarget || !canContact(primary)) enterState(STATE_FOLD_INTO_2D);
+            if (expired || hitPrimaryTarget || (primary != null && !canContact(primary))) enterState(STATE_FOLD_INTO_2D);
             else smashCooldown = 6;
             return;
         }
@@ -679,8 +691,7 @@ public class DayunTruckEntity extends Entity {
     }
 
     private static boolean canContact(@Nullable LivingEntity target) {
-        return target!=null && target.isAlive() && !target.isSpectator() && !target.isInvulnerable()
-                && !(target instanceof Player p && p.isCreative());
+        return com.abovethememe.core.dayun.DayunAmbush.canContact(target);
     }
 
     private static Vec3 sideOf(Vec3 direction) { return new Vec3(direction.z,0,-direction.x); }

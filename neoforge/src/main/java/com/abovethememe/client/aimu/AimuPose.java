@@ -27,11 +27,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** A two-step turn, a bow away from the witness and a look back over one shoulder. */
+/** The server chooses a gesture and witness. Restore the shared player model after rendering. */
 @net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
 public final class AimuPose {
     private static final int DURATION = 50;
-    private record Cue(int entityId,long end,float yaw,long released,int duration) {
+    private record Cue(int entityId,long end,float yaw,int gesture,long released,int duration) {
         float weight(long now,float partial) {
             return duration==0?1:1-ease(now-released+partial,0,duration);
         }
@@ -51,12 +51,12 @@ public final class AimuPose {
             if (old==null || old.entityId!=packet.entityId()) return;
             // Removing or hollowing the actual decal must also remove the pose.
             if (!packet.worn() || !packet.intact() || !packet.active()) cues.remove(packet.uuid());
-            else if (old.duration==0) cues.put(packet.uuid(),new Cue(old.entityId,old.end,old.yaw,
+            else if (old.duration==0) cues.put(packet.uuid(),new Cue(old.entityId,old.end,old.yaw,old.gesture,
                     level.getGameTime(),packet.impact()?4:7));
             return;
         }
         // A tracking packet can precede the player's spawn packet.
-        cues.put(packet.uuid(), new Cue(packet.entityId(), level.getGameTime() + packet.poseTicks(), packet.poseYaw(),0,0));
+        cues.put(packet.uuid(), new Cue(packet.entityId(), level.getGameTime() + packet.poseTicks(), packet.poseYaw(),packet.gesture(),0,0));
     }
 
     @SubscribeEvent public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
@@ -127,39 +127,44 @@ public final class AimuPose {
         // Preserve the stride as the actor walks off. Only fold into open space.
         double dx=player.getX()-player.xo, dz=player.getZ()-player.zo;
         float walking=ease((float)Math.sqrt(dx*dx+dz*dz),.015f,.16f);
-        float facing=cue.yaw*Mth.DEG_TO_RAD;
+        float direction=cue.yaw+(cue.gesture==0?0:180);
+        float facing=direction*Mth.DEG_TO_RAD;
         var shoulders=player.getBoundingBox().contract(0,-.76,0).deflate(.02);
         boolean open=player.level().noCollision(player,shoulders.move(-.39*Mth.sin(facing),0,.39*Mth.cos(facing)));
         lean*=(1-.8f*walking)*(open?1:.24f);
         glance*=1-.55f*walking;
         float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
-        float angle = Mth.wrapDegrees(cue.yaw - yaw);
+        float angle = Mth.wrapDegrees(direction - yaw);
         // After vanilla's mirrored model scale, positive local Y corresponds to a clockwise world turn.
         stack.mulPose(Axis.YP.rotationDegrees(turn * angle));
         float side = (player.getUUID().getLeastSignificantBits() & 1) == 0 ? 1 : -1;
         float step = cue.duration==0?Mth.sin(turn * Mth.TWO_PI) * Math.abs(angle) / 180f:0;
-        float pitch = .81f * lean;
-        float twist = .26f * side * glance;
-        float hipZ = 3.65f * lean;
-        float stance = -.31f * lean;
-        float hipY = 24 - 12 * Mth.cos(stance);
-        float sin = Mth.sin(pitch), cos = Mth.cos(pitch);
-        float st = Mth.sin(twist), ct = Mth.cos(twist);
+        if (cue.gesture != 0) {
+            AimuGestures.perform(model,cue.gesture,tick,turn,lean,glance,side,step,walking);
+        } else {
+            float pitch = .81f * lean;
+            float twist = .26f * side * glance;
+            float hipZ = 3.65f * lean;
+            float stance = -.31f * lean;
+            float hipY = 24 - 12 * Mth.cos(stance);
+            float sin = Mth.sin(pitch), cos = Mth.cos(pitch);
+            float st = Mth.sin(twist), ct = Mth.cos(twist);
 
-        // Model Y points down. Rotate around the hips so feet stay planted and the neck
-        // and arm sockets follow the torso instead of splitting at the waist.
-        float x = -12 * sin * st, y = hipY - 12 * cos, z = hipZ - 12 * sin * ct;
-        blend(model.body, turn, x, y, z, pitch, twist, 0);
-        blend(model.head, turn, x, y, z, .22f * lean - .31f * glance, side * 1.48f * glance, side * .11f * glance);
-        for (int sign = -1; sign <= 1; sign += 2) {
-            float lift = Math.max(0, sign * step);
-            var leg = sign < 0 ? model.rightLeg : model.leftLeg;
-            blend(leg, turn*(1-walking), 1.9f * sign, hipY - lift, hipZ, stance - .24f * lift, -.08f * sign * lean, -.08f * sign * lean);
-            var arm = sign < 0 ? model.rightArm : model.leftArm;
-            float reach = 5 * sign;
-            float sweep = open && side == sign ? .29f * ease(tick, 18, 26) * (1 - ease(tick, 27, 34)) : 0;
-            blend(arm, turn, x + reach * ct + 2 * sin * st, y + 2 * cos, z - reach * st + 2 * sin * ct,
-                    .34f * lean + .22f * sign * step + sweep, twist, -sign * (.11f + .33f * lean + sweep));
+            // Model Y points down. Rotate around the hips so feet stay planted and the neck
+            // and arm sockets follow the torso instead of splitting at the waist.
+            float x = -12 * sin * st, y = hipY - 12 * cos, z = hipZ - 12 * sin * ct;
+            blend(model.body, turn, x, y, z, pitch, twist, 0);
+            blend(model.head, turn, x, y, z, .22f * lean - .31f * glance, side * 1.48f * glance, side * .11f * glance);
+            for (int sign = -1; sign <= 1; sign += 2) {
+                float lift = Math.max(0, sign * step);
+                var leg = sign < 0 ? model.rightLeg : model.leftLeg;
+                blend(leg, turn*(1-walking), 1.9f * sign, hipY - lift, hipZ, stance - .24f * lift, -.08f * sign * lean, -.08f * sign * lean);
+                var arm = sign < 0 ? model.rightArm : model.leftArm;
+                float reach = 5 * sign;
+                float sweep = open && side == sign ? .29f * ease(tick, 18, 26) * (1 - ease(tick, 27, 34)) : 0;
+                blend(arm, turn, x + reach * ct + 2 * sin * st, y + 2 * cos, z - reach * st + 2 * sin * ct,
+                        .34f * lean + .22f * sign * step + sweep, twist, -sign * (.11f + .33f * lean + sweep));
+            }
         }
         follow(model.hat, model.head);
         follow(model.jacket, model.body);
@@ -170,7 +175,7 @@ public final class AimuPose {
         return snapshot;
     }
 
-    private static void blend(ModelPart part, float t, float x, float y, float z, float rx, float ry, float rz) {
+    static void blend(ModelPart part, float t, float x, float y, float z, float rx, float ry, float rz) {
         part.setPos(Mth.lerp(t,part.x,x), Mth.lerp(t,part.y,y), Mth.lerp(t,part.z,z));
         part.setRotation(Mth.lerp(t,part.xRot,rx), Mth.lerp(t,part.yRot,ry), Mth.lerp(t,part.zRot,rz));
     }

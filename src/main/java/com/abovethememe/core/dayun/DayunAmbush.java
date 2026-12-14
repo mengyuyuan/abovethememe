@@ -46,12 +46,17 @@ public final class DayunAmbush {
                 flat -> flat.isAlive() && protectedBody(flat)).isEmpty();
     }
 
-    private static boolean eligible(ServerLevel level, LivingEntity target) {
-        return target.level()==level && target.isAlive() && !target.isRemoved() && !target.isSpectator()
-                && !target.isInvulnerable() && !target.isSleeping();
+    /** Creative players keep vanilla health immunity, but are physical targets for both phases. */
+    public static boolean canContact(@Nullable LivingEntity target) {
+        return target!=null && target.isAlive() && !target.isRemoved() && !target.isSpectator()
+                && (!target.isInvulnerable() || target instanceof ServerPlayer p && p.isCreative());
     }
 
-    /** Same route, requested with the debug egg. A creative observer remains immune. */
+    private static boolean eligible(ServerLevel level, LivingEntity target) {
+        return target.level()==level && canContact(target) && !target.isSleeping();
+    }
+
+    /** The debug egg uses the same target and route rules as a natural ambush. */
     public static boolean preview(ServerLevel level, ServerPlayer player, DayunWorldData data) {
         DayunFlatEntity existing = null;
         if (data.getActiveFlatUuid()!=null) {

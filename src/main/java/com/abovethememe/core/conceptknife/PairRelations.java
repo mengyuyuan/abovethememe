@@ -38,7 +38,7 @@ final class PairRelations {
         return switch (kind) {
             case AGGRO -> "30 秒内右键可见的普通盔甲架。新的攻击会打断引诱。";
             case SEAT -> "右键近旁有空位的坐骑、船或普通矿车。成功前保留原座。";
-            case PRICE -> "右键潜行同意的玩家。限这位村民，沿用原优惠的剩余时间。";
+            case PRICE -> "右键玩家。限这位村民，沿用原优惠的剩余时间。";
             case JOB -> "潜行右键同职业的空工作站。接线前保留旧岗位。";
             default -> "";
         };

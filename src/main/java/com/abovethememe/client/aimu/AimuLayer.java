@@ -1,5 +1,6 @@
 package com.abovethememe.client.aimu;
 
+import com.abovethememe.client.egg.EggMouth;
 import com.abovethememe.mixin.client.AgeableHeadParts;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -24,7 +25,8 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
     @Override public void render(PoseStack pose, MultiBufferSource buffers, int light, T owner,
                                  float limb, float stride, float partial, float age, float yaw, float pitch) {
         var signal = AimuClient.visibleMark(owner);
-        if (signal == null || !owner.isAlive() || owner.isInvisible() || owner.isSpectator()) return;
+        boolean mouth = EggMouth.has(owner);
+        if ((signal == null && !mouth) || !owner.isAlive() || owner.isInvisible() || owner.isSpectator()) return;
         var model = getParentModel();
         pose.pushPose();
         try {
@@ -54,9 +56,18 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
                 head = head.getChild(head.hasChild("real_head") ? "real_head" : "head");
             }
             if (!head.visible || head.skipDraw || head.isEmpty()) return;
+            // Prefer a central muzzle projecting from the head (pig, cow or wolf).
+            ModelPart.Cube[] lip = mouth ? new ModelPart.Cube[1] : null;
             head.visit(pose, (local, path, index, box) -> {
-                if (index == 0 && path.isEmpty()) draw(local,buffers,box,light,signal,partial);
+                if (!path.isEmpty()) return;
+                if (index == 0 && signal != null) draw(local,buffers,box,light,signal,partial);
+                if (lip != null && box.minX < 0 && box.maxX > 0 && box.maxY-box.minY >= 2
+                        && (lip[0] == null || box.minZ < lip[0].minZ && box.maxY >= lip[0].maxY-2)) lip[0] = box;
             });
+            if (lip != null && lip[0] != null) {
+                head.translateAndRotate(pose);
+                EggMouth.render(pose.last(),buffers,lip[0],light,age);
+            }
         } finally {
             pose.popPose();
         }
@@ -95,6 +106,12 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
         corner(out, local, x-w, y+h, z, 0, bottom, light, alpha);
         corner(out, local, x+w, y+h, z, 1, bottom, light, alpha);
         corner(out, local, x+w, y-h, z, 1, top, light, alpha);
+    }
+
+    public static void shellVertex(VertexConsumer out, PoseStack.Pose local, float x,float y,float z,
+                                   int light,int r,int g,int b,float nx,float ny,float nz) {
+        out.vertex(local.pose(),x/16f,y/16f,z/16f).color(r,g,b,255).uv(.5f,.5f)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(local.normal(),nx,ny,nz).endVertex();
     }
 
     private static void corner(VertexConsumer out, PoseStack.Pose local, float x,float y,float z,

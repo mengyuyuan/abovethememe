@@ -789,6 +789,39 @@ public final class BlockUiGraftManager {
         event.setCancellationResult(res);
     }
 
+    // A block trait lends the wearer's ordinary menu (the same one as the G skill).
+    // A cut UI core instead owns a real inventory on the item and always takes priority.
+    private static final Map<String, java.util.function.Consumer<ServerPlayer>> PORTABLE_MENUS = Map.of(
+            "crafting_table", EntityBlockMiningHandler::openPortableCraftingMenu,
+            "anvil", EntityBlockMiningHandler::openPortableAnvilMenu,
+            "chipped_anvil", EntityBlockMiningHandler::openPortableAnvilMenu,
+            "damaged_anvil", EntityBlockMiningHandler::openPortableAnvilMenu,
+            "stonecutter", EntityBlockMiningHandler::openPortableStonecutterMenu,
+            "enchanting_table", EntityBlockMiningHandler::openPortableEnchantingMenu,
+            "grindstone", EntityBlockMiningHandler::openPortableGrindstoneMenu,
+            "loom", EntityBlockMiningHandler::openPortableLoomMenu,
+            "ender_chest", EntityBlockMiningHandler::openPortableEnderChestMenu);
+
+    @Nullable
+    static java.util.function.Consumer<ServerPlayer> menuTrait(ItemStack stack) {
+        var traits = ConceptItemGrafting.getGraftedTraitsTag(stack);
+        for (int i = 0; i < traits.size(); i++) {
+            String special = traits.getCompound(i).getString("specialKind");
+            if ("chest".equals(special)) return sp -> EntityBlockMiningHandler.openPortableChestMenu(sp,sp);
+            var open = PORTABLE_MENUS.get(special);
+            if (open != null) return open;
+        }
+        return null;
+    }
+
+    private static boolean openWorkstation(String id, ServerPlayer viewer) {
+        if (!id.startsWith("minecraft:")) return false;
+        var open = PORTABLE_MENUS.get(id.substring("minecraft:".length()));
+        if (open == null) return false;
+        open.accept(viewer);
+        return true;
+    }
+
     public static boolean openPortableItemUi(ServerLevel sl, ServerPlayer sp, ItemStack hostStack, CompoundTag uiPaperTag) {
         if (sl == null || sp == null || uiPaperTag == null || uiPaperTag.isEmpty()) {
             return false;
@@ -796,34 +829,7 @@ public final class BlockUiGraftManager {
         if (isPortableOpen(hostStack)) return false;
         if (hostStack != null && hostStack.getCount() == 1) PortableMachineTicker.beforeOpen(sl,sp,uiPaperTag);
         String srcId = uiPaperTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID);
-        if ("minecraft:crafting_table".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableCraftingMenu(sp);
-            return true;
-        }
-        if ("minecraft:anvil".equals(srcId) || "minecraft:chipped_anvil".equals(srcId) || "minecraft:damaged_anvil".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableAnvilMenu(sp);
-            return true;
-        }
-        if ("minecraft:stonecutter".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableStonecutterMenu(sp);
-            return true;
-        }
-        if ("minecraft:enchanting_table".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableEnchantingMenu(sp);
-            return true;
-        }
-        if ("minecraft:grindstone".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableGrindstoneMenu(sp);
-            return true;
-        }
-        if ("minecraft:loom".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableLoomMenu(sp);
-            return true;
-        }
-        if ("minecraft:ender_chest".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableEnderChestMenu(sp);
-            return true;
-        }
+        if (openWorkstation(srcId, sp)) return true;
         boolean hasBe = uiPaperTag.getBoolean(JsonTraitPaperItem.TAG_UI_HAS_BE);
         CompoundTag stateTag = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_STATE_NBT);
         CompoundTag beNbt = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT);
@@ -850,10 +856,10 @@ public final class BlockUiGraftManager {
             }
             return res.consumesAction();
         }
-        if (("minecraft:chest".equals(srcId) || "minecraft:trapped_chest".equals(srcId)) && !hasBe && beNbt.isEmpty()) {
-            EntityBlockMiningHandler.openPortableChestMenu(sp, sp);
-            return true;
-        }
+        // Empty and older chest cores may have no saved block entity. Construct the
+        // chest on this stack rather than redirecting to the user's personal storage.
+        if ("minecraft:chest".equals(srcId) || "minecraft:trapped_chest".equals(srcId)
+                || "minecraft:barrel".equals(srcId)) hasBe = true;
         if (hasBe && hostStack != null && hostStack.getCount() > 1) {
             sp.displayClientMessage(Component.literal("✦ 携带容器数据的物品需拆分为单个后方可使用！")
                     .withStyle(ChatFormatting.YELLOW), true);
@@ -882,6 +888,7 @@ public final class BlockUiGraftManager {
         boolean opened = rec.validSource() && (!hasBe || portableBe != null)
                 && openPortable(sl,sp,anchor,uiState,portableBe,beforeMenu);
         if (opened && sp.containerMenu != sp.inventoryMenu && sp.containerMenu != beforeMenu) {
+            if (portableBe != null) uiPaperTag.putBoolean(JsonTraitPaperItem.TAG_UI_HAS_BE,true);
             int slotIdx = findStackInventorySlot(sp, hostStack);
             PROXIED_MENUS.put(sp.getUUID(), new ProxiedMenuSession(
                     sp.containerMenu, anchor.immutable(), sl.dimension(), true, portableBe, hostStack, slotIdx,
@@ -899,34 +906,7 @@ public final class BlockUiGraftManager {
         if (isPortableOpen(holder)) return false;
         PortableMachineTicker.beforeOpen(sl,holder,uiPaperTag);
         String srcId = uiPaperTag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID);
-        if ("minecraft:crafting_table".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableCraftingMenu(viewer);
-            return true;
-        }
-        if ("minecraft:anvil".equals(srcId) || "minecraft:chipped_anvil".equals(srcId) || "minecraft:damaged_anvil".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableAnvilMenu(viewer);
-            return true;
-        }
-        if ("minecraft:stonecutter".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableStonecutterMenu(viewer);
-            return true;
-        }
-        if ("minecraft:enchanting_table".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableEnchantingMenu(viewer);
-            return true;
-        }
-        if ("minecraft:grindstone".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableGrindstoneMenu(viewer);
-            return true;
-        }
-        if ("minecraft:loom".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableLoomMenu(viewer);
-            return true;
-        }
-        if ("minecraft:ender_chest".equals(srcId)) {
-            EntityBlockMiningHandler.openPortableEnderChestMenu(viewer);
-            return true;
-        }
+        if (openWorkstation(srcId, viewer)) return true;
         boolean hasBe = uiPaperTag.getBoolean(JsonTraitPaperItem.TAG_UI_HAS_BE);
         CompoundTag stateTag = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_STATE_NBT);
         CompoundTag beNbt = uiPaperTag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT);

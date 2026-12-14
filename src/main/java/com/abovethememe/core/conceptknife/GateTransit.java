@@ -12,28 +12,32 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.NetherPortalBlock;
+import net.minecraft.world.level.block.entity.TheEndGatewayBlockEntity;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.Comparator;
 import java.util.List;
 
 final class GateTransit {
-    private static final TicketType<ChunkPos> OPEN = TicketType.create("abovethememe_gate",
-            Comparator.comparingLong(ChunkPos::toLong),65);
     private GateTransit() {}
 
     static void tick(MinecraftServer server) {
-        var links = GateLedger.get(server).links;
+        var book = GateLedger.get(server);
+        var links = book.links;
+        if (server.getTickCount()%20 == 0 && links.migrate(server)) book.setDirty();
         for (var player : List.copyOf(server.getPlayerList().getPlayers())) {
             Link link = links.host(player.getUUID());
             if (link != null) update(player,links,link);
@@ -56,42 +60,25 @@ final class GateTransit {
     }
 
     static void update(ServerPlayer p, GateLinks links, Link link) {
-        var key = WorldConceptSavedData.resolveDimKey(link.dimension);
-        ServerLevel source = key == null ? null : p.serverLevel().getServer().getLevel(key);
-        if (source == null || p.isShiftKeyDown() || !available(p)) {
+        if (p.isShiftKeyDown() || !available(p)) {
             show(p,link,0);
             return;
         }
-        // A short lease follows the open end. No permanent force-loads for papers, offline or crouching players.
-        int now = source.getServer().getTickCount();
-        if (now >= link.nextLease) {
-            link.cells.stream().map(ChunkPos::new).distinct().forEach(chunk ->
-                    source.getChunkSource().addRegionTicket(OPEN,chunk,2,chunk));
-            link.nextLease = now + 40;
-        }
-        for (var cell : link.cells) {
-            if (!source.hasChunkAt(cell) || LivingGate.kind(source.getBlockState(cell)) != link.kind
-                    || !BlockMechanicManager.hasFlag(source,cell,BlockMechanicManager.BLOCK_PORTAL)) {
-                show(p,link,0);
-                return;
-            }
-        }
         show(p,link,link.kind);
-        var body = p.serverLevel();
         AABB box = p.getBoundingBox().inflate(1.5,.15,1.5).expandTowards(0,2,0);
-        int count = 0;
-        for (Entity e : body.getEntities(p,box,e -> eligible(e,links))) {
-            if (touches(p,e,link.kind) && travel(e,source,link,p,false) && ++count == 12) break;
-        }
-        for (Entity e : source.getEntities(p,link.bounds,e -> eligible(e,links))) {
-            if (link.cells.stream().anyMatch(pos -> e.getBoundingBox().intersects(LivingGate.surfaceBounds(pos,link.kind)))
-                    && travel(e,body,link,p,true) && ++count >= 24) break;
+        Exit exit = null;
+        for (Entity traveller : p.serverLevel().getEntities(p,box,e -> eligible(e,links))) {
+            if (!touches(p,traveller,link.kind)) continue;
+            // Share a single portal search among the travellers crossing this tick.
+            // End return positions, conversely, are specific to the traveller.
+            if (exit==null || link.kind==LivingGate.END) exit = destination(p,link,traveller);
+            if (exit != null) travel(traveller,exit);
         }
     }
 
     private static boolean eligible(Entity e, GateLinks links) {
         if (!(e instanceof ServerPlayer || e instanceof Mob || e instanceof ItemEntity)
-                || !e.isAlive() || e.isSpectator() || e.isPassenger() || e.isVehicle()
+                || !e.isAlive() || e.isSpectator() || e.isPassenger() || e.isVehicle() || e.isOnPortalCooldown()
                 || links.host(e.getUUID()) != null || e.level().getGameTime() < e.getPersistentData().getLong(WorldConceptHandler.TAG_PORTAL_CD)
                 || VoidPrisonManager.isImprisoned(e.getUUID())) return false;
         return e instanceof ServerPlayer sp ? !sp.isSleeping() && !WorldConceptHandler.isActionFrozen(sp)
@@ -120,46 +107,86 @@ final class GateTransit {
         return level.clip(new ClipContext(a,b,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,e)).getType() == HitResult.Type.MISS;
     }
 
-    private static boolean travel(Entity e, ServerLevel dest, Link link, ServerPlayer host, boolean inbound) {
-        var from = (ServerLevel)e.level();
-        BlockPos start = inbound ? host.blockPosition() : link.base;
-        Direction front = inbound ? host.getDirection()
-                : link.kind == LivingGate.NETHER_Z ? Direction.EAST : Direction.SOUTH;
-        Vec3 eye = inbound ? host.position().add(0,1.2,0) : Vec3.atCenterOf(start).add(0,.7,0);
-        int steps = link.kind == LivingGate.END && !inbound ? 3 : 2;
-        for (int dist = inbound ? steps : 1; dist <= steps; dist++) {
-            for (var dir : new Direction[]{front,front.getOpposite(),front.getClockWise(),front.getCounterClockWise()}) {
-                BlockPos side = start.relative(dir,dist);
-                for (int rise : new int[]{0,1,-1}) {
-                    BlockPos feet = side.offset(0,rise,0);
-                    Vec3 to = Vec3.atBottomCenterOf(feet).add(0,.02,0);
-                    if (!safe(dest,feet,e,to) || !clear(dest,eye,to.add(0,1,0),host)) continue;
-                    if (VoidPrisonManager.shouldBlockDirectTeleport(e,to.x,to.y,to.z,dest.dimension())) return false;
-                    var old = e.position();
-                    if (!WorldConceptHandler.moveThroughPortal(from,e,dest,to.x,to.y,to.z)) return false;
-                    pulse(from,old);
-                    pulse(dest,to);
-                    return true;
-                }
+    record Exit(ServerLevel level, Vec3 point) {}
+
+    static Exit destination(ServerPlayer host, Link link, Entity traveller) {
+        var source = host.serverLevel();
+        var server = source.getServer();
+        if (link.kind==LivingGate.GATEWAY) {
+            var key = WorldConceptSavedData.resolveDimKey(link.dimension);
+            ServerLevel end = key==null ? null : server.getLevel(key);
+            if (end==null) return null;
+            var gateway = new TheEndGatewayBlockEntity(link.base,Blocks.END_GATEWAY.defaultBlockState());
+            gateway.setLevel(end);
+            GateLedger.restore(gateway,link.gateway);
+            var point = GateLedger.gatewayExit(gateway,end,link.base);
+            if (point==null) return null;
+            var updated = GateLedger.snapshot(gateway);
+            if (!updated.equals(link.gateway)) {
+                link.gateway = updated;
+                GateLedger.get(server).setDirty();
             }
+            return new Exit(end,point);
         }
-        return false;
+        if (link.kind==LivingGate.END) {
+            if (source.dimension()!=Level.END) {
+                var end = server.getLevel(Level.END);
+                if (end==null) return null;
+                GateLedger.platform(end);
+                return new Exit(end,Vec3.atBottomCenterOf(ServerLevel.END_SPAWN_POINT.below()));
+            }
+            var home = server.overworld();
+            Vec3 spawn = traveller instanceof ServerPlayer sp ? GateLedger.respawn(sp,home) : null;
+            if (spawn==null) spawn = Vec3.atBottomCenterOf(home.getHeightmapPos(
+                    Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,home.getSharedSpawnPos()));
+            return new Exit(home,spawn);
+        }
+
+        ServerLevel dest = server.getLevel(source.dimension()==Level.NETHER ? Level.OVERWORLD : Level.NETHER);
+        if (dest==null) return null;
+        var target = scaled(host,dest);
+        BlockPos portal = GateLedger.existing(dest,target);
+        if (portal==null || !dest.getBlockState(portal).is(Blocks.NETHER_PORTAL)
+                || BlockMechanicManager.hasFlag(dest,portal,BlockMechanicManager.BLOCK_PORTAL)) {
+            // Vanilla chooses a buildable site close to the scaled X/Z and creates the frame and portal POIs.
+            var built = dest.getPortalForcer().createPortal(target,host.getDirection().getClockWise().getAxis());
+            if (built.isEmpty()) return null;
+            portal = built.get().minCorner;
+        }
+        var state = dest.getBlockState(portal);
+        if (!state.is(Blocks.NETHER_PORTAL)) return null;
+        var rect = net.minecraft.BlockUtil.getLargestRectangleAround(portal,state.getValue(NetherPortalBlock.AXIS),
+                21,Direction.Axis.Y,21,pos -> dest.getBlockState(pos)==state);
+        var axis = state.getValue(NetherPortalBlock.AXIS);
+        double middle = (rect.axis1Size-1)*.5;
+        return new Exit(dest,Vec3.atBottomCenterOf(rect.minCorner)
+                .add(axis==Direction.Axis.X ? middle : 0,.02,axis==Direction.Axis.Z ? middle : 0));
     }
 
-    private static boolean safe(ServerLevel level, BlockPos feet, Entity e, Vec3 to) {
-        var box = e.getBoundingBox().move(to.subtract(e.position()));
-        if (!level.getWorldBorder().isWithinBounds(box.minX,box.minZ) || !level.getWorldBorder().isWithinBounds(box.maxX,box.maxZ)
-                || !level.hasChunksAt(BlockPos.containing(box.minX,box.minY-1,box.minZ),
-                BlockPos.containing(box.maxX,box.maxY,box.maxZ)) || !level.noCollision(e,box)
-                || !level.getBlockState(feet.below()).isFaceSturdy(level,feet.below(),Direction.UP)) return false;
-        for (BlockPos p : BlockPos.betweenClosed(BlockPos.containing(box.minX,box.minY-1,box.minZ),
-                BlockPos.containing(box.maxX,box.maxY,box.maxZ))) {
-            var s = level.getBlockState(p);
-            if (LivingGate.kind(s) != 0 || !s.getFluidState().isEmpty() || s.is(Blocks.FIRE) || s.is(Blocks.SOUL_FIRE)
-                    || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.CACTUS) || s.is(Blocks.POWDER_SNOW)
-                    || s.is(Blocks.CAMPFIRE) || s.is(Blocks.SOUL_CAMPFIRE)) return false;
+    static BlockPos scaled(ServerPlayer host, ServerLevel dest) {
+        double scale = DimensionType.getTeleportationScale(host.serverLevel().dimensionType(),dest.dimensionType());
+        return dest.getWorldBorder().clampToBounds(host.getX()*scale,host.getY(),host.getZ()*scale);
+    }
+
+    private static void travel(Entity e, Exit exit) {
+        var from = (ServerLevel)e.level();
+        var dest = exit.level();
+        var to = exit.point();
+        if (VoidPrisonManager.shouldBlockDirectTeleport(e,to.x,to.y,to.z,dest.dimension())) return;
+        var old = e.position();
+        // Newly created portals need the same short ticket as vanilla arrivals.
+        // Entity.restoreFrom copies portalCooldown before the destination chunk
+        // starts tracking the new entity. An immediate UUID lookup can miss it.
+        var arrival = BlockPos.containing(to);
+        dest.getChunkSource().addRegionTicket(TicketType.PORTAL,new ChunkPos(arrival),3,arrival);
+        int cooldown = e.getPortalCooldown();
+        e.setPortalCooldown();
+        if (!WorldConceptHandler.moveThroughPortal(from,e,dest,to.x,to.y,to.z)) {
+            e.setPortalCooldown(cooldown);
+            return;
         }
-        return true;
+        pulse(from,old);
+        pulse(dest,to);
     }
 
     private static void pulse(ServerLevel level, Vec3 pos) {

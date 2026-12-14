@@ -80,7 +80,7 @@ public final class AimuCutsGameTest {
     }
 
     @GameTest(template="arena", batch="aimu_cut", timeoutTicks=120)
-    public static void willingRecipientGainsOnlyTheSensation(GameTestHelper h) {
+    public static void standingRecipientGainsOnlyTheSensation(GameTestHelper h) {
         CarrierArena.whenTracking(h, () -> {
             var p = actor(h);
             var other = actor(h);
@@ -88,13 +88,10 @@ public final class AimuCutsGameTest {
             var patch = new ItemStack(ModItems.AIMU_TATTOO.get());
             var paper = take(h, offhand(p,patch), KEY);
             var focus = ConceptRules.entity(p,other);
-            h.assertTrue(AimuTattoo.blank(patch) && !ConceptRules.apply(focus,paper) && !paper.isEmpty(),
-                    "Nonconsenting player received graft");
-            other.setShiftKeyDown(true);
+            h.assertTrue(AimuTattoo.blank(patch) && !other.isShiftKeyDown(),"Bad direct graft setup");
             h.assertTrue(ConceptRules.apply(focus,paper) && AimuCuts.grants(other)
                     && !AimuTattoo.marked(other), "Graft created a real patch");
-            other.setShiftKeyDown(false);
-            h.assertFalse(offered(focus), "Unauthorised extraction after consent withdrawn");
+            h.assertTrue(offered(focus), "Graft not visible to the knife");
             var injury = new LivingDamageEvent.Pre(other,new net.neoforged.neoforge.common.damagesource.DamageContainer(other.damageSources().generic(),3));
             AimuTattoo.struck(injury);
             h.assertTrue(!Port.canceledDamage(injury) && injury.getNewDamage()==3 && AimuTattoo.beats(other)==1,

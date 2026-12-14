@@ -1547,8 +1547,8 @@ public class ConceptKnifeDispatcher {
             boolean modeSevered = cap != null && cap.hasSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE);
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_HUD_TRAIT, 0, HudConceptHandler.KEY_HUD_GAMEMODE,
-                    "[玩家本质] 游戏模式：" + (modeSevered ? "已剥离 (锁定冒险)" : modeCn),
-                    "切下将把目标强行锁定为无建造权限的冒险态，掉落实体化【" + modeCn + "】核心！",
+                    "[玩家本质] 游戏模式：" + (modeSevered ? "已切下 · 当前" + modeCn : modeCn),
+                    "切下创造后进入生存，其他模式切下后进入冒险。贴回模式核心可恢复。",
                     modeSevered));
             boolean bpSevered = cap != null && cap.hasSeveredKey(HudConceptHandler.KEY_HUD_BACKPACK);
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -1764,8 +1764,8 @@ public class ConceptKnifeDispatcher {
             boolean modeSevered = cap.hasSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE);
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                     OpenTraitSeverScreenPacket.KIND_HUD_TRAIT, 0, HudConceptHandler.KEY_HUD_GAMEMODE,
-                    "[玩家本质] 游戏模式：" + (modeSevered ? "已剥离 (锁定冒险)" : modeCn),
-                    "切下自己的游戏模式做成核心：可贴回恢复，或强贴给怪物/玩家（创造飞免 / 旁观穿墙）！",
+                    "[玩家本质] 游戏模式：" + (modeSevered ? "已切下 · 当前" + modeCn : modeCn),
+                    "切下创造后进入生存，其他模式切下后进入冒险。核心可贴回或交给其他玩家和生物。",
                     modeSevered
             ));
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(

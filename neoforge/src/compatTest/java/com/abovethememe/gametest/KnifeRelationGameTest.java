@@ -317,7 +317,7 @@ public final class KnifeRelationGameTest {
     }
 
     @GameTest(template="arena",batch=BATCH,timeoutTicks=100)
-    public static void rewireFishingHookToConsentingPlayer(GameTestHelper h) {
+    public static void rewireFishingHookToStandingPlayer(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->{
             Scene s=new Scene(h);
             var receiver=s.player(3);
@@ -331,8 +331,6 @@ public final class KnifeRelationGameTest {
             s.level.addNewPlayer(receiver);
             try {
                 h.assertTrue(s.level.getEntity(receiver.getId())==receiver,"Receiver is not tracked in this dimension");
-                h.assertTrue(!ConceptRules.apply(ConceptRules.entity(s.actor,receiver),sheet),"Player connected without opt-in");
-                receiver.setShiftKeyDown(true);
                 s.give(sheet,receiver);
                 h.assertTrue(s.actor.fishing!=null && s.actor.fishing.getHookedIn()==receiver,"No real hooked-in player");
                 receiver.setDeltaMovement(Vec3.ZERO);

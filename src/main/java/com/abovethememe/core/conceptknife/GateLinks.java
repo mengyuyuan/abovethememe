@@ -14,6 +14,7 @@ import java.util.*;
 final class GateLinks {
     static final int MAX_CELLS = 21 * 21;
     private record Cell(String dimension, BlockPos pos) {}
+    private final Set<Link> pending = new LinkedHashSet<>();
     private final Map<Cell, Link> byCell = new HashMap<>();
     private final Map<UUID, Link> byTicket = new HashMap<>(), byHost = new HashMap<>();
 
@@ -22,10 +23,11 @@ final class GateLinks {
         final int kind;
         final List<BlockPos> cells;
         final BlockPos base;
-        final AABB bounds;
+        CompoundTag gateway = new CompoundTag();
+        boolean legacy;
         UUID ticket = UUID.randomUUID(), owner, host;
         // Transient. Never keep a player or world alive across reload.
-        int nextLease, shown, entityId;
+        int shown, entityId;
 
         Link(String dimension, int kind, List<BlockPos> cells, UUID owner) {
             this.dimension = dimension;
@@ -34,7 +36,6 @@ final class GateLinks {
             this.owner = owner;
             AABB box = new AABB(cells.get(0));
             for (BlockPos pos : cells) box = box.minmax(new AABB(pos));
-            bounds = box;
             var center = box.getCenter();
             base = cells.stream().min(Comparator.comparingInt((BlockPos p) -> p.getY())
                     .thenComparingDouble(p -> p.distToCenterSqr(center))).orElseThrow();
@@ -59,15 +60,29 @@ final class GateLinks {
     boolean occupied(String dim, BlockPos pos) { return byCell.containsKey(new Cell(dim, pos)); }
 
     void register(Link link) {
+        if (link.legacy) pending.add(link);
         byTicket.put(link.ticket, link);
         if (link.host != null) byHost.put(link.host, link);
         for (var pos : link.cells) byCell.put(new Cell(link.dimension, pos), link);
     }
 
     void remove(Link link) {
+        pending.remove(link);
         byTicket.remove(link.ticket);
         if (link.host != null) byHost.remove(link.host);
         for (var pos : link.cells) byCell.remove(new Cell(link.dimension, pos));
+    }
+
+    // Old saves left a disabled surface in the source dimension. Retire it once
+    // its chunks load naturally, independently of the bearer's position or login.
+    boolean migrate(net.minecraft.server.MinecraftServer server) {
+        return pending.removeIf(link -> {
+            var level = server.getLevel(WorldConceptSavedData.resolveDimKey(link.dimension));
+            if (level == null || !link.cells.stream().allMatch(level::hasChunkAt)) return false;
+            LivingGate.withdraw(level, link);
+            link.legacy = false;
+            return true;
+        });
     }
 
     void bind(Link link, UUID host) {
@@ -79,7 +94,7 @@ final class GateLinks {
     void reissue(Link link) {
         if (link.host != null) byHost.remove(link.host);
         link.host = null;
-        link.nextLease = link.shown = 0;
+        link.shown = 0;
         byTicket.remove(link.ticket);
         link.ticket = UUID.randomUUID();
         byTicket.put(link.ticket, link);
@@ -94,6 +109,8 @@ final class GateLinks {
             if (link.host != null) t.putUUID("Host",link.host);
             t.putString("Dim",link.dimension);
             t.putInt("Kind",link.kind);
+            t.putBoolean("Moved",!link.legacy);
+            if (!link.gateway.isEmpty()) t.put("Gateway",link.gateway.copy());
             t.putLongArray("Cells",link.cells.stream().mapToLong(BlockPos::asLong).toArray());
             list.add(t);
         }
@@ -109,6 +126,8 @@ final class GateLinks {
             if (!t.hasUUID("Ticket") || !t.hasUUID("Owner") || cells.length == 0 || cells.length > MAX_CELLS
                     || kind < 1 || kind > 4 || WorldConceptSavedData.resolveDimKey(t.getString("Dim")) == null) continue;
             Link link = new Link(t.getString("Dim"),kind,Arrays.stream(cells).mapToObj(BlockPos::of).toList(),t.getUUID("Owner"));
+            link.legacy = !t.getBoolean("Moved");
+            link.gateway = t.getCompound("Gateway").copy();
             link.ticket = t.getUUID("Ticket");
             if (t.hasUUID("Host")) link.host = t.getUUID("Host");
             if (byTicket.containsKey(link.ticket) || byHost.containsKey(link.host)

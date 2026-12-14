@@ -81,7 +81,7 @@ public final class VillagerRelations {
     }
 
     static boolean lend(ServerPlayer actor,RelationBook book,Edge e,Villager v,ServerPlayer to) {
-        if (actor==to || !near(actor,to) || !to.isShiftKeyDown() || v.getTradingPlayer()!=null
+        if (actor==to || !near(actor,to) || v.getTradingPlayer()!=null
                 || v.distanceToSqr(to)>100 || discount(book,v,to.getUUID())!=null
                 || !valid(actor.serverLevel(),e,actor,v)) return false;
         connect(book,e,to);

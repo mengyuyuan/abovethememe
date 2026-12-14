@@ -82,13 +82,9 @@ public final class ShadowRideGameTest {
     }
 
     @GameTest(template="arena",batch="shadow_ride")
-    public static void consentFollowsFeetAndJumpLeavesWithInk(GameTestHelper h) {
+    public static void directRideFollowsFeetAndJumpLeavesWithInk(GameTestHelper h) {
         var p=rider(h);
         var host=player(h,"Walker",5,5);
-        var start=p.position();
-        click(h,p,host);
-        h.assertTrue(!ShadowRide.active(p) && p.position().equals(start),"Unwilling teammate was followed");
-        host.setShiftKeyDown(true);
         var hostStart=host.position();
         click(h,p,host);
         h.assertTrue(ShadowRide.active(p) && host.position().equals(hostStart),"Link failed or moved host");
@@ -104,9 +100,9 @@ public final class ShadowRideGameTest {
         h.assertTrue(!ShadowRide.active(p) && p.getMainHandItem().getCount()==4 && flat(p).is2d(),"Jump lost ink or 2D body");
         click(h,p,host);
         h.assertTrue(ShadowRide.active(p),"Could not rejoin");
-        host.setShiftKeyDown(false);
         tick(p);
-        h.assertFalse(ShadowRide.active(p),"Host unable to withdraw consent");
+        h.assertTrue(ShadowRide.active(p),"Standing host broke the link");
+        ShadowRide.leave(p);
         h.succeed();
     }
 

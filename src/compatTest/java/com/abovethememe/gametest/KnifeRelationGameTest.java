@@ -71,7 +71,7 @@ public final class KnifeRelationGameTest {
 
         ServerPlayer player(int offset) {
             // FakePlayer normally denies PvP even in a PvP world. Model an
-            // enabled server to exercise the separate opt-in gesture.
+            // enabled server to exercise a direct graft.
             var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"LinkQA"+offset)) {
                 @Override public boolean canHarmPlayer(Player other) { return true; }
             };
@@ -319,7 +319,7 @@ public final class KnifeRelationGameTest {
     }
 
     @GameTest(template="arena",batch=BATCH,timeoutTicks=100)
-    public static void rewireFishingHookToConsentingPlayer(GameTestHelper h) {
+    public static void rewireFishingHookToStandingPlayer(GameTestHelper h) {
         CarrierArena.whenTracking(h,()->{
             Scene s=new Scene(h);
             var receiver=s.player(3);
@@ -333,8 +333,6 @@ public final class KnifeRelationGameTest {
             s.level.addNewPlayer(receiver);
             try {
                 h.assertTrue(s.level.getEntity(receiver.getId())==receiver,"Receiver is not tracked in this dimension");
-                h.assertTrue(!ConceptRules.apply(ConceptRules.entity(s.actor,receiver),sheet),"Player connected without opt-in");
-                receiver.setShiftKeyDown(true);
                 s.give(sheet,receiver);
                 h.assertTrue(s.actor.fishing!=null && s.actor.fishing.getHookedIn()==receiver,"No real hooked-in player");
                 receiver.setDeltaMovement(Vec3.ZERO);

@@ -102,21 +102,21 @@ public final class AimuTattooGameTest {
     }
 
     @GameTest(template="arena", batch="aimu_wear", timeoutTicks=120)
-    public static void reachConsentAndPeelingPreserveTheOriginal(GameTestHelper h) {
+    public static void reachAndPeelingPreserveTheOriginal(GameTestHelper h) {
         CarrierArena.whenTracking(h, () -> {
             var a = new Witness(h, "Maker", 3, 4);
             var b = new Witness(h, "Wearer", 5, 4);
             var patch = patch().setHoverName(Component.literal("Heart"));
-            h.assertFalse(AimuTattoo.wear(a,b,patch) || patch.isEmpty(), "Unrequested attachment");
-            b.setShiftKeyDown(true);
             h.setBlock(new BlockPos(4,3,4),Blocks.STONE);
             h.assertFalse(AimuTattoo.wear(a,b,patch), "Reached through a wall");
             h.setBlock(new BlockPos(4,3,4),Blocks.AIR);
             h.assertTrue(AimuTattoo.wear(a,b,patch) && patch.isEmpty(), "Attachment failed");
             h.assertFalse(AimuTattoo.wear(a,b,patch()), "Stacked two marks on one forehead");
-            b.setShiftKeyDown(false);
             ItemStack box = new ItemStack(ModItems.CONTAINMENT_BOX.get());
-            h.assertFalse(AimuTattoo.contain(a,b,box), "Removed a mark from an unwilling wearer");
+            h.assertTrue(!b.isShiftKeyDown() && AimuTattoo.contain(a,b,box)
+                    && !AimuTattoo.marked(b),"Direct peel failed");
+            h.assertTrue(AimuTattoo.wear(a,b,AimuTattoo.unpack(box)),"Second attachment failed");
+            box = new ItemStack(ModItems.CONTAINMENT_BOX.get());
             b.setItemInHand(InteractionHand.MAIN_HAND,box);
             b.setShiftKeyDown(true);
             box.use(b.level(), b, InteractionHand.MAIN_HAND);
@@ -170,7 +170,7 @@ public final class AimuTattooGameTest {
                     "Missing sprint impulse");
             var buf = new FriendlyByteBuf(Unpooled.buffer());
             try {
-                var cue = new AimuPacket(a.getId(),a.getUUID(),true,true,9,true,70,460,true);
+                var cue = new AimuPacket(a.getId(),a.getUUID(),true,true,9,true,70,460,true,3);
                 AimuPacket.encode(cue,buf);
                 h.assertTrue(cue.equals(AimuPacket.decode(buf)) && !buf.isReadable()
                         && cue.poseTicks()==50 && cue.beats()==3 && cue.poseYaw()==100, "Invalid animation packet");

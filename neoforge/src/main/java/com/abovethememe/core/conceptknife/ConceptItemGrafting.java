@@ -2659,23 +2659,29 @@ public final class ConceptItemGrafting {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         ItemStack stack = event.getItemStack();
-        if (NativeMeal.has(stack)) return;
         if (stack.isEmpty() || !StackData.hasTag(stack)) {
             return;
         }
         CompoundTag tag = StackData.getTag(stack);
         Player player = event.getEntity();
 
+        // Use the portable menu before food, projectiles, skills or the host item consume this click.
+        CompoundTag uiPaperTag = getGraftedBlockUiPaperTag(stack);
+        var traitMenu = uiPaperTag == null && tag.contains(TAG_GRAFTED_TRAITS, Tag.TAG_LIST)
+                ? BlockUiGraftManager.menuTrait(stack) : null;
+        boolean openMenu = !player.isShiftKeyDown() && (uiPaperTag != null || traitMenu != null);
+        if (!openMenu && NativeMeal.has(stack)) return;
+
         // Play grafted sound without clobbering other right-click behavior on the same item
         String graftedSound = getGraftedSoundId(stack);
-        boolean hasOtherRightClick = ConceptBladeAttachment.isConceptBlade(stack)
+        boolean hasOtherRightClick = openMenu || ConceptBladeAttachment.isConceptBlade(stack)
                 || StackData.isEdible(stack)
                 || stack.getUseDuration(null) > 0
                 || stack.getItem() instanceof net.minecraft.world.item.BlockItem
                 || hasGraftedFood(stack)
                 || hasGraftedAirUse(stack)
                 || !getGraftedActiveSkills(stack).isEmpty()
-                || getGraftedBlockUiPaperTag(stack) != null
+                || uiPaperTag != null
                 || hasGraftedConceptRule(stack, "world:time_stop")
                 || getGraftedWorldRuleEntry(stack) != null
                 || hasGraftedSkill(stack, "pearl:teleport");
@@ -2691,6 +2697,16 @@ public final class ConceptItemGrafting {
                 event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
                 return;
             }
+        }
+
+        if (openMenu) {
+            if (player instanceof ServerPlayer sp) {
+                if (uiPaperTag != null) BlockUiGraftManager.openPortableItemUi(sp.serverLevel(),sp,stack,uiPaperTag);
+                else traitMenu.accept(sp);
+            }
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
+            return;
         }
 
         if (ConceptBladeAttachment.isConceptBlade(stack)) {
@@ -2733,7 +2749,7 @@ public final class ConceptItemGrafting {
             return;
         }
 
-        // Right-clicking any non-blade item grafted with an Active Skill or portable UI/world-rule casts it!
+        // Right-clicking any non-blade item grafted with an Active Skill or world-rule casts it!
         if (!ConceptBladeAttachment.isConceptBlade(stack)) {
             var activeSkills = getGraftedActiveSkills(stack);
             if (!activeSkills.isEmpty()) {
@@ -2754,15 +2770,6 @@ public final class ConceptItemGrafting {
                 }
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.SUCCESS);
-                return;
-            }
-            CompoundTag uiPaperTag = getGraftedBlockUiPaperTag(stack);
-            if (uiPaperTag != null && !player.isShiftKeyDown()) {
-                if (player instanceof ServerPlayer sp) {
-                    BlockUiGraftManager.openPortableItemUi(sp.serverLevel(), sp, stack, uiPaperTag);
-                }
-                event.setCanceled(true);
-                event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
                 return;
             }
             CompoundTag worldRuleTag = getGraftedWorldRuleEntry(stack);

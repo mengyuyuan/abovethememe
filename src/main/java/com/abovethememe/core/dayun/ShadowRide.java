@@ -120,12 +120,12 @@ public final class ShadowRide {
                 && !WorldConceptHandler.isInsideActiveTimeStop(player.serverLevel(),player);
     }
 
-    private static boolean willing(ServerPlayer rider, LivingEntity host) {
+    private static boolean canHost(ServerPlayer rider, LivingEntity host) {
         if (host==rider || host.level()!=rider.level() || !host.isAlive() || host.isInvisible()
                 || host.isPassenger() || host.isVehicle() || host.isSleeping()
                 || Flat2dCapabilityProvider.get(host).map(IFlat2dCapability::is2d).orElse(false)) return false;
         if (host instanceof ServerPlayer peer)
-            return free(peer) && !active(peer) && (peer.isShiftKeyDown() || ink(peer.getMainHandItem()) || ink(peer.getOffhandItem()));
+            return free(peer) && !active(peer);
         return host instanceof ImpostorEntity imp && imp.isPlayerDisguise() && !imp.isExposed() && !imp.isMelting()
                 && imp.getBehaviorMode()!=ImpostorEntity.BehaviorMode.SELF_CONTAINING;
     }
@@ -172,12 +172,12 @@ public final class ShadowRide {
             leave(rider);
             return;
         }
-        if (old!=null && (!willing(rider,old.host) || !near(rider,old))) {
+        if (old!=null && (!canHost(rider,old.host) || !near(rider,old))) {
             leave(rider);
             return;
         }
-        if (!willing(rider,host) || RIDES.values().stream().anyMatch(link -> link.host==host)) {
-            hint(rider,"借影需要对方潜行或手持普通墨囊。每道影子只能容纳一人。");
+        if (!canHost(rider,host) || RIDES.values().stream().anyMatch(link -> link.host==host)) {
+            hint(rider,"这道影子暂时无法借入。");
             return;
         }
         if (old!=null && (old.host.distanceToSqr(host)>CONTACT*CONTACT || !path(rider,old.host.position(),host.position()))) {
@@ -198,7 +198,7 @@ public final class ShadowRide {
         signal(rider,host.getId(),null,0);
         hint(rider,(old==null ? "借入 " : "转入 ")+host.getName().getString()+" 的影子。跳跃或换下墨囊即可离开。");
         if (host instanceof ServerPlayer peer)
-            hint(peer,rider.getName().getString()+" 借入了你的影子。松开潜行并收起墨囊可结束。");
+            hint(peer,rider.getName().getString()+" 借入了你的影子。");
     }
 
     private static boolean near(ServerPlayer rider,Ride ride) {
@@ -234,7 +234,7 @@ public final class ShadowRide {
         if (!(event.getEntity() instanceof ServerPlayer rider)) return;
         Ride ride = RIDES.get(rider);
         if (ride==null) return;
-        if (!flatOnFloor(rider) || !ink(rider.getMainHandItem()) || !free(rider) || !willing(rider,ride.host)
+        if (!flatOnFloor(rider) || !ink(rider.getMainHandItem()) || !free(rider) || !canHost(rider,ride.host)
                 || !near(rider,ride) || !follow(rider,ride)) {
             leave(rider);
             return;

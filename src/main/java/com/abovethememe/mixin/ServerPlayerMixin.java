@@ -45,6 +45,7 @@ public abstract class ServerPlayerMixin {
             ServerPlayer self = (ServerPlayer) (Object) this;
             SeveredCapabilityProvider.get(self).ifPresent(cap -> {
                 if (cap.getSeveredKeys().remove(HudConceptHandler.KEY_HUD_GAMEMODE)) {
+                    HudConceptHandler.forgetModeCut(self);
                     ConceptKnifeDispatcher.syncAndPersist(self, cap);
                 }
             });

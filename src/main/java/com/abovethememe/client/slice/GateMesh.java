@@ -1,5 +1,6 @@
 package com.abovethememe.client.slice;
 
+import com.abovethememe.config.ClientConfig;
 import com.abovethememe.core.conceptknife.LivingGate;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -46,6 +47,7 @@ final class GateMesh {
                         LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
             } finally { stack.popPose(); }
         }
+        if (!ClientConfig.useFormSkins()) return;
         if (buffers instanceof MultiBufferSource.BufferSource source) source.endBatch(layer);
         stack.translate(0,1.515,0);
         new SkinWrap(p,stack,buffers,time,SkinGlint.NETHER,-1,LightTexture.FULL_BRIGHT,2,3,.26f).draw();
@@ -55,6 +57,7 @@ final class GateMesh {
         var vc=buffers.getBuffer(RenderType.endPortal());
         face(vc,Direction.UP,1.5f,.09f,.13f);
         face(vc,Direction.DOWN,1.5f,.09f,.13f);
+        if (!ClientConfig.useFormSkins()) return;
         stack.translate(0,.11,0);
         stack.mulPose(Axis.XP.rotationDegrees(-90));
         new SkinWrap(p,stack,buffers,time,SkinGlint.END,-1,LightTexture.FULL_BRIGHT,3,3,.054f).draw();
@@ -64,6 +67,7 @@ final class GateMesh {
         stack.translate(0,.515,0);
         var vc=buffers.getBuffer(RenderType.endGateway());
         for (var d : Direction.values()) face(vc,d,.5f,-.5f,.5f);
+        if (!ClientConfig.useFormSkins()) return;
         new SkinWrap(p,stack,buffers,time,SkinGlint.END,-1,LightTexture.FULL_BRIGHT,1.01f,1.01f,1.01f).draw();
     }
 

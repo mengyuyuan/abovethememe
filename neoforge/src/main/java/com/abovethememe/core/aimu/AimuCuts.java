@@ -176,7 +176,6 @@ public final class AimuCuts implements RuleLayer {
         if (host == actor) return true;
         if (host.distanceToSqr(actor) > 100 || !actor.hasLineOfSight(host)
                 || !f.level().mayInteract(actor, host.blockPosition())) return false;
-        if (host instanceof Player other) return other.isShiftKeyDown();
         return !(host instanceof OwnableEntity pet) || pet.getOwnerUUID() == null || actor.getUUID().equals(pet.getOwnerUUID());
     }
 

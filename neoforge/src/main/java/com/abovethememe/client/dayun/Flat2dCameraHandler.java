@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.inventory.LecternScreen;
 import net.minecraft.world.inventory.LecternMenu;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -127,9 +128,23 @@ public class Flat2dCameraHandler {
     }
 
     @SubscribeEvent
+    public static void boatInput(MovementInputUpdateEvent event) {
+        if (!Flat2dPaperAirplaneRenderer.isPaperBoatActive(event.getEntity())) return;
+        // Suppress vanilla swimming's upward impulse, without releasing the actual
+        // binding. Space held across the shore can glide on the very first air tick.
+        event.getInput().jumping = false;
+        paperAirplaneGraceTicks = 0;
+    }
+
+    @SubscribeEvent
     public static void onClientTick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null) {
+        if (mc.player == null || mc.level == null) return;
+        if (mc.screen != null) {
+            if (!mc.isPaused() && Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
+                paperAirplaneGraceTicks = 0;
+                Flat2dPhysicsHandler.floatPaperBoat(mc.player);
+            }
             return;
         }
 
@@ -159,7 +174,9 @@ public class Flat2dCameraHandler {
             return;
         }
         if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
-        if (mc.player.isInWater()) {
+        boolean boat = Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player);
+        if (boat) paperAirplaneGraceTicks = 0;
+        if (boat || mc.player.isInWater()) {
             cap.setWetTicks(Math.min(240, Math.max(cap.getWetTicks() + 2, 2)));
         } else if (mc.player.isInWaterRainOrBubble()) {
             if (cap.getWetTicks() < 120) {
@@ -210,8 +227,7 @@ public class Flat2dCameraHandler {
         // Paper-Boat water floating + Paper-flutter descent & 3D Paper-Airplane glide when airborne
         if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
             syncClientNoGravity(mc, false);
-            if (Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, mc.player.isInWater(), cap.getWetTicks())) {
-                paperAirplaneGraceTicks = 0;
+            if (boat) {
                 Vec3 v = mc.player.getDeltaMovement();
                 float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
                 float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
@@ -236,9 +252,9 @@ public class Flat2dCameraHandler {
                     nextX *= k;
                     nextZ *= k;
                 }
-                double nextY = mc.player.isUnderWater() ? Math.max(v.y, 0.085) : Math.max(v.y, 0.035);
-                mc.player.setDeltaMovement(nextX, nextY, nextZ);
-            } else if (!mc.player.onGround() && !mc.player.isInWater()) {
+                mc.player.setDeltaMovement(nextX, v.y, nextZ);
+                Flat2dPhysicsHandler.floatPaperBoat(mc.player);
+            } else if (!mc.player.onGround()) {
                 Vec3 v = mc.player.getDeltaMovement();
                 boolean creativeFlyForward = mc.player.getAbilities().flying
                         && mc.options.keyUp.isDown()
@@ -458,12 +474,12 @@ public class Flat2dCameraHandler {
                     Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 游走过拐角 | Shift 穿门缝 | Space 弹起" + knifeHint),
                     w / 2, h - com.abovethememe.client.gui.HudSpace.surfaceMargin(mc), 0x99E6FF);
         } else if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
-            if (Flat2dPhysicsHandler.shouldPaperBoatFloat(true, false, mc.player.isInWater(), cap.getWetTicks())) {
+            if (Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
                 gg.drawCenteredString(mc.font,
-                        Component.literal("✦ [折纸小船漂浮中] 湿润 " + (cap.getWetTicks() * 100 / 220) + "% · 满水沉没" + knifeHint),
+                        Component.literal("✦ [折纸小船漂浮中] WASD 划行 · 离水后长按 Space 滑翔" + knifeHint),
                         w / 2, h - com.abovethememe.client.gui.HudSpace.surfaceMargin(mc), 0x77EEFF);
             } else {
-                boolean gliding = !mc.player.onGround() && isLocalPaperAirplaneActive();
+                boolean gliding = Flat2dPaperAirplaneRenderer.isPaperAirplaneActive(mc.player);
                 gg.drawCenteredString(mc.font,
                         Component.literal((gliding
                                 ? "✦ [折纸飞机滑翔中] 飞过篝火/岩浆上方可借热气流升空！| 空中 Shift 纸镖俯冲"

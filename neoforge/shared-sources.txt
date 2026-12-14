@@ -14,6 +14,7 @@ com/abovethememe/capability/sever/ISeveredCapability.java
 com/abovethememe/capability/sever/SeveredCapabilityImpl.java
 com/abovethememe/client/ClientContactMotion.java
 com/abovethememe/client/ClientEnchantmentLoans.java
+com/abovethememe/client/aimu/AimuGestures.java
 com/abovethememe/client/aimu/AimuInk.java
 com/abovethememe/client/desktop/DesktopSandboxState.java
 com/abovethememe/client/desktop/DesktopWindowScanner.java
@@ -23,6 +24,7 @@ com/abovethememe/client/egg/EggCodec.java
 com/abovethememe/client/egg/EggEcho.java
 com/abovethememe/client/egg/EggHud.java
 com/abovethememe/client/egg/EggLens.java
+com/abovethememe/client/egg/EggMouth.java
 com/abovethememe/client/egg/EggScene.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
 com/abovethememe/client/gui/AuthorUiStyle.java
@@ -113,7 +115,9 @@ com/abovethememe/core/conceptknife/WireTransit.java
 com/abovethememe/core/dayun/DayunAmbush.java
 com/abovethememe/core/dayun/DayunMotion.java
 com/abovethememe/core/dayun/DayunSurfacePath.java
+com/abovethememe/core/dayun/PaperWater.java
 com/abovethememe/core/egg/EggBond.java
+com/abovethememe/core/egg/EggCord.java
 com/abovethememe/core/egg/EggFrame.java
 com/abovethememe/core/egg/EggPhoto.java
 com/abovethememe/core/egg/EggResonance.java

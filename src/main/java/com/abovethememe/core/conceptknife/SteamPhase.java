@@ -178,7 +178,7 @@ public final class SteamPhase {
         int remaining=16;
         for (var other : level.getEntitiesOfClass(LivingEntity.class,e.getBoundingBox().inflate(.25,.46,.25))) {
             if (other==e || !other.isAlive() || other.isSpectator() || !e.hasLineOfSight(other)) continue;
-            if (other instanceof Player ? !other.isShiftKeyDown() : !FluidBody.canTouch(e,other)) continue;
+            if (!(other instanceof Player) && !FluidBody.canTouch(e,other)) continue;
             if (WorldConceptHandler.isInsideActiveTimeStop(level,other)) continue;
             if (remaining--<=0) break;
             var cap=SeveredCapabilityProvider.get(other).orElse(null);

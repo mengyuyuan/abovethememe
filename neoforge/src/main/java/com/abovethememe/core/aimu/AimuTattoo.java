@@ -110,7 +110,6 @@ public final class AimuTattoo {
                 || target.isRemoved() || actor.level()!=target.level()) return false;
         if (target==actor) return true;
         if (target.distanceToSqr(actor)>25 || !actor.hasLineOfSight(target)) return false;
-        if (target instanceof Player player) return player.isShiftKeyDown();
         return !(target instanceof OwnableEntity pet) || pet.getOwnerUUID()==null
                 || actor.getUUID().equals(pet.getOwnerUUID());
     }
@@ -181,9 +180,7 @@ public final class AimuTattoo {
         if (!paste && !box) return;
         if (e.getEntity() instanceof ServerPlayer sp) {
             if (!paste && (!marked(host) || sp.getCooldowns().isOnCooldown(stack.getItem()))) return;
-            if (host instanceof Player player && !player.isShiftKeyDown()) {
-                sp.displayClientMessage(Component.translatable("message.abovethememe.aimu.consent").withStyle(ChatFormatting.GRAY),true);
-            } else if (paste) wear(sp,host,stack);
+            if (paste) wear(sp,host,stack);
             else contain(sp,host,stack);
         } else if (!paste) return;
         e.setCancellationResult(InteractionResult.sidedSuccess(e.getLevel().isClientSide));
@@ -201,7 +198,7 @@ public final class AimuTattoo {
     private static AimuPacket snapshot(LivingEntity host, Pulse pulse, boolean impact) {
         int remaining=(int)Math.min(50,Math.max(0,pulse.end-host.level().getGameTime()));
         return new AimuPacket(host.getId(),host.getUUID(),pulse.physical,pulse.active,pulse.beats,
-                impact,remaining,pulse.yaw,pulse.intact);
+                impact,remaining,pulse.yaw,pulse.intact,pulse.lastLine);
     }
 
     private static void sync(LivingEntity host,Pulse pulse,boolean impact) {

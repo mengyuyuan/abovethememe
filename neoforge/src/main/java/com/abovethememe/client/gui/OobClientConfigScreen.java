@@ -48,14 +48,14 @@ public class OobClientConfigScreen extends Screen {
     private void rebuild() {
         buttons.clear();
         panelW = Math.min(312, width - 16);
-        panelH = Math.min(284, height - 12);
+        panelH = Math.min(306, height - 12);
         panelX = (width - panelW) / 2;
         panelY = (height - panelH) / 2;
 
         int bx = panelX + 14;
         int bw = panelW - 28;
         int avail = Math.max(110, panelH - 40);
-        int step = Math.min(22, avail / 11);
+        int step = Math.min(22, avail / 12);
         int btnH = Math.max(12, Math.min(18, step - 3));
         int lastGap = Math.min(24, step + 2);
         int y = panelY + 34;
@@ -73,6 +73,13 @@ public class OobClientConfigScreen extends Screen {
                 "全局隐藏所有实体雕像底座：" + (hideBase ? "开启" : "关闭"),
                 hideBase ? 0xFF88EE : 0x88CCFF,
                 () -> toggleBool(ClientConfig.HIDE_MINED_ENTITY_BASE)));
+        y += step;
+
+        boolean formSkins = ClientConfig.useFormSkins();
+        buttons.add(new CfgBtn(bx, y, bw, btnH,
+                "传送门与液体 · 皮肤兼容  " + (formSkins ? "开启" : "关闭"),
+                formSkins ? 0xB896FF : 0x8899AA,
+                () -> toggleBool(ClientConfig.ENABLE_FORM_SKINS)));
         y += step;
 
         boolean pollution = loaded && ClientConfig.ENABLE_TOOLTIP_POLLUTION.get();

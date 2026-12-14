@@ -14,7 +14,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "21";
+    private static final String PROTOCOL_VERSION = "22";
     public static final Channel CHANNEL = new Channel();
 
     private static int nextId = 0;
@@ -208,6 +208,8 @@ public class ModNetwork {
                 EggUpload::encode, EggUpload::decode, EggUpload::handle, Optional.of(Channel.PLAY_TO_SERVER));
         CHANNEL.registerMessage(nextId(), EggDelivery.class,
                 EggDelivery::encode, EggDelivery::decode, EggDelivery::handle, Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), EggMouthPacket.class,
+                EggMouthPacket::encode, EggMouthPacket::decode, EggMouthPacket::handle, Optional.of(Channel.PLAY_TO_CLIENT));
     }
 
     public static int nextId() {

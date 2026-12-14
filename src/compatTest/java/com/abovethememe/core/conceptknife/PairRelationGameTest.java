@@ -223,8 +223,7 @@ public final class PairRelationGameTest {
             var e=s.book.current(s.a.getUUID(),"discount");
             h.assertTrue(e.data().getLong("Until")==s.level.getGameTime()+151,"Invented expiry");
             h.assertTrue(s.price(seller,s.a)==20 && s.price(neighbor,s.a)==14,"Wrong merchant lost discount");
-            s.use(paper,s.b,false);
-            s.b.setShiftKeyDown(true);
+            h.assertFalse(s.b.isShiftKeyDown(),"Recipient must be standing");
             h.assertTrue(!ConceptRules.apply(ConceptRules.entity(s.b,s.a),copy),"Other player stole the paper");
             s.use(paper,s.b,true);
             s.use(copy,s.b,false);
@@ -248,7 +247,6 @@ public final class PairRelationGameTest {
             mob.setTarget(s.a);
             for (int i=0;i<3;i++) {
                 var paper=s.cut(seller,"discount");
-                s.b.setShiftKeyDown(true);
                 s.use(paper,s.b,true);
                 h.assertTrue(s.price(seller,s.b)==14,"Price not transferred");
                 if (i==0) MinecraftForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(s.b));
@@ -383,11 +381,9 @@ public final class PairRelationGameTest {
             var clone=paper.copy();
             var deadline=s.book.current(s.a.getUUID(),"discount").data().getLong("Until");
             h.runAfterDelay(11,()->{
-                s.b.setShiftKeyDown(true);
                 s.use(paper,s.b,true);
                 var e=s.book.current(s.a.getUUID(),"discount");
                 h.assertTrue(e.data().getLong("Until")==deadline && deadline-s.level.getGameTime()<=14,"Recipient got full duration");
-                s.b.setShiftKeyDown(false);
                 v.mobInteract(s.b,MAIN_HAND);
                 h.assertTrue(v.getTradingPlayer()==s.b && v.getOffers().get(0).getCostA().getCount()==14,"No open discount");
             });

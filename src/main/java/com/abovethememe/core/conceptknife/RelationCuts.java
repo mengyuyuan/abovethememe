@@ -79,7 +79,7 @@ public final class RelationCuts implements RuleLayer {
             case SPAWN -> "右键生物改为跟随它重生。对空气使用可恢复原床。";
             case PAIR -> "保留两箱，右键另一只单箱或生物。空手打开。贴回原副箱可复原。";
             case MAGNET -> "背包中右键单件物品。手持或丢出吸引 12 格经验球，贴空气恢复自己。";
-            case LINE -> "副手拿钓竿，右键生物或潜行的玩家，收竿时实际拉动对方。";
+            case LINE -> "副手拿钓竿，右键生物或玩家，收竿时实际拉动对方。";
             case SHOT -> "30 秒内右键新主人，或对空气归还自己。超时自动还原。";
             default -> PairRelations.hint(type);
         };
@@ -90,7 +90,6 @@ public final class RelationCuts implements RuleLayer {
         if (target.level()!=actor.level() || target.distanceToSqr(actor)>144
                 || !actor.serverLevel().mayInteract(actor,target.blockPosition())
                 || !ConceptKnifeDispatcher.canConceptKnifeCut(actor,target)) return false;
-        if (target instanceof Player other) return other.isShiftKeyDown();
         if (target instanceof OwnableEntity pet && pet.getOwnerUUID()!=null && !pet.getOwnerUUID().equals(actor.getUUID()))
             return false;
         CompoundTag tag=target.getPersistentData();
@@ -198,7 +197,7 @@ public final class RelationCuts implements RuleLayer {
             return false;
         }
         if (f.target() instanceof LivingEntity target && !allowed(p,target)) {
-            tell(p,"目标受保护。其他玩家须主动潜行同意接线。");
+            tell(p,"目标受保护。");
             return false;
         }
         boolean bound=switch (key) {
