@@ -91,6 +91,7 @@ public final class BlockPlacement {
         }
         if (target == null || !matches(source,level.getBlockState(target))) return;
         boolean creative = player.getAbilities().instabuild;
+        if (consumed || creative) MiningGrants.placed(level,target,source);
         BlockMechanicManager.installPlaced(level,target,player,
                 consumed || creative ? source : ItemStack.EMPTY,merging,consumed && !creative);
     }

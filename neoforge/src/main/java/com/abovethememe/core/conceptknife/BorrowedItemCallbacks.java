@@ -342,6 +342,7 @@ public final class BorrowedItemCallbacks {
     // Only the controlling player receives a view, never an authority to grant an item.
     private static void sync(ServerPlayer player, @Nullable List<ItemStack> stacks) {
         if (player instanceof FakePlayer || player.connection == null) return;
+        stacks=MiningGrants.sync(player,stacks);
         var prev = SENT.get(player);
         if (stacks == null || stacks.isEmpty()) {
             if (prev == null) return;
@@ -353,7 +354,8 @@ public final class BorrowedItemCallbacks {
             boolean compare = player.tickCount % 10 == 0;
             boolean same = true;
             for (int i=0; i<prev.size(); ++i) {
-                if (!stacks.get(i).is(prev.get(i).getItem()) || compare && !ItemStack.matches(prev.get(i),stacks.get(i))) {
+                if (!stacks.get(i).is(prev.get(i).getItem()) || (compare || MiningGrants.on(stacks.get(i))!=null)
+                        && !ItemStack.matches(prev.get(i),stacks.get(i))) {
                     same=false;
                     break;
                 }

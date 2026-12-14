@@ -123,7 +123,11 @@ public final class ItemCallbacks {
     };
 
     private static Profile profile(Item item) { return item == null ? NONE : PROFILES.get(item.getClass()); }
-    public static String describe(Item item) { return profile(item).label; }
+    public static String describe(Item item) {
+        String label=profile(item).label;
+        if (item==null || !item.components().has(net.minecraft.core.component.DataComponents.TOOL)) return label;
+        return label.isEmpty() ? "工具组件" : label+"·工具组件";
+    }
     public static java.util.Set<String> customHookNames(Item item) {
         if (item==null) return java.util.Set.of();
         var custom = EnumSet.noneOf(Hook.class);
@@ -181,9 +185,21 @@ public final class ItemCallbacks {
     public static boolean enderMask(Item item) { return profile(item).hooks.contains(Hook.ENDER_MASK); }
     public static boolean startBreak(Item item) { return profile(item).hooks.contains(Hook.START_BREAK); }
     public static boolean mine(Item item) { return profile(item).hooks.contains(Hook.MINE); }
+    static int ratingMask(ItemStack stack) {
+        var hooks=profile(stack.getItem()).hooks;
+        int mask=hooks.contains(Hook.SPEED) ? 1 : 0;
+        if (hooks.contains(Hook.CORRECT) || hooks.contains(Hook.FORGE_CORRECT)) mask|=2;
+        var tool=stack.get(net.minecraft.core.component.DataComponents.TOOL);
+        if (tool!=null) {
+            if (tool.defaultMiningSpeed()!=1 || tool.rules().stream().anyMatch(r->r.speed().isPresent())) mask|=1;
+            if (tool.rules().stream().anyMatch(r->r.correctForDrops().orElse(false))) mask|=2;
+        }
+        return mask;
+    }
     static boolean hasMiningRatings(Item item) {
         var hooks = profile(item).hooks;
-        return hooks.contains(Hook.SPEED) || hooks.contains(Hook.CORRECT) || hooks.contains(Hook.FORGE_CORRECT);
+        return hooks.contains(Hook.SPEED) || hooks.contains(Hook.CORRECT) || hooks.contains(Hook.FORGE_CORRECT)
+                || item!=null && item.components().has(net.minecraft.core.component.DataComponents.TOOL);
     }
     public static boolean tool(Item item) {
         return startBreak(item) || mine(item) || hasMiningRatings(item);
