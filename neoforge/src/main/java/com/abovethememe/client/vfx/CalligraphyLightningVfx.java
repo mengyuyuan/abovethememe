@@ -9,28 +9,21 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** Sculpted thunder dragon, cloud discharges and terrain-following electric snakes. */
+/** Branching thunder dragon, cloud discharges and terrain-following electric snakes. */
 public final class CalligraphyLightningVfx {
 
     private static final class DragonVfx {
@@ -41,6 +34,11 @@ public final class CalligraphyLightningVfx {
         final long seed;
         final long startMs;
         final long durationMs;
+        long impactMs;
+        float phase(long now) {
+            if (impactMs != 0) return Math.min(1f, .52f + (now-impactMs)/(float)durationMs);
+            return Mth.clamp((now-startMs)/(float)durationMs,0f,.514f);
+        }
         double lastX;
         double lastY;
         double lastZ;
@@ -60,12 +58,12 @@ public final class CalligraphyLightningVfx {
         }
 
         boolean isExpired(long now) {
-            return now - startMs > durationMs;
+            return impactMs == 0 ? now - startMs > durationMs : phase(now) >= 1f;
         }
     }
 
     private record GroundSnakesVfx(double ox, double oy, double oz, float radius,
-                                   long seed, long startMs, long durationMs) {
+                                   long seed, long startMs, long durationMs, GroundCurrent paths) {
         boolean isExpired(long now) {
             return now - startMs > durationMs;
         }
@@ -82,7 +80,15 @@ public final class CalligraphyLightningVfx {
 
     public static void addGroundSnakes(double ox, double oy, double oz, float radius, long seed, long durMs) {
         long now = System.currentTimeMillis();
-        SNAKES.add(new GroundSnakesVfx(ox, oy, oz, radius, seed, now, durMs));
+        for (var old : SNAKES) if (old.seed == seed) return;
+        for (var dragon : DRAGONS) {
+            if (dragon.seed != seed) continue;
+            dragon.lastX = ox;
+            dragon.lastY = oy;
+            dragon.lastZ = oz;
+            dragon.impactMs = now;
+        }
+        SNAKES.add(new GroundSnakesVfx(ox, oy, oz, radius, seed, now, durMs, new GroundCurrent()));
         AuthorCalligraphyRenderer.addCameraShake(ox, oy, oz, 4.2f, 700L);
         AuthorCalligraphyRenderer.addScreenFlash(ox, oy, oz, 0xD8EEFF, 0.46f, 180L);
 
@@ -115,7 +121,7 @@ public final class CalligraphyLightningVfx {
         for (DragonVfx ld : DRAGONS) {
             double dist = camPos.distanceTo(new Vec3(ld.tx, ld.ty, ld.tz));
             if (dist < 110.0) {
-                float t = Mth.clamp((now - ld.startMs) / (float) ld.durationMs, 0.0f, 1.0f);
+                float t = ld.phase(now);
                 float env = smoothstep(0.0f, 0.12f, t) * smoothstep(1.0f, 0.72f, t);
                 storm = Math.max(storm, 0.62f * env * (float) Mth.clamp(1.0 - dist / 110.0, 0.0, 1.0));
             }
@@ -149,9 +155,9 @@ public final class CalligraphyLightningVfx {
         if (!useCustom && !shaderPack) return;
 
         DragonVfx active = DRAGONS.get(0);
-        float t = Mth.clamp((now - active.startMs) / (float) active.durationMs, 0.0f, 1.0f);
+        float t = active.phase(now);
         float sec = (now % 120000L) * 0.001f;
-        Vec3 stormTarget = new Vec3(active.tx + 9.0, active.ty + 27.0, active.tz - 7.0).subtract(camPos);
+        Vec3 stormTarget = new Vec3(active.lastX + 9.0, active.lastY + 27.0, active.lastZ - 7.0).subtract(camPos);
         if (stormTarget.lengthSqr() < 1e-4) stormTarget = new Vec3(0.0, 1.0, 0.0);
         else stormTarget = stormTarget.normalize();
 
@@ -232,69 +238,7 @@ public final class CalligraphyLightningVfx {
         }
     }
 
-    // ---------- AFTER_SOLID_BLOCKS: 72-Segment Sculpted 3D Plasma Dragon ----------
-
-    public static void renderSolidStage(Minecraft mc, RenderLevelStageEvent event,
-                                        PoseStack pose, Vec3 camPos, float pt, long now) {
-        if (mc.level == null) return;
-        float sec = (now % 120000L) * 0.001f;
-
-        if (!DRAGONS.isEmpty()) {
-            ShaderInstance rawDragonShader = ModShaders.lightningDragon;
-            ShaderInstance dragonShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(rawDragonShader) ? rawDragonShader : null;
-            BufferBuilder bb = null;
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(true);
-            RenderSystem.disableCull();
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-
-            for (DragonVfx ld : DRAGONS) {
-                float t = Mth.clamp((now - ld.startMs) / (float) ld.durationMs, 0.0f, 1.0f);
-                if (t >= 0.78f) continue;
-                float dragonFade = t <= 0.52f ? smoothstep(0.0f, 0.08f, t) : smoothstep(0.78f, 0.52f, t);
-                if (dragonFade <= 0.01f) continue;
-
-                Vec3 strike = resolveStrikePos(mc.level, ld, t, pt);
-                Vec3 cloudOrigin = strike.add(9.0, 27.0, -7.0);
-
-                int segs = 72;
-                float[] span = computeSpineParams(t);
-                Vec3[] spine = new Vec3[segs + 1];
-                float[] radii = new float[segs + 1];
-                float expandScale = t > 0.52f ? 1.0f + (1.0f - dragonFade) * 0.30f : 1.0f;
-                for (int i = 0; i <= segs; i++) {
-                    float localU = i / (float) segs;
-                    float u = Mth.lerp(localU, span[0], span[1]);
-                    spine[i] = evalDragonDive(cloudOrigin, strike, u, t, ld.seed);
-                    radii[i] = 0.92f * expandScale * (0.10f + 0.90f * smoothstep(0.0f, 0.32f, localU))
-                            * (1.0f - 0.18f * smoothstep(0.86f, 1.0f, localU));
-                }
-
-                if (dragonShader != null) {
-                    dragonShader.safeGetUniform("Time").set(sec);
-                    dragonShader.safeGetUniform("Seed").set((float) (ld.seed & 0xFFFFL) * 0.01f);
-                    RenderSystem.setShader(() -> dragonShader);
-                    bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
-                    emitSculptedDragonMesh(bb, pose.last().pose(), spine, radii, camPos, segs, sec, dragonFade, true);
-                    BufferUploader.drawWithShader(Meshes.end(bb));
-                } else {
-                    RenderSystem.setShader(GameRenderer::getPositionColorShader);
-                    bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                    emitSculptedDragonMesh(bb, pose.last().pose(), spine, radii, camPos, segs, sec, dragonFade, false);
-                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                            Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SOLID);
-                }
-            }
-            RenderSystem.enableCull();
-            RenderSystem.disableBlend();
-        }
-
-    }
-
-    // ---------- AFTER_TRANSLUCENT_BLOCKS: Additive Corona Sheath, Fractal Bolts, Ground Snakes ----------
-
-    public static void renderWorld(Minecraft mc, PoseStack pose, Vec3 camPos, Quaternionf camRot, float pt, long now) {
+    public static void renderWorld(Minecraft mc, PoseStack pose, Vec3 camPos, float pt, long now) {
         if ((DRAGONS.isEmpty() && SNAKES.isEmpty()) || mc.level == null) return;
         BufferBuilder bb = null;
         float sec = (now % 120000L) * 0.001f;
@@ -304,9 +248,11 @@ public final class CalligraphyLightningVfx {
         ShaderInstance fireScorchShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(rawFireScorch) ? rawFireScorch : null;
         boolean shaderPack = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
 
-        // 1. Dragon Luminous Additive Corona Sheath, Mouth Ball-Lightning Flare & 13 Recursive Fractal Discharges
+        ShaderInstance dragon = ModShaders.lightningDragon;
+        boolean custom = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(dragon);
+        boolean low = com.abovethememe.config.ClientConfig.getVfxDensityMultiplier() < .6f;
         for (DragonVfx ld : DRAGONS) {
-            float t = Mth.clamp((now - ld.startMs) / (float) ld.durationMs, 0.0f, 1.0f);
+            float t = ld.phase(now);
             if (t >= 0.78f) continue;
             float dragonFade = t <= 0.52f ? smoothstep(0.0f, 0.08f, t) : smoothstep(0.78f, 0.52f, t);
             if (dragonFade <= 0.01f) continue;
@@ -315,21 +261,18 @@ public final class CalligraphyLightningVfx {
             Vec3 cloudOrigin = strike.add(9.0, 27.0, -7.0);
             float[] span = computeSpineParams(t);
 
-            int segs = 36;
+            int segs = low ? 32 : 52;
             Vec3[] spine = new Vec3[segs + 1];
-            float[] sheathRad = new float[segs + 1];
             for (int i = 0; i <= segs; i++) {
                 float localU = i / (float) segs;
                 float u = Mth.lerp(localU, span[0], span[1]);
                 spine[i] = evalDragonDive(cloudOrigin, strike, u, t, ld.seed);
-                sheathRad[i] = 1.02f * (0.14f + 0.86f * smoothstep(0.0f, 0.35f, localU));
             }
 
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-            if (ribbonShader != null) {
-                ribbonShader.safeGetUniform("Time").set(sec);
-                ribbonShader.safeGetUniform("CoreContrast").set(1.0f);
-                RenderSystem.setShader(() -> ribbonShader);
+            if (custom) {
+                dragon.safeGetUniform("Charge").set(smoothstep(.37f,.52f,t));
+                RenderSystem.setShader(() -> dragon);
             } else {
                 RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
                 RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLightningArcId());
@@ -337,96 +280,49 @@ public final class CalligraphyLightningVfx {
             bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
             Matrix4f idMat = pose.last().pose();
 
-            // Additive plasma spine corona hugging the sculpted 3D dragon
-            for (int i = 0; i < segs; i++) {
-                Vec3 p0 = spine[i].subtract(camPos);
-                Vec3 p1 = spine[i + 1].subtract(camPos);
-                Vec3 dir = p1.subtract(p0);
-                if (dir.lengthSqr() < 1e-6) continue;
-                Vec3 side = dir.cross(camPos.subtract(spine[i]));
-                if (side.lengthSqr() < 1e-5) side = new Vec3(1, 0, 0);
-                side = side.normalize();
-                float u0 = i / (float) segs, u1 = (i + 1) / (float) segs;
-                emitRibbonSeg(bb, idMat, p0, p1, side, sheathRad[i] * 1.15f, sheathRad[i + 1] * 1.15f,
-                        u0, u1, 118, 175, 255, Math.round(125 * dragonFade));
-            }
+            BufferBuilder arcs = bb;
+            ThunderDragon.draw(spine, t, ld.seed, low, (from, to, w0, w1, tint, power) -> {
+                Vec3 a = from.subtract(camPos), b = to.subtract(camPos);
+                Vec3 side = b.subtract(a).cross(a).normalize();
+                if (side.lengthSqr() < 1.e-6) return;
+                int alpha = Math.round(255*dragonFade*power);
+                emitRibbonSeg(arcs, idMat, a, b, side, w0, w1, .2f, .8f,
+                        tint >> 16, tint >> 8 & 255, tint & 255, alpha);
+                if (!custom) {
+                    // A pack owns the fragment shader. Trace the hot core on the identical path.
+                    emitRibbonSeg(arcs, idMat, a, b, side, w0*.38f, w1*.38f, .2f, .8f,
+                            217, 249, 255, alpha);
+                }
+            });
 
-            // 13 Recursive Sky-to-Dragon-to-Air Fractal Lightning Arcs
-            for (int b = 0; b < 13; b++) {
-                int anchorIdx = Math.min(segs - 1, 2 + (b * 2) % Math.max(1, segs - 3));
+            // 8 Recursive Sky-to-Dragon-to-Air Fractal Lightning Arcs
+            for (int b = 0; b < 8; b++) {
+                int anchorIdx = 1 + b * segs / 17;
                 Vec3 a0 = spine[anchorIdx].subtract(camPos);
                 float bang = b * 2.15f + sec * 3.4f + (ld.seed & 15);
                 Vec3 bEnd = a0.add(Math.cos(bang) * 8.2, -2.8 + Math.sin(bang * 1.7f) * 4.0, Math.sin(bang) * 8.2);
                 emitRecursiveFractalBolt(bb, idMat, a0, bEnd, 5, 0.95f, 0.12f, 0.015f, ld.seed + b * 97L, sec,
-                        215, 232, 255, Math.round(162 * dragonFade), 2);
+                        75, 130, 255, Math.round(142 * dragonFade), 2);
             }
 
             // Upward stepped ground leader arcs before strike impact
-            if (t > 0.12f && t < 0.60f) {
+            if (t > 0.30f && t < 0.55f) {
                 Vec3 tCam = strike.subtract(camPos);
-                float leaderFade = smoothstep(0.12f, 0.24f, t) * (1.0f - smoothstep(0.50f, 0.60f, t));
+                float leaderFade = smoothstep(.30f,.44f,t)*(1.0f-smoothstep(.50f,.55f,t));
                 for (int pIdx = 0; pIdx < 6; pIdx++) {
                     float ang = (pIdx / 6.0f) * Mth.TWO_PI + sec * 1.3f;
                     Vec3 groundStart = tCam.add(Math.cos(ang) * 6.2, -0.5, Math.sin(ang) * 6.2);
                     Vec3 skyReach = tCam.add(Math.cos(ang) * 0.8, 4.5 + 6.0 * t, Math.sin(ang) * 0.8);
                     emitRecursiveFractalBolt(bb, idMat, groundStart, skyReach, 5, 0.55f, 0.09f, 0.020f, ld.seed ^ pIdx, sec,
-                            235, 244, 255, Math.round(225 * leaderFade), 1);
+                            81, 157, 255, Math.round(131 * leaderFade), 1);
                 }
             }
             com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
                     Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
 
-            // Billowing Dark Storm-Vapor Trail torn off the descending thunder dragon
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-            RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getSmokeCloudId());
-            bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            for (int c = 0; c < 18; c++) {
-                int sIdx = Math.min(segs - 1, (c * segs) / 18);
-                float jitterA = c * 2.39996f + sec * 1.8f;
-                float rOff = 0.85f + (c % 3) * 0.55f;
-                Vec3 cPos = spine[sIdx].subtract(camPos).add(Math.cos(jitterA) * rOff, 0.4 + (c % 2) * 0.55, Math.sin(jitterA) * rOff);
-                float sz = 1.45f + (1.0f - sIdx / (float) segs) * 1.85f;
-                int flashLum = (c % 4 == 0) ? 72 : 24;
-                int ca = Math.round((96 - (c % 3) * 14) * dragonFade);
-                pose.pushPose();
-                try {
-                    pose.translate(cPos.x, cPos.y, cPos.z);
-                    pose.mulPose(camRot);
-                    pose.mulPose(Axis.ZP.rotation(sec * 0.9f + c));
-                    emitTexturedQuad(bb, pose.last().pose(), sz, flashLum, flashLum + 10, flashLum + 28, ca);
-                } finally {
-                    pose.popPose();
-                }
-            }
-            com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                    Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
-            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-
-            // Blazing Mouth Ball-Lightning Lensing Flare inside Open Jaws
-            Vec3 headWorld = spine[segs];
-            Vec3 neckWorld = spine[segs - 1];
-            Vec3 hFwd = headWorld.subtract(neckWorld);
-            if (hFwd.lengthSqr() > 1e-6) {
-                Vec3 mouthPos = headWorld.add(hFwd.normalize().scale(2.1)).subtract(camPos);
-                RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-                RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getSmokeCloudId());
-                bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-                pose.pushPose();
-                try {
-                    pose.translate(mouthPos.x, mouthPos.y, mouthPos.z);
-                    pose.mulPose(camRot);
-                    emitTexturedQuad(bb, pose.last().pose(), 1.9f + 0.4f * Mth.sin(sec * 24f),
-                            235, 248, 255, Math.round(240 * dragonFade));
-                } finally {
-                    pose.popPose();
-                }
-                com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
-                        Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
-            }
         }
 
-        // 2. Clean Feathered Ground Scorch Crater + 12 Ground Electric Snakes
+        // Tile the scorch on solid ground and reuse each branch for both passes.
         if (!SNAKES.isEmpty()) {
             Matrix4f mat = pose.last().pose();
 
@@ -437,8 +333,10 @@ public final class CalligraphyLightningVfx {
                 float craterFade = 1.0f - smoothstep(0.68f, 1.0f, t);
                 if (craterFade <= 0.02f) continue;
 
-                double sy = sampleTerrainSurfaceY(mc.level, gs.ox, gs.oy, gs.oz) + 0.05;
-                float r = 11.5f;
+                int count = com.abovethememe.config.ClientConfig.getVfxDensityMultiplier() < .6f ? 7 : 12;
+                gs.paths.update(mc.level,now,gs.ox,gs.oy,gs.oz,gs.radius,gs.seed,count);
+                if (gs.paths.soot.isEmpty()) continue;
+                float r = 4.5f;
                 int ca = Math.round(225 * craterFade);
 
                 if (fireScorchShader != null || shaderPack) {
@@ -452,17 +350,20 @@ public final class CalligraphyLightningVfx {
                         RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getCharcoalEmberId());
                     }
                     bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-                    float cx = (float) (gs.ox - camPos.x), cy = (float) (sy - camPos.y), cz = (float) (gs.oz - camPos.z);
-                    Meshes.vertex(bb, mat, cx - r, cy, cz - r).setColor(115, 200, 255, ca).setUv(0f, 0f);
-                    Meshes.vertex(bb, mat, cx + r, cy, cz - r).setColor(115, 200, 255, ca).setUv(1f, 0f);
-                    Meshes.vertex(bb, mat, cx + r, cy, cz + r).setColor(115, 200, 255, ca).setUv(1f, 1f);
-                    Meshes.vertex(bb, mat, cx - r, cy, cz + r).setColor(115, 200, 255, ca).setUv(0f, 1f);
+                    for (var tile : gs.paths.soot) {
+                        float cx=(float)(tile.x()-camPos.x), cy=(float)(tile.y()+.024-camPos.y), cz=(float)(tile.z()-camPos.z);
+                        float u=.5f+(float)(tile.x()-gs.ox)/(2*r), v=.5f+(float)(tile.z()-gs.oz)/(2*r);
+                        Meshes.vertex(bb, mat, cx, cy, cz).setColor(115, 200, 255, ca).setUv(u, v);
+                        Meshes.vertex(bb, mat, cx+1, cy, cz).setColor(115, 200, 255, ca).setUv(u+1f/(2*r), v);
+                        Meshes.vertex(bb, mat, cx+1, cy, cz+1).setColor(115, 200, 255, ca).setUv(u+1f/(2*r), v+1f/(2*r));
+                        Meshes.vertex(bb, mat, cx, cy, cz+1).setColor(115, 200, 255, ca).setUv(u, v+1f/(2*r));
+                    }
                     com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
                             Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
                 }
             }
 
-            // A2. Volumetric ionized dark-indigo ground plasma haze under 12 Ground Electric Snakes (NO flat opaque quads!)
+            // Broad, dim haze beneath the white cores.
             if (ribbonShader != null) {
                 ribbonShader.safeGetUniform("Time").set(sec);
                 ribbonShader.safeGetUniform("CoreContrast").set(0.25f);
@@ -475,12 +376,12 @@ public final class CalligraphyLightningVfx {
             for (GroundSnakesVfx gs : SNAKES) {
                 float t = Mth.clamp((now - gs.startMs) / (float) gs.durationMs, 0.0f, 1.0f);
                 float env = smoothstep(0.0f, 0.06f, t) * (1.0f - smoothstep(0.62f, 1.0f, t));
-                emitJaggedGroundSnakesHaze(mc.level, bb, mat, camPos, gs, t, env, sec);
+                emitCurrent(bb, mat, camPos, gs, t, env, false);
             }
             com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
                     Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
-            // B. Terrain-Conforming Fissure Bolts + 12 Ground Snakes
+            // B. Bright cores follow exactly the same clipped paths as the haze.
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
             if (ribbonShader != null) {
                 ribbonShader.safeGetUniform("Time").set(sec);
@@ -495,23 +396,7 @@ public final class CalligraphyLightningVfx {
                 float t = Mth.clamp((now - gs.startMs) / (float) gs.durationMs, 0.0f, 1.0f);
                 float env = smoothstep(0.0f, 0.06f, t) * (1.0f - smoothstep(0.62f, 1.0f, t));
 
-                // BrushElementImpacts supplies the stepped return stroke and dust front.
-                // 8 Jagged Terrain-Conforming Crater Fissure Lightning Arcs (pure fractal bolts, ZERO honeycomb)
-                float fissureFade = 1.0f - smoothstep(0.45f, 1.0f, t);
-                if (fissureFade > 0.02f) {
-                    for (int f = 0; f < 8; f++) {
-                        float fang = f * 2.39996f + hash2(f, (int)gs.seed) * .65f;
-                        double reach = 3.5 + 6.7*hash2(f+17, (int)gs.seed);
-                        Vec3 s0 = new Vec3(gs.ox - camPos.x, sampleTerrainSurfaceY(mc.level, gs.ox, gs.oy, gs.oz) + 0.12 - camPos.y, gs.oz - camPos.z);
-                        Vec3 s1 = new Vec3(gs.ox + Math.cos(fang) * reach - camPos.x,
-                                sampleTerrainSurfaceY(mc.level, gs.ox + Math.cos(fang) * reach, gs.oy, gs.oz + Math.sin(fang) * reach) + 0.12 - camPos.y,
-                                gs.oz + Math.sin(fang) * reach - camPos.z);
-                        emitRecursiveFractalBolt(bb, mat, s0, s1, 4, 0.35f, 0.14f, 0.03f, gs.seed + f * 41L, sec,
-                                175, 232, 255, Math.round(220 * fissureFade), 1);
-                    }
-                }
-
-                emitJaggedGroundSnakesTex(mc.level, bb, mat, camPos, gs, t, env, sec);
+                emitCurrent(bb, mat, camPos, gs, t, env, true);
             }
             com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
                     Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
@@ -538,7 +423,7 @@ public final class CalligraphyLightningVfx {
         if (ld.targetEntityId >= 0 && t < 0.515f) {
             Entity e = level.getEntity(ld.targetEntityId);
             if (e != null && !e.isRemoved()) {
-                Vec3 live = e.getPosition(pt).add(0.0, e.getBbHeight() * 0.45, 0.0);
+                Vec3 live = e.getPosition(pt).add(0.0, e.getBbHeight() * 0.4, 0.0);
                 ld.lastX = live.x;
                 ld.lastY = live.y;
                 ld.lastZ = live.z;
@@ -548,306 +433,33 @@ public final class CalligraphyLightningVfx {
         return new Vec3(ld.lastX, ld.lastY, ld.lastZ);
     }
 
-    // ---------- Majestic 72-Segment Sculpted 3D Eastern Plasma Dragon (NEW_ENTITY) ----------
-
-    private static void emitSculptedDragonMesh(BufferBuilder bb, Matrix4f mat, Vec3[] spine, float[] radii,
-                                               Vec3 camPos, int segs, float sec, float dragonFade, boolean customShader) {
-        int a = Math.round(255 * dragonFade);
-        int noOvU = customShader ? OverlayTexture.u(0.0f) : -1;
-        int noOvV = OverlayTexture.v(false);
-
-        // 1. 12-sided Sculpted Serpentine Body with Exact Radial Normals
-        emitLoftedTubeNewEntity(bb, mat, spine, radii, camPos, 12, 1.0f, 195, 228, 255, a, noOvU, noOvV, true);
-
-        // 2. Forked Whip Tail Prongs at spine[0]
-        Vec3 tailCam = spine[0].subtract(camPos);
-        Vec3 tailNext = spine[1].subtract(camPos);
-        Vec3 tBack = tailCam.subtract(tailNext);
-        if (tBack.lengthSqr() > 1e-6) {
-            tBack = tBack.normalize();
-            Vec3 tSide = tBack.cross(new Vec3(0, 1, 0));
-            if (tSide.lengthSqr() < 1e-5) tSide = new Vec3(1, 0, 0);
-            tSide = tSide.normalize();
-            for (int f = -1; f <= 1; f += 2) {
-                Vec3 fMid = tailCam.add(tBack.scale(1.4)).add(tSide.scale(f * 0.55));
-                Vec3 fTip = fMid.add(tBack.scale(1.6)).add(tSide.scale(f * 0.65));
-                emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{tailCam, fMid, fTip},
-                        new float[]{radii[0] * 0.9f, 0.08f, 0.015f}, 6, 235, 248, 255, a, noOvU, noOvV);
-            }
-        }
-
-        // 3. Sculpted Dorsal Lightning Crest Fins + 2 Predatory Diving Front Claws
-        for (int i = 5; i < segs - 2; i += 2) {
-            Vec3 pCam = spine[i].subtract(camPos);
-            Vec3 nxt = spine[i + 1].subtract(camPos);
-            Vec3 fwd = nxt.subtract(pCam);
-            if (fwd.lengthSqr() < 1e-6) continue;
-            fwd = fwd.normalize();
-            Vec3 right = fwd.cross(new Vec3(0, 1, 0));
-            if (right.lengthSqr() < 1e-5) right = new Vec3(1, 0, 0);
-            right = right.normalize();
-            Vec3 up = right.cross(fwd).normalize();
-            float uLoc = i / (float) segs;
-            Vec3 root = pCam.add(up.scale(radii[i] * 0.72f));
-            Vec3 tip = pCam.add(up.scale((1.35f + 0.35f * Mth.sin(i * 1.4f)) * (0.45f + 0.55f * uLoc)))
-                    .subtract(fwd.scale(0.75f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{root, root.lerp(tip, 0.55), tip},
-                    new float[]{0.22f, 0.11f, 0.02f}, 6, 238, 250, 255, a, noOvU, noOvV);
-
-            // Predatory Front Lightning Claws anchored around upper-chest spine segments
-            if (i == segs - 17) {
-                for (int s = -1; s <= 1; s += 2) {
-                    Vec3 shoulder = pCam.add(right.scale(s * radii[i] * 0.85f)).subtract(up.scale(radii[i] * 0.35f));
-                    Vec3 elbow = shoulder.add(right.scale(s * 1.65f)).subtract(fwd.scale(0.85f)).subtract(up.scale(0.75f));
-                    Vec3 wrist = elbow.add(fwd.scale(1.85f)).subtract(up.scale(0.95f)).subtract(right.scale(s * 0.45f));
-                    emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{shoulder, elbow, wrist},
-                            new float[]{0.32f, 0.24f, 0.16f}, 7, 225, 244, 255, a, noOvU, noOvV);
-                    // 3 Curved Razored Talons per Front Claw
-                    for (int cl = -1; cl <= 1; cl++) {
-                        Vec3 talonMid = wrist.add(fwd.scale(0.65f)).add(right.scale(cl * 0.28f)).subtract(up.scale(0.32f));
-                        Vec3 talonTip = talonMid.add(fwd.scale(0.45f)).subtract(up.scale(0.48f));
-                        emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{wrist, talonMid, talonTip},
-                                new float[]{0.08f, 0.05f, 0.012f}, 5, 255, 255, 255, a, noOvU, noOvV);
-                    }
-                }
-            }
-        }
-
-        // 4. Roaring Eastern Dragon Skull, Brow Crown, 4 Fangs, 10-Strand Electric Mane, Antlers & 9-Block Whiskers
-        Vec3 headCam = spine[segs].subtract(camPos);
-        Vec3 neckCam = spine[segs - 1].subtract(camPos);
-        Vec3 hFwd = headCam.subtract(neckCam);
-        if (hFwd.lengthSqr() <= 1e-6) return;
-        hFwd = hFwd.normalize();
-        Vec3 hRight = hFwd.cross(new Vec3(0, 1, 0));
-        if (hRight.lengthSqr() < 1e-5) hRight = new Vec3(1, 0, 0);
-        hRight = hRight.normalize();
-        Vec3 hUp = hRight.cross(hFwd).normalize();
-
-        // Arched Upper Snout & Muzzle
-        Vec3[] upperSnout = {
-                headCam.add(hUp.scale(0.24f)),
-                headCam.add(hFwd.scale(1.55f)).add(hUp.scale(0.44f)),
-                headCam.add(hFwd.scale(3.15f)).add(hUp.scale(0.32f)),
-                headCam.add(hFwd.scale(4.25f)).add(hUp.scale(0.18f))
-        };
-        emitTubeSegmentChainNewEntity(bb, mat, upperSnout, new float[]{0.98f, 0.84f, 0.56f, 0.22f},
-                8, 225, 242, 255, a, noOvU, noOvV);
-
-        // Wide-Open Roaring Lower Jaw
-        Vec3[] lowerJaw = {
-                headCam.subtract(hUp.scale(0.24f)),
-                headCam.add(hFwd.scale(1.65f)).subtract(hUp.scale(0.85f)),
-                headCam.add(hFwd.scale(3.45f)).subtract(hUp.scale(1.38f))
-        };
-        emitTubeSegmentChainNewEntity(bb, mat, lowerJaw, new float[]{0.72f, 0.48f, 0.16f},
-                8, 210, 236, 255, a, noOvU, noOvV);
-
-        // 10-Strand Flowing Electric Mane sweeping back around head/neck
-        for (int m = 0; m < 10; m++) {
-            float ma = (m / 10.0f) * Mth.TWO_PI;
-            Vec3 mDir = hRight.scale(Mth.cos(ma)).add(hUp.scale(Mth.sin(ma))).normalize();
-            Vec3 m0 = headCam.add(mDir.scale(0.85f));
-            Vec3 m1 = m0.subtract(hFwd.scale(2.2f)).add(mDir.scale(0.95f)).add(hUp.scale(Mth.sin(sec * 18f + m) * 0.35f));
-            Vec3 m2 = m1.subtract(hFwd.scale(2.6f)).add(mDir.scale(0.65f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{m0, m1, m2},
-                    new float[]{0.14f, 0.08f, 0.015f}, 5, 225, 245, 255, a, noOvU, noOvV);
-        }
-
-        for (int s = -1; s <= 1; s += 2) {
-            // Horned Brow Crown
-            Vec3 b0 = headCam.add(hFwd.scale(0.8f)).add(hUp.scale(0.75f)).add(hRight.scale(s * 0.45f));
-            Vec3 b1 = b0.add(hFwd.scale(1.1f)).add(hUp.scale(0.22f)).add(hRight.scale(s * 0.18f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{b0, b1}, new float[]{0.24f, 0.12f}, 6, 240, 250, 255, a, noOvU, noOvV);
-
-            // 4 Curved Upper & Lower Fangs
-            Vec3 uFang = headCam.add(hFwd.scale(3.05f)).add(hRight.scale(s * 0.32f)).add(hUp.scale(0.08f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{uFang, uFang.subtract(hUp.scale(0.72f))},
-                    new float[]{0.10f, 0.015f}, 6, 255, 255, 255, a, noOvU, noOvV);
-            Vec3 lFang = headCam.add(hFwd.scale(2.85f)).add(hRight.scale(s * 0.28f)).subtract(hUp.scale(1.08f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{lFang, lFang.add(hUp.scale(0.55f))},
-                    new float[]{0.085f, 0.015f}, 6, 255, 255, 255, a, noOvU, noOvV);
-
-            // Multi-Tine Sweeping Dragon Antlers
-            Vec3 h0 = headCam.add(hUp.scale(0.72f)).add(hRight.scale(s * 0.54f));
-            Vec3 h1 = h0.subtract(hFwd.scale(1.45f)).add(hUp.scale(1.15f)).add(hRight.scale(s * 0.72f));
-            Vec3 h2 = h1.subtract(hFwd.scale(1.95f)).add(hUp.scale(1.08f)).add(hRight.scale(s * 0.68f));
-            Vec3 h3 = h2.subtract(hFwd.scale(2.35f)).add(hUp.scale(0.75f)).add(hRight.scale(s * 0.50f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{h0, h1, h2, h3},
-                    new float[]{0.26f, 0.18f, 0.10f, 0.022f}, 6, 242, 250, 255, a, noOvU, noOvV);
-            Vec3 tine = h2.add(hUp.scale(1.65f)).add(hRight.scale(s * 0.32f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{h1.lerp(h2, 0.5), tine},
-                    new float[]{0.11f, 0.02f}, 6, 245, 252, 255, a, noOvU, noOvV);
-
-            // Incandescent Dragon Eyes
-            Vec3 eyePos = headCam.add(hFwd.scale(1.12f)).add(hUp.scale(0.45f)).add(hRight.scale(s * 0.68f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{eyePos, eyePos.add(hFwd.scale(0.65f))},
-                    new float[]{0.18f, 0.07f}, 6, 255, 248, 210, a, noOvU, noOvV);
-
-            // 9-Block Undulating Dual Whiskers
-            Vec3 w0 = headCam.add(hFwd.scale(3.15f)).add(hRight.scale(s * 0.42f));
-            Vec3 w1 = w0.subtract(hFwd.scale(2.6f)).add(hRight.scale(s * 2.25f)).add(hUp.scale(Mth.sin(sec * 16f + s) * 0.65f));
-            Vec3 w2 = w1.subtract(hFwd.scale(3.2f)).add(hRight.scale(s * 2.15f)).add(hUp.scale(Mth.cos(sec * 16f - s) * 0.85f));
-            Vec3 w3 = w2.subtract(hFwd.scale(2.8f)).add(hRight.scale(s * 1.45f));
-            emitTubeSegmentChainNewEntity(bb, mat, new Vec3[]{w0, w1, w2, w3},
-                    new float[]{0.09f, 0.062f, 0.038f, 0.014f}, 6, 235, 248, 255, a, noOvU, noOvV);
-        }
-    }
-
-    private static void emitLoftedTubeNewEntity(BufferBuilder bb, Matrix4f mat, Vec3[] worldPts, float[] radii,
-                                                Vec3 camPos, int sides, float radiusScale,
-                                                int r, int g, int b, int a, int ovU, int ovV, boolean subtractCam) {
-        int n = worldPts.length;
-        Vec3[][] rings = new Vec3[n][sides];
-        Vec3[][] norms = new Vec3[n][sides];
-        for (int i = 0; i < n; i++) {
-            Vec3 p = subtractCam ? worldPts[i].subtract(camPos) : worldPts[i];
-            Vec3 fwd = (i + 1 < n ? worldPts[i + 1] : worldPts[i]).subtract(i > 0 ? worldPts[i - 1] : worldPts[i]);
-            if (fwd.lengthSqr() < 1e-6) fwd = new Vec3(0, -1, 0);
-            fwd = fwd.normalize();
-            Vec3 sideA = fwd.cross(new Vec3(0, 1, 0));
-            if (sideA.lengthSqr() < 1e-5) sideA = fwd.cross(new Vec3(1, 0, 0));
-            sideA = sideA.normalize();
-            Vec3 sideB = fwd.cross(sideA).normalize();
-            float rad = radii[i] * radiusScale;
-            for (int k = 0; k < sides; k++) {
-                float ang = (k / (float) sides) * Mth.TWO_PI;
-                Vec3 nrm = sideA.scale(Mth.cos(ang)).add(sideB.scale(Mth.sin(ang))).normalize();
-                norms[i][k] = nrm;
-                rings[i][k] = p.add(nrm.scale(rad));
-            }
-        }
-        for (int i = 0; i < n - 1; i++) {
-            float u0 = i / (float) (n - 1);
-            float u1 = (i + 1) / (float) (n - 1);
-            for (int k = 0; k < sides; k++) {
-                int kn = (k + 1) % sides;
-                float v0 = k / (float) sides;
-                float v1 = (k + 1) / (float) sides;
-                emitNewEntityVert(bb, mat, rings[i][k], norms[i][k], r, g, b, a, u0, v0, ovU, ovV);
-                emitNewEntityVert(bb, mat, rings[i][kn], norms[i][kn], r, g, b, a, u0, v1, ovU, ovV);
-                emitNewEntityVert(bb, mat, rings[i + 1][kn], norms[i + 1][kn], r, g, b, a, u1, v1, ovU, ovV);
-                emitNewEntityVert(bb, mat, rings[i + 1][k], norms[i + 1][k], r, g, b, a, u1, v0, ovU, ovV);
-            }
-        }
-    }
-
-    private static void emitTubeSegmentChainNewEntity(BufferBuilder bb, Matrix4f mat, Vec3[] camPts, float[] radii,
-                                                      int sides, int r, int g, int b, int a, int ovU, int ovV) {
-        emitLoftedTubeNewEntity(bb, mat, camPts, radii, Vec3.ZERO, sides, 1.0f, r, g, b, a, ovU, ovV, false);
-    }
-
-    private static void emitNewEntityVert(BufferBuilder bb, Matrix4f mat, Vec3 p, Vec3 n,
-                                          int r, int g, int b, int a, float u, float v, int ovU, int ovV) {
-        // The POSITION_COLOR path shares the full geometry. Bake grazing light
-        // into its vertices when a shader pack owns world shading.
-        if (ovU < 0) {
-            double facing = Math.abs(p.dot(n)) / Math.max(1.e-6, p.length());
-            double side = Math.pow(Math.max(0, 1-facing), 2);
-            double streak = Math.pow(.5+.5*Math.cos(51*u+17*v), 5);
-            double l = .19 + .55*side + .18*streak + .08*Math.max(0, n.y);
-            Meshes.vertex(bb, mat, (float)p.x, (float)p.y, (float)p.z)
-                    .setColor((int)(r*l*.83), (int)(g*l), (int)(b*(.23+.77*l)), a);
-            return;
-        }
-        Meshes.vertex(bb, mat, (float) p.x, (float) p.y, (float) p.z)
-                .setColor(r, g, b, a)
-                .setUv(u, v)
-                .setUv1(ovU,ovV).setUv2(240,240)
-                .setNormal((float) n.x, (float) n.y, (float) n.z)
-                ;
-    }
-
     // ---------- Jagged Ground Electric Snakes & Recursive Fractal Bolts ----------
 
-    private static void emitJaggedGroundSnakesHaze(Level level, BufferBuilder bb, Matrix4f mat, Vec3 camPos,
-                                                   GroundSnakesVfx gs, float t, float env, float sec) {
-        emitJaggedGroundSnakesInternal(level, bb, mat, camPos, gs, t, env, sec, false);
-    }
-
-    private static void emitJaggedGroundSnakesTex(Level level, BufferBuilder bb, Matrix4f mat, Vec3 camPos,
-                                                  GroundSnakesVfx gs, float t, float env, float sec) {
-        emitJaggedGroundSnakesInternal(level, bb, mat, camPos, gs, t, env, sec, true);
-    }
-
-    private static void emitJaggedGroundSnakesInternal(Level level, BufferBuilder bb, Matrix4f mat, Vec3 camPos,
-                                                       GroundSnakesVfx gs, float t, float env, float sec, boolean texturedBrightPass) {
-        int snakeCount = 12;
-        int secTick = Mth.floor(sec * 20.0f);
-        Vec3 upVec = new Vec3(0, 1, 0);
-
-        int rCol = texturedBrightPass ? 236 : 36;
-        int gCol = texturedBrightPass ? 244 : 52;
-        int bCol = texturedBrightPass ? 255 : 138;
-
-        for (int sIdx = 0; sIdx < snakeCount; sIdx++) {
-            float delay = hash2(sIdx, (int)gs.seed) * .089f;
-            float speedScale = .85f + .42f*hash2(sIdx+777,(int)gs.seed);
-            float localT = Mth.clamp((t - delay) / (1.0f - delay), 0.0f, 1.0f);
-            if (localT <= 0.01f) continue;
-
-            float curAng = (sIdx / (float) snakeCount) * Mth.TWO_PI
-                    + (hash2(sIdx * 17, (int) (gs.seed & 0xFFFF)) - 0.5f) * 0.45f;
-            double wx = gs.ox;
-            double wz = gs.oz;
-            int totalSteps = 28;
-            float stepLen = Mth.clamp(gs.radius, 9f, 25f) * 1.22f / totalSteps;
-            float headF = Math.min(1.0f, localT * 1.15f * speedScale) * totalSteps;
-            float tailF = Math.max(0.0f, headF - 16.0f);
-
-            Vec3 prev = null;
-            Vec3 headCam = null;
-            Vec3 headDir = null;
-            for (int k = 0; k <= totalSteps; k++) {
-                float deltaAng = (hash2(sIdx * 97 + k * 31, (int) ((gs.seed >>> 16) & 0xFFFF)) - 0.5f) * 0.88f;
-                curAng += deltaAng;
-                double j1 = (hash2(k * 13 + secTick, sIdx * 19) - 0.5) * 0.58;
-                double nx = wx + Math.cos(curAng) * stepLen + Math.cos(curAng + 1.57) * j1;
-                double nz = wz + Math.sin(curAng) * stepLen + Math.sin(curAng + 1.57) * j1;
-                wx += Math.cos(curAng) * stepLen;
-                wz += Math.sin(curAng) * stepLen;
-
-                if (k < Math.floor(tailF) || k > Math.ceil(headF)) {
-                    continue;
-                }
-                float u = Mth.clamp((k - tailF) / Math.max(1.0f, headF - tailF), 0.0f, 1.0f);
-                double wy = sampleTerrainSurfaceY(level, nx, gs.oy, nz) + 0.14;
-                Vec3 cur = new Vec3(nx - camPos.x, wy - camPos.y, nz - camPos.z);
-
-                if (prev != null) {
-                    Vec3 dir = cur.subtract(prev);
-                    if (dir.lengthSqr() > 1e-6) {
-                        Vec3 side = new Vec3(-dir.z, 0.0, dir.x);
-                        if (side.lengthSqr() < 1e-5) side = new Vec3(1, 0, 0);
-                        side = side.normalize();
-                        // The ribbon shader tapers both ends. Use one continuous UV interval across
-                        // the entire moving length, keeping the head away from its discard zone.
-                        float thickness = texturedBrightPass ? (.085f + .104f * u) : (.28f + .31f * u);
-                        float u0 = .09f + .74f * Math.max(0, u - 1 / Math.max(1, headF - tailF));
-                        float u1 = .09f + .74f * u;
-                        int a = Math.round((texturedBrightPass ? 248 : 165) * env * (0.35f + 0.65f * u));
-                        emitRibbonSeg(bb, mat, prev, cur, side, thickness, thickness * 1.04f, u0, u1, rCol, gCol, bCol, a);
-                        emitRibbonSeg(bb, mat, prev, cur, upVec, thickness * 0.72f, thickness * 0.76f, u0, u1, rCol, gCol, bCol, a);
-                        if (texturedBrightPass && k % 4 == 0) {
-                            float forkSign = ((k + sIdx) & 1) == 0 ? 1.0f : -1.0f;
-                            Vec3 forkEnd = cur.add(side.scale(forkSign * (1.8f + hash2(k, sIdx) * 1.5f))).add(0.0, 0.55, 0.0);
-                            emitRecursiveFractalBolt(bb, mat, cur, forkEnd, 4, 0.36f, 0.055f, 0.014f, gs.seed + sIdx * 13L + k, sec,
-                                    185, 222, 255, Math.round(215 * env), 1);
-                        }
-                        headCam = cur;
-                        headDir = dir.normalize();
-                    }
-                }
-                prev = cur;
-            }
-            if (texturedBrightPass && headCam != null && headDir != null) {
-                Vec3 hSide = new Vec3(-headDir.z, 0.0, headDir.x);
-                if (hSide.lengthSqr() < 1e-5) hSide = new Vec3(1, 0, 0);
-                hSide = hSide.normalize();
-                emitRibbonSeg(bb, mat, headCam, headCam.add(headDir.scale(0.75)), hSide,
-                        0.23f, 0.015f, .16f, .95f, 255, 255, 255, Math.round(248 * env));
-                emitRibbonSeg(bb, mat, headCam.add(0,-.07,0), headCam.add(headDir.scale(.49)).add(0,.32,0), hSide,
-                        .31f, .065f, .15f, .9f, 207, 239, 255, Math.round(225*env));
+    private static void emitCurrent(BufferBuilder bb, Matrix4f mat, Vec3 eye,
+                                    GroundSnakesVfx gs, float t, float env, boolean bright) {
+        if (env <= .001f) return;
+        for (var trail : gs.paths.trails) {
+            double head = Math.min(37, (t - trail.delay()) * 42 * trail.speed());
+            for (var edge : trail.segments()) {
+                double life = head-edge.begin();
+                if (life <= 0) continue;
+                double travel = edge.end()-edge.begin();
+                double lit = Math.min(1,life/travel);
+                double residual = .5+.5*Math.cos(2*Math.PI*(t*86/8-edge.begin()*.055));
+                double power = Math.max(Math.exp(-life*.10),(.18+.61*residual)*Math.exp(-life*.034));
+                float intensity = (float) (power * env * (edge.fork()?.73:1));
+                if (intensity < .028f) continue;
+                Vec3 start = edge.from().subtract(eye).add(0,.063,0);
+                Vec3 end = edge.from().lerp(edge.to(),lit).subtract(eye).add(0,.063,0);
+                Vec3 dir = end.subtract(start);
+                if (dir.lengthSqr()<1e-9) continue;
+                Vec3 side = dir.cross(start).normalize();
+                if (side.lengthSqr()<1.e-6) continue;
+                float width = (bright?.105f:.246f)*(edge.fork()?.56f:1f)*(.55f+.45f*intensity);
+                float u = .1f + .74f*(float)(edge.begin()/38);
+                float v = .1f + .74f*(float)((edge.begin()+travel*lit)/38);
+                emitRibbonSeg(bb,mat,start,end,side,width,width,u,v,bright?217:45,bright?241:85,
+                        bright?255:179,Math.round((bright?255:152)*intensity));
             }
         }
     }
@@ -856,10 +468,12 @@ public final class CalligraphyLightningVfx {
         // Keep the final tangent pointed into the target. Before that, the spine
         // bends through a wind-blown S-curve instead of spinning around the head.
         double depth = u * (.53 + .47*u);
-        Vec3 base = start.lerp(end, depth);
+        // Leave room for the four-block fork at the leading end of the discharge.
+        Vec3 neckEnd = end.add(start.subtract(end).normalize().scale(4.06));
+        Vec3 base = start.lerp(neckEnd, depth);
         double env = Math.sin(u * Math.PI) * (1.0 - smoothstep(.71f,1f,u));
-        double drift = u*10.2 - time*6.4 + (seed & 7);
-        return base.add(Math.sin(drift)*5.8*env, Math.sin(7.2*u)*2.6*env,
+        double drift = u*9.0 - time*5.0 + (seed & 7);
+        return base.add(Math.sin(drift)*6.6*env, Math.sin(7.2*u)*3.2*env,
                 Math.cos(drift*.81 + (seed & 15))*5.1*env);
     }
 
@@ -884,7 +498,7 @@ public final class CalligraphyLightningVfx {
             }
             float wA = Mth.lerp((i - 1) / (float) steps, hw0, hw1);
             float wB = Mth.lerp(u, hw0, hw1);
-            emitRibbonSeg(bb, mat, prev, cur, perpA, wA, wB, 0f, 1f, r, g, b, a);
+            emitRibbonSeg(bb, mat, prev, cur, perpA, wA, wB, .2f, .8f, r, g, b, a);
             if (branchDepth > 0 && i == steps / 2) {
                 Vec3 subEnd = cur.add(perpA.scale(1.8f * (hash2(i, (int) seed) - 0.5f)))
                         .add(perpB.scale(1.5f)).add(dir.scale(0.32));
@@ -893,20 +507,6 @@ public final class CalligraphyLightningVfx {
             }
             prev = cur;
         }
-    }
-
-    private static double sampleTerrainSurfaceY(Level level, double wx, double refY, double wz) {
-        BlockPos bp = BlockPos.containing(wx, refY, wz);
-        if (!level.isLoaded(bp)) return refY;
-        int hm = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bp.getX(), bp.getZ());
-        if (Math.abs(hm - refY) <= 8.0) return hm;
-        for (int dy = 3; dy >= -4; dy--) {
-            BlockPos probe = new BlockPos(bp.getX(), Mth.floor(refY) + dy, bp.getZ());
-            if (!level.getBlockState(probe).getCollisionShape(level, probe).isEmpty()) {
-                return probe.getY() + 1.0;
-            }
-        }
-        return refY;
     }
 
     private static void emitRibbonSeg(BufferBuilder bb, Matrix4f mat, Vec3 p0, Vec3 p1, Vec3 sideDir,
@@ -922,13 +522,6 @@ public final class CalligraphyLightningVfx {
                 .setColor(r, g, b, a).setUv(u1, 1f);
         Meshes.vertex(bb, mat, (float) (p1.x - o1.x), (float) (p1.y - o1.y), (float) (p1.z - o1.z))
                 .setColor(r, g, b, a).setUv(u1, 0f);
-    }
-
-    private static void emitTexturedQuad(BufferBuilder bb, Matrix4f mat, float halfSize, int r, int g, int b, int a) {
-        Meshes.vertex(bb, mat, -halfSize, -halfSize, 0f).setColor(r, g, b, a).setUv(0f, 0f);
-        Meshes.vertex(bb, mat, halfSize, -halfSize, 0f).setColor(r, g, b, a).setUv(1f, 0f);
-        Meshes.vertex(bb, mat, halfSize, halfSize, 0f).setColor(r, g, b, a).setUv(1f, 1f);
-        Meshes.vertex(bb, mat, -halfSize, halfSize, 0f).setColor(r, g, b, a).setUv(0f, 1f);
     }
 
     private static float hash2(int x, int y) {

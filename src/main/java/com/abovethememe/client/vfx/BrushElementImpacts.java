@@ -284,15 +284,6 @@ final class BrushElementImpacts {
             Vec3 mote = polar(a,r*.72*jump,.16+(4+6*noise(seed,i+66))*jump*(1-jump));
             c.line(mote,mote.add(polar(a,-.19,.42*(2*jump-1))),.045,0xb4d8ee,fade*sin(PI*jump));
         }
-        int branches = min(11,max(3,c.count(11)));
-        for (int i=0;i<branches;i++) {
-            double a = TAU*noise(seed,277+i);
-            double pulse = fract(t*86/8+noise(seed,i+420));
-            double r = extent*(.16+.53*noise(seed,66+i))*ease(0,.18,t);
-            Vec3 base = polar(a,r,.18);
-            Vec3 end = base.add(polar(a+.64,1.38+3.6*noise(seed,i+287),.34+noise(seed,i+154)));
-            arc(c,base,end,seed+83*i,12,.106,fade*(1-pulse*pulse));
-            c.puff(base,.86,.47,a,0x9dd1ff,.61*fade*(1-pulse),i&3);
-        }
+        // Moving ground branches use collision surfaces in GroundCurrent.
     }
 }

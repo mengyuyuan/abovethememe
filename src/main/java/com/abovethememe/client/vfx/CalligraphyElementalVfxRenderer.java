@@ -275,10 +275,8 @@ public final class CalligraphyElementalVfxRenderer {
             if (mc.level == null) return;
             long now = System.currentTimeMillis();
             CalligraphyWaterVfx.prune(now);
-            CalligraphyLightningVfx.prune(now);
             CalligraphyConceptualVfx.prune(now);
             if (CalligraphyWaterVfx.isEmpty()
-                    && CalligraphyLightningVfx.isEmpty()
                     && CalligraphyConceptualVfx.isEmpty()
                     && !com.abovethememe.client.shader.OceanSubmergePostPass.isInAbyssalDimension(mc)) {
                 return;
@@ -286,7 +284,6 @@ public final class CalligraphyElementalVfxRenderer {
             CalligraphyVfxTextures.ensureInitialized();
             Vec3 camPos = event.getCamera().getPosition();
             PoseStack pose = event.getPoseStack();
-            float pt = event.getPartialTick();
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
@@ -294,7 +291,6 @@ public final class CalligraphyElementalVfxRenderer {
             RenderSystem.disableBlend();
             try {
                 CalligraphyWaterVfx.renderSolidDomainStage(mc, event, pose, camPos, now);
-                CalligraphyLightningVfx.renderSolidStage(mc, event, pose, camPos, pt, now);
             } finally {
                 abortBufferBuilder(Tesselator.getInstance().getBuilder());
                 RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -342,7 +338,7 @@ public final class CalligraphyElementalVfxRenderer {
                 CalligraphyConceptualVfx.renderSkyStage(mc, pose, camPos, now);
             }
             CalligraphyWaterVfx.renderWorld(mc, pose, camPos, camRot, now);
-            CalligraphyLightningVfx.renderWorld(mc, pose, camPos, camRot, pt, now);
+            CalligraphyLightningVfx.renderWorld(mc, pose, camPos, pt, now);
             CalligraphyConceptualVfx.renderTranslucentStage(mc, pose, camPos, camRot, pt, now);
         } finally {
             abortBufferBuilder(Tesselator.getInstance().getBuilder());
