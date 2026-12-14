@@ -1,6 +1,11 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.authorbrush.AuthorBlockAnnotationManager;
+import com.abovethememe.core.conceptknife.PistonParts;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.GraftedRedstone;
 import net.minecraft.core.BlockPos;
@@ -28,6 +33,13 @@ public abstract class BlockStateBaseMixin {
             double h = lvl == 0 ? 1.0 : Mth.clamp(0.06 + lvl * 0.1025, 0.14, 0.88);
             FLUID_SHAPES[lvl] = Shapes.box(0.0, 0.0, 0.0, 1.0, h, 1.0);
         }
+    }
+
+    @Inject(method="onRemove",at=@At("HEAD"))
+    private void above$removePistonParts(Level level,BlockPos pos,BlockState next,boolean moving,CallbackInfo ci) {
+        BlockState state=(BlockState)(Object)this;
+        if (level instanceof ServerLevel server && state.getBlock()!=next.getBlock())
+            PistonParts.removed(server,pos,state,next);
     }
 
     @Inject(method = "getCollisionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",

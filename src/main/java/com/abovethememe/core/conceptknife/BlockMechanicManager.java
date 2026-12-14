@@ -493,6 +493,7 @@ public final class BlockMechanicManager {
         private final Map<Long, String> gravityKinds = new ConcurrentHashMap<>();
         private final Map<Long, String> soundTraps = new ConcurrentHashMap<>();
         private final Map<Long, CompoundTag> edibleData = new ConcurrentHashMap<>();
+        final PistonParts.Book pistons=new PistonParts.Book();
         final BlockSkillGrafts abilities = new BlockSkillGrafts(this);
         private final Map<Long,Integer> creativeTraits = new ConcurrentHashMap<>();
 
@@ -521,6 +522,7 @@ public final class BlockMechanicManager {
 
         public static BlockSeverSavedData load(ResourceKey<Level> dim, CompoundTag tag) {
             BlockSeverSavedData data = new BlockSeverSavedData(dim);
+            data.pistons.load(tag);
             ConcurrentHashMap<Long, Integer> maskCache = new ConcurrentHashMap<>();
             int silenceCount = 0;
             ListTag list = tag.getList("entries", Tag.TAG_COMPOUND);
@@ -760,6 +762,7 @@ public final class BlockMechanicManager {
                     edList.add(e);
                 }
             }
+            pistons.save(tag);
             tag.put("edibleData", edList);
             return tag;
         }

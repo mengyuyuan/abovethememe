@@ -12,6 +12,7 @@
     "RelationHookAccess",
     "FurnacePartsMixin",
     "EggClockMixin",
+    "PistonChestMixin",
     "ReactionPistonMixin",
     "CaptiveBucketMixin",
     "SmithingMenuMixin",
