@@ -176,7 +176,7 @@ public class ClientSetup {
         event.registerShader(
                 new ShaderInstance(event.getResourceProvider(),
                         ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "lightning_dragon"),
-                        DefaultVertexFormat.NEW_ENTITY),
+                        DefaultVertexFormat.POSITION_TEX_COLOR),
                 shader -> ModShaders.lightningDragon = shader
         );
         event.registerShader(
