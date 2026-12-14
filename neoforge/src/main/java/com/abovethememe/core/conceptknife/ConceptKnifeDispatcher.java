@@ -2137,6 +2137,10 @@ public class ConceptKnifeDispatcher {
 
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
         if (WorldConceptHandler.isActionFrozen(sp)) return;
+        if (msg.targetMode()==OpenTraitSeverScreenPacket.MODE_CLICK_CHOICE) {
+            RightClickChoices.respond(sp,msg);
+            return;
+        }
         boolean retrieveEyes = msg.targetMode()==OpenTraitSeverScreenPacket.MODE_SELF
                 && msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && BladeRules.recoveryKey(msg.strParam());
         boolean retrieveEdge = msg.actionKind()==SeverTraitRequestPacket.ACTION_RULE && "blade:drops".equals(msg.strParam());

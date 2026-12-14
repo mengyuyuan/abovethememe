@@ -226,6 +226,8 @@ public final class ConceptRules {
             // Never fall through to a self graft after a failed attempt on the off hand.
             var offhand = sp.getOffhandItem();
             boolean toItem = hand == InteractionHand.MAIN_HAND && sp.isShiftKeyDown() && !offhand.isEmpty();
+            if (toItem && RightClickChoices.preview(sp,null,offhand,stack,false))
+                return InteractionResultHolder.sidedSuccess(stack,false);
             boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(paperTarget(sp,stack,null),stack);
             if (used && stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
             if (used && toItem) sp.containerMenu.broadcastChanges();
@@ -261,6 +263,7 @@ public final class ConceptRules {
     public static boolean attach(ItemStack paper, Slot slot, ClickAction action, Player player) {
         if (action != ClickAction.SECONDARY || !slot.hasItem() || !slot.allowModification(player)) return false;
         if (player instanceof ServerPlayer sp) {
+            if (RightClickChoices.preview(sp,slot,slot.getItem(),paper,false)) return true;
             if (attachToItem(sp,MODE_CONTAINER_SLOT,slot.getItem(),paper)) {
                 slot.setChanged();
                 sp.containerMenu.broadcastChanges();

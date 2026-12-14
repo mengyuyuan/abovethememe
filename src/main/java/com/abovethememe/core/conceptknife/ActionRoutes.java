@@ -77,7 +77,7 @@ public final class ActionRoutes implements RuleLayer {
         var detail=preview(a,f.level().getGameTime());
         if (!a.host.equals(PAPER)) {
             String use=f.item() ? DeathMeal.canEat(f.stack()) ? "吃完 · "+ActionSettings.MEALS[a.settings.meal()]
-                    : "原交互优先 · 对空右键发动" : f.block() ? ActionSites.explain(f,a)
+                    : RightClickBinding.hint(f.stack(),"relay","原交互优先 · 对空右键发动") : f.block() ? ActionSites.explain(f,a)
                     : a.settings.landing() ? "落地" : f.target() instanceof Player ? "按技能键"
                     : f.target() instanceof Chicken ? "下蛋成功" : "落地";
             row(rows,"take/"+id,"[已嫁接] "+a.title(),use+" · 切下可取回\n"+detail);
@@ -135,7 +135,10 @@ public final class ActionRoutes implements RuleLayer {
         var book=book(f.level());
         var next=book.transfer(id,host(f),PAPER);
         if (next==null) return ItemStack.EMPTY;
-        if (f.item()) ConceptRules.clear(f.stack(),TICKET);
+        if (f.item()) {
+            ConceptRules.clear(f.stack(),TICKET);
+            RightClickBinding.prune(f.stack());
+        }
         else if (f.block()) ActionSites.detach(f.level(),f.pos());
         else unbind((LivingEntity)f.target(),id);
         return sheet(book,next);
@@ -236,6 +239,7 @@ public final class ActionRoutes implements RuleLayer {
         if (ItemPowerActivation.spent(action.source)) {
             book(level).remove(id);
             ConceptRules.clear(stack,TICKET);
+            RightClickBinding.prune(stack);
         }
         return used;
     }

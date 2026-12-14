@@ -1229,6 +1229,7 @@ public final class ConceptItemGrafting {
             root.put(TAG_GRAFTED_TRAITS, list);
         }
 
+        RightClickBinding.prune(target);
         String keyId = removed.getString("keyId");
         String graftAttrId = removed.getString("graftAttrId");
         if ("food".equals(keyId)) {
@@ -1396,7 +1397,7 @@ public final class ConceptItemGrafting {
 
     // ArmorItem.use only swaps equipment. It is not a right-click ability to transplant.
     // Custom armor overrides and Item.use's built-in food handling remain eligible.
-    private static boolean airUse(Item item) {
+    static boolean airUse(Item item) {
         return item != null && !ItemCallbacks.defaultArmorUse(item)
                 && (ItemCallbacks.use(item) || item.isEdible());
     }
@@ -1754,6 +1755,7 @@ public final class ConceptItemGrafting {
         for (int i = 0; i < traits.size(); i++) {
             if (traits.getCompound(i) != entry) continue;
             traits.remove(i);
+            RightClickBinding.prune(host);
             if (traits.isEmpty()) host.getTag().remove(TAG_GRAFTED_TRAITS);
             if (hasActiveProxyUse(host)) {
                 int active = host.getTag().getInt(TAG_ACTIVE_PROXY_IDX);
@@ -1839,6 +1841,11 @@ public final class ConceptItemGrafting {
 
     public static InteractionResultHolder<ItemStack> executeGraftedUse(Level level, Player player,
                                                                        InteractionHand hand, ItemStack host) {
+        return executeGraftedUse(level,player,hand,host,null);
+    }
+
+    static InteractionResultHolder<ItemStack> executeGraftedUse(Level level,Player player,
+                                                                 InteractionHand hand,ItemStack host,String key) {
         if (IN_ITEM_POWER_PROXY.get() || player == null || !hasGraftedAirUse(host)) {
             return InteractionResultHolder.pass(host);
         }
@@ -1851,6 +1858,7 @@ public final class ConceptItemGrafting {
         }
         boolean swapped = player.getItemInHand(hand) == host;
         for (ProxyEntry pe : entries) {
+            if (key!=null && !key.equals(pe.entryTag.getString("keyId"))) continue;
             Item origProxyItem = pe.proxy.getItem();
             if (!airUse(origProxyItem)) continue;
             if (player.getCooldowns().isOnCooldown(origProxyItem)
@@ -2708,8 +2716,7 @@ public final class ConceptItemGrafting {
 
         if (openMenu) {
             if (player instanceof ServerPlayer sp) {
-                if (uiPaperTag != null) BlockUiGraftManager.openPortableItemUi(sp.serverLevel(),sp,stack,uiPaperTag);
-                else traitMenu.accept(sp);
+                RightClickBinding.click(sp,event.getHand(),stack,uiPaperTag,traitMenu);
             }
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
@@ -2735,22 +2742,7 @@ public final class ConceptItemGrafting {
         }
 
         // Right-clicking any non-projectile item grafted with pearl:teleport launches a real Ender Pearl!
-        if (hasGraftedSkill(stack, "pearl:teleport")
-                && !(stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem
-                || stack.getItem() instanceof TridentItem || stack.is(Items.SNOWBALL)
-                || stack.is(Items.EGG) || stack.is(Items.ENDER_PEARL)
-                || stack.getItem() instanceof ProjectileWeaponItem)
-                && !player.getCooldowns().isOnCooldown(stack.getItem())) {
-            if (!player.level().isClientSide) {
-                ThrownEnderpearl pearl = new ThrownEnderpearl(player.level(), player);
-                pearl.setItem(new ItemStack(Items.ENDER_PEARL));
-                pearl.getPersistentData().putBoolean(PlayerUniversalTraitHandler.TAG_NO_PEARL_RECOIL, true);
-                pearl.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0f, 1.5f, 1.0f);
-                player.level().addFreshEntity(pearl);
-                player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                        SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5f, 0.4f / (player.getRandom().nextFloat() * 0.4f + 0.8f));
-                player.getCooldowns().addCooldown(stack.getItem(), 15);
-            }
+        if (throwGraftedPearl(player,stack)) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
             return;
@@ -2834,6 +2826,28 @@ public final class ConceptItemGrafting {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.FAIL);
         }
+    }
+
+    static boolean throwGraftedPearl(Player player,ItemStack stack) {
+        if (hasGraftedSkill(stack, "pearl:teleport")
+                && !(stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem
+                || stack.getItem() instanceof TridentItem || stack.is(Items.SNOWBALL)
+                || stack.is(Items.EGG) || stack.is(Items.ENDER_PEARL)
+                || stack.getItem() instanceof ProjectileWeaponItem)
+                && !player.getCooldowns().isOnCooldown(stack.getItem())) {
+            if (!player.level().isClientSide) {
+                ThrownEnderpearl pearl = new ThrownEnderpearl(player.level(), player);
+                pearl.setItem(new ItemStack(Items.ENDER_PEARL));
+                pearl.getPersistentData().putBoolean(PlayerUniversalTraitHandler.TAG_NO_PEARL_RECOIL, true);
+                pearl.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0f, 1.5f, 1.0f);
+                player.level().addFreshEntity(pearl);
+                player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                        SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5f, 0.4f / (player.getRandom().nextFloat() * 0.4f + 0.8f));
+                player.getCooldowns().addCooldown(stack.getItem(), 15);
+            }
+            return true;
+        }
+        return false;
     }
 
     private static boolean hasReGraftedActiveBehavior(ItemStack stack) {

@@ -8,6 +8,7 @@ import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.RightClickChoices;
 import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.core.conceptknife.BlockPhysicsTraitHandler;
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
@@ -1110,6 +1111,11 @@ public class JsonTraitPaperItem extends Item {
                 return InteractionResultHolder.fail(player.getItemInHand(hand));
             return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand),level.isClientSide);
         }
+        if (player.isCreative() && hand==InteractionHand.MAIN_HAND && player.isShiftKeyDown()
+                && !player.getOffhandItem().isEmpty() && !ConceptRules.special(player.getMainHandItem())
+                && ConceptItemGrafting.canGraft(player.getOffhandItem(),player.getMainHandItem())
+                && RightClickChoices.preview(player,null,player.getOffhandItem(),player.getMainHandItem(),false))
+            return InteractionResultHolder.sidedSuccess(player.getMainHandItem(),level.isClientSide);
         if (ConceptRules.special(player.getItemInHand(hand))) return ConceptRules.use(player,hand);
         ItemStack stack = player.getItemInHand(hand);
         CompoundTag tag = StackData.getTag(stack);
@@ -2178,6 +2184,7 @@ public class JsonTraitPaperItem extends Item {
         if (!ConceptItemGrafting.canGraft(target, paperStack)) {
             return false;
         }
+        if (RightClickChoices.preview(player,slot,target,paperStack,false)) return true;
         ItemStack grafted;
         if (target.getCount() == 1) {
             if (!ConceptItemGrafting.graftTraitOntoItem(target, paperStack)) {
@@ -2217,9 +2224,11 @@ public class JsonTraitPaperItem extends Item {
         if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
         }
+        if (ConceptRules.special(paperStack) && RightClickChoices.preview(player,slot,other,paperStack,true)) return true;
         if (!ConceptItemGrafting.canGraft(other, paperStack)) {
             return false;
         }
+        if (RightClickChoices.preview(player,slot,other,paperStack,true)) return true;
         ItemStack grafted = other.copyWithCount(1);
         if (!ConceptItemGrafting.graftTraitOntoItem(grafted, paperStack)) {
             return false;

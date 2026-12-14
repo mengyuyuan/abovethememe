@@ -169,6 +169,10 @@ public class TraitSeverScreen extends Screen {
 
     public static void open(OpenTraitSeverScreenPacket packet) {
         Minecraft mc = Minecraft.getInstance();
+        if (packet.targetMode()==OpenTraitSeverScreenPacket.MODE_CLICK_CHOICE) {
+            RightClickScreen.open(mc,packet);
+            return;
+        }
         if (packet.targetMode() == OpenTraitSeverScreenPacket.MODE_ENTITY && packet.entityId() < 0) {
             if (mc.screen instanceof TraitSeverScreen) {
                 mc.setScreen(null);
