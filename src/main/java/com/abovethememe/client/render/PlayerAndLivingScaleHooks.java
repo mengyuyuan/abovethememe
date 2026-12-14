@@ -7,7 +7,6 @@ import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.client.dayun.Flat2dSurfaceTransitionTracker;
 import com.abovethememe.client.slice.EntitySliceRenderHandler;
-import com.abovethememe.client.vfx.AuthorCalligraphyRenderer;
 import com.abovethememe.client.vfx.CalligraphyEntityDissolveRenderer;
 import com.abovethememe.client.vfx.CalligraphyWaterVfx;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
@@ -30,9 +29,6 @@ public final class PlayerAndLivingScaleHooks {
     }
 
     public static void applyCustomLivingScale(LivingEntity living, PoseStack poseStack, float partialTick, boolean worldSpace) {
-        if (AuthorCalligraphyRenderer.applyBanishSpaghettifyTransform(living, poseStack)) {
-            return;
-        }
         CalligraphyEntityDissolveRenderer.applyElementalBodyTransform(living, partialTick, poseStack);
         CalligraphyWaterVfx.applyAbyssalCrushTransform(living, poseStack);
         int liquidForm = EntitySliceRenderHandler.resolveLiquidFormForRender(living);

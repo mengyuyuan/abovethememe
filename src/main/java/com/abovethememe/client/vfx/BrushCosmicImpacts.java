@@ -50,8 +50,8 @@ final class BrushCosmicImpacts {
 
     static void draw(ImpactCanvas c, AuthorCalligraphyVfxPacket p, float t) {
         switch (p.phase()) {
-            case PHASE_BANISH_RIFT -> rift(c, p.seed(), t);
-            case PHASE_BANISH_IMPLODE -> implode(c, p.seed(), t);
+            case PHASE_BANISH_RIFT -> inflow(c, new BanishRift(p, 0, false), t);
+            case PHASE_BANISH_IMPLODE -> sealRift(c, new BanishRift(p, 0, true), t);
             case PHASE_FALLING_MOUNTAIN -> descent(c, p, t);
             case PHASE_MOUNTAIN_IMPACT -> fracture(c, p, t);
             case PHASE_IMPRISON_SYNC -> {
@@ -124,49 +124,52 @@ final class BrushCosmicImpacts {
         c.quad(k, l, h, j, face, alpha * (.57 + .4 * Math.abs(Math.cos(roll))));
     }
 
-    // A ragged, accelerating inflow. Small material circles faster near the throat.
-    private static void rift(ImpactCanvas c, long seed, double t) {
-        double open = smooth(t / .15), collapse = smooth((t - .8) / .2);
-        double scale = open * (1 - .93 * collapse);
-        double alpha = open * smooth((1 - t) / .09);
-        for (int i = 0; i < count(c, 151); i++) {
-            int key = i * 19;
-            double u = noise(seed, key) + t * (.58 + 1.2 * noise(seed, key + 1)) + .44 * collapse;
+    // Dust skims both lips. The entire field follows the same stroke as the incision.
+    private static void inflow(ImpactCanvas c, BanishRift rift, double t) {
+        long seed = rift.seed;
+        double edge = smooth(t/.22);
+        double fade = smooth(t/.18)*smooth((1-t)/.16);
+        for (int i = 0; i < count(c, 134); i++) {
+            int k = i * 9;
+            double u = noise(seed,k) + t*(.68 + 1.22*noise(seed,k+1));
             u -= Math.floor(u);
-            double a = TAU * noise(seed, key + 2) + 4.7 * u * u + t * 2.2;
-            double reach = scale * (1.9 + (1 - u) * (6 + noise(seed, key + 3) * 6));
-            double y = scale * (drift(seed, key + 4) * 12 * (1 - u * .82) + 1.7 * Math.sin(a + t * 6));
-            Vec3 at = radial(a).scale(reach).add(0,y,0);
-            Vec3 wake = radial(a - .36).scale(reach * 1.24).add(0, y * 1.31, 0);
-            double f = alpha * Math.sin(Math.PI * u);
-            if (i % 3 == 0) {
-                double size = scale * (.7 + 2.4 * noise(seed, key + 6));
-                c.puff(at, size, size * 1.2, a - 2 * u, INK, f * .83, i & 3);
-                c.plume(at, wake, size * 1.8, size * .49, 0x1c202c, .7 * f, (i + 2) & 3);
-                c.puff(at.add(0,size * .8,0), size * .87, size * .61, a, 0x969da8, f * .32, (i + 1) & 3);
+            double a = TAU*noise(seed,k+2) + 3.4*u*u;
+            double section = .5 + drift(seed,k+3)*(.48 - .21*u*u);
+            if (section > edge) continue;
+            Vec3 lip = rift.spine(section);
+            double reach = 1.4 + Math.pow(1-u,1.25)*(3.5 + 4*noise(seed,k+4));
+            Vec3 at = lip.add(rift.local(0,Math.cos(a)*reach,Math.sin(a)*reach*.54));
+            Vec3 wake = lip.add(rift.local((section-.5)*2,Math.cos(a-.25)*reach*1.21,Math.sin(a-.25)*reach*.69));
+            double f = fade * Math.sin(Math.PI*u);
+            if (i % 4 == 0) {
+                double size = .41 + 1.38*noise(seed,k+5);
+                c.plume(at,wake,size*1.2,size*.55,0x151822,.39*f,i&3);
+                c.puff(at,size,size*.65,a,INK,.42*f,(i>>2)&3);
             } else {
-                c.beam(at, at.lerp(wake, .09 + .11 * u), .04 + .085 * noise(seed, key + 5),
-                        .009, i % 4 == 0 ? BONE : INK, f * .95);
-                if (i % 7 == 0) c.spark(at, .13, BONE, f * .84);
+                c.beam(at,at.lerp(wake,.26),.025+.041*noise(seed,k+6),.006,
+                        i%5 == 0 ? BONE : INK,.89*f);
+                if (i%9 == 0) c.spark(at,.093,BONE,f*.75);
             }
         }
     }
 
-    private static void implode(ImpactCanvas c, long seed, double t) {
-        for (int i = 0; i < count(c, 103); i++) {
-            int k = 12 * i;
-            double snap = smooth(t / (.24 + .12 * noise(seed,k)));
-            double fly = sat((t - .29) / .71);
-            double a = noise(seed,k + 1) * TAU + snap * 1.15;
-            Vec3 dir = radial(a).add(0,drift(seed,k + 2) * .63,0);
-            Vec3 pos = dir.scale((8 + drift(seed,k + 3) * 4) * (1 - snap)
-                    + (13 + 6 * drift(seed,k + 4)) * (1 - Math.exp(-3 * fly)));
-            double f = smooth((1 - t) / .58) * (.31 + Math.abs(snap - .72));
-            double r = .4 + 2.1 * noise(seed,k + 5) * (1 - snap + fly);
-            c.puff(pos, r * 1.32, r, a + fly, i % 4 == 0 ? GLASS : INK, .78 * f, i & 3);
-            if (i % 2 == 0) chip(c,pos,a,t * 12,.07 + .21 * noise(seed,k + 6), GLASS,INK,f);
+    private static void sealRift(ImpactCanvas c, BanishRift rift, double t) {
+        long seed = rift.seed;
+        for (int i = 0; i < count(c, 82); i++) {
+            int k = i*7;
+            double a = TAU*noise(seed,k);
+            double u = smooth(t/(.48+.51*noise(seed,k+1)));
+            double side = drift(seed,k+2)*.49;
+            Vec3 at = rift.spine(.5+side*(1-u)).add(rift.local(0,Math.cos(a)*2.4,Math.sin(a)*1.6).scale(1-u));
+            double f = smooth((1-u)/.61);
+            Vec3 trail = at.add(rift.local(side*(.6+u*3),.48*Math.cos(a),.28*Math.sin(a)));
+            if (i%3==0) {
+                c.plume(at,trail,.57,.21,0x262a34,.6*f,i&3);
+            } else {
+                c.beam(at,trail,.045,.004,i%4==0 ? 0xd29b71 : GLASS,.78*f);
+            }
         }
-        c.puff(Vec3.ZERO, 4.8, 2.6, -.34, BONE, Math.exp(-Math.pow((t - .29) * 15, 2)), 3);
+        c.puff(Vec3.ZERO,2.3,.65,0,BONE,.69*Math.exp(-Math.pow((t-.42)*9,2)),3);
     }
 
     private static double drop(double t) {

@@ -42,6 +42,8 @@ com/abovethememe/client/slice/SkinGlint.java
 com/abovethememe/client/slice/SkinPattern.java
 com/abovethememe/client/slice/SkinWrap.java
 com/abovethememe/client/slice/SteamMist.java
+com/abovethememe/client/vfx/BanishRift.java
+com/abovethememe/client/vfx/BanishSurface.java
 com/abovethememe/client/vfx/BrushCosmicImpacts.java
 com/abovethememe/client/vfx/BrushElementImpacts.java
 com/abovethememe/client/vfx/BrushFrame.java
