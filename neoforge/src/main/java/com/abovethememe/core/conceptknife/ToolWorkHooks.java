@@ -26,6 +26,20 @@ public final class ToolWorkHooks {
         } else hit(stack,target,attacker);
     }
 
+    // These doses already have their own chance, component or potion paper.
+    // Do not turn a lucky roll into an extra guaranteed effect.
+    static java.util.Set<String> listedDoses(ItemStack stack,LivingEntity eater) {
+        var ids=new java.util.HashSet<String>();
+        java.util.function.Consumer<net.minecraft.world.effect.MobEffectInstance> add=effect->{
+            var id=effect==null ? null : statusId(effect);
+            if (id!=null) ids.add(id.toString());
+        };
+        var food=stack.getFoodProperties(eater);
+        if (food!=null) for (var pair:food.effects()) add.accept(pair.effect());
+        com.abovethememe.port.PotionUtils.getMobEffects(stack).forEach(add);
+        return ids;
+    }
+
     static net.minecraft.resources.ResourceLocation statusId(net.minecraft.world.effect.MobEffectInstance effect) {
         return net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect().value());
     }

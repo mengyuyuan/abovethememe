@@ -33,6 +33,7 @@ public final class NativeMealUse {
         this.hand=hand;
         this.descriptor=NativeMeal.row(host).copy();
     }
+    static boolean replaying() { return ACTIVE.get()!=null; }
     public static boolean busy(ItemStack host) {
         return ACTIVE.get()!=null && ACTIVE.get().host==host;
     }

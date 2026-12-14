@@ -63,6 +63,7 @@ public final class NativeMeal {
         try {
             var sheet=SOURCE.capture(donor,key,"原生食用");
             if (sheet.isEmpty()) return ItemStack.EMPTY;
+            ToolRatings.transferredMeal(donor);
             StackData.getOrCreateTag(donor).putBoolean(CUT,true);
             StackData.getOrCreateTag(donor).putBoolean(ItemMechanicInspector.TAG_SEVERED_FOOD,true);
             return sheet;

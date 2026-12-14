@@ -13,6 +13,8 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.LinkedHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.Set;
 
 /** Narrow observation and suppression to the donor's own callback and its
  * participants. Ordinary attack knockback and enchantments run outside this scope. */
@@ -24,7 +26,8 @@ public final class HitEffects {
     private final HitMedia media;
     private final HitMotion motion;
     private final HitSpawns spawns;
-    private final boolean noFire,noPush;
+    private final boolean noFire,noPush,meal;
+    private final Set<String> listed;
     private final double direction;
     private final String key;
     private final CompoundTag observed=new CompoundTag();
@@ -32,6 +35,8 @@ public final class HitEffects {
     private HitEffects(ItemStack stack,LivingEntity user,LivingEntity victim,boolean nativeCall) {
         this.user=user;
         this.victim=victim;
+        meal=false;
+        listed=Set.of();
         missingStatuses=Part.STATUS.missing(stack) ? ConceptRules.data(stack).getCompound(Part.STATUS.field) : null;
         noFire=Part.IGNITE.missing(stack);
         noPush=Part.KNOCKBACK.missing(stack);
@@ -45,6 +50,60 @@ public final class HitEffects {
                 ? new HitMotion(user,victim,stack,key!=null ? observed : null) : null;
         spawns=key!=null || Part.SPAWN.missing(stack)
                 ? new HitSpawns(user,victim,stack,key!=null) : null;
+    }
+
+    private HitEffects(ItemStack stack,LivingEntity eater,boolean learn) {
+        user=victim=eater;
+        meal=true;
+        key=learn ? mealKey(stack) : null;
+        missingStatuses=Part.FINISH_STATUS.missing(stack)
+                ? ConceptRules.data(stack).getCompound(Part.FINISH_STATUS.field) : null;
+        listed=learn ? ToolWorkHooks.listedDoses(stack,eater) : Set.of();
+        noFire=Part.FINISH_FIRE.missing(stack);
+        noPush=false;
+        motion=null;
+        direction=0;
+        media=new HitMedia(eater,eater,stack,learn,Part.FINISH_SOUND,Part.FINISH_PARTICLE,"");
+        spawns=new HitSpawns(eater,eater,stack,learn,Part.FINISH_SPAWN,"");
+    }
+
+    private static String mealKey(ItemStack stack) { return ObservedItemUse.hitKey(stack)+"/finish"; }
+
+    // Enter inside FoodEffectTransfer, immediately around the actual Item
+    // method. The stack may be gone by the time an item applies its effects.
+    public static ItemStack finish(ItemStack stack,LivingEntity eater,Supplier<ItemStack> original) {
+        if (!(eater.level() instanceof ServerLevel level) || !level.getServer().isSameThread())
+            return original.get();
+        var previous=ACTIVE.get();
+        HitEffects scope=null;
+        try {
+            boolean learn=previous==null && ObservedItemUse.observingMeal(eater,stack)
+                    && FoodEffectTransfer.nativeMeal(stack)
+                    && !(stack.getItem() instanceof net.minecraft.world.item.SuspiciousStewItem);
+            if (learn || ToolRatings.mealAltered(stack)) scope=new HitEffects(stack,eater,learn);
+        } catch (RuntimeException | LinkageError unreadable) {
+            // An optional food provider must never stop the original meal.
+            if (ToolRatings.mealAltered(stack)) scope=new HitEffects(stack,eater,false);
+        }
+        if (scope==null && previous==null) return original.get();
+        if (scope==null) ACTIVE.remove();
+        else ACTIVE.set(scope);
+        try {
+            var result=original.get();
+            if (scope!=null) scope.remember(level);
+            return result;
+        } finally {
+            if (previous==null) ACTIVE.remove();
+            else ACTIVE.set(previous);
+        }
+    }
+
+    private void remember(ServerLevel level) {
+        if (key==null) return;
+        media.finish(observed);
+        var groups=spawns.groups();
+        if (!observed.isEmpty() || groups!=null)
+            ObservedItemUse.get(level).hits.remember(key,observed,groups);
     }
 
     public static HitSpawns spawns() {
@@ -80,12 +139,7 @@ public final class HitEffects {
         else ACTIVE.set(scope);
         try {
             boolean result=original.getAsBoolean();
-            if (scope!=null && scope.key!=null) {
-                scope.media.finish(scope.observed);
-                var groups=scope.spawns.groups();
-                if (!scope.observed.isEmpty() || groups!=null)
-                    ObservedItemUse.get(level).hits.remember(scope.key,scope.observed,groups);
-            }
+            if (scope!=null) scope.remember(level);
             return result;
         } finally {
             if (previous==null) ACTIVE.remove();
@@ -103,7 +157,7 @@ public final class HitEffects {
 
     public static boolean knockback(LivingEntity victim,double strength,double x,double z) {
         var scope=ACTIVE.get();
-        if (scope==null || scope.victim!=victim || !Double.isFinite(strength) || strength<=0
+        if (scope==null || scope.meal || scope.victim!=victim || !Double.isFinite(strength) || strength<=0
                 || !Double.isFinite(x) || !Double.isFinite(z)) return false;
         if (scope.noPush) return true;
         if (scope.key!=null) {
@@ -129,7 +183,7 @@ public final class HitEffects {
         var scope=ACTIVE.get();
         if (scope==null || scope.key==null || !scope.participant(recipient,source)) return;
         var id=ToolWorkHooks.statusId(effect);
-        if (id==null) return;
+        if (id==null || scope.listed.contains(id.toString())) return;
         boolean self=recipient!=scope.victim;
         HitStatuses.record(scope.observed,HitStatuses.slot(self,id.toString()),self,id.toString(),
                 effect,forced,source,scope.user);
@@ -192,6 +246,7 @@ public final class HitEffects {
     }
 
     private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part,String slot) {
+        if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
         if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part.release())
                 +(part.release() ? ReleaseSamples.time(slot) : ""));
         if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
@@ -232,6 +287,7 @@ public final class HitEffects {
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part.meal()) return describe(part.channel(),rows);
         if (part.activeUse()) return UseEmissions.describe(part,rows);
         if (part==Part.SPAWN) return HitSpawns.describe(rows);
         if (part==Part.MOTION) return HitMotion.describe(rows);

@@ -164,8 +164,11 @@ public final class ActionSites {
         if (!(world instanceof ServerLevel level) || entity.isSpectator()) return;
         var data=get(level);
         var site=data.sites.get(pos.asLong());
-        if (site!=null && !pos.equals(data.standing.put(entity.getUUID(),pos.immutable())))
-            data.request(level,pos,site,ActionSettings.STEP);
+        var grants=data.ratings.at(pos);
+        boolean contact=entity instanceof LivingEntity && UseGrants.contact(grants);
+        if (site==null && !contact || pos.equals(data.standing.put(entity.getUUID(),pos.immutable()))) return;
+        if (site!=null) data.request(level,pos,site,ActionSettings.STEP);
+        if (contact) UseGrants.step((LivingEntity)entity,grants);
     }
 
     public static void transition(ServerLevel level,BlockPos pos,BlockState old,BlockState next) {

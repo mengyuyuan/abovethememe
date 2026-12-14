@@ -66,7 +66,7 @@ public final class HitSpawns {
         this.user=user;
         this.target=target;
         this.learn=learn;
-        cast=part.activeUse();
+        cast=part.activeUse() && !part.meal();
         holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
     }
 
