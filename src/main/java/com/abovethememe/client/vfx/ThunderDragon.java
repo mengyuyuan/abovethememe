@@ -97,7 +97,7 @@ final class ThunderDragon {
 
     private void body(Vec3[] spine, boolean low) {
         int n = spine.length - 1;
-        int count = low ? 4 : 7;
+        int count = low ? 6 : 11;
         Vec3[] previous = new Vec3[count];
         Vec3 side = right;
         Vec3 last = null;
@@ -110,9 +110,9 @@ final class ThunderDragon {
             Vec3 normal = side.cross(axis).normalize();
             double u = (double)i / n;
             double envelope = ramp(0, .33, u) * (.24+.76*ramp(.04,.28,phase));
-            double radius = (1.15 + .15*sin(u*26-time*6)) * envelope * spread;
+            double radius = (1.56 + .23*sin(u*26-time*6)) * envelope * spread;
             double flash = exp(-pow((u - phase*2.08)*7, 2)) + 1.25*(1-spread);
-            double width = (.23 + .29*envelope + .31*flash) * (1+.23*noise(i));
+            double width = (.45 + .52*envelope + .44*flash) * (1+.23*noise(i));
             Vec3 center = spine[i].add(side.scale(noise(i+51)*radius*.22))
                     .add(normal.scale(noise(i+111)*radius*.24));
             if (i == n || i == 0) center = spine[i];
@@ -123,16 +123,21 @@ final class ThunderDragon {
             for (int j = 0; j < count; j++) {
                 double angle = j*2*PI/count + 2.8*u + .51*sin(j+9*u-time*4) + .23*noise(i+j*61);
                 Vec3 radial = side.scale(cos(angle)).add(normal.scale(sin(angle)));
-                Vec3 p = spine[i].add(radial.scale(radius*(.88+.19*noise(i+91*j))));
+                Vec3 p = spine[i].add(radial.scale(radius*(.92+.22*noise(i+91*j))));
                 int tint = j%3 == 0 ? CYAN : j%3 == 1 ? VIOLET : BLUE;
-                double power = spread * (.48 + .27*sin(14*u - time*11 + j*7) + .22*flash);
-                if (i < n) arc(tint, power, .21, .18, .14, previous[j], p);
+                // A pair of heavy leaders weave inside the outer branches.
+                boolean leader = j == 0 || j == count/2;
+                if (leader) p = center.lerp(p, .57);
+                double surge = .5 + .5*sin(14*u - time*11 + j*7);
+                double power = spread * min(1, (leader ? .65 : .31) + .40*surge + .18*flash);
+                double gauge = leader ? .55 : .27 + .08*surge;
+                if (i < n) arc(tint, power, gauge, gauge*.92, .16, previous[j], p);
                 previous[j] = p;
                 if ((i + j*5)%13 == 3 && i > 3 && i < n-1) {
                     Vec3 fork = p.add(radial.scale(.7*radius)).subtract(axis.scale(.65));
                     Vec3 tip = fork.subtract(axis.scale(1.2 + radius)).add(radial.scale(.85*radius));
-                    arc(tint, .72*spread, .18, .016, .22, center, p, fork, tip);
-                    if (!low) arc(BLUE, .55*spread, .11, .013, .17, fork, tip.add(side.scale(.91)));
+                    arc(tint, .78*spread, .31, .046, .24, center, p, fork, tip);
+                    if (!low) arc(BLUE, .67*spread, .19, .024, .17, fork, tip.add(side.scale(.91)));
                 }
             }
         }
@@ -141,7 +146,7 @@ final class ThunderDragon {
     private void crown(boolean low) {
         double gap = .52 + 1.13*ramp(.22,.45,phase);
         Vec3 tip = at(0,.12,4.06);
-        arc(WHITE, 1, .38, .23+(1-spread)*.65, .11, head, at(0,1.18,.9), at(0,.57,2.48), tip);
+        arc(WHITE, 1, .67, .41+(1-spread)*1.02, .11, head, at(0,1.18,.9), at(0,.57,2.48), tip);
         if (spread < .05) return;
         for (int s : new int[]{-1,1}) {
             Vec3 temple = at(s*1.31,.79,.52);
@@ -149,21 +154,21 @@ final class ThunderDragon {
             Vec3 nose = at(s*.83,.43,3.69);
             Vec3 corner = at(s*1.28,-.35,.61);
             // Upper and lower forks leave a wedge of sky visible between them.
-            arc(CYAN, .97*spread, .28,.21,.092, head, temple, bridge, nose, tip);
-            arc(WHITE, .96*spread, .19,.24,.085, corner, at(s*.72,-.13,2.53), at(s*.74,-.11,3.96), nose);
-            arc(BLUE, .88*spread, .25,.14,.12, temple, corner, at(s*.95,-.54-gap*.64,1.96),
+            arc(CYAN, .97*spread, .44,.35,.092, head, temple, bridge, nose, tip);
+            arc(WHITE, .96*spread, .32,.38,.085, corner, at(s*.72,-.13,2.53), at(s*.74,-.11,3.96), nose);
+            arc(BLUE, .88*spread, .41,.30,.12, temple, corner, at(s*.95,-.54-gap*.64,1.96),
                     at(s*.64,-.55-gap,3.56), at(0,-.36-gap,3.89));
             arc(WHITE, spread, .09,.035,.045, at(s*1.58,.57,.76), at(s*1.37,.45,1.2), bridge);
-            arc(CYAN, spread, .29,.025,.13, bridge, temple, at(s*2.55,1.43,-.77));
-            arc(VIOLET, .83*spread, .16,.018,.1, at(s*.64,-.55-gap,3.56),
+            arc(CYAN, spread, .46,.055,.13, bridge, temple, at(s*2.55,1.43,-.77));
+            arc(VIOLET, .83*spread, .31,.035,.1, at(s*.64,-.55-gap,3.56),
                     at(s*.82,-1.54-gap,2.06), at(s*1.16,-1.91-gap,-.49));
 
             // Two long antler discharges, each splitting into three crooked leaders.
             Vec3 h1 = at(s*1.62,2.28,-1.53), h2 = at(s*2.34,2.91,-3.75);
-            arc(WHITE, spread, .41,.05,.18, temple, h1, h2, at(s*2.75,4.06,-5.12), at(s*2.54,4.98,-6.48));
-            arc(CYAN, .96*spread, .25,.023,.16, h1, at(s*1.75,3.35,-1.48), at(s*1.24,4.62,-2.47));
-            arc(CYAN, .94*spread, .22,.018,.18, h2, at(s*3.37,3.01,-4.04), at(s*4.1,3.96,-5.38));
-            arc(VIOLET, .7*spread, .19,.012,.16, h1, at(s*2.7,2.41,-2.28), at(s*3.9,2.21,-2.65));
+            arc(WHITE, spread, .76,.115,.18, temple, h1, h2, at(s*2.75,4.06,-5.12), at(s*2.54,4.98,-6.48));
+            arc(CYAN, .96*spread, .49,.068,.16, h1, at(s*1.75,3.35,-1.48), at(s*1.24,4.62,-2.47));
+            arc(CYAN, .94*spread, .43,.066,.18, h2, at(s*3.37,3.01,-4.04), at(s*4.1,3.96,-5.38));
+            arc(VIOLET, .7*spread, .35,.052,.16, h1, at(s*2.7,2.41,-2.28), at(s*3.9,2.21,-2.65));
 
             for (int i = 0; i < (low ? 5 : 9); i++) {
                 double theta = i*(low ? .56 : .28)-1.19;
@@ -171,8 +176,8 @@ final class ThunderDragon {
                 double length = 4.25 + 1.45*cos(i*2.4) + .48*sin(i*3+time*5);
                 Vec3 joint = at(x*2.14,y*1.86+.30,-1.15);
                 Vec3 end = at(x*(3.16+.61*cos(i))+s*.43*sin(time*6+i),y*2.83+.7+.58*cos(time*5+i),-length);
-                arc(i%2 == 0 ? BLUE : VIOLET, .74*spread, .21,.021,.23, i%2 == 0 ? temple : corner, joint, end);
-                if (!low && i%2 == 0) arc(CYAN, .58*spread, .13,.013,.18, joint, end.add(right.scale(x)));
+                arc(i%2 == 0 ? BLUE : VIOLET, .76*spread, .32,.059,.23, i%2 == 0 ? temple : corner, joint, end);
+                if (!low && i%2 == 0) arc(CYAN, .65*spread, .21,.027,.18, joint, end.add(right.scale(x)));
             }
 
             Vec3[] whisker = new Vec3[17];
@@ -182,8 +187,8 @@ final class ThunderDragon {
                 whisker[i] = at(s*(.83+5.35*sin(u*2.18)+.4*u*cos(wave)),.43+.93*sin(6*u)+u*sin(wave),
                         3.69+1.15*sin(5*u)-8.75*u*u);
             }
-            arc(CYAN, spread, .26,.035,.116, whisker);
-            arc(VIOLET, .81*spread, .15,.013,.21, whisker[6], whisker[9].add(up.scale(.72)), whisker[13]);
+            arc(CYAN, spread, .48,.081,.116, whisker);
+            arc(VIOLET, .81*spread, .26,.042,.21, whisker[6], whisker[9].add(up.scale(.72)), whisker[13]);
         }
     }
 }
