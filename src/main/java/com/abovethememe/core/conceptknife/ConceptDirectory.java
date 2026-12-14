@@ -96,6 +96,13 @@ public final class ConceptDirectory {
         }
         if (key.startsWith(PowerLinks.EDIT)) tags.add(Group.ENERGY);
         switch (family) {
+            case "arrow_rule" -> {
+                tags.add(Group.SKILL);
+                if (key.contains(":cost/")) tags.addAll(EnumSet.of(Group.COUNT,Group.ENERGY));
+                else if (key.contains(":create/") || key.contains(":quiver/")) tags.addAll(EnumSet.of(Group.FUNCTION,Group.STORAGE));
+                else tags.add(Group.CONDITION);
+            }
+            case "mining_exception" -> tags.addAll(EnumSet.of(Group.EXCEPTION,Group.FUNCTION,Group.MATERIAL));
             case "fluid_body" -> tags.addAll(EnumSet.of(Group.FORM,Group.MATERIAL,Group.MOTION));
             case "open_chest", "open_ender_chest" -> tags.addAll(EnumSet.of(Group.UI,Group.STORAGE));
             case "gate" -> tags.addAll(EnumSet.of(Group.FORM,Group.SPACE,Group.RELATION));

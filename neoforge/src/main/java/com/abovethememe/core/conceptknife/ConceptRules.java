@@ -31,7 +31,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new ActionLinks(), new PowerLinks(), new DirectionRules(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new ActionLinks(), new PowerLinks(), new DirectionRules(), new ArrowRules(), new MiningException(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -97,6 +97,14 @@ public final class ConceptRules {
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
         tooltip.add(Component.literal(StackData.getTag(stack).getString(HINT)).withStyle(ChatFormatting.AQUA));
+        if (key(stack).startsWith(MiningException.PREFIX)) {
+            tooltip.add(Component.literal("直接右键目标方块。取回时选择「普通采掘豁免」。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        if (key(stack).startsWith(ArrowRules.PREFIX)) {
+            tooltip.add(Component.literal("右键骷髅，或在背包贴给弓、弓的权能纸和已嫁接的物品。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
         if (key(stack).startsWith(DirectionRules.PREFIX)) {
             tooltip.add(Component.literal("持刀解构本纸可翻面。右键缺少方向的目标，或在背包贴回物品。").withStyle(ChatFormatting.GRAY));
             return;

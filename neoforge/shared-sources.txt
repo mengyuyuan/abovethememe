@@ -94,10 +94,12 @@ com/abovethememe/core/conceptknife/ActionPower.java
 com/abovethememe/core/conceptknife/ActionRoutes.java
 com/abovethememe/core/conceptknife/ActionSettings.java
 com/abovethememe/core/conceptknife/ActionSites.java
+com/abovethememe/core/conceptknife/ArrowRules.java
 com/abovethememe/core/conceptknife/BladeBook.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
 com/abovethememe/core/conceptknife/BorrowedUseAccess.java
+com/abovethememe/core/conceptknife/BowCallbacks.java
 com/abovethememe/core/conceptknife/BreathBook.java
 com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
@@ -113,6 +115,7 @@ com/abovethememe/core/conceptknife/LiquidReactions.java
 com/abovethememe/core/conceptknife/LivingGate.java
 com/abovethememe/core/conceptknife/MachineWait.java
 com/abovethememe/core/conceptknife/MagneticBlocks.java
+com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MountedSkill.java
 com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/PistonDrive.java
@@ -166,6 +169,9 @@ com/abovethememe/mixin/BlockStateBaseMixin.java
 com/abovethememe/mixin/BoatMixin.java
 com/abovethememe/mixin/BorrowedEquipmentMixin.java
 com/abovethememe/mixin/BorrowedInventoryMixin.java
+com/abovethememe/mixin/BowAmmoMixin.java
+com/abovethememe/mixin/BowConditionMixin.java
+com/abovethememe/mixin/BowReleaseMixin.java
 com/abovethememe/mixin/BrewingStandProgressMixin.java
 com/abovethememe/mixin/BrewingWaitMixin.java
 com/abovethememe/mixin/ContactMotionMixin.java
@@ -203,6 +209,7 @@ com/abovethememe/mixin/MachineChestMixin.java
 com/abovethememe/mixin/MachineTickerMixin.java
 com/abovethememe/mixin/MapCopyMixin.java
 com/abovethememe/mixin/MealFinishMixin.java
+com/abovethememe/mixin/MiningProgressMixin.java
 com/abovethememe/mixin/NativeInsideSeverMixin.java
 com/abovethememe/mixin/NativeMealUseMixin.java
 com/abovethememe/mixin/NativePillarProtectionMixin.java
@@ -231,6 +238,7 @@ com/abovethememe/mixin/SeveredPlateMixin.java
 com/abovethememe/mixin/SeveredTargetMixin.java
 com/abovethememe/mixin/SheepMixin.java
 com/abovethememe/mixin/ShulkerMixin.java
+com/abovethememe/mixin/SkeletonArrowMixin.java
 com/abovethememe/mixin/SlimeBlockMixin.java
 com/abovethememe/mixin/SlimeMixin.java
 com/abovethememe/mixin/SpiderMixin.java
