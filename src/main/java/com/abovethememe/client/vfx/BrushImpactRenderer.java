@@ -61,7 +61,7 @@ public final class BrushImpactRenderer {
             }
         }
         if (phase == PHASE_FIRE_ASH && p.customText().startsWith("@fireblock:") && p.lookY() < .5f) return;
-        if (phase == PHASE_WIND_FLAY && p.durationTicks() < 110) return;
+        if (phase == PHASE_WIND_FLAY && ("@wind:body".equals(p.customText()) || p.durationTicks() < 110)) return;
         if (phase == PHASE_IMPRINT_IMPACT && !("摹".equals(p.customText()) || "赋".equals(p.customText())
                 || "印".equals(p.customText()) || "涤".equals(p.customText()))) return;
         long length = switch (phase) {
@@ -150,7 +150,8 @@ public final class BrushImpactRenderer {
                 } else tip = tip.subtract(b.anchor);
                 Matrix4f mat = new Matrix4f(e.getPoseStack().last().pose())
                         .translate((float)-eye.x,(float)-eye.y,(float)-eye.z);
-                double opacity = close ? .54 : 1;
+                double opacity = close ? .54 : phase == PHASE_WIND_FLAY &&
+                        com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive() ? .30 : 1;
                 var canvas = new ImpactCanvas(eye, new Vec3(p.lookX(),p.lookY(),p.lookZ()),tip,density,
                         min(remaining, 1100), (a,d,f,g,rgb,alpha,profile) -> {
                     float pad = .5f/ImpactCanvas.TILE;

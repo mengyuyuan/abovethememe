@@ -30,7 +30,6 @@
         { "name": "Time", "type": "float", "count": 1, "values": [ 0.0 ] },
         { "name": "Seed", "type": "float", "count": 1, "values": [ 1.0 ] },
         { "name": "LayerPass", "type": "float", "count": 1, "values": [ 0.0 ] },
-        { "name": "WindDir", "type": "float", "count": 3, "values": [ 1.0, 0.0, 0.0 ] },
         { "name": "EntityBounds", "type": "float", "count": 3, "values": [ 0.8, 1.8, 0.0 ] },
         { "name": "Light0_Direction", "type": "float", "count": 3, "values": [ 0.2, 1.0, -0.7 ] },
         { "name": "Light1_Direction", "type": "float", "count": 3, "values": [ -0.2, 1.0, 0.7 ] }

@@ -37,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * GPU-Shader-Driven multi-pass real-entity-mesh interceptor backed by ModShaders.entityElementalDissolve:
- * - Captures raw entity geometry without CPU quad-shattering or BufferBuilder re-entrancy
+ * - Captures original geometry before emitting the surface passes
  * - Flushes Pass 0 (LayerPass=0.0) and Pass 1 (LayerPass=1.0) sequentially with clean endBatch() breaks
  * - WIND: pixel-accurate directional skin peel -> inset striated crimson muscle -> bleached ivory bone + downwind shreds
  * - FIRE: 6-seed spark ignition -> HDR white-orange burn front -> cracked ember charcoal -> Curl-Noise rising ash
@@ -66,6 +66,7 @@ public final class CalligraphyEntityDissolveRenderer {
         public final float dirZ;
         long lastFirstPersonEmitMs = 0L;
         long lastSurfaceSample = -1L;
+        WindSkin wind;
 
         EntityMeshEffect(int mode, UUID casterUuid, long durationMs, long seed, float dirX, float dirY, float dirZ) {
             this.mode = mode;
@@ -83,7 +84,7 @@ public final class CalligraphyEntityDissolveRenderer {
         }
 
         public boolean isExpired(long now) {
-            return now - startMs > durationMs;
+            return now - startMs > durationMs + (mode == MODE_WIND_FLAY ? 500L : 0L);
         }
     }
 
@@ -99,7 +100,18 @@ public final class CalligraphyEntityDissolveRenderer {
         if (entityId < 0) {
             return;
         }
+        if (mode == MODE_WIND_FLAY) {
+            EntityMeshEffect old = getActiveEffect(entityId);
+            // Each gust has its own field. A body already eroding still settles
+            // on the first gust's deadline, including when a second caster joins.
+            if (old != null && old.mode == MODE_WIND_FLAY &&
+                    old.startMs + old.durationMs <= System.currentTimeMillis() + durationMs + 50) return;
+        }
         EFFECTS.put(entityId, new EntityMeshEffect(mode, casterUuid, durationMs, seed, dirX, dirY, dirZ));
+    }
+
+    static void prune(long now) {
+        EFFECTS.values().removeIf(effect -> effect.isExpired(now));
     }
 
     public static void clearAll() {
@@ -222,7 +234,7 @@ public final class CalligraphyEntityDissolveRenderer {
 
         if (!captureSource.buckets.isEmpty()) {
             flushShaderPasses(
-                    rawSource,
+                    entity, rawSource,
                     new ArrayList<>(captureSource.buckets.values()),
                     entityTex,
                     effect,
@@ -287,7 +299,10 @@ public final class CalligraphyEntityDissolveRenderer {
 
     // ---------- Phase A: Capture Entity Quads Cleanly ----------
 
-    private static final class CapturedBucket {
+    static final class CapturedBucket {
+        boolean windBody, windShield;
+        float[] windEdge;
+        int[] tissueUv;
         final RenderType renderType;
         int quadCount = 0;
         float[] px, py, pz, pu, pv, pnx, pny, pnz;
@@ -497,7 +512,7 @@ public final class CalligraphyEntityDissolveRenderer {
 
     // ---------- Phase B: GPU Shader Flush & Edge Mote Emission ----------
 
-    private static void flushShaderPasses(MultiBufferSource rawSource,
+    private static void flushShaderPasses(LivingEntity entity, MultiBufferSource rawSource,
                                           List<CapturedBucket> buckets,
                                           ResourceLocation entityTex,
                                           EntityMeshEffect effect,
@@ -521,15 +536,20 @@ public final class CalligraphyEntityDissolveRenderer {
             grouped.computeIfAbsent(layerTex, k -> new ArrayList<>()).add(bucket);
         }
 
+        boolean custom = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(shader);
+        if (effect.mode == MODE_WIND_FLAY) {
+            if (effect.wind == null) effect.wind = new WindSkin(effect.dirX,effect.dirZ,effect.seed);
+            effect.wind.apply(grouped,entityTex,entity,invBasePose,progress,entX,entY,entZ,bbWidth,bbHeight,!custom);
+        }
+
         // Pass 0 & 1: Outer + Inner Entity Mesh per genuine layer texture
-        if (com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(shader)) {
+        if (custom) {
             shader.safeGetUniform("InvEntityMat").set(invBasePose);
             shader.safeGetUniform("Mode").set((float) effect.mode);
             shader.safeGetUniform("Progress").set(progress);
             shader.safeGetUniform("Time").set(timeSec);
             shader.safeGetUniform("Seed").set(shaderSeed);
             shader.safeGetUniform("LayerPass").set(0.0f);
-            shader.safeGetUniform("WindDir").set(effect.dirX, effect.dirY, effect.dirZ);
             shader.safeGetUniform("EntityBounds").set(bbWidth, bbHeight, 0.0f);
 
             for (Map.Entry<ResourceLocation, List<CapturedBucket>> entry : grouped.entrySet()) {
@@ -555,7 +575,6 @@ public final class CalligraphyEntityDissolveRenderer {
                 shader.safeGetUniform("Time").set(timeSec);
                 shader.safeGetUniform("Seed").set(shaderSeed);
                 shader.safeGetUniform("LayerPass").set(1.0f);
-                shader.safeGetUniform("WindDir").set(effect.dirX, effect.dirY, effect.dirZ);
                 shader.safeGetUniform("EntityBounds").set(bbWidth, bbHeight, 0.0f);
 
                 RenderType pass1Rt = CalligraphyRenderTypes.entityDissolveInner(entityTex);
@@ -573,6 +592,7 @@ public final class CalligraphyEntityDissolveRenderer {
                     bbWidth, bbHeight, noOvU, noOvV);
         }
 
+        if (effect.mode == MODE_WIND_FLAY) return; // WindSkin emits each crossing once.
         // A second render pass (or higher frame rate) must not multiply the particle density.
         long sample = (long)(progress * effect.durationMs) / 40;
         if (sample == effect.lastSurfaceSample) return;
@@ -601,10 +621,6 @@ public final class CalligraphyEntityDissolveRenderer {
         float sparkOriginY = bbH * 0.58f;
         Vector4f scratch = new Vector4f();
 
-        float wLen = Mth.sqrt(effect.dirX * effect.dirX + effect.dirZ * effect.dirZ);
-        float wxDir = wLen > 1e-4f ? effect.dirX / wLen : 1.0f;
-        float wzDir = wLen > 1e-4f ? effect.dirZ / wLen : 0.0f;
-
         RenderType muscleRt = RenderType.entityCutoutNoCull(CalligraphyVfxTextures.MUSCLE_TISSUE_RL);
         RenderType boneRt = RenderType.entityTranslucent(CalligraphyVfxTextures.BONE_TISSUE_RL);
         RenderType charcoalRt = RenderType.entityTranslucent(CalligraphyVfxTextures.CHARCOAL_EMBER_RL);
@@ -630,22 +646,21 @@ public final class CalligraphyEntityDissolveRenderer {
 
                     switch (effect.mode) {
                         case MODE_WIND_FLAY -> {
-                            float windDot = (relX * wxDir + relZ * wzDir) / bbW;
-                            float n = fbm3Gl(relX * 3.6f + sxOff, relY * 3.6f + syOff, relZ * 3.6f + szOff);
-                            float skinT = Mth.clamp(0.06f + n * 0.26f + windDot * 0.14f + normY * 0.08f, 0.06f, 0.44f);
-                            float fleshT = skinT + 0.28f;
-                            float boneT = fleshT + 0.26f;
+                            float skinT = sampleFace(b.windEdge,base,.5f,.5f);
+                            float fleshT = skinT + WindExposure.MIDDLE;
+                            float boneT = fleshT + WindExposure.LAST;
+                            if (progress > skinT && !b.windBody) continue;
                             if (progress <= skinT) {
-                                float edge = smoothstep(skinT - 0.115f, skinT, progress);
+                                float edge = b.windShield ? 0 : smoothstep(skinT - .027f, skinT, progress);
                                 queued.computeIfAbsent(skinRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
                                         b, base, 1.0f - edge * 0.25f, 1.0f - edge * 0.55f, 1.0f - edge * 0.55f, 1.0f));
                             } else if (progress <= fleshT) {
                                 queued.computeIfAbsent(muscleRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
-                                        b, base, 0.96f, 0.85f, 0.85f, 1.0f));
+                                        b, base, .80f, .89f, .92f, 1.0f));
                             } else if (progress <= boneT) {
                                 float bEdge = smoothstep(boneT - 0.08f, boneT, progress);
                                 queued.computeIfAbsent(boneRt, k -> new ArrayList<>()).add(new QueuedDissolveQuad(
-                                        b, base, 1.0f, 0.98f, 0.94f, 1.0f - bEdge * 0.48f));
+                                        b, base, .87f, .85f, .84f, 1.0f - bEdge * 0.48f));
                             }
                         }
                         case MODE_FIRE_ASH -> {
@@ -708,7 +723,7 @@ public final class CalligraphyEntityDissolveRenderer {
             RenderType rt = batchEntry.getKey();
             VertexConsumer vc = rawSource.getBuffer(rt);
             for (QueuedDissolveQuad quad : batchEntry.getValue()) {
-                emitTintedQuad(vc, quad.bucket(), quad.base(), quad.rMul(), quad.gMul(), quad.bMul(), quad.aMul(), noOvU, noOvV);
+                emitTintedQuad(vc, quad.bucket(), quad.base(), quad.rMul(), quad.gMul(), quad.bMul(), quad.aMul(), noOvU, noOvV, rt==muscleRt || rt==boneRt);
             }
             if (bs != null) {
                 bs.endBatch(rt);
@@ -718,7 +733,7 @@ public final class CalligraphyEntityDissolveRenderer {
 
     private static void emitTintedQuad(VertexConsumer vc, CapturedBucket b, int base,
                                        float rMul, float gMul, float bMul, float aMul,
-                                       int noOvU, int noOvV) {
+                                       int noOvU, int noOvV, boolean tissue) {
         for (int i = 0; i < 4; i++) {
             int p = base + i;
             vc.vertex(b.px[p], b.py[p], b.pz[p])
@@ -726,7 +741,8 @@ public final class CalligraphyEntityDissolveRenderer {
                             Mth.clamp(Math.round(b.pg[p] * gMul), 0, 255),
                             Mth.clamp(Math.round(b.pb[p] * bMul), 0, 255),
                             Mth.clamp(Math.round(b.pa[p] * aMul), 0, 255))
-                    .uv(b.pu[p], b.pv[p])
+                    .uv(tissue ? (b.tissueUv[p] >>> 16)/65535f : b.pu[p],
+                            tissue ? (b.tissueUv[p] & 65535)/65535f : b.pv[p])
                     .overlayCoords(noOvU, noOvV)
                     .uv2(b.pl[p] & 0xFFFF, (b.pl[p] >>> 16) & 0xFFFF)
                     .normal(b.pnx[p], b.pny[p], b.pnz[p])
@@ -775,11 +791,14 @@ public final class CalligraphyEntityDissolveRenderer {
             int base = q * 4;
             for (int i = 0; i < 4; i++) {
                 int p = base + i;
+                // The dissolve material does not sample the vanilla overlay. UV1.x
+                // carries the time of separation for the current surface vertex.
+                int onset = b.windEdge == null ? noOvU : Math.round(30000*b.windEdge[p]);
                 vc.vertex(b.px[p], b.py[p], b.pz[p])
                         .color(Mth.clamp(b.pr[p], 0, 255), Mth.clamp(b.pg[p], 0, 255),
                                 Mth.clamp(b.pb[p], 0, 255), Mth.clamp(b.pa[p], 0, 255))
                         .uv(b.pu[p], b.pv[p])
-                        .overlayCoords(noOvU, noOvV)
+                        .overlayCoords(onset, noOvV)
                         .uv2(b.pl[p] & 0xFFFF, (b.pl[p] >>> 16) & 0xFFFF)
                         .normal(b.pnx[p], b.pny[p], b.pnz[p])
                         .endVertex();
@@ -839,26 +858,6 @@ public final class CalligraphyEntityDissolveRenderer {
                 float normY = Mth.clamp(relY / bbH, 0.0f, 1.0f);
 
                 switch (effect.mode) {
-                    case MODE_WIND_FLAY -> {
-                        float wLen = Mth.sqrt(effect.dirX * effect.dirX + effect.dirZ * effect.dirZ);
-                        float wxDir = wLen > 1e-4f ? effect.dirX / wLen : 1.0f;
-                        float wzDir = wLen > 1e-4f ? effect.dirZ / wLen : 0.0f;
-                        float windDot = (relX * wxDir + relZ * wzDir) / bbW;
-                        float n = fbm3Gl(relX * 3.6f + sxOff, relY * 3.6f + syOff, relZ * 3.6f + szOff);
-                        float skinT = Mth.clamp(0.06f + n * 0.26f + windDot * 0.14f + normY * 0.08f, 0.06f, 0.44f);
-                        float fleshT = skinT + 0.28f;
-                        float boneT = fleshT + 0.26f;
-                        if (Math.abs(progress - skinT) < 0.075f) {
-                            CalligraphyConceptualVfx.spawnWindFleshShred(wx, wy, wz, effect.dirX, effect.dirY, effect.dirZ, 0);
-                            spawned++;
-                        } else if (Math.abs(progress - fleshT) < 0.075f) {
-                            CalligraphyConceptualVfx.spawnWindFleshShred(wx, wy, wz, effect.dirX, effect.dirY, effect.dirZ, 1);
-                            spawned++;
-                        } else if (Math.abs(progress - boneT) < 0.075f) {
-                            CalligraphyConceptualVfx.spawnWindFleshShred(wx, wy, wz, effect.dirX, effect.dirY, effect.dirZ, 2);
-                            spawned++;
-                        }
-                    }
                     case MODE_FIRE_ASH -> {
                         float scale = Math.max(0.65f, bbH * 0.78f);
                         float dx = relX - sparkOriginX;

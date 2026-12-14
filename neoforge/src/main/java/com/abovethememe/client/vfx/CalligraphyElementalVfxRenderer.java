@@ -63,12 +63,15 @@ public final class CalligraphyElementalVfxRenderer {
                     msg.seed(), durMs);
 
             case AuthorCalligraphyVfxPacket.PHASE_WIND_FLAY -> {
-                CalligraphyEntityDissolveRenderer.putEffect(
-                        msg.targetEntityId(), CalligraphyEntityDissolveRenderer.MODE_WIND_FLAY,
-                        msg.casterUuid(), Math.max(400L,durMs - 300L), msg.seed(), msg.lookX(), msg.lookY(), msg.lookZ());
-                CalligraphyConceptualVfx.addWindVortex(
-                        msg.targetEntityId(), msg.x(), msg.y(), msg.z(),
-                        msg.lookX(), msg.lookY(), msg.lookZ(), msg.seed(), durMs);
+                if (msg.targetEntityId() >= 0) {
+                    CalligraphyEntityDissolveRenderer.putEffect(
+                            msg.targetEntityId(), CalligraphyEntityDissolveRenderer.MODE_WIND_FLAY,
+                            msg.casterUuid(), (msg.durationTicks()-6L)*50L, msg.seed(), msg.lookX(), msg.lookY(), msg.lookZ());
+                }
+                if (msg.durationTicks() >= 110 && !"@wind:body".equals(msg.customText())) {
+                    CalligraphyConceptualVfx.addWindVortex(msg.casterUuid(), msg.x(), msg.y(), msg.z(),
+                            msg.lookX(), msg.lookY(), msg.lookZ(), msg.seed(), durMs);
+                }
             }
 
             case AuthorCalligraphyVfxPacket.PHASE_FIRE_ASH -> {
