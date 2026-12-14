@@ -82,10 +82,12 @@ public final class ImpostorRoute implements RuleLayer {
             memory.putString("Dim",dim);
             data.put(MEMORY,memory);
         }
+        memory.remove("Gate"); // Migrate the old persistent gate hint without losing the creature’s trail.
         remember(level,imp,memory);
         if (!imp.isPlayerDisguise() || nearest==null || nearest.level()!=level || !nearest.isAlive()
                 || nearest.isSpectator() || nearest.isInvisible()) return false;
-        return gateHabit(level,imp,nearest,memory);
+        DoorHabit habit = DoorHabit.of(level,imp);
+        return habit.replay(level,imp,nearest) || gateHabit(level,imp,nearest,habit.legacy(level.getGameTime()));
     }
 
     private static boolean ordinary(BlockState state) {
@@ -144,7 +146,7 @@ public final class ImpostorRoute implements RuleLayer {
         if (!gate.getBoolean("Tried")) {
             gate.putBoolean("Tried",true);
             gate.putLong("Until",now+60);
-            if (!state.getValue(FenceGateBlock.OPEN)) openGate(level,imp,viewer,at,state);
+            if (!state.getValue(FenceGateBlock.OPEN)) toggle(level,imp,viewer,at,state);
         }
         imp.getLookControl().setLookAt(viewer,35f,25f);
         imp.oldHabitWitnessedBy(viewer);
@@ -154,7 +156,7 @@ public final class ImpostorRoute implements RuleLayer {
     // A separate non-operator identity lets claim mods deny the interaction without borrowing a teammate's rights.
     private static final GameProfile GATE_USER=new GameProfile(
             UUID.fromString("2671bd16-5e63-471d-8e70-b9cb32e2d40c"),"[MemeGate]");
-    private static void openGate(ServerLevel level, ImpostorEntity imp, ServerPlayer viewer, BlockPos at, BlockState state) {
+    static void toggle(ServerLevel level, ImpostorEntity imp, ServerPlayer viewer, BlockPos at, BlockState state) {
         if (!viewer.mayBuild() || !level.mayInteract(viewer,at) || !ForgeEventFactory.getMobGriefingEvent(level,imp)
                 || !level.getWorldBorder().isWithinBounds(at) || level.hasNeighborSignal(at)
                 || !level.getEntities(imp,new AABB(at)).isEmpty()) return;
@@ -197,6 +199,7 @@ public final class ImpostorRoute implements RuleLayer {
         if (trail.length==0) return ItemStack.EMPTY;
         ItemStack paper=paper(HOME,"它记得的归途",HINT);
         paper.getOrCreateTag().putUUID(TOKEN,Routes.get(focus.level()).issue(trail));
+        DoorHabit.forget((ImpostorEntity)focus.target());
         focus.target().getPersistentData().remove(MEMORY);
         return paper;
     }
@@ -266,7 +269,7 @@ public final class ImpostorRoute implements RuleLayer {
         }
     }
 
-    private static boolean safe(ServerLevel level,Mob mob,BlockPos at) {
+    static boolean safe(ServerLevel level,Mob mob,BlockPos at) {
         if (!level.hasChunksAt(at.offset(-1,-1,-1),at.offset(1,2,1)) || !level.getWorldBorder().isWithinBounds(at)
                 || !mob.isWithinRestriction(at)) return false;
         var feet=level.getBlockState(at);

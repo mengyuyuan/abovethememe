@@ -118,6 +118,13 @@ public final class ImpostorMemoryGameTest {
         h.succeed();
     }
 
+    @GameTest(template="arena",batch="impostor_door",timeoutTicks=120)
+    public static void requireTwoCompleteDoorSightings(GameTestHelper h) {
+        var subject=player(h,"Moss");
+        com.abovethememe.core.impostor.DoorScenarioGameTest.run(h,subject,player(h,"Guard"),player(h,"Guide"),
+                doubleOf(h,subject));
+    }
+
     private static void wave(ImpostorEntity imp,ServerPlayer viewer,int times) {
         for(int i=0;i<times;i++) {
             viewer.setShiftKeyDown(true);

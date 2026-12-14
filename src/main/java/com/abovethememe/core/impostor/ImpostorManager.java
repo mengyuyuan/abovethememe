@@ -312,6 +312,12 @@ public class ImpostorManager {
         }
     }
 
+    private static void work(ServerPlayer player, PlayerActivityKind kind, BlockPos at) {
+        recordPlayerActivity(player.getUUID(),kind,player.serverLevel().getGameTime(),at);
+        if (ServerConfig.ENABLE_IMPOSTOR_ANOMALY.get() && !ImpostorWorldData.get(player.serverLevel().getServer()).isContained())
+            ImpostorMemory.observeWork(player,kind,at);
+    }
+
     @SubscribeEvent
     public static void onBlockBreakActivity(BlockEvent.BreakEvent event) {
         if (!(event.getPlayer() instanceof ServerPlayer sp)
@@ -320,14 +326,13 @@ public class ImpostorManager {
             return;
         }
         BlockState st = event.getState();
-        long tick = sp.serverLevel().getGameTime();
         if (st.getBlock() instanceof CropBlock || st.is(Blocks.FARMLAND) || st.is(Blocks.WHEAT)
                 || st.is(Blocks.MELON) || st.is(Blocks.PUMPKIN)) {
-            recordPlayerActivity(sp.getUUID(), PlayerActivityKind.FARMING, tick, event.getPos());
+            work(sp, PlayerActivityKind.FARMING, event.getPos());
         } else if (st.is(BlockTags.BASE_STONE_OVERWORLD) || st.is(Tags.Blocks.ORES)
                 || st.is(Blocks.DEEPSLATE) || st.is(Blocks.STONE) || st.is(Blocks.COBBLESTONE)
                 || st.is(Blocks.NETHERRACK) || sp.getY() < 52.0) {
-            recordPlayerActivity(sp.getUUID(), PlayerActivityKind.MINING, tick, event.getPos());
+            work(sp, PlayerActivityKind.MINING, event.getPos());
         }
     }
 
@@ -338,12 +343,13 @@ public class ImpostorManager {
                 || sp.level().isClientSide) {
             return;
         }
-        recordPlayerActivity(sp.getUUID(), PlayerActivityKind.BUILDING, sp.serverLevel().getGameTime(), event.getPos());
+        work(sp, PlayerActivityKind.BUILDING, event.getPos());
     }
 
     @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() != null) {
+            DoorHabit.interrupt(event.getEntity().getUUID());
             PLAYER_CHAT_HISTORY.remove(event.getEntity().getUUID());
             RECENT_ACTIVITIES.remove(event.getEntity().getUUID());
         }
@@ -476,6 +482,11 @@ public class ImpostorManager {
                 }
             }
             return;
+        }
+
+        if (ImpostorMemory.enabled() && server.getPlayerCount()>1
+                && (!ACTIVE_IMPOSTORS_BY_DIM.isEmpty() || !ACTIVE_SHELLS_BY_DIM.isEmpty())) {
+            for (var player : server.getPlayerList().getPlayers()) DoorHabit.observe(player);
         }
 
         // Autonomous infiltration wave scheduling (suppressed whenever any player carries Abyssal Soil)
@@ -1585,6 +1596,7 @@ public class ImpostorManager {
             return;
         }
         BlockState state = sl.getBlockState(event.getPos());
+        DoorHabit.clicked(sp,event.getPos(),state);
         if (state.getBlock() instanceof BellBlock) {
             List<LivingEntity> swarm = collectActiveSwarmWithin(sl, Vec3.atCenterOf(event.getPos()), 48.0);
             if (!swarm.isEmpty()) {

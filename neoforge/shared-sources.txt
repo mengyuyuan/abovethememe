@@ -116,6 +116,7 @@ com/abovethememe/core/egg/EggFrame.java
 com/abovethememe/core/egg/EggPhoto.java
 com/abovethememe/core/egg/EggResonance.java
 com/abovethememe/core/egg/InnerVoice.java
+com/abovethememe/core/impostor/DoorHabit.java
 com/abovethememe/core/impostor/ImpostorMemory.java
 com/abovethememe/core/madubiao/BadgeTransfer.java
 com/abovethememe/core/resonance/ActionClip.java
