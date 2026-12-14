@@ -16,6 +16,9 @@ public abstract class MachineNeighborMixin {
     @Inject(method = "handleNeighborChanged", at = @At("HEAD"))
     private void abovethememe$virtualDispenserEdge(Level level, BlockPos pos, Block other,
                                                   BlockPos changed, boolean moving, CallbackInfo ci) {
-        if (level instanceof ServerLevel server) MachineDispenser.neighborChanged(server, pos);
+        if (level instanceof ServerLevel server) {
+            com.abovethememe.core.conceptknife.PistonSurfaces.changed(server,pos);
+            MachineDispenser.neighborChanged(server, pos);
+        }
     }
 }

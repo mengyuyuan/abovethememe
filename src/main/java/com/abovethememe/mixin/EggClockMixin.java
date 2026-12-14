@@ -15,6 +15,7 @@ public abstract class EggClockMixin {
     @Inject(method="aiStep",at=@At(value="FIELD",target="Lnet/minecraft/world/entity/animal/Chicken;eggTime:I",
             opcode=Opcodes.PUTFIELD,ordinal=1,shift=At.Shift.AFTER))
     private void abovethememe$afterLaying(CallbackInfo ci) {
+        com.abovethememe.core.conceptknife.PistonDrive.laid((Chicken)(Object)this);
         TraitParts.afterEgg((Chicken)(Object)this);
     }
 }

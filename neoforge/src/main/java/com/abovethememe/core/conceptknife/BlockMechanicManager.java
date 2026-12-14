@@ -2896,20 +2896,22 @@ public final class BlockMechanicManager {
 
     @SubscribeEvent
     public static void onPistonPre(PistonEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel sl) || !hasServerData(sl.dimension())) {
+        if (!(event.getLevel() instanceof ServerLevel sl)) return;
+        var pistons=BlockSeverSavedData.get(sl).pistons;
+        if (!hasServerData(sl.dimension()) && pistons.empty()) {
             return;
         }
         var helper = event.getStructureHelper();
         if (helper != null && helper.resolve()) {
             BlockSeverSavedData data = BlockSeverSavedData.get(sl);
             for (BlockPos p : helper.getToPush()) {
-                if (data.getGraft(p) != null || data.getMask(p) != 0) {
+                if (pistons.bound(p) || data.getGraft(p) != null || data.getMask(p) != 0) {
                     event.setCanceled(true);
                     return;
                 }
             }
             for (BlockPos p : helper.getToDestroy()) {
-                if (data.getGraft(p) != null || data.getMask(p) != 0) {
+                if (pistons.bound(p) || data.getGraft(p) != null || data.getMask(p) != 0) {
                     event.setCanceled(true);
                     return;
                 }
@@ -2922,6 +2924,7 @@ public final class BlockMechanicManager {
         if (!(event.getLevel() instanceof ServerLevel sl)) {
             return;
         }
+        PistonSurfaces.flush(sl);
         Set<Long> freezeQueue = PENDING_FREEZE_CHECKS.remove(sl.dimension());
         if (freezeQueue != null && !freezeQueue.isEmpty()) {
             for (Long pLong : freezeQueue) {
@@ -3503,6 +3506,7 @@ public final class BlockMechanicManager {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLivingFall(LivingFallEvent event) {
+        PistonDrive.landed(event.getEntity());
         LivingEntity entity = event.getEntity();
         if (entity.level().isClientSide) {
             return;

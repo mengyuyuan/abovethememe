@@ -7,6 +7,7 @@ import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import com.abovethememe.network.SeverTraitRequestPacket;
 import net.minecraft.ChatFormatting;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,6 +39,19 @@ public final class ConceptRules {
             new com.abovethememe.core.egg.EggCord());
 
     private ConceptRules() {}
+
+    static double reach(ServerPlayer player) { return player.blockInteractionRange(); }
+
+    static int stroke(ItemStack stack) {
+        if (stack.isEmpty()) return 0;
+        CompoundTag tag=StackData.getTag(stack);
+        return tag==null ? 0 : tag.getInt(PistonDrive.TAG)&(PistonParts.NO_PUSH|PistonParts.CHANGE_PULL);
+    }
+
+    static void stroke(ItemStack stack,int mask) {
+        if (mask==0) StackData.removeTagKey(stack,PistonDrive.TAG);
+        else StackData.getOrCreateTag(stack).putInt(PistonDrive.TAG,mask);
+    }
 
     public static Focus self(ServerPlayer user) {
         return new Focus(user,MODE_SELF,user,BlockPos.ZERO,ItemStack.EMPTY);
@@ -151,7 +165,7 @@ public final class ConceptRules {
 
     public static InteractionResult place(UseOnContext context) {
         var stack=context.getItemInHand();
-        if (context.getPlayer() instanceof ServerPlayer sp && apply(paperTarget(sp,stack,context.getClickedPos()),stack)
+        if (context.getPlayer() instanceof ServerPlayer sp && apply(paperTarget(sp,stack,context.getClickedPos()).on(context.getClickedFace()),stack)
                 && stack.isEmpty() && sp.getItemInHand(context.getHand())==stack)
             sp.setItemInHand(context.getHand(),ItemStack.EMPTY);
         return InteractionResult.sidedSuccess(context.getLevel().isClientSide);

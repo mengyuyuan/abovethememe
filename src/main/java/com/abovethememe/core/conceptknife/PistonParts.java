@@ -29,9 +29,9 @@ public final class PistonParts implements RuleLayer {
     private static final int BITS=CHANGE_PULL|NO_PUSH|CHANGE_SOUND|CHANGE_HEAD;
     private static final int PLAIN=1, STICKY=2, CHEST=3, TRAPPED=4;
 
-    private enum Part {
-        PULL("pull",CHANGE_PULL,"回拉方块","完全伸出后断电，拉回前方方块。可贴给普通活塞"),
-        PUSH("push",NO_PUSH,"推出方块","切走后仍可伸入空气，不再推出挡在前面的方块"),
+    enum Part {
+        PULL("pull",CHANGE_PULL,"回拉方块","断电回拉。可贴给普通活塞、石墙、玩家、生物、物品和食物"),
+        PUSH("push",NO_PUSH,"推出方块","切走后仍能空伸。可贴给墙面、玩家、生物、物品和食物"),
         HEAD("head",CHANGE_HEAD,"头部动画","切走后活塞头直接到位，仍能推拉。贴给箱子，打开时只演出一次伸缩"),
         SOUND("sound",CHANGE_SOUND,"伸缩声","可贴给箱子。打开时响起伸出声，关上时响起收回声");
         final String key,title,hint;
@@ -43,6 +43,7 @@ public final class PistonParts implements RuleLayer {
             for (Part part:values()) if (part.key.equals(key)) return part;
             return null;
         }
+        boolean portable() { return this==PUSH || this==PULL; }
         boolean supports(int type) {
             return type==PLAIN || type==STICKY || (this==SOUND || this==HEAD) && (type==CHEST || type==TRAPPED);
         }
@@ -53,6 +54,9 @@ public final class PistonParts implements RuleLayer {
     }
 
     static final class Book {
+        final PistonSurfaces surfaces=new PistonSurfaces();
+        boolean empty() { return entries.isEmpty() && surfaces.empty(); }
+        boolean bound(BlockPos pos) { return entries.containsKey(pos.asLong()) || surfaces.bound(pos); }
         private final Map<Long,Integer> entries=new HashMap<>();
         int changes(BlockPos pos,int type) {
             int value=entries.getOrDefault(pos.asLong(),0);
@@ -63,6 +67,7 @@ public final class PistonParts implements RuleLayer {
             else entries.put(pos.asLong(),type|(flags&BITS));
         }
         void load(CompoundTag tag) {
+            surfaces.load(tag);
             var list=tag.getList("pistonParts",Tag.TAG_COMPOUND);
             for (int i=0;i<list.size();i++) {
                 var entry=list.getCompound(i);
@@ -73,6 +78,7 @@ public final class PistonParts implements RuleLayer {
             }
         }
         void save(CompoundTag tag) {
+            surfaces.save(tag);
             var list=new ListTag();
             entries.forEach((pos,value)->{
                 var item=new CompoundTag();
@@ -101,10 +107,15 @@ public final class PistonParts implements RuleLayer {
 
     @Override public void list(Focus focus,List<TraitEntry> rows) {
         int type=type(focus);
-        if (type==0) return;
-        int flags=BlockSeverSavedData.get(focus.level()).pistons.changes(focus.pos(),type);
+        int flags=type==0 ? 0 : BlockSeverSavedData.get(focus.level()).pistons.changes(focus.pos(),type);
         for (Part part:Part.values()) {
-            if (!part.supports(type)) continue;
+            if (!part.supports(type)) {
+                if (part.portable()) {
+                    String description=PistonDrive.describe(focus,part);
+                    if (description!=null) row(rows,part.key,"[已嫁接] "+part.title,description);
+                }
+                continue;
+            }
             boolean changed=(flags&part.bit)!=0;
             if (!changed && !part.nativeTo(type)) continue;
             boolean taken=changed && part.nativeTo(type);
@@ -116,7 +127,8 @@ public final class PistonParts implements RuleLayer {
 
     private boolean toggle(Focus focus,Part part,boolean installing) {
         int type=type(focus);
-        if (part==null || !part.supports(type)) return false;
+        if (part==null) return false;
+        if (!part.supports(type)) return part.portable() && PistonDrive.toggle(focus,part,installing);
         var data=BlockSeverSavedData.get(focus.level());
         int flags=data.pistons.changes(focus.pos(),type);
         boolean present=part.nativeTo(type) ^ ((flags&part.bit)!=0);
@@ -158,6 +170,7 @@ public final class PistonParts implements RuleLayer {
     }
 
     public static void removed(ServerLevel level,BlockPos pos,BlockState old,BlockState next) {
+        if (level.getServer().isSameThread()) PistonDrive.surfaces(level).removed(level,pos);
         int type=kind(old);
         if (type==0 && !old.is(Blocks.MOVING_PISTON)) return;
         // While retracting, the base itself becomes a moving block for two ticks.
