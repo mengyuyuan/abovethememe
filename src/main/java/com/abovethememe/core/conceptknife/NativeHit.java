@@ -36,7 +36,7 @@ final class NativeHit {
 
     private static Part channel(String key) {
         var part=Part.parse(key);
-        return part!=null && (part==Part.HIT || part.hitPart()) ? part : null;
+        return part!=null && (part==Part.HIT || part.sampled()) ? part : null;
     }
 
     static String describe(CompoundTag state) {
@@ -98,7 +98,7 @@ final class NativeHit {
         boolean changed=false;
         for (var key:List.copyOf(grants.getAllKeys())) {
             var part=channel(key);
-            if (part==null || !seen.add(key)) continue;
+            if (part==null || part.activeUse() || !seen.add(key)) continue;
             var state=grants.getCompound(key);
             if (invoke(part,user,target,state) && part==Part.HIT) changed=true;
             if (ItemPowerActivation.spent(state)) grants.remove(key);
@@ -107,7 +107,7 @@ final class NativeHit {
     }
 
     private static boolean invoke(Part part,LivingEntity user,LivingEntity target,CompoundTag state) {
-        if (part.hitPart()) return HitEffects.apply(part,user,target,state);
+        if (part.sampled()) return HitEffects.apply(part.channel(),user,target,state);
         var source=ItemPowerActivation.source(state);
         if (!(user.level() instanceof ServerLevel level) || target.level()!=level || !supports(source)
                 || level.getGameTime()<state.getLong(ItemPowerActivation.READY)

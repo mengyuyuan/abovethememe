@@ -39,12 +39,33 @@ public final class HitSpawns {
 
     CompoundTag groups() { return groups; }
     private boolean inside;
+    private final boolean cast;
+    private java.util.List<Projectile> launched;
+
+    // A staff may call shoot a second time after addFreshEntity. Read the
+    // finished trajectory before control returns to the caller.
+    CompoundTag finishCast() {
+        if (launched!=null) for (var shot:launched) {
+            try {
+                if (!shot.isRemoved() && owned(shot))
+                    record(shot,BuiltInRegistries.ENTITY_TYPE.getKey(shot.getType()));
+            } catch (RuntimeException | LinkageError ex) {
+                AboveTheMemeMod.LOGGER.debug("Cannot record launched projectile {}",shot.getType(),ex);
+            }
+        }
+        return groups;
+    }
 
     HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn) {
+        this(user,target,item,learn,Part.SPAWN);
+    }
+
+    HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part part) {
         this.user=user;
         this.target=target;
         this.learn=learn;
-        holes=Part.SPAWN.missing(item) ? ConceptRules.data(item).getCompound(Part.SPAWN.field) : null;
+        cast=part.activeUse();
+        holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
     }
 
     private boolean owned(Entity e) {
@@ -75,14 +96,17 @@ public final class HitSpawns {
         try {
             ResourceLocation id=null;
             try {
-                if (owned(e)) id=BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+                if ((!cast || e instanceof Projectile) && owned(e)) id=BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
             } catch (RuntimeException | LinkageError ex) {
                 AboveTheMemeMod.LOGGER.debug("Cannot identify hit entity {}",e.getType(),ex);
             }
             if (id!=null && holes!=null && holes.hasUUID(id.toString())) return false;
             boolean added=original.getAsBoolean();
             if (added && id!=null && learn && !e.isRemoved()) {
-                try { record(e,id); }
+                if (cast) {
+                    if (launched==null) launched=new java.util.ArrayList<>();
+                    launched.add((Projectile)e);
+                } else try { record(e,id); }
                 catch (RuntimeException | LinkageError ex) {
                     AboveTheMemeMod.LOGGER.debug("Cannot record hit entity {}",id,ex);
                 }
@@ -127,6 +151,12 @@ public final class HitSpawns {
         float turn=(float)Math.toRadians(user.getYRot());
         var offset=at.subtract(origin).yRot(turn);
         var motion=e.getDeltaMovement().yRot(turn);
+        if (cast) {
+            row.putBoolean("cast",true);
+            float pitch=(float)Math.toRadians(user.getXRot());
+            motion=motion.xRot(pitch);
+            offset=offset.xRot(pitch);
+        }
         if (!Double.isFinite(offset.lengthSqr()) || !Double.isFinite(motion.lengthSqr())) return;
         row.putString("type",id.toString());
         row.putBoolean("self",self);
@@ -138,7 +168,7 @@ public final class HitSpawns {
         row.putDouble("vy",motion.y);
         row.putDouble("vz",motion.z);
         row.putFloat("yaw",e.getYRot()-user.getYRot());
-        row.putFloat("pitch",e.getXRot());
+        row.putFloat("pitch",e.getXRot()-(cast ? user.getXRot() : 0));
         if (groups==null) groups=new CompoundTag();
         var rows=groups.getList(id.toString(),Tag.TAG_COMPOUND);
         rows.add(row);
@@ -220,8 +250,10 @@ public final class HitSpawns {
         float turn=(float)Math.toRadians(-user.getYRot());
         var anchor=row.getBoolean("self") ? user : target;
         var origin=row.getBoolean("eye") ? anchor.getEyePosition() : anchor.position();
-        var at=origin.add(new Vec3(row.getDouble("x"),row.getDouble("y"),row.getDouble("z")).yRot(turn));
-        var speed=new Vec3(row.getDouble("vx"),row.getDouble("vy"),row.getDouble("vz")).yRot(turn);
+        float pitch=row.getBoolean("cast") ? user.getXRot() : 0;
+        float vertical=(float)Math.toRadians(-pitch);
+        var at=origin.add(new Vec3(row.getDouble("x"),row.getDouble("y"),row.getDouble("z")).xRot(vertical).yRot(turn));
+        var speed=new Vec3(row.getDouble("vx"),row.getDouble("vy"),row.getDouble("vz")).xRot(vertical).yRot(turn);
         if (e instanceof LightningBolt bolt) {
             bolt.setVisualOnly(row.getBoolean("visual"));
             bolt.setDamage(row.getFloat("damage"));
@@ -243,13 +275,21 @@ public final class HitSpawns {
         } else if (e instanceof Projectile shot) {
             var settings=row.getCompound("shot");
             if (shot instanceof ThrownPotion potion && !ShotSignature.applyDose(potion,settings)) return false;
-            ProjectileInheritance.apply(shot,settings,speed.normalize());
+            ProjectileInheritance.apply(shot,settings,speed.lengthSqr()<1e-12 ? user.getLookAngle() : speed.normalize());
             KnifeCombatMemory.markReplay(shot);
             shot.setOwner(user);
             if (shot instanceof AbstractArrow arrow) arrow.pickup=AbstractArrow.Pickup.DISALLOWED;
             shot.hurtMarked=true;
         } else return false;
-        e.moveTo(at.x,at.y,at.z,user.getYRot()+row.getFloat("yaw"),row.getFloat("pitch"));
+        float yaw=user.getYRot()+row.getFloat("yaw");
+        float tilt=pitch+row.getFloat("pitch");
+        // Arrow rotations have the opposite sign to the shooter's look angles.
+        // Align frame zero with the actual (possibly spread) trajectory.
+        if (row.getBoolean("cast") && e instanceof AbstractArrow && speed.lengthSqr()>1e-12) {
+            yaw=(float)Math.toDegrees(Math.atan2(speed.x,speed.z));
+            tilt=(float)Math.toDegrees(Math.atan2(speed.y,speed.horizontalDistance()));
+        }
+        e.moveTo(at.x,at.y,at.z,yaw,tilt);
         e.setDeltaMovement(speed);
         return true;
     }

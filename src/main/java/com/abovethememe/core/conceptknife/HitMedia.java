@@ -31,13 +31,17 @@ public final class HitMedia {
     private LinkedHashMap<Track,ArrayList<Batch>> tracks;
 
     HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn) {
+        this(user,target,item,learn,Part.SOUND,Part.PARTICLE);
+    }
+
+    HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part sound,Part particles) {
         this.user=user;
         this.target=target;
         this.learn=learn;
         yaw=bearing(user,target);
         var data=ConceptRules.data(item);
-        silent=data==null ? null : data.getCompound(Part.SOUND.field);
-        hidden=data==null ? null : data.getCompound(Part.PARTICLE.field);
+        silent=data==null ? null : data.getCompound(sound.field);
+        hidden=data==null ? null : data.getCompound(particles.field);
     }
 
     public ServerLevel level() { return (ServerLevel)user.level(); }
@@ -190,13 +194,15 @@ public final class HitMedia {
     }
 
     static String describe(Part part,ListTag rows) {
+        String description=part.description;
+        part=part.channel();
         long count=0;
         for (int i=0;i<rows.size();i++) {
             int[] frames=rows.getCompound(i).getIntArray("frames");
             for (int j=0;j+stride(part)<=frames.length;j+=stride(part))
                 count+=part==Part.SOUND ? 1 : Math.max(1,frames[j+3]);
         }
-        return slot(rows)+" · "+count+(part==Part.SOUND ? " 次。" : " 粒。")+part.description;
+        return slot(rows)+" · "+count+(part==Part.SOUND ? " 次。" : " 粒。")+description;
     }
 
     static boolean valid(Part part,ListTag rows) {
