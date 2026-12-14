@@ -1,6 +1,8 @@
 package com.abovethememe.client.egg;
 
 import com.abovethememe.client.ClientSetup;
+import com.abovethememe.core.egg.EggBond;
+import com.abovethememe.item.QuantumEggItem;
 import com.abovethememe.core.egg.EggFrame;
 import com.abovethememe.core.egg.EggResonance;
 import com.abovethememe.core.egg.EggPhoto;
@@ -14,6 +16,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.item.ItemStack;
+import java.util.List;
 import net.minecraft.world.phys.EntityHitResult;
 import org.lwjgl.glfw.GLFW;
 
@@ -130,6 +134,13 @@ public final class EggHud {
         ModNetwork.sendToServer(new EggAction(epoch,action,target,line));
     }
 
+    public static void shellTooltip(ItemStack shell, List<Component> lines) {
+        boolean preset = EggBond.preset(shell);
+        lines.add(Component.translatable(preset ? "egg.abovethememe.marked" : "egg.abovethememe.unmarked",
+                ClientSetup.EGG_ONE_WAY.getTranslatedKeyMessage()).withStyle(preset
+                        ? net.minecraft.ChatFormatting.AQUA : net.minecraft.ChatFormatting.GRAY));
+    }
+
     public static void step() {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -138,12 +149,18 @@ public final class EggHud {
         var oneWay = ClientSetup.EGG_ONE_WAY;
         boolean toggle = false;
         while (oneWay.consumeClick()) toggle = true;
-        if (toggle && !directionDown && mc.screen == null && human && (mode == OPEN || mode == AWAY)
-                && mc.player.isAlive() && !mc.player.isSpectator()) {
-            boolean watch = !watchOnly();
-            // Stop locally at once. Resume only after the server has restored our direction.
-            if (watch) updateAccess(access | WATCH_ONLY);
-            send(EggAction.SET_WATCH_ONLY,watch ? 1 : 0,"");
+        if (toggle && !directionDown && mc.screen == null && mc.player.isAlive() && !mc.player.isSpectator()) {
+            if (human && (mode == OPEN || mode == AWAY)) {
+                boolean watch = !watchOnly();
+                // Stop locally at once. Resume only after the server has restored our direction.
+                if (watch) updateAccess(access | WATCH_ONLY);
+                send(EggAction.SET_WATCH_ONLY,watch ? 1 : 0,"");
+            } else if (mode == CLEAR || mode == ALONE) {
+                if (mc.player.getMainHandItem().getItem() instanceof QuantumEggItem)
+                    send(EggAction.TOGGLE_PRESET,0,"");
+                else if (mc.player.getOffhandItem().getItem() instanceof QuantumEggItem)
+                    send(EggAction.TOGGLE_PRESET,1,"");
+            }
         }
         directionDown = oneWay.isDown();
         while (ClientSetup.EGG_VIEW.consumeClick()) {
@@ -234,7 +251,7 @@ public final class EggHud {
                 return;
             }
             String line = switch (mode) {
-                case ALONE -> "只听见自己的呼吸。";
+                case ALONE -> watchOnly() ? "已预设单向 · 等待另一枚蛋。" : "只听见自己的呼吸。";
                 case ASK -> "[" + key + "] 结契 · " + (human ? "与 " + partner + " 双向共享" : "听它心声，看它所见");
                 case WAITING -> "另一端尚未应答。";
                 case PENDING -> "另一端暂时不在。";

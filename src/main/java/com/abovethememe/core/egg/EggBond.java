@@ -121,6 +121,12 @@ public final class EggBond {
         if (host.isUsingItem()) host.stopUsingItem();
         var physical = book.issue(i, stack);
         var seat = book.seats[i];
+        // Consume the preset only on successful placement, before this pair's first sample.
+        // The stored shell must be neutral if later returned or severed.
+        if (preset(physical)) {
+            EggLedger.meta(physical,true).remove(PRESET);
+            if (host instanceof Player) seat.putBoolean(WATCH_FLAG,true);
+        }
         seat.put("item", EggLedger.pack(physical));
         seat.putUUID("host", host.getUUID());
         seat.putUUID("giver", actor.getUUID());
@@ -130,6 +136,10 @@ public final class EggBond {
         book.session.reset();
         // The second egg connects the pair. Inventory images remain separate from the bond.
         if (other.hasUUID("host")) {
+            if (!seat.getBoolean("player") || !other.getBoolean("player")) {
+                seat.remove(WATCH_FLAG);
+                other.remove(WATCH_FLAG);
+            }
             for (var end : book.seats) end.putBoolean("bound",true);
             book.setDirty();
         }
@@ -272,6 +282,27 @@ public final class EggBond {
         return book.session.approved[i] ? WAITING : ASK;
     }
 
+    private static final String PRESET = "abovethememe:watch_only";
+
+    public static boolean preset(ItemStack shell) {
+        if (!shell.is(ModItems.QUANTUM_EGG.get())) return false;
+        var data = EggLedger.meta(shell,false);
+        return data != null && data.getBoolean(PRESET);
+    }
+
+    private static void togglePreset(ServerPlayer player, EggLedger book, int hand) {
+        if (hand != 0 && hand != 1) return;
+        var shell = hand == 0 ? player.getMainHandItem() : player.getOffhandItem();
+        if (book.free(shell) < 0) return;
+        boolean enable = !preset(shell);
+        var data = EggLedger.meta(shell,true);
+        if (enable) data.putBoolean(PRESET,true);
+        else data.remove(PRESET);
+        player.getInventory().setChanged();
+        player.displayClientMessage(Component.translatable(enable ? "egg.abovethememe.preset_on"
+                : "egg.abovethememe.preset_off").withStyle(ChatFormatting.AQUA),true);
+    }
+
     private static final String WATCH_FLAG = "watchOnly";
 
     // Each player controls only their own outgoing views. The flag belongs to this pair of shells.
@@ -304,6 +335,10 @@ public final class EggBond {
         var book = EggLedger.get(p.server);
         int i = book.index(p.getUUID());
         var s = book.session;
+        if (a.action() == EggAction.TOGGLE_PRESET) {
+            togglePreset(p,book,a.target());
+            return;
+        }
         if (a.action() == EggAction.RELEASE && p.isShiftKeyDown() && a.target() >= 0
                 && p.level().getEntity(a.target()) instanceof LivingEntity e && !(e instanceof Player)) {
             take(p,e);
