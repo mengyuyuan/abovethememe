@@ -20,6 +20,18 @@ import javax.annotation.Nullable;
 @Mixin(Level.class)
 public abstract class LevelMixin {
 
+    // Level.addParticle is empty on dedicated servers. Relay the donor's
+    // directed particles only while its melee callback is actually running.
+    @Inject(method="addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V",at=@At("HEAD"))
+    private void above$hitLocalParticle(net.minecraft.core.particles.ParticleOptions options,
+            double x,double y,double z,double dx,double dy,double dz,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if (!((Object)this instanceof ServerLevel level)) return;
+        var media=com.abovethememe.core.conceptknife.HitEffects.media();
+        if (media!=null && media.level()==level)
+            media.relay(options,x,y,z,dx,dy,dz);
+    }
+
     @Inject(method = "getBlockState", at = @At("HEAD"), cancellable = true)
     private void abovethememe$machineState(BlockPos pos, CallbackInfoReturnable<BlockState> cir) {
         if ((Object)this instanceof ServerLevel level) {

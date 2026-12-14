@@ -319,9 +319,17 @@ public final class ActionMedia {
 
     @Nullable
     @SuppressWarnings("unchecked")
-    private static <T extends ParticleOptions> CompoundTag encode(ParticleType<T> type, ParticleOptions options) {
+    public static <T extends ParticleOptions> CompoundTag encode(ParticleType<T> type, ParticleOptions options) {
         Tag result = type.codec().encodeStart(NbtOps.INSTANCE, (T)options).result().orElse(null);
         return result instanceof CompoundTag data && safeOptions(data) ? data.copy() : null;
+    }
+
+    @Nullable
+    public static ParticleOptions decode(ParticleType<?> type,@Nullable CompoundTag data) {
+        if (data==null) return type instanceof SimpleParticleType simple ? simple : null;
+        if (!safeOptions(data)) return null;
+        var options=type.codec().parse(NbtOps.INSTANCE,data.copy()).result().orElse(null);
+        return options!=null && options.getType()==type ? options : null;
     }
 
     private static void record(ServerLevel level, Stage stage, @Nullable Entity actor, Raw raw) {
@@ -403,9 +411,7 @@ public final class ActionMedia {
                 if (!ForgeRegistries.PARTICLE_TYPES.containsKey(cue.resource())) return false;
                 ParticleType<?> type = ForgeRegistries.PARTICLE_TYPES.getValue(cue.resource());
                 if (type == null) return false;
-                ParticleOptions options = cue.options() == null
-                        ? (type instanceof SimpleParticleType simple ? simple : null)
-                        : type.codec().parse(NbtOps.INSTANCE, cue.options().copy()).result().orElse(null);
+                ParticleOptions options = decode(type,cue.options());
                 if (options == null || options.getType() != type) return false;
                 Vec3 v = cue.replayVector(aim);
                 level.sendParticles(options, point.x, point.y, point.z, cue.count(), v.x, v.y, v.z, cue.speed());

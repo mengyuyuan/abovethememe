@@ -39,6 +39,20 @@ public abstract class EntityMixin {
     @Shadow
     public float fallDistance;
 
+    // Entity.playSound becomes a positional event. Keep its actual emitter
+    // for the duration of the call, even when two mobs overlap.
+    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="playSound(Lnet/minecraft/sounds/SoundEvent;FF)V")
+    private void above$hitEmitter(net.minecraft.sounds.SoundEvent sound,float volume,float pitch,Operation<Void> original) {
+        var media=com.abovethememe.core.conceptknife.HitEffects.media();
+        if (media==null) {
+            original.call(sound,volume,pitch);
+            return;
+        }
+        var old=media.swapEmitter((Entity)(Object)this);
+        try { original.call(sound,volume,pitch); }
+        finally { media.swapEmitter(old); }
+    }
+
     @Unique
     private float abovethememe$savedWaterFallDist = -1.0f;
 
