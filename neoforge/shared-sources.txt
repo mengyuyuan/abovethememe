@@ -38,6 +38,7 @@ com/abovethememe/client/gui/MinedEntityConfigScreen.java
 com/abovethememe/client/gui/OobArchiveRepository.java
 com/abovethememe/client/gui/OobTooltipHeaderComponent.java
 com/abovethememe/client/gui/RightClickScreen.java
+com/abovethememe/client/gui/RouteLibrary.java
 com/abovethememe/client/gui/StoryProofScreen.java
 com/abovethememe/client/gui/TraitGuide.java
 com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
@@ -126,15 +127,18 @@ com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MountedSkill.java
 com/abovethememe/core/conceptknife/PairRelations.java
+com/abovethememe/core/conceptknife/PaperAssembly.java
 com/abovethememe/core/conceptknife/PistonDrive.java
 com/abovethememe/core/conceptknife/PistonMotion.java
 com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/PistonSurfaces.java
 com/abovethememe/core/conceptknife/PowerLinks.java
 com/abovethememe/core/conceptknife/PowerOptions.java
+com/abovethememe/core/conceptknife/ReactionAction.java
 com/abovethememe/core/conceptknife/RelationChests.java
 com/abovethememe/core/conceptknife/RightClickBinding.java
 com/abovethememe/core/conceptknife/RightClickChoices.java
+com/abovethememe/core/conceptknife/RoutePattern.java
 com/abovethememe/core/conceptknife/RuleLayer.java
 com/abovethememe/core/conceptknife/SeatTransfer.java
 com/abovethememe/core/conceptknife/SharedActions.java
@@ -150,6 +154,7 @@ com/abovethememe/core/conceptknife/UseHistory.java
 com/abovethememe/core/conceptknife/VillagerRelations.java
 com/abovethememe/core/conceptknife/WaitBook.java
 com/abovethememe/core/conceptknife/WaveCues.java
+com/abovethememe/core/conceptknife/WetPath.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/conceptknife/WireTransit.java
 com/abovethememe/core/dayun/DayunAmbush.java

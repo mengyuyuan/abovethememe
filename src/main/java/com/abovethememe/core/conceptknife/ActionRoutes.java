@@ -54,7 +54,7 @@ public final class ActionRoutes implements RuleLayer {
     }
 
     private static String editor(Action a,UUID id) {
-        String kind=a.piston() ? a.key().endsWith("pull") ? "pull" : "push" : "tool";
+        String kind=PaperAssembly.assembled(a) ? "mix" : a.piston() ? a.key().endsWith("pull") ? "pull" : "push" : "tool";
         String identity=id==null ? Integer.toHexString(a.source.hashCode()) : id.toString();
         return ActionSettings.EDIT+kind+":"+(id==null ? "new" : a.host)+":"+a.settings.bits()+":"+identity
                 +(ActionCustody.origin(a)!=null ? ":origin" : "");
@@ -62,6 +62,7 @@ public final class ActionRoutes implements RuleLayer {
 
     static String preview(Action a,long now) {
         var text=new StringBuilder(a.settings.summary());
+        if (PaperAssembly.assembled(a)) return ReactionAction.preview(PaperAssembly.parts(a))+"\n"+text;
         if (!a.piston()) {
             var cooldown=Math.max(0,a.source.getLong(ItemPowerActivation.READY)-now);
             text.append("\n触地 · ").append(a.source.getString("source_item_id"));
@@ -107,7 +108,8 @@ public final class ActionRoutes implements RuleLayer {
         catch (NumberFormatException bad) { return false; }
         if (value==ActionSettings.RESTORE) {
             if (id==null || !a.host.equals(PAPER)) return false;
-            ConceptRules.replace(f.stack(),a.source.copy());
+            if (PaperAssembly.assembled(a)) PaperAssembly.unpack(f,a);
+            else ConceptRules.replace(f.stack(),a.source.copy());
             book.remove(id);
             return true;
         }
@@ -132,7 +134,9 @@ public final class ActionRoutes implements RuleLayer {
     static ItemStack sheet(ActionBook book,UUID id) {
         var a=book.get(id,PAPER);
         if (a==null) return ItemStack.EMPTY;
-        var paper=ConceptRules.paper(PREFIX+id,"[接法] "+a.title(),a.settings.summary());
+        var paper=ConceptRules.paper(PREFIX+id,(PaperAssembly.assembled(a) ? "[组合] " : "[接法] ")+a.title(),
+                PaperAssembly.assembled(a) ? ReactionAction.preview(PaperAssembly.parts(a)) : a.settings.summary());
+        PaperAssembly.mark(ConceptRules.write(paper),a);
         ConceptRules.write(paper).putUUID(TICKET,id);
         return paper;
     }
@@ -198,7 +202,7 @@ public final class ActionRoutes implements RuleLayer {
         sync(target,next,book.get(next,LIVING));
         return true;
     }
-    private static void sync(LivingEntity owner,UUID id,Action action) {
+    static void sync(LivingEntity owner,UUID id,Action action) {
         if (!(owner instanceof Player)) return;
         SeveredCapabilityProvider.get(owner).ifPresent(cap->{
             cap.getBorrowedActiveSkills().removeIf(ActionRoutes::skill);
@@ -299,6 +303,7 @@ public final class ActionRoutes implements RuleLayer {
     }
 
     private static boolean perform(ServerLevel level,Action action,LivingEntity who,BlockPos at,Direction dir) {
+        if (PaperAssembly.assembled(action)) return ReactionAction.perform(level,action,who,at,dir);
         if (action.piston()) {
             boolean pull=action.pulls();
             if (who instanceof ServerPlayer player)

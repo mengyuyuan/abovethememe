@@ -174,6 +174,22 @@ public final class ProcessCuts implements RuleLayer {
         return sheet;
     }
 
+    // Move a captured event into the existing single-use ledger before it can join a chain.
+    static ItemStack releaseDeath(ServerPlayer actor,CompoundTag paper) {
+        if (!paper.hasUUID("subject") || !paper.hasUUID("id")) return ItemStack.EMPTY;
+        var level=actor.serverLevel();
+        if (!(level.getEntity(paper.getUUID("subject")) instanceof Mob target) || !target.isAlive()
+                || target.distanceToSqr(actor)>144) return ItemStack.EMPTY;
+        var state=target.getPersistentData().getCompound(STATE);
+        if (!"death".equals(state.getString("kind")) || !state.getBoolean("held")
+                || !state.hasUUID("id") || !state.getUUID("id").equals(paper.getUUID("id"))
+                || !state.hasUUID("owner") || !actor.getUUID().equals(state.getUUID("owner"))) return ItemStack.EMPTY;
+        var book=BreathLedger.get(level.getServer());
+        var token=book.detach(book.bind(paper.getUUID("id"),true,null,actor.getUUID()));
+        target.getPersistentData().remove(STATE);
+        return DeathMeal.paper(token);
+    }
+
     @Override public boolean apply(Focus f,ItemStack sheet,String key) {
         var tag=sheet.getTag();
         if ("rain".equals(key) && f.block()) {

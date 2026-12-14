@@ -40,6 +40,7 @@ public final class ActionSites {
     }
     private record Edge(BlockPos pos,Site site) {}
     private final Map<Long,Site> sites=new HashMap<>();
+    final List<WetPath> waves=new ArrayList<>();
     private final List<Edge> pending=new ArrayList<>();
     private final Map<UUID,BlockPos> standing=new HashMap<>();
     final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
@@ -141,6 +142,8 @@ public final class ActionSites {
         var data=get(level);
         var site=data.sites.get(pos.asLong());
         if (site==null) return;
+        if (level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ButtonBlock
+                && PaperAssembly.assembled(ActionRoutes.book(level).get(site.id,ActionBook.BLOCK))) return;
         boolean high=level.hasNeighborSignal(pos);
         if (high==site.powered) return;
         site.powered=high;
@@ -166,6 +169,14 @@ public final class ActionSites {
     public static void transition(ServerLevel level,BlockPos pos,BlockState old,BlockState next) {
         if (!level.getServer().isSameThread()) return;
         if (old.getBlock()==next.getBlock()) {
+            if (old.getBlock() instanceof net.minecraft.world.level.block.ButtonBlock
+                    && old.hasProperty(BlockStateProperties.POWERED)
+                    && old.getValue(BlockStateProperties.POWERED)!=next.getValue(BlockStateProperties.POWERED)) {
+                var data=get(level);
+                var site=data.sites.get(pos.asLong());
+                if (site!=null && PaperAssembly.assembled(ActionRoutes.book(level).get(site.id,ActionBook.BLOCK)))
+                    data.request(level,pos,site,next.getValue(BlockStateProperties.POWERED) ? ActionSettings.RISE : ActionSettings.FALL);
+            }
             if (old.hasProperty(BlockStateProperties.OPEN) && !old.getValue(BlockStateProperties.OPEN)
                     && next.getValue(BlockStateProperties.OPEN)) opened(level,pos);
             return;
@@ -193,6 +204,7 @@ public final class ActionSites {
     static void flush(ServerLevel level) {
         var data=get(level);
         data.magnets.tick(level);
+        WetPath.tick(level,data.waves);
         data.standing.entrySet().removeIf(entry->{
             var entity=level.getEntity(entry.getKey());
             return entity==null || !entity.onGround() || !entity.getOnPos().equals(entry.getValue());
