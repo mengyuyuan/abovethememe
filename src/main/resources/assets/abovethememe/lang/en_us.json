@@ -323,7 +323,11 @@
   "message.abovethememe.containment.released_truck": "Behind you! Dayun has locked its lane.",
   "item.abovethememe.quantum_egg": "Unbreakable Egg",
   "key.abovethememe.egg_view": "Egg · Shared view / sever with a Concept Knife",
-  "key.abovethememe.egg_one_way": "Egg · Toggle watch-only / two-way view",
+  "key.abovethememe.egg_one_way": "Egg · Preset watch-only / toggle direction when linked",
+  "egg.abovethememe.preset_on": "Watch-only set · The wearer will only receive views",
+  "egg.abovethememe.preset_off": "Watch-only preset removed",
+  "egg.abovethememe.marked": "Watch-only · The wearer only receives views · [%s] to cancel",
+  "egg.abovethememe.unmarked": "Hold and press [%s] to preset watch-only",
   "key.abovethememe.egg_tap": "Egg · Knock / Hold to give / Sneak to whisper or trace",
   "tooltip.abovethememe.containment_box.sealed_eggs": "Contained · Unbreakable Eggs (pair)"
 }

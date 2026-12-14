@@ -30,6 +30,8 @@ public class MetaTooltipHandler {
     public static void onItemTooltip(ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
         List<Component> lines = event.getToolTip();
+        if (stack.getItem() instanceof com.abovethememe.item.QuantumEggItem)
+            com.abovethememe.client.egg.EggHud.shellTooltip(stack, lines);
 
         // Concept [刀] attachment tooltip only shows when viewer has Concept Knife / Concept Blade in inventory
         if (ConceptBladeAttachment.isAttached(stack) && !lines.isEmpty()

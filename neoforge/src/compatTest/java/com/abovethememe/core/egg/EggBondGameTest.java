@@ -61,6 +61,49 @@ public final class EggBondGameTest {
     }
 
     @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void presetFollowsTheShell(GameTestHelper h) {
+        scenario(h, book -> {
+            var a = player(h,4);
+            var b = player(h,6);
+            var first = book.issue(0,ItemStack.EMPTY);
+            var second = book.issue(1,ItemStack.EMPTY);
+            a.setItemInHand(InteractionHand.MAIN_HAND,first);
+            a.setItemInHand(InteractionHand.OFF_HAND,second);
+            var press = new EggAction(0,EggAction.TOGGLE_PRESET,0,"");
+            EggBond.act(a,press);
+            h.assertTrue(EggBond.preset(first) && !EggBond.preset(second) && book.free(first)==0
+                    && !book.occupied(a.getUUID()),"Preset must not reserve, consume or change the other shell");
+            EggBond.act(a,press);
+            h.assertTrue(!EggBond.preset(first),"Cancel while held");
+            EggBond.act(a,press);
+            h.assertTrue(EggBond.place(a,a,first) && !book.locked(),"Waiting for second shell");
+            book.session.reset();
+            h.assertTrue(EggBond.place(a,b,second) && book.locked(),"Connect");
+            h.assertTrue(EggBond.access(book,0)==EggSignal.WATCH_ONLY && EggBond.access(book,1)==EggSignal.PEER_WATCH_ONLY,
+                    "First update must already be one-way without granting interface sharing");
+            var returned = EggBond.sever(a,a,EggCord.key(book,0));
+            h.assertTrue(book.free(returned)==0 && !EggBond.preset(returned),"Sever must return a neutral shell");
+        });
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void presetSecondShell(GameTestHelper h) {
+        scenario(h, book -> {
+            var a = player(h,4);
+            var b = player(h,6);
+            h.assertTrue(EggBond.place(a,a,shell()),"First shell");
+            var second = shell();
+            a.setItemInHand(InteractionHand.OFF_HAND,second);
+            EggBond.act(a,new EggAction(0,EggAction.TOGGLE_PRESET,1,""));
+            h.assertTrue(!EggBond.place(a,a,second) && EggBond.preset(second),"Rejected use lost preset");
+            h.assertTrue(EggBond.place(a,b,second) && EggBond.sendsView(book,0) && !EggBond.sendsView(book,1),
+                    "Direction belongs to the wearer of the marked egg");
+            EggBond.act(b,new EggAction(book.session.epoch,EggAction.SET_WATCH_ONLY,0,""));
+            h.assertTrue(EggBond.access(book,0)==0 && EggBond.access(book,1)==0,"Resume both directions");
+        });
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
     public static void oneWayWorldAndInterface(GameTestHelper h) {
         scenario(h, book -> {
             var a = player(h,4);

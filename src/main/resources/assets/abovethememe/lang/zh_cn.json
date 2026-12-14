@@ -327,7 +327,11 @@
   "message.abovethememe.containment.released_truck": "当心身后！大运已经锁定车道。",
   "item.abovethememe.quantum_egg": "打不碎的鸡蛋",
   "key.abovethememe.egg_view": "鸡蛋 · 共感视野／持概念刀切断",
-  "key.abovethememe.egg_one_way": "鸡蛋 · 切换单向观看 / 恢复双向",
+  "key.abovethememe.egg_one_way": "鸡蛋 · 手持预设单向 / 结契后切换方向",
+  "egg.abovethememe.preset_on": "这枚蛋已设为观察端 · 含下后只看对方",
+  "egg.abovethememe.preset_off": "已取消这枚蛋的单向预设",
+  "egg.abovethememe.marked": "观察端 · 含下后只看对方 · [%s] 取消预设",
+  "egg.abovethememe.unmarked": "手持按 [%s] 预设单向观看",
   "key.abovethememe.egg_tap": "鸡蛋 · 轻叩 / 长按共渡 / 潜行默念或寻迹",
   "tooltip.abovethememe.containment_box.sealed_eggs": "已封存 · 打不碎的鸡蛋（一对）"
 }
