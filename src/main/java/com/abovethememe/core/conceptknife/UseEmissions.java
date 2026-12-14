@@ -44,11 +44,12 @@ public final class UseEmissions {
         String base=phase==Phase.HELD ? heldKey(stack) : key(stack,release);
         key=learn ? base : null;
         hold=release ? ReleaseSamples.hold(stack,user,base)
-                : phase==Phase.HELD ? HeldPulse.suffix(base) : "";
+                : phase==Phase.HELD ? HeldPulse.current(stack,user,base) : "";
         motionKey=learn || part.missing(stack) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
         motion=motionKey==null ? null : new HitMotion(user,user,stack,moves,part,
-                hold.isEmpty() ? "" : ReleaseSamples.time(hold)+ReleaseSamples.mode(motionKey));
+                phase==Phase.HELD ? HeldPulse.current(stack,user,motionKey)
+                        : hold.isEmpty() ? "" : ReleaseSamples.time(hold)+ReleaseSamples.mode(motionKey));
         if (client) {
             media=null;
             spawns=null;

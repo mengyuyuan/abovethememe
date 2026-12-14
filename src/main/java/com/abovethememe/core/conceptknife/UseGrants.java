@@ -93,9 +93,10 @@ public final class UseGrants {
             if (part==null) continue;
             var state=grants.getCompound(key);
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
-            if (part.continuous() && elapsed>=0 && !HeldPulse.due(state,elapsed)) continue;
             if (!part.continuous() && elapsed>0) continue;
-            done|=HitEffects.apply(part.channel(),actor,actor,state);
+            var rows=HitEffects.read(state);
+            if (part.continuous()) rows=elapsed>=0 ? HeldWaves.due(rows,elapsed) : HeldWaves.once(rows);
+            if (rows!=null) done|=HitEffects.apply(part.channel(),actor,actor,state,rows);
         }
         return done;
     }
@@ -105,7 +106,8 @@ public final class UseGrants {
         if (grants==null) return false;
         for (var key:grants.getAllKeys()) {
             var part=part(key);
-            if (part!=null && part.continuous()) return !DeathMeal.canEat(stack);
+            if (part!=null && part.continuous() && HeldWaves.tick(part.slot(grants.getCompound(key)))<0)
+                return !DeathMeal.canEat(stack);
         }
         return false;
     }

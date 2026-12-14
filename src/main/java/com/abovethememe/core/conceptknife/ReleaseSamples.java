@@ -52,7 +52,10 @@ final class ReleaseSamples {
     }
 
     static boolean removed(CompoundTag holes,String id,String hold) {
-        return holes!=null && (holes.hasUUID(id) || !hold.isEmpty() && holes.hasUUID(id+hold));
+        if (holes==null) return false;
+        if (holes.hasUUID(id) || !hold.isEmpty() && holes.hasUUID(id+hold)) return true;
+        int wave=hold.indexOf('!');
+        return wave>0 && holes.hasUUID(id+hold.substring(0,wave));
     }
 
     static String title(String slot) {
