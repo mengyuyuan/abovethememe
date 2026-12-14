@@ -113,7 +113,14 @@ public final class ObservedItemUse extends SavedData {
         }
     }
 
-    private static ObservedItemUse get(ServerLevel level) {
+    final HitEffects.History hits=new HitEffects.History(this);
+
+    static String hitKey(ItemStack stack) {
+        var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return key(id,stack)+"@"+version(id.getNamespace());
+    }
+
+    static ObservedItemUse get(ServerLevel level) {
         return level.getServer().overworld().getDataStorage().computeIfAbsent(
                 ObservedItemUse::load,ObservedItemUse::new,STORE);
     }
@@ -162,6 +169,7 @@ public final class ObservedItemUse extends SavedData {
             entries.add(row);
         });
         tag.put("Samples",entries);
+        hits.save(tag);
         return tag;
     }
 
@@ -180,6 +188,7 @@ public final class ObservedItemUse extends SavedData {
             if (!notes.isEmpty()) data.samples.put(item,notes);
         }
         data.samples.forEach(data::index);
+        data.hits.load(tag);
         return data;
     }
 

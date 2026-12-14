@@ -25,9 +25,13 @@ public final class ToolWorkHooks {
         } else hit(stack,target,attacker);
     }
 
+    static void ignite(LivingEntity victim,float seconds) {
+        victim.igniteForSeconds(seconds);
+    }
+
     static void hit(ItemStack stack,LivingEntity target,LivingEntity attacker) {
         var item=stack.getItem();
-        if (item.hurtEnemy(stack,target,attacker) && !stack.isEmpty() && stack.is(item))
+        if (HitEffects.call(stack,attacker,target,false,()->item.hurtEnemy(stack,target,attacker)) && !stack.isEmpty() && stack.is(item))
             item.postHurtEnemy(stack,target,attacker);
     }
 

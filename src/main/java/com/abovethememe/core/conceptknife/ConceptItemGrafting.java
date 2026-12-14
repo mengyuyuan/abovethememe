@@ -2590,7 +2590,7 @@ public final class ConceptItemGrafting {
             if (target != null && owner instanceof LivingEntity attacker) {
                 try (var hand = BorrowedEquipment.open(attacker,slot,proxy)) {
                     if (attacker instanceof Player player) proxy.hurtEnemy(target,player);
-                    else item.hurtEnemy(proxy,target,attacker);
+                    else ToolWorkHooks.hit(proxy,target,attacker);
                     result = hand.result();
                 }
             } else if (owner instanceof LivingEntity user) result = ItemGraftTick.run(level,user,proxy,slot,selected);

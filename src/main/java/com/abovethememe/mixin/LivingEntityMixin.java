@@ -42,6 +42,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    @Inject(method="knockback",at=@At("HEAD"),cancellable=true)
+    private void above$hitPush(double strength,double x,double z,CallbackInfo ci) {
+        if (com.abovethememe.core.conceptknife.HitEffects.knockback((LivingEntity)(Object)this,strength,x,z))
+            ci.cancel();
+    }
+
     @Inject(method="die", at=@At("TAIL"))
     private void above$passOnLivingEntity(net.minecraft.world.damagesource.DamageSource source,CallbackInfo ci) {
         com.abovethememe.core.conceptknife.ActionInheritance.died((LivingEntity)(Object)this);

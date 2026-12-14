@@ -29,6 +29,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin {
+    @Inject(method="igniteForSeconds",at=@At("HEAD"),cancellable=true)
+    private void above$hitFire(float seconds,CallbackInfo ci) {
+        if (com.abovethememe.core.conceptknife.HitEffects.fire((net.minecraft.world.entity.Entity)(Object)this,seconds))
+            ci.cancel();
+    }
+
 
     @Shadow
     public float fallDistance;
