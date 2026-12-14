@@ -88,6 +88,7 @@ public final class ActionRoutes implements RuleLayer {
 
     /** Server rebuilds the eligible row and compares the prior settings and the ticket. */
     static boolean configure(Focus f,String request) {
+        if (request.startsWith(ActionLinks.EDIT)) return ActionLinks.configure(f,request);
         var id=ticket(f);
         var book=book(f.level());
         var a=id==null ? raw(f) : book.get(id,host(f));
@@ -202,6 +203,7 @@ public final class ActionRoutes implements RuleLayer {
         return a!=null && !a.settings.landing() && living(player,id);
     }
     static void natural(LivingEntity owner,boolean land) {
+        ActionLinks.natural(owner,land);
         UUID id=ticket(owner.getPersistentData());
         if (id==null || !(owner.level() instanceof ServerLevel level)) return;
         var a=book(level).get(id,LIVING);
