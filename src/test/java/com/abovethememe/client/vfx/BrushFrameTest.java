@@ -17,6 +17,60 @@ class BrushFrameTest {
     private final UUID other = new UUID(2, 2);
 
     @Test
+    void playerIdReadsLeftToRightOnBothSides() {
+        Vec3 forward = new Vec3(0, 0, -1);
+        Vec3 right = new Vec3(1, 0, 0);
+        Vec3 center = new Vec3(12, 64, 8);
+        assertSame(right, BrushFrame.readingRight(right, forward, center, center.add(0, 1, 2)));
+        assertEquals(-1, BrushFrame.readingRight(right, forward, center, center.add(0, -1, -2)).x);
+        assertSame(right, BrushFrame.readingRight(right, forward, center, center.add(3, 0, 0)));
+    }
+
+    @Test
+    void offhandCastDoesNotHideTheMainHandEvenWithTwoBrushes() {
+        frame.start(local, true, 0, 1400);
+        frame.drawn(local, Vec3.ZERO);
+        assertEquals(OFF_HAND, frame.hand(local, true, true));
+        assertFalse(frame.replaces(local, frame.hand(local, true, true), MAIN_HAND));
+        assertTrue(frame.replaces(local, frame.hand(local, true, true), OFF_HAND));
+        assertEquals(MAIN_HAND, frame.hand(other, true, true));
+        assertNull(frame.hand(other, false, false));
+        frame.start(local, false, 1600, 1400);
+        assertEquals(MAIN_HAND, frame.hand(local, true, true));
+    }
+
+    @Test
+    void lastFlakeKeepsOneReceiverButNoStateCrossesWorlds() {
+        frame.receive(local, 4000);
+        frame.receive(local, 3000);
+        frame.receive(other, 2500);
+        frame.drawn(local, Vec3.ZERO);
+        frame.beginFrame(3999);
+        assertNull(frame.tip(local));
+        assertTrue(frame.receiving(local, 3999));
+        assertFalse(frame.receiving(other, 3999));
+        frame.beginFrame(4000);
+        assertFalse(frame.hasReceivers());
+        frame.start(local, true, 4100, 1400);
+        frame.receive(local, 6000);
+        frame.reset();
+        assertEquals(MAIN_HAND, frame.hand(local, true, true));
+        assertFalse(frame.hasReceivers());
+    }
+
+    @Test
+    void skyUsesTheSameDirectionInExternalViews() {
+        var eye = new Vec3(14, 202, 10);
+        var fwd = new Vec3(0, .8, -.6);
+        var up = new Vec3(0, .6, .8);
+        for (boolean sky : new boolean[]{true, false}) {
+            var page = BrushFrame.writingCenter(eye.add(fwd.scale(2.15)), fwd, up, sky);
+            assertEquals(sky ? 24 : 2.85, page.subtract(eye).dot(fwd), 1e-6);
+            assertTrue(page.subtract(eye).dot(up) > 1);
+        }
+    }
+
+    @Test
     void oldAshCanFollowTheNewInscriptionWithoutClaimingAnotherPlayersHand() {
         Vec3 nib = new Vec3(-2, 4, 17);
         frame.drawn(other, nib);

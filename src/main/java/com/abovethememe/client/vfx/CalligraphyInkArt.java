@@ -75,14 +75,15 @@ final class CalligraphyInkArt {
         begin(bb, CalligraphyVfxTextures.getInkStrokeId());
         if (textHalfWidth <= 0) {
             float ignition = ease(0, 0.12f, surge) * (1 - ease(0.14f, 0.6f, surge));
-            int ink = blend(INK, shade, 0.10f + ignition * 0.38f);
+            boolean packed = ShaderCompatBridge.isShaderPackActive();
+            int ink = packed ? blend(pigment, 0xfff1d4, .37f) : blend(INK, shade, 0.10f + ignition * 0.38f);
             int light = blend(pigment, GOLD, 0.37f + ignition * 0.4f);
             // Wider translucent wash spreads after contact. A narrow mineral
             // edge and the ink body are offset, so the dark mark stays legible.
             if (detail > 0.5f) {
                 lines(bb, mat, script, written, 1.36f + dry * 0.37f, -0.13f, shade, 96 * alpha);
             }
-            lines(bb, mat, script, written, 1.30f + ignition * 0.08f, 0.08f, light, 189 * alpha);
+            lines(bb, mat, script, written, 1.30f + ignition * 0.08f, 0.08f, packed ? INK : light, (packed ? 244 : 189) * alpha);
             lines(bb, mat, script, written, 1.00f, -0.035f, ink, 255 * alpha);
             if (detail > 0.5f) {
                 lines(bb, mat, script, written, 0.105f, -0.46f, light, (108 + ignition * 72) * alpha);

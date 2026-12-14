@@ -34,6 +34,12 @@ public record AuthorCalligraphyVfxPacket(
     public static final int PHASE_MOUNTAIN_IMPACT = 3;
     public static final int PHASE_BANISH_IMPLODE = 4;
 
+    public static final int PHASE_OFFHAND_WRITING = 5;
+
+    public boolean isWriting() {
+        return phase == PHASE_WRITING || phase == PHASE_OFFHAND_WRITING;
+    }
+
     public static final int PHASE_WATER_SUBMERGE = 10;
     public static final int PHASE_WIND_FLAY = 11;
     public static final int PHASE_FIRE_ASH = 12;
@@ -105,7 +111,7 @@ public record AuthorCalligraphyVfxPacket(
                         CalligraphyElementalVfxRenderer.handlePacket(msg);
                     } else {
                         AuthorCalligraphyRenderer.handlePacket(msg);
-                        if (msg.phase == PHASE_WRITING) {
+                        if (msg.isWriting()) {
                             com.abovethememe.client.vfx.RuleEchoRenderer.onWriting(msg);
                         }
                     }

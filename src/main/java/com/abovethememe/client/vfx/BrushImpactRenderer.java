@@ -133,8 +133,12 @@ public final class BrushImpactRenderer {
                 boolean close = phase == PHASE_IMPRINT_IMPACT && distance < 1.55;
                 double scale = distance / (mountain ? 150 : 45);
                 double density = quality * (scale>2?.36:scale>1?.7:1) * (visible++>=4?.42:1);
-                Vec3 tip = AuthorCalligraphyRenderer.getCasterBrushTipWorldPos(mc,p.casterUuid(),e.getPartialTick())
-                        .subtract(b.anchor);
+                Vec3 tip = AuthorCalligraphyRenderer.getCasterBrushTipWorldPos(mc,p.casterUuid(),e.getPartialTick());
+                if (tip == null) {
+                    if (phase == PHASE_DEATH_ENTITY_ASH || phase == PHASE_DEATH_BLOCK_ASH
+                            || phase == PHASE_DEATH_SKY_WITHER) continue;
+                    tip = Vec3.ZERO;
+                } else tip = tip.subtract(b.anchor);
                 Matrix4f mat = new Matrix4f(e.getPoseStack().last().pose())
                         .translate((float)-eye.x,(float)-eye.y,(float)-eye.z);
                 double opacity = close ? .54 : 1;

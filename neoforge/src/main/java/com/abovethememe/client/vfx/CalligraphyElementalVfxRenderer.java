@@ -51,6 +51,11 @@ public final class CalligraphyElementalVfxRenderer {
     public static void handlePacket(AuthorCalligraphyVfxPacket msg) {
         BrushImpactRenderer.accept(msg);
         long durMs = Math.max(400L, msg.durationTicks() * 50L);
+        if (msg.phase() == AuthorCalligraphyVfxPacket.PHASE_DEATH_ENTITY_ASH
+                || msg.phase() == AuthorCalligraphyVfxPacket.PHASE_DEATH_BLOCK_ASH
+                || msg.phase() == AuthorCalligraphyVfxPacket.PHASE_DEATH_SKY_WITHER) {
+            AuthorCalligraphyRenderer.receiveAsh(msg.casterUuid(), durMs);
+        }
         switch (msg.phase()) {
             case AuthorCalligraphyVfxPacket.PHASE_WATER_SUBMERGE -> CalligraphyWaterVfx.addDomain(
                     msg.targetEntityId(), msg.x(), msg.y(), msg.z(),

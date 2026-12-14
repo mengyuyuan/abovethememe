@@ -13,6 +13,56 @@ import java.util.UUID;
 final class BrushFrame {
     private final Map<UUID, Vec3> tips = new HashMap<>();
 
+    // The death packet arrives after writing. Keep the slot until the last ash
+    // pass ends, even if a second verdict overwrites the first inscription.
+    private final Map<UUID, Long> offHands = new HashMap<>();
+    private final Map<UUID, Long> receiving = new HashMap<>();
+
+    void start(UUID caster, boolean offHand, long now, long duration) {
+        if (offHand) offHands.put(caster, now + duration + 10_000);
+        else offHands.remove(caster);
+    }
+
+    void receive(UUID caster, long until) {
+        receiving.merge(caster, until, Math::max);
+    }
+
+    boolean receiving(UUID caster, long now) {
+        Long until = receiving.get(caster);
+        return until != null && until > now;
+    }
+
+    Iterable<UUID> receivers() { return receiving.keySet(); }
+    boolean hasReceivers() { return !receiving.isEmpty(); }
+
+    void beginFrame(long now) {
+        clear();
+        if (!receiving.isEmpty()) receiving.values().removeIf(end -> end <= now);
+        if (!offHands.isEmpty()) offHands.values().removeIf(end -> end <= now);
+    }
+
+    void reset() {
+        clear();
+        offHands.clear();
+        receiving.clear();
+    }
+
+    @Nullable InteractionHand hand(UUID caster, boolean main, boolean off) {
+        if (off && (!main || offHands.containsKey(caster))) return InteractionHand.OFF_HAND;
+        return main ? InteractionHand.MAIN_HAND : null;
+    }
+
+    // A target faces the author across the page. Reverse just the horizontal
+    // reading direction on the far side, retaining the same page and up vector.
+    static Vec3 readingRight(Vec3 right, Vec3 forward, Vec3 center, Vec3 viewer) {
+        return viewer.subtract(center).dot(forward) > 0 ? right.scale(-1) : right;
+    }
+
+    static Vec3 writingCenter(Vec3 origin, Vec3 forward, Vec3 up, boolean sky) {
+        // The broadcast origin lies 2.15 blocks in front of the author's eyes.
+        return origin.add(forward.scale((sky ? 24.0 : 2.85) - 2.15)).add(up.scale(sky ? 2.4 : 1.35));
+    }
+
     void clear() { tips.clear(); }
 
     void drawn(UUID caster, Vec3 tip) { tips.put(caster, tip); }

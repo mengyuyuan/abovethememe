@@ -197,6 +197,7 @@ com/abovethememe/mixin/client/AgeableHeadParts.java
 com/abovethememe/mixin/client/AimuHurtCameraMixin.java
 com/abovethememe/mixin/client/AimuPoseMixin.java
 com/abovethememe/mixin/client/CalligraphyCloudMixin.java
+com/abovethememe/mixin/client/CalligraphyHandMixin.java
 com/abovethememe/mixin/client/DefaultTooltipPositionerMixin.java
 com/abovethememe/mixin/client/EggInputMixin.java
 com/abovethememe/mixin/client/EntityRenderDispatcherMixin.java

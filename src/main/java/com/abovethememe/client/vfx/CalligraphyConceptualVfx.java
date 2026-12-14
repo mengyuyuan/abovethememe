@@ -575,13 +575,16 @@ public final class CalligraphyConceptualVfx {
                 BufferUploader.drawWithShader(bb.end());
             } else {
                 float env = smoothstep(0.04f, 0.25f, p) * smoothstep(1.0f, 0.78f, p);
-                int domeAlpha = Math.round(145 * env);
+                boolean packed = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
+                int domeAlpha = Math.round((packed ? 222 : 145) * env);
                 if (domeAlpha > 2) {
                     RenderSystem.setShader(GameRenderer::getPositionColorShader);
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                    float r = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive() ? 220.0f : 92.0f;
-                    int stacks = 8;
-                    int slices = 18;
+                    // Geometry beyond the active fog distance vanishes in some shader packs.
+                    float r = packed ? Mth.clamp(mc.options.getEffectiveRenderDistance() * 6f, 20f, 64f) : 92f;
+                    float seam = r * .78f;
+                    int stacks = packed ? 24 : 8;
+                    int slices = packed ? 36 : 18;
                     for (int i = 0; i < stacks; i++) {
                         float phi0 = (i / (float) stacks) * Mth.HALF_PI;
                         float phi1 = ((i + 1) / (float) stacks) * Mth.HALF_PI;
@@ -599,34 +602,36 @@ public final class CalligraphyConceptualVfx {
                         }
                     }
                     com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(),
-                            com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive()
-                                    ? com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT_NO_DEPTH
-                                    : com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
+                            com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
 
                     RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                     bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                    int fissureAlpha = Math.round(180 * env);
+                    int fissureAlpha = Math.round((packed ? 255 : 180) * env);
                     for (int f = 0; f < 16; f++) {
                         float baseAz = (f / 16.0f) * Mth.TWO_PI + ((active.seed & 15) * 0.21f);
                         float prevAz = baseAz;
-                        float prevEl = 0.92f;
-                        for (int s = 1; s <= 6; s++) {
-                            float u = s / 6.0f;
-                            float nextAz = baseAz + Mth.sin(s * 2.3f + f) * 0.14f;
-                            float nextEl = Mth.lerp(u, 0.92f, 0.12f);
-                            Vec3 p0 = new Vec3(76.0 * Mth.cos(prevEl) * Mth.cos(prevAz), 76.0 * Mth.sin(prevEl), 76.0 * Mth.cos(prevEl) * Mth.sin(prevAz));
-                            Vec3 p1 = new Vec3(76.0 * Mth.cos(nextEl) * Mth.cos(nextAz), 76.0 * Mth.sin(nextEl), 76.0 * Mth.cos(nextEl) * Mth.sin(nextAz));
+                        float prevEl = 1.53f - .16f * Mth.sin(f * 3.6f);
+                        float initialEl = prevEl;
+                        float spread = smoothstep(.04f + (f % 4) * .035f, .58f, p);
+                        for (int s = 1; s <= 12; s++) {
+                            float u = s / 12.0f;
+                            float nextAz = baseAz + Mth.sin(s * 2.3f + f) * .105f * spread;
+                            float nextEl = Mth.lerp(u * spread, initialEl, .12f + .14f * (f % 3));
+                            Vec3 p0 = new Vec3(seam * Mth.cos(prevEl) * Mth.cos(prevAz), seam * Mth.sin(prevEl), seam * Mth.cos(prevEl) * Mth.sin(prevAz));
+                            Vec3 p1 = new Vec3(seam * Mth.cos(nextEl) * Mth.cos(nextAz), seam * Mth.sin(nextEl), seam * Mth.cos(nextEl) * Mth.sin(nextAz));
                             Vec3 side = p1.subtract(p0).cross(p0);
                             if (side.lengthSqr() > 1e-4) {
                                 emitColorRibbonSeg(bb, mat, p0, p1, side.normalize(),
-                                        0.38f * (1.0f - u * 0.6f), 0.38f * (1.0f - u * 0.7f),
-                                        212, 194, 152, fissureAlpha);
+                                        seam * .0032f * (1 - u * .6f), seam * .0028f * (1 - u * .7f),
+                                        255, 219, 159, fissureAlpha);
                             }
                             prevAz = nextAz;
                             prevEl = nextEl;
                         }
                     }
-                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
+                    com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(), packed
+                            ? com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT
+                            : com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.ADDITIVE);
                 }
             }
         } finally {
@@ -1337,6 +1342,7 @@ public final class CalligraphyConceptualVfx {
                 if (now < m.startMs || m.warmTint) continue;
                 float t = Mth.clamp((now - m.startMs) / (float) m.lifeMs, 0.0f, 1.0f);
                 Vec3 tipWorld = AuthorCalligraphyRenderer.getCasterBrushTipWorldPos(mc, m.casterUuid, pt);
+                if (tipWorld == null) continue;
                 Vec3 start = new Vec3(m.sx, m.sy, m.sz);
                 Vec3 ctrl = start.lerp(tipWorld, 0.45).add(m.archX, m.archY, m.archZ);
 
@@ -1366,16 +1372,11 @@ public final class CalligraphyConceptualVfx {
             RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
             RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getAshFlakeId());
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-            Map<UUID, Float> receiving = new java.util.HashMap<>();
             for (DeathAshMote m : DEATH_ASH_MOTES) {
                 if (now < m.startMs) continue;
-                if (m.casterUuid() != null) {
-                    float part = (now-m.startMs)/(float)m.lifeMs;
-                    float receive = smoothstep(.22f,.58f,part)*(1-smoothstep(.90f,1,part));
-                    receiving.merge(m.casterUuid(),receive,Math::max);
-                }
                 float t = Mth.clamp((now - m.startMs) / (float) m.lifeMs, 0.0f, 1.0f);
                 Vec3 tipWorld = AuthorCalligraphyRenderer.getCasterBrushTipWorldPos(mc, m.casterUuid, pt);
+                if (tipWorld == null) continue;
                 Vec3 start = new Vec3(m.sx, m.sy, m.sz);
                 Vec3 ctrl = start.lerp(tipWorld, 0.45).add(m.archX, m.archY, m.archZ);
                 Vec3 cur = evalBezier(start, ctrl, tipWorld, 1.0f - t, t);
@@ -1399,9 +1400,6 @@ public final class CalligraphyConceptualVfx {
                 }
             }
             com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(bb.end(), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
-            for (var entry : receiving.entrySet()) {
-                AuthorCalligraphyRenderer.renderReceivingBrush(mc,pose,camPos,pt,entry.getKey(),entry.getValue());
-            }
         }
     }
 
