@@ -2890,7 +2890,7 @@ public final class ConceptItemGrafting {
             event.setCancellationResult(InteractionResult.sidedSuccess(event.getLevel().isClientSide));
             return;
         }
-        if (ItemMechanicInspector.isSpecialSevered(stack) && !hasReGraftedActiveBehavior(stack)) {
+        if (ItemMechanicInspector.isSpecialSevered(stack) && !hasReGraftedActiveBehavior(stack) && !ToolWork.installed(stack)) {
             event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
         }
     }

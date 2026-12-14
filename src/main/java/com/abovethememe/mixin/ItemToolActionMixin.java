@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
 import net.minecraft.core.BlockPos;
@@ -42,6 +43,8 @@ public abstract class ItemToolActionMixin implements IForgeItemStack {
         ItemStack stack = (ItemStack)(Object)this;
         if (stack.hasTag()) {
             if (ConceptItemGrafting.executeGraftedCanPerformAction(stack, action)) return true;
+            Boolean split=ToolWork.override(stack,action.name());
+            if (split!=null) return split;
             if (ItemMechanicInspector.isSpecialSevered(stack)) return false;
         }
         return stack.getItem().canPerformAction(stack, action);

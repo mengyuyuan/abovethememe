@@ -244,7 +244,7 @@ public final class ItemMechanicInspector {
                 || tag.getBoolean(TAG_SEVERED_BLOCK_TRANSPARENCY)
                 || tag.getBoolean(TAG_SEVERED_BLOCK_EXPLOSIVE)
                 || tag.getBoolean(TAG_SEVERED_BLOCK_UI)
-                || ToolRatings.missing(stack,true) || ToolRatings.missing(stack,false)
+                || ToolRatings.altered(stack)
                 || tag.getBoolean(PlacementPower.CUT)
                 || tag.getBoolean(IngredientPower.CUT)
                 || tag.getBoolean(LoomPattern.CUT)

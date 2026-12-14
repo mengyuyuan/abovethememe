@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.port.*;
 
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
@@ -44,6 +45,8 @@ public abstract class ItemToolActionMixin implements IItemStackExtension {
         ItemStack stack = (ItemStack)(Object)this;
         if (StackData.hasTag(stack)) {
             if (ConceptItemGrafting.executeGraftedCanPerformAction(stack, action)) return true;
+            Boolean split=ToolWork.override(stack,action.name());
+            if (split!=null) return split;
             if (ItemMechanicInspector.isSpecialSevered(stack)) return false;
         }
         return stack.getItem().canPerformAction(stack, action);

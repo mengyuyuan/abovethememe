@@ -67,10 +67,10 @@ final class MiningGrants {
         return result;
     }
 
-    private static CompoundTag active(Player player) {
+    static CompoundTag active(Player player) {
         if (!(player.level() instanceof ServerLevel level)) {
             for (var stack:BorrowedItemCallbacks.preview(player))
-                if (stack.is(Items.PAPER) && on(stack)!=null) return on(stack);
+                if (stack.is(Items.PAPER) && on(stack)!=null) return add(null,on(stack));
             return null;
         }
         if (!level.getServer().isSameThread()) return null;
@@ -86,12 +86,19 @@ final class MiningGrants {
         return data;
     }
 
+    static ItemStack actionView(CompoundTag grants) {
+        var view=new ItemStack(Items.PAPER);
+        ConceptRules.write(view).put(MOUNT,grants.copy());
+        return view;
+    }
+
     static List<ItemStack> sync(Player player,List<ItemStack> tools) {
         var grants=active(player);
         if (grants==null) return tools;
+        var next=new ArrayList<ItemStack>();
+        // The comparison list is read only. sync() copies again only when it changes.
         var view=new ItemStack(Items.PAPER);
         ConceptRules.write(view).put(MOUNT,grants);
-        var next=new ArrayList<ItemStack>();
         next.add(view);
         if (tools!=null) next.addAll(tools);
         return next;
@@ -100,9 +107,12 @@ final class MiningGrants {
     /** Scope this copy strictly to the two read operations. Loot, start-break and
      * mineBlock continue to use the same real hand / full tool selected previously. */
     static ItemStack view(Player player,ItemStack hand,ItemStack chosen) {
+        // active() returns a private top level on both sides. Adding hand grants
+        // must not modify the client's cached list when the player switches slots.
         var extras=active(player);
         if (!chosen.isEmpty()) extras=add(extras,on(hand));
-        if (extras==null) return chosen;
+        if (extras==null || extras.getAllKeys().stream().noneMatch(key->key.startsWith("speed/") || key.startsWith("drops/")))
+            return chosen;
         var base=chosen.isEmpty() ? hand : chosen;
         var shadow=base.isEmpty() ? new ItemStack(Items.PAPER) : base.copy();
         ConceptRules.write(shadow).put(MOUNT,add(extras,on(base)));
