@@ -199,18 +199,20 @@ public final class CalligraphyConceptualVfx {
     }
 
     public static void addFireVortex(int targetId, double x, double y, double z, long seed, long durMs) {
+        if (targetId >= 0 && FIRE_VORTICES.stream().anyMatch(f -> f.targetEntityId == targetId)) return;
         FIRE_VORTICES.add(new FireVortexVfx(targetId, x, y, z, seed, System.currentTimeMillis(), durMs));
-        AuthorCalligraphyRenderer.addCameraShake(x, y, z, 2.1f, 1100L);
+        if (targetId < 0) AuthorCalligraphyRenderer.addCameraShake(x, y, z, 2.1f, 1100L);
     }
 
     public static void addFireBlockAsh(double x, double y, double z, float delayFrac, float primaryFlag,
-                                       long seed, long durMs, @Nullable String blockRegId) {
+                                       long seed, long durMs, float burnTick, @Nullable String blockRegId) {
         long now = System.currentTimeMillis();
         if (primaryFlag > 0.5f) {
             addFireVortex(-1, x, y - 0.45, z, seed, durMs);
         }
         SplittableRandom rng = new SplittableRandom(seed ^ 0x46495245L);
-        long delayMs = Math.round(Mth.clamp(delayFrac, 0.0f, 0.65f) * durMs * 0.45f);
+        long delayMs = burnTick > 0 ? Math.round(Mth.clamp(burnTick, 1, 96)*50)
+                : Math.round((.333f + Mth.clamp(delayFrac, 0.0f, 0.65f)) * durMs);
         for (int i = 0; i < 26 && FIRE_ASH_MOTES.size() < MAX_LIVE_MOTES; i++) {
             boolean ember = (i % 3) == 0;
             FIRE_ASH_MOTES.add(new FireAshMote(
@@ -223,7 +225,7 @@ public final class CalligraphyConceptualVfx {
                     ember ? (0.042f + (float) rng.nextDouble() * 0.035f) : (0.045f + (float) rng.nextDouble() * 0.045f),
                     ember,
                     (float) (rng.nextDouble() - 0.5) * 9.0f,
-                    now + delayMs + rng.nextLong(900L),
+                    now + delayMs - (ember ? 410L : 0L) + rng.nextLong(290L),
                     1150L + rng.nextLong(650L)));
         }
     }
@@ -368,9 +370,9 @@ public final class CalligraphyConceptualVfx {
         FIRE_ASH_MOTES.add(new FireAshMote(
                 x, y, z,
                 (float) (r.nextDouble() - 0.5) * 1.25f,
-                ember ? (1.9f + (float) r.nextDouble() * 2.1f) : (1.1f + (float) r.nextDouble() * 1.6f),
+                ember ? (1.1f + (float) r.nextDouble() * 1.7f) : (0.56f + (float) r.nextDouble() * 1.12f),
                 (float) (r.nextDouble() - 0.5) * 1.25f,
-                ember ? (0.025f + (float) r.nextDouble() * 0.023f) : (0.040f + (float) r.nextDouble() * 0.040f),
+                ember ? (0.009f + (float) r.nextDouble() * 0.012f) : (0.012f + (float) r.nextDouble() * 0.022f),
                 ember, (float) (r.nextDouble() - 0.5) * 11.0f,
                 now, ember ? 950L + r.nextLong(480L) : 2100L + r.nextLong(900L)));
     }
@@ -859,13 +861,17 @@ public final class CalligraphyConceptualVfx {
             Vec3 center = new Vec3(fv.x, fv.y + 0.05, fv.z);
             float entW = 0.8f;
             float entH = 1.8f;
-            if (fv.targetEntityId >= 0) {
-                Entity e = mc.level.getEntity(fv.targetEntityId);
-                if (e != null && !e.isRemoved()) {
-                    center = e.getPosition(pt);
-                    entW = Math.max(0.5f, e.getBbWidth());
-                    entH = Math.max(0.9f, e.getBbHeight());
-                }
+            Vec3 impact = new Vec3(0,.52,0);
+            boolean body = fv.targetEntityId >= 0;
+            if (body) {
+                var effect = CalligraphyEntityDissolveRenderer.getActiveEffect(fv.targetEntityId);
+                if (effect == null || effect.fire == null || effect.seed != fv.seed ||
+                        !(mc.level.getEntity(fv.targetEntityId) instanceof net.minecraft.world.entity.LivingEntity living)
+                        || living.isRemoved()) continue;
+                center = living.getPosition(pt);
+                impact = effect.fire.spark(living);
+                entW = Math.max(.35f,living.getBbWidth());
+                entH = Math.max(.45f,living.getBbHeight());
             }
 
             pose.pushPose();
@@ -873,14 +879,12 @@ public final class CalligraphyConceptualVfx {
                 pose.translate(center.x - camPos.x, center.y - camPos.y, center.z - camPos.z);
                 Matrix4f mat = pose.last().pose();
 
-                // Stage A (0..0.18): Razor-crisp volumetric tungsten spark streaking into target's chest
-                if (t < 0.18f) {
-                    float spFrac = Mth.clamp(t / 0.15f, 0.0f, 1.0f);
-                    float spFade = 1.0f - smoothstep(0.14f, 0.18f, t);
-                    Vec3 spStart = new Vec3(3.2, entH + 2.8, -2.2);
-                    Vec3 spEnd = new Vec3(entW * 0.36, entH * 0.58, -entW * 0.22);
-                    Vec3 spPos = spStart.lerp(spEnd, spFrac * spFrac);
-                    Vec3 prevTail = spStart.lerp(spEnd, Math.max(0.0f, spFrac - 0.35f) * Math.max(0.0f, spFrac - 0.35f));
+                // The first small spark lifts directly off the same patch that starts to glow.
+                if (t < .14f) {
+                    float spFrac = Mth.clamp(t / .14f, 0, 1);
+                    float spFade = 1 - smoothstep(.032f,.14f,t);
+                    Vec3 spPos = impact.add(.04 * spFrac, .29 * spFrac * spFrac, -.027 * spFrac);
+                    Vec3 prevTail = spPos.add(-.02,-.065-spFrac*.09,.01);
 
                     RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                     ShaderInstance ribbonShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(ModShaders.volumetricRibbonGlow)
@@ -913,14 +917,15 @@ public final class CalligraphyConceptualVfx {
                 }
 
                 // Stage B (0.14..1.0): Circular Ground Scorch with Molten-Amber Voronoi Fissures + Volumetric 3D Flame Sheets
-                if (t > 0.14f) {
-                    float flameEnv = smoothstep(0.14f, 0.42f, t) * (1.0f - smoothstep(0.53f, 0.9f, t));
+                if (t > (body ? .23f : .14f)) {
+                    float flameEnv = body ? .46f * smoothstep(.23f,.41f,t) * (1 - smoothstep(.48f,.77f,t))
+                            : smoothstep(0.14f, 0.42f, t) * (1.0f - smoothstep(0.53f, 0.9f, t));
 
                     // Circular Feathered Soot-and-Ash Burn Crater (ModShaders.volumetricFireShell Mode=1.0, ZERO Voronoi net!)
                     RenderSystem.defaultBlendFunc();
                     float scR = Math.max(1.02f, entW * 1.32f);
                     int sa = Math.round(220 * flameEnv);
-                    if (fireShader != null || shaderPackFire) {
+                    if (!body && (fireShader != null || shaderPackFire)) {
                         if (fireShader != null) {
                             fireShader.safeGetUniform("Time").set(sec);
                             fireShader.safeGetUniform("Progress").set(t);
@@ -940,7 +945,7 @@ public final class CalligraphyConceptualVfx {
 
                     // Multi-Angle 3D Volumetric Flame Mantle (8 Outer Flame Tongues + 4 Crossed Inner Core Sheets -> looks rich even top-down!)
                     RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-                    if (fireShader != null || shaderPackFire) {
+                    if (!body && (fireShader != null || shaderPackFire)) {
                         if (fireShader != null) {
                             fireShader.safeGetUniform("Time").set(sec);
                             fireShader.safeGetUniform("Progress").set(t);
@@ -952,7 +957,7 @@ public final class CalligraphyConceptualVfx {
                         }
                         bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
                         int sheetCount = 8;
-                        int fa = Math.round((fv.targetEntityId < 0 ? 147 : 83) * flameEnv);
+                        int fa = Math.round(147 * flameEnv);
                         for (int s = 0; s < sheetCount; s++) {
                             float ang = (s / (float) sheetCount) * Mth.TWO_PI + (fv.seed & 7) * 0.4f;
                             float rShell = entW * (0.58f + (s % 2) * 0.16f);
@@ -994,7 +999,7 @@ public final class CalligraphyConceptualVfx {
                     try {
                         pose.translate(0.0, entH * 0.45f, 0.0);
                         pose.mulPose(camRot);
-                        float hRad = Math.max(1.1f, entW * 1.55f);
+                        float hRad = body ? Math.min(1.6f,entH*.54f) : Math.max(1.1f, entW * 1.55f);
                         emitTexturedQuad(bb, pose.last().pose(), hRad, hRad, 255, 165, 58, Math.round(73 * flameEnv));
                     } finally {
                         pose.popPose();

@@ -15,7 +15,7 @@ in vec2 texCoord0;
 in vec3 localPos;
 in vec3 viewNormal;
 in float diffuseShade;
-in float windOnset;
+in float surfaceOnset;
 
 out vec4 fragColor;
 
@@ -84,7 +84,6 @@ void main() {
         discard;
     }
 
-    float bbW = max(0.35, EntityBounds.x);
     float bbH = max(0.55, EntityBounds.y);
     float normY = clamp(localPos.y / bbH, 0.0, 1.0);
     vec3 litBase = tex.rgb * vertexColor.rgb * lightMapColor.rgb * diffuseShade;
@@ -95,7 +94,7 @@ void main() {
         // Interpolate the same moving exposure grid as the shader-pack renderer.
         // A small tear along the original UVs keeps the seam attached through animation.
         float fiber = noise3(vec3(texCoord0 * vec2(312.0, 208.0), Seed));
-        float skinThresh = windOnset + (fiber - .5) * .018;
+        float skinThresh = surfaceOnset + (fiber - .5) * .018;
         float fleshThresh = skinThresh + .269;
         float boneThresh = skinThresh + .53;
 
@@ -152,47 +151,32 @@ void main() {
         }
     }
 
-    // ---------- MODE 2: FIRE (Chest Spark -> Blackbody Combustion Front -> Relief Blistered Charcoal) ----------
+    // MODE 2: Same attached onset and phase lengths as FireSpread in the pack path.
     if (abs(Mode - 2.0) < 0.25) {
-        if (LayerPass > 0.5) {
-            discard;
+        vec3 uv = vec3(texCoord0 * 210.0, Seed);
+        float grain = fbm3(uv);
+        float age = Progress - surfaceOnset + (grain - .5) * .018;
+        if (LayerPass > .5 || age >= .262) discard;
+        vec3 col;
+        if (age < 0.0) {
+            float preheat = smoothstep(-.026, 0.0, age);
+            col = mix(litBase, litBase * vec3(1.18, .56, .29) + vec3(.24,.034,.0), preheat);
+        } else if (age < .071) {
+            vec3 core = vec3(1.0,.86,.47);
+            col = mix(core, vec3(.94,.15,.014), smoothstep(.0,.071,age)) * (1.12 + grain*.32);
+        } else {
+            // Fissures stay in UV space as the head turns and the feet move.
+            float w = fbm3(uv*.47);
+            float ridge = 1.0-smoothstep(.009,.096,abs(fbm3(uv*.68+w*.86)-.50));
+            float heat = 1.0-smoothstep(.135,.255,age);
+            float bump = microBumpShade(grain-ridge*.66);
+            vec3 coal = vec3(.066,.052,.047)*diffuseShade*bump*(.54+grain);
+            vec3 embers = mix(vec3(.73,.105,.009), vec3(1.0,.65,.23), ridge*ridge);
+            float pulse = .81+.19*sin(Time*8.0+grain*19.0);
+            col = mix(coal,embers,ridge*pulse*(.16+.84*heat));
+            col += vec3(.21,.185,.16)*smoothstep(.225,.262,age)*grain;
         }
-        vec3 sparkOrigin = vec3(bbW * 0.36, bbH * 0.58, -bbW * 0.22);
-        float radDist = length(localPos - sparkOrigin) / max(0.65, bbH * 0.78);
-        float bNoise = fbm3(localPos * 4.8 + nSeed);
-        float burnThresh = clamp(0.10 + radDist * 0.56 + bNoise * 0.30, 0.10, 0.96);
-        if (Progress > burnThresh) {
-            discard;
-        }
-        float distFront = burnThresh - Progress;
-        if (Progress < 0.20 && radDist < 0.22) {
-            float g = (1.0 - smoothstep(0.02, 0.22, radDist)) * smoothstep(0.02, 0.12, Progress);
-            vec3 sparkCol = mix(litBase, vec3(1.0, 0.90, 0.56) * 1.65, g);
-            fragColor = vec4(sparkCol, tex.a * vertexColor.a) * ColorModulator;
-            return;
-        }
-        if (distFront < 0.095) {
-            // Blistered relief matte soot charcoal + deep breathing ember fissures (ZERO honeycomb polygons!)
-            float w = fbm3(localPos * 6.5 + nSeed);
-            float ridge = 1.0 - smoothstep(0.012, 0.105, abs(fbm3(localPos * 11.5 + nSeed + w * 0.90) - 0.50));
-            float blister = fbm3(localPos * 20.0 + nSeed);
-            float bump = microBumpShade(blister - ridge * 0.65);
-            float breath = 0.70 + 0.30 * sin(Time * 9.5 + localPos.y * 8.0);
-            vec3 sootBase = vec3(0.024, 0.020, 0.022) * diffuseShade * bump;
-            vec3 emberColor = mix(vec3(0.92, 0.24, 0.02), vec3(1.00, 0.84, 0.38), ridge * ridge) * 1.60 * breath;
-            vec3 charCol = mix(sootBase, emberColor, ridge * 0.94);
-            fragColor = vec4(charCol, tex.a * vertexColor.a) * ColorModulator;
-            return;
-        }
-        if (distFront < 0.165) {
-            float f = clamp((distFront - 0.095) / 0.070, 0.0, 1.0);
-            vec3 flameCol = mix(vec3(1.0, 0.90, 0.56) * 1.65, vec3(0.88, 0.22, 0.02) * 1.35, f);
-            fragColor = vec4(flameCol, tex.a * vertexColor.a) * ColorModulator;
-            return;
-        }
-        float heat = smoothstep(burnThresh - 0.26, burnThresh - 0.165, Progress);
-        vec3 warm = mix(litBase, litBase * vec3(1.18, 0.66, 0.40) + vec3(0.22, 0.045, 0.0), heat);
-        fragColor = vec4(warm, tex.a * vertexColor.a) * ColorModulator;
+        fragColor = vec4(col,tex.a*vertexColor.a)*ColorModulator;
         return;
     }
 

@@ -98,6 +98,7 @@ public final class AuthorCalligraphyManager {
 
         Vec3 writeOrigin;
         Vec3 lookVec;
+        @Nullable FireContact fireContact;
         Vec3 trackedPos;
         double riftX, riftY, riftZ;
         BlockPos impactPos;
@@ -383,6 +384,9 @@ public final class AuthorCalligraphyManager {
                 AuthorCalligraphySpell.pickRandomMountainTheme(seed)
         );
         cast.deathInfo = deathInfo;
+        if (spell == AuthorCalligraphySpell.FIRE && aimed != null) {
+            cast.fireContact = FireContact.aim(aimed, actor.getEyePosition(), look);
+        }
 
         synchronized (AuthorCalligraphyManager.class) {
             ACTIVE_CASTS.add(cast);
@@ -476,7 +480,7 @@ public final class AuthorCalligraphyManager {
                         AuthorElementalSpellManager.beginElementalEffect(
                                 sl, actor, target, cast.spell,
                                 cast.casterUuid, cast.targetUuid,
-                                cast.trackedPos, cast.impactPos, cast.seed, cast.deathInfo);
+                                cast.trackedPos, cast.impactPos, cast.seed, cast.deathInfo, cast.fireContact);
                         return true;
                     }
                 }
