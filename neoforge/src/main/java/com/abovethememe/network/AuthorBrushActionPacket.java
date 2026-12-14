@@ -7,10 +7,8 @@ import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import com.abovethememe.core.authorbrush.AuthorBrushEvents;
 import com.abovethememe.core.authorbrush.AuthorCalligraphySpell;
-import com.abovethememe.core.authorbrush.AuthorWorldLawManager;
 import com.abovethememe.core.authorbrush.ExternalRealityLogWatcher;
 import com.abovethememe.core.authorbrush.RealityLogRewriter;
-import com.abovethememe.core.authorbrush.StoryDirectorScheduler;
 import com.abovethememe.core.authorbrush.WorldCodexFileSync;
 import com.abovethememe.item.AuthorBrushItem;
 import com.abovethememe.world.AuthorRealityWorldData;
@@ -41,7 +39,8 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
         LEFT_SWEEP,
         REWRITE_DEATH_REVIVE,
         OPEN_CODEX_TERMINAL,
-        CYCLE_CALLIGRAPHY_SPELL
+        CYCLE_CALLIGRAPHY_SPELL,
+        STORY_PROOF
     }
 
     public static void encode(AuthorBrushActionPacket msg, FriendlyByteBuf buf) {
@@ -76,6 +75,11 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
                 }
                 return;
             }
+            if (msg.action == Action.STORY_PROOF || msg.action == Action.EXECUTE_STORY) {
+                com.abovethememe.core.authorbrush.StoryProof.handle(sp,
+                        msg.action == Action.STORY_PROOF ? msg.intParam : 0, msg.strA, msg.strB);
+                return;
+            }
             if (!AuthorBrushItem.hasAuthorBrushInInventory(sp) || !RealityLogRewriter.hasPermission(server, sp)) {
                 return;
             }
@@ -94,12 +98,6 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
                     RealityLogRewriter.applyRedact(server, sp, msg.intParam);
                     AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
                 }
-                case EXECUTE_STORY -> {
-                    StoryDirectorScheduler.enqueueStory(sp, msg.strA);
-                    AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
-                    AuthorBrushNetworkHelper.sendFeatureSync(sp, -1, null, null);
-                    WorldCodexNetworkHelper.sendCodex(sp, -1, null, null, false, "✦ 剧本已提交，执行结果以游戏内提示为准");
-                }
                 case EDIT_WORLD_LAW -> {
                     RealityLogRewriter.applyWorldLawEdit(server, sp, msg.strA, msg.strB);
                     WorldCodexFileSync.markDirty();
@@ -107,7 +105,7 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
                 }
                 case EDIT_GAME_RULE -> {
                     if (RealityLogRewriter.hasPermission(server, sp) && RealityLogRewriter.consumeTension(sp, 12)) {
-                        AuthorWorldLawManager.setGameRule(server, msg.strA, msg.strB);
+                        com.abovethememe.core.authorbrush.AuthoredLaws.apply(server, sp, "gamerule:" + msg.strA, msg.strB);
                         WorldCodexFileSync.markDirty();
                     }
                     AuthorBrushNetworkHelper.sendSync(sp, 0, -1);

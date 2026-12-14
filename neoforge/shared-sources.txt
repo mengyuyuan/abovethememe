@@ -31,6 +31,7 @@ com/abovethememe/client/gui/LoomPatternSync.java
 com/abovethememe/client/gui/MinedEntityConfigScreen.java
 com/abovethememe/client/gui/OobArchiveRepository.java
 com/abovethememe/client/gui/OobTooltipHeaderComponent.java
+com/abovethememe/client/gui/StoryProofScreen.java
 com/abovethememe/client/gui/TraitGuide.java
 com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
 com/abovethememe/client/render/PlayerAndLivingScaleHooks.java
@@ -55,9 +56,13 @@ com/abovethememe/core/ai/KindnessSeekSwordGoal.java
 com/abovethememe/core/anomaly/CopperTrail.java
 com/abovethememe/core/anomaly/SealLab.java
 com/abovethememe/core/authorbrush/AnomalyLog.java
+com/abovethememe/core/authorbrush/AuthoredLaws.java
 com/abovethememe/core/authorbrush/BrushRuleScript.java
 com/abovethememe/core/authorbrush/CodexSnapshot.java
+com/abovethememe/core/authorbrush/DawnBook.java
+com/abovethememe/core/authorbrush/DawnClause.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
+com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
 com/abovethememe/core/bitter/BitterRoots.java
 com/abovethememe/core/bitter/MachineCare.java

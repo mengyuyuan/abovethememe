@@ -24,6 +24,8 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid=AboveTheMemeMod.MOD_ID)
 public final class AnomalyRules extends SavedData {
     private static final String DEBT="abovethememe:hurt_horse";
+    private final java.util.Map<String,java.util.Set<java.util.UUID>> sources=new java.util.HashMap<>();
+    private static final java.util.List<String> LAWS=java.util.List.of("马騳骉迁徙律","苦闷寻根律","善良代偿律");
     private boolean horse,roots,gift;
 
     public static AnomalyRules get(ServerLevel level) {
@@ -36,6 +38,11 @@ public final class AnomalyRules extends SavedData {
         r.horse=tag.getBoolean("Horse");
         r.roots=tag.getBoolean("Roots");
         r.gift=tag.getBoolean("Gift");
+        for (String name:LAWS) {
+            var authors=tag.getList(name,net.minecraft.nbt.Tag.TAG_COMPOUND);
+            for (int i=0;i<authors.size();i++) if (authors.getCompound(i).hasUUID("author"))
+                r.sources.computeIfAbsent(name,k->new java.util.HashSet<>()).add(authors.getCompound(i).getUUID("author"));
+        }
         return r;
     }
 
@@ -43,6 +50,15 @@ public final class AnomalyRules extends SavedData {
         tag.putBoolean("Horse",horse);
         tag.putBoolean("Roots",roots);
         tag.putBoolean("Gift",gift);
+        sources.forEach((name,authors)->{
+            var ids=new net.minecraft.nbt.ListTag();
+            for (var id:authors) {
+                var entry=new CompoundTag();
+                entry.putUUID("author",id);
+                ids.add(entry);
+            }
+            tag.put(name,ids);
+        });
         return tag;
     }
 
@@ -50,14 +66,20 @@ public final class AnomalyRules extends SavedData {
         ServerLevel level=author.serverLevel();
         if (!RealityLogRewriter.hasPermission(level.getServer(),author)) return;
         var r=get(level);
+        if (!LAWS.contains(name)) return;
+        // Legacy saves have one unowned switch. First authorized edit takes it over.
+        var authors=r.sources.computeIfAbsent(name,k->new java.util.HashSet<>());
+        if (enabled) authors.add(author.getUUID());
+        else authors.remove(author.getUUID());
+        boolean active=!authors.isEmpty();
         switch (name) {
-            case "马騳骉迁徙律" -> r.horse=enabled;
-            case "苦闷寻根律" -> r.roots=enabled;
-            case "善良代偿律" -> r.gift=enabled;
+            case "马騳骉迁徙律" -> r.horse=active;
+            case "苦闷寻根律" -> r.roots=active;
+            case "善良代偿律" -> r.gift=active;
             default -> { return; }
         }
         r.setDirty();
-        String text=(enabled?"立律 · ":"撤律 · ")+name;
+        String text=(enabled?"立律 · ":"撤回本人 · ")+name+(!enabled && active?" · 其他来源仍生效":"");
         author.displayClientMessage(Component.literal(text),true);
         RealityLogLedger.recordLawOverride(level,"ANOMALY",AboveTheMemeMod.MOD_ID,text);
     }

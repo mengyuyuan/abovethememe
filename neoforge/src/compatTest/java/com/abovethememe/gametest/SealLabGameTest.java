@@ -13,6 +13,16 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("abovethememe")
 @PrefixGameTestTemplate(false)
 public final class SealLabGameTest {
+    @GameTest(template="arena",batch="dawn_clocks",timeoutTicks=140)
+    public static void twoCourtyards(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->new DawnScenarioGameTest(h).rules());
+    }
+
+    @GameTest(template="arena",batch="dawn_proof",timeoutTicks=100)
+    public static void proofBeforeWriting(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->new DawnScenarioGameTest(h).preview());
+    }
+
     public static final class Listener {
         int knocks;
         void begin() { NeoForge.EVENT_BUS.register(this); }

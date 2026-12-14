@@ -189,6 +189,7 @@ public final class AuthorElementalSpellManager {
         if (event.getLevel().isClientSide || !(event.getEntity() instanceof LivingEntity living)) {
             return;
         }
+        DawnBook.removed(living);
         UUID uid = living.getUUID();
         Boolean savedNoGrav = DEATH_SAVED_NOGRAVITY.remove(uid);
         if (savedNoGrav != null) {

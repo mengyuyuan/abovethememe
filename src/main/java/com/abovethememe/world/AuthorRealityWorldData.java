@@ -153,6 +153,7 @@ public class AuthorRealityWorldData extends SavedData {
     private double globalGravityScale = 1.0;
     private AiAggressionMode aiAggressionMode = AiAggressionMode.NORMAL;
     private final Set<String> blockedSpawnNamespaces = new LinkedHashSet<>();
+    public final com.abovethememe.core.authorbrush.AuthoredLaws authoredLaws=new com.abovethememe.core.authorbrush.AuthoredLaws();
     private final List<RealityZoneData> zones = new ArrayList<>();
     private final Map<UUID, PlayerNarrativeState> playerStates = new LinkedHashMap<>();
 
@@ -314,6 +315,7 @@ public class AuthorRealityWorldData extends SavedData {
     }
 
     public void resetAllForDefaults() {
+        authoredLaws.load(new ListTag());
         lockTime = TimeLock.NONE;
         lockWeather = WeatherLock.NONE;
         modTerrainGriefDisabled = false;
@@ -353,6 +355,7 @@ public class AuthorRealityWorldData extends SavedData {
     }
 
     public void restoreFromTag(CompoundTag tag) {
+        authoredLaws.load(tag.getList("AuthoredLaws", net.minecraft.nbt.Tag.TAG_COMPOUND));
         lockTime = TimeLock.parse(tag.getString("lockTime"));
         lockWeather = WeatherLock.parse(tag.getString("lockWeather"));
         modTerrainGriefDisabled = tag.getBoolean("modTerrainGriefDisabled");
@@ -397,6 +400,7 @@ public class AuthorRealityWorldData extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag) {
+        tag.put("AuthoredLaws",authoredLaws.save());
         tag.putString("lockTime", lockTime.name());
         tag.putString("lockWeather", lockWeather.name());
         tag.putBoolean("modTerrainGriefDisabled", modTerrainGriefDisabled);

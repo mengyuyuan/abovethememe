@@ -691,8 +691,7 @@ public class AuthorManuscriptScreen extends Screen {
                             preset.name(), preset.triggerType(), preset.targetFilter(),
                             preset.actionType(), preset.actionParam()));
                 } else {
-                    ModNetwork.sendToServer(new AuthorBrushActionPacket(
-                            AuthorBrushActionPacket.Action.EXECUTE_STORY, 0, lp.storyScript(), ""));
+                    minecraft.setScreen(new StoryProofScreen(this, lp.storyScript()));
                 }
             }, List.of(
                     Component.literal(lp.label()).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
@@ -961,8 +960,8 @@ public class AuthorManuscriptScreen extends Screen {
         compiledPreview = StoryScriptCompiler.compile(prevText);
 
         addStyled(new AuthorUiStyle.StyledButton(storyMainX, bodyB - 21, 84, 17,
-                Component.literal("✦ 落笔成真"), AuthorUiStyle.Variant.PRIMARY, this::castStory))
-                .setTooltipLines(List.of(Component.literal("立刻执行上面的文字愿望 (Ctrl + Enter)").withStyle(ChatFormatting.GOLD)));
+                Component.literal("校对 / 候晓"), AuthorUiStyle.Variant.PRIMARY, this::castStory))
+                .setTooltipLines(List.of(Component.literal("校对愿望或管理院落候晓 (Ctrl + Enter)").withStyle(ChatFormatting.GOLD)));
         addStyled(new AuthorUiStyle.StyledButton(storyMainX + 88, bodyB - 21, 66, 17,
                 Component.literal("清空稿纸"), AuthorUiStyle.Variant.DANGER, () -> {
                     storyDraft = "";
@@ -979,9 +978,12 @@ public class AuthorManuscriptScreen extends Screen {
     private void castStory() {
         if (storyBox == null) return;
         String txt = storyBox.getValue().trim();
-        if (!txt.isEmpty()) {
-            ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.EXECUTE_STORY, 0, txt, ""));
-        }
+        minecraft.setScreen(new StoryProofScreen(this, txt));
+    }
+
+    void keepDraft(String text) {
+        if (storyBox != null) storyBox.setValue(text);
+        storyDraft = text;
     }
 
     private void renderStoryMode(GuiGraphics g, int mouseX, int mouseY) {
@@ -992,7 +994,7 @@ public class AuthorManuscriptScreen extends Screen {
         g.fill(storyMainX - 4, bodyT, storyMainX + storyMainW + 4, bodyB, p.panelBg());
         AuthorUiStyle.drawBorder(g, storyMainX - 4, bodyT, storyMainX + storyMainW + 4, bodyB, p.border());
 
-        g.drawString(font, "言出法随 · 写中文愿望直接生效", storyMainX, bodyT + 5, p.accent(), false);
+        g.drawString(font, "言出法随 · 校对后落笔", storyMainX, bodyT + 5, p.accent(), false);
         String beatCnt = compiledPreview.size() + " 幕";
         g.drawString(font, beatCnt, storyMainX + storyMainW - font.width(beatCnt), bodyT + 5, p.muted(), false);
 
