@@ -127,6 +127,17 @@ final class ProjectileInheritance extends SavedData {
                 if (field(name) && scalar(raw.get(name))) fields.put(name, raw.get(name).copy());
             }
             fields.merge(ShotSignature.discriminators(raw));
+            // A scalar, serialized flight mode may be the only difference
+            // between two otherwise identical mod projectiles.
+            var attachments=raw.getCompound("neoforge:attachments");
+            var modes=new CompoundTag();
+            var type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(shot.getType());
+            for (var name:attachments.getAllKeys()) {
+                var id=ResourceLocation.tryParse(name);
+                if (type!=null && ShotSignature.modeSelector(id) && type.getNamespace().equals(id.getNamespace())
+                        && scalar(attachments.get(name))) modes.put(name,attachments.get(name).copy());
+            }
+            if (!modes.isEmpty()) fields.put("neoforge:attachments",modes);
             if (shot instanceof AbstractArrow arrow) {
                 var weapon=arrow.getWeaponItem();
             if (weapon!=null) settings.putInt("push",weapon.getEnchantmentLevel(com.abovethememe.port.Port.enchantments()

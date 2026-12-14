@@ -440,6 +440,12 @@ public abstract class ItemStackMixin {
         }
     }
 
+    @Inject(method = "getUseDuration", at = @At("RETURN"), cancellable = true)
+    private void above$durationForHeldPiece(CallbackInfoReturnable<Integer> cir) {
+        if (cir.getReturnValueI()==0 && com.abovethememe.core.conceptknife.UseGrants.canHold((ItemStack)(Object)this))
+            cir.setReturnValue(72000);
+    }
+
     @Inject(method = "getUseDuration", at = @At("HEAD"), cancellable = true)
     private void abovethememe$graftedFoodUseDuration(CallbackInfoReturnable<Integer> cir) {
         ItemStack self = (ItemStack) (Object) this;

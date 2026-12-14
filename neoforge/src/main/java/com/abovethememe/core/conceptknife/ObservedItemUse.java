@@ -116,6 +116,26 @@ public final class ObservedItemUse extends SavedData {
 
     final HitEffects.History hits=new HitEffects.History(this);
 
+    // NeoForge tools often select a mode via typed item components instead
+    // of custom data. Only include named scalar selectors, never their fuel.
+    static String heldKey(ItemStack stack) {
+        var key=hitKey(stack);
+        var modes=new java.util.TreeMap<String,String>();
+        for (var type:stack.getComponents().keySet()) {
+            var id=net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type);
+            if (!ShotSignature.modeSelector(id)) continue;
+            var v=stack.get(type);
+            if (v instanceof Enum<?> e) modes.put(id.toString(),e.name());
+            else if (v instanceof ResourceLocation || v instanceof Boolean || v instanceof Integer
+                    || v instanceof String s && s.length()<=120) modes.put(id.toString(),v.toString());
+        }
+        if (modes.isEmpty()) return key;
+        int version=key.indexOf('@');
+        var identity=key.substring(0,version);
+        return ShotSignature.base(identity)+"#"+UUID.nameUUIDFromBytes((identity+modes)
+                .getBytes(StandardCharsets.UTF_8))+key.substring(version);
+    }
+
     static String hitKey(ItemStack stack) {
         var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
         return key(id,stack)+"@"+version(id.getNamespace());
