@@ -44,6 +44,9 @@ public final class BrushImpactRenderer {
     }
 
     static void accept(AuthorCalligraphyVfxPacket p) {
+        // The prism shader draws its own ripple. Only the fallback path needs a separate wave.
+        if (p.phase() == PHASE_IMPRISON_IMPACT && com.abovethememe.client.shader.ShaderCompatBridge
+                .canUseCustomWorldShader(com.abovethememe.client.shader.ModShaders.voidCubeBarrier)) return;
         add(p, System.nanoTime()/1_000_000);
     }
 
@@ -54,12 +57,16 @@ public final class BrushImpactRenderer {
                 || !Float.isFinite(p.lookX()+p.lookY()+p.lookZ())) return;
         int phase = p.phase();
         if (phase == PHASE_IMPRISON_SYNC) {
-            BrushCosmicImpacts.sync(p);
-            if (p.durationTicks() <= 0) {
-                ACTIVE.removeIf(b -> b.packet.phase() == phase && b.packet.seed() == p.seed());
-                return;
+            // The original six faces already animate the closing of the prison.
+            if (!BrushCosmicImpacts.matches(p) || p.durationTicks() <= 0) {
+                ACTIVE.removeIf(b -> b.packet.phase() == PHASE_IMPRISON_IMPACT
+                        && b.packet.customText().equals(p.customText())
+                        && (p.durationTicks() > 0 || b.packet.seed() == p.seed()));
             }
+            BrushCosmicImpacts.sync(p);
+            return;
         }
+        if (phase == PHASE_IMPRISON_IMPACT && (p.durationTicks() != 18 || !BrushCosmicImpacts.matches(p))) return;
         // The attached ignition has its own surface trail. Never cover it with a second ground detonation.
         if (phase == PHASE_FIRE_ASH && com.abovethememe.core.authorbrush.FireContact.TAG.equals(p.customText())) return;
         if (phase == PHASE_FIRE_ASH && p.customText().startsWith("@fireblock:") && p.lookY() < .5f) return;
@@ -67,8 +74,7 @@ public final class BrushImpactRenderer {
         if (phase == PHASE_IMPRINT_IMPACT && !("摹".equals(p.customText()) || "赋".equals(p.customText())
                 || "印".equals(p.customText()) || "涤".equals(p.customText()))) return;
         long length = switch (phase) {
-            case PHASE_IMPRISON_SYNC -> 1300;
-            case PHASE_IMPRISON_IMPACT -> 900;
+            case PHASE_IMPRISON_IMPACT -> 950;
             case PHASE_BANISH_IMPLODE -> 1200;
             case PHASE_MOUNTAIN_IMPACT -> 3200;
             case PHASE_FALLING_MOUNTAIN, PHASE_BANISH_RIFT, PHASE_WATER_SUBMERGE, PHASE_FIRE_ASH,
@@ -97,7 +103,10 @@ public final class BrushImpactRenderer {
             // A single resurrection has a ground packet followed by the entity binding at tick 16.
             if (phase == PHASE_LIFE_RECONSTRUCT && b.anchor.distanceToSqr(burst.anchor) < .49
                     && (prev.seed() == p.seed() || age < 120 || p.lookZ() > .5f)) return;
-            if (phase == PHASE_IMPRISON_IMPACT && age < 160 && prev.seed() == p.seed()) return;
+            if (phase == PHASE_IMPRISON_IMPACT) {
+                if (age < 160 && prev.customText().equals(p.customText()) && prev.seed() == p.seed()) return;
+                continue;
+            }
             if (prev.seed() == p.seed() && prev.targetEntityId() == p.targetEntityId()
                     && b.anchor.distanceToSqr(burst.anchor) < .001) return;
         }
@@ -175,7 +184,7 @@ public final class BrushImpactRenderer {
 
     static void draw(ImpactCanvas c, AuthorCalligraphyVfxPacket p, float t) {
         switch (p.phase()) {
-            case PHASE_IMPRISON_SYNC, PHASE_IMPRISON_IMPACT, PHASE_FALLING_MOUNTAIN, PHASE_MOUNTAIN_IMPACT,
+            case PHASE_IMPRISON_IMPACT, PHASE_FALLING_MOUNTAIN, PHASE_MOUNTAIN_IMPACT,
                     PHASE_BANISH_RIFT, PHASE_BANISH_IMPLODE -> BrushCosmicImpacts.draw(c,p,t);
             case PHASE_WATER_SUBMERGE, PHASE_FIRE_ASH, PHASE_WIND_FLAY, PHASE_LIGHTNING_DRAGON,
                     PHASE_LIGHTNING_SNAKES -> BrushElementImpacts.draw(c,p,t);

@@ -59,9 +59,8 @@ public final class CalligraphyConceptualVfx {
                                  float radius, float height, long seed, long startMs) {
     }
 
-    private record PrisonImpactRipple(@Nullable UUID prisonerUuid, double x, double y, double z,
-                                      double cx, double cy, double cz,
-                                      float radius, long startMs, long durationMs) {
+    private record PrisonImpactRipple(UUID prisonerUuid, long seed, Vec3 hit,
+                                      long startMs, long durationMs) {
         boolean isExpired(long now) {
             return now - startMs > durationMs;
         }
@@ -258,22 +257,25 @@ public final class CalligraphyConceptualVfx {
     }
 
     public static void syncVoidPrison(@Nullable UUID prisoner, int targetEntityId, double cx, double cy, double cz,
-                                      float radius, float height, long seed, boolean active) {
+                                      float radius, float height, long seed, boolean active, boolean restoring) {
         if (prisoner == null) return;
-        if (!active) {
-            VOID_PRISONS.remove(prisoner);
-        } else {
-            VOID_PRISONS.put(prisoner, new VoidPrisonVfx(prisoner, targetEntityId, cx, cy, cz, radius, height, seed, System.currentTimeMillis()));
+        var previous = VOID_PRISONS.get(prisoner);
+        if (!active && (previous == null || previous.seed != seed)) return;
+        if (!active || previous == null || previous.seed != seed) {
+            PRISON_RIPPLES.removeIf(r -> r.prisonerUuid.equals(prisoner));
+        }
+        if (!active) VOID_PRISONS.remove(prisoner);
+        else {
+            long opened = restoring ? 0L : System.currentTimeMillis();
+            VOID_PRISONS.put(prisoner, new VoidPrisonVfx(prisoner, targetEntityId, cx, cy, cz, radius, height, seed, opened));
         }
     }
 
-    public static void addPrisonImpact(@Nullable UUID prisoner, double hitX, double hitY, double hitZ, float fallbackRad) {
+    public static void addPrisonImpact(@Nullable UUID prisoner, double x, double y, double z, long seed) {
         VoidPrisonVfx vp = prisoner != null ? VOID_PRISONS.get(prisoner) : null;
-        double cx = vp != null ? vp.cx : hitX;
-        double cy = vp != null ? vp.cy : hitY;
-        double cz = vp != null ? vp.cz : hitZ;
-        float rad = vp != null ? vp.radius : Math.max(1.85f, fallbackRad);
-        PRISON_RIPPLES.add(new PrisonImpactRipple(prisoner, hitX, hitY, hitZ, cx, cy, cz, rad, System.currentTimeMillis(), 950L));
+        if (vp == null || vp.seed != seed || !Double.isFinite(x+y+z)) return;
+        Vec3 hit = new Vec3(x,y,z);
+        PRISON_RIPPLES.add(new PrisonImpactRipple(prisoner, seed, hit, System.currentTimeMillis(), 950L));
     }
 
     public static void addDeathBlockAsh(double x, double y, double z, UUID casterUuid,
@@ -1110,7 +1112,7 @@ public final class CalligraphyConceptualVfx {
         ShaderInstance cubeShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(ModShaders.voidCubeBarrier)
                 ? ModShaders.voidCubeBarrier : null;
 
-        int refrTexId = (cubeShader != null) ? captureRefractionSnapshot(mc) : 0;
+        int refrTexId = -1;
         RenderTarget mainTarget = mc.getMainRenderTarget();
         float resW = Math.max(1.0f, (float) mainTarget.width);
         float resH = Math.max(1.0f, (float) mainTarget.height);
@@ -1118,6 +1120,7 @@ public final class CalligraphyConceptualVfx {
         for (VoidPrisonVfx vp : VOID_PRISONS.values()) {
             if (camPos.distanceToSqr(vp.cx, vp.cy, vp.cz) > 160.0 * 160.0) continue;
 
+            if (refrTexId < 0) refrTexId = cubeShader != null ? captureRefractionSnapshot(mc) : 0;
             float half = Math.max(1.5f, vp.radius);
             double centerY = vp.cy + half;
 
@@ -1125,13 +1128,11 @@ public final class CalligraphyConceptualVfx {
             int impCount = 0;
             for (PrisonImpactRipple rp : PRISON_RIPPLES) {
                 if (impCount >= 4) break;
-                boolean matches = (rp.prisonerUuid != null && rp.prisonerUuid.equals(vp.prisonerUuid))
-                        || (Math.abs(rp.cx - vp.cx) < 1.5 && Math.abs(rp.cz - vp.cz) < 1.5);
-                if (matches) {
+                if (rp.prisonerUuid.equals(vp.prisonerUuid) && rp.seed == vp.seed) {
                     float age01 = Mth.clamp((now - rp.startMs) / (float) rp.durationMs, 0.0f, 1.0f);
-                    imp[impCount][0] = (float) (rp.x - vp.cx);
-                    imp[impCount][1] = (float) (rp.y - centerY);
-                    imp[impCount][2] = (float) (rp.z - vp.cz);
+                    imp[impCount][0] = (float) (rp.hit.x - vp.cx);
+                    imp[impCount][1] = (float) (rp.hit.y - centerY);
+                    imp[impCount][2] = (float) (rp.hit.z - vp.cz);
                     imp[impCount][3] = age01;
                     impCount++;
                 }
@@ -1162,13 +1163,12 @@ public final class CalligraphyConceptualVfx {
                     RenderSystem.setShader(() -> cubeShader);
                 } else {
                     RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-                    // An irregular caustic remains faintly visible without a scene texture.
-                    RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getWaterCausticId());
+                    RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getPrisonRimId());
                 }
 
                 boolean encodeNormals = (cubeShader != null && refrTexId != 0);
                 bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-                int baseAlpha = Math.round((encodeNormals ? 182 : 62) * pulse * (0.35f + 0.65f * easeSlam));
+                int baseAlpha = Math.round((encodeNormals ? 182 : 170) * pulse * (0.35f + 0.65f * easeSlam));
                 emitCubeFace(bb, mat, half, 0, baseAlpha, slamOff, encodeNormals); // -Z
                 emitCubeFace(bb, mat, half, 1, baseAlpha, slamOff, encodeNormals); // +Z
                 emitCubeFace(bb, mat, half, 2, baseAlpha, slamOff, encodeNormals); // -X
@@ -1184,7 +1184,8 @@ public final class CalligraphyConceptualVfx {
     }
 
     private static int captureRefractionSnapshot(Minecraft mc) {
-        int prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        int prevFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         try {
             RenderTarget main = mc.getMainRenderTarget();
             int w = Math.max(1, main.width);
@@ -1204,13 +1205,14 @@ public final class CalligraphyConceptualVfx {
         } catch (Throwable t) {
             return 0;
         } finally {
-            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevRead);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevFbo);
         }
     }
 
     private static void emitCubeFace(BufferBuilder bb, Matrix4f mat, float h, int face, int a, float slamOff, boolean encodeNormals) {
-        int nr = encodeNormals ? 128 : 155;
-        int ng = encodeNormals ? 128 : 225;
+        int nr = encodeNormals ? 128 : 255;
+        int ng = encodeNormals ? 128 : 255;
         int nb = encodeNormals ? 128 : 255;
         switch (face) {
             case 0 -> {

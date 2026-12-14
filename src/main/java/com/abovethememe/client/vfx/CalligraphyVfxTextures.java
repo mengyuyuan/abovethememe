@@ -37,6 +37,7 @@ public final class CalligraphyVfxTextures {
     private static DynamicTexture smokeCloudTex;
     private static DynamicTexture inkStrokeTex;
     private static DynamicTexture sealTex;
+    private static DynamicTexture prisonRimTex;
     private static DynamicTexture waterCausticTex;
     private static DynamicTexture windRibbonTex;
     private static DynamicTexture voidHexTex;
@@ -70,6 +71,7 @@ public final class CalligraphyVfxTextures {
         smokeCloudTex = register("smoke_cloud", buildSmokeCloud(256), false);
         inkStrokeTex = register("ink_stroke", buildInkStroke(384, 96), false);
         sealTex = register("cinnabar_seal", buildSeal(128), false);
+        prisonRimTex = register("prison_rim", buildPrisonRim(256), false);
         waterCausticTex = register("water_caustic", buildWaterCaustic(256), true);
         windRibbonTex = register("wind_ribbon", buildWindRibbon(256, 64), true);
         voidHexTex = register("void_hex", buildVoidHex(256), true);
@@ -110,6 +112,26 @@ public final class CalligraphyVfxTextures {
     static int getSealId() {
         ensureInitialized();
         return sealTex.getId();
+    }
+
+    static int getPrisonRimId() {
+        ensureInitialized();
+        return prisonRimTex.getId();
+    }
+
+    // The pack path can sample only a texture. Leave the centre clear and soften the four edges.
+    static int prisonRimTexel(int x, int y, int size) {
+        int distance = Math.min(Math.min(x, size-1-x), Math.min(y, size-1-y));
+        int alpha = (int)Math.round(225 * Math.exp(-.45 * distance * distance) + 25 * Math.exp(-.049 * distance * distance));
+        return packAbgr(211, 204, 255, alpha);
+    }
+
+    private static NativeImage buildPrisonRim(int size) {
+        NativeImage image = new NativeImage(NativeImage.Format.RGBA, size, size, false);
+        for (int y=0; y<size; y++) for (int x=0; x<size; x++) {
+            image.setPixelRGBA(x, y, prisonRimTexel(x, y, size));
+        }
+        return image;
     }
 
     public static int getWaterCausticId() {

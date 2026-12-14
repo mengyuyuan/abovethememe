@@ -269,6 +269,10 @@ public final class VoidPrisonManager {
                 && y <= p.cy() + p.height() - 0.15;
     }
 
+    private static PrisonBounds bounds(PrisonRecord p) {
+        return new PrisonBounds(p.cx(), p.cy(), p.cz(), p.radius(), p.height());
+    }
+
     public static boolean isEntityInsidePrison(@Nullable PrisonRecord p, @Nullable Entity e) {
         if (p == null || e == null || e.level() == null || !e.level().dimension().location().equals(p.dimension())) {
             return false;
@@ -382,22 +386,8 @@ public final class VoidPrisonManager {
         }
         double centerY = rec.cy() + rec.height() * 0.5;
         BlockPos centerPos = BlockPos.containing(rec.cx(), centerY, rec.cz());
-        prisonLevel.playSound(null, centerPos, SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.4f, 0.72f);
         prisonLevel.playSound(null, centerPos, SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.2f, 1.35f);
         prisonLevel.playSound(null, centerPos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.PLAYERS, 0.65f, 1.55f);
-        AuthorCalligraphyManager.broadcastNearby(prisonLevel, new Vec3(rec.cx(), centerY, rec.cz()),
-                new AuthorCalligraphyVfxPacket(
-                        AuthorCalligraphyVfxPacket.PHASE_IMPRISON_IMPACT,
-                        AuthorCalligraphySpell.IMPRISON.ordinal(),
-                        rec.casterUuid(),
-                        actor.getId(),
-                        rec.cx(), centerY, rec.cz(),
-                        (float) rec.radius(), (float) rec.height(), 0f,
-                        24,
-                        rec.seed(),
-                        rec.prisonerUuid().toString()
-                ));
-
         Entity prisonerEnt = findPrisonEntity(server, rec);
         String prisonerLabel = prisonerEnt != null ? prisonerEnt.getDisplayName().getString() : rec.prisonerUuid().toString();
         String safeName = (anomalyName == null || anomalyName.isBlank()) ? "元理级收容物" : anomalyName;
@@ -517,7 +507,13 @@ public final class VoidPrisonManager {
         boolean crossDim = destDim != null && !destDim.location().equals(prison.dimension());
         boolean outside = crossDim || !isInsidePrison(prison, destX, destY, destZ);
         if (outside) {
-            notifyBlockedEscape(entity, prison, entity.getX(), entity.getY() + entity.getBbHeight() * 0.5, entity.getZ());
+            if (crossDim) {
+                Vec3 direction = entity.getLookAngle();
+                destX = entity.getX() + direction.x;
+                destY = entity.getY() + direction.y;
+                destZ = entity.getZ() + direction.z;
+            }
+            notifyBlockedEscape(entity, prison, destX, destY + entity.getBbHeight() * .5, destZ);
         }
         return outside;
     }
@@ -605,8 +601,9 @@ public final class VoidPrisonManager {
             PrisonRecord rec = ACTIVE_PRISONS.get(sp.getUUID());
             if (rec != null) {
                 reimprisonPlayer(sp, rec, false);
+            } else {
+                syncAllInDimensionToPlayer(sp);
             }
-            syncAllInDimensionToPlayer(sp);
         }
     }
 
@@ -637,8 +634,7 @@ public final class VoidPrisonManager {
             INTERNAL_CLAMP.set(Boolean.FALSE);
         }
         syncAllInDimensionToPlayer(sp);
-        broadcastPrisonSync(prisonLevel, rec, sp.getId(), 1);
-        notifyBlockedEscape(sp, rec, px, py + 1.0, pz);
+        // Rebinding is silent. The stationary barrier has no formation or impact animation.
         if (fromDeath && !(sp instanceof FakePlayer)
                 && com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(sp)) {
             sp.displayClientMessage(Component.literal(
@@ -926,7 +922,7 @@ public final class VoidPrisonManager {
                         rec.casterUuid(),
                         target != null ? target.getId() : -1,
                         rec.cx(), rec.cy(), rec.cz(),
-                        (float) rec.radius(), (float) rec.height(), 0f,
+                        (float) rec.radius(), (float) rec.height(), 1f,
                         1,
                         rec.seed(),
                         rec.prisonerUuid().toString()
@@ -1012,7 +1008,7 @@ public final class VoidPrisonManager {
                 double clampY = Mth.clamp(wrongDim ? rec.cy() + 0.1 : target.getY(), minY, maxY);
                 double clampZ = wrongDim ? rec.cz() : Mth.clamp(target.getZ(), rec.cz() - maxHalf, rec.cz() + maxHalf);
 
-                notifyBlockedEscape(target, rec, target.getX(), clampY + target.getBbHeight() * 0.5, target.getZ());
+                notifyBlockedEscape(target, rec, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
                 INTERNAL_CLAMP.set(Boolean.TRUE);
                 try {
                     if (target instanceof ServerPlayer sp) {
@@ -1378,6 +1374,7 @@ public final class VoidPrisonManager {
     }
 
     private static void notifyBlockedEscape(Entity target, PrisonRecord rec, double hitX, double hitY, double hitZ) {
+        if (!Double.isFinite(hitX + hitY + hitZ)) return;
         long now = System.currentTimeMillis();
         Long prev = LAST_IMPACT_NOTIFY_MS.get(rec.prisonerUuid());
         if (prev != null && (now - prev) < 300L) {
@@ -1391,26 +1388,13 @@ public final class VoidPrisonManager {
             sl = tsl;
         }
         if (sl != null) {
-            // Snap impact coordinate onto the exact nearest square face of the Void Cube!
-            double lx = hitX - rec.cx();
-            double ly = hitY - (rec.cy() + rec.radius());
-            double lz = hitZ - rec.cz();
-            double hs = rec.radius();
-            double ax = Math.abs(lx), ay = Math.abs(ly), az = Math.abs(lz);
-            double surfX, surfY, surfZ;
-            if (ax >= ay && ax >= az) {
-                surfX = rec.cx() + (lx >= 0 ? hs : -hs);
-                surfY = rec.cy() + hs + Mth.clamp(ly, -hs, hs);
-                surfZ = rec.cz() + Mth.clamp(lz, -hs, hs);
-            } else if (az >= ay) {
-                surfX = rec.cx() + Mth.clamp(lx, -hs, hs);
-                surfY = rec.cy() + hs + Mth.clamp(ly, -hs, hs);
-                surfZ = rec.cz() + (lz >= 0 ? hs : -hs);
-            } else {
-                surfX = rec.cx() + Mth.clamp(lx, -hs, hs);
-                surfY = rec.cy() + hs + (ly >= 0 ? hs : -hs);
-                surfZ = rec.cz() + Mth.clamp(lz, -hs, hs);
-            }
+            PrisonBounds box = bounds(rec);
+            double w = target.getBbWidth(), h = target.getBbHeight();
+            boolean inside = box.fits(target.getX(), target.getY(), target.getZ(), w, h);
+            PrisonBounds.Hit contact = box.impact(inside ? target.getX() : target.xo,
+                    (inside ? target.getY() : target.yo) + h * .5,
+                    inside ? target.getZ() : target.zo, hitX, hitY, hitZ, w, h);
+            double surfX = contact.x(), surfY = contact.y(), surfZ = contact.z();
             BlockPos bp = BlockPos.containing(surfX, surfY, surfZ);
             sl.playSound(null, bp, SoundEvents.RESPAWN_ANCHOR_DEPLETE.value(), SoundSource.PLAYERS, 0.75f, 1.55f);
             AuthorCalligraphyManager.broadcastNearby(sl, new Vec3(rec.cx(), rec.cy() + rec.height() * 0.5, rec.cz()),
