@@ -44,10 +44,11 @@ public final class ActionSites {
     private final Map<UUID,BlockPos> standing=new HashMap<>();
     final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
 
+    final ImpactTracks.Sites cues=new ImpactTracks.Sites();
     final MagneticBlocks magnets=new MagneticBlocks();
     static ActionSites get(ServerLevel level) { return BlockSeverSavedData.get(level).pistons.sites; }
-    boolean empty() { return sites.isEmpty() && magnets.empty(); }
-    boolean bound(BlockPos pos) { return magnets.bound(pos) || sites.containsKey(pos.asLong()); }
+    boolean empty() { return sites.isEmpty() && magnets.empty() && cues.empty(); }
+    boolean bound(BlockPos pos) { return magnets.bound(pos) || sites.containsKey(pos.asLong()) || cues.at(pos).mask()!=0; }
 
     static BlockPos base(ServerLevel level,BlockPos pos) {
         var state=level.getBlockState(pos);
@@ -72,6 +73,7 @@ public final class ActionSites {
         var pos=base(f.level(),f.pos());
         Direction face=f.face()==null ? f.actor().getDirection().getOpposite() : f.face();
         var book=ActionRoutes.book(f.level());
+        WaveCues.rejoin(book.get(id,ActionBook.BLOCK),f.level(),pos);
         book.ends.add(id,book.get(id,ActionBook.BLOCK),SharedActions.address(f.level(),pos));
         book.dirty();
         get(f.level()).sites.put(pos.asLong(),new Site(id,face,f.level().hasNeighborSignal(pos)));
@@ -149,6 +151,7 @@ public final class ActionSites {
     public static void opened(ServerLevel level,BlockPos pos) {
         var data=get(level);
         var site=data.sites.get(pos.asLong());
+        WaveCues.emit(level,pos,data.cues.at(pos));
         if (site!=null) data.request(level,pos,site,OPEN);
     }
 
@@ -169,6 +172,7 @@ public final class ActionSites {
         }
         if (old.hasBlockEntity()) ActionRoutes.book(level).removed(net.minecraft.core.GlobalPos.of(level.dimension(),pos));
         var data=get(level);
+        data.cues.removed(level,pos);
         data.magnets.removed(level,pos);
         var site=data.sites.remove(pos.asLong());
         if (site==null) return;
@@ -233,6 +237,7 @@ public final class ActionSites {
     }
 
     void save(CompoundTag tag) {
+        cues.save(tag);
         magnets.save(tag);
         var out=new ListTag();
         sites.forEach((pos,site)->{
@@ -247,6 +252,7 @@ public final class ActionSites {
     }
 
     void load(CompoundTag tag) {
+        cues.load(tag);
         magnets.load(tag);
         var rows=tag.getList("actionSites",Tag.TAG_COMPOUND);
         for (int i=0;i<rows.size();i++) {

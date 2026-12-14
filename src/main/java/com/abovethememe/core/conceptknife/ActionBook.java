@@ -53,7 +53,11 @@ final class ActionBook {
     private final Map<GlobalPos,LinkedHashSet<UUID>> consumers=new HashMap<>();
     private final java.util.Set<GlobalPos> reserved=new java.util.HashSet<>();
     private final Runnable changed;
-    ActionBook(Runnable changed) { this.changed=changed; }
+    final ImpactTracks.Ledger cues;
+    ActionBook(Runnable changed) {
+        this.changed=changed;
+        cues=new ImpactTracks.Ledger(changed);
+    }
     boolean waiting() { return !pending.isEmpty(); }
     List<UUID> pending(UUID key) {
         var ids=pending.get(key);
@@ -175,6 +179,7 @@ final class ActionBook {
     void dirty() { changed.run(); }
 
     CompoundTag write(CompoundTag tag) {
+        cues.save(tag);
         var list=new ListTag();
         actions.forEach((id,action)->{
             var item=new CompoundTag();
@@ -198,6 +203,7 @@ final class ActionBook {
         return tag;
     }
     void read(CompoundTag tag) {
+        cues.load(tag);
         for (var spent:tag.getList("spentOrigins",Tag.TAG_INT_ARRAY))
             if (((net.minecraft.nbt.IntArrayTag)spent).size()==4) spentOrigins.add(net.minecraft.nbt.NbtUtils.loadUUID(spent));
         for (var lost:tag.getList("brokenOrigins",Tag.TAG_INT_ARRAY))

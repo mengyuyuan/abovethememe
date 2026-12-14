@@ -74,6 +74,7 @@ public final class BrushImpactRenderer {
         if (phase == PHASE_IMPRINT_IMPACT && !("摹".equals(p.customText()) || "赋".equals(p.customText())
                 || "印".equals(p.customText()) || "涤".equals(p.customText()))) return;
         long length = switch (phase) {
+            case PHASE_HAMMER_RING -> 800;
             case PHASE_IMPRISON_IMPACT -> 950;
             case PHASE_BANISH_IMPLODE -> 1200;
             case PHASE_MOUNTAIN_IMPACT -> 3200;
@@ -184,6 +185,7 @@ public final class BrushImpactRenderer {
 
     static void draw(ImpactCanvas c, AuthorCalligraphyVfxPacket p, float t) {
         switch (p.phase()) {
+            case PHASE_HAMMER_RING -> ShockRing.draw(c,p.seed(),t);
             case PHASE_IMPRISON_IMPACT, PHASE_FALLING_MOUNTAIN, PHASE_MOUNTAIN_IMPACT,
                     PHASE_BANISH_RIFT, PHASE_BANISH_IMPLODE -> BrushCosmicImpacts.draw(c,p,t);
             case PHASE_WATER_SUBMERGE, PHASE_FIRE_ASH, PHASE_WIND_FLAY, PHASE_LIGHTNING_DRAGON,

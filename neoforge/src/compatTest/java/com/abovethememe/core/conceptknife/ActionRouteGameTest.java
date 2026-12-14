@@ -63,7 +63,7 @@ public final class ActionRouteGameTest {
         h.assertTrue(ConceptRules.apply(f,paper) && paper.isEmpty(),"Attach failed "+ConceptRules.key(stale));
         h.assertTrue(!ConceptRules.apply(held(f.actor(),new ItemStack(Items.BOOK)),stale),"Replayed old paper");
     }
-    private static void finish(ServerPlayer p,ItemStack apple) {
+    static void finish(ServerPlayer p,ItemStack apple) {
         p.getFoodData().setFoodLevel(8);
         p.setItemInHand(MAIN_HAND,apple);
         apple.use(p.level(),p,MAIN_HAND);
@@ -71,7 +71,7 @@ public final class ActionRouteGameTest {
         p.stopUsingItem();
         p.setItemInHand(MAIN_HAND,result);
     }
-    private static ItemStack split(GameTestHelper h,ServerPlayer p,ItemStack paper) {
+    static ItemStack split(GameTestHelper h,ServerPlayer p,ItemStack paper) {
         var stack=new ItemStack(Items.APPLE,5);
         var slot=new Slot(p.getInventory(),8,0,0);
         slot.set(stack);
@@ -86,7 +86,7 @@ public final class ActionRouteGameTest {
         else if (h.getTick()<40) h.runAfterDelay(1,()->ready(h,task));
         else h.fail("No entity tracking");
     }
-    private static void tickHammer(ServerPlayer user) {
+    static void tickHammer(ServerPlayer user) {
         try {
             var c=Class.forName("fuzs.mutantmonsters.handler.PlayerEventsHandler");
             java.lang.reflect.Method tick;

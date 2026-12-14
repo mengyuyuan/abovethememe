@@ -194,6 +194,7 @@ public final class ActionRoutes implements RuleLayer {
         var next=book.transfer(id,from,LIVING);
         if (next==null) return false;
         target.getPersistentData().putUUID(TICKET,next);
+        WaveCues.rejoin(book.get(next,LIVING),target);
         sync(target,next,book.get(next,LIVING));
         return true;
     }
@@ -219,6 +220,7 @@ public final class ActionRoutes implements RuleLayer {
         return a!=null && !a.settings.landing() && living(player,id);
     }
     static void natural(LivingEntity owner,boolean land) {
+        WaveCues.natural(owner,land);
         ActionLinks.natural(owner,land);
         UUID id=ticket(owner.getPersistentData());
         if (id==null || !(owner.level() instanceof ServerLevel level)) return;

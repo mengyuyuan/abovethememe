@@ -287,6 +287,7 @@ public final class ItemPowerActivation {
     }
 
     static boolean spent(CompoundTag paper) { return paper.getBoolean(SPENT); }
+    static boolean inCallback() { return RUNNING.get()!=null; }
     static boolean inUse(CompoundTag paper) { return RUNNING.get() == paper; }
 
     static boolean enterCallback(CompoundTag state) {

@@ -28,6 +28,7 @@ public final class ActionCustody {
 
     static void identify(ItemStack original,ItemStack paper) {
         var id=UUID.randomUUID();
+        WaveCues.transferred(original);
         ConceptRules.write(original).putUUID(ANCHOR,id);
         ConceptRules.write(paper).putUUID(SOURCE,id);
     }
