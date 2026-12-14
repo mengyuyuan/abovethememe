@@ -33,8 +33,10 @@ public final class HitStatuses {
     // The server's language may differ from the player's. Resolve only our
     // bracketed registry token at display/search time, including detached sheets.
     public static String localTitle(String key,String title) {
-        if (key==null || !key.startsWith(ToolRatings.PREFIX+Part.STATUS.prefix)
-                && !key.startsWith(ToolRatings.PREFIX+"take/"+Part.STATUS.prefix)) return title;
+        if (key==null || !key.startsWith(ToolRatings.PREFIX)) return title;
+        String path=key.substring(ToolRatings.PREFIX.length());
+        var part=Part.parse(path.startsWith("take/") ? path.substring(5) : path);
+        if (part==null || part.channel()!=Part.STATUS) return title;
         int start=title.indexOf(" · [");
         if (start<0) return title;
         start+=3;

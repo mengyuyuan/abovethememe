@@ -36,6 +36,11 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
+        FINISH_FIRE("finish_fire","食用点燃","吃完后点燃食用者，保留其他食用效果。"),
+        FINISH_STATUS("finish_status","食用状态","只取走吃完时实际获得的这一种状态。"),
+        FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
+        FINISH_SOUND("finish_sound","食用音效","只取走吃完时播放的这一种声音。"),
+        FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
         USE_SHOT("use_shot","右键发射","只发射这一种投射物。"),
         USE_SOUND("use_sound","右键音效","只播放这一种施法声。"),
         USE_PARTICLE("use_particle","右键粒子","只显示这一种施法粒子。"),
@@ -65,20 +70,24 @@ public final class ToolRatings implements RuleLayer {
         boolean media() { return this==SOUND || this==PARTICLE; }
         Part channel() {
             return switch (this) {
-                case USE_SHOT, RELEASE_SHOT -> SPAWN;
-                case USE_SOUND, RELEASE_SOUND -> SOUND;
-                case USE_PARTICLE, RELEASE_PARTICLE -> PARTICLE;
+                case FINISH_FIRE -> IGNITE;
+                case FINISH_STATUS -> STATUS;
+                case FINISH_SPAWN, USE_SHOT, RELEASE_SHOT -> SPAWN;
+                case FINISH_SOUND, USE_SOUND, RELEASE_SOUND -> SOUND;
+                case FINISH_PARTICLE, USE_PARTICLE, RELEASE_PARTICLE -> PARTICLE;
                 default -> this;
             };
         }
         boolean activeUse() { return channel()!=this; }
+        boolean meal() { return name.startsWith("finish_"); }
         boolean release() { return this==RELEASE_SHOT || this==RELEASE_SOUND || this==RELEASE_PARTICLE; }
-        boolean grouped() { return activeUse() || this==STATUS || this==SPAWN || this==MOTION || media(); }
-        boolean sampled() { return this==IGNITE || this==KNOCKBACK || grouped(); }
+        boolean grouped() { return activeUse() ? channel().grouped() : this==STATUS || this==SPAWN || this==MOTION || media(); }
+        boolean sampled() { return activeUse() || this==IGNITE || this==KNOCKBACK || grouped(); }
         boolean hitPart() { return !activeUse() && sampled(); }
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
+            if (this==FINISH_STATUS) return HitStatuses.slot(rows);
             if (activeUse()) {
                 String id=channel()==SPAWN ? HitSpawns.slot(rows) : HitMedia.slot(rows);
                 return release() ? id+ReleaseSamples.selected(rows) : id;
@@ -88,6 +97,9 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (this==FINISH_FIRE) return title;
+            if (this==FINISH_STATUS) return title+" · ["+slot.substring(slot.indexOf('/')+1)+"]";
+            if (this==FINISH_SPAWN) return "食用"+HitSpawns.title(slot);
             if (release()) return title+" · "+ReleaseSamples.title(slot)+" · "+ReleaseSamples.id(slot).substring(slot.indexOf(':')+1);
             if (activeUse()) return title+" · "+slot.substring(slot.indexOf(':')+1);
             if (this==SPAWN) return HitSpawns.title(slot);
@@ -142,10 +154,19 @@ public final class ToolRatings implements RuleLayer {
         for (var part:PARTS) if (part.missing(stack)) ConceptRules.clear(stack,part.field);
     }
 
+    static boolean mealAltered(ItemStack stack) {
+        for (var part:PARTS) if (part.meal() && part.missing(stack)) return true;
+        return false;
+    }
+    static void transferredMeal(ItemStack stack) {
+        for (var part:PARTS) if (part.meal() && part.missing(stack)) ConceptRules.clear(stack,part.field);
+    }
+
     private static boolean supports(ItemStack stack,Part part) {
         return switch (part) {
             case HIT -> NativeHit.supports(stack.getItem());
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
+                 FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
@@ -158,6 +179,8 @@ public final class ToolRatings implements RuleLayer {
         String id() { return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
         private static final List<String> SINGLE=List.of("");
         Iterable<String> slots(Focus f,Part part) {
+            if (onlyHit() && !part.hitPart() || path.startsWith("meal/") && !part.meal()
+                    || part.meal() && NativeMeal.cut(stack)) return List.of();
             return part.grouped() ? HitEffects.slots(f.level(),stack,part) : SINGLE;
         }
         String key(Part part,String slot) { return part.prefix+path+id()+(slot.isEmpty() ? "" : "/"+slot); }
@@ -262,14 +285,24 @@ public final class ToolRatings implements RuleLayer {
         if (!ItemMechanicInspector.isSpecialSevered(host)
                 && InheritanceEngine.canTransfer(host))
             result.add(new Source("item/",host,null));
+        // The whole meal owns its remaining effects, including holes for
+        // already detached parts. A spent donor cannot supply another copy.
+        if (NativeMeal.paper(ConceptRules.data(host))) mealSource(result,"meal/paper/",ConceptRules.data(host));
         if (ConceptRules.key(host).startsWith("item_power:")) embedded(result,"paper/",ConceptRules.data(host));
         var grafts=ConceptItemGrafting.getGraftedTraitsTag(host);
         for (int i=0;i<grafts.size();i++) {
             var entry=grafts.getCompound(i);
+            if (entry.getString("keyId").startsWith(NativeMeal.KEY) && !NativeMealUse.busy(host))
+                mealSource(result,"meal/graft/"+i+"/",entry.getCompound("paperTag"));
             if (entry.getString("keyId").startsWith("item_power:"))
                 embedded(result,"graft/"+i+"/",entry.getCompound("paperTag"));
         }
         return result;
+    }
+
+    private static void mealSource(List<Source> sources,String path,CompoundTag whole) {
+        var meal=NativeMeal.proxy(whole);
+        if (!meal.isEmpty()) sources.add(new Source(path,meal,whole));
     }
 
     @Override public void list(Focus f,List<TraitEntry> entries) {
@@ -283,7 +316,6 @@ public final class ToolRatings implements RuleLayer {
         }
         for (var src:sources(f)) {
             for (var part:PARTS) {
-                if (src.onlyHit() && !part.hitPart()) continue;
                 for (var slot:src.slots(f,part)) {
                     boolean missing=src.hole(part,slot)!=null;
                     var rows=part.sampled() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
@@ -294,7 +326,7 @@ public final class ToolRatings implements RuleLayer {
                             : "只取走这个蓄力时长的结果，新载体无需蓄力。";
                     String label=part.label(slot);
                     entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part,slot),
-                            (part.activeUse() ? "[主动] " : part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),
+                            (part.meal() ? "[食用] " : part.activeUse() ? "[主动] " : part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),
                             detail,missing,src.id()));
                 }
             }
@@ -307,6 +339,8 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String hint(Part part,CompoundTag source) {
+        if (part.meal()) return HitEffects.describe(part,HitEffects.read(source))
+                +"吃完、手持右键、玩家技能、动物落地或下蛋时触发。贴给方块后，踩上去触发。";
         if (part.activeUse()) return HitEffects.describe(part,HitEffects.read(source))
                 +"手持右键、玩家技能、进食、动物落地或下蛋、方块通电。";
         if (part.hitPart()) return HitEffects.describe(part,HitEffects.read(source))+"近战、进食或喂食触发。";

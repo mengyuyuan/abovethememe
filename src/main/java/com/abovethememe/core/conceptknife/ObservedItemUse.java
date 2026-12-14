@@ -298,6 +298,13 @@ public final class ObservedItemUse extends SavedData {
         }
     }
 
+    static boolean observingMeal(LivingEntity eater,ItemStack stack) {
+        var sample=ACTIVE.get();
+        return sample!=null && sample.trigger==Trigger.FINISH && sample.expected==null
+                && sample.actor==eater && sample.item==stack.getItem() && AbilitySource.ownerOf(stack)==eater
+                && !NativeMealUse.replaying() && !ItemPowerActivation.inCallback();
+    }
+
     public static final class Attempt implements AutoCloseable {
         private final ServerPlayer actor;
         private final Item item;
