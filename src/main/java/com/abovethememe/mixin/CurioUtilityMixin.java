@@ -2,6 +2,7 @@ package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.CurioInheritance;
 import com.abovethememe.core.conceptknife.CurioQueries;
+import com.abovethememe.core.conceptknife.WearableRules;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.tags.ItemTags;
@@ -29,11 +30,12 @@ public abstract class CurioUtilityMixin {
             target = "Lnet/minecraftforge/items/IItemHandlerModifiable;getStackInSlot(I)Lnet/minecraft/world/item/ItemStack;"),
             require = 0)
     private static ItemStack abovethememe$freezeItem(ItemStack stack) {
-        return CurioInheritance.severed(stack) ? ItemStack.EMPTY : stack;
+        return CurioInheritance.severed(stack) || WearableRules.disabled(stack,WearableRules.Rule.WARMTH) ? ItemStack.EMPTY : stack;
     }
 
     @ModifyReturnValue(method = "isFreezeImmune", at = @At("RETURN"), require = 0)
     private static boolean abovethememe$freeze(boolean actual, LivingEntity owner) {
-        return actual || CurioQueries.first(owner, stack -> stack.is(ItemTags.FREEZE_IMMUNE_WEARABLES)).isPresent();
+        return actual || CurioQueries.first(owner, stack -> stack.is(ItemTags.FREEZE_IMMUNE_WEARABLES)
+                && !WearableRules.disabled(stack,WearableRules.Rule.WARMTH)).isPresent();
     }
 }

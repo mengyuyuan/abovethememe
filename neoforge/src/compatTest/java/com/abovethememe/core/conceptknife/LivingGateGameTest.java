@@ -19,7 +19,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.UUID;
@@ -104,6 +107,24 @@ public final class LivingGateGameTest {
         return p;
     }
 
+    // The destination's UUID lookup indexes tracked sections only. Capture the
+    // crossing itself, then check admission after all event listeners have run.
+    public static final class Arrival {
+        private final UUID id;
+        private ItemEntity stack;
+        private int count;
+
+        Arrival(UUID id) { this.id=id; }
+
+        @SubscribeEvent
+        public void onJoin(EntityJoinLevelEvent event) {
+            if (event.getEntity() instanceof ItemEntity item && id.equals(item.getUUID())) {
+                stack=item;
+                count++;
+            }
+        }
+    }
+
     @GameTest(template="arena", batch="gates", timeoutTicks=180)
     public static void movingGateCreatesRealNetherExit(GameTestHelper h) {
         if (!h.getLevel().isPositionEntityTicking(h.absolutePos(new BlockPos(5,4,9)))) {
@@ -161,19 +182,25 @@ public final class LivingGateGameTest {
             var item = new ItemEntity(level,p.getX(),p.getY()+.2,p.getZ(),new ItemStack(Items.APPLE,3));
             item.setTarget(UUID.randomUUID()); // Keep a previous run's dropped items from merging with this stack.
             h.assertTrue(level.addFreshEntity(item) && level.getEntity(item.getUUID())==item,"Test item not tracked at origin");
-            GateTransit.update(p,links,link);
+            var arrival=new Arrival(item.getUUID());
+            NeoForge.EVENT_BUS.register(arrival);
+            try {
+                GateTransit.update(p,links,link);
+            } finally {
+                NeoForge.EVENT_BUS.unregister(arrival);
+            }
             h.assertTrue(item.isRemoved(),"Item remained in source dimension");
-            // Existing exits can be read from the POI index before the chunk tracks
-            // ordinary entities. Observe a single crossing; do not retry the transfer.
-            h.succeedWhen(()->{
-                var moved = nether.getEntity(item.getUUID());
-                h.assertTrue(moved instanceof ItemEntity stack && stack.getItem().getCount()==3
-                        && moved.isOnPortalCooldown() && moved.blockPosition().equals(exit),
-                        "Expected three apples at "+exit+" with return cooldown, got "+moved);
-                moved.discard();
-            });
+            var moved=arrival.stack;
+            h.assertTrue(arrival.count==1 && moved!=null && moved.level()==nether && moved.isAddedToLevel()
+                    && !moved.isRemoved() && moved.getItem().is(Items.APPLE) && moved.getItem().getCount()==3
+                    && moved.isOnPortalCooldown() && moved.blockPosition().equals(exit),
+                    "Expected one arrival of three apples at "+exit+" with return cooldown, got "+moved);
+            System.out.println("GATE_ARRIVAL apples=3 joins=1 cooldown="+moved.getPortalCooldown()
+                    +" admitted=true tracked="+(nether.getEntity(item.getUUID())==moved));
+            moved.discard();
             p.setPos(p.position().add(-512,0,512));
             h.assertTrue(GateTransit.scaled(p,nether).equals(scaled.offset(-64,0,64)),"Exit did not follow host");
+            h.succeed();
         } finally {
             walker.serverLevel().removePlayerImmediately(walker,Entity.RemovalReason.DISCARDED);
             links.remove(link);

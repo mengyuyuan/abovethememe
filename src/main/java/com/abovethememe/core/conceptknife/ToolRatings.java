@@ -10,15 +10,16 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import static com.abovethememe.item.JsonTraitPaperItem.*;
 import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 
-/** Keep one detachable ticket for each native tool operation. The original
+/** Keep one detachable ticket for each native tool or equipment rule. The original
  * speed and drops keys are also used by existing saves and papers. */
 public final class ToolRatings implements RuleLayer {
     static final String PREFIX="tool_rating:";
-    // These two fields travel inside the existing item_power snapshot.
+    // Each cut marker travels inside the existing item_power snapshot.
     enum Part {
         SPEED("speed","above$speedCut","挖掘速度","按目标方块计算挖掘速度。保留原件采集资格、耐久和其他能力。"),
         DROPS("drops","above$harvestCut","采集资格","判断工具能否采出需要合适工具的方块。速度、时运和精准采集留在原件。"),
@@ -26,7 +27,11 @@ public final class ToolRatings implements RuleLayer {
         SCRAPE("axe_scrape","铜块除锈","右键氧化的铜，每次去掉一层氧化。"),
         WAX("axe_wax_off","铜块去蜡","右键涂蜡的铜，保留原有氧化程度。"),
         PATH("shovel_flatten","铲出土径","右键可铺路的地面，上方需要留空。"),
-        TILL("till","锄地","右键可耕地面，按目标方块的规则翻土。");
+        TILL("till","锄地","右键可耕地面，按目标方块的规则翻土。"),
+        SNOW("snow_walk","踏行细雪","在细雪表面行走，仍可能受冻。"),
+        WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
+        PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
+        MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。");
 
         final String name, prefix, field, title, description;
         Part(String name,String title,String description) {
@@ -39,10 +44,16 @@ public final class ToolRatings implements RuleLayer {
             this.title=title;
             this.description=description;
         }
-        boolean action() { return this!=SPEED && this!=DROPS; }
+        boolean wearable() {
+            return this==SNOW || this==WARMTH || this==PIGLINS || this==MASK;
+        }
+        boolean action() { return this!=SPEED && this!=DROPS && !wearable(); }
         boolean missing(ItemStack stack) {
             var data=ConceptRules.data(stack);
             return data!=null && data.hasUUID(field);
+        }
+        boolean missing(CompoundTag source,boolean learned) {
+            return source.getCompound(learned ? "itemNbt" : TAG_SOURCE_ITEM_NBT).hasUUID(field);
         }
         static Part action(String name) {
             for (var part:PARTS) if (part.action() && part.name.equals(name)) return part;
@@ -76,7 +87,8 @@ public final class ToolRatings implements RuleLayer {
         return switch (part) {
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
             case DROPS -> (ItemCallbacks.ratingMask(stack)&2)!=0;
-            default -> ToolWork.nativeAction(stack,part);
+            case STRIP, SCRAPE, WAX, PATH, TILL -> ToolWork.nativeAction(stack,part);
+            case SNOW, WARMTH, PIGLINS, MASK -> WearableRules.known(stack.getItem(),part);
         };
     }
 
@@ -158,13 +170,14 @@ public final class ToolRatings implements RuleLayer {
                 boolean missing=part.missing(src.stack);
                 if (!missing && !supports(src.stack,part)) continue;
                 entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part),
-                        (src.whole==null ? "[工具] " : "[器物权能] ")+part.title+" · "+src.id(),
+                        (src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+part.title+" · "+src.id(),
                         part.description,missing));
             }
         }
     }
 
     private static String hint(Part part) {
+        if (part.wearable()) return part.description+"手持、穿戴或直接贴给生物。脚下方块与坐骑也能借给你。";
         return part.action() ? part.description+"贴给玩家、脚下方块或坐骑后可空手使用。" : HINT;
     }
 
@@ -219,7 +232,7 @@ public final class ToolRatings implements RuleLayer {
             }
         }
         if (ItemPowerActivation.source(payload)==null) return false;
-        if (part.action()) {
+        if (part.action() || part.wearable()) {
             try {
                 if (!supports(preview(payload),part)) return false;
             } catch (RuntimeException | LinkageError unavailable) { return false; }
@@ -229,6 +242,22 @@ public final class ToolRatings implements RuleLayer {
         var next=mounts==null ? new CompoundTag() : mounts.copy();
         next.put(key,payload);
         return MiningGrants.store(f,next);
+    }
+
+    // Only evaluate the requested rule. Never lend the donor's other abilities,
+    // or deduplicate two independent grants merely because their items match.
+    static boolean matches(CompoundTag grants,Part part,Predicate<ItemStack> test) {
+        if (grants==null) return false;
+        for (var key:grants.getAllKeys()) {
+            if (!key.startsWith(part.prefix)) continue;
+            try {
+                var source=preview(grants.getCompound(key));
+                if (!source.isEmpty() && supports(source,part) && test.test(source)) return true;
+            } catch (RuntimeException | LinkageError unavailable) {
+                // A missing donor must not prevent another grant from working.
+            }
+        }
+        return false;
     }
 
     // Query a fresh isolated stack. A mod changing the stack during a read must

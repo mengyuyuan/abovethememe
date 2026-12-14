@@ -1,6 +1,7 @@
 package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.conceptknife.ToolRatings.Part;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -57,12 +58,9 @@ public final class WearableRules {
 
     public static String describe(ItemStack stack) {
         if (stack==null || stack.isEmpty()) return "";
-        var item = stack.getItem();
         var names = new StringJoiner(" · ");
-        if (snowItem(item)) names.add("踏行细雪");
-        if (warmItem(item)) names.add("防冻");
-        if (goldItem(item)) names.add("猪灵中立");
-        if (maskItem(item)) names.add("末影人面具");
+        for (var rule:Rule.values())
+            if (!rule.part.missing(stack) && known(stack.getItem(),rule.part)) names.add(rule.part.title);
         return names.toString();
     }
 
@@ -70,14 +68,31 @@ public final class WearableRules {
         return ItemMechanicInspector.isSpecialSevered(stack) || CHECKING.get()==stack;
     }
 
-    private enum Rule {
-        SNOW(item -> snowItem(item) || modArmor(item) && ((ArmorItem)item).getEquipmentSlot()==EquipmentSlot.FEET),
-        WARMTH(WearableRules::warmItem),
-        PIGLINS(item -> goldItem(item) || modArmor(item)),
-        MASK(item -> maskItem(item) || modArmor(item) && ((ArmorItem)item).getEquipmentSlot()==EquipmentSlot.HEAD);
+    // Some mod sets share a single hook implementation across every piece.
+    // Only the head and feet are queried by the game for masks and snow walking.
+    static boolean known(Item item,Part part) {
+        return switch (part) {
+            case SNOW -> snowItem(item) && (!(item instanceof ArmorItem armor) || armor.getEquipmentSlot()==EquipmentSlot.FEET);
+            case MASK -> maskItem(item) && (!(item instanceof ArmorItem armor) || armor.getEquipmentSlot()==EquipmentSlot.HEAD);
+            case WARMTH -> warmItem(item);
+            case PIGLINS -> goldItem(item);
+            default -> false;
+        };
+    }
+
+    public static boolean disabled(ItemStack stack,Rule rule) {
+        return disabled(stack) || rule.part.missing(stack);
+    }
+
+    public enum Rule {
+        SNOW(Part.SNOW,item -> snowItem(item) || modArmor(item) && ((ArmorItem)item).getEquipmentSlot()==EquipmentSlot.FEET),
+        WARMTH(Part.WARMTH,WearableRules::warmItem),
+        PIGLINS(Part.PIGLINS,item -> goldItem(item) || modArmor(item)),
+        MASK(Part.MASK,item -> maskItem(item) || modArmor(item) && ((ArmorItem)item).getEquipmentSlot()==EquipmentSlot.HEAD);
 
         final Predicate<Item> includes;
-        Rule(Predicate<Item> includes) { this.includes = includes; }
+        final Part part;
+        Rule(Part part,Predicate<Item> includes) { this.part=part; this.includes=includes; }
 
         EquipmentSlot slot(Item item) {
             return switch (this) {
@@ -95,11 +110,11 @@ public final class WearableRules {
 
     private static boolean check(Rule rule, LivingEntity owner, EnderMan enderman) {
         if (owner==null || owner.level()==null || CHECKING.get()!=null || !owner.isAlive() || owner.isSpectator()) return false;
-        return InheritanceEngine.any(owner,rule.includes,stack -> test(rule,owner,enderman,stack));
+        return InheritanceEngine.any(owner,rule.includes,stack -> test(rule,owner,enderman,stack),rule.part);
     }
 
     private static boolean test(Rule rule, LivingEntity owner, EnderMan enderman, ItemStack stack) {
-        if (stack.isEmpty() || ItemMechanicInspector.isSpecialSevered(stack)) return false;
+        if (stack.isEmpty() || disabled(stack,rule)) return false;
         if (rule==Rule.WARMTH) return stack.is(ItemTags.FREEZE_IMMUNE_WEARABLES);
         var item = stack.getItem();
         CHECKING.set(stack);
