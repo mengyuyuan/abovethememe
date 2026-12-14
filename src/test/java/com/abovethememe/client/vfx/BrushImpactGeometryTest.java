@@ -83,14 +83,36 @@ class BrushImpactGeometryTest {
     }
 
     @Test
+    void prisonFormsWithoutOverlaysAndFallbackContactIsOnlyASmoothWave() {
+        var seal = packet(PHASE_IMPRISON_SYNC, 2, 4, 0, "prison");
+        BrushImpactRenderer.add(seal, 0);
+        assertEquals(0, BrushImpactRenderer.size());
+        var hit = new AuthorCalligraphyVfxPacket(PHASE_IMPRISON_IMPACT, 0, CASTER, -1, 0, 72, 2,
+                2, 4, 0, 18, seal.seed(), "prison");
+        for (double density : new double[]{.4, 1}) {
+            for (float t : new float[]{0, .25f, .5f, .9f}) {
+                assertEquals(0, frame(seal, t, density, 1100).quads);
+                double radius = .14 + (2.9 - .14)*t;
+                ImpactCanvas canvas = new ImpactCanvas(EYE, Vec3.ZERO, TIP, density, 1100,
+                        (a,b,c,d,rgb,alpha,profile) -> {
+                            assertEquals(ImpactCanvas.THREAD, profile);
+                            assertEquals(radius, a.add(b).scale(.5).length(), 1e-6);
+                            assertEquals(radius, c.add(d).scale(.5).length(), 1e-6);
+                        });
+                BrushImpactRenderer.draw(canvas, hit, t);
+                if (t < .9f) assertTrue(canvas.used() > 0);
+            }
+        }
+        assertEquals(0, frame(hit, 1, 1, 1100).quads);
+    }
+
+    @Test
     void everyImpactHasDistinctMovingGeometryAtBothDensities() {
         var packets = List.of(
                 packet(PHASE_BANISH_RIFT, 0, 0, 1, ""),
                 packet(PHASE_BANISH_IMPLODE, 0, 0, 1, ""),
                 packet(PHASE_FALLING_MOUNTAIN, 2, -20, 0, ""),
                 packet(PHASE_MOUNTAIN_IMPACT, 2, 70, 0, ""),
-                packet(PHASE_IMPRISON_SYNC, 6, 0, 0, "prison"),
-                packet(PHASE_IMPRISON_IMPACT, 0, 0, 0, "prison"),
                 packet(PHASE_WATER_SUBMERGE, 15, 0, 0, ""),
                 packet(PHASE_WIND_FLAY, 0, 1, 0, ""),
                 packet(PHASE_FIRE_ASH, 1, 2, 0, ""),
@@ -182,12 +204,13 @@ class BrushImpactGeometryTest {
         BrushImpactRenderer.add(new AuthorCalligraphyVfxPacket(PHASE_LIFE_RECONSTRUCT, 0,
                 CASTER, 42, 0, 70, 0, 1, 2, 1, 46, 4), 800);
         assertEquals(2, BrushImpactRenderer.size());
-        add(PHASE_IMPRISON_SYNC, 120, 9, 0, 810, 3);
-        add(PHASE_IMPRISON_SYNC, 120, 9, 0, 820, 3);
-        add(PHASE_IMPRISON_IMPACT, 8, 9, 1, 830, 4);
-        add(PHASE_IMPRISON_IMPACT, 8, 9, 3, 989, 4);
-        add(PHASE_IMPRISON_IMPACT, 8, 9, 3, 990, 5);
-        add(PHASE_IMPRISON_SYNC, 0, 9, 0, 991, 4);
+        add(PHASE_IMPRISON_SYNC, 1, 9, 0, 810, 2);
+        add(PHASE_IMPRISON_SYNC, 1, 9, 0, 820, 2);
+        add(PHASE_IMPRISON_IMPACT, 18, 9, 1, 830, 3);
+        add(PHASE_IMPRISON_IMPACT, 18, 9, 3, 989, 3);
+        add(PHASE_IMPRISON_IMPACT, 18, 9, 3, 990, 4);
+        add(PHASE_IMPRISON_IMPACT, 24, 9, 0, 991, 4);
+        add(PHASE_IMPRISON_SYNC, 0, 9, 0, 992, 2);
     }
 
     @Test

@@ -74,6 +74,7 @@ com/abovethememe/core/authorbrush/DawnClause.java
 com/abovethememe/core/authorbrush/FireContact.java
 com/abovethememe/core/authorbrush/MountainSite.java
 com/abovethememe/core/authorbrush/OceanPassage.java
+com/abovethememe/core/authorbrush/PrisonBounds.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
 com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java

@@ -95,12 +95,14 @@ public final class CalligraphyElementalVfxRenderer {
                 CalligraphyConceptualVfx.syncVoidPrison(
                         prisoner, msg.targetEntityId(), msg.x(), msg.y(), msg.z(),
                         Math.max(1.8f, msg.lookX()), Math.max(2.5f, msg.lookY()),
-                        msg.seed(), msg.durationTicks() > 0);
+                        msg.seed(), msg.durationTicks() > 0, msg.lookZ() > .5f);
             }
 
             case AuthorCalligraphyVfxPacket.PHASE_IMPRISON_IMPACT -> {
                 UUID prisoner = parseUuid(msg.customText());
-                CalligraphyConceptualVfx.addPrisonImpact(prisoner, msg.x(), msg.y(), msg.z(), msg.lookX());
+                if (msg.durationTicks() == 18) {
+                    CalligraphyConceptualVfx.addPrisonImpact(prisoner, msg.x(), msg.y(), msg.z(), msg.seed());
+                }
             }
 
             case AuthorCalligraphyVfxPacket.PHASE_LIGHTNING_DRAGON -> CalligraphyLightningVfx.addDragon(

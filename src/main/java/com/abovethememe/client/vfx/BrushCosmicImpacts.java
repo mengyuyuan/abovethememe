@@ -12,22 +12,29 @@ import java.util.Map;
 
 import static com.abovethememe.network.AuthorCalligraphyVfxPacket.*;
 
-/** World-space accents beside the existing gateway, mountain mesh and refractive prison. */
+/** Accents for the gateway and mountain, plus a smooth fallback wave for shader packs. */
 final class BrushCosmicImpacts {
     private static final double TAU = Math.PI * 2;
     private static final Vec3 X = new Vec3(1, 0, 0), Y = new Vec3(0, 1, 0), Z = new Vec3(0, 0, 1);
     private static final int INK = 0x0d1016, GLASS = 0xbcd1d5, BONE = 0xf1ebd8;
-    private static final Map<String, Vec3> CENTERS = new LinkedHashMap<>();
+    private record Binding(long seed, Vec3 center) {}
+    private static final Map<String, Binding> CENTERS = new LinkedHashMap<>();
 
     private BrushCosmicImpacts() {}
 
     static void sync(AuthorCalligraphyVfxPacket p) {
         String key = p.customText();
         if (key == null || key.isEmpty()) return;
-        CENTERS.remove(key);
-        if (p.durationTicks() <= 0) return;
-        if (CENTERS.size() >= 128) CENTERS.remove(CENTERS.keySet().iterator().next());
-        CENTERS.put(key, new Vec3(p.x(), p.y() + half(p), p.z()));
+        if (p.durationTicks() <= 0) {
+            if (matches(p)) CENTERS.remove(key);
+            return;
+        }
+        CENTERS.put(key, new Binding(p.seed(), new Vec3(p.x(), p.y() + half(p), p.z())));
+    }
+
+    static boolean matches(AuthorCalligraphyVfxPacket p) {
+        var binding = CENTERS.get(p.customText());
+        return binding != null && binding.seed() == p.seed();
     }
 
     // Only client-synced heightmaps are populated in an unmodified received chunk.
@@ -57,10 +64,7 @@ final class BrushCosmicImpacts {
                 if (p.lookY() > 0 && p.lookY() <= 13) MountainBreakers.draw(c, p, t, terrain);
                 else fracture(c, p, t);
             }
-            case PHASE_IMPRISON_SYNC -> {
-                if (p.durationTicks() > 0) seal(c, p.seed(), half(p), t);
-            }
-            case PHASE_IMPRISON_IMPACT -> rebound(c, p, t);
+            case PHASE_IMPRISON_IMPACT -> prisonWave(c, p, t);
             default -> { }
         }
     }
@@ -352,89 +356,29 @@ final class BrushCosmicImpacts {
         }
     }
 
-    private static void splinter(ImpactCanvas c, long seed, int key, Vec3 start, Vec3 tangent, Vec3 inward,
-                                 double reach, double advance, double opacity) {
-        Vec3 prev = start;
-        for (int j = 0; j < 6; j++) {
-            double f = sat(advance * 6 - j);
-            if (f <= 0) return;
-            Vec3 next = prev.add(inward.scale(reach * (.09 + noise(seed,key+j)*.13) * f))
-                    .add(tangent.scale(drift(seed,key+j+6)*reach*.14*f));
-            double w = (.015 + .023*(1-j/6.0))*Math.min(1.45,reach);
-            c.beam(prev,next,w*1.8,w,INK,.63*opacity);
-            c.beam(prev.add(tangent.scale(w)),next.add(tangent.scale(w*.63)),w,.46*w,0xedf4f4,.86*opacity);
-            if (j == 1 || j == 4) {
-                Vec3 twig = next.add(tangent.scale(.18*reach*drift(seed,key+j+12))).add(inward.scale(.12*reach));
-                c.beam(next,twig,w,.002,GLASS,.83*opacity);
+    // When a shader pack owns the scene there is no scene texture for the prison shader.
+    // Trace just the expanding wave along the touched face. No fragments or second seal.
+    private static void prisonWave(ImpactCanvas c, AuthorCalligraphyVfxPacket p, double t) {
+        Binding binding = CENTERS.get(p.customText());
+        if (binding == null || binding.seed() != p.seed()) return;
+        Vec3 d = new Vec3(p.x(), p.y(), p.z()).subtract(binding.center());
+        double x = Math.abs(d.x), y = Math.abs(d.y), z = Math.abs(d.z);
+        Vec3 u = x >= y && x >= z ? Z : X;
+        Vec3 v = y > x && y > z ? Z : Y;
+        double half = half(p);
+        double radius = .14 + (Math.max(2.4, half * 1.45) - .14) * t;
+        double du = d.dot(u), dv = d.dot(v);
+        int steps = Math.max(36, count(c, 96));
+        Vec3 last = null;
+        for (int i = 0; i <= steps; i++) {
+            double a = i * TAU / steps;
+            double px = radius * Math.cos(a), py = radius * Math.sin(a);
+            Vec3 point = Math.abs(du + px) <= half && Math.abs(dv + py) <= half
+                    ? u.scale(px).add(v.scale(py)) : null;
+            if (last != null && point != null) {
+                c.line(last, point, .053, 0xd2d4ff, .58*(1-t));
             }
-            prev = next;
+            last = point;
         }
-    }
-
-    // Let the existing scene refraction show through. Only the outer margins collect frost.
-    private static void seal(ImpactCanvas c, long seed, double r, double t) {
-        double travel = 4.2*Math.pow(1 - sat(t/.293),3);
-        double advance = smooth((t-.21)/.32);
-        double f = smooth((1-t)/.46);
-        for (int k = 0; k < 6; k++) {
-            Vec3 normal = (k < 2 ? X : k < 4 ? Y : Z).scale(k%2==0 ? 1 : -1);
-            Vec3 side = k < 2 ? Y : X;
-            Vec3 up = normal.cross(side);
-            Vec3 mid = Y.scale(r).add(normal.scale(r+.035+travel));
-            for (int i = 0; i < 4; i++) {
-                int key = k*256+i*51;
-                Vec3 x = (i%2 == 0 ? side : up).scale(i < 2 ? 1 : -1);
-                Vec3 y = normal.cross(x);
-                double station = .65*drift(seed,key+20);
-                Vec3 root = mid.add(x.scale(station*r)).add(y.scale(-r));
-                double width = (.21+.14*noise(seed,key+21))*r;
-                Vec3 left = root.subtract(x.scale(width)), right = root.add(x.scale(width));
-                Vec3 tip = root.add(y.scale(width*.93));
-                c.quad(left,right,tip,root.add(y.scale(width*.67)).subtract(x.scale(width*.41)),
-                        GLASS,.15*f);
-                c.beam(left,tip,.018,.003,GLASS,.56*f);
-                c.plume(root,tip,width*1.76,width*.32,GLASS,.39*f,key&3);
-                splinter(c,seed,key,root,x,y,width*(.83+noise(seed,key+22)),advance,f);
-                for (int j = 0; j < 2; j++) {
-                    Vec3 pos = root.add(x.scale(.61*width*drift(seed,key+23+j))).add(normal.scale(.12+travel*.32));
-                    chip(c,pos,key+j,t*(2+j),.085 + .057*noise(seed,key+25+j),GLASS,0x4f6470,.57*f);
-                }
-            }
-        }
-    }
-
-    private static void rebound(ImpactCanvas c, AuthorCalligraphyVfxPacket p, double t) {
-        Vec3 center = CENTERS.get(p.customText());
-        Vec3 normal = c.view();
-        if (center != null) {
-            Vec3 d = new Vec3(p.x(), p.y(), p.z()).subtract(center);
-            double x = Math.abs(d.x), y = Math.abs(d.y), z = Math.abs(d.z);
-            if (Math.max(x, Math.max(y, z)) > .1) {
-                normal = x >= y && x >= z ? X.scale(Math.signum(d.x))
-                        : z >= y ? Z.scale(Math.signum(d.z)) : Y.scale(Math.signum(d.y));
-            }
-        }
-        Vec3 u = normal.cross(Math.abs(normal.y) > .98 ? X : Y).normalize(), v = normal.cross(u);
-        long seed = p.seed() ^ Double.doubleToLongBits(p.x() + 1.37*p.y() - 2.3*p.z());
-        double fade = smooth((1-t)/.64), radius = Math.min(2.65,half(p)*.64);
-        Vec3 origin = normal.scale(.046);
-        Vec3 delta = center == null ? Vec3.ZERO : new Vec3(p.x(),p.y(),p.z()).subtract(center);
-        for (int i = 0; i < count(c,10); i++) {
-            double a = TAU*noise(seed,i);
-            Vec3 d = u.scale(Math.cos(a)).add(v.scale(Math.sin(a)));
-            double edge = center == null ? radius : Math.max(.01,half(p) -
-                    Math.max(Math.abs(delta.dot(u)),Math.abs(delta.dot(v))));
-            double reach = Math.min(edge*.89,radius*(.36+.73*noise(seed,i+16)));
-            splinter(c,seed,i*33,origin,normal.cross(d),d,reach,smooth(t*4.6),fade);
-        }
-        for (int i = 0; i < count(c,24); i++) {
-            int k = 512 + i*12;
-            double a = TAU*noise(seed,k), speed = .32 + noise(seed,k+1);
-            Vec3 tangent = u.scale(Math.cos(a)).add(v.scale(Math.sin(a)));
-            Vec3 point = origin.add(tangent.scale(t*speed*1.53)).add(normal.scale(t*speed*1.33))
-                    .add(0,-2.1*t*t,0);
-            chip(c,point,a,t*(5 + 11*noise(seed,k+2)),.021+.074*noise(seed,k+3),GLASS,0x475560,.79*fade);
-        }
-        c.puff(origin,.44+t,.29+t,.12,GLASS,.47*fade*fade,1);
     }
 }
