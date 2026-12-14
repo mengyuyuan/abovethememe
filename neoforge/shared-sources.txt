@@ -129,6 +129,7 @@ com/abovethememe/core/conceptknife/MiningGrants.java
 com/abovethememe/core/conceptknife/HitEffects.java
 com/abovethememe/core/conceptknife/HitMedia.java
 com/abovethememe/core/conceptknife/HitMotion.java
+com/abovethememe/core/conceptknife/HitSpawns.java
 com/abovethememe/core/conceptknife/HitStatuses.java
 com/abovethememe/core/conceptknife/NativeHit.java
 com/abovethememe/core/conceptknife/ToolRatings.java
@@ -259,6 +260,7 @@ com/abovethememe/mixin/SeatTransferMixin.java
 com/abovethememe/mixin/ServerActionMediaMixin.java
 com/abovethememe/mixin/ServerGamePacketListenerImplMixin.java
 com/abovethememe/mixin/ServerLevelMixin.java
+com/abovethememe/mixin/HitBoltAccess.java
 com/abovethememe/mixin/ServerPlayerActionMediaMixin.java
 com/abovethememe/mixin/SeveredDispenserMixin.java
 com/abovethememe/mixin/SeveredObserverMixin.java

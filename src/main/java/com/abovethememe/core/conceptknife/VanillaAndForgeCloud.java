@@ -81,6 +81,9 @@ public final class VanillaAndForgeCloud extends SavedData {
     public static boolean canAffect(AreaEffectCloud cloud, LivingEntity victim) {
         if (!isReplay(cloud) || cloud.getPersistentData().getBoolean(SAFE)) return true;
         LivingEntity owner = cloud.getOwner();
+        var data=cloud.getPersistentData();
+        if (owner==victim && data.hasUUID(HitSpawns.MEAL) && victim.getUUID().equals(data.getUUID(HitSpawns.MEAL)))
+            return victim.isAlive() && !victim.isSpectator();
         if (owner == null || !victim.isAlive() || victim.isSpectator() || owner.isAlliedTo(victim)
                 || NativeMobMechanicEngine.isAlliedTo(victim, owner)) return false;
         if (!(victim instanceof Player player)) return true;
@@ -155,7 +158,7 @@ public final class VanillaAndForgeCloud extends SavedData {
         return id != null && !id.getPath().isEmpty() && id.toString().length() <= 120;
     }
 
-    @Nullable private static CompoundTag capture(AreaEffectCloud cloud, ResourceLocation type) {
+    @Nullable static CompoundTag capture(AreaEffectCloud cloud, ResourceLocation type) {
         var access = (AreaCloudAccess)cloud;
         var base = cloud.getPotion().getEffects();
         var extra = access.abovethememe$ingredients();
@@ -389,7 +392,7 @@ public final class VanillaAndForgeCloud extends SavedData {
         return true;
     }
 
-    private static boolean configure(AreaEffectCloud cloud, CompoundTag r) {
+    static boolean configure(AreaEffectCloud cloud, CompoundTag r) {
         var access = (AreaCloudAccess)cloud;
         access.abovethememe$ingredients().clear();
         cloud.setPotion(Potions.EMPTY);

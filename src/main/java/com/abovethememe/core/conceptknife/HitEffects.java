@@ -23,6 +23,7 @@ public final class HitEffects {
     private final CompoundTag missingStatuses;
     private final HitMedia media;
     private final HitMotion motion;
+    private final HitSpawns spawns;
     private final boolean noFire,noPush;
     private final double direction;
     private final String key;
@@ -42,6 +43,13 @@ public final class HitEffects {
         media=new HitMedia(user,victim,stack,key!=null);
         motion=key!=null || Part.MOTION.missing(stack)
                 ? new HitMotion(user,victim,stack,key!=null ? observed : null) : null;
+        spawns=key!=null || Part.SPAWN.missing(stack)
+                ? new HitSpawns(user,victim,stack,key!=null) : null;
+    }
+
+    public static HitSpawns spawns() {
+        var call=ACTIVE.get();
+        return call==null ? null : call.spawns;
     }
 
     public static HitMotion motion(Entity entity) {
@@ -74,7 +82,9 @@ public final class HitEffects {
             boolean result=original.getAsBoolean();
             if (scope!=null && scope.key!=null) {
                 scope.media.finish(scope.observed);
-                if (!scope.observed.isEmpty()) ObservedItemUse.get(level).hits.remember(scope.key,scope.observed);
+                var groups=scope.spawns.groups();
+                if (!scope.observed.isEmpty() || groups!=null)
+                    ObservedItemUse.get(level).hits.remember(scope.key,scope.observed,groups);
             }
             return result;
         } finally {
@@ -139,11 +149,25 @@ public final class HitEffects {
         private final LinkedHashMap<String,CompoundTag> values=new LinkedHashMap<>();
         History(ObservedItemUse owner) { this.owner=owner; }
 
-        void remember(String key,CompoundTag sample) {
+        void remember(String key,CompoundTag sample,CompoundTag spawns) {
             var last=values.get(key);
             var next=last==null ? new CompoundTag() : last.copy();
+            // A large formation must not crowd out the existing sound, status
+            // and motion samples. Keep each kind of summon as a complete group.
+            var groups=next.getCompound(Part.SPAWN.name);
+            next.remove(Part.SPAWN.name);
             next.merge(sample);
-            if (next.equals(last) || next.sizeInBytes()>UseHistory.MAX_BYTES) return;
+            if (next.sizeInBytes()>UseHistory.MAX_BYTES) return;
+            if (spawns!=null) for (String id:spawns.getAllKeys()) {
+                var previous=groups.get(id);
+                groups.put(id,spawns.get(id));
+                if (groups.sizeInBytes()>HitSpawns.MAX_FORMATION_BYTES) {
+                    if (previous==null) groups.remove(id);
+                    else groups.put(id,previous);
+                }
+            }
+            if (!groups.isEmpty()) next.put(Part.SPAWN.name,groups);
+            if (next.isEmpty() || next.equals(last)) return;
             values.remove(key);
             values.put(key,next);
             if (values.size()>512) values.remove(values.keySet().iterator().next());
@@ -160,7 +184,8 @@ public final class HitEffects {
             var data=tag.getCompound("HitSamples");
             for (var key:data.getAllKeys()) {
                 var row=data.getCompound(key);
-                if (!row.isEmpty() && row.sizeInBytes()<=UseHistory.MAX_BYTES) values.put(key,row.copy());
+                if (!row.isEmpty() && row.sizeInBytes()<=UseHistory.MAX_BYTES+HitSpawns.MAX_FORMATION_BYTES+128)
+                    values.put(key,row.copy());
                 if (values.size()>=512) break;
             }
         }
@@ -194,12 +219,14 @@ public final class HitEffects {
                 : last.getList(part.name,Tag.TAG_COMPOUND);
         if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
+        if (part==Part.SPAWN && !slot.equals(HitSpawns.slot(rows))) return null;
         if (part==Part.MOTION && !slot.equals(HitMotion.slot(rows))) return null;
         return rows;
     }
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part==Part.SPAWN) return HitSpawns.describe(rows);
         if (part==Part.MOTION) return HitMotion.describe(rows);
         if (part.media()) return HitMedia.describe(part,rows);
         if (part==Part.STATUS) return HitStatuses.describe(rows);
@@ -209,6 +236,7 @@ public final class HitEffects {
     }
 
     private static boolean valid(Part part,ListTag rows) {
+        if (part==Part.SPAWN) return rows.sizeInBytes()<=HitSpawns.MAX_FORMATION_BYTES && HitSpawns.valid(rows);
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
         if (part==Part.MOTION) return HitMotion.valid(rows);
         if (part.media()) return HitMedia.valid(part,rows);
@@ -243,6 +271,7 @@ public final class HitEffects {
         var previous=ACTIVE.get();
         if (previous!=null) ACTIVE.remove();
         try {
+            if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target);
             if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
             if (part.media()) return HitMedia.apply(part,rows,user,target);
             if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);

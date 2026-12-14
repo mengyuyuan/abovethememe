@@ -3,6 +3,9 @@ package com.abovethememe.mixin;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.core.conceptknife.HitEffects;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -16,6 +19,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin {
+
+    @WrapMethod(method="addFreshEntity(Lnet/minecraft/world/entity/Entity;)Z")
+    private boolean above$hitSpawn(Entity entity,Operation<Boolean> original) {
+        var spawns=HitEffects.spawns();
+        return spawns==null ? original.call(entity)
+                : spawns.emit((ServerLevel)(Object)this,entity,()->original.call(entity));
+    }
 
     @Shadow
     protected abstract void tickPassenger(Entity vehicle, Entity passenger);

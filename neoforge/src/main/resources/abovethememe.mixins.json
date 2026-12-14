@@ -157,6 +157,7 @@
     "ServerPlayerActionMediaMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerLevelMixin",
+    "HitBoltAccess",
     "ServerPlayerMixin",
     "SheepMixin",
     "ShulkerMixin",

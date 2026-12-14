@@ -146,6 +146,33 @@ record ShotSignature(String key, String profile, String label, CompoundTag row, 
         for (String key : tag.getAllKeys()) profile.put(prefix + key, tag.get(key).getAsString());
     }
 
+    static boolean recordDose(ThrownPotion shot,CompoundTag row) {
+        var stack=shot.getItem();
+        var potion=PotionUtils.getPotion(stack);
+        var id=net.minecraft.core.registries.BuiltInRegistries.POTION.getKey(potion);
+        if (potion==Potions.EMPTY) {
+            if (!hasExtras(row)) return false;
+            row.putString("potion","minecraft:empty");
+        } else if (id!=null) row.putString("potion",id.toString());
+        else return false;
+        row.putBoolean("lingering",stack.is(Items.LINGERING_POTION));
+        return true;
+    }
+
+    static boolean applyDose(ThrownPotion shot,CompoundTag row) {
+        String name=row.getString("potion");
+        var id=ResourceLocation.tryParse(name);
+        if (id==null) return false;
+        var potion="minecraft:empty".equals(name) ? Potions.EMPTY
+                : net.minecraft.core.registries.BuiltInRegistries.POTION.getOptional(id).orElse(null);
+        if (potion==null || potion==Potions.EMPTY && !hasExtras(row)) return false;
+        var stack=PotionUtils.setPotion(new ItemStack(row.getBoolean("lingering")
+                ? Items.LINGERING_POTION : Items.SPLASH_POTION),potion);
+        if (!addExtras(stack,row)) return false;
+        shot.setItem(stack);
+        return true;
+    }
+
     static boolean hasExtras(CompoundTag row) {
         return !row.getList("extra", Tag.TAG_COMPOUND).isEmpty();
     }
