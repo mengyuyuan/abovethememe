@@ -111,7 +111,7 @@ public final class VanillaAndForgeCloud extends SavedData {
             if (owner == null || owner.level() != level) return;
             // A copied lingering potion can create its cloud long after the cast's scope closes.
             if (DynamicModBehaviorSniffer.isConceptKnifeCastInProgress() || isReplay(emitter)
-                    || emitter instanceof Projectile shot && KnifeCombatMemory.isReplay(shot)) {
+                    || KnifeCombatMemory.isReplay(emitter)) {
                 if (cloud.getOwner() == null) cloud.setOwner(owner);
                 markReplay(cloud);
                 return;

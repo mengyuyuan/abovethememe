@@ -373,7 +373,7 @@ public final class DynamicModBehaviorSniffer {
         }
         Entity rawSource = event.getEffectSource();
         if (KnifeCombatMemory.replayContext() || KnifeCombatMemory.borrowedEffect(rawSource)) return;
-        if (rawSource instanceof Projectile shot && KnifeCombatMemory.isReplay(shot)) return;
+        if (KnifeCombatMemory.isReplay(rawSource)) return;
         LivingEntity attacker = null;
         if (cat == MobEffectCategory.BENEFICIAL) {
             ResourceLocation victimId = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());

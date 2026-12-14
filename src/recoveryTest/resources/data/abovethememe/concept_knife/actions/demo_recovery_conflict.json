@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "item": "iceandfire:lich_staff",
+  "trigger": "use",
+  "requires": [
+    "iceandfire"
+  ],
+  "output": "minecraft:snowball"
+}

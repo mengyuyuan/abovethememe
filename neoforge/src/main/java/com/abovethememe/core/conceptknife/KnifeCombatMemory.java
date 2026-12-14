@@ -306,8 +306,10 @@ public final class KnifeCombatMemory {
     public static void preventSeveredDamage(LivingIncomingDamageEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel)) return;
         if (event.getSource().getDirectEntity() != null && borrowedEffect(event.getSource().getDirectEntity())) return;
-        if (event.getSource().getDirectEntity() instanceof Projectile shot && isReplay(shot)) {
-            if (shot.getOwner() instanceof LivingEntity owner && protectedTarget(owner, event.getEntity())) {
+        Entity direct=event.getSource().getDirectEntity();
+        if (isReplay(direct)) {
+            Entity caster=direct instanceof Projectile shot ? shot.getOwner() : event.getSource().getEntity();
+            if (caster instanceof LivingEntity owner && protectedTarget(owner, event.getEntity())) {
                 event.setCanceled(true);
             }
             return;
@@ -323,7 +325,7 @@ public final class KnifeCombatMemory {
         if (!(event.getEntity().level() instanceof ServerLevel) || Port.canceledDamage(event)
                 || !(event.getSource().getEntity() instanceof LivingEntity attacker) || event.getEntity() == attacker
                 || event.getSource().getDirectEntity() != null && borrowedEffect(event.getSource().getDirectEntity())
-                || event.getSource().getDirectEntity() instanceof Projectile shot && isReplay(shot)
+                || isReplay(event.getSource().getDirectEntity())
                 || !Float.isFinite(event.getNewDamage()) || event.getNewDamage() <= 0.0f) return;
         ResourceLocation id = damageId(event.getSource());
         if (id == null || replayContext() || DynamicModBehaviorSniffer.isBorrowedOrConceptCast(attacker)
@@ -520,15 +522,15 @@ public final class KnifeCombatMemory {
 
     static boolean replayContext() {
         Entity emitter = ActionMedia.currentEmitter();
-        return (emitter instanceof Projectile projectile && isReplay(projectile)) || borrowedEffect(emitter);
+        return isReplay(emitter) || borrowedEffect(emitter);
     }
 
-    static void markReplay(Projectile shot) {
+    static void markReplay(Entity shot) {
         shot.getPersistentData().putBoolean(REPLAY, true);
     }
 
-    static boolean isReplay(Projectile shot) {
-        return shot.getPersistentData().getBoolean(REPLAY);
+    static boolean isReplay(@Nullable Entity shot) {
+        return shot!=null && !(shot instanceof LivingEntity) && shot.getPersistentData().getBoolean(REPLAY);
     }
 
     static boolean protectedTarget(LivingEntity caster, LivingEntity target) {

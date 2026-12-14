@@ -8,6 +8,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.AbstractHurtingProjectile;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -80,7 +81,7 @@ final class ProjectileInheritance extends SavedData {
         @Override protected List<Slot> computeValue(Class<?> type) {
             List<Slot> slots = new ArrayList<>();
             try {
-                for (Class<?> c = type; c != null && c != Projectile.class; c = c.getSuperclass()) {
+                for (Class<?> c = type; c != null && c != Projectile.class && c != Entity.class; c = c.getSuperclass()) {
                     for (var f : c.getDeclaredFields()) {
                         if (f.getType() != EntityDataAccessor.class || !Modifier.isStatic(f.getModifiers())
                                 || !field(f.getName()) || !f.trySetAccessible()) continue;
@@ -93,7 +94,7 @@ final class ProjectileInheritance extends SavedData {
     };
 
     private record Slot(String name, EntityDataAccessor<?> key) {
-        void capture(Projectile shot, CompoundTag tag) {
+        void capture(Entity shot, CompoundTag tag) {
             Object v = shot.getEntityData().get(key);
             if (v instanceof Boolean b) tag.putBoolean(name, b);
             else if (v instanceof Integer i) tag.putInt(name, i);
@@ -103,7 +104,7 @@ final class ProjectileInheritance extends SavedData {
         }
 
         @SuppressWarnings("unchecked")
-        void apply(Projectile shot, CompoundTag tag) {
+        void apply(Entity shot, CompoundTag tag) {
             if (!tag.contains(name)) return;
             Object current = shot.getEntityData().get(key);
             Object v;
@@ -117,7 +118,7 @@ final class ProjectileInheritance extends SavedData {
         }
     }
 
-    static CompoundTag capture(Projectile shot) {
+    static CompoundTag capture(Entity shot) {
         CompoundTag settings = new CompoundTag();
         try {
             CompoundTag raw = shot.saveWithoutId(new CompoundTag());
@@ -234,7 +235,7 @@ final class ProjectileInheritance extends SavedData {
                 && rows.size() <= MAX_SHOTS ? rows : null;
     }
 
-    static void apply(Projectile shot, CompoundTag row, Vec3 direction) {
+    static void apply(Entity shot, CompoundTag row, Vec3 direction) {
         if (row.isEmpty() || row.sizeInBytes() > 16384 + 512) return;
         CompoundTag fields = row.getCompound("nbt");
         if (!fields.isEmpty()) {

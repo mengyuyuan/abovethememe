@@ -3479,7 +3479,7 @@ public final class NativeMobMechanicEngine {
         if (capture == null && (IN_NATIVE_PROXY.get() || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress())) {
             return;
         }
-        if (!event.loadedFromDisk() && !(attack instanceof Projectile shot && KnifeCombatMemory.isReplay(shot))) {
+        if (!event.loadedFromDisk() && !KnifeCombatMemory.isReplay(attack)) {
             LivingEntity owner = attackOwner(attack);
             if (owner != null && capture != null && owner == capture.proxy() && owner.level() == event.getLevel()) {
                 capture.adopt(attack);

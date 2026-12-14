@@ -41,7 +41,7 @@ public final class HitSpawns {
     private boolean inside;
     private final boolean cast;
     private final String hold;
-    private java.util.List<Projectile> launched;
+    private java.util.List<Entity> launched;
 
     // A staff may call shoot a second time after addFreshEntity. Read the
     // finished trajectory before control returns to the caller.
@@ -71,6 +71,8 @@ public final class HitSpawns {
     }
 
     private boolean owned(Entity e) {
+        if (cast && !(e instanceof Projectile))
+            return ShotOwner.plain(e) && !KnifeCombatMemory.isReplay(e) && ShotOwner.belongs(e,user.getUUID());
         if (e instanceof LightningBolt bolt) {
             if (bolt.getCause()!=null && bolt.getCause()!=user) return false;
             boolean tagged=false;
@@ -98,7 +100,7 @@ public final class HitSpawns {
         try {
             ResourceLocation id=null;
             try {
-                if ((!cast || e instanceof Projectile) && owned(e)) id=BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+                if (owned(e)) id=BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
             } catch (RuntimeException | LinkageError ex) {
                 AboveTheMemeMod.LOGGER.debug("Cannot identify hit entity {}",e.getType(),ex);
             }
@@ -107,7 +109,7 @@ public final class HitSpawns {
             if (added && id!=null && learn && !e.isRemoved()) {
                 if (cast) {
                     if (launched==null) launched=new java.util.ArrayList<>();
-                    launched.add((Projectile)e);
+                    launched.add(e);
                 } else try { record(e,id); }
                 catch (RuntimeException | LinkageError ex) {
                     AboveTheMemeMod.LOGGER.debug("Cannot record hit entity {}",id,ex);
@@ -141,6 +143,9 @@ public final class HitSpawns {
             var settings=ShotSignature.read(user,shot,id).row();
             if (shot instanceof ThrownPotion potion && !ShotSignature.recordDose(potion,settings)) return;
             row.put("shot",settings);
+        } else if (cast && ShotOwner.plain(e)) {
+            row.putBoolean("plain",true);
+            row.put("shot",ProjectileInheritance.capture(e));
         } else return;
 
         // Anchor to the new target or wielder. A muzzle at eye height stays
@@ -230,14 +235,20 @@ public final class HitSpawns {
         return result;
     }
 
-    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target) {
-        var level=(ServerLevel)user.level();
+    static ListTag stored(ServerLevel level,ListTag ref) {
         String id=slot(ref);
         var first=ref.getCompound(0);
         var record=ProjectileInheritance.resolve(level,"hit_spawn/"+id,first.getString("key"),1);
-        if (record==null || record.isEmpty()) return false;
+        if (record==null || record.isEmpty()) return null;
         var rows=record.getCompound(0).getList("rows",Tag.TAG_COMPOUND);
-        if (rows.size()!=first.getInt("count") || !id.equals(slot(rows))) return false;
+        return rows.size()==first.getInt("count") && id.equals(slot(rows)) ? rows : null;
+    }
+
+    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target) {
+        var level=(ServerLevel)user.level();
+        var rows=stored(level,ref);
+        if (rows==null) return false;
+        String id=slot(ref);
         var type=BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.tryParse(id)).orElse(null);
         if (type==null) return false;
         boolean added=false;
@@ -289,12 +300,17 @@ public final class HitSpawns {
             shot.setOwner(user);
             if (shot instanceof AbstractArrow arrow) arrow.pickup=AbstractArrow.Pickup.DISALLOWED;
             shot.hurtMarked=true;
+        } else if (row.getBoolean("plain") && row.getBoolean("cast") && ShotOwner.plain(e)) {
+            ProjectileInheritance.apply(e,row.getCompound("shot"),speed.normalize());
+            if (!ShotOwner.bind(e,user)) return false;
+            KnifeCombatMemory.markReplay(e);
+            e.hurtMarked=true;
         } else return false;
         float yaw=user.getYRot()+row.getFloat("yaw");
         float tilt=pitch+row.getFloat("pitch");
         // Arrow rotations have the opposite sign to the shooter's look angles.
         // Align frame zero with the actual (possibly spread) trajectory.
-        if (row.getBoolean("cast") && e instanceof AbstractArrow && speed.lengthSqr()>1e-12) {
+        if (row.getBoolean("cast") && (e instanceof AbstractArrow || row.getBoolean("plain")) && speed.lengthSqr()>1e-12) {
             yaw=(float)Math.toDegrees(Math.atan2(speed.x,speed.z));
             tilt=(float)Math.toDegrees(Math.atan2(speed.y,speed.horizontalDistance()));
         }

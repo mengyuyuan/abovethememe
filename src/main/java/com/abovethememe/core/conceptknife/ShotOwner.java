@@ -32,6 +32,67 @@ final class ShotOwner {
         }
     };
 
+    // Some mods implement the same shooting contract on plain entities.
+    // Resolve its shape once. Inspecting an item never fires a probe shot.
+    private record Binding(Field owner,Field network) {}
+    private static final ClassValue<java.util.Optional<Binding>> PLAIN=new ClassValue<>() {
+        @Override protected java.util.Optional<Binding> computeValue(Class<?> type) {
+            try {
+                var fields=SOURCES.get(type);
+                if (fields.size()!=1) return java.util.Optional.empty();
+                Field owner=fields.get(0);
+                if (Modifier.isFinal(owner.getModifiers())) return java.util.Optional.empty();
+                boolean launch=false;
+                Field network=null;
+                String prefix=owner.getName().replace("_","").toLowerCase(Locale.ROOT);
+                prefix=prefix.substring(0,prefix.length()-4);
+                for (Class<?> c=type;c!=null && c!=Entity.class;c=c.getSuperclass()) {
+                    for (var method:c.getDeclaredMethods()) {
+                        if (Modifier.isStatic(method.getModifiers()) || method.getReturnType()!=void.class) continue;
+                        String name=method.getName();
+                        if (name.equals("shoot") && java.util.Arrays.equals(method.getParameterTypes(),
+                                new Class<?>[]{double.class,double.class,double.class,float.class,float.class})
+                                || name.equals("shootFromRotation") && java.util.Arrays.equals(method.getParameterTypes(),
+                                new Class<?>[]{Entity.class,float.class,float.class,float.class,float.class,float.class}))
+                            launch=true;
+                    }
+                    for (var f:c.getDeclaredFields()) {
+                        if (Modifier.isStatic(f.getModifiers()) || f.getType()!=int.class) continue;
+                        String name=f.getName().replace("_","").toLowerCase(Locale.ROOT);
+                        if (!name.equals(prefix+"networkid") && !name.equals(prefix+"id")) continue;
+                        if (network!=null || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible())
+                            return java.util.Optional.empty();
+                        network=f;
+                    }
+                }
+                if (launch) return java.util.Optional.of(new Binding(owner,network));
+            } catch (RuntimeException | LinkageError unavailable) {
+                // Leave an unsupported callback on its original item.
+            }
+            return java.util.Optional.empty();
+        }
+    };
+
+    static boolean plain(Entity entity) {
+        return !(entity instanceof Projectile || entity instanceof LivingEntity
+                || entity instanceof ItemEntity || entity instanceof ExperienceOrb)
+                && PLAIN.get(entity.getClass()).isPresent();
+    }
+
+    // Bind only the newly created entity. Never persist or restore the old
+    // player's identity or numeric entity ID.
+    static boolean bind(Entity shot,LivingEntity owner) {
+        var binding=PLAIN.get(shot.getClass()).orElse(null);
+        if (binding==null) return false;
+        try {
+            binding.owner.set(shot,owner.getUUID());
+            if (binding.network!=null) binding.network.setInt(shot,owner.getId());
+            return belongs(shot,owner.getUUID());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
     static boolean belongs(Entity entity,UUID id) {
         if (entity instanceof Projectile shot) {
             var owner=shot.getOwner();

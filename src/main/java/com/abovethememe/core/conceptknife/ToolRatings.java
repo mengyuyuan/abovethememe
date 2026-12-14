@@ -6,6 +6,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -277,7 +279,7 @@ public final class ToolRatings implements RuleLayer {
             var part=Part.parse(key);
             if (part!=null) entries.add(new TraitEntry(KIND_RULE,0,PREFIX+"take/"+key,
                     "[已嫁接] "+title(part,source)+" · "+source.getString(TAG_SOURCE_ITEM_ID),
-                    hint(part,source),false,source.getString(TAG_SOURCE_ITEM_ID)));
+                    grantHint(part,source,f.level()),false,source.getString(TAG_SOURCE_ITEM_ID)));
         }
         for (var src:sources(f)) {
             for (var part:PARTS) {
@@ -311,6 +313,48 @@ public final class ToolRatings implements RuleLayer {
         if (part==Part.HIT) return "近战命中发动，吃下或喂食时作用于食用者。"+NativeHit.describe(source);
         if (part.wearable()) return part.description+"手持、穿戴或直接贴给生物。脚下方块与坐骑也能借给你。";
         return part.action() ? part.description+"贴给玩家、脚下方块或坐骑后可空手使用。" : HINT;
+    }
+
+    // A detached sound may still exist when its donor is not installed.
+    // Check the actual resource at use time, never the name of the donor mod.
+    private static String pending(Part part,CompoundTag source,ServerLevel level) {
+        if (!part.sampled()) return ItemPowerActivation.source(source)==null
+                ? "缺少原物品 "+source.getString(TAG_SOURCE_ITEM_ID) : "";
+        var rows=HitEffects.read(source);
+        if (rows.isEmpty()) return "缺少实测记录";
+        var channel=part.channel();
+        String name=switch (channel) {
+            case SPAWN -> HitSpawns.slot(rows);
+            case SOUND, PARTICLE -> HitMedia.slot(rows);
+            case STATUS -> rows.getCompound(0).getString(TAG_EFFECT_ID);
+            default -> "";
+        };
+        if (name.isEmpty()) return "";
+        var id=ResourceLocation.tryParse(name);
+        if (id==null) return "无法识别 "+name;
+        boolean present=switch (channel) {
+            case SPAWN -> BuiltInRegistries.ENTITY_TYPE.containsKey(id);
+            case SOUND -> BuiltInRegistries.SOUND_EVENT.containsKey(id);
+            case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(id);
+            case STATUS -> BuiltInRegistries.MOB_EFFECT.containsKey(id);
+            default -> true;
+        };
+        if (!present) return "缺少 "+name;
+        if (level!=null && channel==Part.SPAWN && HitSpawns.stored(level,rows)==null)
+            return "当前世界缺少发射记录，请回到原存档";
+        return "";
+    }
+
+    static String pending(ItemStack paper) {
+        var key=ConceptRules.key(paper);
+        if (!key.startsWith(PREFIX)) return "";
+        var part=Part.parse(key.substring(PREFIX.length()));
+        return part==null ? "" : pending(part,ConceptRules.data(paper).getCompound(PAYLOAD),null);
+    }
+
+    private static String grantHint(Part part,CompoundTag source,ServerLevel level) {
+        String problem=pending(part,source,level);
+        return problem.isEmpty() ? hint(part,source) : problem+"。可取回原纸，补齐后自动恢复。";
     }
 
     static ItemStack sheet(String key,CompoundTag source) {
@@ -381,7 +425,11 @@ public final class ToolRatings implements RuleLayer {
                 return true;
             }
         }
-        if (!part.sampled() && ItemPowerActivation.source(payload)==null) return false;
+        String problem=pending(part,payload,f.level());
+        if (!problem.isEmpty()) {
+            f.actor().displayClientMessage(net.minecraft.network.chat.Component.literal(problem+"。已保留原纸。"),true);
+            return false;
+        }
         if (part.action() || part.wearable() || part==Part.HIT) {
             try {
                 if (!supports(preview(payload),part)) return false;

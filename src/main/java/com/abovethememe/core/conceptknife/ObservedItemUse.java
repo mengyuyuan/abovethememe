@@ -395,7 +395,7 @@ public final class ObservedItemUse extends SavedData {
         Attempt sample=ACTIVE.get();
         if (sample==null || event.loadedFromDisk()) return;
         var shot=event.getEntity();
-        if (shot.level()!=sample.actor.level()) return;
+        if (shot.level()!=sample.actor.level() || KnifeCombatMemory.isReplay(shot)) return;
         if (!ShotOwner.belongs(shot,sample.actor.getUUID())) {
             if (!(shot instanceof Projectile)) UseEvidence.companion(sample.actor,shot,sample.note);
             return;

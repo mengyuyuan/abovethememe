@@ -142,7 +142,7 @@ public final class NativeEffectInheritance extends SavedData {
         }
         if (marked(effect) || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()) return;
         var emitter = ActionMedia.currentEmitter();
-        if (marked(emitter) || emitter instanceof Projectile shot && KnifeCombatMemory.isReplay(shot)) return;
+        if (marked(emitter) || KnifeCombatMemory.isReplay(emitter)) return;
         try {
             var owner = type.owner(effect);
             if (owner == null || owner.level() != level || !owner.isAlive()) return;
