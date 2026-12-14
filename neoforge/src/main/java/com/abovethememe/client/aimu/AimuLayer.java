@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HeadedModel;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.LightTexture;
@@ -59,16 +60,19 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
             }
             if (!head.visible || head.skipDraw || head.isEmpty()) return;
             // Prefer a central muzzle projecting from the head (pig, cow or wolf).
-            ModelPart.Cube[] lip = mouth ? new ModelPart.Cube[1] : null;
+            ModelPart.Cube[] lip = mouth ? new ModelPart.Cube[2] : null;
             head.visit(pose, (local, path, index, box) -> {
                 if (!path.isEmpty()) return;
                 if (index == 0 && signal != null) draw(local,buffers,box,light,signal,partial);
+                if (lip != null && index == 0) lip[1] = box;
                 if (lip != null && box.minX < 0 && box.maxX > 0 && box.maxY-box.minY >= 2
                         && (lip[0] == null || box.minZ < lip[0].minZ && box.maxY >= lip[0].maxY-2)) lip[0] = box;
             });
             if (lip != null && lip[0] != null) {
                 head.translateAndRotate(pose);
-                EggMouth.render(pose.last(),buffers,lip[0],light,age);
+                EggMouth.render(pose,buffers,lip[1],lip[0],
+                        model instanceof PlayerModel<?> player ? player.hat : null,
+                        getTextureLocation(owner),owner,light,age,partial);
             }
         } finally {
             pose.popPose();
@@ -110,9 +114,9 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
         corner(out, local, x+w, y-h, z, 1, top, light, alpha);
     }
 
-    public static void shellVertex(VertexConsumer out, PoseStack.Pose local, float x,float y,float z,
+    public static void skinVertex(VertexConsumer out, PoseStack.Pose local, float x,float y,float z,float u,float v,
                                    int light,int r,int g,int b,float nx,float ny,float nz) {
-        Meshes.vertex(out,local.pose(),x/16f,y/16f,z/16f).setColor(r,g,b,255).setUv(.5f,.5f)
+        Meshes.vertex(out,local.pose(),x/16f,y/16f,z/16f).setColor(r,g,b,255).setUv(u,v)
                 .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(local,nx,ny,nz);
     }
 
