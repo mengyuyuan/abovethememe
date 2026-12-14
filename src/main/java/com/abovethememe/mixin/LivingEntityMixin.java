@@ -42,6 +42,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    @Inject(method="die", at=@At("TAIL"))
+    private void above$passOnLivingEntity(net.minecraft.world.damagesource.DamageSource source,CallbackInfo ci) {
+        com.abovethememe.core.conceptknife.ActionInheritance.died((LivingEntity)(Object)this);
+    }
+
     // A locally animated item can predict another status on the same frame as
     // the server removes it. Keep effect mutations authoritative without disabling
     // the source mod's render, sound, and particle callbacks.

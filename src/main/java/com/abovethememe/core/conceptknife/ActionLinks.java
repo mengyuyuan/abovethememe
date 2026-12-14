@@ -75,8 +75,7 @@ final class ActionLinks implements RuleLayer {
                 && ConceptRules.key(paper).equals(PREFIX+link.token());
     }
 
-    private static ItemStack sheet(UUID id,ActionBook.Action action) {
-        var link=action.link;
+    private static ItemStack sheet(UUID id,ActionBook.Action action,Link link) {
         var paper=ConceptRules.paper(PREFIX+link.token(),"[触发连接] "+action.title(),
                 "原方块 · "+link.address()+"\n起点 · "+(link.feet() ? "触发者脚下" : "原方块")
                         +"  触发 · "+(link.landing() ? "落地" : "鸡下蛋 / 其他生物落地"));
@@ -97,11 +96,11 @@ final class ActionLinks implements RuleLayer {
 
     @Override public void list(Focus f,List<TraitEntry> rows) {
         if (f.block()) {
-            var id=ActionSites.at(f.level(),f.pos());
+            var id=SharedActions.end(f);
             if (id==null) return;
-            var a=ActionRoutes.book(f.level()).get(id,ActionBook.BLOCK);
+            var a=ActionRoutes.book(f.level()).atEnd(id);
             if (a==null) return;
-            var l=a.link;
+            var l=ActionRoutes.book(f.level()).ends.link(id);
             String from=l==null ? ActionSites.eventName(f,a)
                     : l.owner()==null ? "连接纸在外" : l.name();
             row(rows,cutKey(id,l),(l==null ? "[只切触发] " : "[收回连接] ")+from+" → "+a.title(),
@@ -118,9 +117,9 @@ final class ActionLinks implements RuleLayer {
     }
 
     private void show(Focus f,List<TraitEntry> rows,UUID id) {
-        var a=ActionRoutes.book(f.level()).get(id,ActionBook.BLOCK);
-        if (a==null || a.link==null) return;
-        var link=a.link;
+        var a=ActionRoutes.book(f.level()).atEnd(id);
+        var link=ActionRoutes.book(f.level()).ends.link(id);
+        if (a==null || link==null) return;
         if (f.item()) {
             if (!valid(f.stack(),id,link)) return;
         } else {
@@ -135,34 +134,36 @@ final class ActionLinks implements RuleLayer {
         var book=ActionRoutes.book(f.level());
         if (f.item()) return ItemStack.EMPTY;
         UUID id;
-        if (f.block()) id=ActionSites.at(f.level(),f.pos());
+        if (f.block()) id=SharedActions.end(f);
         else if (f.target() instanceof LivingEntity living) {
             id=book.triggeredBy(living.getUUID()).stream().filter(i->key.startsWith("cut/"+i+"/")).findFirst().orElse(null);
         } else return ItemStack.EMPTY;
-        var a=book.get(id,ActionBook.BLOCK);
-        if (a==null || a.busy || !key.equals(cutKey(id,a.link))) return ItemStack.EMPTY;
-        var next=a.link==null ? new Link(UUID.randomUUID(),f.level().dimension(),
-                ActionSites.base(f.level(),f.pos()).immutable(),null,"",0) : a.link.move(null,a.link.bits());
+        var a=book.atEnd(id);
+        var link=book.ends.link(id);
+        if (a==null || a.busy || !key.equals(cutKey(id,link))) return ItemStack.EMPTY;
+        var next=link==null ? new Link(UUID.randomUUID(),f.level().dimension(),
+                ActionSites.base(f.level(),f.pos()).immutable(),null,"",0) : link.move(null,link.bits());
         book.connect(id,next);
         if (f.block()) ActionSites.reconfigured(f.level(),f.pos());
-        return sheet(id,a);
+        return sheet(id,a,next);
     }
 
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
         var id=source(paper);
         if (id==null || f.item()) return false;
         var book=ActionRoutes.book(f.level());
-        var a=book.get(id,ActionBook.BLOCK);
-        if (a==null || a.busy || !valid(paper,id,a.link)) return false;
+        var a=book.atEnd(id);
+        var link=book.ends.link(id);
+        if (a==null || a.busy || !valid(paper,id,link)) return false;
         if (f.block()) {
-            if (!id.equals(ActionSites.at(f.level(),f.pos())) || !f.level().dimension().equals(a.link.dimension())
-                    || !ActionSites.base(f.level(),f.pos()).equals(a.link.pos())) return false;
+            if (!id.equals(SharedActions.end(f)) || !f.level().dimension().equals(link.dimension())
+                    || !ActionSites.base(f.level(),f.pos()).equals(link.pos())) return false;
             book.connect(id,null);
             ActionSites.reconfigured(f.level(),f.pos());
             return true;
         }
         if (!(f.target() instanceof LivingEntity target)) return false;
-        book.connect(id,a.link.move(target,a.link.bits()));
+        book.connect(id,link.move(target,link.bits()));
         return true;
     }
 
@@ -177,11 +178,12 @@ final class ActionLinks implements RuleLayer {
         else if (f.target() instanceof LivingEntity living)
             id=book.triggeredBy(living.getUUID()).stream().filter(i->parts[0].contains(":"+i+":")).findFirst().orElse(null);
         else return false;
-        var action=book.get(id,ActionBook.BLOCK);
-        if (action==null || action.busy || action.link==null || !parts[0].equals(editor(id,action.link))) return false;
-        if (f.item() && (f.stack().getCount()!=1 || !valid(f.stack(),id,action.link))) return false;
-        book.connect(id,action.link.move(f.item() ? null : (LivingEntity)f.target(),value));
-        if (f.item()) ConceptRules.replace(f.stack(),ConceptRules.data(sheet(id,action)).copy());
+        var action=book.atEnd(id);
+        var link=book.ends.link(id);
+        if (action==null || action.busy || link==null || !parts[0].equals(editor(id,link))) return false;
+        if (f.item() && (f.stack().getCount()!=1 || !valid(f.stack(),id,link))) return false;
+        book.connect(id,link.move(f.item() ? null : (LivingEntity)f.target(),value));
+        if (f.item()) ConceptRules.replace(f.stack(),ConceptRules.data(sheet(id,action,book.ends.link(id))).copy());
         return true;
     }
 
@@ -189,9 +191,9 @@ final class ActionLinks implements RuleLayer {
         if (!(entity.level() instanceof ServerLevel level) || !entity.isAlive() || entity.isSpectator()) return;
         var book=ActionRoutes.book(level);
         for (var id:book.triggeredBy(entity.getUUID())) {
-            var a=book.get(id,ActionBook.BLOCK);
-            if (a==null || a.link==null || a.busy || !entity.getUUID().equals(a.link.owner())) continue;
-            var link=a.link;
+            var a=book.atEnd(id);
+            var link=book.ends.link(id);
+            if (a==null || link==null || a.busy || !entity.getUUID().equals(link.owner())) continue;
             if (land!=(link.landing() || !(entity instanceof Chicken))) continue;
             var from=level.getServer().getLevel(link.dimension());
             if (from!=null) ActionSites.fire(from,link.pos(),id,entity);

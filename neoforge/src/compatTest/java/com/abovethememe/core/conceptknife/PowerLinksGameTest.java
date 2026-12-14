@@ -27,10 +27,10 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 public final class PowerLinksGameTest {
     private static final String HAMMER="mutantmonsters:hulk_hammer";
 
-    private static Block cube() {
+    static Block cube() {
         return BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse("mekanism:basic_energy_cube")).orElse(null);
     }
-    private record Device(Focus output,Direction input) {
+    record Device(Focus output,Direction input) {
         int stored() {
             return EnergyPort.find(output.level(),output.pos(),output.face()).getEnergyStored();
         }
@@ -43,7 +43,7 @@ public final class PowerLinksGameTest {
         }
     }
 
-    private static Device device(GameTestHelper h,Focus target,int start) {
+    static Device device(GameTestHelper h,Focus target,int start) {
         var level=target.level();
         level.setBlockAndUpdate(target.pos(),cube().defaultBlockState());
         // BlockItem placement supplies the sided I/O configuration in 1.21.
@@ -68,7 +68,7 @@ public final class PowerLinksGameTest {
         throw new AssertionError("No exposed cube output");
     }
 
-    private static ItemStack power(GameTestHelper h,Focus f,UUID id) {
+    static ItemStack power(GameTestHelper h,Focus f,UUID id) {
         var key=ConceptRules.entries(f).stream().map(r->r.keyId())
                 .filter(k->k.startsWith("supply:cut/"+id+"/")).findFirst().orElseThrow();
         var cut=new SeverTraitRequestPacket(f.mode(),0,f.pos(),KIND_RULE,0,key,0);

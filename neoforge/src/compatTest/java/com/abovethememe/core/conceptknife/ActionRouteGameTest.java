@@ -377,7 +377,7 @@ public final class ActionRouteGameTest {
                 h.assertTrue(!ConceptRules.apply(lower,stale),"Old ticket stole the chicken's connection");
                 var saved=new ActionBook(()->{});
                 saved.read(book.write(new CompoundTag()));
-                h.assertTrue(saved.get(id,ActionBook.BLOCK).link.equals(a.link)
+                h.assertTrue(saved.ends.link(id).equals(book.ends.link(id))
                         && saved.triggeredBy(hen.getUUID()).equals(java.util.List.of(id)),"Lost trigger on read");
                 openClose(h,base);
                 ActionSites.flush(level);
@@ -403,7 +403,7 @@ public final class ActionRouteGameTest {
                         attach(h,frame,back);
                         openClose(h,base);
                         h.runAfterDelay(28,()->{
-                            h.assertTrue(fourth.getHealth()<10 && a.link==null,"Reconnection failed");
+                            h.assertTrue(fourth.getHealth()<10 && book.ends.link(id)==null,"Reconnection failed");
                             var invalid=connection(h,frame);
                             var old=invalid.copy();
                             attach(h,chicken,invalid);

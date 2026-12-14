@@ -19,6 +19,7 @@ public final class TraitOrder {
             case KIND_NATIVE_ACTIVE_SKILL -> key.startsWith("transfer_skill|");
             // These rules return something on the body, unlike offers to start a new relation or process.
             case KIND_RULE -> key.startsWith(DirectionRules.PREFIX) && !key.startsWith("direction:split/vertical/")
+                    || key.startsWith(SharedActions.PREFIX) || key.startsWith(ActionInheritance.PREFIX)
                     || key.startsWith(PowerLinks.PREFIX) || key.startsWith(ActionLinks.PREFIX) || key.startsWith("relay:take/")
                     || key.startsWith("wiring:") && !key.startsWith("wiring:axis:vertical:0:")
                     || key.startsWith("piston:") || key.equals("gate:body") || key.startsWith("reaction:") || key.startsWith("part:")

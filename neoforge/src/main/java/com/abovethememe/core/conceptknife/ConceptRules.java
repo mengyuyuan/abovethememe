@@ -31,7 +31,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new ActionLinks(), new PowerLinks(), new DirectionRules(), new ArrowRules(), new MiningException(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new DirectionRules(), new ArrowRules(), new MiningException(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -113,6 +113,7 @@ public final class ConceptRules {
             tooltip.add(Component.literal("右键机器供电面。用刀解构本纸，可选电量、充电面和收支方向。").withStyle(ChatFormatting.GRAY));
             return;
         }
+        if (key(stack).startsWith(SharedActions.PREFIX) || key(stack).startsWith(ActionInheritance.PREFIX)) return;
         if (key(stack).startsWith(ActionLinks.PREFIX)) {
             tooltip.add(Component.literal("右键生物换触发者，右键原方块接回。解构连接纸可改起点。").withStyle(ChatFormatting.GRAY));
             return;

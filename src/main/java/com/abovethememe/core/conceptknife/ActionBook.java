@@ -21,7 +21,9 @@ final class ActionBook {
         final CompoundTag source;
         final String host;
         ActionSettings settings;
-        ActionLinks.Link link;
+        final SharedActions.Group group=new SharedActions.Group();
+        ActionInheritance.Choice heir;
+        net.minecraft.world.entity.LivingEntity death;
         ActionPower.Supply supply;
         String payment;
         UUID recipient;
@@ -47,7 +49,7 @@ final class ActionBook {
     private final java.util.Set<UUID> spentOrigins=new java.util.HashSet<>();
     private final Map<UUID,LinkedHashSet<UUID>> pending=new HashMap<>();
     private final java.util.Set<UUID> brokenOrigins=new java.util.HashSet<>();
-    private final Map<UUID,LinkedHashSet<UUID>> byTrigger=new HashMap<>();
+    final SharedActions.Index ends=new SharedActions.Index();
     private final Map<GlobalPos,LinkedHashSet<UUID>> consumers=new HashMap<>();
     private final java.util.Set<GlobalPos> reserved=new java.util.HashSet<>();
     private final Runnable changed;
@@ -71,7 +73,8 @@ final class ActionBook {
         remove(id);
     }
     private UUID destination(Action a) {
-        return a.host.equals(RETURN) ? ActionCustody.origin(a) : a.host.equals(REFUND) ? a.recipient : null;
+        if (a.host.equals(RETURN)) return ActionCustody.origin(a);
+        return a.host.equals(REFUND) || a.host.equals(ActionInheritance.WAITING) ? a.recipient : null;
     }
     Action find(UUID id) { return actions.get(id); }
     boolean reserve(GlobalPos pos) { return reserved.add(pos); }
@@ -149,31 +152,24 @@ final class ActionBook {
     }
 
     List<UUID> triggeredBy(UUID entity) {
-        var ids=byTrigger.get(entity);
-        return ids==null ? List.of() : List.copyOf(ids);
+        return ends.triggeredBy(entity);
     }
     private void unlink(UUID id,Action a) {
         var dest=destination(a);
         byOrigin.remove(ActionCustody.origin(a),a);
         var queue=pending.get(dest);
         if (queue!=null && queue.remove(id) && queue.isEmpty()) pending.remove(dest);
-        if (a.link==null || a.link.owner()==null) return;
-        var ids=byTrigger.get(a.link.owner());
-        if (ids!=null && ids.remove(id) && ids.isEmpty()) byTrigger.remove(a.link.owner());
+        if (a.host.equals(BLOCK)) ends.clear(id,a);
     }
     private void index(UUID id,Action a) {
         var dest=destination(a);
         var origin=ActionCustody.origin(a);
         if (origin!=null) byOrigin.put(origin,a);
         if (dest!=null) pending.computeIfAbsent(dest,k->new LinkedHashSet<>()).add(id);
-        if (a.link!=null && a.link.owner()!=null)
-            byTrigger.computeIfAbsent(a.link.owner(),k->new LinkedHashSet<>()).add(id);
     }
-    void connect(UUID id,ActionLinks.Link link) {
-        var a=get(id,BLOCK);
-        unlink(id,a);
-        a.link=link;
-        index(id,a);
+    Action atEnd(UUID end) { return ends.owner(this,end); }
+    void connect(UUID end,ActionLinks.Link link) {
+        ends.connect(end,link);
         changed.run();
     }
     void dirty() { changed.run(); }
@@ -187,7 +183,8 @@ final class ActionBook {
             item.put("source",action.source.copy());
             item.putInt("settings",action.settings.bits());
             if (action.recipient!=null) item.putUUID("recipient",action.recipient);
-            if (action.link!=null) item.put("connection",action.link.save());
+            if (action.host.equals(BLOCK)) ends.save(id,action,item);
+            if (action.heir!=null) item.put("successor",action.heir.save());
             if (action.supply!=null) item.put("supply",action.supply.save());
             list.add(item);
         });
@@ -213,11 +210,12 @@ final class ActionBook {
             if (!action.settings.valid(action.piston())) continue;
             var id=item.getUUID("id");
             if (item.hasUUID("recipient")) action.recipient=item.getUUID("recipient");
-            if (action.host.equals(BLOCK) && item.contains("connection",Tag.TAG_COMPOUND))
-                action.link=ActionLinks.Link.read(item.getCompound("connection"));
+            if (action.host.equals(LIVING) && item.contains("successor",Tag.TAG_COMPOUND))
+                action.heir=ActionInheritance.Choice.read(item.getCompound("successor"));
             if (item.contains("supply",Tag.TAG_COMPOUND))
                 action.supply=ActionPower.Supply.read(item.getCompound("supply"));
             if (actions.putIfAbsent(id,action)==null) {
+                if (action.host.equals(BLOCK)) ends.load(id,action,item);
                 index(id,action);
                 indexSupply(id,action);
             }
