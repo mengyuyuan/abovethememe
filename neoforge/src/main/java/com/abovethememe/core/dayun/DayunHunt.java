@@ -78,6 +78,7 @@ public final class DayunHunt {
             for (int dist:natural ? new int[]{18,14,11,9} : new int[]{12,10,8,7}) {
                 Vec3 pos=target.position().add(-Math.sin(angle)*dist,0,Math.cos(angle)*dist);
                 pos=new Vec3(pos.x,Math.floor(pos.y+.05),pos.z);
+                if (natural) pos=Vec3.atBottomCenterOf(BlockPos.containing(pos));
                 if (!lane(sl,pos,target.position()) || natural && watched(sl,pos)) continue;
                 if (!sl.getEntities(target,new AABB(pos.x-1.4,pos.y,pos.z-1.4,pos.x+1.4,pos.y+3,pos.z+1.4),
                         e->e instanceof LivingEntity && !e.isSpectator()).isEmpty()) continue;

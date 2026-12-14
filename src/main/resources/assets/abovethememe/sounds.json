@@ -1,4 +1,8 @@
 {
+  "dayun_tires": {
+    "subtitle": "subtitles.abovethememe.dayun_tires",
+    "sounds": ["abovethememe:dayun_tires"]
+  },
   "aimu_pulse": {
     "subtitle": "subtitles.abovethememe.aimu_pulse",
     "sounds": [

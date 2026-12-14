@@ -6,6 +6,7 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.authorbrush.RealityLogEntry;
 import com.abovethememe.core.authorbrush.RealityLogLedger;
+import com.abovethememe.core.dayun.DayunAmbush;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.core.dayun.SurfaceSeams;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix;
@@ -62,6 +63,19 @@ public class DayunFlatEntity extends Entity {
     private static final EntityDataAccessor<Integer> DATA_BUCK_TELEGRAPH =
             SynchedEntityData.defineId(DayunFlatEntity.class, EntityDataSerializers.INT);
 
+    private static final EntityDataAccessor<Boolean> DATA_APPROACH =
+            SynchedEntityData.defineId(DayunFlatEntity.class, EntityDataSerializers.BOOLEAN);
+    @Nullable private DayunAmbush approach;
+
+    public boolean isApproaching() {
+        return entityData.get(DATA_APPROACH);
+    }
+
+    public void startApproach(DayunAmbush approach) {
+        this.approach = approach;
+        entityData.set(DATA_APPROACH,true);
+    }
+
     private int rodeoTicks = 0;
     private int nextBuckAt = 34;
     private boolean steadyPulseThisBuck = false;
@@ -82,6 +96,7 @@ public class DayunFlatEntity extends Entity {
         builder.define(DATA_SUPPORT_POS, BlockPos.ZERO);
         builder.define(DATA_TAME_PROGRESS, 0);
         builder.define(DATA_TAMED, false);
+        builder.define(DATA_APPROACH, false);
         builder.define(DATA_BUCK_TELEGRAPH, 0);
     }
 
@@ -304,6 +319,16 @@ public class DayunFlatEntity extends Entity {
         this.fallDistance = 0.0f;
         if (this.boostCooldownTicks > 0) {
             this.boostCooldownTicks--;
+        }
+
+        if (approach!=null) {
+            if (approach.advance(sl,this,data)) {
+                data.updateFlatPosition(sl.dimension().location().toString(),blockPosition());
+                return;
+            }
+            approach = null;
+            entityData.set(DATA_APPROACH,false);
+            if (isRemoved()) return;
         }
 
         Entity passenger = this.getPassengers().isEmpty() ? null : this.getPassengers().get(0);

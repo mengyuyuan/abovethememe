@@ -44,6 +44,15 @@ public class DayunSpawnItem extends Item {
         }
 
         DayunWorldData data = DayunWorldData.get(sl.getServer());
+        if (hand==InteractionHand.MAIN_HAND && !sp.isShiftKeyDown()
+                && sp.getOffhandItem().is(net.minecraft.world.item.Items.PAPER)) {
+            if (!com.abovethememe.core.dayun.DayunAmbush.preview(sl,sp,data)) {
+                sp.displayClientMessage(Component.translatable("message.abovethememe.dayun_busy"),true);
+                return InteractionResultHolder.fail(stack);
+            }
+            if (!sp.getAbilities().instabuild) stack.shrink(1);
+            return InteractionResultHolder.success(stack);
+        }
         data.setContained(false);
 
         if (sp.isShiftKeyDown()) {

@@ -82,6 +82,11 @@ public class DayunTruckEntity extends Entity {
     private int stakeout;
     private boolean naturalProjection;
 
+    public void markNaturalProjection() {
+        naturalProjection = true;
+    }
+
+    // Old worlds may have saved a truck already in the stationary stakeout.
     public void lieInWait() {
         naturalProjection=true;
         stakeout=180;
