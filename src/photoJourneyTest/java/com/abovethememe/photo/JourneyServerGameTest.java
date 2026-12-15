@@ -85,6 +85,15 @@ public final class JourneyServerGameTest {
         var m=Photos.current;
         if (m==null || !m.server.isDedicatedServer() || !m.server.getWorldData().getLevelName().startsWith("PhotoJourneyQA")) return;
         try {
+            if ("1".equals(System.getenv("OOB_QA_PRESSURE"))) {
+                if (++age==1) System.out.println("PRESSURE-READY");
+                if (age>3800) throw new IllegalStateException("Pressure test timeout");
+                if (PressureServerGameTest.tick(m)) {
+                    phase=-1;
+                    m.server.halt(false);
+                }
+                return;
+            }
             if ("1".equals(System.getenv("OOB_QA_ECHO"))) {
                 if (++age==1) System.out.println("ECHO-READY");
                 if (age>3800) throw new IllegalStateException("Egg test timeout");

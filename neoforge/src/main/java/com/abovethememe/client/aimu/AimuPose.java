@@ -50,9 +50,9 @@ public final class AimuPose {
             var old = cues.get(packet.uuid());
             if (old==null || old.entityId!=packet.entityId()) return;
             // Removing or hollowing the actual decal must also remove the pose.
-            if (!packet.worn() || !packet.intact() || !packet.active()) cues.remove(packet.uuid());
+            if (!packet.worn() || !packet.intact()) cues.remove(packet.uuid());
             else if (old.duration==0) cues.put(packet.uuid(),new Cue(old.entityId,old.end,old.yaw,old.gesture,
-                    level.getGameTime(),packet.impact()?4:7));
+                    level.getGameTime(),!packet.active()?9:packet.impact()?4:7));
             return;
         }
         // A tracking packet can precede the player's spawn packet.

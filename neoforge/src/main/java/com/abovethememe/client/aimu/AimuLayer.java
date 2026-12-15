@@ -63,7 +63,7 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
             ModelPart.Cube[] lip = mouth ? new ModelPart.Cube[2] : null;
             head.visit(pose, (local, path, index, box) -> {
                 if (!path.isEmpty()) return;
-                if (index == 0 && signal != null) draw(local,buffers,box,light,signal,partial);
+                if (index == 0 && signal != null) draw(local,buffers,box,light,signal,partial,com.abovethememe.photo.Finger.remaining(owner,3));
                 if (lip != null && index == 0) lip[1] = box;
                 if (lip != null && box.minX < 0 && box.maxX > 0 && box.maxY-box.minY >= 2
                         && (lip[0] == null || box.minZ < lip[0].minZ && box.maxY >= lip[0].maxY-2)) lip[0] = box;
@@ -80,7 +80,7 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
     }
 
     private static void draw(PoseStack.Pose local, MultiBufferSource buffers, ModelPart.Cube box, int light,
-                             AimuClient.Signal signal, float partial) {
+                             AimuClient.Signal signal, float partial,long quiet) {
         float width=box.maxX-box.minX, height=box.maxY-box.minY;
         if (width < 2 || height < 2 || box.minX >= 0 || box.maxX <= 0) return;
         // A borrowed inversion cannot refill a physically empty sticker or make its outline pulse.
@@ -98,11 +98,13 @@ public final class AimuLayer<T extends LivingEntity, M extends EntityModel<T>> e
             panel(out,local,x,y,z,halfWidth,halfHeight,light,2,220);
             return;
         }
-        panel(out,local,x,y,z,halfWidth,halfHeight,light,0,250);
+        float awake=quiet==0?1:Math.max(0,1-(quiet-partial)/12f);
+        panel(out,local,x,y,z,halfWidth,halfHeight,light,0,Math.round(165+85*awake));
+        if (awake==0) return;
         int emissive = LightTexture.pack(Math.max(LightTexture.block(light),
                 Math.round(6 + strength*(3+6*pulse))), LightTexture.sky(light));
         panel(out,local,x,y,z-.008f,halfWidth,halfHeight,emissive,1,
-                Math.round(119+strength*(64+72*pulse)));
+                Math.round(awake*(119+strength*(64+72*pulse))));
     }
 
     private static void panel(VertexConsumer out, PoseStack.Pose local, float x, float y, float z, float w, float h,
