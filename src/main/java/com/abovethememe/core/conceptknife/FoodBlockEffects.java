@@ -82,14 +82,16 @@ public final class FoodBlockEffects {
                                         Supplier<InteractionResult> original) {
         if (CakeBreath.isCake(state) && CakeBreath.toolsFirst(eater)) return InteractionResult.PASS;
         if (!(world instanceof ServerLevel level) || eater.level() != level || eater.isSpectator()
-                || !eater.isAlive() || !BlockMechanicManager.hasGraftFlag(level, pos,
-                    BlockMechanicManager.GRAFT_ABILITY | BlockMechanicManager.GRAFT_LAST_BREATH)
-                || !isFood(state) || level.getBlockState(pos) != state) return original.get();
+                || !eater.isAlive()) return original.get();
+        var xp=OrbRelations.serving(level,pos);
+        if (xp==null && !BlockMechanicManager.hasGraftFlag(level,pos,
+                BlockMechanicManager.GRAFT_ABILITY | BlockMechanicManager.GRAFT_LAST_BREATH)) return original.get();
+        if (!isFood(state) || level.getBlockState(pos)!=state) return original.get();
         // Removing the very last slice also removes its graft record during the native
         // call. Keep only the current doses, never a second recoverable copy of a paper.
         List<CompoundTag> effects = BlockSkillGrafts.foodEffects(level, pos);
         CakeBreath cake = CakeBreath.before(level,pos,state);
-        if (effects.isEmpty() && cake==null) return original.get();
+        if (effects.isEmpty() && cake==null && xp==null) return original.get();
         Bite previous = ACTIVE.get();
         if (previous != null && previous.food == eater.getFoodData()) return original.get();
         Bite bite = new Bite(eater,cake,previous);
@@ -97,6 +99,7 @@ public final class FoodBlockEffects {
         try {
             InteractionResult result = original.get();
             if (bite.ate && result.consumesAction() && eater.level() == level) {
+                OrbRelations.bite(level,pos,xp,eater);
                 if (cake!=null) cake.eaten(eater);
                 apply(eater, effects);
             }
@@ -110,8 +113,9 @@ public final class FoodBlockEffects {
 
     /** For a non-food block whose successful bite is provided by the edible graft. */
     public static void applyBite(ServerLevel level, BlockPos pos, Player eater) {
-        if (eater.level() == level && !eater.isSpectator()
-                && BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_ABILITY)) {
+        if (eater.level()!=level || eater.isSpectator()) return;
+        OrbRelations.bite(level,pos,OrbRelations.serving(level,pos),eater);
+        if (BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_ABILITY)) {
             apply(eater, BlockSkillGrafts.foodEffects(level, pos));
         }
     }

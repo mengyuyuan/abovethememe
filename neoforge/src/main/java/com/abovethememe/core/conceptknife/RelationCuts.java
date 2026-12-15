@@ -53,8 +53,6 @@ public final class RelationCuts implements RuleLayer {
     private static final String PET="pet", SPAWN="spawn", LINE="line";
     private static final String COMPANION="abovethememe:bond_owner";
     private static final String STAY="abovethememe:bond_stay";
-    private static final String ATTRACTION="abovethememe:xp_destination";
-    private static final String PULLED="abovethememe:xp_redirect_until";
 
     @Override public String prefix() { return "relation:"; }
 
@@ -79,7 +77,7 @@ public final class RelationCuts implements RuleLayer {
             case PET -> "右键未驯服的动物。普通动物会跟随，空手潜行右键让它停下或继续。";
             case SPAWN -> "右键生物改为跟随它重生。对空气使用可恢复原床。";
             case PAIR -> "保留两箱，右键另一只单箱或生物。空手打开。贴回原副箱可复原。";
-            case MAGNET -> "背包中右键单件物品。手持或丢出吸引 12 格经验球，贴空气恢复自己。";
+            case MAGNET -> OrbRelations.HINT;
             case LINE -> "副手拿钓竿，右键生物或玩家，收竿时实际拉动对方。";
             case SHOT -> "30 秒内右键新主人，或对空气归还自己。超时自动还原。";
             default -> PairRelations.hint(type);
@@ -120,11 +118,11 @@ public final class RelationCuts implements RuleLayer {
                 if (edge!=null) row(entries,recallKey(edge),"[关系] "+(edge.live()?"切回":"补回")+" · "+name(kind),
                         "换发一次性关系纸，旧纸或旧载体失效。"+hint(kind));
             }
-        } else if (f.item()) {
-            Edge edge=magnet(book,f.stack());
-            if (edge!=null && edge.owner().equals(owner))
-                row(entries,recallKey(edge),"[关系] 切回 · "+name(MAGNET),hint(MAGNET));
-        } else if (f.block() || f.target() instanceof Mob) {
+        } else {
+            Edge edge=OrbRelations.attached(f,book);
+            if (edge!=null) row(entries,recallKey(edge),"[已嫁接] 切回 · "+name(MAGNET),hint(MAGNET));
+        }
+        if (f.block() || f.target() instanceof Mob) {
             if (f.target() instanceof Mob mob && !allowed(p,mob)) return;
             if (f.target() instanceof Mob mob && bonded(p,mob) && book.current(owner,PET)==null)
                 row(entries,PET,"[关系] "+name(PET),"原伙伴解除驯服。"+hint(PET));
@@ -146,12 +144,11 @@ public final class RelationCuts implements RuleLayer {
             for (String kind : List.of(PET,SPAWN,MAGNET,LINE)) {
                 Edge old=book.current(p.getUUID(),kind);
                 if (old==null || !key.equals(recallKey(old))) continue;
-                if (!f.self()) {
-                    if (!f.item() || !kind.equals(MAGNET) || magnet(book,f.stack())!=old) return ItemStack.EMPTY;
-                    StackData.removeTagKey(f.stack(), ATTRACTION);
-                }
+                if (!f.self() && (!kind.equals(MAGNET) || OrbRelations.attached(f,book)!=old)) return ItemStack.EMPTY;
+                if (kind.equals(MAGNET)) OrbRelations.detach(f,old);
                 CompoundTag data=old.data().copy();
                 data.remove("Live");
+                if (kind.equals(MAGNET)) data.remove(OrbRelations.BODY);
                 edge=book.issue(p.getUUID(),kind,data);
                 break;
             }
@@ -205,7 +202,7 @@ public final class RelationCuts implements RuleLayer {
             case PET -> f.target() instanceof Mob mob && adopt(p,mob);
             case SPAWN -> bindSpawn(f,edge);
             case LINE -> f.target() instanceof LivingEntity target && hook(p,target);
-            case MAGNET -> bindMagnet(f,book,edge);
+            case MAGNET -> OrbRelations.bind(f,book,edge);
             case PAIR -> RelationChests.connect(f,book,edge);
             case SHOT -> f.target() instanceof LivingEntity target && RelationShots.bind(p,edge,target);
             default -> PairRelations.bind(f,book,edge);
@@ -295,6 +292,10 @@ public final class RelationCuts implements RuleLayer {
     @SubscribeEvent
     public static void follow(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
         if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity living)) return;
+        if (event.getEntity() instanceof Mob holder && holder.isAlive() && !holder.level().isClientSide) {
+            attract(holder,holder.getMainHandItem());
+            attract(holder,holder.getOffhandItem());
+        }
         FollowMotion.living(living);
         if (!(Port.living(event) instanceof Animal animal) || !(animal.level() instanceof ServerLevel level)) return;
         CompoundTag tag=animal.getPersistentData();
@@ -382,50 +383,15 @@ public final class RelationCuts implements RuleLayer {
     }
 
     static Edge magnet(RelationBook book,ItemStack item) {
-        if (!StackData.hasTag(item) || item.getCount()!=1) return null;
-        Edge edge=book.stamped(StackData.getTag(item).getCompound(ATTRACTION));
-        return edge!=null && edge.live() && edge.kind().equals(MAGNET) ? edge : null;
-    }
-
-    private static boolean bindMagnet(Focus f,RelationBook book,Edge edge) {
-        if (f.self()) return true;
-        if (!f.item() || f.stack().getCount()!=1 || ConceptRules.special(f.stack()) || magnet(book,f.stack())!=null) return false;
-        edge.data().putBoolean("Live",true);
-        book.setDirty();
-        CompoundTag tag=new CompoundTag();
-        tag.putUUID(STAMP,edge.id());
-        StackData.getOrCreateTag(f.stack()).put(ATTRACTION,tag);
-        tell(f.actor(),switch(DirectionRules.sign(edge.data())) {
-            case 0 -> "经验球关系缺少方向。贴回方向纸即可生效。";
-            case -1 -> "手持或丢出此物即可排斥经验球。按 X 可收回。";
-            default -> "手持或丢出此物即可吸引经验球。按 X 可收回。";
-        });
-        return true;
+        return OrbRelations.item(book,item);
     }
 
     public static Player orbTarget(ExperienceOrb orb,Player current) {
-        if (!(orb.level() instanceof ServerLevel level)) return current;
-        var magnets=RelationBook.get(level).forKind(MAGNET);
-        if (magnets.isEmpty()) return current;
-        if (orb.getPersistentData().getLong(PULLED)>level.getGameTime()) return null;
-        if (current==null || !magnets.containsKey(current.getUUID())) return current;
-        return level.getNearestPlayer(orb.getX(),orb.getY(),orb.getZ(),8,
-                player->player!=null && player.isAlive() && !player.isSpectator() && !magnets.containsKey(player.getUUID()));
+        return OrbRelations.choose(orb,current);
     }
 
     public static void attract(Entity center,ItemStack item) {
-        if (!StackData.hasTag(item) || !StackData.getTag(item).contains(ATTRACTION) || !(center.level() instanceof ServerLevel level)) return;
-        var edge=magnet(RelationBook.get(level),item);
-        if (edge==null) return;
-        int sign=DirectionRules.sign(edge.data());
-        if (sign==0) return;
-        Vec3 point=center.position().add(0,center.getBbHeight()*.45,0);
-        for (ExperienceOrb orb : level.getEntitiesOfClass(ExperienceOrb.class,center.getBoundingBox().inflate(12),Entity::isAlive)) {
-            Vec3 delta=point.subtract(orb.position());
-            if (delta.lengthSqr()>144) continue;
-            orb.getPersistentData().putLong(PULLED,level.getGameTime()+2);
-            orb.setDeltaMovement(delta.normalize().scale(sign*Math.min(.52,delta.length())));
-        }
+        OrbRelations.attract(center,item);
     }
 
     @SubscribeEvent

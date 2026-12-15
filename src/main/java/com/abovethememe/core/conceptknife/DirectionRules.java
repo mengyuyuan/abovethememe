@@ -125,6 +125,11 @@ public final class DirectionRules implements RuleLayer {
 
     private static List<Part> parts(Focus f) {
         List<Part> out=new ArrayList<>();
+        if (!f.item() && (f.block() || f.target() instanceof LivingEntity)) {
+            var book=RelationBook.get(f.level());
+            var edge=OrbRelations.attached(f,book);
+            if (edge!=null) xp(out,book,edge);
+        }
         if (f.item()) {
             if (f.stack().getCount()==1) inspectStack(f,out);
         } else if (f.block()) {
@@ -152,6 +157,14 @@ public final class DirectionRules implements RuleLayer {
         return out;
     }
 
+    private static void xp(List<Part> out,RelationBook book,RelationBook.Edge edge) {
+        out.add(new Part("radial",edge.id().toString(),"经验球关系","控制 12 格内经验球的去向，不改变经验值。",
+                state(edge.data()),true,v->{
+                    write(edge.data(),AXIS,v);
+                    book.setDirty();
+                }));
+    }
+
     private static void inspectStack(Focus f,List<Part> out) {
         var stack=f.stack();
         var root=ConceptRules.data(stack);
@@ -172,11 +185,7 @@ public final class DirectionRules implements RuleLayer {
         var edge=key.equals("relation:xp") ? book.stamped(root) : RelationCuts.magnet(book,stack);
         if (edge!=null && edge.signed(f.actor().getUUID(),RelationBook.MAGNET)
                 && (!key.equals("relation:xp") || !edge.live())) {
-            out.add(new Part("radial",edge.id().toString(),"经验球关系","手持或丢出时影响 12 格内的经验球。",
-                    state(edge.data()),true,v->{
-                        write(edge.data(),AXIS,v);
-                        book.setDirty();
-                    }));
+            xp(out,book,edge);
         }
         if (stack.getItem() instanceof JsonTraitPaperItem) effect(out,stack,root,root,null,-1);
         var grafts=root.getList(ConceptItemGrafting.TAG_GRAFTED_TRAITS,Tag.TAG_COMPOUND);

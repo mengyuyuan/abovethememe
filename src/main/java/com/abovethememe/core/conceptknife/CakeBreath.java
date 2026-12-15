@@ -28,7 +28,7 @@ record CakeBreath(ServerLevel level, BlockPos pos, BreathBook.Serving serving, i
     static boolean toolsFirst(Player player) {
         var hand=player.getMainHandItem();
         String key=ConceptRules.key(hand);
-        return "process:death".equals(key) || "process:death_meal".equals(key)
+        return OrbRelations.KEY.equals(key) || "process:death".equals(key) || "process:death_meal".equals(key)
                 || ConceptBladeAttachment.isConceptBlade(hand);
     }
 
