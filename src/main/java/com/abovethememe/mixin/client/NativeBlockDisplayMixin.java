@@ -2,6 +2,7 @@ package com.abovethememe.mixin.client;
 
 import com.abovethememe.client.vfx.NativeBlockDisplay;
 import com.abovethememe.core.conceptknife.FlightVisuals;
+import com.abovethememe.core.conceptknife.HitEffects;
 import com.abovethememe.core.conceptknife.FlightTrails;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -23,6 +24,14 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ClientLevel.class)
 public abstract class NativeBlockDisplayMixin {
+    @Inject(method="playLocalSound(DDDLnet/minecraft/sounds/SoundEvent;Lnet/minecraft/sounds/SoundSource;FFZ)V",at=@At("HEAD"),cancellable=true)
+    private void abovethememe$localAction(double x,double y,double z,net.minecraft.sounds.SoundEvent sound,
+                                         net.minecraft.sounds.SoundSource category,float volume,float pitch,boolean delay,CallbackInfo ci) {
+        var media=HitEffects.media();
+        if (media!=null && media.level()==(Object)this && media.sound(null,new Vec3(x,y,z),sound,category,volume,pitch))
+            ci.cancel();
+    }
+
     @Inject(method="removeEntity",at=@At("HEAD"))
     private void abovethememe$endTrail(int id,Entity.RemovalReason reason,CallbackInfo ci) {
         FlightVisuals.removing((ClientLevel)(Object)this,id);
@@ -49,6 +58,8 @@ public abstract class NativeBlockDisplayMixin {
     @WrapOperation(method="addParticle",at=@At(value="INVOKE", target="Lnet/minecraft/client/renderer/LevelRenderer;addParticle(Lnet/minecraft/core/particles/ParticleOptions;ZDDDDDD)V"))
     private void abovethememe$placeParticle(LevelRenderer renderer, ParticleOptions options, boolean forced,
                                              double x,double y,double z,double dx,double dy,double dz,Operation<Void> original) {
+        var media=HitEffects.media();
+        if (media!=null && media.level()==(Object)this && media.particles(options,x,y,z,0,dx,dy,dz,1)) return;
         if (FlightVisuals.particle(options,x,y,z,dx,dy,dz)) return;
         Vec3 p = NativeBlockDisplay.relocate(x,y,z);
         if (p == Vec3.ZERO) return;
@@ -58,6 +69,8 @@ public abstract class NativeBlockDisplayMixin {
     @WrapOperation(method="addAlwaysVisibleParticle",at=@At(value="INVOKE", target="Lnet/minecraft/client/renderer/LevelRenderer;addParticle(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDDDD)V"))
     private void abovethememe$placeAlwaysVisible(LevelRenderer renderer, ParticleOptions options, boolean forced, boolean visible,
                                                  double x,double y,double z,double dx,double dy,double dz,Operation<Void> original) {
+        var media=HitEffects.media();
+        if (media!=null && media.level()==(Object)this && media.particles(options,x,y,z,0,dx,dy,dz,1)) return;
         if (FlightVisuals.particle(options,x,y,z,dx,dy,dz)) return;
         Vec3 p = NativeBlockDisplay.relocate(x,y,z);
         if (p == Vec3.ZERO) return;

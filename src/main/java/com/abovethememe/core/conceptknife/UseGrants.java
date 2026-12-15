@@ -112,16 +112,25 @@ public final class UseGrants {
     // normally. Food and contact blocks always use the eater or visitor.
     static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed) {
         LivingEntity recipient=actor;
-        if (aimed && part.flightMedia() && actor instanceof ServerPlayer player) {
+        String trigger=part.press() ? ReleaseSamples.selected(rows) : "";
+        boolean entity=trigger.equals("@entity");
+        boolean spatial=part.channel().media() || part.launch();
+        net.minecraft.world.phys.Vec3 site=null;
+        if (aimed && spatial && (trigger.equals("@block") || trigger.equals("@first"))
+                && actor.pick(32,1,false) instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK)
+            site=net.minecraft.world.phys.Vec3.atCenterOf(hit.getBlockPos());
+        if (aimed && (part.flightMedia() || entity && spatial) && actor instanceof ServerPlayer player) {
             var seen=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (seen!=null && player.hasLineOfSight(seen)) recipient=seen;
         }
-        if (aimed && part.aimed() && actor instanceof ServerPlayer player
-                && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")) {
+        boolean needsTarget=part.aimed() && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")
+                || entity && part.channel()==Part.MOTION && HitMotion.targets(rows);
+        if (aimed && needsTarget && actor instanceof ServerPlayer player) {
             recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (recipient==null || !player.hasLineOfSight(recipient)) return true;
         }
-        return HitEffects.apply(part.channel(),actor,recipient,state,rows);
+        return HitEffects.apply(part.channel(),actor,recipient,state,rows,site);
     }
 
     static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face) {

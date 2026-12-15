@@ -26,7 +26,7 @@ public final class FlightImpact {
     static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
             Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
-            "@shot/(?:use|release|held)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
+            "@shot/(?:use|release|held|block|first|entity)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
 
     static boolean validSuffix(String suffix) { return SUFFIX.matcher(suffix).matches(); }
 
@@ -44,7 +44,8 @@ public final class FlightImpact {
         return key(stack)+(part.flightMedia() ? "/"+part.channel().name : "");
     }
 
-    private static String stage(Part part) {
+    private static String stage(Part part,String hold) {
+        if (part.press() && UseEmissions.click(hold)) return hold.substring(1);
         return part.release() ? "release" : part.continuous() ? "held" : "use";
     }
 
@@ -57,7 +58,11 @@ public final class FlightImpact {
     }
 
     static String suffix(ItemStack stack,Part part,String type) {
-        return "@shot/"+stage(part)+"/"+type+mode(stack,key(stack));
+        return suffix(stack,part,type,"");
+    }
+
+    static String suffix(ItemStack stack,Part part,String type,String hold) {
+        return "@shot/"+stage(part,hold)+"/"+type+mode(stack,key(stack));
     }
 
     static String title(String title,String slot) {
@@ -65,7 +70,8 @@ public final class FlightImpact {
         if (!validSuffix(suffix)) return title;
         int end=suffix.indexOf('#');
         String type=suffix.substring(suffix.indexOf('/',6)+1,end<0 ? suffix.length() : end);
-        String stage=suffix.startsWith("@shot/release/") ? "松手" : suffix.startsWith("@shot/held/") ? "按住" : "右键";
+        String stage=suffix.startsWith("@shot/release/") ? "松手" : suffix.startsWith("@shot/held/") ? "按住"
+                : UseEmissions.stage("@"+suffix.substring(6,suffix.indexOf('/',6)));
         return title+" · "+stage+" · "+type;
     }
 
@@ -75,9 +81,9 @@ public final class FlightImpact {
         final boolean learn;
         final CompoundTag cuts=new CompoundTag();
 
-        Launch(ItemStack stack,Part part,boolean learn) {
+        Launch(ItemStack stack,Part part,boolean learn,String hold) {
             profile=key(stack);
-            phase=stage(part);
+            phase=stage(part,hold);
             mode=mode(stack,profile);
             this.learn=learn;
             var data=ConceptRules.data(stack);

@@ -76,11 +76,14 @@ public abstract class ItemAbilitySourceMixin {
 
     @Unique
     private InteractionResult abovethememe$observeBlock(UseOnContext block,Trigger kind,Operation<InteractionResult> original) {
-        if (block.getLevel().isClientSide || block.getPlayer()==null) return original.call(block);
+        if (block.getPlayer()==null) return original.call(block);
         ItemStack stack=(ItemStack)(Object)this;
+        if (block.getLevel().isClientSide)
+            return UseEmissions.interact(stack,block.getPlayer(),kind,null,block.getClickedPos(),false,()->original.call(block));
         try (var context=AbilitySource.enter(block.getPlayer(),stack,-1);
              var sample=ObservedItemUse.begin(stack,block.getPlayer(),kind,block.getHand(),-1,null,block)) {
-            var result=original.call(block);
+            var result=UseEmissions.interact(stack,block.getPlayer(),kind,null,block.getClickedPos(),
+                    sample!=null,()->original.call(block));
             if (sample!=null) sample.complete(result,stack);
             return result;
         }
@@ -89,11 +92,13 @@ public abstract class ItemAbilitySourceMixin {
     @WrapMethod(method="interactLivingEntity")
     private InteractionResult abovethememe$sourceTouch(Player player,LivingEntity target,InteractionHand hand,
                                                         Operation<InteractionResult> original) {
-        if (player.level().isClientSide) return original.call(player,target,hand);
         ItemStack stack=(ItemStack)(Object)this;
+        if (player.level().isClientSide)
+            return UseEmissions.interact(stack,player,Trigger.ENTITY,target,null,false,()->original.call(player,target,hand));
         try (var context=AbilitySource.enter(player,stack,-1);
              var sample=ObservedItemUse.begin(stack,player,Trigger.ENTITY,hand,-1,target,null)) {
-            var result=original.call(player,target,hand);
+            var result=UseEmissions.interact(stack,player,Trigger.ENTITY,target,null,
+                    sample!=null,()->original.call(player,target,hand));
             if (sample!=null) sample.complete(result,stack);
             return result;
         }

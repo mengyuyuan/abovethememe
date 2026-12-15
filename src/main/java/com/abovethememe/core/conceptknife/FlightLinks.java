@@ -25,7 +25,7 @@ final class FlightLinks {
     static void bind(ItemStack stack,Part part,CompoundTag payload,UUID link) {
         var rows=HitEffects.read(payload);
         if (rows.isEmpty()) return;
-        String suffix=FlightImpact.suffix(stack,part,HitSpawns.slot(rows));
+        String suffix=FlightImpact.suffix(stack,part,HitSpawns.slot(rows),ReleaseSamples.selected(rows));
         tag(rows,link,suffix);
         // HeldWaves.select may detach a variant without the parent frame.
         var variants=rows.getCompound(0).getList("above$variants",Tag.TAG_LIST);

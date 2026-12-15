@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 public final class HitMedia {
     private final Entity user,target;
     private final boolean flight;
+    private final Vec3 site;
     private final CompoundTag silent,hidden;
     private final String hold;
     private final boolean learn;
@@ -37,6 +38,11 @@ public final class HitMedia {
     }
 
     HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part sound,Part particles,String hold) {
+        this(user,target,item,learn,sound,particles,hold,null);
+    }
+
+    HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part sound,Part particles,String hold,Vec3 site) {
+        this.site=site;
         flight=false;
         this.hold=hold;
         this.user=user;
@@ -49,6 +55,7 @@ public final class HitMedia {
     }
 
     HitMedia(Entity shot,LivingEntity owner,CompoundTag data,String suffix,boolean learn) {
+        site=null;
         flight=true;
         target=shot;
         user=owner!=null ? owner : shot;
@@ -60,7 +67,7 @@ public final class HitMedia {
         hidden=data.getCompound(Part.SHOT_PARTICLE.field);
     }
 
-    public ServerLevel level() { return (ServerLevel)user.level(); }
+    public net.minecraft.world.level.Level level() { return user.level(); }
 
     public Entity swapEmitter(Entity next) {
         var old=emitter;
@@ -77,7 +84,7 @@ public final class HitMedia {
     // Entity sounds keep their exact owner. For a raw position use the victim
     // unless the effect was emitted directly at the wielder's feet or eyes.
     private boolean atUser(Vec3 point) {
-        return !flight && user!=target && (point.distanceToSqr(user.position())<1e-6 ||
+        return !flight && (user!=target || site!=null) && (point.distanceToSqr(user.position())<1e-6 ||
                 point.distanceToSqr(user.getEyePosition())<1e-6);
     }
 
@@ -97,7 +104,7 @@ public final class HitMedia {
         String name=id.toString();
         if (ReleaseSamples.removed(silent,name,hold)) return true;
         if (learn && volume>0 && Float.isFinite(volume) && pitch>0 && Float.isFinite(pitch)) {
-            boolean self=actor==null ? atUser(point) : actor==user && user!=target;
+            boolean self=actor==null ? atUser(point) : actor==user && (user!=target || site!=null);
             var header=new CompoundTag();
             header.putString("channel",category.name());
             var batch=batch(Part.SOUND,name,self,header);
@@ -109,7 +116,7 @@ public final class HitMedia {
     }
 
     private Vec3 offset(boolean self,Vec3 point) {
-        return point.subtract((self ? user : target).position()).yRot(yaw);
+        return point.subtract(self ? user.position() : site!=null ? site : target.position()).yRot(yaw);
     }
 
     public void relay(ParticleOptions options,double x,double y,double z,double dx,double dy,double dz) {
@@ -126,7 +133,7 @@ public final class HitMedia {
         } catch (RuntimeException | LinkageError unavailable) {
             return; // This call was originally local-only. No portable packet.
         }
-        level().sendParticles(options,x,y,z,0,dx,dy,dz,1);
+        if (level() instanceof ServerLevel server) server.sendParticles(options,x,y,z,0,dx,dy,dz,1);
     }
 
     public boolean particles(ParticleOptions options,double x,double y,double z,int count,
@@ -258,7 +265,7 @@ public final class HitMedia {
         return true;
     }
 
-    static boolean apply(Part part,ListTag rows,LivingEntity user,LivingEntity target) {
+    static boolean apply(Part part,ListTag rows,LivingEntity user,LivingEntity target,Vec3 site) {
         if (part==Part.PARTICLE && FlightTrails.timed(rows)) return FlightTrails.emit(user,target,rows);
         var level=(ServerLevel)user.level();
         var id=ResourceLocation.tryParse(slot(rows));
@@ -276,7 +283,7 @@ public final class HitMedia {
             }
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);
-                var origin=(row.getBoolean("self") ? user : target).position();
+                var origin=row.getBoolean("self") ? user.position() : site!=null ? site : target.position();
                 var frames=row.getIntArray("frames");
                 for (int j=0;j<frames.length;j+=stride(part)) {
                     var pos=origin.add(point(frames,j).yRot(rotation));
