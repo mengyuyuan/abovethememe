@@ -36,7 +36,8 @@ public final class TraitOrder {
         boolean living = mode == MODE_SELF || mode == MODE_ENTITY;
         if (!living && sampled == null && mode!=MODE_BLOCK) return;
         rows.sort(Comparator.comparingInt(row -> {
-            if (row.kind()==KIND_RULE && row.keyId()!=null && row.keyId().startsWith(ToolRatings.PREFIX+PulseRuns.CUT)) return -1;
+            if (row.kind()==KIND_RULE && row.keyId()!=null && (row.keyId().startsWith(ToolRatings.PREFIX+PulseRuns.CUT)
+                    || row.keyId().startsWith(ToolRatings.PREFIX+"hold_") && PulseRuns.process(row.keyId()))) return -1;
             if (living && attached(row)) return 0;
             return sampled != null && sampled.test(row) ? 1 : 2;
         }));

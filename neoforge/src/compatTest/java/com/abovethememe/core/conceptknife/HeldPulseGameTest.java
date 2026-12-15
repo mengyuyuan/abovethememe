@@ -111,6 +111,21 @@ public final class HeldPulseGameTest {
         ready(h,()->HeldPulseGameTestCases.installation(h));
     }
 
+    @GameTest(template="arena",batch="split_remainder",timeoutTicks=160)
+    public static void splitRunningBurst(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.splitLive(h));
+    }
+
+    @GameTest(template="arena",batch="split_remainder",timeoutTicks=160)
+    public static void splitPausedBurst(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.splitHeld(h));
+    }
+
+    @GameTest(template="arena",batch="split_remainder",timeoutTicks=160)
+    public static void splitBlockBurst(GameTestHelper h) {
+        ready(h,()->HeldPulseGameTestCases.splitBlock(h));
+    }
+
     @GameTest(template="arena",batch="burst_clock",timeoutTicks=160)
     public static void burstClock(GameTestHelper h) {
         ready(h,()->HeldPulseGameTestCases.clock(h));

@@ -20,6 +20,11 @@ public final class FlightImpactGameTest {
         ready(h,()->new FlightImpactGameTestCases(h,"channels").channels());
     }
 
+    @GameTest(template="arena",batch="split_rest_impact",timeoutTicks=100)
+    public static void preserveBurstImpacts(GameTestHelper h) {
+        ready(h,()->new FlightImpactGameTestCases(h,"burst").preserveBurstImpacts());
+    }
+
     @GameTest(template="arena",batch="flight_impact",timeoutTicks=100)
     public static void phases(GameTestHelper h) {
         ready(h,()->new FlightImpactGameTestCases(h,"phases").phases());

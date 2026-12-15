@@ -14,7 +14,11 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ToolRecoveryGameTest {
     static ServerPlayer player(GameTestHelper h) {
-        return new FakePlayer(h.getLevel(),new GameProfile(java.util.UUID.randomUUID(),"Recheck"));
+        return player(h,java.util.UUID.randomUUID());
+    }
+
+    static ServerPlayer player(GameTestHelper h,java.util.UUID id) {
+        return new FakePlayer(h.getLevel(),new GameProfile(id,"Recheck"));
     }
 
     static CompoundTag save(ItemStack item) { return com.abovethememe.port.StackData.serializeNBT(item); }
