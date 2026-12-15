@@ -31,6 +31,7 @@ public final class Photos {
     final UUID origin;
     final FrameHistory history=new FrameHistory();
     final Album album;
+    final PhotoMemory memory;
     private final Map<UUID,Long> viewers=new HashMap<>();
     private final Map<UUID,UUID> viewing=new HashMap<>();
 
@@ -41,6 +42,7 @@ public final class Photos {
         album=new Album(path);
         album.open();
         album.resume(origin);
+        memory=new PhotoMemory(this);
     }
     public static void start(MinecraftServer server) {
         try {
@@ -51,7 +53,8 @@ public final class Photos {
     }
     public static void stop() {
         if (current==null) return;
-        for (Photo f:current.album.active.values()) Scene.store(f,current.studio());
+        for (Photo f:current.album.active.values()) Scene.retire(f,current.studio(),Set.of());
+        current.memory.close(current);
         current.album.close();
         current=null;
     }
@@ -106,6 +109,9 @@ public final class Photos {
         CompoundTag tag=new CompoundTag();
         tag.putUUID("Origin",origin);
         tag.putString("Author",p.getGameProfile().getName());
+        tag.putString("Date",java.time.LocalDate.now().toString());
+        tag.putLong("Day",sl.getDayTime()/24000+1);
+        tag.putLong("Taken",now());
         tag.putString("Title","留影 · "+p.getGameProfile().getName()+"  "+center.getX()+" / "+center.getZ()+"  #"+now());
         tag.putLong("Center",center.asLong());
         tag.putDouble("EyeX",p.getX()); tag.putDouble("EyeY",p.getEyeY()); tag.putDouble("EyeZ",p.getZ());
@@ -153,7 +159,7 @@ public final class Photos {
                 f.list("Creatures").add(a);
                 if (f.data.contains("Live")) f.list("Live").add(a.copy());
                 if (f.loaded.contains(e.chunkPosition().toLong()))
-                    Scene.spawn(studio(),a,e.position().add(f.dx,0,f.dz),true);
+                    Scene.addResident(f,studio(),a,e.position().add(f.dx,0,f.dz));
                 if (!scenery) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
             }
         }
@@ -223,6 +229,22 @@ public final class Photos {
         sync(p,f);
     }
 
+    private static Vec3 landing(ServerLevel sl,Vec3 at,ServerPlayer p) {
+        if (at==null || !Double.isFinite(at.x+at.y+at.z) || !sl.getWorldBorder().isWithinBounds(BlockPos.containing(at))) return null;
+        var base=BlockPos.containing(at);
+        for (var pos:BlockPos.withinManhattan(base,2,3,2)) {
+            if (sl.isOutsideBuildHeight(pos) || !sl.getWorldBorder().isWithinBounds(pos)) continue;
+            Vec3 point=pos.equals(base)?at:Vec3.atBottomCenterOf(pos);
+            var bounds=p.getBoundingBox().move(point.subtract(p.position()));
+            var floor=BlockPos.containing(point.add(0,-.1,0));
+            if (sl.getBlockState(floor).getCollisionShape(sl,floor).isEmpty() && sl.getFluidState(pos).isEmpty()) continue;
+            if (!sl.noCollision(bounds) || sl.getFluidState(pos).is(net.minecraft.tags.FluidTags.LAVA) ||
+                    sl.getBlockState(pos).is(net.minecraft.tags.BlockTags.FIRE)) continue;
+            return point;
+        }
+        return null;
+    }
+
     void leave(ServerPlayer p,Photo f) {
         CompoundTag data=p.getPersistentData(), back=data.getCompound(RETURN);
         ServerLevel dest=server.overworld();
@@ -235,10 +257,26 @@ public final class Photos {
                 at=new Vec3(back.getDouble("X"),back.getDouble("Y"),back.getDouble("Z"));
             }
         }
+        if (f!=null) memory.locate(this,f);
         if (f!=null && data.getBoolean("OobTaken") && f.exitLevel!=null && f.exitLevel!=studio()) {
             dest=f.exitLevel;
             at=f.exit;
         }
+        var landing=landing(dest,at,p);
+        if (landing==null && back.contains("Dim")) {
+            var loc=ResourceLocation.tryParse(back.getString("Dim"));
+            var old=loc==null?null:server.getLevel(ResourceKey.create(Registries.DIMENSION,loc));
+            if (old!=null && old!=studio()) {
+                dest=old;
+                landing=landing(dest,new Vec3(back.getDouble("X"),back.getDouble("Y"),back.getDouble("Z")),p);
+            }
+        }
+        if (landing==null) {
+            dest=server.overworld();
+            var spawn=dest.getSharedSpawnPos();
+            landing=Vec3.atBottomCenterOf(dest.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,spawn));
+        }
+        at=landing;
         p.stopRiding();
         ModNetwork.safeTeleport(p,dest,at.x,at.y,at.z,back.getFloat("Yaw"),back.getFloat("Pitch"));
         if (p.level()==studio()) return;
@@ -251,6 +289,7 @@ public final class Photos {
     }
     void release(ServerPlayer p,Photo f,Vec3 pos,boolean all) {
         if (f.flat() || studio()==null) return;
+        memory.locate(this,f);
         if (p.level()!=studio()) { f.exitLevel=p.serverLevel(); f.exit=pos; }
         else if (f.exitLevel==null && p.getPersistentData().contains(RETURN)) {
             CompoundTag home=p.getPersistentData().getCompound(RETURN);
@@ -266,13 +305,21 @@ public final class Photos {
         if (!f.data.contains("Live")) f.data.put("Live",f.list("Creatures").copy());
         for (var iterator=f.list("Live").iterator();iterator.hasNext();) {
             CompoundTag a=(CompoundTag)iterator.next();
-            if (a.getBoolean("Captured") && Scene.spawn(out,a,f.exit,false)!=null) iterator.remove();
+            if (!a.getBoolean("Captured")) continue;
+            Entity returned=Scene.spawn(out,a,f.exit,false);
+            if (returned==null) continue;
+            // Entity UUIDs are local to a world. Only the photo that recorded the source
+            // follows its released form, and only until the original exposure ends.
+            if (out==server.overworld() && f.data.hasUUID("Origin") && origin.equals(f.data.getUUID("Origin"))
+                    && f.end<f.after()) f.subject(returned.getUUID());
+            if (a.hasUUID("Resident")) {
+                UUID id=a.getUUID("Resident");
+                var resident=f.residents.remove(id);
+                if (resident!=null) resident.discard();
+                f.lastGround.remove(id);
+            }
+            iterator.remove();
         }
-        var released=new ArrayList<Entity>();
-        for (var e:studio().getAllEntities())
-            if (!(e instanceof ServerPlayer) && e.getPersistentData().getBoolean("OobInFrame") && f.contains(e.blockPosition()))
-                released.add(e);
-        released.forEach(Entity::discard);
         f.dirty=true;
         album.save(f);
     }
@@ -381,6 +428,7 @@ public final class Photos {
                 }
                 if (tick%2==0) sync(p,f);
             } else if (tick%10==0) {
+                locate(p.getOffhandItem(),p.serverLevel(),p.position());
                 for (ItemStack stack:p.getInventory().items) locate(stack,p.serverLevel(),p.position());
             }
             if (tick%4==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {
@@ -397,6 +445,22 @@ public final class Photos {
         }
         for (var it=album.active.values().iterator();it.hasNext();) {
             Photo f=it.next();
+            if (!f.loaded.isEmpty() && studio()!=null) {
+                Scene.followResidents(f,studio());
+                if (tick%10==0) {
+                    var keep=new HashSet<Long>();
+                    for (var player:studio().players()) {
+                        var data=player.getPersistentData();
+                        if (!data.hasUUID(IN) || !data.getUUID(IN).equals(f.id)) continue;
+                        var cp=new ChunkPos(f.toSource(player.blockPosition()));
+                        for (int x=-3;x<=3;x++) for (int z=-3;z<=3;z++)
+                            keep.add(ChunkPos.asLong(cp.x+x,cp.z+z));
+                    }
+                    int was=f.loaded.size();
+                    Scene.retire(f,studio(),keep);
+                    if (was!=0 && f.loaded.isEmpty()) album.save(f);
+                }
+            }
             if (f.playing) {
                 if (f.time>=f.end || tick-f.lastUse>60) f.playing=false;
                 else seek(f,f.time+1);
@@ -404,12 +468,12 @@ public final class Photos {
             boolean sleeping=tick-f.lastUse>60;
             if (!f.loaded.isEmpty() && (sleeping || tick%1200==0)) {
                 Scene.store(f,studio());
-                if (sleeping) f.loaded.clear();
+                if (sleeping) Scene.retire(f,studio(),Set.of());
                 album.save(f);
             }
             if (sleeping && !developing.contains(f) && f.suppressed<=tick && tick-f.lastUse>1200) {
                 album.save(f);
-                it.remove();
+                if (f.saves.get()==0 && !f.dirty) { memory.remember(f); it.remove(); }
             }
         }
     }

@@ -59,7 +59,7 @@ final class PhotoScreen extends Screen {
             boolean still=card.getBoolean("Ordinary");
             int bottom=y+63;
             if (!still) {
-                playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
+                if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
                 button(x-69,bottom,49,"快门",() -> { time=0;send("seek"); });
                 button(x-18,bottom,65,inside?"离开相片":"进入相片",()->action(inside?"leave":"enter"));
                 if (Viewer.joined) button(x-49,bottom+21,98,"指尖压住相纸",()->action("suppress"));
@@ -77,6 +77,16 @@ final class PhotoScreen extends Screen {
         time=Math.min(end,(int)Math.round((px-origin)/scale*(px<origin?before:after)));
         send("seek");
         return true;
+    }
+    // Forge 1.20 uses one scroll axis. NeoForge 1.21 supplies two.
+    public boolean mouseScrolled(double x,double y,double delta) {
+        if (setup || before+after==0 || delta==0 || Math.abs(y-height/2-38)>15 || Math.abs(x-width/2)>122) return false;
+        time=Math.max(-before,Math.min(end,time+(delta>0?20:-20)));
+        send("seek");
+        return true;
+    }
+    public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        return mouseScrolled(x,y,vertical);
     }
     private int coordinate(int t) {
         int span=before>0 && after>0?118:236;
@@ -105,6 +115,12 @@ final class PhotoScreen extends Screen {
             g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
             Viewer.cover(g,card,x-117,y-101,234,132);
             Viewer.preview(g,card,x,y-35);
+            if (card.contains("Date") && my>y-101 && my<y+31 && Math.abs(mx-x)<117) {
+                var pos=net.minecraft.core.BlockPos.of(card.getLong("Center"));
+                g.fill(x-117,y+17,x+117,y+31,0xac101715);
+                g.drawCenteredString(font,card.getString("Date")+"    第 "+card.getLong("Day")+" 天    "+
+                        pos.getX()+" / "+pos.getY()+" / "+pos.getZ(),x,y+20,0xffece4d1);
+            }
             if (!card.getBoolean("Ordinary") && before+after>0) {
 
                 int start=x-118;
