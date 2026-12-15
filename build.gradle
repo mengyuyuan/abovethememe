@@ -85,7 +85,7 @@ minecraft {
             jvmArgs '-Xmx8G'
         }
         server {
-            if (project.hasProperty('photoJourneyTest')) workingDirectory project.file('build/photoQA/journey/server')
+            if (project.hasProperty('photoJourneyTest')) workingDirectory project.file('build/photoQA/journey/' + (project.findProperty('photoJourneyTest')=='shared' ? 'clock' : 'server'))
             if (project.hasProperty('photoServerTest')) workingDirectory project.file('build/photoQA/dedicated')
             args '--nogui'
             jvmArgs '-Xmx2G'

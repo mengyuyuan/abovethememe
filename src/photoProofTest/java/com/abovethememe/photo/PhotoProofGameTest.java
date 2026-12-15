@@ -257,7 +257,11 @@ public final class PhotoProofGameTest {
         if (tick==68) p.getInventory().setItem(7,box.removeItem(0,1));
         if (tick==86) box.setItem(0,p.getInventory().removeItemNoUpdate(7));
         if (tick==100) p.closeContainer();
-        if (tick==108) p.connection.teleport(10.5,-60,4.5,0,0);
+        if (tick==108) {
+            // Shoot from the side so the witness is not between the lens and the chest.
+            if ("1".equals(System.getenv("OOB_QA_VIEW"))) p.connection.teleport(5.5,-60,6.5,-90,12);
+            else p.connection.teleport(10.5,-60,4.5,0,0);
+        }
     }
     private static int find(Photo f,java.util.function.Predicate<CompoundTag> test) {
         return f.frames.entrySet().stream().filter(e->e.getValue().stream().anyMatch(test))
@@ -353,6 +357,7 @@ public final class PhotoProofGameTest {
             check(lookTick<takeTick && takeTick<putTick,"Action order changed");
             System.out.println("WITNESS-SOURCE turn="+lookTick+" take="+takeTick+" put="+putTick);
             var packageA=m.album.export(f);
+            System.out.println("WITNESS-FILE "+packageA.getFileName());
             var a=PhotoPort.read(packageA);
             first=a.getUUID("Id");
             var b=a.copy();

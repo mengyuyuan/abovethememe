@@ -511,9 +511,12 @@ public final class Photos {
                 if (f.edge.step(this,f,p)) continue;
                 if (tick%2==0) sync(p,f);
             }
-            if (tick%4==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {
+            if (tick%2==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {
                 Photo watched=album.get(viewing.get(p.getUUID()));
-                if (watched!=null) { sync(p,watched); watched.lastUse=tick; }
+                if (watched!=null) {
+                    if (watched.playing || tick%4==0) sync(p,watched);
+                    watched.lastUse=tick;
+                }
             }
         }
         for (var it=album.active.values().iterator();it.hasNext();) {

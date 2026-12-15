@@ -99,6 +99,13 @@ public final class JourneyServerGameTest {
             if (age<due) return;
             ServerPlayer a=m.server.getPlayerList().getPlayerByName("ReaderA");
             ServerPlayer b=m.server.getPlayerList().getPlayerByName("ReaderB");
+            if ("1".equals(System.getenv("OOB_QA_VIEW"))) {
+                if (a!=null && b!=null && Math.min(a.tickCount,b.tickCount)>65 && SharedServerGameTest.tick(m,m.album.get(film.id),a,b)) {
+                    phase=-1;
+                    m.server.halt(false);
+                }
+                return;
+            }
             var c=m.server.getPlayerList().getPlayerByName("ReaderC");
             if (c==null || (phase!=12 && a==null) || b==null) return;
             var sl=m.server.overworld();

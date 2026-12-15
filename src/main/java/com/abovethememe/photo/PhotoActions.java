@@ -224,7 +224,7 @@ public final class PhotoActions {
         Photo f=inside!=null?inside:m.album.get(id);
         if (f==null || !id.equals(f.id)) return;
         if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
-        if (op.equals("enter") || op.equals("seek") || op.equals("play") || op.equals("view")) m.watch(p,f);
+        if (op.equals("enter") || op.equals("seek") || op.equals("play") || op.equals("back") || op.equals("forward") || op.equals("view")) m.watch(p,f);
         if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest")) {
             PhotoManuscript.use(m,p,f,op,n);
             return;
@@ -245,9 +245,16 @@ public final class PhotoActions {
             case "enter" -> { if (inside==null) m.enter(p,f,null,false); }
             case "leave" -> { if (inside==f) m.leave(p,f); }
             case "seek" -> { f.playing=false; m.seek(f,n.getInt("Time")); }
+            case "back", "forward" -> {
+                // Relative to the server clock so quick taps survive a round trip.
+                f.playing=false;
+                m.seek(f,f.time+(op.equals("forward")?2:-2));
+            }
             case "play" -> {
-                if (!f.playing && f.time==f.end && f.before()>0) m.seek(f,-f.before());
-                f.playing=!f.playing;
+                // Two people pressing Pause must not accidentally restart the film.
+                boolean play=n.contains("Playing")?n.getBoolean("Playing"):!f.playing;
+                if (play && !f.playing && f.time==f.end && f.before()>0) m.seek(f,-f.before());
+                f.playing=play;
             }
             case "splice" -> {
                 if (!p.isHolding(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get())) return;

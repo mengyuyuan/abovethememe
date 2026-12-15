@@ -95,6 +95,7 @@ final class PhotoScreen extends Screen {
         if (startMark!=null) t.putInt("Start",startMark);
         if (card.contains("Mount")) t.putLong("Mount",card.getLong("Mount"));
         if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
+        if (op.equals("play")) t.putBoolean("Playing",!playing);
         t.putInt("Time",time);
         t.putInt("Before",before);
         t.putInt("After",after);
@@ -141,8 +142,17 @@ final class PhotoScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
     @Override public void onClose() { if (setup) send("set"); else if (!inside) send("lower"); super.onClose(); }
     @Override public void tick() { if (!setup && !card.contains("Waiting") && age++%20==0) send("view"); }
+    @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if (!setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0) {
+            if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT || key==org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT) {
+                send(key==org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT?"back":"forward");
+                return true;
+            }
+        }
+        return super.keyPressed(key,scan,modifiers);
+    }
     private boolean scrub(double px,double py,int b) {
-        if (setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>9 || Math.abs(px-width/2)>118) return false;
+        if (setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>6 || Math.abs(px-width/2)>118) return false;
         int scale=before>0 && after>0?118:236;
         int origin=width/2+(before==0?-118:after==0?118:0);
         time=Math.min(end,(int)Math.round((px-origin)/scale*(px<origin?before:after)));
@@ -164,9 +174,19 @@ final class PhotoScreen extends Screen {
         int origin=width/2+(before==0?-118:after==0?118:0);
         return origin+(int)Math.round((double)t*span/Math.max(1,t<0?before:after));
     }
-    @Override public boolean mouseClicked(double a,double b,int i) { return scrub(a,b,i)||super.mouseClicked(a,b,i); }
+    @Override public boolean mouseClicked(double a,double b,int i) {
+        if (i==0 && !setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0 &&
+                b>=height/2+45 && b<height/2+58 && Math.abs(a-width/2)<45) {
+            send(a<width/2?"back":"forward");
+            return true;
+        }
+        return scrub(a,b,i)||super.mouseClicked(a,b,i);
+    }
     @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) { return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy); }
 
+    static String precise(int t) {
+        return stamp(t)+String.format(Locale.ROOT,".%02d",Math.abs(t%20)*5);
+    }
     static String stamp(int t) {
         return String.format(Locale.ROOT,"%s%02d:%02d",t<0?"−":t>0?"+":"",Math.abs(t)/1200,Math.abs(t)/20%60);
     }
@@ -238,7 +258,7 @@ final class PhotoScreen extends Screen {
                 g.drawString(font,stamp(-before),start,y+46,0xff414446,false);
                 String right=stamp(end);
                 g.drawString(font,right,x+118-font.width(right),y+46,0xff414446,false);
-                String current=stamp(time);
+                String current="<  "+precise(time)+"  >";
                 g.drawString(font,current,x-font.width(current)/2,y+46,0xff9d412d,false);
             }
         }
