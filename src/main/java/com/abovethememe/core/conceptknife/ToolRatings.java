@@ -130,6 +130,7 @@ public final class ToolRatings implements RuleLayer {
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
         boolean contact() { return activeUse() && (aimed() || meal() || flightMedia() || channel()==MOTION); }
+        boolean press() { return name.startsWith("use_"); }
         boolean release() { return name.startsWith("release_"); }
         boolean grouped() {
             var kind=channel();
@@ -148,13 +149,17 @@ public final class ToolRatings implements RuleLayer {
                     case USE_DAMAGE, USE_FIRE, USE_PUSH, HEAL -> UseImpact.slot(channel(),rows);
                     default -> HitMedia.slot(rows);
                 };
-                return release() || continuous() || flight() ? id+ReleaseSamples.selected(rows) : id;
+                return press() || release() || continuous() || flight() ? id+ReleaseSamples.selected(rows) : id;
             }
             if (this==SPAWN) return HitSpawns.slot(rows);
             if (this==MOTION) return HitMotion.slot(rows);
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (press() && UseEmissions.click(ReleaseSamples.suffix(slot))) {
+                String action=label(ReleaseSamples.id(slot)).replaceFirst("^右键( · )?","");
+                return UseEmissions.stage(ReleaseSamples.suffix(slot))+" · "+action;
+            }
             if (this==FINISH_HEAL) return title;
             if (this==HEAL) return title+(slot.startsWith("user/") ? " · 攻击者" : " · 受击者");
             if (flightMedia()) return FlightImpact.title(title,slot)+" · "+ReleaseSamples.id(slot);
@@ -227,6 +232,7 @@ public final class ToolRatings implements RuleLayer {
                 if (!map.hasUUID(slot)) return false;
                 var suffix=ReleaseSamples.suffix(slot);
                 if (!suffix.isEmpty() && !(part.continuous() && HELD_SLOT.matcher(suffix).matches()
+                        || part.press() && UseEmissions.click(suffix)
                         || part.release() && RELEASE_SLOT.matcher(suffix).matches()
                         || part.flight() && FlightImpact.validSuffix(suffix))) return false;
                 if (part.flight() && suffix.isEmpty()) return false;
@@ -363,7 +369,7 @@ public final class ToolRatings implements RuleLayer {
                         rows=selected.continuous() ? HeldWaves.freeze(f.level(),rows) : HitSpawns.freeze(f.level(),rows);
                     }
                     HitEffects.write(minimal,rows);
-                    if (selected.release() || selected.continuous() || selected.flight()) ReleaseSamples.tag(minimal,slot);
+                    if (selected.press() || selected.release() || selected.continuous() || selected.flight()) ReleaseSamples.tag(minimal,slot);
                 }
                 return minimal;
             }

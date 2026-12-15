@@ -359,7 +359,7 @@ public final class HitEffects {
         if (part.flight()) return ObservedItemUse.get(level).hits.values.get(FlightImpact.profile(stack,part)+ReleaseSamples.suffix(slot));
         if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
         if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part)
-                +(part.release() ? ReleaseSamples.time(slot) : ""));
+                +(part.press() ? ReleaseSamples.suffix(slot) : part.release() ? ReleaseSamples.time(slot) : ""));
         if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
         return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
     }
@@ -384,6 +384,14 @@ public final class HitEffects {
             if (part.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(part.field).getAllKeys());
             return slots;
         }
+        if (part.press()) {
+            var history=ObservedItemUse.get(level).hits.values;
+            var base=UseEmissions.key(stack,part);
+            for (String suffix:UseEmissions.CLICKS) {
+                var hit=history.get(base+suffix);
+                if (hit!=null) for (String id:hit.getCompound(part.channel().name).getAllKeys()) slots.add(id+suffix);
+            }
+        }
         var last=lastHit(level,stack,part,"");
         if (part.continuous()) return HeldWaves.slots(last==null ? new CompoundTag()
                 : last.getCompound(part.channel().name),stack,part,HeldPulse.suffix(UseEmissions.key(stack,part)));
@@ -400,7 +408,7 @@ public final class HitEffects {
         var last=lastHit(level,stack,part,slot);
         if (last==null) return null;
         int time=part.continuous() ? HeldWaves.tick(slot) : -1;
-        if (part.release() || part.continuous() || part.flight()) slot=ReleaseSamples.id(slot);
+        if (part.press() || part.release() || part.continuous() || part.flight()) slot=ReleaseSamples.id(slot);
         part=part.channel();
         var rows=part.grouped() ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
                 : last.getList(part.name,Tag.TAG_COMPOUND);
@@ -465,6 +473,10 @@ public final class HitEffects {
     }
 
     static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant,ListTag rows) {
+        return apply(part,user,target,grant,rows,null);
+    }
+
+    static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant,ListTag rows,net.minecraft.world.phys.Vec3 site) {
         if (!valid(part,rows) || !(user.level() instanceof ServerLevel) || target.level()!=user.level()
                 || !ItemPowerActivation.enterCallback(grant)) return false;
         // A hit can synchronously trigger another borrowed action. Do not
@@ -473,9 +485,9 @@ public final class HitEffects {
         if (previous!=null) ACTIVE.remove();
         var casting=UseEmissions.suspend();
         try {
-            if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target);
+            if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target,site);
             if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
-            if (part.media()) return HitMedia.apply(part,rows,user,target);
+            if (part.media()) return HitMedia.apply(part,rows,user,target,site);
             if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);
             if (part.impact()) return UseImpact.apply(part,rows,user,target);
             double angle=bearing(user,target);

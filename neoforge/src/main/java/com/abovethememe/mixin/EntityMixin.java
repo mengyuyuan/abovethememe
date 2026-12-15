@@ -51,10 +51,11 @@ public abstract class EntityMixin {
 
     @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="move")
     private void above$useTravel(net.minecraft.world.entity.MoverType kind,Vec3 delta,Operation<Void> original) {
+        var entity=(Entity)(Object)this;
         var motion=kind==net.minecraft.world.entity.MoverType.SELF
-                ? com.abovethememe.core.conceptknife.HitEffects.motion((Entity)(Object)this) : null;
+                ? com.abovethememe.core.conceptknife.HitEffects.motion(entity) : null;
         if (motion==null) original.call(kind,delta);
-        else motion.travel(delta,rest->original.call(kind,rest));
+        else motion.travel(entity,delta,rest->original.call(kind,rest));
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyVariable(

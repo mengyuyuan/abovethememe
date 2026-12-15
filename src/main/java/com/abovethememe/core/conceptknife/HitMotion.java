@@ -64,7 +64,9 @@ public final class HitMotion {
     public Vec3 write(Entity entity,Vec3 next) {
         Vec3 old=entity.getDeltaMovement();
         if (!Double.isFinite(next.lengthSqr()) || !Double.isFinite(old.lengthSqr())) return next;
-        boolean self=cast || entity!=target;
+        // Air use has user == target. An entity interaction may move either
+        // participant, whereas a melee hit keeps its original victim mapping.
+        boolean self=cast ? entity==user : entity!=target;
         String vertical=self ? "user/y" : "target/y";
         String horizontal=self ? "user/xz" : "target/xz";
         boolean cutY=ReleaseSamples.removed(holes,vertical,hold);
@@ -82,16 +84,18 @@ public final class HitMotion {
     // Riptide, for example, includes a separate upward step on solid ground.
     // Capture the requested offset, not a teleport or the old world's position.
     // Collision resolution and step-on triggers run normally on the recipient.
-    public void travel(Vec3 delta,java.util.function.Consumer<Vec3> original) {
+    public void travel(Entity entity,Vec3 delta,java.util.function.Consumer<Vec3> original) {
         if (!cast || !Double.isFinite(delta.lengthSqr()) || delta.lengthSqr()==0) {
             original.accept(delta);
             return;
         }
-        boolean y=ReleaseSamples.removed(holes,"step/y",hold);
-        boolean xz=ReleaseSamples.removed(holes,"step/xz",hold);
+        String vertical=entity==user ? "step/y" : "target_step/y";
+        String horizontal=entity==user ? "step/xz" : "target_step/xz";
+        boolean y=ReleaseSamples.removed(holes,vertical,hold);
+        boolean xz=ReleaseSamples.removed(holes,horizontal,hold);
         if (sample!=null) {
-            if (!y && delta.y!=0) record("step/y",delta);
-            if (!xz && (delta.x!=0 || delta.z!=0)) record("step/xz",delta.yRot(yaw(user)));
+            if (!y && delta.y!=0) record(vertical,delta);
+            if (!xz && (delta.x!=0 || delta.z!=0)) record(horizontal,delta.yRot(yaw(user)));
         }
         var rest=y || xz ? new Vec3(xz ? 0 : delta.x,y ? 0 : delta.y,xz ? 0 : delta.z) : delta;
         if (rest.lengthSqr()==0) return;
@@ -118,6 +122,15 @@ public final class HitMotion {
 
     static String slot(ListTag rows) { return rows.isEmpty() ? "" : rows.getCompound(0).getString("slot"); }
 
+    static boolean targets(ListTag rows) {
+        String slot=slot(rows);
+        return slot.startsWith("target/") || slot.startsWith("target_step/");
+    }
+
+    private static boolean step(String slot) {
+        return slot.startsWith("step/") || slot.startsWith("target_step/");
+    }
+
     static String title(String slot) {
         return switch(slot) {
             case "target/y" -> "目标 · 竖直位移";
@@ -134,21 +147,26 @@ public final class HitMotion {
             case "user/xz" -> "水平冲刺";
             case "step/y" -> "起步升降";
             case "step/xz" -> "起步平移";
+            case "target/y" -> "目标 · 竖直推力";
+            case "target/xz" -> "目标 · 水平推力";
+            case "target_step/y" -> "目标 · 直接升降";
+            case "target_step/xz" -> "目标 · 直接平移";
             default -> "自身位移";
         };
     }
 
     static String describe(ListTag rows) {
         var first=rows.getCompound(0);
-        boolean y=slot(rows).endsWith("/y");
+        String slot=slot(rows);
+        boolean y=slot.endsWith("/y");
         double strength=y ? first.getDouble("y") : Math.hypot(first.getDouble("x"),first.getDouble("z"));
-        if (slot(rows).startsWith("step/"))
-            return (y ? strength>0 ? "向上" : "向下" : "随朝向水平")
+        if (step(slot))
+            return (targets(rows) ? "目标" : "")+(y ? strength>0 ? "向上" : "向下" : "随使用者朝向水平")
                     +String.format(Locale.ROOT,"移动 %.2f 格",Math.abs(strength))
                     +(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。会被障碍挡住，保留原有速度。";
         String action=y ? strength>0 ? "向上挑飞" : strength<0 ? "向下压落" : "止住升降" :
                 strength==0 ? "止住水平移动" : "随使用者朝向转动";
-        return action+"。"+(first.getBoolean("add") ? "叠加速度 " : "设置速度 ")+
+        return action+"。"+(first.getBoolean("add") ? "叠加" : "设置")+(targets(rows) ? "目标速度 " : "速度 ")+
                 String.format(Locale.ROOT,"%.2f",Math.abs(strength))+" 格/刻"+
                 (rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。保留另一方向的运动。";
     }
@@ -156,7 +174,8 @@ public final class HitMotion {
     static boolean valid(ListTag rows) {
         String slot=slot(rows);
         if (!"target/y".equals(slot) && !"target/xz".equals(slot) && !"user/y".equals(slot)
-                && !"user/xz".equals(slot) && !"step/y".equals(slot) && !"step/xz".equals(slot)) return false;
+                && !"user/xz".equals(slot) && !"step/y".equals(slot) && !"step/xz".equals(slot)
+                && !"target_step/y".equals(slot) && !"target_step/xz".equals(slot)) return false;
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             if (!slot.equals(row.getString("slot"))) return false;
@@ -201,21 +220,21 @@ public final class HitMotion {
 
     private static void move(ListTag rows,LivingEntity user,LivingEntity target) {
         String slot=slot(rows);
-        if (slot.startsWith("step/")) {
-            var before=user.position();
+        var entity=targets(rows) ? target : user;
+        if (step(slot)) {
+            var before=entity.position();
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);
                 var offset=slot.endsWith("/y") ? new Vec3(0,row.getDouble("y"),0)
                         : new Vec3(row.getDouble("x"),0,row.getDouble("z"));
-                user.move(MoverType.SELF,offset.yRot(-yaw(user)));
+                entity.move(MoverType.SELF,offset.yRot(-yaw(user)));
             }
-            if (!before.equals(user.position()) && user instanceof ServerPlayer p && p.connection!=null) {
+            if (!before.equals(entity.position()) && entity instanceof ServerPlayer p && p.connection!=null) {
                 p.connection.teleport(p.getX(),p.getY(),p.getZ(),p.getYRot(),p.getXRot());
                 p.hurtMarked=true;
             }
             return;
         }
-        var entity=slot.startsWith("user/") ? user : target;
         var current=entity.getDeltaMovement();
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);

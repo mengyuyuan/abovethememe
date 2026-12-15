@@ -30,6 +30,7 @@ import java.util.function.BooleanSupplier;
  * never a serialized entity or the previous wielder's identity. */
 public final class HitSpawns {
     private final LivingEntity user,target;
+    private final Vec3 site;
     private final CompoundTag holes;
     private final boolean learn;
     private CompoundTag groups;
@@ -63,12 +64,17 @@ public final class HitSpawns {
     }
 
     HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part part,String hold) {
+        this(user,target,item,learn,part,hold,null);
+    }
+
+    HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part part,String hold,Vec3 site) {
+        this.site=site;
         this.hold=hold;
         this.user=user;
         this.target=target;
         this.learn=learn;
         cast=part.activeUse() && !part.meal();
-        launch=cast && (learn || FlightImpact.altered(item)) ? new FlightImpact.Launch(item,part,learn) : null;
+        launch=cast && (learn || FlightImpact.altered(item)) ? new FlightImpact.Launch(item,part,learn,hold) : null;
         holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
     }
 
@@ -161,10 +167,11 @@ public final class HitSpawns {
         // huge launch offset or spawn the transferred effect outside tick range.
         if (row.getBoolean("effect") && at.x==0 && at.z==0 && e.getDeltaMovement().lengthSqr()==0)
             at=user.getEyePosition();
-        boolean self=at.distanceToSqr(user.position())<at.distanceToSqr(target.position());
+        boolean self=site==null ? at.distanceToSqr(user.position())<at.distanceToSqr(target.position())
+                : Math.min(at.distanceToSqr(user.position()),at.distanceToSqr(user.getEyePosition()))<at.distanceToSqr(site);
         var anchor=self ? user : target;
-        boolean eye=at.distanceToSqr(anchor.getEyePosition())<at.distanceToSqr(anchor.position());
-        var origin=eye ? anchor.getEyePosition() : anchor.position();
+        boolean eye=(site==null || self) && at.distanceToSqr(anchor.getEyePosition())<at.distanceToSqr(anchor.position());
+        var origin=eye ? anchor.getEyePosition() : site!=null && !self ? site : anchor.position();
         float turn=(float)Math.toRadians(user.getYRot());
         var offset=at.subtract(origin).yRot(turn);
         var motion=e.getDeltaMovement().yRot(turn);
@@ -257,7 +264,7 @@ public final class HitSpawns {
         return rows.size()==first.getInt("count") && id.equals(slot(rows)) ? rows : null;
     }
 
-    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target) {
+    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target,Vec3 site) {
         var level=(ServerLevel)user.level();
         var rows=stored(level,ref);
         if (rows==null) return false;
@@ -269,7 +276,7 @@ public final class HitSpawns {
             try {
                 var e=type.create(level);
                 if (e==null || e.getType()!=type) break;
-                if (prepare(e,rows.getCompound(i),user,target)) {
+                if (prepare(e,rows.getCompound(i),user,target,site)) {
                     FlightLinks.replay(level,e,ref);
                     if (level.addFreshEntity(e)) {
                         added=true;
@@ -285,10 +292,11 @@ public final class HitSpawns {
         return added;
     }
 
-    private static boolean prepare(Entity e,CompoundTag row,LivingEntity user,LivingEntity target) {
+    private static boolean prepare(Entity e,CompoundTag row,LivingEntity user,LivingEntity target,Vec3 site) {
         float turn=(float)Math.toRadians(-user.getYRot());
         var anchor=row.getBoolean("self") ? user : target;
-        var origin=row.getBoolean("eye") ? anchor.getEyePosition() : anchor.position();
+        var origin=site!=null && !row.getBoolean("self") ? site
+                : row.getBoolean("eye") ? anchor.getEyePosition() : anchor.position();
         float pitch=row.getBoolean("cast") && !row.getBoolean("effect") ? user.getXRot() : 0;
         float vertical=(float)Math.toRadians(-pitch);
         var at=origin.add(new Vec3(row.getDouble("x"),row.getDouble("y"),row.getDouble("z")).xRot(vertical).yRot(turn));

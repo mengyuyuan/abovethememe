@@ -72,6 +72,9 @@ public final class ToolWork {
         // One native callback per family, even if more than one branch was transferred.
         // A usable native axe/hoe/shovel already reads its extra actions from the stack.
         boolean disabled=blocked(host);
+        // A borrowed axe or hoe runs inside the host's useOn callback.
+        // Keep its sounds and effects off the host's native recording.
+        var outer=UseEmissions.suspend();
         ACTIVE.set(host);
         try {
             if ((disabled || !(host.getItem() instanceof AxeItem))
@@ -90,6 +93,7 @@ public final class ToolWork {
             return InteractionResult.PASS;
         } finally {
             ACTIVE.remove();
+            UseEmissions.resume(outer);
         }
     }
 

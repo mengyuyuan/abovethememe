@@ -293,7 +293,10 @@ public final class ObservedItemUse extends SavedData {
                 for (String name : stack.getTag().getAllKeys()) if (name.startsWith("abovethememe:")) return null;
             }
             if (hand==null) hand=p.getOffhandItem()==stack ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-            if (p.getItemInHand(hand)!=stack) return null;
+            // Player.interactOn invokes the living interaction on a copy in creative mode.
+            var held=p.getItemInHand(hand);
+            if (held!=stack && !(trigger==Trigger.ENTITY && p.getAbilities().instabuild && ItemStack.matches(held,stack)))
+                return null;
             var id=ForgeRegistries.ITEMS.getKey(stack.getItem());
             if (id==null || id.getNamespace().equals(AboveTheMemeMod.MOD_ID) || id.toString().length()>160) return null;
             var sample=new Attempt(p,stack,key(id,stack),trigger);

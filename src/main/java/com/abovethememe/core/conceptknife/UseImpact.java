@@ -93,7 +93,7 @@ final class UseImpact {
         if (ReleaseSamples.removed(damageCuts,slot,hold)) {
             // Arrows branch on acceptance before applying their payload.
             // A severed hit must still deliver the parts left on the arrow.
-            return projectile!=null && who.isAlive() && !who.isInvulnerableTo(source);
+            return (projectile!=null || UseEmissions.click(hold)) && who.isAlive() && !who.isInvulnerableTo(source);
         }
         boolean accepted=original.getAsBoolean();
         if (accepted && select(who,"damage/"+slot)) {
