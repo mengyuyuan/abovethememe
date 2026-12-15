@@ -104,12 +104,7 @@ final class PhotoMounts {
             hand.shrink(1);
             return true;
         }
-        if (Flat2dCapabilityProvider.get(p).map(c->c.is2d()).orElse(false)) {
-            var f=m.album.get(PhotoCatalog.id(frame.getItem()));
-            if (f==null || f.flat()) return false;
-            m.enter(p,f,null,false);
-            return m.inside(p)==f;
-        }
-        return false;
+        var cap=Flat2dCapabilityProvider.get(p).orElse(null);
+        return cap!=null && cap.is2d() && PhotoWalk.enter(m,p,cap,frame);
     }
 }

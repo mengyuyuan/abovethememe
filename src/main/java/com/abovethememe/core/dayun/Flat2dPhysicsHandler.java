@@ -313,7 +313,10 @@ public final class Flat2dPhysicsHandler {
             }
             sp.getPersistentData().putLong("abovethememe:f2d_last_move_tick", nowTick);
             cap.setFacingPlaneYaw(pkt.planeYaw());
+            BlockPos previousSupport=cap.getAttachedBlockPos();
+            Direction previousFace=cap.getAttachedFace();
             applyTangentSurfaceStep(sl, sp, cap, pkt.forwardX(), pkt.forwardY(), pkt.forwardZ(), pkt.forward(), pkt.strafe());
+            com.abovethememe.photo.PhotoWalk.step(sp,cap,previousSupport,previousFace);
         }
     }
 
@@ -329,28 +332,35 @@ public final class Flat2dPhysicsHandler {
         return true;
     }
 
-    /** Re-evaluate the destination with the *new* paper dimensions before changing either end. */
-    public static boolean landOnFace(ServerPlayer sp,IFlat2dCapability cap,BlockPos support,Direction face) {
-        var sl = sp.serverLevel();
+    /** Check the destination using the new face's dimensions, even when arriving from a photo. */
+    public static Vec3 clingLanding(ServerPlayer sp,IFlat2dCapability cap,ServerLevel sl,BlockPos support,Direction face) {
         if (!sp.isAlive() || sp.isSpectator() || sp.isPassenger() || !cap.is2d()
-                || cap.getSurfaceMode() != SurfaceMode.SURFACE_CLING || ShadowRide.active(sp)
+                || ShadowRide.active(sp)
                 || !sl.isLoaded(support) || !sl.getWorldBorder().isWithinBounds(support)
                 || !sl.mayInteract(sp,support) || !hasClearClingSpace(sl,support,face)
-                || !Flat2dSurfaceMatrix.isAttachableSurface(sl,support)) return false;
+                || !Flat2dSurfaceMatrix.isAttachableSurface(sl,support)) return null;
         var surface = Flat2dSurfaceMatrix.classify(sl,support,sl.getBlockState(support),face);
-        if (face == Direction.DOWN && !Flat2dSurfaceMatrix.allowsCeilingHang(surface,cap.getWetTicks()>0)) return false;
+        if (face == Direction.DOWN && !Flat2dSurfaceMatrix.allowsCeilingHang(surface,cap.getWetTicks()>0)) return null;
         boolean wall = face.getAxis().isHorizontal();
         double height = wall ? sp.getDimensions(sp.getPose()).height : .35;
         double x = support.getX()+.5+face.getStepX()*.66;
         double z = support.getZ()+.5+face.getStepZ()*.66;
         double y = support.getY() + (wall ? Math.max(.01,.5-height*.4) : face==Direction.UP ? 1.01 : -.38);
         if (com.abovethememe.core.authorbrush.VoidPrisonManager.shouldBlockDirectTeleport(
-                sp,x,y,z,sl.dimension())) return false;
+                sp,x,y,z,sl.dimension())) return null;
         double half = wall ? .14 : .275;
         var bounds = new net.minecraft.world.phys.AABB(x-half,y,z-half,x+half,y+height,z+half);
         if (y < sl.getMinBuildHeight() || y+height > sl.getMaxBuildHeight()
                 || !sl.getWorldBorder().isWithinBounds(bounds) || !sl.noCollision(sp,bounds)
-                || sl.containsAnyLiquid(bounds)) return false;
+                || sl.containsAnyLiquid(bounds)) return null;
+        return new Vec3(x,y,z);
+    }
+
+    public static boolean landOnFace(ServerPlayer sp,IFlat2dCapability cap,BlockPos support,Direction face) {
+        if (cap.getSurfaceMode()!=SurfaceMode.SURFACE_CLING) return false;
+        var at=clingLanding(sp,cap,sp.serverLevel(),support,face);
+        if (at==null) return false;
+        double x=at.x,y=at.y,z=at.z;
         clearDiveState(sp);
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(support);
