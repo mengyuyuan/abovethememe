@@ -267,6 +267,7 @@ final class Scene {
         c.putUUID("Role",e.level().dimension()==Photos.STUDIO && role.hasUUID("OobPhotoRole") ?
                 role.getUUID("OobPhotoRole"):UUID.randomUUID());
         c.put("Body",body);
+        if (e instanceof com.abovethememe.entity.ImpostorEntity imp) PhotoFace.sleep(c,imp);
         c.putDouble("X",e.getX()-dx);
         c.putDouble("Y",e.getY());
         c.putDouble("Z",e.getZ()-dz);

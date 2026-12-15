@@ -377,6 +377,7 @@ com/abovethememe/mixin/client/PhotoHandMixin.java
 com/abovethememe/photo/PhotoTicks.java
 com/abovethememe/photo/PhotoMemory.java
 com/abovethememe/photo/PhotoLens.java
+com/abovethememe/photo/PhotoFace.java
 com/abovethememe/photo/PhotoPortrait.java
 com/abovethememe/photo/PhotoEdge.java
 com/abovethememe/photo/PhotoSites.java

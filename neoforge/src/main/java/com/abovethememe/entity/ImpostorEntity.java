@@ -1059,6 +1059,28 @@ public class ImpostorEntity extends PathfinderMob {
         return this.entityData.get(DATA_HELD_ITEM);
     }
 
+    /** Set only the appearance of an unspawned client-side photographic figure. */
+    public void showPhotoPose(CompoundTag row) {
+        if (!level().isClientSide || !row.contains("Shape")) return;
+        var data=getEntityData();
+        data.set(DATA_DISGUISE_KIND,row.getString("Shape"));
+        data.set(DATA_MIMIC_UUID,row.hasUUID("Skin")?row.getUUID("Skin").toString():"");
+        data.set(DATA_MIMIC_NAME,row.getString("Name"));
+        boolean showName=isPlayerDisguise() && !row.getString("Name").isBlank();
+        setCustomName(showName?Component.literal(row.getString("Name")):null);
+        setCustomNameVisible(showName);
+        data.set(DATA_EXPOSED,row.getBoolean("Revealed"));
+        data.set(DATA_CROUCH_MIMIC,row.getBoolean("Crouch"));
+        data.set(DATA_NECK_TILT_DEG,row.getFloat("Tilt"));
+        data.set(DATA_LOCKED_BODY_YAW,row.getFloat("Locked"));
+        data.set(DATA_MUTATION_MASK,row.getInt("Mask"));
+        data.set(DATA_MUTATION_PROGRESS,row.getFloat("Progress"));
+        data.set(DATA_GAZE_FREEZE_TICKS,row.getInt("Gaze"));
+        data.set(DATA_MELT_TICKS,row.getInt("Melt"));
+        data.set(DATA_VILLAGER_VARIANT,clampVillagerVariant(row.getInt("Variant")));
+        data.set(DATA_HELD_ITEM,getMainHandItem());
+    }
+
     public boolean isCrouchMimicking() {
         return this.entityData.get(DATA_CROUCH_MIMIC);
     }

@@ -64,10 +64,12 @@ final class PhotoPortrait {
     }
     private void live(LivingEntity e) {
         real.add(e.getUUID());
+        if (e instanceof com.abovethememe.entity.ImpostorEntity imp) {
+            include(PhotoFace.record(imp),e.getEyeHeight());
+            return;
+        }
         var row=FrameHistory.describe(e,e.getUUID(),e.getName().getString());
-        if (e instanceof com.abovethememe.entity.ImpostorEntity i && i.isPlayerDisguise() && !i.isExposed()) {
-            row=FrameHistory.describe(i,i.getMimicProfileUuid(),i.getMimicName());
-        } else if (!(e instanceof ServerPlayer)) {
+        if (!(e instanceof ServerPlayer)) {
             row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
             row.putBoolean("Baby",e.isBaby());
             if (e instanceof net.minecraft.world.entity.animal.Sheep sheep) {
@@ -94,7 +96,8 @@ final class PhotoPortrait {
         row.putBoolean("Baby",body.getInt("Age")<0 || body.getBoolean("IsBaby"));
         row.putInt("Color",body.getInt("Color"));
         row.putBoolean("Sheared",body.getBoolean("Sheared"));
-        include(row,row.getBoolean("Baby")?.45:1.15);
+        PhotoFace.sleeping(row,data,body);
+        include(row,row.contains("Eye")?row.getFloat("Eye"):row.getBoolean("Baby")?.45:1.15);
     }
     ListTag capture(boolean snapshot) {
         for (ServerPlayer p:sl.players()) {
