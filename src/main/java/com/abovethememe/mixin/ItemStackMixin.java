@@ -1,5 +1,8 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.WearTransfer;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+
 import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import com.abovethememe.core.conceptknife.DeathMeal;
@@ -287,6 +290,25 @@ public abstract class ItemStackMixin {
         if (ItemMechanicInspector.isSpecialSevered(self) && !ConceptItemGrafting.hasGraftedFood(self)) {
             ci.cancel();
         }
+    }
+
+    @WrapMethod(method="hurt(ILnet/minecraft/util/RandomSource;Lnet/minecraft/server/level/ServerPlayer;)Z")
+    private boolean above$wear(int amount,net.minecraft.util.RandomSource random,
+                               net.minecraft.server.level.ServerPlayer actor,Operation<Boolean> original) {
+        return WearTransfer.charge((ItemStack)(Object)this,amount,()->original.call(amount,random,actor));
+    }
+
+    @WrapMethod(method="setDamageValue")
+    private void above$directWear(int value,Operation<Void> original) {
+        var stack=(ItemStack)(Object)this;
+        if (value<=0 || !WearTransfer.watching(stack) || value<=stack.getDamageValue()) {
+            original.call(value);
+            return;
+        }
+        WearTransfer.charge(stack,value-stack.getDamageValue(),()->{
+            original.call(value);
+            return false;
+        });
     }
 
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="hurtEnemy",

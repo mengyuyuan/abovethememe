@@ -63,6 +63,7 @@ final class ActionRouteScreen extends Screen {
     private String[] axes() {
         if (row.keyId().contains(":direct/")) return switch (host) {
             case "push" -> new String[]{"原推力","反向推力"};
+            case "wear" -> new String[]{"扣除耐久","修复耐久"};
             case "motion" -> new String[]{"原方向","反方向"};
             case "harm" -> new String[]{"直接伤害","直接治疗"};
             default -> new String[]{"直接治疗","魔法伤害"};
@@ -122,6 +123,7 @@ final class ActionRouteScreen extends Screen {
         };
         if (axis()) return switch(host) {
             case "push" -> settings.bits()==0 ? "保留原推力方向。" : "水平推力反向，力度和击退抗性照常结算。";
+            case "wear" -> settings.bits()==0 ? "按原数值消耗耐久。" : "按磨损值修复，最多恢复到满耐久。";
             case "motion" -> settings.bits()==0 ? "按原方向运动。" : "只反转所选方向，保留另一轴的运动和碰撞。";
             case "radial" -> settings.bits()==0 ? "向中心靠拢。" : "从中心向外散开。";
             case "vertical" -> settings.bits()==0 ? "沿原重力方向下落。" : "沿重力反方向上浮。";

@@ -16,6 +16,10 @@ import net.neoforged.fml.common.EventBusSubscriber;
 public final class ToolWorkHooks {
     private ToolWorkHooks() {}
 
+    static void wear(ItemStack stack,int amount,LivingEntity actor,net.minecraft.world.entity.EquipmentSlot slot) {
+        stack.hurtAndBreak(amount,actor,slot);
+    }
+
     static final Class<?> PARTICLE_HOLDER=net.neoforged.neoforge.registries.DeferredHolder.class;
 
     static Object particleValue(Object value) {
@@ -94,8 +98,11 @@ public final class ToolWorkHooks {
 
     static void hit(ItemStack stack,LivingEntity target,LivingEntity attacker) {
         var item=stack.getItem();
-        if (HitEffects.call(stack,attacker,target,false,()->item.hurtEnemy(stack,target,attacker)) && !stack.isEmpty() && stack.is(item))
-            item.postHurtEnemy(stack,target,attacker);
+        HitEffects.call(stack,attacker,target,false,()->{
+            boolean hit=item.hurtEnemy(stack,target,attacker);
+            if (hit && !stack.isEmpty() && stack.is(item)) item.postHurtEnemy(stack,target,attacker);
+            return hit;
+        });
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)

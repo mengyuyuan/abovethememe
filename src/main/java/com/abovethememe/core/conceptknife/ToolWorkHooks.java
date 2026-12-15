@@ -17,6 +17,10 @@ import net.minecraftforge.fml.common.Mod;
 public final class ToolWorkHooks {
     private ToolWorkHooks() {}
 
+    static void wear(ItemStack stack,int amount,LivingEntity actor,net.minecraft.world.entity.EquipmentSlot slot) {
+        stack.hurtAndBreak(amount,actor,living->living.broadcastBreakEvent(slot));
+    }
+
     static final Class<?> PARTICLE_HOLDER=net.minecraftforge.registries.RegistryObject.class;
 
     static Object particleValue(Object value) {

@@ -25,7 +25,7 @@ final class ImpactFlip {
 
     static boolean supports(Part part) {
         return part!=null && switch (part.channel()) {
-            case HEAL, USE_DAMAGE, MOTION, USE_PUSH, KNOCKBACK -> true;
+            case HEAL, USE_DAMAGE, USE_WEAR, MOTION, USE_PUSH, KNOCKBACK -> true;
             default -> false;
         };
     }
@@ -136,6 +136,7 @@ final class ImpactFlip {
     static String label(Part part,String label,boolean reverse) {
         if (!reverse) return label;
         return switch (part.channel()) {
+            case USE_WEAR -> label.replaceFirst("磨损","修复")+" · 已翻面";
             case MOTION -> label+" · 反向";
             case USE_PUSH, KNOCKBACK -> label.replaceFirst("击退","反向推力")+" · 已翻面";
             case HEAL -> label.replaceFirst("治疗","伤害")+" · 已翻面";
@@ -152,6 +153,7 @@ final class ImpactFlip {
     private record Option(Part part,String key,CompoundTag state,CompoundTag grants) {
         String editor() {
             String kind=switch (part.channel()) {
+                case USE_WEAR -> "wear:";
                 case MOTION -> "motion:";
                 case USE_PUSH, KNOCKBACK -> "push:";
                 case HEAL -> "heal:";
@@ -165,6 +167,7 @@ final class ImpactFlip {
             String from=state.getString(TAG_SOURCE_ITEM_ID);
             String label=label(part,part.label(part.slot(state)),reversed(rows));
             String effect=switch (part.channel()) {
+                case USE_WEAR -> "把这次磨损翻成等量修复，最多恢复到满耐久。其他消耗保持原样。";
                 case MOTION -> "只反转所选的水平或竖直运动。其他方向、碰撞和触发时机保持原样。";
                 case USE_PUSH, KNOCKBACK -> "反转水平推力。保留力度、目标范围、击退抗性和原有起跳。";
                 default -> "翻面保留目标、基础数值和出手时机。\n治疗遵守生命上限。治疗翻面时，按当前施放者的魔法伤害结算。翻回恢复原规则。";
