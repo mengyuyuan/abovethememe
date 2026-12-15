@@ -33,7 +33,7 @@ public final class Viewer {
     private static final Map<UUID,Integer> looked=new HashMap<>();
     static int wallFigures() { return walls.values().stream().mapToInt(w->w.actors.size()).sum(); }
     private static final Map<String,ResourceLocation> images=new HashMap<>();
-    private static int holding,flash;
+    private static int flash;
     private static boolean creative,expose;
     private static final Set<BlockPos> lids=new HashSet<>();
     private static void replayLids(CompoundTag at) {
@@ -67,12 +67,6 @@ public final class Viewer {
     static boolean joined;
     public static boolean backdrop() { return expose && clean && mc.screen==null; }
     static final Map<UUID,Long> joins=new HashMap<>();
-    private static final Map<UUID,Long> pressed=new HashMap<>();
-    static float press(net.minecraft.world.entity.player.Player player) {
-        long elapsed=player.level().getGameTime()-pressed.getOrDefault(player.getUUID(),-30L);
-        if (elapsed>=0 && elapsed<8) return (8-elapsed)/8f;
-        return player==mc.player && holding>0 && holding<=10?holding/10f:0;
-    }
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
     static void send(String op,CompoundTag data) { ModNetwork.sendToServer(new PhotoPacket(op,data)); }
@@ -89,7 +83,7 @@ public final class Viewer {
         joins.clear();
         fingers.clear();
         lids.clear();
-        pressed.clear();
+        FingerGesture.clear();
         looked.clear();
         clock=new CompoundTag();
         for (var loc:images.values()) mc.getTextureManager().release(loc);
@@ -98,7 +92,6 @@ public final class Viewer {
         joined=false;
         expose=false;
         flash=0;
-        holding=0;
         creative=false;
     }
     private static void refresh() {
@@ -133,9 +126,10 @@ public final class Viewer {
                 else fingers.remove(who);
                 if (mc.player!=null && mc.player.getUUID().equals(who)) joined=fingers.contains(who);
             }
+            case "contact" -> FingerGesture.release(n);
             case "pressure" -> {
                 if (mc.level==null) return;
-                if (n.hasUUID("Hand")) pressed.put(n.getUUID("Hand"),mc.level.getGameTime());
+                FingerGesture.release(n);
                 var entity=mc.level.getEntity(n.getInt("Actor"));
                 if (entity!=null && entity.getUUID().equals(n.getUUID("Key"))) {
                     for (int d=3;d<=5;d++) entity.getPersistentData().putLong("Nietzsche"+d,n.getLong("Until"+d));
@@ -217,13 +211,7 @@ public final class Viewer {
             send("cancel",new CompoundTag());
             mc.player.stopUsingItem();
         }
-        if (!lost() && mc.screen==null && joined && mc.player.getMainHandItem().isEmpty() && mc.options.keyUse.isDown()) {
-            if (++holding==10) {
-                CompoundTag tag=new CompoundTag();
-                tag.putInt("Target",mc.hitResult instanceof EntityHitResult hit?hit.getEntity().getId():-1);
-                send("touch",tag);
-            }
-        } else holding=0;
+        FingerGesture.tick();
     }
 
     // Only the in-world render pass, before chat, menus or other GUI overlays.
@@ -349,6 +337,7 @@ public final class Viewer {
                 }
                 g.drawCenteredString(mc.font,"松开快门    左键取消",w/2,h-63,0xfff3e8cb);
             } else g.drawCenteredString(mc.font,"按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
+        int holding=FingerGesture.progress();
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);
     }
 

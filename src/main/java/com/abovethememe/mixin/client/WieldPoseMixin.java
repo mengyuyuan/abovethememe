@@ -16,6 +16,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemInHandRenderer.class)
 public abstract class WieldPoseMixin {
+    // Apply the reach in camera space, before the arm is rotated into model space.
+    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="renderArmWithItem")
+    private void above$reach(AbstractClientPlayer player,float partial,float pitch,InteractionHand hand,
+                             float swing,ItemStack stack,float equip,PoseStack pose,MultiBufferSource buffers,
+                             int light,com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> next) {
+        boolean lifted=hand==InteractionHand.MAIN_HAND && stack.isEmpty() &&
+                com.abovethememe.photo.FingerLayer.lift(pose,player,partial);
+        try {
+            next.call(player,partial,pitch,hand,swing,stack,equip,pose,buffers,light);
+        } finally {
+            if (lifted) pose.popPose();
+        }
+    }
+
     @Inject(method="renderArmWithItem",at=@At("HEAD"),cancellable=true)
     private void above$usePose(AbstractClientPlayer player,float partial,float pitch,InteractionHand hand,
                                float swing,ItemStack stack,float equip,PoseStack pose,MultiBufferSource buffers,

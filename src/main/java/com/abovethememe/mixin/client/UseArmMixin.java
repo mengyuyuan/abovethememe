@@ -13,8 +13,13 @@ public abstract class UseArmMixin {
     @WrapMethod(method="setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V")
     private void above$arm(LivingEntity actor,float gait,float amount,float age,float yaw,float pitch,Operation<Void> next) {
         var kind=actor.isUsingItem() ? ItemLooks.pose(actor.getUseItem(),actor) : null;
-        if (kind==null) { next.call(actor,gait,amount,age,yaw,pitch); return; }
         var model=(HumanoidModel<?>)(Object)this;
+        if (kind==null) {
+            next.call(actor,gait,amount,age,yaw,pitch);
+            if (age>0 && actor instanceof net.minecraft.world.entity.player.Player player)
+                com.abovethememe.photo.FingerLayer.arm(model,player,age-actor.tickCount);
+            return;
+        }
         var left=model.leftArmPose;
         var right=model.rightArmPose;
         try {
