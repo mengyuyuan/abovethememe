@@ -156,10 +156,22 @@ public final class ItemPowerActivation {
     /** Reject inventories and bindings instead of dropping them and restoring an item at full charge. */
     static boolean portable(@Nullable CompoundTag state) {
         return state == null || state.isEmpty() || (state.sizeInBytes() <= 65536
-                && ConceptItemGrafting.isTagWithinCapsLimit(state) && safe(state, 0));
+                && ConceptItemGrafting.isTagWithinCapsLimit(state) && safe(state, 0, false));
     }
 
-    private static boolean safe(Tag value, int depth) {
+    // Forge writes even a vanilla effect's antidote as an item stack. Only
+    // accept bare ingredient references inside the actual effect list.
+    private static boolean bareCures(Tag tag) {
+        if (!(tag instanceof ListTag cures) || cures.size()>128) return false;
+        for (Tag cure:cures) {
+            if (!(cure instanceof CompoundTag ref) || ref.size()!=2 || !ref.contains("Count",Tag.TAG_BYTE)
+                    || !ref.contains("id",Tag.TAG_STRING) || ResourceLocation.tryParse(ref.getString("id"))==null)
+                return false;
+        }
+        return true;
+    }
+
+    private static boolean safe(Tag value, int depth, boolean dose) {
         if (depth > 8) return false;
         if (value instanceof CompoundTag node) {
             if (node.contains("id") && (node.contains("Count") || node.contains("count"))) return false;
@@ -177,11 +189,13 @@ public final class ItemPowerActivation {
                         || key.contains("command") || key.contains("owner") || key.contains("uuid")
                         || key.contains("player") || key.contains("passenger") || key.contains("capabilitydispatcher")
                         || key.equals("forgedata") || key.equals("forgecaps") || key.startsWith("abovethememe:")) return false;
-                if (!safe(node.get(name), depth + 1)) return false;
+                if (dose && depth==2 && name.equals("CurativeItems") && node.contains("Id") && node.contains("Duration")
+                        && bareCures(node.get(name))) continue;
+                if (!safe(node.get(name), depth + 1, depth==0 && name.equals("CustomPotionEffects"))) return false;
             }
         } else if (value instanceof ListTag list) {
             if (list.size() > 128) return false;
-            for (Tag child : list) if (!safe(child, depth + 1)) return false;
+            for (Tag child : list) if (!safe(child, depth + 1, dose)) return false;
         }
         return true;
     }

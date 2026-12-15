@@ -73,7 +73,7 @@ public final class HitSpawns {
     }
 
     private boolean owned(Entity e) {
-        if (cast && !(e instanceof Projectile))
+        if (cast && !(e instanceof Projectile || e instanceof AreaEffectCloud || e instanceof EvokerFangs))
             return ShotOwner.plain(e) && !KnifeCombatMemory.isReplay(e) && ShotOwner.belongs(e,user.getUUID());
         if (e instanceof LightningBolt bolt) {
             if (bolt.getCause()!=null && bolt.getCause()!=user) return false;
@@ -108,8 +108,8 @@ public final class HitSpawns {
             }
             if (id!=null && ReleaseSamples.removed(holes,id.toString(),hold)) return false;
             boolean added=original.getAsBoolean();
-            if (added && id!=null && launch!=null && e instanceof Projectile shot && !e.isRemoved())
-                launch.stamp(shot,id,user);
+            if (added && id!=null && launch!=null && !e.isRemoved())
+                launch.stamp(e,id,user);
             if (added && id!=null && learn && !e.isRemoved()) {
                 if (cast) {
                     if (launched==null) launched=new java.util.ArrayList<>();
@@ -261,7 +261,7 @@ public final class HitSpawns {
                 var e=type.create(level);
                 if (e==null || e.getType()!=type) break;
                 if (prepare(e,rows.getCompound(i),user,target)) {
-                    if (e instanceof Projectile shot) FlightLinks.replay(level,shot,ref);
+                    FlightLinks.replay(level,e,ref);
                     if (level.addFreshEntity(e)) {
                         added=true;
                         continue;
@@ -297,10 +297,10 @@ public final class HitSpawns {
             data.putInt("Warmup",row.getInt("warmup"));
             fangs.load(data);
             // Fangs never bite their owner. A self-targeted meal has no attacker.
-            if (user!=target) fangs.setOwner(user);
+            if (user!=target || row.getBoolean("cast")) fangs.setOwner(user);
         } else if (e instanceof AreaEffectCloud cloud) {
             cloud.setOwner(user);
-            if (user==target) cloud.getPersistentData().putUUID(MEAL,target.getUUID());
+            if (user==target && !row.getBoolean("cast")) cloud.getPersistentData().putUUID(MEAL,target.getUUID());
             if (!VanillaAndForgeCloud.configure(cloud,row.getCompound("cloud"))) return false;
         } else if (e instanceof Projectile shot) {
             var settings=row.getCompound("shot");

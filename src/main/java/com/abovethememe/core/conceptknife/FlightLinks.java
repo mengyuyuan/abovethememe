@@ -5,7 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.UUID;
@@ -68,7 +68,7 @@ final class FlightLinks {
         return true;
     }
 
-    static void replay(ServerLevel level,Projectile shot,ListTag ref) {
+    static void replay(ServerLevel level,Entity shot,ListTag ref) {
         if (ref.isEmpty()) return;
         var first=ref.getCompound(0);
         if (!first.hasUUID(LINK)) return;

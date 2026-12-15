@@ -9,6 +9,7 @@
     "RelationOrbMixin",
     "RelationItemMixin",
     "RelationProjectileMixin",
+    "PlainShotMixin",
     "RelationHookAccess",
     "FurnacePartsMixin",
     "EggClockMixin",

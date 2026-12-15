@@ -8,7 +8,6 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.projectile.Projectile;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,7 +20,7 @@ public abstract class ServerActionMediaMixin {
     private void abovethememe$identifyCaster(Entity entity, Operation<Void> tick) {
         Entity previous = ActionMedia.swapEmitter(entity);
         try {
-            if (entity instanceof Projectile) FlightImpact.tick(entity, () -> tick.call(entity));
+            if (FlightImpact.tracked(entity)) FlightImpact.tick(entity, () -> tick.call(entity));
             else tick.call(entity);
         } finally {
             ActionMedia.swapEmitter(previous);
