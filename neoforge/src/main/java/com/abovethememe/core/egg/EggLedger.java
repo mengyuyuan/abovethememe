@@ -11,7 +11,7 @@ import java.util.UUID;
 /** Exactly two independent, rotating bearer tokens per save. Copying a stack cannot fork a live link. */
 public final class EggLedger extends SavedData {
     private static final String ID = "abovethememe_quantum_eggs";
-    private static final String SEAL = "abovethememe:shell";
+    static final String SEAL = "abovethememe:shell";
     final CompoundTag[] seats = {new CompoundTag(), new CompoundTag()};
     final EggBond.Session session = new EggBond.Session();
 

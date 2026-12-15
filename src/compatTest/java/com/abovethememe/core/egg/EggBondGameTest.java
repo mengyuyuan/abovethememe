@@ -41,6 +41,18 @@ public final class EggBondGameTest {
         return p;
     }
 
+    private static boolean hasPair(EggLedger book, net.minecraft.world.entity.player.Player p) {
+        var inv = p.getInventory();
+        if (inv.countItem(ModItems.QUANTUM_EGG.get()) != 1) return false;
+        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+            var stack = inv.getItem(slot);
+            if (!EggBond.paired(stack)) continue;
+            int seat = book.free(stack);
+            return seat >= 0 && book.free(EggBond.partner(stack)) == 1-seat;
+        }
+        return false;
+    }
+
     private static ItemStack shell() { return new ItemStack(ModItems.QUANTUM_EGG.get()); }
 
     // Each assertion sequence owns both seats for one synchronous step, even in a parallel batch.
@@ -58,6 +70,32 @@ public final class EggBondGameTest {
             book.setDirty();
         }
         h.succeed();
+    }
+
+    @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
+    public static void entangledEggInHand(GameTestHelper h) {
+        scenario(h, book -> {
+            var a = player(h,4);
+            var b = player(h,6);
+            var hand = InteractionHand.OFF_HAND;
+            a.setItemInHand(hand, shell());
+            h.assertTrue(EggBond.paired(a.getItemInHand(hand)), "Fresh pair model");
+            EggBond.act(a,new EggAction(0,EggAction.TOGGLE_PRESET,1,""));
+            var result = a.getItemInHand(hand).use(a.level(), a, hand);
+            var last = a.getItemInHand(hand);
+            h.assertTrue(result.getObject() == last && book.free(last)==1 && !EggBond.paired(last)
+                    && !EggBond.preset(last), "Offhand did not keep the unmarked singleton");
+            h.assertTrue(!EggBond.place(a,a,last) && book.free(last)==1,"Rejected placement ate the partner");
+            h.assertTrue(EggBond.place(a,b,last) && a.getItemInHand(hand).isEmpty()
+                    && !EggBond.sendsView(book,0) && EggBond.sendsView(book,1),"Second use or preset failed");
+            var pair = EggBond.sever(a,a,EggCord.key(book,0));
+            var copy = EggLedger.unpack(EggLedger.pack(pair));
+            a.setItemInHand(hand,copy);
+            h.assertTrue(EggBond.paired(copy) && book.free(EggBond.partner(copy))==1,"Pair lost across save");
+            h.assertTrue(EggBond.place(a,b,copy) && !EggBond.paired(a.getItemInHand(hand))
+                    && !EggBond.place(a,a,pair), "Stale bundle or reversed order");
+            h.assertTrue(EggBond.place(a,a,a.getItemInHand(hand)) && book.locked(),"Reversed pair could not connect");
+        });
     }
 
     @GameTest(template="arena", batch="egg_pair", timeoutTicks=80)
@@ -189,7 +227,7 @@ public final class EggBondGameTest {
             EggBond.act(a,action);
             EggBond.act(a,action);
             h.assertTrue(!book.locked() && !EggBond.wearing(a) && !EggBond.wearing(b)
-                    && a.getInventory().countItem(ModItems.QUANTUM_EGG.get())==2,"Quick cut or stale action failed");
+                    && hasPair(book, a),"Quick cut or stale action failed");
         });
     }
 
@@ -202,12 +240,13 @@ public final class EggBondGameTest {
             var shard = new ItemStack(Items.ECHO_SHARD);
             h.assertTrue(EggBond.awaken(a,eggs,shard) && eggs.isEmpty() && shard.isEmpty(),"Ritual");
             h.assertTrue(!EggBond.awaken(a,new ItemStack(Items.EGG,2),new ItemStack(Items.ECHO_SHARD)),"Second pair");
+            h.assertTrue(hasPair(book, a), "Ritual should issue one entangled pair");
             var first = a.getInventory().getItem(0);
             var stale = first.copy();
             h.assertTrue(EggBond.place(a,a,first) && EggBond.take(a,a),"Pending withdrawal failed");
             h.assertTrue(!EggBond.place(a,a,stale),"Duplicate used after rotating seal");
             h.assertTrue(EggBond.place(a,a,a.getInventory().getItem(0)),"Reissue failed");
-            h.assertTrue(EggBond.place(a,cow,a.getInventory().getItem(1)),"Feed creature");
+            h.assertTrue(EggBond.place(a,cow,a.getInventory().getItem(0)),"Feed creature");
             int epoch = book.session.epoch;
             EggBond.act(a,new EggAction(epoch-1,EggAction.VIEW,-1,""));
             h.assertTrue(book.locked() && !book.session.share[0],"Stale key changed bond");
@@ -227,7 +266,7 @@ public final class EggBondGameTest {
             var request=new SeverTraitRequestPacket(focus.mode(),a.getId(),focus.pos(),
                     OpenTraitSeverScreenPacket.KIND_RULE,0,key,0);
             ConceptKnifeDispatcher.handleTraitSeverRequest(a,request);
-            h.assertTrue(!book.locked() && a.getInventory().countItem(ModItems.QUANTUM_EGG.get())==2,
+            h.assertTrue(!book.locked() && hasPair(book, a),
                     "Cutting a silent bond failed");
             h.assertTrue(EggBond.place(a,a,a.getInventory().getItem(1)),"Recovered shell invalid");
             h.assertTrue(new EggCord().cut(focus,key.substring(4)).isEmpty() && EggBond.wearing(a),
@@ -269,10 +308,10 @@ public final class EggBondGameTest {
             h.assertTrue(!book.locked() && EggBond.protectedItem(box) && ContainmentBoxItem.isSealed(box),"Containment failed");
             var copy = box.copy();
             h.assertTrue(EggBond.openCase(a,box) && !EggBond.openCase(a,copy),"Cloned case");
-            h.assertTrue(a.getInventory().countItem(ModItems.QUANTUM_EGG.get())==2,"Reissued count");
+            h.assertTrue(hasPair(book, a),"Reissued count");
             a.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
             h.assertTrue(EggBond.place(a,a,a.getInventory().getItem(1))
-                    && EggBond.place(b,b,a.getInventory().getItem(2)), "Reissued pair unusable");
+                    && EggBond.place(b,b,a.getInventory().getItem(1)), "Reissued pair unusable");
             for (int tick=0;tick<160;tick++) EggBond.ritual(book,0,a,b);
             h.assertTrue(!book.locked() && ContainmentBoxItem.isSealed(box), "Local containment failed");
             h.assertTrue(!EggBond.openCase(a,copy), "Old seal valid after new containment");

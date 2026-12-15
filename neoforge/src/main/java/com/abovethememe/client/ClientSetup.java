@@ -36,6 +36,14 @@ import java.io.IOException;
 @net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, bus = net.neoforged.fml.common.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class ClientSetup {
 
+    @SubscribeEvent
+    public static void eggModel(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
+        event.enqueueWork(() -> net.minecraft.client.renderer.item.ItemProperties.register(
+                com.abovethememe.registry.ModItems.QUANTUM_EGG.get(),
+                ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "entangled"),
+                (stack, level, user, seed) -> com.abovethememe.core.egg.EggBond.paired(stack) ? 1F : 0F));
+    }
+
     public static final KeyMapping EGG_VIEW = new KeyMapping("key.abovethememe.egg_view",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, "key.categories.abovethememe");
     public static final KeyMapping EGG_ONE_WAY = new KeyMapping("key.abovethememe.egg_one_way",

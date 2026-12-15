@@ -549,7 +549,7 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("MEME-009　打不碎的鸡蛋"),
                 ArchiveBlock.para("两枚普通大小的鸡蛋。壳上没留下过一道划痕。把其中一枚贴在耳边，听见的只有自己的脉搏。"),
                 ArchiveBlock.bullet("主手拿至少两枚普通鸡蛋，副手拿回响碎片，对空右键。每个世界仅一对。"),
-                ArchiveBlock.bullet("一枚对空右键含在自己嘴里，另一枚直接右键同伴或生物。第二枚入口就会结契。")));
+                ArchiveBlock.bullet("双蛋缠在一起时，对空右键含下一枚。手中只剩单蛋，再直接右键同伴或生物结契。")));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("共感试验"),
                 ArchiveBlock.para("我正看着那头牛。右上角却有个人朝我走来。我后退了两步，那个人也后退了两步。"),
