@@ -217,6 +217,7 @@ public final class ConceptDirectory {
         if (part.sampled() || part==ToolRatings.Part.HIT) {
             tags.add(Group.SKILL);
             if (part.activeUse()) tags.add(Group.INTERACTION);
+            if (part.flight()) tags.add(Group.CAUSE);
             if (part.continuous() || part.release()) tags.add(Group.TIME);
             if (part.continuous()) tags.add(Group.COUNT);
             switch (part.channel()) {

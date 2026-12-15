@@ -22,15 +22,20 @@ import java.util.function.BooleanSupplier;
  * projectile hits and the victim's own response to taking damage. */
 final class UseImpact {
     private final LivingEntity user;
+    private final Entity projectile;
     private final CompoundTag note,damageCuts,fireCuts,pushCuts;
     private final String hold;
     private HashMap<String,LivingEntity> targets;
 
     UseImpact(LivingEntity user,ItemStack item,String hold,CompoundTag note,Part damage,Part fire,Part push) {
+        this(user,ConceptRules.data(item),hold,note,damage,fire,push,null);
+    }
+
+    UseImpact(LivingEntity user,CompoundTag data,String hold,CompoundTag note,Part damage,Part fire,Part push,Entity projectile) {
+        this.projectile=projectile;
         this.user=user;
         this.hold=hold;
         this.note=note;
-        var data=ConceptRules.data(item);
         damageCuts=cuts(data,damage);
         fireCuts=cuts(data,fire);
         pushCuts=cuts(data,push);
@@ -43,7 +48,8 @@ final class UseImpact {
     // Map roles independently. A source-less pulse stays source-less.
     private String role(Entity entity,LivingEntity recipient) {
         if (entity==null) return "";
-        if (entity==user) return "user";
+        // A detached direct effect has no projectile of its own.
+        if (entity==user || entity==projectile) return "user";
         return entity==recipient ? "target" : null;
     }
 
@@ -71,14 +77,18 @@ final class UseImpact {
     }
 
     boolean damage(LivingEntity who,DamageSource source,float amount,BooleanSupplier original) {
-        if (who.level()!=user.level() || !Float.isFinite(amount) || amount<=0 || source.sourcePositionRaw()!=null)
+        if (user!=null && who.level()!=user.level() || !Float.isFinite(amount) || amount<=0 || source.sourcePositionRaw()!=null)
             return original.getAsBoolean();
         String direct=role(source.getDirectEntity(),who),attacker=role(source.getEntity(),who);
         var type=source.typeHolder().unwrapKey();
         if (direct==null || attacker==null || type.isEmpty()) return original.getAsBoolean();
         String cause=type.get().location().toString();
         String slot=address(who,cause);
-        if (ReleaseSamples.removed(damageCuts,slot,hold)) return false;
+        if (ReleaseSamples.removed(damageCuts,slot,hold)) {
+            // Arrows branch on acceptance before applying their payload.
+            // A severed hit must still deliver the parts left on the arrow.
+            return projectile!=null && who.isAlive() && !who.isInvulnerableTo(source);
+        }
         boolean accepted=original.getAsBoolean();
         if (accepted && select(who,"damage/"+slot)) {
             var row=new CompoundTag();
@@ -92,7 +102,7 @@ final class UseImpact {
     }
 
     boolean fire(LivingEntity who,float seconds) {
-        if (who.level()!=user.level()) return false;
+        if (user!=null && who.level()!=user.level()) return false;
         String slot=address(who,"fire");
         if (ReleaseSamples.removed(fireCuts,slot,hold)) return true;
         if (select(who,slot)) {
@@ -104,7 +114,7 @@ final class UseImpact {
     }
 
     boolean push(LivingEntity who,double strength,double x,double z) {
-        if (who.level()!=user.level()) return false;
+        if (user!=null && who.level()!=user.level()) return false;
         String slot=address(who,"push");
         if (ReleaseSamples.removed(pushCuts,slot,hold)) return true;
         if (select(who,slot)) {

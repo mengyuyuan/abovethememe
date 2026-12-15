@@ -40,6 +40,7 @@ public final class HitSpawns {
     CompoundTag groups() { return groups; }
     private boolean inside;
     private final boolean cast;
+    private final FlightImpact.Launch launch;
     private final String hold;
     private java.util.List<Entity> launched;
 
@@ -67,6 +68,7 @@ public final class HitSpawns {
         this.target=target;
         this.learn=learn;
         cast=part.activeUse() && !part.meal();
+        launch=cast && (learn || FlightImpact.altered(item)) ? new FlightImpact.Launch(item,part,learn) : null;
         holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
     }
 
@@ -106,6 +108,8 @@ public final class HitSpawns {
             }
             if (id!=null && ReleaseSamples.removed(holes,id.toString(),hold)) return false;
             boolean added=original.getAsBoolean();
+            if (added && id!=null && launch!=null && e instanceof Projectile shot && !e.isRemoved())
+                launch.stamp(shot,id,user);
             if (added && id!=null && learn && !e.isRemoved()) {
                 if (cast) {
                     if (launched==null) launched=new java.util.ArrayList<>();
@@ -256,8 +260,14 @@ public final class HitSpawns {
             try {
                 var e=type.create(level);
                 if (e==null || e.getType()!=type) break;
-                if (prepare(e,rows.getCompound(i),user,target) && level.addFreshEntity(e)) added=true;
-                else e.discard();
+                if (prepare(e,rows.getCompound(i),user,target)) {
+                    if (e instanceof Projectile shot) FlightLinks.replay(level,shot,ref);
+                    if (level.addFreshEntity(e)) {
+                        added=true;
+                        continue;
+                    }
+                }
+                e.discard();
             } catch (RuntimeException | LinkageError ex) {
                 AboveTheMemeMod.LOGGER.debug("Cannot recreate hit entity {}",id,ex);
                 break;

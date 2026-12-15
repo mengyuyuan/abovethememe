@@ -86,5 +86,5 @@
 ## 两个版本如何维护
 
 - 共享贴图、模型、语言文件和声音取自根工程的 `src/main/resources/assets`。NeoForge 的元数据、数据包、网络、附件、物品组件和版本相关的 Mixin 独立维护。
-- `shared-sources.txt` 列出直接从根工程编译的 336 个 Java 文件。构建时由 `syncSharedSources` 同步至生成目录。修改这些文件后需验证两个版本。
+- `shared-sources.txt` 列出直接从根工程编译的 338 个 Java 文件。构建时由 `syncSharedSources` 同步至生成目录。修改这些文件后需验证两个版本。
 - 同一文件若要分开维护，先从清单移除，再把新版实现放到本目录下相同的源码路径。新增版本专属文件只会在对应工程编译。

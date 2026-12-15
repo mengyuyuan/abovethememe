@@ -42,6 +42,10 @@ public final class ToolRatings implements RuleLayer {
         FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
         FINISH_SOUND("finish_sound","食用音效","只取走吃完时播放的这一种声音。"),
         FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
+        SHOT_DAMAGE("shot_damage","弹体伤害","只取这种弹体命中时造成的这一类伤害。"),
+        SHOT_STATUS("shot_status","弹体状态","只取这种弹体命中时实际施加的这一种状态。"),
+        SHOT_FIRE("shot_fire","弹体点燃","只取这种弹体命中时的点燃。"),
+        SHOT_PUSH("shot_push","弹体击退","只取这种弹体命中后单独施加的击退。"),
         USE_DAMAGE("use_damage","右键伤害","只取按下时直接造成的这一类伤害。"),
         HOLD_DAMAGE("hold_damage","持续伤害","只取按住期间直接造成的这一类伤害。"),
         RELEASE_DAMAGE("release_damage","松手伤害","只取松手时直接造成的这一类伤害。"),
@@ -93,10 +97,10 @@ public final class ToolRatings implements RuleLayer {
                 case FINISH_FIRE -> IGNITE;
                 // Use-phase impacts are grouped by participant. Old melee
                 // and meal sheets keep their ungrouped payload and UUID.
-                case HOLD_DAMAGE, RELEASE_DAMAGE -> USE_DAMAGE;
-                case HOLD_FIRE, RELEASE_FIRE -> USE_FIRE;
-                case HOLD_PUSH, RELEASE_PUSH -> USE_PUSH;
-                case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS -> STATUS;
+                case HOLD_DAMAGE, RELEASE_DAMAGE, SHOT_DAMAGE -> USE_DAMAGE;
+                case HOLD_FIRE, RELEASE_FIRE, SHOT_FIRE -> USE_FIRE;
+                case HOLD_PUSH, RELEASE_PUSH, SHOT_PUSH -> USE_PUSH;
+                case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS, SHOT_STATUS -> STATUS;
                 case FINISH_SPAWN, USE_SHOT, HOLD_SHOT, RELEASE_SHOT -> SPAWN;
                 case FINISH_SOUND, USE_SOUND, HOLD_SOUND, RELEASE_SOUND -> SOUND;
                 case FINISH_PARTICLE, USE_PARTICLE, HOLD_PARTICLE, RELEASE_PARTICLE -> PARTICLE;
@@ -109,7 +113,9 @@ public final class ToolRatings implements RuleLayer {
                 default -> false;
             };
         }
-        boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS; }
+        boolean launch() { return this==USE_SHOT || this==HOLD_SHOT || this==RELEASE_SHOT; }
+        boolean flight() { return name.startsWith("shot_"); }
+        boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
         boolean activeUse() { return channel()!=this || impact(); }
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
@@ -132,7 +138,7 @@ public final class ToolRatings implements RuleLayer {
                     case USE_DAMAGE, USE_FIRE, USE_PUSH -> UseImpact.slot(channel(),rows);
                     default -> HitMedia.slot(rows);
                 };
-                return release() || continuous() ? id+ReleaseSamples.selected(rows) : id;
+                return release() || continuous() || flight() ? id+ReleaseSamples.selected(rows) : id;
             }
             if (this==SPAWN) return HitSpawns.slot(rows);
             if (this==MOTION) return HitMotion.slot(rows);
@@ -140,7 +146,7 @@ public final class ToolRatings implements RuleLayer {
         }
         String label(String slot) {
             if (aimed()) {
-                String stage=title;
+                String stage=flight() ? FlightImpact.title(title,slot) : title;
                 if (release()) stage+=" · "+ReleaseSamples.title(slot);
                 if (continuous() && HeldWaves.tick(slot)>=0) stage="第 "+HeldWaves.tick(slot)+" 刻 · "+title;
                 String participant=ReleaseSamples.id(slot);
@@ -203,16 +209,19 @@ public final class ToolRatings implements RuleLayer {
         for (var part:PARTS) {
             if (!part.field.equals(field) || !part.grouped()) continue;
             var kind=part.channel();
-            if (kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.SPAWN && !kind.media()) return false;
+            if (!part.flight() && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.SPAWN && !kind.media()) return false;
             for (var slot:map.getAllKeys()) {
                 if (!map.hasUUID(slot)) return false;
                 var suffix=ReleaseSamples.suffix(slot);
                 if (!suffix.isEmpty() && !(part.continuous() && HELD_SLOT.matcher(suffix).matches()
-                        || part.release() && RELEASE_SLOT.matcher(suffix).matches())) return false;
+                        || part.release() && RELEASE_SLOT.matcher(suffix).matches()
+                        || part.flight() && FlightImpact.validSuffix(suffix))) return false;
+                if (part.flight() && suffix.isEmpty()) return false;
                 String name=ReleaseSamples.id(slot);
-                if (kind==Part.STATUS || kind==Part.USE_DAMAGE) {
+                if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight()) {
                     if (!name.startsWith("user/") && !name.startsWith("target/")) return false;
                     name=name.substring(name.indexOf('/')+1);
+                    if (kind==Part.USE_FIRE && name.equals("fire") || kind==Part.USE_PUSH && name.equals("push")) continue;
                 }
                 var id=ResourceLocation.tryParse(name);
                 if (id==null || id.getPath().isEmpty() || !name.equals(id.toString())) return false;
@@ -239,6 +248,7 @@ public final class ToolRatings implements RuleLayer {
         return false;
     }
     static void transferred(ItemStack stack) {
+        ConceptRules.clear(stack,FlightLinks.LINK);
         for (var part:PARTS) if (part.missing(stack)) ConceptRules.clear(stack,part.field);
     }
 
@@ -256,6 +266,7 @@ public final class ToolRatings implements RuleLayer {
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
+                 SHOT_STATUS, SHOT_FIRE, SHOT_PUSH, SHOT_DAMAGE,
                  USE_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, USE_PUSH, HOLD_PUSH, RELEASE_PUSH,
                  USE_FIRE, HOLD_FIRE, RELEASE_FIRE,
                  HOLD_MOTION, HOLD_SHOT, HOLD_SOUND, HOLD_PARTICLE,
@@ -296,16 +307,23 @@ public final class ToolRatings implements RuleLayer {
             else group.putUUID(slot,origin);
             marker(part,group.isEmpty() ? null : group);
         }
-        void marker(Part part,Tag marker) {
-            if (marker==null) ConceptRules.clear(stack,part.field);
-            else ConceptRules.write(stack).put(part.field,marker.copy());
+        void marker(Part part,Tag marker) { marker(part.field,marker); }
+        void marker(String field,Tag marker) {
+            if (marker==null) ConceptRules.clear(stack,field);
+            else ConceptRules.write(stack).put(field,marker.copy());
             if (whole!=null) {
                 var tag=whole.getCompound(TAG_SOURCE_ITEM_NBT);
-                if (marker==null) tag.remove(part.field);
-                else tag.put(part.field,marker.copy());
+                if (marker==null) tag.remove(field);
+                else tag.put(field,marker.copy());
                 if (tag.isEmpty()) whole.remove(TAG_SOURCE_ITEM_NBT);
                 else whole.put(TAG_SOURCE_ITEM_NBT,tag);
             }
+        }
+        void syncFlight(Focus f,Part part,UUID ticket) {
+            if (!part.launch() && !part.flight()) return;
+            UUID link=FlightLinks.id(stack,part.launch() ? ticket : null);
+            if (link==null) return;
+            marker(FlightLinks.LINK,FlightLinks.sync(f.level(),stack,link) ? NbtUtils.createUUID(link) : null);
         }
         boolean onlyHit() { return path.startsWith("hit/"); }
         boolean has(Focus focus,Part part,String slot) {
@@ -327,7 +345,7 @@ public final class ToolRatings implements RuleLayer {
                         rows=selected.continuous() ? HeldWaves.freeze(f.level(),rows) : HitSpawns.freeze(f.level(),rows);
                     }
                     HitEffects.write(minimal,rows);
-                    if (selected.release() || selected.continuous()) ReleaseSamples.tag(minimal,slot);
+                    if (selected.release() || selected.continuous() || selected.flight()) ReleaseSamples.tag(minimal,slot);
                 }
                 return minimal;
             }
@@ -645,12 +663,14 @@ public final class ToolRatings implements RuleLayer {
             if (payload.isEmpty()) return ItemStack.EMPTY;
             if (part==Part.HIT && src.whole==null) ItemPowerActivation.rememberCooldown(f.actor(),src.stack.getItem(),payload);
             var origin=UUID.randomUUID();
+            if (part.launch()) FlightLinks.bind(src.stack,part,payload,FlightLinks.id(src.stack,origin));
             var result=sheet(part.prefix+origin,payload);
             // Move the holes with the parent. Only its current holder can
             // receive them back, even after cutting the rest of the tool.
             if (part==Part.HIT) for (var child:PARTS)
                 if (child.hitPart() && child.missing(src.stack)) src.marker(child,null);
             src.change(part,slot,origin);
+            src.syncFlight(f,part,origin);
             src.dirty(f);
             return result;
         }
@@ -695,6 +715,7 @@ public final class ToolRatings implements RuleLayer {
                         if (cuts.hasUUID(at)) src.change(part,slot+"!"+at,cuts.getUUID(at));
                     }
                 }
+                src.syncFlight(f,part,id);
                 src.dirty(f);
                 return true;
             }

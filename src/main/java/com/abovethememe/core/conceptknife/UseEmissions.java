@@ -37,7 +37,7 @@ public final class UseEmissions {
         }
 
         boolean cut(ItemStack stack) {
-            return predictedCut(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack);
+            return predictedCut(stack) || FlightImpact.altered(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack);
         }
 
         boolean predictedCut(ItemStack stack) {
@@ -117,7 +117,8 @@ public final class UseEmissions {
 
     static boolean blockStatus(LivingEntity recipient,MobEffectInstance effect,Entity source) {
         var scope=ACTIVE.get();
-        if (scope==null || scope.missingStatuses==null || !scope.participant(recipient,source)) return false;
+        if (scope==null) return FlightImpact.blockStatus(recipient,effect,source);
+        if (scope.missingStatuses==null || !scope.participant(recipient,source)) return false;
         var id=ToolWorkHooks.statusId(effect);
         return id!=null && ReleaseSamples.removed(scope.missingStatuses,
                 HitStatuses.slot(recipient==scope.user,id.toString()),scope.hold);
@@ -125,7 +126,11 @@ public final class UseEmissions {
 
     static void applied(LivingEntity recipient,MobEffectInstance effect,Entity source,boolean forced) {
         var scope=ACTIVE.get();
-        if (scope==null || scope.note==null || !scope.participant(recipient,source)) return;
+        if (scope==null) {
+            FlightImpact.applied(recipient,effect,source,forced);
+            return;
+        }
+        if (scope.note==null || !scope.participant(recipient,source)) return;
         var id=ToolWorkHooks.statusId(effect);
         if (id==null) return;
         boolean self=recipient==scope.user;
@@ -154,6 +159,7 @@ public final class UseEmissions {
     }
 
     static String key(ItemStack stack,Part part) {
+        if (part.flight()) return FlightImpact.key(stack);
         String base=part.continuous() ? heldKey(stack) : key(stack,part.release());
         return part.channel()==Part.MOTION ? motionKey(stack,base) : base;
     }

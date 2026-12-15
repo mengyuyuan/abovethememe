@@ -4,7 +4,10 @@ import com.abovethememe.AboveTheMemeMod;
 import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraftforge.common.ToolAction;
+import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -34,6 +37,19 @@ public final class ToolWorkHooks {
 
     static net.minecraft.resources.ResourceLocation statusId(net.minecraft.world.effect.MobEffectInstance effect) {
         return net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect());
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void projectileImpact(ProjectileImpactEvent event) {
+        var shot=event.getProjectile();
+        if (shot.level().isClientSide || event.isCanceled()
+                || !(event.getRayTraceResult() instanceof EntityHitResult hit)
+                || !(hit.getEntity() instanceof LivingEntity victim)) return;
+        // Only arrows still run onHit when Forge stops a piercing shot here.
+        var result=event.getImpactResult();
+        if (result==ProjectileImpactEvent.ImpactResult.DEFAULT
+                || result==ProjectileImpactEvent.ImpactResult.STOP_AT_CURRENT && shot instanceof AbstractArrow)
+            FlightImpact.hit(shot,victim);
     }
 
     @SubscribeEvent(priority=EventPriority.LOW)
