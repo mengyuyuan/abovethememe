@@ -222,6 +222,7 @@ public final class ConceptDirectory {
             if (part.continuous() || part.release()) tags.add(Group.TIME);
             if (part.continuous()) tags.add(Group.COUNT);
             switch (part.channel()) {
+                case USE_BLINK -> tags.addAll(EnumSet.of(Group.SPACE,Group.MOTION));
                 case USE_WEAR -> tags.addAll(EnumSet.of(Group.DATA,Group.ENERGY));
                 case USE_COOLDOWN -> tags.addAll(EnumSet.of(Group.TIME,Group.CONDITION));
                 case SOUND -> tags.add(Group.SOUND);

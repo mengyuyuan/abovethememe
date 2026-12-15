@@ -1,5 +1,7 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.BlinkTransfer;
+
 import com.abovethememe.core.conceptknife.HitEffects;
 import com.abovethememe.core.conceptknife.HitMotion;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -49,6 +51,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    @WrapMethod(method="randomTeleport(DDDZ)Z")
+    private boolean above$randomBlink(double x,double y,double z,boolean particles,Operation<Boolean> original) {
+        return BlinkTransfer.random((LivingEntity)(Object)this,x,y,z,particles,()->original.call(x,y,z,particles));
+    }
+
     @WrapMethod(method="heal")
     private void above$directHeal(float amount,Operation<Void> original) {
         HitEffects.heal((LivingEntity)(Object)this,amount,()->original.call(amount));

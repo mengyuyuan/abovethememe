@@ -29,6 +29,7 @@ public final class HitEffects {
     private final MeleeSweep sweep;
     private final CooldownTransfer.Scope clock;
     private final WearTransfer.Scope wear;
+    private final BlinkTransfer.Scope blink;
     private static final ThreadLocal<Boolean> INDIRECT_HEAL=new ThreadLocal<>();
     private final HitMotion motion;
     private final HitSpawns spawns;
@@ -52,6 +53,7 @@ public final class HitEffects {
                 && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
+        blink=BlinkTransfer.scope(stack,user,victim,Part.HIT_BLINK,"",key!=null ? observed : null);
         wear=new WearTransfer.Scope(stack,user,Part.HIT_WEAR,"",key!=null ? observed : null);
         clock=new CooldownTransfer.Scope(stack,user,Part.HIT_COOLDOWN,"",key!=null ? observed : null);
         impact=new UseImpact(user,stack,"",key!=null ? observed : null,Part.HIT_DAMAGE,null,Part.SWEEP_PUSH,Part.HEAL);
@@ -67,6 +69,7 @@ public final class HitEffects {
         user=victim=eater;
         meal=true;
         key=learn ? mealKey(stack) : null;
+        blink=BlinkTransfer.scope(stack,eater,eater,Part.FINISH_BLINK,"",learn ? observed : null);
         wear=new WearTransfer.Scope(stack,eater,Part.FINISH_WEAR,"",learn ? observed : null);
         clock=new CooldownTransfer.Scope(stack,eater,Part.FINISH_COOLDOWN,"",learn ? observed : null);
         missingStatuses=Part.FINISH_STATUS.missing(stack)
@@ -156,6 +159,11 @@ public final class HitEffects {
 
     static void resume(HitEffects previous) {
         if (previous!=null) ACTIVE.set(previous);
+    }
+
+    static BlinkTransfer.Scope blink(LivingEntity who) {
+        var scope=ACTIVE.get();
+        return scope==null ? UseEmissions.blink(who) : scope.blink;
     }
 
     static WearTransfer.Scope wear() {
@@ -355,6 +363,7 @@ public final class HitEffects {
             pulse.stamp(Part.MOTION,sample.getCompound(Part.MOTION.name),last);
             pulse.stamp(Part.STATUS,sample.getCompound(Part.STATUS.name),last);
             pulse.stamp(Part.USE_DAMAGE,sample.getCompound(Part.USE_DAMAGE.name),last);
+            pulse.stamp(Part.USE_BLINK,sample.getCompound(Part.USE_BLINK.name),last);
             pulse.stamp(Part.USE_WEAR,sample.getCompound(Part.USE_WEAR.name),last);
             pulse.stamp(Part.USE_COOLDOWN,sample.getCompound(Part.USE_COOLDOWN.name),last);
             pulse.stamp(Part.HEAL,sample.getCompound(Part.HEAL.name),last);
@@ -440,7 +449,7 @@ public final class HitEffects {
         if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
         if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part)
                 +(part.press() ? ReleaseSamples.suffix(slot) : part.release() ? ReleaseSamples.time(slot) : ""));
-        if (Part.HIT.missing(stack) || part!=Part.HIT_WEAR && !NativeHit.supports(stack.getItem())) return null;
+        if (Part.HIT.missing(stack) || part!=Part.HIT_BLINK && part!=Part.HIT_WEAR && !NativeHit.supports(stack.getItem())) return null;
         return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
     }
 
@@ -500,6 +509,7 @@ public final class HitEffects {
         if (part.impact() && !slot.equals(UseImpact.slot(part,rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
         if (part==Part.SPAWN && !slot.equals(HitSpawns.slot(rows))) return null;
+        if (part==Part.USE_BLINK && !slot.equals(BlinkTransfer.slot(rows))) return null;
         if (part==Part.USE_WEAR && !slot.equals(WearTransfer.slot(rows))) return null;
         if (part==Part.USE_COOLDOWN && !slot.equals(CooldownTransfer.slot(rows))) return null;
         if (part==Part.MOTION && !slot.equals(HitMotion.slot(rows))) return null;
@@ -508,6 +518,8 @@ public final class HitEffects {
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part.channel()==Part.USE_BLINK)
+            return BlinkTransfer.describe(rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
         if (part.channel()==Part.USE_WEAR)
             return WearTransfer.describe(rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
         if (part.channel()==Part.USE_COOLDOWN)
@@ -529,6 +541,7 @@ public final class HitEffects {
     static boolean valid(Part part,ListTag rows) {
         if (part==Part.SPAWN) return rows.sizeInBytes()<=HitSpawns.MAX_FORMATION_BYTES && HitSpawns.valid(rows);
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
+        if (part==Part.USE_BLINK) return BlinkTransfer.valid(rows);
         if (part==Part.USE_WEAR) return WearTransfer.valid(rows);
         if (part==Part.USE_COOLDOWN) return CooldownTransfer.valid(rows);
         if (part==Part.MOTION) return HitMotion.valid(rows);
@@ -579,6 +592,7 @@ public final class HitEffects {
         if (previous!=null) ACTIVE.remove();
         var casting=UseEmissions.suspend();
         try {
+            if (part==Part.USE_BLINK) return BlinkTransfer.apply(user,target,rows);
             if (part==Part.USE_WEAR) return WearTransfer.apply(user,host,grant,rows);
             if (part==Part.USE_COOLDOWN) return CooldownTransfer.apply(user,host,rows);
             if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target,site);

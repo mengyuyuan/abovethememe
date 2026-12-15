@@ -135,6 +135,14 @@ public final class UseEmissions {
                     || ImpactFlip.altered(stack,damage) || ImpactFlip.altered(stack,heal);
         }
 
+        Part blink() {
+            return switch (this) {
+                case PRESS -> Part.USE_BLINK;
+                case HELD -> Part.HOLD_BLINK;
+                case RELEASE -> Part.RELEASE_BLINK;
+            };
+        }
+
         Part wear() {
             return switch (this) {
                 case PRESS -> Part.USE_WEAR;
@@ -152,7 +160,7 @@ public final class UseEmissions {
         }
 
         boolean predictedCut(ItemStack stack) {
-            return wear().missing(stack) || ImpactFlip.altered(stack,wear()) || cooldown().missing(stack) || motion.missing(stack) || ImpactFlip.altered(stack,motion)
+            return blink().missing(stack) || wear().missing(stack) || ImpactFlip.altered(stack,wear()) || cooldown().missing(stack) || motion.missing(stack) || ImpactFlip.altered(stack,motion)
                     || ImpactFlip.altered(stack,push) || status.missing(stack) || damage.missing(stack)
                     || fire.missing(stack) || push.missing(stack) || heal.missing(stack)
                     || sound.missing(stack) || particles.missing(stack);
@@ -162,6 +170,7 @@ public final class UseEmissions {
     private final HitMedia media;
     private final CooldownTransfer.Scope clock;
     private final WearTransfer.Scope wear;
+    private final BlinkTransfer.Scope blink;
     private final HitSpawns spawns;
     private final HitMotion motion;
     private final String key,hold,motionKey;
@@ -185,6 +194,7 @@ public final class UseEmissions {
         motionKey=learn || part.missing(stack) || ImpactFlip.altered(stack,part) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
         LivingEntity target=click!=null && click.target!=null ? click.target : user;
+        blink=BlinkTransfer.scope(stack,user,target,phase.blink(),hold,note);
         motion=motionKey==null ? null : new HitMotion(user,target,stack,moves,part,
                 phase==Phase.HELD ? HeldPulse.current(stack,user,motionKey)
                         : click!=null || hold.isEmpty() ? hold : ReleaseSamples.time(hold)+ReleaseSamples.mode(motionKey));
@@ -206,6 +216,11 @@ public final class UseEmissions {
     static UseImpact impact() {
         var scope=ACTIVE.get();
         return scope==null ? null : scope.impact;
+    }
+
+    static BlinkTransfer.Scope blink(LivingEntity who) {
+        var scope=ACTIVE.get();
+        return scope==null ? FlightImpact.blink(who) : scope.blink;
     }
 
     static WearTransfer.Scope wear() {
