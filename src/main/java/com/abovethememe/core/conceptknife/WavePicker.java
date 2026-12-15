@@ -57,8 +57,9 @@ public final class WavePicker {
                 int from=HeldWaves.tick(row.keyId());
                 int to=HeldWaves.tick(children.get(end-1).keyId());
                 entries.add(new TraitEntry(KIND_RULE,0,key+PAGE+from,
-                        "[单波] "+from+"–"+to+" 刻 · "+action,
-                        "可选时刻，× 表示已切走。\n"+text,false,row.sourceItem()));
+                        (PulseRuns.process(key) ? "[余波] " : "[单波] ")+from+"–"+to+" 刻 · "+action,
+                        (PulseRuns.process(key) ? "选本轮尚未发出的一波，保留倒计时。" : "可选时刻，× 表示已切走。")
+                                +"\n"+text,false,row.sourceItem()));
                 start=end;
             }
         });
@@ -87,8 +88,9 @@ public final class WavePicker {
                 String tick=removed ? value.substring(0,value.length()-1) : value;
                 if (tick.isEmpty() || !tick.chars().allMatch(Character::isDigit)) continue;
                 items.add(new TraitEntry(KIND_RULE,0,key+"!"+tick,
-                        "[单波] 第 "+tick+" 刻 · "+action,
-                        "只取这一波，贴给新载体后立即发动一次。",removed,page.sourceItem()));
+                        (PulseRuns.process(key) ? "[余波] 第 " : "[单波] 第 ")+tick+" 刻 · "+action,
+                        PulseRuns.process(key) ? "只取本轮的这一波，接手后按剩余时间发动一次。"
+                                : "只取这一波，贴给新载体后立即发动一次。",removed,page.sourceItem()));
             }
             rows.addAll(i+1,items);
             return;

@@ -21,8 +21,8 @@ import static com.abovethememe.core.conceptknife.ToolRecoveryGameTest.*;
 import static com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_OFFHAND_ITEM;
 import static net.minecraft.world.InteractionHand.MAIN_HAND;
 
-/** Opt-in integration test run on three independent game servers. Only the
- * test inventory and world records are passed from one process to the next. */
+/** Opt-in integration tests across independent game servers. Only test
+ * identities, inventory and world records pass from one process to the next. */
 final class RecoveryStages {
     private static final ResourceLocation STAFF=ResourceLocation.tryParse("iceandfire:lich_staff");
     private static final ResourceLocation SKULL=ResourceLocation.tryParse("iceandfire:dread_lich_skull");
@@ -35,23 +35,39 @@ final class RecoveryStages {
             else h.runAfterDelay(1,()->run(h));
             return;
         }
-        var p=player(h);
-        p.setGameMode(GameType.SURVIVAL);
-        p.getAbilities().mayBuild=true;
-        p.moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
         try {
             String phase=Files.readString(Path.of("recovery-phase.txt")).strip();
-            var state=phase.equals("seed") ? new CompoundTag()
+            var state=phase.equals("seed") || phase.equals("wave_seed") ? new CompoundTag()
                     : TagParser.parseTag(Files.readString(Path.of("recovery-in.snbt")));
+            if (phase.equals("wave_seed")) {
+                WaveRecovery.seed(h);
+                return;
+            }
+            if (phase.equals("wave_resume")) {
+                WaveRecovery.resume(h,state);
+                return;
+            }
+            var p=player(h);
+            p.setGameMode(GameType.SURVIVAL);
+            p.getAbilities().mayBuild=true;
+            p.moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
             switch (phase) {
                 case "seed" -> seed(h,p,state);
                 case "absent" -> absent(h,p,state);
                 case "restore" -> restore(h,p,state);
                 default -> throw new IllegalArgumentException(phase);
             }
-            Files.writeString(Path.of("recovery-out.snbt"),state.toString(),StandardOpenOption.CREATE_NEW);
+            finish(h,state);
         } catch (Exception failure) {
             throw new AssertionError("Recovery stage failed: "+failure,failure);
+        }
+    }
+
+    static void finish(GameTestHelper h,CompoundTag state) {
+        try {
+            Files.writeString(Path.of("recovery-out.snbt"),state.toString(),StandardOpenOption.CREATE_NEW);
+        } catch (java.io.IOException failure) {
+            throw new AssertionError("Cannot save recovery result",failure);
         }
         h.succeed();
     }

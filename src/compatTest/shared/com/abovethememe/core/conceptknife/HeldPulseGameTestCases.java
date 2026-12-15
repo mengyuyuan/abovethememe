@@ -593,6 +593,188 @@ final class HeldPulseGameTestCases {
         h.succeed();
     }
 
+    private static ItemStack takeTail(GameTestHelper h,ServerPlayer p) {
+        var inv=p.getInventory();
+        ItemStack tail=ItemStack.EMPTY;
+        for (int i=0;i<inv.getContainerSize();i++) {
+            if (PulseRuns.tail(ConceptRules.key(inv.getItem(i)))) {
+                h.assertTrue(tail.isEmpty(),"Duplicate remainder");
+                tail=inv.removeItemNoUpdate(i);
+            }
+        }
+        h.assertTrue(!tail.isEmpty(),"No remainder paper");
+        return tail;
+    }
+
+    // Use the same folded list and selection packet as the in-game menu. Only
+    // unspent times should be selectable, even on a caster who owns the skill.
+    private static ItemStack splitTail(GameTestHelper h,RuleLayer.Focus f,String type,int when) {
+        var rows=ConceptRules.extend(f,java.util.List.of());
+        var packet=new OpenTraitSeverScreenPacket(f.mode(),0,BlockPos.ZERO,f.stack(),"Tail","qa",20,20,1,0,rows);
+        var buf=wire(h);
+        try {
+            OpenTraitSeverScreenPacket.encode(packet,buf);
+            rows=new java.util.ArrayList<>(OpenTraitSeverScreenPacket.decode(buf).entries());
+        } finally { buf.release(); }
+        String prefix=ToolRatings.PREFIX+"hold_shot/"+type+"/";
+        var page=rows.stream().filter(e->WavePicker.page(e) && e.keyId().startsWith(prefix)).findFirst().orElseThrow();
+        var picker=new WavePicker();
+        h.assertTrue(picker.toggle(page),"No remaining wave picker");
+        picker.expand(rows);
+        var active=rows.stream().filter(e->e.keyId().startsWith(prefix) && !e.severed()
+                && !WavePicker.page(e) && e.keyId().contains("/wave@held!")).toList();
+        h.assertTrue(active.size()==2 && active.get(0).keyId().endsWith("!"+(FIRST+EVERY))
+                && active.get(1).keyId().endsWith("!"+(FIRST+2*EVERY)),"Wrong remaining times "+active);
+        var row=active.stream().filter(e->e.keyId().endsWith("!"+when)).findFirst().orElseThrow();
+        var request=new SeverTraitRequestPacket(f.mode(),0,f.pos(),row.kind(),row.traitBit(),row.keyId(),0);
+        h.assertTrue(ConceptRules.cut(f,request) && !ConceptRules.cut(f,request),"Missing or duplicate tail selection");
+        return reload(takeTail(h,f.actor()));
+    }
+
+    private static void splitTimes(GameTestHelper h,ServerPlayer p,ServerPlayer q,int selected) {
+        roundTrip(h);
+        count(h,p.position(),null,true,0);
+        count(h,q.position(),null,true,0);
+        for (int i=1;i<=2*EVERY+2;i++) {
+            advance(h,i);
+            count(h,p.position(),p,true,(i==EVERY || i==2*EVERY) && i!=selected ? 1 : 0);
+            count(h,q.position(),q,true,i==selected ? 1 : 0);
+        }
+    }
+
+    static void splitLive(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,pos);
+        var q=player(h,pos.south(7));
+        var self=ConceptRules.self(p);
+        give(h,self,recorded(h,p,"split_live"));
+        var spec=NativeMobMechanicEngine.collectAllAvailableActiveSkills(p).stream().filter(UseGrants::skill)
+                .findFirst().orElseThrow();
+        level.addNewPlayer(p);
+        level.addNewPlayer(q);
+        try {
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level,p,spec),"Could not launch live burst");
+            var tail=splitTail(h,self,"running",FIRST+2*EVERY);
+            var stale=tail.copy();
+            roundTrip(h);
+            give(h,ConceptRules.entity(p,q),tail);
+            h.assertTrue(!ConceptRules.apply(self,stale),"Selected wave used twice");
+            count(h,p.position(),p,true,1); // The first shot still belongs to p.
+            splitTimes(h,p,q,2*EVERY);
+
+            h.assertTrue(NativeMobMechanicEngine.castSkillSpec(level,p,spec),"Second burst missing");
+            count(h,p.position(),p,true,1);
+            splitTimes(h,p,q,-1);
+        } finally {
+            level.removePlayerImmediately(q,Entity.RemovalReason.DISCARDED);
+            level.removePlayerImmediately(p,Entity.RemovalReason.DISCARDED);
+        }
+        System.out.println("SPLIT_REST_LIVE "+SHOT+" original=110 other=001 next=111 gap="+EVERY+" saved=1 stale=blocked");
+        h.succeed();
+    }
+
+    static void splitHeld(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,pos);
+        var q=player(h,pos.south(7));
+        var stick=new ItemStack(Items.STICK);
+        var host=held(p,stick);
+        give(h,host,recorded(h,p,"split_held"));
+        mode(h,host,1);
+        p.setItemInHand(MAIN_HAND,stick);
+        level.addNewPlayer(p);
+        level.addNewPlayer(q);
+        try {
+            for (boolean mounted:new boolean[]{false,true}) {
+                stick.use(level,p,MAIN_HAND);
+                count(h,p.position(),p,true,1);
+                var tail=takeTail(h,p);
+                var holder=tail;
+                if (mounted) {
+                    holder=new ItemStack(Items.BOOK);
+                    give(h,held(p,holder),tail);
+                }
+                var stale=holder.copy();
+                int selected=mounted ? EVERY : 2*EVERY;
+                var piece=splitTail(h,held(p,holder),"resume",FIRST+selected);
+                roundTrip(h);
+                if (mounted) {
+                    q.setItemInHand(MAIN_HAND,stale);
+                    h.assertTrue(!UseGrants.held(q,stale),"Old book resumed the previous ticket");
+                    var book=reload(holder);
+                    p.setItemInHand(MAIN_HAND,book);
+                    book.use(level,p,MAIN_HAND);
+                    h.assertTrue(MiningGrants.on(book)==null,"Spent book still armed");
+                    p.setItemInHand(MAIN_HAND,stick);
+                } else {
+                    h.assertTrue(!ConceptRules.apply(ConceptRules.self(q),stale),"Old two-wave paper still valid");
+                    give(h,ConceptRules.self(p),reload(holder));
+                }
+                give(h,ConceptRules.entity(p,q),piece);
+                splitTimes(h,p,q,selected);
+            }
+        } finally {
+            level.removePlayerImmediately(q,Entity.RemovalReason.DISCARDED);
+            level.removePlayerImmediately(p,Entity.RemovalReason.DISCARDED);
+        }
+        System.out.println("SPLIT_REST_HELD "+SHOT+" paper=110/001 book=101/010 gap="+EVERY+" saved=1 stale=blocked");
+        h.succeed();
+    }
+
+    static void splitBlock(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(5,4,3));
+        var p=player(h,pos.south(5));
+        var q=player(h,pos.south(8));
+        var stick=new ItemStack(Items.STICK);
+        var held=held(p,stick);
+        give(h,held,recorded(h,p,"split_block"));
+        mode(h,held,1);
+        p.setItemInHand(MAIN_HAND,stick);
+        level.addNewPlayer(q);
+        try {
+            stick.use(level,p,MAIN_HAND);
+            count(h,p.position(),p,true,1);
+            var book=new ItemStack(Items.BOOK);
+            give(h,held(p,book),takeTail(h,p));
+            var stale=book.copy();
+            var tail=take(h,held(p,book),"take/hold_shot","");
+            h.assertTrue(!UseGrants.held(q,stale),"Former host replayed before handoff");
+            level.setBlockAndUpdate(pos,Blocks.BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(pos.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            var wall=ConceptRules.block(p,pos).on(Direction.EAST);
+            give(h,wall,tail);
+            var second=splitTail(h,ConceptRules.block(p,pos).on(Direction.UP),"resume",FIRST+EVERY);
+            var apple=new ItemStack(Items.APPLE);
+            give(h,held(p,apple),second);
+            q.getFoodData().setFoodLevel(7);
+            start(h,q,apple);
+            q.stopUsingItem();
+            ActionSites.power(level,pos);
+            for (int i=1;i<=2*EVERY+2;i++) advance(h,i);
+            count(h,Vec3.atCenterOf(pos),null,true,0);
+            count(h,q.position(),null,true,0);
+            level.removeBlock(pos.west(),false);
+            ActionSites.power(level,pos);
+            level.setBlockAndUpdate(pos.west(),Blocks.REDSTONE_BLOCK.defaultBlockState());
+            ActionSites.power(level,pos);
+            ActionSites.power(level,pos);
+            finish(q,apple);
+            h.assertTrue(apple.isEmpty(),"Unspent apple");
+            roundTrip(h);
+            for (int i=1;i<=2*EVERY+2;i++) {
+                advance(h,20+i);
+                count(h,q.position(),q,true,i==EVERY ? 1 : 0);
+                var next=count(h,Vec3.atCenterOf(pos),null,true,i==2*EVERY ? 1 : 0);
+                if (i==2*EVERY) h.assertTrue(next.getDeltaMovement().x>0,"Changed block face during split");
+            }
+        } finally { level.removePlayerImmediately(q,Entity.RemovalReason.DISCARDED); }
+        System.out.println("SPLIT_REST_BLOCK "+SHOT+" stale_book=0 cancel=0 held_signal=0 eaten=010 east=001");
+        h.succeed();
+    }
+
     static void latch(GameTestHelper h) {
         var level=h.getLevel();
         var pos=h.absolutePos(new BlockPos(5,4,2));
@@ -606,15 +788,7 @@ final class HeldPulseGameTestCases {
         stick.use(level,p,MAIN_HAND);
         count(h,p.position(),p,true,1);
         h.assertTrue(!p.isUsingItem(),"Catch repeated");
-        var inv=p.getInventory();
-        ItemStack tail=ItemStack.EMPTY;
-        for (int i=0;i<inv.getContainerSize();i++) {
-            if (PulseRuns.tail(ConceptRules.key(inv.getItem(i)))) {
-                h.assertTrue(tail.isEmpty(),"Duplicate remainder");
-                tail=inv.removeItemNoUpdate(i);
-            }
-        }
-        h.assertTrue(!tail.isEmpty(),"No auto-caught paper");
+        var tail=takeTail(h,p);
         mode(h,held,2);
         h.assertTrue(UseGrants.canHold(stick),"Failed to restore original mode");
         var stale=tail.copy();

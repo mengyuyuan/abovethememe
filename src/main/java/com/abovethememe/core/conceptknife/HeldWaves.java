@@ -191,6 +191,14 @@ final class HeldWaves {
         return frame==null ? null : plain(frame);
     }
 
+    // Preserve the original tick of an isolated, one-use frame without
+    // duplicating the entire stream and all its variants on each cut.
+    static ListTag isolated(ListTag rows,int time) {
+        var frame=select(rows,time);
+        if (frame!=null) frame.getCompound(0).putIntArray(TIMES,new int[]{time});
+        return frame;
+    }
+
     static Set<String> slots(CompoundTag sample,ItemStack stack,Part part,String suffix) {
         var choices=new LinkedHashSet<String>();
         var holes=part.missing(stack) ? ConceptRules.data(stack).getCompound(part.field) : new CompoundTag();

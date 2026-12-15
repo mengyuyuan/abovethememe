@@ -659,6 +659,15 @@ public final class ToolRatings implements RuleLayer {
         return paper;
     }
 
+    static void updateTail(ItemStack paper,String key,CompoundTag ticket) {
+        var part=Part.parse(key);
+        var tag=ConceptRules.write(paper);
+        tag.putString(TAG_KEY_ID,PREFIX+key);
+        tag.put(PAYLOAD,ticket);
+        tag.putString(TAG_DISPLAY_LABEL,title(part,ticket)+" · "+ticket.getString(TAG_SOURCE_ITEM_ID));
+        ConceptRules.hint(paper,hint(part,ticket));
+    }
+
     @Override public ItemStack cut(Focus f,String key) {
         if (key.startsWith(PulseRuns.CUT)) return PulseRuns.cut(f,key);
         if (key.startsWith("take/")) {
@@ -666,6 +675,7 @@ public final class ToolRatings implements RuleLayer {
             String ticket=key.substring(5);
             if (mounts==null || !mounts.contains(ticket) || ItemPowerActivation.inUse(mounts.getCompound(ticket)))
                 return ItemStack.EMPTY;
+            if (PulseRuns.tail(ticket)) return PulseRuns.detach(f,ticket,mounts);
             var paper=sheet(ticket,mounts.getCompound(ticket));
             if (paper.isEmpty()) return ItemStack.EMPTY;
             var next=mounts.copy();
@@ -675,6 +685,7 @@ public final class ToolRatings implements RuleLayer {
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
         if (part.continuous() && key.contains("/wave@held!")) {
+            if (PulseRuns.process(key)) return PulseRuns.split(f,key);
             for (var stream:streams(f)) {
                 var piece=stream.cut(f,key);
                 if (!piece.isEmpty()) return piece;
