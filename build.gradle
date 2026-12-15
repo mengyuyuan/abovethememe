@@ -68,7 +68,9 @@ minecraft {
                 workingDirectory project.file(guest ? 'build/photoQA/readerB' : 'build/photoQA/readerA')
                 args '--username', guest ? 'ReaderB' : 'ReaderA', '--width', '960', '--height', '540'
             } else if (project.hasProperty('photoProofTest')) {
-                workingDirectory project.file('build/photoQA/exchange')
+                def album=project.findProperty('photoProofTest')=='album'
+                workingDirectory project.file(album ? 'build/photoQA/album' : 'build/photoQA/exchange')
+                if (album) args '--username','AlbumGuest'
                 args '--width', '960', '--height', '540'
             } else if (project.hasProperty('photoLongTest')) {
                 workingDirectory project.file('build/photoQA/timeline')

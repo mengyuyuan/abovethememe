@@ -121,6 +121,12 @@ public final class LivingPhotoGameTest {
             data.putString("Version",PhotoPort.VERSION);
             data.putBoolean("Ordinary",true);
             var album=new Album(dir);
+            var cut=new CompoundTag();
+            cut.putInt("In",2);
+            cut.putInt("Out",4);
+            var cuts=new ListTag();
+            cuts.add(cut);
+            data.put("Cuts",cuts);
             Album.write(dir.resolve("first.oobphoto"),data);
             album.open();
             var id=data.getUUID("Id");
@@ -144,10 +150,24 @@ public final class LivingPhotoGameTest {
             h.assertTrue(album.scan() && album.get(missing)==null && album.pending(missing).getString("Waiting").contains("oob_missing:test")
                     && PhotoPort.read(path).equals(data),"Missing registry entry lost its package");
             album.close();
+            // Simulate a library created before import-time cut lists were retained.
+            var base=dir.resolve("library");
+            var old=PhotoPort.read(base.resolve(id+".nbt"));
+            old.remove("InitialCuts");
+            old.remove("Cuts");
+            Album.write(base.resolve(id+".nbt"),old);
+            var meta=PhotoPort.read(base.resolve(id+".card"));
+            meta.remove("EditionSaved");
+            Album.write(base.resolve(id+".card"),meta);
             var next=new Album(dir);
             next.open();
             h.assertTrue(next.active.isEmpty() && next.get(id)!=null && next.pending(missing)!=null,"Reopening the library duplicated a package");
+            var legacy=next.get(id);
+            h.assertTrue(!PhotoReel.gap(legacy,3),"Migration overwrote the current edition");
+            Scene.reset(legacy,h.getLevel());
+            h.assertTrue(PhotoReel.gap(legacy,3),"Missing baseline from earlier release");
             next.close();
+            h.assertTrue(PhotoPort.read(base.resolve(id+".nbt")).contains("InitialCuts"),"Recovered edition was not saved");
         } catch (Exception e) { throw new RuntimeException(e); }
         h.succeed();
     }

@@ -119,6 +119,7 @@ public final class Finger extends Item {
         f.suppressed=Photos.current.now()+80;
         f.playing=false;
         Photos.current.release(p,f,at,true);
+        for (var reader:Photos.current.server.getPlayerList().getPlayers()) PhotoActions.summary(f,reader);
         effect(p,p.getEyePosition());
     }
     static void touch(ServerPlayer p,int entityId) {

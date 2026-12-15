@@ -367,6 +367,8 @@ com/abovethememe/photo/PhotoScreen.java
 com/abovethememe/photo/Viewer.java
 com/abovethememe/photo/PhotoPaper.java
 com/abovethememe/photo/PhotoCatalog.java
+com/abovethememe/photo/PhotoShelf.java
+com/abovethememe/mixin/client/PhotoAlbumMixin.java
 com/abovethememe/mixin/PhotoChunkMixin.java
 com/abovethememe/photo/PhotoCuts.java
 com/abovethememe/photo/FingerLayer.java

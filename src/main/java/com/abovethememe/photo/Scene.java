@@ -449,8 +449,10 @@ final class Scene {
         f.playing=false;
         f.edited.clear();
         for (long k:f.data.getLongArray("InitialEdits")) f.edited.add(k);
-        f.data.remove("Portrait");
-        f.data.remove("Cuts");
+        for (var key:List.of("Portrait","Cuts")) {
+            if (f.data.contains("Initial"+key)) f.data.put(key,f.data.get("Initial"+key).copy());
+            else f.data.remove(key);
+        }
         f.data.remove("Live");
         for (var c:f.terrain.values()) { c.remove("Now"); c.remove("Cursor"); }
         var keys=new ArrayList<>(f.loaded);

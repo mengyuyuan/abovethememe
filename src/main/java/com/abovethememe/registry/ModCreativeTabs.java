@@ -49,6 +49,7 @@ public class ModCreativeTabs {
     public static final RegistryObject<CreativeModeTab> PHOTOS = TABS.register("photos",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.abovethememe.photos"))
+                    .withSearchBar()
                     .icon(() -> new ItemStack(ModItems.LIVING_PHOTO.get()))
                     .displayItems((params, output) -> com.abovethememe.photo.PhotoCatalog.fill(output))
                     .build());

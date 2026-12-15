@@ -17,7 +17,9 @@ final class Album {
     final Map<UUID,Photo> active = new LinkedHashMap<>();
     private final Map<UUID,Integer> slots = new HashMap<>();
     private final Map<Path,java.nio.file.attribute.FileTime> seen = new HashMap<>();
-    private final Set<String> fingerprints=new HashSet<>();
+    private final Map<String,UUID> fingerprints=new HashMap<>();
+    private final Map<UUID,CompoundTag> priorEditions=new HashMap<>();
+    private static final List<String> EDITION=List.of("Portrait","Cuts");
     private final Map<UUID,CompoundTag> waiting=new HashMap<>();
 
     boolean hasPrints() { return !cards.isEmpty() || !active.isEmpty(); }
@@ -45,7 +47,7 @@ final class Album {
                         UUID id = card.getUUID("Id");
                         if (Files.isRegularFile(file(id))) {
                             cards.put(id,card);
-                            if (card.contains("Fingerprint")) fingerprints.add(card.getString("Fingerprint"));
+                            if (card.contains("Fingerprint")) fingerprints.put(card.getString("Fingerprint"),id);
                         }
                     } catch (Exception e) { warn(path,e); }
                 }
@@ -67,7 +69,19 @@ final class Album {
                         throw new IOException("Unrecognised photo format");
                     if (data.contains("Segments")) throw new IOException("Incomplete photo package");
                     String digest=PhotoContents.digest(data);
-                    if (fingerprints.contains(digest)) continue;
+                    UUID known=fingerprints.get(digest);
+                    if (known!=null) {
+                        // Older libraries retained the fingerprint but no immutable copy of these two fields.
+                        // A matching package can repair the baseline without loading a sleeping photograph.
+                        if (!waiting.containsKey(known) && !cards.get(known).getBoolean("EditionSaved")
+                                && EDITION.stream().anyMatch(data::contains)) {
+                            var prior=new CompoundTag();
+                            for (String key:EDITION) if (data.contains(key)) prior.put("Initial"+key,data.get(key));
+                            priorEditions.put(known,prior);
+                            if (active.containsKey(known)) recover(active.get(known));
+                        }
+                        continue;
+                    }
                     UUID id=data.getUUID("Id");
                     UUID previousId=id;
                     if (cards.containsKey(id)) {
@@ -85,7 +99,7 @@ final class Album {
                         var card=PhotoContents.waiting(data,reason);
                         waiting.put(id,card);
                         cards.put(id,card);
-                        fingerprints.add(digest);
+                        fingerprints.put(digest,id);
                         changed=true;
                         continue;
                     }
@@ -95,13 +109,18 @@ final class Album {
                     data.remove("Takes");
                     data.remove("Developing");
                     for (Tag t:data.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
+                    // The recipient resets to this edition, including pre-existing cuts and the last portrait.
+                    for (var key:EDITION) {
+                        data.remove("Initial"+key);
+                        if (data.contains(key)) data.put("Initial"+key,data.get(key).copy());
+                    }
                     data.putInt("After",data.getInt("End"));
                     Photo f = new Photo(data,slot(id));
                     if ((!f.flat() && f.terrain.isEmpty()) || data.getByteArray("Cover").length > 20000)
                         throw new IOException("Incomplete photo");
                     Scene.validate(f);
                     f.dirty=true;
-                    fingerprints.add(digest);
+                    fingerprints.put(digest,id);
                     active.put(id,f);
                     save(f);
                     changed=true;
@@ -122,6 +141,13 @@ final class Album {
         return f;
     }
 
+    private void recover(Photo f) {
+        var original=priorEditions.remove(f.id);
+        if (original==null) return;
+        for (String key:original.getAllKeys()) f.data.put(key,original.get(key));
+        f.dirty=true;
+    }
+
     Photo get(UUID id) {
         if (id==null || waiting.containsKey(id)) return null;
         Photo f=active.get(id);
@@ -132,6 +158,7 @@ final class Album {
             PhotoSegments.expand(root.resolve("segments"),data);
             f=new Photo(data,slot(id));
             PhotoTake.resume(f);
+            recover(f);
             active.put(id,f);
             return f;
         } catch (Exception e) { warn(file(id),e); return null; }
@@ -165,7 +192,10 @@ final class Album {
         var card=f.card();
         if (f.data.hasUUID("Origin")) card.putUUID("Origin", f.data.getUUID("Origin"));
         if (f.data.contains("Developing")) card.put("Developing",f.data.get("Developing").copy());
-        if (f.data.contains("Fingerprint")) card.putString("Fingerprint",f.data.getString("Fingerprint"));
+        if (f.data.contains("Fingerprint")) {
+            card.putString("Fingerprint",f.data.getString("Fingerprint"));
+            if (EDITION.stream().anyMatch(k->f.data.contains("Initial"+k))) card.putBoolean("EditionSaved",true);
+        }
         cards.put(f.id,card);
         var snapshot=PhotoSegments.snapshot(f.data);
         f.dirty=false;
@@ -185,6 +215,8 @@ final class Album {
         f.commit();
         CompoundTag copy=f.data.copy();
         copy.remove("Fingerprint");
+        copy.remove("InitialPortrait");
+        copy.remove("InitialCuts");
         copy.remove("Origin");
         copy.remove("Takes");
         copy.remove("Developing");
@@ -233,7 +265,7 @@ final class Album {
 
     private void sendCard(ServerPlayer p,CompoundTag card) {
         var visible=card.copy();
-        for (String key:List.of("Origin","Developing","Fingerprint")) visible.remove(key);
+        for (String key:List.of("Origin","Developing","Fingerprint","EditionSaved")) visible.remove(key);
         ModNetwork.sendToPlayer(p,new PhotoPacket("card",visible));
     }
 
