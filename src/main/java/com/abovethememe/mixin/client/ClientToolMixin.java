@@ -1,5 +1,6 @@
 package com.abovethememe.mixin.client;
 
+import com.abovethememe.core.conceptknife.UseEmissions;
 import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.core.conceptknife.BorrowedMining;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -13,12 +14,23 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(MultiPlayerGameMode.class)
 public abstract class ClientToolMixin {
+    @WrapOperation(method="destroyBlock",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/item/Item;canAttackBlock(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/player/Player;)Z"))
+    private boolean above$observeCheck(Item item,BlockState state,Level level,BlockPos pos,Player player,
+                                       Operation<Boolean> original) {
+        return UseEmissions.gesture(player.getMainHandItem(),player,UseEmissions.Gesture.CHECK,null,pos,
+                ()->original.call(item,state,level,pos,player));
+    }
+
     // An empty hand reaches onItemUseFirst but skips ItemStack.useOn in vanilla.
     @WrapOperation(method="performUseItemOn", at=@At(value="INVOKE", remap=false,
             target="Lnet/minecraft/world/item/ItemStack;onItemUseFirst(Lnet/minecraft/world/item/context/UseOnContext;)Lnet/minecraft/world/InteractionResult;"))

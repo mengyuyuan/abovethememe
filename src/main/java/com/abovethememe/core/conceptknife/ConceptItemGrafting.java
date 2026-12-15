@@ -2251,7 +2251,7 @@ public final class ConceptItemGrafting {
                 if (swapped) {
                     player.setItemInHand(InteractionHand.MAIN_HAND, pe.proxy);
                 }
-                if (pe.proxy.getItem().onLeftClickEntity(pe.proxy, player, target)) {
+                if (UseEmissions.borrowedLeft(pe.proxy,player,target)) {
                     canceled = true;
                 }
             } catch (Throwable t) {
@@ -2344,7 +2344,7 @@ public final class ConceptItemGrafting {
                 if (swapped) {
                     entity.setItemInHand(hand, pe.proxy);
                 }
-                if (pe.proxy.onEntitySwing(entity)) {
+                if (ToolWorkHooks.borrowedSwing(pe.proxy,entity,hand==null ? InteractionHand.MAIN_HAND : hand)) {
                     swung = true;
                 }
             } catch (Throwable t) {

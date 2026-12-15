@@ -28,6 +28,11 @@ public final class ToolWorkHooks {
         if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) FlightVisuals.tracking(p,e.getTarget());
     }
 
+    static boolean borrowedSwing(ItemStack item,LivingEntity user,net.minecraft.world.InteractionHand hand) {
+        return UseEmissions.gesture(item,user,UseEmissions.Gesture.SWING,null,null,
+                ()->item.onEntitySwing(user,hand));
+    }
+
     static boolean supports(ItemStack source,String name) {
         return source.getItem().canPerformAction(source,ItemAbility.get(name));
     }

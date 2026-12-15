@@ -12,10 +12,13 @@ import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
 import com.abovethememe.core.conceptknife.ToolRatings;
+import com.abovethememe.core.conceptknife.UseEmissions;
 import com.abovethememe.core.conceptknife.PlacementPower;
 import com.abovethememe.core.conceptknife.OobFrameConcept;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
@@ -27,6 +30,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
@@ -386,6 +390,14 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
     private void above$extraHarvest(BlockState state, CallbackInfoReturnable<Boolean> cir) {
         if (!cir.getReturnValueZ() && ToolRatings.harvest((ItemStack)(Object)this,state,false))
             cir.setReturnValue(true);
+    }
+
+    @WrapOperation(method="mineBlock",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/item/Item;mineBlock(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/LivingEntity;)Z"))
+    private boolean above$observeMine(Item item,ItemStack stack,Level level,BlockState state,BlockPos pos,
+                                      LivingEntity owner,Operation<Boolean> original) {
+        return UseEmissions.gesture(stack,owner,UseEmissions.Gesture.MINE,null,pos,
+                ()->original.call(item,stack,level,state,pos,owner));
     }
 
     @Inject(method = "mineBlock", at = @At("HEAD"), cancellable = true)

@@ -20,30 +20,83 @@ public final class UseEmissions {
     private static final ThreadLocal<UseEmissions> ACTIVE=new ThreadLocal<>();
     // Keep old air-use sheets and holes at the original address. All
     // components of an interaction share the same caller and contact point.
-    static final java.util.List<String> CLICKS=java.util.List.of("@block","@first","@entity");
-    static boolean click(String suffix) { return CLICKS.contains(suffix); }
+    public enum Gesture {
+        BLOCK("@block","右键方块",Anchor.BLOCK),
+        FIRST("@first","方块优先交互",Anchor.BLOCK),
+        ENTITY("@entity","右键生物",Anchor.ENTITY),
+        LEFT("@left","左键实体",Anchor.ENTITY),
+        SWING("@swing","挥动",Anchor.USER),
+        CHECK("@check","破坏检查",Anchor.BLOCK),
+        START("@start","开始挖掘",Anchor.BLOCK),
+        MINE("@mine","采掘",Anchor.BLOCK);
+
+        final String suffix,label;
+        final Anchor anchor;
+
+        Gesture(String suffix,String label,Anchor anchor) {
+            this.suffix=suffix;
+            this.label=label;
+            this.anchor=anchor;
+        }
+    }
+
+    private enum Anchor { USER, ENTITY, BLOCK }
+    static final java.util.Map<String,Gesture> GESTURES=java.util.Arrays.stream(Gesture.values())
+            .collect(java.util.stream.Collectors.toUnmodifiableMap(g->g.suffix,g->g));
+    static boolean click(String suffix) { return GESTURES.containsKey(suffix); }
+    static boolean entitySite(String suffix) { return click(suffix) && GESTURES.get(suffix).anchor==Anchor.ENTITY; }
+    static boolean blockSite(String suffix) { return click(suffix) && GESTURES.get(suffix).anchor==Anchor.BLOCK; }
     static String stage(String suffix) {
-        return switch (suffix) {
-            case "@block" -> "右键方块";
-            case "@first" -> "方块优先交互";
-            case "@entity" -> "右键生物";
-            default -> "右键";
-        };
+        var gesture=GESTURES.get(suffix);
+        return gesture==null ? "右键" : gesture.label;
     }
 
     private record Click(String suffix,LivingEntity target,BlockPos block) {}
 
     public static InteractionResult interact(ItemStack stack,LivingEntity user,ObservedItemUse.Trigger trigger,
                                              LivingEntity target,BlockPos block,boolean observed,Supplier<InteractionResult> original) {
-        String suffix=switch (trigger) {
-            case ENTITY -> "@entity";
-            case FIRST -> "@first";
-            case BLOCK -> "@block";
+        var gesture=switch (trigger) {
+            case ENTITY -> Gesture.ENTITY;
+            case FIRST -> Gesture.FIRST;
+            case BLOCK -> Gesture.BLOCK;
             default -> throw new IllegalArgumentException("Not a contact callback");
         };
-        var click=new Click(suffix,target,block);
+        var click=new Click(gesture.suffix,target,block);
         return user.level().isClientSide ? predict(stack,user,-1,Phase.PRESS,click,original)
                 : invoke(stack,user,Phase.PRESS,observed,0,click,original);
+    }
+
+    // The boolean has a different meaning in each loader hook. Preserve it
+    // exactly, even when an item emits an effect and vetoes the normal action.
+    public static boolean gesture(ItemStack stack,LivingEntity user,Gesture gesture,Entity target,
+                                  BlockPos block,java.util.function.BooleanSupplier original) {
+        if (stack.isEmpty()) return original.getAsBoolean();
+        boolean client=user.level().isClientSide;
+        boolean observe=!client && user instanceof ServerPlayer && !user.isSpectator()
+                && !(user instanceof ItemPowerActivation.PowerUser) && AbilitySource.current(user)==null
+                && (user.getMainHandItem()==stack || gesture==Gesture.SWING && user.getOffhandItem()==stack)
+                && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
+                && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
+                && !net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace()
+                        .equals(com.abovethememe.AboveTheMemeMod.MOD_ID);
+        var parent=HitEffects.suspend();
+        try {
+            if ((!observe || parent!=null) && ACTIVE.get()==null && !Phase.PRESS.cut(stack))
+                return original.getAsBoolean();
+            var click=new Click(gesture.suffix,target instanceof LivingEntity living ? living : null,block);
+            if (client) return predict(stack,user,-1,Phase.PRESS,click,original::getAsBoolean);
+            try (var source=AbilitySource.enter(user,stack,-1)) {
+                return invoke(stack,user,Phase.PRESS,observe && parent==null,0,click,original::getAsBoolean);
+            }
+        } finally {
+            HitEffects.resume(parent);
+        }
+    }
+
+    // Whole equipment proxies invoke the item directly. Apply their existing
+    // cuts there too without teaching the hand or the borrowed stack.
+    static boolean borrowedLeft(ItemStack stack,net.minecraft.world.entity.player.Player user,Entity target) {
+        return gesture(stack,user,Gesture.LEFT,target,null,()->stack.getItem().onLeftClickEntity(stack,user,target));
     }
 
     private enum Phase {
@@ -279,9 +332,9 @@ public final class UseEmissions {
     static String describe(Part part,ListTag rows) {
         String trigger=part.press() ? ReleaseSamples.selected(rows) : "";
         if (part.channel()==Part.MOTION) return HitMotion.describe(rows)
-                +(trigger.equals("@entity") && HitMotion.targets(rows) ? "手持或技能瞄准 32 格内的生物。" : "");
-        if (part.channel().media() && click(trigger)) return HitMedia.describe(part,rows)
-                +(trigger.equals("@entity") ? "目标处的效果跟随新瞄准的生物。" : "点击处的效果跟随新瞄准的方块。")
+                +(entitySite(trigger) && HitMotion.targets(rows) ? "手持或技能瞄准 32 格内的生物。" : "");
+        if (part.channel().media() && (entitySite(trigger) || blockSite(trigger))) return HitMedia.describe(part,rows)
+                +(entitySite(trigger) ? "目标处的效果跟随新瞄准的生物。" : "点击处的效果跟随新瞄准的方块。")
                 +"对空时以自身为原点。";
         if (part.flightMedia()) return HitMedia.describe(part,rows)
                 +"瞄准生物时在目标处播放，对空使用时在自身播放。";

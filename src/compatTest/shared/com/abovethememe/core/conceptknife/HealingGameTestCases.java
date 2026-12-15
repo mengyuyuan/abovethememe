@@ -91,13 +91,15 @@ final class HealingGameTestCases {
 
     // Only one point fits on the first recipient. Preserve the 2.5 point dose
     // without summing it with the second recipient's heal.
-    private void mixed(boolean self,boolean target) {
+    private void mixed(boolean self,boolean target) { mixed(self,target,false); }
+
+    private void mixed(boolean self,boolean target,boolean left) {
         var first=EntityType.COW.create(level);
         var second=EntityType.COW.create(level);
         first.moveTo(owner.getX(),owner.getY(),owner.getZ()+2,0,0);
         second.setHealth(2);
         owner.setHealth(8);
-        invoke(-1,false,()->{
+        Runnable effects=()->{
             first.hurt(level.damageSources().generic(),1);
             hp(first,first.getMaxHealth()-1,"uncut damage");
             first.addEffect(new MobEffectInstance(MobEffects.REGENERATION,63),owner);
@@ -105,7 +107,12 @@ final class HealingGameTestCases {
             second.heal(6);
             owner.heal(1.5f);
             owner.heal(2);
+        };
+        if (left) UseEmissions.gesture(tool,owner,UseEmissions.Gesture.LEFT,first,null,()->{
+            effects.run();
+            return false;
         });
+        else invoke(-1,false,effects);
         hp(first,first.getMaxHealth()-(target ? 0 : 1),"first recipient");
         hp(second,target ? 8 : 2,"second recipient");
         hp(owner,self ? 11.5f : 8,"own two heals");
@@ -156,11 +163,14 @@ final class HealingGameTestCases {
         give(h,to,reload(paper));
     }
 
-    void carriers() {
-        mixed(true,true);
-        var paper=take(h,source,"use_heal/item",TARGET);
+    void carriers() { carriers(false); }
+
+    void carriers(boolean leftClick) {
+        String target=leftClick ? TARGET+"@left" : TARGET;
+        mixed(true,true,leftClick);
+        var paper=take(h,source,"use_heal/item",target);
         var ticket=ConceptRules.key(paper);
-        mixed(true,false);
+        mixed(true,false,leftClick);
         var cow=aimed();
         var body=ConceptRules.entity(owner,user);
         String skill;
@@ -215,15 +225,15 @@ final class HealingGameTestCases {
         move(held(owner,left),source,ticket);
         h.assertTrue(!ToolRatings.altered(tool),"Healing marker remained");
         hp(owner,11.5f,"original owner changed during transfers");
-        mixed(true,true);
+        mixed(true,true,leftClick);
 
         user.setGameMode(GameType.SURVIVAL);
         var serving=new ItemStack(Items.APPLE);
-        give(h,held(owner,serving),take(h,source,"use_heal/item",TARGET));
+        give(h,held(owner,serving),take(h,source,"use_heal/item",target));
         finish(user,serving);
         hp(user,13.5f,"survival apple");
         h.assertTrue(serving.isEmpty(),"Survival apple was free");
-        System.out.println("HEALING_ROUTE controlled target=2.5 partial=1 crowd=isolated stick=1 skill=1 egg=1 step=1/0 apple=0/1 survival=1 ticket=1 restore=1");
+        System.out.println((leftClick ? "GESTURE_ROUTE" : "HEALING_ROUTE")+" controlled target=2.5 partial=1 crowd=isolated stick=1 skill=1 egg=1 step=1/0 apple=0/1 survival=1 ticket=1 restore=1");
         h.succeed();
     }
 

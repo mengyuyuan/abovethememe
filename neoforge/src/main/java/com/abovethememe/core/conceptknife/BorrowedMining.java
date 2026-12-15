@@ -104,7 +104,8 @@ public final class BorrowedMining {
 
     boolean invoke(ItemStack stack) {
         if (!stack.is(selected.getItem())) return false;
-        if (starting) return !stack.getItem().canAttackBlock(player.level().getBlockState(at),player.level(),at,player);
+        if (starting) return !UseEmissions.gesture(stack,player,UseEmissions.Gesture.CHECK,null,at,
+                    ()->stack.getItem().canAttackBlock(player.level().getBlockState(at),player.level(),at,player));
         invoked = true;
         loot = EnchantmentInheritance.combine(stack.copy(),hand);
         ToolCargo.mine(stack,player.level(),state,at,player);
