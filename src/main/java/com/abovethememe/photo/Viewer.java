@@ -482,7 +482,13 @@ public final class Viewer {
             } else {
                 if (!row.hasUUID("Skin")) continue;
                 present.add(id);
-                actor=ghosts.computeIfAbsent(id,key->new RemotePlayer(mc.level,new GameProfile(row.getUUID("Skin"),row.getString("Name"))));
+                var profile=new GameProfile(row.getUUID("Skin"),row.getString("Name"));
+                var prior=ghosts.get(id);
+                if (prior==null || !profile.equals(prior.getGameProfile())) {
+                    prior=new RemotePlayer(mc.level,profile);
+                    ghosts.put(id,prior);
+                }
+                actor=prior;
             }
             Vec3 at=new Vec3(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z"));
             float pace=(float)Math.min(1,actor.position().distanceTo(at)*2);
@@ -500,16 +506,19 @@ public final class Viewer {
                 actor.walkAnimation.update(row.getFloat("Stride")-actor.walkAnimation.position(),1);
                 actor.walkAnimation.setSpeed(row.getBoolean("Riding")?0:row.getFloat("Pace"));
             } else actor.walkAnimation.update(pace,.75f);
-            if (actor instanceof RemotePlayer) for (var slot:EquipmentSlot.values()) {
-                if (slot==EquipmentSlot.MAINHAND) continue;
-                var key=ResourceLocation.tryParse(row.getString("Wear"+slot.name()));
-                var item=key==null?Items.AIR:BuiltInRegistries.ITEM.get(key);
-                if (!actor.getItemBySlot(slot).is(item)) actor.setItemSlot(slot,item==Items.AIR?ItemStack.EMPTY:new ItemStack(item));
+            if (actor instanceof RemotePlayer || actor instanceof com.abovethememe.entity.ImpostorEntity) {
+                for (var slot:EquipmentSlot.values()) {
+                    if (slot==EquipmentSlot.MAINHAND) continue;
+                    var key=ResourceLocation.tryParse(row.getString("Wear"+slot.name()));
+                    var item=key==null?Items.AIR:BuiltInRegistries.ITEM.get(key);
+                    if (!actor.getItemBySlot(slot).is(item)) actor.setItemSlot(slot,item==Items.AIR?ItemStack.EMPTY:new ItemStack(item));
+                }
             }
             actor.attackAnim=actor.oAttackAnim=row.getFloat("SwingProgress");
             var name=ResourceLocation.tryParse(row.getString("Hand"));
             if (name!=null && !actor.getMainHandItem().is(BuiltInRegistries.ITEM.get(name)))
                 actor.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(BuiltInRegistries.ITEM.get(name)));
+            if (actor instanceof com.abovethememe.entity.ImpostorEntity imp) imp.showPhotoPose(row);
             if (row.getBoolean("Using") && !actor.isUsingItem()) actor.startUsingItem(InteractionHand.MAIN_HAND);
             if (!row.getBoolean("Using") && actor.isUsingItem()) actor.stopUsingItem();
         }
@@ -671,19 +680,23 @@ public final class Viewer {
     static void render(PoseStack stack,Vec3 eye) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
-        for (RemotePlayer actor:ghosts.values()) {
-            Vec3 p=actor.position().subtract(eye);
-            // The photographer can stand inside their recorded self. Cull only the intersecting body.
-            if (p.lengthSqr()>16384 || actor.getBoundingBox().inflate(.18).contains(eye)
-                    || actor.getEyePosition().distanceToSqr(eye)<.36) continue;
-            mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),1,stack,buffer,
-                    mc.getEntityRenderDispatcher().getPackedLightCoords(actor,1));
-        }
-        if (!ghosts.isEmpty()) {
+        if (clock.getBoolean("Inside")) for (var actor:animals.values()) renderFigure(stack,eye,buffer,actor);
+        for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
+        if (!ghosts.isEmpty() || !animals.isEmpty()) {
             exchanges(stack,eye,buffer);
             buffer.endBatch();
         }
         GrayHorizon.render(stack,eye,clock);
         edge(stack,eye);
+    }
+
+    private static void renderFigure(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource buffer,
+                                     LivingEntity actor) {
+        Vec3 p=actor.position().subtract(eye);
+        // The photographer can stand inside their recorded self. Cull only the intersecting body.
+        if (p.lengthSqr()>16384 || actor.getBoundingBox().inflate(.18).contains(eye)
+                || actor.getEyePosition().distanceToSqr(eye)<.36) return;
+        mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),1,stack,buffer,
+                mc.getEntityRenderDispatcher().getPackedLightCoords(actor,1));
     }
 }

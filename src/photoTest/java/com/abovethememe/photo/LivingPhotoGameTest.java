@@ -20,6 +20,57 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void borrowedFace(GameTestHelper h) {
+        var sl=h.getLevel();
+        var skin=UUID.randomUUID();
+        var real=new FakePlayer(sl,new GameProfile(skin,"Guest"));
+        var imp=com.abovethememe.registry.ModEntities.IMPOSTOR.get().create(sl);
+        imp.setMimicIdentity(skin,"Guest",new ItemStack(Items.APPLE));
+        imp.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+        var lens=new PhotoLens(new Vec3(7,75.6,6),0,0,.7,16./9);
+        imp.moveTo(7.5,74,10,180,0);
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        lens.save(data);
+        var f=new Photo(data,3);
+        var body=Scene.animal(imp,0,0,true);
+        f.list("Creatures").add(body);
+        var room=Photos.current.studio();
+        var view=new PhotoPortrait(f,room).capture(true).getCompound(0);
+        h.assertTrue(view.getUUID("Key").equals(imp.getUUID()) && skin.equals(view.getUUID("Skin"))
+                && !view.contains("Mob") && view.getString("Name").equals("Guest")
+                && view.getString("WearHEAD").equals("minecraft:iron_helmet")
+                && view.getString("Hand").equals("minecraft:apple") && f.loaded.isEmpty(),"Dormant face changed");
+        body.remove("Look");
+        var legacy=new PhotoPortrait(f,room).capture(true).getCompound(0);
+        h.assertTrue(!legacy.contains("Mob") && skin.equals(legacy.getUUID("Skin"))
+                && legacy.getString("Hand").equals("minecraft:apple"),"Older negative lost its borrowed face");
+        f.append(true,-30,FrameHistory.describe(real,skin,"Guest"));
+        f.append(true,-30,PhotoFace.record(imp));
+        imp.getPersistentData().putLong("Nietzsche5",sl.getGameTime()+10);
+        var reveal=PhotoFace.record(imp);
+        h.assertTrue(reveal.getBoolean("Revealed") && reveal.getString("Shape").equals("minecraft:player")
+                && !imp.isExposed(),"Finger did not record a temporary change");
+        f.append(true,-20,reveal);
+        imp.getPersistentData().remove("Nietzsche5");
+        h.assertTrue(!PhotoFace.record(imp).contains("Mob"),"Finger permanently exposed the role");
+        imp.setMobDisguise("minecraft:cow","cow");
+        f.append(true,-10,PhotoFace.record(imp));
+        f.time=-10;
+        h.assertTrue(FrameHistory.poses(f).getCompound(0).getString("Mob").equals("minecraft:cow"),"Animal face leaked");
+        f.time=-30;
+        var actors=FrameHistory.poses(f);
+        var a=actors.getCompound(0);
+        var b=actors.getCompound(1);
+        h.assertTrue(actors.size()==2 && !a.getUUID("Key").equals(b.getUUID("Key")) &&
+                skin.equals(a.getUUID("Skin")) && skin.equals(b.getUUID("Skin")) && !a.contains("Mob") && !b.contains("Mob"),
+                "Shared face merged independent paths or rewrote history");
+        f.time=-20;
+        h.assertTrue(FrameHistory.poses(f).getCompound(0).getBoolean("Revealed"),"Past suppression did not survive rewind");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void fixedPerformance(GameTestHelper h) {
         var actor=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"replay"));
         actor.moveTo(4.5,74,4.5,20,-15);

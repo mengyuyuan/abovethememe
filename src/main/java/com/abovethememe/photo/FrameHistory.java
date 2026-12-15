@@ -182,8 +182,8 @@ public final class FrameHistory {
             for (ServerPlayer p:sl.players()) sample(sl,p,p.getUUID(),p.getGameProfile().getName());
             for (Entity e:sl.getAllEntities()) {
                 if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
-                if (e instanceof ImpostorEntity imp && imp.isPlayerDisguise() && !imp.isExposed())
-                    sample(sl,imp,imp.getMimicProfileUuid(),imp.getMimicName());
+                if (e instanceof ImpostorEntity imp && !imp.isInvisible())
+                    pending.add(new Record(now,imp.chunkPosition().toLong(),true,PhotoFace.record(imp)));
                 footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
