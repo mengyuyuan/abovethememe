@@ -52,7 +52,7 @@ final class PulseRuns {
         return "剩余 "+state.getInt(COUNT)+" 波 · "+part.title;
     }
     static String hint(CompoundTag state) {
-        return "再等 "+state.getInt(WAIT)+" 刻续发，仅此一次。贴给生物或自己直接续上，物品右键、食物吃完、方块通电（位移、状态、伤害、点燃和击退为踩踏）后续上。";
+        return "给谁 · "+RecipientRoutes.label(state)+"。再等 "+state.getInt(WAIT)+" 刻续发，仅此一次。解构余波纸可改对象。贴给生物或自己直接续上，物品右键、食物吃完、方块通电（接触类为踩踏）后续上。";
     }
 
     // Keep the recorded time axis, including gaps left by previously cut waves.
@@ -67,6 +67,7 @@ final class PulseRuns {
         Direction face;
         boolean busy,aimed;
         Item host;
+        BurstOrigin origin;
 
         Run(Part part,CompoundTag sample) {
             this.part=part;
@@ -91,6 +92,7 @@ final class PulseRuns {
             kept.block=block;
             kept.face=face;
             kept.aimed=aimed;
+            kept.origin=origin;
             kept.host=host;
             return kept;
         }
@@ -139,6 +141,7 @@ final class PulseRuns {
             state.putString(TAG_SOURCE_ITEM_ID,sample.getString(TAG_SOURCE_ITEM_ID));
             state.putInt(COUNT,times.length-cursor);
             state.putInt(WAIT,delay);
+            RecipientRoutes.set(state,RecipientRoutes.mode(sample));
             return state;
         }
         ServerLevel loadedSite(ServerLevel root) {
@@ -155,12 +158,23 @@ final class PulseRuns {
             }
             return null;
         }
-        boolean emit(LivingEntity user) {
+        boolean play(LivingEntity user,ListTag frame,LivingEntity initial,int protection) {
+            if (origin!=null) return origin.play(part,user,sample,frame,host,initial,protection);
+            int role=RecipientRoutes.mode(sample);
+            if (block!=null && (role!=RecipientRoutes.ORIGINAL || TriggerRoutes.mode(sample)!=TriggerRoutes.DEFAULT))
+                return UseGrants.blockFrame(user,block,face,part,sample,frame);
+            if (role!=RecipientRoutes.ORIGINAL) {
+                var other=role==RecipientRoutes.OTHER || role==RecipientRoutes.OWNER ? RecipientRoutes.opponent(user) : null;
+                return HitEffects.pulse(part.channel(),user,other,sample,frame,null,host,null,-1);
+            }
+            return UseGrants.apply(part,user,sample,frame,aimed,host);
+        }
+        boolean emit(LivingEntity user,LivingEntity initial,int protection) {
             var frame=HeldWaves.select(HitEffects.read(sample),times[cursor]);
             if (frame==null) return false;
             busy=true;
             try {
-                if (!FlightLinks.play(sample,frame,()->UseGrants.apply(part,user,sample,frame,aimed,host))) return false;
+                if (!FlightLinks.play(sample,frame,()->play(user,frame,initial,protection))) return false;
                 int previous=times[cursor++];
                 if (cursor<times.length) delay=times[cursor]-previous;
                 return true;
@@ -171,12 +185,15 @@ final class PulseRuns {
         }
     }
 
-    static boolean start(Part part,LivingEntity user,CompoundTag state,BlockPos pos,Direction face,boolean aimed,Item host) {
-        if (!(user.level() instanceof ServerLevel level)) return false;
+    static boolean start(Part part,LivingEntity user,CompoundTag state,BlockPos pos,Direction face,boolean aimed,Item host,
+                         BurstOrigin origin,LivingEntity initial,int protection) {
+        if (!(user.level() instanceof ServerLevel level) || ItemPowerActivation.inCallback()) return false;
         var run=new Run(part,state.copy());
-        if (part.launch()) FlightLinks.freeze(level,run.sample);
+        // A projectile already captured the launch mask at takeoff.
+        if (part.launch() && (origin==null || origin.impact()==null)) FlightLinks.freeze(level,run.sample);
+        run.origin=origin;
         run.bind(user,pos,face,aimed,host);
-        if (run.times.length==0 || !run.emit(user)) return false;
+        if (run.times.length==0 || !run.emit(user,initial,protection)) return false;
         if (run.cursor<run.times.length) {
             var data=book(level);
             if (state.getInt(MODE)==CATCH) {
@@ -190,6 +207,9 @@ final class PulseRuns {
     }
 
     private ItemStack seal(Run run) {
+        run.origin=null;
+        TriggerRoutes.detach(run.sample);
+        UseGrants.unbind(run.sample);
         UUID id=UUID.randomUUID();
         paused.put(id,run);
         return ToolRatings.sheet(run.part.name+TAIL+id,run.ticket());
@@ -217,11 +237,37 @@ final class PulseRuns {
         });
     }
 
-    private void listPaused(String key,List<TraitEntry> rows) {
-        if (!tail(key)) return;
-        UUID id=token(key);
+    private Run pending(String key) {
+        if (!tail(key)) return null;
+        var id=token(key);
         var run=paused.get(id);
-        if (run!=null && key.equals(run.part.name+TAIL+id)) run.listWaves(key,rows);
+        return run!=null && !run.busy && key.equals(run.part.name+TAIL+id) ? run : null;
+    }
+
+    static CompoundTag ticket(ServerLevel level,String key) {
+        var run=tail(key) ? book(level).pending(key) : null;
+        return run==null ? null : run.ticket();
+    }
+
+    // A paper is a receipt, not a second source of truth. Editing a spent
+    // receipt must never change the run now held by somebody else.
+    static boolean direct(Focus f,String key,int choice,CompoundTag grants) {
+        var run=book(f.level()).pending(key);
+        if (run==null) return false;
+        if (grants!=null) {
+            var next=grants.copy();
+            RecipientRoutes.set(next.getCompound(key),choice);
+            if (!MiningGrants.store(f,next)) return false;
+        }
+        RecipientRoutes.set(run.sample,choice);
+        if (grants==null) ToolRatings.updatePaper(f.stack(),key,run.ticket());
+        dirty(f.level());
+        return true;
+    }
+
+    private void listPaused(String key,List<TraitEntry> rows) {
+        var run=pending(key);
+        if (run!=null) run.listWaves(key,rows);
     }
 
     static ItemStack cut(Focus f,String key) {
@@ -304,7 +350,7 @@ final class PulseRuns {
         var run=data.paused.get(id);
         if (run==null || !key.equals(run.part.name+TAIL+id)) return false;
         if (f.target() instanceof LivingEntity user)
-            return resume(key,user,null,null,true,null);
+            return resume(key,user,null,null,true,null,null);
         if (!f.item() && !f.block()) return false;
         var grants=MiningGrants.read(f);
         var next=grants==null ? new CompoundTag() : grants.copy();
@@ -316,13 +362,16 @@ final class PulseRuns {
         dirty(f.level());
         return true;
     }
-    static boolean resume(String key,LivingEntity user,BlockPos pos,Direction face,boolean aimed,Item host) {
+    static boolean resume(String key,LivingEntity user,BlockPos pos,Direction face,boolean aimed,Item host,BurstOrigin origin) {
         if (!(user.level() instanceof ServerLevel level)) return false;
         var data=book(level);
         var id=token(key);
         var run=data.paused.get(id);
         if (run==null || !key.equals(run.part.name+TAIL+id)) return false;
         data.paused.remove(id);
+        run.origin=origin;
+        TriggerRoutes.detach(run.sample);
+        UseGrants.unbind(run.sample);
         run.bind(user,pos,face,aimed,host);
         data.live.put(UUID.randomUUID(),run);
         dirty(level);
@@ -378,7 +427,7 @@ final class PulseRuns {
             dirty(level);
             if (run.delay>0 && --run.delay>0) continue;
             if (site!=null) owner=UseGrants.emitter(site,run.block,run.face);
-            if (!run.emit(owner)) {
+            if (!run.emit(owner,null,-1)) {
                 // e.g. the emitting mod was uninstalled while the world was
                 // closed. Give the cursor back instead of retrying every tick.
                 live.remove(id);
@@ -403,6 +452,7 @@ final class PulseRuns {
         row.putInt("cursor",run.cursor);
         row.putInt("delay",run.delay);
         if (run.aimed) row.putBoolean("aimed",true);
+        if (!held && run.origin!=null) run.origin.save(row);
         if (!held && run.host!=null) row.putString("host",net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(run.host).toString());
         if (held) row.putBoolean("held",true);
         else if (run.actor!=null) row.putUUID("actor",run.actor);
@@ -421,6 +471,7 @@ final class PulseRuns {
             if (part==null || !part.continuous() || !row.hasUUID("id")) continue;
             var run=new Run(part,row.getCompound("sample").copy());
             run.aimed=row.getBoolean("aimed");
+            run.origin=BurstOrigin.load(row);
             if (part==Part.HOLD_COOLDOWN && row.contains("host")) {
                 var id=net.minecraft.resources.ResourceLocation.tryParse(row.getString("host"));
                 if (id!=null) run.host=net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);

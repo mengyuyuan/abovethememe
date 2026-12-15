@@ -106,14 +106,14 @@ public final class UseGrants {
             if (part==null) continue;
             var state=grants.getCompound(key);
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
+            if (part.continuous() && PulseRuns.finite(state)) {
+                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true,host);
+                continue;
+            }
             if (TriggerRoutes.mode(state)==TriggerRoutes.USE) {
                 if (elapsed>0) continue;
                 var rows=HeldWaves.once(HitEffects.read(state));
                 if (rows!=null) done|=apply(part,actor,state,rows,true,host,grants);
-                continue;
-            }
-            if (part.continuous() && PulseRuns.finite(state)) {
-                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true,host);
                 continue;
             }
             if (!part.continuous() && elapsed>0) continue;
@@ -124,8 +124,8 @@ public final class UseGrants {
         return done;
     }
 
-    // Reacquire the recipient on every aimed pulse. A missed pulse elapses
-    // normally. Food and contact blocks always use the eater or visitor.
+    // Reacquire the recipient on every aimed pulse. An unmodified meal or
+    // contact effect keeps its original eater or visitor.
     static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed,Item host) {
         return apply(part,actor,state,rows,aimed,host,null);
     }
@@ -168,13 +168,18 @@ public final class UseGrants {
 
     static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face,
                            boolean aimed,Item host) {
+        return trigger(actor,grants,key,part,pos,face,aimed,host,null,null);
+    }
+
+    static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face,
+                           boolean aimed,Item host,BurstOrigin origin,LivingEntity initial) {
         var state=grants.getCompound(key);
         if (part.continuous() && PulseRuns.tail(key)) {
-            if (!PulseRuns.resume(key,actor,pos,face,aimed,host)) return false;
+            if (!PulseRuns.resume(key,actor,pos,face,aimed,host,origin)) return false;
             grants.remove(key);
             return true;
         }
-        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face,aimed,host);
+        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face,aimed,host,origin,initial,-1);
         var rows=HeldWaves.once(HitEffects.read(state));
         return rows!=null && HitEffects.apply(part.channel(),actor,actor,state,rows,null,host);
     }
@@ -250,7 +255,9 @@ public final class UseGrants {
             var part=stepPart(key,grants);
             if (part==null) continue;
             var state=grants.getCompound(key);
-            if (RecipientRoutes.mode(state)==RecipientRoutes.OTHER) {
+            if (part.continuous() && PulseRuns.finite(state)) {
+                trigger(visitor,grants,key,part,null,null,false,null,BurstOrigin.step(visitor,pos,face(state)),null);
+            } else if (RecipientRoutes.mode(state)==RecipientRoutes.OTHER) {
                 var normal=Vec3.atLowerCornerOf(face(state).getNormal());
                 var start=Vec3.atCenterOf(pos).add(normal.scale(.501));
                 var partner=first(level,visitor,start,normal);
@@ -295,7 +302,7 @@ public final class UseGrants {
             BlockMechanicManager.BlockSeverSavedData.get(level).setDirty();
             if (high!=(legacy || mode==TriggerRoutes.RISE)) continue;
             var face=face(state);
-            if (legacy && RecipientRoutes.mode(state)==RecipientRoutes.ORIGINAL)
+            if (legacy && (PulseRuns.finite(state) || RecipientRoutes.mode(state)==RecipientRoutes.ORIGINAL))
                 trigger(emitter(level,pos,face),grants,key,part,pos,face);
             else block(level,pos,face,part,state);
         }
@@ -319,10 +326,19 @@ public final class UseGrants {
 
     private static void block(ServerLevel level,BlockPos pos,Direction face,Part part,CompoundTag state) {
         if (ItemPowerActivation.inCallback()) return;
-        var rows=HeldWaves.once(HitEffects.read(state));
-        if (rows==null || rows.isEmpty()) return;
-        var kind=part.channel();
         var source=emitter(level,pos,face);
+        if (part.continuous() && PulseRuns.finite(state)) {
+            PulseRuns.start(part,source,state,pos,face,false,null,null,null,-1);
+            return;
+        }
+        var rows=HeldWaves.once(HitEffects.read(state));
+        if (rows!=null && !rows.isEmpty()) blockFrame(source,pos,face,part,state,rows);
+    }
+
+    static boolean blockFrame(LivingEntity source,BlockPos pos,Direction face,Part part,CompoundTag state,
+                              net.minecraft.nbt.ListTag rows) {
+        var level=(ServerLevel)source.level();
+        var kind=part.channel();
         var normal=Vec3.atLowerCornerOf(face.getNormal());
         var start=Vec3.atCenterOf(pos).add(normal.scale(.501));
         int role=RecipientRoutes.mode(state);
@@ -330,21 +346,21 @@ public final class UseGrants {
             // A stationary block has no living body. For a self effect
             // the first living body in front of its marked face acts.
             var front=role==RecipientRoutes.NEAREST || role==RecipientRoutes.LOOK ? null : first(level,source,start,normal);
-            if (role==RecipientRoutes.SELF && front==null) return;
-            HitEffects.apply(kind,role==RecipientRoutes.SELF ? front : source,front,state,rows,start);
+            if (role==RecipientRoutes.SELF && front==null) return true;
+            return HitEffects.pulse(kind,role==RecipientRoutes.SELF ? front : source,front,state,rows,start,null,null,-1);
         } else if (kind.media()) {
             var anchored=rows.copy();
             for (int i=0;i<anchored.size();i++) anchored.getCompound(i).remove("self");
             var hit=new net.minecraft.world.phys.BlockHitResult(start,face,pos,false);
-            HitEffects.apply(kind,source,source,state,anchored,start,null,null,hit);
+            return HitEffects.apply(kind,source,source,state,anchored,start,null,null,hit);
         } else if (kind==Part.SPAWN) {
-            HitEffects.apply(kind,source,source,state,rows);
+            return HitEffects.apply(kind,source,source,state,rows);
         } else {
             var target=first(level,source,start,normal);
-            if (target==null) return;
+            if (target==null) return true;
             // Costs and caster-only boosts need a real inventory or body.
             var actor=LandingGrants.needsTarget(kind,rows) ? source : target;
-            HitEffects.apply(kind,actor,target,state,rows);
+            return HitEffects.apply(kind,actor,target,state,rows);
         }
     }
 

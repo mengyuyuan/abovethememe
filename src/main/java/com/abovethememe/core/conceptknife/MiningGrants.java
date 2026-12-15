@@ -56,7 +56,7 @@ final class MiningGrants {
         var grants=original.copy();
         for (String key:grants.getAllKeys()) {
             TriggerRoutes.detach(grants.getCompound(key));
-            RecipientRoutes.set(grants.getCompound(key),RecipientRoutes.ORIGINAL);
+            if (!PulseRuns.tail(key)) RecipientRoutes.set(grants.getCompound(key),RecipientRoutes.ORIGINAL);
         }
         UseGrants.attach(level,pos,net.minecraft.core.Direction.UP,grants);
         sites.put(pos.asLong(),add(sites.get(pos.asLong()),grants));

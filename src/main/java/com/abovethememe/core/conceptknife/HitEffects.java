@@ -617,11 +617,26 @@ public final class HitEffects {
     static boolean apply(Part part,LivingEntity user,LivingEntity partner,CompoundTag grant,ListTag rows,
                          net.minecraft.world.phys.Vec3 site,net.minecraft.world.item.Item host,
                          CompoundTag launcher,net.minecraft.world.phys.HitResult contact,int protection) {
+        return apply(part,user,partner,grant,rows,site,host,launcher,contact,protection,false);
+    }
+
+    // A missed pulse elapses. A missing resource still returns the remaining
+    // recording, so neither a miss nor a reload can repeat an emitted frame.
+    static boolean pulse(Part part,LivingEntity user,LivingEntity partner,CompoundTag grant,ListTag rows,
+                         net.minecraft.world.phys.Vec3 site,net.minecraft.world.item.Item host,
+                         net.minecraft.world.phys.HitResult contact,int protection) {
+        return apply(part,user,partner,grant,rows,site,host,null,contact,protection,true);
+    }
+
+    private static boolean apply(Part part,LivingEntity user,LivingEntity partner,CompoundTag grant,ListTag rows,
+                         net.minecraft.world.phys.Vec3 site,net.minecraft.world.item.Item host,
+                         CompoundTag launcher,net.minecraft.world.phys.HitResult contact,int protection,boolean pulse) {
         if (!valid(part,rows) || !(user.level() instanceof ServerLevel)) return false;
         int mode=RecipientRoutes.mode(grant);
         boolean directed=mode!=RecipientRoutes.ORIGINAL;
         var target=directed ? RecipientRoutes.resolve(mode,user,partner,site) : partner;
-        if (target==null || target.level()!=user.level() || !ItemPowerActivation.enterCallback(grant)) return false;
+        if (target==null) return pulse && directed;
+        if (target.level()!=user.level() || !ItemPowerActivation.enterCallback(grant)) return false;
         int after=target.invulnerableTime;
         boolean extra=protection>=0 && protection<=10 && after>protection && target==partner && target!=user
                 && part==Part.USE_DAMAGE && !ImpactFlip.reversed(rows) && !rows.getCompound(0).contains("sweep")
