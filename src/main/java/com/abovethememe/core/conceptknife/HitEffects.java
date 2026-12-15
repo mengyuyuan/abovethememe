@@ -254,7 +254,21 @@ public final class HitEffects {
         // A local trail can fill a gap, never replace a server broadcast.
         void trail(String key,String id,ListTag rows) {
             var last=values.get(key);
-            if (last!=null && last.getCompound(Part.PARTICLE.name).contains(id)) return;
+            if (last!=null && last.getCompound(Part.PARTICLE.name).contains(id)) {
+                var previous=last.getCompound(Part.PARTICLE.name).getList(id,Tag.TAG_COMPOUND);
+                if (!FlightTrails.timed(rows) || previous.size()!=1) return;
+                var old=previous.getCompound(0);
+                // 0.17.38 had no local flag. Upgrade its directed-only samples
+                // after a new live observation; keep server broadcasts intact.
+                if (!old.getBoolean(FlightTrails.LOCAL)) {
+                    if (old.contains("options") || old.getBoolean("above$broadcast")) return;
+                    var raw=old.getIntArray("frames");
+                    for (int i=0;i<raw.length;i+=8) if (i+7>=raw.length || raw[i+3]!=0
+                            || Float.intBitsToFloat(raw[i+7])!=1f) return;
+                }
+                if (old.getByteArray(FlightTrails.RHYTHM).length>=rows.getCompound(0)
+                        .getByteArray(FlightTrails.RHYTHM).length) return;
+            }
             var sample=new CompoundTag();
             var group=new CompoundTag();
             group.put(id,rows);

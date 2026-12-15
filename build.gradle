@@ -177,6 +177,7 @@ tasks.withType(Jar).configureEach {
     exclude 'data/minecraft/tags/fluid*/water.json'
     exclude 'com/abovethememe/gametest/**', '**/*GameTest*.class'
     exclude 'data/abovethememe/structures/arena.nbt'
+    exclude 'data/abovethememe/concept_knife/actions/demo_sand.json'
     manifest.attributes(
             'Specification-Title': mod_id,
             'Specification-Version': '1',

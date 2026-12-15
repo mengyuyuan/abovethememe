@@ -186,6 +186,7 @@ public final class FlightImpact {
     }
 
     private void finish(ServerLevel level) {
+        FlightVisuals.advanced(shot,data);
         if (media!=null && learn(shot,data,owner(shot))) {
             // Large trails must never displace a damage, status or sound sample.
             var sample=new CompoundTag();
