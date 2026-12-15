@@ -495,6 +495,40 @@ public final class Viewer {
         pose.popPose();
         buffer.endBatch(layer);
     }
+    // The prop is drawn from the sampled gesture. It has no world entity,
+    // collision, inventory, timer or dependency on a chest still being here.
+    private static void exchanges(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource out) {
+        for (var t:clock.getList("Poses",10)) {
+            var row=(CompoundTag)t;
+            if (!row.contains("ExchangeAt") || !row.hasUUID("Key")) continue;
+            var actor=ghosts.get(row.getUUID("Key"));
+            if (actor==null || actor.position().distanceToSqr(eye)>4096) continue;
+            var id=ResourceLocation.tryParse(row.getString("Exchange"));
+            if (id==null || !BuiltInRegistries.ITEM.containsKey(id)) continue;
+            var item=BuiltInRegistries.ITEM.get(id);
+            if (item==Items.AIR) continue;
+            var box=Vec3.atCenterOf(BlockPos.of(row.getLong("ExchangeAt"))).add(0,.43,0);
+            var hand=actor.position().add(0,actor.getBbHeight()*.62,0)
+                    .add(Vec3.directionFromRotation(0,row.getFloat("Body")+90).scale(.32))
+                    .add(Vec3.directionFromRotation(0,row.getFloat("Yaw")).scale(.41));
+            if (hand.distanceToSqr(box)>100) continue;
+            double age=Math.max(0,Math.min(1,row.getInt("Reach")/12.0));
+            double u=row.getBoolean("Taking")?age:1-age;
+            var point=box.lerp(hand,u*u*(3-2*u)).add(0,Math.sin(u*Math.PI)*.21,0);
+            var d=point.subtract(eye);
+            stack.pushPose();
+            try {
+                stack.translate(d.x,d.y,d.z);
+                stack.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
+                float size=(float)(.24+.11*Math.sin(Math.PI*age));
+                stack.scale(size,size,size);
+                mc.getItemRenderer().renderStatic(new ItemStack(item),ItemDisplayContext.FIXED,
+                        net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,BlockPos.containing(point)),
+                        net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,stack,out,mc.level,0);
+            } finally { stack.popPose(); }
+        }
+    }
+
     static void render(PoseStack stack,Vec3 eye) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
@@ -506,7 +540,10 @@ public final class Viewer {
             mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),1,stack,buffer,
                     mc.getEntityRenderDispatcher().getPackedLightCoords(actor,1));
         }
-        if (!ghosts.isEmpty()) buffer.endBatch();
+        if (!ghosts.isEmpty()) {
+            exchanges(stack,eye,buffer);
+            buffer.endBatch();
+        }
         GrayHorizon.render(stack,eye,clock);
         edge(stack,eye);
     }

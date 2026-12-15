@@ -116,13 +116,14 @@ public final class PhotoProofGameTest {
             int t=++age;
             if (round==0 && step==0) {
                 if (t==25) server(mc,PhotoProofGameTest::stage);
-                if (t==45) server(mc,()->Photos.current.server.getPlayerList().getPlayers().get(0).closeContainer());
-                if (t==72) server(mc,()->{
+                if (t>=27 && t<=47) server(mc,()->walk(t));
+                if (t==55 || t==68 || t==86 || t==100 || t==108) server(mc,()->exchange(t));
+                if (t==134) server(mc,()->{
                     var p=Photos.current.server.getPlayerList().getPlayers().get(0);
                     PhotoActions.begin(p,p.getMainHandItem(),false,null);
                 });
-                if (t==110) server(mc,PhotoProofGameTest::export);
-                if (t>=130 && second!=null && PhotoCatalog.cards.containsKey(second)) { step=1; age=0; }
+                if (t==176) server(mc,PhotoProofGameTest::export);
+                if (t>=190 && second!=null && PhotoCatalog.cards.containsKey(second)) { step=1; age=0; }
                 return;
             }
             if (step==0) {
@@ -172,19 +173,36 @@ public final class PhotoProofGameTest {
                     m.seek(f,at);
                 });
                 if (t==25) {
-                    check(replica!=null && mc.level.getBlockEntity(replica) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity box &&
+                    if (round==1) check(mc.level.isEmptyBlock(replica),"Moved chest returned after world switch");
+                    else check(replica!=null && mc.level.getBlockEntity(replica) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity box &&
                             box.getOpenNess(1)>.5f,"Client did not animate the recorded chest");
                     check(mc.screen==null,"Playback opened the visitor inventory");
-                    System.out.println("EXCHANGE-LID round="+round+" animated=true menu=false");
+                    System.out.println("EXCHANGE-LID round="+round+" animated="+(round!=1)+" menu=false");
+                    server(mc,()->witness(true));
+                }
+                if (t==34) server(mc,PhotoProofGameTest::walkAway);
+                if (t==48) {
+                    Screenshot.grab(mc.gameDirectory,"turn-"+round+".png",mc.getMainRenderTarget(),c->{});
+                    server(mc,()->witness(false));
+                }
+                if (t==66) {
+                    check(mc.screen==null && Math.abs(mc.player.getYRot()-11)<1,"Projection took control of the camera");
+                    Screenshot.grab(mc.gameDirectory,"loot-"+round+".png",mc.getMainRenderTarget(),c->{});
                     server(mc,()->Photos.current.seek(Photos.current.album.get(first),0));
                 }
-                if (t==31) {
+                if (t==79) {
                     Screenshot.grab(mc.gameDirectory,"world-"+round+".png",mc.getMainRenderTarget(),c->{});
                     server(mc,PhotoProofGameTest::visit);
                 }
-                if (t==42 && round==1) mc.player.connection.sendCommand("oobphoto reset");
-                if (t==61) server(mc,PhotoProofGameTest::verify);
-                if (t==70) {
+                if (t==88 && round==1) mc.player.connection.sendCommand("oobphoto reset");
+                if (t==110) server(mc,PhotoProofGameTest::verify);
+                if (t==119 && round==1) server(mc,()->{
+                    var p=Photos.current.server.getPlayerList().getPlayers().get(0);
+                    check(!p.getPersistentData().getBoolean(Photos.LOST) && !p.getPersistentData().contains("OobLostAt"),
+                            "Stale lost state survived a newer reset");
+                    System.out.println("WITNESS-LATE restored=true");
+                });
+                if (t==121) {
                     step=3;
                     age=0;
                     mc.player.connection.sendCommand("oobphoto exit");
@@ -207,10 +225,12 @@ public final class PhotoProofGameTest {
                 if (round==0) check(snapshot.list("Live").stream().noneMatch(row->row.toString().contains("chest_minecart")),"Stale cart on exit");
                 var copy=m.album.get(second);
                 int diamonds=p.getInventory().countItem(Items.DIAMOND);
-                check(diamonds==(round==1?0:3),"Unexpected personal inventory "+diamonds);
+                check(diamonds==(round==1?0:4),"Unexpected personal inventory "+diamonds);
                 check(copy.edited.isEmpty() && copy.loaded.isEmpty(),"The sibling print was changed");
                 if (round!=1) {
                     var original=m.server.overworld().getEntitiesOfClass(MinecartChest.class,new net.minecraft.world.phys.AABB(6,-62,6,15,-56,15));
+                    check(((net.minecraft.world.Container)m.server.overworld().getBlockEntity(chest)).getItem(0).is(Items.DIAMOND),
+                            "Original chest was touched");
                     check(original.size()==1 && original.get(0).getItem(0).getCount()==3,"Source cart was touched");
                 }
                 System.out.println("EXCHANGE-OUTSIDE round="+round+" diamonds="+diamonds+" sibling=unchanged");
@@ -218,6 +238,73 @@ public final class PhotoProofGameTest {
                 });
             }
         } catch (Throwable e) { e.printStackTrace(); failed=e.toString(); }
+    }
+
+    private static final BlockPos bridge=new BlockPos(11,-61,5);
+    private static volatile int lookTick,takeTick;
+    private static void walk(int tick) {
+        var m=Photos.current;
+        var p=m.server.getPlayerList().getPlayers().get(0);
+        float yaw=tick<37?90:tick<43?-90:45;
+        p.connection.teleport(13.5-(tick-27)*.2,-60,5.5,yaw,0);
+        p.setYHeadRot(yaw);
+    }
+    private static void exchange(int tick) {
+        var m=Photos.current;
+        var p=m.server.getPlayerList().getPlayers().get(0);
+        var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)m.server.overworld().getBlockEntity(chest);
+        if (tick==55) p.openMenu(box);
+        if (tick==68) p.getInventory().setItem(7,box.removeItem(0,1));
+        if (tick==86) box.setItem(0,p.getInventory().removeItemNoUpdate(7));
+        if (tick==100) p.closeContainer();
+        if (tick==108) p.connection.teleport(10.5,-60,4.5,0,0);
+    }
+    private static int find(Photo f,java.util.function.Predicate<CompoundTag> test) {
+        return f.frames.entrySet().stream().filter(e->e.getValue().stream().anyMatch(test))
+                .findFirst().orElseThrow().getKey();
+    }
+    private static void witness(boolean turn) {
+        var m=Photos.current;
+        var p=m.server.getPlayerList().getPlayers().get(0);
+        var f=m.inside(p);
+        var sl=m.studio();
+        if (round==0 && turn) {
+            var source=f.toWorld(chest);
+            var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)sl.getBlockEntity(source);
+            var contents=box.removeItemNoUpdate(0);
+            check(contents.is(Items.DIAMOND) && p.getInventory().add(contents),"Missing historical diamond");
+            sl.setBlockAndUpdate(source,Blocks.AIR.defaultBlockState());
+            sl.setBlockAndUpdate(source.west(2),Blocks.CHEST.defaultBlockState());
+            sl.setBlockAndUpdate(f.toWorld(bridge),Blocks.AIR.defaultBlockState());
+        }
+        m.seek(f,turn?lookTick:takeTick);
+        if (round<2) check(sl.isEmptyBlock(f.toWorld(bridge)) && sl.isEmptyBlock(f.toWorld(chest)) &&
+                sl.getBlockState(f.toWorld(chest.west(2))).is(Blocks.CHEST),"Rewind altered the moved chest or missing bridge");
+        var poses=FrameHistory.poses(f);
+        var row=poses.getCompound(0);
+        if (turn) {
+            check(!f.playing && row.getFloat("Yaw")==-90 && Math.abs(row.getDouble("X")-f.dx-11.5)<.51,
+                    "Recorded turn depended on present bridge or viewer");
+            // Stand inside the projected body. The real visitor must still be able to walk away.
+            p.connection.teleport(row.getDouble("X"),-60,row.getDouble("Z"),-30,20);
+        } else {
+            check("minecraft:diamond".equals(row.getString("Exchange")) && row.getBoolean("Taking") &&
+                    row.getLong("ExchangeAt")==f.toWorld(chest).asLong() && row.getInt("Reach")>=4,"Wrong transfer pose");
+            // On the second visit to A the cart's three diamonds are also in the bag.
+            int expected=round==0?1:round==1?0:4;
+            check(p.getInventory().countItem(Items.DIAMOND)==expected,"Playback moved real loot");
+            p.connection.teleport(f.dx+9.5,-60,f.dz+2.5,11,14);
+        }
+        System.out.println("WITNESS round="+round+" t="+f.time+" turn="+turn+" yaw="+row.getFloat("Yaw")+
+                " exchange="+row.getString("Exchange")+" edited="+(round<2)+" held="+p.getInventory().countItem(Items.DIAMOND));
+    }
+    private static void walkAway() {
+        var m=Photos.current;
+        var p=m.server.getPlayerList().getPlayers().get(0);
+        var f=m.inside(p);
+        var row=FrameHistory.poses(f).getCompound(0);
+        check(f.time==lookTick && row.getFloat("Yaw")==-90 && !f.playing,"Paused turn advanced");
+        p.connection.teleport(f.dx+11.5,-60,f.dz+2.5,0,18);
     }
 
     private static void stage() {
@@ -232,14 +319,15 @@ public final class PhotoProofGameTest {
         var cart=new MinecartChest(sl,12.5,-60,9.5);
         cart.setItem(0,new ItemStack(Items.DIAMOND,3));
         sl.addFreshEntity(cart);
-        sl.setBlockAndUpdate(floor,Blocks.COPPER_BLOCK.defaultBlockState());
+        sl.setBlockAndUpdate(floor,Blocks.WAXED_COPPER_BLOCK.defaultBlockState());
         check(EggBond.place(p,p,new ItemStack(ModItems.QUANTUM_EGG.get())),"Owner egg");
         check(EggBond.place(p,sheep,new ItemStack(ModItems.QUANTUM_EGG.get())),"Sheep egg");
         p.getInventory().selected=0;
         p.getInventory().setItem(0,new ItemStack(ModItems.MEMORY_CAMERA.get()));
         sl.setBlockAndUpdate(chest,Blocks.CHEST.defaultBlockState());
         var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)sl.getBlockEntity(chest);
-        p.openMenu(box);
+        box.setItem(0,new ItemStack(Items.DIAMOND));
+        for (int x=9;x<=13;x++) sl.setBlockAndUpdate(new BlockPos(x,-61,5),Blocks.OAK_PLANKS.defaultBlockState());
         System.out.println("EXCHANGE-SCENE ready");
     }
     private static void export() {
@@ -259,6 +347,11 @@ public final class PhotoProofGameTest {
             check(f.residents.values().stream().anyMatch(e -> e instanceof Sheep s && EggBond.wearing(s)),"Reloaded sheep lost its egg");
             Scene.retire(f,m.studio(),Set.of());
             check(f.frames.values().stream().flatMap(Collection::stream).anyMatch(row->row.contains("Lid")),"No opening recorded");
+            lookTick=find(f,r->r.getFloat("Yaw")==-90 && Math.abs(r.getDouble("X")-11.5)<.51);
+            takeTick=find(f,r->r.getBoolean("Taking") && "minecraft:diamond".equals(r.getString("Exchange")) && r.getInt("Reach")>=4);
+            int putTick=find(f,r->!r.getBoolean("Taking") && "minecraft:diamond".equals(r.getString("Exchange")));
+            check(lookTick<takeTick && takeTick<putTick,"Action order changed");
+            System.out.println("WITNESS-SOURCE turn="+lookTick+" take="+takeTick+" put="+putTick);
             var packageA=m.album.export(f);
             var a=PhotoPort.read(packageA);
             first=a.getUUID("Id");
@@ -306,8 +399,14 @@ public final class PhotoProofGameTest {
         var p=m.server.getPlayerList().getPlayers().get(0);
         var f=m.inside(p);
         if (round==0) return;
+        if (round==1) {
+            check(p.getPersistentData().getLong("OobPhotoReset")==1,"Reset was not acknowledged");
+            // Reproduce the old pre-reset player tag seen on a late login.
+            p.getPersistentData().remove("OobPhotoReset");
+            Photos.lose(p,f);
+        }
         var carts=f.residents.values().stream().filter(e -> e instanceof MinecartChest).map(e->(MinecartChest)e).toList();
-        check(m.studio().getBlockState(f.toWorld(floor)).is(Blocks.COPPER_BLOCK) && carts.size()==1 &&
+        check(m.studio().getBlockState(f.toWorld(floor)).is(Blocks.WAXED_COPPER_BLOCK) && carts.size()==1 &&
                 carts.get(0).getItem(0).getCount()==3,"The restored floor or minecart did not survive");
         check(round!=1 || f.time==0 && !f.playing,"Reset did not stop at zero");
         check(p.getInventory().countItem(Items.CHEST_MINECART)==(round==1?0:1),"Carried cart changed");

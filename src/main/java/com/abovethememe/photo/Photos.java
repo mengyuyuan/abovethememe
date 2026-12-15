@@ -224,6 +224,7 @@ public final class Photos {
         data.put(RETURN,anchor(p));
         data.putUUID(IN,f.id);
         data.putBoolean("OobTaken",captured);
+        data.putLong("OobPhotoReset",f.data.getLong("Reset"));
         data.putLong("OobPrintReceipt",memory.receipt(f.id,captured));
         data.remove(LOST);
         data.remove("OobLostAt");
@@ -293,6 +294,7 @@ public final class Photos {
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
         PhotoManuscript.clear(p);
         data.remove("OobPrintReceipt");
+        data.remove("OobPhotoReset");
         data.remove("OobLostAt");
         data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
         if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); }
@@ -407,10 +409,22 @@ public final class Photos {
         p.getPersistentData().remove("OobLostAt");
         f.safe.put(p.getUUID(),at);
     }
+    private void afterReset(ServerPlayer p,Photo f) {
+        var data=p.getPersistentData();
+        data.putLong("OobPhotoReset",f.data.getLong("Reset"));
+        if (data.getBoolean(LOST) || !f.contains(p.blockPosition()) || p.getY()<Scene.LOW) {
+            rescue(p,f);
+            return;
+        }
+        nearby(f,f.toSource(p.blockPosition()));
+        if (!studio().noCollision(p)) rescue(p,f);
+    }
+
     void reset(Photo f) {
         Scene.reset(f,studio());
+        f.data.putLong("Reset",f.data.getLong("Reset")+1);
         for (ServerPlayer p:studio().players()) if (inside(p)==f) {
-            if (p.getPersistentData().getBoolean(LOST) || !studio().noCollision(p)) rescue(p,f);
+            afterReset(p,f);
             sync(p,f);
         }
         album.save(f);
@@ -484,6 +498,8 @@ public final class Photos {
                     nearby(f,BlockPos.containing(real));
                     p.teleportTo(real.x+f.dx,real.y,real.z+f.dz);
                 }
+                // A friend may have restored this print while the traveller was offline.
+                if (data.getLong("OobPhotoReset")!=f.data.getLong("Reset")) afterReset(p,f);
                 if (data.getBoolean(LOST) || !f.contains(p.blockPosition()) || p.getY()<Scene.LOW) {
                     stayLost(p,f);
                 } else {
