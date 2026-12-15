@@ -20,8 +20,8 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 /** A link carries just the event. The block keeps its installation, native tool and expenses. */
 final class ActionLinks implements RuleLayer {
     static final String PREFIX="trigger:", EDIT=ActionSettings.EDIT+"link:";
-    private static final String SOURCE="abovethememe:trigger_source";
-    private static final String TOKEN="abovethememe:trigger_ticket";
+    static final String SOURCE="abovethememe:trigger_source";
+    static final String TOKEN="abovethememe:trigger_ticket";
 
     // No link = local block. A link with no owner = a paper in transit.
     record Link(UUID token,ResourceKey<Level> dimension,BlockPos pos,UUID owner,String name,int bits) {

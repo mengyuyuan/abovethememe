@@ -44,6 +44,8 @@ public class SlicedBlockEntity extends Entity {
             SynchedEntityData.defineId(SlicedBlockEntity.class, EntityDataSerializers.BOOLEAN);
 
     private int lifeTicks = 0;
+    // Server only. Null denotes a legacy slice with just its block state and ingredient marker.
+    private ItemStack sliceDrop;
 
     public SlicedBlockEntity(EntityType<? extends SlicedBlockEntity> type, Level level) {
         super(type, level);
@@ -129,6 +131,7 @@ public class SlicedBlockEntity extends Entity {
             if (isSculptureMode()) {
                 // Keep sculpture halves around cleanly (can be punched/broken anytime)
                 if (lifeTicks > 24000) {
+                    if (sliceDrop!=null && !sliceDrop.isEmpty()) releaseDrop(sl);
                     discard();
                 }
                 return;
@@ -149,8 +152,18 @@ public class SlicedBlockEntity extends Entity {
         BlockState state = getBlockState();
         sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state), getX(), getY() + 0.4, getZ(), 14, 0.25, 0.25, 0.25, 0.08);
         sl.playSound(null, blockPosition(), state.getSoundType().getBreakSound(), SoundSource.BLOCKS, 0.7f, 1.1f);
-        if (getHalfSign() > 0 && !state.isAir()) {
-            ItemStack drop = new ItemStack(state.getBlock().asItem());
+        releaseDrop(sl);
+        discard();
+    }
+
+    public void carryDrop(ItemStack stack) {
+        if (getHalfSign()>0) sliceDrop=stack;
+    }
+
+    public void releaseDrop(ServerLevel sl) {
+        if (getHalfSign()>0) {
+            var drop=sliceDrop==null ? new ItemStack(getBlockState().getBlock().asItem()) : sliceDrop;
+            sliceDrop=ItemStack.EMPTY; // Consume ownership before callbacks from spawning the item.
             if (!drop.isEmpty()) {
                 if (getPersistentData().getBoolean("abovethememe:severed_ingredient"))
                     StackData.getOrCreateTag(drop).putBoolean("abovethememe:severed_ingredient",true);
@@ -159,7 +172,6 @@ public class SlicedBlockEntity extends Entity {
                 sl.addFreshEntity(ie);
             }
         }
-        discard();
     }
 
     @Override
@@ -201,6 +213,7 @@ public class SlicedBlockEntity extends Entity {
         this.entityData.set(DATA_FREEZE_TICKS, tag.getInt("freezeTicks"));
         this.entityData.set(DATA_SCULPTURE, tag.getBoolean("sculpture"));
         this.lifeTicks = tag.getInt("lifeTicks");
+        sliceDrop=tag.contains("sliceDrop") ? StackData.load(tag.getCompound("sliceDrop")) : null;
         this.noPhysics = getHalfSign() < 0;
     }
 
@@ -214,5 +227,6 @@ public class SlicedBlockEntity extends Entity {
         tag.putInt("freezeTicks", getFreezeHoverTicks());
         tag.putBoolean("sculpture", isSculptureMode());
         tag.putInt("lifeTicks", lifeTicks);
+        if (sliceDrop!=null && !sliceDrop.isEmpty()) tag.put("sliceDrop",StackData.save(sliceDrop,new CompoundTag()));
     }
 }

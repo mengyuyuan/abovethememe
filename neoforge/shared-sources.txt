@@ -155,6 +155,7 @@ com/abovethememe/core/conceptknife/PairRelations.java
 com/abovethememe/core/conceptknife/PaperAssembly.java
 com/abovethememe/core/conceptknife/PistonDrive.java
 com/abovethememe/core/conceptknife/PistonTransit.java
+com/abovethememe/core/conceptknife/Adhesion.java
 com/abovethememe/core/conceptknife/PistonMotion.java
 com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/CircuitParts.java
@@ -274,6 +275,7 @@ com/abovethememe/mixin/PhantomSweepAttackGoalMixin.java
 com/abovethememe/mixin/PistonChestMixin.java
 com/abovethememe/mixin/RangedAttributeMixin.java
 com/abovethememe/mixin/ReactionPistonMixin.java
+com/abovethememe/mixin/AdhesionMixin.java
 com/abovethememe/mixin/CircuitMixins.java
 com/abovethememe/mixin/RedStoneWireBlockMixin.java
 com/abovethememe/mixin/RelationHookAccess.java

@@ -32,7 +32,7 @@ import static com.abovethememe.item.JsonTraitPaperItem.TAG_ITEM_ENCH_LVL;
  * of gear or transient block effects. Save the complete sanitized paper, including any mod-specific entry data. */
 @net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class LivingEnchantments {
-    private static final String STORED = "abovethememe:living_enchantments";
+    static final String STORED = "abovethememe:living_enchantments";
     static final String PREFIX = "living_enchantment:";
     private static final int MAX = 64;
 

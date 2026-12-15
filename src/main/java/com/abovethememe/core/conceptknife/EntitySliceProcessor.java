@@ -100,6 +100,7 @@ public final class EntitySliceProcessor {
                 copyNbt.remove("HurtTime");
                 copyNbt.remove("DeathTime");
                 copyNbt.remove("ForgeCaps");
+                removeGrants(copyNbt,"ForgeData");
                 copyNbt.remove("ActiveEffects");
                 copyNbt.remove("Passengers");
                 copyNbt.remove("Leash");
@@ -112,9 +113,6 @@ public final class EntitySliceProcessor {
                 copyNbt.remove("Offers");
                 copyNbt.remove("SaddleItem");
                 copyNbt.remove("ChestedHorse");
-                copyNbt.remove("Items");
-                copyNbt.remove("ArmorItems");
-                copyNbt.remove("HandItems");
                 copyNbt.remove("Attributes");
                 secondHalf.load(copyNbt);
             } catch (Throwable ignored) {
@@ -145,6 +143,8 @@ public final class EntitySliceProcessor {
 
             SeveredCapabilityProvider.get(secondHalf).ifPresent(cloneCap -> {
                 cloneCap.setSplitDepth(nextDepth);
+                cloneCap.setMaxHealthCutFactor(cap.getMaxHealthCutFactor());
+                ConceptKnifeDispatcher.reapplyHealthBarCut(secondHalf,cloneCap);
                 cloneCap.setSliceHalfSign(-1);
                 cloneCap.setSliceNormal((float) cutNormal.x, (float) cutNormal.y, (float) cutNormal.z);
                 cloneCap.setSeveredJsonMask(cap.getSeveredJsonMask());
@@ -167,7 +167,31 @@ public final class EntitySliceProcessor {
         }
     }
 
-    private static void halveAttackDamage(LivingEntity entity) {
+    // Mod serializers can put the live persistent tag directly into saveWithoutId.
+    // Keep unrelated variant data. The source remains the sole owner of mounted papers.
+    private static void removeGrants(CompoundTag copy, String key) {
+        if (!copy.contains(key)) return;
+        var data=copy.getCompound(key).copy();
+        data.remove(Adhesion.GRANT);
+        data.remove(LivingEnchantments.STORED);
+        data.remove(ArmorShell.LEARNED);
+        data.remove(MountArmor.LEARNED);
+        data.remove(LoomPattern.LEARNED);
+        data.remove(UpgradePart.LEARNED);
+        data.remove(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI);
+        data.remove(PlayerUniversalTraitHandler.TAG_PLAYER_ITEM_POWERS);
+        data.remove(PlayerUniversalTraitHandler.TAG_GRAFTED_LOOT_TABLE);
+        data.remove(PlayerUniversalTraitHandler.TAG_GRAFTED_LOOT_ENTITY);
+        data.remove(FollowRules.LIST);
+        data.remove(MiningGrants.MOUNT);
+        data.remove(ActionRoutes.TICKET);
+        data.remove(ActionLinks.SOURCE);
+        data.remove(ActionLinks.TOKEN);
+        data.remove("abovethememe:severed");
+        copy.put(key,data);
+    }
+
+    static void halveAttackDamage(LivingEntity entity) {
         AttributeInstance atk = entity.getAttribute(Attributes.ATTACK_DAMAGE);
         if (atk != null && atk.getModifier(SPLIT_ATTACK_UUID) == null) {
             atk.addTransientModifier(new AttributeModifier(SPLIT_ATTACK_UUID, "Concept Split Half Power", -0.5, AttributeModifier.Operation.MULTIPLY_TOTAL));

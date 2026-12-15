@@ -32,8 +32,8 @@ public final class Channel {
 
     private record Message<T>(Type<Message<T>> type, T data) implements CustomPacketPayload {}
 
-    public void init(RegisterPayloadHandlersEvent event) {
-        registrar = event.registrar("21.1.28");
+    public void init(RegisterPayloadHandlersEvent event, String version) {
+        registrar = event.registrar(version);
         codecs.clear();
     }
 

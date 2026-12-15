@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.Adhesion;
 import com.abovethememe.core.conceptknife.PistonTransit;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
@@ -40,6 +41,8 @@ public abstract class ReactionPistonMixin {
         if (!vanilla.call(resolver)) return false;
         if (!(world instanceof ServerLevel level)) return true;
         var stroke=PistonTransit.prepare(level,resolver,extending ? dir : dir.getOpposite());
+        if (stroke!=null && resolver instanceof Adhesion.Resolved resolved && resolved.above$adhesion()!=null)
+            resolved.above$adhesion().send(level,base);
         cargo.set(stroke);
         return stroke!=null;
     }
@@ -114,6 +117,7 @@ public abstract class ReactionPistonMixin {
     @Inject(method = "triggerEvent", at = @At("RETURN"))
     private void abovethememe$pullBody(BlockState state, Level world, BlockPos base, int action, int data,
                                        CallbackInfoReturnable<Boolean> cir) {
+        Adhesion.end(world,base);
         if (cir.getReturnValue() && world.isClientSide)
             PistonMotion.stroke(world,base,state.getValue(PistonBaseBlock.FACING),action,data);
         if (world instanceof ServerLevel level && action == PistonBaseBlock.TRIGGER_CONTRACT

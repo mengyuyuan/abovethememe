@@ -203,6 +203,26 @@ public final class BlockHarvest {
         return h.claimed ? result : drops;
     }
 
+    /** A successful physical slice has one deferred drop. Never copy the block entity or its slots. */
+    @Nullable static ItemStack sliceDrop(ServerLevel level, BlockPos pos, BlockState state, BooleanSupplier remove) {
+        var h=CURRENT.get();
+        var stack=new ItemStack(state.getBlock().asItem());
+        boolean harvesting=survival(level,pos) && h.pos.equals(pos) && state.is(h.state.getBlock());
+        if (!harvesting && !stack.isEmpty()) {
+            // Direct and creative cuts refund installed papers at removal. Only retain missing parts.
+            int mask=getMask(level,pos) & ALL_DROPPABLE_SEVER_BITS;
+            if (mask!=0) writeSevered(ConceptRules.write(stack),mask);
+            if (BlockSkillGrafts.ingredientCut(level,pos)) ConceptRules.write(stack).putBoolean(IngredientPower.CUT,true);
+            var unit=BlockSurfaces.adhesion(level,pos,state);
+            if (unit!=null && unit.hasUUID(Adhesion.HOLE))
+                ConceptRules.write(stack).putUUID(Adhesion.HOLE,unit.getUUID(Adhesion.HOLE));
+        }
+        if (!remove.getAsBoolean()) return null;
+        if (!harvesting || stack.isEmpty()) return stack;
+        if (!h.surfaces.isEmpty()) BlockSurfaces.attach(stack,h.surfaces.removeFirst());
+        return h.attach(stack);
+    }
+
     private ItemStack attach(ItemStack target) {
         claimed = true;
         if (materialCuts>0) {
