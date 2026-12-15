@@ -20,6 +20,27 @@ public final class FingerLayer<T extends LivingEntity,M extends EntityModel<T>> 
             hand(pose,out,light,player,model.rightArm,partial);
     }
 
+    public static void arm(HumanoidModel<?> model,Player player,float partial) {
+        float reach=FingerGesture.reach(player,partial);
+        if (reach<=0) return;
+        boolean self=FingerGesture.self(player);
+        var arm=model.rightArm;
+        float pitch=self?-2.82f:-1.46f+model.head.xRot*.64f;
+        arm.xRot+=(pitch-arm.xRot)*reach;
+        arm.yRot+=((self?-.12f:model.head.yRot*.65f-.19f)-arm.yRot)*reach;
+        arm.zRot+=((self?.47f:.06f)-arm.zRot)*reach;
+    }
+
+    public static boolean lift(PoseStack pose,Player p,float partial) {
+        float u=FingerGesture.reach(p,partial);
+        if (u==0) return false;
+        pose.pushPose();
+        boolean self=FingerGesture.self(p);
+        pose.translate((self?-.29:-.26)*u,(self?.27:.09)*u,(self?.04:-.24)*u);
+        pose.mulPose(Axis.ZP.rotationDegrees(u*(self?25:6)));
+        return true;
+    }
+
     private static ResourceLocation skin;
     private static ResourceLocation skin() {
         if (skin==null) {
@@ -34,12 +55,12 @@ public final class FingerLayer<T extends LivingEntity,M extends EntityModel<T>> 
         if (!Viewer.fingers.contains(host.getUUID()) || host.isInvisible()) return;
         float age=Math.max(0,host.level().getGameTime()-Viewer.joins.getOrDefault(host.getUUID(),-40L)+partial);
         float joined=Math.min(1,age/25f);
-        float press=Viewer.press(host);
+        float press=FingerGesture.reach(host,partial);
         pose.pushPose();
         arm.translateAndRotate(pose);
         var v=out.getBuffer(RenderType.entityCutoutNoCull(skin()));
         pose.translate(-.011,.59,-.077);
-        pose.mulPose(Axis.XP.rotationDegrees(-12-press*26));
+        pose.mulPose(Axis.XP.rotationDegrees(-12-press*26+FingerGesture.recoil(host,partial)*44));
         float r=.025f+.015f*joined;
         float y=(1-joined)*.13f;
         // Three phalanges, dark creases, a narrow nail plate.

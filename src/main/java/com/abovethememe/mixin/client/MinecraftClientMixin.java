@@ -18,6 +18,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 public abstract class MinecraftClientMixin {
+    @org.spongepowered.asm.mixin.Shadow private void startUseItem() { throw new AssertionError(); }
+
+    @Inject(method="startUseItem",at=@At("HEAD"),cancellable=true)
+    private void above$touchOrTap(CallbackInfo ci) {
+        if (com.abovethememe.photo.FingerGesture.defer(this::startUseItem)) ci.cancel();
+    }
+
 
     @WrapOperation(
             method = "runTick",

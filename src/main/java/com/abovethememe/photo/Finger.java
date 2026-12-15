@@ -88,9 +88,11 @@ public final class Finger extends Item {
     public static boolean pause(LivingEntity e,int depth) {
         if (!quiet(e,depth) || finalized(e,depth)) return false;
         if (e.getPersistentData().getLong("Nietzsche"+depth)-e.level().getGameTime()==30) {
-            if (depth==4 && e.level() instanceof net.minecraft.server.level.ServerLevel sl)
+            if (depth==4 && e.level() instanceof net.minecraft.server.level.ServerLevel sl &&
+                    com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(e).map(c->c.isAfflicted()).orElse(false))
                 com.abovethememe.core.bitter.BitterPotatoManager.playFaintWeepAt(sl,e.getX(),e.getEyeY(),e.getZ(),.15f);
-            if (depth==5) e.level().playSound(null,e.blockPosition(),SoundEvents.HORSE_BREATHE,SoundSource.NEUTRAL,.45f,.7f);
+            if (depth==5 && com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(e).map(c->c.hasBadge()).orElse(false))
+                e.level().playSound(null,e.blockPosition(),SoundEvents.HORSE_BREATHE,SoundSource.NEUTRAL,.45f,.7f);
         }
         return true;
     }
@@ -100,7 +102,7 @@ public final class Finger extends Item {
     }
     private static boolean paper(ServerPlayer p,ItemStack stack,Vec3 at) {
         Photos m=Photos.current;
-        if (stack.getItem() instanceof CameraItem && AnomalyDepth.NIETZSCHE_FINGER.outranks(AnomalyDepth.MEMORY_CAMERA)) {
+        if (PhotoCuts.camera(stack) && AnomalyDepth.NIETZSCHE_FINGER.outranks(AnomalyDepth.MEMORY_CAMERA)) {
             PhotoPort.edit(stack).putLong("QuietUntil",m.now()+80);
             return true;
         }
@@ -124,20 +126,28 @@ public final class Finger extends Item {
         Entity e=entityId<0?p:p.level().getEntity(entityId);
         if (e==null || e.distanceToSqr(p)>36 || !p.hasLineOfSight(e)) return;
         effect(p,e.getBoundingBox().getCenter());
-        if (e instanceof ItemEntity item) { paper(p,item.getItem(),item.position()); return; }
-        if (e instanceof ItemFrame frame) { paper(p,frame.getItem(),frame.position()); return; }
-        if (e instanceof Player other && (paper(p,other.getMainHandItem(),other.position()) || paper(p,other.getOffhandItem(),other.position()))) return;
+        var gesture=new CompoundTag();
+        gesture.putUUID("Hand",p.getUUID());
+        if ((e instanceof ItemEntity item && paper(p,item.getItem(),item.position())) ||
+                (e instanceof ItemFrame frame && paper(p,frame.getItem(),frame.position())) ||
+                (e instanceof Player other && (paper(p,other.getMainHandItem(),other.position()) ||
+                        paper(p,other.getOffhandItem(),other.position())))) {
+            ModNetwork.sendToTracking(p,new PhotoPacket("contact",gesture));
+            return;
+        }
+        if (e instanceof ItemEntity || e instanceof ItemFrame) return;
+        gesture.putBoolean("Self",p==e);
         long now=p.level().getGameTime();
         e.getPersistentData().putLong("Nietzsche3",now+600);
         for (int depth:new int[]{4,5}) {
             if (e instanceof LivingEntity living && finalized(living,depth)) {
+                gesture.putBoolean("Bounce",true);
                 e.getPersistentData().remove("Nietzsche"+depth);
                 e.level().playSound(null,e.blockPosition(),SoundEvents.STONE_BUTTON_CLICK_OFF,SoundSource.PLAYERS,.75f,1.75f);
             } else e.getPersistentData().putLong("Nietzsche"+depth,now+(depth==4?600:240));
         }
         if (e instanceof LivingEntity living) AimuTattoo.refresh(living);
-        var tag=pressure(e);
-        tag.putUUID("Hand",p.getUUID());
-        ModNetwork.sendToTracking(e,new PhotoPacket("pressure",tag));
+        ModNetwork.sendToTracking(p,new PhotoPacket("contact",gesture));
+        ModNetwork.sendToTracking(e,new PhotoPacket("pressure",pressure(e)));
     }
 }

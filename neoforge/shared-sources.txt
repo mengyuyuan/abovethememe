@@ -370,6 +370,7 @@ com/abovethememe/photo/PhotoCatalog.java
 com/abovethememe/mixin/PhotoChunkMixin.java
 com/abovethememe/photo/PhotoCuts.java
 com/abovethememe/photo/FingerLayer.java
+com/abovethememe/photo/FingerGesture.java
 com/abovethememe/mixin/client/PhotoHandMixin.java
 com/abovethememe/photo/PhotoTicks.java
 com/abovethememe/photo/PhotoMemory.java

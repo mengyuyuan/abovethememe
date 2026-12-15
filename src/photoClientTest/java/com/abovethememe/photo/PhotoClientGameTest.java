@@ -39,6 +39,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if (touchTest) { touch(mc,t); return; }
         if (System.getenv("OOB_QA_SITES")!=null) {
             if (t==20) s.execute(()->{
                 var p=s.getPlayerList().getPlayers().get(0);
@@ -252,6 +253,108 @@ public final class PhotoClientGameTest {
             mc.stop();
         }
     }
+    private static net.minecraft.world.entity.npc.Villager partial,complete;
+    private static volatile boolean changed,bounced,quiet,returned;
+    private static boolean trade,breath,snapback;
+    private static final boolean touchTest="1".equals(System.getenv("OOB_QA_TOUCH"));
+
+    @SubscribeEvent public static void sound(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
+        if (!touchTest || e.getSound()==null) return;
+        var name=e.getSound().getLocation().getPath();
+        if (name.equals("entity.horse.breathe") && frame>=108 && frame<160) breath=true;
+        if (name.equals("block.stone_button.click_off") && frame>=165 && frame<211) snapback=true;
+    }
+
+    private static void touch(Minecraft mc,int t) {
+        var server=mc.getSingleplayerServer();
+        if (t==15) server.execute(()->{
+            var sl=server.overworld();
+            var p=sl.players().get(0);
+            p.connection.teleport(10.5,-60,4.5,0,4);
+            Finger.attach(p,true);
+            partial=EntityType.VILLAGER.create(sl);
+            partial.setNoAi(true);
+            partial.setVillagerData(partial.getVillagerData().setProfession(net.minecraft.world.entity.npc.VillagerProfession.FARMER));
+            partial.moveTo(10.5,-60,6.7,180,0);
+            sl.addFreshEntity(partial);
+            complete=EntityType.VILLAGER.create(sl);
+            complete.setNoAi(true);
+            complete.moveTo(15.5,-60,6.7,180,0);
+            sl.addFreshEntity(complete);
+        });
+        if (t==45 || t==79 || t==172 || t==210 || t==247) {
+            System.out.println("TOUCH-AIM t="+t+" joined="+Viewer.joined+" hit="+mc.hitResult.getType());
+            mc.options.keyUse.setDown(true);
+        }
+        if (t==48 || t==97 || t==190 || t==231 || t==265) mc.options.keyUse.setDown(false);
+        if (t==65) {
+            trade=mc.screen instanceof net.minecraft.client.gui.screens.inventory.MerchantScreen;
+            System.out.println("TOUCH-TAP trade="+trade+" screen="+mc.screen);
+            if (mc.screen!=null) mc.player.closeContainer();
+        }
+        if (t==76) server.execute(()->{
+            var cap=com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(partial).orElseThrow();
+            cap.setHasBadge(true);
+            cap.setProgress(99);
+            com.abovethememe.core.madubiao.MadubiaoManager.syncEntity(partial);
+        });
+        if (t==85) {
+            snap(mc,"touch-reach");
+            mc.player.setYRot(50); // Aim leaves the villager before contact.
+        }
+        if (t==96) mc.player.setYRot(0);
+        if (t==105) server.execute(()->{
+            var cap=com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(partial).orElseThrow();
+            var sl=server.overworld();
+            System.out.println("TOUCH-HOST held="+Finger.pause(partial,5)+" progress="+cap.getProgress());
+            changed=Finger.pause(partial,5) && cap.getProgress()>=99 && !cap.isFullyTransformed() && !Finger.quiet(sl.players().get(0),5);
+            com.abovethememe.core.madubiao.MadubiaoManager.reviseTransformation(sl,partial,cap,20);
+            // Skip the silent middle, run the warning and expiry at normal speed.
+            partial.getPersistentData().putLong("Nietzsche5",sl.getGameTime()+40);
+            Finger.status(sl.players().get(0),partial);
+        });
+        if (t==125) snap(mc,"touch-quiet");
+        if (t==153) server.execute(()->{
+            var cap=com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(partial).orElseThrow();
+            returned=!Finger.quiet(partial,5) && cap.getProgress()>=20 && cap.getProgress()<23;
+            System.out.println("TOUCH-RETURN resumed="+returned+" progress="+cap.getProgress());
+            var other=com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(complete).orElseThrow();
+            other.setHasBadge(true);
+            other.setProgress(100);
+            com.abovethememe.core.madubiao.MadubiaoManager.syncEntity(complete);
+            server.overworld().players().get(0).connection.teleport(15.5,-60,4.5,0,10);
+        });
+        if (t==185) snap(mc,"touch-bounce");
+        if (t==198) server.execute(()->{
+            bounced=Finger.quiet(complete,4) && !Finger.quiet(complete,5) &&
+                com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(complete).orElseThrow().isFullyTransformed();
+            var p=server.overworld().players().get(0);
+            p.connection.teleport(15.5,-60,4.5,0,-50);
+            p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+        });
+        if (t==236) server.execute(()->{
+            var p=server.overworld().players().get(0);
+            quiet=PhotoPort.tag(p.getOffhandItem()).getLong("QuietUntil")>server.overworld().getGameTime() && !p.isUsingItem();
+            p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,ItemStack.EMPTY);
+        });
+        if (t==241) {
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            // Face away from the first villager, still in creative reach on Forge.
+            mc.player.setYRot(-65);
+            mc.player.setXRot(0);
+        }
+        if (t==255) snap(mc,"touch-self");
+        if (t==271) {
+            boolean self=Finger.quiet(mc.player,5);
+            System.out.println("TOUCH-RESULT trade="+trade+" partial="+changed+" resumed="+returned+" bounce="+bounced+
+                    " offhand="+quiet+" self="+self+" breath="+breath+" click="+snapback);
+            if (!(trade && changed && returned && bounced && quiet && self && breath && snapback))
+                throw new IllegalStateException("Touch test failed, see TOUCH-RESULT");
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            mc.stop();
+        }
+    }
+
     private static void snap(Minecraft mc,String name) {
         Screenshot.grab(mc.gameDirectory,name+".png",mc.getMainRenderTarget(),m->{});
     }
