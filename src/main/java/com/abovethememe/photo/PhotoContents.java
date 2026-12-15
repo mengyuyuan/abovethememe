@@ -1,5 +1,7 @@
 package com.abovethememe.photo;
 
+import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
+import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import java.util.*;
 import java.io.*;
 import java.security.*;
@@ -61,14 +63,27 @@ final class PhotoContents {
     static void remap(CompoundTag data,UUID oldId,UUID newId) {
         for (String key:List.of("Chunks","Creatures","Changes")) links(data.get(key),oldId,newId,false);
     }
+    // A recording can show a mined player or a filled bucket, never become a second
+    // physical handle to the same player. Only visit copies, not the shared buffer or live room.
+    static void imprint(Tag value) { links(value,null,null,false); }
+
     private static void links(Tag value,UUID oldId,UUID newId,boolean paper) {
         if (value instanceof ListTag rows) {
             for (Tag t:rows) links(t,oldId,newId,paper);
         } else if (value instanceof CompoundTag n) {
             if (n.contains("id")) paper=n.getString("id").equals("abovethememe:living_photo");
-            for (String key:List.of("Photo",PhotoMounts.WINDOW,"OobWindowId")) if (n.hasUUID(key) && (paper || !key.equals("Photo"))) {
+            if (oldId!=null) for (String key:List.of("Photo",PhotoMounts.WINDOW,"OobWindowId")) if (n.hasUUID(key) && (paper || !key.equals("Photo"))) {
                 if (oldId.equals(n.getUUID(key))) n.putUUID(key,newId);
                 else n.remove(key);
+            }
+            if (n.hasUUID(PlayerBlockCaptivityManager.TAG_CAPTURED_TOKEN)) {
+                n.remove(PlayerBlockCaptivityManager.TAG_CAPTURED_TOKEN);
+                n.remove(PlayerBlockCaptivityManager.TAG_LIVE_CAPTURED_PLAYER);
+            }
+            if (n.hasUUID(LivingLiquefactionHandler.TAG_LIQUID_PLAYER_TOKEN)) {
+                n.remove(LivingLiquefactionHandler.TAG_LIQUID_PLAYER_TOKEN);
+                n.remove(LivingLiquefactionHandler.TAG_LIQUID_PLAYER_UUID);
+                n.remove(LivingLiquefactionHandler.TAG_LIQUID_PLAYER_NAME);
             }
             n.remove("OobGuest");
             n.remove("OobPhotoRoom");

@@ -39,6 +39,11 @@ public final class GateRenderer {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void body(RenderPlayerEvent.Pre e) {
         if (!(e.getEntity() instanceof AbstractClientPlayer p)) return;
+        if (p instanceof PhotoDouble past && past.shaped()) {
+            e.setCanceled(true);
+            past.draw(e.getPoseStack(),e.getMultiBufferSource(),e.getPackedLight());
+            return;
+        }
         int kind = kind(p);
         if (kind == 0) return;
         e.setCanceled(true);

@@ -26,8 +26,11 @@ public final class PhotoClient {
             Viewer.inventory(event.getGuiGraphics(),screen);
     }
     static void drawPlayer(net.minecraft.client.gui.GuiGraphics g,net.minecraft.world.entity.LivingEntity actor,
-            int x,int y,int scale,float yaw) {
-        var q=new org.joml.Quaternionf().rotateZ((float)Math.PI).rotateY((float)Math.toRadians(yaw));
+            int x,int y,int scale,float yaw,float pitch) {
+        var q=new org.joml.Quaternionf().rotateZ((float)Math.PI);
+        if (actor instanceof com.abovethememe.client.slice.PhotoDouble past && past.shaped())
+            q.rotateX((float)Math.toRadians(pitch));
+        q.rotateY((float)Math.toRadians(yaw));
         net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventory(g,x,y,scale,
                 new org.joml.Vector3f(),q,new org.joml.Quaternionf(),actor);
     }

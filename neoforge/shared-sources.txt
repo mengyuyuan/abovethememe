@@ -45,6 +45,7 @@ com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
 com/abovethememe/client/render/PlayerAndLivingScaleHooks.java
 com/abovethememe/client/shader/ModShaders.java
 com/abovethememe/client/slice/FluidBlockView.java
+com/abovethememe/client/slice/PhotoDouble.java
 com/abovethememe/client/slice/GateMesh.java
 com/abovethememe/client/slice/SkinGlint.java
 com/abovethememe/client/slice/SkinPattern.java

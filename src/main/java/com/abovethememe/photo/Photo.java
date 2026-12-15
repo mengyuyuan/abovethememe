@@ -49,6 +49,13 @@ final class Photo {
         for (long key : tag.getLongArray("Edited")) edited.add(key);
         for (Tag t:tag.getList("Takes",10)) new PhotoTake(this,(CompoundTag)t);
         index("Frames",frames);
+        // Older local negatives predate the imprint filter. Leave Now and Live intact.
+        for (var column:terrain.values()) PhotoContents.imprint(column.getCompound("Base").get("Blocks"));
+        for (Tag entry:tag.getList("Creatures",10)) {
+            var row=(CompoundTag)entry;
+            if (!row.getBoolean("Captured")) PhotoContents.imprint(row.get("Body"));
+        }
+        PhotoContents.imprint(tag.get("Changes"));
         index("Changes",changes);
     }
 
@@ -67,6 +74,10 @@ final class Photo {
     }
     void append(boolean pose,int tick,CompoundTag record,int take) {
         CompoundTag row = record.copy();
+        if (!pose) {
+            PhotoContents.imprint(row.get("Prev"));
+            PhotoContents.imprint(row.get("Next"));
+        }
         if (take>0) row.putInt("Take",take);
         row.putInt("T",tick);
         list(pose ? "Frames" : "Changes").add(row);

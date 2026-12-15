@@ -139,7 +139,9 @@ final class Scene {
         c.putInt("X",pos.x);
         c.putInt("Z",pos.z);
         var chunk=level.getChunk(pos.x,pos.z);
-        c.put("Base",capture(chunk));
+        var base=capture(chunk);
+        PhotoContents.imprint(base.get("Blocks"));
+        c.put("Base",base);
         c.putIntArray("Outline",PhotoRelief.outline(chunk,f.center.getY()));
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
@@ -256,6 +258,7 @@ final class Scene {
         if (!e.saveAsPassenger(body)) return null;
         body.remove("UUID");
         body.remove("Passengers");
+        if (!captive && e.level().dimension()!=Photos.STUDIO) PhotoContents.imprint(body);
         body.remove("Leash");
         body.remove("leash");
         if (e instanceof net.minecraft.world.entity.decoration.HangingEntity hanging) {

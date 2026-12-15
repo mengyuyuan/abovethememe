@@ -1,5 +1,6 @@
 package com.abovethememe.photo;
 
+import com.abovethememe.client.slice.PhotoDouble;
 import com.abovethememe.network.*;
 import com.abovethememe.registry.ModCreativeTabs;
 import com.mojang.authlib.GameProfile;
@@ -26,7 +27,7 @@ import com.abovethememe.client.ClientSetup;
 
 public final class Viewer {
     private static final Minecraft mc=Minecraft.getInstance();
-    private static final Map<UUID,RemotePlayer> ghosts=new HashMap<>();
+    private static final Map<UUID,PhotoDouble> ghosts=new HashMap<>();
     private static final Map<UUID,LivingEntity> animals=new HashMap<>();
     private record Transfer(ItemStack item,Vec3 point,float size) {
         // GUI actors have no world depth buffer. Do not pin an item to the
@@ -170,7 +171,7 @@ public final class Viewer {
             }
             case "wall" -> {
                 if (mc.player==null) return;
-                var players=new HashMap<UUID,RemotePlayer>();
+                var players=new HashMap<UUID,PhotoDouble>();
                 var creatures=new HashMap<UUID,LivingEntity>();
                 pose(n.getList("Poses",10),players,creatures);
                 var figures=new ArrayList<LivingEntity>(players.values());
@@ -411,10 +412,14 @@ public final class Viewer {
                 float scale=(float)(.253125/(Math.max(.1,n.getDouble("Tangent"))*distance));
                 double x=delta.dot(right)*.45/(distance*n.getDouble("Tangent")*n.getDouble("Aspect"));
                 double y=delta.dot(right.cross(aim))*scale;
-                if (Math.abs(x)+scale*e.getBbWidth()*.5>.45 || y<-.258 || y+scale*e.getBbHeight()>.26) continue;
+                float width=e instanceof PhotoDouble past?past.pictureWidth():e.getBbWidth();
+                float height=e instanceof PhotoDouble past?past.pictureHeight():e.getBbHeight();
+                if (Math.abs(x)+scale*width*.5>.45 || y<-.258 || y+scale*height>.26) continue;
                 pose.pushPose();
                 pose.translate(-x,y,-.035);
                 pose.scale(scale,scale,.01f);
+                if (e instanceof PhotoDouble past && past.shaped())
+                    pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(n.getFloat("Pitch")));
                 pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(yaw));
                 mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),1,pose,out,light);
                 pose.popPose();
@@ -478,7 +483,7 @@ public final class Viewer {
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);
     }
 
-    private static void pose(ListTag frames,Map<UUID,RemotePlayer> ghosts,Map<UUID,LivingEntity> animals) {
+    private static void pose(ListTag frames,Map<UUID,PhotoDouble> ghosts,Map<UUID,LivingEntity> animals) {
         if (mc.level==null) return;
         Set<UUID> present=new HashSet<>(),mobs=new HashSet<>();
         for (Tag raw:frames) {
@@ -508,9 +513,10 @@ public final class Viewer {
                 var profile=new GameProfile(row.getUUID("Skin"),row.getString("Name"));
                 var prior=ghosts.get(id);
                 if (prior==null || !profile.equals(prior.getGameProfile())) {
-                    prior=new RemotePlayer(mc.level,profile);
+                    prior=new PhotoDouble(mc.level,profile);
                     ghosts.put(id,prior);
                 }
+                prior.show(row);
                 actor=prior;
             }
             Vec3 at=new Vec3(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z"));
@@ -576,7 +582,8 @@ public final class Viewer {
                     px+=(int)(Math.sin(t*17)*2);
                     scale=(int)(scale*(1+walk*.93));
                 }
-                if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+2*scale) {
+                float height=actor instanceof PhotoDouble past?past.pictureHeight():actor.getBbHeight();
+                if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+height*scale) {
                     if (actor.onGround()) {
                         int r=Math.max(1,Math.min(94,Math.round(actor.getBbWidth()*scale*.53f)));
                         int h=Math.max(1,r/4);
@@ -585,7 +592,7 @@ public final class Viewer {
                             g.fill(px-span,py+line,px+span,py+line+1,0x44131112);
                         }
                     }
-                    PhotoClient.drawPlayer(g,actor,px,py,scale,yaw);
+                    PhotoClient.drawPlayer(g,actor,px,py,scale,yaw,clock.getFloat("Pitch"));
                 }
             }
             for (var prop:transfers) {
@@ -661,7 +668,7 @@ public final class Viewer {
     // collision, inventory, timer or dependency on a chest still being here.
     // Compute once per clock update. The handheld print, frame and room share
     // the recorded contact point, even if a visitor has since moved the box.
-    private static List<Transfer> transfers(CompoundTag at,Map<UUID,RemotePlayer> actors) {
+    private static List<Transfer> transfers(CompoundTag at,Map<UUID,PhotoDouble> actors) {
         var result=new ArrayList<Transfer>();
         for (var t:at.getList("Poses",10)) {
             var row=(CompoundTag)t;
