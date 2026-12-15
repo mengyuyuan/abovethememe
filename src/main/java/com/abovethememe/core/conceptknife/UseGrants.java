@@ -120,6 +120,7 @@ public final class UseGrants {
     }
 
     public static boolean canHold(ItemStack stack) {
+        if (ItemLooks.hold(stack)) return true;
         var grants=MiningGrants.on(stack);
         if (grants==null) return false;
         for (var key:grants.getAllKeys()) {
@@ -136,9 +137,13 @@ public final class UseGrants {
     public static InteractionResultHolder<ItemStack> start(Player player,InteractionHand hand,ItemStack stack,
                                                             InteractionResultHolder<ItemStack> result) {
         if (result==null || result.getResult()!=InteractionResult.PASS || player.isUsingItem()
-                || player.isSpectator() || player.getItemInHand(hand)!=stack || !canHold(stack)
+                || player.isSpectator() || player.getItemInHand(hand)!=stack || stack.isEmpty()
                 || ConceptItemGrafting.isInItemPowerProxy()) return result;
-        player.startUsingItem(hand);
+        if (canHold(stack)) player.startUsingItem(hand);
+        else {
+            if (!ItemLooks.styled(stack,player) || DeathMeal.canEat(stack) || stack.useOnRelease()) return result;
+            ItemLooks.begin(player,hand,stack);
+        }
         return player.getUseItem()==stack ? InteractionResultHolder.consume(stack) : result;
     }
 

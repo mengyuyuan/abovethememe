@@ -111,6 +111,9 @@ com/abovethememe/core/conceptknife/BreathBook.java
 com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptDirectory.java
+com/abovethememe/core/conceptknife/ItemLooks.java
+com/abovethememe/client/render/ItemSurface.java
+com/abovethememe/client/render/UsePose.java
 com/abovethememe/core/conceptknife/ConceptSight.java
 com/abovethememe/core/conceptknife/CookingTime.java
 com/abovethememe/core/conceptknife/DirectionRules.java
@@ -290,6 +293,9 @@ com/abovethememe/mixin/WitherSkeletonMixin.java
 com/abovethememe/mixin/client/AgeableHeadParts.java
 com/abovethememe/mixin/client/AimuHurtCameraMixin.java
 com/abovethememe/mixin/client/AimuPoseMixin.java
+com/abovethememe/mixin/client/SurfaceMixin.java
+com/abovethememe/mixin/client/WieldPoseMixin.java
+com/abovethememe/mixin/client/UseArmMixin.java
 com/abovethememe/mixin/client/CalligraphyCloudMixin.java
 com/abovethememe/mixin/client/CalligraphyHandMixin.java
 com/abovethememe/mixin/client/ChestMotionMixin.java

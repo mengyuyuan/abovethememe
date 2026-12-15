@@ -181,11 +181,45 @@ public final class ConceptDirectory {
             case "observed_volley" -> tags.addAll(EnumSet.of(Group.COUNT,Group.TIME));
             case "observed_strike" -> tags.add(Group.CAUSE);
             case "observed_cloud" -> tags.add(Group.RANGE);
+            case "appearance" -> tags.addAll(EnumSet.of(Group.RENDER,
+                    key.startsWith("appearance:item/pose/") || key.startsWith("appearance:take/pose/")
+                            ? Group.ANIMATION : Group.TEXTURE));
+            case "tool_rating" -> tool(tags,key.substring(ToolRatings.PREFIX.length()));
             case "animation" -> tags.add(Group.ANIMATION);
             case "sense" -> tags.add(Group.SENSE);
         }
         if (key.startsWith("transfer_skill|") || key.startsWith("skill:")) tags.add(Group.SKILL);
         if (tags.isEmpty()) tags.add(Group.UNKNOWN);
         return tags;
+    }
+
+    private static void tool(EnumSet<Group> tags,String key) {
+        if (key.startsWith(PulseRuns.CUT)) {
+            tags.addAll(EnumSet.of(Group.SKILL,Group.TIME,Group.CAUSE));
+            return;
+        }
+        if (key.startsWith("take/")) key=key.substring(5);
+        if (key.startsWith("cadence/")) key=key.substring(8);
+        var part=ToolRatings.Part.parse(key);
+        if (part==null) return;
+        if (part.sampled() || part==ToolRatings.Part.HIT) {
+            tags.add(Group.SKILL);
+            if (part.activeUse()) tags.add(Group.INTERACTION);
+            if (part.continuous() || part.release()) tags.add(Group.TIME);
+            if (part.continuous()) tags.add(Group.COUNT);
+            switch (part.channel()) {
+                case SOUND -> tags.add(Group.SOUND);
+                case PARTICLE -> tags.addAll(EnumSet.of(Group.FX,Group.RENDER));
+                case MOTION, KNOCKBACK -> tags.addAll(EnumSet.of(Group.MOTION,Group.PHYSICS));
+                case SPAWN, STATUS, IGNITE -> tags.add(Group.LIFE);
+                default -> tags.add(Group.CAUSE);
+            }
+        } else {
+            tags.add(Group.FUNCTION);
+            if (part.wearable()) tags.add(Group.EXCEPTION);
+            if (part.action()) tags.add(Group.INTERACTION);
+            if (part==ToolRatings.Part.SPEED) tags.add(Group.DATA);
+            if (part==ToolRatings.Part.DROPS) tags.add(Group.CONDITION);
+        }
     }
 }
