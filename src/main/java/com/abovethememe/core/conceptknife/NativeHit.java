@@ -92,7 +92,13 @@ final class NativeHit {
                 continue;
             }
             boolean done;
-            if (part.sampled() && RecipientRoutes.mode(state)!=RecipientRoutes.ORIGINAL) {
+            if (part.continuous() && PulseRuns.finite(state)) {
+                int role=RecipientRoutes.mode(state);
+                // A meal consumes the carrier. With no recipient at the bite,
+                // preserve the unused recording instead of starting its clock.
+                done=(role==RecipientRoutes.ORIGINAL || RecipientRoutes.resolve(role,eater,user,null)!=null)
+                        && UseGrants.trigger(eater,grants,key,part,null,null,false,host,BurstOrigin.meal(eater,user),user);
+            } else if (part.sampled() && RecipientRoutes.mode(state)!=RecipientRoutes.ORIGINAL) {
                 // A normal meal reports its own eater as source. No other
                 // participant means a feeder-only effect must return unused.
                 var rows=HeldWaves.once(HitEffects.read(state));

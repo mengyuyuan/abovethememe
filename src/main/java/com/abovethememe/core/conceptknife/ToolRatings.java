@@ -606,11 +606,7 @@ public final class ToolRatings implements RuleLayer {
             if (!stream.edit().equals(key) || ItemPowerActivation.inUse(stream.state)) continue;
             int next=(stream.mode()+1)%3;
             if (next==0) stream.state.remove(PulseRuns.MODE);
-            else {
-                stream.state.putInt(PulseRuns.MODE,next);
-                TriggerRoutes.detach(stream.state);
-                RecipientRoutes.set(stream.state,RecipientRoutes.ORIGINAL);
-            }
+            else stream.state.putInt(PulseRuns.MODE,next);
             if (stream.mounts!=null) return MiningGrants.store(f,stream.mounts);
             stream.savePaper(f);
             return true;
@@ -743,6 +739,8 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String grantHint(Part part,CompoundTag source,ServerLevel level) {
+        if (part.continuous() && PulseRuns.finite(source) && HitEffects.read(source).isEmpty())
+            return PulseRuns.hint(source);
         String problem=pending(part,source,level);
         if (problem.isEmpty() && (TriggerRoutes.mode(source)!=TriggerRoutes.DEFAULT
                 || RecipientRoutes.mode(source)!=RecipientRoutes.ORIGINAL))
@@ -756,7 +754,7 @@ public final class ToolRatings implements RuleLayer {
         var paper=ConceptRules.paper(PREFIX+key,title(part,source)+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
         var payload=source.copy();
         TriggerRoutes.detach(payload);
-        RecipientRoutes.set(payload,RecipientRoutes.ORIGINAL);
+        if (!PulseRuns.tail(key)) RecipientRoutes.set(payload,RecipientRoutes.ORIGINAL);
         UseGrants.unbind(payload);
         ConceptRules.write(paper).put(PAYLOAD,payload);
         return paper;

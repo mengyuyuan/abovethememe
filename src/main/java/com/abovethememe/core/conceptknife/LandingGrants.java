@@ -11,7 +11,9 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
-/** The projectile carries only the selected frame, never a reusable ticket. */
+import static com.abovethememe.item.JsonTraitPaperItem.TAG_SOURCE_ITEM_ID;
+
+/** The projectile carries selected frames, never a reusable ticket or donor inventory. */
 final class LandingGrants {
     private static final String DATA="abovethememe:landing";
     private static final String ROLES=DATA+"_roles";
@@ -42,6 +44,16 @@ final class LandingGrants {
             if (!enabled(state) || payload.contains(key)) continue;
             var part=Part.parse(key);
             if (!TriggerRoutes.eligible(part,key,state)) continue;
+            if (part.continuous() && PulseRuns.finite(state) && shot.level() instanceof ServerLevel level) {
+                var burst=new CompoundTag();
+                if (!HitEffects.copy(part,state,burst)) continue;
+                burst.putInt(PulseRuns.MODE,state.getInt(PulseRuns.MODE));
+                burst.putString(TAG_SOURCE_ITEM_ID,state.getString(TAG_SOURCE_ITEM_ID));
+                RecipientRoutes.set(burst,RecipientRoutes.mode(state));
+                if (part.launch()) FlightLinks.freeze(level,burst);
+                payload.put(key,burst);
+                continue;
+            }
             var rows=HeldWaves.once(HitEffects.read(state));
             if (rows==null || !HitEffects.valid(part.channel(),rows)) continue;
             var frame=rows.copy();
@@ -75,6 +87,10 @@ final class LandingGrants {
                 var part=Part.parse(key);
                 if (part==null || !part.sampled()) continue;
                 var kind=part.channel();
+                if (part.continuous() && payload.get(key) instanceof CompoundTag burst) {
+                    PulseRuns.start(part,owner,burst,null,null,false,null,BurstOrigin.landing(owner,target,hit),target,protection);
+                    continue;
+                }
                 var rows=payload.getList(key,Tag.TAG_COMPOUND);
                 if (!HitEffects.valid(kind,rows)) continue;
                 var state=new CompoundTag();

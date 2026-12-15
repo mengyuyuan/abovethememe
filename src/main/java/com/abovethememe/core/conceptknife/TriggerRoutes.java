@@ -46,7 +46,7 @@ final class TriggerRoutes {
 
     static boolean eligible(Part part,String key,CompoundTag state) {
         return part!=null && part.sampled() && !PulseRuns.tail(key)
-                && !(part.continuous() && PulseRuns.finite(state)) && !HitEffects.read(state).isEmpty();
+                && !HitEffects.read(state).isEmpty();
     }
 
     private static String editor(boolean block,String key,CompoundTag state) {
@@ -72,7 +72,7 @@ final class TriggerRoutes {
             entries.add(new TraitEntry(KIND_RULE,0,editor(f.block(),key,state),
                     "[接法] "+ToolRatings.title(part,state)+" · "+label(state),
                     "切换触发时机 · "+from+"\n"+detail
-                    +(part.continuous() ? "改接后取第一波仍在的效果。" : ""),false,from));
+                    +(PulseRuns.finite(state) ? "保留整轮或截留设置。" : part.continuous() ? "改接后取第一波仍在的效果。" : ""),false,from));
         }
     }
 
@@ -140,6 +140,10 @@ final class TriggerRoutes {
             if (mode(state)!=event) continue;
             var part=Part.parse(key);
             if (!eligible(part,key,state)) continue;
+            if (part.continuous() && PulseRuns.finite(state)) {
+                PulseRuns.start(part,actor,state,null,null,false,host,BurstOrigin.event(actor,other),other,protection);
+                continue;
+            }
             var rows=HeldWaves.once(HitEffects.read(state));
             if (rows==null || rows.isEmpty()) continue;
             HitEffects.apply(part.channel(),actor,other,state,rows,null,host,grants,null,protection);

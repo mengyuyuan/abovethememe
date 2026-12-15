@@ -44,6 +44,11 @@ final class RecipientRoutes {
 
     static void list(Focus f,List<TraitEntry> entries) {
         if (f.item() && f.stack().getCount()!=1) return;
+        if (f.item()) {
+            String paper=ConceptRules.key(f.stack());
+            if (paper.startsWith(ToolRatings.PREFIX))
+                listTail(f,paper.substring(ToolRatings.PREFIX.length()),true,entries);
+        }
         var grants=MiningGrants.read(f);
         if (grants==null) return;
         String context=f.block() ? "踩踏取贴纸面前的生物，脚下攻击取被击中的生物。"
@@ -51,6 +56,10 @@ final class RecipientRoutes {
                 : f.item() ? "对方是被击中者、攻击者或喂食者。主动使用取准星目标。"
                 : "近战或弹体取命中者，受击取攻击者，主动取准星或生物的攻击目标。";
         for (String key:grants.getAllKeys()) {
+            if (PulseRuns.tail(key)) {
+                listTail(f,key,false,entries);
+                continue;
+            }
             var part=Part.parse(key);
             var state=grants.getCompound(key);
             if (!TriggerRoutes.eligible(part,key,state) || ItemPowerActivation.inUse(state)) continue;
@@ -61,13 +70,41 @@ final class RecipientRoutes {
         }
     }
 
+    private static void listTail(Focus f,String key,boolean paper,List<TraitEntry> entries) {
+        var ticket=PulseRuns.ticket(f.level(),key);
+        if (ticket==null) return;
+        String from=ticket.getString(TAG_SOURCE_ITEM_ID);
+        entries.add(new TraitEntry(KIND_RULE,0,tailEditor(key,paper,ticket),
+                "[给谁] "+PulseRuns.title(Part.parse(key),ticket)+" · "+label(ticket),
+                "余波 · "+from+"\n喂食取喂食者，踩踏取贴纸面前的生物，主动施放取瞄准目标。",false,from));
+    }
+
+    private static String tailEditor(String key,boolean paper,CompoundTag ticket) {
+        return EDIT+mode(ticket)+(paper ? ":direct/paper/" : ":direct/host/")+key;
+    }
+
     static boolean configure(Focus f,String request) {
         if (!request.startsWith(EDIT) || f.item() && f.stack().getCount()!=1) return false;
-        var grants=MiningGrants.read(f);
-        if (grants==null) return false;
         int choice=request.charAt(request.length()-1)-'0';
         if (choice<ORIGINAL || choice>OWNER) return false;
+        if (f.item()) {
+            var paper=ConceptRules.key(f.stack());
+            if (paper.startsWith(ToolRatings.PREFIX)) {
+                String key=paper.substring(ToolRatings.PREFIX.length());
+                var ticket=PulseRuns.ticket(f.level(),key);
+                if (ticket!=null && request.equals(tailEditor(key,true,ticket)+"/"+choice))
+                    return PulseRuns.direct(f,key,choice,null);
+            }
+        }
+        var grants=MiningGrants.read(f);
+        if (grants==null) return false;
         for (String key:grants.getAllKeys()) {
+            if (PulseRuns.tail(key)) {
+                var ticket=PulseRuns.ticket(f.level(),key);
+                if (ticket!=null && request.equals(tailEditor(key,false,ticket)+"/"+choice))
+                    return PulseRuns.direct(f,key,choice,grants);
+                continue;
+            }
             var state=grants.getCompound(key);
             if (!TriggerRoutes.eligible(Part.parse(key),key,state) || ItemPowerActivation.inUse(state)
                     || !request.equals(editor(key,state)+"/"+choice)) continue;

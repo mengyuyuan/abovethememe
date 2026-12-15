@@ -228,7 +228,9 @@ final class ActionRouteScreen extends Screen {
         g.fill(x+12,t,x+w-12,t+46,0xFF112838);
         g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
-        String note=chance() ? row.detail() : recipient() ? "找不到对象就跳过。吃掉后若没找到对象，会退回这张纸。"
+        String note=chance() ? row.detail() : recipient() && row.keyId().contains("/resume/")
+                ? "余波只放一次。转交保留所选角色，视线和最近逐波寻找。"
+                : recipient() ? "找不到对象跳过这一波。吃完找不到对象会退回纸。"
                 : host.equals("blockedge") ? "通断电和打开沿贴纸面发动。可在「给谁」中选择对象。"
                 : event() ? "只切换这一条。取回纸后恢复原触发方式。" : axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
                 : link() ? "原方块保管动作。拆除或取回动作后触发连接失效。"

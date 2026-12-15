@@ -41,7 +41,7 @@ final class HeldPulseGameTestCases {
         s.onUseTick(p.level(),p,duration(s,p)-elapsed);
     }
 
-    private static Entity count(GameTestHelper h,Vec3 at,LivingEntity actor,boolean borrowed,int expected) {
+    static Entity count(GameTestHelper h,Vec3 at,LivingEntity actor,boolean borrowed,int expected) {
         var shots=h.getLevel().getEntitiesOfClass(Entity.class,new AABB(at,at).inflate(3),
                 e->!e.isRemoved() && BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(SHOT));
         h.assertTrue(shots.size()==expected,"Expected "+expected+" "+SHOT+" near "+at+", got "+shots.size());
@@ -516,7 +516,7 @@ final class HeldPulseGameTestCases {
         h.assertTrue(ConceptRules.cut(focus,packet) && !ConceptRules.cut(focus,packet),"Old cadence request applied twice");
     }
 
-    private static ItemStack recorded(GameTestHelper h,ServerPlayer p,String tag) {
+    static ItemStack recorded(GameTestHelper h,ServerPlayer p,String tag) {
         var s=donor();
         ConceptRules.write(s).putString("mode",tag);
         three(h,p,s,false);
