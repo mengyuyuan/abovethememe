@@ -108,6 +108,7 @@ public final class PhotoActions {
             else Photos.message(p,"未找到这张底片");
             return;
         }
+        Photos.current.exits.mark(f.id,p.serverLevel(),p.position());
         Photos.current.watch(p,f);
         PhotoSites.firstView(p,f);
         if (p.level()!=Photos.current.studio()) f.edge.raise(p,true,Photos.current.now());
@@ -202,8 +203,7 @@ public final class PhotoActions {
             Photo hanging=m.album.get(id);
             if (hanging==null || m.studio()==null) return;
             hanging.lastUse=m.now();
-            hanging.exitLevel=p.serverLevel();
-            hanging.exit=frame.position();
+            m.exits.mark(hanging.id,p.serverLevel(),frame.position());
             if (op.equals("wall")) {
                 var packet=new CompoundTag();
                 packet.putUUID("Id",id);
@@ -255,7 +255,8 @@ public final class PhotoActions {
                 if (strip.isEmpty()) { Photos.message(p,"请选一段完整、没有剪过的经历"); return; }
                 if (!p.getInventory().add(strip)) p.drop(strip,false);
             }
-            case "suppress" -> Finger.freeze(p,f);
+            case "suppress" -> Finger.freeze(p,f,frame!=null?frame.position():
+                    mounted?net.minecraft.world.phys.Vec3.atBottomCenterOf(net.minecraft.core.BlockPos.of(n.getLong("Mount")).above()):p.position());
         }
     }
 }

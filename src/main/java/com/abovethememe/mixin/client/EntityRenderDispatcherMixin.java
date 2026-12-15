@@ -34,6 +34,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(EntityRenderDispatcher.class)
 public abstract class EntityRenderDispatcherMixin {
 
+    // Hide a moving subject before the dispatcher draws its shadow, flames or
+    // custom renderer. An ordinary photograph retains the whole original frame.
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
+    private void abovethememe$exposeScenery(Entity entity, double x, double y, double z,
+            float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
+        if (entity instanceof LivingEntity && com.abovethememe.photo.Viewer.backdrop()) ci.cancel();
+    }
+
     @WrapOperation(
             method = "render",
             at = @At(

@@ -21,7 +21,7 @@ final class PhotoManuscript {
             var guest=m.server.getPlayerList().getPlayer(request.getUUID("Guest"));
             if (guest==null || m.inside(guest)!=f) return;
             if (op.equals("returnGuest")) {
-                if (writer.level()!=m.studio()) { f.exit=writer.position(); f.exitLevel=writer.serverLevel(); }
+                m.exits.mark(f.id,writer.serverLevel(),writer.position());
                 m.leave(guest,f);
                 if (guest.level()==m.studio()) return;
             } else if (op.equals("keepGuest")) {

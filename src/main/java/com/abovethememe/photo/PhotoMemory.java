@@ -4,19 +4,15 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.config.ServerConfig;
 import java.nio.file.*;
 import java.util.*;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.*;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraft.world.phys.Vec3;
 
 /** The rolling negative and the physical locations of the prints belong to this save only. */
 final class PhotoMemory {
     private final Path file;
     final CompoundTag mounts=new CompoundTag();
     private final CompoundTag recalls=new CompoundTag();
-    private final CompoundTag exits=new CompoundTag();
+    final CompoundTag exits=new CompoundTag();
 
     PhotoMemory(Photos photos) {
         file=photos.server.getWorldPath(LevelResource.ROOT).resolve("data/oob-photo-local.nbt");
@@ -83,7 +79,7 @@ final class PhotoMemory {
     }
 
     void close(Photos photos) {
-        for (var f:photos.album.active.values()) remember(f);
+        photos.exits.flush();
         var root=snapshot(photos.history);
         root.putUUID("Origin",photos.origin);
         root.put("Recalls",recalls);
@@ -102,26 +98,5 @@ final class PhotoMemory {
 
     long receipt(UUID id,boolean captive) {
         return recalls.getLong((captive?"":"all/")+id);
-    }
-
-    void remember(Photo f) {
-        if (f.exitLevel==null || f.exit==null || f.exitLevel.dimension()==Photos.STUDIO) return;
-        var t=new CompoundTag();
-        t.putString("World",f.exitLevel.dimension().location().toString());
-        t.putDouble("X",f.exit.x);
-        t.putDouble("Y",f.exit.y);
-        t.putDouble("Z",f.exit.z);
-        exits.put(f.id.toString(),t);
-    }
-
-    void locate(Photos photos,Photo f) {
-        if (f.exitLevel!=null || !exits.contains(f.id.toString())) return;
-        var t=exits.getCompound(f.id.toString());
-        var loc=ResourceLocation.tryParse(t.getString("World"));
-        if (loc==null) return;
-        ServerLevel level=photos.server.getLevel(ResourceKey.create(Registries.DIMENSION,loc));
-        if (level==null || level==photos.studio()) return;
-        f.exitLevel=level;
-        f.exit=new Vec3(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z"));
     }
 }

@@ -386,3 +386,4 @@ com/abovethememe/photo/GrayHorizon.java
 com/abovethememe/photo/PhotoTake.java
 com/abovethememe/photo/PhotoContents.java
 com/abovethememe/photo/PhotoSegments.java
+com/abovethememe/photo/PhotoExits.java

@@ -86,6 +86,7 @@ final class PhotoPortrait {
         var row=new CompoundTag();
         row.putUUID("Key",data.hasUUID("Original")?data.getUUID("Original"):new UUID(f.id.getLeastSignificantBits(),index));
         row.putString("Mob",body.getString("id"));
+        row.putBoolean("Ground",body.getBoolean("OnGround"));
         row.putDouble("X",pos.x+f.dx); row.putDouble("Y",pos.y); row.putDouble("Z",pos.z+f.dz);
         row.putFloat("Yaw",body.getList("Rotation",5).getFloat(0));
         row.putFloat("Body",row.getFloat("Yaw"));

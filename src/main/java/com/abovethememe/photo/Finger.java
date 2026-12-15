@@ -98,7 +98,7 @@ public final class Finger extends Item {
         p.serverLevel().sendParticles(ParticleTypes.END_ROD,point.x,point.y,point.z,9,.09,.12,.09,.012);
         p.level().playSound(null,p.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.PLAYERS,.6f,.56f);
     }
-    private static boolean paper(ServerPlayer p,ItemStack stack) {
+    private static boolean paper(ServerPlayer p,ItemStack stack,Vec3 at) {
         Photos m=Photos.current;
         if (stack.getItem() instanceof CameraItem && AnomalyDepth.NIETZSCHE_FINGER.outranks(AnomalyDepth.MEMORY_CAMERA)) {
             PhotoPort.edit(stack).putLong("QuietUntil",m.now()+80);
@@ -106,17 +106,17 @@ public final class Finger extends Item {
         }
         Photo f=m.album.get(PhotoCatalog.id(stack));
         if (f==null || f.flat()) return false;
-        freeze(p,f);
+        freeze(p,f,at);
         return true;
     }
-    static void freeze(ServerPlayer p,Photo f) {
+    static void freeze(ServerPlayer p,Photo f,Vec3 at) {
         if (!attached(p)) return;
         if (f.suppressed>Photos.current.now() || Photos.current.studio()==null) return;
         PhotoPortrait.print(f,Photos.current.studio());
         Photos.current.seek(f,0);
         f.suppressed=Photos.current.now()+80;
         f.playing=false;
-        Photos.current.release(p,f,p.position(),true);
+        Photos.current.release(p,f,at,true);
         effect(p,p.getEyePosition());
     }
     static void touch(ServerPlayer p,int entityId) {
@@ -124,9 +124,9 @@ public final class Finger extends Item {
         Entity e=entityId<0?p:p.level().getEntity(entityId);
         if (e==null || e.distanceToSqr(p)>36 || !p.hasLineOfSight(e)) return;
         effect(p,e.getBoundingBox().getCenter());
-        if (e instanceof ItemEntity item) { paper(p,item.getItem()); return; }
-        if (e instanceof ItemFrame frame) { paper(p,frame.getItem()); return; }
-        if (e instanceof Player other && (paper(p,other.getMainHandItem()) || paper(p,other.getOffhandItem()))) return;
+        if (e instanceof ItemEntity item) { paper(p,item.getItem(),item.position()); return; }
+        if (e instanceof ItemFrame frame) { paper(p,frame.getItem(),frame.position()); return; }
+        if (e instanceof Player other && (paper(p,other.getMainHandItem(),other.position()) || paper(p,other.getOffhandItem(),other.position()))) return;
         long now=p.level().getGameTime();
         e.getPersistentData().putLong("Nietzsche3",now+600);
         for (int depth:new int[]{4,5}) {

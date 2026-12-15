@@ -80,14 +80,16 @@ public final class FrameHistory {
 
     public static void inventory(ServerLevel sl,BlockPos pos) {
         Photos m=Photos.current;
-        if (m==null || m.server!=sl.getServer() || !m.server.isSameThread() ||
-                sl.dimension()!=Level.OVERWORLD && sl.dimension()!=Photos.STUDIO) return;
+        if (m==null || m.server!=sl.getServer() || !m.server.isSameThread()) return;
         var chunk=sl.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
         if (chunk==null) return;
         var be=chunk.getBlockEntities().get(pos);
         if (!(be instanceof net.minecraft.world.Container) || be.isRemoved()) return;
         if (sl.dimension()==Photos.STUDIO) m.edit(pos);
-        else m.history.changed.add(be);
+        else {
+            m.exits.changed(be);
+            if (sl.dimension()==Level.OVERWORLD) m.history.changed.add(be);
+        }
     }
 
     void flushInventories(long tick) {
@@ -122,6 +124,7 @@ public final class FrameHistory {
         f.putFloat("Stride",e.walkAnimation.position());
         f.putFloat("Pace",e.walkAnimation.speed());
         f.putBoolean("Riding",e.isPassenger());
+        if (e.onGround()) f.putBoolean("Ground",true);
         f.putBoolean("Sprint",e.isSprinting());
         f.putBoolean("Swim",e.isSwimming());
         f.putBoolean("Flying",e.isFallFlying());

@@ -56,9 +56,9 @@ final class PhotoEdge {
         if (knock) {
             if (m.now()-dent<3) return;
             dent=m.now();
-            m.memory.locate(m,f);
-            if (f.exitLevel!=null && f.exit!=null)
-                f.exitLevel.playSound(null,BlockPos.containing(f.exit),SoundEvents.WOODEN_TRAPDOOR_CLOSE,SoundSource.BLOCKS,.42f,.58f);
+            var outside=m.exits.current(f.id);
+            if (outside!=null)
+                outside.level().playSound(null,BlockPos.containing(outside.pos()),SoundEvents.WOODEN_TRAPDOOR_CLOSE,SoundSource.BLOCKS,.42f,.58f);
             p.level().playSound(null,p.blockPosition(),SoundEvents.BOOK_PAGE_TURN,SoundSource.PLAYERS,.64f,.7f);
         } else {
             pushing.put(p.getUUID(),m.now()+6);

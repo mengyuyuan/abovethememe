@@ -2,7 +2,6 @@ package com.abovethememe.photo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import java.util.*;
@@ -28,8 +27,6 @@ final class Photo {
     final java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();
     long lastUse, suppressed, visitAt;
     UUID visitor;
-    ServerLevel exitLevel;
-    Vec3 exit;
     final Map<UUID,Vec3> safe = new HashMap<>();
 
     Photo(CompoundTag tag, int slot) {
@@ -91,8 +88,9 @@ final class Photo {
     int after() { return data.getInt("After"); }
     CompoundTag card() {
         CompoundTag card = new CompoundTag();
-        for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version","Day","Date","Taken","Center"))
+        for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version","Day","DayTime","Date","Taken","Center"))
             if (data.contains(k)) card.put(k,data.get(k).copy());
+        card.putBoolean("Imprint",data.contains("Portrait"));
         card.putBoolean("Gap",PhotoReel.gap(this,time));
         if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
         card.putInt("TakeCount",takes.size());

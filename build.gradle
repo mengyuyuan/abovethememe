@@ -38,6 +38,11 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
 
+// Use separate compiled classes while a long-running scene is active.
+if (project.hasProperty('photoLongTest')) {
+    layout.buildDirectory.set(file('build/photoQA/timeline-classes'))
+    sourceSets.main.java.destinationDirectory.set(layout.buildDirectory.dir('classes/java/main'))
+}
 minecraft {
     mappings channel: 'official', version: minecraft_version
     copyIdeResources = true
@@ -54,7 +59,11 @@ minecraft {
             }
         }
         client {
-            if (project.hasProperty('photoServerTest')) {
+            if (project.hasProperty('photoJourneyTest')) {
+                def role=project.hasProperty('photoObserver') ? 'C' : project.hasProperty('photoGuest') ? 'B' : 'A'
+                workingDirectory project.file("build/photoQA/journey/reader${role}")
+                args '--username', "Reader${role}".toString(), '--width', '960', '--height', '540'
+            } else if (project.hasProperty('photoServerTest')) {
                 def guest = project.hasProperty('photoGuest')
                 workingDirectory project.file(guest ? 'build/photoQA/readerB' : 'build/photoQA/readerA')
                 args '--username', guest ? 'ReaderB' : 'ReaderA', '--width', '960', '--height', '540'
@@ -76,6 +85,7 @@ minecraft {
             jvmArgs '-Xmx8G'
         }
         server {
+            if (project.hasProperty('photoJourneyTest')) workingDirectory project.file('build/photoQA/journey/server')
             if (project.hasProperty('photoServerTest')) workingDirectory project.file('build/photoQA/dedicated')
             args '--nogui'
             jvmArgs '-Xmx2G'
@@ -95,6 +105,7 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
+if (project.hasProperty('photoJourneyTest')) sourceSets.main.java.srcDir('src/photoJourneyTest/java')
 if (project.hasProperty('photoServerTest')) sourceSets.main.java.srcDir('src/photoServerTest/java')
 if (project.hasProperty('photoProofTest')) sourceSets.main.java.srcDir('src/photoProofTest/java')
 if (project.hasProperty('photoLongTest')) sourceSets.main.java.srcDir('src/photoLongTest/java')

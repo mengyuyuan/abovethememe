@@ -88,8 +88,7 @@ public final class PhotoCuts implements RuleLayer {
         var guest=m.server.getPlayerList().getPlayer(PhotoPort.tag(paper).getUUID("OobGuest"));
         Photo target=m.album.get(PhotoCatalog.id(f.stack()));
         if (guest==null || target==null || guest.level()==m.studio()) return false;
-        target.exitLevel=f.level();
-        target.exit=f.actor().position();
+        m.exits.mark(target.id,f.level(),f.actor().position());
         m.enter(guest,target,null,true);
         return m.inside(guest)==target;
     }
