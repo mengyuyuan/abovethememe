@@ -22,7 +22,7 @@ import java.util.Map;
 /** Grants stay on their carriers. A player's prediction uses the existing private
  * borrowed-item channel, with a plain paper that exposes no native callbacks. */
 final class MiningGrants {
-    private static final String MOUNT="abovethememe:tool_ratings";
+    static final String MOUNT="abovethememe:tool_ratings";
     private final Map<Long,CompoundTag> sites=new HashMap<>();
 
     private static CompoundTag get(CompoundTag data) {

@@ -192,7 +192,27 @@ public final class BlockSurfaces {
         return true;
     }
 
-    private static final List<String> FIELDS=List.of(ItemLooks.SKIN,ItemLooks.GESTURE,ItemLooks.LIST,FollowRules.LIST);
+    static CompoundTag adhesion(ServerLevel level,BlockPos pos,BlockState state) {
+        var site=get(level).sites.get(pos.asLong());
+        if (site==null || !site.host.equals(id(state))) return null;
+        for (int i=site.units.size()-1;i>=0;i--) {
+            var unit=site.units.get(i);
+            if (unit.contains(Adhesion.GRANT) || unit.contains(Adhesion.HOLE)) return unit;
+        }
+        return null;
+    }
+    static void adhesion(Focus f,String key,Tag value) {
+        var site=at(f,false);
+        if (site==null) site=new Site(id(f.level().getBlockState(f.pos())),new ArrayList<>());
+        var unit=adhesion(f.level(),f.pos(),f.level().getBlockState(f.pos()));
+        if (unit==null) unit=top(site);
+        if (value==null) unit.remove(key);
+        else unit.put(key,value);
+        set(f.level(),f.pos(),site);
+    }
+
+    private static final List<String> FIELDS=List.of(ItemLooks.SKIN,ItemLooks.GESTURE,ItemLooks.LIST,FollowRules.LIST,
+            Adhesion.GRANT,Adhesion.HOLE);
     static void placed(ServerLevel level,BlockPos pos,ItemStack source,ItemStack held,boolean creative) {
         var data=ConceptRules.data(source);
         if (data==null) return;
@@ -225,6 +245,10 @@ public final class BlockSurfaces {
     }
     static void refund(ServerLevel level,BlockPos pos,Iterable<CompoundTag> units) {
         for (var unit:units) {
+            if (unit.contains(Adhesion.GRANT)) {
+                var paper=Adhesion.sheet(unit.getCompound(Adhesion.GRANT));
+                if (!paper.isEmpty()) Block.popResource(level,pos,paper);
+            }
             for (var row:unit.getList(ItemLooks.LIST,Tag.TAG_STRING)) {
                 var sheet=ItemLooks.refund(row.getAsString());
                 if (!sheet.isEmpty()) Block.popResource(level,pos,sheet);

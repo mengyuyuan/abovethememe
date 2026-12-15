@@ -1241,6 +1241,7 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void reapplyHealthBarCut(LivingEntity target, ISeveredCapability cap) {
+        if (cap.getSplitDepth()>0 && cap.getSliceHalfSign()!=0) EntitySliceProcessor.halveAttackDamage(target);
         double factor = cap.getMaxHealthCutFactor();
         if (factor >= 1.0) return;
         AttributeInstance max = target.getAttribute(Attributes.MAX_HEALTH);

@@ -16,6 +16,7 @@
     "HammerStrikeMixin",
     "PistonChestMixin",
     "ReactionPistonMixin",
+    "AdhesionMixin",
     "DiodeTimeMixin",
     "DiodeLockMixin",
     "ComparisonMixin",

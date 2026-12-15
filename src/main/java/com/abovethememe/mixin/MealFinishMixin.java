@@ -19,8 +19,9 @@ public abstract class MealFinishMixin {
     private ItemStack abovethememe$afterMeal(Item item, ItemStack stack, Level level, LivingEntity consumer,
                                                Operation<ItemStack> original) {
         if (level.isClientSide) return original.call(item,stack,level,consumer);
-        java.util.function.Supplier<ItemStack> meal=()->com.abovethememe.core.conceptknife.SignalGrants.finish(
-                stack,consumer,()->HitEffects.finish(stack,consumer,()->original.call(item,stack,level,consumer)));
+        java.util.function.Supplier<ItemStack> meal=()->com.abovethememe.core.conceptknife.Adhesion.finish(
+                stack,consumer,()->com.abovethememe.core.conceptknife.SignalGrants.finish(
+                stack,consumer,()->HitEffects.finish(stack,consumer,()->original.call(item,stack,level,consumer))));
         return com.abovethememe.core.conceptknife.FollowMotion.finish(stack,consumer,()->{
             if (!ConceptItemGrafting.hasAnyGraft(stack) && !ToolRatings.hitGranted(stack)) return meal.get();
             return ConceptItemGrafting.onLivingUseItemFinishGraftedEffects(stack,consumer,meal);

@@ -126,6 +126,7 @@ public final class ConceptDirectory {
                 if (key.contains("/eye/")) tags.add(Group.SENSE);
                 if (key.contains("/lock/") || key.contains("/compare/") || key.contains("/subtract/")) tags.add(Group.CONDITION);
             }
+            case "adhesion" -> tags.addAll(EnumSet.of(Group.REDSTONE,Group.PHYSICS,Group.RELATION));
             case "piston" -> {
                 tags.add(Group.REDSTONE);
                 tags.add(switch (key) {

@@ -153,14 +153,14 @@ public final class BlockSliceProcessor {
             });
         }
 
-        boolean materialCut=BlockSkillGrafts.ingredientCut(level,pos);
-        if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) return false;
+        var drop=BlockHarvest.sliceDrop(level,pos,state,()->level.setBlock(pos,Blocks.AIR.defaultBlockState(),3));
+        if (drop==null) return false;
 
         SlicedBlockEntity upper = new SlicedBlockEntity(ModEntities.SLICED_BLOCK.get(), level);
         upper.configure(state, normal, 1, sculptureMode);
-        if (materialCut) upper.markIngredientCut();
+        upper.carryDrop(drop);
         upper.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
-        level.addFreshEntity(upper);
+        if (!level.addFreshEntity(upper)) upper.releaseDrop(level);
 
         SlicedBlockEntity lower = new SlicedBlockEntity(ModEntities.SLICED_BLOCK.get(), level);
         lower.configure(state, normal, -1, sculptureMode);
