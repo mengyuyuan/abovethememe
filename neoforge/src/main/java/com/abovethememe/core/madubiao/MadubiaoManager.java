@@ -606,6 +606,10 @@ public final class MadubiaoManager {
             return;
         }
 
+        if (!cap.isFullyTransformed() && com.abovethememe.photo.Finger.quiet(entity,5)) {
+            removeEquineAttributes(entity);
+            return;
+        }
         int stage = cap.getStage();
         int idOff = Math.abs(entity.getId());
 

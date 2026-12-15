@@ -1,0 +1,95 @@
+package com.abovethememe.photo;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.*;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
+import java.util.*;
+
+/** All coordinates in the file are source coordinates. Translation belongs to this session only. */
+final class Photo {
+    final CompoundTag data;
+    final UUID id;
+    final BlockPos center;
+    final Map<Long, CompoundTag> terrain = new LinkedHashMap<>();
+    final Set<Long> loaded = new HashSet<>();
+    final Set<Long> edited = new HashSet<>();
+    final NavigableMap<Integer,List<CompoundTag>> frames = new TreeMap<>(), changes = new TreeMap<>();
+    final Set<UUID> subjects = new HashSet<>();
+    final int dx, dz;
+    int time, end;
+    boolean playing, writing;
+    volatile boolean dirty;
+    long lastUse, suppressed;
+    ServerLevel exitLevel;
+    Vec3 exit;
+    final Map<UUID,Vec3> safe = new HashMap<>();
+
+    Photo(CompoundTag tag, int slot) {
+        data = tag;
+        id = tag.getUUID("Id");
+        center = BlockPos.of(tag.getLong("Center"));
+        // Keep the studio islands separated even when the source was at the world border.
+        dx = (((slot+200) % 400) - 200) * 131072 - (center.getX() & ~15);
+        dz = (((slot / 400 + 200) % 400) - 200) * 131072 - (center.getZ() & ~15);
+        time = tag.getInt("Time");
+        end = tag.getInt("End");
+        for (Tag t : list("Chunks")) {
+            CompoundTag chunk = (CompoundTag)t;
+            int x = chunk.getInt("X"), z = chunk.getInt("Z");
+            if (Math.abs(x - (long)(center.getX() >> 4)) >= 4094 || Math.abs(z - (long)(center.getZ() >> 4)) >= 4094)
+                throw new IllegalArgumentException("Photo chunk outside studio region");
+            if (terrain.put(ChunkPos.asLong(x,z),chunk)!=null) throw new IllegalArgumentException("Duplicate column");
+        }
+        for (Tag t : list("Actors")) subjects.add(((CompoundTag)t).getUUID("Actor"));
+        for (long key : tag.getLongArray("Edited")) edited.add(key);
+        index("Frames",frames);
+        index("Changes",changes);
+    }
+
+    ListTag list(String key) {
+        if (!data.contains(key,Tag.TAG_LIST)) data.put(key,new ListTag());
+        return data.getList(key,Tag.TAG_COMPOUND);
+    }
+    void index(String key, NavigableMap<Integer,List<CompoundTag>> map) {
+        for (Tag t : list(key)) {
+            CompoundTag row = (CompoundTag)t;
+            map.computeIfAbsent(row.getInt("T"), k -> new ArrayList<>()).add(row);
+        }
+    }
+    void append(boolean pose, int tick, CompoundTag record) {
+        CompoundTag row = record.copy();
+        row.putInt("T",tick);
+        list(pose ? "Frames" : "Changes").add(row);
+        (pose ? frames : changes).computeIfAbsent(tick,k -> new ArrayList<>()).add(row);
+        dirty = true;
+    }
+    void subject(UUID player) {
+        if (!subjects.add(player)) return;
+        CompoundTag entry = new CompoundTag();
+        entry.putUUID("Actor",player);
+        list("Actors").add(entry);
+    }
+    BlockPos toWorld(BlockPos pos) { return pos.offset(dx,0,dz); }
+    BlockPos toSource(BlockPos pos) { return pos.offset(-dx,0,-dz); }
+    long key(BlockPos pos) { return ChunkPos.asLong(pos.getX()>>4,pos.getZ()>>4); }
+    boolean contains(BlockPos pos) { return terrain.containsKey(key(toSource(pos))); }
+    boolean flat() { return data.getBoolean("Ordinary"); }
+    int before() { return data.getInt("Before"); }
+    int after() { return data.getInt("After"); }
+    CompoundTag card() {
+        CompoundTag card = new CompoundTag();
+        for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version"))
+            if (data.contains(k)) card.put(k,data.get(k).copy());
+        card.putInt("Time",time);
+        card.putInt("End",end);
+        card.putBoolean("Playing",playing);
+        return card;
+    }
+    void commit() {
+        data.putInt("Time",time);
+        data.putInt("End",end);
+        data.putLongArray("Edited",edited.stream().mapToLong(Long::longValue).toArray());
+    }
+}

@@ -1,0 +1,306 @@
+package com.abovethememe.photo;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.phys.*;
+import java.util.*;
+import java.io.IOException;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+
+/** A column is palette-compressed in horizontal runs. No raw registry numbers survive a restart. */
+final class Scene {
+    static final int LOW=-64, HIGH=320, CELLS=256*(HIGH-LOW);
+    private static final Set<String> UNSAFE=Set.of("minecraft:command_block","minecraft:repeating_command_block",
+            "minecraft:chain_command_block","minecraft:structure_block","minecraft:jigsaw","minecraft:command_block_minecart");
+
+    // The package can be opened by another server. Never transfer functional control blocks.
+    static void makePortable(CompoundTag root) {
+        for (Tag t:root.getList("Chunks",10)) {
+            var base=((CompoundTag)t).getCompound("Base");
+            for (Tag state:base.getList("Palette",10)) inert((CompoundTag)state);
+            base.getList("Blocks",10).removeIf(be -> UNSAFE.contains(((CompoundTag)be).getString("id")));
+        }
+        for (Tag t:root.getList("Changes",10)) {
+            var change=(CompoundTag)t;
+            for (var k:List.of("From","To")) inert(change.getCompound(k));
+            for (var k:List.of("Prev","Next"))
+                if (UNSAFE.contains(change.getCompound(k).getString("id"))) change.remove(k);
+        }
+    }
+    private static void inert(CompoundTag state) {
+        if (UNSAFE.contains(state.getString("Name"))) {
+            state.putString("Name","minecraft:polished_blackstone");
+            state.remove("Properties");
+        }
+    }
+    static void validate(Photo f) throws IOException {
+        if (Math.abs((long)f.center.getX())>30000000 || Math.abs((long)f.center.getZ())>30000000)
+            throw new IOException("Bad location");
+        for (var c:f.terrain.values()) {
+            CompoundTag b=c.getCompound("Base");
+            ListTag palette=b.getList("Palette",10);
+            for (Tag e:palette) {
+                String key=((CompoundTag)e).getString("Name");
+                var id=ResourceLocation.tryParse(key);
+                if (id==null || !BuiltInRegistries.BLOCK.containsKey(id) || UNSAFE.contains(key))
+                    throw new IOException("Unavailable block "+key);
+            }
+            check(b);
+            if (c.contains("Now")) throw new IOException("Unexpected runtime state");
+        }
+        for (var entries:f.frames.values()) for (var row:entries) {
+            if (!row.hasUUID("Key") || !row.hasUUID("Skin") || row.getString("Name").length()>64 ||
+                    !Double.isFinite(row.getDouble("X")+row.getDouble("Y")+row.getDouble("Z")))
+                throw new IOException("Invalid actor");
+        }
+        if (f.before()<0 || f.end<0 || f.before()>1728000 || f.end>1728000 || f.data.getString("Title").length()>256)
+            throw new IOException("Invalid photo header");
+        if (!f.flat() && !f.terrain.containsKey(f.key(f.center))) throw new IOException("Missing landing");
+        inspect(f.data);
+    }
+    private static void inspect(Tag t) throws IOException {
+        if (t instanceof CompoundTag c) {
+            if (c.contains("Command") || c.contains("command") || UNSAFE.contains(c.getString("id")) ||
+                    UNSAFE.contains(c.getString("Name"))) throw new IOException("Executable photo content");
+            for (String k:c.getAllKeys()) inspect(c.get(k));
+        } else if (t instanceof ListTag l) {
+            for (var child:l) inspect(child);
+        }
+    }
+    private static void check(CompoundTag b) throws IOException {
+        int[] runs=b.getIntArray("Runs");
+        int count=b.getList("Palette",10).size();
+        long sum=0;
+        if (runs.length%2!=0) throw new IOException("Incomplete runs");
+        for (int i=0;i<runs.length;i+=2) {
+            if (runs[i]<0 || runs[i]>=count || runs[i+1]<=0) throw new IOException("Bad block run");
+            sum+=runs[i+1];
+        }
+        if (sum!=CELLS) throw new IOException("Incomplete column");
+    }
+
+    static CompoundTag capture(LevelChunk chunk) {
+        CompoundTag out=new CompoundTag();
+        ListTag palette=new ListTag(), blocks=new ListTag();
+        var ids=new IdentityHashMap<BlockState,Integer>();
+        var runs=new IntArrayList();
+        BlockState last=null;
+        int len=0;
+        for (int y=LOW;y<HIGH;y+=16) {
+            var section=chunk.getSection(chunk.getSectionIndex(y));
+            boolean empty=section.hasOnlyAir();
+            for (int i=0;i<4096;i+=empty?4096:1) {
+                BlockState state=empty?Blocks.AIR.defaultBlockState():section.getBlockState(i&15,i>>8,(i>>4)&15);
+                if (state!=last) {
+                    if (last!=null) runs.add(len);
+                    runs.add(ids.computeIfAbsent(state,s -> {
+                        palette.add(NbtUtils.writeBlockState(s));
+                        return palette.size()-1;
+                    }).intValue());
+                    last=state;
+                    len=0;
+                }
+                len+=empty?4096:1;
+            }
+        }
+        runs.add(len);
+        for (BlockEntity be:chunk.getBlockEntities().values()) {
+            if (be.isRemoved()) continue;
+            CompoundTag tag=PhotoPort.save(be);
+            tag.putInt("x",be.getBlockPos().getX()&15);
+            tag.putInt("z",be.getBlockPos().getZ()&15);
+            blocks.add(tag);
+        }
+        out.put("Palette",palette);
+        out.putIntArray("Runs",runs.toIntArray());
+        out.put("Blocks",blocks);
+        return out;
+    }
+
+    static void add(Photo f, ServerLevel level, long key) {
+        if (f.terrain.containsKey(key)) return;
+        ChunkPos pos=new ChunkPos(key);
+        if (Math.abs(pos.x-(long)(f.center.getX()>>4))>=4094 || Math.abs(pos.z-(long)(f.center.getZ()>>4))>=4094) return;
+        CompoundTag c=new CompoundTag();
+        c.putInt("X",pos.x);
+        c.putInt("Z",pos.z);
+        c.put("Base",capture(level.getChunk(pos.x,pos.z)));
+        f.list("Chunks").add(c);
+        f.terrain.put(key,c);
+        f.dirty=true;
+    }
+
+    // A neighbouring column contributes only a small height silhouette, never its block data.
+    static void landscape(Photo f,ServerLevel sl) {
+        CompoundTag rim=f.data.getCompound("Rim");
+        for (long key:f.terrain.keySet()) {
+            ChunkPos cp=new ChunkPos(key);
+            for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
+                int x=cp.x+i,z=cp.z+j;
+                long k=ChunkPos.asLong(x,z);
+                if (f.terrain.containsKey(k) || rim.contains(Long.toString(k)) || !sl.hasChunk(x,z)) continue;
+                int[] surface=new int[16];
+                for (int u=0;u<16;u++)
+                    surface[u]=sl.getHeight(Heightmap.Types.WORLD_SURFACE,x*16+(u&3)*4+2,z*16+(u>>2)*4+2);
+                rim.putIntArray(Long.toString(k),surface);
+            }
+        }
+        f.data.put("Rim",rim);
+    }
+    static CompoundTag rim(Photo f,int x,int z) {
+        CompoundTag out=new CompoundTag(),rim=f.data.getCompound("Rim");
+        for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
+            long key=ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4));
+            int[] heights=rim.getIntArray(Long.toString(key));
+            if (heights.length==16) out.putIntArray(Long.toString(ChunkPos.asLong(x+i,z+j)),heights);
+        }
+        return out;
+    }
+
+    static void restoreBe(LevelChunk chunk, BlockPos pos, CompoundTag saved) {
+        var be=chunk.getBlockEntity(pos);
+        if (be==null || !BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString().equals(saved.getString("id"))) return;
+        CompoundTag copy=saved.copy();
+        copy.putInt("x",pos.getX());
+        copy.putInt("y",pos.getY());
+        copy.putInt("z",pos.getZ());
+        PhotoPort.restore(be,copy);
+    }
+    static void paste(ServerLevel level, LevelChunk chunk, CompoundTag data) {
+        int x=chunk.getPos().getMinBlockX(), z=chunk.getPos().getMinBlockZ();
+        var box=new BoundingBox(x,LOW,z,x+15,HIGH-1,z+15);
+        level.getBlockTicks().clearArea(box);
+        level.getFluidTicks().clearArea(box);
+        var states=new ArrayList<BlockState>();
+        for (Tag t:data.getList("Palette",10)) states.add(PhotoPort.block(level,(CompoundTag)t));
+        int[] runs=data.getIntArray("Runs");
+        BlockPos.MutableBlockPos pos=new BlockPos.MutableBlockPos();
+        int i=0;
+        for (int r=0;r<runs.length;r+=2) {
+            BlockState state=states.get(runs[r]);
+            int until=i+runs[r+1];
+            for (;i<until;i++) {
+                int y=LOW+(i>>8);
+                if (state.isAir() && (i&4095)==0 && until-i>=4096 && chunk.getSection(chunk.getSectionIndex(y)).hasOnlyAir()) {
+                    i+=4095;
+                    continue;
+                }
+                pos.set(x+(i&15),y,z+((i>>4)&15));
+                BlockState old=chunk.getBlockState(pos);
+                if (old!=state) {
+                    if (old.hasBlockEntity()) chunk.removeBlockEntity(pos);
+                    chunk.setBlockState(pos.immutable(),state,false);
+                    if (state.getLightEmission()!=0 || old.getLightEmission()!=0) level.getChunkSource().getLightEngine().checkBlock(pos.immutable());
+                }
+            }
+        }
+        for (Tag t:data.getList("Blocks",10)) {
+            CompoundTag be=(CompoundTag)t;
+            int y=be.getInt("y");
+            if (y>=LOW && y<HIGH) restoreBe(chunk,new BlockPos(x+(be.getInt("x")&15),y,z+(be.getInt("z")&15)),be);
+        }
+        chunk.setUnsaved(true);
+        var watching=level.getChunkSource().chunkMap.getPlayers(chunk.getPos(),false);
+        if (!watching.isEmpty()) {
+            var packet=new ClientboundLevelChunkWithLightPacket(chunk,level.getChunkSource().getLightEngine(),null,null);
+            for (var p:watching) p.connection.send(packet);
+        }
+    }
+
+    static CompoundTag animal(Entity e,int dx,int dz,boolean captive) {
+        CompoundTag c=new CompoundTag(), body=new CompoundTag();
+        if (!e.saveAsPassenger(body)) return null;
+        body.remove("UUID");
+        body.remove("Passengers");
+        body.remove("Leash");
+        body.remove("leash");
+        c.put("Body",body);
+        c.putDouble("X",e.getX()-dx);
+        c.putDouble("Y",e.getY());
+        c.putDouble("Z",e.getZ()-dz);
+        c.putBoolean("Captured",captive);
+        return c;
+    }
+    static Entity spawn(ServerLevel sl,CompoundTag row,Vec3 pos,boolean inside) {
+        CompoundTag body=row.getCompound("Body").copy();
+        body.remove("UUID");
+        body.remove("Passengers");
+        Entity entity=EntityType.create(body,sl).orElse(null);
+        if (entity==null || entity instanceof Player || entity.getType()==EntityType.COMMAND_BLOCK_MINECART) return null;
+        entity.setUUID(UUID.randomUUID());
+        entity.moveTo(pos.x,pos.y,pos.z,entity.getYRot(),entity.getXRot());
+        entity.getPersistentData().putBoolean("OobInFrame",inside && row.getBoolean("Captured"));
+        if (entity instanceof Mob mob) mob.setPersistenceRequired();
+        return sl.addFreshEntity(entity)?entity:null;
+    }
+
+    static LevelChunk chunk(Photo f,ServerLevel sl,long key) {
+        ChunkPos cp=new ChunkPos(key);
+        return sl.getChunk(cp.x+(f.dx>>4),cp.z+(f.dz>>4));
+    }
+    static void load(Photo f,ServerLevel sl,long key) {
+        if (!f.terrain.containsKey(key) || !f.loaded.add(key)) return;
+        f.writing=true;
+        try {
+            LevelChunk c=chunk(f,sl,key);
+            CompoundTag col=f.terrain.get(key);
+            var area=new AABB(c.getPos().getMinBlockX(),LOW,c.getPos().getMinBlockZ(),
+                    c.getPos().getMinBlockX()+16,HIGH,c.getPos().getMinBlockZ()+16);
+            for (Entity e:sl.getEntities((Entity)null,area,e -> !(e instanceof Player) && e.chunkPosition().equals(c.getPos()))) e.discard();
+            paste(sl,c,col.getCompound(col.contains("Now")?"Now":"Base"));
+            for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
+                CompoundTag a=(CompoundTag)t;
+                Vec3 at=new Vec3(a.getDouble("X"),a.getDouble("Y"),a.getDouble("Z"));
+                if (Double.isFinite(at.x+at.y+at.z) && f.key(BlockPos.containing(at))==key) spawn(sl,a,at.add(f.dx,0,f.dz),true);
+            }
+            int from=col.contains("Cursor")?col.getInt("Cursor"):col.getInt("BaseTime");
+            FrameHistory.seekBlocks(f,sl,from,f.time,key);
+        } finally { f.writing=false; }
+    }
+
+    static void store(Photo f,ServerLevel sl) {
+        if (f.loaded.isEmpty() || sl==null) return;
+        for (long key:f.loaded) {
+            CompoundTag col=f.terrain.get(key);
+            col.put("Now",capture(chunk(f,sl,key)));
+            col.putInt("Cursor",f.time);
+        }
+        ListTag live=new ListTag();
+        for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
+            CompoundTag a=(CompoundTag)t;
+            if (!f.loaded.contains(f.key(BlockPos.containing(a.getDouble("X"),0,a.getDouble("Z"))))) live.add(a);
+        }
+        for (Entity e:sl.getAllEntities()) {
+            if (e instanceof Player || e.isRemoved() || !f.loaded.contains(f.key(f.toSource(e.blockPosition())))) continue;
+            CompoundTag a=animal(e,f.dx,f.dz,e.getPersistentData().getBoolean("OobInFrame"));
+            if (a!=null) live.add(a);
+        }
+        f.data.put("Live",live);
+        f.dirty=true;
+    }
+    static void reset(Photo f,ServerLevel level) {
+        f.time=0;
+        f.playing=false;
+        f.edited.clear();
+        for (long k:f.data.getLongArray("InitialEdits")) f.edited.add(k);
+        f.data.remove("Live");
+        for (var c:f.terrain.values()) { c.remove("Now"); c.remove("Cursor"); }
+        var keys=new ArrayList<>(f.loaded);
+        f.loaded.clear();
+        for (long key:keys) load(f,level,key);
+        f.dirty=true;
+    }
+}

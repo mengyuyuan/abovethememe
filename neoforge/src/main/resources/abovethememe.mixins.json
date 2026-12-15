@@ -4,6 +4,7 @@
   "package": "com.abovethememe.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "PhotoChunkMixin",
     "AbstractContainerMenuMixin",
     "RelationOrbMixin",
     "ProjectileLoanMixin",

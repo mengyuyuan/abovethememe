@@ -15,7 +15,7 @@ import javax.annotation.Nullable;
 public enum AnomalyDepth {
     KINDNESS(6), CONCEPT_KNIFE(10, true), MADUBIAO(5), BITTER_POTATO(4),
     AUTHOR_BRUSH(10, true), DAYUN(5), IMPOSTOR(5), ADMIRATION(3),
-    NIETZSCHE_FINGER(8, true);
+    MEMORY_CAMERA(7, true), NIETZSCHE_FINGER(8, true);
 
     private final int level;
     private final boolean plus;

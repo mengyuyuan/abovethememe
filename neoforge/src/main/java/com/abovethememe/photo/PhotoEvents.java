@@ -1,0 +1,56 @@
+package com.abovethememe.photo;
+
+import net.minecraft.commands.Commands;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.*;
+import net.neoforged.neoforge.event.entity.player.*;
+
+@net.neoforged.fml.common.EventBusSubscriber(modid="abovethememe")
+public final class PhotoEvents {
+    @SubscribeEvent public static void start(ServerStartedEvent e) { Photos.start(e.getServer()); }
+    @SubscribeEvent public static void stop(ServerStoppingEvent e) { Photos.stop(); }
+    @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) {
+
+        if (Photos.current!=null) Photos.current.tick();
+    }
+    @SubscribeEvent public static void tracking(PlayerEvent.StartTracking e) {
+        if (e.getEntity() instanceof ServerPlayer viewer && e.getTarget() instanceof ServerPlayer other)
+            Finger.sendTo(viewer,other);
+    }
+    @SubscribeEvent public static void join(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) {
+            Photos.current.album.sync(p);
+            Finger.sync(p);
+        }
+    }
+    @SubscribeEvent public static void graft(PlayerInteractEvent.RightClickItem e) {
+        var stack=e.getItemStack();
+        if (stack.getItem() instanceof CameraItem || !PhotoCuts.camera(stack)) return;
+        if (Photos.current!=null && e.getEntity() instanceof ServerPlayer p && !p.getCooldowns().isOnCooldown(stack.getItem())) {
+            p.getCooldowns().addCooldown(stack.getItem(),12);
+            PhotoActions.begin(p,stack,false,null);
+        }
+        e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+        e.setCanceled(true);
+    }
+    @SubscribeEvent public static void closeContainer(PlayerContainerEvent.Close e) {
+        if (Photos.current==null || !(e.getEntity() instanceof ServerPlayer p) || p.level()==Photos.current.studio()) return;
+        for (var slot:e.getContainer().slots) if (slot.container!=p.getInventory())
+            Photos.current.locate(slot.getItem(),p.serverLevel(),p.position());
+    }
+    @SubscribeEvent public static void click(PlayerInteractEvent.RightClickBlock e) {
+        if (Photos.current==null || !(e.getLevel() instanceof ServerLevel level)) return;
+        if (level.dimension()==Photos.STUDIO) Photos.current.edit(e.getPos());
+        else Photos.current.history.watch(level,e.getPos());
+    }
+    @SubscribeEvent public static void command(RegisterCommandsEvent e) {
+        var root=Commands.literal("oobphoto");
+        for (String op:java.util.List.of("reset","time","exit")) {
+            root.then(Commands.literal(op).executes(c -> PhotoActions.command(c.getSource().getPlayerOrException(),op)));
+        }
+        e.getDispatcher().register(root);
+    }
+}

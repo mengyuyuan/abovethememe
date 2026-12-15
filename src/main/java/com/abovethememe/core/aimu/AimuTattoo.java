@@ -207,7 +207,7 @@ public final class AimuTattoo {
         if (!(host.level() instanceof ServerLevel)) return;
         boolean physical=marked(host);
         boolean intact=physical && intact(host);
-        boolean active=!host.isSpectator() && (intact || AimuCuts.grants(host) || Loan.pulse(host));
+        boolean active=!com.abovethememe.photo.Finger.quiet(host,3) && !host.isSpectator() && (intact || AimuCuts.grants(host) || Loan.pulse(host));
         Pulse pulse=LIVE.get(host);
         if (pulse==null && !physical && !active) return;
         if (pulse==null) {
@@ -276,7 +276,7 @@ public final class AimuTattoo {
         LivingEntity host=e.getEntity();
         if (!(host.level() instanceof ServerLevel sl) || !host.isAlive()) return;
         Pulse pulse=LIVE.get(host);
-        if (host.tickCount<=1 || (pulse!=null && pulse.active && !pulse.intact)
+        if (host.tickCount<=1 || (pulse!=null && !pulse.active && !com.abovethememe.photo.Finger.quiet(host,3)) || (pulse!=null && pulse.active && !pulse.intact)
                 || ((host.tickCount+host.getId())%10==0 && (pulse!=null || AimuCuts.grants(host) || Loan.pulse(host)))) {
             refresh(host);
             pulse=LIVE.get(host);

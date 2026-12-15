@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "abovethememe.refmap.json",
   "mixins": [
+    "PhotoChunkMixin",
     "AbstractContainerMenuMixin",
     "RelationOrbMixin",
     "RelationItemMixin",

@@ -1,4 +1,9 @@
 {
+  "key.abovethememe.photo_view": "Camera settings and photo timeline",
+  "item.abovethememe.memory_camera": "Afterimage Camera",
+  "item.abovethememe.living_photo": "Living Photograph",
+  "item.abovethememe.nietzsche_finger": "Nietzsche’s Finger",
+  "itemGroup.abovethememe.photos": "Photo Album",
   "item.abovethememe.aimu_tattoo": "OOB · Aimu Tattoo [MEME-008]",
   "tooltip.abovethememe.aimu.story": "Aimu’s journal  “I still bleed. I just forgot the pain.”",
   "tooltip.abovethememe.aimu.hollow": "Hollow heart · Restore Pain Inversion to reactivate",

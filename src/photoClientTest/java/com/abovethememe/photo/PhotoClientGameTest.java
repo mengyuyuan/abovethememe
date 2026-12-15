@@ -1,0 +1,88 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.registry.ModItems;
+import net.minecraft.client.*;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** Isolated client verification only. Run with -PphotoClientTest -PvanillaOnly. */
+@Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
+public final class PhotoClientGameTest {
+    static int frame;
+    static boolean started;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        var mc=Minecraft.getInstance();
+        if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
+        if (!started) {
+            if (mc.screen instanceof AccessibilityOnboardingScreen) mc.setScreen(new TitleScreen());
+            if (!(mc.screen instanceof TitleScreen)) return;
+            started=true;
+            mc.options.pauseOnLostFocus=false;
+            var settings=new LevelSettings("PhotoQA",GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
+            mc.createWorldOpenFlows().createFreshLevel("PhotoQA-"+System.currentTimeMillis(),settings,new WorldOptions(4,false,false),
+                    r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
+            return;
+        }
+        var s=mc.getSingleplayerServer();
+        if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
+        int t=++frame;
+        if (t==20) s.execute(() -> {
+            var p=s.getPlayerList().getPlayers().get(0);
+            p.getInventory().setItem(0,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+            p.getInventory().selected=0;
+            p.connection.teleport(10.5,-60,4.5,0,0);
+            var sheep=EntityType.SHEEP.create(p.level());
+            sheep.moveTo(10.5,-60,10.5,0,0);
+            sheep.setNoAi(true);
+            p.level().addFreshEntity(sheep);
+        });
+        if (t==80) s.execute(() -> {
+            var p=s.getPlayerList().getPlayers().get(0);
+            PhotoActions.begin(p,p.getMainHandItem(),false,null);
+        });
+        if (t==110) s.execute(() -> {
+            var p=s.getPlayerList().getPlayers().get(0);
+            var paper=p.getInventory().getItem(1);
+            p.getInventory().setItem(0,paper.copy());
+            PhotoActions.open(p,paper);
+        });
+        if (t==135) snap(mc,"outside");
+        if (t==145) {
+            mc.setScreen(null);
+            var id=PhotoCatalog.id(mc.player.getMainHandItem());
+            if (id!=null) {
+                CompoundTag n=new CompoundTag();
+                n.putUUID("Id",id);
+                Viewer.send("enter",n);
+            }
+        }
+        if (t==195) {
+            System.out.println("QA-DIM "+mc.level.dimension()+" album="+PhotoCatalog.cards.size());
+            snap(mc,"inside");
+            mc.player.connection.sendCommand("oobphoto reset");
+        }
+        if (t==218) mc.player.connection.sendCommand("oobphoto exit");
+        if (t==249) {
+            System.out.println("QA-RETURN "+mc.level.dimension());
+            mc.setScreen(new CreativeModeInventoryScreen(mc.player,mc.level.enabledFeatures(),true));
+        }
+        if (t==264) snap(mc,"tabs");
+        if (t==280) { mc.setScreen(null); mc.stop(); }
+    }
+    private static void snap(Minecraft mc,String name) {
+        Screenshot.grab(mc.gameDirectory,name+".png",mc.getMainRenderTarget(),m->{});
+    }
+}

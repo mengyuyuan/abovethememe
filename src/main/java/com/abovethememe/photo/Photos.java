@@ -1,0 +1,421 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.config.ServerConfig;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.PhotoPacket;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.*;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.*;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.*;
+import java.nio.file.*;
+import java.util.*;
+
+public final class Photos {
+    public static final ResourceKey<Level> STUDIO=ResourceKey.create(Registries.DIMENSION,
+            ResourceLocation.fromNamespaceAndPath("abovethememe","photo_studio"));
+    static final String IN="OobCurrentPhoto", RETURN="OobReturn", LOST="OobLost";
+    static Photos current;
+    final MinecraftServer server;
+    final UUID origin;
+    final FrameHistory history=new FrameHistory();
+    final Album album;
+    private final Map<UUID,Long> viewers=new HashMap<>();
+    private final Map<UUID,UUID> viewing=new HashMap<>();
+
+
+    Photos(MinecraftServer server,Path path,UUID origin) {
+        this.server=server;
+        this.origin=origin;
+        album=new Album(path);
+        album.open();
+        album.resume(origin);
+    }
+    public static void start(MinecraftServer server) {
+        try {
+            Path file=server.getWorldPath(LevelResource.ROOT).resolve("oob-photo-origin.txt");
+            if (!Files.exists(file)) Files.writeString(file,UUID.randomUUID().toString());
+            current=new Photos(server,PhotoPort.folder(),UUID.fromString(Files.readString(file).trim()));
+        } catch (Exception e) { AboveTheMemeMod.LOGGER.error("Cannot open photo library",e); }
+    }
+    public static void stop() {
+        if (current==null) return;
+        for (Photo f:current.album.active.values()) Scene.store(f,current.studio());
+        current.album.close();
+        current=null;
+    }
+    ServerLevel studio() { return server.getLevel(STUDIO); }
+    long now() { return server.overworld().getGameTime(); }
+    Photo inside(ServerPlayer p) {
+        var d=p.getPersistentData();
+        return p.level().dimension()==STUDIO && d.hasUUID(IN)?album.get(d.getUUID(IN)):null;
+    }
+    void edit(BlockPos pos) {
+        for (Photo f:album.active.values()) if (!f.writing && !f.loaded.isEmpty() && f.contains(pos)) {
+            f.edited.add(f.toSource(pos).asLong());
+            f.dirty=true;
+        }
+    }
+    static void message(ServerPlayer p,String text) { p.displayClientMessage(Component.literal(text),true); }
+
+    static int minutes(ServerPlayer p,boolean before) {
+        int cap=(before?ServerConfig.PHOTO_MAX_BEFORE:ServerConfig.PHOTO_MAX_AFTER).get();
+        int n=(before?ServerConfig.PHOTO_BEFORE:ServerConfig.PHOTO_AFTER).get();
+        String key=before?"OobBefore":"OobAfter";
+        if (ServerConfig.PHOTO_SELECT.get() && p.getPersistentData().contains(key)) n=p.getPersistentData().getInt(key);
+        return Math.max(0,Math.min(cap,n));
+    }
+
+    private static boolean visible(ServerPlayer player,LivingEntity target) {
+        Vec3 forward=player.getLookAngle();
+        Vec3 delta=target.getEyePosition().subtract(player.getEyePosition());
+        Vec3 right=Vec3.directionFromRotation(0,player.getYRot()+90);
+        double length=delta.dot(forward);
+        return length>0 && length<96 && Math.abs(delta.dot(right))<length*1.24+target.getBbWidth()/2 &&
+                Math.abs(delta.dot(right.cross(forward)))<length*.70+target.getBbHeight()/2 &&
+                player.hasLineOfSight(target);
+    }
+
+    void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append) {
+        shoot(p,camera,timed,append,null);
+    }
+    void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append,byte[] exposure) {
+        ServerLevel sl=p.serverLevel();
+        if (sl.dimension()!=Level.OVERWORLD || studio()==null) {
+            message(p,"请在主世界取景"); return;
+        }
+        boolean flat=PhotoPort.tag(camera).getLong("QuietUntil")>now();
+        var subjects=new ArrayList<>(sl.getEntitiesOfClass(LivingEntity.class,p.getBoundingBox().inflate(96),
+                e -> e!=p && e.isAlive() && !e.isSpectator() && !e.isInvisibleTo(p) && visible(p,e)));
+        if (timed) subjects.add(p);
+        subjects.sort(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
+        HitResult ray=p.pick(96,1,true);
+        BlockPos center=!subjects.isEmpty()?subjects.get(0).blockPosition():
+                (ray.getType()==HitResult.Type.MISS?p.blockPosition():BlockPos.containing(ray.getLocation()).above());
+        CompoundTag tag=new CompoundTag();
+        tag.putUUID("Origin",origin);
+        tag.putString("Author",p.getGameProfile().getName());
+        tag.putString("Title","留影 · "+p.getGameProfile().getName()+"  "+center.getX()+" / "+center.getZ()+"  #"+now());
+        tag.putLong("Center",center.asLong());
+        tag.putDouble("EyeX",p.getX()); tag.putDouble("EyeY",p.getEyeY()); tag.putDouble("EyeZ",p.getZ());
+        tag.putFloat("Yaw",p.getYRot()); tag.putFloat("Pitch",p.getXRot());
+        tag.putBoolean("Ordinary",flat);
+        if (exposure!=null) {
+            tag.putByteArray("Print",exposure);
+            byte[] thumb=new byte[PhotoCatalog.BYTES];
+            for (int i=0;i<thumb.length/2;i++) {
+                int offset=(i/128*2)*256+(i%128*2);
+                thumb[i*2]=exposure[offset*2];
+                thumb[i*2+1]=exposure[offset*2+1];
+            }
+            tag.putByteArray("Cover",thumb);
+        }
+        tag.putInt("Before",flat?0:Math.min(history.age,minutes(p,true)*1200));
+        tag.putInt("After",flat?0:minutes(p,false)*1200);
+        Photo f=(append==null || flat)?album.create(tag):append;
+        f.exit=p.position();
+        f.exitLevel=sl;
+        f.lastUse=now();
+        if (!flat) {
+            if (subjects.isEmpty()) {
+                ChunkPos cp=new ChunkPos(center);
+                int radius=ServerConfig.PHOTO_RADIUS.get();
+                for (int x=-radius;x<=radius;x++) for (int z=-radius;z<=radius;z++)
+                    Scene.add(f,sl,ChunkPos.asLong(cp.x+x,cp.z+z));
+            } else {
+                for (var e:subjects) {
+                    f.subject(e.getUUID());
+                    Scene.add(f,sl,e.chunkPosition().toLong());
+                }
+            }
+            if (append==null) history.collect(f,sl);
+            Scene.landscape(f,sl);
+            boolean scenery=subjects.isEmpty();
+            if (scenery) {
+                for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
+                        && living.isAlive() && f.terrain.containsKey(e.chunkPosition().toLong())) subjects.add(living);
+            }
+            for (LivingEntity e:subjects) {
+                if (e instanceof ServerPlayer || !f.terrain.containsKey(e.chunkPosition().toLong())) continue;
+                CompoundTag a=Scene.animal(e,0,0,!scenery);
+                if (a==null) continue;
+                f.list("Creatures").add(a);
+                if (f.data.contains("Live")) f.list("Live").add(a.copy());
+                if (f.loaded.contains(e.chunkPosition().toLong()))
+                    Scene.spawn(studio(),a,e.position().add(f.dx,0,f.dz),true);
+                if (!scenery) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
+            }
+        }
+        f.dirty=true;
+        album.save(f);
+        if (append==null || flat) {
+            ItemStack paper=PhotoCatalog.paper(f.card());
+            if (!p.getInventory().add(paper)) p.drop(paper,false);
+        }
+        for (ServerPlayer viewer:server.getPlayerList().getPlayers()) PhotoActions.card(viewer,f);
+        if (!flat) for (var e:subjects) if (e instanceof ServerPlayer victim && f.terrain.containsKey(e.chunkPosition().toLong()))
+            enter(victim,f,e.position(),true);
+    }
+
+    private static CompoundTag anchor(ServerPlayer p) {
+        CompoundTag n=new CompoundTag();
+        n.putString("Dim",p.level().dimension().location().toString());
+        n.putDouble("X",p.getX()); n.putDouble("Y",p.getY()); n.putDouble("Z",p.getZ());
+        n.putFloat("Yaw",p.getYRot()); n.putFloat("Pitch",p.getXRot());
+        return n;
+    }
+    void nearby(Photo f,BlockPos src) {
+        int x=src.getX()>>4,z=src.getZ()>>4;
+        for (int i=-2;i<=2;i++) for (int j=-2;j<=2;j++) Scene.load(f,studio(),ChunkPos.asLong(x+i,z+j));
+    }
+    void enter(ServerPlayer p,Photo f,Vec3 src,boolean captured) {
+        ServerLevel stage=studio();
+        if (f.flat() || f.suppressed>now() || stage==null || p.level()==stage) return;
+        if (src==null) {
+            var camera=new Vec3(f.data.getDouble("EyeX"),f.data.getDouble("EyeY")-p.getEyeHeight(),f.data.getDouble("EyeZ"));
+            Vec3 subject=Vec3.atBottomCenterOf(f.center);
+            var backward=camera.subtract(subject).multiply(1,0,1).normalize();
+            src=subject;
+            for (int distance=4;distance>0;distance--) {
+                var candidate=subject.add(backward.scale(distance));
+                if (f.terrain.containsKey(f.key(BlockPos.containing(candidate)))) {
+                    src=candidate;
+                    break;
+                }
+            }
+            if (camera.distanceToSqr(subject)<144 && camera.distanceToSqr(subject)>4 &&
+                    f.terrain.containsKey(f.key(BlockPos.containing(camera)))) src=camera;
+        }
+        if (!f.terrain.containsKey(f.key(BlockPos.containing(src)))) return;
+        nearby(f,BlockPos.containing(src));
+        Vec3 at=src.add(f.dx,0,f.dz);
+        BlockPos pos=BlockPos.containing(at);
+        if (!captured && (!stage.getBlockState(pos).getCollisionShape(stage,pos).isEmpty() ||
+                stage.isEmptyBlock(pos.below()))) {
+            int y=stage.getHeight(Heightmap.Types.MOTION_BLOCKING,pos.getX(),pos.getZ());
+            if (y>Scene.LOW) at=new Vec3(at.x,y,at.z);
+        }
+        var data=p.getPersistentData();
+        data.remove("PhotoRimSent");
+        data.put(RETURN,anchor(p));
+        data.putUUID(IN,f.id);
+        data.putBoolean("OobTaken",captured);
+        data.remove(LOST);
+        f.lastUse=now();
+        data.putInt("OobStudioX",f.dx);
+        data.putInt("OobStudioZ",f.dz);
+        f.safe.put(p.getUUID(),at);
+        p.stopRiding();
+        p.fallDistance=0;
+        ModNetwork.safeTeleport(p,stage,at.x,at.y,at.z,
+                captured?p.getYRot():f.data.getFloat("Yaw"),captured?p.getXRot():f.data.getFloat("Pitch"));
+        sync(p,f);
+    }
+
+    void leave(ServerPlayer p,Photo f) {
+        CompoundTag data=p.getPersistentData(), back=data.getCompound(RETURN);
+        ServerLevel dest=server.overworld();
+        Vec3 at=Vec3.atBottomCenterOf(dest.getSharedSpawnPos());
+        if (back.contains("Dim")) {
+            var loc=ResourceLocation.tryParse(back.getString("Dim"));
+            var found=loc==null?null:server.getLevel(ResourceKey.create(Registries.DIMENSION,loc));
+            if (found!=null && found!=studio()) {
+                dest=found;
+                at=new Vec3(back.getDouble("X"),back.getDouble("Y"),back.getDouble("Z"));
+            }
+        }
+        if (f!=null && data.getBoolean("OobTaken") && f.exitLevel!=null && f.exitLevel!=studio()) {
+            dest=f.exitLevel;
+            at=f.exit;
+        }
+        p.stopRiding();
+        ModNetwork.safeTeleport(p,dest,at.x,at.y,at.z,back.getFloat("Yaw"),back.getFloat("Pitch"));
+        if (p.level()==studio()) return;
+        p.fallDistance=0;
+        data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
+        data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
+        if (f!=null) f.safe.remove(p.getUUID());
+        viewing.remove(p.getUUID());
+        ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
+    }
+    void release(ServerPlayer p,Photo f,Vec3 pos,boolean all) {
+        if (f.flat() || studio()==null) return;
+        if (p.level()!=studio()) { f.exitLevel=p.serverLevel(); f.exit=pos; }
+        else if (f.exitLevel==null && p.getPersistentData().contains(RETURN)) {
+            CompoundTag home=p.getPersistentData().getCompound(RETURN);
+            var dim=ResourceLocation.tryParse(home.getString("Dim"));
+            if (dim!=null) f.exitLevel=server.getLevel(ResourceKey.create(Registries.DIMENSION,dim));
+            f.exit=new Vec3(home.getDouble("X"),home.getDouble("Y"),home.getDouble("Z"));
+        }
+        var occupants=new ArrayList<>(studio().players());
+        for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))) leave(e,f);
+        ServerLevel out=f.exitLevel==null?server.overworld():f.exitLevel;
+        if (f.exit==null) f.exit=Vec3.atBottomCenterOf(out.getSharedSpawnPos());
+        Scene.store(f,studio());
+        if (!f.data.contains("Live")) f.data.put("Live",f.list("Creatures").copy());
+        for (var iterator=f.list("Live").iterator();iterator.hasNext();) {
+            CompoundTag a=(CompoundTag)iterator.next();
+            if (a.getBoolean("Captured") && Scene.spawn(out,a,f.exit,false)!=null) iterator.remove();
+        }
+        var released=new ArrayList<Entity>();
+        for (var e:studio().getAllEntities())
+            if (!(e instanceof ServerPlayer) && e.getPersistentData().getBoolean("OobInFrame") && f.contains(e.blockPosition()))
+                released.add(e);
+        released.forEach(Entity::discard);
+        f.dirty=true;
+        album.save(f);
+    }
+
+    void seek(Photo f,int target) {
+        int next=Math.max(-f.before(),Math.min(f.end,target));
+        if (studio()!=null) FrameHistory.seekBlocks(f,studio(),f.time,next,null);
+        f.time=next;
+        f.dirty=true;
+        if (next==0 && studio()!=null) for (var p:studio().players()) {
+            if (inside(p)==f && p.getPersistentData().getBoolean(LOST)) rescue(p,f);
+        }
+    }
+    private void rescue(ServerPlayer p,Photo f) {
+        var pos=f.toWorld(f.center);
+        Scene.load(f,studio(),f.key(f.center));
+        int height=studio().getHeight(Heightmap.Types.MOTION_BLOCKING,pos.getX(),pos.getZ());
+        Vec3 at=new Vec3(pos.getX()+.5,height>Scene.LOW?height:pos.getY(),pos.getZ()+.5);
+        p.teleportTo(at.x,at.y,at.z);
+        p.fallDistance=0;
+        p.getPersistentData().remove(LOST);
+        f.safe.put(p.getUUID(),at);
+    }
+    void reset(Photo f) {
+        Scene.reset(f,studio());
+        for (ServerPlayer p:studio().players()) if (inside(p)==f) {
+            if (p.getPersistentData().getBoolean(LOST) || !studio().noCollision(p)) rescue(p,f);
+            sync(p,f);
+        }
+        album.save(f);
+    }
+    void watch(ServerPlayer p,Photo f) {
+        viewing.put(p.getUUID(),f.id);
+        viewers.put(p.getUUID(),now()+60);
+        f.lastUse=now();
+    }
+    void sync(ServerPlayer p,Photo f) {
+        var tag=new CompoundTag();
+        tag.putUUID("Id",f.id);
+        tag.putInt("Time",f.time);
+        tag.putInt("End",f.end);
+        tag.putBoolean("Playing",f.playing);
+        boolean inside=p.level()==studio();
+        tag.putBoolean("Inside",inside);
+        tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
+        if (inside) {
+            tag.put("Poses",FrameHistory.poses(f));
+            int x=p.blockPosition().getX()>>4,z=p.blockPosition().getZ()>>4;
+            var area=new ArrayList<Long>();
+            for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
+                if (f.terrain.containsKey(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
+            }
+            tag.putLongArray("Area",area);
+            tag.putInt("Horizon",f.center.getY());
+            if (p.tickCount%20<2 || !p.getPersistentData().getBoolean("PhotoRimSent")) tag.put("Rim",Scene.rim(f,x,z));
+        }
+        if (inside) p.getPersistentData().putBoolean("PhotoRimSent",true);
+        if (!inside) {
+            var actors=FrameHistory.poses(f);
+            if (f.time>=0 && studio()!=null) {
+                for (ServerPlayer actor:studio().players()) if (inside(actor)==f && !actor.getPersistentData().getBoolean(LOST)) {
+                    var view=FrameHistory.describe(actor,actor.getUUID(),actor.getGameProfile().getName());
+                    actors.add(view);
+                }
+            }
+            tag.put("Poses",actors);
+            tag.putDouble("EyeX",f.data.getDouble("EyeX")+f.dx);
+            tag.putDouble("EyeY",f.data.getDouble("EyeY"));
+            tag.putDouble("EyeZ",f.data.getDouble("EyeZ")+f.dz);
+            tag.putFloat("Yaw",f.data.getFloat("Yaw"));
+            tag.putFloat("Pitch",f.data.getFloat("Pitch"));
+        }
+        ModNetwork.sendToPlayer(p,new PhotoPacket("clock",tag));
+    }
+    void tick() {
+        long tick=now();
+        var developing=album.active.values().stream().filter(f -> f.end<f.after() && f.data.hasUUID("Origin")
+                && f.data.getUUID("Origin").equals(origin)).toList();
+        history.tick(server.overworld(),developing);
+        for (Photo f:developing) if (f.end==f.after() || tick%1200==0) album.save(f);
+
+        for (ServerPlayer p:List.copyOf(server.getPlayerList().getPlayers())) {
+            PhotoActions.tick(p);
+            Photo f=inside(p);
+            if (p.level()==studio()) {
+                if (f==null || f.suppressed>tick) { leave(p,f); continue; }
+                f.lastUse=tick;
+                var data=p.getPersistentData();
+                if (data.getInt("OobStudioX")!=f.dx || data.getInt("OobStudioZ")!=f.dz) {
+                    var real=p.position().add(-data.getInt("OobStudioX"),0,-data.getInt("OobStudioZ"));
+                    data.putInt("OobStudioX",f.dx);
+                    data.putInt("OobStudioZ",f.dz);
+                    nearby(f,BlockPos.containing(real));
+                    p.teleportTo(real.x+f.dx,real.y,real.z+f.dz);
+                }
+                if (!f.contains(p.blockPosition()) || p.getY()<Scene.LOW) {
+                    p.stopRiding();
+                    data.putBoolean(LOST,true);
+                    Vec3 safe=f.safe.get(p.getUUID());
+                    if (safe==null) safe=Vec3.atBottomCenterOf(f.toWorld(f.center));
+                    p.teleportTo(safe.x,safe.y,safe.z);
+                    p.fallDistance=0;
+                } else {
+                    f.safe.put(p.getUUID(),p.position());
+                    if (tick%5==0 || f.loaded.isEmpty()) nearby(f,f.toSource(p.blockPosition()));
+                }
+                if (tick%2==0) sync(p,f);
+            } else if (tick%10==0) {
+                for (ItemStack stack:p.getInventory().items) locate(stack,p.serverLevel(),p.position());
+            }
+            if (tick%4==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {
+                Photo watched=album.get(viewing.get(p.getUUID()));
+                if (watched!=null) { sync(p,watched); watched.lastUse=tick; }
+            }
+        }
+        if (tick%20==0 && studio()!=null && !studio().players().isEmpty()) {
+            for (ServerLevel level:server.getAllLevels()) if (level!=studio())
+                for (Entity e:level.getAllEntities()) {
+                    if (e instanceof ItemFrame frame) locate(frame.getItem(),level,frame.position());
+                    else if (e instanceof ItemEntity item) locate(item.getItem(),level,item.position());
+                }
+        }
+        for (var it=album.active.values().iterator();it.hasNext();) {
+            Photo f=it.next();
+            if (f.playing) {
+                if (f.time>=f.end || tick-f.lastUse>60) f.playing=false;
+                else seek(f,f.time+1);
+            }
+            boolean sleeping=tick-f.lastUse>60;
+            if (!f.loaded.isEmpty() && (sleeping || tick%1200==0)) {
+                Scene.store(f,studio());
+                if (sleeping) f.loaded.clear();
+                album.save(f);
+            }
+            if (sleeping && !developing.contains(f) && f.suppressed<=tick && tick-f.lastUse>1200) {
+                album.save(f);
+                it.remove();
+            }
+        }
+    }
+    void locate(ItemStack stack,ServerLevel level,Vec3 at) {
+        if (stack.isEmpty() || !(stack.getItem() instanceof PhotoPaper) || level==studio()) return;
+        Photo f=album.active.get(PhotoCatalog.id(stack));
+        if (f!=null) { f.exitLevel=level; f.exit=at; }
+    }
+}

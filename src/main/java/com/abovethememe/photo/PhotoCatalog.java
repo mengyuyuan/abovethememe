@@ -1,0 +1,27 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.registry.ModItems;
+import java.util.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.*;
+
+public final class PhotoCatalog {
+    static final int WIDTH=128, HEIGHT=72, BYTES=WIDTH*HEIGHT*2;
+    static final Map<UUID,CompoundTag> cards=new LinkedHashMap<>();
+    static UUID id(ItemStack stack) {
+        if (!(stack.getItem() instanceof PhotoPaper)) return null;
+        var t=PhotoPort.tag(stack);
+        return t.hasUUID("Photo")?t.getUUID("Photo"):null;
+    }
+    static ItemStack paper(CompoundTag t) {
+        ItemStack stack=new ItemStack(ModItems.LIVING_PHOTO.get());
+        PhotoPort.edit(stack).putUUID("Photo",t.getUUID("Id"));
+        PhotoPort.name(stack,Component.literal(t.getString("Title")));
+        return stack;
+    }
+    public static void fill(CreativeModeTab.Output out) {
+        if (cards.isEmpty()) out.accept(ModItems.MEMORY_CAMERA.get(),CreativeModeTab.TabVisibility.PARENT_TAB_ONLY);
+        for (var t:cards.values()) out.accept(paper(t));
+    }
+}
