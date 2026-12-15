@@ -146,6 +146,53 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void reelAndMounts(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var at=h.absolutePos(new BlockPos(4,2,4));
+        sl.setBlockAndUpdate(at,Blocks.STONE.defaultBlockState());
+        var tag=new CompoundTag();
+        tag.putLong("Center",at.asLong());
+        tag.putInt("Before",200);
+        tag.putInt("End",100);
+        tag.putInt("After",100);
+        var f=m.album.create(tag);
+        Scene.add(f,sl,f.key(at));
+        var event=new CompoundTag();
+        event.putLong("Pos",at.asLong());
+        event.put("From",NbtUtils.writeBlockState(Blocks.DIRT.defaultBlockState()));
+        event.put("To",NbtUtils.writeBlockState(Blocks.STONE.defaultBlockState()));
+        f.append(false,-40,event);
+        var owner=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"editor"));
+        var row=FrameHistory.describe(owner,owner.getUUID(),"editor");
+        for (int t:new int[]{-130,-90,-40,-10,44}) f.append(true,t,row);
+        var cut=PhotoReel.cut(f,-100,-10);
+        h.assertTrue(!cut.isEmpty() && PhotoReel.gap(f,-40) && !PhotoReel.gap(f,-110),"Incorrect cut");
+        h.assertTrue(PhotoReel.cut(f,-75,-35).isEmpty(),"Cut the same moment twice");
+        var clip=m.album.get(PhotoPort.tag(cut).getUUID("OobWindowId"));
+        h.assertTrue(clip.before()==0 && clip.end==90 && clip.frames.keySet().equals(Set.of(10,60,90)) &&
+                clip.changes.keySet().equals(Set.of(60)),"Out-of-range events leaked into clip");
+        Scene.load(clip,m.studio(),clip.key(at));
+        h.assertTrue(m.studio().getBlockState(clip.toWorld(at)).is(Blocks.DIRT),"Clip did not start before the change");
+        m.seek(clip,60);
+        h.assertTrue(m.studio().getBlockState(clip.toWorld(at)).is(Blocks.STONE),"Clip did not reproduce the change");
+        var rules=new PhotoCuts();
+        var map=new ItemStack(Items.MAP);
+        var item=new com.abovethememe.core.conceptknife.RuleLayer.Focus(owner,0,null,null,map);
+        h.assertTrue(rules.apply(item,cut,"strip") && clip.id.equals(PhotoCatalog.id(map)),"Failed to paste to map");
+        var paper=rules.cut(item,"hold");
+        h.assertTrue(!paper.isEmpty() && PhotoCatalog.id(map)==null,"Map retained detached entrance");
+        var block=new com.abovethememe.core.conceptknife.RuleLayer.Focus(owner,
+                com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_BLOCK,null,at,ItemStack.EMPTY);
+        h.assertTrue(rules.apply(block,paper,"hold") && clip.id.equals(PhotoMounts.lookup(sl,at)),"Block did not inherit");
+        sl.setBlockAndUpdate(at,Blocks.AIR.defaultBlockState());
+        h.assertTrue(PhotoMounts.lookup(sl,at)==null,"Broken block left a portal");
+        Scene.reset(f,m.studio());
+        h.assertTrue(!PhotoReel.gap(f,-40) && clip.frames.size()==3,"Reset touched the independent reel");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void naturalSites(GameTestHelper h) {
         var sl=h.getLevel();
         var origin=h.absolutePos(new BlockPos(1,1,1));

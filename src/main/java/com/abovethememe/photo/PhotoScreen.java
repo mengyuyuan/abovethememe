@@ -11,7 +11,8 @@ final class PhotoScreen extends Screen {
     private final CompoundTag card;
     private final boolean setup,inside;
     private int before,after,time,end,age;
-    private boolean playing;
+    private boolean playing,gap;
+    private Integer startMark;
     private int push,dent;
     private Button playback;
     PhotoScreen(CompoundTag card,boolean setup) {
@@ -27,6 +28,7 @@ final class PhotoScreen extends Screen {
         time=n.getInt("Time");
         end=n.getInt("End");
         playing=n.getBoolean("Playing");
+        gap=n.getBoolean("Gap");
         push=n.getInt("Push");
         dent=n.getInt("Dent");
         if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
@@ -37,6 +39,8 @@ final class PhotoScreen extends Screen {
     private void send(String op) {
         CompoundTag t=new CompoundTag();
         if (card.hasUUID("Id")) t.putUUID("Id",card.getUUID("Id"));
+        if (startMark!=null) t.putInt("Start",startMark);
+        if (card.contains("Mount")) t.putLong("Mount",card.getLong("Mount"));
         if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
         t.putInt("Time",time);
         t.putInt("Before",before);
@@ -66,7 +70,13 @@ final class PhotoScreen extends Screen {
                 if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
                 button(x-69,bottom,49,"快门",() -> { time=0;send("seek"); });
                 button(x-18,bottom,65,inside?"离开相片":"进入相片",()->action(inside?"leave":"enter"));
-                if (Viewer.joined && !card.contains("Frame")) button(x-49,bottom+21,98,"指尖压住相纸",()->action("suppress"));
+                if (card.getBoolean("Brush"))
+                    button(x+24,bottom+(card.getBoolean("Knife")?42:21),100,"手稿 · 相片中的人",()->send("roster"));
+                if (Viewer.joined && !card.contains("Frame")) button(x-124,bottom+21,98,"指尖压住相纸",()->action("suppress"));
+                if (before+after>0 && card.getBoolean("Knife")) {
+                    button(x-24,bottom+21,70,"标记起点",()->{ startMark=time; send("seek"); });
+                    button(x+48,bottom+21,76,"剪到这里",()->{ if (startMark!=null) action("splice"); });
+                }
             }
             button(x+(still?-40:49),bottom,75,"导出照片包",()->send("export"));
         }
@@ -118,7 +128,8 @@ final class PhotoScreen extends Screen {
             g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
             g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
             Viewer.cover(g,card,x-117,y-101,234,132);
-            Viewer.preview(g,card,x,y-35);
+            if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
+            else Viewer.preview(g,card,x,y-35);
             if (push>0) {
                 int gap=Math.min(120,push);
                 g.fill(x-gap,y+57,x+gap,y+59,0xff877966);
@@ -140,6 +151,11 @@ final class PhotoScreen extends Screen {
                 int start=x-118;
                 g.fill(start,y+37,start+236,y+40,0xffcbc4b8);
                 g.fill(start,y+37,coordinate(end),y+40,0xff365451);
+                for (var t:card.getList("Cuts",10)) {
+                    var r=(CompoundTag)t;
+                    g.fill(coordinate(r.getInt("In")),y+36,coordinate(r.getInt("Out"))+1,y+41,0xffffffff);
+                }
+                if (startMark!=null) g.fill(coordinate(startMark),y+32,coordinate(startMark)+2,y+44,0xffb79438);
                 int mid=coordinate(0), pin=coordinate(time);
                 g.fill(mid,y+33,mid+1,y+43,0xff252627);
                 g.fill(pin-1,y+32,pin+2,y+44,0xffb0442a);

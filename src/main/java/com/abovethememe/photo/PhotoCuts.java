@@ -24,7 +24,15 @@ public final class PhotoCuts implements RuleLayer {
             if (m.inside(target)!=null) row(rows,"guest","留影 · 身在相片","切下后本人离开，把纸贴进另一张照片。");
         }
         if (f.item() && camera(f.stack())) row(rows,"lens","留影 · 取景",TIP);
-        if (f.item() && f.stack().getItem() instanceof PhotoPaper) {
+        if (f.block() && PhotoMounts.lookup(f.level(),f.pos())!=null)
+            row(rows,"hold","留影 · 留人","取下这个方块连接的相片入口。");
+        if (f.item() && PhotoCatalog.id(f.stack())!=null) {
+            var photo=m.album.get(PhotoCatalog.id(f.stack()));
+            if (photo!=null && !photo.flat()) {
+                row(rows,"hold","留影 · 留人","把这张相片的入口移到物品、展示框或方块上。");
+                if (photo.before()+photo.end>0 && !PhotoReel.gap(photo,photo.time))
+                    row(rows,"strip","留影 · 剪下经历","剪下当前刻度前后各五秒。精确选段请在相纸上标记起点。");
+            }
             var id=PhotoCatalog.id(f.stack());
             if (id!=null && m.studio()!=null) for (var player:m.studio().players())
                 if (player.getPersistentData().hasUUID(Photos.IN) && id.equals(player.getPersistentData().getUUID(Photos.IN)))
@@ -32,6 +40,12 @@ public final class PhotoCuts implements RuleLayer {
         }
     }
     @Override public ItemStack cut(Focus f,String key) {
+        if (key.equals("hold")) return PhotoMounts.cut(f);
+        if (key.equals("strip")) {
+            var photo=Photos.current.album.get(PhotoCatalog.id(f.stack()));
+            if (photo==null) return ItemStack.EMPTY;
+            return PhotoReel.cut(photo,Math.max(-photo.before(),photo.time-100),Math.min(photo.end,photo.time+100));
+        }
         if (key.equals("lens") && camera(f.stack())) {
             if (f.stack().getItem() instanceof CameraItem) PhotoPort.edit(f.stack()).putBoolean("OobLensCut",true);
             else PhotoPort.edit(f.stack()).remove(LENS);
@@ -61,6 +75,7 @@ public final class PhotoCuts implements RuleLayer {
             Finger.attach(p,true);
             return true;
         }
+        if (key.equals("hold") || key.equals("strip")) return PhotoMounts.apply(f,paper);
         if (!f.item()) return false;
         if (key.equals("lens") && !camera(f.stack())) {
             if (f.stack().getItem() instanceof CameraItem) PhotoPort.edit(f.stack()).remove("OobLensCut");

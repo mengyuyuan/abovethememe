@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '0.18.3-beta.1'
+version = '0.18.4-beta.1'
 base { archivesName = 'abovethememe-MC1.21.1-NeoForge' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories { mavenCentral() }
@@ -18,7 +18,7 @@ neoForge {
         server { server(); gameDirectory = file('run/server'); programArgument '--nogui' }
         gameTestServer {
             type = 'gameTestServer'
-            gameDirectory = file('run/gametest')
+            gameDirectory = file(project.hasProperty('photoTest') ? 'build/photoQA/gametest' : 'run/gametest')
             systemProperty 'neoforge.enabledGameTestNamespaces', 'abovethememe'
         }
     }
@@ -48,7 +48,37 @@ processResources {
     from('../src/main/resources') { include 'assets/**' }
     filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
 }
-if (providers.gradleProperty('compat').isPresent()) {
+if (providers.gradleProperty('photoTest').isPresent()) {
+    def photoFixtures = tasks.register('syncPhotoTests', Sync) {
+        from('../src/photoTest/java') {
+            filter { line -> line.replace('net.minecraftforge.', 'net.neoforged.neoforge.') }
+        }
+        into(layout.buildDirectory.dir('generated/photoTests'))
+    }
+    sourceSets.main.java.srcDir(photoFixtures)
+    // GameTestServer bakes only the flat preset against an empty dimension registry.
+    // Add the production studio to that test preset, never to a normal client or jar.
+    def testWorld = tasks.register("photoTestWorld") {
+        def studio = file('src/main/resources/data/abovethememe/dimension/photo_studio.json')
+        def output = layout.buildDirectory.file('generated/photoWorld/data/minecraft/worldgen/world_preset/flat.json')
+        inputs.file(studio)
+        outputs.file(output)
+        doLast {
+            def settings = [biome:'minecraft:plains', features:false, lakes:false, structure_overrides:[],
+                            layers:[[height:3,block:'minecraft:stone'], [height:1,block:'minecraft:grass_block']]]
+            def dimensions = ['minecraft:overworld':[type:'minecraft:overworld', generator:[type:'minecraft:flat',settings:settings]],
+                              'abovethememe:photo_studio':new groovy.json.JsonSlurper().parse(studio)]
+            def out = output.get().asFile
+            out.parentFile.mkdirs()
+            out.setText(groovy.json.JsonOutput.toJson([dimensions:dimensions]),'UTF-8')
+        }
+    }
+    processResources {
+        dependsOn(testWorld)
+        from(layout.buildDirectory.dir('generated/photoWorld'))
+    }
+    sourceSets.main.resources.srcDir 'src/compatTest/resources'
+} else if (providers.gradleProperty('compat').isPresent()) {
     sourceSets.main.java {
         srcDir '../src/sealTest/java'
         if (providers.gradleProperty('dragons').isPresent()) {
@@ -69,6 +99,7 @@ if (providers.gradleProperty('compat').isPresent()) {
     }
 }
 jar {
+    exclude 'data/minecraft/worldgen/world_preset/flat.json'
     exclude 'data/minecraft/tags/fluid*/water.json'
     exclude 'com/abovethememe/gametest/**', '**/*GameTest*.class', 'data/abovethememe/structure/arena.nbt'
 }

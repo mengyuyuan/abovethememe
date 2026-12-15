@@ -87,6 +87,8 @@ final class Photo {
         CompoundTag card = new CompoundTag();
         for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version","Day","Date","Taken","Center"))
             if (data.contains(k)) card.put(k,data.get(k).copy());
+        card.putBoolean("Gap",PhotoReel.gap(this,time));
+        if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
         card.putInt("Time",time);
         card.putInt("End",end);
         card.putBoolean("Playing",playing);

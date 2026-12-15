@@ -32,6 +32,7 @@ public final class FrameHistory {
             manager.edit(pos);
             return;
         }
+        if (!manager.memory.mounts.isEmpty() && !state.is(chunk.getBlockState(pos).getBlock())) PhotoMounts.forget(sl,pos);
         if (sl.dimension()!=Level.OVERWORLD || !sl.isPositionEntityTicking(pos)) return;
         BlockState before=chunk.getBlockState(pos);
         if (before==state) return;
@@ -171,6 +172,7 @@ public final class FrameHistory {
 
     static ListTag poses(Photo f) {
         ListTag actors=new ListTag();
+        if (PhotoReel.gap(f,f.time)) return actors;
         var seen=new HashSet<UUID>();
         for (var rows:f.frames.subMap(f.time-4,true,f.time,true).descendingMap().values()) {
             for (var row:rows) {
