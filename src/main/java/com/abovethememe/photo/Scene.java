@@ -127,6 +127,7 @@ final class Scene {
         out.put("Palette",palette);
         out.putIntArray("Runs",runs.toIntArray());
         out.put("Blocks",blocks);
+        PhotoTicks.capture(chunk,out);
         return out;
     }
 
@@ -212,6 +213,7 @@ final class Scene {
             int y=be.getInt("y");
             if (y>=LOW && y<HIGH) restoreBe(chunk,new BlockPos(x+(be.getInt("x")&15),y,z+(be.getInt("z")&15)),be);
         }
+        PhotoTicks.restore(level,chunk,data);
         chunk.setUnsaved(true);
         var watching=level.getChunkSource().chunkMap.getPlayers(chunk.getPos(),false);
         if (!watching.isEmpty()) {
@@ -232,6 +234,8 @@ final class Scene {
         c.putDouble("Y",e.getY());
         c.putDouble("Z",e.getZ()-dz);
         c.putBoolean("Captured",captive);
+        if (captive) c.putUUID("Original",e.getPersistentData().hasUUID("OobOriginal")?
+                e.getPersistentData().getUUID("OobOriginal"):e.getUUID());
         return c;
     }
     static Entity spawn(ServerLevel sl,CompoundTag row,Vec3 pos,boolean inside) {
@@ -243,6 +247,7 @@ final class Scene {
         entity.setUUID(UUID.randomUUID());
         entity.moveTo(pos.x,pos.y,pos.z,entity.getYRot(),entity.getXRot());
         entity.getPersistentData().putBoolean("OobInFrame",inside && row.getBoolean("Captured"));
+        if (row.hasUUID("Original")) entity.getPersistentData().putUUID("OobOriginal",row.getUUID("Original"));
         if (entity instanceof Mob mob) mob.setPersistenceRequired();
         return sl.addFreshEntity(entity)?entity:null;
     }
@@ -259,38 +264,122 @@ final class Scene {
             CompoundTag col=f.terrain.get(key);
             var area=new AABB(c.getPos().getMinBlockX(),LOW,c.getPos().getMinBlockZ(),
                     c.getPos().getMinBlockX()+16,HIGH,c.getPos().getMinBlockZ()+16);
-            for (Entity e:sl.getEntities((Entity)null,area,e -> !(e instanceof Player) && e.chunkPosition().equals(c.getPos()))) e.discard();
+            for (Entity e:sl.getEntities((Entity)null,area,e -> !(e instanceof Player) && e.chunkPosition().equals(c.getPos()))) {
+                if (!f.residents.containsKey(e.getUUID())) e.discard();
+            }
             paste(sl,c,col.getCompound(col.contains("Now")?"Now":"Base"));
             for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
                 CompoundTag a=(CompoundTag)t;
                 Vec3 at=new Vec3(a.getDouble("X"),a.getDouble("Y"),a.getDouble("Z"));
-                if (Double.isFinite(at.x+at.y+at.z) && f.key(BlockPos.containing(at))==key) spawn(sl,a,at.add(f.dx,0,f.dz),true);
+                if (Double.isFinite(at.x+at.y+at.z) && f.key(BlockPos.containing(at))==key) {
+                    addResident(f,sl,a,at.add(f.dx,0,f.dz));
+                }
             }
             int from=col.contains("Cursor")?col.getInt("Cursor"):col.getInt("BaseTime");
             FrameHistory.seekBlocks(f,sl,from,f.time,key);
         } finally { f.writing=false; }
     }
 
+    // A nearby column is authoritative until checkpointed. Never ask the engine to
+    // generate or force-load a distant column just to save it.
+    static void addResident(Photo f,ServerLevel sl,CompoundTag row,Vec3 position) {
+        var e=spawn(sl,row,position,true);
+        if (e!=null) {
+            f.residents.put(e.getUUID(),e);
+            f.lastGround.put(e.getUUID(),e.position());
+        }
+    }
+
+    // Entity sections can still be hidden between addFreshEntity and the first player tick.
+    // Keep newly placed animals visible to the checkpoint even during that interval.
+    private static Collection<Entity> current(Photo f,ServerLevel sl) {
+        f.residents.values().removeIf(e -> e.isRemoved() || e.level()!=sl);
+        for (Entity e:sl.getAllEntities()) {
+            if (!(e instanceof Player) && !e.isRemoved() && f.loaded.contains(f.key(f.toSource(e.blockPosition()))))
+                f.residents.put(e.getUUID(),e);
+        }
+        return List.copyOf(f.residents.values());
+    }
+
     static void store(Photo f,ServerLevel sl) {
-        if (f.loaded.isEmpty() || sl==null) return;
-        for (long key:f.loaded) {
+        checkpoint(f,sl,new HashSet<>(f.loaded),false);
+    }
+
+    static void retire(Photo f,ServerLevel sl,Set<Long> keep) {
+        var retiring=new HashSet<>(f.loaded);
+        retiring.removeAll(keep);
+        checkpoint(f,sl,retiring,true);
+    }
+
+    private static void checkpoint(Photo f,ServerLevel sl,Set<Long> keys,boolean retire) {
+        if (keys.isEmpty() || sl==null) return;
+        var it=keys.iterator();
+        while (it.hasNext()) {
+            long key=it.next();
+            var cp=new ChunkPos(key);
+            var chunk=sl.getChunkSource().getChunkNow(cp.x+(f.dx>>4),cp.z+(f.dz>>4));
+            if (chunk==null) {
+                // If the engine unloaded it first, retain the last known checkpoint.
+                it.remove();
+                f.loaded.remove(key);
+                continue;
+            }
             CompoundTag col=f.terrain.get(key);
-            col.put("Now",capture(chunk(f,sl,key)));
+            col.put("Now",capture(chunk));
             col.putInt("Cursor",f.time);
         }
+        if (keys.isEmpty()) return;
         ListTag live=new ListTag();
+        Set<UUID> migrated=new HashSet<>();
+        List<Entity> sleep=new ArrayList<>();
+        for (Entity e:current(f,sl)) {
+            long current=f.key(f.toSource(e.blockPosition()));
+            if (!f.loaded.contains(current)) continue;
+            var saved=animal(e,f.dx,f.dz,e.getPersistentData().getBoolean("OobInFrame"));
+            if (saved==null) continue;
+            // Rewrite all current residents together, including animals crossing from a
+            // resting column into one that is staying awake.
+            saved.putUUID("Resident",e.getUUID());
+            migrated.add(e.getUUID());
+            live.add(saved);
+            if (retire && keys.contains(current)) sleep.add(e);
+        }
         for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
             CompoundTag a=(CompoundTag)t;
-            if (!f.loaded.contains(f.key(BlockPos.containing(a.getDouble("X"),0,a.getDouble("Z"))))) live.add(a);
-        }
-        for (Entity e:sl.getAllEntities()) {
-            if (e instanceof Player || e.isRemoved() || !f.loaded.contains(f.key(f.toSource(e.blockPosition())))) continue;
-            CompoundTag a=animal(e,f.dx,f.dz,e.getPersistentData().getBoolean("OobInFrame"));
-            if (a!=null) live.add(a);
+            long at=f.key(BlockPos.containing(a.getDouble("X"),0,a.getDouble("Z")));
+            if (!f.loaded.contains(at) && (!a.hasUUID("Resident") || !migrated.contains(a.getUUID("Resident")))) live.add(a);
         }
         f.data.put("Live",live);
+        for (Entity e:sleep) {
+            f.residents.remove(e.getUUID());
+            f.lastGround.remove(e.getUUID());
+            e.discard();
+        }
+        if (retire) f.loaded.removeAll(keys);
         f.dirty=true;
     }
+
+    static void followResidents(Photo f,ServerLevel sl) {
+        var entering=new HashSet<Long>();
+        var present=new HashSet<UUID>();
+        for (Entity e:current(f,sl)) {
+            long key=f.key(f.toSource(e.blockPosition()));
+            var previous=f.lastGround.get(e.getUUID());
+            if (previous==null && !f.loaded.contains(key)) continue;
+            present.add(e.getUUID());
+            if (f.terrain.containsKey(key)) {
+                f.lastGround.put(e.getUUID(),e.position());
+                if (!f.loaded.contains(key)) entering.add(key);
+            } else if (previous!=null) {
+                e.teleportTo(previous.x,previous.y,previous.z);
+                e.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+        f.residents.keySet().retainAll(present);
+        f.lastGround.keySet().retainAll(present);
+        for (long key:entering) load(f,sl,key);
+    }
+
     static void reset(Photo f,ServerLevel level) {
         f.time=0;
         f.playing=false;
@@ -300,6 +389,9 @@ final class Scene {
         for (var c:f.terrain.values()) { c.remove("Now"); c.remove("Cursor"); }
         var keys=new ArrayList<>(f.loaded);
         f.loaded.clear();
+        f.residents.values().forEach(Entity::discard);
+        f.residents.clear();
+        f.lastGround.clear();
         for (long key:keys) load(f,level,key);
         f.dirty=true;
     }

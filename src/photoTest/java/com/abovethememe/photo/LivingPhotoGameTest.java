@@ -46,7 +46,9 @@ public final class LivingPhotoGameTest {
         m.edit(f.toWorld(spot));
         f.data.putInt("Before",20);
         var row=new CompoundTag();
-        row.putUUID("Key",UUID.randomUUID());
+        row.putUUID("Key",actor.getUUID());
+        row.putUUID("Skin",actor.getUUID());
+        row.putString("Name","photographer");
         row.putDouble("Y",base.getY());
         row.putDouble("X",base.getX());
         f.append(true,-10,row);
@@ -61,6 +63,18 @@ public final class LivingPhotoGameTest {
         chest=(ChestBlockEntity)m.studio().getBlockEntity(f.toWorld(spot));
         h.assertTrue(chest.getItem(0).getCount()==3 && original.getItem(0).getCount()==3,"Reset damaged the source");
         h.assertTrue(f.time==0 && !f.playing && f.edited.isEmpty(),"Bad reset cursor");
+        var scheduled=f.toWorld(spot).above();
+        m.studio().scheduleTick(scheduled,Blocks.STONE,50);
+        m.studio().scheduleTick(scheduled,net.minecraft.world.level.material.Fluids.WATER,60);
+        Scene.retire(f,m.studio(),Set.of());
+        h.assertTrue(f.loaded.isEmpty() && f.list("Live").stream().filter(t -> ((CompoundTag)t).getBoolean("Captured")).count()==1,
+                "Bad sleep. Live="+f.list("Live").size()+" Captured="+f.list("Creatures").size()+" Loaded="+f.loaded.size()+" Residents="+f.residents.size());
+        Scene.load(f,m.studio(),f.key(spot));
+        h.assertTrue(m.studio().getBlockTicks().hasScheduledTick(scheduled,Blocks.STONE) &&
+                m.studio().getFluidTicks().hasScheduledTick(scheduled,net.minecraft.world.level.material.Fluids.WATER),
+                "Sleeping lost scheduled ticks");
+        m.seek(f,-10);
+        Scene.store(f,m.studio());
         try {
             var file=m.album.export(f);
             var root=Files.createTempDirectory(file.getParent(),"other-instance");
@@ -71,10 +85,53 @@ public final class LivingPhotoGameTest {
             other.open();
             Photo x=other.get(imported.getUUID("Id"));
             h.assertTrue(x!=null && !x.id.equals(f.id) && x.frames.containsKey(-10),"Independent import failed");
+            h.assertTrue(x.time==0 && x.terrain.get(x.key(spot)).getInt("BaseTime")==-10,"Lost source cursor in transit");
+            x=new Photo(x.data,17);
+            Scene.load(x,m.studio(),x.key(spot));
+            h.assertTrue(m.studio().getBlockState(x.toWorld(spot)).is(Blocks.CHEST),"Copy started at wrong point of recording");
             other.close();
         } catch (Exception e) { throw new RuntimeException(e); }
+        m.seek(f,0);
+        int oldCount=f.subjects.size();
         m.release(actor,f,actor.position(),true);
+        h.assertTrue(f.subjects.size()==oldCount+1,"Released animal no longer contributes to its own developing photo");
         h.assertTrue(f.list("Live").stream().noneMatch(t -> ((CompoundTag)t).getBoolean("Captured")),"Release duplicated captives");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=80)
+    public static void exposureWindow(GameTestHelper h) {
+        var sl=h.getLevel();
+        var tag=new CompoundTag();
+        tag.putUUID("Id",UUID.randomUUID());
+        var spot=h.absolutePos(new BlockPos(3,1,3));
+        tag.putLong("Center",spot.asLong());
+        tag.putInt("Before",18000);
+        Photo f=new Photo(tag,22);
+        var past=new FrameHistory();
+        past.now=24000;
+        var who=UUID.randomUUID();
+        f.subject(who);
+        long key=f.key(spot);
+        past.footstep(who,6000,key);
+        past.footstep(who,5999,key+1);
+        past.footstep(UUID.randomUUID(),20000,key+2);
+        for (int t:new int[]{5999,6000,23999,24001}) past.history.add(new FrameHistory.Record(t,key,false,new CompoundTag()));
+        past.age=18000;
+        var resumed=new FrameHistory();
+        PhotoMemory.restore(resumed,past.now,18000,PhotoMemory.snapshot(past));
+        h.assertTrue(resumed.age==18000 && resumed.history.size()==2,"Restart changed the history window");
+        resumed.collect(f,sl);
+        h.assertTrue(f.terrain.size()==1 && f.terrain.containsKey(key),"The past leaked an expired or unrelated trail");
+        h.assertTrue(f.changes.keySet().equals(Set.of(-18000,-1)),"Wrong capture interval");
+        var empty=tag.copy();
+        empty.remove("Chunks");
+        empty.remove("Changes");
+        empty.putInt("Before",0);
+        var still=new Photo(empty,23);
+        past.footstep(who,24000,key+3);
+        past.collect(still,sl);
+        h.assertTrue(still.terrain.isEmpty(),"An instant photo acquired a neighbouring footprint");
         h.succeed();
     }
 

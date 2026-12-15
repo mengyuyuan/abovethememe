@@ -109,7 +109,7 @@ final class Album {
     private static void warn(Path path,Exception e) {
         AboveTheMemeMod.LOGGER.error("Could not read or store photo {}",path,e);
     }
-    private static void write(Path dest,CompoundTag tag) throws IOException {
+    static void write(Path dest,CompoundTag tag) throws IOException {
         Files.createDirectories(dest.getParent());
         var temp=Files.createTempFile(dest.getParent(),"photo-", ".tmp");
         try {
@@ -126,9 +126,11 @@ final class Album {
         cards.put(f.id,card);
         var snapshot=f.data.copy();
         f.dirty=false;
+        f.saves.incrementAndGet();
         writer.execute(() -> {
             try { write(file(f.id),snapshot); write(meta(f.id),card); }
             catch (Exception e) { warn(file(f.id),e); f.dirty=true; }
+            finally { f.saves.decrementAndGet(); }
         });
     }
 
@@ -142,10 +144,18 @@ final class Album {
         copy.putUUID("Id",id);
         for (Tag t:copy.getList("Chunks",10)) {
             CompoundTag c=(CompoundTag)t;
-            if (c.contains("Now")) { c.put("Base",c.get("Now")); c.remove("Now"); c.remove("Cursor"); c.putInt("BaseTime",0); }
+            if (c.contains("Now")) {
+                c.put("Base",c.get("Now"));
+                c.putInt("BaseTime",c.getInt("Cursor"));
+                c.remove("Now");
+                c.remove("Cursor");
+            }
         }
         copy.putLongArray("InitialEdits",copy.getLongArray("Edited"));
-        if (copy.contains("Live")) copy.put("Creatures",copy.get("Live").copy());
+        if (copy.contains("Live")) {
+            copy.put("Creatures",copy.get("Live"));
+            copy.remove("Live");
+        }
         Path path=root.resolve("exported").resolve("photo-"+id+".oobphoto");
         Scene.makePortable(copy);
         Scene.validate(new Photo(copy,0));

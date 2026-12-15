@@ -16,6 +16,17 @@ public final class PhotoEvents {
 
         if (Photos.current!=null) Photos.current.tick();
     }
+    // The album owns the studio replicas. Do not duplicate them from vanilla region files.
+    @SubscribeEvent public static void load(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
+        if (e.loadedFromDisk() && e.getLevel().dimension()==Photos.STUDIO &&
+                !(e.getEntity() instanceof net.minecraft.world.entity.player.Player)) e.setCanceled(true);
+    }
+    @SubscribeEvent public static void moved(net.neoforged.neoforge.event.entity.EntityEvent.EnteringSection e) {
+        if (Photos.current!=null && e.didChunkChange() && e.getEntity() instanceof net.minecraft.world.entity.LivingEntity actor &&
+                actor.level() instanceof ServerLevel sl && sl==Photos.current.server.overworld()) {
+            Photos.current.history.footstep(actor.getUUID(),sl.getGameTime(),e.getNewPos().chunk().toLong());
+        }
+    }
     @SubscribeEvent public static void tracking(PlayerEvent.StartTracking e) {
         if (e.getEntity() instanceof ServerPlayer viewer && e.getTarget() instanceof ServerPlayer other)
             Finger.sendTo(viewer,other);
@@ -39,7 +50,9 @@ public final class PhotoEvents {
     @SubscribeEvent public static void closeContainer(PlayerContainerEvent.Close e) {
         if (Photos.current==null || !(e.getEntity() instanceof ServerPlayer p) || p.level()==Photos.current.studio()) return;
         for (var slot:e.getContainer().slots) if (slot.container!=p.getInventory())
-            Photos.current.locate(slot.getItem(),p.serverLevel(),p.position());
+            Photos.current.locate(slot.getItem(),p.serverLevel(),
+                    slot.container instanceof net.minecraft.world.level.block.entity.BlockEntity be?
+                        net.minecraft.world.phys.Vec3.atBottomCenterOf(be.getBlockPos().above()):p.position());
     }
     @SubscribeEvent public static void click(PlayerInteractEvent.RightClickBlock e) {
         if (Photos.current==null || !(e.getLevel() instanceof ServerLevel level)) return;

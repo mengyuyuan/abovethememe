@@ -18,7 +18,7 @@ public final class FrameHistory {
     record Record(long tick,long chunk,boolean actor,CompoundTag body) {}
     record Step(long tick,long chunk) {}
     final Deque<Record> history=new ArrayDeque<>();
-    private final Map<UUID,Deque<Step>> trails=new HashMap<>();
+    final Map<UUID,Deque<Step>> trails=new HashMap<>();
     private final Map<BlockPos,CompoundTag> watching=new HashMap<>();
     private final List<Record> pending=new ArrayList<>();
     int age;
@@ -69,6 +69,12 @@ public final class FrameHistory {
         pending.add(new Record(now,e.chunkPosition().toLong(),true,describe(e,skin,name)));
     }
 
+    void footstep(UUID id,long tick,long key) {
+        var trail=trails.computeIfAbsent(id,k->new ArrayDeque<>());
+        if (!trail.isEmpty() && trail.getLast().chunk==key) trail.removeLast();
+        trail.addLast(new Step(tick,key));
+    }
+
     void tick(ServerLevel sl,Collection<Photo> developing) {
         now=sl.getGameTime();
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
@@ -96,11 +102,7 @@ public final class FrameHistory {
                 if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
                 if (e instanceof ImpostorEntity imp && imp.isPlayerDisguise() && !imp.isExposed())
                     sample(sl,imp,imp.getMimicProfileUuid(),imp.getMimicName());
-                var trail=trails.computeIfAbsent(e.getUUID(),k->new ArrayDeque<>());
-                long key=e.chunkPosition().toLong();
-                if (!trail.isEmpty() && trail.getLast().chunk==key && trail.getLast().tick==now) continue;
-                if (!trail.isEmpty() && trail.getLast().chunk==key) trail.removeLast();
-                trail.addLast(new Step(now,key));
+                footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
         for (Photo f:developing) {
@@ -112,6 +114,7 @@ public final class FrameHistory {
                     Scene.add(f,sl,key);
                     if (!f.terrain.containsKey(key)) continue;
                     f.terrain.get(key).putInt("BaseTime",f.end);
+                    Scene.landscape(f,sl);
                     for (Record r:history) if (r.chunk==key && now-r.tick<=f.before()+f.end)
                         f.append(r.actor,(int)(r.tick-now+f.end),r.body);
                 }
@@ -130,11 +133,12 @@ public final class FrameHistory {
     }
 
     void collect(Photo f,ServerLevel sl) {
+        if (f.before()==0) return;
         for (UUID id:f.subjects) {
             Deque<Step> trail=trails.get(id);
             if (trail!=null) for (Step s:trail) if (s.tick>=now-f.before()) Scene.add(f,sl,s.chunk);
         }
-        for (Record r:history) if (now-r.tick<=f.before() && f.terrain.containsKey(r.chunk))
+        for (Record r:history) if (r.tick<=now && now-r.tick<=f.before() && f.terrain.containsKey(r.chunk))
             f.append(r.actor,(int)(r.tick-now),r.body);
     }
 

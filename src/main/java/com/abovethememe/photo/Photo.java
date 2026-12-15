@@ -14,6 +14,8 @@ final class Photo {
     final BlockPos center;
     final Map<Long, CompoundTag> terrain = new LinkedHashMap<>();
     final Set<Long> loaded = new HashSet<>();
+    final Map<UUID,Vec3> lastGround = new HashMap<>();
+    final Map<UUID,net.minecraft.world.entity.Entity> residents = new HashMap<>();
     final Set<Long> edited = new HashSet<>();
     final NavigableMap<Integer,List<CompoundTag>> frames = new TreeMap<>(), changes = new TreeMap<>();
     final Set<UUID> subjects = new HashSet<>();
@@ -21,6 +23,7 @@ final class Photo {
     int time, end;
     boolean playing, writing;
     volatile boolean dirty;
+    final java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();
     long lastUse, suppressed;
     ServerLevel exitLevel;
     Vec3 exit;
@@ -80,7 +83,7 @@ final class Photo {
     int after() { return data.getInt("After"); }
     CompoundTag card() {
         CompoundTag card = new CompoundTag();
-        for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version"))
+        for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version","Day","Date","Taken","Center"))
             if (data.contains(k)) card.put(k,data.get(k).copy());
         card.putInt("Time",time);
         card.putInt("End",end);
