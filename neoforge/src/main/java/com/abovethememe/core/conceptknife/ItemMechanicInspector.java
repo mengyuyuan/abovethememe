@@ -1111,14 +1111,9 @@ public final class ItemMechanicInspector {
                     return ItemStack.EMPTY;
                 }
                 effs.remove(removeIdx);
-                if (effs.isEmpty()) {
-                    StackData.getOrCreateTag(target).remove("Potion");
-                    StackData.getOrCreateTag(target).remove("CustomPotionEffects");
-                } else {
-                    PotionUtils.setPotion(target, com.abovethememe.port.PotionUtils.EMPTY);
-                    StackData.getOrCreateTag(target).remove("CustomPotionEffects");
-                    PotionUtils.setCustomEffects(target, effs);
-                }
+                // Write the remaining doses even after the last cut. Both setters preserve custom tint.
+                PotionUtils.setPotion(target, PotionUtils.EMPTY);
+                PotionUtils.setCustomEffects(target, effs);
                 return JsonTraitPaperItem.createEffectTraitPaper(effId, picked, srcName);
             }
             if (strParam.startsWith("stew_effect:")

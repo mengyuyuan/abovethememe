@@ -18,11 +18,12 @@ import net.minecraft.world.item.ItemStack;
 import java.util.HashMap;
 import java.util.function.BooleanSupplier;
 
-/** Direct operations made by an item use callback, distinct from melee,
- * projectile hits and the victim's own response to taking damage. */
+/** Direct operations made in a single observed callback, separate from
+ * the normal attack and the victim's own response to taking damage. */
 final class UseImpact {
     private final LivingEntity user;
     private final Entity projectile;
+    private final boolean contact;
     private final CompoundTag note,damageCuts,fireCuts,pushCuts,healCuts;
     private final String hold;
     private final CompoundTag damageFlip,healFlip;
@@ -32,13 +33,9 @@ final class UseImpact {
         this(user,ConceptRules.data(item),hold,note,damage,fire,push,heal,null);
     }
 
-    // A meal or a melee hit has its own non-healing operations.
-    UseImpact(LivingEntity user,ItemStack item,CompoundTag note,Part heal) {
-        this(user,ConceptRules.data(item),"",note,null,null,null,heal,null);
-    }
-
     UseImpact(LivingEntity user,CompoundTag data,String hold,CompoundTag note,Part damage,Part fire,Part push,Part heal,Entity projectile) {
         this.projectile=projectile;
+        contact=projectile!=null || UseEmissions.click(hold) || damage==Part.HIT_DAMAGE || damage==Part.FINISH_DAMAGE;
         this.user=user;
         this.hold=hold;
         this.note=note;
@@ -86,17 +83,21 @@ final class UseImpact {
     }
 
     boolean damage(LivingEntity who,DamageSource source,float amount,BooleanSupplier original) {
+        return damage(who,source,amount,original,null);
+    }
+
+    boolean damage(LivingEntity who,DamageSource source,float amount,BooleanSupplier original,MeleeSweep.Area area) {
         if (user!=null && who.level()!=user.level() || !Float.isFinite(amount) || amount<=0 || source.sourcePositionRaw()!=null)
             return original.getAsBoolean();
         String direct=role(source.getDirectEntity(),who),attacker=role(source.getEntity(),who);
         var type=source.typeHolder().unwrapKey();
         if (direct==null || attacker==null || type.isEmpty()) return original.getAsBoolean();
         String cause=type.get().location().toString();
-        String slot=address(who,cause);
+        String slot=area==null ? address(who,cause) : "nearby/"+cause;
         if (ReleaseSamples.removed(damageCuts,slot,hold)) {
-            // Arrows branch on acceptance before applying their payload.
-            // A severed hit must still deliver the parts left on the arrow.
-            return (projectile!=null || UseEmissions.click(hold)) && who.isAlive() && !who.isInvulnerableTo(source);
+            // Keep follow-up actions gated on a successful contact, even
+            // when the damage itself now lives on a separate sheet.
+            return contact && who.isAlive() && !who.isInvulnerableTo(source);
         }
         boolean flipped=ImpactFlip.reversed(damageFlip,slot,hold);
         boolean accepted;
@@ -111,6 +112,7 @@ final class UseImpact {
         if (accepted && select(who,"damage/"+slot)) {
             var row=new CompoundTag();
             row.putString("cause",cause);
+            if (area!=null) row.put("sweep",area.save());
             row.putFloat("value",amount);
             if (!direct.isEmpty()) row.putString("direct",direct);
             if (!attacker.isEmpty()) row.putString("attacker",attacker);
@@ -199,6 +201,7 @@ final class UseImpact {
             case HEAL -> "heal";
             default -> "push";
         };
+        if (kind==Part.USE_DAMAGE && row.contains("sweep")) return "nearby/"+name;
         return (row.getBoolean("self") ? "user/" : "target/")+name;
     }
 
@@ -208,10 +211,13 @@ final class UseImpact {
     }
 
     static String describe(Part kind,ListTag rows) {
+        var first=rows.getCompound(0);
+        String area=first.contains("sweep") ? "扫过"+(first.getCompound("sweep").getBoolean("caster")
+                ? "自身" : "受击者")+"周围的非友方，跳过攻击者和主目标。" : "";
         if (ImpactFlip.supports(kind) && ImpactFlip.reversed(rows)) {
             double total=0;
             for (int i=0;i<rows.size();i++) total+=rows.getCompound(i).getFloat("value");
-            return (kind==Part.HEAL ? "翻面后造成魔法伤害 " : "翻面后直接治疗 ")+(float)total+" 点"
+            return area+(kind==Part.HEAL ? "翻面后造成魔法伤害 " : "翻面后直接治疗 ")+(float)total+" 点"
                     +(rows.size()>1 ? "，分 "+rows.size()+" 次" : "")+"。"+ImpactFlip.summary(rows);
         }
         if (kind==Part.HEAL) {
@@ -220,14 +226,13 @@ final class UseImpact {
             return "基础治疗 "+(float)total+" 点"+(rows.size()>1 ? "，分 "+rows.size()+" 次" : "")
                     +"，按接收者当前的生命上限和治疗规则结算。"+ImpactFlip.summary(rows);
         }
-        var first=rows.getCompound(0);
         String value=Double.toString(first.getDouble("value"));
         String action=switch (kind) {
             case USE_DAMAGE -> "基础伤害 "+value+" 点，按新目标的防御和免疫结算";
             case USE_FIRE -> "点燃 "+value+" 秒";
             default -> "击退力度 "+value+"，随新方向转动";
         };
-        return action+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。"+ImpactFlip.summary(rows);
+        return area+action+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。"+ImpactFlip.summary(rows);
     }
 
     private static boolean validRole(String value) {
@@ -237,12 +242,17 @@ final class UseImpact {
     static boolean valid(Part kind,ListTag rows) {
         var first=rows.getCompound(0);
         String cause=first.getString("cause");
+        if (first.contains("sweep") && (kind!=Part.USE_DAMAGE || first.getBoolean("self")
+                || MeleeSweep.Area.read(first.getCompound("sweep"))==null)) return false;
         if (kind==Part.USE_DAMAGE) {
             var id=ResourceLocation.tryParse(cause);
             if (id==null || !id.toString().equals(cause)) return false;
         }
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
+            if (!java.util.Objects.equals(first.get("sweep"),row.get("sweep"))) return false;
+            if (row.contains("sweep") && (!"user".equals(row.getString("direct"))
+                    || !"user".equals(row.getString("attacker")))) return false;
             if (row.getBoolean("self")!=first.getBoolean("self") || !cause.equals(row.getString("cause"))
                     || !validRole(row.getString("direct")) || !validRole(row.getString("attacker"))) return false;
             double value=row.getDouble("value");
@@ -267,6 +277,16 @@ final class UseImpact {
         boolean reverse=ImpactFlip.supports(kind) && ImpactFlip.reversed(rows);
         var type=kind==Part.USE_DAMAGE && !reverse ? type((ServerLevel)user.level(),ResourceLocation.tryParse(first.getString("cause"))) : null;
         if (kind==Part.USE_DAMAGE && !reverse && type==null) return false;
+        if (first.contains("sweep")) {
+            var area=MeleeSweep.Area.read(first.getCompound("sweep"));
+            if (area==null) return false;
+            for (var other:area.recipients(user,target)) applyTo(kind,rows,user,other,reverse,type);
+        } else applyTo(kind,rows,user,who,reverse,type);
+        return true;
+    }
+
+    private static void applyTo(Part kind,ListTag rows,LivingEntity user,LivingEntity who,
+                                boolean reverse,Holder<DamageType> type) {
         double direction=HitEffects.bearing(user,who);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
@@ -290,6 +310,5 @@ final class UseImpact {
                 who.knockback(row.getDouble("value"),vertical ? 0 : Math.cos(angle),vertical ? 0 : Math.sin(angle));
             }
         }
-        return true;
     }
 }

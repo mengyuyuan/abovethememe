@@ -81,6 +81,10 @@ public final class ToolWorkHooks {
                 event.getNewVolume(),event.getNewPitch())) event.setCanceled(true);
     }
 
+    static double meleeReach(LivingEntity user) {
+        return user instanceof net.minecraft.world.entity.player.Player p ? p.getEntityReach() : 3.0;
+    }
+
     static void ignite(LivingEntity victim,float seconds) {
         victim.setSecondsOnFire((int)seconds);
     }

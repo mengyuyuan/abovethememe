@@ -43,6 +43,7 @@ public final class ToolRatings implements RuleLayer {
         RELEASE_COOLDOWN("release_cooldown","松手冷却","拆掉松开时的冷却，保留蓄力和原物消耗。"),
         FINISH_COOLDOWN("finish_cooldown","食用冷却","只取吃完后的冷却，保留食物的其他效果。"),
         SHOT_COOLDOWN("shot_cooldown","弹体冷却","弹体在飞行或回收时施加的物品冷却。"),
+        FINISH_DAMAGE("finish_damage","食用伤害","只拆吃完后直接造成的伤害，营养和药效另算。"),
         FINISH_HEAL("finish_heal","食用治疗","吃完后直接恢复生命，食物的营养和状态另算。"),
         FINISH_FIRE("finish_fire","食用点燃","吃完后点燃食用者，保留其他食用效果。"),
         FINISH_STATUS("finish_status","食用状态","只取走吃完时实际获得的这一种状态。"),
@@ -89,6 +90,7 @@ public final class ToolRatings implements RuleLayer {
         SOUND("hit_sound","命中音效","仅转移这一种命中音效，原件保留其他声音和实效。"),
         PARTICLE("hit_particle","命中粒子","按当前命中位置与方向重放这一种粒子，不附带伤害。"),
         STATUS("hit_status","命中状态","只转移这一种状态，其他状态和击退留在原处。"),
+        HIT_DAMAGE("hit_damage","命中追加伤害","只拆物品在近战命中后额外造成的这一类伤害，保留普通攻击。"),
         HEAL("hit_heal","命中治疗","按近战命中时的实测值，保留受击者和攻击者的区别。"),
         IGNITE("hit_fire","命中点燃","按实测时长点燃目标，保留目标自身的防火判定。"),
         KNOCKBACK("hit_push","命中击退","保留原力度和相对方向，按当前使用者和目标重新计算。");
@@ -113,7 +115,7 @@ public final class ToolRatings implements RuleLayer {
                 case FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL -> HEAL;
                 // Use-phase impacts are grouped by participant. Old melee
                 // and meal sheets keep their ungrouped payload and UUID.
-                case HOLD_DAMAGE, RELEASE_DAMAGE, SHOT_DAMAGE -> USE_DAMAGE;
+                case HIT_DAMAGE, FINISH_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, SHOT_DAMAGE -> USE_DAMAGE;
                 case HOLD_FIRE, RELEASE_FIRE, SHOT_FIRE -> USE_FIRE;
                 case HOLD_PUSH, RELEASE_PUSH, SHOT_PUSH -> USE_PUSH;
                 case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS, SHOT_STATUS -> STATUS;
@@ -134,7 +136,7 @@ public final class ToolRatings implements RuleLayer {
         boolean flightMedia() { return this==SHOT_SOUND || this==SHOT_PARTICLE; }
         boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
         boolean activeUse() {
-            return this!=HIT_COOLDOWN && (channel()!=this || this==USE_COOLDOWN
+            return this!=HIT_COOLDOWN && this!=HIT_DAMAGE && (channel()!=this || this==USE_COOLDOWN
                     || this==USE_DAMAGE || this==USE_PUSH || this==USE_FIRE);
         }
         boolean meal() { return name.startsWith("finish_"); }
@@ -171,6 +173,9 @@ public final class ToolRatings implements RuleLayer {
                 String action=label(ReleaseSamples.id(slot)).replaceFirst("^右键( · )?","");
                 return UseEmissions.stage(ReleaseSamples.suffix(slot))+" · "+action;
             }
+            if (this==FINISH_DAMAGE) return title+" · 食用者 · "+slot.substring(slot.indexOf('/')+1);
+            if (this==HIT_DAMAGE) return title+" · "+(slot.startsWith("user/") ? "攻击者"
+                    : slot.startsWith("nearby/") ? "周围目标" : "受击者")+" · "+slot.substring(slot.indexOf('/')+1);
             if (this==FINISH_HEAL) return title;
             if (this==HEAL) return title+(slot.startsWith("user/") ? " · 攻击者" : " · 受击者");
             if (this==SHOT_COOLDOWN) return FlightImpact.title(title,slot);
@@ -256,7 +261,8 @@ public final class ToolRatings implements RuleLayer {
                     continue;
                 }
                 if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight() && !kind.media() && kind!=Part.USE_COOLDOWN) {
-                    if (!name.startsWith("user/") && !name.startsWith("target/")) return false;
+                    if (!name.startsWith("user/") && !name.startsWith("target/")
+                            && !(part==Part.HIT_DAMAGE && name.startsWith("nearby/"))) return false;
                     name=name.substring(name.indexOf('/')+1);
                     if (kind==Part.USE_FIRE && name.equals("fire") || kind==Part.USE_PUSH && name.equals("push")) continue;
                 }
@@ -311,7 +317,7 @@ public final class ToolRatings implements RuleLayer {
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
                  SHOT_STATUS, SHOT_FIRE, SHOT_PUSH, SHOT_DAMAGE, SHOT_SOUND, SHOT_PARTICLE,
-                 USE_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, USE_PUSH, HOLD_PUSH, RELEASE_PUSH,
+                 HIT_DAMAGE, FINISH_DAMAGE, USE_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, USE_PUSH, HOLD_PUSH, RELEASE_PUSH,
                  USE_FIRE, HOLD_FIRE, RELEASE_FIRE,
                  HOLD_MOTION, HOLD_SHOT, HOLD_SOUND, HOLD_PARTICLE,
                  USE_MOTION, RELEASE_MOTION, USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
@@ -620,7 +626,7 @@ public final class ToolRatings implements RuleLayer {
             if (HitEffects.read(source).isEmpty()) return PulseRuns.title(part,source);
             return (source.getInt(PulseRuns.MODE)==PulseRuns.CATCH ? "截留 · " : "整轮 · ")+part.label(part.slot(source));
         }
-        if (part.activeUse() || part==Part.HEAL) return part.label(part.slot(source));
+        if (part.activeUse() || part==Part.HEAL || part==Part.HIT_DAMAGE) return part.label(part.slot(source));
         return part.grouped() ? "命中 · "+part.label(part.slot(source)) : part.title;
     }
 
@@ -636,7 +642,9 @@ public final class ToolRatings implements RuleLayer {
         if (part.continuous()) return HitEffects.describe(part,HitEffects.read(source))
                 +"手持按住右键，松开停止。吃完、玩家技能、落地、下蛋或"
                 +(part.contact() ? "踩踏" : "方块通电")+"触发一次。";
-        if (part==Part.HEAL) return HitEffects.describe(part,HitEffects.read(source))
+        if (part==Part.HIT_DAMAGE && part.slot(source).startsWith("nearby/"))
+            return HitEffects.describe(part,HitEffects.read(source))+"近战命中触发。进食时以食用者为中心。贴给方块后站在上面攻击。";
+        if (part==Part.HEAL || part==Part.HIT_DAMAGE) return HitEffects.describe(part,HitEffects.read(source))
                 +"近战命中触发。贴给食物时作用于食用者，贴给方块时站在上面攻击即可。";
         if (part.contact()) return HitEffects.describe(part,HitEffects.read(source))
                 +"吃完、手持右键、玩家技能、动物落地或下蛋时触发。贴给方块后，踩上去触发。";

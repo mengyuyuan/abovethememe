@@ -25,7 +25,8 @@ public final class HitEffects {
     private final LivingEntity user,victim;
     private final CompoundTag missingStatuses;
     private final HitMedia media;
-    private final UseImpact healing;
+    private final UseImpact impact;
+    private final MeleeSweep sweep;
     private final CooldownTransfer.Scope clock;
     private static final ThreadLocal<Boolean> INDIRECT_HEAL=new ThreadLocal<>();
     private final HitMotion motion;
@@ -50,8 +51,8 @@ public final class HitEffects {
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
         clock=new CooldownTransfer.Scope(stack,user,Part.HIT_COOLDOWN,"",key!=null ? observed : null);
-        healing=key!=null || Part.HEAL.missing(stack) || ImpactFlip.altered(stack,Part.HEAL)
-                ? new UseImpact(user,stack,key!=null ? observed : null,Part.HEAL) : null;
+        impact=new UseImpact(user,stack,"",key!=null ? observed : null,Part.HIT_DAMAGE,null,null,Part.HEAL);
+        sweep=new MeleeSweep(user,victim);
         media=new HitMedia(user,victim,stack,key!=null);
         motion=key!=null || Part.MOTION.missing(stack)
                 ? new HitMotion(user,victim,stack,key!=null ? observed : null) : null;
@@ -68,10 +69,10 @@ public final class HitEffects {
                 ? ConceptRules.data(stack).getCompound(Part.FINISH_STATUS.field) : null;
         listed=learn ? ToolWorkHooks.listedDoses(stack,eater) : Set.of();
         // The native potion ingredient already has its own removable sheet.
-        boolean learnHeal=learn && !listed.contains("minecraft:instant_health")
+        boolean learnDose=learn && !listed.contains("minecraft:instant_health")
                 && !listed.contains("minecraft:instant_damage");
-        healing=learnHeal || Part.FINISH_HEAL.missing(stack) || ImpactFlip.altered(stack,Part.FINISH_HEAL)
-                ? new UseImpact(eater,stack,learnHeal ? observed : null,Part.FINISH_HEAL) : null;
+        impact=new UseImpact(eater,stack,"",learnDose ? observed : null,Part.FINISH_DAMAGE,null,null,Part.FINISH_HEAL);
+        sweep=null;
         noFire=Part.FINISH_FIRE.missing(stack);
         noPush=false;
         motion=null;
@@ -86,7 +87,13 @@ public final class HitEffects {
     // method. The stack may be gone by the time an item applies its effects.
     public static ItemStack finish(ItemStack stack,LivingEntity eater,Supplier<ItemStack> original) {
         if (eater.level().isClientSide) {
-            if (!Part.FINISH_COOLDOWN.missing(stack)) return original.get();
+            if (!Part.FINISH_COOLDOWN.missing(stack)) {
+                if (!UseEmissions.predictsCompletion(stack)) return original.get();
+                boolean meal;
+                try { meal=FoodEffectTransfer.nativeMeal(stack); }
+                catch (RuntimeException | LinkageError unreadable) { meal=true; }
+                return meal ? original.get() : UseEmissions.complete(stack,eater,false,original);
+            }
             var outer=suspend();
             try {
                 ACTIVE.set(new HitEffects(stack,eater,false));
@@ -100,15 +107,19 @@ public final class HitEffects {
             return original.get();
         var previous=ACTIVE.get();
         HitEffects scope=null;
+        boolean complete=false,learn=false;
         try {
-            boolean learn=previous==null && ObservedItemUse.observingMeal(eater,stack)
-                    && FoodEffectTransfer.nativeMeal(stack)
-                    && !(stack.getItem() instanceof net.minecraft.world.item.SuspiciousStewItem);
-            if (learn || ToolRatings.mealAltered(stack)) scope=new HitEffects(stack,eater,learn);
+            learn=previous==null && ObservedItemUse.observingMeal(eater,stack);
+            boolean food=FoodEffectTransfer.nativeMeal(stack);
+            boolean sample=learn && food && !(stack.getItem() instanceof net.minecraft.world.item.SuspiciousStewItem);
+            if (sample || ToolRatings.mealAltered(stack)) scope=new HitEffects(stack,eater,sample);
+            else complete=previous==null && !food;
         } catch (RuntimeException | LinkageError unreadable) {
             // An optional food provider must never stop the original meal.
             if (ToolRatings.mealAltered(stack)) scope=new HitEffects(stack,eater,false);
         }
+        // Natural completion has its own address. A manual release never passes here.
+        if (complete) return UseEmissions.complete(stack,eater,learn,original);
         if (scope==null && previous==null) return original.get();
         if (scope==null) ACTIVE.remove();
         else ACTIVE.set(scope);
@@ -191,18 +202,33 @@ public final class HitEffects {
         }
     }
 
+    public static void query(net.minecraft.world.phys.AABB box,java.util.List<?> found) {
+        var scope=ACTIVE.get();
+        if (scope!=null && scope.sweep!=null) scope.sweep.observe(box,found);
+    }
+
     // Observe only the outermost attempt. Vanilla's own knockback, sounds,
     // thorns and secondary effects belong to hurt, not to the item's script.
     public static boolean damage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
         var direct=cause.getDirectEntity();
         if (direct!=null && !(direct instanceof LivingEntity) && direct.getPersistentData().contains(ReturningCast.ANCHOR)
                 && ShotOwner.belongs(direct,victim.getUUID())) return false;
-        if (ACTIVE.get()!=null) {
-            // Reactive heals inside hurt don't belong to the weapon's hit callback.
+        var scope=ACTIVE.get();
+        if (scope!=null) {
             if (INDIRECT_HEAL.get()!=null) return original.getAsBoolean();
-            INDIRECT_HEAL.set(true);
-            try { return original.getAsBoolean(); }
-            finally { INDIRECT_HEAL.remove(); }
+            var area=scope.sweep==null ? null : scope.sweep.match(victim,cause);
+            boolean own=scope.participant(victim,direct) && scope.participant(victim,cause.getEntity());
+            ACTIVE.remove();
+            var parent=UseEmissions.suspend();
+            var flight=FlightImpact.suspend();
+            try {
+                return own || area!=null ? scope.impact.damage(victim,cause,amount,original,area)
+                        : original.getAsBoolean();
+            } finally {
+                FlightImpact.resume(flight);
+                UseEmissions.resume(parent);
+                ACTIVE.set(scope);
+            }
         }
         var cast=UseEmissions.suspend();
         if (cast==null) return FlightImpact.damage(victim,cause,amount,original);
@@ -216,7 +242,7 @@ public final class HitEffects {
     public static void heal(LivingEntity who,float amount,Runnable original) {
         var scope=ACTIVE.get();
         UseImpact action;
-        if (scope!=null) action=scope.participant(who,null) ? scope.healing : null;
+        if (scope!=null) action=scope.participant(who,null) ? scope.impact : null;
         else {
             action=UseEmissions.impact();
             if (action==null) action=FlightImpact.healing(who);
@@ -464,7 +490,8 @@ public final class HitEffects {
         if (rows==null || rows.isEmpty()) return part.description;
         if (part.channel()==Part.USE_COOLDOWN)
             return CooldownTransfer.describe(part,rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
-        if (part==Part.HEAL) return UseImpact.describe(part,rows);
+        if (part==Part.HEAL || part==Part.HIT_DAMAGE || part==Part.FINISH_DAMAGE)
+            return UseImpact.describe(part.channel(),rows);
         if (part.meal()) return describe(part.channel(),rows);
         if (part.activeUse()) return UseEmissions.describe(part,rows)
                 +(part.continuous() ? HeldPulse.describe(rows) : "");

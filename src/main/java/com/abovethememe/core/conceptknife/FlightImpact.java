@@ -27,7 +27,7 @@ public final class FlightImpact {
     private static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
             Part.SHOT_COOLDOWN,Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
-            "@shot/(?:use|release|held|block|first|entity|left|throw|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
+            "@shot/(?:use|release|held|block|first|entity|left|throw|complete|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
 
     static boolean validSuffix(String suffix) { return SUFFIX.matcher(suffix).matches(); }
 
