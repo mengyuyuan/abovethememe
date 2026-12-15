@@ -118,6 +118,7 @@ public final class PistonDrive {
 
     private static void automatic(LivingEntity living) {
         if (!(living.level() instanceof ServerLevel) || !living.isAlive()) return;
+        SignalGrants.natural(living);
         int mask=(has(living,Part.PUSH) ? Part.PUSH.bit : 0) | (has(living,Part.PULL) ? Part.PULL.bit : 0);
         if (mask!=0) forward(living,mask);
     }

@@ -159,6 +159,7 @@ com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/CircuitParts.java
 com/abovethememe/core/conceptknife/CircuitBook.java
 com/abovethememe/core/conceptknife/CircuitPort.java
+com/abovethememe/core/conceptknife/SignalGrants.java
 com/abovethememe/core/conceptknife/PistonSurfaces.java
 com/abovethememe/core/conceptknife/PowerLinks.java
 com/abovethememe/core/conceptknife/PowerOptions.java

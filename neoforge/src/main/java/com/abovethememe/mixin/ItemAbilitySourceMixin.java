@@ -3,6 +3,7 @@ package com.abovethememe.mixin;
 import com.abovethememe.core.conceptknife.ActionCustody;
 import com.abovethememe.core.conceptknife.ActionRoutes;
 import com.abovethememe.core.conceptknife.PistonDrive;
+import com.abovethememe.core.conceptknife.SignalGrants;
 import com.abovethememe.core.conceptknife.DeathMeal;
 import com.abovethememe.core.conceptknife.AbilitySource;
 import com.abovethememe.core.conceptknife.ObservedItemUse;
@@ -55,7 +56,8 @@ public abstract class ItemAbilitySourceMixin {
         if (result!=null && result.getResult()!=InteractionResult.FAIL) {
             var started=UseGrants.start(player,hand,stack,result);
             boolean used=UseGrants.held(player,stack);
-            if (result.getResult()==InteractionResult.PASS && (ActionRoutes.use(player,stack) || PistonDrive.use(player,stack) || used))
+            if (result.getResult()==InteractionResult.PASS && (ActionRoutes.use(player,stack) || PistonDrive.use(player,stack)
+                    || SignalGrants.use(player,stack,null) || used))
                 return InteractionResultHolder.consume(stack);
             return started;
         }

@@ -22,7 +22,7 @@ final class CircuitPort {
     private final ArrayDeque<Edge> queue=new ArrayDeque<>();
     private int input=-1;
     int output;
-    boolean retired;
+    boolean retired,projected;
 
     CircuitPort(Direction face,Sheet sheet) { this.face=face; this.sheet=sheet; }
     boolean pending() { return !queue.isEmpty(); }
@@ -38,6 +38,10 @@ final class CircuitPort {
     }
     boolean observes(Direction side) {
         return !retired && sheet.part()==Part.EYE && side==face.getOpposite();
+    }
+    void fire(long now) {
+        retired=true;
+        pulse(now+sheet.ticks());
     }
     void observe(long now) { pulse(now+2); }
     void opened(long now) {

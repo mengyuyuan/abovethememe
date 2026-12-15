@@ -53,6 +53,8 @@ final class RightClickBinding {
         if (menuPaper(data)) {
             if (!DeathMeal.canEat(host)) {
                 if (hasRelay(host)) return RELAY;
+                var signals=SignalGrants.on(host);
+                if (!signals.isEmpty()) return CircuitParts.PREFIX+signals.get(0).key();
                 int mask=ConceptRules.stroke(host);
                 if ((mask&PistonParts.NO_PUSH)!=0) return PUSH;
                 if ((mask&PistonParts.CHANGE_PULL)!=0) return PULL;
@@ -71,7 +73,7 @@ final class RightClickBinding {
         if (DeathMeal.canEat(host)) return "";
         if (ActionRoutes.routed(paper)) return RELAY;
         String key=ConceptRules.key(paper);
-        return PUSH.equals(key) || PULL.equals(key) ? key : "";
+        return PUSH.equals(key) || PULL.equals(key) || key.startsWith(CircuitParts.PREFIX) ? key : "";
     }
 
     private static boolean hasRelay(ItemStack host) {
@@ -85,11 +87,17 @@ final class RightClickBinding {
             case PUSH -> (ConceptRules.stroke(host)&PistonParts.NO_PUSH)!=0;
             case PULL -> (ConceptRules.stroke(host)&PistonParts.CHANGE_PULL)!=0;
             case "" -> false;
-            default -> hasGraftedSkill(host,key);
+            default -> key.startsWith(CircuitParts.PREFIX)
+                    ? SignalGrants.on(host).stream().anyMatch(s->key.equals(CircuitParts.PREFIX+s.key()))
+                    : hasGraftedSkill(host,key);
         };
     }
 
     static String label(String key,ItemStack stack) {
+        if (key.startsWith(CircuitParts.PREFIX)) {
+            var sheet=CircuitParts.Sheet.read(key.substring(CircuitParts.PREFIX.length()));
+            if (sheet!=null) return sheet.part().title(sheet.ticks());
+        }
         if (PUSH.equals(key)) return "推出方块";
         if (PULL.equals(key)) return "回拉方块";
         if (PEARL.equals(key)) return "投出末影珍珠";
@@ -113,6 +121,11 @@ final class RightClickBinding {
     private static CompoundTag binding(ItemStack host) {
         var tag=ConceptRules.data(host);
         return tag!=null && tag.contains(TAG) ? tag.getCompound(TAG) : null;
+    }
+
+    static boolean bound(ItemStack host,String key) {
+        var data=binding(host);
+        return data!=null && key.equals(data.getString("key")) && menu(host);
     }
 
     static void prune(ItemStack host) {
@@ -189,7 +202,8 @@ final class RightClickBinding {
             case PUSH,PULL -> !DeathMeal.canEat(stack) && PistonDrive.aim(who,
                     PUSH.equals(key) ? PistonParts.NO_PUSH : PistonParts.CHANGE_PULL);
             case PEARL -> throwGraftedPearl(who,stack);
-            default -> key.startsWith(TOOL)
+            default -> key.startsWith(CircuitParts.PREFIX) ? SignalGrants.use(who,stack,key)
+                    : key.startsWith(TOOL)
                     ? executeGraftedUse(who.level(),who,hand,stack,key).getResult().consumesAction()
                     : getGraftedActiveSkills(stack).contains(key)
                     && NativeMobMechanicEngine.castSkillSpec(who.serverLevel(),who,key);
