@@ -41,6 +41,7 @@ public final class PhotoClientGameTest {
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
         if ("1".equals(System.getenv("OOB_QA_FACE"))) { PhotoFaceTest.tick(mc,t); return; }
+        if ("1".equals(System.getenv("OOB_QA_SPLICE"))) { PhotoSpliceTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_WALK"))) { PhotoWalkTest.tick(mc,t); return; }
         if (touchTest) { touch(mc,t); return; }
         if (System.getenv("OOB_QA_SITES")!=null) {

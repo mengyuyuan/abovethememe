@@ -16,7 +16,7 @@ final class PhotoScreen extends Screen {
     private Integer startMark;
     private int push,dent,quiet;
     private boolean imprint;
-    private Button playback;
+    private Button playback,splice;
     private final EditBox[] fields=new EditBox[2];
     PhotoScreen(CompoundTag card,boolean setup) {
         super(Component.literal(setup?"留影相机":"留影相册"));
@@ -28,6 +28,17 @@ final class PhotoScreen extends Screen {
         update(card);
     }
     boolean viewingPrint() { return !setup && card.hasUUID("Id") && !card.contains("Waiting"); }
+    // Card updates are broadcast to all readers on a cut or a reset. Keep the local
+    // viewer controls and full resolution print, which are absent from the public card.
+    void edition(CompoundTag n) {
+        if (!viewingPrint() || !card.getUUID("Id").equals(n.getUUID("Id"))) return;
+        var cuts=n.getList("Cuts",10);
+        if (!cuts.equals(card.getList("Cuts",10))) {
+            card.put("Cuts",cuts.copy());
+            if (startMark!=null && !PhotoReel.intact(card,startMark,startMark)) startMark=null;
+        }
+        gap=n.getBoolean("Gap");
+    }
     void update(CompoundTag n) {
         // A late clock packet for the previous print must not change this one.
         if (n!=card && (setup || !n.hasUUID("Id") || !card.hasUUID("Id") || !n.getUUID("Id").equals(card.getUUID("Id")))) return;
@@ -198,7 +209,7 @@ final class PhotoScreen extends Screen {
                 if (Viewer.joined && !card.contains("Frame")) button(x-124,bottom+21,98,"指尖压住相纸",()->action("suppress"));
                 if (before+after>0 && card.getBoolean("Knife")) {
                     button(x-24,bottom+21,70,"标记起点",()->{ startMark=time; send("seek"); });
-                    button(x+48,bottom+21,76,"剪到这里",()->{ if (startMark!=null) action("splice"); });
+                    splice=button(x+48,bottom+21,76,"剪到这里",()->{ if (startMark!=null) send("splice"); });
                 }
             }
             button(x+(still?-40:49),bottom,75,"导出照片包",()->send("export"));
@@ -340,7 +351,21 @@ final class PhotoScreen extends Screen {
                     var r=(CompoundTag)t;
                     g.fill(coordinate(r.getInt("In")),y+36,coordinate(r.getInt("Out"))+1,y+41,0xffffffff);
                 }
-                if (startMark!=null) g.fill(coordinate(startMark),y+32,coordinate(startMark)+2,y+44,0xffb79438);
+                if (splice!=null) {
+                    int from=startMark==null?time:Math.min(startMark,time);
+                    int to=startMark==null?time:Math.max(startMark,time);
+                    splice.active=from<to && PhotoReel.intact(card,from,to);
+                    if (startMark!=null) {
+                        int begin=coordinate(startMark);
+                        int tint=splice.active?0xff9f6418:0xffa74633;
+                        g.fill(coordinate(from),y+32,coordinate(to)+1,y+35,tint);
+                        g.fill(begin,y+32,begin+2,y+44,tint);
+                        String length=from==to?"移动到另一端":splice.active?"剪取 "+precise(to-from).substring(1):"这段已有白痕";
+                        int r=font.width(length)/2;
+                        g.fill(x-r-5,y-99,x+r+5,y-84,0xe21c2225);
+                        g.drawCenteredString(font,length,x,y-96,splice.active?0xffffdf9b:0xfff4cbbb);
+                    }
+                }
                 int mid=coordinate(0), pin=coordinate(time);
                 g.fill(mid,y+33,mid+1,y+43,0xff252627);
                 g.fill(pin-1,y+32,pin+2,y+44,0xffb0442a);

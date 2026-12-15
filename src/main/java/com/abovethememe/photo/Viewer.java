@@ -127,6 +127,7 @@ public final class Viewer {
                 if (!n.hasUUID("Id")) return;
                 UUID id=n.getUUID("Id");
                 PhotoCatalog.cards.put(id,n);
+                if (mc.screen instanceof PhotoScreen screen) screen.edition(n);
                 for (String size:new String[]{"Cover","Print"}) {
                     var old=images.remove(id+size);
                     if (old!=null) mc.getTextureManager().release(old);
@@ -307,6 +308,17 @@ public final class Viewer {
         });
     }
 
+    private static ResourceLocation blankPrint() {
+        return images.computeIfAbsent("empty-print",key->{
+            var image=new NativeImage(128,72,false);
+            for (int y=0;y<72;y++) for (int x=0;x<128;x++) {
+                int grain=((x*137+y*197+x*y*1777)&7)*0x010101;
+                image.setPixelRGBA(x,y,0xffd1dce1+grain);
+            }
+            return mc.getTextureManager().register("oob_blank",new DynamicTexture(image));
+        });
+    }
+
     // Frost on the abandoned print. Both the moving hand and the dry streak follow the same curved path.
     private static ResourceLocation frost(int step) {
         return images.computeIfAbsent("frost/"+step,key->{
@@ -370,13 +382,15 @@ public final class Viewer {
         }
         pose.pushPose();
         try {
-            var v=out.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(texture(card,"Cover",128,72)));
+            var wall=walls.get(id);
+            boolean gap=wall!=null && wall.optics.getBoolean("Gap");
+            var image=gap?blankPrint():texture(card,"Cover",128,72);
+            var v=out.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(image));
             PhotoClient.corner(v,pose,-.45f,-.253125f,0,1,light);
             PhotoClient.corner(v,pose,.45f,-.253125f,1,1,light);
             PhotoClient.corner(v,pose,.45f,.253125f,1,0,light);
             PhotoClient.corner(v,pose,-.45f,.253125f,0,0,light);
-            var wall=walls.get(id);
-            if (wall==null) return true;
+            if (wall==null || gap) return true;
             var n=wall.optics;
             Vec3 eye=new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ"));
             float yaw=n.getFloat("Yaw");

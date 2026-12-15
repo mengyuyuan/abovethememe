@@ -12,15 +12,26 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 /** Rebase a strip entirely in file coordinates. No player, ticking entity or loaded chunk is moved. */
 final class PhotoReel {
     static boolean gap(Photo f,int t) {
+        return contiguousFrom(f,t)>t;
+    }
+
+    // A pose is normally held for up to four ticks. Never hold a pose across a cut.
+    static int contiguousFrom(Photo f,int t) {
+        int first=t-4;
         for (Tag tag:f.data.getList("Cuts",10)) {
             var row=(CompoundTag)tag;
-            if (t>=row.getInt("In") && t<=row.getInt("Out")) return true;
+            if (t<row.getInt("In")) continue;
+            int end=row.getInt("Out");
+            if (end>=t) return t+1;
+            first=Math.max(first,end+1);
         }
-        return false;
+        return first;
     }
     private static boolean free(Photo f,int from,int to) {
-        if (from>=to || from< -f.before() || to>f.end) return false;
-        for (Tag t:f.data.getList("Cuts",10)) {
+        return from<to && from>=-f.before() && to<=f.end && intact(f.data,from,to);
+    }
+    static boolean intact(CompoundTag data,int from,int to) {
+        for (Tag t:data.getList("Cuts",10)) {
             var r=(CompoundTag)t;
             if (r.getInt("Out")>=from && r.getInt("In")<=to) return false;
         }

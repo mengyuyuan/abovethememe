@@ -133,6 +133,7 @@ final class PhotoPortrait {
         f.dirty=true;
     }
     static ListTag display(Photo f,ServerLevel sl) {
+        if (PhotoReel.gap(f,f.time)) return new ListTag();
         if (f.time!=0 || !f.data.contains("Portrait")) return new PhotoPortrait(f,sl).capture(false);
         var actors=f.list("Portrait").copy();
         for (var t:actors) {
