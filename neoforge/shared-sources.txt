@@ -136,6 +136,7 @@ com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MiningGrants.java
 com/abovethememe/core/conceptknife/CooldownTransfer.java
+com/abovethememe/core/conceptknife/WearTransfer.java
 com/abovethememe/core/conceptknife/HitEffects.java
 com/abovethememe/core/conceptknife/HitMedia.java
 com/abovethememe/core/conceptknife/HitMotion.java

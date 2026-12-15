@@ -28,6 +28,7 @@ public final class HitEffects {
     private final UseImpact impact;
     private final MeleeSweep sweep;
     private final CooldownTransfer.Scope clock;
+    private final WearTransfer.Scope wear;
     private static final ThreadLocal<Boolean> INDIRECT_HEAL=new ThreadLocal<>();
     private final HitMotion motion;
     private final HitSpawns spawns;
@@ -51,6 +52,7 @@ public final class HitEffects {
                 && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
+        wear=new WearTransfer.Scope(stack,user,Part.HIT_WEAR,"",key!=null ? observed : null);
         clock=new CooldownTransfer.Scope(stack,user,Part.HIT_COOLDOWN,"",key!=null ? observed : null);
         impact=new UseImpact(user,stack,"",key!=null ? observed : null,Part.HIT_DAMAGE,null,Part.SWEEP_PUSH,Part.HEAL);
         sweep=new MeleeSweep(user,victim);
@@ -65,6 +67,7 @@ public final class HitEffects {
         user=victim=eater;
         meal=true;
         key=learn ? mealKey(stack) : null;
+        wear=new WearTransfer.Scope(stack,eater,Part.FINISH_WEAR,"",learn ? observed : null);
         clock=new CooldownTransfer.Scope(stack,eater,Part.FINISH_COOLDOWN,"",learn ? observed : null);
         missingStatuses=Part.FINISH_STATUS.missing(stack)
                 ? ConceptRules.data(stack).getCompound(Part.FINISH_STATUS.field) : null;
@@ -88,7 +91,8 @@ public final class HitEffects {
     // method. The stack may be gone by the time an item applies its effects.
     public static ItemStack finish(ItemStack stack,LivingEntity eater,Supplier<ItemStack> original) {
         if (eater.level().isClientSide) {
-            if (!Part.FINISH_COOLDOWN.missing(stack)) {
+            if (!Part.FINISH_COOLDOWN.missing(stack) && !Part.FINISH_WEAR.missing(stack)
+                    && !ImpactFlip.altered(stack,Part.FINISH_WEAR)) {
                 if (!UseEmissions.predictsCompletion(stack)) return original.get();
                 boolean meal;
                 try { meal=FoodEffectTransfer.nativeMeal(stack); }
@@ -154,6 +158,11 @@ public final class HitEffects {
         if (previous!=null) ACTIVE.set(previous);
     }
 
+    static WearTransfer.Scope wear() {
+        var scope=ACTIVE.get();
+        return scope==null ? UseEmissions.wear() : scope.wear;
+    }
+
     static CooldownTransfer.Scope cooldown() {
         var scope=ACTIVE.get();
         return scope==null ? UseEmissions.cooldown() : scope.clock;
@@ -188,7 +197,7 @@ public final class HitEffects {
         if (!(user.level() instanceof ServerLevel level) || !level.getServer().isSameThread())
             return original.getAsBoolean();
         var previous=ACTIVE.get();
-        boolean track=NativeHit.supports(stack.getItem());
+        boolean track=stack.isDamageableItem() || NativeHit.supports(stack.getItem());
         if (!track && previous==null) return original.getAsBoolean();
         var scope=track ? new HitEffects(stack,user,victim,nativeCall && previous==null) : null;
         if (scope==null) ACTIVE.remove();
@@ -346,6 +355,7 @@ public final class HitEffects {
             pulse.stamp(Part.MOTION,sample.getCompound(Part.MOTION.name),last);
             pulse.stamp(Part.STATUS,sample.getCompound(Part.STATUS.name),last);
             pulse.stamp(Part.USE_DAMAGE,sample.getCompound(Part.USE_DAMAGE.name),last);
+            pulse.stamp(Part.USE_WEAR,sample.getCompound(Part.USE_WEAR.name),last);
             pulse.stamp(Part.USE_COOLDOWN,sample.getCompound(Part.USE_COOLDOWN.name),last);
             pulse.stamp(Part.HEAL,sample.getCompound(Part.HEAL.name),last);
             pulse.stamp(Part.USE_FIRE,sample.getCompound(Part.USE_FIRE.name),last);
@@ -430,7 +440,7 @@ public final class HitEffects {
         if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
         if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part)
                 +(part.press() ? ReleaseSamples.suffix(slot) : part.release() ? ReleaseSamples.time(slot) : ""));
-        if (!NativeHit.supports(stack.getItem()) || Part.HIT.missing(stack)) return null;
+        if (Part.HIT.missing(stack) || part!=Part.HIT_WEAR && !NativeHit.supports(stack.getItem())) return null;
         return ObservedItemUse.get(level).hits.values.get(ObservedItemUse.hitKey(stack));
     }
 
@@ -490,6 +500,7 @@ public final class HitEffects {
         if (part.impact() && !slot.equals(UseImpact.slot(part,rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
         if (part==Part.SPAWN && !slot.equals(HitSpawns.slot(rows))) return null;
+        if (part==Part.USE_WEAR && !slot.equals(WearTransfer.slot(rows))) return null;
         if (part==Part.USE_COOLDOWN && !slot.equals(CooldownTransfer.slot(rows))) return null;
         if (part==Part.MOTION && !slot.equals(HitMotion.slot(rows))) return null;
         return rows;
@@ -497,6 +508,8 @@ public final class HitEffects {
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part.channel()==Part.USE_WEAR)
+            return WearTransfer.describe(rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
         if (part.channel()==Part.USE_COOLDOWN)
             return CooldownTransfer.describe(part,rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
         if (part==Part.HEAL || part==Part.HIT_DAMAGE || part==Part.FINISH_DAMAGE || part==Part.SWEEP_PUSH)
@@ -516,6 +529,7 @@ public final class HitEffects {
     static boolean valid(Part part,ListTag rows) {
         if (part==Part.SPAWN) return rows.sizeInBytes()<=HitSpawns.MAX_FORMATION_BYTES && HitSpawns.valid(rows);
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
+        if (part==Part.USE_WEAR) return WearTransfer.valid(rows);
         if (part==Part.USE_COOLDOWN) return CooldownTransfer.valid(rows);
         if (part==Part.MOTION) return HitMotion.valid(rows);
         if (part.media()) return HitMedia.valid(part,rows);
@@ -565,6 +579,7 @@ public final class HitEffects {
         if (previous!=null) ACTIVE.remove();
         var casting=UseEmissions.suspend();
         try {
+            if (part==Part.USE_WEAR) return WearTransfer.apply(user,host,grant,rows);
             if (part==Part.USE_COOLDOWN) return CooldownTransfer.apply(user,host,rows);
             if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target,site);
             if (part==Part.MOTION) return HitMotion.apply(rows,user,target);

@@ -135,6 +135,14 @@ public final class UseEmissions {
                     || ImpactFlip.altered(stack,damage) || ImpactFlip.altered(stack,heal);
         }
 
+        Part wear() {
+            return switch (this) {
+                case PRESS -> Part.USE_WEAR;
+                case HELD -> Part.HOLD_WEAR;
+                case RELEASE -> Part.RELEASE_WEAR;
+            };
+        }
+
         Part cooldown() {
             return switch (this) {
                 case PRESS -> Part.USE_COOLDOWN;
@@ -144,7 +152,7 @@ public final class UseEmissions {
         }
 
         boolean predictedCut(ItemStack stack) {
-            return cooldown().missing(stack) || motion.missing(stack) || ImpactFlip.altered(stack,motion)
+            return wear().missing(stack) || ImpactFlip.altered(stack,wear()) || cooldown().missing(stack) || motion.missing(stack) || ImpactFlip.altered(stack,motion)
                     || ImpactFlip.altered(stack,push) || status.missing(stack) || damage.missing(stack)
                     || fire.missing(stack) || push.missing(stack) || heal.missing(stack)
                     || sound.missing(stack) || particles.missing(stack);
@@ -153,6 +161,7 @@ public final class UseEmissions {
 
     private final HitMedia media;
     private final CooldownTransfer.Scope clock;
+    private final WearTransfer.Scope wear;
     private final HitSpawns spawns;
     private final HitMotion motion;
     private final String key,hold,motionKey;
@@ -170,6 +179,7 @@ public final class UseEmissions {
         key=learn ? base : null;
         hold=click!=null ? click.suffix : release ? ReleaseSamples.hold(stack,user,base)
                 : phase==Phase.HELD ? HeldPulse.current(stack,user,base) : "";
+        wear=new WearTransfer.Scope(stack,user,phase.wear(),hold,note);
         clock=new CooldownTransfer.Scope(stack,user,phase.cooldown(),hold,note);
         impact=new UseImpact(user,stack,hold,note,phase.damage,phase.fire,phase.push,phase.heal);
         motionKey=learn || part.missing(stack) || ImpactFlip.altered(stack,part) ? motionKey(stack,base) : null;
@@ -196,6 +206,11 @@ public final class UseEmissions {
     static UseImpact impact() {
         var scope=ACTIVE.get();
         return scope==null ? null : scope.impact;
+    }
+
+    static WearTransfer.Scope wear() {
+        var scope=ACTIVE.get();
+        return scope==null ? null : scope.wear;
     }
 
     static CooldownTransfer.Scope cooldown() {

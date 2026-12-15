@@ -1,5 +1,8 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.WearTransfer;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+
 import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.port.*;
 
@@ -320,6 +323,38 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
         if (ItemMechanicInspector.isSpecialSevered(self) && !ConceptItemGrafting.hasGraftedFood(self)) {
             ci.cancel();
         }
+    }
+
+    @WrapMethod(method="hurtAndBreak(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;Ljava/util/function/Consumer;)V",remap=false)
+    private void above$wear(int amount,net.minecraft.server.level.ServerLevel level,LivingEntity actor,
+                            java.util.function.Consumer<net.minecraft.world.item.Item> onBroken,Operation<Void> original) {
+        WearTransfer.charge((ItemStack)(Object)this,amount,()->{
+            original.call(amount,level,actor,onBroken);
+            return false;
+        });
+    }
+
+    @WrapMethod(method="postHurtEnemy")
+    private void above$postHit(LivingEntity target,Player user,Operation<Void> original) {
+        var stack=(ItemStack)(Object)this;
+        if (ItemMechanicInspector.isSpecialSevered(stack) || ToolRatings.hitMissing(stack)) return;
+        com.abovethememe.core.conceptknife.HitEffects.call(stack,user,target,true,()->{
+            original.call(target,user);
+            return true;
+        });
+    }
+
+    @WrapMethod(method="setDamageValue")
+    private void above$directWear(int value,Operation<Void> original) {
+        var stack=(ItemStack)(Object)this;
+        if (value<=0 || !WearTransfer.watching(stack) || value<=stack.getDamageValue()) {
+            original.call(value);
+            return;
+        }
+        WearTransfer.charge(stack,value-stack.getDamageValue(),()->{
+            original.call(value);
+            return false;
+        });
     }
 
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="hurtEnemy",
