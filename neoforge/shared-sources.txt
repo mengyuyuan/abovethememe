@@ -383,3 +383,6 @@ com/abovethememe/photo/PhotoManuscript.java
 com/abovethememe/photo/PhotoRosterScreen.java
 com/abovethememe/photo/GrayRoad.java
 com/abovethememe/photo/GrayHorizon.java
+com/abovethememe/photo/PhotoTake.java
+com/abovethememe/photo/PhotoContents.java
+com/abovethememe/photo/PhotoSegments.java

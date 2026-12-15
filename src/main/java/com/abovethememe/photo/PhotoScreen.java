@@ -25,6 +25,12 @@ final class PhotoScreen extends Screen {
         update(card);
     }
     void update(CompoundTag n) {
+        if (n.contains("TakeCount")) card.putInt("TakeCount",n.getInt("TakeCount"));
+        if (n.contains("Before") && !setup && (before!=n.getInt("Before") || after!=n.getInt("After"))) {
+            before=n.getInt("Before");
+            after=n.getInt("After");
+            if (minecraft!=null) rebuildWidgets();
+        }
         time=n.getInt("Time");
         end=n.getInt("End");
         playing=n.getBoolean("Playing");
@@ -61,9 +67,13 @@ final class PhotoScreen extends Screen {
             }
             button(x-104,y+44,68,"保存",this::onClose);
             button(x-34,y+44,68,"延时合影",() -> { send("set"); action("timer"); });
-            button(x+36,y+44,68,"补进旧照",() -> action("append")).active=card.getBoolean("Append");
+            button(x+36,y+44,68,"补进旧照",() -> { send("set"); action("append"); }).active=card.getBoolean("Append");
             button(x-104,y+67,208,"打开照片文件夹",Viewer::folder);
         } else {
+            if (card.contains("Waiting")) {
+                button(x-48,y+63,96,"关闭",this::onClose);
+                return;
+            }
             boolean still=card.getBoolean("Ordinary");
             int bottom=y+63;
             if (!still) {
@@ -83,7 +93,7 @@ final class PhotoScreen extends Screen {
     }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void onClose() { if (setup) send("set"); else if (!inside) send("lower"); super.onClose(); }
-    @Override public void tick() { if (!setup && age++%20==0) send("view"); }
+    @Override public void tick() { if (!setup && !card.contains("Waiting") && age++%20==0) send("view"); }
     private boolean scrub(double px,double py,int b) {
         if (setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>9 || Math.abs(px-width/2)>118) return false;
         int scale=before>0 && after>0?118:236;
@@ -113,6 +123,8 @@ final class PhotoScreen extends Screen {
     static String stamp(int t) {
         return String.format(Locale.ROOT,"%s%02d:%02d",t<0?"−":t>0?"+":"",Math.abs(t)/1200,Math.abs(t)/20%60);
     }
+    // 1.21 draws its default blur from super.render, after we have already painted the print.
+    public void renderBackground(GuiGraphics g,int mx,int my,float partial) {}
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         int x=width/2,y=height/2;
         if (setup) {
@@ -121,13 +133,24 @@ final class PhotoScreen extends Screen {
             g.drawCenteredString(font,"留 影   /   显 影 时 间",x,y-69,0xffefd4a5);
             g.drawCenteredString(font,"快门前    "+before+" 分钟",x,y-35,0xfff6f2e7);
             g.drawCenteredString(font,"快门后    "+after+" 分钟",x,y-5,0xfff6f2e7);
-            g.drawCenteredString(font,"此刻已有  "+stamp(-card.getInt("Available")),x,y+21,0xff96b5b4);
+            if (card.getBoolean("Append")) {
+                var old=card.getCompound("Target");
+                g.fill(x-100,y+11,x-48,y+41,0xffeee9db);
+                Viewer.cover(g,old,x-98,y+12,48,27);
+                g.drawString(font,font.plainSubstrByWidth("补拍到  "+old.getString("Title"),144),x-40,y+14,0xffefd4a5,false);
+                g.drawString(font,"此刻已有  "+stamp(-card.getInt("Available")),x-40,y+28,0xff96b5b4,false);
+            } else g.drawCenteredString(font,"此刻已有  "+stamp(-card.getInt("Available")),x,y+21,0xff96b5b4);
         } else {
             g.fill(0,0,width,height,0x620a0c10);
             g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
             g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
             g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
             Viewer.cover(g,card,x-117,y-101,234,132);
+            if (card.contains("Waiting")) {
+                g.fill(x-117,y-5,x+117,y+31,0xd11a1815);
+                g.drawWordWrap(font,Component.literal(card.getString("Waiting")),x-112,y,220,0xffffe0bd);
+                g.drawCenteredString(font,"原包已保留，补齐内容后重启游戏",x,y+41,0xff4a3a2e);
+            }
             if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
             else Viewer.preview(g,card,x,y-35);
             if (push>0) {
@@ -143,7 +166,7 @@ final class PhotoScreen extends Screen {
             if (card.contains("Date") && my>y-101 && my<y+31 && Math.abs(mx-x)<117) {
                 var pos=net.minecraft.core.BlockPos.of(card.getLong("Center"));
                 g.fill(x-117,y+17,x+117,y+31,0xac101715);
-                g.drawCenteredString(font,card.getString("Date")+"    第 "+card.getLong("Day")+" 天    "+
+                g.drawCenteredString(font,(card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"")+card.getString("Date")+"    第 "+card.getLong("Day")+" 天    "+
                         pos.getX()+" / "+pos.getY()+" / "+pos.getZ(),x,y+20,0xffece4d1);
             }
             if (!card.getBoolean("Ordinary") && before+after>0) {

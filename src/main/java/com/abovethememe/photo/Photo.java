@@ -10,6 +10,7 @@ import java.util.*;
 /** All coordinates in the file are source coordinates. Translation belongs to this session only. */
 final class Photo {
     final CompoundTag data;
+    final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
     final UUID id;
     final BlockPos center;
@@ -49,6 +50,7 @@ final class Photo {
         }
         for (Tag t : list("Actors")) subjects.add(((CompoundTag)t).getUUID("Actor"));
         for (long key : tag.getLongArray("Edited")) edited.add(key);
+        for (Tag t:tag.getList("Takes",10)) new PhotoTake(this,(CompoundTag)t);
         index("Frames",frames);
         index("Changes",changes);
     }
@@ -64,7 +66,11 @@ final class Photo {
         }
     }
     void append(boolean pose, int tick, CompoundTag record) {
+        append(pose,tick,record,0);
+    }
+    void append(boolean pose,int tick,CompoundTag record,int take) {
         CompoundTag row = record.copy();
+        if (take>0) row.putInt("Take",take);
         row.putInt("T",tick);
         list(pose ? "Frames" : "Changes").add(row);
         (pose ? frames : changes).computeIfAbsent(tick,k -> new ArrayList<>()).add(row);
@@ -89,12 +95,14 @@ final class Photo {
             if (data.contains(k)) card.put(k,data.get(k).copy());
         card.putBoolean("Gap",PhotoReel.gap(this,time));
         if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
+        card.putInt("TakeCount",takes.size());
         card.putInt("Time",time);
         card.putInt("End",end);
         card.putBoolean("Playing",playing);
         return card;
     }
     void commit() {
+        PhotoTake.save(this);
         data.putInt("Time",time);
         data.putInt("End",end);
         data.putLongArray("Edited",edited.stream().mapToLong(Long::longValue).toArray());

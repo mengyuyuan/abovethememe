@@ -155,6 +155,22 @@ public final class PhotoClientGameTest {
             snap(mc,"inside");
             mc.player.connection.sendCommand("oobphoto reset");
         }
+        if (t==207 && System.getenv("OOB_QA_BURN")!=null) {
+            s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                var sl=s.overworld();
+                var paper=new net.minecraft.world.entity.item.ItemEntity(sl,10,-60,5,p.getMainHandItem().copy());
+                sl.addFreshEntity(paper);
+                paper.hurt(sl.damageSources().inFire(),20);
+                System.out.println("QA-DESTROYED "+paper.isRemoved());
+            });
+            frame=780;
+            return;
+        }
+        if (t==815) {
+            System.out.println("QA-RECOVERED "+(mc.level.dimension()==Level.OVERWORLD && PhotoCatalog.id(mc.player.getMainHandItem())!=null));
+            mc.stop();
+        }
         if (t==207 && System.getenv("OOB_QA_GRAY")!=null) {
             s.execute(()->{
                 var p=s.getPlayerList().getPlayers().get(0);

@@ -1,0 +1,104 @@
+package com.abovethememe.photo;
+
+import java.util.*;
+import net.minecraft.nbt.*;
+import net.minecraft.server.level.ServerLevel;
+
+/** Additional shutters share zero on the dial, but each develops in its own source world. */
+final class PhotoTake {
+    final Photo film;
+    final UUID origin;
+    final long taken;
+    final int index, before, after;
+    int end;
+    final Set<Long> area=new HashSet<>();
+    final Set<UUID> subjects=new HashSet<>();
+
+    PhotoTake(Photo film,CompoundTag row) {
+        this.film=film;
+        this.index=film.takes.size();
+        origin=row.hasUUID("Origin")?row.getUUID("Origin"):null;
+        taken=row.getLong("Taken");
+        before=row.getInt("Before");
+        after=row.getInt("After");
+        end=row.getInt("End");
+        for (long key:row.getLongArray("Area")) area.add(key);
+        for (Tag t:row.getList("Actors",10)) subjects.add(((CompoundTag)t).getUUID("Actor"));
+        film.takes.add(this);
+    }
+
+    static PhotoTake start(Photo f,CompoundTag shutter,boolean append) {
+        if (append && f.takes.isEmpty()) {
+            // An older/imported print has a single, possibly finished exposure.
+            f.commit();
+            var old=new PhotoTake(f,f.data);
+            old.area.addAll(f.terrain.keySet());
+        }
+        var take=new PhotoTake(f,shutter);
+        f.data.putInt("Before",Math.max(f.before(),take.before));
+        f.data.putInt("After",Math.max(f.after(),take.after));
+        return take;
+    }
+
+    static void resume(Photo f) {
+        if (f.takes.isEmpty() && f.data.hasUUID("Origin") && f.end<f.after()) {
+            var old=new PhotoTake(f,f.data);
+            old.area.addAll(f.terrain.keySet());
+        }
+    }
+    boolean running(UUID world) { return world.equals(origin) && end<after; }
+
+    void subject(UUID who) { subjects.add(who); film.subject(who); }
+    boolean add(ServerLevel sl,long key,int cursor) {
+        if (area.contains(key)) return false;
+        boolean fresh=!film.terrain.containsKey(key);
+        Scene.add(film,sl,key);
+        var col=film.terrain.get(key);
+        if (col==null) return false;
+        if (fresh) {
+            col.putInt("Take",index);
+            col.putInt("BaseTime",cursor);
+        }
+        area.add(key);
+        return true;
+    }
+    boolean owns(long key) { return area.contains(key) && film.terrain.get(key).getInt("Take")==index; }
+
+    void record(FrameHistory.Record r,int at) {
+        if (!area.contains(r.chunk())) return;
+        // Do not overlay the new village on an earlier landscape or duplicate its bystanders.
+        if (!owns(r.chunk()) && !(r.actor() && subjects.contains(r.body().getUUID("Key")))) return;
+        film.append(r.actor(),at,r.body(),index);
+    }
+
+    static void save(Photo f) {
+        if (f.takes.isEmpty()) return;
+        ListTag out=new ListTag(),pending=new ListTag();
+        for (var shot:f.takes) {
+            var t=new CompoundTag();
+            if (shot.origin!=null) {
+                t.putUUID("Origin",shot.origin);
+                if (shot.end<shot.after) {
+                    var ref=new CompoundTag();
+                    ref.putUUID("Origin",shot.origin);
+                    if (!pending.contains(ref)) pending.add(ref);
+                }
+            }
+            t.putLong("Taken",shot.taken);
+            t.putInt("Before",shot.before);
+            t.putInt("After",shot.after);
+            t.putInt("End",shot.end);
+            t.putLongArray("Area",shot.area.stream().mapToLong(Long::longValue).toArray());
+            var actors=new ListTag();
+            for (UUID id:shot.subjects) {
+                var a=new CompoundTag();
+                a.putUUID("Actor",id);
+                actors.add(a);
+            }
+            t.put("Actors",actors);
+            out.add(t);
+        }
+        f.data.put("Takes",out);
+        f.data.put("Developing",pending);
+    }
+}

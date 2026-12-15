@@ -54,7 +54,12 @@ minecraft {
             }
         }
         client {
-            if (project.hasProperty('photoClientTest')) {
+            if (project.hasProperty('photoPairTest')) {
+                def guest = project.hasProperty('photoGuest')
+                workingDirectory project.file(guest ? 'build/photoQA/guest' : 'build/photoQA/host')
+                property 'oob.photoRole', guest ? 'guest' : 'host'
+                args '--username', guest ? 'PhotoGuest' : 'PhotoHost', '--width', '960', '--height', '540'
+            } else if (project.hasProperty('photoClientTest')) {
                 workingDirectory project.file('build/photoQA/client')
                 args '--width', '960', '--height', '540'
             }
@@ -79,6 +84,7 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
+if (project.hasProperty('photoPairTest')) sourceSets.main.java.srcDir('src/photoPairTest/java')
 if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/photoClientTest/java')
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')
 if (bodyTest) {

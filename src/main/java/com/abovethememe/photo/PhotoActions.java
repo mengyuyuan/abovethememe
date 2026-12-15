@@ -86,7 +86,12 @@ public final class PhotoActions {
         if (Photos.current==null) return;
         Photo f=Photos.current.inside(p);
         if (f==null) f=Photos.current.album.get(PhotoCatalog.id(paper));
-        if (f==null) { Photos.message(p,"未找到这张底片"); return; }
+        if (f==null) {
+            var pending=Photos.current.album.pending(PhotoCatalog.id(paper));
+            if (pending!=null) show(p,pending.copy());
+            else Photos.message(p,"未找到这张底片");
+            return;
+        }
         Photos.current.watch(p,f);
         PhotoSites.firstView(p,f);
         if (p.level()!=Photos.current.studio()) f.edge.raise(p,true,Photos.current.now());
@@ -108,7 +113,11 @@ public final class PhotoActions {
         n.putInt("MaxB",ServerConfig.PHOTO_MAX_BEFORE.get());
         n.putInt("MaxA",ServerConfig.PHOTO_MAX_AFTER.get());
         n.putBoolean("CanSet",ServerConfig.PHOTO_SELECT.get());
-        n.putBoolean("Append",PhotoCatalog.id(p.getOffhandItem())!=null);
+        var old=Photos.current.album.get(PhotoCatalog.id(p.getOffhandItem()));
+        if (old!=null && !old.flat()) {
+            n.putBoolean("Append",true);
+            n.put("Target",old.card());
+        }
         send(p,"settings",n);
     }
     static int command(ServerPlayer player,String operation) {
