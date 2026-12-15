@@ -21,7 +21,7 @@ import java.util.function.BooleanSupplier;
  * stays relative to the wielder. Direct travel is distinct from momentum. */
 public final class HitMotion {
     private final LivingEntity user,target;
-    private final CompoundTag holes,sample;
+    private final CompoundTag holes,sample,flips;
     private final boolean cast;
     private final String hold;
     private int adding,ignored;
@@ -36,6 +36,7 @@ public final class HitMotion {
         this.sample=sample;
         this.cast=part.activeUse();
         this.hold=hold;
+        flips=ImpactFlip.flags(ConceptRules.data(item),part);
         holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
     }
 
@@ -61,6 +62,20 @@ public final class HitMotion {
         return (float)Math.toRadians(actor.getYRot());
     }
 
+    private int direction(String slot) {
+        if (ReleaseSamples.removed(holes,slot,hold)) return 0;
+        return ImpactFlip.reversed(flips,slot,hold) ? -1 : 1;
+    }
+
+    // A push changes the current velocity by an increment, whereas a direct
+    // write assigns the new value. Never reverse an unrelated axis carried
+    // through by the caller, or negate a pre-existing impulse.
+    private double component(double old,double next,int sign) {
+        if (sign==0 || old==next) return old;
+        if (sign>0) return next;
+        return adding>0 ? old-(next-old) : -next;
+    }
+
     public Vec3 write(Entity entity,Vec3 next) {
         Vec3 old=entity.getDeltaMovement();
         if (!Double.isFinite(next.lengthSqr()) || !Double.isFinite(old.lengthSqr())) return next;
@@ -69,16 +84,15 @@ public final class HitMotion {
         boolean self=cast ? entity==user : entity!=target;
         String vertical=self ? "user/y" : "target/y";
         String horizontal=self ? "user/xz" : "target/xz";
-        boolean cutY=ReleaseSamples.removed(holes,vertical,hold);
-        boolean cutXZ=ReleaseSamples.removed(holes,horizontal,hold);
+        int y=direction(vertical),xz=direction(horizontal);
         if (sample!=null) {
             var value=adding>0 ? next.subtract(old) : next;
-            if (!cutY && next.y!=old.y) record(vertical,value);
-            if (!cutXZ && (next.x!=old.x || next.z!=old.z))
+            if (y!=0 && next.y!=old.y) record(vertical,value);
+            if (xz!=0 && (next.x!=old.x || next.z!=old.z))
                 record(horizontal,value.yRot(yaw(user)));
         }
-        if (!cutY && !cutXZ) return next;
-        return new Vec3(cutXZ ? old.x : next.x,cutY ? old.y : next.y,cutXZ ? old.z : next.z);
+        if (y==1 && xz==1) return next;
+        return new Vec3(component(old.x,next.x,xz),component(old.y,next.y,y),component(old.z,next.z,xz));
     }
 
     // Riptide, for example, includes a separate upward step on solid ground.
@@ -91,13 +105,12 @@ public final class HitMotion {
         }
         String vertical=entity==user ? "step/y" : "target_step/y";
         String horizontal=entity==user ? "step/xz" : "target_step/xz";
-        boolean y=ReleaseSamples.removed(holes,vertical,hold);
-        boolean xz=ReleaseSamples.removed(holes,horizontal,hold);
+        int y=direction(vertical),xz=direction(horizontal);
         if (sample!=null) {
-            if (!y && delta.y!=0) record(vertical,delta);
-            if (!xz && (delta.x!=0 || delta.z!=0)) record(horizontal,delta.yRot(yaw(user)));
+            if (y!=0 && delta.y!=0) record(vertical,delta);
+            if (xz!=0 && (delta.x!=0 || delta.z!=0)) record(horizontal,delta.yRot(yaw(user)));
         }
-        var rest=y || xz ? new Vec3(xz ? 0 : delta.x,y ? 0 : delta.y,xz ? 0 : delta.z) : delta;
+        var rest=y==1 && xz==1 ? delta : delta.multiply(xz,y,xz);
         if (rest.lengthSqr()==0) return;
         ignored++;
         try { original.accept(rest); }
@@ -160,15 +173,16 @@ public final class HitMotion {
         String slot=slot(rows);
         boolean y=slot.endsWith("/y");
         double strength=y ? first.getDouble("y") : Math.hypot(first.getDouble("x"),first.getDouble("z"));
+        if (y && ImpactFlip.reversed(rows)) strength=-strength;
         if (step(slot))
             return (targets(rows) ? "目标" : "")+(y ? strength>0 ? "向上" : "向下" : "随使用者朝向水平")
                     +String.format(Locale.ROOT,"移动 %.2f 格",Math.abs(strength))
-                    +(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。会被障碍挡住，保留原有速度。";
+                    +(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。会被障碍挡住，保留原有速度。"+ImpactFlip.summary(rows);
         String action=y ? strength>0 ? "向上挑飞" : strength<0 ? "向下压落" : "止住升降" :
                 strength==0 ? "止住水平移动" : "随使用者朝向转动";
         return action+"。"+(first.getBoolean("add") ? "叠加" : "设置")+(targets(rows) ? "目标速度 " : "速度 ")+
                 String.format(Locale.ROOT,"%.2f",Math.abs(strength))+" 格/刻"+
-                (rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。保留另一方向的运动。";
+                (rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。保留另一方向的运动。"+ImpactFlip.summary(rows);
     }
 
     static boolean valid(ListTag rows) {
@@ -221,13 +235,14 @@ public final class HitMotion {
     private static void move(ListTag rows,LivingEntity user,LivingEntity target) {
         String slot=slot(rows);
         var entity=targets(rows) ? target : user;
+        int sign=ImpactFlip.reversed(rows) ? -1 : 1;
         if (step(slot)) {
             var before=entity.position();
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);
                 var offset=slot.endsWith("/y") ? new Vec3(0,row.getDouble("y"),0)
                         : new Vec3(row.getDouble("x"),0,row.getDouble("z"));
-                entity.move(MoverType.SELF,offset.yRot(-yaw(user)));
+                entity.move(MoverType.SELF,offset.scale(sign).yRot(-yaw(user)));
             }
             if (!before.equals(entity.position()) && entity instanceof ServerPlayer p && p.connection!=null) {
                 p.connection.teleport(p.getX(),p.getY(),p.getZ(),p.getYRot(),p.getXRot());
@@ -240,9 +255,9 @@ public final class HitMotion {
             var row=rows.getCompound(i);
             boolean add=row.getBoolean("add");
             if (slot.endsWith("/y")) {
-                current=new Vec3(current.x,row.getDouble("y")+(add ? current.y : 0),current.z);
+                current=new Vec3(current.x,sign*row.getDouble("y")+(add ? current.y : 0),current.z);
             } else {
-                var local=new Vec3(row.getDouble("x"),0,row.getDouble("z")).yRot(-yaw(user));
+                var local=new Vec3(row.getDouble("x"),0,row.getDouble("z")).scale(sign).yRot(-yaw(user));
                 current=new Vec3(local.x+(add ? current.x : 0),current.y,local.z+(add ? current.z : 0));
             }
         }

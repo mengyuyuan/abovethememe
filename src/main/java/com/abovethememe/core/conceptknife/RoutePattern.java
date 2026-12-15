@@ -8,7 +8,7 @@ public record RoutePattern(String kind,int bits) {
             case "mix" -> new ActionSettings(bits).valid(false);
             case "tool","push","pull" -> new ActionSettings(bits).valid(!kind.equals("tool"));
             case "power" -> new PowerOptions(bits).valid();
-            case "vertical","radial","heal","harm" -> bits==0 || bits==1;
+            case "vertical","radial","heal","harm","knockback","motion" -> bits==0 || bits==1;
             case "link" -> bits>=0 && bits<4;
             case "chance" -> BatchPlan.valid(bits);
             default -> false;

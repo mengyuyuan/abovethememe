@@ -193,6 +193,16 @@ final class HeldWaves {
         catch (NumberFormatException invalid) { return -1; }
     }
 
+    // Inspect stored variants only once. A held action can start by stopping
+    // the user and acquire an actual direction on a later pulse.
+    static boolean anyFrame(ListTag rows,java.util.function.Predicate<ListTag> test) {
+        if (rows.isEmpty()) return false;
+        if (test.test(rows)) return true;
+        var variants=rows.getCompound(0).getList(EXTRA,Tag.TAG_LIST);
+        for (int i=0;i<variants.size();i++) if (test.test(variants.getList(i))) return true;
+        return false;
+    }
+
     static ListTag select(ListTag rows,int time) {
         if (rows.isEmpty()) return null;
         int index=Arrays.binarySearch(rows.getCompound(0).getIntArray(TIMES),time);

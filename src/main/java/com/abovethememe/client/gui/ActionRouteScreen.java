@@ -41,7 +41,9 @@ final class ActionRouteScreen extends Screen {
         var fields=row.keyId().split(":");
         kind=fields[1];
         host=fields[2];
-        library=new RouteLibrary(axis() ? host : kind);
+        // Piston push already has a multi-field template. Keep the one-bit
+        // force direction separate when importing or saving an axis.
+        library=new RouteLibrary(axis() ? (host.equals("push") ? "knockback" : host) : kind);
         settings=new ActionSettings(Integer.parseInt(fields[3]));
     }
 
@@ -59,8 +61,12 @@ final class ActionRouteScreen extends Screen {
     private boolean chance() { return kind.equals("chance"); }
     private boolean axis() { return kind.equals("axis"); }
     private String[] axes() {
-        if (row.keyId().contains(":direct/")) return host.equals("harm")
-                ? new String[]{"直接伤害","直接治疗"} : new String[]{"直接治疗","魔法伤害"};
+        if (row.keyId().contains(":direct/")) return switch (host) {
+            case "push" -> new String[]{"原推力","反向推力"};
+            case "motion" -> new String[]{"原方向","反方向"};
+            case "harm" -> new String[]{"直接伤害","直接治疗"};
+            default -> new String[]{"直接治疗","魔法伤害"};
+        };
         return switch(host) {
             case "vertical" -> new String[]{"向下","向上"};
             case "radial" -> new String[]{"吸引","排斥"};
@@ -115,6 +121,8 @@ final class ActionRouteScreen extends Screen {
             default -> "贴给鸡控制增产。贴给食物控制附加药效。";
         };
         if (axis()) return switch(host) {
+            case "push" -> settings.bits()==0 ? "保留原推力方向。" : "水平推力反向，力度和击退抗性照常结算。";
+            case "motion" -> settings.bits()==0 ? "按原方向运动。" : "只反转所选方向，保留另一轴的运动和碰撞。";
             case "radial" -> settings.bits()==0 ? "向中心靠拢。" : "从中心向外散开。";
             case "vertical" -> settings.bits()==0 ? "沿原重力方向下落。" : "沿重力反方向上浮。";
             default -> "仍作用于原来的目标，改为"+axes()[settings.bits()]+"。";

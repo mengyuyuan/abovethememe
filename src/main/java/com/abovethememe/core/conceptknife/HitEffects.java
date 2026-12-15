@@ -31,7 +31,7 @@ public final class HitEffects {
     private static final ThreadLocal<Boolean> INDIRECT_HEAL=new ThreadLocal<>();
     private final HitMotion motion;
     private final HitSpawns spawns;
-    private final boolean noFire,noPush,meal;
+    private final boolean noFire,noPush,reversePush,meal;
     private final Set<String> listed;
     private final double direction;
     private final String key;
@@ -45,16 +45,17 @@ public final class HitEffects {
         missingStatuses=Part.STATUS.missing(stack) ? ConceptRules.data(stack).getCompound(Part.STATUS.field) : null;
         noFire=Part.IGNITE.missing(stack);
         noPush=Part.KNOCKBACK.missing(stack);
+        reversePush=ImpactFlip.reversed(ImpactFlip.flags(ConceptRules.data(stack),Part.KNOCKBACK),"target/push","");
         direction=bearing(user,victim);
         key=nativeCall && user instanceof ServerPlayer p && p.getMainHandItem()==stack
                 && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
         clock=new CooldownTransfer.Scope(stack,user,Part.HIT_COOLDOWN,"",key!=null ? observed : null);
-        impact=new UseImpact(user,stack,"",key!=null ? observed : null,Part.HIT_DAMAGE,null,null,Part.HEAL);
+        impact=new UseImpact(user,stack,"",key!=null ? observed : null,Part.HIT_DAMAGE,null,Part.SWEEP_PUSH,Part.HEAL);
         sweep=new MeleeSweep(user,victim);
         media=new HitMedia(user,victim,stack,key!=null);
-        motion=key!=null || Part.MOTION.missing(stack)
+        motion=key!=null || Part.MOTION.missing(stack) || ImpactFlip.altered(stack,Part.MOTION)
                 ? new HitMotion(user,victim,stack,key!=null ? observed : null) : null;
         spawns=key!=null || Part.SPAWN.missing(stack)
                 ? new HitSpawns(user,victim,stack,key!=null) : null;
@@ -74,7 +75,7 @@ public final class HitEffects {
         impact=new UseImpact(eater,stack,"",learnDose ? observed : null,Part.FINISH_DAMAGE,null,null,Part.FINISH_HEAL);
         sweep=null;
         noFire=Part.FINISH_FIRE.missing(stack);
-        noPush=false;
+        noPush=reversePush=false;
         motion=null;
         direction=0;
         media=new HitMedia(eater,eater,stack,learn,Part.FINISH_SOUND,Part.FINISH_PARTICLE,"");
@@ -273,21 +274,28 @@ public final class HitEffects {
         return false;
     }
 
-    public static boolean knockback(LivingEntity victim,double strength,double x,double z) {
-        if (!Double.isFinite(strength) || strength<=0 || !Double.isFinite(x) || !Double.isFinite(z)) return false;
+    // Scale only the horizontal direction passed into the native callback.
+    // Vanilla still owns resistance, existing momentum and the vertical hop.
+    public static int pushSign(LivingEntity victim,double strength,double x,double z) {
+        if (!Double.isFinite(strength) || strength<=0 || !Double.isFinite(x) || !Double.isFinite(z)) return 1;
         var scope=ACTIVE.get();
         if (scope==null) {
             var impact=UseEmissions.impact();
             if (impact==null) impact=FlightImpact.contact(victim);
-            return impact!=null && impact.push(victim,strength,x,z);
+            return impact==null ? 1 : impact.pushSign(victim,strength,x,z,null);
         }
-        if (scope.meal || scope.victim!=victim) return false;
-        if (scope.noPush) return true;
+        if (scope.meal) return 1;
+        if (scope.victim!=victim) {
+            var area=scope.sweep.candidate(victim);
+            return area==null ? 1 : scope.impact.pushSign(victim,strength,x,z,area);
+        }
+        if (scope.noPush) return 0;
         if (scope.key!=null) {
             double turn=(x==0 && z==0) ? 0 : Math.atan2(z,x)-scope.direction;
-            scope.note(Part.KNOCKBACK,strength,turn);
+            var row=scope.note(Part.KNOCKBACK,strength,turn);
+            if (x==0 && z==0) row.putBoolean("vertical",true);
         }
-        return false;
+        return scope.reversePush ? -1 : 1;
     }
 
     private boolean participant(LivingEntity recipient,Entity source) {
@@ -317,13 +325,14 @@ public final class HitEffects {
                 effect,forced,source,scope.user);
     }
 
-    private void note(Part part,double value,double turn) {
+    private CompoundTag note(Part part,double value,double turn) {
         var actions=observed.getList(part.name,Tag.TAG_COMPOUND);
         var row=new CompoundTag();
         row.putDouble("value",value);
         if (turn!=0) row.putDouble("turn",turn);
         actions.add(row);
         observed.put(part.name,actions);
+        return row;
     }
 
     static final class History {
@@ -490,7 +499,7 @@ public final class HitEffects {
         if (rows==null || rows.isEmpty()) return part.description;
         if (part.channel()==Part.USE_COOLDOWN)
             return CooldownTransfer.describe(part,rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
-        if (part==Part.HEAL || part==Part.HIT_DAMAGE || part==Part.FINISH_DAMAGE)
+        if (part==Part.HEAL || part==Part.HIT_DAMAGE || part==Part.FINISH_DAMAGE || part==Part.SWEEP_PUSH)
             return UseImpact.describe(part.channel(),rows);
         if (part.meal()) return describe(part.channel(),rows);
         if (part.activeUse()) return UseEmissions.describe(part,rows)
@@ -500,11 +509,11 @@ public final class HitEffects {
         if (part.media()) return HitMedia.describe(part,rows);
         if (part==Part.STATUS) return HitStatuses.describe(rows);
         var value=rows.getCompound(0).getDouble("value");
-        String text=part==Part.IGNITE ? "点燃 "+value+" 秒" : "击退力度 "+value;
+        String text=part==Part.IGNITE ? "点燃 "+value+" 秒" : (ImpactFlip.reversed(rows) ? "反向推力 " : "击退力度 ")+value;
         return text+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。"+part.description;
     }
 
-    private static boolean valid(Part part,ListTag rows) {
+    static boolean valid(Part part,ListTag rows) {
         if (part==Part.SPAWN) return rows.sizeInBytes()<=HitSpawns.MAX_FORMATION_BYTES && HitSpawns.valid(rows);
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
         if (part==Part.USE_COOLDOWN) return CooldownTransfer.valid(rows);
@@ -568,8 +577,7 @@ public final class HitEffects {
                 double value=row.getDouble("value");
                 if (part==Part.IGNITE) ToolWorkHooks.ignite(target,(float)value);
                 else {
-                    double theta=angle+row.getDouble("turn");
-                    target.knockback(value,Math.cos(theta),Math.sin(theta));
+                    UseImpact.knockback(target,row,angle,ImpactFlip.reversed(rows));
                 }
             }
             return true;
