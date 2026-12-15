@@ -25,7 +25,7 @@ public final class FlightImpact {
     private static final String DATA="abovethememe:flight";
     private static final ThreadLocal<FlightImpact> ACTIVE=new ThreadLocal<>();
     private static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
-            Part.SHOT_COOLDOWN,Part.SHOT_SOUND,Part.SHOT_PARTICLE};
+            Part.SHOT_BLINK,Part.SHOT_COOLDOWN,Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
             "@shot/(?:use|release|held|block|first|entity|left|throw|complete|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
 
@@ -153,7 +153,7 @@ public final class FlightImpact {
     private final Entity shot;
     private final String suffix;
     private final CompoundTag data;
-    private LivingEntity victim,user,doseRecipient;
+    private LivingEntity victim,user,doseRecipient,arrival;
     private UseImpact impact;
     private HitMedia media;
     private CompoundTag note;
@@ -208,6 +208,25 @@ public final class FlightImpact {
             impact=new UseImpact(user,data,suffix,note,Part.SHOT_DAMAGE,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,shot);
         }
         return impact;
+    }
+
+    // Some projectiles (including a pearl hitting a block) charge their
+    // caster fall damage without an entity collision or a damage source
+    // pointing back to the shot. Keep this association local to its tick.
+    static void arrival(Entity shot,LivingEntity caster) {
+        var scope=ACTIVE.get();
+        if (scope!=null && scope.shot==shot && caster==owner(shot)) scope.arrival=caster;
+    }
+
+    static BlinkTransfer.Scope blink(LivingEntity who) {
+        var scope=ACTIVE.get();
+        if (scope==null || ItemPowerActivation.inCallback() || ConceptItemGrafting.isInItemPowerProxy()
+                || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()) return null;
+        var caster=owner(scope.shot);
+        if (caster==null || who!=caster && who!=scope.victim) return null;
+        scope.actions();
+        return new BlinkTransfer.Scope(caster,scope.victim,scope.data.getCompound(Part.SHOT_BLINK.field),
+                scope.suffix,scope.learn() ? scope.note : null,scope.shot,false);
     }
 
     static boolean cooldown(net.minecraft.world.item.ItemCooldowns tracker,net.minecraft.world.item.Item item,int ticks) {
@@ -334,6 +353,11 @@ public final class FlightImpact {
             else scope.victim=null; // A different attacker must not inherit the previous contact.
         }
         var action=contact(victim);
+        if (scope.arrival==victim && victim==owner(scope.shot) && direct==null && cause.getEntity()==null
+                && cause.is(net.minecraft.world.damagesource.DamageTypes.FALL) && !ItemPowerActivation.inCallback()) {
+            action=scope.actions();
+            scope.arrival=null;
+        }
         ACTIVE.remove();
         try {
             return action==null ? original.getAsBoolean() : action.damage(victim,cause,amount,original);

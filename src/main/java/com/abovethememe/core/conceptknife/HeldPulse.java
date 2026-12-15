@@ -65,6 +65,7 @@ final class HeldPulse {
             case USE_PUSH -> Part.HOLD_PUSH;
             case USE_FIRE -> Part.HOLD_FIRE;
             case HEAL -> Part.HOLD_HEAL;
+            case USE_BLINK -> Part.HOLD_BLINK;
             case USE_WEAR -> Part.HOLD_WEAR;
             case USE_COOLDOWN -> Part.HOLD_COOLDOWN;
             case SOUND -> Part.HOLD_SOUND;

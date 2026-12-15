@@ -37,6 +37,12 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
+        HIT_BLINK("hit_blink","命中传送","单独切走命中时攻击者或受击者的传送。"),
+        USE_BLINK("use_blink","右键传送","只切本次操作的传送，其他消耗和效果留在原物。"),
+        HOLD_BLINK("hold_blink","持续传送","按发生传送的时刻分波。"),
+        RELEASE_BLINK("release_blink","松手传送","只取松手时的传送，保留原有蓄力。"),
+        FINISH_BLINK("finish_blink","食用传送","只取食用者的传送，保留食物的营养和冷却。"),
+        SHOT_BLINK("shot_blink","弹体传送","只取离手后发生的传送。已飞出的弹体保持原状。"),
         HIT_WEAR("hit_wear","命中磨损","只取命中时工具自身的耐久消耗。"),
         USE_WEAR("use_wear","右键磨损","只取本次操作的耐久消耗，保留原动作。"),
         HOLD_WEAR("hold_wear","持续磨损","按发生磨损的时刻分波。"),
@@ -117,6 +123,7 @@ public final class ToolRatings implements RuleLayer {
             return switch (this) {
                 case USE_MOTION, HOLD_MOTION, RELEASE_MOTION -> MOTION;
                 case FINISH_FIRE -> IGNITE;
+                case HIT_BLINK, HOLD_BLINK, RELEASE_BLINK, FINISH_BLINK, SHOT_BLINK -> USE_BLINK;
                 case HIT_WEAR, HOLD_WEAR, RELEASE_WEAR, FINISH_WEAR -> USE_WEAR;
                 case HIT_COOLDOWN, HOLD_COOLDOWN, RELEASE_COOLDOWN, FINISH_COOLDOWN, SHOT_COOLDOWN -> USE_COOLDOWN;
                 case FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL -> HEAL;
@@ -143,25 +150,26 @@ public final class ToolRatings implements RuleLayer {
         boolean flightMedia() { return this==SHOT_SOUND || this==SHOT_PARTICLE; }
         boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
         boolean activeUse() {
-            return this!=HIT_WEAR && this!=HIT_COOLDOWN && this!=HIT_DAMAGE && this!=SWEEP_PUSH && (channel()!=this || this==USE_WEAR || this==USE_COOLDOWN
+            return this!=HIT_BLINK && this!=HIT_WEAR && this!=HIT_COOLDOWN && this!=HIT_DAMAGE && this!=SWEEP_PUSH && (channel()!=this || this==USE_BLINK || this==USE_WEAR || this==USE_COOLDOWN
                     || this==USE_DAMAGE || this==USE_PUSH || this==USE_FIRE);
         }
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
-        boolean contact() { return activeUse() && (channel()==USE_WEAR || channel()==USE_COOLDOWN || aimed() || meal() || flightMedia() || channel()==MOTION); }
+        boolean contact() { return activeUse() && (channel()==USE_BLINK || channel()==USE_WEAR || channel()==USE_COOLDOWN || aimed() || meal() || flightMedia() || channel()==MOTION); }
         boolean press() { return name.startsWith("use_"); }
         boolean release() { return name.startsWith("release_"); }
         boolean grouped() {
             var kind=channel();
-            return kind==USE_WEAR || kind==USE_COOLDOWN || kind==STATUS || kind==SPAWN || kind==MOTION || kind.media() || impact();
+            return kind==USE_BLINK || kind==USE_WEAR || kind==USE_COOLDOWN || kind==STATUS || kind==SPAWN || kind==MOTION || kind.media() || impact();
         }
         boolean sampled() { return activeUse() || this==IGNITE || this==KNOCKBACK || grouped(); }
         boolean hitPart() { return !activeUse() && sampled(); }
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
-            if (activeUse() || impact() || this==HIT_WEAR || this==HIT_COOLDOWN) {
+            if (activeUse() || impact() || this==HIT_BLINK || this==HIT_WEAR || this==HIT_COOLDOWN) {
                 String id=switch (channel()) {
+                    case USE_BLINK -> BlinkTransfer.slot(rows);
                     case USE_WEAR -> WearTransfer.slot(rows);
                     case USE_COOLDOWN -> CooldownTransfer.slot(rows);
                     case SPAWN -> HitSpawns.slot(rows);
@@ -187,6 +195,12 @@ public final class ToolRatings implements RuleLayer {
                     : slot.startsWith("nearby/") ? "周围目标" : "受击者")+" · "+slot.substring(slot.indexOf('/')+1);
             if (this==FINISH_HEAL) return title;
             if (this==HEAL) return title+(slot.startsWith("user/") ? " · 攻击者" : " · 受击者");
+            if (channel()==USE_BLINK) {
+                String stage=flight() ? FlightImpact.title(title,slot) : title;
+                if (release()) stage+=" · "+ReleaseSamples.title(slot);
+                if (continuous() && HeldWaves.tick(slot)>=0) stage="第 "+HeldWaves.tick(slot)+" 刻 · "+stage;
+                return stage+" · "+BlinkTransfer.title(ReleaseSamples.id(slot));
+            }
             if (channel()==USE_WEAR) {
                 if (release()) return title+" · "+ReleaseSamples.title(slot);
                 if (continuous() && HeldWaves.tick(slot)>=0) return "第 "+HeldWaves.tick(slot)+" 刻 · "+title;
@@ -260,7 +274,7 @@ public final class ToolRatings implements RuleLayer {
             if (direction ? !ImpactFlip.supports(part) || !ImpactFlip.field(part).equals(field)
                     : !part.field.equals(field) || !part.grouped()) continue;
             var kind=part.channel();
-            if (!part.flight() && kind!=Part.USE_WEAR && kind!=Part.USE_COOLDOWN && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.HEAL && kind!=Part.SPAWN && !kind.media()) return false;
+            if (!part.flight() && kind!=Part.USE_BLINK && kind!=Part.USE_WEAR && kind!=Part.USE_COOLDOWN && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.HEAL && kind!=Part.SPAWN && !kind.media()) return false;
             for (var slot:map.getAllKeys()) {
                 if (direction ? !map.contains(slot,Tag.TAG_BYTE) || map.getByte(slot)!=1 : !map.hasUUID(slot)) return false;
                 var suffix=ReleaseSamples.suffix(slot);
@@ -270,6 +284,10 @@ public final class ToolRatings implements RuleLayer {
                         || part.flight() && FlightImpact.validSuffix(suffix))) return false;
                 if (part.flight() && suffix.isEmpty()) return false;
                 String name=ReleaseSamples.id(slot);
+                if (kind==Part.USE_BLINK) {
+                    if (!BlinkTransfer.validSlot(name) || !part.flight() && name.endsWith("/impact")) return false;
+                    continue;
+                }
                 if (kind==Part.HEAL) {
                     if (!name.equals("user/heal") && !name.equals("target/heal")) return false;
                     continue;
@@ -327,6 +345,7 @@ public final class ToolRatings implements RuleLayer {
             case HIT -> NativeHit.supports(stack.getItem());
             case IGNITE, KNOCKBACK, SWEEP_PUSH, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  HEAL, FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL,
+                 HIT_BLINK, USE_BLINK, HOLD_BLINK, RELEASE_BLINK, FINISH_BLINK, SHOT_BLINK,
                  HIT_WEAR, USE_WEAR, HOLD_WEAR, RELEASE_WEAR, FINISH_WEAR,
                  HIT_COOLDOWN, USE_COOLDOWN, HOLD_COOLDOWN, RELEASE_COOLDOWN, FINISH_COOLDOWN, SHOT_COOLDOWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
@@ -619,6 +638,7 @@ public final class ToolRatings implements RuleLayer {
                     String detail=part.sampled() ? HitEffects.describe(part,rows) : part.description;
                     if (part.continuous() && HeldWaves.tick(slot)>=0) {
                         detail="";
+                        if (rows!=null && part==Part.HOLD_BLINK) detail=BlinkTransfer.describe(rows);
                         if (rows!=null && part==Part.HOLD_WEAR) detail=WearTransfer.describe(rows);
                         if (rows!=null && part==Part.HOLD_COOLDOWN) detail="冷却 "+rows.getCompound(0).getInt("ticks")+" 刻。";
                         detail+="单切这个时刻，贴给新载体后立即发动一次。";
@@ -662,6 +682,8 @@ public final class ToolRatings implements RuleLayer {
                 +(part.contact() ? "踩踏" : "方块通电")+"触发一次。";
         if (part==Part.SWEEP_PUSH || part==Part.HIT_DAMAGE && part.slot(source).startsWith("nearby/"))
             return HitEffects.describe(part,HitEffects.read(source))+"近战命中触发。进食时以食用者为中心。贴给方块后站在上面攻击。";
+        if (part==Part.HIT_BLINK) return HitEffects.describe(part,HitEffects.read(source))
+                +"近战命中触发。贴给食物时作用于食用者，贴给方块时站在上面攻击。";
         if (part==Part.HIT_WEAR) return HitEffects.describe(part,HitEffects.read(source))
                 +"近战命中时作用于攻击者，吃完时作用于食用者。贴给方块后站在上面攻击即可。";
         if (part==Part.HEAL || part==Part.HIT_DAMAGE) return HitEffects.describe(part,HitEffects.read(source))

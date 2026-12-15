@@ -1,5 +1,7 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.BlinkTransfer;
+
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.authorbrush.VoidPrisonManager;
@@ -7,6 +9,7 @@ import com.abovethememe.core.conceptknife.BlockMechanicManager;
 import com.abovethememe.core.conceptknife.EntityBlockMiningHandler;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
@@ -383,6 +386,23 @@ public abstract class EntityMixin {
         if (EntityConceptRulesHandler.isSilentFootstepsActive((Entity) (Object) this)) {
             ci.cancel();
         }
+    }
+
+    @WrapMethod(method="teleportTo(DDD)V")
+    private void above$blink(double x,double y,double z,Operation<Void> original) {
+        BlinkTransfer.direct((Entity)(Object)this,x,y,z,()->{
+            original.call(x,y,z);
+            return true;
+        });
+    }
+
+    @WrapMethod(method="teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z")
+    private boolean above$blinkRelative(net.minecraft.server.level.ServerLevel level,double x,double y,double z,
+                                         java.util.Set<net.minecraft.world.entity.RelativeMovement> flags,
+                                         float yaw,float pitch,Operation<Boolean> original) {
+        var self=(Entity)(Object)this;
+        if (level!=self.level()) return original.call(level,x,y,z,flags,yaw,pitch);
+        return BlinkTransfer.direct(self,x,y,z,()->original.call(level,x,y,z,flags,yaw,pitch));
     }
 
     @Inject(method = "teleportTo(DDD)V", at = @At("HEAD"), cancellable = true)

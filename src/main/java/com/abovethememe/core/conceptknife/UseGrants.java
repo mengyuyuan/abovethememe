@@ -126,7 +126,8 @@ public final class UseGrants {
             var seen=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (seen!=null && player.hasLineOfSight(seen)) recipient=seen;
         }
-        boolean needsTarget=part.aimed() && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")
+        boolean needsTarget=part.channel()==Part.USE_BLINK && BlinkTransfer.targets(rows)
+                || part.aimed() && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")
                 || entity && part.channel()==Part.MOTION && HitMotion.targets(rows);
         if (aimed && needsTarget && actor instanceof ServerPlayer player) {
             recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
