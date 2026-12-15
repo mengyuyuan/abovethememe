@@ -70,6 +70,7 @@ public final class DirectionRules implements RuleLayer {
         ImpactFlip.list(f,rows);
         TriggerRoutes.list(f,rows);
         RecipientRoutes.list(f,rows);
+        EffectRoutes.list(f,rows);
         if (f.block()) {
             var field=ActionSites.get(f.level()).magnets.at(f.pos());
             if (field!=null) row(rows,"field/"+field.id(),"[已嫁接] 掉落物磁场","整体取回高堆叠纸，保留当前方向。");
@@ -87,7 +88,7 @@ public final class DirectionRules implements RuleLayer {
     }
 
     static boolean configure(Focus f,String request) {
-        if (TriggerRoutes.configure(f,request) || RecipientRoutes.configure(f,request)) return true;
+        if (EffectRoutes.configure(f,request) || TriggerRoutes.configure(f,request) || RecipientRoutes.configure(f,request)) return true;
         if (ImpactFlip.configure(f,request)) return true;
         for (var part:parts(f)) {
             if (part.value==MISSING) continue;
@@ -130,6 +131,7 @@ public final class DirectionRules implements RuleLayer {
 
     private static List<Part> parts(Focus f) {
         List<Part> out=new ArrayList<>();
+        if (!f.item() || f.stack().getCount()==1) mountedEffects(f,out);
         if (!f.item() && (f.block() || f.target() instanceof LivingEntity)) {
             var book=RelationBook.get(f.level());
             var edge=OrbRelations.attached(f,book);
@@ -207,8 +209,41 @@ public final class DirectionRules implements RuleLayer {
     }
 
     static boolean selfTarget(CompoundTag descriptor,boolean beneficial) {
-        var tag=descriptor.getCompound("paperTag");
+        return effectSelf(descriptor.getCompound("paperTag"),beneficial);
+    }
+
+    static boolean effectSelf(CompoundTag tag,boolean beneficial) {
         return beneficial ^ (paired(tag.getString(TAG_EFFECT_ID)) && tag.getBoolean(FLIPPED));
+    }
+
+    private static void mountedEffects(Focus f,List<Part> out) {
+        var grants=MiningGrants.read(f);
+        if (grants==null) return;
+        for (String key:grants.getAllKeys()) {
+            var state=grants.getCompound(key);
+            var row=EffectRoutes.dose(state);
+            if (row==null || ItemPowerActivation.inUse(state)) continue;
+            String id=row.getString(TAG_EFFECT_ID);
+            if (!paired(id)) continue;
+            boolean flipped=row.getBoolean(FLIPPED);
+            boolean originalHeal=HEAL.equals(id) ^ flipped;
+            out.add(new Part(originalHeal ? "heal" : "harm","dose/"+key,"嫁接效果",
+                    "只反转治疗和伤害，触发时机和对象保持不变。",flipped ? REVERSE : 0,false,v->{
+                        var copy=grants.copy();
+                        var current=copy.getCompound(key);
+                        String next=flip(EffectRoutes.dose(current),originalHeal,v);
+                        current.putString(TAG_SOURCE_ITEM_ID,next);
+                        MiningGrants.store(f,copy);
+                    }));
+        }
+    }
+
+    private static String flip(CompoundTag tag,boolean originalHeal,int value) {
+        String next=(originalHeal ^ (value==REVERSE)) ? HEAL : HARM;
+        if (value==REVERSE) tag.putBoolean(FLIPPED,true);
+        else tag.remove(FLIPPED);
+        tag.putString(TAG_EFFECT_ID,next);
+        return next;
     }
 
     private static void effect(List<Part> out,ItemStack stack,CompoundTag root,CompoundTag tag,CompoundTag entry,int index) {
@@ -220,10 +255,7 @@ public final class DirectionRules implements RuleLayer {
         String hint="保留等级、触发几率和目标。亡灵仍遵循原效果规则。";
         out.add(new Part(originalHeal ? "heal" : "harm",index+"-"+root.hashCode(),title,hint,
                 flipped ? REVERSE : 0,false,v->{
-                    String next=(originalHeal ^ (v==REVERSE)) ? HEAL : HARM;
-                    if (v==REVERSE) tag.putBoolean(FLIPPED,true);
-                    else tag.remove(FLIPPED);
-                    tag.putString(TAG_EFFECT_ID,next);
+                    String next=flip(tag,originalHeal,v);
                     if (entry!=null) {
                         entry.putString("effectId",next);
                         entry.putString("label",CarrierEffects.effectLabel(tag));

@@ -65,13 +65,17 @@ public final class UseGrants {
     static void appendHeld(Player player,Set<String> skills) {
         for (var hand:net.minecraft.world.InteractionHand.values()) {
             var host=player.getItemInHand(hand);
-            var grants=MiningGrants.on(host);
-            if (grants==null) continue;
-            for (String key:grants.getAllKeys()) {
-                var part=direct(key,grants);
-                if (part!=null && (!DeathMeal.canEat(host) || TriggerRoutes.mode(grants.getCompound(key))==TriggerRoutes.USE))
-                    skills.add(spec(key,grants.getCompound(key),part));
-            }
+            appendSkills(skills,host,MiningGrants.on(host));
+        }
+        for (var host:player.getArmorSlots()) appendSkills(skills,host,EffectRoutes.worn(host));
+    }
+
+    private static void appendSkills(Set<String> skills,ItemStack host,CompoundTag grants) {
+        if (grants==null) return;
+        for (String key:grants.getAllKeys()) {
+            var part=direct(key,grants);
+            if (part!=null && (!DeathMeal.canEat(host) || TriggerRoutes.mode(grants.getCompound(key))==TriggerRoutes.USE))
+                skills.add(spec(key,grants.getCompound(key),part));
         }
     }
 
@@ -89,6 +93,8 @@ public final class UseGrants {
                 return true;
             }
         }
+        for (var host:player.getArmorSlots())
+            if (fire(player,EffectRoutes.worn(host),spec,-1,host.getItem())) return true;
         return false;
     }
 
@@ -255,6 +261,9 @@ public final class UseGrants {
             var part=stepPart(key,grants);
             if (part==null) continue;
             var state=grants.getCompound(key);
+            // An edible block serves ordinary doses per bite unless explicitly wired to stepping.
+            if (part==Part.USE_STATUS && TriggerRoutes.mode(state)==TriggerRoutes.DEFAULT
+                    && EffectRoutes.dose(state)!=null && BlockSkillGrafts.edible(level,pos)) continue;
             if (part.continuous() && PulseRuns.finite(state)) {
                 trigger(visitor,grants,key,part,null,null,false,null,BurstOrigin.step(visitor,pos,face(state)),null);
             } else if (RecipientRoutes.mode(state)==RecipientRoutes.OTHER) {
@@ -319,7 +328,7 @@ public final class UseGrants {
         }
     }
 
-    private static Direction face(CompoundTag state) {
+    static Direction face(CompoundTag state) {
         var face=Direction.byName(state.getString(FACE));
         return face==null ? Direction.UP : face;
     }

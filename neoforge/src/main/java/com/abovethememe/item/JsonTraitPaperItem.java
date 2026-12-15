@@ -1542,13 +1542,9 @@ public class JsonTraitPaperItem extends Item {
                 return null;
             }
             int amp = tag.getInt(TAG_EFFECT_AMP);
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                cap.putBorrowedPermanentEffect(id.toString(), amp);
-                SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                ConceptKnifeDispatcher.syncSever(target);
-            });
-            target.addEffect(new MobEffectInstance(com.abovethememe.port.Port.effect(eff), 120, amp, true, false));
-            return eff.getDisplayName();
+            var initial = new MobEffectInstance(com.abovethememe.port.Port.effect(eff), 120, amp, true, false);
+            return com.abovethememe.core.conceptknife.DoseMemory.install(target, id.toString(), tag, initial)
+                    ? eff.getDisplayName() : null;
         }
 
         // 2. Stolen Food Paper used on self -> eat immediately!

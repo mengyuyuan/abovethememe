@@ -656,6 +656,8 @@ public final class ToolRatings implements RuleLayer {
     }
 
     static String title(Part part,CompoundTag source) {
+        var dose=EffectRoutes.dose(source);
+        if (dose!=null) return CarrierEffects.effectLabel(dose);
         return ImpactFlip.label(part,baseTitle(part,source),ImpactFlip.reversed(HitEffects.read(source)));
     }
 
@@ -739,6 +741,8 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String grantHint(Part part,CompoundTag source,ServerLevel level) {
+        var dose=EffectRoutes.dose(source);
+        if (dose!=null) return (CarrierEffects.read(dose,"")==null ? "缺少对应模组，效果暂停。" : "")+EffectRoutes.hint(source);
         if (part.continuous() && PulseRuns.finite(source) && HitEffects.read(source).isEmpty())
             return PulseRuns.hint(source);
         String problem=pending(part,source,level);
@@ -749,6 +753,8 @@ public final class ToolRatings implements RuleLayer {
     }
 
     static ItemStack sheet(String key,CompoundTag source) {
+        var dose=EffectRoutes.dose(source);
+        if (dose!=null) return EffectRoutes.sheet(source,dose);
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
         var paper=ConceptRules.paper(PREFIX+key,title(part,source)+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));

@@ -83,6 +83,7 @@ public final class BlockSkillGrafts {
         ItemStack stack() {
             ItemStack paper = new ItemStack(ModItems.JSON_TRAIT_PAPER.get());
             paper.setTag(tag.copy());
+            if (EffectRoutes.isEffect(tag)) RecipientRoutes.set(ConceptRules.write(paper),RecipientRoutes.ORIGINAL);
             if (BlockEssence.isPaper(tag)) paper.getOrCreateTag().remove("switchData");
             return paper;
         }
@@ -277,8 +278,9 @@ public final class BlockSkillGrafts {
             return InteractionResult.FAIL;
         }
         boolean returnable = !player.getAbilities().instabuild;
-        Direction outlet=KIND_NATIVE_SKILL.equals(tag.getString(TAG_PAPER_KIND))
-                ? (face!=null ? face : player.getDirection().getOpposite()) : null;
+        String kind=tag.getString(TAG_PAPER_KIND);
+        Direction outlet=KIND_EFFECT.equals(kind) ? face : null;
+        if (KIND_NATIVE_SKILL.equals(kind)) outlet=face!=null ? face : player.getDirection().getOpposite();
         host.papers.add(new Paper(UUID.randomUUID(), player.getUUID(), tag.copy(), returnable,outlet));
         applyBlockGraft(level, pos, GRAFT_ABILITY, 1.5f, 0);
         if (BlockEssence.family(tag) == BlockEssence.SWITCH)
@@ -337,6 +339,7 @@ public final class BlockSkillGrafts {
         for (int i = 0; i < Math.min(MAX_PAPERS, sheets.size()); ++i) {
             CompoundTag t = sheets.getCompound(i);
             CompoundTag paper = sanitize(t.getCompound("paper"));
+            if (EffectRoutes.isEffect(paper)) RecipientRoutes.set(paper,RecipientRoutes.mode(t.getCompound("paper")));
             if (BlockEssence.family(paper) == BlockEssence.SWITCH
                     && t.getCompound("paper").contains("switchData", Tag.TAG_COMPOUND)) {
                 CompoundTag raw = t.getCompound("paper").getCompound("switchData");
@@ -435,6 +438,78 @@ public final class BlockSkillGrafts {
         }
     }
 
+    private @Nullable Host doseHost(RuleLayer.Focus f) {
+        var host=hosts.get(f.pos().asLong());
+        return host!=null && !host.casting && f.level().isLoaded(f.pos())
+                && host.matches(f.level().getBlockState(f.pos())) ? host : null;
+    }
+
+    static void listDoses(RuleLayer.Focus f,List<EffectRoutes.Source> out) {
+        if (!f.block()) return;
+        var host=BlockSeverSavedData.get(f.level()).abilities.doseHost(f);
+        if (host==null) return;
+        for (var p:host.papers) {
+            if (KIND_EFFECT.equals(p.tag.getString(TAG_PAPER_KIND)))
+                out.add(new EffectRoutes.Source("block/"+p.id,p.tag,-2));
+        }
+    }
+
+    static boolean rerouteDose(RuleLayer.Focus f,String token,CompoundTag tag) {
+        if (!f.block()) return false;
+        var store=BlockSeverSavedData.get(f.level()).abilities;
+        var host=store.doseHost(f);
+        if (host==null) return false;
+        for (int i=0;i<host.papers.size();i++) {
+            var p=host.papers.get(i);
+            if (!KIND_EFFECT.equals(p.tag.getString(TAG_PAPER_KIND)) || !("block/"+p.id).equals(token)) continue;
+            // Older effect papers have no saved face. Use the face picked in the current edit.
+            Direction face=p.face!=null ? p.face : MiningGrants.outlet(f);
+            if (TriggerRoutes.mode(tag)==TriggerRoutes.DEFAULT) {
+                // Same paper, owner and position in the cycle. Only its recipient changes.
+                var edited=p.tag.copy();
+                RecipientRoutes.set(edited,RecipientRoutes.mode(tag));
+                host.papers.set(i,new Paper(p.id,p.owner,edited,p.returnable,face));
+                store.data.setDirty();
+                return true;
+            }
+            if (!EffectRoutes.migrate(f.on(face),tag,p.returnable,p.owner)) return false;
+            host.papers.remove(i);
+            store.afterRemoval(f.level(),host,i);
+            return true;
+        }
+        return false;
+    }
+
+    static boolean restoreDose(RuleLayer.Focus f,CompoundTag tag,UUID owner,boolean returnable,Direction face) {
+        var level=f.level();
+        var pos=f.pos();
+        var state=level.getBlockState(pos);
+        if (!canHost(state,tag) || !EffectRoutes.isEffect(tag)) return false;
+        var store=BlockSeverSavedData.get(level).abilities;
+        var host=store.hosts.get(pos.asLong());
+        if (host==null) {
+            host=new Host(pos,net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+            host.powered=level.hasNeighborSignal(pos);
+            store.hosts.put(pos.asLong(),host);
+            store.tickList=List.of();
+        } else if (!host.matches(state) || host.casting || host.papers.size()>=MAX_PAPERS) return false;
+        host.papers.add(new Paper(UUID.randomUUID(),owner,tag.copy(),returnable,face));
+        applyBlockGraft(level,pos,GRAFT_ABILITY,1.5f,0);
+        store.data.setDirty();
+        return true;
+    }
+
+    private void afterRemoval(ServerLevel level,Host host,int index) {
+        if (host.papers.isEmpty()) {
+            exhausted(level,host);
+            return;
+        }
+        if (index<host.cursor) --host.cursor;
+        host.cursor%=host.papers.size();
+        data.setDirty();
+        syncBlockEntryToClients(level,host.pos,data.getMask(host.pos),data.getGraft(host.pos));
+    }
+
     static ItemStack transferPart(ServerPlayer player,BlockPos pos) {
         var level=player.serverLevel();
         if (!hasGraftFlag(level,pos,GRAFT_ABILITY)) return ItemStack.EMPTY;
@@ -448,13 +523,7 @@ public final class BlockSkillGrafts {
             var result=UpgradeRelay.prepare(player,sheet.tag);
             if (result.isEmpty()) continue;
             host.papers.remove(i);
-            if (host.papers.isEmpty()) exhausted(level,host);
-            else {
-                if (i<host.cursor) --host.cursor;
-                host.cursor%=host.papers.size();
-                store.data.setDirty();
-                syncBlockEntryToClients(level,pos,store.data.getMask(pos),store.data.getGraft(pos));
-            }
+            store.afterRemoval(level,host,i);
             return result;
         }
         return ItemStack.EMPTY;
@@ -472,14 +541,7 @@ public final class BlockSkillGrafts {
                 GraftedRedstone.detached(level, pos, sheet.tag);
                 sheet.tag.remove("switchData");
             }
-            if (host.papers.isEmpty()) {
-                exhausted(level,host);
-            } else {
-                if (i < host.cursor) --host.cursor;
-                host.cursor %= host.papers.size();
-                data.setDirty();
-                syncBlockEntryToClients(level,pos,data.getMask(pos),data.getGraft(pos));
-            }
+            afterRemoval(level,host,i);
             if (EquipmentLoans.passive(sheet.tag)) EquipmentLoans.changed(level,pos);
             if (ItemPowerActivation.spent(sheet.tag)) return false;
             if (sheet.returnable) {
@@ -627,7 +689,7 @@ public final class BlockSkillGrafts {
                 .map(p -> p.tag).toList();
     }
 
-    private static boolean edible(Level level, BlockPos pos) {
+    static boolean edible(Level level, BlockPos pos) {
         if (level instanceof ServerLevel server) {
             Host host=BlockSeverSavedData.get(server).abilities.hosts.get(pos.asLong());
             if (host!=null && host.papers.stream().anyMatch(s->NativeMeal.paper(s.tag))) return true;
@@ -834,11 +896,14 @@ public final class BlockSkillGrafts {
         if (dose == null) return;
         ArmorStand caster = new ArmorStand(level, pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
         caster.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, paper.owner);
-        if (!dose.getEffect().isBeneficial()
+        boolean redirected=RecipientRoutes.mode(paper.tag)!=RecipientRoutes.ORIGINAL;
+        if (!redirected && !dose.getEffect().isBeneficial()
                 && (paper.owner.equals(visitor.getUUID()) || KnifeCombatMemory.protectedTarget(caster, visitor))) return;
         host.casting = true;
         try {
-            boolean success = CarrierEffects.apply(caster, visitor, dose);
+            boolean success = redirected
+                    ? EffectRoutes.blockDose(level,pos,paper.face==null ? Direction.UP : paper.face,visitor,paper.owner,paper.tag)
+                    : CarrierEffects.apply(caster, visitor, dose);
             if (store.hosts.get(pos.asLong()) != host) return;
             host.ready = now + (success ? COOLDOWN : 4);
             host.cursor = (host.cursor + 1) % host.papers.size();
@@ -958,7 +1023,9 @@ public final class BlockSkillGrafts {
                         if (host.papers.isEmpty()) exhausted(level,host);
                         else host.cursor = Math.floorMod(host.cursor - (index < host.cursor ? 1 : 0), host.papers.size());
                     },
-                    () -> cast(level, Vec3.atCenterOf(host.pos), p.owner, actor, p.tag, Vec3.atLowerCornerOf(facing.getNormal())));
+                    () -> EffectRoutes.isEffect(p.tag) && RecipientRoutes.mode(p.tag)!=RecipientRoutes.ORIGINAL
+                            ? EffectRoutes.blockDose(level,host.pos,p.face==null ? facing : p.face,actor,p.owner,p.tag)
+                            : cast(level, Vec3.atCenterOf(host.pos), p.owner, actor, p.tag, Vec3.atLowerCornerOf(facing.getNormal())));
         } finally {
             host.casting = false;
         }

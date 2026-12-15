@@ -92,10 +92,17 @@ public final class ConceptRules {
 
     public static boolean special(ItemStack paper) {
         return paper != null && paper.getItem() instanceof JsonTraitPaperItem
-                && paper.hasTag() && paper.getTag().contains(HINT);
+                && paper.hasTag() && (data(paper).contains(HINT) || EffectRoutes.prepared(paper));
     }
 
     public static void describe(ItemStack stack, List<Component> tooltip) {
+        if (EffectRoutes.prepared(stack)) {
+            var tag=data(stack);
+            tooltip.add(Component.literal(CarrierEffects.effectLabel(tag)).withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal(EffectRoutes.hint(tag)).withStyle(ChatFormatting.GOLD));
+            tooltip.add(Component.literal("对空贴自己，右键贴目标。贴方块保留对象，时机在方块上选。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
         String problem=ToolRatings.pending(stack);
         if (!problem.isEmpty()) {
             tooltip.add(Component.literal(problem+"。原纸可保留，补齐后继续使用。").withStyle(ChatFormatting.YELLOW));
@@ -192,8 +199,9 @@ public final class ConceptRules {
             layer.list(focus,fresh);
             if (fresh.stream().noneMatch(row -> !row.severed() && row.keyId().equals(key))) break;
             var result = layer.cut(focus,key.substring(layer.prefix().length()));
-            if (result.isEmpty()) return false;
-            ConceptKnifeDispatcher.giveOrDrop(focus.level(),player,player,result);
+            if (result.isEmpty()) {
+                if (!(layer instanceof ToolRatings) || !EffectRoutes.clearPrint(focus,key)) return false;
+            } else ConceptKnifeDispatcher.giveOrDrop(focus.level(),player,player,result);
             player.getInventory().setChanged();
             player.containerMenu.broadcastChanges();
             ConceptSight.sound(focus.level(), player.blockPosition(),SoundEvents.AMETHYST_CLUSTER_BREAK,
@@ -213,9 +221,11 @@ public final class ConceptRules {
         if (focus.target() instanceof LivingEntity living && (living.level()!=focus.level()
                 || !living.isAlive() || living.isSpectator())) return false;
         if (focus.item() && (focus.stack().getCount()!=1 || focus.stack()==paper)) return false;
-        if (field) {
-            if (!MagneticBlocks.install(focus,paper)) return false;
-            paper.shrink(1);
+        if (field || EffectRoutes.prepared(paper)) {
+            boolean print=!field && focus.block() && user.getAbilities().instabuild;
+            boolean installed=field ? MagneticBlocks.install(focus,paper) : EffectRoutes.install(focus,data(paper),!print);
+            if (!installed) return false;
+            if (!print) paper.shrink(1);
             user.getInventory().setChanged();
             return true;
         }
@@ -270,7 +280,7 @@ public final class ConceptRules {
     }
 
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
-        if (target.getCount()>1 && (ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX)
+        if (target.getCount()>1 && (EffectRoutes.prepared(paper) || ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX)
                 || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX) || key(paper).startsWith(FollowRules.PREFIX)
                 || key(paper).equals(OrbRelations.KEY) || key(paper).startsWith(Adhesion.PREFIX) || key(paper).startsWith(CircuitParts.PREFIX))) {
             var unit=target.copyWithCount(1);

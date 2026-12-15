@@ -141,6 +141,8 @@ com/abovethememe/core/conceptknife/BlinkTransfer.java
 com/abovethememe/core/conceptknife/LandingGrants.java
 com/abovethememe/core/conceptknife/TriggerRoutes.java
 com/abovethememe/core/conceptknife/RecipientRoutes.java
+com/abovethememe/core/conceptknife/EffectRoutes.java
+com/abovethememe/core/conceptknife/DoseMemory.java
 com/abovethememe/core/conceptknife/HitEffects.java
 com/abovethememe/core/conceptknife/HitMedia.java
 com/abovethememe/core/conceptknife/HitMotion.java

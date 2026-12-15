@@ -1546,7 +1546,7 @@ public class ConceptKnifeDispatcher {
         // 2. Active Potion / Buff Effects
         for (MobEffectInstance inst : target.getActiveEffects()) {
             ResourceLocation effId = net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getKey(inst.getEffect().value());
-            if (effId != null) {
+            if (effId != null && !DoseMemory.renewal(target,effId.toString(),inst)) {
                 String effTitle = "药水状态：" + inst.getEffect().value().getDisplayName().getString();
                 String effDetail = "Lv." + (inst.getAmplifier() + 1) + " · 剩余 " + (inst.getDuration() / 20) + "s";
                 entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
@@ -2611,7 +2611,7 @@ public class ConceptKnifeDispatcher {
                     severObservedEffect(level, sp, target, cap, msg);
                 } else if (effect != null && target.hasEffect(com.abovethememe.port.Port.effect(effect))) {
                     MobEffectInstance inst = target.getEffect(com.abovethememe.port.Port.effect(effect));
-                    if (inst == null || !target.removeEffect(com.abovethememe.port.Port.effect(effect))) return;
+                    if (inst == null || DoseMemory.renewal(target,id.toString(),inst) || !target.removeEffect(com.abovethememe.port.Port.effect(effect))) return;
                     ItemStack paper = JsonTraitPaperItem.createEffectTraitPaper(id, inst, target.getDisplayName().getString());
                     giveOrDrop(level, target, sp, paper);
                 } else {
@@ -2881,15 +2881,7 @@ public class ConceptKnifeDispatcher {
         } else if (keySpec.startsWith("attr:")) {
             backPaper = LivingAttributes.take(cap, keySpec.substring(5), srcName);
         } else if (keySpec.startsWith("eff:")) {
-            String effId = keySpec.substring(4);
-            Integer amp = cap.getBorrowedPermanentEffects().get(effId);
-            if (amp != null) {
-                cap.removeBorrowedPermanentEffect(effId);
-                ResourceLocation rl = ResourceLocation.tryParse(effId);
-                if (rl != null) {
-                    backPaper = JsonTraitPaperItem.createEffectTraitPaper(rl, amp, 400, srcName);
-                }
-            }
+            backPaper = DoseMemory.take(target, cap, keySpec.substring(4));
         } else if (keySpec.startsWith("skill:")) {
             String skillKey = keySpec.substring(6);
             if (cap.getBorrowedSkillKeys().contains(skillKey)) {

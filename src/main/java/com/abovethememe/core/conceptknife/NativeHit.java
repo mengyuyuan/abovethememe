@@ -78,9 +78,45 @@ final class NativeHit {
         }
     }
 
+    // A missing role or uninstalled effect leaves the paper unused. A missed
+    // chance or immunity consumes it, just like the original dose.
+    private static boolean serveDose(LivingEntity eater,LivingEntity source,CompoundTag state,CompoundTag dose,
+                                     List<FoodEffectTransfer.Dose> batch) {
+        int role=RecipientRoutes.mode(state);
+        var target=role==RecipientRoutes.ORIGINAL ? eater : RecipientRoutes.resolve(role,eater,source,null);
+        if (target==null || !EffectRoutes.allowed(source,target,dose)) return false;
+        if (batch==null) return FoodEffectTransfer.applyEaten(source,target,dose) || CarrierEffects.read(dose,"")!=null;
+        var effect=CarrierEffects.read(dose,"");
+        if (effect==null) return false;
+        // The original meal distributes both legacy and rerouted doses in
+        // one pass. Never repeat a directed dose for every bystander.
+        boolean shared=role==RecipientRoutes.ORIGINAL || role==RecipientRoutes.SELF;
+        batch.add(new FoodEffectTransfer.Dose(effect,dose.copy(),shared ? null : target));
+        return true;
+    }
+
+    static void biteDose(LivingEntity eater,CompoundTag paper) {
+        serveDose(eater,eater,paper,paper,null);
+    }
+
+    // A bite consumes a portion, not a mounted paper. Block removal owns
+    // recovery, including when the last slice vanished during the native call.
+    static void bite(LivingEntity eater,CompoundTag grants) {
+        if (grants==null) return;
+        for (var key:List.copyOf(grants.getAllKeys())) {
+            if (!eater.isAlive()) return;
+            if (Part.parse(key)!=Part.USE_STATUS) continue;
+            var state=grants.getCompound(key);
+            if (TriggerRoutes.mode(state)!=TriggerRoutes.DEFAULT) continue;
+            var dose=EffectRoutes.dose(state);
+            if (dose!=null) serveDose(eater,eater,state,dose,null);
+        }
+    }
+
     // The meal dispatcher captures the live compound before vanilla consumes
     // the stack. Only completed meals (including accepted animal feed) arrive.
-    static void meal(LivingEntity eater,LivingEntity feeder,CompoundTag grants,boolean consumed,Item host) {
+    static void meal(LivingEntity eater,LivingEntity feeder,CompoundTag grants,boolean consumed,Item host,
+                     List<FoodEffectTransfer.Dose> batch) {
         if (!present(grants) || !(eater.level() instanceof ServerLevel level)) return;
         var user=feeder==null ? eater : feeder;
         for (var key:List.copyOf(grants.getAllKeys())) {
@@ -92,7 +128,10 @@ final class NativeHit {
                 continue;
             }
             boolean done;
-            if (part.continuous() && PulseRuns.finite(state)) {
+            var dose=part==Part.USE_STATUS ? EffectRoutes.dose(state) : null;
+            if (dose!=null) {
+                done=serveDose(eater,user,state,dose,batch);
+            } else if (part.continuous() && PulseRuns.finite(state)) {
                 int role=RecipientRoutes.mode(state);
                 // A meal consumes the carrier. With no recipient at the bite,
                 // preserve the unused recording instead of starting its clock.

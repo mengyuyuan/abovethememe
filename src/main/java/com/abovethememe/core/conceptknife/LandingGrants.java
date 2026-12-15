@@ -32,7 +32,10 @@ final class LandingGrants {
 
     static void launched(Projectile shot) {
         if (ItemPowerActivation.inCallback() || KnifeCombatMemory.isReplay(shot)) return;
-        if (shot.getOwner() instanceof LivingEntity owner) stamp(shot,MiningGrants.body(owner));
+        if (shot.getOwner() instanceof LivingEntity owner) {
+            stamp(shot,MiningGrants.body(owner));
+            for (var worn:owner.getArmorSlots()) stamp(shot,EffectRoutes.worn(worn));
+        }
     }
 
     static void stamp(Entity shot,CompoundTag grants) {
