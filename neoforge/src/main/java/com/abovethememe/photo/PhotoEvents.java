@@ -28,13 +28,16 @@ public final class PhotoEvents {
         }
     }
     @SubscribeEvent public static void tracking(PlayerEvent.StartTracking e) {
-        if (e.getEntity() instanceof ServerPlayer viewer && e.getTarget() instanceof ServerPlayer other)
-            Finger.sendTo(viewer,other);
+        if (e.getEntity() instanceof ServerPlayer viewer) {
+            if (e.getTarget() instanceof ServerPlayer other) Finger.sendTo(viewer,other);
+            Finger.status(viewer,e.getTarget());
+        }
     }
     @SubscribeEvent public static void join(PlayerEvent.PlayerLoggedInEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) {
             Photos.current.album.sync(p);
             Finger.sync(p);
+            Finger.status(p,p);
         }
     }
     @SubscribeEvent public static void graft(PlayerInteractEvent.RightClickItem e) {
@@ -47,8 +50,12 @@ public final class PhotoEvents {
         e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
         e.setCanceled(true);
     }
+    @SubscribeEvent public static void openContainer(PlayerContainerEvent.Open e) {
+        if (e.getEntity() instanceof ServerPlayer p) PhotoSites.menu(p,e.getContainer(),true);
+    }
     @SubscribeEvent public static void closeContainer(PlayerContainerEvent.Close e) {
         if (Photos.current==null || !(e.getEntity() instanceof ServerPlayer p) || p.level()==Photos.current.studio()) return;
+        PhotoSites.menu(p,e.getContainer(),false);
         for (var slot:e.getContainer().slots) if (slot.container!=p.getInventory())
             Photos.current.locate(slot.getItem(),p.serverLevel(),
                     slot.container instanceof net.minecraft.world.level.block.entity.BlockEntity be?

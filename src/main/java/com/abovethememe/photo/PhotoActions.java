@@ -83,6 +83,7 @@ public final class PhotoActions {
         if (f==null) f=Photos.current.album.get(PhotoCatalog.id(paper));
         if (f==null) { Photos.message(p,"未找到这张底片"); return; }
         Photos.current.watch(p,f);
+        PhotoSites.firstView(p,f);
         if (p.level()!=Photos.current.studio()) f.edge.raise(p,true,Photos.current.now());
         CompoundTag n=f.card();
         if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));

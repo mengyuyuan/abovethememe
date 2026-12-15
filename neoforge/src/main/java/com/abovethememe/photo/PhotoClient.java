@@ -44,6 +44,11 @@ public final class PhotoClient {
     @SubscribeEvent public static void frame(RenderItemInFrameEvent e) {
         if (Viewer.frame(e.getItemFrameEntity(),e.getItemStack(),e.getPoseStack(),e.getMultiBufferSource(),e.getPackedLight())) e.setCanceled(true);
     }
+    static void skin(VertexConsumer v,PoseStack pose,float x,float y,float z,int rgb,int light) {
+        int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+        int r=rgb>>16&255,g=rgb>>8&255,b=rgb&255;
+        v.addVertex(pose.last().pose(),x,y,z).setColor(r,g,b,255).setUv(.5f,.5f).setOverlay(overlay).setLight(light).setNormal(pose.last(),0,0,-1);
+    }
     static void corner(VertexConsumer v,PoseStack pose,float x,float y,float u,float w,int light) {
         int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
         v.addVertex(pose.last().pose(),-x,y,-.008f).setColor(255,255,255,255).setUv(u,w).setOverlay(overlay).setLight(light).setNormal(pose.last(),0,0,-1);

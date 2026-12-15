@@ -45,6 +45,7 @@ public class MadubiaoVisualLayer<T extends LivingEntity, M extends EntityModel<T
         if (entity == mc.player) {
             return;
         }
+        if (com.abovethememe.photo.Finger.visualQuiet(entity,5)) return;
         IMadubiaoCapability cap = MadubiaoCapabilityProvider.get(entity).orElse(null);
         if (entity.getPersistentData().getBoolean(com.abovethememe.core.anomaly.Loan.VEIL)) return;
         if (cap == null || cap.isFullyTransformed() || (!cap.hasBadge() && cap.getProgress() <= 0.1f)) {

@@ -188,6 +188,7 @@
     "ShotWeaponAccess"
   ],
   "client": [
+    "client.PhotoHandMixin",
     "client.ChestMotionMixin",
     "client.HeadMotionMixin",
     "client.ChatLinesAccess",

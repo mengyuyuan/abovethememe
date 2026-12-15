@@ -145,6 +145,41 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
 
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void naturalSites(GameTestHelper h) {
+        var sl=h.getLevel();
+        var origin=h.absolutePos(new BlockPos(1,1,1));
+        for (var name:List.of("photo_studio","silent_site")) {
+            var id=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("abovethememe",name);
+            var registry=sl.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
+            h.assertTrue(registry.containsKey(id),"Unregistered site "+name);
+            var template=sl.getStructureManager().get(id).orElseThrow();
+            h.assertTrue(template.placeInWorld(sl,origin,origin,new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings(),
+                    sl.getRandom(),2),"Could not place "+name);
+            boolean studio=name.equals("photo_studio");
+            var pos=studio?origin.offset(2,3,7):origin.offset(5,3,5);
+            var barrel=(net.minecraft.world.level.block.entity.BarrelBlockEntity)sl.getBlockEntity(pos);
+            h.assertTrue(barrel!=null && barrel.hasCustomName(),"Missing named exhibit");
+            PhotoSites.inspect(sl,barrel,true);
+            boolean main=false,print=false;
+            for (int i=0;i<barrel.getContainerSize();i++) {
+                var stack=barrel.getItem(i);
+                if (stack.is(studio?ModItems.MEMORY_CAMERA.get():ModItems.NIETZSCHE_FINGER.get())) {
+                    main=true;
+                    if (!studio) barrel.removeItemNoUpdate(i);
+                }
+                if (PhotoCatalog.id(stack)!=null) {
+                    var f=Photos.current.album.get(PhotoCatalog.id(stack));
+                    print=f!=null && f.data.getBoolean("FirstVisit") && f.list("Creatures").size()==1;
+                }
+            }
+            h.assertTrue(main && (!studio || print),"Missing loot or live portrait in "+name);
+            PhotoSites.inspect(sl,barrel,false);
+            h.assertTrue(studio || barrel.getPersistentData().getBoolean("Disturbed"),"Silent site did not wake");
+        }
+        h.succeed();
+    }
+
     @GameTest(template="arena",timeoutTicks=80)
     public static void pressureDoesNotRewrite(GameTestHelper h) {
         var sl=h.getLevel();
@@ -157,6 +192,26 @@ public final class LivingPhotoGameTest {
         p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,camera);
         Finger.touch(p,-1);
         h.assertTrue(PhotoPort.tag(camera).getLong("QuietUntil")>sl.getGameTime(),"Camera was not suppressed");
+        var host=h.spawn(EntityType.COW,new BlockPos(3,2,3));
+        p.moveTo(host.getX(),host.getY(),host.getZ()-1,0,0);
+        p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,ItemStack.EMPTY);
+        var horse=com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(host).orElseThrow(IllegalStateException::new);
+        var sorrow=com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(host).orElseThrow(IllegalStateException::new);
+        horse.setHasBadge(true);
+        horse.setProgress(99);
+        sorrow.setAfflicted(true);
+        sorrow.setProgress(80);
+        Finger.touch(p,host.getId());
+        h.assertTrue(Finger.pause(host,5) && Finger.pause(host,4) && horse.getProgress()==99,"99 percent should pause");
+        com.abovethememe.core.madubiao.MadubiaoManager.reviseTransformation(sl,host,horse,20);
+        host.getPersistentData().putLong("Nietzsche5",sl.getGameTime());
+        h.assertTrue(!Finger.pause(host,5) && horse.getProgress()==20,"Pressure undid a rewrite");
+        horse.setProgress(100);
+        Finger.touch(p,host.getId());
+        h.assertTrue(!Finger.pause(host,5) && horse.isFullyTransformed() && Finger.pause(host,4),
+                "Final horse and unfinished sorrow must be handled independently");
+        sorrow.setProgress(100);
+        h.assertTrue(!Finger.pause(host,4),"A finalized rewrite should take effect during pressure");
         var box=new ItemStack(ModItems.CONTAINMENT_BOX.get());
         h.assertTrue(Finger.box(p,box,"") && !Finger.attached(p),"Finger was not contained");
         h.succeed();

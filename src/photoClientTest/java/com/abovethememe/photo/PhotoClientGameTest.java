@@ -39,6 +39,51 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if (System.getenv("OOB_QA_SITES")!=null) {
+            if (t==20) s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                var sl=s.overworld();
+                for (int i=0;i<2;i++) {
+                    var pos=new net.minecraft.core.BlockPos(2+i*16,-62,2);
+                    var key=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("abovethememe",i==0?"photo_studio":"silent_site");
+                    var template=sl.getStructureManager().get(key).orElseThrow();
+                    template.placeInWorld(sl,pos,pos,new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings(),sl.getRandom(),2);
+                }
+                p.connection.teleport(7.5,-60,19.5,180,-4);
+                Finger.attach(p,true);
+            });
+            if (t==70) snap(mc,"site");
+            if (t==80) s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                p.connection.teleport(7.5,-60,10.5,180,4);
+                var sl=s.overworld();
+                var barrel=(net.minecraft.world.level.block.entity.BarrelBlockEntity)sl.getBlockEntity(new net.minecraft.core.BlockPos(4,-59,9));
+                PhotoSites.inspect(sl,barrel,true);
+                for (int i=0;i<barrel.getContainerSize();i++) if (PhotoCatalog.id(barrel.getItem(i))!=null) {
+                    p.getInventory().setItem(0,barrel.getItem(i).copy());
+                    p.getInventory().selected=0;
+                }
+            });
+            if (t==106) s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                PhotoActions.open(p,p.getMainHandItem());
+            });
+            if (t==135) snap(mc,"gift");
+            if (t==168) mc.setScreen(null);
+            if (t==195) {
+                System.out.println("QA-GIFT villagers="+mc.level.getEntitiesOfClass(net.minecraft.world.entity.npc.Villager.class,
+                        mc.player.getBoundingBox().inflate(6)).size());
+                snap(mc,"released");
+            }
+            if (t==205) s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                p.getInventory().selected=1;
+                p.connection.teleport(23.5,-60,12.5,180,0);
+            });
+            if (t==239) snap(mc,"silent");
+            if (t==244) mc.stop();
+            return;
+        }
         if (t==20) s.execute(() -> {
             var p=s.getPlayerList().getPlayers().get(0);
             p.getInventory().setItem(0,new ItemStack(ModItems.MEMORY_CAMERA.get()));

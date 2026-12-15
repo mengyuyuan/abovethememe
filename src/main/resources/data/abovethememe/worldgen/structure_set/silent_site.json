@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "structure": "abovethememe:silent_site",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 32,
+    "separation": 12,
+    "salt": 16579039
+  }
+}

@@ -1,36 +1,83 @@
 package com.abovethememe.photo;
 
-import com.abovethememe.registry.ModItems;
-import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.*;
 import com.mojang.math.Axis;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.EntityModel;
-import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.model.*;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.world.entity.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemDisplayContext;
-import net.minecraft.world.item.ItemStack;
 
+/** Both views use the actual wrist transform, including swing, crouch and riding poses. */
 public final class FingerLayer<T extends LivingEntity,M extends EntityModel<T>> extends RenderLayer<T,M> {
-    private ItemStack finger;
     public FingerLayer(RenderLayerParent<T,M> parent) { super(parent); }
     @Override public void render(PoseStack pose,MultiBufferSource out,int light,T host,float swing,float amount,
                                  float partial,float age,float headYaw,float pitch) {
-        if (!(host instanceof Player) || !Viewer.fingers.contains(host.getUUID()) || host.isInvisible()
-                || !(getParentModel() instanceof HumanoidModel<?> model)) return;
-        if (finger==null) finger=new ItemStack(ModItems.NIETZSCHE_FINGER.get());
+        if (host instanceof Player player && getParentModel() instanceof HumanoidModel<?> model)
+            hand(pose,out,light,player,model.rightArm,partial);
+    }
+
+    private static ResourceLocation skin;
+    private static ResourceLocation skin() {
+        if (skin==null) {
+            var white=new com.mojang.blaze3d.platform.NativeImage(1,1,false);
+            white.setPixelRGBA(0,0,-1);
+            skin=net.minecraft.client.Minecraft.getInstance().getTextureManager().register("finger_skin",
+                    new net.minecraft.client.renderer.texture.DynamicTexture(white));
+        }
+        return skin;
+    }
+    public static void hand(PoseStack pose,MultiBufferSource out,int light,Player host,ModelPart arm,float partial) {
+        if (!Viewer.fingers.contains(host.getUUID()) || host.isInvisible()) return;
+        float age=Math.max(0,host.level().getGameTime()-Viewer.joins.getOrDefault(host.getUUID(),-40L)+partial);
+        float joined=Math.min(1,age/25f);
+        float press=Viewer.press(host);
         pose.pushPose();
-        model.rightArm.translateAndRotate(pose);
-        pose.translate(-.022,.64,-.10);
-        pose.mulPose(Axis.XP.rotationDegrees(180));
-        pose.mulPose(Axis.ZP.rotationDegrees(-144));
-        pose.scale(.255f,.255f,.255f);
-        Minecraft.getInstance().getItemRenderer().renderStatic(finger,ItemDisplayContext.FIXED,light,
-                OverlayTexture.NO_OVERLAY,pose,out,host.level(),host.getId());
+        arm.translateAndRotate(pose);
+        var v=out.getBuffer(RenderType.entityCutoutNoCull(skin()));
+        pose.translate(-.011,.59,-.077);
+        pose.mulPose(Axis.XP.rotationDegrees(-12-press*26));
+        float r=.025f+.015f*joined;
+        float y=(1-joined)*.13f;
+        // Three phalanges, dark creases, a narrow nail plate.
+        segment(pose,v,light,y-.008f,y+.095f,r,0xc89978);
+        segment(pose,v,light,y+.095f,y+.103f,r*.97f,0x784837);
+        segment(pose,v,light,y+.103f,y+.177f,r*.94f,0xd5a787);
+        segment(pose,v,light,y+.177f,y+.185f,r*.92f,0x885344);
+        segment(pose,v,light,y+.185f,y+.25f,r*.86f,0xc48b68);
+        pose.pushPose();
+        pose.translate(0,0,-r*.84f);
+        pose.scale(1,1,.17f);
+        segment(pose,v,light,y+.194f,y+.25f,r*.67f,0x71402c);
         pose.popPose();
+        if (joined<1) for (int i=0;i<4;i++) {
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotationDegrees(90*i+age*13));
+            pose.translate(r*(1.65-joined),0,0);
+            pose.mulPose(Axis.ZP.rotationDegrees(8));
+            segment(pose,v,0xf000f0,-.13f+joined*.1f,y+.04f,.0038f,0xfff5e3);
+            pose.popPose();
+        }
+        pose.popPose();
+    }
+    private static void segment(PoseStack pose,VertexConsumer v,int light,float y0,float y1,float r,int rgb) {
+        for (int i=0;i<4;i++) {
+            float a=(i==0 || i==3)?-r:r,b=i<2?-r:r;
+            float c=i<2?r:-r,d=(i==0 || i==3)?-r:r;
+            int color=(i%2==0)?rgb:rgb-0x101010;
+            PhotoClient.skin(v,pose,a,y0,b,color,light);
+            PhotoClient.skin(v,pose,a,y1,b,color,light);
+            PhotoClient.skin(v,pose,c,y1,d,color,light);
+            PhotoClient.skin(v,pose,c,y0,d,color,light);
+        }
+        for (float y:new float[]{y0,y1}) {
+            PhotoClient.skin(v,pose,-r,y,-r,rgb,light);
+            PhotoClient.skin(v,pose,r,y,-r,rgb,light);
+            PhotoClient.skin(v,pose,r,y,r,rgb,light);
+            PhotoClient.skin(v,pose,-r,y,r,rgb,light);
+        }
     }
 }

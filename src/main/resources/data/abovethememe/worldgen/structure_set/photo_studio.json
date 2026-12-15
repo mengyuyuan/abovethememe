@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "structure": "abovethememe:photo_studio",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 28,
+    "separation": 12,
+    "salt": 16579033
+  }
+}
