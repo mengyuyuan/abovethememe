@@ -73,7 +73,6 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.event.level.PistonEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -715,6 +714,40 @@ public final class BlockUiGraftManager {
         rec.lastHudSummary = computeHudSummary(sl, rec, vbe);
         syncGraftToDimension(sl, pos, rec, vbe);
         return true;
+    }
+
+    /** Validate and rebuild a private copy first. Cancelled strokes never detach a menu or inventory. */
+    @Nullable static Runnable stageMove(ServerLevel sl, BlockPos from, BlockPos to) {
+        var rec=getServerGraft(sl,from);
+        if (rec==null) return ()->{};
+        if (rec.detaching || !rec.validSource()) return null;
+        var snapshot=captureMachine(sl,from,rec);
+        if (snapshot==null) return null;
+        var tag=rec.toTag();
+        tag.put("srcState",snapshot.state.copy());
+        var contents=snapshot.contents.copy();
+        if (rec.hasBlockEntity && !rec.remoteLink) {
+            contents.putInt("x",to.getX());
+            contents.putInt("y",to.getY());
+            contents.putInt("z",to.getZ());
+            tag.put("beNbt",contents);
+        }
+        var moved=UiGraftRecord.fromTag(tag);
+        var machine=rec.hasBlockEntity && !rec.remoteLink
+                ? VirtualMachineScope.create(sl,to,moved.resolveUiState(),contents) : null;
+        if (rec.hasBlockEntity && !rec.remoteLink && machine==null) return null;
+        return ()->{
+            closeMountedViewers(sl,from);
+            clearGraft(sl,from);
+            var data=BlockUiGraftSavedData.get(sl);
+            data.records.put(to.asLong(),moved);
+            data.setDirty();
+            SERVER_RECORDS.computeIfAbsent(sl.dimension(),k->new ConcurrentHashMap<>()).put(to.asLong(),moved);
+            if (machine!=null)
+                SERVER_VIRTUAL_BES.computeIfAbsent(sl.dimension(),k->new ConcurrentHashMap<>()).put(to.asLong(),machine);
+            moved.lastHudSummary=computeHudSummary(sl,moved,machine);
+            syncGraftToDimension(sl,to,moved,machine);
+        };
     }
 
     public static void clearGraft(ServerLevel sl, BlockPos pos) {
@@ -1600,6 +1633,7 @@ public final class BlockUiGraftManager {
                 if (!sl.isLoaded(pos)) {
                     continue;
                 }
+                if (PistonTransit.moving(sl,pos)) continue;
                 BlockEntity vbe = entry.getValue();
                 UiGraftRecord rec = rmap.get(entry.getKey());
                 // An earlier callback may have made a neighbour fall and installed a new
@@ -1803,28 +1837,6 @@ public final class BlockUiGraftManager {
     public static void onHostBlockBreak(BlockEvent.BreakEvent event) {
         if (event.getLevel() instanceof ServerLevel sl && !canHarvest(sl,event.getPos(),event.getPlayer())) {
             event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onPistonPre(PistonEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel sl) || SERVER_RECORDS.isEmpty()) {
-            return;
-        }
-        var helper = event.getStructureHelper();
-        if (helper != null && helper.resolve()) {
-            for (BlockPos p : helper.getToPush()) {
-                if (getServerGraft(sl, p) != null) {
-                    event.setCanceled(true);
-                    return;
-                }
-            }
-            for (BlockPos p : helper.getToDestroy()) {
-                if (getServerGraft(sl, p) != null) {
-                    event.setCanceled(true);
-                    return;
-                }
-            }
         }
     }
 

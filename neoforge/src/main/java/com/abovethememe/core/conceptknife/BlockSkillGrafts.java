@@ -90,7 +90,7 @@ public final class BlockSkillGrafts {
     }
 
     private static final class Host {
-        final BlockPos pos;
+        BlockPos pos;
         final String block;
         final List<Paper> papers = new ArrayList<>();
         int cursor;
@@ -894,6 +894,14 @@ public final class BlockSkillGrafts {
         return null;
     }
 
+    void shift(BlockPos from,BlockPos to) {
+        var host=PistonTransit.shift(hosts,from,to);
+        if (host!=null) {
+            host.pos=to;
+            tickList=List.of();
+        }
+    }
+
     private List<Host> tickList = List.of();
 
     void tick(ServerLevel level, long now) {
@@ -902,6 +910,7 @@ public final class BlockSkillGrafts {
         for (Host host : tickList) {
             if (hosts.get(host.pos.asLong()) != host || !level.isLoaded(host.pos)) continue;
             BlockState state = level.getBlockState(host.pos);
+            if (state.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON)) continue;
             if (!host.matches(state)) {
                 replaced(level, host.pos, state);
                 continue;

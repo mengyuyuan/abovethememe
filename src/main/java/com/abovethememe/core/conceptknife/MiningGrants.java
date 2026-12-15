@@ -167,6 +167,7 @@ final class MiningGrants {
     }
 
     boolean empty() { return sites.isEmpty(); }
+    void shift(BlockPos from,BlockPos to) { PistonTransit.shift(sites,from,to); }
     boolean bound(BlockPos pos) { return sites.containsKey(pos.asLong()); }
     void removed(ServerLevel level,BlockPos pos) {
         var grants=sites.remove(pos.asLong());

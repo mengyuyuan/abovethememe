@@ -31,6 +31,7 @@ final class MagneticBlocks {
     }
     private final Map<Long,Field> fields=new HashMap<>();
     boolean empty() { return fields.isEmpty(); }
+    void shift(BlockPos from,BlockPos to) { PistonTransit.shift(fields,from,to); }
     boolean bound(BlockPos pos) { return fields.containsKey(pos.asLong()); }
     Field at(BlockPos pos) { return fields.get(pos.asLong()); }
 

@@ -1,5 +1,11 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.PistonTransit;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
+import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import com.abovethememe.core.conceptknife.PistonMotion;
 import com.abovethememe.core.conceptknife.PistonParts;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
@@ -26,6 +32,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(PistonBaseBlock.class)
 public abstract class ReactionPistonMixin {
+    @WrapOperation(method="moveBlocks",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/level/block/piston/PistonStructureResolver;resolve()Z"))
+    private boolean above$prepare(PistonStructureResolver resolver,Operation<Boolean> vanilla,
+                                  Level world,BlockPos base,Direction dir,boolean extending,
+                                  @Share("cargo") LocalRef<PistonTransit> cargo) {
+        if (!vanilla.call(resolver)) return false;
+        if (!(world instanceof ServerLevel level)) return true;
+        var stroke=PistonTransit.prepare(level,resolver,extending ? dir : dir.getOpposite());
+        cargo.set(stroke);
+        return stroke!=null;
+    }
+
+    @WrapOperation(method="moveBlocks",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/level/Level;setBlockEntity(Lnet/minecraft/world/level/block/entity/BlockEntity;)V"))
+    private void above$transfer(Level level,BlockEntity entity,Operation<Void> vanilla,
+                                @Share("cargo") LocalRef<PistonTransit> cargo) {
+        vanilla.call(level,entity);
+        if (cargo.get()!=null && entity instanceof PistonMovingBlockEntity piston && !piston.isSourcePiston()
+                && level.getBlockEntity(piston.getBlockPos())==piston) cargo.get().move(piston.getBlockPos());
+    }
+
     // Carry the chosen mechanics through vanilla's block event so remote
     // players run the same movement and sound branch as the server.
     @WrapOperation(method="checkIfExtend", at=@At(value="INVOKE",

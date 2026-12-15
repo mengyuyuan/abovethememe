@@ -62,6 +62,11 @@ final class CircuitBook {
     }
     private final Map<Long,Node> sites=new HashMap<>();
     private final Set<Long> active=new HashSet<>();
+    void shift(BlockPos from,BlockPos to) {
+        if (PistonTransit.shift(sites,from,to)==null) return;
+        if (active.remove(from.asLong())) active.add(to.asLong());
+        borrowed.replaceAll((sheet,p)->p.pos.equals(from) ? new Projection(to,p.face,p.owner,p.held,p.port) : p);
+    }
     private static String id(BlockState state) { return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(); }
     private static void dirty(ServerLevel level) { BlockMechanicManager.BlockSeverSavedData.get(level).setDirty(); }
     boolean empty() { return sites.isEmpty(); }

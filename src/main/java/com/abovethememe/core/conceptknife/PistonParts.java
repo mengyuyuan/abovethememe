@@ -57,7 +57,14 @@ public final class PistonParts implements RuleLayer {
         final ActionSites sites=new ActionSites();
         final CircuitBook circuits=new CircuitBook();
         final PistonSurfaces surfaces=new PistonSurfaces();
-        boolean empty() { return entries.isEmpty() && circuits.empty() && surfaces.empty() && sites.empty(); }
+        final PistonTransit.Flights flights=new PistonTransit.Flights();
+        void shift(ServerLevel level,BlockPos from,BlockPos to) {
+            PistonTransit.shift(entries,from,to);
+            circuits.shift(from,to);
+            surfaces.shift(from,to);
+            sites.shift(level,from,to);
+        }
+        boolean empty() { return flights.empty() && entries.isEmpty() && circuits.empty() && surfaces.empty() && sites.empty(); }
         boolean bound(BlockPos pos) { return entries.containsKey(pos.asLong()) || circuits.bound(pos) || surfaces.bound(pos) || sites.bound(pos); }
         private final Map<Long,Integer> entries=new HashMap<>();
         int changes(BlockPos pos,int type) {
@@ -69,6 +76,7 @@ public final class PistonParts implements RuleLayer {
             else entries.put(pos.asLong(),type|(flags&BITS));
         }
         void load(CompoundTag tag) {
+            flights.load(tag);
             sites.load(tag);
             circuits.load(tag);
             surfaces.load(tag);
@@ -82,6 +90,7 @@ public final class PistonParts implements RuleLayer {
             }
         }
         void save(CompoundTag tag) {
+            flights.save(tag);
             sites.save(tag);
             circuits.save(tag);
             surfaces.save(tag);

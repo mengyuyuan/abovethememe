@@ -1,5 +1,7 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.PistonTransit;
+
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
 import net.minecraft.core.BlockPos;
 import com.abovethememe.core.conceptknife.VirtualMachineScope;
@@ -114,6 +116,8 @@ public abstract class LevelMixin {
         if ((Object) this instanceof ServerLevel level && cir.getReturnValueZ() && level.getServer().isSameThread()) {
             if (VirtualMachineScope.override(level,pos)
                     || com.abovethememe.core.conceptknife.BlockPlacement.defer(level,pos)) return;
+            if ((flags & net.minecraft.world.level.block.Block.UPDATE_MOVE_BY_PISTON)!=0 && PistonTransit.clearing(level,pos)) return;
+            PistonTransit.arrived(level,pos,state);
             com.abovethememe.core.conceptknife.BlockSkillGrafts.replaced(level, pos, state);
             BlockUiGraftManager.replaced(level,pos,state);
         }
