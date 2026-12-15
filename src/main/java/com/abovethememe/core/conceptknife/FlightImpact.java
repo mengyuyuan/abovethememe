@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
 public final class FlightImpact {
     private static final String DATA="abovethememe:flight";
     private static final ThreadLocal<FlightImpact> ACTIVE=new ThreadLocal<>();
-    private static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH};
+    static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,
+            Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
             "@shot/(?:use|release|held)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
 
@@ -37,6 +38,10 @@ public final class FlightImpact {
 
     static String key(ItemStack stack) {
         return ObservedItemUse.heldKey(stack)+"/impact";
+    }
+
+    static String profile(ItemStack stack,Part part) {
+        return key(stack)+(part.flightMedia() ? "/"+part.channel().name : "");
     }
 
     private static String stage(Part part) {
@@ -105,6 +110,8 @@ public final class FlightImpact {
         if (tag.isEmpty()) return;
         tag.putString("suffix",suffix);
         shot.getPersistentData().put(DATA,tag);
+        // A replay is stamped before spawn. Its viewers receive the mask at StartTracking.
+        if (shot.level().getEntity(shot.getId())==shot) FlightVisuals.attached(shot);
     }
 
     private final Entity shot;
@@ -112,6 +119,7 @@ public final class FlightImpact {
     private final CompoundTag data;
     private LivingEntity victim,user;
     private UseImpact impact;
+    private HitMedia media;
     private CompoundTag note;
 
     private FlightImpact(Entity shot,CompoundTag tag) {
@@ -120,7 +128,11 @@ public final class FlightImpact {
         suffix=tag.getString("suffix");
     }
 
-    private static LivingEntity owner(Entity e) {
+    static CompoundTag data(Entity shot) {
+        return shot.getPersistentData().get(DATA) instanceof CompoundTag tag ? tag : null;
+    }
+
+    static LivingEntity owner(Entity e) {
         if (e instanceof Projectile p) return p.getOwner() instanceof LivingEntity living ? living : null;
         if (e instanceof AreaEffectCloud cloud) return cloud.getOwner();
         if (e instanceof EvokerFangs fangs) return fangs.getOwner();
@@ -136,13 +148,19 @@ public final class FlightImpact {
                 || scope.shot.level()!=child.level() || ItemPowerActivation.inCallback()
                 || VanillaAndForgeCloud.isReplay(child) || child.getPersistentData().contains(DATA)) return;
         var caster=cloud.getOwner();
-        if (caster!=null && caster==owner(scope.shot))
+        if (caster!=null && caster==owner(scope.shot)) {
             child.getPersistentData().put(DATA,scope.data.copy());
+            FlightVisuals.attached(child);
+        }
     }
 
     // A deflection or a transferred owner keeps the launch-time cuts but
     // cannot teach the old tool the new wielder's effects.
     private boolean learn() {
+        return learn(shot,data,user);
+    }
+
+    static boolean learn(Entity shot,CompoundTag data,LivingEntity user) {
         return user!=null && data.hasUUID("owner") && data.getUUID("owner").equals(user.getUUID())
                 && owner(shot)==user && !KnifeCombatMemory.isReplay(shot) && !VanillaAndForgeCloud.isReplay(shot);
     }
@@ -156,7 +174,28 @@ public final class FlightImpact {
         return impact;
     }
 
+    static HitMedia media() {
+        var scope=ACTIVE.get();
+        if (scope==null || ItemPowerActivation.inCallback() || ConceptItemGrafting.isInItemPowerProxy()
+                || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()) return null;
+        if (scope.media==null) {
+            var caster=owner(scope.shot);
+            scope.media=new HitMedia(scope.shot,caster,scope.data,scope.suffix,learn(scope.shot,scope.data,caster));
+        }
+        return scope.media;
+    }
+
     private void finish(ServerLevel level) {
+        if (media!=null && learn(shot,data,owner(shot))) {
+            // Large trails must never displace a damage, status or sound sample.
+            var sample=new CompoundTag();
+            media.finish(sample);
+            for (String channel:sample.getAllKeys()) {
+                var batch=new CompoundTag();
+                batch.put(channel,sample.get(channel));
+                ObservedItemUse.get(level).hits.remember(data.getString("profile")+"/"+channel+suffix,batch,null);
+            }
+        }
         if (note==null || note.isEmpty() || !learn()) return;
         // Keep one bounded history record per projectile and launch phase.
         // Repeating the long phase/type/mode suffix on every effect would

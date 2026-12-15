@@ -14,7 +14,6 @@ import java.util.UUID;
 final class FlightLinks {
     static final String LINK="above$flightLink";
     private static final String SUFFIX="above$flightSuffix";
-    private static final Part[] IMPACTS={Part.SHOT_DAMAGE,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_STATUS};
 
     private FlightLinks() {}
 
@@ -53,7 +52,7 @@ final class FlightLinks {
         }
         var data=ConceptRules.data(stack);
         var cuts=new CompoundTag();
-        for (var part:IMPACTS) {
+        for (var part:FlightImpact.PARTS) {
             var group=data.getCompound(part.field);
             if (group.isEmpty()) continue;
             var markers=new CompoundTag();

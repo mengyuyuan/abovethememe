@@ -16,6 +16,18 @@ import net.neoforged.fml.common.EventBusSubscriber;
 public final class ToolWorkHooks {
     private ToolWorkHooks() {}
 
+    static final Class<?> PARTICLE_HOLDER=net.neoforged.neoforge.registries.DeferredHolder.class;
+
+    static Object particleValue(Object value) {
+        return value instanceof net.neoforged.neoforge.registries.DeferredHolder<?,?> entry
+                && entry.getClass()==PARTICLE_HOLDER && entry.isBound() ? entry.value() : null;
+    }
+
+    @SubscribeEvent
+    public static void track(net.neoforged.neoforge.event.entity.player.PlayerEvent.StartTracking e) {
+        if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) FlightVisuals.tracking(p,e.getTarget());
+    }
+
     static boolean supports(ItemStack source,String name) {
         return source.getItem().canPerformAction(source,ItemAbility.get(name));
     }

@@ -17,6 +17,18 @@ import net.minecraftforge.fml.common.Mod;
 public final class ToolWorkHooks {
     private ToolWorkHooks() {}
 
+    static final Class<?> PARTICLE_HOLDER=net.minecraftforge.registries.RegistryObject.class;
+
+    static Object particleValue(Object value) {
+        return value instanceof net.minecraftforge.registries.RegistryObject<?> entry && entry.isPresent()
+                ? entry.get() : null;
+    }
+
+    @SubscribeEvent
+    public static void track(net.minecraftforge.event.entity.player.PlayerEvent.StartTracking e) {
+        if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) FlightVisuals.tracking(p,e.getTarget());
+    }
+
     static boolean supports(ItemStack source,String name) {
         return source.getItem().canPerformAction(source,ToolAction.get(name));
     }

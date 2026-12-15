@@ -42,6 +42,8 @@ public final class ToolRatings implements RuleLayer {
         FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
         FINISH_SOUND("finish_sound","食用音效","只取走吃完时播放的这一种声音。"),
         FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
+        SHOT_SOUND("shot_sound","弹体音效","只取这一种音效，保留原来的伤害和粒子。"),
+        SHOT_PARTICLE("shot_particle","弹体粒子","只取这一种粒子，保留原来的伤害和音效。"),
         SHOT_DAMAGE("shot_damage","弹体伤害","只取这种弹体命中时造成的这一类伤害。"),
         SHOT_STATUS("shot_status","弹体状态","只取这种弹体命中时实际施加的这一种状态。"),
         SHOT_FIRE("shot_fire","弹体点燃","只取这种弹体命中时的点燃。"),
@@ -102,8 +104,8 @@ public final class ToolRatings implements RuleLayer {
                 case HOLD_PUSH, RELEASE_PUSH, SHOT_PUSH -> USE_PUSH;
                 case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS, SHOT_STATUS -> STATUS;
                 case FINISH_SPAWN, USE_SHOT, HOLD_SHOT, RELEASE_SHOT -> SPAWN;
-                case FINISH_SOUND, USE_SOUND, HOLD_SOUND, RELEASE_SOUND -> SOUND;
-                case FINISH_PARTICLE, USE_PARTICLE, HOLD_PARTICLE, RELEASE_PARTICLE -> PARTICLE;
+                case FINISH_SOUND, USE_SOUND, HOLD_SOUND, RELEASE_SOUND, SHOT_SOUND -> SOUND;
+                case FINISH_PARTICLE, USE_PARTICLE, HOLD_PARTICLE, RELEASE_PARTICLE, SHOT_PARTICLE -> PARTICLE;
                 default -> this;
             };
         }
@@ -115,11 +117,12 @@ public final class ToolRatings implements RuleLayer {
         }
         boolean launch() { return this==USE_SHOT || this==HOLD_SHOT || this==RELEASE_SHOT; }
         boolean flight() { return name.startsWith("shot_"); }
+        boolean flightMedia() { return this==SHOT_SOUND || this==SHOT_PARTICLE; }
         boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
         boolean activeUse() { return channel()!=this || impact(); }
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
-        boolean contact() { return meal() || aimed() || activeUse() && channel()==MOTION; }
+        boolean contact() { return meal() || aimed() || flightMedia() || activeUse() && channel()==MOTION; }
         boolean release() { return name.startsWith("release_"); }
         boolean grouped() {
             var kind=channel();
@@ -145,6 +148,7 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (flightMedia()) return FlightImpact.title(title,slot)+" · "+ReleaseSamples.id(slot);
             if (aimed()) {
                 String stage=flight() ? FlightImpact.title(title,slot) : title;
                 if (release()) stage+=" · "+ReleaseSamples.title(slot);
@@ -218,7 +222,7 @@ public final class ToolRatings implements RuleLayer {
                         || part.flight() && FlightImpact.validSuffix(suffix))) return false;
                 if (part.flight() && suffix.isEmpty()) return false;
                 String name=ReleaseSamples.id(slot);
-                if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight()) {
+                if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight() && !kind.media()) {
                     if (!name.startsWith("user/") && !name.startsWith("target/")) return false;
                     name=name.substring(name.indexOf('/')+1);
                     if (kind==Part.USE_FIRE && name.equals("fire") || kind==Part.USE_PUSH && name.equals("push")) continue;
@@ -266,7 +270,7 @@ public final class ToolRatings implements RuleLayer {
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
-                 SHOT_STATUS, SHOT_FIRE, SHOT_PUSH, SHOT_DAMAGE,
+                 SHOT_STATUS, SHOT_FIRE, SHOT_PUSH, SHOT_DAMAGE, SHOT_SOUND, SHOT_PARTICLE,
                  USE_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, USE_PUSH, HOLD_PUSH, RELEASE_PUSH,
                  USE_FIRE, HOLD_FIRE, RELEASE_FIRE,
                  HOLD_MOTION, HOLD_SHOT, HOLD_SOUND, HOLD_PARTICLE,
