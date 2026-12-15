@@ -55,6 +55,33 @@ final class PhotoContents {
             for (String key:compound.getAllKeys()) nested(compound.get(key));
         }
     }
+    // A bundle may point back into this print. It never grants access to an unrelated
+    // album, a real player's membership, or an issued shell from another save.
+    static void remap(CompoundTag data,UUID oldId,UUID newId) {
+        for (String key:List.of("Chunks","Creatures","Changes")) links(data.get(key),oldId,newId,false);
+    }
+    private static void links(Tag value,UUID oldId,UUID newId,boolean paper) {
+        if (value instanceof ListTag rows) {
+            for (Tag t:rows) links(t,oldId,newId,paper);
+        } else if (value instanceof CompoundTag n) {
+            if (n.contains("id")) paper=n.getString("id").equals("abovethememe:living_photo");
+            for (String key:List.of("Photo",PhotoMounts.WINDOW,"OobWindowId")) if (n.hasUUID(key) && (paper || !key.equals("Photo"))) {
+                if (oldId.equals(n.getUUID(key))) n.putUUID(key,newId);
+                else n.remove(key);
+            }
+            n.remove("OobGuest");
+            n.remove("OobPhotoRoom");
+            if (n.hasUUID("abovethememe:shell") || n.hasUUID("abovethememe:egg_case")) {
+                n.remove("abovethememe:shell");
+                n.remove("abovethememe:egg_case");
+                n.remove("abovethememe:entangled_shell");
+                n.putBoolean("abovethememe:egg_imprint",true);
+                if (n.getString("sealed_anomaly").equals("quantum_eggs")) n.remove("sealed_anomaly");
+            }
+            for (String k:n.getAllKeys()) links(n.get(k),oldId,newId,paper);
+        }
+    }
+
     void manifest(CompoundTag data) {
         var list=new ListTag();
         for (String mod:mods) list.add(StringTag.valueOf(mod));

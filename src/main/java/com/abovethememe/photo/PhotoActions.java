@@ -47,6 +47,7 @@ public final class PhotoActions {
         }
         var stand=PhotoLens.setDown(p.serverLevel(),lens.eye().add(0,-p.getEyeHeight(),0),r.camera.copy(),70);
         if (stand==null) return;
+        stand.getPersistentData().putBoolean("OobShutterStand",true);
         r.camera.setCount(0);
         delayed.put(p,new Timer(Photos.current.now()+60,lens,stand,pixels));
         Photos.message(p,"3  ·  跑进镜头");
@@ -57,7 +58,11 @@ public final class PhotoActions {
         var t=delayed.get(p);
         if (t==null) return;
         long remaining=t.due-Photos.current.now();
-        if (p.level()!=t.stand.level() || t.stand.isRemoved()) { delayed.remove(p); return; }
+        if (p.level()!=t.stand.level() || t.stand.isRemoved()) {
+            t.stand.getPersistentData().remove("OobShutterStand");
+            delayed.remove(p);
+            return;
+        }
         if (remaining==40 || remaining==20) {
             Photos.message(p,Long.toString(remaining/20));
             p.level().playSound(null,t.stand.blockPosition(),net.minecraft.sounds.SoundEvents.TRIPWIRE_CLICK_OFF,
@@ -65,11 +70,22 @@ public final class PhotoActions {
         }
         if (remaining<=0) {
             delayed.remove(p);
-            if (PhotoCuts.camera(t.stand.getItem()))
-                Photos.current.shoot(p,t.stand.getItem(),true,null,t.pixels,t.lens);
+            try {
+                if (PhotoCuts.camera(t.stand.getItem()))
+                    Photos.current.shoot(p,t.stand.getItem(),true,null,t.pixels,t.lens);
+            } finally { t.stand.getPersistentData().remove("OobShutterStand"); }
         }
     }
-    static void clear() { delayed.clear(); pending.clear(); }
+    static void disconnect(ServerPlayer p) {
+        var timer=delayed.remove(p);
+        if (timer!=null) timer.stand.getPersistentData().remove("OobShutterStand");
+        pending.remove(p);
+    }
+    static void clear() {
+        for (var timer:delayed.values()) timer.stand.getPersistentData().remove("OobShutterStand");
+        delayed.clear();
+        pending.clear();
+    }
     static void send(ServerPlayer p,String op,CompoundTag n) {
         ModNetwork.sendToPlayer(p,new PhotoPacket(op,n));
     }
@@ -139,7 +155,7 @@ public final class PhotoActions {
         if (op.equals("cover")) { expose(p,n); return; }
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {
-            if (!m.server.isDedicatedServer() && m.album.scan()) m.album.sync(p);
+            m.album.discover(m.server);
             return;
         }
         var hand=p.getMainHandItem();

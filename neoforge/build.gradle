@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '0.18.6-beta.1'
+version = '0.18.7-beta.1'
 base { archivesName = 'abovethememe-MC1.21.1-NeoForge' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories { mavenCentral() }
@@ -14,7 +14,11 @@ neoForge {
         minecraftVersion = '1.21.1'
     }
     runs {
-        client { client(); gameDirectory = file(project.hasProperty('photoClientTest') ? 'build/photoQA/client' : 'run/client') }
+        client {
+            client()
+            gameDirectory = file(project.hasProperty('photoProofTest') ? 'build/photoQA/exchange' :
+                    project.hasProperty('photoClientTest') ? 'build/photoQA/client' : 'run/client')
+        }
         server { server(); gameDirectory = file('run/server'); programArgument '--nogui' }
         gameTestServer {
             type = 'gameTestServer'
@@ -48,9 +52,9 @@ processResources {
     from('../src/main/resources') { include 'assets/**' }
     filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
 }
-if (providers.gradleProperty('photoClientTest').isPresent()) {
+if (providers.gradleProperty('photoClientTest').isPresent() || providers.gradleProperty('photoProofTest').isPresent()) {
     def clientFixtures = tasks.register('syncPhotoClientTests', Sync) {
-        from('../src/photoClientTest/java') {
+        from(project.hasProperty('photoProofTest') ? '../src/photoProofTest/java' : '../src/photoClientTest/java') {
             filter { line ->
                 line.replace('net.minecraftforge.api.distmarker.', 'net.neoforged.api.distmarker.')
                     .replace('net.minecraftforge.event.TickEvent;', 'net.neoforged.neoforge.client.event.ClientTickEvent;')
@@ -59,6 +63,8 @@ if (providers.gradleProperty('photoClientTest').isPresent()) {
                     .replace('@Mod.EventBusSubscriber', '@EventBusSubscriber')
                     .replace('TickEvent.ClientTickEvent event', 'ClientTickEvent.Post event')
                     .replace('event.phase!=TickEvent.Phase.END || ', '')
+                    .replace('.clearLevel(new TitleScreen())', '.disconnect(new TitleScreen())')
+                    .replace('.loadLevel(mc.screen,saveA)', '.openWorld(saveA,mc::stop)')
                     .replace('.createWorldDimensions());', '.createWorldDimensions(),mc.screen);')
             }
         }

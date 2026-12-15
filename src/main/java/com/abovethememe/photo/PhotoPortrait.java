@@ -78,6 +78,7 @@ final class PhotoPortrait {
         include(row,e.getEyeHeight());
     }
     private void sleeping(CompoundTag data,int index) {
+        if (data.getBoolean("Prop")) return;
         var pos=new Vec3(data.getDouble("X"),data.getDouble("Y"),data.getDouble("Z"));
         if (f.loaded.contains(f.key(BlockPos.containing(pos)))) return;
         var body=data.getCompound("Body");
@@ -95,19 +96,24 @@ final class PhotoPortrait {
         include(row,row.getBoolean("Baby")?.45:1.15);
     }
     ListTag capture(boolean snapshot) {
+        for (ServerPlayer p:sl.players()) {
+            var d=p.getPersistentData();
+            if (d.hasUUID(Photos.IN) && f.id.equals(d.getUUID(Photos.IN)) && !d.getBoolean(Photos.LOST) && !p.isInvisible())
+                live(p);
+        }
         if (f.time>=0 || snapshot) {
-            for (ServerPlayer p:sl.players()) {
-                var d=p.getPersistentData();
-                if (d.hasUUID(Photos.IN) && f.id.equals(d.getUUID(Photos.IN)) && !d.getBoolean(Photos.LOST) && !p.isInvisible())
-                    live(p);
-            }
             for (var e:f.residents.values()) if (e instanceof LivingEntity l && l.isAlive() && !l.isInvisible()) live(l);
             int i=0;
             for (var data:f.list(f.data.contains("Live")?"Live":"Creatures")) sleeping((CompoundTag)data,i++);
         }
         if (!snapshot) for (var t:FrameHistory.poses(f)) {
             var row=(CompoundTag)t;
-            if (!real.contains(row.getUUID("Key")) && (f.time!=0 || !f.subjects.contains(row.getUUID("Key")))) include(row,1.55);
+            var id=row.getUUID("Key");
+            if (f.time==0 && (real.contains(id) || f.subjects.contains(id))) continue;
+            // A visitor can watch their earlier self. Give only the projected copy
+            // its own render key, keeping the original skin, pose and recording.
+            if (real.contains(id)) row.putUUID("Key",new UUID(id.getMostSignificantBits() ^ Long.MIN_VALUE,id.getLeastSignificantBits()));
+            include(row,1.55);
         }
         return view;
     }

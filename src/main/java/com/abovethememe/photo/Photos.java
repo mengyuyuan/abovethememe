@@ -146,7 +146,10 @@ public final class Photos {
                 if (e instanceof ServerPlayer || !f.terrain.containsKey(e.chunkPosition().toLong())) continue;
                 CompoundTag a=Scene.animal(e,0,0,!scenery);
                 if (a==null) continue;
-                if (!scenery) a.putUUID("Original",e.getUUID());
+                if (!scenery) {
+                    a.putUUID("Original",e.getUUID());
+                    com.abovethememe.core.egg.EggBond.enterPhoto(e,f.id,a.getUUID("Role"));
+                }
                 f.list("Creatures").add(a);
                 if (f.data.contains("Live")) f.list("Live").add(a.copy());
                 if (f.loaded.contains(e.chunkPosition().toLong()))
@@ -248,6 +251,15 @@ public final class Photos {
         return null;
     }
 
+    // Crossing dimensions drops the last player ticket. Once it is gone even a
+    // still-visible column can be absent from getChunkNow on the next tick.
+    void departing(ServerPlayer p,Photo f) {
+        if (f==null || f.loaded.isEmpty() || p.level()!=studio()) return;
+        for (var other:studio().players()) if (other!=p && inside(other)==f) return;
+        Scene.retire(f,studio(),Set.of());
+        album.save(f);
+    }
+
     void leave(ServerPlayer p,Photo f) {
         CompoundTag data=p.getPersistentData(), back=data.getCompound(RETURN);
         ServerLevel dest=server.overworld();
@@ -281,6 +293,7 @@ public final class Photos {
         }
         at=landing;
         p.stopRiding();
+        departing(p,f);
         ModNetwork.safeTeleport(p,dest,at.x,at.y,at.z,back.getFloat("Yaw"),back.getFloat("Pitch"));
         if (p.level()==studio()) return;
         p.fallDistance=0;
@@ -315,7 +328,7 @@ public final class Photos {
         for (var iterator=f.list("Live").iterator();iterator.hasNext();) {
             CompoundTag a=(CompoundTag)iterator.next();
             if (!a.getBoolean("Captured")) continue;
-            Entity returned=Scene.spawn(out,a,f.exit,false);
+            Entity returned=Scene.spawn(f,out,a,f.exit,false);
             if (returned==null) continue;
             // Entity UUIDs are local to a world. Only the photo that recorded the source
             // follows its released form, and only until the original exposure ends.

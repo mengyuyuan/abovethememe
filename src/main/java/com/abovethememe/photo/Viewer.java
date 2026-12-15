@@ -7,6 +7,10 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.*;
 import net.minecraft.client.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.player.RemotePlayer;
@@ -31,6 +35,33 @@ public final class Viewer {
     private static final Map<String,ResourceLocation> images=new HashMap<>();
     private static int holding,flash;
     private static boolean creative,expose;
+    private static final Set<BlockPos> lids=new HashSet<>();
+    private static void replayLids(CompoundTag at) {
+        // Client-only animation: no menu, inventory, comparator, server event or item transfer.
+        if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || !at.getBoolean("Inside") || at.getBoolean("Lost")) {
+            if (mc.level!=null && mc.level.dimension()==Photos.STUDIO) for (var pos:lids) lid(pos,false,false);
+            lids.clear();
+            return;
+        }
+        Set<BlockPos> opened=new HashSet<>();
+        for (Tag data:at.getList("Poses",10)) {
+            var row=(CompoundTag)data;
+            if (row.contains("Lid")) opened.add(BlockPos.of(row.getLong("Lid")));
+        }
+        boolean sound=clock.getBoolean("Inside") && clock.getBoolean("Playing") &&
+                at.getInt("Time")>clock.getInt("Time") && at.getInt("Time")-clock.getInt("Time")<=4;
+        for (var pos:lids) if (!opened.contains(pos)) lid(pos,false,sound);
+        for (var pos:opened) lid(pos,true,sound && !lids.contains(pos));
+        lids.clear();
+        lids.addAll(opened);
+    }
+    private static void lid(BlockPos pos,boolean open,boolean sound) {
+        if (!mc.level.hasChunkAt(pos) || !(mc.level.getBlockEntity(pos) instanceof ChestBlockEntity chest)) return;
+        if (!open && mc.player!=null && mc.player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu) return;
+        chest.triggerEvent(1,open?1:0);
+        if (sound) mc.level.playLocalSound(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5,
+                open?SoundEvents.CHEST_OPEN:SoundEvents.CHEST_CLOSE,SoundSource.BLOCKS,.5f,.96f,false);
+    }
     private static UUID request;
     private static boolean clean;
     static boolean joined;
@@ -56,6 +87,8 @@ public final class Viewer {
         animals.clear();
         walls.clear();
         joins.clear();
+        fingers.clear();
+        lids.clear();
         pressed.clear();
         looked.clear();
         clock=new CompoundTag();
@@ -110,7 +143,7 @@ public final class Viewer {
             }
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
-            case "outside" -> { animals.clear(); ghosts.clear(); clock=new CompoundTag(); }
+            case "outside" -> { lids.clear(); animals.clear(); ghosts.clear(); clock=new CompoundTag(); }
             case "wall" -> {
                 if (mc.player==null) return;
                 var players=new HashMap<UUID,RemotePlayer>();
@@ -129,6 +162,7 @@ public final class Viewer {
                     animals.clear();
                 }
                 if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) GrayRoad.clear();
+                replayLids(n);
                 clock=n;
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
                 pose(n.getList("Poses",10),ghosts,animals);

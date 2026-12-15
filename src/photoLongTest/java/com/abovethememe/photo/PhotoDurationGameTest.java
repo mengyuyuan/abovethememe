@@ -1,0 +1,135 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.registry.ModItems;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.*;
+import net.minecraftforge.fml.common.Mod;
+import java.util.*;
+
+/** Optional normal-speed run. Never compiled into a regular client, jar or short GameTest run. */
+@Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
+public final class PhotoDurationGameTest {
+    private static boolean started;
+    private static final String replay=System.getenv("OOB_REPLAY_PHOTO");
+    private static volatile boolean ready,done;
+    private static final BlockPos door=new BlockPos(12,-60,9);
+    private static final Set<Integer> changes=Set.of(-18001,-18000,-17999,-2,0,2,5999,6000,17999,18000,18001);
+    private static long shutter,wall;
+    private static UUID id;
+    private static final List<String> errors=new ArrayList<>();
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        var mc=Minecraft.getInstance();
+        if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
+        if (done) { mc.stop(); return; }
+        if (!started) {
+            if (mc.screen instanceof AccessibilityOnboardingScreen) mc.setScreen(new TitleScreen());
+            if (!(mc.screen instanceof TitleScreen)) return;
+            started=true;
+            mc.options.pauseOnLostFocus=false;
+            mc.options.framerateLimit().set(30);
+            var settings=new LevelSettings("PhotoDurationQA",GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
+            mc.createWorldOpenFlows().createFreshLevel("PhotoDurationQA-"+System.currentTimeMillis(),settings,new WorldOptions(4,false,false),
+                    r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
+        }
+        if (mc.level!=null && mc.player!=null && mc.screen==null && mc.player.tickCount>50) ready=true;
+    }
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public static void change(TickEvent.ServerTickEvent e) {
+        if (!ready || done || e.phase!=TickEvent.Phase.END || Photos.current==null) return;
+        var m=Photos.current;
+        var sl=m.server.overworld();
+        if (sl.players().isEmpty() || !"PhotoDurationQA".equals(m.server.getWorldData().getLevelName())) return;
+        if (replay!=null) {
+            if (shutter==0) {
+                id=UUID.fromString(replay);
+                shutter=m.now();
+                System.out.println("DURATION-REOPEN id="+id);
+            }
+            return;
+        }
+        if (shutter==0) {
+            var p=sl.players().get(0);
+            p.connection.teleport(10.5,-60,4.5,0,0);
+            var sheep=EntityType.SHEEP.create(sl);
+            sheep.moveTo(10.5,-60,10.5,0,0);
+            sheep.setNoAi(true);
+            sl.addFreshEntity(sheep);
+            sl.setBlock(door,Blocks.OAK_TRAPDOOR.defaultBlockState(),2);
+            shutter=m.now()+18100;
+            wall=System.nanoTime();
+            System.out.println("DURATION-BEGIN tick="+m.now()+" shutter="+shutter);
+        }
+        int delta=(int)(m.now()-shutter);
+        if (changes.contains(delta)) {
+            sl.setBlock(door,sl.getBlockState(door).cycle(TrapDoorBlock.OPEN),2);
+            System.out.println("DURATION-DOOR t="+delta+" open="+sl.getBlockState(door).getValue(TrapDoorBlock.OPEN));
+        }
+    }
+    private static void check(boolean ok,String what) {
+        if (!ok) { errors.add(what); System.out.println("DURATION-MISMATCH "+what); }
+    }
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void inspect(TickEvent.ServerTickEvent e) {
+        if (!ready || done || e.phase!=TickEvent.Phase.END || shutter==0 || Photos.current==null) return;
+        var m=Photos.current;
+        var sl=m.server.overworld();
+        // Reopen a fully recorded file independently of the elapsed time in the new world.
+        int t=replay==null?(int)(m.now()-shutter):18010;
+        if (t%1200==0) System.out.println("DURATION-PROGRESS t="+t+" age="+m.history.age+" seconds="+(System.nanoTime()-wall)/1000000000);
+        if (t<0) return;
+        try {
+            if (t==0) {
+                var player=sl.players().get(0);
+                var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
+                player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
+                m.shoot(player,camera,false,null);
+                id=m.album.active.values().stream().filter(f->f.data.getLong("Taken")==shutter && m.origin.equals(f.data.getUUID("Origin"))).findFirst().orElseThrow().id;
+            }
+            if (t!=0 && t!=6000 && t!=18000 && t!=18010) return;
+            Photo f=m.album.get(id);
+            check(f.before()==18000 && f.end==Math.min(t,18000) && f.time==0,"exposure at "+t);
+            var recorded=new TreeSet<Integer>();
+            f.changes.forEach((at,rows)->{
+                for (var row:rows) if (row.getLong("Pos")==door.asLong()) recorded.add(at);
+            });
+            var expected=new TreeSet<Integer>();
+            for (int at:changes) if (at>=-18000 && at<=Math.min(18000,t)) expected.add(at);
+            check(recorded.equals(expected),"door at "+t+" -> "+recorded);
+            check(f.loaded.isEmpty(),"dormant chunk at "+t);
+            m.seek(f,50000);
+            check(f.time==Math.min(t,18000),"future at "+t);
+            m.seek(f,0);
+            System.out.println("DURATION-OBSERVED t="+t+" end="+f.end+" events="+recorded+" frames="+f.frames.size());
+            if (t==18010) {
+                Scene.load(f,m.studio(),f.key(door));
+                for (int at:new int[]{-18000,-17999,0,5999,6000,18000,-2,0}) {
+                    m.seek(f,at);
+                    boolean open=changes.stream().filter(i->i<=at).count()%2==1;
+                    check(m.studio().getBlockState(f.toWorld(door)).getValue(TrapDoorBlock.OPEN)==open,"play at "+at);
+                }
+                Scene.retire(f,m.studio(),Set.of());
+                check(f.frames.size()>=17999,"missing player samples");
+                var file=m.album.export(f);
+                var portable=new Photo(PhotoPort.read(file),0);
+                check(portable.frames.size()==f.frames.size() && portable.end==18000 && portable.before()==18000,"partial export");
+                if (replay!=null)
+                    System.out.println("DURATION-REPLAY-END frames="+portable.frames.size()+" events="+recorded+" errors="+errors);
+                else System.out.println("DURATION-END ticks="+(t+18100)+" seconds="+(System.nanoTime()-wall)/1000000000+" errors="+errors);
+                done=true;
+            }
+        } catch (Exception ex) { ex.printStackTrace(); System.out.println("DURATION-FAILED "+ex); done=true; }
+    }
+}

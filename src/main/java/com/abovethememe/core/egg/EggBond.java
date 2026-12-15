@@ -166,6 +166,10 @@ public final class EggBond {
         seat.putUUID("giver", actor.getUUID());
         seat.putBoolean("player", host instanceof Player);
         remember(book, seat, host);
+        var identity=host.getPersistentData();
+        if (host.level().dimension()==com.abovethememe.photo.Photos.STUDIO &&
+                identity.hasUUID("OobPhotoRole") && identity.hasUUID("OobPhotoRoom"))
+            enterPhoto(host,identity.getUUID("OobPhotoRoom"),identity.getUUID("OobPhotoRole"));
         stack.shrink(1);
         if (hand != null) actor.setItemInHand(hand, spare);
         else if (!spare.isEmpty()) give(actor, spare);
@@ -224,6 +228,43 @@ public final class EggBond {
         return host.level() instanceof ServerLevel level && EggLedger.get(level.getServer()).occupied(host.getUUID());
     }
 
+    // Only the ledger of the current save can sign a resident. A UUID written in a
+    // photo, clipboard or item is never enough to claim an existing entanglement.
+    public static void enterPhoto(LivingEntity host,UUID photo,UUID resident) {
+        if (host instanceof Player || !(host.level() instanceof ServerLevel sl)) return;
+        var book=EggLedger.get(sl.getServer());
+        int i=book.index(host.getUUID());
+        if (i<0) return;
+        var seat=book.seats[i];
+        if (seat.getBoolean("silent") || seat.getBoolean("player")) return;
+        if (seat.hasUUID("photo") && seat.getUUID("photo").equals(photo) &&
+                seat.hasUUID("resident") && seat.getUUID("resident").equals(resident)) return;
+        seat.putUUID("photo",photo);
+        seat.putUUID("resident",resident);
+        book.setDirty();
+    }
+
+    public static void arriveFromPhoto(LivingEntity host,UUID photo,UUID resident,boolean outside) {
+        if (host instanceof Player || !(host.level() instanceof ServerLevel sl)) return;
+        var book=EggLedger.get(sl.getServer());
+        for (var seat:book.seats) {
+            if (!seat.hasUUID("host") || seat.getBoolean("player") || seat.getBoolean("silent") ||
+                    !seat.hasUUID("photo") || !photo.equals(seat.getUUID("photo")) ||
+                    !seat.hasUUID("resident") || !resident.equals(seat.getUUID("resident"))) continue;
+            seat.putUUID("host",host.getUUID());
+            if (outside) {
+                seat.remove("photo");
+                seat.remove("resident");
+            }
+            remember(book,seat,host);
+            Arrays.fill(book.session.offlineTicks,0);
+            Arrays.fill(book.session.last,-1);
+            book.setDirty();
+            mouth(host,true);
+            return;
+        }
+    }
+
     private static LivingEntity find(MinecraftServer server, CompoundTag seat, boolean ticket) {
         if (!seat.hasUUID("host") || seat.getBoolean("silent")) return null;
         UUID id = seat.getUUID("host");
@@ -231,7 +272,7 @@ public final class EggBond {
         for (ServerLevel level : server.getAllLevels()) {
             if (level.getEntity(id) instanceof LivingEntity e && !(e instanceof Player)) return e;
         }
-        if (ticket) for (ServerLevel level : server.getAllLevels()) {
+        if (ticket && !seat.hasUUID("photo")) for (ServerLevel level : server.getAllLevels()) {
             if (level.dimension().location().toString().equals(seat.getString("dimension"))) {
                 var pos = new ChunkPos(seat.getLong("chunk"));
                 level.getChunkSource().addRegionTicket(LISTENING, pos, 2, pos);
