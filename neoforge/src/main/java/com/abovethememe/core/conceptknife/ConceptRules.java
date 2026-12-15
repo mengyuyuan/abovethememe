@@ -31,7 +31,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new WaveCues(), new BatchRules(), new PaperAssembly(), new DirectionRules(), new ArrowRules(), new MiningException(), new ToolRatings(), new ItemLooks(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new WaveCues(), new BatchRules(), new PaperAssembly(), new DirectionRules(), new ArrowRules(), new MiningException(), new ToolRatings(), new ItemLooks(), new FollowRules(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -104,7 +104,7 @@ public final class ConceptRules {
             return;
         }
         tooltip.add(Component.literal(StackData.getTag(stack).getString(HINT)).withStyle(ChatFormatting.AQUA));
-        if (key(stack).startsWith(ToolRatings.PREFIX) || key(stack).startsWith(ItemLooks.PREFIX)) {
+        if (key(stack).startsWith(ToolRatings.PREFIX) || key(stack).startsWith(ItemLooks.PREFIX) || key(stack).startsWith(FollowRules.PREFIX)) {
             String wear=ItemLooks.hint(stack);
             if (!wear.isEmpty()) tooltip.add(Component.literal(wear).withStyle(ChatFormatting.GOLD));
             tooltip.add(Component.literal("对空贴自己，右键贴目标。背包里拿纸右键物品，整叠只取一件。").withStyle(ChatFormatting.GRAY));
@@ -265,7 +265,7 @@ public final class ConceptRules {
 
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
         if (target.getCount()>1 && (ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX)
-                || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX))) {
+                || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX) || key(paper).startsWith(FollowRules.PREFIX))) {
             var unit=target.copyWithCount(1);
             if (!apply(item(player,mode,unit),paper)) return false;
             target.shrink(1);

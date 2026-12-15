@@ -18,7 +18,7 @@ public final class TraitOrder {
             // Entity inspection replaces the long active_skill key with a compact recut key.
             case KIND_NATIVE_ACTIVE_SKILL -> key.startsWith("transfer_skill|");
             // These rules return something on the body, unlike offers to start a new relation or process.
-            case KIND_RULE -> key.startsWith(ItemLooks.PREFIX+"take/") || key.startsWith(ToolRatings.PREFIX+"take/") || key.startsWith(ToolRatings.EDIT)
+            case KIND_RULE -> key.startsWith(FollowRules.PREFIX+"take/") || key.startsWith(ItemLooks.PREFIX+"take/") || key.startsWith(ToolRatings.PREFIX+"take/") || key.startsWith(ToolRatings.EDIT)
                     || key.startsWith("assembly:") || key.startsWith("wave:mount/") || key.startsWith("batch:") && key.contains("/take")
                     || key.startsWith(DirectionRules.PREFIX) && !key.startsWith("direction:split/vertical/")
                     || key.startsWith(SharedActions.PREFIX) || key.startsWith(ActionInheritance.PREFIX)

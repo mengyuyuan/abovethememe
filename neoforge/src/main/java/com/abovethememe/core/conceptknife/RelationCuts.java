@@ -294,7 +294,8 @@ public final class RelationCuts implements RuleLayer {
 
     @SubscribeEvent
     public static void follow(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
-        if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity)) return;
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity living)) return;
+        FollowMotion.living(living);
         if (!(Port.living(event) instanceof Animal animal) || !(animal.level() instanceof ServerLevel level)) return;
         CompoundTag tag=animal.getPersistentData();
         if (!tag.hasUUID(COMPANION) || !animal.isAlive() || animal.isPassenger() || animal.isLeashed()) return;

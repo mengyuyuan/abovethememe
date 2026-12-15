@@ -187,6 +187,10 @@ public final class ConceptDirectory {
             case "tool_rating" -> tool(tags,key.substring(ToolRatings.PREFIX.length()));
             case "animation" -> tags.add(Group.ANIMATION);
             case "sense" -> tags.add(Group.SENSE);
+            case "follow" -> {
+                if (!key.startsWith("follow:native/step/") && !key.startsWith("follow:take/step/")) tags.add(Group.SENSE);
+                if (!key.startsWith("follow:native/sense/") && !key.startsWith("follow:take/sense/")) tags.add(Group.AI);
+            }
         }
         if (key.startsWith("transfer_skill|") || key.startsWith("skill:")) tags.add(Group.SKILL);
         if (tags.isEmpty()) tags.add(Group.UNKNOWN);

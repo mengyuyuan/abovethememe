@@ -46,6 +46,7 @@ public final class ActionSites {
     final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
 
     final PulseRuns pulses=new PulseRuns();
+    final FollowMotion following=new FollowMotion();
     final BlockSurfaces surfaces=new BlockSurfaces();
     final MiningGrants ratings=new MiningGrants();
     final ImpactTracks.Sites cues=new ImpactTracks.Sites();
@@ -221,6 +222,7 @@ public final class ActionSites {
         var data=get(level);
         data.pulses.tick(level,level.getServer().getTickCount());
         data.magnets.tick(level);
+        data.surfaces.sensors.tick(level);
         WetPath.tick(level,data.waves);
         data.standing.entrySet().removeIf(entry->{
             var entity=level.getEntity(entry.getKey());

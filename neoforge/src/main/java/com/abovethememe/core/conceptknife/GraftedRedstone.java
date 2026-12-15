@@ -161,7 +161,7 @@ public final class GraftedRedstone {
 
     // A virtual switch never replaces the host's state. Neighbor power notifications alone
     // cannot turn an existing dust line into a junction or schedule an adjacent observer.
-    private static void refreshShapes(ServerLevel level, BlockPos pos, boolean connections, boolean powerChanged) {
+    static void refreshShapes(ServerLevel level, BlockPos pos, boolean connections, boolean powerChanged) {
         if (!level.isLoaded(pos)) return;
         BlockState host = level.getBlockState(pos);
         for (Direction side : Direction.values()) {
@@ -227,6 +227,7 @@ public final class GraftedRedstone {
 
     public static boolean connected(BlockGetter world, BlockPos pos, Direction side) {
         if (!(world instanceof ServerLevel level)) return false;
+        if (ActionSites.get(level).surfaces.sensors.wired(pos.asLong())) return true;
         Map<BlockPos, Remote> hosts = TEMPORARY.get(level);
         Remote remote = hosts == null ? null : hosts.get(pos);
         if (remote != null && connects(remote.data, side) && level.isLoaded(pos)
@@ -241,6 +242,7 @@ public final class GraftedRedstone {
         if (amount > 0 && cut(level, pos) && !BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_REDSTONE)
                 && !BlockMechanicManager.isDynamicRedstonePos(level, pos)) amount = 0;
         if (amount >= 15) return amount;
+        if (ActionSites.get(level).surfaces.sensors.powered(pos.asLong())) return 15;
         CompoundTag paper = BlockEssence.switchPaper(level, pos);
         if (paper != null && paper.contains(DATA, Tag.TAG_COMPOUND)) {
             amount = Math.max(amount, strength(paper.getCompound(DATA), face, strong));

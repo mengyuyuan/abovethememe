@@ -64,6 +64,7 @@ public abstract class ItemEntityMixin {
     private void abovethememe$rescueSoulboundFromVoid(CallbackInfo ci) {
         ItemEntity self = (ItemEntity) (Object) this;
         ActionCustody.dropped(self);
+        com.abovethememe.core.conceptknife.FollowMotion.dropped(self);
         if (com.abovethememe.core.egg.EggBond.protectedItem(self.getItem())) {
             self.setUnlimitedLifetime();
             if (self.level() instanceof net.minecraft.server.level.ServerLevel sl && self.getY() < sl.getMinBuildHeight() - 8) {
