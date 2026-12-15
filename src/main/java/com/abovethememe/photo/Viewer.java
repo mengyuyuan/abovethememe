@@ -94,6 +94,7 @@ public final class Viewer {
         catch (java.io.IOException e) { com.abovethememe.AboveTheMemeMod.LOGGER.warn("Photo folder",e); }
     }
     static void clear() {
+        Shutter.clear();
         GrayRoad.clear();
         GrayHorizon.clear();
         ghosts.clear();
@@ -148,6 +149,9 @@ public final class Viewer {
                 clean=n.getBoolean("Clean");
                 request=n.getUUID("Request");
             } }
+            case "shutter" -> {
+                if (Shutter.take(n)) flash=5;
+            }
             case "finger" -> {
                 UUID who=n.getUUID("Player");
                 if (n.getBoolean("Joined")) {
@@ -243,6 +247,7 @@ public final class Viewer {
         }
         caption=next;
         if (flash>0) flash--;
+        Shutter.tick();
         CompoundTag wall=null;
         if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof net.minecraft.world.entity.decoration.ItemFrame frame &&
                 mc.level.dimension()!=Photos.STUDIO && PhotoCatalog.id(frame.getItem())!=null) {
@@ -294,8 +299,12 @@ public final class Viewer {
                 n.putByteArray("Pixels",Arrays.copyOfRange(pixels,part*PhotoCatalog.BYTES,(part+1)*PhotoCatalog.BYTES));
                 send("cover",n);
             }
-            flash=5;
         }
+    }
+
+    static void releasePreview(UUID id) {
+        var texture=images.remove(id+"Cover");
+        if (texture!=null) mc.getTextureManager().release(texture);
     }
 
     static void cover(GuiGraphics g,CompoundTag card,int x,int y,int width,int height) {
@@ -450,6 +459,7 @@ public final class Viewer {
         if (mc.player==null || mc.level==null || mc.options.hideGui || mc.screen!=null) return;
         int w=g.guiWidth(),h=g.guiHeight();
         String key=ClientSetup.PHOTO_VIEW.getTranslatedKeyMessage().getString();
+        Shutter.paper(g,w,h);
         if (flash>0) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
         if (clock.getBoolean("Lost") && mc.level.dimension()==Photos.STUDIO) {
             g.fill(0,0,w,h,0x18878989);

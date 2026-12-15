@@ -37,7 +37,10 @@ public final class PhotoClient {
     @SubscribeEvent public static void quit(ClientPlayerNetworkEvent.LoggingOut e) { Viewer.clear(); Viewer.fingers.clear(); }
     @SubscribeEvent public static void hud(RenderGuiEvent.Post e) { Viewer.hud(e.getGuiGraphics()); }
     @SubscribeEvent public static void world(RenderLevelStageEvent e) {
-        if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES) Viewer.render(e.getPoseStack(),e.getCamera().getPosition());
+        if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            Viewer.render(e.getPoseStack(),e.getCamera().getPosition());
+            Shutter.world(e.getPoseStack(),e.getCamera().getPosition(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
+        }
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL) {
             if (Viewer.lost()) GrayRoad.render(e.getPoseStack(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
             else Viewer.shutter();

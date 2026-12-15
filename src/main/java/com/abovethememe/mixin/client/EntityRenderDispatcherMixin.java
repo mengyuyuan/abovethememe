@@ -75,6 +75,22 @@ public abstract class EntityRenderDispatcherMixin {
         original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
     }
 
+    @WrapOperation(method="render",at=@At(value="INVOKE",
+            target="Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"))
+    private void abovethememe$bendShadow(PoseStack stack, MultiBufferSource out, Entity entity, float weight,
+            float partial, LevelReader level, float radius, Operation<Void> original) {
+        var offset=com.abovethememe.photo.Shutter.shadow(entity,partial);
+        if (offset==null) {
+            original.call(stack,out,entity,weight,partial,level,radius);
+            return;
+        }
+        stack.pushPose();
+        try {
+            stack.translate(offset.x,0,offset.z);
+            original.call(stack,out,entity,weight,partial,level,radius);
+        } finally { stack.popPose(); }
+    }
+
     @ModifyVariable(method = "renderShadow", at = @At("HEAD"), argsOnly = true, ordinal = 2)
     private static float abovethememe$scaleShadowRadius(float radius, PoseStack poseStack, MultiBufferSource bufferSource,
                                                         Entity entity, float weight, float partialTicks, LevelReader level) {
