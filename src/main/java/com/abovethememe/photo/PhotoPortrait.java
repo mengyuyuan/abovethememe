@@ -1,0 +1,135 @@
+package com.abovethememe.photo;
+
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.server.level.*;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+/** A print has a fixed viewpoint. Read sleeping columns directly, never ticket them to inspect a sight line. */
+final class PhotoPortrait {
+    private record Runs(int[] ends,int[] ids,ListTag palette) {
+        static Runs read(CompoundTag column) {
+            var base=column.getCompound(column.contains("Now")?"Now":"Base");
+            int[] runs=base.getIntArray("Runs");
+            int[] ends=new int[runs.length/2],ids=new int[ends.length];
+            int n=0;
+            for (int i=0;i<ends.length;i++) {
+                ids[i]=runs[i*2];
+                ends[i]=(n+=runs[i*2+1]);
+            }
+            return new Runs(ends,ids,base.getList("Palette",10));
+        }
+        BlockState state(ServerLevel sl,BlockPos pos) {
+            int i=((pos.getY()-Scene.LOW)<<8)|((pos.getZ()&15)<<4)|(pos.getX()&15);
+            int n=Arrays.binarySearch(ends,i+1);
+            return PhotoPort.block(sl,palette.getCompound(ids[n<0?-n-1:n]));
+        }
+    }
+    private final Photo f;
+    private final PhotoLens lens;
+    private final ServerLevel sl;
+    private final Map<Long,Runs> sleeping=new HashMap<>();
+    private final ListTag view=new ListTag();
+    private final Set<UUID> real=new HashSet<>();
+
+    PhotoPortrait(Photo f,ServerLevel sl) {
+        this.f=f;
+        this.sl=sl;
+        lens=PhotoLens.from(f);
+    }
+    private boolean hidden(Vec3 target) {
+        return BlockGetter.traverseBlocks(lens.eye(),target,sl,(level,pos)->{
+            if (pos.getY()<Scene.LOW || pos.getY()>=Scene.HIGH) return null;
+            long key=f.key(f.toSource(pos));
+            var column=f.terrain.get(key);
+            if (column==null) return null;
+            var chunk=f.loaded.contains(key)?sl.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4):null;
+            var state=chunk!=null?chunk.getBlockState(pos):sleeping.computeIfAbsent(key,k->Runs.read(column)).state(sl,pos);
+            if (state.isAir() || state.getVisualShape(sl,pos,CollisionContext.empty()).isEmpty()) return null;
+            return state.getVisualShape(sl,pos,CollisionContext.empty()).clip(lens.eye(),target,pos)==null?null:Boolean.TRUE;
+        },level->Boolean.FALSE);
+    }
+    private void include(CompoundTag actor,double eyeHeight) {
+        Vec3 base=new Vec3(actor.getDouble("X"),actor.getDouble("Y"),actor.getDouble("Z"));
+        Vec3 eye=base.add(0,eyeHeight,0);
+        if (eye.distanceToSqr(lens.eye())>96*96 || lens.forward().dot(eye.subtract(lens.eye()))<.12) return;
+        if (hidden(eye) && hidden(base.add(0,.4*eyeHeight,0))) return;
+        view.add(actor);
+    }
+    private void live(LivingEntity e) {
+        real.add(e.getUUID());
+        var row=FrameHistory.describe(e,e.getUUID(),e.getName().getString());
+        if (e instanceof com.abovethememe.entity.ImpostorEntity i && i.isPlayerDisguise() && !i.isExposed()) {
+            row=FrameHistory.describe(i,i.getMimicProfileUuid(),i.getMimicName());
+        } else if (!(e instanceof ServerPlayer)) {
+            row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+            row.putBoolean("Baby",e.isBaby());
+            if (e instanceof net.minecraft.world.entity.animal.Sheep sheep) {
+                row.putInt("Color",sheep.getColor().getId());
+                row.putBoolean("Sheared",sheep.isSheared());
+            }
+        }
+        include(row,e.getEyeHeight());
+    }
+    private void sleeping(CompoundTag data,int index) {
+        var pos=new Vec3(data.getDouble("X"),data.getDouble("Y"),data.getDouble("Z"));
+        if (f.loaded.contains(f.key(BlockPos.containing(pos)))) return;
+        var body=data.getCompound("Body");
+        if (body.getBoolean("Invisible")) return;
+        var row=new CompoundTag();
+        row.putUUID("Key",data.hasUUID("Original")?data.getUUID("Original"):new UUID(f.id.getLeastSignificantBits(),index));
+        row.putString("Mob",body.getString("id"));
+        row.putDouble("X",pos.x+f.dx); row.putDouble("Y",pos.y); row.putDouble("Z",pos.z+f.dz);
+        row.putFloat("Yaw",body.getList("Rotation",5).getFloat(0));
+        row.putFloat("Body",row.getFloat("Yaw"));
+        row.putFloat("Pitch",body.getList("Rotation",5).getFloat(1));
+        row.putBoolean("Baby",body.getInt("Age")<0 || body.getBoolean("IsBaby"));
+        row.putInt("Color",body.getInt("Color"));
+        row.putBoolean("Sheared",body.getBoolean("Sheared"));
+        include(row,row.getBoolean("Baby")?.45:1.15);
+    }
+    ListTag capture(boolean snapshot) {
+        if (f.time>=0 || snapshot) {
+            for (ServerPlayer p:sl.players()) {
+                var d=p.getPersistentData();
+                if (d.hasUUID(Photos.IN) && f.id.equals(d.getUUID(Photos.IN)) && !d.getBoolean(Photos.LOST) && !p.isInvisible())
+                    live(p);
+            }
+            for (var e:f.residents.values()) if (e instanceof LivingEntity l && l.isAlive() && !l.isInvisible()) live(l);
+            int i=0;
+            for (var data:f.list(f.data.contains("Live")?"Live":"Creatures")) sleeping((CompoundTag)data,i++);
+        }
+        if (!snapshot) for (var t:FrameHistory.poses(f)) {
+            var row=(CompoundTag)t;
+            if (!real.contains(row.getUUID("Key")) && (f.time!=0 || !f.subjects.contains(row.getUUID("Key")))) include(row,1.55);
+        }
+        return view;
+    }
+    // Printed poses are stored in source coordinates. They remain valid in another save or studio slot.
+    static void print(Photo f,ServerLevel sl) {
+        var actors=new PhotoPortrait(f,sl).capture(true);
+        for (var t:actors) {
+            var a=(CompoundTag)t;
+            a.putDouble("X",a.getDouble("X")-f.dx);
+            a.putDouble("Z",a.getDouble("Z")-f.dz);
+        }
+        f.data.put("Portrait",actors);
+        f.dirty=true;
+    }
+    static ListTag display(Photo f,ServerLevel sl) {
+        if (f.time!=0 || !f.data.contains("Portrait")) return new PhotoPortrait(f,sl).capture(false);
+        var actors=f.list("Portrait").copy();
+        for (var t:actors) {
+            var a=(CompoundTag)t;
+            a.putDouble("X",a.getDouble("X")+f.dx);
+            a.putDouble("Z",a.getDouble("Z")+f.dz);
+        }
+        return actors;
+    }
+}

@@ -79,6 +79,9 @@ public final class Finger extends Item {
     }
     static void freeze(ServerPlayer p,Photo f) {
         if (!attached(p)) return;
+        if (f.suppressed>Photos.current.now() || Photos.current.studio()==null) return;
+        PhotoPortrait.print(f,Photos.current.studio());
+        Photos.current.seek(f,0);
         f.suppressed=Photos.current.now()+80;
         f.playing=false;
         Photos.current.release(p,f,p.position(),true);

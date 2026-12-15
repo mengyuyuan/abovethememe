@@ -385,6 +385,7 @@ final class Scene {
         f.playing=false;
         f.edited.clear();
         for (long k:f.data.getLongArray("InitialEdits")) f.edited.add(k);
+        f.data.remove("Portrait");
         f.data.remove("Live");
         for (var c:f.terrain.values()) { c.remove("Now"); c.remove("Cursor"); }
         var keys=new ArrayList<>(f.loaded);

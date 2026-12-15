@@ -39,7 +39,16 @@ public final class LivingPhotoGameTest {
         m.shoot(actor,camera,false,null);
         var f=m.album.active.values().stream().filter(p->p.subjects.contains(sheep.getUUID())).findFirst().orElseThrow();
         h.assertTrue(sheep.isRemoved() && f.terrain.size()==1,"Shutter did not take exactly the visible sheep's chunk");
+        h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).size()==1 && f.loaded.isEmpty(),
+                "Dormant sheep missing in preview or viewing forced a chunk load");
         Scene.load(f,m.studio(),f.key(spot));
+        var screen=f.toWorld(base.north());
+        for (int i=0;i<3;i++) m.studio().setBlockAndUpdate(screen.above(i),Blocks.STONE.defaultBlockState());
+        h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).isEmpty(),"Saw the sheep through a wall");
+        for (int i=0;i<3;i++) m.studio().setBlockAndUpdate(screen.above(i),Blocks.AIR.defaultBlockState());
+        h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).size()==1,"Removing the wall did not reveal the sheep");
+        PhotoPortrait.print(f,m.studio());
+        h.assertTrue(PhotoPortrait.display(f,m.studio()).size()==1,"Could not seal a portrait");
         var chest=(ChestBlockEntity)m.studio().getBlockEntity(f.toWorld(spot));
         h.assertTrue(chest!=null && chest.getItem(0).getCount()==3,"Chest data did not survive the move");
         chest.removeItem(0,3);
@@ -62,6 +71,7 @@ public final class LivingPhotoGameTest {
         m.reset(f);
         chest=(ChestBlockEntity)m.studio().getBlockEntity(f.toWorld(spot));
         h.assertTrue(chest.getItem(0).getCount()==3 && original.getItem(0).getCount()==3,"Reset damaged the source");
+        h.assertTrue(!f.data.contains("Portrait"),"Reset kept a sealed portrait");
         h.assertTrue(f.time==0 && !f.playing && f.edited.isEmpty(),"Bad reset cursor");
         var scheduled=f.toWorld(spot).above();
         m.studio().scheduleTick(scheduled,Blocks.STONE,50);

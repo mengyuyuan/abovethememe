@@ -10,6 +10,7 @@ import java.util.*;
 /** All coordinates in the file are source coordinates. Translation belongs to this session only. */
 final class Photo {
     final CompoundTag data;
+    final PhotoEdge edge=new PhotoEdge();
     final UUID id;
     final BlockPos center;
     final Map<Long, CompoundTag> terrain = new LinkedHashMap<>();

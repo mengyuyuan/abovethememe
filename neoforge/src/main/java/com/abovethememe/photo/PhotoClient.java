@@ -16,17 +16,21 @@ public final class PhotoClient {
 
         Viewer.tick();
     }
+    @SubscribeEvent public static void cleanScene(RenderLivingEvent.Pre<?,?> event) {
+        if (Viewer.backdrop()) event.setCanceled(true);
+    }
+    @SubscribeEvent public static void move(MovementInputUpdateEvent e) { Viewer.move(e.getInput()); }
     @SubscribeEvent public static void click(PlayerInteractEvent.LeftClickEmpty e) {
-        if (e.getEntity().getMainHandItem().getItem() instanceof CameraItem)
+        if (!e.getEntity().isUsingItem() && e.getEntity().getMainHandItem().getItem() instanceof CameraItem)
             Viewer.send("settings",new CompoundTag());
     }
     @SubscribeEvent public static void inventory(ScreenEvent.Render.Post event) {
         if (event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen screen)
             Viewer.inventory(event.getGuiGraphics(),screen);
     }
-    static void drawPlayer(net.minecraft.client.gui.GuiGraphics g,net.minecraft.client.player.RemotePlayer actor,
+    static void drawPlayer(net.minecraft.client.gui.GuiGraphics g,net.minecraft.world.entity.LivingEntity actor,
             int x,int y,int scale,float yaw) {
-        var q=new org.joml.Quaternionf().rotateZ((float)Math.PI).rotateY((float)Math.toRadians(yaw+180));
+        var q=new org.joml.Quaternionf().rotateZ((float)Math.PI).rotateY((float)Math.toRadians(yaw));
         net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventory(g,x,y,scale,
                 new org.joml.Vector3f(),q,new org.joml.Quaternionf(),actor);
     }
@@ -37,6 +41,19 @@ public final class PhotoClient {
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL) Viewer.shutter();
     }
 
+    @SubscribeEvent public static void frame(RenderItemInFrameEvent e) {
+        if (Viewer.frame(e.getItemFrameEntity(),e.getItemStack(),e.getPoseStack(),e.getMultiBufferSource(),e.getPackedLight())) e.setCanceled(true);
+    }
+    static void corner(VertexConsumer v,PoseStack pose,float x,float y,float u,float w,int light) {
+        int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+        v.addVertex(pose.last().pose(),-x,y,-.008f).setColor(255,255,255,255).setUv(u,w).setOverlay(overlay).setLight(light).setNormal(pose.last(),0,0,-1);
+    }
+    static void strip(VertexConsumer v,PoseStack stack,float a,float b,float c,float d,int light,int alpha) {
+        for (int i=0;i<4;i++) {
+            float x=i==0 || i==3?a:c, y=i<2?b:d;
+            v.addVertex(stack.last().pose(),x,y,0).setColor(light,light,light-18,alpha);
+        }
+    }
     private static void vertex(VertexConsumer v,PoseStack pose,float x,float y,float z,int gray) {
         v.addVertex(pose.last().pose(),x,y,z).setColor(gray,gray,gray,255);
     }

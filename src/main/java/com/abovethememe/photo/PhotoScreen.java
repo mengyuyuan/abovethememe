@@ -12,6 +12,7 @@ final class PhotoScreen extends Screen {
     private final boolean setup,inside;
     private int before,after,time,end,age;
     private boolean playing;
+    private int push,dent;
     private Button playback;
     PhotoScreen(CompoundTag card,boolean setup) {
         super(Component.literal(setup?"留影相机":"留影相册"));
@@ -26,6 +27,8 @@ final class PhotoScreen extends Screen {
         time=n.getInt("Time");
         end=n.getInt("End");
         playing=n.getBoolean("Playing");
+        push=n.getInt("Push");
+        dent=n.getInt("Dent");
         if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
     }
     private Button button(int x,int y,int w,String name,Runnable run) {
@@ -34,6 +37,7 @@ final class PhotoScreen extends Screen {
     private void send(String op) {
         CompoundTag t=new CompoundTag();
         if (card.hasUUID("Id")) t.putUUID("Id",card.getUUID("Id"));
+        if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
         t.putInt("Time",time);
         t.putInt("Before",before);
         t.putInt("After",after);
@@ -62,13 +66,13 @@ final class PhotoScreen extends Screen {
                 if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
                 button(x-69,bottom,49,"快门",() -> { time=0;send("seek"); });
                 button(x-18,bottom,65,inside?"离开相片":"进入相片",()->action(inside?"leave":"enter"));
-                if (Viewer.joined) button(x-49,bottom+21,98,"指尖压住相纸",()->action("suppress"));
+                if (Viewer.joined && !card.contains("Frame")) button(x-49,bottom+21,98,"指尖压住相纸",()->action("suppress"));
             }
             button(x+(still?-40:49),bottom,75,"导出照片包",()->send("export"));
         }
     }
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() { if (setup) send("set"); super.onClose(); }
+    @Override public void onClose() { if (setup) send("set"); else if (!inside) send("lower"); super.onClose(); }
     @Override public void tick() { if (!setup && age++%20==0) send("view"); }
     private boolean scrub(double px,double py,int b) {
         if (setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>9 || Math.abs(px-width/2)>118) return false;
@@ -115,6 +119,16 @@ final class PhotoScreen extends Screen {
             g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
             Viewer.cover(g,card,x-117,y-101,234,132);
             Viewer.preview(g,card,x,y-35);
+            if (push>0) {
+                int gap=Math.min(120,push);
+                g.fill(x-gap,y+57,x+gap,y+59,0xff877966);
+                g.fill(x-gap+1,y+56,x+gap-1,y+58,0xffffffff);
+            }
+            if (dent>0) for (int i=-12;i<=12;i++) {
+                int dy=3+dent*(12-Math.abs(i))/32;
+                g.fill(x+i,y+dy+18,x+i+1,y+dy+19,0x96151313);
+                g.fill(x+i,y+dy+17,x+i+1,y+dy+18,0xb2f9f2d9);
+            }
             if (card.contains("Date") && my>y-101 && my<y+31 && Math.abs(mx-x)<117) {
                 var pos=net.minecraft.core.BlockPos.of(card.getLong("Center"));
                 g.fill(x-117,y+17,x+117,y+31,0xac101715);
