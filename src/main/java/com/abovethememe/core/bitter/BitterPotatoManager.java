@@ -350,7 +350,8 @@ public final class BitterPotatoManager {
         }
 
         int stage = cap.getStage();
-        if ((entity.tickCount + idOff) % 20 == 0 && stage >= 1) {
+        if (stage>=1 && ((entity.tickCount+idOff)%20==0 ||
+                entity.getPersistentData().getLong("Nietzsche4")==level.getGameTime())) {
             applyMelancholyAttributes(entity, stage);
         }
         if (stage >= 1 && (entity.tickCount + idOff) % 50 == 0) {
@@ -473,7 +474,7 @@ public final class BitterPotatoManager {
             return;
         }
         IBitterMelancholyCapability cap = BitterMelancholyCapabilityProvider.get(player).orElse(null);
-        if (cap == null || cap.getStage() < 1) {
+        if (cap == null || cap.getStage() < 1 || com.abovethememe.photo.Finger.paused(player,4)) {
             return;
         }
         float sat = player.getFoodData().getSaturationLevel();
@@ -486,7 +487,7 @@ public final class BitterPotatoManager {
     public static void onServerChat(ServerChatEvent event) {
         ServerPlayer sp = event.getPlayer();
         IBitterMelancholyCapability cap = BitterMelancholyCapabilityProvider.get(sp).orElse(null);
-        if (cap == null || cap.getStage() < 2) {
+        if (cap == null || cap.getStage() < 2 || com.abovethememe.photo.Finger.paused(sp,4)) {
             return;
         }
         float chance = cap.isFullyTransformed() ? 0.80f : 0.35f;
@@ -531,7 +532,8 @@ public final class BitterPotatoManager {
         BitterMelancholyCapabilityProvider.get(outcome).ifPresent(newCap -> {
             newCap.copyFrom(oldCap);
             BitterMelancholyCapabilityProvider.syncToPersistentData(outcome, newCap);
-            applyMelancholyAttributes(outcome, newCap.getStage());
+            if (!com.abovethememe.photo.Finger.paused(outcome,4))
+                applyMelancholyAttributes(outcome, newCap.getStage());
             syncEntity(outcome);
         });
     }

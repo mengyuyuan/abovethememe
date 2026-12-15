@@ -79,6 +79,16 @@ public class DayunTruckEntity extends Entity {
     private static final EntityDataAccessor<Float> DATA_STRIDE_WEIGHT =
             SynchedEntityData.defineId(DayunTruckEntity.class, EntityDataSerializers.FLOAT);
 
+    private final com.abovethememe.core.dayun.DayunCoast coast=new com.abovethememe.core.dayun.DayunCoast();
+
+    public boolean clearCoastingPath(LivingEntity target) {
+        return level() instanceof ServerLevel sl && visible(sl,position(),target.position());
+    }
+
+    public float wheelRotation(float partial) {
+        return com.abovethememe.photo.Finger.quiet(this,5)?coast.rotation(partial):(getStateTicks()+partial)*169.9f;
+    }
+
     private int stakeout;
     private boolean naturalProjection;
 
@@ -260,14 +270,11 @@ public class DayunTruckEntity extends Entity {
             currentPhase = entityData.get(DATA_STRIDE_PHASE);
             currentWeight = entityData.get(DATA_STRIDE_WEIGHT);
             if (Math.abs(currentPhase-beforePhase)>1.6f) beforePhase = currentPhase;
-            spawnClientStateEffects(state, this.tickCount);
+            coast.clientTick(this);
+            if (!com.abovethememe.photo.Finger.quiet(this,5)) spawnClientStateEffects(state, this.tickCount);
             return;
         }
         if (!(this.level() instanceof ServerLevel sl)) {
-            return;
-        }
-        if (com.abovethememe.photo.Finger.quiet(this,5)) {
-            this.move(net.minecraft.world.entity.MoverType.SELF,getDeltaMovement());
             return;
         }
         if (naturalProjection) {
@@ -277,6 +284,12 @@ public class DayunTruckEntity extends Entity {
                 return;
             }
         }
+        long quiet=com.abovethememe.photo.Finger.remaining(this,5);
+        if (quiet>0) {
+            coast.coast(this,sl,fallSpeed(),quiet);
+            return;
+        }
+        coast.powered();
         if (stakeout>0) {
             tickStakeout(sl);
             return;

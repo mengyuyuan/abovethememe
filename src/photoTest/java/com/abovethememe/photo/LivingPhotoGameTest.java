@@ -20,6 +20,80 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void coastingTruck(GameTestHelper h) {
+        var sl=h.getLevel();
+        for (int x=1;x<=9;x++) for (int z=1;z<=11;z++)
+            h.setBlock(new BlockPos(x,1,z),Blocks.STONE);
+        var p=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"road"));
+        Finger.attach(p,true);
+        var at=Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(5,2,2)));
+        var truck=com.abovethememe.registry.ModEntities.DAYUN_TRUCK.get().create(sl);
+        truck.moveTo(at.x,at.y,at.z,0,0);
+        truck.setOnGround(true);
+        sl.addFreshEntity(truck);
+        p.moveTo(at.x+2,at.y,at.z+1,0,0);
+        truck.beginAmbush(p,0);
+        for (int i=0;i<21;i++) truck.tick();
+        var speed=truck.getDeltaMovement().z;
+        var tick=truck.getStateTicks();
+        Finger.touch(p,truck.getId());
+        h.assertTrue(Finger.remaining(truck,5)==240 && speed>1.5,"Failed to press a moving truck");
+        var cow=h.spawn(EntityType.COW,new BlockPos(5,2,6));
+        cow.setNoAi(true);
+        cow.setDeltaMovement(Vec3.ZERO);
+        p.moveTo(at.x-2,at.y,at.z,0,0);
+        var start=truck.position();
+        truck.tick();
+        h.assertTrue(Math.abs(truck.getZ()-start.z-speed)<.001 && truck.getDeltaMovement().z<speed,
+                "Did not retain first displacement or slow down");
+        h.assertTrue(cow.getDeltaMovement().z>0 &&
+                !com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(cow).orElseThrow().is2d(),
+                "Coasting should push without flattening");
+        for (int x=3;x<=7;x++) for (int y=2;y<=5;y++) h.setBlock(new BlockPos(x,y,9),Blocks.STONE);
+        for (int i=0;i<12;i++) truck.tick();
+        h.assertTrue(truck.getStateTicks()==tick && truck.getYRot()==0 && truck.getDeltaMovement().horizontalDistanceSqr()<.0001
+                && truck.getZ()<at.z+7,"Pursuit continued or truck passed through wall");
+        truck.getPersistentData().putLong("Nietzsche5",sl.getGameTime());
+        truck.tick();
+        h.assertTrue(truck.getStateTicks()==tick+1,"No recovery");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void handAndBurden(GameTestHelper h) {
+        var sl=h.getLevel();
+        var p=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"patient"));
+        p.moveTo(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4,2,4))));
+        Finger.attach(p,true);
+        var cap=com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(p).orElseThrow();
+        var event=new net.minecraftforge.event.entity.living.LivingEntityUseItemEvent.Finish(p,
+                new ItemStack(Items.APPLE),0,ItemStack.EMPTY);
+        com.abovethememe.core.authorbrush.FingerWriterGameTest.bitter(sl,p,80);
+        p.getFoodData().setSaturation(6);
+        com.abovethememe.core.bitter.BitterPotatoManager.onFoodEaten(event);
+        h.assertTrue(p.getFoodData().getSaturationLevel()==3,"Missing unpressed control");
+        Finger.touch(p,-1);
+        com.abovethememe.core.bitter.BitterPotatoManager.onFoodEaten(event);
+        h.assertTrue(p.getFoodData().getSaturationLevel()==3 && Finger.paused(p,4),"Food still affected");
+        com.abovethememe.core.authorbrush.FingerWriterGameTest.bitter(sl,p,20);
+        h.assertTrue(Finger.paused(p,4) && cap.getProgress()==20,"Brush did not write through");
+        p.getPersistentData().putLong("Nietzsche4",sl.getGameTime());
+        h.assertTrue(!Finger.paused(p,4) && cap.getProgress()==20,"Old burden restored");
+        Finger.touch(p,-1);
+        var focus=new com.abovethememe.core.conceptknife.RuleLayer.Focus(p,0,p,null,ItemStack.EMPTY);
+        var paper=new com.abovethememe.core.bitter.GriefRules().cut(focus,"heart");
+        h.assertTrue(!paper.isEmpty() && !cap.isAfflicted(),"Could not sever under pressure");
+        p.getPersistentData().putLong("Nietzsche4",sl.getGameTime());
+        h.assertTrue(!Finger.paused(p,4) && cap.getProgress()==0,"Cured root restored");
+        Finger.touch(p,-1);
+        com.abovethememe.core.authorbrush.FingerWriterGameTest.bitter(sl,p,100);
+        com.abovethememe.core.bitter.BitterPotatoManager.onFoodEaten(event);
+        h.assertTrue(cap.isFullyTransformed() && !Finger.paused(p,4) && p.getFoodData().getSaturationLevel()==1.5,
+                "Completed condition did not return immediately");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void borrowedFace(GameTestHelper h) {
         var sl=h.getLevel();
         var skin=UUID.randomUUID();

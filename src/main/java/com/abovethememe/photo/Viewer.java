@@ -98,6 +98,7 @@ public final class Viewer {
         ghosts.clear();
         animals.clear();
         walls.clear();
+        pendingPressure.clear();
         joins.clear();
         fingers.clear();
         lids.clear();
@@ -158,11 +159,8 @@ public final class Viewer {
             case "contact" -> FingerGesture.release(n);
             case "pressure" -> {
                 if (mc.level==null) return;
-                FingerGesture.release(n);
-                var entity=mc.level.getEntity(n.getInt("Actor"));
-                if (entity!=null && entity.getUUID().equals(n.getUUID("Key"))) {
-                    for (int d=3;d<=5;d++) entity.getPersistentData().putLong("Nietzsche"+d,n.getLong("Until"+d));
-                }
+                pendingPressure.remove(n.getUUID("Key"));
+                if (!applyPressure(n)) pendingPressure.put(n.getUUID("Key"),new Pressure(n,mc.level.getGameTime()+60));
             }
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
@@ -213,8 +211,19 @@ public final class Viewer {
         if (!facingEdge() || !input.up || clock.getBoolean("Open")) return;
         input.forwardImpulse=0;
     }
+    // Tracking may start just before the corresponding entity is added on the client.
+    private record Pressure(CompoundTag data,long until) {}
+    private static final Map<UUID,Pressure> pendingPressure=new HashMap<>();
+    private static boolean applyPressure(CompoundTag n) {
+        var entity=mc.level.getEntity(n.getInt("Actor"));
+        if (entity==null || !entity.getUUID().equals(n.getUUID("Key"))) return false;
+        for (int d=3;d<=5;d++) entity.getPersistentData().putLong("Nietzsche"+d,n.getLong("Until"+d));
+        return true;
+    }
     static void tick() {
         if (mc.player==null || mc.level==null) return;
+        if (!pendingPressure.isEmpty())
+            pendingPressure.values().removeIf(p->p.until<mc.level.getGameTime() || applyPressure(p.data));
         boolean knock=facingEdge() && mc.options.keyAttack.isDown();
         if (knock && !knocking) send("knock",new CompoundTag());
         knocking=knock;

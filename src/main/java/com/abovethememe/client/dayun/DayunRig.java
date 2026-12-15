@@ -18,7 +18,7 @@ final class DayunRig {
     private static final int CAB=0, GLASS=1, FRAME=2, STEEL=3, GRILLE=4, BEAM=5, STRIPE=6, HUB=7,
             TREAD=8, BADGE=9, BED=10, DOOR=11, BLUE=12, STOP=13, OPTIC=14, PLATE=15;
     private static final float[][] UV=new float[16][4];
-    private static final int FULL=0xf000f0;
+    private final int lampLight;
     private static final float[] COS=new float[25], SIN=new float[25];
     static {
         for(int i=0;i<16;i++) {
@@ -44,14 +44,17 @@ final class DayunRig {
         this.light=light;
         this.truck=entity;
         this.phase=phase;
-        age=entity.tickCount+partial;
+        long quiet=com.abovethememe.photo.Finger.remaining(entity,5);
+        lampLight=quiet>12?light:0xf000f0;
+        age=quiet>0?entity.getStateTicks():entity.tickCount+partial;
         open=ease(.02f,.45f);
         raise=ease(.08f,.86f);
         stand=ease(.17f,.93f);
         arms=ease(.25f,.94f);
+        if (quiet>0) partial=0;
         step=entity.stridePhase(partial);
         speed=entity.strideWeight(partial)*stand;
-        spin=entity.getDayunState()==DayunTruckEntity.STATE_TRUCK_CHARGE ? (entity.getStateTicks()+partial)*169.9f:0;
+        spin=entity.getDayunState()==DayunTruckEntity.STATE_TRUCK_CHARGE ? entity.wheelRotation(partial):0;
         var strike=DayunMotion.pose(entity.smashTime(partial));
         recovery=strike.recover();
         up=strike.lift()*(1-recovery);
@@ -183,7 +186,7 @@ final class DayunRig {
         box(PLATE,0,-.95f,1.12f,.53f,.167f,.043f);
         for(int s=-1;s<=1;s+=2) {
             box(FRAME,s*.981f,-.533f,.934f,.445f,.454f,.19f);
-            box(BEAM,s*.977f,-.534f,1.048f,.383f,.303f,.075f,FULL);
+            box(BEAM,s*.977f,-.534f,1.048f,.383f,.303f,.075f,lampLight);
             box(STRIPE,s*.9f,-.936f,1.092f,.42f,.118f,.026f);
             box(CAB,s*1.107f,-.015f,.03f,.111f,1.743f,1.565f);
             box(FRAME,s*1.169f,.49f,.177f,.023f,.79f,1.15f);
@@ -192,7 +195,7 @@ final class DayunRig {
             box(STEEL,s*1.221f,-.015f,-.209f,.065f,.044f,.22f);
             box(FRAME,s*.907f,-.143f,.971f,.378f,.074f,.027f);
             for(int i=0;i<3;i++)
-                box(STOP,s*(.58f+.202f*i),1.06f,.92f,.121f,.059f,.058f,FULL);
+                box(STOP,s*(.58f+.202f*i),1.06f,.92f,.121f,.059f,.058f,lampLight);
             at(s*1.15f,.70f,.698f);
             ry(s*74*open);
             box(FRAME,s*.126f,0,0,.33f,.044f,.055f);
@@ -224,18 +227,18 @@ final class DayunRig {
         for(int s=-1;s<=1;s+=2) {
             at(s*.166f,.113f,.413f);
             rz(s*12);
-            box(OPTIC,0,0,0,.272f,.083f,.05f,FULL);
+            box(OPTIC,0,0,0,.272f,.083f,.05f,lampLight);
             box(CAB,0,.10f,0,.356f,.092f,.099f);
             pop();
             box(CAB,s*.357f,-.13f,.294f,.137f,.343f,.17f);
             if (detail) {
                 wheel(s*.511f,.035f,.024f,.149f,.09f,s*30,false);
                 brace(STEEL,s*.275f,-.27f,.395f,s*.353f,-.047f,.423f,.06f,.066f);
-                box(OPTIC,s*.178f,.115f,.452f,.167f,.046f,.029f,FULL);
+                box(OPTIC,s*.178f,.115f,.452f,.167f,.046f,.029f,lampLight);
             }
             box(BLUE,s*.45f,.007f,-.017f,.135f,.459f,.453f);
             box(STEEL,s*.467f,.29f,-.09f,.105f,.59f,.152f);
-            box(OPTIC,s*.468f,.52f,-.008f,.072f,.108f,.043f,FULL);
+            box(OPTIC,s*.468f,.52f,-.008f,.072f,.108f,.043f,lampLight);
         }
         pop();
     }
@@ -250,7 +253,7 @@ final class DayunRig {
         if (stand>.25f) {
             box(STEEL,0,-.071f,.563f,.492f,.177f,.034f);
             box(GRILLE,0,-.071f,.604f,.399f,.113f,.041f);
-            box(OPTIC,0,-.066f,.631f,.242f,.062f,.022f,FULL);
+            box(OPTIC,0,-.066f,.631f,.242f,.062f,.022f,lampLight);
         }
         for (int s=-1;s<=1;s+=2) {
             box(FRAME,.626f*s,-.18f,0,.2f,.237f,mix(stand,5.03f,.613f));
@@ -284,14 +287,14 @@ final class DayunRig {
         for(int i=-3;i<=3;i++) box(CAB,s*.086f,0,.607f*i,.095f,1.41f,.118f);
         box(STRIPE,.144f*s,-.526f,0,.022f,.117f,3.65f);
         for(int i=-3;i<4;i++)
-            box(STOP,s*.149f,-.72f,.572f*i,.052f,.093f,.173f,FULL);
+            box(STOP,s*.149f,-.72f,.572f*i,.052f,.093f,.173f,lampLight);
         // Fold each half gate and its step with the same pivot.
         at(0,0,-1.849f);
         ry(s*75*raise);
         box(CAB,-s*.553f,0,0,1.105f,1.456f,.117f);
         box(BED,-s*.566f,0,-.066f,.994f,1.24f,.042f);
         box(FRAME,-s*.567f,-.808f,0,1.134f,.208f,.21f);
-        box(STOP,-s*.328f,-.808f,-.113f,.412f,.157f,.061f,FULL);
+        box(STOP,-s*.328f,-.808f,-.113f,.412f,.157f,.061f,lampLight);
         box(STRIPE,-s*.801f,-.782f,-.115f,.378f,.09f,.029f);
         pop();
         pop();

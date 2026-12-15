@@ -216,6 +216,11 @@ public final class AimuTattoo {
         } else if (pulse.physical==physical && pulse.active==active && pulse.intact==intact) return;
         if (pulse.physical!=physical) pulse.soak=0;
         if (intact && !pulse.intact) pulse.anchor=host.position();
+        if (intact && active && !pulse.active && pulse.intact) {
+            // The audience may have changed while the decal was quiet.
+            pulse.anchor=host.position();
+            pulse.searchAt=host.level().getGameTime()+10;
+        }
         pulse.physical=physical;
         pulse.active=active;
         pulse.intact=intact;
@@ -293,7 +298,11 @@ public final class AimuTattoo {
                 return;
             }
         }
-        if (!pulse.active) return;
+        if (!pulse.active) {
+            if (pulse.intact && !host.isSpectator() && com.abovethememe.photo.Finger.remaining(host,3)==30)
+                sl.playSound(null,host.blockPosition(),PULSE.get(),net.minecraft.sounds.SoundSource.PLAYERS,.4f,.8f);
+            return;
+        }
         if (pulse.beats>0 && now>=pulse.nextBeat) {
             pulse.nextBeat=now+80;
             speed(host,--pulse.beats);

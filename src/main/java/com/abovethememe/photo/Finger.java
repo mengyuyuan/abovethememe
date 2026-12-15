@@ -59,9 +59,12 @@ public final class Finger extends Item {
         sync(p);
         return true;
     }
-    public static boolean quiet(Entity target,int depth) {
-        var data=target.getPersistentData();
-        return data.contains("Nietzsche"+depth) && data.getLong("Nietzsche"+depth)>target.level().getGameTime();
+    public static long remaining(Entity target,int depth) {
+        return Math.max(0,target.getPersistentData().getLong("Nietzsche"+depth)-target.level().getGameTime());
+    }
+    public static boolean quiet(Entity target,int depth) { return remaining(target,depth)>0; }
+    public static boolean paused(LivingEntity e,int depth) {
+        return quiet(e,depth) && !finalized(e,depth);
     }
     private static boolean finalized(LivingEntity e,int depth) {
         if (depth==4) return com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(e)
@@ -71,8 +74,7 @@ public final class Finger extends Item {
         return false;
     }
     public static boolean visualQuiet(LivingEntity e,int depth) {
-        return quiet(e,depth) && !finalized(e,depth) &&
-                e.getPersistentData().getLong("Nietzsche"+depth)-e.level().getGameTime()>12;
+        return remaining(e,depth)>12 && !finalized(e,depth);
     }
     private static CompoundTag pressure(Entity e) {
         var tag=new CompoundTag();
@@ -86,8 +88,8 @@ public final class Finger extends Item {
     }
     // The current capability is authoritative. A suppressed symptom has no old value to restore.
     public static boolean pause(LivingEntity e,int depth) {
-        if (!quiet(e,depth) || finalized(e,depth)) return false;
-        if (e.getPersistentData().getLong("Nietzsche"+depth)-e.level().getGameTime()==30) {
+        if (!paused(e,depth)) return false;
+        if (remaining(e,depth)==30) {
             if (depth==4 && e.level() instanceof net.minecraft.server.level.ServerLevel sl &&
                     com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(e).map(c->c.isAfflicted()).orElse(false))
                 com.abovethememe.core.bitter.BitterPotatoManager.playFaintWeepAt(sl,e.getX(),e.getEyeY(),e.getZ(),.15f);

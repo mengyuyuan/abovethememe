@@ -43,19 +43,22 @@ public class DayunTruckRenderer extends EntityRenderer<DayunTruckEntity> {
         try {
             poses.mulPose(Axis.YP.rotationDegrees(-Mth.rotLerp(partial,entity.yRotO,entity.getYRot())));
             int state=entity.getDayunState();
+            long quiet=com.abovethememe.photo.Finger.remaining(entity,5);
+            float frame=quiet>0?0:partial;
             float phase=entity.getMechProgress();
             if (state==DayunTruckEntity.STATE_MECH_TRANSFORM)
-                phase=Mth.clamp(phase+partial/DayunMotion.TRANSFORM_TICKS,0,1);
+                phase=Mth.clamp(phase+frame/DayunMotion.TRANSFORM_TICKS,0,1);
             if (state==DayunTruckEntity.STATE_FOLD_INTO_2D) {
-                float fold=DayunMotion.smooth((entity.getStateTicks()+partial)/DayunMotion.FOLD_TICKS);
+                float fold=DayunMotion.smooth((entity.getStateTicks()+frame)/DayunMotion.FOLD_TICKS);
                 poses.scale(1+.12f*fold,1-.986f*fold,1+.12f*fold);
             }
             var mesh=new DayunRig(poses,buffers.getBuffer(RenderType.entityCutoutNoCull(ATLAS_TEX)),light,entity,partial,phase);
             mesh.render();
-            if (phase<.22f && state!=DayunTruckEntity.STATE_FOLD_INTO_2D) {
+            if (quiet<=12 && phase<.22f && state!=DayunTruckEntity.STATE_FOLD_INTO_2D) {
                 var rays=buffers.getBuffer(RenderType.entityTranslucent(WHITE_TEX));
                 poses.translate(0,.81,2.84);
                 float intensity=.17f*(1-phase/.22f);
+                if (quiet>0) intensity*=1-quiet/13f;
                 drawLightBeam(rays,poses.last(),-.88f,6.5f,intensity);
                 drawLightBeam(rays,poses.last(), .88f,6.5f,intensity);
             }
