@@ -2,6 +2,7 @@ package com.abovethememe.entity;
 
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.impostor.ImpostorManager;
+import com.abovethememe.core.impostor.DoubleEncounter;
 import com.abovethememe.core.impostor.ImpostorMemory;
 import com.abovethememe.core.impostor.ImpostorCourier;
 import com.abovethememe.core.impostor.ImpostorRoute;
@@ -371,7 +372,7 @@ public class ImpostorEntity extends PathfinderMob {
             @Override
             public boolean canUse() {
                 if (isExposed() || getGazeFreezeTicks() > 0 || isDecoyLure()
-                        || panicFleeTicks > 0
+                        || retreatTicks > 0 || panicFleeTicks > 0
                         || getBehaviorMode() == BehaviorMode.SELF_CONTAINING
                         || getBehaviorMode() == BehaviorMode.FAKE_AFK_DECOY
                         || (getMutationMask() & MUT_ANIMAL_BIPEDAL) != 0) {
@@ -831,7 +832,8 @@ public class ImpostorEntity extends PathfinderMob {
         boolean together = real != null && real.level()==sl && real.isAlive()
                 && !real.isSpectator() && !real.isInvisible() && distanceToSqr(real)<=22*22;
         if (!immersive) return together && tickCount % 5 == 0 && vanishOutOfSight(sl,real,true);
-        if (!together && retreatTicks == 0 && real != null) return false;
+        boolean returning = DoubleEncounter.retreat(sl,this,real);
+        if (!returning && retreatTicks == 0 && real != null) return false;
         if (retreatTicks == 0) {
             ImpostorCourier.release(this);
             retreatTicks = 120;
@@ -840,19 +842,19 @@ public class ImpostorEntity extends PathfinderMob {
             entityData.set(DATA_CROUCH_MIMIC,false);
             setShiftKeyDown(false);
         }
-        // Start walking before disappearing. Even a distant second observer can keep it present.
-        if (retreatTicks <= 100 && tickCount % 5 == 0 && ImpostorMemory.canLeaveUnseen(sl,this)) {
+        // Leave at the first break in sight. A second observer can still hold the double here.
+        if ((retreatTicks == 120 || tickCount % 5 == 0) && ImpostorMemory.canLeaveUnseen(sl,this)) {
             discard();
             return true;
         }
         advanceGreeting(true);
-        if (together) {
-            observeGreeting(real);
-            if (retreatTicks % 20 == 0 && suspicionTicks <= 0) stepAway(real);
-            if (suspicionTicks > 0 || getNavigation().isDone()) getLookControl().setLookAt(real,25,15);
+        if (returning) {
+            if (together) observeGreeting(real);
+            if (suspicionTicks > 0 && together) getLookControl().setLookAt(real,25,15);
+            else if (suspicionTicks <= 0 && retreatTicks % 20 == 0) DoubleEncounter.walkAway(sl,this,real);
         }
         if (suspicionTicks > 0) suspicionTicks--;
-        if (--retreatTicks == 0 && together) retreatTicks = 80;
+        if (--retreatTicks == 0 && returning) retreatTicks = 80;
         return true;
     }
 
@@ -1173,7 +1175,7 @@ public class ImpostorEntity extends PathfinderMob {
             ServerPlayer nearestPlayer = sl.getNearestPlayer(this, 64.0) instanceof ServerPlayer sp ? sp : null;
             List<ServerPlayer> absentTeammates = ImpostorManager.findAbsentTeammates(
                     sl, this.position(), nearestPlayer != null ? nearestPlayer.getUUID() : null, 32.0);
-            ServerPlayer teammate = ImpostorManager.chooseIdentity(sl,absentTeammates);
+            ServerPlayer teammate = ImpostorManager.chooseIdentity(sl,absentTeammates,position());
             if (teammate != null && sl.random.nextFloat() < 0.75f) {
                 copyFullAppearanceFrom(teammate, teammate.getGameProfile().getName());
                 if (ImpostorMemory.enabled()) setBehaviorMode(BehaviorMode.MIMIC_PLAYER);

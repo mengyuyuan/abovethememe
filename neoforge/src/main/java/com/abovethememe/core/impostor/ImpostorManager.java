@@ -276,7 +276,8 @@ public class ImpostorManager {
         Entity entity = event.getEntity();
         if (entity instanceof ImpostorEntity imp) {
             if (ImpostorMemory.enabled() && !imp.isExposed() && event.getLevel() instanceof ServerLevel sl
-                    && hasDouble(sl.getServer(),imp.getMimicProfileUuid(),imp)) {
+                    && (hasDouble(sl.getServer(),imp.getMimicProfileUuid(),imp)
+                        || (event.loadedFromDisk() && DoubleEncounter.unsafeReturn(sl,imp)))) {
                 String cover = imp.pickNaturalMobDisguise(sl,imp.blockPosition());
                 imp.setMobDisguise(cover,cover);
                 imp.setDecoyLure(false);
@@ -669,6 +670,12 @@ public class ImpostorManager {
         return pool.get(sl.random.nextInt(pool.size()));
     }
 
+    /** Filter at the actual landing site before giving preference to remembered outfits. */
+    public static ServerPlayer chooseIdentity(ServerLevel sl,List<ServerPlayer> absent,Vec3 landing) {
+        if (!ImpostorMemory.enabled()) return chooseIdentity(sl,absent);
+        return chooseIdentity(sl,absent.stream().filter(p -> !DoubleEncounter.risk(sl,landing,p)).toList());
+    }
+
     public static List<ServerPlayer> findAbsentTeammates(ServerLevel sl, Vec3 nearPos,
                                                          @Nullable UUID viewerUuid, double presenceRadius) {
         List<ServerPlayer> absent = new ArrayList<>();
@@ -716,7 +723,7 @@ public class ImpostorManager {
             if (imp == null) {
                 continue;
             }
-            ServerPlayer mimicked = ImpostorMemory.enabled() ? (i == 0 ? chooseIdentity(sl,absentTeammates) : null)
+            ServerPlayer mimicked = ImpostorMemory.enabled() ? (i == 0 ? chooseIdentity(sl,absentTeammates,pos) : null)
                     : !absentTeammates.isEmpty() && (i == 0 || sl.random.nextFloat() < 0.70f)
                     ? absentTeammates.get(sl.random.nextInt(absentTeammates.size())) : null;
             if (mimicked != null) {
@@ -2405,6 +2412,9 @@ public class ImpostorManager {
                     lurePos = isSolidSpawnSpot(sl, fallback) ? fallback : null;
                 }
             }
+            // Check the final position including the fallback before composing a coordinate lure.
+            if (lurePos != null && ImpostorMemory.enabled()
+                    && DoubleEncounter.risk(sl,Vec3.atBottomCenterOf(lurePos),mimicked)) lurePos = null;
             boolean allowEcho = !ServerConfig.SPEC.isLoaded() || ServerConfig.IMPOSTOR_CHAT_ECHO_HISTORY_ENABLED.get();
             String msg = buildNaturalFakeChat(sp, mimicked, lurePos, sp.getRandom(), allowEcho);
             String expectedLure = lurePos != null
@@ -2416,8 +2426,8 @@ public class ImpostorManager {
                     decoy.setDecoyLure(true);
                     decoy.setBehaviorMode(ImpostorEntity.BehaviorMode.FAKE_AFK_DECOY);
                     decoy.moveTo(lurePos.getX() + 0.5, lurePos.getY(), lurePos.getZ() + 0.5, sp.getYRot(), 0.0f);
-                    sl.addFreshEntity(decoy);
-                }
+                    if (!sl.addFreshEntity(decoy)) return;
+                } else return;
             }
             List<ServerPlayer> recs = collectRecipientsForFakeChat(server, sp, mimicked.getUUID());
             ImpostorFakeUiPacket pkt = new ImpostorFakeUiPacket(ImpostorFakeUiPacket.Kind.FAKE_CHAT, actorName, msg, 0);
