@@ -54,6 +54,7 @@ public final class Photos {
     public static void stop() {
         if (current==null) return;
         for (Photo f:current.album.active.values()) Scene.retire(f,current.studio(),Set.of());
+        PhotoActions.clear();
         current.memory.close(current);
         current.album.close();
         current=null;
@@ -80,32 +81,20 @@ public final class Photos {
         return Math.max(0,Math.min(cap,n));
     }
 
-    private static boolean visible(ServerPlayer player,LivingEntity target) {
-        Vec3 forward=player.getLookAngle();
-        Vec3 delta=target.getEyePosition().subtract(player.getEyePosition());
-        Vec3 right=Vec3.directionFromRotation(0,player.getYRot()+90);
-        double length=delta.dot(forward);
-        return length>0 && length<96 && Math.abs(delta.dot(right))<length*1.24+target.getBbWidth()/2 &&
-                Math.abs(delta.dot(right.cross(forward)))<length*.70+target.getBbHeight()/2 &&
-                player.hasLineOfSight(target);
-    }
-
     void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append) {
-        shoot(p,camera,timed,append,null);
+        shoot(p,camera,timed,append,null,PhotoLens.of(p));
     }
-    void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append,byte[] exposure) {
+    void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append,byte[] exposure,PhotoLens lens) {
         ServerLevel sl=p.serverLevel();
         if (sl.dimension()!=Level.OVERWORLD || studio()==null) {
             message(p,"请在主世界取景"); return;
         }
         boolean flat=PhotoPort.tag(camera).getLong("QuietUntil")>now();
-        var subjects=new ArrayList<>(sl.getEntitiesOfClass(LivingEntity.class,p.getBoundingBox().inflate(96),
-                e -> e!=p && e.isAlive() && !e.isSpectator() && !e.isInvisibleTo(p) && visible(p,e)));
-        if (timed) subjects.add(p);
-        subjects.sort(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
-        HitResult ray=p.pick(96,1,true);
-        BlockPos center=!subjects.isEmpty()?subjects.get(0).blockPosition():
-                (ray.getType()==HitResult.Type.MISS?p.blockPosition():BlockPos.containing(ray.getLocation()).above());
+        var subjects=lens.subjects(p,timed);
+        BlockPos center=subjects.isEmpty()?lens.scenery(p):subjects.get(0).blockPosition();
+        Vec3 stand=lens.eye().add(0,-p.getEyeHeight(),0);
+        sl.playSound(null,BlockPos.containing(stand),net.minecraft.sounds.SoundEvents.TRIPWIRE_CLICK_ON,
+                net.minecraft.sounds.SoundSource.PLAYERS,1.1f,.82f);
         CompoundTag tag=new CompoundTag();
         tag.putUUID("Origin",origin);
         tag.putString("Author",p.getGameProfile().getName());
@@ -114,8 +103,8 @@ public final class Photos {
         tag.putLong("Taken",now());
         tag.putString("Title","留影 · "+p.getGameProfile().getName()+"  "+center.getX()+" / "+center.getZ()+"  #"+now());
         tag.putLong("Center",center.asLong());
-        tag.putDouble("EyeX",p.getX()); tag.putDouble("EyeY",p.getEyeY()); tag.putDouble("EyeZ",p.getZ());
-        tag.putFloat("Yaw",p.getYRot()); tag.putFloat("Pitch",p.getXRot());
+        lens.save(tag);
+        tag.putBoolean("Background",!flat && exposure!=null);
         tag.putBoolean("Ordinary",flat);
         if (exposure!=null) {
             tag.putByteArray("Print",exposure);
@@ -130,7 +119,7 @@ public final class Photos {
         tag.putInt("Before",flat?0:Math.min(history.age,minutes(p,true)*1200));
         tag.putInt("After",flat?0:minutes(p,false)*1200);
         Photo f=(append==null || flat)?album.create(tag):append;
-        f.exit=p.position();
+        f.exit=stand;
         f.exitLevel=sl;
         f.lastUse=now();
         if (!flat) {
@@ -167,7 +156,8 @@ public final class Photos {
         album.save(f);
         if (append==null || flat) {
             ItemStack paper=PhotoCatalog.paper(f.card());
-            if (!p.getInventory().add(paper)) p.drop(paper,false);
+            if (!timed || PhotoLens.setDown(sl,stand,paper,12)==null)
+                if (!p.getInventory().add(paper)) p.drop(paper,false);
         }
         for (ServerPlayer viewer:server.getPlayerList().getPlayers()) PhotoActions.card(viewer,f);
         if (!flat) for (var e:subjects) if (e instanceof ServerPlayer victim && f.terrain.containsKey(e.chunkPosition().toLong()))
@@ -204,7 +194,9 @@ public final class Photos {
                     f.terrain.containsKey(f.key(BlockPos.containing(camera)))) src=camera;
         }
         if (!f.terrain.containsKey(f.key(BlockPos.containing(src)))) return;
+        if (f.data.contains("Portrait")) { f.data.remove("Portrait"); f.dirty=true; }
         nearby(f,BlockPos.containing(src));
+        f.edge.place(f,stage);
         Vec3 at=src.add(f.dx,0,f.dz);
         BlockPos pos=BlockPos.containing(at);
         if (!captured && (!stage.getBlockState(pos).getCollisionShape(stage,pos).isEmpty() ||
@@ -283,7 +275,7 @@ public final class Photos {
         p.fallDistance=0;
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
         data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
-        if (f!=null) f.safe.remove(p.getUUID());
+        if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); }
         viewing.remove(p.getUUID());
         ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
     }
@@ -364,6 +356,7 @@ public final class Photos {
         tag.putBoolean("Playing",f.playing);
         boolean inside=p.level()==studio();
         tag.putBoolean("Inside",inside);
+        f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
         if (inside) {
             tag.put("Poses",FrameHistory.poses(f));
@@ -378,19 +371,10 @@ public final class Photos {
         }
         if (inside) p.getPersistentData().putBoolean("PhotoRimSent",true);
         if (!inside) {
-            var actors=FrameHistory.poses(f);
-            if (f.time>=0 && studio()!=null) {
-                for (ServerPlayer actor:studio().players()) if (inside(actor)==f && !actor.getPersistentData().getBoolean(LOST)) {
-                    var view=FrameHistory.describe(actor,actor.getUUID(),actor.getGameProfile().getName());
-                    actors.add(view);
-                }
+            if (!f.flat() && studio()!=null) {
+                tag.put("Poses",PhotoPortrait.display(f,studio()));
+                PhotoLens.from(f).save(tag);
             }
-            tag.put("Poses",actors);
-            tag.putDouble("EyeX",f.data.getDouble("EyeX")+f.dx);
-            tag.putDouble("EyeY",f.data.getDouble("EyeY"));
-            tag.putDouble("EyeZ",f.data.getDouble("EyeZ")+f.dz);
-            tag.putFloat("Yaw",f.data.getFloat("Yaw"));
-            tag.putFloat("Pitch",f.data.getFloat("Pitch"));
         }
         ModNetwork.sendToPlayer(p,new PhotoPacket("clock",tag));
     }
@@ -426,6 +410,8 @@ public final class Photos {
                     f.safe.put(p.getUUID(),p.position());
                     if (tick%5==0 || f.loaded.isEmpty()) nearby(f,f.toSource(p.blockPosition()));
                 }
+                if (f.loaded.contains(f.key(f.center))) f.edge.place(f,studio());
+                if (f.edge.step(this,f,p)) continue;
                 if (tick%2==0) sync(p,f);
             } else if (tick%10==0) {
                 locate(p.getOffhandItem(),p.serverLevel(),p.position());

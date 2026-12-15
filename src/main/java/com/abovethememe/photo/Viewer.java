@@ -23,10 +23,18 @@ import com.abovethememe.client.ClientSetup;
 public final class Viewer {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,RemotePlayer> ghosts=new HashMap<>();
+    private static final Map<UUID,LivingEntity> animals=new HashMap<>();
+    private record Wall(CompoundTag optics,List<LivingEntity> actors,int tick) {}
+    private static final Map<UUID,Wall> walls=new HashMap<>();
+    private static final Map<UUID,Integer> looked=new HashMap<>();
+    static int wallFigures() { return walls.values().stream().mapToInt(w->w.actors.size()).sum(); }
     private static final Map<String,ResourceLocation> images=new HashMap<>();
     private static int holding,flash;
     private static boolean creative,expose;
+    private static UUID request;
+    private static boolean clean;
     static boolean joined;
+    static boolean backdrop() { return expose && clean && mc.screen==null; }
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
     static void send(String op,CompoundTag data) { ModNetwork.sendToServer(new PhotoPacket(op,data)); }
@@ -37,6 +45,9 @@ public final class Viewer {
     }
     static void clear() {
         ghosts.clear();
+        animals.clear();
+        walls.clear();
+        looked.clear();
         clock=new CompoundTag();
         for (var loc:images.values()) mc.getTextureManager().release(loc);
         images.clear();
@@ -65,7 +76,11 @@ public final class Viewer {
                 }
             }
             case "refresh" -> refresh();
-            case "expose" -> { if (mc.screen==null && mc.player!=null && mc.player.isHolding(PhotoCuts::camera)) expose=true; }
+            case "expose" -> { if (mc.screen==null && mc.player!=null && mc.player.isHolding(PhotoCuts::camera) && n.hasUUID("Request")) {
+                expose=true;
+                clean=n.getBoolean("Clean");
+                request=n.getUUID("Request");
+            } }
             case "finger" -> {
                 UUID who=n.getUUID("Player");
                 if (n.getBoolean("Joined")) fingers.add(who);
@@ -73,27 +88,72 @@ public final class Viewer {
                 if (mc.player!=null && mc.player.getUUID().equals(who)) joined=fingers.contains(who);
             }
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
-            case "outside" -> { ghosts.clear(); clock=new CompoundTag(); }
+            case "outside" -> { animals.clear(); ghosts.clear(); clock=new CompoundTag(); }
+            case "wall" -> {
+                if (mc.player==null) return;
+                var players=new HashMap<UUID,RemotePlayer>();
+                var creatures=new HashMap<UUID,LivingEntity>();
+                pose(n.getList("Poses",10),players,creatures);
+                var figures=new ArrayList<LivingEntity>(players.values());
+                figures.addAll(creatures.values());
+                walls.put(n.getUUID("Id"),new Wall(n,figures,mc.player.tickCount));
+            }
             case "clock" -> {
                 if (!n.contains("Rim") && clock.contains("Rim") && clock.hasUUID("Id") && clock.getUUID("Id").equals(n.getUUID("Id")))
                     n.put("Rim",clock.get("Rim"));
+                if (clock.getBoolean("Inside")!=n.getBoolean("Inside") || !clock.hasUUID("Id") ||
+                        !clock.getUUID("Id").equals(n.getUUID("Id"))) {
+                    ghosts.clear();
+                    animals.clear();
+                }
                 clock=n;
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
-                pose(n.getList("Poses",10));
+                pose(n.getList("Poses",10),ghosts,animals);
             }
         }
     }
 
+    private static boolean knocking;
+    private static boolean facingEdge() {
+        if (!clock.getBoolean("Near") || !clock.getBoolean("Inside") || mc.screen!=null || mc.player==null) return false;
+        Vec3 out=Vec3.directionFromRotation(0,clock.getFloat("EdgeYaw")+180);
+        return mc.player.getLookAngle().dot(out)>.77;
+    }
+    static void move(net.minecraft.client.player.Input input) {
+        if (!facingEdge() || !input.up || clock.getBoolean("Open")) return;
+        input.forwardImpulse=0;
+    }
     static void tick() {
         if (mc.player==null || mc.level==null) return;
+        boolean knock=facingEdge() && mc.options.keyAttack.isDown();
+        if (knock && !knocking) send("knock",new CompoundTag());
+        knocking=knock;
+        if (facingEdge() && mc.options.keyUp.isDown() && mc.player.tickCount%3==0) send("push",new CompoundTag());
         boolean open=mc.screen instanceof CreativeModeInventoryScreen;
         if (open && !creative) send("scan",new CompoundTag());
         creative=open;
         if (flash>0) flash--;
+        CompoundTag wall=null;
+        if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof net.minecraft.world.entity.decoration.ItemFrame frame &&
+                mc.level.dimension()!=Photos.STUDIO && PhotoCatalog.id(frame.getItem())!=null) {
+            wall=new CompoundTag();
+            wall.putUUID("Id",PhotoCatalog.id(frame.getItem()));
+            wall.putInt("Frame",frame.getId());
+
+        }
+        if (mc.player.tickCount%20==0) {
+            walls.values().removeIf(w -> mc.player.tickCount-w.tick>40);
+            looked.values().removeIf(tick->mc.player.tickCount-tick>40);
+        }
         while (ClientSetup.PHOTO_VIEW.consumeClick()) {
             if (mc.screen!=null) break;
             if (mc.level.dimension()==Photos.STUDIO) send("inside",new CompoundTag());
+            else if (wall!=null) send("inspect",wall);
             else if (PhotoCuts.camera(mc.player.getMainHandItem())) send("settings",new CompoundTag());
+        }
+        if (mc.screen==null && mc.player.getUseItem().getItem() instanceof CameraItem && mc.options.keyAttack.isDown()) {
+            send("cancel",new CompoundTag());
+            mc.player.stopUsingItem();
         }
         if (mc.screen==null && joined && mc.player.getMainHandItem().isEmpty() && mc.options.keyUse.isDown()) {
             if (++holding==10) {
@@ -119,6 +179,9 @@ public final class Viewer {
             }
             for (int part=0;part<4;part++) {
                 CompoundTag n=new CompoundTag();
+                n.putUUID("Request",request);
+                n.putDouble("Fov",mc.options.fov().get());
+                n.putDouble("Aspect",src.getWidth()/(double)src.getHeight());
                 n.putInt("Part",part);
                 n.putByteArray("Pixels",Arrays.copyOfRange(pixels,part*PhotoCatalog.BYTES,(part+1)*PhotoCatalog.BYTES));
                 send("cover",n);
@@ -132,7 +195,11 @@ public final class Viewer {
         boolean full=card.getByteArray("Print").length==4*PhotoCatalog.BYTES;
         int w=full?256:128,h=full?144:72;
         String key=full?"Print":"Cover";
-        var loc=images.computeIfAbsent(card.getUUID("Id")+key,id -> {
+        g.blit(texture(card,key,w,h),x,y,width,height,0,0,w,h,w,h);
+    }
+
+    private static ResourceLocation texture(CompoundTag card,String key,int w,int h) {
+        return images.computeIfAbsent(card.getUUID("Id")+key,id -> {
             byte[] data=card.getByteArray(key);
             NativeImage image=new NativeImage(w,h,false);
             for (int i=0;i<data.length/2;i++) {
@@ -141,7 +208,50 @@ public final class Viewer {
             }
             return mc.getTextureManager().register("oob_photo",new DynamicTexture(image));
         });
-        g.blit(loc,x,y,width,height,0,0,w,h,w,h);
+    }
+
+    static boolean frame(net.minecraft.world.entity.decoration.ItemFrame frame,ItemStack stack,PoseStack pose,net.minecraft.client.renderer.MultiBufferSource out,int light) {
+        var id=PhotoCatalog.id(stack);
+        var card=PhotoCatalog.cards.get(id);
+        if (card==null || card.getByteArray("Cover").length!=PhotoCatalog.BYTES) return false;
+        if (mc.player!=null && mc.screen==null && frame.distanceToSqr(mc.player)<=64 && mc.level.dimension()!=Photos.STUDIO &&
+                mc.player.tickCount-looked.getOrDefault(id,-10)>=6) {
+            looked.put(id,mc.player.tickCount);
+            var tag=new CompoundTag();
+            tag.putUUID("Id",id);
+            tag.putInt("Frame",frame.getId());
+            send("wall",tag);
+        }
+        pose.pushPose();
+        try {
+            var v=out.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(texture(card,"Cover",128,72)));
+            PhotoClient.corner(v,pose,-.45f,-.253125f,0,1,light);
+            PhotoClient.corner(v,pose,.45f,-.253125f,1,1,light);
+            PhotoClient.corner(v,pose,.45f,.253125f,1,0,light);
+            PhotoClient.corner(v,pose,-.45f,.253125f,0,0,light);
+            var wall=walls.get(id);
+            if (wall==null) return true;
+            var n=wall.optics;
+            Vec3 eye=new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ"));
+            float yaw=n.getFloat("Yaw");
+            Vec3 aim=Vec3.directionFromRotation(n.getFloat("Pitch"),yaw),right=Vec3.directionFromRotation(0,yaw+90);
+            for (var e:wall.actors) {
+                Vec3 delta=e.position().subtract(eye);
+                double distance=delta.dot(aim);
+                if (distance<.5) continue;
+                float scale=(float)(.253125/(Math.max(.1,n.getDouble("Tangent"))*distance));
+                double x=delta.dot(right)*.45/(distance*n.getDouble("Tangent")*n.getDouble("Aspect"));
+                double y=delta.dot(right.cross(aim))*scale;
+                if (Math.abs(x)+scale*e.getBbWidth()*.5>.45 || y<-.258 || y+scale*e.getBbHeight()>.26) continue;
+                pose.pushPose();
+                pose.translate(-x,y,-.035);
+                pose.scale(scale,scale,.01f);
+                pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(yaw));
+                mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),1,pose,out,light);
+                pose.popPose();
+            }
+            return true;
+        } finally { pose.popPose(); }
     }
 
     static void hud(GuiGraphics g) {
@@ -154,20 +264,53 @@ public final class Viewer {
             g.drawCenteredString(mc.font,"迷 失    /    "+key+"  拨回快门",w/2,h/2+21,0xfff5f1ea);
         } else if (mc.level.dimension()==Photos.STUDIO) {
             g.drawCenteredString(mc.font,key+"   "+PhotoScreen.stamp(clock.getInt("Time")),w/2,11,0xffeae6d9);
+            if (facingEdge()) {
+                String forward=mc.options.keyUp.getTranslatedKeyMessage().getString();
+                g.drawCenteredString(mc.font,(clock.getBoolean("Open")?forward+"  跨出白边":"持续 "+forward+"  挤开纸角")+
+                        "     左键  敲纸",w/2,h-62,0xfff1ecdc);
+            }
         }
         if (PhotoCuts.camera(mc.player.getMainHandItem()))
-            g.drawCenteredString(mc.font,"右键  拍摄     "+key+"  机背",w/2,h-63,0xffe9ddc3);
+            if (mc.player.getUseItem().getItem() instanceof CameraItem) {
+                for (int sx:new int[]{1,-1}) for (int sy:new int[]{1,-1}) {
+                    int x=sx<0?18:w-18,y=sy<0?16:h-16;
+                    g.fill(x,y,x-18*sx,y-sy,0xfff5efe1);
+                    g.fill(x,y,x-sx,y-18*sy,0xfff5efe1);
+                }
+                g.drawCenteredString(mc.font,"松开快门    左键取消",w/2,h-63,0xfff3e8cb);
+            } else g.drawCenteredString(mc.font,"按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);
     }
 
-    private static void pose(ListTag frames) {
+    private static void pose(ListTag frames,Map<UUID,RemotePlayer> ghosts,Map<UUID,LivingEntity> animals) {
         if (mc.level==null) return;
-        Set<UUID> present=new HashSet<>();
+        Set<UUID> present=new HashSet<>(),mobs=new HashSet<>();
         for (Tag raw:frames) {
             CompoundTag row=(CompoundTag)raw;
+            if (!row.hasUUID("Key")) continue;
             UUID id=row.getUUID("Key");
-            present.add(id);
-            var actor=ghosts.computeIfAbsent(id,key->new RemotePlayer(mc.level,new GameProfile(row.getUUID("Skin"),row.getString("Name"))));
+            LivingEntity actor;
+            if (row.contains("Mob")) {
+                var type=ResourceLocation.tryParse(row.getString("Mob"));
+                if (type==null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type)) continue;
+                var kind=BuiltInRegistries.ENTITY_TYPE.get(type);
+                actor=animals.get(id);
+                if (actor==null || actor.getType()!=kind) {
+                    if (!(kind.create(mc.level) instanceof LivingEntity mob)) continue;
+                    animals.put(id,mob);
+                    actor=mob;
+                }
+                mobs.add(id);
+                if (actor instanceof Mob m && actor.isBaby()!=row.getBoolean("Baby")) m.setBaby(row.getBoolean("Baby"));
+                if (actor instanceof net.minecraft.world.entity.animal.Sheep sheep) {
+                    sheep.setColor(net.minecraft.world.item.DyeColor.byId(row.getInt("Color")));
+                    sheep.setSheared(row.getBoolean("Sheared"));
+                }
+            } else {
+                if (!row.hasUUID("Skin")) continue;
+                present.add(id);
+                actor=ghosts.computeIfAbsent(id,key->new RemotePlayer(mc.level,new GameProfile(row.getUUID("Skin"),row.getString("Name"))));
+            }
             Vec3 at=new Vec3(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z"));
             float pace=(float)Math.min(1,actor.position().distanceTo(at)*2);
             actor.moveTo(at.x,at.y,at.z,row.getFloat("Yaw"),row.getFloat("Pitch"));
@@ -181,6 +324,7 @@ public final class Viewer {
             if (name!=null) actor.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(BuiltInRegistries.ITEM.get(name)));
         }
         ghosts.keySet().retainAll(present);
+        animals.keySet().retainAll(mobs);
     }
     static void preview(GuiGraphics g,CompoundTag card,int x,int y) {
         if (mc.level==null || clock.getBoolean("Inside") || !clock.hasUUID("Id") ||
@@ -192,12 +336,17 @@ public final class Viewer {
         Vec3 up=right.cross(ahead);
         g.enableScissor(x-117,y-66,x+117,y+66);
         try {
-            for (var actor:ghosts.values()) {
+            var figures=new ArrayList<LivingEntity>(ghosts.values());
+            figures.addAll(animals.values());
+            figures.sort(Comparator.comparingDouble((LivingEntity e)->e.distanceToSqr(camera)).reversed());
+            double sy=66/Math.max(.1,clock.getDouble("Tangent"));
+            double sx=117/Math.max(.1,clock.getDouble("Tangent")*clock.getDouble("Aspect"));
+            for (var actor:figures) {
                 Vec3 delta=actor.position().subtract(camera);
                 double distance=delta.dot(ahead);
                 if (distance<.5 || distance>96) continue;
-                int scale=(int)Math.max(1,94/distance);
-                int px=x+(int)(delta.dot(right)*94/distance),py=y-(int)(delta.dot(up)*94/distance);
+                int scale=(int)Math.max(1,Math.min(256,sy/distance));
+                int px=x+(int)(delta.dot(right)*sx/distance),py=y-(int)(delta.dot(up)*sy/distance);
                 if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+2*scale)
                     PhotoClient.drawPlayer(g,actor,px,py,scale,yaw);
             }
@@ -226,6 +375,30 @@ public final class Viewer {
         cover(g,card,x+2,y+2,128,72);
         g.drawString(mc.font,PhotoScreen.stamp(-card.getInt("Before"))+"   /   "+PhotoScreen.stamp(card.getInt("End")),x+12,y+77,0xff443b30,false);
     }
+    private static void edge(PoseStack pose,Vec3 eye) {
+        if (!clock.contains("EdgeX") || clock.getBoolean("Lost")) return;
+        var at=new Vec3(clock.getDouble("EdgeX"),clock.getDouble("EdgeY"),clock.getDouble("EdgeZ")).subtract(eye);
+        if (at.lengthSqr()>1600) return;
+        var buffer=mc.renderBuffers().bufferSource();
+        var layer=net.minecraft.client.renderer.RenderType.debugQuads();
+        var v=buffer.getBuffer(layer);
+        pose.pushPose();
+        pose.translate(at.x,at.y+.035,at.z);
+        pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-clock.getFloat("EdgeYaw")));
+        float gap=clock.getBoolean("Open")?1:Math.min(1,clock.getInt("Push")/120f);
+        float curl=clock.getInt("Dent")*.007f;
+        // Fine corner marks and a glowing paper seam that opens from the middle.
+        for (int side:new int[]{-1,1}) {
+            float x=.94f*side;
+            PhotoClient.strip(v,pose,x-.012f,0,x+.012f,.48f+1.73f*gap,228,208);
+            PhotoClient.strip(v,pose,x-.012f,1.89f,x+.012f,2.21f,226,212);
+            PhotoClient.strip(v,pose,x,2.21f,x-side*(.24f+.7f*gap),2.23f,246,224);
+            PhotoClient.strip(v,pose,0,0,x,.035f,246,215);
+            if (gap>0) PhotoClient.strip(v,pose,0,.035f,x*gap,.12f+curl,255,248);
+        }
+        pose.popPose();
+        buffer.endBatch(layer);
+    }
     static void render(PoseStack stack,Vec3 eye) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO) return;
         var buffer=mc.renderBuffers().bufferSource();
@@ -239,5 +412,6 @@ public final class Viewer {
         }
         if (!ghosts.isEmpty()) buffer.endBatch();
         PhotoClient.horizon(stack,eye,clock);
+        edge(stack,eye);
     }
 }

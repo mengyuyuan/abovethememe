@@ -9,37 +9,67 @@ import java.io.IOException;
 import java.util.*;
 
 public final class PhotoActions {
-    private static final Map<ServerPlayer,Long> delayed=new WeakHashMap<>();
-    private record Exposure(ItemStack camera,boolean timed,Photo append,long expiry,byte[] pixels) {}
+    private record Timer(long due,PhotoLens lens,net.minecraft.world.entity.item.ItemEntity stand,byte[] pixels) {}
+    private static final Map<ServerPlayer,Timer> delayed=new WeakHashMap<>();
+    private record Exposure(ItemStack camera,boolean timed,Photo append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
     private static final Map<ServerPlayer,Exposure> pending=new WeakHashMap<>();
     static void begin(ServerPlayer p,ItemStack camera,boolean timed,Photo append) {
-        pending.put(p,new Exposure(camera,timed,append,Photos.current.now()+16,new byte[4*PhotoCatalog.BYTES]));
-        send(p,"expose",new CompoundTag());
+        if (p.level()!=Photos.current.server.overworld()) { Photos.message(p,"请在主世界取景"); return; }
+        var request=UUID.randomUUID();
+        pending.put(p,new Exposure(camera,timed,append,Photos.current.now()+30,new byte[4*PhotoCatalog.BYTES],
+                PhotoLens.of(p),request,new BitSet(4)));
+        var tag=new CompoundTag();
+        tag.putUUID("Request",request);
+        tag.putBoolean("Clean",PhotoPort.tag(camera).getLong("QuietUntil")<=Photos.current.now());
+        send(p,"expose",tag);
     }
     private static void expose(ServerPlayer p,CompoundTag n) {
         Exposure request=pending.get(p);
-        if (request==null) return;
+        if (request==null || !n.hasUUID("Request") || !n.getUUID("Request").equals(request.request)) return;
         int part=n.getInt("Part");
         byte[] stripe=n.getByteArray("Pixels");
         if (part<0 || part>3 || stripe.length!=PhotoCatalog.BYTES) return;
         System.arraycopy(stripe,0,request.pixels,part*stripe.length,stripe.length);
-        if (part==3) finish(p,request,true);
+        request.parts.set(part);
+        if (request.parts.cardinality()==4) finish(p,request,n);
     }
-    private static void finish(ServerPlayer p,Exposure r,boolean ready) {
+    private static void finish(ServerPlayer p,Exposure r,CompoundTag optics) {
         pending.remove(p);
-        if ((p.getMainHandItem()==r.camera || p.getOffhandItem()==r.camera) && PhotoCuts.camera(r.camera))
-            Photos.current.shoot(p,r.camera,r.timed,r.append,ready?r.pixels:null);
+        if ((p.getMainHandItem()!=r.camera && p.getOffhandItem()!=r.camera) || !PhotoCuts.camera(r.camera) ||
+                p.level()!=Photos.current.server.overworld()) return;
+        if (r.append!=null && (!r.append.id.equals(PhotoCatalog.id(p.getOffhandItem())) ||
+                r.append.suppressed>Photos.current.now())) return;
+        var lens=optics==null?r.lens:r.lens.optics(optics);
+        var pixels=optics==null?null:r.pixels;
+        if (!r.timed) {
+            Photos.current.shoot(p,r.camera,false,r.append,pixels,lens);
+            return;
+        }
+        var stand=PhotoLens.setDown(p.serverLevel(),lens.eye().add(0,-p.getEyeHeight(),0),r.camera.copy(),70);
+        if (stand==null) return;
+        r.camera.setCount(0);
+        delayed.put(p,new Timer(Photos.current.now()+60,lens,stand,pixels));
+        Photos.message(p,"3  ·  跑进镜头");
     }
     static void tick(ServerPlayer p) {
         var exposure=pending.get(p);
-        if (exposure!=null && exposure.expiry<=Photos.current.now()) finish(p,exposure,false);
-        Long t=delayed.get(p);
-        if (t!=null && Photos.current.now()>=t) {
+        if (exposure!=null && exposure.expiry<=Photos.current.now()) finish(p,exposure,null);
+        var t=delayed.get(p);
+        if (t==null) return;
+        long remaining=t.due-Photos.current.now();
+        if (p.level()!=t.stand.level() || t.stand.isRemoved()) { delayed.remove(p); return; }
+        if (remaining==40 || remaining==20) {
+            Photos.message(p,Long.toString(remaining/20));
+            p.level().playSound(null,t.stand.blockPosition(),net.minecraft.sounds.SoundEvents.TRIPWIRE_CLICK_OFF,
+                    net.minecraft.sounds.SoundSource.PLAYERS,.6f,1.4f);
+        }
+        if (remaining<=0) {
             delayed.remove(p);
-            if (PhotoCuts.camera(p.getMainHandItem()))
-                begin(p,p.getMainHandItem(),true,null);
+            if (PhotoCuts.camera(t.stand.getItem()))
+                Photos.current.shoot(p,t.stand.getItem(),true,null,t.pixels,t.lens);
         }
     }
+    static void clear() { delayed.clear(); pending.clear(); }
     static void send(ServerPlayer p,String op,CompoundTag n) {
         ModNetwork.sendToPlayer(p,new PhotoPacket(op,n));
     }
@@ -53,10 +83,16 @@ public final class PhotoActions {
         if (f==null) f=Photos.current.album.get(PhotoCatalog.id(paper));
         if (f==null) { Photos.message(p,"未找到这张底片"); return; }
         Photos.current.watch(p,f);
+        if (p.level()!=Photos.current.studio()) f.edge.raise(p,true,Photos.current.now());
         CompoundTag n=f.card();
         if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));
         n.putBoolean("Inside",Photos.current.inside(p)==f);
         send(p,"show",n);
+    }
+    private static net.minecraft.world.entity.decoration.ItemFrame frame(ServerPlayer p,CompoundTag tag,UUID id) {
+        if (!tag.contains("Frame") || !(p.level().getEntity(tag.getInt("Frame")) instanceof net.minecraft.world.entity.decoration.ItemFrame frame)
+                || frame.distanceToSqr(p)>64 || !id.equals(PhotoCatalog.id(frame.getItem())) || !p.hasLineOfSight(frame)) return null;
+        return frame;
     }
     static void settings(ServerPlayer p) {
         var n=new CompoundTag();
@@ -102,7 +138,14 @@ public final class PhotoActions {
                     }
                     return;
                 }
-                case "timer" -> { delayed.put(p,m.now()+60); Photos.message(p,"三秒后合影"); return; }
+                case "cancel" -> {
+                    if (p.isUsingItem() && p.getUseItem()==hand) {
+                        p.stopUsingItem();
+                        p.getCooldowns().addCooldown(hand.getItem(),4);
+                    }
+                    return;
+                }
+                case "timer" -> { begin(p,hand,true,null); return; }
                 case "append" -> {
                     var old=m.album.get(PhotoCatalog.id(p.getOffhandItem()));
                     if (old!=null && !old.flat() && old.suppressed<=m.now()) begin(p,hand,false,old);
@@ -111,12 +154,39 @@ public final class PhotoActions {
             }
         }
         Photo inside=m.inside(p);
+        if (op.equals("push") || op.equals("knock")) {
+            if (inside!=null) inside.edge.action(m,inside,p,op.equals("knock"));
+            return;
+        }
         if (op.equals("inside")) { if (inside!=null) open(p,hand); return; }
         if (!n.hasUUID("Id")) return;
         UUID id=n.getUUID("Id");
-        if (inside==null && !id.equals(PhotoCatalog.id(hand)) && !id.equals(PhotoCatalog.id(p.getOffhandItem()))) return;
+        var frame=inside==null?frame(p,n,id):null;
+        if (frame!=null && (op.equals("wall") || op.equals("inspect"))) {
+            Photo hanging=m.album.get(id);
+            if (hanging==null || m.studio()==null) return;
+            hanging.lastUse=m.now();
+            hanging.exitLevel=p.serverLevel();
+            hanging.exit=frame.position();
+            if (op.equals("wall")) {
+                var packet=new CompoundTag();
+                packet.putUUID("Id",id);
+                PhotoLens.from(hanging).save(packet);
+                if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
+                send(p,"wall",packet);
+            } else {
+                m.watch(p,hanging);
+                var card=hanging.card();
+                card.putInt("Frame",frame.getId());
+                if (hanging.data.contains("Print")) card.put("Print",hanging.data.get("Print"));
+                send(p,"show",card);
+            }
+            return;
+        }
+        if (inside==null && frame==null && !id.equals(PhotoCatalog.id(hand)) && !id.equals(PhotoCatalog.id(p.getOffhandItem()))) return;
         Photo f=inside!=null?inside:m.album.get(id);
         if (f==null || !id.equals(f.id)) return;
+        if (inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
         if (op.equals("enter") || op.equals("seek") || op.equals("play") || op.equals("view")) m.watch(p,f);
         if (op.equals("export")) {
             try {

@@ -60,6 +60,11 @@ public final class PhotoClientGameTest {
             PhotoActions.open(p,paper);
         });
         if (t==135) snap(mc,"outside");
+        if (t==140 && System.getenv("OOB_QA_FRAME")!=null) {
+            mc.setScreen(null);
+            frame=564;
+            return;
+        }
         if (t==145) {
             mc.setScreen(null);
             var id=PhotoCatalog.id(mc.player.getMainHandItem());
@@ -80,7 +85,52 @@ public final class PhotoClientGameTest {
             mc.setScreen(new CreativeModeInventoryScreen(mc.player,mc.level.enabledFeatures(),true));
         }
         if (t==264) snap(mc,"tabs");
-        if (t==280) { mc.setScreen(null); mc.stop(); }
+        if (t==280) {
+            mc.setScreen(null);
+            s.execute(() -> {
+                var p=s.getPlayerList().getPlayers().get(0);
+                p.getInventory().setItem(0,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+                p.getInventory().selected=0;
+                p.connection.teleport(10.5,-60,4.5,0,0);
+            });
+        }
+        if (t==295) Viewer.send("timer",new CompoundTag());
+        if (t==319) s.execute(()->s.getPlayerList().getPlayers().get(0).connection.teleport(10.5,-60,10.5,180,0));
+        if (t==390) s.execute(()->{
+            var p=s.getPlayerList().getPlayers().get(0);
+            var m=Photos.current;
+            var f=m.inside(p);
+            var drops=s.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(8,-61,2,13,-56,7));
+            System.out.println("QA-TIMER inside="+(f!=null)+" camera="+drops.stream().anyMatch(e->PhotoCuts.camera(e.getItem()))+
+                    " paper="+drops.stream().anyMatch(e->PhotoCatalog.id(e.getItem())!=null));
+            if (f!=null) {
+                var pos=f.toWorld(f.center.north(2));
+                p.connection.teleport(pos.getX()+.5,pos.getY(),pos.getZ()+.5,180,0);
+            }
+        });
+        if (t==407) snap(mc,"edge");
+        if (t==411) Viewer.send("knock",new CompoundTag());
+        if (t>=415 && t<=548 && t%3==0) Viewer.send("push",new CompoundTag());
+        if (t==565) s.execute(()->{
+            var p=s.getPlayerList().getPlayers().get(0);
+            p.connection.teleport(10.5,-60,4.5,0,0);
+            var wall=new net.minecraft.core.BlockPos(10,-59,8);
+            var sl=s.overworld();
+            sl.setBlockAndUpdate(wall,net.minecraft.world.level.block.Blocks.SPRUCE_PLANKS.defaultBlockState());
+            var frame=new net.minecraft.world.entity.decoration.ItemFrame(sl,wall.north(),net.minecraft.core.Direction.NORTH);
+            frame.setItem(p.getInventory().getItem(1).copy());
+            sl.addFreshEntity(frame);
+        });
+        if (t==600) {
+            System.out.println("QA-WALL actors="+Viewer.wallFigures()+" target="+mc.hitResult);
+            snap(mc,"wall");
+        }
+        if (t==608) {
+            System.out.println("QA-EDGE-RETURN "+mc.level.dimension());
+            mc.setScreen(null);
+            mc.stop();
+        }
     }
     private static void snap(Minecraft mc,String name) {
         Screenshot.grab(mc.gameDirectory,name+".png",mc.getMainRenderTarget(),m->{});

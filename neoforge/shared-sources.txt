@@ -372,3 +372,6 @@ com/abovethememe/photo/PhotoCuts.java
 com/abovethememe/photo/FingerLayer.java
 com/abovethememe/photo/PhotoTicks.java
 com/abovethememe/photo/PhotoMemory.java
+com/abovethememe/photo/PhotoLens.java
+com/abovethememe/photo/PhotoPortrait.java
+com/abovethememe/photo/PhotoEdge.java
