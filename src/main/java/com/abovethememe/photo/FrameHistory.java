@@ -88,7 +88,7 @@ public final class FrameHistory {
         trail.addLast(new Step(tick,key));
     }
 
-    void tick(ServerLevel sl,Collection<Photo> developing) {
+    void tick(ServerLevel sl,Collection<PhotoTake> developing) {
         now=sl.getGameTime();
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
@@ -118,21 +118,20 @@ public final class FrameHistory {
                 footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
-        for (Photo f:developing) {
-            f.end++;
-            for (UUID id:f.subjects) {
+        for (PhotoTake shot:developing) {
+            Photo f=shot.film;
+            shot.end++;
+            f.end=Math.max(f.end,shot.end);
+            for (UUID id:shot.subjects) {
                 var e=sl.getEntity(id);
-                if (e!=null && !f.terrain.containsKey(e.chunkPosition().toLong())) {
-                    long key=e.chunkPosition().toLong();
-                    Scene.add(f,sl,key);
-                    if (!f.terrain.containsKey(key)) continue;
-                    f.terrain.get(key).putInt("BaseTime",f.end);
-                    Scene.landscape(f,sl);
-                    for (Record r:history) if (r.chunk==key && now-r.tick<=f.before()+f.end)
-                        f.append(r.actor,(int)(r.tick-now+f.end),r.body);
-                }
+                if (e==null) continue;
+                long key=e.chunkPosition().toLong();
+                if (!shot.add(sl,key,shot.end)) continue;
+                Scene.landscape(f,sl);
+                for (Record r:history) if (r.chunk==key && now-r.tick<=shot.before+shot.end)
+                    shot.record(r,(int)(r.tick-now+shot.end));
             }
-            for (Record r:pending) if (f.terrain.containsKey(r.chunk)) f.append(r.actor,f.end,r.body);
+            for (Record r:pending) shot.record(r,shot.end);
             f.dirty=true;
         }
         history.addAll(pending);
@@ -145,14 +144,20 @@ public final class FrameHistory {
         });
     }
 
-    void collect(Photo f,ServerLevel sl) {
-        if (f.before()==0) return;
-        for (UUID id:f.subjects) {
-            Deque<Step> trail=trails.get(id);
-            if (trail!=null) for (Step s:trail) if (s.tick>=now-f.before()) Scene.add(f,sl,s.chunk);
+    void collect(PhotoTake shot,ServerLevel sl) {
+        if (shot.before==0) return;
+        for (UUID id:shot.subjects) {
+            var trail=trails.get(id);
+            if (trail!=null) for (Step step:trail) if (step.tick>=now-shot.before) shot.add(sl,step.chunk,0);
         }
-        for (Record r:history) if (r.tick<=now && now-r.tick<=f.before() && f.terrain.containsKey(r.chunk))
-            f.append(r.actor,(int)(r.tick-now),r.body);
+        for (Record r:history) if (r.tick<=now && now-r.tick<=shot.before) shot.record(r,(int)(r.tick-now));
+    }
+
+    void collect(Photo f,ServerLevel sl) {
+        f.commit();
+        var shot=new PhotoTake(f,f.data);
+        shot.area.addAll(f.terrain.keySet());
+        collect(shot,sl);
     }
 
     static void seekBlocks(Photo f,ServerLevel sl,int from,int to,Long only) {
@@ -187,7 +192,9 @@ public final class FrameHistory {
         if (PhotoReel.gap(f,f.time)) return actors;
         var seen=new HashSet<UUID>();
         for (var rows:f.frames.subMap(f.time-4,true,f.time,true).descendingMap().values()) {
-            for (var row:rows) {
+            // If the same person appears in two takes at exactly this tick, prefer the later shutter.
+            for (int i=rows.size()-1;i>=0;i--) {
+                var row=rows.get(i);
                 if (!seen.add(row.getUUID("Key"))) continue;
                 CompoundTag pose=row.copy();
                 pose.putDouble("X",row.getDouble("X")+f.dx);

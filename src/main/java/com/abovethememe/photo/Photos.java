@@ -123,28 +123,30 @@ public final class Photos {
         f.exitLevel=sl;
         f.lastUse=now();
         if (!flat) {
+            var take=PhotoTake.start(f,tag,append!=null);
             if (subjects.isEmpty()) {
                 ChunkPos cp=new ChunkPos(center);
                 int radius=ServerConfig.PHOTO_RADIUS.get();
                 for (int x=-radius;x<=radius;x++) for (int z=-radius;z<=radius;z++)
-                    Scene.add(f,sl,ChunkPos.asLong(cp.x+x,cp.z+z));
+                    take.add(sl,ChunkPos.asLong(cp.x+x,cp.z+z),0);
             } else {
                 for (var e:subjects) {
-                    f.subject(e.getUUID());
-                    Scene.add(f,sl,e.chunkPosition().toLong());
+                    take.subject(e.getUUID());
+                    take.add(sl,e.chunkPosition().toLong(),0);
                 }
             }
-            if (append==null) history.collect(f,sl);
+            history.collect(take,sl);
             Scene.landscape(f,sl);
             boolean scenery=subjects.isEmpty();
             if (scenery) {
                 for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
-                        && living.isAlive() && f.terrain.containsKey(e.chunkPosition().toLong())) subjects.add(living);
+                        && living.isAlive() && take.owns(e.chunkPosition().toLong())) subjects.add(living);
             }
             for (LivingEntity e:subjects) {
                 if (e instanceof ServerPlayer || !f.terrain.containsKey(e.chunkPosition().toLong())) continue;
                 CompoundTag a=Scene.animal(e,0,0,!scenery);
                 if (a==null) continue;
+                if (!scenery) a.putUUID("Original",e.getUUID());
                 f.list("Creatures").add(a);
                 if (f.data.contains("Live")) f.list("Live").add(a.copy());
                 if (f.loaded.contains(e.chunkPosition().toLong()))
@@ -199,6 +201,14 @@ public final class Photos {
         f.edge.place(f,stage);
         Vec3 at=src.add(f.dx,0,f.dz);
         BlockPos pos=BlockPos.containing(at);
+        if (captured && !stage.noCollision(p.getBoundingBox().move(at.subtract(p.position())))) {
+            var safe=landing(stage,at,p);
+            if (safe!=null && f.contains(BlockPos.containing(safe))) at=safe;
+            else {
+                int y=stage.getHeight(Heightmap.Types.MOTION_BLOCKING,pos.getX(),pos.getZ());
+                if (y>Scene.LOW) at=new Vec3(at.x,y,at.z);
+            }
+        }
         if (!captured && (!stage.getBlockState(pos).getCollisionShape(stage,pos).isEmpty() ||
                 stage.isEmptyBlock(pos.below()))) {
             int y=stage.getHeight(Heightmap.Types.MOTION_BLOCKING,pos.getX(),pos.getZ());
@@ -209,6 +219,7 @@ public final class Photos {
         data.put(RETURN,anchor(p));
         data.putUUID(IN,f.id);
         data.putBoolean("OobTaken",captured);
+        data.putLong("OobPrintReceipt",memory.receipt(f.id,captured));
         data.remove(LOST);
         f.lastUse=now();
         data.putInt("OobStudioX",f.dx);
@@ -275,6 +286,7 @@ public final class Photos {
         p.fallDistance=0;
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
         PhotoManuscript.clear(p);
+        data.remove("OobPrintReceipt");
         data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
         if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); }
         viewing.remove(p.getUUID());
@@ -290,9 +302,12 @@ public final class Photos {
             if (dim!=null) f.exitLevel=server.getLevel(ResourceKey.create(Registries.DIMENSION,dim));
             f.exit=new Vec3(home.getDouble("X"),home.getDouble("Y"),home.getDouble("Z"));
         }
+        memory.recall(f.id,all);
         var occupants=new ArrayList<>(studio().players());
-        for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))
-                && !(all && f.suppressed>now() && PhotoManuscript.kept(e,f))) leave(e,f);
+        for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))) {
+            if (all && f.suppressed>now() && PhotoManuscript.kept(e,f)) acknowledge(e,f);
+            else leave(e,f);
+        }
         ServerLevel out=f.exitLevel==null?server.overworld():f.exitLevel;
         if (f.exit==null) f.exit=Vec3.atBottomCenterOf(out.getSharedSpawnPos());
         Scene.store(f,studio());
@@ -304,8 +319,9 @@ public final class Photos {
             if (returned==null) continue;
             // Entity UUIDs are local to a world. Only the photo that recorded the source
             // follows its released form, and only until the original exposure ends.
-            if (out==server.overworld() && f.data.hasUUID("Origin") && origin.equals(f.data.getUUID("Origin"))
-                    && f.end<f.after()) f.subject(returned.getUUID());
+            if (out==server.overworld() && a.hasUUID("Original"))
+                for (var shot:f.takes) if (shot.running(origin) && shot.subjects.contains(a.getUUID("Original")))
+                    shot.subject(returned.getUUID());
             if (a.hasUUID("Resident")) {
                 UUID id=a.getUUID("Resident");
                 var resident=f.residents.remove(id);
@@ -316,6 +332,24 @@ public final class Photos {
         }
         f.dirty=true;
         album.save(f);
+    }
+
+    void acknowledge(ServerPlayer p,Photo f) {
+        var d=p.getPersistentData();
+        d.putLong("OobPrintReceipt",memory.receipt(f.id,d.getBoolean("OobTaken")));
+    }
+
+    void destroyed(ItemEntity paper) {
+        if (!(paper.level() instanceof ServerLevel sl) || sl==studio() || sl.getServer()!=server) return;
+        var id=PhotoCatalog.id(paper.getItem());
+        if (id==null) return;
+        memory.recall(id,true);
+        var f=album.active.get(id);
+        if (f!=null) {
+            f.exitLevel=sl;
+            f.exit=paper.position();
+            memory.remember(f);
+        }
     }
 
     void seek(Photo f,int target) {
@@ -364,6 +398,9 @@ public final class Photos {
         var tag=new CompoundTag();
         tag.putUUID("Id",f.id);
         tag.putInt("Time",f.time);
+        tag.putInt("TakeCount",f.takes.size());
+        tag.putInt("Before",f.before());
+        tag.putInt("After",f.after());
         tag.putInt("End",f.end);
         tag.putBoolean("Playing",f.playing);
         tag.putBoolean("Gap",PhotoReel.gap(f,f.time));
@@ -396,10 +433,9 @@ public final class Photos {
     }
     void tick() {
         long tick=now();
-        var developing=album.active.values().stream().filter(f -> f.end<f.after() && f.data.hasUUID("Origin")
-                && f.data.getUUID("Origin").equals(origin)).toList();
+        var developing=album.active.values().stream().flatMap(f -> f.takes.stream()).filter(s -> s.running(origin)).toList();
         history.tick(server.overworld(),developing);
-        for (Photo f:developing) if (f.end==f.after() || tick%1200==0) album.save(f);
+        for (var shot:developing) if (shot.end==shot.after || tick%1200==0) album.save(shot.film);
 
         for (ServerPlayer p:List.copyOf(server.getPlayerList().getPlayers())) {
             PhotoActions.tick(p);
@@ -408,6 +444,10 @@ public final class Photos {
                 if (f==null || (f.suppressed>tick && !PhotoManuscript.kept(p,f))) { leave(p,f); continue; }
                 f.lastUse=tick;
                 var data=p.getPersistentData();
+                if (data.getLong("OobPrintReceipt")!=memory.receipt(f.id,data.getBoolean("OobTaken"))) {
+                    if (f.suppressed>tick && PhotoManuscript.kept(p,f)) acknowledge(p,f);
+                    else { leave(p,f); continue; }
+                }
                 if (data.getInt("OobStudioX")!=f.dx || data.getInt("OobStudioZ")!=f.dz) {
                     var real=p.position().add(-data.getInt("OobStudioX"),0,-data.getInt("OobStudioZ"));
                     data.putInt("OobStudioX",f.dx);
@@ -474,7 +514,7 @@ public final class Photos {
                 if (sleeping) Scene.retire(f,studio(),Set.of());
                 album.save(f);
             }
-            if (sleeping && !developing.contains(f) && f.suppressed<=tick && tick-f.lastUse>1200) {
+            if (sleeping && f.takes.stream().noneMatch(s -> s.running(origin)) && f.suppressed<=tick && tick-f.lastUse>1200) {
                 album.save(f);
                 if (f.saves.get()==0 && !f.dirty) { memory.remember(f); it.remove(); }
             }

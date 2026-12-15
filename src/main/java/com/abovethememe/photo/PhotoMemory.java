@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 final class PhotoMemory {
     private final Path file;
     final CompoundTag mounts=new CompoundTag();
+    private final CompoundTag recalls=new CompoundTag();
     private final CompoundTag exits=new CompoundTag();
 
     PhotoMemory(Photos photos) {
@@ -23,6 +24,7 @@ final class PhotoMemory {
         try {
             var root=PhotoPort.read(file);
             if (!photos.origin.equals(root.getUUID("Origin"))) return;
+            recalls.merge(root.getCompound("Recalls"));
             exits.merge(root.getCompound("Exits"));
             mounts.merge(root.getCompound("Mounts"));
             restore(photos.history,photos.now(),ServerConfig.PHOTO_MAX_BEFORE.get()*1200,root);
@@ -84,10 +86,22 @@ final class PhotoMemory {
         for (var f:photos.album.active.values()) remember(f);
         var root=snapshot(photos.history);
         root.putUUID("Origin",photos.origin);
+        root.put("Recalls",recalls);
         root.put("Exits",exits);
         root.put("Mounts",mounts);
         try { Album.write(file,root); }
         catch (Exception e) { AboveTheMemeMod.LOGGER.warn("Cannot save the rolling photo history",e); }
+    }
+
+    // Receipt numbers live in this save, never in the global album or an exported photo.
+    void recall(UUID id,boolean everyone) {
+        String key=id.toString();
+        recalls.putLong(key,recalls.getLong(key)+1);
+        if (everyone) recalls.putLong("all/"+key,recalls.getLong("all/"+key)+1);
+    }
+
+    long receipt(UUID id,boolean captive) {
+        return recalls.getLong((captive?"":"all/")+id);
     }
 
     void remember(Photo f) {

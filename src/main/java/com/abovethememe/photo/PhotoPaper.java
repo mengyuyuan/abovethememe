@@ -11,6 +11,10 @@ import net.minecraft.world.phys.Vec3;
 public final class PhotoPaper extends Item {
     public PhotoPaper() { super(new Properties().stacksTo(1).rarity(Rarity.RARE)); }
 
+    @Override public void onDestroyed(net.minecraft.world.entity.item.ItemEntity entity,net.minecraft.world.damagesource.DamageSource source) {
+        if (Photos.current!=null) Photos.current.destroyed(entity);
+    }
+
     @Override public InteractionResultHolder<ItemStack> use(Level level,Player actor,InteractionHand hand) {
         if (actor instanceof ServerPlayer p) PhotoActions.open(p,actor.getItemInHand(hand));
         return InteractionResultHolder.sidedSuccess(actor.getItemInHand(hand),level.isClientSide);

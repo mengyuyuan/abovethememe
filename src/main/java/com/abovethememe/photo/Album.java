@@ -16,7 +16,11 @@ final class Album {
     private final Map<UUID,CompoundTag> cards = new LinkedHashMap<>();
     final Map<UUID,Photo> active = new LinkedHashMap<>();
     private final Map<UUID,Integer> slots = new HashMap<>();
-    private final Set<Path> seen = new HashSet<>();
+    private final Map<Path,java.nio.file.attribute.FileTime> seen = new HashMap<>();
+    private final Set<String> fingerprints=new HashSet<>();
+    private final Map<UUID,CompoundTag> waiting=new HashMap<>();
+
+    CompoundTag pending(UUID id) { return waiting.get(id); }
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
         Thread t = new Thread(task,"OOB photo writer");
         t.setDaemon(true);
@@ -36,7 +40,10 @@ final class Album {
                     try {
                         CompoundTag card = PhotoPort.read(path);
                         UUID id = card.getUUID("Id");
-                        if (Files.isRegularFile(file(id))) cards.put(id,card);
+                        if (Files.isRegularFile(file(id))) {
+                            cards.put(id,card);
+                            if (card.contains("Fingerprint")) fingerprints.add(card.getString("Fingerprint"));
+                        }
                     } catch (Exception e) { warn(path,e); }
                 }
             }
@@ -48,23 +55,48 @@ final class Album {
         boolean changed = false;
         try (var entries=Files.newDirectoryStream(root,"*.oobphoto")) {
             for (Path path : entries) {
-                if (Files.isSymbolicLink(path) || !seen.add(path)) continue;
+                if (Files.isSymbolicLink(path) || !Files.isRegularFile(path)) continue;
                 try {
+                    var modified=Files.getLastModifiedTime(path);
+                    if (modified.equals(seen.put(path,modified))) continue;
                     CompoundTag data=PhotoPort.read(path);
-                    if (!"OOB_PHOTO_1".equals(data.getString("Format")) ||
-                            !PhotoPort.VERSION.equals(data.getString("Version"))) {
-                        AboveTheMemeMod.LOGGER.warn("Incompatible photo {}",path);
+                    if (!"OOB_PHOTO_1".equals(data.getString("Format")) || !data.hasUUID("Id"))
+                        throw new IOException("Unrecognised photo format");
+                    if (data.contains("Segments")) throw new IOException("Incomplete photo package");
+                    String digest=PhotoContents.digest(data);
+                    if (fingerprints.contains(digest)) continue;
+                    UUID id=data.getUUID("Id");
+                    if (cards.containsKey(id)) {
+                        id=UUID.nameUUIDFromBytes(HexFormat.of().parseHex(digest));
+                        if (cards.containsKey(id)) continue;
+                        data.putUUID("Id",id);
+                    }
+                    String reason="";
+                    if (!PhotoPort.VERSION.equals(data.getString("Version"))) reason="需要游戏版本 "+data.getString("Version");
+                    else {
+                        var content=new PhotoContents(data);
+                        if (!content.missing.isEmpty()) reason="缺少 "+String.join("、",content.missing);
+                    }
+                    if (!reason.isEmpty()) {
+                        var card=PhotoContents.waiting(data,reason);
+                        waiting.put(id,card);
+                        cards.put(id,card);
+                        fingerprints.add(digest);
+                        changed=true;
                         continue;
                     }
-                    UUID id=data.getUUID("Id");
-                    if (cards.containsKey(id)) continue;
+                    data.putString("Fingerprint",digest);
                     data.remove("Origin");
+                    data.remove("Takes");
+                    data.remove("Developing");
+                    for (Tag t:data.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
                     data.putInt("After",data.getInt("End"));
                     Photo f = new Photo(data,slot(id));
                     if ((!f.flat() && f.terrain.isEmpty()) || data.getByteArray("Cover").length > 20000)
                         throw new IOException("Incomplete photo");
                     Scene.validate(f);
                     f.dirty=true;
+                    fingerprints.add(digest);
                     active.put(id,f);
                     save(f);
                     changed=true;
@@ -86,13 +118,15 @@ final class Album {
     }
 
     Photo get(UUID id) {
-        if (id==null) return null;
+        if (id==null || waiting.containsKey(id)) return null;
         Photo f=active.get(id);
         if (f!=null || !cards.containsKey(id)) return f;
         try {
             CompoundTag data=PhotoPort.read(file(id));
             if (!id.equals(data.getUUID("Id")) || !PhotoPort.VERSION.equals(data.getString("Version"))) return null;
+            PhotoSegments.expand(root.resolve("segments"),data);
             f=new Photo(data,slot(id));
+            PhotoTake.resume(f);
             active.put(id,f);
             return f;
         } catch (Exception e) { warn(file(id),e); return null; }
@@ -101,7 +135,9 @@ final class Album {
     void resume(UUID origin) {
         for (var e: cards.entrySet()) {
             var c=e.getValue();
-            if (c.hasUUID("Origin") && c.getUUID("Origin").equals(origin) &&
+            if (c.contains("Developing")) {
+                for (Tag t:c.getList("Developing",10)) if (origin.equals(((CompoundTag)t).getUUID("Origin"))) get(e.getKey());
+            } else if (c.hasUUID("Origin") && c.getUUID("Origin").equals(origin) &&
                     c.getInt("End") < c.getInt("After")) get(e.getKey());
         }
     }
@@ -123,12 +159,18 @@ final class Album {
         f.commit();
         var card=f.card();
         if (f.data.hasUUID("Origin")) card.putUUID("Origin", f.data.getUUID("Origin"));
+        if (f.data.contains("Developing")) card.put("Developing",f.data.get("Developing").copy());
+        if (f.data.contains("Fingerprint")) card.putString("Fingerprint",f.data.getString("Fingerprint"));
         cards.put(f.id,card);
-        var snapshot=f.data.copy();
+        var snapshot=PhotoSegments.snapshot(f.data);
         f.dirty=false;
         f.saves.incrementAndGet();
         writer.execute(() -> {
-            try { write(file(f.id),snapshot); write(meta(f.id),card); }
+            try {
+                PhotoSegments.pack(root.resolve("segments"),snapshot);
+                write(file(f.id),snapshot);
+                write(meta(f.id),card);
+            }
             catch (Exception e) { warn(file(f.id),e); f.dirty=true; }
             finally { f.saves.decrementAndGet(); }
         });
@@ -137,7 +179,11 @@ final class Album {
     Path export(Photo f) throws IOException {
         f.commit();
         CompoundTag copy=f.data.copy();
+        copy.remove("Fingerprint");
         copy.remove("Origin");
+        copy.remove("Takes");
+        copy.remove("Developing");
+        for (Tag t:copy.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
         copy.putInt("Time",0);
         copy.putInt("After",f.end);
         UUID id=UUID.randomUUID();
@@ -158,6 +204,7 @@ final class Album {
         }
         Path path=root.resolve("exported").resolve("photo-"+id+".oobphoto");
         Scene.makePortable(copy);
+        new PhotoContents(copy).manifest(copy);
         Scene.validate(new Photo(copy,0));
         write(path,copy);
         return path;
@@ -165,7 +212,11 @@ final class Album {
 
     void sync(ServerPlayer p) {
         ModNetwork.sendToPlayer(p,new PhotoPacket("clear",new CompoundTag()));
-        cards.values().forEach(c -> ModNetwork.sendToPlayer(p,new PhotoPacket("card",c)));
+        for (var card:cards.values()) {
+            var visible=card.copy();
+            for (String key:List.of("Origin","Developing","Fingerprint")) visible.remove(key);
+            ModNetwork.sendToPlayer(p,new PhotoPacket("card",visible));
+        }
         ModNetwork.sendToPlayer(p,new PhotoPacket("refresh",new CompoundTag()));
     }
     void close() {

@@ -1,0 +1,93 @@
+package com.abovethememe.photo;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.*;
+import net.minecraft.world.level.ChunkPos;
+
+/** Immutable, complete 10-second strips. Local only. Exports always carry the actual rows. */
+final class PhotoSegments {
+    private static final int LENGTH=200;
+    private record Strip(int take,long chunk,long start) {}
+
+    static CompoundTag snapshot(CompoundTag data) {
+        CompoundTag result=new CompoundTag();
+        for (String key:data.getAllKeys()) {
+            if (key.equals("Frames") || key.equals("Changes")) {
+                // Recorded rows are immutable. The writer owns the list and only edits its own copies.
+                var rows=new ListTag();
+                rows.addAll(data.getList(key,10));
+                result.put(key,rows);
+            } else result.put(key,data.get(key).copy());
+        }
+        return result;
+    }
+
+    static void pack(Path dir,CompoundTag data) throws IOException {
+        var takes=data.getList("Takes",10);
+        if (takes.isEmpty()) return;
+        var refs=new ListTag();
+        for (String key:List.of("Frames","Changes")) {
+            var loose=new ListTag();
+            var groups=new LinkedHashMap<Strip,ListTag>();
+            for (Tag entry:data.getList(key,10)) {
+                var row=(CompoundTag)entry;
+                int index=row.getInt("Take");
+                var take=takes.getCompound(index);
+                long shutter=take.getLong("Taken");
+                long tick=shutter+row.getInt("T");
+                long start=Math.floorDiv(tick,LENGTH)*LENGTH;
+                if (!take.hasUUID("Origin") || start<shutter-take.getInt("Before") ||
+                        start+LENGTH-1>shutter+take.getInt("End")) {
+                    loose.add(row);
+                    continue;
+                }
+                long chunk=key.equals("Changes")?ChunkPos.asLong(BlockPos.of(row.getLong("Pos"))):
+                        ChunkPos.asLong(BlockPos.containing(row.getDouble("X"),0,row.getDouble("Z")));
+                var copy=row.copy();
+                copy.remove("Take");
+                copy.putInt("T",(int)(tick-start));
+                groups.computeIfAbsent(new Strip(index,chunk,start),k -> new ListTag()).add(copy);
+            }
+            for (var e:groups.entrySet()) {
+                var strip=e.getKey();
+                var take=takes.getCompound(strip.take);
+                var segment=new CompoundTag();
+                segment.putUUID("Origin",take.getUUID("Origin"));
+                segment.putLong("Start",strip.start);
+                segment.putLong("Chunk",strip.chunk);
+                segment.put(key,e.getValue());
+                String hash=PhotoContents.digest(segment);
+                var target=dir.resolve(hash+".nbt");
+                if (!Files.isRegularFile(target)) Album.write(target,segment);
+                var ref=new CompoundTag();
+                ref.putString("Hash",hash);
+                ref.putInt("Take",strip.take);
+                ref.putInt("Offset",(int)(strip.start-take.getLong("Taken")));
+                refs.add(ref);
+            }
+            data.put(key,loose);
+        }
+        if (!refs.isEmpty()) data.put("Segments",refs);
+    }
+
+    static void expand(Path dir,CompoundTag data) throws IOException {
+        if (!data.contains("Segments")) return;
+        for (Tag entry:data.getList("Segments",10)) {
+            var ref=(CompoundTag)entry;
+            String hash=ref.getString("Hash");
+            if (!hash.matches("[0-9a-f]{64}")) throw new IOException("Invalid segment reference");
+            var segment=PhotoPort.read(dir.resolve(hash+".nbt"));
+            if (!hash.equals(PhotoContents.digest(segment))) throw new IOException("Photo segment damaged: "+hash);
+            for (String key:List.of("Frames","Changes")) for (Tag t:segment.getList(key,10)) {
+                var row=(CompoundTag)t;
+                if (ref.getInt("Take")!=0) row.putInt("Take",ref.getInt("Take"));
+                row.putInt("T",row.getInt("T")+ref.getInt("Offset"));
+                data.getList(key,10).add(row);
+            }
+        }
+        data.remove("Segments");
+    }
+}

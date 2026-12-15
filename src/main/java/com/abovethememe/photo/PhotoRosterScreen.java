@@ -36,6 +36,8 @@ final class PhotoRosterScreen extends Screen {
         button(x-27,y+68,54,"合上",this::onClose);
     }
     @Override public boolean isPauseScreen() { return false; }
+    // 1.21 draws its default blur from super.render, after we have already painted the print.
+    public void renderBackground(GuiGraphics g,int mx,int my,float partial) {}
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         int x=width/2,y=height/2;
         g.fill(x-131,y-85,x+131,y+94,0xffeee6d7);

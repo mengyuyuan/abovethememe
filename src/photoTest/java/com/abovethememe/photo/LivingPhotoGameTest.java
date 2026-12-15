@@ -51,6 +51,181 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
 
+    @GameTest(template="arena",timeoutTicks=120)
+    public static void separateShutters(GameTestHelper h) {
+        var sl=h.getLevel();
+        var one=UUID.randomUUID();
+        var two=UUID.randomUUID();
+        var first=new CompoundTag();
+        var center=h.absolutePos(new BlockPos(4,2,4));
+        first.putLong("Center",center.asLong());
+        first.putUUID("Origin",one);
+        first.putInt("Before",18000);
+        first.putInt("After",0);
+        try {
+            var dir=Files.createTempDirectory(PhotoPort.folder(),"shutters");
+            var album=new Album(dir);
+            var f=album.create(first);
+            var base=PhotoTake.start(f,first,false);
+            long key=f.key(center);
+            base.add(sl,key,0);
+            var old=f.terrain.get(key);
+            f.edited.add(center.asLong());
+            var extra=first.copy();
+            extra.putUUID("Origin",two);
+            extra.putInt("Before",3600);
+            extra.putInt("After",9600);
+            var take=PhotoTake.start(f,extra,true);
+            var actor=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"latecomer"));
+            actor.moveTo(center.getX(),center.getY(),center.getZ(),0,0);
+            take.subject(actor.getUUID());
+            take.add(sl,key,0);
+            var history=new FrameHistory();
+            history.now=25000;
+            var row=FrameHistory.describe(actor,actor.getUUID(),"latecomer");
+            for (int t:new int[]{21399,21400,25000}) history.history.add(new FrameHistory.Record(t,key,true,row));
+            history.history.add(new FrameHistory.Record(24900,key,false,new CompoundTag()));
+            history.footstep(actor.getUUID(),22000,key+1);
+            history.footstep(UUID.randomUUID(),24000,key+2);
+            history.collect(take,sl);
+            h.assertTrue(f.terrain.get(key)==old && f.terrain.size()==2 && take.owns(key+1) && !take.owns(key) &&
+                    f.changes.isEmpty() && f.frames.keySet().equals(Set.of(-3600,0)),"Append replaced old scenery or used the wrong trail");
+            history.tick(sl,List.of(take));
+            h.assertTrue(f.before()==18000 && f.after()==9600 && f.end==1 && base.end==0,"Independent windows moved together");
+            album.close();
+            var reopened=new Album(dir);
+            reopened.open();
+            reopened.resume(one);
+            h.assertTrue(reopened.active.isEmpty(),"The wrong world continued a delayed exposure");
+            reopened.resume(two);
+            var shot=reopened.active.get(f.id);
+            h.assertTrue(shot!=null && shot.takes.size()==2 && shot.takes.get(1).end==1 && shot.edited.contains(center.asLong()),
+                    "The supplement lost its cursor or a local edit on reload");
+            var exported=PhotoPort.read(reopened.export(shot));
+            h.assertTrue(!exported.contains("Takes") && !exported.contains("Origin") && exported.getInt("After")==1,
+                    "Portable copy included a live recorder");
+            reopened.close();
+        } catch (Exception e) { throw new RuntimeException(e); }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=120)
+    public static void albumPackages(GameTestHelper h) {
+        try {
+            var dir=Files.createTempDirectory(PhotoPort.folder(),"imports");
+            var data=new CompoundTag();
+            data.putUUID("Id",UUID.randomUUID());
+            data.putString("Title","Same name");
+            data.putString("Format","OOB_PHOTO_1");
+            data.putString("Version",PhotoPort.VERSION);
+            data.putBoolean("Ordinary",true);
+            var album=new Album(dir);
+            Album.write(dir.resolve("first.oobphoto"),data);
+            album.open();
+            var id=data.getUUID("Id");
+            h.assertTrue(album.get(id)!=null,"First import failed");
+            data.putUUID("Id",UUID.randomUUID());
+            Album.write(dir.resolve("copy.oobphoto"),data);
+            h.assertTrue(!album.scan() && album.active.size()==1,"Duplicate content reset the original progress");
+            data.putUUID("Id",id);
+            data.putLong("Day",5);
+            Album.write(dir.resolve("same-title.oobphoto"),data);
+            h.assertTrue(album.scan() && album.active.size()==2 && album.get(id).data.getLong("Day")==0,"Different takes collided");
+            var missing=UUID.randomUUID();
+            data.putUUID("Id",missing);
+            var row=new CompoundTag();
+            row.putString("Hand","oob_missing:test");
+            var frames=new ListTag();
+            frames.add(row);
+            data.put("Frames",frames);
+            var path=dir.resolve("orphan.oobphoto");
+            Album.write(path,data);
+            h.assertTrue(album.scan() && album.get(missing)==null && album.pending(missing).getString("Waiting").contains("oob_missing:test")
+                    && PhotoPort.read(path).equals(data),"Missing registry entry lost its package");
+            album.close();
+            var next=new Album(dir);
+            next.open();
+            h.assertTrue(next.active.isEmpty() && next.get(id)!=null && next.pending(missing)!=null,"Reopening the library duplicated a package");
+            next.close();
+        } catch (Exception e) { throw new RuntimeException(e); }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void sharedStrips(GameTestHelper h) {
+        try {
+            var dir=Files.createTempDirectory(PhotoPort.folder(),"strips");
+            var lib=new Album(dir);
+            UUID source=UUID.randomUUID();
+            var ids=new ArrayList<UUID>();
+            var actor=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"recorder"));
+            var row=FrameHistory.describe(actor,actor.getUUID(),"recorder");
+            for (int shutter:new int[]{20000,26000}) {
+                var settings=new CompoundTag();
+                settings.putUUID("Origin",source);
+                settings.putLong("Taken",shutter);
+                settings.putInt("Before",18000);
+                settings.putBoolean("Ordinary",true);
+                var f=lib.create(settings);
+                ids.add(f.id);
+                PhotoTake.start(f,settings,false);
+                for (int tick:new int[]{16000,16198}) f.append(true,tick-shutter,row);
+            }
+            lib.close();
+            try (var files=Files.list(dir.resolve("segments"))) {
+                h.assertTrue(files.count()==1,"The same portion of the same chunk was written twice");
+            }
+            var next=new Album(dir);
+            next.open();
+            int i=0;
+            for (UUID id:ids) {
+                var f=next.get(id);
+                int t=i++==0?-4000:-10000;
+                h.assertTrue(f!=null && f.frames.keySet().equals(Set.of(t,t+198)),"Local cursor offsets were lost");
+                var portable=PhotoPort.read(next.export(f));
+                h.assertTrue(!portable.contains("Segments") && portable.getList("Frames",10).size()==2,
+                        "A reference to the server library leaked into the package");
+            }
+            next.close();
+        } catch (Exception e) { throw new RuntimeException(e); }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=180)
+    public static void emptyViews(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var base=h.absolutePos(new BlockPos(3,2,3));
+        var actor=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"landscape"));
+        actor.moveTo(base.getX()+.5,base.getY(),base.getZ()+.5,0,-90);
+        actor.getPersistentData().putInt("OobBefore",0);
+        actor.getPersistentData().putInt("OobAfter",0);
+        var sheep=EntityType.SHEEP.create(sl);
+        sheep.moveTo(actor.getX(),actor.getY(),actor.getZ(),0,0);
+        sheep.setNoAi(true);
+        sl.addFreshEntity(sheep);
+        var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
+        var lens=new PhotoLens(actor.getEyePosition(),0,-90,.5,1);
+        var config=com.abovethememe.config.ServerConfig.PHOTO_RADIUS;
+        int previous=config.get();
+        var shots=new ArrayList<Photo>();
+        try {
+            for (int radius:new int[]{1,2,0}) {
+                config.set(radius);
+                var old=new HashSet<>(m.album.active.keySet());
+                m.shoot(actor,camera,false,null,null,lens);
+                var f=m.album.active.values().stream().filter(p->!old.contains(p.id)).findFirst().orElseThrow();
+                shots.add(f);
+                h.assertTrue(f.subjects.isEmpty() && f.loaded.isEmpty() && !sheep.isRemoved() &&
+                        f.list("Creatures").stream().anyMatch(t -> ((CompoundTag)t).getCompound("Body").getString("id").equals("minecraft:sheep")),
+                         "Empty view removed a background animal or started ticking the world");
+            }
+        } finally { config.set(previous); }
+        h.assertTrue(shots.get(0).terrain.size()==9 && shots.get(1).terrain.size()==25 && shots.get(2).terrain.size()==1,
+                "Empty capture radius leaked into earlier photographs");
+        h.succeed();
+    }
+
     @GameTest(template="arena",timeoutTicks=200)
     public static void cutScene(GameTestHelper h) {
         var sl=h.getLevel();
