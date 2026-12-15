@@ -8,6 +8,7 @@ import net.minecraft.nbt.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.FakePlayer;
@@ -670,6 +671,52 @@ public final class LivingPhotoGameTest {
             }
             h.succeed();
         });
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void horizonDoesNotGrowThePrint(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var start=h.absolutePos(new BlockPos(3,2,3));
+        var tag=new CompoundTag();
+        tag.putLong("Center",start.asLong());
+        var f=m.album.create(tag);
+        Scene.add(f,sl,f.key(start));
+        var cp=new ChunkPos(start);
+        var neighbour=sl.getChunk(cp.x+1,cp.z+1);
+        var at=new BlockPos(neighbour.getPos().getMinBlockX(),start.getY()+40,neighbour.getPos().getMinBlockZ());
+        sl.setBlock(at,Blocks.COBBLESTONE.defaultBlockState(),2);
+        sl.setBlock(at.east().above(3),Blocks.OAK_LEAVES.defaultBlockState(),2);
+        int resident=sl.getChunkSource().getLoadedChunksCount();
+        Scene.landscape(f,sl);
+        var visual=Scene.rim(f,cp.x+(f.dx>>4),cp.z+(f.dz>>4));
+        var key=new ChunkPos(f.toWorld(at));
+        int[] shape=visual.getIntArray(Long.toString(key.toLong()));
+        int a=PhotoRelief.sample(shape,0,0),b=PhotoRelief.sample(shape,1,0);
+        h.assertTrue(f.terrain.size()==1 && f.loaded.isEmpty() && sl.getChunkSource().getLoadedChunksCount()==resident,
+                "Panorama loaded terrain");
+        h.assertTrue(shape.length==128 && PhotoRelief.top(a)==at.getY()+1 && (a&7)==PhotoRelief.ROAD &&
+                PhotoRelief.top(b)==at.getY()+4 && (b&7)==PhotoRelief.LEAVES && (b>>>12)>1,"Mixed packed neighbours");
+        h.assertTrue(visual.getIntArray("Skyline").length==PhotoRelief.RAYS*3 &&
+                BlockPos.of(visual.getLong("Center")).equals(f.toWorld(start)),"Skyline did not follow island offset");
+        int[] older=new int[16],legacy=new int[64];
+        older[15]=73;
+        legacy[63]=((90-Scene.LOW)<<3)|PhotoRelief.WATER;
+        h.assertTrue(PhotoRelief.top(PhotoRelief.sample(older,15,15))==73 &&
+                PhotoRelief.top(PhotoRelief.sample(legacy,15,15))==90,"Legacy relief shifted");
+        Scene.load(f,m.studio(),f.key(start));
+        var gray=f.toWorld(at);
+        h.assertTrue(!m.studio().setBlock(gray,Blocks.WATER.defaultBlockState(),2) &&
+                !m.studio().setBlock(gray,Blocks.BRICKS.defaultBlockState(),2) &&
+                m.studio().getBlockState(gray).isAir(),"Water or building turned relief into blocks");
+        Scene.add(f,sl,f.key(at));
+        Scene.load(f,m.studio(),f.key(at));
+        h.assertTrue(!f.data.getCompound("Rim").contains(Long.toString(f.key(at))) &&
+                m.studio().getBlockState(gray).is(Blocks.COBBLESTONE),"A newly recorded column stayed grey");
+        Scene.retire(f,m.studio(),Set.of());
+        sl.removeBlock(at,false);
+        sl.removeBlock(at.east().above(3),false);
+        h.succeed();
     }
 
     @GameTest(template="arena",timeoutTicks=100)

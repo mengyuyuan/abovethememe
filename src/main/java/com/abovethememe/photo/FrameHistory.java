@@ -29,6 +29,15 @@ public final class FrameHistory {
     int age;
     long now;
 
+    // A liquid update or a block placed across the seam must not turn a silhouette
+    // into real studio terrain. Stored columns are valid even during wake-up.
+    public static boolean outsidePrint(ServerLevel sl,BlockPos pos) {
+        var m=Photos.current;
+        if (m==null || m.server!=sl.getServer() || !sl.getServer().isSameThread()) return false;
+        for (var f:m.album.active.values()) if (f.contains(pos)) return false;
+        return true;
+    }
+
     public static void change(LevelChunk chunk,BlockPos pos,BlockState state) {
         if (!(chunk.getLevel() instanceof ServerLevel sl) || !sl.getServer().isSameThread()) return;
         Photos manager=Photos.current;

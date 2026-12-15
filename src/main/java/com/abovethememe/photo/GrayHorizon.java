@@ -1,72 +1,283 @@
 package com.abovethememe.photo;
 
-import java.util.HashSet;
-import com.mojang.blaze3d.vertex.*;
+import com.mojang.blaze3d.vertex.PoseStack;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 
-/** Compact relief only. Support old four-by-four silhouettes and newer two-block samples. */
+/** A height field shared across tile boundaries. A real column always wins over the relief.
+ * Mesh coordinates stay local even for a print far from the origin of the studio. */
 final class GrayHorizon {
+    private static final int SIZE=11*16, HALF=SIZE/2, COARSE=4;
+    private static GrayHorizon cached;
+    private final int x0,z0,ground;
+    private final long[] area;
+    private final CompoundTag rim;
+    private final int[] peaks;
+    private final int centerX,centerZ;
+    private final FloatArrayList mesh=new FloatArrayList();
+    private static final int[] DX={0,1,0,-1},DZ={-1,0,1,0};
+    private static final int[] PAPER={117,138,79,75,102,183,143,124};
+
+    static void clear() { cached=null; }
+
     static void render(PoseStack stack,Vec3 eye,CompoundTag clock) {
-        if (!clock.contains("Area")) return;
         var mc=Minecraft.getInstance();
-        var known=new HashSet<Long>();
-        for (long key:clock.getLongArray("Area")) known.add(key);
-        int x=mc.player.blockPosition().getX()>>4, z=mc.player.blockPosition().getZ()>>4;
-        var buffer=mc.renderBuffers().bufferSource();
-        var v=buffer.getBuffer(RenderType.debugQuads());
-        int ground=clock.getInt("Horizon");
+        if (mc.player==null || !clock.contains("Area") || !clock.contains("Rim")) return;
+        int cx=mc.player.blockPosition().getX()>>4,cz=mc.player.blockPosition().getZ()>>4;
+        var area=clock.getLongArray("Area");
         var rim=clock.getCompound("Rim");
-        for (int i=-8;i<=8;i++) for (int j=-8;j<=8;j++) {
-            int cx=x+i,cz=z+j;
-            if (known.contains(ChunkPos.asLong(cx,cz))) continue;
-            float a=(float)(cx*16-eye.x), b=(float)(cz*16-eye.z);
-            int distance=Math.max(Math.abs(i),Math.abs(j));
-            int shade=Math.min(192,110+11*distance);
-            int[] heights=rim.getIntArray(Long.toString(ChunkPos.asLong(cx,cz)));
-            int row=heights.length==64?8:heights.length==16?4:1,edge=16/row;
-            for (int k=0;k<row*row;k++) {
-                int code=row==8?heights[k]&7:0;
-                int h=row==8?Scene.LOW+(heights[k]>>3):row==4?heights[k]:ground;
-                h=Math.max(Scene.LOW,Math.min(Scene.HIGH,h));
-                if (row==1 && distance>2) h+=(int)((Math.cos(cx*.31+cz*.4)+Math.sin(cz*.48))*Math.min(6,distance-2));
-                float y=(float)(h-eye.y);
-                float u=a+edge*(k%row),w=b+edge*(k/row);
-                int texture=Math.floorMod(cx*19+cz*37+k*27,9);
-                int tone=switch(code) {
-                    case 1->shade+21;
-                    case 2->shade-23+texture;
-                    case 3->shade-28;
-                    case 4->shade-10+texture;
-                    default->shade+texture;
-                };
-                PhotoClient.vertex(v,stack,u,y,w,tone);
-                PhotoClient.vertex(v,stack,u,y,w+edge,tone);
-                PhotoClient.vertex(v,stack,u+edge,y,w+edge,tone);
-                PhotoClient.vertex(v,stack,u+edge,y,w,tone);
-                for (int side=0;side<4;side++) {
-                    int n=switch(side) {
-                        case 0->k<row?-1:k-row;
-                        case 1->k%row==row-1?-1:k+1;
-                        case 2->k+row>=row*row?-1:k+row;
-                        default->k%row==0?-1:k-1;
-                    };
-                    int next=n<0?Scene.LOW-8:row==8?Scene.LOW+(heights[n]>>3):heights[n];
-                    if (next>=h) continue;
-                    float bottom=(float)(next-eye.y);
-                    float x0=u+(side==1 || side==2?edge:0), z0=w+(side>=2?edge:0);
-                    float x1=u+(side<2?edge:0), z1=w+(side==1 || side==2?edge:0);
-                    int wall=tone-15-(side&1)*12;
-                    PhotoClient.vertex(v,stack,x0,y,z0,wall);
-                    PhotoClient.vertex(v,stack,x1,y,z1,wall);
-                    PhotoClient.vertex(v,stack,x1,bottom,z1,wall-22);
-                    PhotoClient.vertex(v,stack,x0,bottom,z0,wall-22);
+        if (cached==null || cached.rim!=rim || !Arrays.equals(cached.area,area))
+            cached=new GrayHorizon(cx,cz,clock.getInt("Horizon"),area,rim);
+        var buffer=mc.renderBuffers().bufferSource();
+        var layer=RenderType.debugQuads();
+        var v=buffer.getBuffer(layer);
+        stack.pushPose();
+        stack.translate(cached.x0-eye.x,-eye.y,cached.z0-eye.z);
+        var data=cached.mesh.elements();
+        for (int i=0;i<cached.mesh.size();i+=4)
+            PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)data[i+3]);
+        stack.popPose();
+        buffer.endBatch(layer);
+    }
+
+    GrayHorizon(int cx,int cz,int ground,long[] area,CompoundTag rim) {
+        this.x0=(cx-5)*16;
+        this.z0=(cz-5)*16;
+        this.ground=ground;
+        this.rim=rim;
+        this.area=area;
+        peaks=rim.getIntArray("Skyline");
+        var center=BlockPos.of(rim.getLong("Center"));
+        centerX=center.getX()-x0;
+        centerZ=center.getZ()-z0;
+        var real=new HashSet<Long>();
+        for (long key:area) real.add(key);
+        var field=new int[SIZE*SIZE];
+        var loaded=new boolean[SIZE*SIZE];
+        var measured=new boolean[SIZE*SIZE];
+        for (int z=0;z<SIZE;z+=16) for (int x=0;x<SIZE;x+=16) {
+            long key=ChunkPos.asLong((x0+x)>>4,(z0+z)>>4);
+            var cells=rim.getIntArray(Long.toString(key));
+            boolean valid=PhotoRelief.valid(cells),solid=real.contains(key);
+            for (int i=0;i<256;i++) {
+                int at=x+(i&15)+(z+(i>>4))*SIZE;
+                loaded[at]=solid;
+                measured[at]=valid;
+                field[at]=valid?PhotoRelief.sample(cells,i&15,i>>4):(ground-Scene.LOW)<<3;
+            }
+        }
+        extend(field,measured);
+        for (int z=0;z<SIZE;z++) for (int x=0;x<SIZE;x++) {
+            int i=z*SIZE+x;
+            if (loaded[i]) continue;
+            int cell=field[i],kind=cell&7;
+            float y=floor(cell);
+            int noise=hash(x+x0,z+z0);
+            int paper=PAPER[kind]+(noise&15)-7;
+            if (kind==PhotoRelief.WATER) paper=99+((noise>>8)&7);
+            else if (kind==PhotoRelief.LEAVES && (cell>>>12)>=3) paper=94+(noise&7);
+            if (!measured[i]) paper=120;
+            float fog=Math.min(.92f,(float)Math.hypot(x-HALF,z-HALF)/124);
+            int shade=(int)(paper+(210-paper)*fog);
+            int step=measured[i]?1:COARSE;
+            if (x%step==0 && z%step==0) {
+                top(x,z,x+step,z+step,y,shade);
+                if (kind==PhotoRelief.WATER && fog<.48f) {
+                    // A frozen reflection, independent of time and player motion.
+                    for (int line=0;line<4;line++) {
+                        int bits=hash(x+x0,4*(z+z0)+line);
+                        float left=x+(bits&7)/16f,near=z+line*.25f+((bits>>5)&3)/24f;
+                        float end=Math.min(x+1,left+.19f+((bits>>10)&7)*.065f);
+                        top(left,near,end,near+.065f,y+.012f,shade+((bits>>19)&1)*28-12);
+                        if ((bits&8)==0) top(left+.1f,near+.065f,end,near+.11f,y+.012f,shade+47);
+                    }
+                }
+                if (kind==PhotoRelief.ROAD) {
+                    top(x+.045f,z+.045f,x+.955f,z+.955f,y+.008f,shade+10);
+                    float u=x+.125f+((noise>>7)&7)/16f,w=z+.125f+((noise>>10)&7)/16f;
+                    top(u,w,u+.25f,w+.11f,y+.012f,shade-4);
+                }
+            }
+
+            // Close the underside of a crown, leaving an opening to see the ground beneath.
+            int gap=cell>>>12;
+            float crown=PhotoRelief.top(cell);
+            float under=crown-Math.min(3,gap-1);
+            if (gap>=3) {
+                top(x,z,x+1,z+1,crown,shade);
+                if (fog<.36f) {
+                    float u=x+((noise>>7)&7)/12f,w=z+((noise>>11)&7)/12f;
+                    top(u,w,u+.36f,w+.26f,crown+.012f,shade+15);
+                }
+                top(x,z,x+1,z+1,under,shade-32);
+            }
+            for (int side=0;side<4;side++) {
+                int u=x+DX[side],w=z+DZ[side];
+                if (u<0 || w<0 || u>=SIZE || w>=SIZE) continue;
+                int n=w*SIZE+u;
+                int wall=shade-(side%2==0?14:25);
+                if (loaded[n]) {
+                    // Only a boundary against a real column needs an underground curtain.
+                    // Offset into the grey side so exposed coloured dirt never z-fights it.
+                    float edge=Math.max(y,floor(field[n]));
+                    side(x,z,side,Scene.LOW-2,edge,wall,.012f);
+                } else if (floor(field[n])<y) {
+                    side(x,z,side,floor(field[n]),y,wall,0);
+                }
+                if (gap>=3) {
+                    boolean leaf=!loaded[n] && (field[n]>>>12)>=3;
+                    float high=leaf?PhotoRelief.top(field[n]):under;
+                    float low=leaf?high-Math.min(3,(field[n]>>>12)-1):under;
+                    side(x,z,side,Math.max(under,high),crown,wall,0);
+                    if (leaf) side(x,z,side,under,Math.min(low,crown),wall,0);
                 }
             }
         }
-        buffer.endBatch(RenderType.debugQuads());
+        mountains(field);
+    }
+
+    private static int hash(int x,int z) {
+        int v=x*73428767^z*912931;
+        return (v^(v>>>15))*1597334677;
+    }
+    private static float floor(int cell) {
+        int gap=cell>>>12;
+        return PhotoRelief.top(cell)-(gap>=3?gap:0)-((cell&7)==PhotoRelief.WATER?1/9f:0);
+    }
+    private float band(double x,double z,int row,float fallback) {
+        if (peaks.length!=PhotoRelief.RAYS*PhotoRelief.BANDS) return fallback;
+        double a=Math.atan2(z-centerZ,x-centerX)*PhotoRelief.RAYS/(2*Math.PI)+PhotoRelief.RAYS;
+        int ray=(int)a;
+        float sum=0,weight=0;
+        for (int i=-1;i<=2;i++) {
+            int height=peaks[row*PhotoRelief.RAYS+(ray+i)%PhotoRelief.RAYS];
+            if (height<=0 || height>Scene.HIGH-Scene.LOW) continue;
+            float k=2-Math.abs((float)(ray+i-a));
+            sum+=k*(height+Scene.LOW);
+            weight+=k;
+        }
+        return weight==0?fallback:sum/weight;
+    }
+
+    // Extend from the closest measured ground. Distant relief converges on the three
+    // angular bands, with no borrowing from the world the viewer happens to be in.
+    private void extend(int[] cells,boolean[] measured) {
+        int width=SIZE/COARSE;
+        int[] distance=new int[width*width],queue=new int[distance.length];
+        float[] base=new float[distance.length];
+        Arrays.fill(distance,-1);
+        Arrays.fill(base,ground);
+        int count=0;
+        for (int k=0;k<distance.length;k++) {
+            int at=k%width*COARSE+k/width*COARSE*SIZE;
+            if (!measured[at]) continue;
+            float sum=0;
+            for (int j=0;j<COARSE;j++) for (int i=0;i<COARSE;i++) sum+=floor(cells[at+j*SIZE+i]);
+            base[k]=sum/(COARSE*COARSE);
+            queue[count++]=k;
+            distance[k]=0;
+        }
+        for (int head=0;head<count;head++) {
+            int k=queue[head];
+            for (int d=0;d<4;d++) {
+                int x=k%width+DX[d],z=k/width+DZ[d],n=z*width+x;
+                if (x<0 || z<0 || x>=width || z>=width || distance[n]>=0) continue;
+                distance[n]=distance[k]+1;
+                base[n]=base[k];
+                queue[count++]=n;
+            }
+        }
+        for (int k=0;k<distance.length;k++) {
+            if (distance[k]==0) continue;
+            int x=k%width*COARSE,z=k/width*COARSE;
+            double r=Math.hypot(x-centerX,z-centerZ);
+            float a=band(x,z,0,base[k]),b=band(x,z,1,a),c=band(x,z,2,b);
+            float mid=blend(a,b,(r-38)/36);
+            float line=blend(mid,c,(r-74)/58);
+            base[k]=blend(base[k],line,Math.max(0,distance[k]-1)/6.0);
+        }
+        // Smooth only the extrapolated heights. Recorded riverbanks and roads keep their steps.
+        for (int pass=0;pass<3;pass++) {
+            float[] prev=base.clone();
+            for (int k=0;k<base.length;k++) {
+                if (distance[k]==0) continue;
+                float total=prev[k]*2;
+                int n=2;
+                for (int d=0;d<4;d++) {
+                    int x=k%width+DX[d],z=k/width+DZ[d];
+                    if (x>=0 && z>=0 && x<width && z<width) { total+=prev[z*width+x]; n++; }
+                }
+                base[k]=total/n;
+            }
+        }
+        for (int k=0;k<distance.length;k++) if (distance[k]!=0) {
+            int at=k%width*COARSE+k/width*COARSE*SIZE;
+            int sample=(Math.round(base[k])-Scene.LOW)<<3;
+            for (int j=0;j<COARSE;j++) Arrays.fill(cells,at+j*SIZE,at+j*SIZE+COARSE,sample);
+        }
+    }
+    private static float blend(float a,float b,double f) {
+        return a+(b-a)*(float)Math.min(1,Math.max(0,f));
+    }
+
+    // Continuous strips, sharing their outer vertices including the four diagonal joins.
+    private void mountains(int[] field) {
+        for (int side=0;side<4;side++) {
+            float lastA=0,lastB=0,lastEdge=0;
+            for (int i=0;i<=SIZE;i++) {
+                int x=side==0?i:side==1?SIZE:side==2?SIZE-i:0;
+                int z=side==0?0:side==1?i:side==2?SIZE:SIZE-i;
+                int dx=DZ[side],dz=-DX[side];
+                int u=Math.min(x,SIZE-1),v=Math.min(z,SIZE-1);
+                float edge=floor(field[u+v*SIZE]);
+                float a=band(x,z,2,edge),b=blend(a,ground,.42);
+                if (i>0) {
+                    int ix=Math.min(x+Math.min(0,dx),SIZE-1),iz=Math.min(z+Math.min(0,dz),SIZE-1);
+                    float h=floor(field[iz*SIZE+ix]);
+                    strip(x+dx,z+dz,x,z,1,h,h,186,1.55f,lastA,a,202);
+                    strip(x+dx,z+dz,x,z,1.55f,lastA,a,202,2.7f,lastB,b,215);
+                    strip(x+dx,z+dz,x,z,2.7f,lastB,b,215,7,ground,ground,220);
+                    // Stitch the end of each step to the same strip vertex.
+                    if (lastEdge!=h) {
+                        point(x+dx,h,z+dz,172); point(x+dx,lastEdge,z+dz,178);
+                        point(scale(x+dx,1.55f),lastA,scale(z+dz,1.55f),202);
+                        point(scale(x+dx,1.55f),lastA,scale(z+dz,1.55f),202);
+                    }
+                    if (edge!=h) {
+                        point(x,h,z,172); point(x,edge,z,178);
+                        point(scale(x,1.55f),a,scale(z,1.55f),202);
+                        point(scale(x,1.55f),a,scale(z,1.55f),202);
+                    }
+                }
+                lastA=a; lastB=b; lastEdge=edge;
+            }
+        }
+    }
+    private static float scale(int x,float factor) { return HALF+(x-HALF)*factor; }
+    private void strip(int x,int z,int u,int v,float inner,float a,float b,int in,float outer,float c,float d,int out) {
+        point(scale(x,inner),a,scale(z,inner),in);
+        point(scale(u,inner),b,scale(v,inner),in);
+        point(scale(u,outer),d,scale(v,outer),out);
+        point(scale(x,outer),c,scale(z,outer),out);
+    }
+    private void top(float x,float z,float u,float v,float h,int shade) {
+        point(x,h,z,shade); point(x,h,v,shade); point(u,h,v,shade); point(u,h,z,shade);
+    }
+    private void side(int x,int z,int side,float bottom,float y,int shade,float inset) {
+        if (bottom>=y) return;
+        float a=x+(side==1 || side==2?1:0)-DX[side]*inset;
+        float b=z+(side>=2?1:0)-DZ[side]*inset;
+        float u=a-DZ[side],v=b+DX[side];
+        point(a,y,b,shade); point(u,y,v,shade);
+        point(u,bottom,v,shade-18); point(a,bottom,b,shade-18);
+    }
+    private void point(float x,float y,float z,int shade) {
+        mesh.add(x); mesh.add(y); mesh.add(z); mesh.add(Math.max(0,Math.min(255,shade)));
     }
 }

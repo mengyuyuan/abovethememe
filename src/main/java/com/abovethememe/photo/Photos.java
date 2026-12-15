@@ -35,6 +35,8 @@ public final class Photos {
     final PhotoExits exits;
     private final Map<UUID,Long> viewers=new HashMap<>();
     private final Map<UUID,UUID> viewing=new HashMap<>();
+    private record Horizon(UUID photo,long cell,int columns,int outlines) {}
+    private final Map<ServerPlayer,Horizon> horizons=new WeakHashMap<>();
 
 
     Photos(MinecraftServer server,Path path,UUID origin) {
@@ -220,7 +222,7 @@ public final class Photos {
             if (y>Scene.LOW) at=new Vec3(at.x,y,at.z);
         }
         var data=p.getPersistentData();
-        data.remove("PhotoRimSent");
+        horizons.remove(p);
         data.put(RETURN,anchor(p));
         data.putUUID(IN,f.id);
         data.putBoolean("OobTaken",captured);
@@ -292,6 +294,7 @@ public final class Photos {
         if (p.level()==studio()) return;
         p.fallDistance=0;
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
+        horizons.remove(p); data.remove("OobRimCell");
         PhotoManuscript.clear(p);
         data.remove("OobPrintReceipt");
         data.remove("OobPhotoReset");
@@ -459,12 +462,9 @@ public final class Photos {
             }
             tag.putLongArray("Area",area);
             tag.putInt("Horizon",f.center.getY());
-            long cell=ChunkPos.asLong(x,z);
-            if (p.tickCount%20<2 || !p.getPersistentData().getBoolean("PhotoRimSent") || p.getPersistentData().getLong("OobRimCell")!=cell)
-                tag.put("Rim",Scene.rim(f,x,z));
-            p.getPersistentData().putLong("OobRimCell",cell);
+            var view=new Horizon(f.id,ChunkPos.asLong(x,z),f.terrain.size(),f.data.getCompound("Rim").size());
+            if (!view.equals(horizons.put(p,view))) tag.put("Rim",Scene.rim(f,x,z));
         }
-        if (inside) p.getPersistentData().putBoolean("PhotoRimSent",true);
         if (!inside) {
             if (!f.flat() && studio()!=null) {
                 tag.put("Poses",PhotoPortrait.display(f,studio()));
@@ -495,6 +495,7 @@ public final class Photos {
                     var real=p.position().add(-data.getInt("OobStudioX"),0,-data.getInt("OobStudioZ"));
                     data.putInt("OobStudioX",f.dx);
                     data.putInt("OobStudioZ",f.dz);
+                    horizons.remove(p);
                     nearby(f,BlockPos.containing(real));
                     p.teleportTo(real.x+f.dx,real.y,real.z+f.dz);
                 }

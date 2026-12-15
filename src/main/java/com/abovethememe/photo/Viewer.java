@@ -77,6 +77,7 @@ public final class Viewer {
     }
     static void clear() {
         GrayRoad.clear();
+        GrayHorizon.clear();
         ghosts.clear();
         animals.clear();
         walls.clear();
@@ -137,7 +138,7 @@ public final class Viewer {
             }
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
-            case "outside" -> { lids.clear(); animals.clear(); ghosts.clear(); clock=new CompoundTag(); }
+            case "outside" -> { GrayHorizon.clear(); lids.clear(); animals.clear(); ghosts.clear(); clock=new CompoundTag(); }
             case "wall" -> {
                 if (mc.player==null) return;
                 var players=new HashMap<UUID,RemotePlayer>();
