@@ -152,8 +152,9 @@ public final class HitEffects {
     // Observe only the outermost attempt. Vanilla's own knockback, sounds,
     // thorns and secondary effects belong to hurt, not to the item's script.
     public static boolean damage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
-        var cast=ACTIVE.get()==null ? UseEmissions.suspend() : null;
-        if (cast==null) return original.getAsBoolean();
+        if (ACTIVE.get()!=null) return original.getAsBoolean();
+        var cast=UseEmissions.suspend();
+        if (cast==null) return FlightImpact.damage(victim,cause,amount,original);
         try {
             return cast.impact.damage(victim,cause,amount,original);
         } finally {
@@ -166,7 +167,9 @@ public final class HitEffects {
         var scope=ACTIVE.get();
         if (scope==null) {
             var impact=UseEmissions.impact();
-            return impact!=null && victim instanceof LivingEntity who && impact.fire(who,seconds);
+            if (!(victim instanceof LivingEntity who)) return false;
+            if (impact==null) impact=FlightImpact.contact(who);
+            return impact!=null && impact.fire(who,seconds);
         }
         if (scope.victim!=victim) return false;
         if (scope.noFire) return true;
@@ -179,6 +182,7 @@ public final class HitEffects {
         var scope=ACTIVE.get();
         if (scope==null) {
             var impact=UseEmissions.impact();
+            if (impact==null) impact=FlightImpact.contact(victim);
             return impact!=null && impact.push(victim,strength,x,z);
         }
         if (scope.meal || scope.victim!=victim) return false;
@@ -229,6 +233,7 @@ public final class HitEffects {
     static final class History {
         private final ObservedItemUse owner;
         private final LinkedHashMap<String,CompoundTag> values=new LinkedHashMap<>();
+        final CompoundTag flightLinks=new CompoundTag();
         History(ObservedItemUse owner) { this.owner=owner; }
 
         void rememberHeld(String key,CompoundTag sample,CompoundTag spawns,HeldPulse pulse) {
@@ -273,9 +278,11 @@ public final class HitEffects {
             var data=new CompoundTag();
             values.forEach((k,v)->data.put(k,v.copy()));
             if (!data.isEmpty()) tag.put("HitSamples",data);
+            if (!flightLinks.isEmpty()) tag.put("FlightLinks",flightLinks.copy());
         }
 
         void load(CompoundTag tag) {
+            flightLinks.merge(tag.getCompound("FlightLinks"));
             var data=tag.getCompound("HitSamples");
             for (var key:data.getAllKeys()) {
                 var row=data.getCompound(key);
@@ -287,6 +294,7 @@ public final class HitEffects {
     }
 
     private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part,String slot) {
+        if (part.flight()) return ObservedItemUse.get(level).hits.values.get(FlightImpact.key(stack)+ReleaseSamples.suffix(slot));
         if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
         if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part)
                 +(part.release() ? ReleaseSamples.time(slot) : ""));
@@ -302,6 +310,18 @@ public final class HitEffects {
         if (part.release()) return ReleaseSamples.slots(ObservedItemUse.get(level).hits.values,
                 UseEmissions.key(stack,part),stack,part);
         var slots=new java.util.TreeSet<String>();
+        if (part.flight()) {
+            String profile=FlightImpact.key(stack);
+            for (var entry:ObservedItemUse.get(level).hits.values.entrySet()) {
+                if (!entry.getKey().startsWith(profile)) continue;
+                String suffix=entry.getKey().substring(profile.length());
+                if (!FlightImpact.validSuffix(suffix)) continue;
+                for (String id:entry.getValue().getCompound(part.channel().name).getAllKeys())
+                    slots.add(id+suffix);
+            }
+            if (part.missing(stack)) slots.addAll(ConceptRules.data(stack).getCompound(part.field).getAllKeys());
+            return slots;
+        }
         var last=lastHit(level,stack,part,"");
         if (part.continuous()) return HeldWaves.slots(last==null ? new CompoundTag()
                 : last.getCompound(part.channel().name),stack,part,HeldPulse.suffix(UseEmissions.key(stack,part)));
@@ -318,7 +338,7 @@ public final class HitEffects {
         var last=lastHit(level,stack,part,slot);
         if (last==null) return null;
         int time=part.continuous() ? HeldWaves.tick(slot) : -1;
-        if (part.release() || part.continuous()) slot=ReleaseSamples.id(slot);
+        if (part.release() || part.continuous() || part.flight()) slot=ReleaseSamples.id(slot);
         part=part.channel();
         var rows=part.grouped() ? last.getCompound(part.name).getList(slot,Tag.TAG_COMPOUND)
                 : last.getList(part.name,Tag.TAG_COMPOUND);

@@ -4,7 +4,9 @@ import com.abovethememe.AboveTheMemeMod;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.neoforge.common.ItemAbility;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -42,6 +44,15 @@ public final class ToolWorkHooks {
 
     static net.minecraft.resources.ResourceLocation statusId(net.minecraft.world.effect.MobEffectInstance effect) {
         return net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect().value());
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void projectileImpact(ProjectileImpactEvent event) {
+        var shot=event.getProjectile();
+        if (shot.level().isClientSide || event.isCanceled()
+                || !(event.getRayTraceResult() instanceof EntityHitResult hit)
+                || !(hit.getEntity() instanceof LivingEntity victim)) return;
+        FlightImpact.hit(shot,victim);
     }
 
     @SubscribeEvent(priority=EventPriority.LOW)
