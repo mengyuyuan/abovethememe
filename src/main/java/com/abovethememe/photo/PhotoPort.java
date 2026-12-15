@@ -1,0 +1,42 @@
+package com.abovethememe.photo;
+
+import java.io.*;
+import java.nio.file.*;
+import net.minecraft.nbt.*;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.Level;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.block.state.BlockState;
+
+
+public final class PhotoPort {
+    static final String VERSION = "1.20.1";
+    public static Path folder() {
+        return net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("abovethememe/photos");
+    }
+    static CompoundTag read(Path path) throws IOException {
+        try (DataInputStream stream = new DataInputStream(new BufferedInputStream(
+                new java.util.zip.GZIPInputStream(Files.newInputStream(path))))) {
+            return NbtIo.read(stream, new NbtAccounter(256L << 20));
+        }
+    }
+    static void write(CompoundTag root, Path file) throws IOException {
+        NbtIo.writeCompressed(root, file.toFile());
+    }
+    static CompoundTag tag(ItemStack stack) {
+        CompoundTag data = stack.getTag();
+        return data == null ? new CompoundTag() : data;
+    }
+    static CompoundTag edit(ItemStack stack) { return stack.getOrCreateTag(); }
+    static void name(ItemStack stack, Component name) { stack.setHoverName(name); }
+    static CompoundTag save(BlockEntity be) { return be.saveWithFullMetadata(); }
+    static void restore(BlockEntity be, CompoundTag data) {
+        be.load(data);
+        be.setChanged();
+    }
+    static BlockState block(Level level, CompoundTag t) {
+        return NbtUtils.readBlockState(level.registryAccess().registryOrThrow(Registries.BLOCK).asLookup(),t);
+    }
+}

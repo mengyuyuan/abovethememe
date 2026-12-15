@@ -19,8 +19,9 @@ jarJar.enable()
 
 def bodyTest = project.hasProperty('bodyTest')
 def eggTest = project.hasProperty('eggTest')
-def isolatedTest = eggTest || bodyTest
-def gameTestDir = bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
+def photoTest = project.hasProperty('photoTest')
+def isolatedTest = eggTest || bodyTest || photoTest
+def gameTestDir = photoTest ? 'build/photoQA/gametest' : bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
 def loadCompatMods = !isolatedTest && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
 
 repositories {
@@ -53,6 +54,10 @@ minecraft {
             }
         }
         client {
+            if (project.hasProperty('photoClientTest')) {
+                workingDirectory project.file('build/photoQA/client')
+                args '--width', '960', '--height', '540'
+            }
             jvmArgs '-Xmx8G'
         }
         server {
@@ -74,12 +79,16 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
+if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/photoClientTest/java')
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')
 if (bodyTest) {
     sourceSets.main.java.srcDir('src/compatTest/shared')
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/conceptknife')
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/gametest')
     sourceSets.main.java.exclude { it.file.path.contains('compatTest') && it.file.parentFile.name == 'gametest' && !(it.file.name in ['BrushFireGameTest.java', 'BrushWindGameTest.java', 'BrushMountainGameTest.java', 'BrushBanishGameTest.java', 'BrushWaterGameTest.java', 'BrushRebirthGameTest.java', 'KnifeReactionGameTest.java', 'KnifeWirePulseGameTest.java', 'CarrierArena.java', 'KnifeRuleGameTest.java', 'AnomalyLoanGameTest.java', 'SealLabGameTest.java', 'KindnessAidGameTest.java', 'MadubiaoBondGameTest.java']) }
+    sourceSets.main.resources.srcDir('src/compatTest/resources')
+} else if (photoTest) {
+    sourceSets.main.java.srcDir('src/photoTest/java')
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (eggTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/egg')

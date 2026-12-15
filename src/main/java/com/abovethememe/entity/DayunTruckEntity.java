@@ -266,6 +266,10 @@ public class DayunTruckEntity extends Entity {
         if (!(this.level() instanceof ServerLevel sl)) {
             return;
         }
+        if (com.abovethememe.photo.Finger.quiet(this,5)) {
+            this.move(net.minecraft.world.entity.MoverType.SELF,getDeltaMovement());
+            return;
+        }
         if (naturalProjection) {
             var world=com.abovethememe.world.DayunWorldData.get(sl.getServer());
             if (world.isContained() || !getUUID().equals(world.getActiveTruckUuid())) {

@@ -1,0 +1,125 @@
+package com.abovethememe.photo;
+
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import java.util.Locale;
+
+final class PhotoScreen extends Screen {
+    private final CompoundTag card;
+    private final boolean setup,inside;
+    private int before,after,time,end,age;
+    private boolean playing;
+    private Button playback;
+    PhotoScreen(CompoundTag card,boolean setup) {
+        super(Component.literal(setup?"留影相机":"留影相册"));
+        this.card=card;
+        this.setup=setup;
+        inside=card.getBoolean("Inside");
+        before=card.getInt("Before");
+        after=card.getInt("After");
+        update(card);
+    }
+    void update(CompoundTag n) {
+        time=n.getInt("Time");
+        end=n.getInt("End");
+        playing=n.getBoolean("Playing");
+        if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
+    }
+    private Button button(int x,int y,int w,String name,Runnable run) {
+        return addRenderableWidget(Button.builder(Component.literal(name),b->run.run()).bounds(x,y,w,18).build());
+    }
+    private void send(String op) {
+        CompoundTag t=new CompoundTag();
+        if (card.hasUUID("Id")) t.putUUID("Id",card.getUUID("Id"));
+        t.putInt("Time",time);
+        t.putInt("Before",before);
+        t.putInt("After",after);
+        Viewer.send(op,t);
+    }
+    private void action(String op) { send(op); onClose(); }
+    @Override protected void init() {
+        int x=width/2, y=height/2;
+        if (setup) {
+            for (int row=0;row<2;row++) {
+                final boolean first=row==0;
+                for (int d:new int[]{-1,1}) button(x+(d==-1?-103:73),y-41+row*30,30,d<0?"−":"+",
+                        () -> {
+                            if (first) before=Math.max(0,Math.min(card.getInt("MaxB"),before+d));
+                            else after=Math.max(0,Math.min(card.getInt("MaxA"),after+d));
+                        }).active=card.getBoolean("CanSet");
+            }
+            button(x-104,y+44,68,"保存",this::onClose);
+            button(x-34,y+44,68,"延时合影",() -> { send("set"); action("timer"); });
+            button(x+36,y+44,68,"补进旧照",() -> action("append")).active=card.getBoolean("Append");
+            button(x-104,y+67,208,"打开照片文件夹",Viewer::folder);
+        } else {
+            boolean still=card.getBoolean("Ordinary");
+            int bottom=y+63;
+            if (!still) {
+                playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
+                button(x-69,bottom,49,"快门",() -> { time=0;send("seek"); });
+                button(x-18,bottom,65,inside?"离开相片":"进入相片",()->action(inside?"leave":"enter"));
+                if (Viewer.joined) button(x-49,bottom+21,98,"指尖压住相纸",()->action("suppress"));
+            }
+            button(x+(still?-40:49),bottom,75,"导出照片包",()->send("export"));
+        }
+    }
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public void onClose() { if (setup) send("set"); super.onClose(); }
+    @Override public void tick() { if (!setup && age++%20==0) send("view"); }
+    private boolean scrub(double px,double py,int b) {
+        if (setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>9 || Math.abs(px-width/2)>118) return false;
+        int scale=before>0 && after>0?118:236;
+        int origin=width/2+(before==0?-118:after==0?118:0);
+        time=Math.min(end,(int)Math.round((px-origin)/scale*(px<origin?before:after)));
+        send("seek");
+        return true;
+    }
+    private int coordinate(int t) {
+        int span=before>0 && after>0?118:236;
+        int origin=width/2+(before==0?-118:after==0?118:0);
+        return origin+(int)Math.round((double)t*span/Math.max(1,t<0?before:after));
+    }
+    @Override public boolean mouseClicked(double a,double b,int i) { return scrub(a,b,i)||super.mouseClicked(a,b,i); }
+    @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) { return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy); }
+
+    static String stamp(int t) {
+        return String.format(Locale.ROOT,"%s%02d:%02d",t<0?"−":t>0?"+":"",Math.abs(t)/1200,Math.abs(t)/20%60);
+    }
+    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
+        int x=width/2,y=height/2;
+        if (setup) {
+            g.fill(x-121,y-84,x+121,y+96,0xf21a1e20);
+            g.fill(x-121,y-85,x+121,y-83,0xffddb76e);
+            g.drawCenteredString(font,"留 影   /   显 影 时 间",x,y-69,0xffefd4a5);
+            g.drawCenteredString(font,"快门前    "+before+" 分钟",x,y-35,0xfff6f2e7);
+            g.drawCenteredString(font,"快门后    "+after+" 分钟",x,y-5,0xfff6f2e7);
+            g.drawCenteredString(font,"此刻已有  "+stamp(-card.getInt("Available")),x,y+21,0xff96b5b4);
+        } else {
+            g.fill(0,0,width,height,0x620a0c10);
+            g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
+            g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
+            g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
+            Viewer.cover(g,card,x-117,y-101,234,132);
+            Viewer.preview(g,card,x,y-35);
+            if (!card.getBoolean("Ordinary") && before+after>0) {
+
+                int start=x-118;
+                g.fill(start,y+37,start+236,y+40,0xffcbc4b8);
+                g.fill(start,y+37,coordinate(end),y+40,0xff365451);
+                int mid=coordinate(0), pin=coordinate(time);
+                g.fill(mid,y+33,mid+1,y+43,0xff252627);
+                g.fill(pin-1,y+32,pin+2,y+44,0xffb0442a);
+                g.drawString(font,stamp(-before),start,y+46,0xff414446,false);
+                String right=stamp(end);
+                g.drawString(font,right,x+118-font.width(right),y+46,0xff414446,false);
+                String current=stamp(time);
+                g.drawString(font,current,x-font.width(current)/2,y+46,0xff9d412d,false);
+            }
+        }
+        super.render(g,mx,my,partial);
+    }
+}

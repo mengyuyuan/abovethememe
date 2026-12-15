@@ -315,6 +315,10 @@ public final class BitterPotatoManager {
             return;
         }
 
+        if (!cap.isFullyTransformed() && com.abovethememe.photo.Finger.quiet(entity,4)) {
+            removeMelancholyAttributes(entity);
+            return;
+        }
         int idOff = Math.abs(entity.getId());
         if (entity instanceof Player p && p.isSpectator()) {
             removeMelancholyAttributes(entity);

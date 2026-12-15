@@ -116,6 +116,8 @@ public class ImpostorEntity extends PathfinderMob {
             SynchedEntityData.defineId(ImpostorEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> DATA_GAZE_FREEZE_TICKS =
             SynchedEntityData.defineId(ImpostorEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> FINGER_EXPOSED =
+            SynchedEntityData.defineId(ImpostorEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_EXPOSED =
             SynchedEntityData.defineId(ImpostorEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<ItemStack> DATA_HELD_ITEM =
@@ -334,6 +336,7 @@ public class ImpostorEntity extends PathfinderMob {
         this.entityData.define(DATA_NECK_TILT_DEG, 0.0f);
         this.entityData.define(DATA_GAZE_FREEZE_TICKS, 0);
         this.entityData.define(DATA_EXPOSED, false);
+        this.entityData.define(FINGER_EXPOSED,false);
         this.entityData.define(DATA_HELD_ITEM, ItemStack.EMPTY);
         this.entityData.define(DATA_CROUCH_MIMIC, false);
         this.entityData.define(DATA_DISGUISE_KIND, "minecraft:villager");
@@ -1034,7 +1037,13 @@ public class ImpostorEntity extends PathfinderMob {
         this.entityData.set(DATA_GAZE_FREEZE_TICKS, Math.max(0, ticks));
     }
 
+    @Override public void tick() {
+        super.tick();
+        if (!level().isClientSide) this.entityData.set(FINGER_EXPOSED,com.abovethememe.photo.Finger.quiet(this,5));
+    }
+
     public boolean isExposed() {
+        if (level().isClientSide && this.entityData.get(FINGER_EXPOSED)) return true;
         return this.entityData.get(DATA_EXPOSED) || getBehaviorMode() == BehaviorMode.EXPOSED_FROZEN;
     }
 

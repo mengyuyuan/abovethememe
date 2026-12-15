@@ -22,6 +22,8 @@ public class ModCreativeTabs {
                         output.accept(ModItems.CONTAINMENT_BOX.get());
                         output.accept(ModItems.CONCEPT_KNIFE.get());
                         output.accept(ModItems.AUTHOR_BRUSH.get());
+                        output.accept(ModItems.MEMORY_CAMERA.get());
+                        output.accept(ModItems.NIETZSCHE_FINGER.get());
                         output.accept(ModItems.MANUSCRIPT_PAGE.get());
                         output.accept(ModItems.MADUBIAO_BADGE.get());
                         output.accept(ModItems.AIMU_TATTOO.get());
@@ -42,6 +44,13 @@ public class ModCreativeTabs {
                         com.abovethememe.item.ContainmentBoxItem.sealImpostor(sealedImpostor, 3);
                         output.accept(sealedImpostor);
                     })
+                    .build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> PHOTOS = TABS.register("photos",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.abovethememe.photos"))
+                    .icon(() -> new ItemStack(ModItems.LIVING_PHOTO.get()))
+                    .displayItems((params, output) -> com.abovethememe.photo.PhotoCatalog.fill(output))
                     .build());
 
     public static void register(IEventBus modEventBus) {

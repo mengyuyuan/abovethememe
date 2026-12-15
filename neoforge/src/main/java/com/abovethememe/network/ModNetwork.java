@@ -14,7 +14,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "31";
+    private static final String PROTOCOL_VERSION = "32";
     public static final Channel CHANNEL = new Channel();
 
     private static int nextId = 0;
@@ -22,6 +22,8 @@ public class ModNetwork {
     public static void register(net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) {
         nextId = 0;
         CHANNEL.init(event, "21.1." + PROTOCOL_VERSION);
+        CHANNEL.registerMessage(nextId(), PhotoPacket.class,
+                PhotoPacket::write, PhotoPacket::read, PhotoPacket::handle, Optional.empty());
         CHANNEL.registerMessage(nextId(), SyncKindnessPacket.class,
                 SyncKindnessPacket::encode, SyncKindnessPacket::decode, SyncKindnessPacket::handle,
                 Optional.of(Channel.PLAY_TO_CLIENT));

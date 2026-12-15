@@ -45,6 +45,8 @@ public class ClientSetup {
                 (stack, level, user, seed) -> com.abovethememe.core.egg.EggBond.paired(stack) ? 1F : 0F));
     }
 
+    public static final KeyMapping PHOTO_VIEW = new KeyMapping("key.abovethememe.photo_view",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, "key.categories.abovethememe");
     public static final KeyMapping EGG_VIEW = new KeyMapping("key.abovethememe.egg_view",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, "key.categories.abovethememe");
     public static final KeyMapping EGG_ONE_WAY = new KeyMapping("key.abovethememe.egg_one_way",
@@ -108,6 +110,7 @@ public class ClientSetup {
         event.register(KEY_TIME_CUT);
         event.register(KEY_SPACE_CUT);
         event.register(KEY_CONCEPT_UTILITY);
+        event.register(PHOTO_VIEW);
         event.register(EGG_VIEW);
         event.register(EGG_ONE_WAY);
         event.register(EGG_TAP);
@@ -251,5 +254,6 @@ public class ClientSetup {
         renderer.addLayer(new FloatingSwordLayer<>(renderer));
         renderer.addLayer(new MadubiaoVisualLayer<>(renderer));
         renderer.addLayer(new AimuLayer<>(renderer));
+        renderer.addLayer(new com.abovethememe.photo.FingerLayer<>(renderer));
     }
 }

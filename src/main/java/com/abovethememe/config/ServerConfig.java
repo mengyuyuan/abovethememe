@@ -3,6 +3,9 @@ package com.abovethememe.config;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 public class ServerConfig {
+    public static final ForgeConfigSpec.BooleanValue PHOTO_SELECT;
+    public static final ForgeConfigSpec.IntValue PHOTO_BEFORE, PHOTO_AFTER, PHOTO_MAX_BEFORE, PHOTO_MAX_AFTER, PHOTO_RADIUS;
+
     public static final ForgeConfigSpec SPEC;
 
     // MEME-001: Sword of Kindness
@@ -319,6 +322,14 @@ public class ServerConfig {
                 .define("impostorChatEchoHistoryEnabled", true);
         builder.pop();
 
+        builder.push("photo_camera");
+        PHOTO_SELECT = builder.define("allowPlayerTimeSelection", true);
+        PHOTO_BEFORE = builder.defineInRange("defaultBeforeMinutes", 15, 0, 1440);
+        PHOTO_AFTER = builder.defineInRange("defaultAfterMinutes", 15, 0, 1440);
+        PHOTO_MAX_BEFORE = builder.defineInRange("maxBeforeMinutes", 15, 0, 1440);
+        PHOTO_MAX_AFTER = builder.defineInRange("maxAfterMinutes", 15, 0, 1440);
+        PHOTO_RADIUS = builder.defineInRange("emptyShotRadiusChunks", 1, 0, 16);
+        builder.pop();
         SPEC = builder.build();
     }
 }

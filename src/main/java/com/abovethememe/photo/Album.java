@@ -1,0 +1,167 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.PhotoPacket;
+import net.minecraft.nbt.*;
+import net.minecraft.server.level.ServerPlayer;
+import java.nio.file.*;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** One catalog per running server. The original chunks are immutable; working versions live next to them. */
+final class Album {
+    private final Path root;
+    private final Map<UUID,CompoundTag> cards = new LinkedHashMap<>();
+    final Map<UUID,Photo> active = new LinkedHashMap<>();
+    private final Map<UUID,Integer> slots = new HashMap<>();
+    private final Set<Path> seen = new HashSet<>();
+    private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
+        Thread t = new Thread(task,"OOB photo writer");
+        t.setDaemon(true);
+        return t;
+    });
+    Album(Path root) { this.root = root; }
+
+    private Path file(UUID id) { return root.resolve("library").resolve(id+".nbt"); }
+    private Path meta(UUID id) { return root.resolve("library").resolve(id+".card"); }
+    private int slot(UUID id) { return slots.computeIfAbsent(id,k -> slots.size()); }
+
+    void open() {
+        try {
+            Files.createDirectories(root.resolve("library"));
+            try (var entries=Files.newDirectoryStream(root.resolve("library"),"*.card")) {
+                for (Path path : entries) {
+                    try {
+                        CompoundTag card = PhotoPort.read(path);
+                        UUID id = card.getUUID("Id");
+                        if (Files.isRegularFile(file(id))) cards.put(id,card);
+                    } catch (Exception e) { warn(path,e); }
+                }
+            }
+        } catch (IOException e) { warn(root,e); }
+        scan();
+    }
+
+    boolean scan() {
+        boolean changed = false;
+        try (var entries=Files.newDirectoryStream(root,"*.oobphoto")) {
+            for (Path path : entries) {
+                if (Files.isSymbolicLink(path) || !seen.add(path)) continue;
+                try {
+                    CompoundTag data=PhotoPort.read(path);
+                    if (!"OOB_PHOTO_1".equals(data.getString("Format")) ||
+                            !PhotoPort.VERSION.equals(data.getString("Version"))) {
+                        AboveTheMemeMod.LOGGER.warn("Incompatible photo {}",path);
+                        continue;
+                    }
+                    UUID id=data.getUUID("Id");
+                    if (cards.containsKey(id)) continue;
+                    data.remove("Origin");
+                    data.putInt("After",data.getInt("End"));
+                    Photo f = new Photo(data,slot(id));
+                    if ((!f.flat() && f.terrain.isEmpty()) || data.getByteArray("Cover").length > 20000)
+                        throw new IOException("Incomplete photo");
+                    Scene.validate(f);
+                    f.dirty=true;
+                    active.put(id,f);
+                    save(f);
+                    changed=true;
+                } catch (Exception e) { seen.remove(path); warn(path,e); }
+            }
+        } catch (IOException e) { warn(root,e); }
+        return changed;
+    }
+
+    Photo create(CompoundTag tag) {
+        UUID id=UUID.randomUUID();
+        tag.putUUID("Id",id);
+        tag.putString("Format","OOB_PHOTO_1");
+        tag.putString("Version",PhotoPort.VERSION);
+        Photo f=new Photo(tag,slot(id));
+        active.put(id,f);
+        f.dirty=true;
+        return f;
+    }
+
+    Photo get(UUID id) {
+        if (id==null) return null;
+        Photo f=active.get(id);
+        if (f!=null || !cards.containsKey(id)) return f;
+        try {
+            CompoundTag data=PhotoPort.read(file(id));
+            if (!id.equals(data.getUUID("Id")) || !PhotoPort.VERSION.equals(data.getString("Version"))) return null;
+            f=new Photo(data,slot(id));
+            active.put(id,f);
+            return f;
+        } catch (Exception e) { warn(file(id),e); return null; }
+    }
+
+    void resume(UUID origin) {
+        for (var e: cards.entrySet()) {
+            var c=e.getValue();
+            if (c.hasUUID("Origin") && c.getUUID("Origin").equals(origin) &&
+                    c.getInt("End") < c.getInt("After")) get(e.getKey());
+        }
+    }
+
+    private static void warn(Path path,Exception e) {
+        AboveTheMemeMod.LOGGER.error("Could not read or store photo {}",path,e);
+    }
+    private static void write(Path dest,CompoundTag tag) throws IOException {
+        Files.createDirectories(dest.getParent());
+        var temp=Files.createTempFile(dest.getParent(),"photo-", ".tmp");
+        try {
+            PhotoPort.write(tag,temp);
+            try { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE); }
+            catch (AtomicMoveNotSupportedException e) { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING); }
+        } finally { Files.deleteIfExists(temp); }
+    }
+    void save(Photo f) {
+        if (!f.dirty) return;
+        f.commit();
+        var card=f.card();
+        if (f.data.hasUUID("Origin")) card.putUUID("Origin", f.data.getUUID("Origin"));
+        cards.put(f.id,card);
+        var snapshot=f.data.copy();
+        f.dirty=false;
+        writer.execute(() -> {
+            try { write(file(f.id),snapshot); write(meta(f.id),card); }
+            catch (Exception e) { warn(file(f.id),e); f.dirty=true; }
+        });
+    }
+
+    Path export(Photo f) throws IOException {
+        f.commit();
+        CompoundTag copy=f.data.copy();
+        copy.remove("Origin");
+        copy.putInt("Time",0);
+        copy.putInt("After",f.end);
+        UUID id=UUID.randomUUID();
+        copy.putUUID("Id",id);
+        for (Tag t:copy.getList("Chunks",10)) {
+            CompoundTag c=(CompoundTag)t;
+            if (c.contains("Now")) { c.put("Base",c.get("Now")); c.remove("Now"); c.remove("Cursor"); c.putInt("BaseTime",0); }
+        }
+        copy.putLongArray("InitialEdits",copy.getLongArray("Edited"));
+        if (copy.contains("Live")) copy.put("Creatures",copy.get("Live").copy());
+        Path path=root.resolve("exported").resolve("photo-"+id+".oobphoto");
+        Scene.makePortable(copy);
+        Scene.validate(new Photo(copy,0));
+        write(path,copy);
+        return path;
+    }
+
+    void sync(ServerPlayer p) {
+        ModNetwork.sendToPlayer(p,new PhotoPacket("clear",new CompoundTag()));
+        cards.values().forEach(c -> ModNetwork.sendToPlayer(p,new PhotoPacket("card",c)));
+        ModNetwork.sendToPlayer(p,new PhotoPacket("refresh",new CompoundTag()));
+    }
+    void close() {
+        active.values().forEach(this::save);
+        writer.shutdown();
+        try { writer.awaitTermination(30,TimeUnit.SECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+}

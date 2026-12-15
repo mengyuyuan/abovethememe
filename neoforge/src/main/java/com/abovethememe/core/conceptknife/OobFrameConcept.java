@@ -191,7 +191,10 @@ public final class OobFrameConcept {
             return true;
         }
         Item item = stack.getItem();
-        return item instanceof ConceptKnifeItem
+        return item instanceof com.abovethememe.photo.CameraItem
+                || item instanceof com.abovethememe.photo.PhotoPaper
+                || item instanceof com.abovethememe.photo.Finger
+                || item instanceof ConceptKnifeItem
                 || item instanceof KindnessSwordItem
                 || item instanceof ContainmentBoxItem
                 || item instanceof OobArchiveBookItem
