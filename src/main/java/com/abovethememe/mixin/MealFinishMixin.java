@@ -18,7 +18,7 @@ public abstract class MealFinishMixin {
             "Lnet/minecraft/world/item/Item;finishUsingItem(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/item/ItemStack;"))
     private ItemStack abovethememe$afterMeal(Item item, ItemStack stack, Level level, LivingEntity consumer,
                                                Operation<ItemStack> original) {
-        if (level.isClientSide) return original.call(item,stack,level,consumer);
+        if (level.isClientSide) return HitEffects.finish(stack,consumer,()->original.call(item,stack,level,consumer));
         java.util.function.Supplier<ItemStack> meal=()->com.abovethememe.core.conceptknife.OrbRelations.finish(
                 stack,consumer,()->com.abovethememe.core.conceptknife.Adhesion.finish(
                 stack,consumer,()->com.abovethememe.core.conceptknife.SignalGrants.finish(

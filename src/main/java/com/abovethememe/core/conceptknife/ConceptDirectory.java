@@ -221,6 +221,7 @@ public final class ConceptDirectory {
             if (part.continuous() || part.release()) tags.add(Group.TIME);
             if (part.continuous()) tags.add(Group.COUNT);
             switch (part.channel()) {
+                case USE_COOLDOWN -> tags.addAll(EnumSet.of(Group.TIME,Group.CONDITION));
                 case SOUND -> tags.add(Group.SOUND);
                 case PARTICLE -> tags.addAll(EnumSet.of(Group.FX,Group.RENDER));
                 case MOTION, KNOCKBACK, USE_PUSH -> tags.addAll(EnumSet.of(Group.MOTION,Group.PHYSICS));

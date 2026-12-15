@@ -135,6 +135,7 @@ com/abovethememe/core/conceptknife/MachineWait.java
 com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MiningGrants.java
+com/abovethememe/core/conceptknife/CooldownTransfer.java
 com/abovethememe/core/conceptknife/HitEffects.java
 com/abovethememe/core/conceptknife/HitMedia.java
 com/abovethememe/core/conceptknife/HitMotion.java
@@ -271,6 +272,7 @@ com/abovethememe/mixin/LoomPatternSlotMixin.java
 com/abovethememe/mixin/MachineChestMixin.java
 com/abovethememe/mixin/MachineTickerMixin.java
 com/abovethememe/mixin/MapCopyMixin.java
+com/abovethememe/mixin/ItemCooldownsMixin.java
 com/abovethememe/mixin/MealFinishMixin.java
 com/abovethememe/mixin/MiningProgressMixin.java
 com/abovethememe/mixin/NativeInsideSeverMixin.java

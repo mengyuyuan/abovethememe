@@ -14,6 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -74,7 +75,7 @@ public final class UseGrants {
         for (var hand:net.minecraft.world.InteractionHand.values()) {
             var host=player.getItemInHand(hand);
             grants=MiningGrants.on(host);
-            if (grants!=null && !DeathMeal.canEat(host) && fire(player,grants,spec)) {
+            if (grants!=null && !DeathMeal.canEat(host) && fire(player,grants,spec,-1,host.getItem())) {
                 MiningGrants.clearSpent(host,grants);
                 return true;
             }
@@ -83,12 +84,12 @@ public final class UseGrants {
     }
 
     private static boolean fire(LivingEntity actor,CompoundTag grants,String selected) {
-        return fire(actor,grants,selected,-1);
+        return fire(actor,grants,selected,-1,null);
     }
 
     // Existing sheets keep their hold/release behaviour. Finite recordings
     // respond to the edge only, even on a host with its own use countdown.
-    private static boolean fire(LivingEntity actor,CompoundTag grants,String selected,int elapsed) {
+    private static boolean fire(LivingEntity actor,CompoundTag grants,String selected,int elapsed,Item host) {
         if (grants==null || ItemPowerActivation.inCallback()) return false;
         boolean done=false;
         for (String key:List.copyOf(grants.getAllKeys())) {
@@ -97,20 +98,20 @@ public final class UseGrants {
             var state=grants.getCompound(key);
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
             if (part.continuous() && PulseRuns.finite(state)) {
-                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true);
+                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true,host);
                 continue;
             }
             if (!part.continuous() && elapsed>0) continue;
             var rows=HitEffects.read(state);
             if (part.continuous()) rows=elapsed>=0 ? HeldWaves.due(rows,elapsed) : HeldWaves.once(rows);
-            if (rows!=null) done|=apply(part,actor,state,rows,true);
+            if (rows!=null) done|=apply(part,actor,state,rows,true,host);
         }
         return done;
     }
 
     // Reacquire the recipient on every aimed pulse. A missed pulse elapses
     // normally. Food and contact blocks always use the eater or visitor.
-    static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed) {
+    static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed,Item host) {
         LivingEntity recipient=actor;
         String trigger=part.press() ? ReleaseSamples.selected(rows) : "";
         boolean entity=UseEmissions.entitySite(trigger);
@@ -130,23 +131,24 @@ public final class UseGrants {
             recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (recipient==null || !player.hasLineOfSight(recipient)) return true;
         }
-        return HitEffects.apply(part.channel(),actor,recipient,state,rows,site);
+        return HitEffects.apply(part.channel(),actor,recipient,state,rows,site,host);
     }
 
     static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face) {
-        return trigger(actor,grants,key,part,pos,face,false);
+        return trigger(actor,grants,key,part,pos,face,false,null);
     }
 
-    private static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face,
-                                   boolean aimed) {
+    static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face,
+                           boolean aimed,Item host) {
         var state=grants.getCompound(key);
         if (part.continuous() && PulseRuns.tail(key)) {
-            if (!PulseRuns.resume(key,actor,pos,face,aimed)) return false;
+            if (!PulseRuns.resume(key,actor,pos,face,aimed,host)) return false;
             grants.remove(key);
             return true;
         }
-        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face,aimed);
-        return HitEffects.apply(part.channel(),actor,actor,state);
+        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face,aimed,host);
+        var rows=HeldWaves.once(HitEffects.read(state));
+        return rows!=null && HitEffects.apply(part.channel(),actor,actor,state,rows,null,host);
     }
 
     public static boolean canHold(ItemStack stack) {
@@ -180,14 +182,14 @@ public final class UseGrants {
     static void tick(LivingEntity actor,ItemStack host,int elapsed) {
         var grants=MiningGrants.on(host);
         if (grants!=null && !DeathMeal.canEat(host) && !ConceptItemGrafting.isInItemPowerProxy())
-            fire(actor,grants,null,elapsed);
+            fire(actor,grants,null,elapsed,host.getItem());
     }
 
     public static boolean held(Player player,ItemStack host) {
         var grants=MiningGrants.on(host);
         if (grants==null || player.isSpectator() || DeathMeal.canEat(host)
                 || ConceptItemGrafting.isInItemPowerProxy()) return false;
-        boolean used=fire(player,grants,null,player.getUseItem()==host ? 0 : -1);
+        boolean used=fire(player,grants,null,player.getUseItem()==host ? 0 : -1,host.getItem());
         if (used) MiningGrants.clearSpent(host,grants);
         return used;
     }

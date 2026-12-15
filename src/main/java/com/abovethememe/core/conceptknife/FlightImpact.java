@@ -24,7 +24,7 @@ public final class FlightImpact {
     private static final String DATA="abovethememe:flight";
     private static final ThreadLocal<FlightImpact> ACTIVE=new ThreadLocal<>();
     static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
-            Part.SHOT_SOUND,Part.SHOT_PARTICLE};
+            Part.SHOT_COOLDOWN,Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
             "@shot/(?:use|release|held|block|first|entity|left|throw|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
 
@@ -178,6 +178,21 @@ public final class FlightImpact {
             impact=new UseImpact(user,data,suffix,note,Part.SHOT_DAMAGE,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,shot);
         }
         return impact;
+    }
+
+    static boolean cooldown(net.minecraft.world.item.ItemCooldowns tracker,net.minecraft.world.item.Item item,int ticks) {
+        var scope=ACTIVE.get();
+        if (scope==null || ItemPowerActivation.inCallback() || ConceptItemGrafting.isInItemPowerProxy()
+                || !(owner(scope.shot) instanceof net.minecraft.world.entity.player.Player player)
+                || player.getCooldowns()!=tracker) return false;
+        String id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
+        if (scope.data.getCompound(Part.SHOT_COOLDOWN.field).hasUUID(id+scope.suffix)) return true;
+        String profile=scope.data.getString("profile");
+        if (!(profile.startsWith(id+"@") || profile.startsWith(id+"#")) || !learn(scope.shot,scope.data,player))
+            return false;
+        scope.actions();
+        if (scope.note!=null && scope.user==player) CooldownTransfer.record(scope.note,id,ticks);
+        return false;
     }
 
     static HitMedia media() {

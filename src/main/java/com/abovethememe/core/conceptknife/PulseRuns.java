@@ -12,6 +12,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 
@@ -65,6 +66,7 @@ final class PulseRuns {
         BlockPos block;
         Direction face;
         boolean busy,aimed;
+        Item host;
 
         Run(Part part,CompoundTag sample) {
             this.part=part;
@@ -89,6 +91,7 @@ final class PulseRuns {
             kept.block=block;
             kept.face=face;
             kept.aimed=aimed;
+            kept.host=host;
             return kept;
         }
 
@@ -114,7 +117,8 @@ final class PulseRuns {
             }
         }
 
-        void bind(LivingEntity user,BlockPos at,Direction side,boolean aimed) {
+        void bind(LivingEntity user,BlockPos at,Direction side,boolean aimed,Item host) {
+            this.host=part==Part.HOLD_COOLDOWN ? host : null;
             this.aimed=aimed && part.aimed() && user instanceof net.minecraft.server.level.ServerPlayer;
             lastTick=user.level().getServer().getTickCount();
             actor=at==null ? user.getUUID() : null;
@@ -156,7 +160,7 @@ final class PulseRuns {
             if (frame==null) return false;
             busy=true;
             try {
-                if (!FlightLinks.play(sample,frame,()->UseGrants.apply(part,user,sample,frame,aimed))) return false;
+                if (!FlightLinks.play(sample,frame,()->UseGrants.apply(part,user,sample,frame,aimed,host))) return false;
                 int previous=times[cursor++];
                 if (cursor<times.length) delay=times[cursor]-previous;
                 return true;
@@ -167,11 +171,11 @@ final class PulseRuns {
         }
     }
 
-    static boolean start(Part part,LivingEntity user,CompoundTag state,BlockPos pos,Direction face,boolean aimed) {
+    static boolean start(Part part,LivingEntity user,CompoundTag state,BlockPos pos,Direction face,boolean aimed,Item host) {
         if (!(user.level() instanceof ServerLevel level)) return false;
         var run=new Run(part,state.copy());
         if (part.launch()) FlightLinks.freeze(level,run.sample);
-        run.bind(user,pos,face,aimed);
+        run.bind(user,pos,face,aimed,host);
         if (run.times.length==0 || !run.emit(user)) return false;
         if (run.cursor<run.times.length) {
             var data=book(level);
@@ -300,7 +304,7 @@ final class PulseRuns {
         var run=data.paused.get(id);
         if (run==null || !key.equals(run.part.name+TAIL+id)) return false;
         if (f.target() instanceof LivingEntity user)
-            return resume(key,user,null,null,true);
+            return resume(key,user,null,null,true,null);
         if (!f.item() && !f.block()) return false;
         var grants=MiningGrants.read(f);
         var next=grants==null ? new CompoundTag() : grants.copy();
@@ -312,14 +316,14 @@ final class PulseRuns {
         dirty(f.level());
         return true;
     }
-    static boolean resume(String key,LivingEntity user,BlockPos pos,Direction face,boolean aimed) {
+    static boolean resume(String key,LivingEntity user,BlockPos pos,Direction face,boolean aimed,Item host) {
         if (!(user.level() instanceof ServerLevel level)) return false;
         var data=book(level);
         var id=token(key);
         var run=data.paused.get(id);
         if (run==null || !key.equals(run.part.name+TAIL+id)) return false;
         data.paused.remove(id);
-        run.bind(user,pos,face,aimed);
+        run.bind(user,pos,face,aimed,host);
         data.live.put(UUID.randomUUID(),run);
         dirty(level);
         return true;
@@ -399,6 +403,7 @@ final class PulseRuns {
         row.putInt("cursor",run.cursor);
         row.putInt("delay",run.delay);
         if (run.aimed) row.putBoolean("aimed",true);
+        if (!held && run.host!=null) row.putString("host",net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(run.host).toString());
         if (held) row.putBoolean("held",true);
         else if (run.actor!=null) row.putUUID("actor",run.actor);
         else {
@@ -416,6 +421,10 @@ final class PulseRuns {
             if (part==null || !part.continuous() || !row.hasUUID("id")) continue;
             var run=new Run(part,row.getCompound("sample").copy());
             run.aimed=row.getBoolean("aimed");
+            if (part==Part.HOLD_COOLDOWN && row.contains("host")) {
+                var id=net.minecraft.resources.ResourceLocation.tryParse(row.getString("host"));
+                if (id!=null) run.host=net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+            }
             run.cursor=row.getInt("cursor");
             run.delay=row.getInt("delay");
             // Only a single isolated frame can be sealed before its first emission.

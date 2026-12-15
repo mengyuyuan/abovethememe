@@ -64,7 +64,8 @@ final class GroundAction {
             var result=InteractionResult.PASS;
             boolean failed=false;
             var wear=sponsored ? new ActionPower.Wear(tool) : null;
-            try (wear) {
+            var cooldown=CooldownTransfer.watch(tool);
+            try (wear; cooldown) {
                 user.setItemInHand(HAND,tool);
                 var hit=new BlockHitResult(Vec3.atCenterOf(at).add(0,.5,0),Direction.UP,at,false);
                 var context=new UseOnContext(user,HAND,hit);
@@ -85,7 +86,8 @@ final class GroundAction {
                 ItemPowerActivation.save(user,state,entry);
             }
             boolean used=!failed && (result.consumesAction() || result==InteractionResult.PASS
-                    && (ItemPowerActivation.spent(state) || user.getCooldowns().isOnCooldown(source) || wear!=null && wear.requested));
+                    && (ItemPowerActivation.spent(state) || cooldown.blocked()
+                            || user.getCooldowns().isOnCooldown(source) || wear!=null && wear.requested));
             if (used && proxy!=null && continueNative(level,proxy,item,state.getLong(ItemPowerActivation.READY))) proxy=null;
             return used;
         } finally {
