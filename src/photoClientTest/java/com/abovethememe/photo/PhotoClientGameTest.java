@@ -26,6 +26,7 @@ public final class PhotoClientGameTest {
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         var mc=Minecraft.getInstance();
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
+        if ("1".equals(System.getenv("OOB_QA_LAND"))) { PhotoPanoramaTest.tick(mc); return; }
         if (!started) {
             if (mc.screen instanceof AccessibilityOnboardingScreen) mc.setScreen(new TitleScreen());
             if (!(mc.screen instanceof TitleScreen)) return;

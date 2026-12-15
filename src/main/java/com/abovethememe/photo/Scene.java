@@ -2,7 +2,6 @@ package com.abovethememe.photo;
 
 import com.abovethememe.core.egg.EggBond;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -139,8 +138,9 @@ final class Scene {
         CompoundTag c=new CompoundTag();
         c.putInt("X",pos.x);
         c.putInt("Z",pos.z);
-        c.put("Base",capture(level.getChunk(pos.x,pos.z)));
-        c.putIntArray("Outline",outline(level,pos.x,pos.z,f.center.getY()));
+        var chunk=level.getChunk(pos.x,pos.z);
+        c.put("Base",capture(chunk));
+        c.putIntArray("Outline",PhotoRelief.outline(chunk,f.center.getY()));
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
@@ -148,29 +148,19 @@ final class Scene {
         f.dirty=true;
     }
 
-    private static int[] outline(ServerLevel sl,int x,int z,int fallback) {
-        var surface=new int[64];
-        for (int u=0;u<64;u++) {
-            int cx=x*16+(u&7)*2+1,cz=z*16+(u>>3)*2+1;
-            int height=sl.getHeight(Heightmap.Types.WORLD_SURFACE,cx,cz);
-            var top=sl.getBlockState(new BlockPos(cx,height-1,cz));
-            int shade=!top.getFluidState().isEmpty()?1:top.is(net.minecraft.tags.BlockTags.LEAVES)?2:
-                    top.is(net.minecraft.tags.BlockTags.LOGS)?3:top.is(net.minecraft.tags.BlockTags.PLANKS)?4:0;
-            surface[u]=((height<=LOW?fallback:height)-LOW)*8+shade;
-        }
-        return surface;
-    }
-
     // A neighbouring column contributes only a small height silhouette, never its block data.
     static void landscape(Photo f,ServerLevel sl) {
+        if (!f.data.contains("Skyline")) f.data.putIntArray("Skyline",PhotoRelief.skyline(sl,f.center));
         CompoundTag rim=f.data.getCompound("Rim");
         for (long key:f.terrain.keySet()) {
             ChunkPos cp=new ChunkPos(key);
             for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
                 int x=cp.x+i,z=cp.z+j;
                 long k=ChunkPos.asLong(x,z);
-                if (f.terrain.containsKey(k) || rim.contains(Long.toString(k)) || !sl.hasChunk(x,z)) continue;
-                int[] surface=outline(sl,x,z,f.center.getY());
+                if (f.terrain.containsKey(k) || rim.contains(Long.toString(k))) continue;
+                var chunk=sl.getChunkSource().getChunkNow(x,z);
+                if (chunk==null) continue;
+                int[] surface=PhotoRelief.outline(chunk,f.center.getY());
                 rim.putIntArray(Long.toString(k),surface);
             }
         }
@@ -180,9 +170,13 @@ final class Scene {
         CompoundTag out=new CompoundTag(),rim=f.data.getCompound("Rim");
         for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
             long key=ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4));
-            if (f.loaded.contains(key)) continue;
             int[] heights=f.terrain.containsKey(key)?f.terrain.get(key).getIntArray("Outline"):rim.getIntArray(Long.toString(key));
-            if (heights.length==16 || heights.length==64) out.putIntArray(Long.toString(ChunkPos.asLong(x+i,z+j)),heights);
+            if (PhotoRelief.valid(heights)) out.putIntArray(Long.toString(ChunkPos.asLong(x+i,z+j)),heights);
+        }
+        var profile=f.data.getIntArray("Skyline");
+        if (profile.length==PhotoRelief.RAYS*PhotoRelief.BANDS) {
+            out.putIntArray("Skyline",profile);
+            out.putLong("Center",f.toWorld(f.center).asLong());
         }
         return out;
     }

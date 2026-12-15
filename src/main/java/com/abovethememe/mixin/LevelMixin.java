@@ -27,6 +27,13 @@ import javax.annotation.Nullable;
 
 @Mixin(Level.class)
 public abstract class LevelMixin {
+    @Inject(method="setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z",
+            at=@At("HEAD"),cancellable=true)
+    private void above$keepReliefVisual(BlockPos pos,BlockState state,int flags,int recursion,CallbackInfoReturnable<Boolean> result) {
+        if ((Object)this instanceof ServerLevel sl && sl.dimension()==com.abovethememe.photo.Photos.STUDIO &&
+                com.abovethememe.photo.FrameHistory.outsidePrint(sl,pos)) result.setReturnValue(false);
+    }
+
     @Inject(method="blockEntityChanged",at=@At("HEAD"))
     private void above$photoInventory(BlockPos pos,CallbackInfo ci) {
         if ((Object)this instanceof ServerLevel sl) com.abovethememe.photo.FrameHistory.inventory(sl,pos);
