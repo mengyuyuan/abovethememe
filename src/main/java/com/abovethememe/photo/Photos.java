@@ -210,11 +210,6 @@ public final class Photos {
                     f.terrain.containsKey(f.key(BlockPos.containing(camera)))) src=camera;
         }
         if (!f.terrain.containsKey(f.key(BlockPos.containing(src)))) return;
-        if (f.data.contains("Portrait")) {
-            f.data.remove("Portrait");
-            f.dirty=true;
-            for (var reader:server.getPlayerList().getPlayers()) PhotoActions.summary(f,reader);
-        }
         nearby(f,BlockPos.containing(src));
         f.edge.place(f,stage);
         Vec3 at=src.add(f.dx,0,f.dz);
@@ -249,6 +244,16 @@ public final class Photos {
         p.fallDistance=0;
         ModNetwork.safeTeleport(p,stage,at.x,at.y,at.z,
                 captured?p.getYRot():f.data.getFloat("Yaw"),captured?p.getXRot():f.data.getFloat("Pitch"));
+        if (p.level()!=stage) {
+            // A dimension-change hook can refuse the transfer. No one entered the photograph.
+            clearVisit(p,f);
+            return;
+        }
+        if (f.data.contains("Portrait")) {
+            f.data.remove("Portrait");
+            f.dirty=true;
+            for (var reader:server.getPlayerList().getPlayers()) PhotoActions.summary(f,reader);
+        }
         sync(p,f);
     }
 
@@ -290,13 +295,14 @@ public final class Photos {
         album.save(f);
     }
 
-    void leave(ServerPlayer p,Photo f) {
+    void leave(ServerPlayer p,Photo f) { leave(p,f,null); }
+    void leave(ServerPlayer p,Photo f,PhotoExits.Point selected) {
         CompoundTag data=p.getPersistentData(), back=data.getCompound(RETURN);
         exits.flush();
         // A captured person follows the physical paper. A voluntary visitor has
         // their own return ticket, even when another copy of the paper is moved.
         UUID follow=f!=null && data.getBoolean("OobTaken")?f.id:null;
-        var point=exits.resolve(follow,back,p);
+        var point=exits.resolve(follow,back,p,selected);
         ServerLevel dest=point.level();
         Vec3 at=point.pos();
         p.stopRiding();
@@ -304,6 +310,11 @@ public final class Photos {
         ModNetwork.safeTeleport(p,dest,at.x,at.y,at.z,back.getFloat("Yaw"),back.getFloat("Pitch"));
         if (p.level()==studio()) return;
         p.fallDistance=0;
+        clearVisit(p,f);
+        ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
+    }
+    private void clearVisit(ServerPlayer p,Photo f) {
+        var data=p.getPersistentData();
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
         horizons.remove(p); data.remove("OobRimCell");
         PhotoManuscript.clear(p);
@@ -313,7 +324,7 @@ public final class Photos {
         data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
         if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); }
         viewing.remove(p.getUUID());
-        ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
+        viewers.remove(p.getUUID());
     }
     void release(ServerPlayer p,Photo f,Vec3 pos,boolean all) {
         if (f.flat() || studio()==null) return;
@@ -322,10 +333,11 @@ public final class Photos {
         var destination=exits.resolve(f.id,p.getPersistentData().getCompound(RETURN),p);
         f.visitor=null;
         f.data.remove("FirstVisit");
-        memory.recall(f.id,all);
+        boolean pressure=all && f.suppressed>now();
+        memory.recall(f.id,all,pressure);
         var occupants=new ArrayList<>(studio().players());
         for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))) {
-            if (all && f.suppressed>now() && PhotoManuscript.kept(e,f)) acknowledge(e,f);
+            if (pressure && PhotoManuscript.kept(e,f)) acknowledge(e,f);
             else leave(e,f);
         }
         var out=destination.level();
@@ -369,7 +381,7 @@ public final class Photos {
         if (!(paper.level() instanceof ServerLevel sl) || sl==studio() || sl.getServer()!=server) return;
         var id=PhotoCatalog.id(paper.getItem());
         if (id==null) return;
-        memory.recall(id,true);
+        memory.recall(id,true,false);
         if (exits.current(id)==null) exits.mark(id,sl,paper.position());
     }
 
@@ -510,8 +522,10 @@ public final class Photos {
                 if (f==null || (f.suppressed>tick && !PhotoManuscript.kept(p,f))) { leave(p,f); continue; }
                 f.lastUse=tick;
                 var data=p.getPersistentData();
-                if (data.getLong("OobPrintReceipt")!=memory.receipt(f.id,data.getBoolean("OobTaken"))) {
-                    if (f.suppressed>tick && PhotoManuscript.kept(p,f)) acknowledge(p,f);
+                long previous=data.getLong("OobPrintReceipt");
+                boolean captive=data.getBoolean("OobTaken");
+                if (previous!=memory.receipt(f.id,captive)) {
+                    if (PhotoManuscript.kept(p,f) && memory.onlyPressure(f.id,captive,previous)) acknowledge(p,f);
                     else { leave(p,f); continue; }
                 }
                 if (data.getInt("OobStudioX")!=f.dx || data.getInt("OobStudioZ")!=f.dz) {

@@ -64,8 +64,9 @@ public final class JourneyReaderGameTest {
             }
             var name=mc.getUser().getName();
             if (mc.screen instanceof DisconnectedScreen) {
-                if (!rejoined && ((name.equals("ReaderA") && nether) || (name.equals("ReaderB") && grey))) {
-                    if (++retry<(name.equals("ReaderA")?180:44)) return;
+                boolean guestTest="1".equals(System.getenv("OOB_QA_GUESTS")) && name.equals("ReaderB") && GuestReaderGameTest.inside;
+                if (!rejoined && (guestTest || (name.equals("ReaderA") && nether) || (name.equals("ReaderB") && grey))) {
+                    if (++retry<(guestTest?235:name.equals("ReaderA")?180:44)) return;
                     rejoined=true;
                     joined=false;
                     mc.setScreen(new TitleScreen());
@@ -77,6 +78,7 @@ public final class JourneyReaderGameTest {
                 return;
             }
             if (mc.level==null || mc.player==null || mc.screen instanceof ReceivingLevelScreen) return;
+            if ("1".equals(System.getenv("OOB_QA_GUESTS"))) { GuestReaderGameTest.tick(mc,name); return; }
             if ("1".equals(System.getenv("OOB_QA_DIAL"))) { DialReaderGameTest.tick(mc,name); return; }
             if ("1".equals(System.getenv("OOB_QA_VIEW"))) { SharedReaderGameTest.tick(mc,name); return; }
             if (name.equals("ReaderC")) { observe(mc); return; }

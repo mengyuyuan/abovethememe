@@ -132,7 +132,12 @@ final class PhotoExits {
     }
 
     Point resolve(UUID id,CompoundTag home,Entity traveller) {
+        return resolve(id,home,traveller,null);
+    }
+    Point resolve(UUID id,CompoundTag home,Entity traveller,Point selected) {
         var options=new ArrayList<Point>();
+        // An explicit cut at one copy applies to this person alone, not the other travellers.
+        if (selected!=null && selected.level()!=photos.studio()) options.add(selected);
         if (id!=null) {
             options.add(current(id));
             var data=records.getCompound(id.toString());
