@@ -139,9 +139,24 @@ final class Scene {
         c.putInt("X",pos.x);
         c.putInt("Z",pos.z);
         c.put("Base",capture(level.getChunk(pos.x,pos.z)));
+        c.putIntArray("Outline",outline(level,pos.x,pos.z,f.center.getY()));
+        f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
         f.dirty=true;
+    }
+
+    private static int[] outline(ServerLevel sl,int x,int z,int fallback) {
+        var surface=new int[64];
+        for (int u=0;u<64;u++) {
+            int cx=x*16+(u&7)*2+1,cz=z*16+(u>>3)*2+1;
+            int height=sl.getHeight(Heightmap.Types.WORLD_SURFACE,cx,cz);
+            var top=sl.getBlockState(new BlockPos(cx,height-1,cz));
+            int shade=!top.getFluidState().isEmpty()?1:top.is(net.minecraft.tags.BlockTags.LEAVES)?2:
+                    top.is(net.minecraft.tags.BlockTags.LOGS)?3:top.is(net.minecraft.tags.BlockTags.PLANKS)?4:0;
+            surface[u]=((height<=LOW?fallback:height)-LOW)*8+shade;
+        }
+        return surface;
     }
 
     // A neighbouring column contributes only a small height silhouette, never its block data.
@@ -153,9 +168,7 @@ final class Scene {
                 int x=cp.x+i,z=cp.z+j;
                 long k=ChunkPos.asLong(x,z);
                 if (f.terrain.containsKey(k) || rim.contains(Long.toString(k)) || !sl.hasChunk(x,z)) continue;
-                int[] surface=new int[16];
-                for (int u=0;u<16;u++)
-                    surface[u]=sl.getHeight(Heightmap.Types.WORLD_SURFACE,x*16+(u&3)*4+2,z*16+(u>>2)*4+2);
+                int[] surface=outline(sl,x,z,f.center.getY());
                 rim.putIntArray(Long.toString(k),surface);
             }
         }
@@ -165,8 +178,9 @@ final class Scene {
         CompoundTag out=new CompoundTag(),rim=f.data.getCompound("Rim");
         for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
             long key=ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4));
-            int[] heights=rim.getIntArray(Long.toString(key));
-            if (heights.length==16) out.putIntArray(Long.toString(ChunkPos.asLong(x+i,z+j)),heights);
+            if (f.loaded.contains(key)) continue;
+            int[] heights=f.terrain.containsKey(key)?f.terrain.get(key).getIntArray("Outline"):rim.getIntArray(Long.toString(key));
+            if (heights.length==16 || heights.length==64) out.putIntArray(Long.toString(ChunkPos.asLong(x+i,z+j)),heights);
         }
         return out;
     }

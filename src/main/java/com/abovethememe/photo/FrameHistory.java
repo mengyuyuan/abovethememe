@@ -64,6 +64,18 @@ public final class FrameHistory {
         f.putBoolean("Swing",e.swinging);
         f.putString("Hand",BuiltInRegistries.ITEM.getKey(e.getMainHandItem().getItem()).toString());
         f.putFloat("SwingProgress",e.attackAnim);
+        f.putFloat("Stride",e.walkAnimation.position());
+        f.putFloat("Pace",e.walkAnimation.speed());
+        f.putBoolean("Riding",e.isPassenger());
+        f.putBoolean("Sprint",e.isSprinting());
+        f.putBoolean("Swim",e.isSwimming());
+        f.putBoolean("Flying",e.isFallFlying());
+        f.putBoolean("Using",e.isUsingItem());
+        f.putInt("Death",e.deathTime);
+        for (var slot:EquipmentSlot.values()) {
+            if (slot==EquipmentSlot.MAINHAND || e.getItemBySlot(slot).isEmpty()) continue;
+            f.putString("Wear"+slot.name(),BuiltInRegistries.ITEM.getKey(e.getItemBySlot(slot).getItem()).toString());
+        }
         return f;
     }
     private void sample(ServerLevel sl,LivingEntity e,UUID skin,String name) {

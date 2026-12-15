@@ -44,6 +44,7 @@ public class ConceptKnifeHudOverlay {
 
     @SubscribeEvent
     public static void onRenderOverlayPost(RenderGuiLayerEvent.Post event) {
+        if (com.abovethememe.photo.Viewer.lost()) return;
         if (!event.getName().equals(VanillaGuiLayers.CROSSHAIR)
                 || DesktopWalkController.isActive()
                 || DesktopTearPass.isActive()) {

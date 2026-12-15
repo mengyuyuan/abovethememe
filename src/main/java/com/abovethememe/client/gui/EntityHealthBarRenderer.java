@@ -69,6 +69,7 @@ public final class EntityHealthBarRenderer {
 
     @SubscribeEvent
     public static void onRenderOverlayPost(RenderGuiOverlayEvent.Post event) {
+        if (com.abovethememe.photo.Viewer.lost()) return;
         if (!event.getOverlay().id().equals(VanillaGuiOverlay.CROSSHAIR.id())
                 || DesktopWalkController.isActive()
                 || DesktopTearPass.isActive()) {

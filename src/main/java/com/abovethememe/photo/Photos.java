@@ -332,6 +332,16 @@ public final class Photos {
         Scene.load(f,studio(),f.key(f.center));
         int height=studio().getHeight(Heightmap.Types.MOTION_BLOCKING,pos.getX(),pos.getZ());
         Vec3 at=new Vec3(pos.getX()+.5,height>Scene.LOW?height:pos.getY(),pos.getZ()+.5);
+        // Leave room to see the subject or another returning visitor at the shutter.
+        Vec3 back=Vec3.directionFromRotation(0,f.data.getFloat("Yaw")+180);
+        for (int step=3;step>0;step--) {
+            var test=at.add(back.scale(step));
+            if (!f.contains(BlockPos.containing(test))) continue;
+            var point=landing(studio(),test,p);
+            if (point==null || !f.contains(BlockPos.containing(point))) continue;
+            var box=p.getBoundingBox().move(point.subtract(p.position()));
+            if (studio().getEntities(p,box,e -> e instanceof LivingEntity).isEmpty()) { at=point; break; }
+        }
         p.teleportTo(at.x,at.y,at.z);
         p.fallDistance=0;
         p.getPersistentData().remove(LOST);
@@ -366,11 +376,14 @@ public final class Photos {
             int x=p.blockPosition().getX()>>4,z=p.blockPosition().getZ()>>4;
             var area=new ArrayList<Long>();
             for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
-                if (f.terrain.containsKey(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
+                if (f.loaded.contains(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
             }
             tag.putLongArray("Area",area);
             tag.putInt("Horizon",f.center.getY());
-            if (p.tickCount%20<2 || !p.getPersistentData().getBoolean("PhotoRimSent")) tag.put("Rim",Scene.rim(f,x,z));
+            long cell=ChunkPos.asLong(x,z);
+            if (p.tickCount%20<2 || !p.getPersistentData().getBoolean("PhotoRimSent") || p.getPersistentData().getLong("OobRimCell")!=cell)
+                tag.put("Rim",Scene.rim(f,x,z));
+            p.getPersistentData().putLong("OobRimCell",cell);
         }
         if (inside) p.getPersistentData().putBoolean("PhotoRimSent",true);
         if (!inside) {
