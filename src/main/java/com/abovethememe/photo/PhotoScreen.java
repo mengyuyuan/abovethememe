@@ -80,6 +80,8 @@ final class PhotoScreen extends Screen {
             g.fill(x-117,at,x+117,y+31,0x34f2dbac);
             g.fill(x-117,at,x+117,at+1,0xd4fff6d4);
         }
+        if (!still && !imprint && before+after==0)
+            g.drawCenteredString(font,"快门此刻",x,y+41,0xff44635b);
         if (still || imprint) {
             g.fill(x-128,y+31,x+128,y+32,imprint?0xffbf9753:0xffab9579);
             int ink=imprint?0xff84612b:0xff685441;
@@ -182,13 +184,16 @@ final class PhotoScreen extends Screen {
                 return;
             }
             boolean still=card.getBoolean("Ordinary");
-            int bottom=y+63;
+            int bottom=y+61;
             if (!still) {
                 if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
                 button(x-69,bottom,49,"快门",() -> { time=0;send("seek"); });
                 button(x-18,bottom,65,inside?"离开相片":"进入相片",()->action(inside?"leave":"enter"));
-                if (card.getBoolean("Brush"))
-                    button(x+24,bottom+(card.getBoolean("Knife")?42:21),100,"手稿 · 相片中的人",()->send("roster"));
+                boolean blade=card.getBoolean("Knife"),brush=card.getBoolean("Brush");
+                boolean occupied=blade && before+after>0 || Viewer.joined && !card.contains("Frame");
+                int tools=bottom+(occupied?40:20);
+                if (blade) button(brush?x-124:x-58,tools,116,"概念刀 · 切下关系",()->send("bladeRoster"));
+                if (brush) button(blade?x+8:x-58,tools,116,"手稿 · 相片中的人",()->send("roster"));
                 if (Viewer.joined && !card.contains("Frame")) button(x-124,bottom+21,98,"指尖压住相纸",()->action("suppress"));
                 if (before+after>0 && card.getBoolean("Knife")) {
                     button(x-24,bottom+21,70,"标记起点",()->{ startMark=time; send("seek"); });

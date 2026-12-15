@@ -1,6 +1,7 @@
 package com.abovethememe.photo;
 
 import net.minecraft.commands.Commands;
+import com.abovethememe.core.conceptknife.ConceptRules;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -111,7 +112,14 @@ public final class PhotoEvents {
     }
     @SubscribeEvent public static void click(PlayerInteractEvent.RightClickBlock e) {
         if (Photos.current==null || !(e.getLevel() instanceof ServerLevel level)) return;
-        if (e.getEntity() instanceof ServerPlayer p && !com.abovethememe.core.conceptknife.ConceptRules.special(e.getItemStack()) &&
+        if (e.getEntity() instanceof ServerPlayer p && ConceptRules.key(e.getItemStack()).equals("photo:guest") &&
+                PhotoMounts.lookup(level,e.getPos())!=null) {
+            ConceptRules.apply(ConceptRules.block(p,e.getPos()),e.getItemStack());
+            e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            e.setCanceled(true);
+            return;
+        }
+        if (e.getEntity() instanceof ServerPlayer p && !ConceptRules.special(e.getItemStack()) &&
                 !e.getItemStack().is(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get()) && PhotoMounts.open(p,e.getPos())) {
             e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
             e.setCanceled(true);

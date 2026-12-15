@@ -242,6 +242,9 @@ public final class Viewer {
             else if (wall!=null) send("inspect",wall);
             else if (PhotoCuts.camera(mc.player.getMainHandItem())) send("settings",new CompoundTag());
             else if (mc.player.isHolding(stack->PhotoCatalog.id(stack)!=null)) send("held",new CompoundTag());
+            else if (mc.hitResult instanceof BlockHitResult && (mc.player.isHolding(com.abovethememe.registry.ModItems.AUTHOR_BRUSH.get())
+                    || mc.player.isHolding(com.abovethememe.core.conceptknife.BladeRules::canCutOutward)))
+                send("mount",new CompoundTag());
         }
         if (mc.screen==null && mc.player.getUseItem().getItem() instanceof CameraItem && mc.options.keyAttack.isDown()) {
             send("cancel",new CompoundTag());

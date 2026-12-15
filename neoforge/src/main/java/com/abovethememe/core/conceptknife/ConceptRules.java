@@ -163,7 +163,7 @@ public final class ConceptRules {
         }
         if (key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
                 || key(stack).equals("process:landing")
-                || key(stack).startsWith("relation:")) return;
+                || key(stack).startsWith("relation:") || key(stack).equals("photo:guest")) return;
         tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("也可在生存背包或容器中拿起此纸，右键目标。").withStyle(ChatFormatting.GRAY));
     }

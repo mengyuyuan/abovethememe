@@ -4,7 +4,10 @@ import com.abovethememe.core.conceptknife.RuleLayer;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import java.util.List;
+import com.abovethememe.core.conceptknife.BladeRules;
+import com.abovethememe.core.conceptknife.ConceptRules;
+import net.minecraft.world.phys.Vec3;
+import java.util.*;
 
 public final class PhotoCuts implements RuleLayer {
     private static final String LENS="OobPhotoLens";
@@ -15,6 +18,35 @@ public final class PhotoCuts implements RuleLayer {
         if (stack.isEmpty()) return false;
         var data=PhotoPort.tag(stack);
         return stack.getItem() instanceof CameraItem?!data.getBoolean("OobLensCut"):data.getBoolean(LENS);
+    }
+    static boolean armed(ServerPlayer p) {
+        return !p.isSpectator() && p.isHolding(BladeRules::canCutOutward) && BladeRules.permitsShortcut(p);
+    }
+    static ItemStack pull(Photos m,Photo f,ServerPlayer guest,PhotoExits.Point door) {
+        if (f==null || m.inside(guest)!=f || !guest.isAlive()) return ItemStack.EMPTY;
+        m.leave(guest,f,door);
+        if (guest.level()==m.studio()) return ItemStack.EMPTY;
+        var relation=ConceptRules.paper("photo:guest","留影 · "+guest.getGameProfile().getName(),
+                "对准相框或已接入照片的方块右键，也可副手放相片对空右键。");
+        PhotoPort.edit(relation).putUUID("OobGuest",guest.getUUID());
+        return relation;
+    }
+    static boolean paste(ServerPlayer actor,ItemStack relation,UUID id,Vec3 door) {
+        Photos m=Photos.current;
+        if (m==null || id==null || relation.isEmpty() || !PhotoPort.tag(relation).hasUUID("OobGuest")) return false;
+        var guest=m.server.getPlayerList().getPlayer(PhotoPort.tag(relation).getUUID("OobGuest"));
+        if (guest==null || !guest.isAlive()) { Photos.message(actor,"本人不在场，关系纸已保留"); return false; }
+        if (guest.level()==m.studio()) { Photos.message(actor,"本人已在相片里"); return false; }
+        var target=m.album.get(id);
+        if (target==null || target.flat()) { Photos.message(actor,"需要一张活动相片"); return false; }
+        if (target.suppressed>m.now()) { Photos.message(actor,"相纸正被压制，关系纸已保留"); return false; }
+        m.enter(guest,target,null,true);
+        if (m.inside(guest)!=target) return false;
+        m.exits.mark(id,actor.serverLevel(),door);
+        return true;
+    }
+    private static UUID source(Focus f) {
+        return f.block()?PhotoMounts.lookup(f.level(),f.pos()):PhotoCatalog.id(f.stack());
     }
     @Override public void list(Focus f,List<TraitEntry> rows) {
         Photos m=Photos.current;
@@ -33,11 +65,11 @@ public final class PhotoCuts implements RuleLayer {
                 if (photo.before()+photo.end>0 && !PhotoReel.gap(photo,photo.time))
                     row(rows,"strip","留影 · 剪下经历","剪下当前刻度前后各五秒。精确选段请在相纸上标记起点。");
             }
-            var id=PhotoCatalog.id(f.stack());
-            if (id!=null && m.studio()!=null) for (var player:m.studio().players())
-                if (player.getPersistentData().hasUUID(Photos.IN) && id.equals(player.getPersistentData().getUUID(Photos.IN)))
-                    row(rows,"pull/"+player.getUUID(),"留影 · "+player.getGameProfile().getName(),"单独放出本人。关系纸可贴进另一张照片。");
         }
+        var id=source(f);
+        if (id!=null && m.studio()!=null) for (var player:m.studio().players())
+            if (player.getPersistentData().hasUUID(Photos.IN) && id.equals(player.getPersistentData().getUUID(Photos.IN)))
+                row(rows,"pull/"+player.getUUID(),"留影 · "+player.getGameProfile().getName(),"单独放出本人。关系纸可贴进另一张照片。");
     }
     @Override public ItemStack cut(Focus f,String key) {
         if (key.equals("hold")) return PhotoMounts.cut(f);
@@ -60,12 +92,9 @@ public final class PhotoCuts implements RuleLayer {
         for (var p:m.studio().players()) {
             Photo photo=m.inside(p);
             if (photo!=null && ((key.equals("guest") && f.target()==p) ||
-                    (key.equals("pull/"+p.getUUID()) && photo.id.equals(PhotoCatalog.id(f.stack()))))) {
-                m.leave(p,photo);
-                if (p.level()==m.studio()) return ItemStack.EMPTY;
-                var relation=paper("guest","留影 · "+p.getGameProfile().getName(),"贴进另一张照片，本人随之入片。");
-                PhotoPort.edit(relation).putUUID("OobGuest",p.getUUID());
-                return relation;
+                    (key.equals("pull/"+p.getUUID()) && photo.id.equals(source(f))))) {
+                var at=f.block()?Vec3.atBottomCenterOf(f.pos().above()):f.actor().position();
+                return pull(m,photo,p,new PhotoExits.Point(f.level(),at));
             }
         }
         return ItemStack.EMPTY;
@@ -76,20 +105,18 @@ public final class PhotoCuts implements RuleLayer {
             return true;
         }
         if (key.equals("hold") || key.equals("strip")) return PhotoMounts.apply(f,paper);
+        if (key.equals("guest")) {
+            if (f.self() && f.actor().getMainHandItem()==paper)
+                return paste(f.actor(),paper,PhotoCatalog.id(f.actor().getOffhandItem()),f.actor().position());
+            if (!f.block() && !f.item()) return false;
+            return paste(f.actor(),paper,source(f),f.block()?Vec3.atBottomCenterOf(f.pos().above()):f.actor().position());
+        }
         if (!f.item()) return false;
         if (key.equals("lens") && !camera(f.stack())) {
             if (f.stack().getItem() instanceof CameraItem) PhotoPort.edit(f.stack()).remove("OobLensCut");
             else PhotoPort.edit(f.stack()).putBoolean(LENS,true);
             return true;
         }
-        if (!key.equals("guest") || !PhotoPort.tag(paper).hasUUID("OobGuest")) return false;
-        Photos m=Photos.current;
-        if (m==null) return false;
-        var guest=m.server.getPlayerList().getPlayer(PhotoPort.tag(paper).getUUID("OobGuest"));
-        Photo target=m.album.get(PhotoCatalog.id(f.stack()));
-        if (guest==null || target==null || guest.level()==m.studio()) return false;
-        m.exits.mark(target.id,f.level(),f.actor().position());
-        m.enter(guest,target,null,true);
-        return m.inside(guest)==target;
+        return false;
     }
 }

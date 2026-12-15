@@ -90,10 +90,23 @@ final class PhotoMemory {
     }
 
     // Receipt numbers live in this save, never in the global album or an exported photo.
-    void recall(UUID id,boolean everyone) {
-        String key=id.toString();
-        recalls.putLong(key,recalls.getLong(key)+1);
-        if (everyone) recalls.putLong("all/"+key,recalls.getLong("all/"+key)+1);
+    void recall(UUID id,boolean everyone,boolean pressure) {
+        advance(id.toString(),pressure);
+        if (everyone) advance("all/"+id,pressure);
+    }
+    private void advance(String key,boolean pressure) {
+        // Offline guests may return long after the four-second suppression has ended.
+        // Remember only the consecutive finger events, never excuse a normal release or a destroyed print.
+        String first="finger/"+key;
+        long next=recalls.getLong(key)+1;
+        if (!pressure) recalls.remove(first);
+        else if (!recalls.contains(first)) recalls.putLong(first,next);
+        recalls.putLong(key,next);
+    }
+    boolean onlyPressure(UUID id,boolean captive,long previous) {
+        String key=(captive?"":"all/")+id;
+        long first=recalls.getLong("finger/"+key);
+        return first>0 && previous>=first-1 && previous<recalls.getLong(key);
     }
 
     long receipt(UUID id,boolean captive) {

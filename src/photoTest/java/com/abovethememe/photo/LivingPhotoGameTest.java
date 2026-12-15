@@ -102,6 +102,13 @@ public final class LivingPhotoGameTest {
             var shot=reopened.active.get(f.id);
             h.assertTrue(shot!=null && shot.takes.size()==2 && shot.takes.get(1).end==1 && shot.edited.contains(center.asLong()),
                     "The supplement lost its cursor or a local edit on reload");
+            var held=PhotoCatalog.paper(f.card());
+            h.assertTrue(PhotoActions.appendTarget(reopened,f.id,held,24)==shot &&
+                    PhotoActions.appendTarget(reopened,f.id,ItemStack.EMPTY,24)==null,"Wrong exposure after reload or hand swap");
+            shot.suppressed=25;
+            h.assertTrue(PhotoActions.appendTarget(reopened,f.id,held,24)==null &&
+                    PhotoActions.appendTarget(reopened,f.id,held,25)==shot,"Late image bypassed pressure");
+            shot.suppressed=0;
             var exported=PhotoPort.read(reopened.export(shot));
             h.assertTrue(!exported.contains("Takes") && !exported.contains("Origin") && exported.getInt("After")==1,
                     "Portable copy included a live recorder");
@@ -489,6 +496,17 @@ public final class LivingPhotoGameTest {
 
     @GameTest(template="arena",timeoutTicks=80)
     public static void pressureDoesNotRewrite(GameTestHelper h) {
+        var local=Photos.current.memory;
+        var key=UUID.randomUUID();
+        local.recall(key,true,true);
+        local.recall(key,true,true);
+        h.assertTrue(local.onlyPressure(key,true,0) && local.onlyPressure(key,false,0),"Offline pressure sequence");
+        local.recall(key,false,false);
+        local.recall(key,true,true);
+        h.assertTrue(!local.onlyPressure(key,true,0) && local.onlyPressure(key,false,0),"Shake overrides only captive recall");
+        local.recall(key,true,false);
+        local.recall(key,true,true);
+        h.assertTrue(!local.onlyPressure(key,false,0) && !local.onlyPressure(key,true,0),"Destroyed photo must release everyone");
         var sl=h.getLevel();
         var p=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"nietzsche"));
         var item=new ItemStack(ModItems.NIETZSCHE_FINGER.get());

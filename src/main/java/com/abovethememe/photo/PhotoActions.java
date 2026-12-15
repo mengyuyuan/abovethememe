@@ -11,9 +11,15 @@ import java.util.*;
 public final class PhotoActions {
     private record Timer(long due,PhotoLens lens,net.minecraft.world.entity.item.ItemEntity stand,byte[] pixels) {}
     private static final Map<ServerPlayer,Timer> delayed=new WeakHashMap<>();
-    private record Exposure(ItemStack camera,boolean timed,Photo append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
+    private record Exposure(ItemStack camera,boolean timed,UUID append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
     private static final Map<ServerPlayer,Exposure> pending=new WeakHashMap<>();
-    static void begin(ServerPlayer p,ItemStack camera,boolean timed,Photo append) {
+    // A sleeping print can leave the active album between shutter and the last image packet.
+    static Photo appendTarget(Album album,UUID id,ItemStack offhand,long now) {
+        if (id==null || !id.equals(PhotoCatalog.id(offhand))) return null;
+        var live=album.get(id);
+        return live==null || live.flat() || live.suppressed>now?null:live;
+    }
+    static void begin(ServerPlayer p,ItemStack camera,boolean timed,UUID append) {
         if (p.level()!=Photos.current.server.overworld()) { Photos.message(p,"请在主世界取景"); return; }
         var request=UUID.randomUUID();
         pending.put(p,new Exposure(camera,timed,append,Photos.current.now()+30,new byte[4*PhotoCatalog.BYTES],
@@ -37,12 +43,12 @@ public final class PhotoActions {
         pending.remove(p);
         if ((p.getMainHandItem()!=r.camera && p.getOffhandItem()!=r.camera) || !PhotoCuts.camera(r.camera) ||
                 p.level()!=Photos.current.server.overworld()) return;
-        if (r.append!=null && (!r.append.id.equals(PhotoCatalog.id(p.getOffhandItem())) ||
-                r.append.suppressed>Photos.current.now())) return;
+        var append=appendTarget(Photos.current.album,r.append,p.getOffhandItem(),Photos.current.now());
+        if (r.append!=null && append==null) return;
         var lens=optics==null?r.lens:r.lens.optics(optics);
         var pixels=optics==null?null:r.pixels;
         if (!r.timed) {
-            Photos.current.shoot(p,r.camera,false,r.append,pixels,lens);
+            Photos.current.shoot(p,r.camera,false,append,pixels,lens);
             return;
         }
         var stand=PhotoLens.setDown(p.serverLevel(),lens.eye().add(0,-p.getEyeHeight(),0),r.camera.copy(),70);
@@ -102,7 +108,7 @@ public final class PhotoActions {
         send(p,"summary",n);
     }
     static void show(ServerPlayer p,CompoundTag card) {
-        card.putBoolean("Knife",p.isHolding(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get()));
+        card.putBoolean("Knife",PhotoCuts.armed(p));
         card.putBoolean("Brush",p.isHolding(com.abovethememe.registry.ModItems.AUTHOR_BRUSH.get()));
         send(p,"show",card);
     }
@@ -193,8 +199,8 @@ public final class PhotoActions {
                 }
                 case "timer" -> { begin(p,hand,true,null); return; }
                 case "append" -> {
-                    var old=m.album.get(PhotoCatalog.id(p.getOffhandItem()));
-                    if (old!=null && !old.flat() && old.suppressed<=m.now()) begin(p,hand,false,old);
+                    var id=PhotoCatalog.id(p.getOffhandItem());
+                    if (appendTarget(m.album,id,p.getOffhandItem(),m.now())!=null) begin(p,hand,false,id);
                     return;
                 }
             }
@@ -202,6 +208,13 @@ public final class PhotoActions {
         Photo inside=m.inside(p);
         if (op.equals("push") || op.equals("knock")) {
             if (inside!=null) inside.edge.action(m,inside,p,op.equals("knock"));
+            return;
+        }
+        if (op.equals("mount") && inside==null && (PhotoCuts.armed(p) ||
+                p.isHolding(com.abovethememe.registry.ModItems.AUTHOR_BRUSH.get()))) {
+            var hit=p.pick(8,1,false);
+            if (hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK &&
+                    hit instanceof net.minecraft.world.phys.BlockHitResult block) PhotoMounts.open(p,block.getBlockPos());
             return;
         }
         if (op.equals("held")) {
@@ -243,8 +256,12 @@ public final class PhotoActions {
         if (f==null || !id.equals(f.id)) return;
         if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
         if (op.equals("enter") || op.equals("seek") || op.equals("play") || op.equals("back") || op.equals("forward") || op.equals("view")) m.watch(p,f);
-        if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest")) {
-            PhotoManuscript.use(m,p,f,op,n);
+        if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest") ||
+                op.equals("bladeRoster") || op.equals("cutGuest")) {
+            if (inside==null && ((n.contains("Mount") && !mounted) || (n.contains("Frame") && frame==null))) return;
+            var pos=frame!=null?frame.position().add(net.minecraft.world.phys.Vec3.atLowerCornerOf(frame.getDirection().getNormal())):
+                    mounted?net.minecraft.world.phys.Vec3.atBottomCenterOf(net.minecraft.core.BlockPos.of(n.getLong("Mount")).above()):p.position();
+            PhotoManuscript.use(m,p,f,op,n,inside==null?new PhotoExits.Point(p.serverLevel(),pos):null);
             return;
         }
         if (op.equals("export")) {
@@ -275,7 +292,7 @@ public final class PhotoActions {
                 f.playing=play;
             }
             case "splice" -> {
-                if (!p.isHolding(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get())) return;
+                if (!PhotoCuts.armed(p)) return;
                 var strip=PhotoReel.cut(f,n.getInt("Start"),f.time);
                 if (strip.isEmpty()) { Photos.message(p,"请选一段完整、没有剪过的经历"); return; }
                 if (!p.getInventory().add(strip)) p.drop(strip,false);

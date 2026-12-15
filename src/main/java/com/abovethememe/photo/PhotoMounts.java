@@ -85,6 +85,15 @@ final class PhotoMounts {
         if (m==null || p.level()==m.studio() || frame.distanceToSqr(p)>64) return false;
         var key=ConceptRules.key(hand);
         var t=PhotoPort.tag(hand);
+        if (key.equals("photo:guest") && PhotoCatalog.id(frame.getItem())!=null) {
+            if (!p.isSpectator() && p.hasLineOfSight(frame) &&
+                    PhotoCuts.paste(p,hand,PhotoCatalog.id(frame.getItem()),frame.position())) {
+                hand.shrink(1);
+                p.getInventory().setChanged();
+                p.containerMenu.broadcastChanges();
+            }
+            return true;
+        }
         if ((key.equals("photo:strip") || key.equals("photo:hold")) && t.hasUUID("OobWindowId")) {
             var f=m.album.get(t.getUUID("OobWindowId"));
             if (f==null) return false;
