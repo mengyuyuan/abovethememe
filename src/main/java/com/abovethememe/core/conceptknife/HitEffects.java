@@ -50,7 +50,7 @@ public final class HitEffects {
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
         clock=new CooldownTransfer.Scope(stack,user,Part.HIT_COOLDOWN,"",key!=null ? observed : null);
-        healing=key!=null || Part.HEAL.missing(stack)
+        healing=key!=null || Part.HEAL.missing(stack) || ImpactFlip.altered(stack,Part.HEAL)
                 ? new UseImpact(user,stack,key!=null ? observed : null,Part.HEAL) : null;
         media=new HitMedia(user,victim,stack,key!=null);
         motion=key!=null || Part.MOTION.missing(stack)
@@ -70,7 +70,7 @@ public final class HitEffects {
         // The native potion ingredient already has its own removable sheet.
         boolean learnHeal=learn && !listed.contains("minecraft:instant_health")
                 && !listed.contains("minecraft:instant_damage");
-        healing=learnHeal || Part.FINISH_HEAL.missing(stack)
+        healing=learnHeal || Part.FINISH_HEAL.missing(stack) || ImpactFlip.altered(stack,Part.FINISH_HEAL)
                 ? new UseImpact(eater,stack,learnHeal ? observed : null,Part.FINISH_HEAL) : null;
         noFire=Part.FINISH_FIRE.missing(stack);
         noPush=false;

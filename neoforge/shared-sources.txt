@@ -142,6 +142,7 @@ com/abovethememe/core/conceptknife/HitMotion.java
 com/abovethememe/core/conceptknife/HitSpawns.java
 com/abovethememe/core/conceptknife/UseEmissions.java
 com/abovethememe/core/conceptknife/UseImpact.java
+com/abovethememe/core/conceptknife/ImpactFlip.java
 com/abovethememe/core/conceptknife/FlightImpact.java
 com/abovethememe/core/conceptknife/FlightLinks.java
 com/abovethememe/core/conceptknife/FlightParticleTypes.java

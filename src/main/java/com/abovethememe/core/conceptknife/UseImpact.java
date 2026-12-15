@@ -25,6 +25,7 @@ final class UseImpact {
     private final Entity projectile;
     private final CompoundTag note,damageCuts,fireCuts,pushCuts,healCuts;
     private final String hold;
+    private final CompoundTag damageFlip,healFlip;
     private HashMap<String,LivingEntity> targets;
 
     UseImpact(LivingEntity user,ItemStack item,String hold,CompoundTag note,Part damage,Part fire,Part push,Part heal) {
@@ -45,6 +46,8 @@ final class UseImpact {
         fireCuts=cuts(data,fire);
         pushCuts=cuts(data,push);
         healCuts=cuts(data,heal);
+        damageFlip=ImpactFlip.flags(data,damage);
+        healFlip=ImpactFlip.flags(data,heal);
     }
 
     private static CompoundTag cuts(CompoundTag data,Part part) {
@@ -95,7 +98,16 @@ final class UseImpact {
             // A severed hit must still deliver the parts left on the arrow.
             return (projectile!=null || UseEmissions.click(hold)) && who.isAlive() && !who.isInvulnerableTo(source);
         }
-        boolean accepted=original.getAsBoolean();
+        boolean flipped=ImpactFlip.reversed(damageFlip,slot,hold);
+        boolean accepted;
+        if (flipped) {
+            if (!who.isAlive()) return false;
+            float before=who.getHealth();
+            who.heal(amount);
+            accepted=who.getHealth()>before;
+        } else accepted=original.getAsBoolean();
+        // Remember the source operation, never a second synthetic channel.
+        // An evicted sample can then be learned again from this same tool.
         if (accepted && select(who,"damage/"+slot)) {
             var row=new CompoundTag();
             row.putString("cause",cause);
@@ -104,7 +116,8 @@ final class UseImpact {
             if (!attacker.isEmpty()) row.putString("attacker",attacker);
             record(Part.USE_DAMAGE,slot,who,row);
         }
-        return accepted;
+        // Contact still happened at full health. Preserve the arrow's remaining effects.
+        return accepted || flipped;
     }
 
     void heal(LivingEntity who,float amount,Runnable original) {
@@ -114,14 +127,35 @@ final class UseImpact {
         }
         String slot=address(who,"heal");
         if (ReleaseSamples.removed(healCuts,slot,hold)) return;
-        float before=who.getHealth();
-        original.run();
+        boolean accepted;
+        if (ImpactFlip.reversed(healFlip,slot,hold)) accepted=harm(user,projectile,who,amount);
+        else {
+            float before=who.getHealth();
+            original.run();
+            accepted=who.getHealth()>before;
+        }
         // Don't teach a cancelled or ineffective heal. Keep the requested
         // dose so a nearly full recipient cannot reduce a 4 HP spell to 1.
-        if (who.getHealth()>before && select(who,slot)) {
+        if (accepted && select(who,slot)) {
             var row=new CompoundTag();
             row.putFloat("value",amount);
             record(Part.HEAL,slot,who,row);
+        }
+    }
+
+    // A heal has no original damage type. Attribute a new magic hit to the
+    // current caster, and keep its synchronous reactions out of the sample.
+    private static boolean harm(LivingEntity user,Entity projectile,LivingEntity who,float amount) {
+        var hit=HitEffects.suspend();
+        var cast=UseEmissions.suspend();
+        var flight=FlightImpact.suspend();
+        try {
+            var sources=who.damageSources();
+            return who.hurt(user==null ? sources.magic() : sources.indirectMagic(projectile!=null ? projectile : user,user),amount);
+        } finally {
+            FlightImpact.resume(flight);
+            UseEmissions.resume(cast);
+            HitEffects.resume(hit);
         }
     }
 
@@ -174,11 +208,17 @@ final class UseImpact {
     }
 
     static String describe(Part kind,ListTag rows) {
+        if (ImpactFlip.supports(kind) && ImpactFlip.reversed(rows)) {
+            double total=0;
+            for (int i=0;i<rows.size();i++) total+=rows.getCompound(i).getFloat("value");
+            return (kind==Part.HEAL ? "翻面后造成魔法伤害 " : "翻面后直接治疗 ")+(float)total+" 点"
+                    +(rows.size()>1 ? "，分 "+rows.size()+" 次" : "")+"。"+ImpactFlip.summary(rows);
+        }
         if (kind==Part.HEAL) {
             double total=0;
             for (int i=0;i<rows.size();i++) total+=rows.getCompound(i).getFloat("value");
             return "基础治疗 "+(float)total+" 点"+(rows.size()>1 ? "，分 "+rows.size()+" 次" : "")
-                    +"，按接收者当前的生命上限和治疗规则结算。";
+                    +"，按接收者当前的生命上限和治疗规则结算。"+ImpactFlip.summary(rows);
         }
         var first=rows.getCompound(0);
         String value=Double.toString(first.getDouble("value"));
@@ -187,7 +227,7 @@ final class UseImpact {
             case USE_FIRE -> "点燃 "+value+" 秒";
             default -> "击退力度 "+value+"，随新方向转动";
         };
-        return action+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。";
+        return action+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。"+ImpactFlip.summary(rows);
     }
 
     private static boolean validRole(String value) {
@@ -224,12 +264,15 @@ final class UseImpact {
     static boolean apply(Part kind,ListTag rows,LivingEntity user,LivingEntity target) {
         var first=rows.getCompound(0);
         var who=first.getBoolean("self") ? user : target;
-        var type=kind==Part.USE_DAMAGE ? type((ServerLevel)user.level(),ResourceLocation.tryParse(first.getString("cause"))) : null;
-        if (kind==Part.USE_DAMAGE && type==null) return false;
+        boolean reverse=ImpactFlip.supports(kind) && ImpactFlip.reversed(rows);
+        var type=kind==Part.USE_DAMAGE && !reverse ? type((ServerLevel)user.level(),ResourceLocation.tryParse(first.getString("cause"))) : null;
+        if (kind==Part.USE_DAMAGE && !reverse && type==null) return false;
         double direction=HitEffects.bearing(user,who);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
-            if (kind==Part.HEAL) {
+            if (kind==Part.HEAL && reverse) {
+                harm(user,null,who,row.getFloat("value"));
+            } else if (kind==Part.HEAL || reverse) {
                 who.heal(row.getFloat("value"));
             } else if (kind==Part.USE_DAMAGE) {
                 var direct=entity(row.getString("direct"),user,who);
