@@ -116,6 +116,18 @@ public final class HitEffects {
             ObservedItemUse.get(level).hits.remember(key,observed,groups);
     }
 
+    // A hit or food callback may itself ask the user to swing. Its child
+    // gesture must neither inherit its recording nor add to the parent.
+    static HitEffects suspend() {
+        var previous=ACTIVE.get();
+        if (previous!=null) ACTIVE.remove();
+        return previous;
+    }
+
+    static void resume(HitEffects previous) {
+        if (previous!=null) ACTIVE.set(previous);
+    }
+
     public static HitSpawns spawns() {
         var call=ACTIVE.get();
         return call==null ? UseEmissions.spawns() : call.spawns;
@@ -387,7 +399,7 @@ public final class HitEffects {
         if (part.press()) {
             var history=ObservedItemUse.get(level).hits.values;
             var base=UseEmissions.key(stack,part);
-            for (String suffix:UseEmissions.CLICKS) {
+            for (String suffix:UseEmissions.GESTURES.keySet()) {
                 var hit=history.get(base+suffix);
                 if (hit!=null) for (String id:hit.getCompound(part.channel().name).getAllKeys()) slots.add(id+suffix);
             }

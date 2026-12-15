@@ -113,10 +113,10 @@ public final class UseGrants {
     static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed) {
         LivingEntity recipient=actor;
         String trigger=part.press() ? ReleaseSamples.selected(rows) : "";
-        boolean entity=trigger.equals("@entity");
+        boolean entity=UseEmissions.entitySite(trigger);
         boolean spatial=part.channel().media() || part.launch();
         net.minecraft.world.phys.Vec3 site=null;
-        if (aimed && spatial && (trigger.equals("@block") || trigger.equals("@first"))
+        if (aimed && spatial && UseEmissions.blockSite(trigger)
                 && actor.pick(32,1,false) instanceof net.minecraft.world.phys.BlockHitResult hit
                 && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK)
             site=net.minecraft.world.phys.Vec3.atCenterOf(hit.getBlockPos());

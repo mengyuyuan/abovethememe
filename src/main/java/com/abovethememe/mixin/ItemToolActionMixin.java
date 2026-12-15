@@ -1,5 +1,6 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.UseEmissions;
 import com.abovethememe.core.conceptknife.ToolWork;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.core.conceptknife.ItemMechanicInspector;
@@ -58,6 +59,7 @@ public abstract class ItemToolActionMixin implements IForgeItemStack {
             if (decision != null) return decision;
             if (ItemMechanicInspector.isSpecialSevered(stack)) return false;
         }
-        return !stack.isEmpty() && stack.getItem().onBlockStartBreak(stack, pos, player);
+        return !stack.isEmpty() && UseEmissions.gesture(stack,player,UseEmissions.Gesture.START,null,pos,
+                ()->stack.getItem().onBlockStartBreak(stack,pos,player));
     }
 }

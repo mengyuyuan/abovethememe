@@ -75,6 +75,9 @@ public final class ItemCallbacks {
 
     private static final Map<String,Hook> SIGNATURES = new HashMap<>();
     static {
+        // The hand-aware overload can be the only swing callback on 1.21.
+        SIGNATURES.put("onEntitySwing"+MethodType.methodType(boolean.class,ItemStack.class,LivingEntity.class,
+                InteractionHand.class).toMethodDescriptorString(),Hook.SWING);
         for (Hook hook : Hook.values()) {
             SIGNATURES.put(hook.official + hook.descriptor, hook);
             if (hook.srg != null) SIGNATURES.put(hook.srg + hook.descriptor, hook);

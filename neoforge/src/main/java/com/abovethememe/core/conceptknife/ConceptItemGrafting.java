@@ -2245,7 +2245,7 @@ public final class ConceptItemGrafting {
                 if (swapped) {
                     player.setItemInHand(InteractionHand.MAIN_HAND, pe.proxy);
                 }
-                if (pe.proxy.getItem().onLeftClickEntity(pe.proxy, player, target)) {
+                if (UseEmissions.borrowedLeft(pe.proxy,player,target)) {
                     canceled = true;
                 }
             } catch (Throwable t) {
@@ -2339,7 +2339,7 @@ public final class ConceptItemGrafting {
                 if (swapped) {
                     entity.setItemInHand(hand, pe.proxy);
                 }
-                if (pe.proxy.onEntitySwing(entity)) {
+                if (ToolWorkHooks.borrowedSwing(pe.proxy,entity,hand==null ? InteractionHand.MAIN_HAND : hand)) {
                     swung = true;
                 }
             } catch (Throwable t) {
@@ -2490,7 +2490,8 @@ public final class ConceptItemGrafting {
         IN_ITEM_POWER_PROXY.set(true);
         var hand = BorrowedEquipment.open(player, player.getInventory().selected, proxy);
         try (hand) {
-            if (start) return !proxy.getItem().canAttackBlock(player.level().getBlockState(pos),player.level(),pos,player);
+            if (start) return !UseEmissions.gesture(proxy,player,UseEmissions.Gesture.CHECK,null,pos,
+                    ()->proxy.getItem().canAttackBlock(player.level().getBlockState(pos),player.level(),pos,player));
             ToolCargo.mine(proxy,level,state,pos,player);
         } catch (RuntimeException | LinkageError incompatible) {
             warnProxyErrorOnce(start ? "onBlockStartBreak" : "mineBlock", proxy, incompatible);

@@ -184,12 +184,12 @@ public final class BorrowedItemCallbacks {
                         cancelled = rule.test(stack);
                     } else try (var equipment = BorrowedEquipment.open(owner,slot,stack)) {
                         switch (hook) {
-                            case LEFT -> cancelled = source.onLeftClickEntity(stack,(Player)owner,target);
+                            case LEFT -> cancelled = UseEmissions.borrowedLeft(stack,(Player)owner,target);
                             case HIT -> {
                                 if (owner instanceof Player p) stack.hurtEnemy((LivingEntity)target,p);
                                 else ToolWorkHooks.hit(stack,(LivingEntity)target,owner);
                             }
-                            case SWING -> cancelled = stack.onEntitySwing(owner);
+                            case SWING -> cancelled = ToolWorkHooks.borrowedSwing(stack,owner,InteractionHand.MAIN_HAND);
                             case TOOL -> cancelled = tool.invoke(stack);
                             case USE_ON -> cancelled = interaction.invoke(stack,equipment);
                             case FLIGHT -> {
@@ -395,8 +395,8 @@ public final class BorrowedItemCallbacks {
                 try {
                     if (hook == Hook.TICK) ItemGraftTick.run(player.level(),player,item,slot,true);
                     else try (var view = BorrowedEquipment.open(player,slot,item)) {
-                        if (hook==Hook.SWING && item.onEntitySwing(player)) return true;
-                        if (hook==Hook.LEFT && source.onLeftClickEntity(item,player,target)) return true;
+                        if (hook==Hook.SWING && ToolWorkHooks.borrowedSwing(item,player,InteractionHand.MAIN_HAND)) return true;
+                        if (hook==Hook.LEFT && UseEmissions.borrowedLeft(item,player,target)) return true;
                     }
                 } catch (RuntimeException | LinkageError incompatible) {
                     report(source,hook,incompatible);

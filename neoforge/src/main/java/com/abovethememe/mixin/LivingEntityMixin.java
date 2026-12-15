@@ -24,6 +24,7 @@ import com.abovethememe.core.conceptknife.ItemMechanicInspector;
 import com.abovethememe.core.conceptknife.KnifeCombatMemory;
 import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.abovethememe.core.conceptknife.NativeMobMechanicEngine;
+import com.abovethememe.core.conceptknife.UseEmissions;
 import com.abovethememe.core.kindness.KindnessDamageGuard;
 import com.abovethememe.registry.ModDamageTypes;
 import com.abovethememe.util.LivingEntityJumpAccessor;
@@ -386,7 +387,8 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, Bor
         if (ItemMechanicInspector.isSpecialSevered(stack)) {
             return false;
         }
-        return original.call(stack, entity,hand);
+        return UseEmissions.gesture(stack,entity,UseEmissions.Gesture.SWING,null,null,
+                ()->original.call(stack, entity,hand));
     }
 
     @WrapOperation(method="eat(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/food/FoodProperties;)Lnet/minecraft/world/item/ItemStack;",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/LivingEntity;addEatEffect(Lnet/minecraft/world/food/FoodProperties;)V"))

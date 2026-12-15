@@ -128,12 +128,15 @@ final class ContactGameTestCases {
         h.succeed();
     }
 
-    private AbstractArrow shoot(Trigger trigger) {
+    private AbstractArrow shoot(Trigger trigger,boolean mining) {
         var shot=EntityType.ARROW.create(h.getLevel());
         shot.setOwner(p);
         shot.setPos(Vec3.atCenterOf(site));
         shot.setDeltaMovement(0,0,1);
-        cast(trigger,()->h.assertTrue(h.getLevel().addFreshEntity(shot),"Launch denied "+trigger));
+        if (mining) {
+            var stage=trigger==Trigger.FIRST ? UseEmissions.Gesture.CHECK : UseEmissions.Gesture.MINE;
+            h.assertTrue(UseEmissions.gesture(tool,p,stage,null,site,()->h.getLevel().addFreshEntity(shot)),"Launch denied "+stage);
+        } else cast(trigger,()->h.assertTrue(h.getLevel().addFreshEntity(shot),"Launch denied "+trigger));
         return shot;
     }
 
@@ -148,15 +151,18 @@ final class ContactGameTestCases {
         } finally { shot.discard(); cow.discard(); }
     }
 
-    void flight() {
-        impact(shoot(Trigger.FIRST),true);
-        impact(shoot(Trigger.BLOCK),true);
+    void flight() { flight(false); }
+
+    void flight(boolean mining) {
+        var stage=mining ? "mine" : "block";
+        impact(shoot(Trigger.FIRST,mining),true);
+        impact(shoot(Trigger.BLOCK,mining),true);
         var source=held(p,tool);
         String mode=ReleaseSamples.mode(ObservedItemUse.heldKey(tool));
-        var paper=take(h,source,"shot_fire/item","target/fire@shot/block/minecraft:arrow"+mode);
-        impact(shoot(Trigger.FIRST),true);
-        impact(shoot(Trigger.BLOCK),false);
-        var launcher=take(h,source,"use_shot/item","minecraft:arrow@block");
+        var paper=take(h,source,"shot_fire/item","target/fire@shot/"+stage+"/minecraft:arrow"+mode);
+        impact(shoot(Trigger.FIRST,mining),true);
+        impact(shoot(Trigger.BLOCK,mining),false);
+        var launcher=take(h,source,"use_shot/item","minecraft:arrow@"+stage);
         var stick=new ItemStack(Items.STICK);
         give(h,held(p,stick),reload(launcher));
         q.setItemInHand(MAIN_HAND,stick);
@@ -172,8 +178,8 @@ final class ContactGameTestCases {
             if (i==0) give(h,source,reload(paper));
         }
         give(h,source,take(h,held(p,stick),"take/use_shot",""));
-        impact(shoot(Trigger.BLOCK),true);
-        System.out.println("CONTACT_FLIGHT first=fire block=cut launcher=stick new_owner=yes aimed_block=center impact_return=live");
+        impact(shoot(Trigger.BLOCK,mining),true);
+        System.out.println((mining ? "GESTURE_FLIGHT check=fire mine=cut" : "CONTACT_FLIGHT first=fire block=cut")+" launcher=stick new_owner=yes aimed_block=center impact_return=live");
         h.succeed();
     }
 }
