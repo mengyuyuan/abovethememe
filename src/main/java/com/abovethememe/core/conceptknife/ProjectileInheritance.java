@@ -77,6 +77,24 @@ final class ProjectileInheritance extends SavedData {
                 && ResourceLocation.tryParse(tag.getAsString()) != null;
     }
 
+    // Extra timed and visual settings stay on the synchronized fields of
+    // temporary casts. Never broaden the saved-NBT filter or copy a world yaw.
+    private static boolean effectField(String name) {
+        return switch (name.replace("_","").toLowerCase(Locale.ROOT)) {
+            case "lifespan","lifetime","maxticks","duration","offset","phase","state" -> true;
+            default -> false;
+        };
+    }
+
+    static boolean hasEffectState(Class<?> type) {
+        for (var slot:FIELDS.get(type)) {
+            switch (slot.name.replace("_","").toLowerCase(Locale.ROOT)) {
+                case "lifespan","lifetime","maxticks","duration","damage" -> { return true; }
+            }
+        }
+        return false;
+    }
+
     private static final ClassValue<List<Slot>> FIELDS = new ClassValue<>() {
         @Override protected List<Slot> computeValue(Class<?> type) {
             List<Slot> slots = new ArrayList<>();
@@ -84,7 +102,8 @@ final class ProjectileInheritance extends SavedData {
                 for (Class<?> c = type; c != null && c != Projectile.class && c != Entity.class; c = c.getSuperclass()) {
                     for (var f : c.getDeclaredFields()) {
                         if (f.getType() != EntityDataAccessor.class || !Modifier.isStatic(f.getModifiers())
-                                || !field(f.getName()) || !f.trySetAccessible()) continue;
+                                || !(field(f.getName()) || !Projectile.class.isAssignableFrom(type) && effectField(f.getName()))
+                                || !f.trySetAccessible()) continue;
                         if (f.get(null) instanceof EntityDataAccessor<?> a) slots.add(new Slot(f.getName(), a));
                     }
                 }

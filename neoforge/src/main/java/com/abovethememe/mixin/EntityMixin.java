@@ -29,9 +29,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin {
-    @Inject(method="igniteForSeconds",at=@At("HEAD"),cancellable=true)
-    private void above$hitFire(float seconds,CallbackInfo ci) {
-        if (com.abovethememe.core.conceptknife.HitEffects.fire((net.minecraft.world.entity.Entity)(Object)this,seconds))
+    @Unique private int above$igniteDepth;
+
+    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="igniteForSeconds")
+    private void above$hitFire(float seconds,Operation<Void> original) {
+        if (com.abovethememe.core.conceptknife.HitEffects.fire((Entity)(Object)this,seconds)) return;
+        above$igniteDepth++;
+        try { original.call(seconds); }
+        finally { above$igniteDepth--; }
+    }
+
+    @Inject(method="setRemainingFireTicks",at=@At("HEAD"),cancellable=true)
+    private void above$directBurn(int ticks,CallbackInfo ci) {
+        if (above$igniteDepth==0 && com.abovethememe.core.conceptknife.FlightImpact.burn((Entity)(Object)this,ticks))
             ci.cancel();
     }
 
