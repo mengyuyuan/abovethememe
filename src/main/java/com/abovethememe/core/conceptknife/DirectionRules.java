@@ -68,6 +68,7 @@ public final class DirectionRules implements RuleLayer {
 
     @Override public void list(Focus f,List<TraitEntry> rows) {
         ImpactFlip.list(f,rows);
+        LandingGrants.list(f,rows);
         if (f.block()) {
             var field=ActionSites.get(f.level()).magnets.at(f.pos());
             if (field!=null) row(rows,"field/"+field.id(),"[已嫁接] 掉落物磁场","整体取回高堆叠纸，保留当前方向。");
@@ -85,6 +86,7 @@ public final class DirectionRules implements RuleLayer {
     }
 
     static boolean configure(Focus f,String request) {
+        if (LandingGrants.configure(f,request)) return true;
         if (ImpactFlip.configure(f,request)) return true;
         for (var part:parts(f)) {
             if (part.value==MISSING) continue;

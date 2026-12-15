@@ -5,7 +5,7 @@ import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
-import net.minecraft.world.phys.EntityHitResult;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.common.ToolAction;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -61,16 +61,21 @@ public final class ToolWorkHooks {
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void projectileLaunch(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide && !event.loadedFromDisk() && !event.isCanceled()
+                && event.getEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot)
+            LandingGrants.launched(shot);
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void projectileImpact(ProjectileImpactEvent event) {
         var shot=event.getProjectile();
-        if (shot.level().isClientSide || event.isCanceled()
-                || !(event.getRayTraceResult() instanceof EntityHitResult hit)
-                || !(hit.getEntity() instanceof LivingEntity victim)) return;
+        if (shot.level().isClientSide || event.isCanceled()) return;
         // Only arrows still run onHit when Forge stops a piercing shot here.
         var result=event.getImpactResult();
         if (result==ProjectileImpactEvent.ImpactResult.DEFAULT
                 || result==ProjectileImpactEvent.ImpactResult.STOP_AT_CURRENT && shot instanceof AbstractArrow)
-            FlightImpact.hit(shot,victim);
+            FlightImpact.collision(shot,event.getRayTraceResult());
     }
 
     @SubscribeEvent(priority=EventPriority.LOW)

@@ -59,10 +59,12 @@ final class ActionRouteScreen extends Screen {
         init();
     }
     private boolean chance() { return kind.equals("chance"); }
+    private boolean landing() { return host.equals("landing"); }
     private boolean axis() { return kind.equals("axis"); }
     private String[] axes() {
         if (row.keyId().contains(":direct/")) return switch (host) {
             case "push" -> new String[]{"原推力","反向推力"};
+            case "landing" -> new String[]{"直接触发","弹体命中"};
             case "wear" -> new String[]{"扣除耐久","修复耐久"};
             case "motion" -> new String[]{"原方向","反方向"};
             case "harm" -> new String[]{"直接伤害","直接治疗"};
@@ -123,6 +125,7 @@ final class ActionRouteScreen extends Screen {
         };
         if (axis()) return switch(host) {
             case "push" -> settings.bits()==0 ? "保留原推力方向。" : "水平推力反向，力度和击退抗性照常结算。";
+            case "landing" -> settings.bits()==0 ? "沿用原来的触发方式。" : "每枚弹体首次命中时发动。离手后不再跟随改动。";
             case "wear" -> settings.bits()==0 ? "按原数值消耗耐久。" : "按磨损值修复，最多恢复到满耐久。";
             case "motion" -> settings.bits()==0 ? "按原方向运动。" : "只反转所选方向，保留另一轴的运动和碰撞。";
             case "radial" -> settings.bits()==0 ? "向中心靠拢。" : "从中心向外散开。";
@@ -180,7 +183,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x,y,x+w,y+h,0xFF0D1A27);
         g.fill(x,y,x+w,y+2,0xFF60E5C8);
         library.draw(g,mx,my,x+w-184,y+5);
-        String tag=chance() ? "概率" : axis() ? "方向反转" : switch(host) {
+        String tag=chance() ? "概率" : landing() ? "触发时机" : axis() ? "方向反转" : switch(host) {
             case "machine" -> "供能连接"; case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
@@ -191,7 +194,7 @@ final class ActionRouteScreen extends Screen {
         for (int i=0;i<count();i++) {
             int top=y+48+stride*i;
             if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,chance() ? (i==0 ? "命中率" : "抽取时机") : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            g.drawString(font,chance() ? (i==0 ? "命中率" : "抽取时机") : landing() ? "发动" : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
             for (int j=0;j<options(i).length;j++)
                 chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
         }
@@ -199,7 +202,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x+12,t,x+w-12,t+46,0xFF112838);
         g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
-        String note=chance() ? row.detail() : axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
+        String note=chance() ? row.detail() : landing() ? "目标类效果需击中生物。取回纸后可重新选择接法。" : axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
                 : link() ? "原方块保管动作。拆除或取回动作后触发连接失效。"
                 : custody() && field(hover)>=CUSTODY ? "仅管物品损毁。吃完按进食接法，主动切下仍退纸。"
                 : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"

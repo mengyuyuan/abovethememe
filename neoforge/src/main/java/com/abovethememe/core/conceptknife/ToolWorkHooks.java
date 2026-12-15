@@ -4,7 +4,7 @@ import com.abovethememe.AboveTheMemeMod;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.EntityHitResult;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.common.ItemAbility;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -68,12 +68,17 @@ public final class ToolWorkHooks {
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
+    public static void projectileLaunch(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide && !event.loadedFromDisk() && !event.isCanceled()
+                && event.getEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot)
+            LandingGrants.launched(shot);
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void projectileImpact(ProjectileImpactEvent event) {
         var shot=event.getProjectile();
-        if (shot.level().isClientSide || event.isCanceled()
-                || !(event.getRayTraceResult() instanceof EntityHitResult hit)
-                || !(hit.getEntity() instanceof LivingEntity victim)) return;
-        FlightImpact.hit(shot,victim);
+        if (shot.level().isClientSide || event.isCanceled()) return;
+        FlightImpact.collision(shot,event.getRayTraceResult());
     }
 
     @SubscribeEvent(priority=EventPriority.LOW)

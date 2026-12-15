@@ -63,6 +63,10 @@ public final class FlightTrails {
     }
 
     static Trail playback(LivingEntity user,LivingEntity target,ListTag rows) {
+        return playback(user,target,rows,null);
+    }
+
+    static Trail playback(LivingEntity user,LivingEntity target,ListTag rows,Vec3 site) {
         if (!valid(rows) || user.level()!=target.level()) return null;
         var id=ResourceLocation.tryParse(HitMedia.slot(rows));
         if (id==null || !(BuiltInRegistries.PARTICLE_TYPE.get(id) instanceof SimpleParticleType)) return null;
@@ -71,8 +75,18 @@ public final class FlightTrails {
         var frames=new float[input.length/8*6];
         for (int i=0,j=0;i<input.length;i+=8,j+=6) for (int k=0;k<6;k++)
             frames[j+k]=Float.intBitsToFloat(input[i+(k<3 ? k : k+1)]);
-        for (int i=1;i<frames.length;i+=6) frames[i]+=row.getFloat(HEIGHT);
-        return new Trail(user.getId(),user.getUUID(),target.getId(),target.getUUID(),id,frames,row.getByteArray(RHYTHM));
+        if (site==null) for (int i=1;i<frames.length;i+=6) frames[i]+=row.getFloat(HEIGHT);
+        return new Trail(user.getId(),user.getUUID(),target.getId(),target.getUUID(),id,frames,row.getByteArray(RHYTHM),site);
+    }
+
+    static boolean emitAt(LivingEntity user,LivingEntity target,ListTag rows,Vec3 site) {
+        if (site==null || !(user.level() instanceof net.minecraft.server.level.ServerLevel level)) return false;
+        var packet=playback(user,target,rows,site);
+        if (packet==null) return false;
+        var chunk=new net.minecraft.world.level.ChunkPos(net.minecraft.core.BlockPos.containing(site));
+        for (var viewer:level.getChunkSource().chunkMap.getPlayers(chunk,false))
+            ModNetwork.sendToPlayer(viewer,packet);
+        return true;
     }
 
     static boolean emit(LivingEntity user,LivingEntity target,ListTag rows) {
@@ -140,23 +154,28 @@ public final class FlightTrails {
         }
 
         boolean next(Level level) {
-            var target=level.getEntity(packet.targetId());
-            if (!(target instanceof LivingEntity actor) || !target.isAlive()
-                    || !target.getUUID().equals(packet.targetUUID())) return false;
+            var origin=packet.anchor();
+            float yaw=0,pitch=0;
+            if (origin==null) {
+                var target=level.getEntity(packet.targetId());
+                if (!(target instanceof LivingEntity actor) || !target.isAlive()
+                        || !target.getUUID().equals(packet.targetUUID())) return false;
+                var user=level.getEntity(packet.userId());
+                yaw=(float)Math.toRadians(actor.getYHeadRot()+90);
+                pitch=(float)Math.toRadians(actor.getXRot());
+                if (user!=null && user!=actor && user.getUUID().equals(packet.userUUID())) {
+                    var aim=actor.getEyePosition().subtract(user.getEyePosition());
+                    if (aim.horizontalDistanceSqr()>1e-10) yaw=(float)Math.atan2(aim.z,aim.x);
+                    pitch=(float)Math.atan2(-aim.y,aim.horizontalDistance());
+                }
+                origin=actor.position();
+            }
             int count=Byte.toUnsignedInt(counts[age++]);
             if (count==0) return age<counts.length;
-            var user=level.getEntity(packet.userId());
-            float yaw=(float)Math.toRadians(actor.getYHeadRot()+90);
-            float pitch=(float)Math.toRadians(actor.getXRot());
-            if (user!=null && user!=actor && user.getUUID().equals(packet.userUUID())) {
-                var aim=actor.getEyePosition().subtract(user.getEyePosition());
-                if (aim.horizontalDistanceSqr()>1e-10) yaw=(float)Math.atan2(aim.z,aim.x);
-                pitch=(float)Math.atan2(-aim.y,aim.horizontalDistance());
-            }
             int shift=spray ? (int)((age-1)*.61803398875*velocity.length)%velocity.length : 0;
             for (int j=0;j<count;j++) {
                 int i=cursor++%origins.length;
-                var point=actor.position().add(origins[i].yRot(-yaw));
+                var point=origin.add(origins[i].yRot(-yaw));
                 var sample=velocity[i];
                 if (shift!=0) sample=new Vec3(sample.x,velocity[(i+shift)%velocity.length].y,sample.z);
                 var v=sample.xRot(-pitch).yRot(QUARTER-yaw);

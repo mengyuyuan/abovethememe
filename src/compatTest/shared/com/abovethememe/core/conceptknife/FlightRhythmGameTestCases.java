@@ -158,7 +158,14 @@ final class FlightRhythmGameTestCases {
             h.assertTrue(!buf.isReadable() && decoded.userId()==actor.getId() && decoded.userUUID().equals(actor.getUUID())
                     && decoded.targetId()==target.getId() && decoded.targetUUID().equals(target.getUUID())
                     && CRIT.equals(decoded.particle()) && Arrays.equals(COUNTS,decoded.counts())
-                    && Arrays.equals(expected,decoded.frames()),"Wrong trail for "+target);
+                    && Arrays.equals(expected,decoded.frames()) && decoded.anchor()==null,"Wrong trail for "+target);
+            var site=actor.position().add(1.125,2.5,-3.75);
+            Trail.encode(FlightTrails.playback(actor,target,rows,site),buf);
+            var landed=Trail.decode(buf);
+            h.assertTrue(!buf.isReadable() && site.equals(landed.anchor())
+                    && Arrays.equals(COUNTS,landed.counts()) && Arrays.equals(FRAMES,landed.frames()),
+                    "Landing trail lost contact coordinates, applied eye height, or changed cadence");
+            System.out.println("LANDING_TRAIL_ANCHOR fixed=1 eye_offset=0 rhythm=2,0,1,2 moving=preserved");
         } finally { buf.release(); }
     }
 
