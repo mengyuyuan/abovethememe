@@ -222,8 +222,8 @@ public final class ConceptDirectory {
             switch (part.channel()) {
                 case SOUND -> tags.add(Group.SOUND);
                 case PARTICLE -> tags.addAll(EnumSet.of(Group.FX,Group.RENDER));
-                case MOTION, KNOCKBACK -> tags.addAll(EnumSet.of(Group.MOTION,Group.PHYSICS));
-                case SPAWN, STATUS, IGNITE -> tags.add(Group.LIFE);
+                case MOTION, KNOCKBACK, USE_PUSH -> tags.addAll(EnumSet.of(Group.MOTION,Group.PHYSICS));
+                case SPAWN, STATUS, IGNITE, USE_FIRE, USE_DAMAGE -> tags.add(Group.LIFE);
                 default -> tags.add(Group.CAUSE);
             }
         } else {

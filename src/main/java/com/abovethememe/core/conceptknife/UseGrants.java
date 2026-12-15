@@ -112,7 +112,7 @@ public final class UseGrants {
     // normally. Food and contact blocks always use the eater or visitor.
     static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed) {
         LivingEntity recipient=actor;
-        if (aimed && part.channel()==Part.STATUS && !part.meal() && actor instanceof ServerPlayer player
+        if (aimed && part.aimed() && actor instanceof ServerPlayer player
                 && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")) {
             recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (recipient==null || !player.hasLineOfSight(recipient)) return true;

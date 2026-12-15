@@ -4,6 +4,7 @@ import com.abovethememe.core.conceptknife.ToolRatings.Part;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -53,6 +54,75 @@ final class ScepterStatusGameTestCases {
         }
         scepter.releaseUsing(h.getLevel(),user,total-2);
         user.stopUsingItem();
+    }
+
+    private static void checkPulse(GameTestHelper h,LivingEntity cow,float before,boolean due,String stage) {
+        h.assertTrue(before-cow.getHealth()==(due ? 2 : 0),stage+" unexpected damage "+before+" -> "+cow.getHealth());
+        if (due) {
+            var source=cow.getLastDamageSource();
+            h.assertTrue(source!=null && source.is(DamageTypes.WITHER),stage+" wrong damage type "+source);
+        }
+    }
+
+    private static void nativeDamage(GameTestHelper h,ServerPlayer user,ItemStack scepter,LivingEntity cow,boolean cut) {
+        start(h,user,scepter);
+        int total=duration(scepter,user);
+        int wear=scepter.getDamageValue();
+        // Advance only the item callback. A world tick could also hurt the cow from the Wither effect.
+        // 2.1.13 has a one-tick use duration. Never pass a negative
+        // countdown, which the game cannot generate, to simulate a hold.
+        boolean single=total==1;
+        h.assertTrue(single || total>20,"Unrecognized native duration "+total);
+        for (int elapsed=0;elapsed<=20;elapsed+=single ? 20 : 1) {
+            if (single && elapsed>0) start(h,user,scepter);
+            user.tickCount=20+elapsed;
+            cow.invulnerableTime=0;
+            float before=cow.getHealth();
+            scepter.onUseTick(h.getLevel(),user,single ? total : total-elapsed);
+            checkPulse(h,cow,before,!cut && elapsed%20==0,"Scepter tick "+elapsed);
+            wither(h,cow,"Scepter tick "+elapsed+" cut="+cut);
+            if (single || elapsed==20) {
+                scepter.releaseUsing(h.getLevel(),user,single ? 0 : total-21);
+                user.stopUsingItem();
+            }
+        }
+        h.assertTrue(scepter.getDamageValue()==wear+2,"Lost native scepter cost");
+    }
+
+    static void damage(GameTestHelper h) {
+        var pos=h.absolutePos(new BlockPos(4,4,2));
+        var p=player(h,pos);
+        var q=player(h,pos.east(3));
+        var original=target(h,p);
+        var other=target(h,q);
+        var scepter=tool("iceandfire:cockatrice_scepter");
+        ConceptRules.write(scepter).putString("mode","damage");
+        var from=held(p,scepter);
+        nativeDamage(h,p,scepter,original,false);
+        var suffix=HeldPulse.suffix(UseEmissions.key(scepter,Part.HOLD_DAMAGE));
+        var sheet=take(h,from,"hold_damage/item","target/minecraft:wither"+suffix);
+        nativeDamage(h,p,scepter,original,true);
+        var stick=new ItemStack(Items.STICK);
+        give(h,held(p,stick),reload(sheet));
+        stick=reload(stick);
+        boolean single=duration(scepter,p)==1;
+        float donorHealth=original.getHealth(),userHealth=q.getHealth();
+        for (int elapsed=0;elapsed<=20;elapsed++) {
+            other.invulnerableTime=0;
+            float before=other.getHealth();
+            if (single && elapsed==20) q.stopUsingItem();
+            if (elapsed==0 || single && elapsed==20) start(h,q,stick);
+            else stick.onUseTick(h.getLevel(),q,duration(stick,q)-elapsed+1);
+            checkPulse(h,other,before,elapsed%20==0,"Stick tick "+elapsed);
+            h.assertTrue(!other.hasEffect(MobEffects.WITHER),"Stick copied the status too");
+        }
+        q.stopUsingItem();
+        h.assertTrue(original.getHealth()==donorHealth && q.getHealth()==userHealth,"Damage hit a stale target or the user");
+        give(h,from,take(h,held(p,stick),"take/hold_damage",""));
+        h.assertTrue(!ToolRatings.altered(scepter) && duration(stick,q)==0,"Lingering damage cut or held action");
+        nativeDamage(h,p,scepter,original,false);
+        System.out.println("SCEPTER_DAMAGE_TRANSFER iceandfire:cockatrice_scepter minecraft:wither=2 ticks=0,20 uses="+(single ? 2 : 1)+" native=4/0/4 status=kept stick=4/status0 wear="+scepter.getDamageValue());
+        h.succeed();
     }
 
     static void transfer(GameTestHelper h) {

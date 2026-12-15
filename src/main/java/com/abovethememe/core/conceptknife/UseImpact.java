@@ -1,0 +1,197 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.core.conceptknife.ToolRatings.Part;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.HashMap;
+import java.util.function.BooleanSupplier;
+
+/** Direct operations made by an item use callback, distinct from melee,
+ * projectile hits and the victim's own response to taking damage. */
+final class UseImpact {
+    private final LivingEntity user;
+    private final CompoundTag note,damageCuts,fireCuts,pushCuts;
+    private final String hold;
+    private HashMap<String,LivingEntity> targets;
+
+    UseImpact(LivingEntity user,ItemStack item,String hold,CompoundTag note,Part damage,Part fire,Part push) {
+        this.user=user;
+        this.hold=hold;
+        this.note=note;
+        var data=ConceptRules.data(item);
+        damageCuts=cuts(data,damage);
+        fireCuts=cuts(data,fire);
+        pushCuts=cuts(data,push);
+    }
+
+    private static CompoundTag cuts(CompoundTag data,Part part) {
+        return data!=null && data.get(part.field) instanceof CompoundTag cuts ? cuts : null;
+    }
+
+    // Map roles independently. A source-less pulse stays source-less.
+    private String role(Entity entity,LivingEntity recipient) {
+        if (entity==null) return "";
+        if (entity==user) return "user";
+        return entity==recipient ? "target" : null;
+    }
+
+    private String address(LivingEntity who,String operation) {
+        return (who==user ? "user/" : "target/")+operation;
+    }
+
+    // Record one recipient's sequence per operation, even if the item
+    // affects a crowd. Never multiply the dose by the original crowd size.
+    boolean select(LivingEntity recipient,String key) {
+        if (note==null) return false;
+        if (recipient==user) return true;
+        if (targets==null) targets=new HashMap<>();
+        var first=targets.putIfAbsent(key,recipient);
+        return first==null || first==recipient;
+    }
+
+    private void record(Part channel,String slot,LivingEntity who,CompoundTag row) {
+        if (who==user) row.putBoolean("self",true);
+        var group=note.getCompound(channel.name);
+        var sequence=group.getList(slot,Tag.TAG_COMPOUND);
+        sequence.add(row);
+        group.put(slot,sequence);
+        note.put(channel.name,group);
+    }
+
+    boolean damage(LivingEntity who,DamageSource source,float amount,BooleanSupplier original) {
+        if (who.level()!=user.level() || !Float.isFinite(amount) || amount<=0 || source.sourcePositionRaw()!=null)
+            return original.getAsBoolean();
+        String direct=role(source.getDirectEntity(),who),attacker=role(source.getEntity(),who);
+        var type=source.typeHolder().unwrapKey();
+        if (direct==null || attacker==null || type.isEmpty()) return original.getAsBoolean();
+        String cause=type.get().location().toString();
+        String slot=address(who,cause);
+        if (ReleaseSamples.removed(damageCuts,slot,hold)) return false;
+        boolean accepted=original.getAsBoolean();
+        if (accepted && select(who,"damage/"+slot)) {
+            var row=new CompoundTag();
+            row.putString("cause",cause);
+            row.putFloat("value",amount);
+            if (!direct.isEmpty()) row.putString("direct",direct);
+            if (!attacker.isEmpty()) row.putString("attacker",attacker);
+            record(Part.USE_DAMAGE,slot,who,row);
+        }
+        return accepted;
+    }
+
+    boolean fire(LivingEntity who,float seconds) {
+        if (who.level()!=user.level()) return false;
+        String slot=address(who,"fire");
+        if (ReleaseSamples.removed(fireCuts,slot,hold)) return true;
+        if (select(who,slot)) {
+            var row=new CompoundTag();
+            row.putFloat("value",seconds);
+            record(Part.USE_FIRE,slot,who,row);
+        }
+        return false;
+    }
+
+    boolean push(LivingEntity who,double strength,double x,double z) {
+        if (who.level()!=user.level()) return false;
+        String slot=address(who,"push");
+        if (ReleaseSamples.removed(pushCuts,slot,hold)) return true;
+        if (select(who,slot)) {
+            var row=new CompoundTag();
+            row.putDouble("value",strength);
+            if (x==0 && z==0) row.putBoolean("vertical",true);
+            else row.putDouble("turn",Math.atan2(z,x)-HitEffects.bearing(user,who));
+            record(Part.USE_PUSH,slot,who,row);
+        }
+        return false;
+    }
+
+    static String slot(Part kind,ListTag rows) {
+        if (rows.isEmpty()) return "";
+        var row=rows.getCompound(0);
+        String name=kind==Part.USE_DAMAGE ? row.getString("cause") : kind==Part.USE_FIRE ? "fire" : "push";
+        return (row.getBoolean("self") ? "user/" : "target/")+name;
+    }
+
+    static String title(Part kind,String slot) {
+        String who=slot.startsWith("user/") ? "自身" : "目标";
+        return kind==Part.USE_DAMAGE ? who+" · "+slot.substring(slot.indexOf('/')+1) : who;
+    }
+
+    static String describe(Part kind,ListTag rows) {
+        var first=rows.getCompound(0);
+        String value=Double.toString(first.getDouble("value"));
+        String action=switch (kind) {
+            case USE_DAMAGE -> "基础伤害 "+value+" 点，按新目标的防御和免疫结算";
+            case USE_FIRE -> "点燃 "+value+" 秒";
+            default -> "击退力度 "+value+"，随新方向转动";
+        };
+        return action+(rows.size()>1 ? "，共 "+rows.size()+" 次" : "")+"。";
+    }
+
+    private static boolean validRole(String value) {
+        return value.isEmpty() || value.equals("user") || value.equals("target");
+    }
+
+    static boolean valid(Part kind,ListTag rows) {
+        var first=rows.getCompound(0);
+        String cause=first.getString("cause");
+        if (kind==Part.USE_DAMAGE) {
+            var id=ResourceLocation.tryParse(cause);
+            if (id==null || !id.toString().equals(cause)) return false;
+        }
+        for (int i=0;i<rows.size();i++) {
+            var row=rows.getCompound(i);
+            if (row.getBoolean("self")!=first.getBoolean("self") || !cause.equals(row.getString("cause"))
+                    || !validRole(row.getString("direct")) || !validRole(row.getString("attacker"))) return false;
+            double value=row.getDouble("value");
+            if (!Double.isFinite(value) || value<=0 || !Double.isFinite(row.getDouble("turn"))) return false;
+            if (kind!=Part.USE_PUSH && !Float.isFinite((float)value)) return false;
+        }
+        return true;
+    }
+
+    static Holder<DamageType> type(ServerLevel level,ResourceLocation id) {
+        return level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
+                .getHolder(ResourceKey.create(Registries.DAMAGE_TYPE,id)).orElse(null);
+    }
+
+    private static Entity entity(String role,LivingEntity user,LivingEntity target) {
+        return role.isEmpty() ? null : role.equals("user") ? user : target;
+    }
+
+    static boolean apply(Part kind,ListTag rows,LivingEntity user,LivingEntity target) {
+        var first=rows.getCompound(0);
+        var who=first.getBoolean("self") ? user : target;
+        var type=kind==Part.USE_DAMAGE ? type((ServerLevel)user.level(),ResourceLocation.tryParse(first.getString("cause"))) : null;
+        if (kind==Part.USE_DAMAGE && type==null) return false;
+        double direction=HitEffects.bearing(user,who);
+        for (int i=0;i<rows.size();i++) {
+            var row=rows.getCompound(i);
+            if (kind==Part.USE_DAMAGE) {
+                var direct=entity(row.getString("direct"),user,who);
+                var attacker=entity(row.getString("attacker"),user,who);
+                // Immunity is normal gameplay, not a missing resource.
+                who.hurt(new DamageSource(type,direct,attacker),row.getFloat("value"));
+            } else if (kind==Part.USE_FIRE) {
+                ToolWorkHooks.ignite(who,row.getFloat("value"));
+            } else {
+                double angle=direction+row.getDouble("turn");
+                boolean vertical=row.getBoolean("vertical");
+                who.knockback(row.getDouble("value"),vertical ? 0 : Math.cos(angle),vertical ? 0 : Math.sin(angle));
+            }
+        }
+        return true;
+    }
+}
