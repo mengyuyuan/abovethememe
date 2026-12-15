@@ -946,6 +946,7 @@ public final class NativeMobMechanicEngine {
             MachineActivation.append((Player) entity,set);
             RightClickBinding.append((Player) entity,set);
             UseGrants.appendHeld((Player) entity,set);
+            SignalGrants.appendHeld((Player) entity,set);
         }
         return new ArrayList<>(set);
     }
@@ -1320,6 +1321,7 @@ public final class NativeMobMechanicEngine {
         if (RightClickBinding.skill(spec)) return RightClickBinding.cast(player,spec);
         if (UseGrants.skill(spec)) return UseGrants.cast(player,spec);
         if (ActionRoutes.skill(spec)) return ActionRoutes.cast(player,spec);
+        if (SignalGrants.skill(spec)) return SignalGrants.cast(player,spec);
         if (PistonDrive.skill(spec)) return PistonDrive.cast(player,spec);
         if (spec == null || spec.isEmpty()) {
             return false;

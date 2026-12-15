@@ -51,6 +51,13 @@ public final class CircuitParts implements RuleLayer {
         int ticks(BlockState state) { return this==DELAY ? state.getValue(RepeaterBlock.DELAY)*2 : 0; }
         String title(int ticks) { return title+(this==DELAY ? " · "+ticks+" 游戏刻" : ""); }
         String detail() { return hint+"贴普通方块时，点中的面输出，背面输入。"; }
+        String portable() {
+            return switch (this) {
+                case DELAY -> "随身发动时，活塞、推拉墙和中继器借用延时，其他方块等到时间发两刻脉冲。";
+                case PULSE -> "随身发动时，立即从目标面发出两刻脉冲。";
+                default -> hint+"瞄准面输出。持续信号可转移到另一格。";
+            };
+        }
     }
 
     record Sheet(Part part,int ticks,UUID id) {
@@ -80,7 +87,11 @@ public final class CircuitParts implements RuleLayer {
     }
     static String source(Part part,BlockState state) { return "source/"+part.key+"/"+part.ticks(state); }
     @Override public void list(Focus f,List<TraitEntry> rows) {
-        if (!f.block() || !f.level().hasChunkAt(f.pos())) return;
+        if (!f.block()) {
+            SignalGrants.list(f,rows);
+            return;
+        }
+        if (!f.level().hasChunkAt(f.pos())) return;
         var state=f.level().getBlockState(f.pos());
         var book=book(f.level());
         book.describe(f.pos(),rows);
@@ -91,12 +102,17 @@ public final class CircuitParts implements RuleLayer {
         }
     }
     @Override public ItemStack cut(Focus f,String key) {
-        if (!f.block() || !f.level().hasChunkAt(f.pos())) return ItemStack.EMPTY;
+        if (!f.block()) {
+            var sheet=key.startsWith("take/") ? Sheet.read(key.substring(5)) : null;
+            return sheet!=null && SignalGrants.edit(f,sheet,false) ? sheet.paper() : ItemStack.EMPTY;
+        }
+        if (!f.level().hasChunkAt(f.pos())) return ItemStack.EMPTY;
         return book(f.level()).cut(f.level(),f.pos(),key);
     }
     @Override public boolean apply(Focus f,ItemStack stack,String key) {
         var sheet=Sheet.read(key);
-        if (sheet==null || !f.block()) return false;
+        if (sheet==null) return false;
+        if (!f.block()) return SignalGrants.edit(f,sheet,true);
         var face=f.face()==null ? f.actor().getDirection().getOpposite() : f.face();
         return book(f.level()).give(f.level(),f.pos(),face,sheet);
     }

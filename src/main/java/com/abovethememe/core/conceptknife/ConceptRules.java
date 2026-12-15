@@ -144,7 +144,14 @@ public final class ConceptRules {
             tooltip.add(Component.literal("主手持刀解构副手纸可调整接法。食物可整叠点选，只接一份。").withStyle(ChatFormatting.GRAY));
             return;
         }
-        if (key(stack).startsWith(CircuitParts.PREFIX) || key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
+        if (key(stack).startsWith(CircuitParts.PREFIX)) {
+            var sheet=CircuitParts.Sheet.read(key(stack).substring(CircuitParts.PREFIX.length()));
+            if (sheet!=null && (sheet.part()==CircuitParts.Part.PULSE || sheet.part()==CircuitParts.Part.DELAY))
+                tooltip.add(Component.literal(sheet.part().portable()).withStyle(ChatFormatting.AQUA));
+            tooltip.add(Component.literal("对空贴自己，右键贴目标，背包右键贴一件。技能键或工具右键瞄准。").withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        if (key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
                 || key(stack).equals("process:landing")
                 || key(stack).startsWith("relation:") && !key(stack).equals("relation:xp")) return;
         tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));
@@ -263,7 +270,8 @@ public final class ConceptRules {
 
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
         if (target.getCount()>1 && (ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX)
-                || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX) || key(paper).startsWith(FollowRules.PREFIX))) {
+                || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX) || key(paper).startsWith(FollowRules.PREFIX)
+                || key(paper).startsWith(CircuitParts.PREFIX))) {
             var unit=target.copyWithCount(1);
             if (!apply(item(player,mode,unit),paper)) return false;
             target.shrink(1);

@@ -47,7 +47,7 @@ public final class BlockPlacement {
             if (previous == null) CURRENT.remove();
             else CURRENT.set(previous);
         }
-        if (frame != null && result.consumesAction()) frame.commit(stack.getCount() < count,stack);
+        if (frame != null && result.consumesAction()) frame.commit(stack.getCount() < count,stack,context.getClickedFace());
         return result;
     }
 
@@ -83,7 +83,7 @@ public final class BlockPlacement {
         return true;
     }
 
-    private void commit(boolean consumed,ItemStack held) {
+    private void commit(boolean consumed,ItemStack held,net.minecraft.core.Direction face) {
         for (BlockPos pos : changes) {
             BlockState actual = level.getBlockState(pos);
             BlockSkillGrafts.replaced(level,pos,actual);
@@ -97,5 +97,6 @@ public final class BlockPlacement {
         }
         BlockMechanicManager.installPlaced(level,target,player,
                 consumed || creative ? source : ItemStack.EMPTY,merging,consumed && !creative);
+        if (consumed || creative) SignalGrants.placed(player,target,face,source,held,creative);
     }
 }
