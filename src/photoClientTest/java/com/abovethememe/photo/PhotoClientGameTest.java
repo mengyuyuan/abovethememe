@@ -155,6 +155,34 @@ public final class PhotoClientGameTest {
             snap(mc,"inside");
             mc.player.connection.sendCommand("oobphoto reset");
         }
+        if (t==207 && System.getenv("OOB_QA_GRAY")!=null) {
+            s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                var f=Photos.current.inside(p);
+                if (f!=null) {
+                    var pos=f.toWorld(f.center.east(16));
+                    p.connection.teleport(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
+                }
+            });
+            frame=680;
+            return;
+        }
+        if (t==716) {
+            System.out.println("QA-LOST "+Viewer.lost());
+            snap(mc,"gray");
+        }
+        if (t==725) s.execute(()->{
+            var p=s.getPlayerList().getPlayers().get(0);
+            var f=Photos.current.inside(p);
+            System.out.println("QA-REAL-CHUNKS "+f.terrain.size());
+            Photos.current.seek(f,0);
+        });
+        if (t==750) {
+            System.out.println("QA-RESCUED "+!Viewer.lost());
+            snap(mc,"found");
+            mc.player.connection.sendCommand("oobphoto exit");
+        }
+        if (t==772) mc.stop();
         if (t==218) mc.player.connection.sendCommand("oobphoto exit");
         if (t==249) {
             System.out.println("QA-RETURN "+mc.level.dimension());

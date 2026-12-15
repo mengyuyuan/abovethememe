@@ -18,6 +18,39 @@ import java.nio.file.*;
 @GameTestHolder("abovethememe")
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void fixedPerformance(GameTestHelper h) {
+        var actor=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"replay"));
+        actor.moveTo(4.5,74,4.5,20,-15);
+        actor.setYHeadRot(50);
+        actor.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.GOLDEN_HELMET));
+        actor.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.TORCH));
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        var f=new Photo(data,2);
+        f.append(true,0,FrameHistory.describe(actor,actor.getUUID(),"replay"));
+        actor.moveTo(7.5,74,5,90,30);
+        actor.setYHeadRot(105);
+        actor.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);
+        f.append(true,2,FrameHistory.describe(actor,actor.getUUID(),"replay"));
+        f.time=2;
+        var last=FrameHistory.poses(f).getCompound(0);
+        h.assertTrue(last.getFloat("Yaw")==105 && !last.contains("WearHEAD"),"Scrub mixed adjacent frames");
+        f.time=0;
+        f.edited.add(new BlockPos(4,74,4).asLong());
+        var first=FrameHistory.poses(f).getCompound(0);
+        h.assertTrue(first.getDouble("X")==f.dx+4.5 && first.getFloat("Yaw")==50 &&
+                first.getString("WearHEAD").equals("minecraft:golden_helmet") &&
+                first.getString("WearOFFHAND").equals("minecraft:torch"),"Head, gear or position did not rewind");
+        first.putFloat("Yaw",0);
+        f.commit();
+        var reopened=new Photo(data.copy(),4);
+        var replay=FrameHistory.poses(reopened).getCompound(0);
+        h.assertTrue(replay.getDouble("X")==reopened.dx+4.5 && replay.getFloat("Yaw")==50,
+                "Viewer or island placement changed the original performance");
+        h.succeed();
+    }
+
     @GameTest(template="arena",timeoutTicks=200)
     public static void cutScene(GameTestHelper h) {
         var sl=h.getLevel();

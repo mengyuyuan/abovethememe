@@ -51,6 +51,7 @@ public final class Viewer {
         catch (java.io.IOException e) { com.abovethememe.AboveTheMemeMod.LOGGER.warn("Photo folder",e); }
     }
     static void clear() {
+        GrayRoad.clear();
         ghosts.clear();
         animals.clear();
         walls.clear();
@@ -127,6 +128,7 @@ public final class Viewer {
                     ghosts.clear();
                     animals.clear();
                 }
+                if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) GrayRoad.clear();
                 clock=n;
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
                 pose(n.getList("Poses",10),ghosts,animals);
@@ -140,7 +142,11 @@ public final class Viewer {
         Vec3 out=Vec3.directionFromRotation(0,clock.getFloat("EdgeYaw")+180);
         return mc.player.getLookAngle().dot(out)>.77;
     }
+    public static boolean lost() {
+        return mc.level!=null && mc.level.dimension()==Photos.STUDIO && clock.getBoolean("Inside") && clock.getBoolean("Lost");
+    }
     static void move(net.minecraft.client.player.Input input) {
+        if (lost()) { GrayRoad.move(input); return; }
         if (!facingEdge() || !input.up || clock.getBoolean("Open")) return;
         input.forwardImpulse=0;
     }
@@ -177,7 +183,7 @@ public final class Viewer {
             send("cancel",new CompoundTag());
             mc.player.stopUsingItem();
         }
-        if (mc.screen==null && joined && mc.player.getMainHandItem().isEmpty() && mc.options.keyUse.isDown()) {
+        if (!lost() && mc.screen==null && joined && mc.player.getMainHandItem().isEmpty() && mc.options.keyUse.isDown()) {
             if (++holding==10) {
                 CompoundTag tag=new CompoundTag();
                 tag.putInt("Target",mc.hitResult instanceof EntityHitResult hit?hit.getEntity().getId():-1);
@@ -282,10 +288,10 @@ public final class Viewer {
         String key=ClientSetup.PHOTO_VIEW.getTranslatedKeyMessage().getString();
         if (flash>0) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
         if (clock.getBoolean("Lost") && mc.level.dimension()==Photos.STUDIO) {
-            g.fill(0,0,w,h,0xdd858783);
-            g.drawCenteredString(mc.font,"迷 失    /    "+key+"  拨回快门",w/2,h/2+21,0xfff5f1ea);
+            g.fill(0,0,w,h,0x18878989);
+            g.drawCenteredString(mc.font,"迷 失    /    "+key+"  拨回快门",w/2,h-63,0xfff5f1ea);
         } else if (mc.level.dimension()==Photos.STUDIO) {
-            g.drawCenteredString(mc.font,key+"   "+PhotoScreen.stamp(clock.getInt("Time")),w/2,11,0xffeae6d9);
+            g.drawCenteredString(mc.font,key+"   "+PhotoScreen.stamp(clock.getInt("Time")),w/2,2,0xffeae6d9);
             if (facingEdge()) {
                 String forward=mc.options.keyUp.getTranslatedKeyMessage().getString();
                 g.drawCenteredString(mc.font,(clock.getBoolean("Open")?forward+"  跨出白边":"持续 "+forward+"  挤开纸角")+
@@ -339,11 +345,27 @@ public final class Viewer {
             actor.yHeadRotO=actor.yHeadRot=row.getFloat("Yaw");
             actor.yBodyRotO=actor.yBodyRot=row.getFloat("Body");
             actor.setShiftKeyDown(row.getBoolean("Crouch"));
-            actor.setPose(row.getBoolean("Crouch")?Pose.CROUCHING:Pose.STANDING);
-            actor.walkAnimation.update(pace,.75f);
+            actor.setSprinting(row.getBoolean("Sprint"));
+            actor.setSwimming(row.getBoolean("Swim"));
+            actor.deathTime=Math.max(0,Math.min(20,row.getInt("Death")));
+            actor.setPose(row.getBoolean("Swim")?Pose.SWIMMING:row.getBoolean("Flying")?Pose.FALL_FLYING:
+                    row.getBoolean("Crouch")?Pose.CROUCHING:Pose.STANDING);
+            if (row.contains("Stride")) {
+                actor.walkAnimation.update(row.getFloat("Stride")-actor.walkAnimation.position(),1);
+                actor.walkAnimation.setSpeed(row.getBoolean("Riding")?0:row.getFloat("Pace"));
+            } else actor.walkAnimation.update(pace,.75f);
+            if (actor instanceof RemotePlayer) for (var slot:EquipmentSlot.values()) {
+                if (slot==EquipmentSlot.MAINHAND) continue;
+                var key=ResourceLocation.tryParse(row.getString("Wear"+slot.name()));
+                var item=key==null?Items.AIR:BuiltInRegistries.ITEM.get(key);
+                if (!actor.getItemBySlot(slot).is(item)) actor.setItemSlot(slot,item==Items.AIR?ItemStack.EMPTY:new ItemStack(item));
+            }
             actor.attackAnim=actor.oAttackAnim=row.getFloat("SwingProgress");
             var name=ResourceLocation.tryParse(row.getString("Hand"));
-            if (name!=null) actor.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(BuiltInRegistries.ITEM.get(name)));
+            if (name!=null && !actor.getMainHandItem().is(BuiltInRegistries.ITEM.get(name)))
+                actor.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(BuiltInRegistries.ITEM.get(name)));
+            if (row.getBoolean("Using") && !actor.isUsingItem()) actor.startUsingItem(InteractionHand.MAIN_HAND);
+            if (!row.getBoolean("Using") && actor.isUsingItem()) actor.stopUsingItem();
         }
         ghosts.keySet().retainAll(present);
         animals.keySet().retainAll(mobs);
@@ -422,7 +444,7 @@ public final class Viewer {
         buffer.endBatch(layer);
     }
     static void render(PoseStack stack,Vec3 eye) {
-        if (mc.level==null || mc.level.dimension()!=Photos.STUDIO) return;
+        if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
         for (RemotePlayer actor:ghosts.values()) {
             Vec3 p=actor.position().subtract(eye);
@@ -433,7 +455,7 @@ public final class Viewer {
                     mc.getEntityRenderDispatcher().getPackedLightCoords(actor,1));
         }
         if (!ghosts.isEmpty()) buffer.endBatch();
-        PhotoClient.horizon(stack,eye,clock);
+        GrayHorizon.render(stack,eye,clock);
         edge(stack,eye);
     }
 }
