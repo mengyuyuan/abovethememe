@@ -144,6 +144,7 @@ com/abovethememe/core/conceptknife/UseImpact.java
 com/abovethememe/core/conceptknife/FlightImpact.java
 com/abovethememe/core/conceptknife/FlightLinks.java
 com/abovethememe/core/conceptknife/FlightParticleTypes.java
+com/abovethememe/core/conceptknife/FlightTrails.java
 com/abovethememe/core/conceptknife/FlightVisuals.java
 com/abovethememe/core/conceptknife/HeldPulse.java
 com/abovethememe/core/conceptknife/HeldWaves.java

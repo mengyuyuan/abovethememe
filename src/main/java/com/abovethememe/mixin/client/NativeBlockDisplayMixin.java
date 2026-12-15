@@ -2,6 +2,9 @@ package com.abovethememe.mixin.client;
 
 import com.abovethememe.client.vfx.NativeBlockDisplay;
 import com.abovethememe.core.conceptknife.FlightVisuals;
+import com.abovethememe.core.conceptknife.FlightTrails;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.world.entity.Entity;
 import com.abovethememe.core.conceptknife.BlockEssence;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -20,6 +23,16 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ClientLevel.class)
 public abstract class NativeBlockDisplayMixin {
+    @Inject(method="removeEntity",at=@At("HEAD"))
+    private void abovethememe$endTrail(int id,Entity.RemovalReason reason,CallbackInfo ci) {
+        FlightVisuals.removing((ClientLevel)(Object)this,id);
+    }
+
+    @Inject(method="tickEntities",at=@At("TAIL"))
+    private void abovethememe$playTrails(CallbackInfo ci) {
+        FlightTrails.tick((ClientLevel)(Object)this);
+    }
+
     @WrapOperation(method="tickNonPassenger",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/Entity;tick()V"))
     private void abovethememe$trail(Entity entity,Operation<Void> original) {
         FlightVisuals.tick(entity,()->original.call(entity));

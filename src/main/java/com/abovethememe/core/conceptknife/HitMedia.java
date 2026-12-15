@@ -190,6 +190,7 @@ public final class HitMedia {
             var rows=new ListTag();
             for (var batch:batches) {
                 var row=batch.header;
+                if (flight && track.part==Part.PARTICLE) row.putBoolean("above$broadcast",true);
                 row.putIntArray("frames",batch.frames.toIntArray());
                 rows.add(row);
             }
@@ -217,6 +218,7 @@ public final class HitMedia {
     }
 
     static String describe(Part part,ListTag rows) {
+        if (part==Part.SHOT_PARTICLE && FlightTrails.timed(rows)) return FlightTrails.description(rows);
         String description=part.description;
         part=part.channel();
         long count=0;
@@ -236,6 +238,7 @@ public final class HitMedia {
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             if (!name.equals(row.getString("id"))) return false;
+            if (row.contains(FlightTrails.RHYTHM) && (part!=Part.PARTICLE || !FlightTrails.valid(rows))) return false;
             if (part==Part.SOUND) {
                 try {
                     if (!audible(id,SoundSource.valueOf(row.getString("channel")))) return false;
@@ -256,6 +259,7 @@ public final class HitMedia {
     }
 
     static boolean apply(Part part,ListTag rows,LivingEntity user,LivingEntity target) {
+        if (part==Part.PARTICLE && FlightTrails.timed(rows)) return FlightTrails.emit(user,target,rows);
         var level=(ServerLevel)user.level();
         var id=ResourceLocation.tryParse(slot(rows));
         float rotation=-bearing(user,target);
