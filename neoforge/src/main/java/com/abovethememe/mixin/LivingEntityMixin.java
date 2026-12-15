@@ -111,6 +111,15 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, Bor
     @Shadow protected abstract void setLivingEntityFlag(int mask, boolean value);
     @Shadow protected abstract void updateUsingItem(ItemStack stack);
 
+    // A purely cosmetic hold gives an inert stack a starting countdown only.
+    // Report elapsed ticks to both the standard arm model and other renderers.
+    @Inject(method="getTicksUsingItem",at=@At("RETURN"),cancellable=true)
+    private void above$poseTime(CallbackInfoReturnable<Integer> cir) {
+        if (useItemRemaining>0 && cir.getReturnValueI()==-useItemRemaining
+                && com.abovethememe.core.conceptknife.ItemLooks.styled(useItem,(LivingEntity)(Object)this))
+            cir.setReturnValue(Math.max(0,72000-useItemRemaining));
+    }
+
     @Override
     public void abovethememe$useStack(ItemStack stack) {
         useItem = stack;

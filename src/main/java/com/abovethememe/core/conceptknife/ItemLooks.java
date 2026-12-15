@@ -1,0 +1,208 @@
+package com.abovethememe.core.conceptknife;
+
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.UseAnim;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
+
+/** The two client presentation channels never replace a gameplay callback,
+ * recipe, animation query used by combat, inventory or stored resources. */
+public final class ItemLooks implements RuleLayer {
+    static final String PREFIX="appearance:";
+    private static final String LIST="above$appearance", BODY="held_appearance/";
+    private static final String BASE="surface", POSE="pose";
+    private static final String SURFACE_HINT="只取物品模型的基础贴图，保留轮廓和功能。使用资源包首帧。独立渲染器可能没有可替换的表面。";
+    private static final String POSE_HINT="只改手部动作，不赋予格挡、进食或发射效果。非人形骨骼没有手臂挂点时保留原动作。";
+    private static final String HOW="物品直接使用。贴给玩家或生物后作用于手里使用的物品。后贴优先，可逐张取回。";
+    private static final ThreadLocal<ItemStack> STARTING=new ThreadLocal<>();
+
+    @Override public String prefix() { return PREFIX; }
+
+    private record Piece(String channel,UUID id,UseAnim pose,String item) {
+        String key() { return channel+"/"+id+"/"+pose.name()+"/"+item; }
+        String label() {
+            if (channel.equals(BASE)) return "表面材质";
+            return "持用动作 · "+switch(pose) {
+                case BOW -> "拉弓";
+                case CROSSBOW -> "装弩";
+                case BLOCK -> "格挡";
+                case SPEAR -> "蓄势投掷";
+                case DRINK -> "饮用";
+                case EAT -> "进食";
+                case TOOT_HORN -> "吹角";
+                case BRUSH -> "刷扫";
+                case SPYGLASS -> "举镜";
+                default -> pose.name();
+            };
+        }
+        String detail() { return channel.equals(BASE) ? SURFACE_HINT : POSE_HINT; }
+        ItemStack paper() { return ConceptRules.paper(PREFIX+key(),label()+" · "+item,detail()+HOW); }
+    }
+
+    private static boolean standard(UseAnim kind) {
+        return switch (kind) {
+            case BOW, CROSSBOW, BLOCK, SPEAR, DRINK, EAT, TOOT_HORN, BRUSH, SPYGLASS -> true;
+            default -> false;
+        };
+    }
+    private static Piece read(String key) {
+        var fields=key.split("/",4);
+        if (fields.length!=4 || ResourceLocation.tryParse(fields[3])==null) return null;
+        try {
+            var pose=UseAnim.valueOf(fields[2]);
+            if (!(fields[0].equals(BASE) && pose==UseAnim.NONE || fields[0].equals(POSE) && standard(pose))) return null;
+            return new Piece(fields[0],UUID.fromString(fields[1]),pose,fields[3]);
+        } catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    private static String hole(String channel) { return LIST+"_"+channel; }
+    private static ListTag items(ItemStack stack) {
+        var root=ConceptRules.data(stack);
+        return root==null || !root.contains(LIST,Tag.TAG_LIST) ? null : root.getList(LIST,Tag.TAG_STRING);
+    }
+    private static List<String> mounted(Focus f) {
+        List<String> rows=new ArrayList<>();
+        if (f.item()) {
+            var entries=items(f.stack());
+            if (entries!=null) for (int i=0;i<entries.size();i++) rows.add(entries.getString(i));
+        } else if (f.target() instanceof LivingEntity living) {
+            SeveredCapabilityProvider.get(living).ifPresent(cap->cap.getSeveredKeys().stream()
+                    .filter(k->k.startsWith(BODY)).sorted().forEach(k->rows.add(k.substring(k.indexOf('/',BODY.length())+1))));
+        }
+        return rows;
+    }
+    private static boolean store(Focus f,List<String> rows) {
+        if (f.item()) {
+            var list=new ListTag();
+            for (var row:rows) list.add(StringTag.valueOf(row));
+            if (list.isEmpty()) ConceptRules.clear(f.stack(),LIST);
+            else ConceptRules.write(f.stack()).put(LIST,list);
+            return true;
+        }
+        if (!(f.target() instanceof LivingEntity living)) return false;
+        return SeveredCapabilityProvider.get(living).map(cap->{
+            cap.getSeveredKeys().removeIf(k->k.startsWith(BODY));
+            for (int i=0;i<rows.size();i++)
+                cap.addSeveredKey(BODY+String.format(java.util.Locale.ROOT,"%08x",i)+"/"+rows.get(i));
+            SeveredCapabilityProvider.syncToPersistentData(living,cap);
+            ConceptKnifeDispatcher.syncSever(living);
+            return true;
+        }).orElse(false);
+    }
+
+    private static String source(ItemStack stack) { return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
+    private static Piece original(ItemStack stack,String channel) {
+        if (stack.isEmpty() || !BASE.equals(channel) && !POSE.equals(channel)) return null;
+        UseAnim kind=UseAnim.NONE;
+        if (channel.equals(POSE)) {
+            try { kind=stack.getUseAnimation(); }
+            catch (RuntimeException | LinkageError incompatible) { return null; }
+            if (!standard(kind)) return null;
+        }
+        return new Piece(channel,null,kind,source(stack));
+    }
+    private static boolean cut(ItemStack stack,String channel) {
+        var tag=ConceptRules.data(stack);
+        return tag!=null && tag.hasUUID(hole(channel));
+    }
+
+    @Override public void list(Focus f,List<TraitEntry> entries) {
+        for (String key:mounted(f)) {
+            var part=read(key);
+            if (part!=null) entries.add(new TraitEntry(KIND_RULE,0,PREFIX+"take/"+key,
+                    "[已嫁接] "+part.label()+" · "+part.item,part.detail()+HOW,false,part.item));
+        }
+        if (!f.item()) return;
+        for (String channel:List.of(POSE,BASE)) {
+            var part=original(f.stack(),channel);
+            if (part==null) continue;
+            entries.add(new TraitEntry(KIND_RULE,0,PREFIX+"item/"+channel+"/"+part.pose.name()+"/"+part.item,
+                    "[外观] "+part.label()+" · "+part.item,part.detail(),cut(f.stack(),channel),part.item));
+        }
+    }
+
+    @Override public ItemStack cut(Focus f,String key) {
+        if (key.startsWith("take/")) {
+            var row=key.substring(5);
+            var part=read(row);
+            var all=mounted(f);
+            if (part==null || !all.remove(row) || !store(f,all)) return ItemStack.EMPTY;
+            return part.paper();
+        }
+        if (!f.item() || !key.startsWith("item/")) return ItemStack.EMPTY;
+        String[] fields=key.split("/",4);
+        if (fields.length!=4 || cut(f.stack(),fields[1])) return ItemStack.EMPTY;
+        var original=original(f.stack(),fields[1]);
+        if (original==null || !fields[2].equals(original.pose.name()) || !fields[3].equals(original.item))
+            return ItemStack.EMPTY;
+        var part=new Piece(original.channel,UUID.randomUUID(),original.pose,original.item);
+        var one=f.stack().getCount()==1 ? f.stack() : f.stack().split(1);
+        ConceptRules.write(one).putUUID(hole(part.channel),part.id);
+        if (one!=f.stack()) ConceptKnifeDispatcher.giveOrDrop(f.level(),f.actor(),f.actor(),one);
+        return part.paper();
+    }
+
+    @Override public boolean apply(Focus f,ItemStack paper,String key) {
+        var part=read(key);
+        if (part==null) return false;
+        if (f.item() && cut(f.stack(),part.channel) && source(f.stack()).equals(part.item)
+                && part.id.equals(ConceptRules.data(f.stack()).getUUID(hole(part.channel)))) {
+            ConceptRules.clear(f.stack(),hole(part.channel));
+            return true;
+        }
+        var all=mounted(f);
+        if (all.contains(key)) return false;
+        all.add(key);
+        return store(f,all);
+    }
+
+    // Item-local assignments win over the wearer's style. Only the visuals
+    // look here. In particular shield checks still get the actual UseAnim.
+    private static Piece selected(ItemStack stack,LivingEntity actor,String channel) {
+        var list=items(stack);
+        if (list!=null) for (int i=list.size()-1;i>=0;i--) {
+            String key=list.getString(i);
+            if (key.startsWith(channel+"/")) return read(key);
+        }
+        if (actor==null) return null;
+        var cap=SeveredCapabilityProvider.get(actor).orElse(null);
+        if (cap==null) return null;
+        String best=null;
+        for (String k:cap.getSeveredKeys()) {
+            if (k.startsWith(BODY) && k.startsWith(channel+"/",BODY.length()+9) && (best==null || best.compareTo(k)<0)) best=k;
+        }
+        return best==null ? null : read(best.substring(BODY.length()+9));
+    }
+    /** null means native rendering. NONE means the native action was removed. */
+    public static UseAnim pose(ItemStack stack,LivingEntity user) {
+        var piece=selected(stack,user,POSE);
+        return piece!=null ? piece.pose : cut(stack,POSE) ? UseAnim.NONE : null;
+    }
+    /** null = native, empty = unpainted, otherwise resolve the donor in the current pack. */
+    public static String surface(ItemStack stack,LivingEntity user) {
+        var piece=selected(stack,user,BASE);
+        return piece!=null ? piece.item : cut(stack,BASE) ? "" : null;
+    }
+
+    // Only supply a clock during a cosmetic right click on an inert item.
+    // A pose paper must not turn a stick into food or a chargeable weapon.
+    static boolean hold(ItemStack stack) { return STARTING.get()==stack; }
+    public static boolean styled(ItemStack stack,LivingEntity user) { return selected(stack,user,POSE)!=null; }
+    static void begin(net.minecraft.world.entity.player.Player player,net.minecraft.world.InteractionHand hand,ItemStack stack) {
+        STARTING.set(stack);
+        try { player.startUsingItem(hand); }
+        finally { STARTING.remove(); }
+    }
+}
