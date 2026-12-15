@@ -93,6 +93,14 @@ public final class PhotoActions {
         send(p,"card",f.card());
         send(p,"refresh",new CompoundTag());
     }
+    // Updating the album caption never resends a cover, wakes a room or clears a search in progress.
+    static void summary(Photo f,ServerPlayer p) {
+        var n=new CompoundTag();
+        n.putUUID("Id",f.id);
+        n.putBoolean("Imprint",f.data.contains("Portrait"));
+        n.putInt("End",f.end);
+        send(p,"summary",n);
+    }
     static void show(ServerPlayer p,CompoundTag card) {
         card.putBoolean("Knife",p.isHolding(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get()));
         card.putBoolean("Brush",p.isHolding(com.abovethememe.registry.ModItems.AUTHOR_BRUSH.get()));
@@ -158,6 +166,11 @@ public final class PhotoActions {
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {
             m.album.discover(m.server);
+            return;
+        }
+        if (op.equals("summary") && n.hasUUID("Id")) {
+            var live=m.album.active.get(n.getUUID("Id"));
+            if (live!=null) summary(live,p);
             return;
         }
         var hand=p.getMainHandItem();

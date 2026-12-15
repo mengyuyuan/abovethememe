@@ -47,6 +47,7 @@ public final class Viewer {
     private static final Map<String,ResourceLocation> images=new HashMap<>();
     private static int flash;
     private static boolean creative,expose;
+    private static UUID caption;
     private static final Set<BlockPos> lids=new HashSet<>();
     private static void replayLids(CompoundTag at) {
         // Client-only animation: no menu, inventory, comparator, server event or item transfer.
@@ -108,11 +109,13 @@ public final class Viewer {
         expose=false;
         flash=0;
         creative=false;
+        caption=null;
     }
     private static void refresh() {
         if (mc.level==null || mc.player==null) return;
         ModCreativeTabs.PHOTOS.get().buildContents(new CreativeModeTab.ItemDisplayParameters(
                 mc.level.enabledFeatures(),mc.player.canUseGameMasterBlocks(),mc.level.registryAccess()));
+        if (mc.screen instanceof PhotoShelf shelf) shelf.above$refreshPhotos();
     }
     public static void receive(String op,CompoundTag n) {
         switch (op) {
@@ -127,6 +130,13 @@ public final class Viewer {
                 }
             }
             case "refresh" -> refresh();
+            case "summary" -> {
+                var card=PhotoCatalog.cards.get(n.getUUID("Id"));
+                if (card!=null) {
+                    card.putBoolean("Imprint",n.getBoolean("Imprint"));
+                    card.putInt("End",n.getInt("End"));
+                }
+            }
             case "expose" -> { if (mc.screen==null && mc.player!=null && mc.player.isHolding(PhotoCuts::camera) && n.hasUUID("Request")) {
                 expose=true;
                 clean=n.getBoolean("Clean");
@@ -200,9 +210,19 @@ public final class Viewer {
         if (knock && !knocking) send("knock",new CompoundTag());
         knocking=knock;
         if (facingEdge() && mc.options.keyUp.isDown() && mc.player.tickCount%3==0) send("push",new CompoundTag());
-        boolean open=mc.screen instanceof CreativeModeInventoryScreen;
+        boolean open=mc.screen instanceof PhotoShelf shelf && shelf.above$albumOpen();
         if (open && !creative) send("scan",new CompoundTag());
         creative=open;
+        var slot=open && mc.screen instanceof CreativeModeInventoryScreen screen?screen.getSlotUnderMouse():null;
+        UUID next=slot==null?null:PhotoCatalog.id(slot.getItem());
+        var index=PhotoCatalog.cards.get(next);
+        if (index!=null && index.getInt("End")<index.getInt("After") &&
+                (!next.equals(caption) || mc.player.tickCount%20==0)) {
+            var info=new CompoundTag();
+            info.putUUID("Id",next);
+            send("summary",info);
+        }
+        caption=next;
         if (flash>0) flash--;
         CompoundTag wall=null;
         if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof net.minecraft.world.entity.decoration.ItemFrame frame &&
@@ -494,12 +514,18 @@ public final class Viewer {
             g.pose().translate(0,0,340);
             g.fill(x,y+1,x+16,y+15,0xfff2e6c9);
             cover(g,card,x+1,y+2,14,9);
+            g.fill(x+1,y+12,x+15,y+14,PhotoShelf.tint(card));
             g.pose().popPose();
         }
         var hover=screen.getSlotUnderMouse();
         if (hover==null) return;
         var card=PhotoCatalog.cards.get(PhotoCatalog.id(hover.getItem()));
-        if (card==null || !card.contains("Cover")) return;
+        if (card==null) return;
+        if (screen instanceof PhotoShelf shelf && shelf.above$albumOpen() && PhotoShelf.hasCaption(hover.getItem())) {
+            PhotoShelf.caption(g,screen,card,hover.x+screen.getGuiLeft()+8);
+            return;
+        }
+        if (!card.contains("Cover")) return;
         int x=screen.getGuiLeft()>=142?screen.getGuiLeft()-140:screen.getGuiLeft()+screen.getXSize()+8;
         if (x+132>g.guiWidth()) return;
         int y=screen.getGuiTop()+12;

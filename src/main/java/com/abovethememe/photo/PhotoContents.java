@@ -29,8 +29,9 @@ final class PhotoContents {
             nested(event.getCompound("Prev"));
             nested(event.getCompound("Next"));
         }
-        for (Tag row:data.getList("Frames",10)) {
+        for (var source:List.of("Frames","Portrait")) for (Tag row:data.getList(source,10)) {
             var frame=(CompoundTag)row;
+            if (frame.contains("Mob")) registry(frame.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
             for (String key:frame.getAllKeys()) if (key.equals("Hand") || key.equals("Exchange") || key.startsWith("Wear"))
                 registry(frame.getString(key),BuiltInRegistries.ITEM);
         }
@@ -114,6 +115,8 @@ final class PhotoContents {
     static CompoundTag waiting(CompoundTag data,String reason) {
         var card=new CompoundTag();
         card.putUUID("Id",data.getUUID("Id"));
+        for (String key:List.of("Author","Date","DayTime","Taken"))
+            if (data.contains(key)) card.put(key,data.get(key).copy());
         card.putBoolean("Ordinary",true);
         card.putString("Waiting",reason.substring(0,Math.min(360,reason.length())));
         var title=data.getString("Title");

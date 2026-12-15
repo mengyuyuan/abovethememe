@@ -47,7 +47,7 @@ public final class PhotoProofGameTest {
             catch (Throwable t) { t.printStackTrace(); failed=t.toString(); }
         });
     }
-    private static void fresh(Minecraft mc,String name) {
+    static void fresh(Minecraft mc,String name) {
         var settings=new LevelSettings(name,GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel(name,settings,new WorldOptions(4,false,false),
                 r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
@@ -55,6 +55,7 @@ public final class PhotoProofGameTest {
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         var mc=Minecraft.getInstance();
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
+        if (System.getenv("OOB_QA_ALBUM")!=null) { AlbumVisitorGameTest.tick(mc); return; }
         if (failed!=null || ++timeout>1700) {
             System.out.println("EXCHANGE-FAILED round="+round+" step="+step+" "+failed);
             mc.stop();

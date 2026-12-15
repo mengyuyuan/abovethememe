@@ -209,7 +209,11 @@ public final class Photos {
                     f.terrain.containsKey(f.key(BlockPos.containing(camera)))) src=camera;
         }
         if (!f.terrain.containsKey(f.key(BlockPos.containing(src)))) return;
-        if (f.data.contains("Portrait")) { f.data.remove("Portrait"); f.dirty=true; }
+        if (f.data.contains("Portrait")) {
+            f.data.remove("Portrait");
+            f.dirty=true;
+            for (var reader:server.getPlayerList().getPlayers()) PhotoActions.summary(f,reader);
+        }
         nearby(f,BlockPos.containing(src));
         f.edge.place(f,stage);
         Vec3 at=src.add(f.dx,0,f.dz);
@@ -437,6 +441,7 @@ public final class Photos {
             sync(p,f);
         }
         album.save(f);
+        for (var reader:server.getPlayerList().getPlayers()) PhotoActions.card(reader,f);
     }
     void watch(ServerPlayer p,Photo f) {
         viewing.put(p.getUUID(),f.id);
