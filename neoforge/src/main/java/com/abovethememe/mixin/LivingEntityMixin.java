@@ -59,7 +59,8 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, Bor
 
     @WrapMethod(method="hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
     private boolean above$afterHitMotion(DamageSource source,float damage,Operation<Boolean> original) {
-        return HitMotion.damage((LivingEntity)(Object)this,source,()->original.call(source,damage));
+        var victim=(LivingEntity)(Object)this;
+        return HitEffects.damage(victim,source,damage,()->HitMotion.damage(victim,source,()->original.call(source,damage)));
     }
 
     @Inject(method="die", at=@At("TAIL"))

@@ -14,4 +14,9 @@ public final class ScepterStatusGameTest {
     public static void moveScepterWither(GameTestHelper h) {
         ready(h,()->ScepterStatusGameTestCases.transfer(h));
     }
+
+    @GameTest(template="arena",batch="scepter_damage",timeoutTicks=160)
+    public static void moveScepterDamage(GameTestHelper h) {
+        ready(h,()->ScepterStatusGameTestCases.damage(h));
+    }
 }

@@ -1,6 +1,7 @@
 package com.abovethememe.mixin;
 
 import com.abovethememe.core.conceptknife.EnchantmentInheritance;
+import com.abovethememe.core.conceptknife.HitEffects;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
@@ -87,6 +88,12 @@ public abstract class PlayerMixin {
             return BlockUiGraftManager.isProxiedAnchorValid(player);
         }
         return original.call(menu, player);
+    }
+
+    // Sample the requested value before Player.hurt scales it for difficulty.
+    @WrapMethod(method="hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
+    private boolean above$directUseDamage(DamageSource source,float amount,Operation<Boolean> original) {
+        return HitEffects.damage((Player)(Object)this,source,amount,()->original.call(source,amount));
     }
 
     @WrapMethod(method = "attack")

@@ -46,7 +46,7 @@ final class PulseRuns {
         return "剩余 "+state.getInt(COUNT)+" 波 · "+part.title;
     }
     static String hint(CompoundTag state) {
-        return "再等 "+state.getInt(WAIT)+" 刻续发，仅此一次。贴给生物或自己直接续上，物品右键、食物吃完、方块通电（位移、状态为踩踏）后续上。";
+        return "再等 "+state.getInt(WAIT)+" 刻续发，仅此一次。贴给生物或自己直接续上，物品右键、食物吃完、方块通电（位移、状态、伤害、点燃和击退为踩踏）后续上。";
     }
 
     // Keep the recorded time axis, including gaps left by previously cut waves.
@@ -69,7 +69,7 @@ final class PulseRuns {
             times=Arrays.stream(HeldWaves.times(rows)).filter(t->!missing.hasUUID(Integer.toString(t))).toArray();
         }
         void bind(LivingEntity user,BlockPos at,Direction side,boolean aimed) {
-            this.aimed=aimed && part.channel()==Part.STATUS && user instanceof net.minecraft.server.level.ServerPlayer;
+            this.aimed=aimed && part.aimed() && user instanceof net.minecraft.server.level.ServerPlayer;
             lastTick=user.level().getServer().getTickCount();
             actor=at==null ? user.getUUID() : null;
             dimension=user.level().dimension().location().toString();

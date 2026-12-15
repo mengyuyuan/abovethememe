@@ -42,6 +42,15 @@ public final class ToolRatings implements RuleLayer {
         FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
         FINISH_SOUND("finish_sound","食用音效","只取走吃完时播放的这一种声音。"),
         FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
+        USE_DAMAGE("use_damage","右键伤害","只取按下时直接造成的这一类伤害。"),
+        HOLD_DAMAGE("hold_damage","持续伤害","只取按住期间直接造成的这一类伤害。"),
+        RELEASE_DAMAGE("release_damage","松手伤害","只取松手时直接造成的这一类伤害。"),
+        USE_FIRE("use_fire","右键点燃","只取按下时的点燃。"),
+        HOLD_FIRE("hold_fire","持续点燃","只取按住期间的点燃。"),
+        RELEASE_FIRE("release_fire","松手点燃","只取松手时的点燃。"),
+        USE_PUSH("use_push","右键击退","只取按下时单独施加的击退。"),
+        HOLD_PUSH("hold_push","持续击退","只取按住期间单独施加的击退。"),
+        RELEASE_PUSH("release_push","松手击退","只取松手时单独施加的击退。"),
         USE_STATUS("use_status","右键状态","只取按下时施加的这一种状态。"),
         HOLD_STATUS("hold_status","持续状态","只取按住期间施加的这一种状态。"),
         RELEASE_STATUS("release_status","松手状态","只取松手时施加的这一种状态。"),
@@ -82,6 +91,11 @@ public final class ToolRatings implements RuleLayer {
             return switch (this) {
                 case USE_MOTION, HOLD_MOTION, RELEASE_MOTION -> MOTION;
                 case FINISH_FIRE -> IGNITE;
+                // Use-phase impacts are grouped by participant. Old melee
+                // and meal sheets keep their ungrouped payload and UUID.
+                case HOLD_DAMAGE, RELEASE_DAMAGE -> USE_DAMAGE;
+                case HOLD_FIRE, RELEASE_FIRE -> USE_FIRE;
+                case HOLD_PUSH, RELEASE_PUSH -> USE_PUSH;
                 case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS -> STATUS;
                 case FINISH_SPAWN, USE_SHOT, HOLD_SHOT, RELEASE_SHOT -> SPAWN;
                 case FINISH_SOUND, USE_SOUND, HOLD_SOUND, RELEASE_SOUND -> SOUND;
@@ -89,12 +103,22 @@ public final class ToolRatings implements RuleLayer {
                 default -> this;
             };
         }
-        boolean activeUse() { return channel()!=this; }
+        boolean impact() {
+            return switch (channel()) {
+                case USE_DAMAGE, USE_FIRE, USE_PUSH -> true;
+                default -> false;
+            };
+        }
+        boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS; }
+        boolean activeUse() { return channel()!=this || impact(); }
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
-        boolean contact() { return meal() || activeUse() && (channel()==MOTION || channel()==STATUS); }
+        boolean contact() { return meal() || aimed() || activeUse() && channel()==MOTION; }
         boolean release() { return name.startsWith("release_"); }
-        boolean grouped() { return activeUse() ? channel().grouped() : this==STATUS || this==SPAWN || this==MOTION || media(); }
+        boolean grouped() {
+            var kind=channel();
+            return kind==STATUS || kind==SPAWN || kind==MOTION || kind.media() || impact();
+        }
         boolean sampled() { return activeUse() || this==IGNITE || this==KNOCKBACK || grouped(); }
         boolean hitPart() { return !activeUse() && sampled(); }
         String slot(CompoundTag source) {
@@ -105,6 +129,7 @@ public final class ToolRatings implements RuleLayer {
                     case SPAWN -> HitSpawns.slot(rows);
                     case MOTION -> HitMotion.slot(rows);
                     case STATUS -> HitStatuses.slot(rows);
+                    case USE_DAMAGE, USE_FIRE, USE_PUSH -> UseImpact.slot(channel(),rows);
                     default -> HitMedia.slot(rows);
                 };
                 return release() || continuous() ? id+ReleaseSamples.selected(rows) : id;
@@ -114,11 +139,12 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
-            if (channel()==STATUS && activeUse() && !meal()) {
+            if (aimed()) {
                 String stage=title;
                 if (release()) stage+=" · "+ReleaseSamples.title(slot);
                 if (continuous() && HeldWaves.tick(slot)>=0) stage="第 "+HeldWaves.tick(slot)+" 刻 · "+title;
-                return stage+" · "+HitStatuses.title(ReleaseSamples.id(slot));
+                String participant=ReleaseSamples.id(slot);
+                return stage+" · "+(impact() ? UseImpact.title(channel(),participant) : HitStatuses.title(participant));
             }
             if (continuous() && HeldWaves.tick(slot)>=0) {
                 var id=ReleaseSamples.id(slot);
@@ -165,6 +191,36 @@ public final class ToolRatings implements RuleLayer {
         }
     }
     private static final Part[] PARTS=Part.values();
+    private static final java.util.regex.Pattern RELEASE_SLOT=java.util.regex.Pattern.compile(
+            "@(?:[0-9]+|20[+])(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
+    private static final java.util.regex.Pattern HELD_SLOT=java.util.regex.Pattern.compile(
+            "@held(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?(?:![0-9]+)?");
+
+    // A cut of e.g. target/minecraft:player_attack is a ticket, not
+    // player data. Only recognize our own top-level UUID maps and keys.
+    static boolean registryCuts(String field,Tag value) {
+        if (!field.startsWith("above$cut_") || !(value instanceof CompoundTag map) || map.isEmpty()) return false;
+        for (var part:PARTS) {
+            if (!part.field.equals(field) || !part.grouped()) continue;
+            var kind=part.channel();
+            if (kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.SPAWN && !kind.media()) return false;
+            for (var slot:map.getAllKeys()) {
+                if (!map.hasUUID(slot)) return false;
+                var suffix=ReleaseSamples.suffix(slot);
+                if (!suffix.isEmpty() && !(part.continuous() && HELD_SLOT.matcher(suffix).matches()
+                        || part.release() && RELEASE_SLOT.matcher(suffix).matches())) return false;
+                String name=ReleaseSamples.id(slot);
+                if (kind==Part.STATUS || kind==Part.USE_DAMAGE) {
+                    if (!name.startsWith("user/") && !name.startsWith("target/")) return false;
+                    name=name.substring(name.indexOf('/')+1);
+                }
+                var id=ResourceLocation.tryParse(name);
+                if (id==null || id.getPath().isEmpty() || !name.equals(id.toString())) return false;
+            }
+            return true;
+        }
+        return false;
+    }
     static final String EDIT=PREFIX+"cadence/";
     private static final String PAYLOAD="abovethememe:rating_source";
     private static final String HINT="持物挖掘，或贴给玩家、脚下方块和坐骑。可切回，贴回原件恢复。";
@@ -200,6 +256,8 @@ public final class ToolRatings implements RuleLayer {
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
+                 USE_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, USE_PUSH, HOLD_PUSH, RELEASE_PUSH,
+                 USE_FIRE, HOLD_FIRE, RELEASE_FIRE,
                  HOLD_MOTION, HOLD_SHOT, HOLD_SOUND, HOLD_PARTICLE,
                  USE_MOTION, RELEASE_MOTION, USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
@@ -517,6 +575,7 @@ public final class ToolRatings implements RuleLayer {
             case SPAWN -> HitSpawns.slot(rows);
             case SOUND, PARTICLE -> HitMedia.slot(rows);
             case STATUS -> rows.getCompound(0).getString(TAG_EFFECT_ID);
+            case USE_DAMAGE -> rows.getCompound(0).getString("cause");
             default -> "";
         };
         if (name.isEmpty()) return "";
@@ -527,6 +586,7 @@ public final class ToolRatings implements RuleLayer {
             case SOUND -> BuiltInRegistries.SOUND_EVENT.containsKey(id);
             case PARTICLE -> BuiltInRegistries.PARTICLE_TYPE.containsKey(id);
             case STATUS -> BuiltInRegistries.MOB_EFFECT.containsKey(id);
+            case USE_DAMAGE -> level==null || UseImpact.type(level,id)!=null;
             default -> true;
         };
         if (!present) return "缺少 "+name;

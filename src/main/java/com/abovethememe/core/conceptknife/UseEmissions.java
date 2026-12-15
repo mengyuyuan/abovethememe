@@ -17,21 +17,32 @@ import java.util.function.Supplier;
 public final class UseEmissions {
     private static final ThreadLocal<UseEmissions> ACTIVE=new ThreadLocal<>();
     private enum Phase {
-        PRESS(Part.USE_MOTION,Part.USE_SHOT,Part.USE_SOUND,Part.USE_PARTICLE,Part.USE_STATUS),
-        HELD(Part.HOLD_MOTION,Part.HOLD_SHOT,Part.HOLD_SOUND,Part.HOLD_PARTICLE,Part.HOLD_STATUS),
-        RELEASE(Part.RELEASE_MOTION,Part.RELEASE_SHOT,Part.RELEASE_SOUND,Part.RELEASE_PARTICLE,Part.RELEASE_STATUS);
+        PRESS(Part.USE_MOTION,Part.USE_SHOT,Part.USE_SOUND,Part.USE_PARTICLE,Part.USE_STATUS,
+                Part.USE_DAMAGE,Part.USE_FIRE,Part.USE_PUSH),
+        HELD(Part.HOLD_MOTION,Part.HOLD_SHOT,Part.HOLD_SOUND,Part.HOLD_PARTICLE,Part.HOLD_STATUS,
+                Part.HOLD_DAMAGE,Part.HOLD_FIRE,Part.HOLD_PUSH),
+        RELEASE(Part.RELEASE_MOTION,Part.RELEASE_SHOT,Part.RELEASE_SOUND,Part.RELEASE_PARTICLE,Part.RELEASE_STATUS,
+                Part.RELEASE_DAMAGE,Part.RELEASE_FIRE,Part.RELEASE_PUSH);
 
-        final Part motion,shots,sound,particles,status;
-        Phase(Part motion,Part shots,Part sound,Part particles,Part status) {
+        final Part motion,shots,sound,particles,status,damage,fire,push;
+        Phase(Part motion,Part shots,Part sound,Part particles,Part status,Part damage,Part fire,Part push) {
             this.motion=motion;
             this.shots=shots;
             this.sound=sound;
             this.particles=particles;
             this.status=status;
+            this.damage=damage;
+            this.fire=fire;
+            this.push=push;
         }
 
         boolean cut(ItemStack stack) {
-            return motion.missing(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack) || status.missing(stack);
+            return predictedCut(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack);
+        }
+
+        boolean predictedCut(ItemStack stack) {
+            return motion.missing(stack) || status.missing(stack) || damage.missing(stack)
+                    || fire.missing(stack) || push.missing(stack);
         }
     }
 
@@ -41,7 +52,7 @@ public final class UseEmissions {
     private final String key,hold,motionKey;
     private final CompoundTag moves,note,missingStatuses;
     private final LivingEntity user;
-    private java.util.Map<String,LivingEntity> targets;
+    final UseImpact impact;
 
     private UseEmissions(ItemStack stack,LivingEntity user,Phase phase,boolean learn,boolean client) {
         this.user=user;
@@ -53,6 +64,7 @@ public final class UseEmissions {
         key=learn ? base : null;
         hold=release ? ReleaseSamples.hold(stack,user,base)
                 : phase==Phase.HELD ? HeldPulse.current(stack,user,base) : "";
+        impact=new UseImpact(user,stack,hold,note,phase.damage,phase.fire,phase.push);
         motionKey=learn || part.missing(stack) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
         motion=motionKey==null ? null : new HitMotion(user,user,stack,moves,part,
@@ -75,6 +87,11 @@ public final class UseEmissions {
 
     static void resume(UseEmissions previous) {
         if (previous!=null) ACTIVE.set(previous);
+    }
+
+    static UseImpact impact() {
+        var scope=ACTIVE.get();
+        return scope==null ? null : scope.impact;
     }
 
     static HitMotion motion() {
@@ -113,13 +130,7 @@ public final class UseEmissions {
         if (id==null) return;
         boolean self=recipient==scope.user;
         String slot=HitStatuses.slot(self,id.toString());
-        if (!self) {
-            // An area skill may visit many entities. Replay one recipient's
-            // sequence, never stack the entire crowd's doses on one target.
-            if (scope.targets==null) scope.targets=new java.util.HashMap<>();
-            var first=scope.targets.putIfAbsent(slot,recipient);
-            if (first!=null && first!=recipient) return;
-        }
+        if (!scope.impact.select(recipient,"status/"+slot)) return;
         HitStatuses.record(scope.note,slot,self,id.toString(),effect,forced,source,scope.user);
     }
 
@@ -160,7 +171,7 @@ public final class UseEmissions {
     private static <T> T predict(ItemStack stack,LivingEntity user,int remaining,Phase phase,Supplier<T> original) {
         var parent=suspend();
         try {
-            if (!phase.motion.missing(stack) && !phase.status.missing(stack)) return original.get();
+            if (!phase.predictedCut(stack)) return original.get();
             try (var context=AbilitySource.enter(user,stack,remaining)) {
                 ACTIVE.set(new UseEmissions(stack,user,phase,false,true));
                 return original.get();
@@ -230,8 +241,10 @@ public final class UseEmissions {
 
     static String describe(Part part,ListTag rows) {
         if (part.channel()==Part.MOTION) return HitMotion.describe(rows);
-        if (part.channel()==Part.STATUS) return HitStatuses.describe(rows)
-                +(rows.getCompound(0).getBoolean("self") ? "施加给使用者。" : "手持或技能瞄准 32 格内的生物，吃下或踩踏时作用于当事者。");
+        if (part.aimed()) {
+            String effect=part.impact() ? UseImpact.describe(part.channel(),rows) : HitStatuses.describe(rows);
+            return effect+(rows.getCompound(0).getBoolean("self") ? "施加给使用者。" : "手持或技能瞄准 32 格内的生物，吃下或踩踏时作用于当事者。");
+        }
         if (part.channel()==Part.SPAWN) {
             var first=rows.getCompound(0);
             int count=first.contains("key") ? first.getInt("count") : rows.size();

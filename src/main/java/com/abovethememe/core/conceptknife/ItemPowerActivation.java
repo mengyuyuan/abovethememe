@@ -168,6 +168,7 @@ public final class ItemPowerActivation {
             if (node.size()==2 && node.contains("Size",Tag.TAG_INT) && node.getInt("Size")>0
                     && node.getInt("Size")<=4096 && node.get("Items") instanceof ListTag empty && empty.isEmpty()) return true;
             for (String name : node.getAllKeys()) {
+                if (depth==0 && ToolRatings.registryCuts(name,node.get(name))) continue;
                 String key = name.toLowerCase(Locale.ROOT).replace("_", "");
                 if ((key.equals("storage") || key.equals("storageid")) && node.hasUUID(name)) return false;
                 if (key.contains("inventory") || key.contains("container") || key.contains("itemhandler")

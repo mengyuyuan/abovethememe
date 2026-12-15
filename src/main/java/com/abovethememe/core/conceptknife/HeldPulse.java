@@ -61,6 +61,9 @@ final class HeldPulse {
             case SPAWN -> Part.HOLD_SHOT;
             case MOTION -> Part.HOLD_MOTION;
             case STATUS -> Part.HOLD_STATUS;
+            case USE_DAMAGE -> Part.HOLD_DAMAGE;
+            case USE_PUSH -> Part.HOLD_PUSH;
+            case USE_FIRE -> Part.HOLD_FIRE;
             case SOUND -> Part.HOLD_SOUND;
             case PARTICLE -> Part.HOLD_PARTICLE;
             default -> throw new IllegalArgumentException(channel.name);

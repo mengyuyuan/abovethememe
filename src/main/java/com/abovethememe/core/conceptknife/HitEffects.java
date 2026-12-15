@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -122,7 +123,7 @@ public final class HitEffects {
         return call==null ? UseEmissions.media() : call.media;
     }
 
-    private static double bearing(LivingEntity user,LivingEntity target) {
+    static double bearing(LivingEntity user,LivingEntity target) {
         double x=user.getX()-target.getX(),z=user.getZ()-target.getZ();
         // For a self-applied meal, push forward along the eater's facing.
         return x*x+z*z>1e-12 ? Math.atan2(z,x) : Math.toRadians(user.getYRot()-90);
@@ -148,18 +149,39 @@ public final class HitEffects {
         }
     }
 
+    // Observe only the outermost attempt. Vanilla's own knockback, sounds,
+    // thorns and secondary effects belong to hurt, not to the item's script.
+    public static boolean damage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
+        var cast=ACTIVE.get()==null ? UseEmissions.suspend() : null;
+        if (cast==null) return original.getAsBoolean();
+        try {
+            return cast.impact.damage(victim,cause,amount,original);
+        } finally {
+            UseEmissions.resume(cast);
+        }
+    }
+
     public static boolean fire(Entity victim,float seconds) {
+        if (!Float.isFinite(seconds) || seconds<=0) return false;
         var scope=ACTIVE.get();
-        if (scope==null || scope.victim!=victim || !Float.isFinite(seconds) || seconds<=0) return false;
+        if (scope==null) {
+            var impact=UseEmissions.impact();
+            return impact!=null && victim instanceof LivingEntity who && impact.fire(who,seconds);
+        }
+        if (scope.victim!=victim) return false;
         if (scope.noFire) return true;
         if (scope.key!=null) scope.note(Part.IGNITE,seconds,0);
         return false;
     }
 
     public static boolean knockback(LivingEntity victim,double strength,double x,double z) {
+        if (!Double.isFinite(strength) || strength<=0 || !Double.isFinite(x) || !Double.isFinite(z)) return false;
         var scope=ACTIVE.get();
-        if (scope==null || scope.meal || scope.victim!=victim || !Double.isFinite(strength) || strength<=0
-                || !Double.isFinite(x) || !Double.isFinite(z)) return false;
+        if (scope==null) {
+            var impact=UseEmissions.impact();
+            return impact!=null && impact.push(victim,strength,x,z);
+        }
+        if (scope.meal || scope.victim!=victim) return false;
         if (scope.noPush) return true;
         if (scope.key!=null) {
             double turn=(x==0 && z==0) ? 0 : Math.atan2(z,x)-scope.direction;
@@ -213,6 +235,9 @@ public final class HitEffects {
             var last=values.get(key);
             pulse.stamp(Part.MOTION,sample.getCompound(Part.MOTION.name),last);
             pulse.stamp(Part.STATUS,sample.getCompound(Part.STATUS.name),last);
+            pulse.stamp(Part.USE_DAMAGE,sample.getCompound(Part.USE_DAMAGE.name),last);
+            pulse.stamp(Part.USE_FIRE,sample.getCompound(Part.USE_FIRE.name),last);
+            pulse.stamp(Part.USE_PUSH,sample.getCompound(Part.USE_PUSH.name),last);
             pulse.stamp(Part.SOUND,sample.getCompound(Part.SOUND.name),last);
             pulse.stamp(Part.PARTICLE,sample.getCompound(Part.PARTICLE.name),last);
             pulse.stamp(Part.SPAWN,spawns,last);
@@ -302,6 +327,7 @@ public final class HitEffects {
             if (rows==null) return null;
         }
         if (!valid(part,rows) || part==Part.STATUS && !slot.equals(HitStatuses.slot(rows))) return null;
+        if (part.impact() && !slot.equals(UseImpact.slot(part,rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
         if (part==Part.SPAWN && !slot.equals(HitSpawns.slot(rows))) return null;
         if (part==Part.MOTION && !slot.equals(HitMotion.slot(rows))) return null;
@@ -328,6 +354,7 @@ public final class HitEffects {
         if (part==Part.MOTION) return HitMotion.valid(rows);
         if (part.media()) return HitMedia.valid(part,rows);
         if (part==Part.STATUS) return HitStatuses.valid(rows);
+        if (part.impact()) return UseImpact.valid(part,rows);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             double value=row.getDouble("value");
@@ -367,6 +394,7 @@ public final class HitEffects {
             if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
             if (part.media()) return HitMedia.apply(part,rows,user,target);
             if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);
+            if (part.impact()) return UseImpact.apply(part,rows,user,target);
             double angle=bearing(user,target);
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);
