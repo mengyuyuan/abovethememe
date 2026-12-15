@@ -53,6 +53,12 @@ public final class Photos {
             Path file=server.getWorldPath(LevelResource.ROOT).resolve("oob-photo-origin.txt");
             if (!Files.exists(file)) Files.writeString(file,UUID.randomUUID().toString());
             current=new Photos(server,PhotoPort.folder(),UUID.fromString(Files.readString(file).trim()));
+            if (ServerConfig.PHOTO_BEFORE.get()>ServerConfig.PHOTO_MAX_BEFORE.get() ||
+                    ServerConfig.PHOTO_AFTER.get()>ServerConfig.PHOTO_MAX_AFTER.get()) {
+                AboveTheMemeMod.LOGGER.warn("留影相机默认分钟数超出上限，新拍照片将按快门前 {} 分钟、快门后 {} 分钟作为默认值",
+                        Math.min(ServerConfig.PHOTO_BEFORE.get(),ServerConfig.PHOTO_MAX_BEFORE.get()),
+                        Math.min(ServerConfig.PHOTO_AFTER.get(),ServerConfig.PHOTO_MAX_AFTER.get()));
+            }
         } catch (Exception e) { AboveTheMemeMod.LOGGER.error("Cannot open photo library",e); }
     }
     public static void stop() {

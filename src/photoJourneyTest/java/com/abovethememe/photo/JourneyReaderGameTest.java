@@ -77,6 +77,7 @@ public final class JourneyReaderGameTest {
                 return;
             }
             if (mc.level==null || mc.player==null || mc.screen instanceof ReceivingLevelScreen) return;
+            if ("1".equals(System.getenv("OOB_QA_DIAL"))) { DialReaderGameTest.tick(mc,name); return; }
             if ("1".equals(System.getenv("OOB_QA_VIEW"))) { SharedReaderGameTest.tick(mc,name); return; }
             if (name.equals("ReaderC")) { observe(mc); return; }
             if (name.equals("ReaderA") && mc.screen instanceof PhotoScreen) {

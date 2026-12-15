@@ -85,6 +85,15 @@ public final class JourneyServerGameTest {
         var m=Photos.current;
         if (m==null || !m.server.isDedicatedServer() || !m.server.getWorldData().getLevelName().startsWith("PhotoJourneyQA")) return;
         try {
+            if ("1".equals(System.getenv("OOB_QA_DIAL"))) {
+                if (++age==1) System.out.println("DIAL-READY");
+                if (age>4700) throw new IllegalStateException("Camera test timeout");
+                if (DialServerGameTest.tick(m)) {
+                    phase=-1;
+                    m.server.halt(false);
+                }
+                return;
+            }
             if (++age==1) {
                 if (m.album.active.isEmpty()) try (var dir=java.nio.file.Files.newDirectoryStream(PhotoPort.folder(),"*.oobphoto")) {
                     for (var file:dir) m.album.get(PhotoPort.read(file).getUUID("Id"));

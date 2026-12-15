@@ -16,6 +16,13 @@ public final class PhotoEvents {
         if (e.phase!=net.minecraftforge.event.TickEvent.Phase.END) return;
         if (Photos.current!=null) Photos.current.tick();
     }
+    @SubscribeEvent public static void copySettings(PlayerEvent.Clone e) {
+        if (e.getEntity() instanceof ServerPlayer p) {
+            var previous=e.getOriginal().getPersistentData();
+            for (String key:new String[]{"OobBefore","OobAfter"})
+                if (previous.contains(key)) p.getPersistentData().putInt(key,previous.getInt(key));
+        }
+    }
     // The album owns the studio replicas. Do not duplicate them from vanilla region files.
     @SubscribeEvent public static void load(net.minecraftforge.event.entity.EntityJoinLevelEvent e) {
         if (Photos.current!=null && e.getLevel() instanceof ServerLevel sl &&

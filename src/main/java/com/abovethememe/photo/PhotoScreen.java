@@ -2,6 +2,7 @@ package com.abovethememe.photo;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,7 @@ final class PhotoScreen extends Screen {
     private int push,dent,quiet;
     private boolean imprint;
     private Button playback;
+    private final EditBox[] fields=new EditBox[2];
     PhotoScreen(CompoundTag card,boolean setup) {
         super(Component.literal(setup?"留影相机":"留影相册"));
         this.card=card;
@@ -101,22 +103,79 @@ final class PhotoScreen extends Screen {
         t.putInt("After",after);
         Viewer.send(op,t);
     }
-    private void action(String op) { send(op); onClose(); }
+    private void saveChoice() {
+        // Merely inspecting the back of a new camera should leave the
+        // player's defaults under the server's control.
+        if (card.getBoolean("CanSet") && (before!=card.getInt("Before") || after!=card.getInt("After"))) send("set");
+    }
+    private void action(String op) {
+        if (setup) { saveChoice(); send(op); super.onClose(); }
+        else { send(op); onClose(); }
+    }
+    private int limit(int row) { return card.getInt(row==0?"MaxB":"MaxA"); }
+    private int minutes(int row) { return row==0?before:after; }
+    private int center(int row) { return width/2+(row==0?-58:58); }
+    private void adjust(int row,int step) {
+        if (card.getBoolean("CanSet"))
+            fields[row].setValue(Integer.toString(Math.max(0,Math.min(limit(row),minutes(row)+step))));
+    }
+    private void dial(int row) {
+        int x=center(row),y=height/2-36;
+        boolean canSet=card.getBoolean("CanSet");
+        for (int d:new int[]{-1,1}) button(x+42*d-10,y-9,20,d<0?"−":"+",()->adjust(row,d)).active=canSet;
+        var field=new EditBox(font,x-16,y-5,32,12,Component.literal(row==0?"快门前分钟数":"快门后分钟数"));
+        field.setBordered(false);
+        field.setMaxLength(4);
+        field.setTextColor(0xffffe6aa);
+        field.setTextColorUneditable(0xffced8d3);
+        field.setEditable(canSet);
+        field.active=canSet;
+        field.setFilter(s->s.chars().allMatch(c->c>='0' && c<='9'));
+        field.setResponder(s->{
+            if (s.isEmpty()) return;
+            int value=Integer.parseInt(s);
+            if (value>limit(row)) { field.setValue(Integer.toString(limit(row))); return; }
+            if (row==0) before=value;
+            else after=value;
+        });
+        field.setValue(Integer.toString(minutes(row)));
+        fields[row]=addRenderableWidget(field);
+    }
+    private void drawDial(GuiGraphics g,int row) {
+        int x=center(row),y=height/2-36,cap=limit(row);
+        var field=fields[row];
+        boolean focus=field.isFocused();
+        field.setX(x-font.width(field.getValue())/2);
+        int brass=card.getBoolean("CanSet")?0xffe2bb78:0xff8e938e;
+        g.drawCenteredString(font,row==0?"快门前":"快门后",x,y-42,0xfff6f2e7);
+        int lit=cap==0?0:Math.round(24f*minutes(row)/cap);
+        for (int i=0;i<=24;i++) {
+            double angle=Math.toRadians(-140+i*280.0/24);
+            int radius=i%6==0?3:1;
+            int u=x+(int)Math.round(Math.sin(angle)*26),v=y-(int)Math.round(Math.cos(angle)*26);
+            int color=i==lit?0xffffefd2:i<lit?brass:0xff515b59;
+            g.fill(u-radius/2,v-radius/2,u+radius/2+1,v+radius/2+1,color);
+        }
+        g.fill(x-19,y-9,x+19,y+8,0xff101617);
+        g.fill(x-19,y+8,x+19,y+9,focus?brass:0xff546260);
+        g.drawCenteredString(font,"分钟",x,y+14,0xffc8d3cc);
+        g.drawCenteredString(font,"上限  "+cap,x,y+31,0xff9eaba7);
+    }
+    private String available() {
+        long elapsed=card.contains("OpenedAt") && minecraft.level!=null?
+                Math.max(0,minecraft.level.getGameTime()-card.getLong("OpenedAt")):0;
+        int recorded=(int)Math.min(before*1200L,card.getInt("Available")+elapsed);
+        return "本次可留  "+stamp(-recorded)+"  /  "+stamp(after*1200);
+    }
     @Override protected void init() {
         int x=width/2, y=height/2;
         if (setup) {
-            for (int row=0;row<2;row++) {
-                final boolean first=row==0;
-                for (int d:new int[]{-1,1}) button(x+(d==-1?-103:73),y-41+row*30,30,d<0?"−":"+",
-                        () -> {
-                            if (first) before=Math.max(0,Math.min(card.getInt("MaxB"),before+d));
-                            else after=Math.max(0,Math.min(card.getInt("MaxA"),after+d));
-                        }).active=card.getBoolean("CanSet");
-            }
-            button(x-104,y+44,68,"保存",this::onClose);
-            button(x-34,y+44,68,"延时合影",() -> { send("set"); action("timer"); });
-            button(x+36,y+44,68,"补进旧照",() -> { send("set"); action("append"); }).active=card.getBoolean("Append");
-            button(x-104,y+67,208,"打开照片文件夹",Viewer::folder);
+            dial(0);
+            dial(1);
+            button(x-110,y+58,72,"保存",this::onClose);
+            button(x-36,y+58,72,"延时合影",() -> action("timer"));
+            button(x+38,y+58,72,"补进旧照",() -> action("append")).active=card.getBoolean("Append");
+            button(x-110,y+79,220,"打开照片文件夹",Viewer::folder);
         } else {
             if (card.contains("Waiting")) {
                 button(x-48,y+63,96,"关闭",this::onClose);
@@ -140,9 +199,13 @@ final class PhotoScreen extends Screen {
         }
     }
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() { if (setup) send("set"); else if (!inside) send("lower"); super.onClose(); }
+    @Override public void onClose() { if (setup) saveChoice(); else if (!inside) send("lower"); super.onClose(); }
     @Override public void tick() { if (!setup && !card.contains("Waiting") && age++%20==0) send("view"); }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if (setup && (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
+            onClose();
+            return true;
+        }
         if (!setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0) {
             if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT || key==org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT) {
                 send(key==org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT?"back":"forward");
@@ -161,6 +224,12 @@ final class PhotoScreen extends Screen {
     }
     // Forge 1.20 uses one scroll axis. NeoForge 1.21 supplies two.
     public boolean mouseScrolled(double x,double y,double delta) {
+        if (setup && delta!=0 && card.getBoolean("CanSet") && Math.abs(y-height/2+36)<=40) {
+            int row=x<width/2?0:1;
+            if (Math.abs(x-center(row))>54) return false;
+            adjust(row,delta>0?1:-1);
+            return true;
+        }
         if (setup || before+after==0 || delta==0 || Math.abs(y-height/2-38)>15 || Math.abs(x-width/2)>122) return false;
         time=Math.max(-before,Math.min(end,time+(delta>0?20:-20)));
         send("seek");
@@ -175,6 +244,18 @@ final class PhotoScreen extends Screen {
         return origin+(int)Math.round((double)t*span/Math.max(1,t<0?before:after));
     }
     @Override public boolean mouseClicked(double a,double b,int i) {
+        if (setup && i==0 && card.getBoolean("CanSet")) {
+            for (int row=0;row<2;row++) if (fields[row].getValue().isEmpty()) adjust(row,0);
+            for (int row=0;row<2;row++) {
+                if (Math.abs(a-center(row))<=20 && Math.abs(b-height/2+36)<=10) {
+                    var field=fields[row];
+                    setFocused(field);
+                    field.setCursorPosition(field.getValue().length());
+                    field.setHighlightPos(0);
+                    return true;
+                }
+            }
+        }
         if (i==0 && !setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0 &&
                 b>=height/2+45 && b<height/2+58 && Math.abs(a-width/2)<45) {
             send(a<width/2?"back":"forward");
@@ -195,18 +276,20 @@ final class PhotoScreen extends Screen {
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         int x=width/2,y=height/2;
         if (setup) {
-            g.fill(x-121,y-84,x+121,y+96,0xf21a1e20);
-            g.fill(x-121,y-85,x+121,y-83,0xffddb76e);
-            g.drawCenteredString(font,"留 影   /   显 影 时 间",x,y-69,0xffefd4a5);
-            g.drawCenteredString(font,"快门前    "+before+" 分钟",x,y-35,0xfff6f2e7);
-            g.drawCenteredString(font,"快门后    "+after+" 分钟",x,y-5,0xfff6f2e7);
+            g.fill(x-124,y-107,x+124,y+105,0xfa1a2021);
+            g.fill(x-124,y-108,x+124,y-106,0xffddb76e);
+            g.drawCenteredString(font,"留 影    /    显 影 时 间",x,y-98,0xffefd4a5);
+            g.fill(x,y-79,x+1,y+2,0xff43514d);
+            drawDial(g,0);
+            drawDial(g,1);
+            g.drawCenteredString(font,card.getBoolean("CanSet")?"点击数字输入  ·  滚轮微调":"服主指定时长",x,y+9,0xffb5c2bc);
             if (card.getBoolean("Append")) {
                 var old=card.getCompound("Target");
-                g.fill(x-100,y+11,x-48,y+41,0xffeee9db);
-                Viewer.cover(g,old,x-98,y+12,48,27);
-                g.drawString(font,font.plainSubstrByWidth("补拍到  "+old.getString("Title"),144),x-40,y+14,0xffefd4a5,false);
-                g.drawString(font,"此刻已有  "+stamp(-card.getInt("Available")),x-40,y+28,0xff96b5b4,false);
-            } else g.drawCenteredString(font,"此刻已有  "+stamp(-card.getInt("Available")),x,y+21,0xff96b5b4);
+                g.fill(x-110,y+23,x-58,y+54,0xffeee9db);
+                Viewer.cover(g,old,x-108,y+25,48,27);
+                g.drawString(font,font.plainSubstrByWidth("补拍到  "+old.getString("Title"),159),x-49,y+26,0xffefd4a5,false);
+                g.drawString(font,available(),x-49,y+41,0xff96b5b4,false);
+            } else g.drawCenteredString(font,available(),x,y+33,0xff96b5b4);
         } else {
             g.fill(0,0,width,height,0x620a0c10);
             g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
