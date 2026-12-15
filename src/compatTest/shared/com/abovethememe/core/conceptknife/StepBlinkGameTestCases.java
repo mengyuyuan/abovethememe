@@ -111,6 +111,21 @@ final class StepBlinkGameTestCases {
         check(owner,start,"Original owner followed the stick");
         h.assertTrue(HitEffects.slots(level,stick,Part.USE_BLINK).isEmpty(),"Replay taught the stick a new step");
 
+        var aim=ConceptRules.entries(host).stream().filter(row->row.keyId().startsWith(
+                DirectionRules.EDIT+"recipient:0:direct/host/use_blink/")).findFirst().orElseThrow();
+        h.assertTrue(ActionRoutes.configure(host,aim.keyId()+"/3"),"Cannot redirect step");
+        var receiver=net.minecraft.world.entity.EntityType.COW.create(level);
+        var before=base.add(2,user.getEyeHeight()-receiver.getEyeHeight(),-3);
+        place(receiver,before,0);
+        place(user,base.add(2,0,0),180);
+        h.assertTrue(level.addFreshEntity(receiver),"Missing step recipient");
+        try {
+            stick.use(level,user,MAIN_HAND);
+            check(user,base.add(2,0,0),"Gaze step moved the user");
+            check(receiver,before.add(0,0,-2),"Gaze step ignored caster heading");
+            System.out.println("RECIPIENT_STEP gaze=1 user=0 caster_heading=north recipient_heading=south movement=2");
+        } finally { receiver.discard(); }
+
         var body=ConceptRules.entity(owner,user);
         give(h,body,detach(host,ticket));
         stick.use(level,user,MAIN_HAND);

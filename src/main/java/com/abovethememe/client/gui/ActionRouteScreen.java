@@ -59,11 +59,13 @@ final class ActionRouteScreen extends Screen {
         init();
     }
     private boolean chance() { return kind.equals("chance"); }
+    private boolean recipient() { return host.equals("recipient"); }
     private boolean event() { return host.equals("landing") || host.equals("blockedge"); }
     private boolean axis() { return kind.equals("axis"); }
     private String[] axes() {
         if (row.keyId().contains(":direct/")) return switch (host) {
             case "push" -> new String[]{"原推力","反向推力"};
+            case "recipient" -> new String[]{"原来","自己","对方","视线","最近","主人"};
             case "landing" -> new String[]{"原来","弹体","近战","主动","受击","落地"};
             case "blockedge" -> new String[]{"原来","踩踏","通电","断电","打开","站攻"};
             case "wear" -> new String[]{"扣除耐久","修复耐久"};
@@ -126,16 +128,24 @@ final class ActionRouteScreen extends Screen {
         };
         if (axis()) return switch(host) {
             case "push" -> settings.bits()==0 ? "保留原推力方向。" : "水平推力反向，力度和击退抗性照常结算。";
+            case "recipient" -> switch (settings.bits()) {
+                case 1 -> "给触发者本人。吃东西时给食用者，弹体命中给射手。";
+                case 2 -> row.detail().substring(row.detail().indexOf('\n')+1);
+                case 3 -> "给触发者看向的第一个生物，实心障碍会挡住视线。";
+                case 4 -> "从发动处找最近的可见生物，跳过触发者本人。";
+                case 5 -> "给宠物现在的主人。优先认触发者，再认对方。";
+                default -> "保留原样本的对象。触发时机和方向保持不变。";
+            };
             case "landing" -> switch (settings.bits()) {
                 case 1 -> "弹体首次命中时发动。离手后不再跟随改动。";
                 case 2 -> "近战打中生物后发动。";
                 case 3 -> row.detail().substring(row.detail().indexOf('\n')+1);
-                case 4 -> "受伤后发动。目标类效果给攻击者，自身效果给自己。";
-                case 5 -> "落地时在自己身上发动。手中物品也能响应。";
+                case 4 -> "受伤后发动。可用「给谁」改成自己或攻击者。";
+                case 5 -> "落地时发动。手中物品也能响应。";
                 default -> "沿用原来的触发方式。";
             };
             case "blockedge" -> switch (settings.bits()) {
-                case 1 -> "踏上时对接触者发动。站着不动不会反复触发。";
+                case 1 -> "踏上时发动。站着不动不会反复触发。";
                 case 2 -> "无电变为有电时发动一次。";
                 case 3 -> "有电变为无电时发动一次。";
                 case 4 -> "开门、开活板门或打开箱盖时发动。";
@@ -199,7 +209,7 @@ final class ActionRouteScreen extends Screen {
         g.fill(x,y,x+w,y+h,0xFF0D1A27);
         g.fill(x,y,x+w,y+2,0xFF60E5C8);
         library.draw(g,mx,my,x+w-184,y+5);
-        String tag=chance() ? "概率" : event() ? "触发时机" : axis() ? "方向反转" : switch(host) {
+        String tag=chance() ? "概率" : recipient() ? "作用对象" : event() ? "触发时机" : axis() ? "方向反转" : switch(host) {
             case "machine" -> "供能连接"; case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
@@ -210,7 +220,7 @@ final class ActionRouteScreen extends Screen {
         for (int i=0;i<count();i++) {
             int top=y+48+stride*i;
             if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,chance() ? (i==0 ? "命中率" : "抽取时机") : event() ? "发动" : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            g.drawString(font,chance() ? (i==0 ? "命中率" : "抽取时机") : recipient() ? "给谁" : event() ? "发动" : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
             for (int j=0;j<options(i).length;j++)
                 chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
         }
@@ -218,7 +228,8 @@ final class ActionRouteScreen extends Screen {
         g.fill(x+12,t,x+w-12,t+46,0xFF112838);
         g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
         g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
-        String note=chance() ? row.detail() : host.equals("blockedge") ? "通断电和打开沿贴纸面发动，取前方无遮挡的首个生物。"
+        String note=chance() ? row.detail() : recipient() ? "找不到对象就跳过。吃掉后若没找到对象，会退回这张纸。"
+                : host.equals("blockedge") ? "通断电和打开沿贴纸面发动。可在「给谁」中选择对象。"
                 : event() ? "只切换这一条。取回纸后恢复原触发方式。" : axis() ? "左侧为原方向。保存后再次解构，可随时翻回。" : power() ? "替代普通耐久，工具内部的其他资源仍按原规则消耗。"
                 : link() ? "原方块保管动作。拆除或取回动作后触发连接失效。"
                 : custody() && field(hover)>=CUSTODY ? "仅管物品损毁。吃完按进食接法，主动切下仍退纸。"

@@ -90,7 +90,8 @@ public final class ConceptDirectory {
         if (key.startsWith("skill:")) key=key.substring(6);
         String family=key.split("[:|]",2)[0];
         if (key.startsWith(DirectionRules.PREFIX) || key.startsWith(DirectionRules.EDIT)) {
-            if (key.startsWith(DirectionRules.EDIT+"landing:") || key.startsWith(DirectionRules.EDIT+"blockedge:")) tags.addAll(EnumSet.of(Group.CAUSE,Group.INTERACTION));
+            if (key.startsWith(DirectionRules.EDIT+"landing:") || key.startsWith(DirectionRules.EDIT+"blockedge:")
+                    || key.startsWith(DirectionRules.EDIT+"recipient:")) tags.addAll(EnumSet.of(Group.CAUSE,Group.INTERACTION));
             else if (key.startsWith(DirectionRules.EDIT+"wear:")) tags.addAll(EnumSet.of(Group.DATA,Group.ENERGY));
             else if (key.startsWith(DirectionRules.EDIT+"heal:") || key.startsWith(DirectionRules.EDIT+"harm:"))
                 tags.addAll(EnumSet.of(Group.SKILL,Group.LIFE));

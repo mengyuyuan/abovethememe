@@ -265,7 +265,7 @@ public final class HitMedia {
         return true;
     }
 
-    static boolean apply(Part part,ListTag rows,LivingEntity user,LivingEntity target,Vec3 site) {
+    static boolean apply(Part part,ListTag rows,LivingEntity user,LivingEntity target,Vec3 site,boolean directed) {
         if (part==Part.PARTICLE && FlightTrails.timed(rows)) return FlightTrails.emit(user,target,rows);
         var level=(ServerLevel)user.level();
         var id=ResourceLocation.tryParse(slot(rows));
@@ -283,7 +283,7 @@ public final class HitMedia {
             }
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);
-                var origin=row.getBoolean("self") ? user.position() : site!=null ? site : target.position();
+                var origin=directed ? target.position() : row.getBoolean("self") ? user.position() : site!=null ? site : target.position();
                 var frames=row.getIntArray("frames");
                 for (int j=0;j<frames.length;j+=stride(part)) {
                     var pos=origin.add(point(frames,j).yRot(rotation));

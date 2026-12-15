@@ -142,17 +142,7 @@ final class TriggerRoutes {
             if (!eligible(part,key,state)) continue;
             var rows=HeldWaves.once(HitEffects.read(state));
             if (rows==null || rows.isEmpty()) continue;
-            // Ignore only the cooldown just started by the triggering hit.
-            int after=other.invulnerableTime;
-            boolean extra=protection>=0 && protection<=10 && after>protection
-                    && part.channel()==Part.USE_DAMAGE && !ImpactFlip.reversed(rows)
-                    && LandingGrants.needsTarget(part.channel(),rows) && !rows.getCompound(0).contains("sweep");
-            if (extra) other.invulnerableTime=protection;
-            try {
-                HitEffects.apply(part.channel(),actor,other,state,rows,null,host,grants,null);
-            } finally {
-                if (extra) other.invulnerableTime=Math.max(after,other.invulnerableTime);
-            }
+            HitEffects.apply(part.channel(),actor,other,state,rows,null,host,grants,null,protection);
         }
     }
 }

@@ -207,7 +207,7 @@ public final class HitMotion {
     // Forge damage events run before ordinary hurt knockback. Finish detached
     // motion when this same damage call succeeds, never on an unrelated tick.
     private static final ThreadLocal<Pending> DAMAGE=new ThreadLocal<>();
-    private record Pending(LivingEntity attacker,LivingEntity target,ArrayList<ListTag> moves) {}
+    private record Pending(LivingEntity attacker,LivingEntity target,ArrayList<Runnable> moves) {}
 
     public static boolean damage(LivingEntity target,DamageSource source,BooleanSupplier original) {
         if (!(target.level() instanceof ServerLevel) || !(source.getDirectEntity() instanceof LivingEntity attacker)
@@ -221,20 +221,21 @@ public final class HitMotion {
             if (previous==null) DAMAGE.remove();
             else DAMAGE.set(previous);
         }
-        if (hit) for (var rows:call.moves) move(rows,attacker,target);
+        if (hit) for (var action:call.moves) action.run();
         return hit;
     }
 
-    static boolean apply(ListTag rows,LivingEntity user,LivingEntity target) {
+    static boolean apply(ListTag rows,LivingEntity user,LivingEntity target,boolean directed) {
         var call=DAMAGE.get();
-        if (call!=null && call.attacker==user && call.target==target && user!=target) call.moves.add(rows);
-        else move(rows,user,target);
+        if (call!=null && call.attacker==user && call.target==target && user!=target)
+            call.moves.add(()->move(rows,user,target,directed));
+        else move(rows,user,target,directed);
         return true;
     }
 
-    private static void move(ListTag rows,LivingEntity user,LivingEntity target) {
+    private static void move(ListTag rows,LivingEntity user,LivingEntity target,boolean directed) {
         String slot=slot(rows);
-        var entity=targets(rows) ? target : user;
+        var entity=directed || targets(rows) ? target : user;
         int sign=ImpactFlip.reversed(rows) ? -1 : 1;
         if (step(slot)) {
             var before=entity.position();

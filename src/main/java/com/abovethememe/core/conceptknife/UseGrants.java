@@ -132,6 +132,11 @@ public final class UseGrants {
 
     private static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,
                                  boolean aimed,Item host,CompoundTag grants) {
+        int role=RecipientRoutes.mode(state);
+        if (role!=RecipientRoutes.ORIGINAL) {
+            var partner=role==RecipientRoutes.OTHER || role==RecipientRoutes.OWNER ? RecipientRoutes.opponent(actor) : actor;
+            return HitEffects.apply(part.channel(),actor,partner,state,rows,null,host,grants,null);
+        }
         LivingEntity recipient=actor;
         String trigger=part.press() ? ReleaseSamples.selected(rows) : "";
         boolean entity=UseEmissions.entitySite(trigger);
@@ -239,11 +244,19 @@ public final class UseGrants {
         return false;
     }
 
-    static void step(LivingEntity visitor,CompoundTag grants) {
-        if (ItemPowerActivation.inCallback()) return;
+    static void step(LivingEntity visitor,BlockPos pos,CompoundTag grants) {
+        if (ItemPowerActivation.inCallback() || !(visitor.level() instanceof ServerLevel level)) return;
         for (String key:List.copyOf(grants.getAllKeys())) {
             var part=stepPart(key,grants);
-            if (part!=null) trigger(visitor,grants,key,part,null,null);
+            if (part==null) continue;
+            var state=grants.getCompound(key);
+            if (RecipientRoutes.mode(state)==RecipientRoutes.OTHER) {
+                var normal=Vec3.atLowerCornerOf(face(state).getNormal());
+                var start=Vec3.atCenterOf(pos).add(normal.scale(.501));
+                var partner=first(level,visitor,start,normal);
+                var rows=HeldWaves.once(HitEffects.read(state));
+                if (rows!=null) HitEffects.apply(part.channel(),visitor,partner,state,rows);
+            } else trigger(visitor,grants,key,part,null,null);
         }
     }
 
@@ -282,7 +295,8 @@ public final class UseGrants {
             BlockMechanicManager.BlockSeverSavedData.get(level).setDirty();
             if (high!=(legacy || mode==TriggerRoutes.RISE)) continue;
             var face=face(state);
-            if (legacy) trigger(emitter(level,pos,face),grants,key,part,pos,face);
+            if (legacy && RecipientRoutes.mode(state)==RecipientRoutes.ORIGINAL)
+                trigger(emitter(level,pos,face),grants,key,part,pos,face);
             else block(level,pos,face,part,state);
         }
         MiningGrants.clearSpent(level,pos,grants);
@@ -311,7 +325,14 @@ public final class UseGrants {
         var source=emitter(level,pos,face);
         var normal=Vec3.atLowerCornerOf(face.getNormal());
         var start=Vec3.atCenterOf(pos).add(normal.scale(.501));
-        if (kind.media()) {
+        int role=RecipientRoutes.mode(state);
+        if (role!=RecipientRoutes.ORIGINAL) {
+            // A stationary block has no living body. For a self effect
+            // the first living body in front of its marked face acts.
+            var front=role==RecipientRoutes.NEAREST || role==RecipientRoutes.LOOK ? null : first(level,source,start,normal);
+            if (role==RecipientRoutes.SELF && front==null) return;
+            HitEffects.apply(kind,role==RecipientRoutes.SELF ? front : source,front,state,rows,start);
+        } else if (kind.media()) {
             var anchored=rows.copy();
             for (int i=0;i<anchored.size();i++) anchored.getCompound(i).remove("self");
             var hit=new net.minecraft.world.phys.BlockHitResult(start,face,pos,false);
@@ -327,14 +348,14 @@ public final class UseGrants {
         }
     }
 
-    private static LivingEntity first(ServerLevel level,LivingEntity source,Vec3 start,Vec3 normal) {
+    static LivingEntity first(ServerLevel level,LivingEntity source,Vec3 start,Vec3 normal) {
         var ray=new net.minecraft.world.level.ClipContext(start,start.add(normal.scale(32)),
                 net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,source);
         var end=level.clip(ray).getLocation();
         double closest=start.distanceToSqr(end);
         LivingEntity found=null;
         var area=new net.minecraft.world.phys.AABB(start,end).inflate(.01);
-        for (var e:level.getEntitiesOfClass(LivingEntity.class,area,e->e.isAlive() && !e.isSpectator() && e.isPickable())) {
+        for (var e:level.getEntitiesOfClass(LivingEntity.class,area,e->e!=source && e.isAlive() && !e.isSpectator() && e.isPickable())) {
             var box=e.getBoundingBox();
             var point=box.contains(start) ? start : box.clip(start,end).orElse(null);
             if (point!=null && start.distanceToSqr(point)<closest) {

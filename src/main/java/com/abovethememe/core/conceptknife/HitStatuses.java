@@ -90,12 +90,12 @@ public final class HitStatuses {
         return true;
     }
 
-    static boolean apply(ListTag rows,LivingEntity user,LivingEntity target) {
+    static boolean apply(ListTag rows,LivingEntity user,LivingEntity target,boolean directed) {
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             var effect=CarrierEffects.read(row,"");
             if (effect==null) return false; // Keep the paper recoverable when a registry entry is missing.
-            var recipient=row.getBoolean("self") ? user : target;
+            var recipient=!directed && row.getBoolean("self") ? user : target;
             Entity from=switch (row.getString("source")) {
                 case "user" -> user;
                 case "target" -> target;

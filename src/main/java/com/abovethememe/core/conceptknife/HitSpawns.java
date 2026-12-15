@@ -289,10 +289,10 @@ public final class HitSpawns {
     }
 
     static boolean apply(ListTag ref,LivingEntity user,LivingEntity target,Vec3 site) {
-        return apply(ref,user,target,site,null);
+        return apply(ref,user,target,site,null,false);
     }
 
-    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target,Vec3 site,CompoundTag grants) {
+    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target,Vec3 site,CompoundTag grants,boolean directed) {
         var level=(ServerLevel)user.level();
         var rows=stored(level,ref);
         if (rows==null) return false;
@@ -304,7 +304,7 @@ public final class HitSpawns {
             try {
                 var e=type.create(level);
                 if (e==null || e.getType()!=type) break;
-                if (prepare(e,rows.getCompound(i),user,target,site)) {
+                if (prepare(e,rows.getCompound(i),user,target,site,directed)) {
                     FlightLinks.replay(level,e,ref);
                     if (grants!=null) {
                         LandingGrants.stamp(e,grants);
@@ -324,10 +324,10 @@ public final class HitSpawns {
         return added;
     }
 
-    private static boolean prepare(Entity e,CompoundTag row,LivingEntity user,LivingEntity target,Vec3 site) {
+    private static boolean prepare(Entity e,CompoundTag row,LivingEntity user,LivingEntity target,Vec3 site,boolean directed) {
         float turn=(float)Math.toRadians(-user.getYRot());
-        var anchor=row.getBoolean("self") ? user : target;
-        var origin=site!=null && !row.getBoolean("self") ? site
+        var anchor=!directed && row.getBoolean("self") ? user : target;
+        var origin=!directed && site!=null && !row.getBoolean("self") ? site
                 : row.getBoolean("eye") ? anchor.getEyePosition() : anchor.position();
         float pitch=row.getBoolean("cast") && !row.getBoolean("effect") ? user.getXRot() : 0;
         float vertical=(float)Math.toRadians(-pitch);

@@ -100,6 +100,30 @@ final class MediaLandingGameTestCases {
                 "Route failed or stale route still accepted "+prefix);
     }
 
+    private void soundRecipient(Focus host,int before,int after) {
+        String prefix=DirectionRules.EDIT+"recipient:"+before+":direct/host/use_sound/";
+        var row=ConceptRules.entries(host).stream().filter(e->e.keyId().startsWith(prefix)).findFirst().orElseThrow();
+        h.assertTrue(ActionRoutes.configure(host,row.keyId()+"/"+after),"No separate sound recipient");
+    }
+
+    private void split(HitMediaWitness probe,Focus host) {
+        soundRecipient(host,0,1);
+        var shot=launch(probe,false,false);
+        soundRecipient(host,1,0);
+        try {
+            shot.setPos(landing.x,landing.y+.25,landing.z);
+            shot.setDeltaMovement(0,-.75,0);
+            level.tickNonPassenger(shot);
+            h.assertTrue(probe.point!=null && probe.point.distanceToSqr(user.position())<.001
+                    && probe.volume==.75f && probe.pitch==1.25f,"Sound did not follow the selected shooter");
+            h.assertTrue(probe.particles.stream().anyMatch(p->p.getParticle()==ParticleTypes.CLOUD
+                    && p.getCount()==7 && landing.distanceToSqr(p.getX(),p.getY(),p.getZ())<.001),
+                    "Sound selection moved the cloud");
+            probe.expect(h,1,FLOP);
+            System.out.println("RECIPIENT_MEDIA_SPLIT sound=shooter cloud=impact count=7 in_flight=kept");
+        } finally { shot.discard(); }
+    }
+
     private AbstractArrow launch(HitMediaWitness probe,boolean sound,boolean cloud) {
         user.setItemInHand(MAIN_HAND,stick);
         stick.use(level,user,MAIN_HAND);
@@ -133,6 +157,7 @@ final class MediaLandingGameTestCases {
             land(probe,launch(probe,false,true),true,false);
             route(held(owner,stick),Part.USE_PARTICLE,true);
             stick=reload(stick);
+            split(probe,held(owner,stick));
             var both=launch(probe,false,false);
             var host=held(owner,stick);
             route(host,Part.USE_SOUND,false);

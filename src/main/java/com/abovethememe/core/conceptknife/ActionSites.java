@@ -194,7 +194,7 @@ public final class ActionSites {
         if (site!=null) data.request(level,pos,site,ActionSettings.STEP);
         if (contact) {
             int count=grants.size();
-            UseGrants.step((LivingEntity)entity,grants);
+            UseGrants.step((LivingEntity)entity,pos,grants);
             if (count!=grants.size()) {
                 MiningGrants.clearSpent(level,pos,grants);
                 BlockSeverSavedData.get(level).setDirty();

@@ -94,6 +94,14 @@ final class BlockTriggerGameTestCases {
                 "Cannot change trigger or stale editor remained valid "+request);
     }
 
+    private void recipient(int before,int after) {
+        String prefix=DirectionRules.EDIT+"recipient:"+before+":direct/host/shot_status/";
+        var row=ConceptRules.entries(host).stream().filter(e->e.keyId().startsWith(prefix)).findFirst().orElseThrow();
+        String request=row.keyId()+"/"+after;
+        h.assertTrue(ActionRoutes.configure(host,request) && !ActionRoutes.configure(host,request),
+                "Failed to change just the block recipient");
+    }
+
     private void signal(boolean high,Cow target,boolean expected) {
         level.setBlockAndUpdate(pos.north(),(high ? Blocks.REDSTONE_BLOCK : Blocks.AIR).defaultBlockState());
         h.assertTrue(level.hasNeighborSignal(pos)==high,"Wrong redstone level");
@@ -145,6 +153,16 @@ final class BlockTriggerGameTestCases {
         dose(visitor,true,"Visitor");
         ActionSites.stepped(level,pos,visitor);
         dose(visitor,false,"Standing still");
+        recipient(0,2);
+        var relay=player(h,pos.above());
+        relay.move(MoverType.SELF,new Vec3(0,-.1,0));
+        dose(relay,false,"Rerouted plate visitor");
+        dose(near,true,"Plate facing recipient");
+        dose(far,false,"Plate should stop at first body");
+        dose(east,false,"Plate should keep south face");
+        ActionSites.stepped(level,pos,relay);
+        dose(near,false,"Visitor stayed on plate");
+        recipient(2,0);
         signal(true,near,false);
         edit(1,2);
         ActionSites.power(level,pos);
@@ -177,6 +195,7 @@ final class BlockTriggerGameTestCases {
         door(h,pos);
         give(h,host.on(Direction.EAST),reload(back));
         edit(0,4);
+        recipient(0,3);
         open(true,east,true);
         open(false,east,false);
         dose(near,false,"Old stone direction");
@@ -189,6 +208,7 @@ final class BlockTriggerGameTestCases {
         shoot(bow,true);
         h.assertTrue(!ToolRatings.altered(bow) && bow.getDamageValue()==3 && owner.getOffhandItem().getCount()==1,
                 "Wrong donor after return");
+        System.out.println("RECIPIENT_BLOCK_HYDRA visitor=1/0 front=0/1 behind=0 stand=0 door_gaze=east");
         System.out.println("EDGE_BLOCK_HYDRA venom=300/0/300 step=1/0 rise=1/0 fall=1/0 powered_edit=0 blocked=0 "
                 +"second=0 standing=0/1/0 door=1/0/0 face=south/east ticket=1 wear=3 ammo=3");
         h.succeed();
