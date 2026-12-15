@@ -31,7 +31,9 @@ public abstract class ReactionPistonMixin {
     @WrapOperation(method="checkIfExtend", at=@At(value="INVOKE",
             target="Lnet/minecraft/world/level/Level;blockEvent(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/Block;II)V"))
     private void above$parts(Level level,BlockPos pos,Block block,int action,int data,Operation<Void> nativeCall) {
-        nativeCall.call(level,pos,block,action,PistonParts.eventData(level,pos,data));
+        int packed=PistonParts.eventData(level,pos,data);
+        if (!com.abovethememe.core.conceptknife.CircuitParts.defer(level,pos,block,action,packed))
+            nativeCall.call(level,pos,block,action,packed);
     }
 
     // The first isSticky read controls the visual type of the retracted

@@ -228,7 +228,7 @@ public final class GraftedRedstone {
 
     public static boolean connected(BlockGetter world, BlockPos pos, Direction side) {
         if (!(world instanceof ServerLevel level)) return false;
-        if (ActionSites.get(level).surfaces.sensors.wired(pos.asLong())) return true;
+        if (CircuitParts.book(level).connected(pos,side) || ActionSites.get(level).surfaces.sensors.wired(pos.asLong())) return true;
         Map<BlockPos, Remote> hosts = TEMPORARY.get(level);
         Remote remote = hosts == null ? null : hosts.get(pos);
         if (remote != null && connects(remote.data, side) && level.isLoaded(pos)
@@ -244,6 +244,7 @@ public final class GraftedRedstone {
                 && !BlockMechanicManager.isDynamicRedstonePos(level, pos)) amount = 0;
         if (amount >= 15) return amount;
         if (ActionSites.get(level).surfaces.sensors.powered(pos.asLong())) return 15;
+        amount=Math.max(amount,CircuitParts.book(level).signal(pos,face));
         CompoundTag paper = BlockEssence.switchPaper(level, pos);
         if (paper != null && paper.contains(DATA, Tag.TAG_COMPOUND)) {
             amount = Math.max(amount, strength(paper.getCompound(DATA), face, strong));
@@ -327,6 +328,7 @@ public final class GraftedRedstone {
     /** Mirrors ObserverBlock.updateShape. No world scans or polling, even for a momentary input. */
     public static void observed(LevelAccessor accessor, BlockPos pos, Direction side) {
         if (!(accessor instanceof ServerLevel level)) return;
+        if (level.getServer().isSameThread()) CircuitParts.book(level).observed(level,pos,side);
         if (BlockMechanicManager.hasAnyGraftInLevel(level, BlockMechanicManager.GRAFT_ABILITY)) {
             CompoundTag paper = BlockEssence.switchPaper(level, pos);
             if (paper != null && scheduleObservation(level, side, paper.getCompound(DATA)))

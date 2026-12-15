@@ -29,7 +29,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** The client transmits only a menu choice. Rebuild its legal choices before touching the source. */
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
-    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new WaveCues(), new BatchRules(), new PaperAssembly(), new DirectionRules(), new ArrowRules(), new MiningException(), new ToolRatings(), new ItemLooks(), new FollowRules(), new LivingGate(), new PistonParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
+    private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new WaveCues(), new BatchRules(), new PaperAssembly(), new DirectionRules(), new ArrowRules(), new MiningException(), new ToolRatings(), new ItemLooks(), new FollowRules(), new LivingGate(), new PistonParts(), new CircuitParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
             new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
@@ -144,7 +144,7 @@ public final class ConceptRules {
             tooltip.add(Component.literal("主手持刀解构副手纸可调整接法。食物可整叠点选，只接一份。").withStyle(ChatFormatting.GRAY));
             return;
         }
-        if (key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
+        if (key(stack).startsWith(CircuitParts.PREFIX) || key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
                 || key(stack).equals("process:landing")
                 || key(stack).startsWith("relation:") && !key(stack).equals("relation:xp")) return;
         tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));

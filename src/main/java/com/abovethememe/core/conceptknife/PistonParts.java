@@ -55,9 +55,10 @@ public final class PistonParts implements RuleLayer {
 
     static final class Book {
         final ActionSites sites=new ActionSites();
+        final CircuitBook circuits=new CircuitBook();
         final PistonSurfaces surfaces=new PistonSurfaces();
-        boolean empty() { return entries.isEmpty() && surfaces.empty() && sites.empty(); }
-        boolean bound(BlockPos pos) { return entries.containsKey(pos.asLong()) || surfaces.bound(pos) || sites.bound(pos); }
+        boolean empty() { return entries.isEmpty() && circuits.empty() && surfaces.empty() && sites.empty(); }
+        boolean bound(BlockPos pos) { return entries.containsKey(pos.asLong()) || circuits.bound(pos) || surfaces.bound(pos) || sites.bound(pos); }
         private final Map<Long,Integer> entries=new HashMap<>();
         int changes(BlockPos pos,int type) {
             int value=entries.getOrDefault(pos.asLong(),0);
@@ -69,6 +70,7 @@ public final class PistonParts implements RuleLayer {
         }
         void load(CompoundTag tag) {
             sites.load(tag);
+            circuits.load(tag);
             surfaces.load(tag);
             var list=tag.getList("pistonParts",Tag.TAG_COMPOUND);
             for (int i=0;i<list.size();i++) {
@@ -81,6 +83,7 @@ public final class PistonParts implements RuleLayer {
         }
         void save(CompoundTag tag) {
             sites.save(tag);
+            circuits.save(tag);
             surfaces.save(tag);
             var list=new ListTag();
             entries.forEach((pos,value)->{
@@ -174,7 +177,10 @@ public final class PistonParts implements RuleLayer {
     }
 
     public static void removed(ServerLevel level,BlockPos pos,BlockState old,BlockState next) {
-        if (level.getServer().isSameThread()) PistonDrive.surfaces(level).removed(level,pos);
+        if (level.getServer().isSameThread()) {
+            PistonDrive.surfaces(level).removed(level,pos);
+            CircuitParts.book(level).removed(level,pos,old,next);
+        }
         int type=kind(old);
         if (type==0 && !old.is(Blocks.MOVING_PISTON)) return;
         // While retracting, the base itself becomes a moving block for two ticks.

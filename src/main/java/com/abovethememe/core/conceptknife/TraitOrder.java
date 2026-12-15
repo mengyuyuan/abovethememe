@@ -24,7 +24,7 @@ public final class TraitOrder {
                     || key.startsWith(SharedActions.PREFIX) || key.startsWith(ActionInheritance.PREFIX)
                     || key.startsWith(PowerLinks.PREFIX) || key.startsWith(ActionLinks.PREFIX) || key.startsWith("relay:take/")
                     || key.startsWith("wiring:") && !key.startsWith("wiring:axis:vertical:0:")
-                    || key.startsWith("piston:") || key.equals("gate:body") || key.startsWith("reaction:") || key.startsWith("part:")
+                    || key.startsWith("piston:") || key.startsWith(CircuitParts.PREFIX+"take/") || key.equals("gate:body") || key.startsWith("reaction:") || key.startsWith("part:")
                     || key.equals("blade:eyes") || key.startsWith("anomaly:") || key.startsWith("egg:")
                     || key.startsWith("relation:recall:") || key.equals("process:recover");
             default -> false;
