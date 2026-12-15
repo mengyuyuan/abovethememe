@@ -25,6 +25,7 @@ public final class UseEmissions {
         FIRST("@first","方块优先交互",Anchor.BLOCK),
         ENTITY("@entity","右键生物",Anchor.ENTITY),
         LEFT("@left","左键实体",Anchor.ENTITY),
+        THROW("@throw","独立投掷",Anchor.USER),
         SWING("@swing","挥动",Anchor.USER),
         CHECK("@check","破坏检查",Anchor.BLOCK),
         START("@start","开始挖掘",Anchor.BLOCK),
@@ -316,6 +317,7 @@ public final class UseEmissions {
         } finally {
             if (parent==null) ACTIVE.remove();
             else ACTIVE.set(parent);
+            if (scope!=null) scope.spawns.finishBlocked(level);
         }
     }
 

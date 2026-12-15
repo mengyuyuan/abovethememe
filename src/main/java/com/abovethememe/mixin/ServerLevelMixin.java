@@ -5,6 +5,7 @@ import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.FlightImpact;
 import com.abovethememe.core.conceptknife.HitEffects;
+import com.abovethememe.core.conceptknife.HitSpawns;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
@@ -25,7 +26,7 @@ public abstract class ServerLevelMixin {
     private boolean above$hitSpawn(Entity entity,Operation<Boolean> original) {
         var spawns=HitEffects.spawns();
         if (spawns!=null) return spawns.emit((ServerLevel)(Object)this,entity,()->original.call(entity));
-        boolean added=original.call(entity);
+        boolean added=HitSpawns.independent((ServerLevel)(Object)this,entity,()->original.call(entity));
         if (added) FlightImpact.spawned(entity);
         return added;
     }

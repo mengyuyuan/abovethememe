@@ -26,7 +26,7 @@ public final class FlightImpact {
     static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
             Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
-            "@shot/(?:use|release|held|block|first|entity|left|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
+            "@shot/(?:use|release|held|block|first|entity|left|throw|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
 
     static boolean validSuffix(String suffix) { return SUFFIX.matcher(suffix).matches(); }
 
@@ -211,10 +211,12 @@ public final class FlightImpact {
     }
 
     public static boolean tracked(Entity entity) {
-        return ACTIVE.get()!=null || !(entity instanceof LivingEntity) && entity.getPersistentData().contains(DATA);
+        return ACTIVE.get()!=null || !(entity instanceof LivingEntity) && (entity.getPersistentData().contains(DATA)
+                || entity.getPersistentData().contains(ReturningCast.ANCHOR));
     }
 
     public static void tick(Entity entity,Runnable tick) {
+        if (ReturningCast.returning(entity)) return;
         var parent=ACTIVE.get();
         FlightImpact scope=null;
         if (entity.level() instanceof ServerLevel && entity.getPersistentData().get(DATA) instanceof CompoundTag data
