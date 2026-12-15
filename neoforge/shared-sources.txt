@@ -377,3 +377,7 @@ com/abovethememe/photo/PhotoLens.java
 com/abovethememe/photo/PhotoPortrait.java
 com/abovethememe/photo/PhotoEdge.java
 com/abovethememe/photo/PhotoSites.java
+com/abovethememe/photo/PhotoReel.java
+com/abovethememe/photo/PhotoMounts.java
+com/abovethememe/photo/PhotoManuscript.java
+com/abovethememe/photo/PhotoRosterScreen.java

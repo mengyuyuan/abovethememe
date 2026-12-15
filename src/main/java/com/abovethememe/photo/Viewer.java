@@ -107,6 +107,7 @@ public final class Viewer {
                     for (int d=3;d<=5;d++) entity.getPersistentData().putLong("Nietzsche"+d,n.getLong("Until"+d));
                 }
             }
+            case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
             case "outside" -> { animals.clear(); ghosts.clear(); clock=new CompoundTag(); }
             case "wall" -> {
@@ -170,6 +171,7 @@ public final class Viewer {
             if (mc.level.dimension()==Photos.STUDIO) send("inside",new CompoundTag());
             else if (wall!=null) send("inspect",wall);
             else if (PhotoCuts.camera(mc.player.getMainHandItem())) send("settings",new CompoundTag());
+            else if (mc.player.isHolding(stack->PhotoCatalog.id(stack)!=null)) send("held",new CompoundTag());
         }
         if (mc.screen==null && mc.player.getUseItem().getItem() instanceof CameraItem && mc.options.keyAttack.isDown()) {
             send("cancel",new CompoundTag());

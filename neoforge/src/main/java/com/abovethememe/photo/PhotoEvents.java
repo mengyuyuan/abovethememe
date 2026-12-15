@@ -40,8 +40,21 @@ public final class PhotoEvents {
             Finger.status(p,p);
         }
     }
+    @SubscribeEvent public static void frame(PlayerInteractEvent.EntityInteract e) {
+        if (e.getTarget() instanceof net.minecraft.world.entity.decoration.ItemFrame frame &&
+                e.getEntity() instanceof ServerPlayer p && PhotoMounts.interact(p,frame,e.getItemStack())) {
+            e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            e.setCanceled(true);
+        }
+    }
     @SubscribeEvent public static void graft(PlayerInteractEvent.RightClickItem e) {
         var stack=e.getItemStack();
+        if (!(stack.getItem() instanceof PhotoPaper) && PhotoCatalog.id(stack)!=null) {
+            if (e.getEntity() instanceof ServerPlayer p) PhotoActions.open(p,stack);
+            e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            e.setCanceled(true);
+            return;
+        }
         if (stack.getItem() instanceof CameraItem || !PhotoCuts.camera(stack)) return;
         if (Photos.current!=null && e.getEntity() instanceof ServerPlayer p && !p.getCooldowns().isOnCooldown(stack.getItem())) {
             p.getCooldowns().addCooldown(stack.getItem(),12);
@@ -63,6 +76,12 @@ public final class PhotoEvents {
     }
     @SubscribeEvent public static void click(PlayerInteractEvent.RightClickBlock e) {
         if (Photos.current==null || !(e.getLevel() instanceof ServerLevel level)) return;
+        if (e.getEntity() instanceof ServerPlayer p && !com.abovethememe.core.conceptknife.ConceptRules.special(e.getItemStack()) &&
+                !e.getItemStack().is(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get()) && PhotoMounts.open(p,e.getPos())) {
+            e.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            e.setCanceled(true);
+            return;
+        }
         if (level.dimension()==Photos.STUDIO) Photos.current.edit(e.getPos());
         else Photos.current.history.watch(level,e.getPos());
     }

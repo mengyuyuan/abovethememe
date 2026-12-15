@@ -102,9 +102,40 @@ public final class PhotoClientGameTest {
             var p=s.getPlayerList().getPlayers().get(0);
             var paper=p.getInventory().getItem(1);
             p.getInventory().setItem(0,paper.copy());
+            p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
             PhotoActions.open(p,paper);
         });
         if (t==135) snap(mc,"outside");
+        if (t==136 && System.getenv("OOB_QA_RULES")!=null) {
+            mc.setScreen(null);
+            var id=PhotoCatalog.id(mc.player.getMainHandItem());
+            var n=new CompoundTag();
+            n.putUUID("Id",id);
+            n.putInt("Start",-20);
+            Viewer.send("splice",n);
+            frame=620;
+            return;
+        }
+        if (t==638) s.execute(()->{
+            var p=s.getPlayerList().getPlayers().get(0);
+            var id=PhotoCatalog.id(p.getMainHandItem());
+            var f=Photos.current.album.get(id);
+            System.out.println("QA-SPLICE gap="+PhotoReel.gap(f,0)+" items="+p.getInventory().items.stream()
+                    .filter(stack->PhotoPort.tag(stack).hasUUID("OobWindowId")).count());
+            p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,new ItemStack(ModItems.AUTHOR_BRUSH.get()));
+            PhotoActions.open(p,p.getMainHandItem());
+        });
+        if (t==650) snap(mc,"splice");
+        if (t==655) {
+            var n=new CompoundTag();
+            n.putUUID("Id",PhotoCatalog.id(mc.player.getMainHandItem()));
+            Viewer.send("roster",n);
+        }
+        if (t==665) {
+            System.out.println("QA-ROSTER "+(mc.screen instanceof PhotoRosterScreen));
+            snap(mc,"roster");
+        }
+        if (t==670) mc.stop();
         if (t==140 && System.getenv("OOB_QA_FRAME")!=null) {
             mc.setScreen(null);
             frame=564;

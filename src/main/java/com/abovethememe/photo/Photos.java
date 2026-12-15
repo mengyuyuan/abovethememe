@@ -274,6 +274,7 @@ public final class Photos {
         if (p.level()==studio()) return;
         p.fallDistance=0;
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
+        PhotoManuscript.clear(p);
         data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
         if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); }
         viewing.remove(p.getUUID());
@@ -290,7 +291,8 @@ public final class Photos {
             f.exit=new Vec3(home.getDouble("X"),home.getDouble("Y"),home.getDouble("Z"));
         }
         var occupants=new ArrayList<>(studio().players());
-        for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))) leave(e,f);
+        for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))
+                && !(all && f.suppressed>now() && PhotoManuscript.kept(e,f))) leave(e,f);
         ServerLevel out=f.exitLevel==null?server.overworld():f.exitLevel;
         if (f.exit==null) f.exit=Vec3.atBottomCenterOf(out.getSharedSpawnPos());
         Scene.store(f,studio());
@@ -354,6 +356,7 @@ public final class Photos {
         tag.putInt("Time",f.time);
         tag.putInt("End",f.end);
         tag.putBoolean("Playing",f.playing);
+        tag.putBoolean("Gap",PhotoReel.gap(f,f.time));
         boolean inside=p.level()==studio();
         tag.putBoolean("Inside",inside);
         f.edge.write(this,f,p,tag);
@@ -389,7 +392,7 @@ public final class Photos {
             PhotoActions.tick(p);
             Photo f=inside(p);
             if (p.level()==studio()) {
-                if (f==null || f.suppressed>tick) { leave(p,f); continue; }
+                if (f==null || (f.suppressed>tick && !PhotoManuscript.kept(p,f))) { leave(p,f); continue; }
                 f.lastUse=tick;
                 var data=p.getPersistentData();
                 if (data.getInt("OobStudioX")!=f.dx || data.getInt("OobStudioZ")!=f.dz) {
@@ -465,7 +468,7 @@ public final class Photos {
         }
     }
     void locate(ItemStack stack,ServerLevel level,Vec3 at) {
-        if (stack.isEmpty() || !(stack.getItem() instanceof PhotoPaper) || level==studio()) return;
+        if (stack.isEmpty() || level==studio()) return;
         Photo f=album.active.get(PhotoCatalog.id(stack));
         if (f!=null) { f.exitLevel=level; f.exit=at; }
     }

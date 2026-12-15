@@ -14,6 +14,7 @@ import net.minecraft.world.phys.Vec3;
 /** The rolling negative and the physical locations of the prints belong to this save only. */
 final class PhotoMemory {
     private final Path file;
+    final CompoundTag mounts=new CompoundTag();
     private final CompoundTag exits=new CompoundTag();
 
     PhotoMemory(Photos photos) {
@@ -23,6 +24,7 @@ final class PhotoMemory {
             var root=PhotoPort.read(file);
             if (!photos.origin.equals(root.getUUID("Origin"))) return;
             exits.merge(root.getCompound("Exits"));
+            mounts.merge(root.getCompound("Mounts"));
             restore(photos.history,photos.now(),ServerConfig.PHOTO_MAX_BEFORE.get()*1200,root);
         } catch (Exception e) { AboveTheMemeMod.LOGGER.warn("Incomplete local photo history",e); }
     }
@@ -83,6 +85,7 @@ final class PhotoMemory {
         var root=snapshot(photos.history);
         root.putUUID("Origin",photos.origin);
         root.put("Exits",exits);
+        root.put("Mounts",mounts);
         try { Album.write(file,root); }
         catch (Exception e) { AboveTheMemeMod.LOGGER.warn("Cannot save the rolling photo history",e); }
     }

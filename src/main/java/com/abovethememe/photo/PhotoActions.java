@@ -77,6 +77,11 @@ public final class PhotoActions {
         send(p,"card",f.card());
         send(p,"refresh",new CompoundTag());
     }
+    static void show(ServerPlayer p,CompoundTag card) {
+        card.putBoolean("Knife",p.isHolding(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get()));
+        card.putBoolean("Brush",p.isHolding(com.abovethememe.registry.ModItems.AUTHOR_BRUSH.get()));
+        send(p,"show",card);
+    }
     static void open(ServerPlayer p,ItemStack paper) {
         if (Photos.current==null) return;
         Photo f=Photos.current.inside(p);
@@ -88,7 +93,7 @@ public final class PhotoActions {
         CompoundTag n=f.card();
         if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));
         n.putBoolean("Inside",Photos.current.inside(p)==f);
-        send(p,"show",n);
+        show(p,n);
     }
     private static net.minecraft.world.entity.decoration.ItemFrame frame(ServerPlayer p,CompoundTag tag,UUID id) {
         if (!tag.contains("Frame") || !(p.level().getEntity(tag.getInt("Frame")) instanceof net.minecraft.world.entity.decoration.ItemFrame frame)
@@ -159,6 +164,11 @@ public final class PhotoActions {
             if (inside!=null) inside.edge.action(m,inside,p,op.equals("knock"));
             return;
         }
+        if (op.equals("held")) {
+            var paper=PhotoCatalog.id(hand)!=null?hand:p.getOffhandItem();
+            if (inside==null && PhotoCatalog.id(paper)!=null) open(p,paper);
+            return;
+        }
         if (op.equals("inside")) { if (inside!=null) open(p,hand); return; }
         if (!n.hasUUID("Id")) return;
         UUID id=n.getUUID("Id");
@@ -180,15 +190,20 @@ public final class PhotoActions {
                 var card=hanging.card();
                 card.putInt("Frame",frame.getId());
                 if (hanging.data.contains("Print")) card.put("Print",hanging.data.get("Print"));
-                send(p,"show",card);
+                show(p,card);
             }
             return;
         }
-        if (inside==null && frame==null && !id.equals(PhotoCatalog.id(hand)) && !id.equals(PhotoCatalog.id(p.getOffhandItem()))) return;
+        boolean mounted=inside==null && PhotoMounts.authorized(p,n,id);
+        if (!mounted && inside==null && frame==null && !id.equals(PhotoCatalog.id(hand)) && !id.equals(PhotoCatalog.id(p.getOffhandItem()))) return;
         Photo f=inside!=null?inside:m.album.get(id);
         if (f==null || !id.equals(f.id)) return;
-        if (inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
+        if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
         if (op.equals("enter") || op.equals("seek") || op.equals("play") || op.equals("view")) m.watch(p,f);
+        if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest")) {
+            PhotoManuscript.use(m,p,f,op,n);
+            return;
+        }
         if (op.equals("export")) {
             try {
                 Scene.store(f,m.studio());
@@ -208,6 +223,12 @@ public final class PhotoActions {
             case "play" -> {
                 if (!f.playing && f.time==f.end && f.before()>0) m.seek(f,-f.before());
                 f.playing=!f.playing;
+            }
+            case "splice" -> {
+                if (!p.isHolding(com.abovethememe.registry.ModItems.CONCEPT_KNIFE.get())) return;
+                var strip=PhotoReel.cut(f,n.getInt("Start"),f.time);
+                if (strip.isEmpty()) { Photos.message(p,"请选一段完整、没有剪过的经历"); return; }
+                if (!p.getInventory().add(strip)) p.drop(strip,false);
             }
             case "suppress" -> Finger.freeze(p,f);
         }

@@ -10,8 +10,10 @@ public final class PhotoCatalog {
     static final int WIDTH=128, HEIGHT=72, BYTES=WIDTH*HEIGHT*2;
     static final Map<UUID,CompoundTag> cards=new LinkedHashMap<>();
     static UUID id(ItemStack stack) {
-        if (!(stack.getItem() instanceof PhotoPaper)) return null;
+        if (stack==null || stack.isEmpty()) return null;
         var t=PhotoPort.tag(stack);
+        if (t.hasUUID(PhotoMounts.WINDOW)) return t.getUUID(PhotoMounts.WINDOW);
+        if (!(stack.getItem() instanceof PhotoPaper) || t.getBoolean(PhotoMounts.REMOVED)) return null;
         return t.hasUUID("Photo")?t.getUUID("Photo"):null;
     }
     static ItemStack paper(CompoundTag t) {
