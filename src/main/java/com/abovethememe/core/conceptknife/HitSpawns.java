@@ -43,6 +43,21 @@ public final class HitSpawns {
     private final boolean cast;
     private final FlightImpact.Launch launch;
     private final String hold;
+    private final ItemStack hand;
+    private java.util.Set<UUID> blocked;
+
+    public static boolean independent(ServerLevel level,Entity e,BooleanSupplier original) {
+        return ReturningCast.independent(level,e,original);
+    }
+
+    void finishBlocked(ServerLevel level) {
+        if (blocked==null) return;
+        if (hold.equals(UseEmissions.Gesture.THROW.suffix)) {
+            // A standalone packet writes its marker after our spawn hook returns.
+            var server=level.getServer();
+            server.tell(new net.minecraft.server.TickTask(server.getTickCount(),()->ReturningCast.clear(hand,blocked)));
+        } else ReturningCast.clear(hand,blocked);
+    }
     private java.util.List<Entity> launched;
 
     // A staff may call shoot a second time after addFreshEntity. Read the
@@ -70,6 +85,7 @@ public final class HitSpawns {
     HitSpawns(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part part,String hold,Vec3 site) {
         this.site=site;
         this.hold=hold;
+        this.hand=item;
         this.user=user;
         this.target=target;
         this.learn=learn;
@@ -80,7 +96,7 @@ public final class HitSpawns {
 
     private boolean owned(Entity e) {
         if (cast && !(e instanceof Projectile || e instanceof AreaEffectCloud || e instanceof EvokerFangs))
-            return !KnifeCombatMemory.isReplay(e) && ShotOwner.castBy(e,user);
+            return !KnifeCombatMemory.isReplay(e) && ShotOwner.castBy(e,user) && ReturningCast.matches(e,user,hand);
         if (e instanceof LightningBolt bolt) {
             if (bolt.getCause()!=null && bolt.getCause()!=user) return false;
             boolean tagged=false;
@@ -112,7 +128,13 @@ public final class HitSpawns {
             } catch (RuntimeException | LinkageError ex) {
                 AboveTheMemeMod.LOGGER.debug("Cannot identify hit entity {}",e.getType(),ex);
             }
-            if (id!=null && ReleaseSamples.removed(holes,id.toString(),hold)) return false;
+            if (id!=null && ReleaseSamples.removed(holes,id.toString(),hold)) {
+                if (cast && ReturningCast.supported(e.getClass())) {
+                    if (blocked==null) blocked=new java.util.HashSet<>();
+                    blocked.add(e.getUUID());
+                }
+                return false;
+            }
             boolean added=original.getAsBoolean();
             if (added && id!=null && launch!=null && !e.isRemoved())
                 launch.stamp(e,id,user);
@@ -154,6 +176,7 @@ public final class HitSpawns {
             if (shot instanceof ThrownPotion potion && !ShotSignature.recordDose(potion,settings)) return;
             row.put("shot",settings);
         } else if (cast && ShotOwner.plain(e)) {
+            if (ReturningCast.supported(e.getClass()) && !ReturningCast.capture(e,user,target,row)) return;
             row.putBoolean("plain",true);
             if (ShotOwner.effect(e)) row.putBoolean("effect",true);
             row.put("shot",ProjectileInheritance.capture(e));
@@ -169,6 +192,7 @@ public final class HitSpawns {
             at=user.getEyePosition();
         boolean self=site==null ? at.distanceToSqr(user.position())<at.distanceToSqr(target.position())
                 : Math.min(at.distanceToSqr(user.position()),at.distanceToSqr(user.getEyePosition()))<at.distanceToSqr(site);
+        if (row.contains("returning")) self=true;
         var anchor=self ? user : target;
         boolean eye=(site==null || self) && at.distanceToSqr(anchor.getEyePosition())<at.distanceToSqr(anchor.position());
         var origin=eye ? anchor.getEyePosition() : site!=null && !self ? site : anchor.position();
@@ -330,6 +354,12 @@ public final class HitSpawns {
         } else if (row.getBoolean("plain") && row.getBoolean("cast") && ShotOwner.plain(e)) {
             ProjectileInheritance.apply(e,row.getCompound("shot"),speed.normalize());
             if (!ShotOwner.bind(e,user)) return false;
+            if (row.contains("returning")) {
+                var aim=ReturningCast.restore(e,user,target,row.getCompound("returning"));
+                if (aim==null) return false;
+                at=aim.point();
+                speed=aim.velocity();
+            } else if (ReturningCast.supported(e.getClass())) return false;
             KnifeCombatMemory.markReplay(e);
             e.hurtMarked=true;
         } else return false;

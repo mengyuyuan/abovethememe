@@ -72,6 +72,7 @@ final class ShotOwner {
                         network=f;
                     }
                 }
+                if (!launch && actor==null && ReturningCast.supported(type)) launch=true;
                 if (launch || actor!=null && ProjectileInheritance.hasEffectState(type))
                     return java.util.Optional.of(new Binding(owner,network,actor,!launch));
             } catch (RuntimeException | LinkageError unavailable) {

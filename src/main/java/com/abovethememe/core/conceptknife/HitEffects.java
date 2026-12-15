@@ -175,6 +175,9 @@ public final class HitEffects {
     // Observe only the outermost attempt. Vanilla's own knockback, sounds,
     // thorns and secondary effects belong to hurt, not to the item's script.
     public static boolean damage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
+        var direct=cause.getDirectEntity();
+        if (direct!=null && !(direct instanceof LivingEntity) && direct.getPersistentData().contains(ReturningCast.ANCHOR)
+                && ShotOwner.belongs(direct,victim.getUUID())) return false;
         if (ACTIVE.get()!=null) {
             // Reactive heals inside hurt don't belong to the weapon's hit callback.
             if (INDIRECT_HEAL.get()!=null) return original.getAsBoolean();
