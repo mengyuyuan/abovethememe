@@ -46,7 +46,7 @@ final class PulseRuns {
         return "剩余 "+state.getInt(COUNT)+" 波 · "+part.title;
     }
     static String hint(CompoundTag state) {
-        return "再等 "+state.getInt(WAIT)+" 刻续发，仅此一次。贴给生物或自己直接续上，物品右键、食物吃完、方块通电（位移为踩踏）后续上。";
+        return "再等 "+state.getInt(WAIT)+" 刻续发，仅此一次。贴给生物或自己直接续上，物品右键、食物吃完、方块通电（位移、状态为踩踏）后续上。";
     }
 
     // Keep the recorded time axis, including gaps left by previously cut waves.
@@ -59,7 +59,7 @@ final class PulseRuns {
         String dimension;
         BlockPos block;
         Direction face;
-        boolean busy;
+        boolean busy,aimed;
 
         Run(Part part,CompoundTag sample) {
             this.part=part;
@@ -68,7 +68,8 @@ final class PulseRuns {
             var missing=HeldWaves.holes(rows);
             times=Arrays.stream(HeldWaves.times(rows)).filter(t->!missing.hasUUID(Integer.toString(t))).toArray();
         }
-        void bind(LivingEntity user,BlockPos at,Direction side) {
+        void bind(LivingEntity user,BlockPos at,Direction side,boolean aimed) {
+            this.aimed=aimed && part.channel()==Part.STATUS && user instanceof net.minecraft.server.level.ServerPlayer;
             lastTick=user.level().getServer().getTickCount();
             actor=at==null ? user.getUUID() : null;
             dimension=user.level().dimension().location().toString();
@@ -109,7 +110,7 @@ final class PulseRuns {
             if (frame==null) return false;
             busy=true;
             try {
-                if (!HitEffects.apply(part.channel(),user,user,sample,frame)) return false;
+                if (!UseGrants.apply(part,user,sample,frame,aimed)) return false;
                 int previous=times[cursor++];
                 if (cursor<times.length) delay=times[cursor]-previous;
                 return true;
@@ -120,10 +121,10 @@ final class PulseRuns {
         }
     }
 
-    static boolean start(Part part,LivingEntity user,CompoundTag state,BlockPos pos,Direction face) {
+    static boolean start(Part part,LivingEntity user,CompoundTag state,BlockPos pos,Direction face,boolean aimed) {
         if (!(user.level() instanceof ServerLevel level)) return false;
         var run=new Run(part,state.copy());
-        run.bind(user,pos,face);
+        run.bind(user,pos,face,aimed);
         if (run.times.length==0 || !run.emit(user)) return false;
         if (run.cursor<run.times.length) {
             var data=book(level);
@@ -175,7 +176,7 @@ final class PulseRuns {
         var run=data.paused.get(id);
         if (run==null || !key.equals(run.part.name+TAIL+id)) return false;
         if (f.target() instanceof LivingEntity user)
-            return resume(key,user,null,null);
+            return resume(key,user,null,null,true);
         if (!f.item() && !f.block()) return false;
         var grants=MiningGrants.read(f);
         var next=grants==null ? new CompoundTag() : grants.copy();
@@ -187,14 +188,14 @@ final class PulseRuns {
         dirty(f.level());
         return true;
     }
-    static boolean resume(String key,LivingEntity user,BlockPos pos,Direction face) {
+    static boolean resume(String key,LivingEntity user,BlockPos pos,Direction face,boolean aimed) {
         if (!(user.level() instanceof ServerLevel level)) return false;
         var data=book(level);
         var id=token(key);
         var run=data.paused.get(id);
         if (run==null || !key.equals(run.part.name+TAIL+id)) return false;
         data.paused.remove(id);
-        run.bind(user,pos,face);
+        run.bind(user,pos,face,aimed);
         data.live.put(UUID.randomUUID(),run);
         dirty(level);
         return true;
@@ -273,6 +274,7 @@ final class PulseRuns {
         row.put("sample",run.sample.copy());
         row.putInt("cursor",run.cursor);
         row.putInt("delay",run.delay);
+        if (run.aimed) row.putBoolean("aimed",true);
         if (held) row.putBoolean("held",true);
         else if (run.actor!=null) row.putUUID("actor",run.actor);
         else {
@@ -289,6 +291,7 @@ final class PulseRuns {
             var part=Part.parse(row.getString("part")+"/");
             if (part==null || !part.continuous() || !row.hasUUID("id")) continue;
             var run=new Run(part,row.getCompound("sample").copy());
+            run.aimed=row.getBoolean("aimed");
             run.cursor=row.getInt("cursor");
             run.delay=row.getInt("delay");
             if (run.cursor<1 || run.cursor>=run.times.length || run.delay<0) continue;

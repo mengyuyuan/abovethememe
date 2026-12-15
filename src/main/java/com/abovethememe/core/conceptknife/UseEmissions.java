@@ -5,6 +5,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
@@ -15,20 +17,21 @@ import java.util.function.Supplier;
 public final class UseEmissions {
     private static final ThreadLocal<UseEmissions> ACTIVE=new ThreadLocal<>();
     private enum Phase {
-        PRESS(Part.USE_MOTION,Part.USE_SHOT,Part.USE_SOUND,Part.USE_PARTICLE),
-        HELD(Part.HOLD_MOTION,Part.HOLD_SHOT,Part.HOLD_SOUND,Part.HOLD_PARTICLE),
-        RELEASE(Part.RELEASE_MOTION,Part.RELEASE_SHOT,Part.RELEASE_SOUND,Part.RELEASE_PARTICLE);
+        PRESS(Part.USE_MOTION,Part.USE_SHOT,Part.USE_SOUND,Part.USE_PARTICLE,Part.USE_STATUS),
+        HELD(Part.HOLD_MOTION,Part.HOLD_SHOT,Part.HOLD_SOUND,Part.HOLD_PARTICLE,Part.HOLD_STATUS),
+        RELEASE(Part.RELEASE_MOTION,Part.RELEASE_SHOT,Part.RELEASE_SOUND,Part.RELEASE_PARTICLE,Part.RELEASE_STATUS);
 
-        final Part motion,shots,sound,particles;
-        Phase(Part motion,Part shots,Part sound,Part particles) {
+        final Part motion,shots,sound,particles,status;
+        Phase(Part motion,Part shots,Part sound,Part particles,Part status) {
             this.motion=motion;
             this.shots=shots;
             this.sound=sound;
             this.particles=particles;
+            this.status=status;
         }
 
         boolean cut(ItemStack stack) {
-            return motion.missing(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack);
+            return motion.missing(stack) || shots.missing(stack) || sound.missing(stack) || particles.missing(stack) || status.missing(stack);
         }
     }
 
@@ -36,9 +39,14 @@ public final class UseEmissions {
     private final HitSpawns spawns;
     private final HitMotion motion;
     private final String key,hold,motionKey;
-    private final CompoundTag moves;
+    private final CompoundTag moves,note,missingStatuses;
+    private final LivingEntity user;
+    private java.util.Map<String,LivingEntity> targets;
 
     private UseEmissions(ItemStack stack,LivingEntity user,Phase phase,boolean learn,boolean client) {
+        this.user=user;
+        note=learn ? new CompoundTag() : null;
+        missingStatuses=phase.status.missing(stack) ? ConceptRules.data(stack).getCompound(phase.status.field) : null;
         var part=phase.motion;
         boolean release=phase==Phase.RELEASE;
         String base=phase==Phase.HELD ? heldKey(stack) : key(stack,release);
@@ -84,6 +92,37 @@ public final class UseEmissions {
         return active==null ? null : active.media;
     }
 
+    // Only the synchronous operation belongs to this tool. Never copy an
+    // unrelated source, or bind a detached action to a donor entity UUID.
+    private boolean participant(LivingEntity recipient,Entity source) {
+        return recipient.level()==user.level() && (source==null || source==user || source==recipient);
+    }
+
+    static boolean blockStatus(LivingEntity recipient,MobEffectInstance effect,Entity source) {
+        var scope=ACTIVE.get();
+        if (scope==null || scope.missingStatuses==null || !scope.participant(recipient,source)) return false;
+        var id=ToolWorkHooks.statusId(effect);
+        return id!=null && ReleaseSamples.removed(scope.missingStatuses,
+                HitStatuses.slot(recipient==scope.user,id.toString()),scope.hold);
+    }
+
+    static void applied(LivingEntity recipient,MobEffectInstance effect,Entity source,boolean forced) {
+        var scope=ACTIVE.get();
+        if (scope==null || scope.note==null || !scope.participant(recipient,source)) return;
+        var id=ToolWorkHooks.statusId(effect);
+        if (id==null) return;
+        boolean self=recipient==scope.user;
+        String slot=HitStatuses.slot(self,id.toString());
+        if (!self) {
+            // An area skill may visit many entities. Replay one recipient's
+            // sequence, never stack the entire crowd's doses on one target.
+            if (scope.targets==null) scope.targets=new java.util.HashMap<>();
+            var first=scope.targets.putIfAbsent(slot,recipient);
+            if (first!=null && first!=recipient) return;
+        }
+        HitStatuses.record(scope.note,slot,self,id.toString(),effect,forced,source,scope.user);
+    }
+
     static String key(ItemStack stack,boolean release) {
         return ObservedItemUse.hitKey(stack)+(release ? "/release" : "/use");
     }
@@ -121,7 +160,7 @@ public final class UseEmissions {
     private static <T> T predict(ItemStack stack,LivingEntity user,int remaining,Phase phase,Supplier<T> original) {
         var parent=suspend();
         try {
-            if (!phase.motion.missing(stack)) return original.get();
+            if (!phase.motion.missing(stack) && !phase.status.missing(stack)) return original.get();
             try (var context=AbilitySource.enter(user,stack,remaining)) {
                 ACTIVE.set(new UseEmissions(stack,user,phase,false,true));
                 return original.get();
@@ -168,7 +207,7 @@ public final class UseEmissions {
             if (scope!=null && scope.key!=null) {
                 var pulse=phase==Phase.HELD ? HeldPulse.tick(user,stack,scope.motionKey,elapsed) : null;
                 if (!scope.moves.isEmpty()) scope.save(level,scope.motionKey,scope.moves,null,pulse);
-                var note=new CompoundTag();
+                var note=scope.note;
                 scope.media.finish(note);
                 var shots=scope.spawns.finishCast();
                 if (shots!=null || !note.isEmpty()) scope.save(level,scope.key,note,shots,pulse);
@@ -191,6 +230,8 @@ public final class UseEmissions {
 
     static String describe(Part part,ListTag rows) {
         if (part.channel()==Part.MOTION) return HitMotion.describe(rows);
+        if (part.channel()==Part.STATUS) return HitStatuses.describe(rows)
+                +(rows.getCompound(0).getBoolean("self") ? "施加给使用者。" : "手持或技能瞄准 32 格内的生物，吃下或踩踏时作用于当事者。");
         if (part.channel()==Part.SPAWN) {
             var first=rows.getCompound(0);
             int count=first.contains("key") ? first.getInt("count") : rows.size();

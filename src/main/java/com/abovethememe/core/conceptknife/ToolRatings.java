@@ -42,6 +42,9 @@ public final class ToolRatings implements RuleLayer {
         FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
         FINISH_SOUND("finish_sound","食用音效","只取走吃完时播放的这一种声音。"),
         FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
+        USE_STATUS("use_status","右键状态","只取按下时施加的这一种状态。"),
+        HOLD_STATUS("hold_status","持续状态","只取按住期间施加的这一种状态。"),
+        RELEASE_STATUS("release_status","松手状态","只取松手时施加的这一种状态。"),
         HOLD_MOTION("hold_motion","持续位移","只取按住时使用者的这一段运动。"),
         HOLD_SHOT("hold_shot","持续发射","只取按住时发射的这一种弹体。"),
         HOLD_SOUND("hold_sound","持续音效","只取按住时的这一种声音。"),
@@ -79,7 +82,7 @@ public final class ToolRatings implements RuleLayer {
             return switch (this) {
                 case USE_MOTION, HOLD_MOTION, RELEASE_MOTION -> MOTION;
                 case FINISH_FIRE -> IGNITE;
-                case FINISH_STATUS -> STATUS;
+                case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS -> STATUS;
                 case FINISH_SPAWN, USE_SHOT, HOLD_SHOT, RELEASE_SHOT -> SPAWN;
                 case FINISH_SOUND, USE_SOUND, HOLD_SOUND, RELEASE_SOUND -> SOUND;
                 case FINISH_PARTICLE, USE_PARTICLE, HOLD_PARTICLE, RELEASE_PARTICLE -> PARTICLE;
@@ -88,20 +91,20 @@ public final class ToolRatings implements RuleLayer {
         }
         boolean activeUse() { return channel()!=this; }
         boolean meal() { return name.startsWith("finish_"); }
-        boolean continuous() { return this==HOLD_MOTION || this==HOLD_SHOT || this==HOLD_SOUND || this==HOLD_PARTICLE; }
-        boolean contact() { return meal() || activeUse() && channel()==MOTION; }
-        boolean release() { return this==RELEASE_MOTION || this==RELEASE_SHOT || this==RELEASE_SOUND || this==RELEASE_PARTICLE; }
+        boolean continuous() { return name.startsWith("hold_"); }
+        boolean contact() { return meal() || activeUse() && (channel()==MOTION || channel()==STATUS); }
+        boolean release() { return name.startsWith("release_"); }
         boolean grouped() { return activeUse() ? channel().grouped() : this==STATUS || this==SPAWN || this==MOTION || media(); }
         boolean sampled() { return activeUse() || this==IGNITE || this==KNOCKBACK || grouped(); }
         boolean hitPart() { return !activeUse() && sampled(); }
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
-            if (this==FINISH_STATUS) return HitStatuses.slot(rows);
             if (activeUse()) {
                 String id=switch (channel()) {
                     case SPAWN -> HitSpawns.slot(rows);
                     case MOTION -> HitMotion.slot(rows);
+                    case STATUS -> HitStatuses.slot(rows);
                     default -> HitMedia.slot(rows);
                 };
                 return release() || continuous() ? id+ReleaseSamples.selected(rows) : id;
@@ -111,6 +114,12 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (channel()==STATUS && activeUse() && !meal()) {
+                String stage=title;
+                if (release()) stage+=" · "+ReleaseSamples.title(slot);
+                if (continuous() && HeldWaves.tick(slot)>=0) stage="第 "+HeldWaves.tick(slot)+" 刻 · "+title;
+                return stage+" · "+HitStatuses.title(ReleaseSamples.id(slot));
+            }
             if (continuous() && HeldWaves.tick(slot)>=0) {
                 var id=ReleaseSamples.id(slot);
                 var action=channel()==MOTION ? HitMotion.actionTitle(id) : title+" · "+id.substring(id.indexOf(':')+1);
@@ -190,6 +199,7 @@ public final class ToolRatings implements RuleLayer {
             case HIT -> NativeHit.supports(stack.getItem());
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
+                 USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
                  HOLD_MOTION, HOLD_SHOT, HOLD_SOUND, HOLD_PARTICLE,
                  USE_MOTION, RELEASE_MOTION, USE_SHOT, USE_SOUND, USE_PARTICLE, RELEASE_SHOT, RELEASE_SOUND, RELEASE_PARTICLE -> false;
             case SPEED -> (ItemCallbacks.ratingMask(stack)&1)!=0;
@@ -565,7 +575,7 @@ public final class ToolRatings implements RuleLayer {
                 var piece=stream.cut(f,key);
                 if (!piece.isEmpty()) return piece;
             }
-            return ItemStack.EMPTY;
+            // A registry path can itself end in /wave. Check the exact donor key below.
         }
         for (var src:sources(f)) for (var slot:src.slots(f,part)) {
             if (!src.key(part,slot).equals(key) || src.hole(part,slot)!=null || !src.has(f,part,slot)) continue;

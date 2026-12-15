@@ -60,6 +60,7 @@ final class HeldPulse {
         var part=switch (channel) {
             case SPAWN -> Part.HOLD_SHOT;
             case MOTION -> Part.HOLD_MOTION;
+            case STATUS -> Part.HOLD_STATUS;
             case SOUND -> Part.HOLD_SOUND;
             case PARTICLE -> Part.HOLD_PARTICLE;
             default -> throw new IllegalArgumentException(channel.name);

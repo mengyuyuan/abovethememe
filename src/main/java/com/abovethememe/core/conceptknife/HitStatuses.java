@@ -35,6 +35,7 @@ public final class HitStatuses {
     public static String localTitle(String key,String title) {
         if (key==null || !key.startsWith(ToolRatings.PREFIX)) return title;
         String path=key.substring(ToolRatings.PREFIX.length());
+        if (key.startsWith(ToolRatings.EDIT)) path=key.substring(ToolRatings.EDIT.length());
         var part=Part.parse(path.startsWith("take/") ? path.substring(5) : path);
         if (part==null || part.channel()!=Part.STATUS) return title;
         int start=title.indexOf(" · [");
