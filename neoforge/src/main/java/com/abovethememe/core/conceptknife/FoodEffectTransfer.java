@@ -196,9 +196,9 @@ public final class FoodEffectTransfer {
     public static InteractionResult feed(Animal animal,Player feeder,InteractionHand hand,
                                          Supplier<InteractionResult> original) {
         ItemStack food = feeder.getItemInHand(hand);
-        if (DeathMeal.has(food))
-            return DeathMeal.feed(animal,feeder,food,() -> feedEffects(animal,feeder,food,original));
-        return feedEffects(animal,feeder,food,original);
+        return OrbRelations.feed(animal,food,()->DeathMeal.has(food)
+                ? DeathMeal.feed(animal,feeder,food,() -> feedEffects(animal,feeder,food,original))
+                : feedEffects(animal,feeder,food,original));
     }
 
     private static InteractionResult feedEffects(Animal animal,Player feeder,ItemStack food,

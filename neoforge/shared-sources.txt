@@ -156,6 +156,7 @@ com/abovethememe/core/conceptknife/PaperAssembly.java
 com/abovethememe/core/conceptknife/PistonDrive.java
 com/abovethememe/core/conceptknife/PistonTransit.java
 com/abovethememe/core/conceptknife/Adhesion.java
+com/abovethememe/core/conceptknife/OrbRelations.java
 com/abovethememe/core/conceptknife/PistonMotion.java
 com/abovethememe/core/conceptknife/PistonParts.java
 com/abovethememe/core/conceptknife/CircuitParts.java

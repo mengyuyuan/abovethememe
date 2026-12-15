@@ -20,13 +20,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Store only the appearance fields. Never save a duplicate of the block, inventory or tool.
+/** Store the properties of individual units. Never duplicate the block, inventory or tool.
  * Each placed unit keeps its own paper identities when two slabs merge. */
 public final class BlockSurfaces {
     private static final String TAG="above$blockSurfaces";
     final FollowFields sensors=new FollowFields();
     private final Map<Long,Site> sites=new HashMap<>();
     private final Map<Long,Set<Long>> chunks=new HashMap<>();
+    private final Map<UUID,Long> orbSites=new HashMap<>();
 
     private record Site(String host,List<CompoundTag> units) {
         CompoundTag save() {
@@ -67,6 +68,12 @@ public final class BlockSurfaces {
     }
 
     private void index(long pos,Site value) {
+        var old=sites.get(pos);
+        if (old!=null) for (var unit:old.units) orbSites.remove(OrbRelations.stamp(unit),pos);
+        if (value!=null) for (var unit:value.units) {
+            var id=OrbRelations.stamp(unit);
+            if (id!=null) orbSites.put(id,pos);
+        }
         sensors.index(pos,value==null ? List.of() : value.units);
         long chunk=new ChunkPos(BlockPos.of(pos)).toLong();
         if (value==null) {
@@ -95,6 +102,7 @@ public final class BlockSurfaces {
         sites.clear();
         chunks.clear();
         sensors.clear();
+        orbSites.clear();
         var all=data.getList(TAG,Tag.TAG_COMPOUND);
         for (int i=0;i<all.size();i++) {
             var row=all.getCompound(i);
@@ -211,13 +219,35 @@ public final class BlockSurfaces {
         set(f.level(),f.pos(),site);
     }
 
+    static BlockPos orbPosition(ServerLevel level,UUID id) {
+        Long packed=get(level).orbSites.get(id);
+        return packed==null ? null : BlockPos.of(packed);
+    }
+    static List<CompoundTag> orbUnits(ServerLevel level,BlockPos pos) {
+        var site=get(level).sites.get(pos.asLong());
+        return site==null ? null : site.units;
+    }
+    static void orb(ServerLevel level,BlockPos pos,UUID token,CompoundTag tag) {
+        var store=get(level);
+        var site=store.sites.get(pos.asLong());
+        if (tag==null && site==null) return;
+        // Work on a copy so index() can remove the old stamp before indexing the new one.
+        site=site==null ? new Site(id(level.getBlockState(pos)),new ArrayList<>()) : Site.read(site.save());
+        if (tag!=null) top(site).put(OrbRelations.MARK,tag);
+        else for (var unit:site.units) if (token.equals(OrbRelations.stamp(unit))) unit.remove(OrbRelations.MARK);
+        site.units.removeIf(CompoundTag::isEmpty);
+        store.index(pos.asLong(),site.units.isEmpty() ? null : site);
+        BlockSeverSavedData.get(level).setDirty();
+    }
+
     private static final List<String> FIELDS=List.of(ItemLooks.SKIN,ItemLooks.GESTURE,ItemLooks.LIST,FollowRules.LIST,
-            Adhesion.GRANT,Adhesion.HOLE);
+            Adhesion.GRANT,Adhesion.HOLE,OrbRelations.MARK);
     static void placed(ServerLevel level,BlockPos pos,ItemStack source,ItemStack held,boolean creative) {
         var data=ConceptRules.data(source);
         if (data==null) return;
         var unit=new CompoundTag();
         for (String key:FIELDS) if (data.contains(key)) unit.put(key,data.get(key).copy());
+        OrbRelations.placed(level,unit);
         if (unit.isEmpty()) return;
         String host=id(level.getBlockState(pos));
         var site=get(level).sites.get(pos.asLong());
@@ -262,6 +292,10 @@ public final class BlockSurfaces {
     static void replaced(ServerLevel level,BlockPos pos,BlockState actual) {
         var site=get(level).sites.get(pos.asLong());
         if (site==null || site.host.equals(id(actual))) return;
+        if (CakeBreath.isCake(actual) && FoodBlockEffects.sameCake(site.host,actual)) {
+            set(level,pos,new Site(id(actual),site.units));
+            return;
+        }
         if (actual.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON)
                 && (site.host.equals("minecraft:piston") || site.host.equals("minecraft:sticky_piston"))) return;
         set(level,pos,null);

@@ -147,6 +147,7 @@ public final class ConceptDirectory {
             }
             case "relation", "egg", "anomaly" -> {
                 tags.add(Group.RELATION);
+                if (key.equals(OrbRelations.KEY) || key.startsWith("relation:recall:xp:")) tags.add(Group.PHYSICS);
                 if (key.startsWith("relation:chest") || key.equals("relation:pair")) tags.add(Group.STRUCTURE);
             }
             case "process" -> {

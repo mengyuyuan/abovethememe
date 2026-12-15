@@ -154,7 +154,7 @@ public final class ConceptRules {
         }
         if (key(stack).startsWith("piston:") || key(stack).startsWith("gate:") || key(stack).startsWith("wait:") || key(stack).startsWith("brew:")
                 || key(stack).equals("process:landing")
-                || key(stack).startsWith("relation:") && !key(stack).equals("relation:xp")) return;
+                || key(stack).startsWith("relation:")) return;
         tooltip.add(Component.literal("嫁接物品 · 主手持纸，副手放单个目标，潜行对空右键。").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("也可在生存背包或容器中拿起此纸，右键目标。").withStyle(ChatFormatting.GRAY));
     }
@@ -272,7 +272,7 @@ public final class ConceptRules {
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
         if (target.getCount()>1 && (ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX)
                 || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX) || key(paper).startsWith(FollowRules.PREFIX)
-                || key(paper).startsWith(Adhesion.PREFIX) || key(paper).startsWith(CircuitParts.PREFIX))) {
+                || key(paper).equals(OrbRelations.KEY) || key(paper).startsWith(Adhesion.PREFIX) || key(paper).startsWith(CircuitParts.PREFIX))) {
             var unit=target.copyWithCount(1);
             if (!apply(item(player,mode,unit),paper)) return false;
             target.shrink(1);
