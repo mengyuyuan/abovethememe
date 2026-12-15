@@ -77,6 +77,7 @@ record ImpactTracks(UUID sound,UUID ring) {
     static final class Sites {
         private final Map<Long,ImpactTracks> mounts=new HashMap<>();
         boolean empty() { return mounts.isEmpty(); }
+        void shift(BlockPos from,BlockPos to) { PistonTransit.shift(mounts,from,to); }
         ImpactTracks at(BlockPos pos) { return mounts.getOrDefault(pos.asLong(),NONE); }
         void set(ServerLevel level,BlockPos pos,ImpactTracks t) {
             if (t.mask()==0) mounts.remove(pos.asLong());

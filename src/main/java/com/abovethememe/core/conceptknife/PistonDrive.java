@@ -152,27 +152,27 @@ public final class PistonDrive {
                 || !level.getWorldBorder().isWithinBounds(from) || !level.getWorldBorder().isWithinBounds(to)
                 || !level.isEmptyBlock(to) || level.isEmptyBlock(from)) return false;
         if (actor!=null && (!level.mayInteract(actor,from) || !level.mayInteract(actor,to))) return false;
-        var book=BlockSeverSavedData.get(level).pistons;
-        if (book.bound(from) || book.bound(to) || !MovingBody.unattached(level,from)
-                || !MovingBody.unattached(level,to)) return false;
         var state=level.getBlockState(from);
         if (state.getBlock() instanceof MinedEntityBlock) return MovingBody.move(level,from,dir,true);
         if (pulling && state.getPistonPushReaction()==net.minecraft.world.level.material.PushReaction.PUSH_ONLY) return false;
         if (state.hasBlockEntity() || state.is(Blocks.MOVING_PISTON) || state.is(Blocks.PISTON_HEAD)) return false;
-        // Leave assemblies intact until all their attached records can travel together.
+        // Handheld thrust always moves one cell. Native pistons resolve whole assemblies.
         var path=new PistonStructureResolver(level,from.relative(dir.getOpposite()),dir,true);
         if (!path.resolve() || !path.getToDestroy().isEmpty()
                 || path.getToPush().size()!=1 || !path.getToPush().get(0).equals(from)) return false;
+        var stroke=PistonTransit.prepare(level,path,dir);
+        if (stroke==null) return false;
         var progress=Blocks.MOVING_PISTON.defaultBlockState().setValue(MovingPistonBlock.FACING,dir);
         if (!level.setBlock(to,progress,Block.UPDATE_MOVE_BY_PISTON|Block.UPDATE_KNOWN_SHAPE)) return false;
         BlockSurfaces.shift(level,from,to,state);
-        if (!level.setBlock(from,Blocks.AIR.defaultBlockState(),
+        if (!stroke.clearSource(from,
                 Block.UPDATE_MOVE_BY_PISTON|Block.UPDATE_KNOWN_SHAPE|Block.UPDATE_CLIENTS)) {
             BlockSurfaces.shift(level,to,from,state);
             level.removeBlock(to,false);
             return false;
         }
         level.setBlockEntity(MovingPistonBlock.newMovingBlockEntity(to,progress,state,dir,true,false));
+        stroke.move(to);
         level.sendBlockUpdated(to,Blocks.AIR.defaultBlockState(),progress,Block.UPDATE_CLIENTS);
         level.updateNeighborsAt(from,state.getBlock());
         level.updateNeighborsAt(to,progress.getBlock());

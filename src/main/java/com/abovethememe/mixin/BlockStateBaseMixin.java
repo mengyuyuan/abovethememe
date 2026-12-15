@@ -1,5 +1,7 @@
 package com.abovethememe.mixin;
 
+import com.abovethememe.core.conceptknife.PistonTransit;
+
 import com.abovethememe.core.authorbrush.AuthorBlockAnnotationManager;
 import com.abovethememe.core.conceptknife.PistonParts;
 import net.minecraft.server.level.ServerLevel;
@@ -38,6 +40,9 @@ public abstract class BlockStateBaseMixin {
     @Inject(method="onRemove",at=@At("HEAD"))
     private void above$removePistonParts(Level level,BlockPos pos,BlockState next,boolean moving,CallbackInfo ci) {
         BlockState state=(BlockState)(Object)this;
+        if (level instanceof ServerLevel server && server.getServer().isSameThread()
+                && ((moving && PistonTransit.clearing(server,pos))
+                || (state.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON) && PistonTransit.landing(server,pos,next)))) return;
         if (level instanceof ServerLevel sl) com.abovethememe.core.conceptknife.ActionSites.transition(sl,pos,state,next);
         if (level instanceof ServerLevel server && state.getBlock()!=next.getBlock()) {
             com.abovethememe.core.conceptknife.MiningException.removed(server,pos,state);

@@ -55,6 +55,25 @@ public final class ActionSites {
     boolean empty() { return sites.isEmpty() && magnets.empty() && cues.empty() && ratings.empty() && pulses.empty(); }
     boolean bound(BlockPos pos) { return magnets.bound(pos) || sites.containsKey(pos.asLong()) || cues.at(pos).mask()!=0 || ratings.bound(pos); }
 
+    void shift(ServerLevel level,BlockPos from,BlockPos to) {
+        ratings.shift(from,to);
+        magnets.shift(from,to);
+        cues.shift(from,to);
+        PulseRuns.shift(level,from,to);
+        var site=PistonTransit.shift(sites,from,to);
+        if (site==null) return;
+        pending.replaceAll(e->e.site==site ? new Edge(to,site) : e);
+        var book=ActionRoutes.book(level);
+        var action=book.get(site.id,ActionBook.BLOCK);
+        if (action==null) return;
+        var end=action.group.sites.remove(SharedActions.address(level,from));
+        if (end!=null) {
+            action.group.sites.put(SharedActions.address(level,to),end);
+            action.group.revision++;
+            book.dirty();
+        }
+    }
+
     static BlockPos base(ServerLevel level,BlockPos pos) {
         var state=level.getBlockState(pos);
         return state.getBlock() instanceof DoorBlock && state.getValue(DoorBlock.HALF)==DoubleBlockHalf.UPPER
@@ -236,7 +255,8 @@ public final class ActionSites {
             var pos=edge.pos;
             var site=edge.site;
             if (!level.isLoaded(pos) || data.sites.get(pos.asLong())!=site) continue;
-            fire(level,pos,site.id,null);
+            if (PistonTransit.moving(level,pos)) data.pending.add(edge);
+            else fire(level,pos,site.id,null);
         }
     }
 

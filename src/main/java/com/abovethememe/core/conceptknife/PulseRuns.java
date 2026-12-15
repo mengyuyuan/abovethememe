@@ -214,6 +214,16 @@ final class PulseRuns {
     }
 
     // A destroyed block must not lend a pending action to its replacement.
+    static boolean bound(ServerLevel level,BlockPos pos) {
+        for (var run:book(level).live.values()) if (run.here(level,pos)) return true;
+        return false;
+    }
+    static void shift(ServerLevel level,BlockPos from,BlockPos to) {
+        for (var run:book(level).live.values()) if (run.here(level,from)) {
+            run.block=to;
+            dirty(level);
+        }
+    }
     static void removed(ServerLevel level,BlockPos pos) {
         var data=book(level);
         if (data.live.isEmpty()) return;
@@ -235,7 +245,7 @@ final class PulseRuns {
             run.lastTick=now;
             var site=run.block==null ? null : run.loadedSite(level);
             var owner=run.actor==null ? null : run.owner(level);
-            if (site==null && owner==null) continue;
+            if (site==null ? owner==null : PistonTransit.moving(site,run.block)) continue;
             dirty(level);
             if (run.delay>0 && --run.delay>0) continue;
             if (site!=null) owner=UseGrants.emitter(site,run.block,run.face);

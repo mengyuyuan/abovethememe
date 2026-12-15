@@ -139,6 +139,21 @@ public final class AimuCuts implements RuleLayer {
         if (e.isWasDeath()) release(e.getOriginal());
     }
 
+    public static boolean anchored(ServerLevel level, BlockPos pos) {
+        var data=BOOKS.get(level.getServer());
+        if (data==null || data.floors.isEmpty()) return false;
+        var sites=data.floors.get(level.dimension().location());
+        return sites!=null && sites.containsKey(pos);
+    }
+
+    public static void moveFloor(ServerLevel level, BlockPos from, BlockPos to) {
+        if (!anchored(level,from)) return;
+        var data=BOOKS.get(level.getServer());
+        var sites=data.floors.get(level.dimension().location());
+        sites.put(to.immutable(),sites.remove(from));
+        data.setDirty();
+    }
+
     /** Called after committed block changes, including silent command edits. No chunk or save loads. */
     public static void replaced(ServerLevel level, BlockPos pos, BlockState state) {
         var data = BOOKS.get(level.getServer());

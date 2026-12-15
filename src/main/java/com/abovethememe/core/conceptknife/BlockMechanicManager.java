@@ -128,7 +128,6 @@ import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkWatchEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.event.level.PistonEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -497,6 +496,41 @@ public final class BlockMechanicManager {
         final PistonParts.Book pistons=new PistonParts.Book();
         final BlockSkillGrafts abilities = new BlockSkillGrafts(this);
         private final Map<Long,Integer> creativeTraits = new ConcurrentHashMap<>();
+
+        void shift(ServerLevel level, BlockPos from, BlockPos to) {
+            pistons.shift(level,from,to);
+            int mask=getMask(from);
+            var graft=getGraft(from);
+            if (mask==0 && graft==null) return;
+            if (mask!=0) {
+                setMask(from,0);
+                setMask(to,mask);
+            }
+            if (graft!=null) {
+                abilities.shift(from,to);
+                PistonTransit.shift(creativeTraits,from,to);
+                setGraft(from,null);
+                setGraft(to,graft);
+                PistonTransit.shift(gravityKinds,from,to);
+                PistonTransit.shift(soundTraps,from,to);
+                PistonTransit.shift(edibleData,from,to);
+                PistonTransit.shift(flowSteps,from,to);
+                PistonTransit.shift(flowSources,from,to);
+                PistonTransit.shift(SERVER_GRAVITY_KIND.get(dimension),from,to);
+                PistonTransit.shift(SERVER_SOUND_TRAP.get(dimension),from,to);
+                PistonTransit.shift(SERVER_EDIBLE_DATA.get(dimension),from,to);
+                PistonTransit.shift(FLOW_REMAINING_STEPS.get(dimension),from,to);
+                var clones=FLOW_SOURCE_OF_CLONE.get(dimension);
+                PistonTransit.shift(clones,from,to);
+                if (!flowSources.isEmpty()) {
+                    long oldKey=from.asLong(), newKey=to.asLong();
+                    flowSources.replaceAll((k,v)->v==oldKey ? newKey : v);
+                    if (clones!=null) clones.replaceAll((k,v)->v==oldKey ? newKey : v);
+                }
+            }
+            syncBlockEntryToClients(level,from,0,null);
+            syncBlockEntryToClients(level,to,mask,graft);
+        }
 
         int creative(BlockPos pos) {
             return creativeTraits.getOrDefault(pos.asLong(),0);
@@ -2898,31 +2932,6 @@ public final class BlockMechanicManager {
     }
 
     @SubscribeEvent
-    public static void onPistonPre(PistonEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel sl)) return;
-        var pistons=BlockSeverSavedData.get(sl).pistons;
-        if (!hasServerData(sl.dimension()) && pistons.empty()) {
-            return;
-        }
-        var helper = event.getStructureHelper();
-        if (helper != null && helper.resolve()) {
-            BlockSeverSavedData data = BlockSeverSavedData.get(sl);
-            for (BlockPos p : helper.getToPush()) {
-                if (pistons.bound(p) || data.getGraft(p) != null || data.getMask(p) != 0) {
-                    event.setCanceled(true);
-                    return;
-                }
-            }
-            for (BlockPos p : helper.getToDestroy()) {
-                if (pistons.bound(p) || data.getGraft(p) != null || data.getMask(p) != 0) {
-                    event.setCanceled(true);
-                    return;
-                }
-            }
-        }
-    }
-
-    @SubscribeEvent
     public static void onServerLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel sl)) {
             return;
@@ -2970,6 +2979,7 @@ public final class BlockMechanicManager {
                     continue;
                 }
                 BlockState st = sl.getBlockState(pos);
+                if (st.is(Blocks.MOVING_PISTON)) continue;
                 if (st.isAir()) {
                     toClear.add(pos);
                 } else if ((data.getMask(pos) & fluidOnlyFlags) != 0
@@ -3005,7 +3015,7 @@ public final class BlockMechanicManager {
                     continue;
                 }
                 BlockPos pos = BlockPos.of(e.getKey());
-                if (!sl.isLoaded(pos) || sl.getBlockState(pos).isAir()) {
+                if (!sl.isLoaded(pos) || PistonTransit.moving(sl,pos) || sl.getBlockState(pos).isAir()) {
                     continue;
                 }
                 int boosted = 0;
@@ -3122,6 +3132,7 @@ public final class BlockMechanicManager {
                 continue;
             }
             BlockState srcState = sl.getBlockState(pos);
+            if (srcState.is(Blocks.MOVING_PISTON)) continue;
             if (srcState.isAir()) {
                 continue;
             }

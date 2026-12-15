@@ -32,6 +32,10 @@ public final class PistonSurfaces {
     private final Map<Long,EnumMap<Part,Connection>> mounted=new HashMap<>();
     private final List<Edge> pending=new ArrayList<>();
 
+    void shift(BlockPos from,BlockPos to) {
+        if (PistonTransit.shift(mounted,from,to)!=null)
+            pending.replaceAll(e->e.pos.equals(from) ? new Edge(to,e.part,e.origin,e.remaining,e.lastTick) : e);
+    }
     boolean empty() { return mounted.isEmpty(); }
     boolean bound(BlockPos pos) { return mounted.containsKey(pos.asLong()); }
 
@@ -63,6 +67,7 @@ public final class PistonSurfaces {
 
     public static void changed(ServerLevel level,BlockPos pos) {
         if (!level.getServer().isSameThread()) return;
+        if (PistonTransit.moving(level,pos)) return;
         ActionSites.power(level,pos);
         var data=BlockSeverSavedData.get(level);
         data.pistons.circuits.changed(level,pos);
@@ -93,7 +98,7 @@ public final class PistonSurfaces {
         for (var edge:work) {
             var links=surfaces.mounted.get(edge.pos.asLong());
             if (links==null || links.get(edge.part)!=edge.origin) continue;
-            if (!level.isPositionEntityTicking(edge.pos)) {
+            if (!level.isPositionEntityTicking(edge.pos) || PistonTransit.moving(level,edge.pos)) {
                 pending.add(edge);
                 continue;
             }
