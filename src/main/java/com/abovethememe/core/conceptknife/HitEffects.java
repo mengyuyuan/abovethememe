@@ -174,7 +174,8 @@ public final class HitEffects {
 
     public static boolean blockStatus(LivingEntity recipient,MobEffectInstance effect,Entity source) {
         var scope=ACTIVE.get();
-        if (scope==null || scope.missingStatuses==null || !scope.participant(recipient,source)) return false;
+        if (scope==null) return UseEmissions.blockStatus(recipient,effect,source);
+        if (scope.missingStatuses==null || !scope.participant(recipient,source)) return false;
         var id=ToolWorkHooks.statusId(effect);
         return id!=null && scope.missingStatuses.hasUUID(HitStatuses.slot(recipient!=scope.victim,id.toString()));
     }
@@ -182,7 +183,11 @@ public final class HitEffects {
     // Observe successful additions, not a rejected attempt against an immune mob.
     public static void applied(LivingEntity recipient,MobEffectInstance effect,Entity source,boolean forced) {
         var scope=ACTIVE.get();
-        if (scope==null || scope.key==null || !scope.participant(recipient,source)) return;
+        if (scope==null) {
+            UseEmissions.applied(recipient,effect,source,forced);
+            return;
+        }
+        if (scope.key==null || !scope.participant(recipient,source)) return;
         var id=ToolWorkHooks.statusId(effect);
         if (id==null || scope.listed.contains(id.toString())) return;
         boolean self=recipient!=scope.victim;
@@ -207,6 +212,7 @@ public final class HitEffects {
         void rememberHeld(String key,CompoundTag sample,CompoundTag spawns,HeldPulse pulse) {
             var last=values.get(key);
             pulse.stamp(Part.MOTION,sample.getCompound(Part.MOTION.name),last);
+            pulse.stamp(Part.STATUS,sample.getCompound(Part.STATUS.name),last);
             pulse.stamp(Part.SOUND,sample.getCompound(Part.SOUND.name),last);
             pulse.stamp(Part.PARTICLE,sample.getCompound(Part.PARTICLE.name),last);
             pulse.stamp(Part.SPAWN,spawns,last);

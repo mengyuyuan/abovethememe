@@ -97,25 +97,42 @@ public final class UseGrants {
             var state=grants.getCompound(key);
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
             if (part.continuous() && PulseRuns.finite(state)) {
-                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null);
+                if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true);
                 continue;
             }
             if (!part.continuous() && elapsed>0) continue;
             var rows=HitEffects.read(state);
             if (part.continuous()) rows=elapsed>=0 ? HeldWaves.due(rows,elapsed) : HeldWaves.once(rows);
-            if (rows!=null) done|=HitEffects.apply(part.channel(),actor,actor,state,rows);
+            if (rows!=null) done|=apply(part,actor,state,rows,true);
         }
         return done;
     }
 
+    // Reacquire the recipient on every aimed pulse. A missed pulse elapses
+    // normally. Food and contact blocks always use the eater or visitor.
+    static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed) {
+        LivingEntity recipient=actor;
+        if (aimed && part.channel()==Part.STATUS && !part.meal() && actor instanceof ServerPlayer player
+                && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")) {
+            recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
+            if (recipient==null || !player.hasLineOfSight(recipient)) return true;
+        }
+        return HitEffects.apply(part.channel(),actor,recipient,state,rows);
+    }
+
     static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face) {
+        return trigger(actor,grants,key,part,pos,face,false);
+    }
+
+    private static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face,
+                                   boolean aimed) {
         var state=grants.getCompound(key);
         if (part.continuous() && PulseRuns.tail(key)) {
-            if (!PulseRuns.resume(key,actor,pos,face)) return false;
+            if (!PulseRuns.resume(key,actor,pos,face,aimed)) return false;
             grants.remove(key);
             return true;
         }
-        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face);
+        if (part.continuous() && PulseRuns.finite(state)) return PulseRuns.start(part,actor,state,pos,face,aimed);
         return HitEffects.apply(part.channel(),actor,actor,state);
     }
 
