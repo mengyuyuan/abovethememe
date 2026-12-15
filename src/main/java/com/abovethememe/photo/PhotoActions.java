@@ -222,7 +222,11 @@ public final class PhotoActions {
                 var packet=new CompoundTag();
                 packet.putUUID("Id",id);
                 PhotoLens.from(hanging).save(packet);
-                if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
+                if (hanging.data.getBoolean("FirstVisit")) {
+                    int glass=!hanging.data.getBoolean("Wiped")?-1:hanging.wipeAt<0?42:(int)Math.min(42,m.now()-hanging.wipeAt);
+                    packet.putInt("Glass",glass);
+                    if (glass>=0) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
+                } else if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 send(p,"wall",packet);
             } else {
                 m.watch(p,hanging);

@@ -218,6 +218,7 @@ final class Album {
         copy.remove("InitialPortrait");
         copy.remove("InitialCuts");
         copy.remove("Origin");
+        copy.remove("StudioOrigin");
         copy.remove("Takes");
         copy.remove("Developing");
         for (Tag t:copy.getList("Chunks",10)) ((CompoundTag)t).remove("Take");

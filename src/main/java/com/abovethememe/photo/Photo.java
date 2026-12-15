@@ -25,7 +25,7 @@ final class Photo {
     boolean playing, writing;
     volatile boolean dirty;
     final java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();
-    long lastUse, suppressed, visitAt;
+    long lastUse, suppressed, visitAt, wipeAt=-1;
     UUID visitor;
     final Map<UUID,Vec3> safe = new HashMap<>();
 

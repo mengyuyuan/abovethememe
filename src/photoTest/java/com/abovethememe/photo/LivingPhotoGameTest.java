@@ -452,7 +452,20 @@ public final class LivingPhotoGameTest {
             var pos=studio?origin.offset(2,3,7):origin.offset(5,3,5);
             var barrel=(net.minecraft.world.level.block.entity.BarrelBlockEntity)sl.getBlockEntity(pos);
             h.assertTrue(barrel!=null && barrel.hasCustomName(),"Missing named exhibit");
+            PhotoSites.prepare(sl,barrel,false);
+            var state=barrel.getPersistentData();
+            var tag=studio?"StudioPrint":"Witness";
+            h.assertTrue(state.hasUUID(tag),"Missing exhibit before opening");
+            var original=state.getUUID(tag);
+            if (studio) {
+                var frames=sl.getEntitiesOfClass(net.minecraft.world.entity.decoration.ItemFrame.class,
+                        new net.minecraft.world.phys.AABB(pos).inflate(10),e->original.equals(PhotoCatalog.id(e.getItem())));
+                h.assertTrue(frames.size()==1 && !state.getBoolean("Wiped"),"Expected one untouched print");
+            } else h.assertTrue(sl.getEntity(original) instanceof net.minecraft.world.entity.npc.Villager v &&
+                    v.isNoAi() && v.isSilent(),"Silent site was already moving");
+            PhotoSites.prepare(sl,barrel,false);
             PhotoSites.inspect(sl,barrel,true);
+            h.assertTrue(state.getUUID(tag).equals(original) && (!studio || state.getBoolean("Wiped")),"Opening replaced exhibit");
             boolean main=false,print=false;
             for (int i=0;i<barrel.getContainerSize();i++) {
                 var stack=barrel.getItem(i);
@@ -467,7 +480,9 @@ public final class LivingPhotoGameTest {
             }
             h.assertTrue(main && (!studio || print),"Missing loot or live portrait in "+name);
             PhotoSites.inspect(sl,barrel,false);
-            h.assertTrue(studio || barrel.getPersistentData().getBoolean("Disturbed"),"Silent site did not wake");
+            h.assertTrue(studio || state.getBoolean("Disturbed") &&
+                    sl.getEntity(original) instanceof net.minecraft.world.entity.npc.Villager v &&
+                    !v.isNoAi() && !v.isSilent(),"The original witness did not wake");
         }
         h.succeed();
     }

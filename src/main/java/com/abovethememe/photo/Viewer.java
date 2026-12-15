@@ -296,6 +296,55 @@ public final class Viewer {
         });
     }
 
+    // Frost on the abandoned print. Both the moving hand and the dry streak follow the same curved path.
+    private static ResourceLocation frost(int step) {
+        return images.computeIfAbsent("frost/"+step,key->{
+            var image=new NativeImage(128,72,false);
+            double progress=Math.min(1,step/20.0);
+            double end=34+51*progress*progress*(3-2*progress);
+            for (int y=0;y<72;y++) for (int x=0;x<128;x++) {
+                double grain=((x*137+y*197+x*y*1777)&63)/63.;
+                double line=38+Math.pow((x-64)/10.,2);
+                double path=Math.abs(y-line+grain*1.8);
+                double damp=Math.min(1,Math.min(x-4,Math.min(123-x,Math.min(y-4,60-y)))/6.);
+                if (damp<=0) { image.setPixelRGBA(x,y,0); continue; }
+                double alpha=(112+grain*36+18*Math.sin(x*.09+y*.24))*damp;
+                int rgb=0xe3ddca;
+                if (step>=0) {
+                    if (x>28 && x<end && path<13) alpha*=.12+.16*Math.sin(y*4+line)*Math.sin(y*4+line);
+                    if (x>31 && x<end && path>=13 && path<14.8) alpha=Math.min(231,alpha+70);
+                    double u=x-end, v=y-(38+Math.pow((end-64)/10.,2));
+                    double d=Math.hypot(u,v*.84)-6.1;
+                    for (int i=0;i<4;i++) {
+                        double finger=u+5.6-i*3.4+v*(.07*i-.07);
+                        double tip=v+13+(i==1?3:i==2?2:0);
+                        d=Math.min(d,Math.hypot(finger,Math.min(0,tip)+Math.max(0,v+4))-1.27);
+                    }
+                    d=Math.min(d,Math.hypot(u-7.5+.45*v,Math.min(0,v+5)+Math.max(0,v-2))-1.8);
+                    if (d<.7) {
+                        if (step<21) { rgb=0x392a20; alpha=193-grain*37; }
+                        else if (d>-.7) alpha=202;
+                        else { rgb=0x483d34; alpha=61+grain*52; }
+                    }
+                }
+                image.setPixelRGBA(x,y,((int)alpha<<24)|rgb);
+            }
+            return mc.getTextureManager().register("oob_glass",new DynamicTexture(image));
+        });
+    }
+    private static void glass(Wall wall,PoseStack pose,net.minecraft.client.renderer.MultiBufferSource out,int light) {
+        int phase=wall.optics.getInt("Glass");
+        int step=phase<0?-1:Math.min(21,(phase+Math.max(0,mc.player.tickCount-wall.tick))/2);
+        var fog=out.getBuffer(net.minecraft.client.renderer.RenderType.entityTranslucent(frost(step)));
+        pose.pushPose();
+        pose.translate(0,0,-.058);
+        PhotoClient.corner(fog,pose,-.45f,-.253125f,0,1,light);
+        PhotoClient.corner(fog,pose,.45f,-.253125f,1,1,light);
+        PhotoClient.corner(fog,pose,.45f,.253125f,1,0,light);
+        PhotoClient.corner(fog,pose,-.45f,.253125f,0,0,light);
+        pose.popPose();
+    }
+
     static boolean frame(net.minecraft.world.entity.decoration.ItemFrame frame,ItemStack stack,PoseStack pose,net.minecraft.client.renderer.MultiBufferSource out,int light) {
         var id=PhotoCatalog.id(stack);
         var card=PhotoCatalog.cards.get(id);
@@ -353,6 +402,7 @@ public final class Viewer {
                             net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,pose,out,mc.level,0);
                 } finally { pose.popPose(); }
             }
+            if (n.contains("Glass") && mc.player!=null) glass(wall,pose,out,light);
             return true;
         } finally { pose.popPose(); }
     }
@@ -476,6 +526,13 @@ public final class Viewer {
                 if (distance<.5 || distance>96) continue;
                 int scale=(int)Math.max(1,Math.min(256,sy/distance));
                 int px=x+(int)(delta.dot(right)*sx/distance),py=y-(int)(delta.dot(up)*sy/distance);
+                if (clock.contains("Footstep") && actor instanceof net.minecraft.world.entity.npc.Villager) {
+                    double t=Math.min(1,Math.max(0,clock.getInt("Footstep")/52.));
+                    double walk=t*t*(3-2*t);
+                    py+=(int)(walk*44+Math.max(0,t-.8)*600-Math.abs(Math.sin(t*17))*3);
+                    px+=(int)(Math.sin(t*17)*2);
+                    scale=(int)(scale*(1+walk*.93));
+                }
                 if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+2*scale) {
                     if (actor.onGround()) {
                         int r=Math.max(1,Math.min(94,Math.round(actor.getBbWidth()*scale*.53f)));
