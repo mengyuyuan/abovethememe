@@ -83,14 +83,15 @@ public final class FoodBlockEffects {
         if (!(world instanceof ServerLevel level) || eater.level() != level || eater.isSpectator()
                 || !eater.isAlive()) return original.get();
         var xp=OrbRelations.serving(level,pos);
-        if (xp==null && !BlockMechanicManager.hasGraftFlag(level,pos,
+        var grants=ActionSites.get(level).ratings.at(pos);
+        if (grants==null && xp==null && !BlockMechanicManager.hasGraftFlag(level,pos,
                 BlockMechanicManager.GRAFT_ABILITY | BlockMechanicManager.GRAFT_LAST_BREATH)) return original.get();
         if (!isFood(state) || level.getBlockState(pos)!=state) return original.get();
         // Removing the very last slice also removes its graft record during the native
         // call. Keep only the current doses, never a second recoverable copy of a paper.
         List<CompoundTag> effects = BlockSkillGrafts.foodEffects(level, pos);
         CakeBreath cake = CakeBreath.before(level,pos,state);
-        if (effects.isEmpty() && cake==null && xp==null) return original.get();
+        if (grants==null && effects.isEmpty() && cake==null && xp==null) return original.get();
         Bite previous = ACTIVE.get();
         if (previous != null && previous.food == eater.getFoodData()) return original.get();
         Bite bite = new Bite(eater,cake,previous);
@@ -101,6 +102,7 @@ public final class FoodBlockEffects {
                 OrbRelations.bite(level,pos,xp,eater);
                 if (cake!=null) cake.eaten(eater);
                 apply(eater, effects);
+                NativeHit.bite(eater,grants);
             }
             return result;
         } finally {
@@ -117,12 +119,13 @@ public final class FoodBlockEffects {
         if (BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_ABILITY)) {
             apply(eater, BlockSkillGrafts.foodEffects(level, pos));
         }
+        NativeHit.bite(eater,ActionSites.get(level).ratings.at(pos));
     }
 
     private static void apply(Player eater, List<CompoundTag> effects) {
         for (CompoundTag effect : effects) {
             if (!eater.isAlive()) break;
-            FoodEffectTransfer.applyEaten(eater, eater, effect);
+            NativeHit.biteDose(eater,effect);
         }
     }
 }

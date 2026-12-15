@@ -6,6 +6,7 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
 import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.HudConceptHandler;
+import com.abovethememe.core.conceptknife.MiningGrants;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.core.conceptknife.SharedDesktopRoomManager;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
@@ -75,8 +76,10 @@ public class SeveredCapabilityEvents {
             );
             CompoundTag oldPd = event.getOriginal().getPersistentData();
             CompoundTag newPd = event.getEntity().getPersistentData();
-            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
                 com.abovethememe.core.conceptknife.ActionInheritance.restore(player,oldPd);
+                MiningGrants.restore(oldPd,newPd);
+            }
             if (oldPd.getBoolean("abovethememe:keep_knife_respawn")) {
                 newPd.putBoolean("abovethememe:keep_knife_respawn", true);
             }

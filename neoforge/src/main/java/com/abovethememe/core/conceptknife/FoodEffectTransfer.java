@@ -33,7 +33,9 @@ public final class FoodEffectTransfer {
     public static float saturation(CompoundTag data, String key) {
         return data.contains(key,Tag.TAG_ANY_NUMERIC) ? saturation(data.getFloat(key)) : 0.2f;
     }
-    private record Dose(MobEffectInstance effect, float chance) {}
+    // A fixed recipient uses the eater's draw exactly once. Ordinary doses are
+    // shared with the eater and each accepted target of the meal's area.
+    record Dose(MobEffectInstance effect, CompoundTag paper, @Nullable LivingEntity recipient) {}
     private static final ThreadLocal<Meal> ACTIVE = new ThreadLocal<>();
 
     private static final class Meal {
@@ -57,14 +59,17 @@ public final class FoodEffectTransfer {
             this.batch = BatchPlan.Meal.capture(stack);
         }
         void apply(@Nullable LivingEntity source) {
-            NativeHit.meal(consumer,source,hits,stack.getCount()<count,host);
+            NativeHit.meal(consumer,source,hits,stack.getCount()<count,host,batch==null ? null : effects);
             MealSkills.finish(consumer,skills,stack.getCount()<count);
             if (batch==null) serve(source,consumer);
             else batch.distribute(consumer,consumer.getRandom()::nextFloat,target->serve(source,target));
         }
         private void serve(@Nullable LivingEntity source,LivingEntity target) {
             for (var dose : effects) {
-                if (roll(consumer,dose.chance)) CarrierEffects.apply(source,target,dose.effect);
+                if (dose.recipient!=null && target!=consumer) continue;
+                var recipient=dose.recipient==null ? target : dose.recipient;
+                if (roll(consumer,chance(dose.paper)) && EffectRoutes.allowed(source==null ? consumer : source,recipient,dose.paper))
+                    CarrierEffects.apply(source,recipient,dose.effect);
             }
         }
     }
@@ -146,7 +151,7 @@ public final class FoodEffectTransfer {
             var descriptor = list.getCompound(i);
             if (MealSkills.attached(descriptor)) skills.add(descriptor.getCompound("paperTag").copy());
             var effect = CarrierEffects.fromDescriptor(descriptor);
-            if (effect != null) doses.add(new Dose(effect,chance(descriptor.getCompound("paperTag"))));
+            if (effect != null) doses.add(new Dose(effect,descriptor.getCompound("paperTag").copy(),null));
         }
         return !hits && doses.isEmpty() && skills.isEmpty() ? null : new Meal(consumer,stack,doses,skills);
     }

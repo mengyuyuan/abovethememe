@@ -265,7 +265,7 @@ public final class ConceptItemGrafting {
 
     public static boolean canGraft(ItemStack target, ItemStack paper) {
         if (ConceptBladeAttachment.isAttached(paper)
-                || ConceptRules.special(paper) || ConceptRules.special(target)) return false;
+                || (ConceptRules.special(paper) && !EffectRoutes.prepared(paper)) || ConceptRules.special(target)) return false;
         if (target == null || target.isEmpty()
                 || target == paper || paper == null || paper.isEmpty()
                 || !(paper.getItem() instanceof JsonTraitPaperItem)) {
@@ -325,6 +325,7 @@ public final class ConceptItemGrafting {
         if (!canGraft(target, paper)) {
             return false;
         }
+        if (EffectRoutes.prepared(paper)) return EffectRoutes.installItem(target,ConceptRules.data(paper));
         CompoundTag pTag = paper.getTag();
         if (pTag == null) {
             return false;

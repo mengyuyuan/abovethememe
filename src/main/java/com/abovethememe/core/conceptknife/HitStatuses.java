@@ -96,6 +96,12 @@ public final class HitStatuses {
             var effect=CarrierEffects.read(row,"");
             if (effect==null) return false; // Keep the paper recoverable when a registry entry is missing.
             var recipient=!directed && row.getBoolean("self") ? user : target;
+            if (EffectRoutes.isEffect(row)) {
+                // Instant effects have a different native callback. Never queue them for a second tick.
+                if (!EffectRoutes.allowed(user,recipient,row)) return false;
+                CarrierEffects.apply(user,recipient,effect);
+                continue;
+            }
             Entity from=switch (row.getString("source")) {
                 case "user" -> user;
                 case "target" -> target;

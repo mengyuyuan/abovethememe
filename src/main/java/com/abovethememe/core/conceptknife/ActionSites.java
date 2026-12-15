@@ -220,7 +220,10 @@ public final class ActionSites {
         if (old.hasBlockEntity()) ActionRoutes.book(level).removed(net.minecraft.core.GlobalPos.of(level.dimension(),pos));
         var data=get(level);
         data.cues.removed(level,pos);
-        data.ratings.removed(level,pos);
+        // Adding a candle or eating the first slice changes the registry ID, not the host.
+        if (data.ratings.bound(pos) && !FoodBlockEffects.sameCake(
+                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(old.getBlock()).toString(),next))
+            data.ratings.removed(level,pos);
         PulseRuns.removed(level,pos);
         data.magnets.removed(level,pos);
         var site=data.sites.remove(pos.asLong());

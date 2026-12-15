@@ -39,6 +39,12 @@ final class TriggerRoutes {
         return n>=STEP ? BLOCK[n-10] : HAND[n];
     }
 
+    static void set(CompoundTag state,int mode) {
+        detach(state);
+        if (mode==IMPACT) state.putBoolean(IMPACT_FLAG,true);
+        else if (mode!=DEFAULT) state.putInt(EVENT,mode);
+    }
+
     static void detach(CompoundTag state) {
         state.remove(IMPACT_FLAG);
         state.remove(EVENT);
@@ -87,14 +93,11 @@ final class TriggerRoutes {
             var old=grants.getCompound(key);
             if (!eligible(Part.parse(key),key,old) || ItemPowerActivation.inUse(old)
                     || !request.equals(editor(f.block(),key,old)+"/"+choice)) continue;
+            if (choice==DEFAULT && EffectRoutes.migrated(old)) return EffectRoutes.restore(f,key,grants);
             var next=grants.copy();
             var state=next.getCompound(key);
-            detach(state);
-            if (f.block()) {
-                if (choice!=0) state.putInt(EVENT,10+choice);
-                UseGrants.rearm(f.level(),f.pos(),state);
-            } else if (choice==IMPACT) state.putBoolean(IMPACT_FLAG,true);
-            else if (choice!=DEFAULT) state.putInt(EVENT,choice);
+            set(state,f.block() && choice!=0 ? 10+choice : choice);
+            if (f.block()) UseGrants.rearm(f.level(),f.pos(),state);
             return MiningGrants.store(f,next);
         }
         return false;
@@ -109,6 +112,8 @@ final class TriggerRoutes {
             var hand=attacker.getMainHandItem();
             if (!hand.isEmpty()) dispatch(attacker,victim,MELEE,MiningGrants.on(hand),hand.getItem(),protection);
             dispatch(attacker,victim,MELEE,MiningGrants.body(attacker),null,protection);
+            for (var worn:attacker.getArmorSlots())
+                dispatch(attacker,victim,MELEE,EffectRoutes.worn(worn),worn.getItem(),protection);
             if (attacker.getVehicle() instanceof LivingEntity mount)
                 dispatch(attacker,victim,MELEE,MiningGrants.body(mount),null,protection);
             var sites=ActionSites.get((ServerLevel)attacker.level()).ratings;
@@ -126,6 +131,8 @@ final class TriggerRoutes {
         if (!(actor.level() instanceof ServerLevel) || !actor.isAlive() || actor.isSpectator()
                 || ItemPowerActivation.inCallback() || ConceptItemGrafting.isInItemPowerProxy()) return;
         dispatch(actor,other,event,MiningGrants.body(actor),null,-1);
+        for (var worn:actor.getArmorSlots())
+            dispatch(actor,other,event,EffectRoutes.worn(worn),worn.getItem(),-1);
         for (var hand:InteractionHand.values()) {
             var held=actor.getItemInHand(hand);
             if (!held.isEmpty()) dispatch(actor,other,event,MiningGrants.on(held),held.getItem(),-1);

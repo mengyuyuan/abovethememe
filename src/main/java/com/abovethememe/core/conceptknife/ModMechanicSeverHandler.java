@@ -906,7 +906,7 @@ public class ModMechanicSeverHandler {
                         ResourceLocation rl = ResourceLocation.tryParse(entry.getKey());
                         MobEffect eff = rl != null ? ForgeRegistries.MOB_EFFECTS.getValue(rl) : null;
                         if (eff != null) {
-                            entity.addEffect(new MobEffectInstance(eff, 100, entry.getValue(), true, false));
+                            DoseMemory.renew(entity,entry.getKey(),new MobEffectInstance(eff, 100, entry.getValue(), true, false));
                         }
                     }
                 }

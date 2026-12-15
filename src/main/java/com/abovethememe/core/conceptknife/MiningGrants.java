@@ -3,6 +3,7 @@ package com.abovethememe.core.conceptknife;
 import com.abovethememe.core.conceptknife.BlockMechanicManager.BlockSeverSavedData;
 import com.abovethememe.core.conceptknife.RuleLayer.Focus;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -12,6 +13,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,13 +24,20 @@ import java.util.Map;
 
 /** Grants stay on their carriers. A player's prediction uses the existing private
  * borrowed-item channel, with a plain paper that exposes no native callbacks. */
-final class MiningGrants {
+public final class MiningGrants {
     static final String MOUNT="abovethememe:tool_ratings";
     private final Map<Long,CompoundTag> sites=new HashMap<>();
 
     private static CompoundTag get(CompoundTag data) {
         return data!=null && data.contains(MOUNT,Tag.TAG_COMPOUND) ? data.getCompound(MOUNT) : null;
     }
+    /** The capability clone retains the skill selector and its order. Carry its
+     * personal papers too, without incorporating nearby blocks, mounts or held items. */
+    public static void restore(CompoundTag previous,CompoundTag next) {
+        var grants=get(previous);
+        if (grants!=null && !grants.isEmpty()) next.put(MOUNT,grants.copy());
+    }
+
     static CompoundTag body(LivingEntity actor) { return get(actor.getPersistentData()); }
     CompoundTag at(BlockPos pos) { return sites.get(pos.asLong()); }
     // Forge keeps the NBT on a zero-count stack until the hand is refreshed.
@@ -56,11 +66,21 @@ final class MiningGrants {
         var grants=original.copy();
         for (String key:grants.getAllKeys()) {
             TriggerRoutes.detach(grants.getCompound(key));
-            if (!PulseRuns.tail(key)) RecipientRoutes.set(grants.getCompound(key),RecipientRoutes.ORIGINAL);
+            if (!PulseRuns.tail(key) && EffectRoutes.dose(grants.getCompound(key))==null)
+                RecipientRoutes.set(grants.getCompound(key),RecipientRoutes.ORIGINAL);
         }
         UseGrants.attach(level,pos,net.minecraft.core.Direction.UP,grants);
         sites.put(pos.asLong(),add(sites.get(pos.asLong()),grants));
         BlockSeverSavedData.get(level).setDirty();
+    }
+
+    static Direction outlet(Focus f) {
+        if (f.face()!=null) return f.face();
+        // Legacy paper has no saved face. The editor packet identifies only the block.
+        // Use the server's aim for that exact block, never the face of a nearby block.
+        if (f.actor().pick(12,1,false) instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK
+                && hit.getBlockPos().equals(f.pos())) return hit.getDirection();
+        return Direction.UP;
     }
 
     static boolean store(Focus f,CompoundTag next) {
@@ -72,7 +92,7 @@ final class MiningGrants {
             var sites=ActionSites.get(f.level()).ratings.sites;
             if (next.isEmpty()) sites.remove(f.pos().asLong());
             else {
-                UseGrants.attach(f.level(),f.pos(),f.face()==null ? net.minecraft.core.Direction.UP : f.face(),next);
+                UseGrants.attach(f.level(),f.pos(),outlet(f),next);
                 sites.put(f.pos().asLong(),next);
             }
             BlockSeverSavedData.get(f.level()).setDirty();

@@ -907,7 +907,7 @@ public class ModMechanicSeverHandler {
                         ResourceLocation rl = ResourceLocation.tryParse(entry.getKey());
                         MobEffect eff = rl != null ? net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.get(rl) : null;
                         if (eff != null) {
-                            entity.addEffect(new MobEffectInstance(com.abovethememe.port.Port.effect(eff), 100, entry.getValue(), true, false));
+                            DoseMemory.renew(entity,entry.getKey(),new MobEffectInstance(com.abovethememe.port.Port.effect(eff), 100, entry.getValue(), true, false));
                         }
                     }
                 }
