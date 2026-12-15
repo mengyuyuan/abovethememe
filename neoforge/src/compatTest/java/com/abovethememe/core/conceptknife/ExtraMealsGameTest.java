@@ -62,7 +62,7 @@ public final class ExtraMealsGameTest {
         else h.assertTrue(hit==null,"Gauntlet damaged before healing");
     }
 
-    private static void complete(GameTestHelper h,Wearer user,ItemStack donor,int delta) {
+    private static double complete(GameTestHelper h,Wearer user,ItemStack donor,int delta) {
         var cow=aim(h,user);
         try {
             user.getCooldowns().removeCooldown(donor.getItem());
@@ -77,7 +77,36 @@ public final class ExtraMealsGameTest {
             h.assertTrue(!user.isUsingItem() && user.getMainHandItem()==donor
                     && user.getCooldowns().isOnCooldown(donor.getItem()),"Uncut gauntlet cooldown or item changed");
             if (delta==0) h.assertTrue(cow.getDeltaMovement().horizontalDistanceSqr()>0,"Cut removed separate pull");
+            return cow.getDeltaMovement().z;
         } finally { cow.discard(); }
+    }
+
+    @GameTest(template="arena",batch="mod_meal_direct",timeoutTicks=110)
+    public static void gauntletPullReversal(GameTestHelper h) {
+        ready(h,()->{
+            var owner=new Wearer(h,h.absolutePos(new BlockPos(5,4,2)));
+            var donor=tool(GAUNTLET);
+            var source=held(owner,donor);
+            // There is ordinary damage knockback before the gauntlet pulls.
+            // Keep that motion and reverse only the 0.5 horizontal pull.
+            for (int pass=0;pass<3;pass++) {
+                double z=complete(h,owner,donor,-3);
+                h.assertTrue(Math.abs(z-(pass==1 ? .7 : -.3))<.001,"Unexpected net pull "+z);
+                if (pass==2) break;
+                var paper=take(h,source,"use_push/item","target/push@complete");
+                double base=complete(h,owner,donor,-3);
+                h.assertTrue(Math.abs(base-.4)<.001,"Lost ordinary recoil "+base);
+                var f=held(owner,paper);
+                String prefix=DirectionRules.EDIT+"push:"+pass+":direct/";
+                var key=ConceptRules.entries(f).stream().map(row->row.keyId())
+                        .filter(id->id.startsWith(prefix)).findFirst().orElseThrow();
+                h.assertTrue(ActionRoutes.configure(f,key+"/"+(1-pass)),"Failed to reverse pull");
+                give(h,source,reload(paper));
+            }
+            h.assertTrue(!ToolRatings.altered(donor),"Lingering pull direction");
+            System.out.println("PUSH_FLIP_GAUNTLET "+GAUNTLET+" z=-.3/.4/.7/.4/-.3 hit=3 cooldown=kept");
+            h.succeed();
+        });
     }
 
     @GameTest(template="arena",batch="mod_meal_direct",timeoutTicks=110)

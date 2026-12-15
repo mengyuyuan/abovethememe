@@ -32,9 +32,12 @@ final class MeleeSweep {
         }
     }
 
+    Area candidate(LivingEntity other) {
+        return candidates==null ? null : candidates.get(other);
+    }
+
     Area match(LivingEntity other,DamageSource source) {
-        return candidates!=null && source.getDirectEntity()==user && source.getEntity()==user
-                ? candidates.get(other) : null;
+        return source.getDirectEntity()==user && source.getEntity()==user ? candidate(other) : null;
     }
 
     record Area(boolean caster,double x,double y,double z) {

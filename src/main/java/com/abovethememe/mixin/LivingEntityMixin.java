@@ -55,10 +55,11 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, Bor
     @WrapMethod(method="knockback")
     private void above$hitPush(double strength,double x,double z,Operation<Void> original) {
         var entity=(LivingEntity)(Object)this;
-        if (HitEffects.knockback(entity,strength,x,z)) return;
+        int sign=HitEffects.pushSign(entity,strength,x,z);
+        if (sign==0) return;
         var motion=HitEffects.motion(entity);
-        if (motion==null) original.call(strength,x,z);
-        else motion.knockback(()->original.call(strength,x,z));
+        if (motion==null) original.call(strength,sign*x,sign*z);
+        else motion.knockback(()->original.call(strength,sign*x,sign*z));
     }
 
     @WrapMethod(method="hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")

@@ -90,6 +90,7 @@ public final class ToolRatings implements RuleLayer {
         SOUND("hit_sound","命中音效","仅转移这一种命中音效，原件保留其他声音和实效。"),
         PARTICLE("hit_particle","命中粒子","按当前命中位置与方向重放这一种粒子，不附带伤害。"),
         STATUS("hit_status","命中状态","只转移这一种状态，其他状态和击退留在原处。"),
+        SWEEP_PUSH("sweep_push","范围击退","只取命中后施加给周围目标的推力。"),
         HIT_DAMAGE("hit_damage","命中追加伤害","只拆物品在近战命中后额外造成的这一类伤害，保留普通攻击。"),
         HEAL("hit_heal","命中治疗","按近战命中时的实测值，保留受击者和攻击者的区别。"),
         IGNITE("hit_fire","命中点燃","按实测时长点燃目标，保留目标自身的防火判定。"),
@@ -117,7 +118,7 @@ public final class ToolRatings implements RuleLayer {
                 // and meal sheets keep their ungrouped payload and UUID.
                 case HIT_DAMAGE, FINISH_DAMAGE, HOLD_DAMAGE, RELEASE_DAMAGE, SHOT_DAMAGE -> USE_DAMAGE;
                 case HOLD_FIRE, RELEASE_FIRE, SHOT_FIRE -> USE_FIRE;
-                case HOLD_PUSH, RELEASE_PUSH, SHOT_PUSH -> USE_PUSH;
+                case SWEEP_PUSH, HOLD_PUSH, RELEASE_PUSH, SHOT_PUSH -> USE_PUSH;
                 case FINISH_STATUS, USE_STATUS, HOLD_STATUS, RELEASE_STATUS, SHOT_STATUS -> STATUS;
                 case FINISH_SPAWN, USE_SHOT, HOLD_SHOT, RELEASE_SHOT -> SPAWN;
                 case FINISH_SOUND, USE_SOUND, HOLD_SOUND, RELEASE_SOUND, SHOT_SOUND -> SOUND;
@@ -136,7 +137,7 @@ public final class ToolRatings implements RuleLayer {
         boolean flightMedia() { return this==SHOT_SOUND || this==SHOT_PARTICLE; }
         boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
         boolean activeUse() {
-            return this!=HIT_COOLDOWN && this!=HIT_DAMAGE && (channel()!=this || this==USE_COOLDOWN
+            return this!=HIT_COOLDOWN && this!=HIT_DAMAGE && this!=SWEEP_PUSH && (channel()!=this || this==USE_COOLDOWN
                     || this==USE_DAMAGE || this==USE_PUSH || this==USE_FIRE);
         }
         boolean meal() { return name.startsWith("finish_"); }
@@ -173,6 +174,7 @@ public final class ToolRatings implements RuleLayer {
                 String action=label(ReleaseSamples.id(slot)).replaceFirst("^右键( · )?","");
                 return UseEmissions.stage(ReleaseSamples.suffix(slot))+" · "+action;
             }
+            if (this==SWEEP_PUSH) return title+" · 周围目标";
             if (this==FINISH_DAMAGE) return title+" · 食用者 · "+slot.substring(slot.indexOf('/')+1);
             if (this==HIT_DAMAGE) return title+" · "+(slot.startsWith("user/") ? "攻击者"
                     : slot.startsWith("nearby/") ? "周围目标" : "受击者")+" · "+slot.substring(slot.indexOf('/')+1);
@@ -311,7 +313,7 @@ public final class ToolRatings implements RuleLayer {
     private static boolean supports(ItemStack stack,Part part) {
         return switch (part) {
             case HIT -> NativeHit.supports(stack.getItem());
-            case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
+            case IGNITE, KNOCKBACK, SWEEP_PUSH, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  HEAL, FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL,
                  HIT_COOLDOWN, USE_COOLDOWN, HOLD_COOLDOWN, RELEASE_COOLDOWN, FINISH_COOLDOWN, SHOT_COOLDOWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
@@ -642,7 +644,7 @@ public final class ToolRatings implements RuleLayer {
         if (part.continuous()) return HitEffects.describe(part,HitEffects.read(source))
                 +"手持按住右键，松开停止。吃完、玩家技能、落地、下蛋或"
                 +(part.contact() ? "踩踏" : "方块通电")+"触发一次。";
-        if (part==Part.HIT_DAMAGE && part.slot(source).startsWith("nearby/"))
+        if (part==Part.SWEEP_PUSH || part==Part.HIT_DAMAGE && part.slot(source).startsWith("nearby/"))
             return HitEffects.describe(part,HitEffects.read(source))+"近战命中触发。进食时以食用者为中心。贴给方块后站在上面攻击。";
         if (part==Part.HEAL || part==Part.HIT_DAMAGE) return HitEffects.describe(part,HitEffects.read(source))
                 +"近战命中触发。贴给食物时作用于食用者，贴给方块时站在上面攻击即可。";

@@ -24,7 +24,10 @@ final class ImpactFlip {
     private static final String EDITOR=":direct/";
 
     static boolean supports(Part part) {
-        return part!=null && (part.channel()==Part.HEAL || part.channel()==Part.USE_DAMAGE);
+        return part!=null && switch (part.channel()) {
+            case HEAL, USE_DAMAGE, MOTION, USE_PUSH, KNOCKBACK -> true;
+            default -> false;
+        };
     }
 
     static String field(Part part) { return FIELD+part.name; }
@@ -87,6 +90,8 @@ final class ImpactFlip {
     // Called on a private paper copy, never on the world's observation.
     static void capture(Part part,String slot,CompoundTag flags,ListTag rows) {
         if (flags==null || rows.isEmpty()) return;
+        // Old melee knockback is ungrouped and still uses a single UUID hole.
+        if (part==Part.KNOCKBACK) slot="target/push";
         var suffix=ReleaseSamples.suffix(slot);
         set(rows,reversed(flags,ReleaseSamples.id(slot),suffix));
         if (part.continuous() && HeldWaves.tick(slot)<0) {
@@ -105,6 +110,7 @@ final class ImpactFlip {
 
     // Restore the selected slot alone, or transfer the metadata for a complete stream.
     static void transfer(Part part,String slot,CompoundTag flags,ListTag rows) {
+        if (part==Part.KNOCKBACK) slot="target/push";
         String id=ReleaseSamples.id(slot);
         boolean stream=part.continuous() && HeldWaves.tick(slot)<0;
         boolean charges=part.release() && slot.equals(id);
@@ -129,7 +135,12 @@ final class ImpactFlip {
 
     static String label(Part part,String label,boolean reverse) {
         if (!reverse) return label;
-        return (part.channel()==Part.HEAL ? label.replaceFirst("治疗","伤害") : label.replaceFirst("伤害","治疗"))+" · 已翻面";
+        return switch (part.channel()) {
+            case MOTION -> label+" · 反向";
+            case USE_PUSH, KNOCKBACK -> label.replaceFirst("击退","反向推力")+" · 已翻面";
+            case HEAL -> label.replaceFirst("治疗","伤害")+" · 已翻面";
+            default -> label.replaceFirst("伤害","治疗")+" · 已翻面";
+        };
     }
 
     static String summary(ListTag rows) {
@@ -140,7 +151,12 @@ final class ImpactFlip {
 
     private record Option(Part part,String key,CompoundTag state,CompoundTag grants) {
         String editor() {
-            String kind=part.channel()==Part.HEAL ? "heal:" : "harm:";
+            String kind=switch (part.channel()) {
+                case MOTION -> "motion:";
+                case USE_PUSH, KNOCKBACK -> "push:";
+                case HEAL -> "heal:";
+                default -> "harm:";
+            };
             return DirectionRules.EDIT+kind+(reversed(HitEffects.read(state)) ? 1 : 0)+EDITOR
                     +(grants==null ? "paper/" : "host/")+key;
         }
@@ -148,9 +164,13 @@ final class ImpactFlip {
             var rows=HitEffects.read(state);
             String from=state.getString(TAG_SOURCE_ITEM_ID);
             String label=label(part,part.label(part.slot(state)),reversed(rows));
+            String effect=switch (part.channel()) {
+                case MOTION -> "只反转所选的水平或竖直运动。其他方向、碰撞和触发时机保持原样。";
+                case USE_PUSH, KNOCKBACK -> "反转水平推力。保留力度、目标范围、击退抗性和原有起跳。";
+                default -> "翻面保留目标、基础数值和出手时机。\n治疗遵守生命上限。治疗翻面时，按当前施放者的魔法伤害结算。翻回恢复原规则。";
+            };
             entries.add(new TraitEntry(KIND_RULE,0,editor(),"[接法] "+label+" · "+from,
-                    "翻面保留目标、基础数值和出手时机。"+summary(rows)+"\n"
-                    +"治疗遵守生命上限。治疗翻面时，按当前施放者的魔法伤害结算。翻回恢复原规则。",false,from));
+                    effect+summary(rows),false,from));
         }
         boolean edit(Focus f,String request) {
             String prefix=editor()+"/";
@@ -167,11 +187,25 @@ final class ImpactFlip {
         }
     }
 
+    private static boolean hasDirection(Part kind,ListTag frame) {
+        for (int i=0;i<frame.size();i++) {
+            var row=frame.getCompound(i);
+            if (kind==Part.MOTION) {
+                if (row.getDouble("x")!=0 || row.getDouble("y")!=0 || row.getDouble("z")!=0) return true;
+            } else if (!row.getBoolean("vertical")) return true;
+        }
+        return false;
+    }
+
     private static void option(List<Option> options,String key,CompoundTag state,CompoundTag grants) {
         var part=Part.parse(key);
         if (!supports(part) || ItemPowerActivation.inUse(state) || PulseRuns.tail(key)) return;
         var rows=HitEffects.read(state);
-        if (!rows.isEmpty() && UseImpact.valid(part.channel(),rows)) options.add(new Option(part,key,state,grants));
+        if (rows.isEmpty() || !HitEffects.valid(part.channel(),rows)) return;
+        var kind=part.channel();
+        if ((kind==Part.MOTION || kind==Part.USE_PUSH || kind==Part.KNOCKBACK) && !reversed(rows)
+                && !HeldWaves.anyFrame(rows,frame->hasDirection(kind,frame))) return;
+        options.add(new Option(part,key,state,grants));
     }
 
     private static List<Option> options(Focus f) {

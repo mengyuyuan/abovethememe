@@ -144,7 +144,8 @@ public final class UseEmissions {
         }
 
         boolean predictedCut(ItemStack stack) {
-            return cooldown().missing(stack) || motion.missing(stack) || status.missing(stack) || damage.missing(stack)
+            return cooldown().missing(stack) || motion.missing(stack) || ImpactFlip.altered(stack,motion)
+                    || ImpactFlip.altered(stack,push) || status.missing(stack) || damage.missing(stack)
                     || fire.missing(stack) || push.missing(stack) || heal.missing(stack)
                     || sound.missing(stack) || particles.missing(stack);
         }
@@ -171,7 +172,7 @@ public final class UseEmissions {
                 : phase==Phase.HELD ? HeldPulse.current(stack,user,base) : "";
         clock=new CooldownTransfer.Scope(stack,user,phase.cooldown(),hold,note);
         impact=new UseImpact(user,stack,hold,note,phase.damage,phase.fire,phase.push,phase.heal);
-        motionKey=learn || part.missing(stack) ? motionKey(stack,base) : null;
+        motionKey=learn || part.missing(stack) || ImpactFlip.altered(stack,part) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
         LivingEntity target=click!=null && click.target!=null ? click.target : user;
         motion=motionKey==null ? null : new HitMotion(user,target,stack,moves,part,
