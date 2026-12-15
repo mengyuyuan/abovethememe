@@ -188,6 +188,7 @@
     "WitherSkeletonMixin"
   ],
   "client": [
+    "client.PhotoHandMixin",
     "client.ChestMotionMixin",
     "client.HeadMotionMixin",
     "client.AimuPoseMixin",

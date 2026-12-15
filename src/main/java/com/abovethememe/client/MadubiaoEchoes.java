@@ -78,6 +78,7 @@ public final class MadubiaoEchoes {
         if (!e.level().isClientSide || !e.isAlive() || e.isSpectator()) return;
         var mc=Minecraft.getInstance();
         if (mc.player==null || e.distanceToSqr(mc.player)>32*32 || e.isInvisibleTo(mc.player)) return;
+        if (com.abovethememe.photo.Finger.visualQuiet(e,5)) return;
         var cap=MadubiaoCapabilityProvider.get(e).orElse(null);
         if (cap==null || cap.getStage()==0 || cap.getStage()==3 && !(e instanceof Creeper && e.hurtTime>0)) return;
         var t=TRAILS.get(e.getId());
@@ -149,7 +150,7 @@ public final class MadubiaoEchoes {
             if (!(mc.level.getEntity(entry.getKey()) instanceof LivingEntity e) || !trail.id.equals(e.getUUID())
                     || e.isInvisibleTo(mc.player) || !e.isAlive()) continue;
             var cap=MadubiaoCapabilityProvider.get(e).orElse(null);
-            if (cap==null || cap.getStage()==0) continue;
+            if (cap==null || cap.getStage()==0 || com.abovethememe.photo.Finger.visualQuiet(e,5)) continue;
             var center=e.getPosition(pt).subtract(eye);
             var axis=Vec3.directionFromRotation(0,trail.lag);
             double time=e.tickCount+pt+e.getId()*7;

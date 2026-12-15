@@ -606,7 +606,7 @@ public final class MadubiaoManager {
             return;
         }
 
-        if (!cap.isFullyTransformed() && com.abovethememe.photo.Finger.quiet(entity,5)) {
+        if (!cap.isFullyTransformed() && com.abovethememe.photo.Finger.pause(entity,5)) {
             removeEquineAttributes(entity);
             return;
         }

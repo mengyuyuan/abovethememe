@@ -24,15 +24,15 @@ public final class Finger extends Item {
     @Override public InteractionResultHolder<ItemStack> use(net.minecraft.world.level.Level level,Player actor,InteractionHand hand) {
         ItemStack stack=actor.getItemInHand(hand);
         if (actor instanceof ServerPlayer p && !attached(p)) {
-            p.getPersistentData().putBoolean(ATTACHED,true);
+            attach(p,true);
             stack.shrink(1);
-            sync(p);
             effect(p,p.getEyePosition().add(p.getLookAngle().scale(.5)));
         }
         return InteractionResultHolder.sidedSuccess(stack,level.isClientSide);
     }
     static void attach(ServerPlayer player,boolean active) {
         player.getPersistentData().putBoolean(ATTACHED,active);
+        if (active) player.getPersistentData().putLong("OobJoinAt",player.level().getGameTime());
         sync(player);
     }
     static void sync(ServerPlayer player) {
@@ -42,6 +42,7 @@ public final class Finger extends Item {
         var tag=new CompoundTag();
         tag.putUUID("Player",wearer.getUUID());
         tag.putBoolean("Joined",attached(wearer));
+        if (wearer.getPersistentData().contains("OobJoinAt")) tag.putLong("Start",wearer.getPersistentData().getLong("OobJoinAt"));
         ModNetwork.sendToPlayer(viewer,new PhotoPacket("finger",tag));
     }
     public static boolean attached(Player p) { return p.getPersistentData().getBoolean(ATTACHED); }
@@ -61,6 +62,37 @@ public final class Finger extends Item {
     public static boolean quiet(Entity target,int depth) {
         var data=target.getPersistentData();
         return data.contains("Nietzsche"+depth) && data.getLong("Nietzsche"+depth)>target.level().getGameTime();
+    }
+    private static boolean finalized(LivingEntity e,int depth) {
+        if (depth==4) return com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(e)
+                .map(c->c.isFullyTransformed()).orElse(false);
+        if (depth==5) return com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(e)
+                .map(c->c.isFullyTransformed()).orElse(false);
+        return false;
+    }
+    public static boolean visualQuiet(LivingEntity e,int depth) {
+        return quiet(e,depth) && !finalized(e,depth) &&
+                e.getPersistentData().getLong("Nietzsche"+depth)-e.level().getGameTime()>12;
+    }
+    private static CompoundTag pressure(Entity e) {
+        var tag=new CompoundTag();
+        tag.putUUID("Key",e.getUUID());
+        tag.putInt("Actor",e.getId());
+        for (int i=3;i<=5;i++) tag.putLong("Until"+i,e.getPersistentData().getLong("Nietzsche"+i));
+        return tag;
+    }
+    static void status(ServerPlayer p,Entity e) {
+        if (quiet(e,3) || quiet(e,4) || quiet(e,5)) PhotoActions.send(p,"pressure",pressure(e));
+    }
+    // The current capability is authoritative. A suppressed symptom has no old value to restore.
+    public static boolean pause(LivingEntity e,int depth) {
+        if (!quiet(e,depth) || finalized(e,depth)) return false;
+        if (e.getPersistentData().getLong("Nietzsche"+depth)-e.level().getGameTime()==30) {
+            if (depth==4 && e.level() instanceof net.minecraft.server.level.ServerLevel sl)
+                com.abovethememe.core.bitter.BitterPotatoManager.playFaintWeepAt(sl,e.getX(),e.getEyeY(),e.getZ(),.15f);
+            if (depth==5) e.level().playSound(null,e.blockPosition(),SoundEvents.HORSE_BREATHE,SoundSource.NEUTRAL,.45f,.7f);
+        }
+        return true;
     }
     private static void effect(ServerPlayer p,Vec3 point) {
         p.serverLevel().sendParticles(ParticleTypes.END_ROD,point.x,point.y,point.z,9,.09,.12,.09,.012);
@@ -97,8 +129,15 @@ public final class Finger extends Item {
         if (e instanceof Player other && (paper(p,other.getMainHandItem()) || paper(p,other.getOffhandItem()))) return;
         long now=p.level().getGameTime();
         e.getPersistentData().putLong("Nietzsche3",now+600);
-        e.getPersistentData().putLong("Nietzsche4",now+600);
-        e.getPersistentData().putLong("Nietzsche5",now+240);
+        for (int depth:new int[]{4,5}) {
+            if (e instanceof LivingEntity living && finalized(living,depth)) {
+                e.getPersistentData().remove("Nietzsche"+depth);
+                e.level().playSound(null,e.blockPosition(),SoundEvents.STONE_BUTTON_CLICK_OFF,SoundSource.PLAYERS,.75f,1.75f);
+            } else e.getPersistentData().putLong("Nietzsche"+depth,now+(depth==4?600:240));
+        }
         if (e instanceof LivingEntity living) AimuTattoo.refresh(living);
+        var tag=pressure(e);
+        tag.putUUID("Hand",p.getUUID());
+        ModNetwork.sendToTracking(e,new PhotoPacket("pressure",tag));
     }
 }

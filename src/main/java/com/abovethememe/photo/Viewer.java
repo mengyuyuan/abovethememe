@@ -35,6 +35,13 @@ public final class Viewer {
     private static boolean clean;
     static boolean joined;
     static boolean backdrop() { return expose && clean && mc.screen==null; }
+    static final Map<UUID,Long> joins=new HashMap<>();
+    private static final Map<UUID,Long> pressed=new HashMap<>();
+    static float press(net.minecraft.world.entity.player.Player player) {
+        long elapsed=player.level().getGameTime()-pressed.getOrDefault(player.getUUID(),-30L);
+        if (elapsed>=0 && elapsed<8) return (8-elapsed)/8f;
+        return player==mc.player && holding>0 && holding<=10?holding/10f:0;
+    }
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
     static void send(String op,CompoundTag data) { ModNetwork.sendToServer(new PhotoPacket(op,data)); }
@@ -47,6 +54,8 @@ public final class Viewer {
         ghosts.clear();
         animals.clear();
         walls.clear();
+        joins.clear();
+        pressed.clear();
         looked.clear();
         clock=new CompoundTag();
         for (var loc:images.values()) mc.getTextureManager().release(loc);
@@ -83,9 +92,20 @@ public final class Viewer {
             } }
             case "finger" -> {
                 UUID who=n.getUUID("Player");
-                if (n.getBoolean("Joined")) fingers.add(who);
+                if (n.getBoolean("Joined")) {
+                    fingers.add(who);
+                    if (n.contains("Start")) joins.put(who,n.getLong("Start"));
+                }
                 else fingers.remove(who);
                 if (mc.player!=null && mc.player.getUUID().equals(who)) joined=fingers.contains(who);
+            }
+            case "pressure" -> {
+                if (mc.level==null) return;
+                if (n.hasUUID("Hand")) pressed.put(n.getUUID("Hand"),mc.level.getGameTime());
+                var entity=mc.level.getEntity(n.getInt("Actor"));
+                if (entity!=null && entity.getUUID().equals(n.getUUID("Key"))) {
+                    for (int d=3;d<=5;d++) entity.getPersistentData().putLong("Nietzsche"+d,n.getLong("Until"+d));
+                }
             }
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
             case "outside" -> { animals.clear(); ghosts.clear(); clock=new CompoundTag(); }

@@ -315,7 +315,7 @@ public final class BitterPotatoManager {
             return;
         }
 
-        if (!cap.isFullyTransformed() && com.abovethememe.photo.Finger.quiet(entity,4)) {
+        if (!cap.isFullyTransformed() && com.abovethememe.photo.Finger.pause(entity,4)) {
             removeMelancholyAttributes(entity);
             return;
         }

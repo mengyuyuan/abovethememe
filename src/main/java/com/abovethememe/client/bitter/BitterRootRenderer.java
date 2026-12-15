@@ -44,6 +44,7 @@ public final class BitterRootRenderer {
 
     static int stage(Player player) {
         if (player == null || !player.isAlive() || player.isSpectator()) return 0;
+        if (com.abovethememe.photo.Finger.visualQuiet(player,4)) return 0;
         return BitterMelancholyCapabilityProvider.get(player).map(c -> c.getStage()).orElse(0);
     }
 

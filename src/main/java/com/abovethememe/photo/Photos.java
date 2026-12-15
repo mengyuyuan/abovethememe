@@ -431,6 +431,7 @@ public final class Photos {
         }
         for (var it=album.active.values().iterator();it.hasNext();) {
             Photo f=it.next();
+            PhotoSites.tick(this,f);
             if (!f.loaded.isEmpty() && studio()!=null) {
                 Scene.followResidents(f,studio());
                 if (tick%10==0) {
