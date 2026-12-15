@@ -121,7 +121,15 @@ public final class FoodEffectTransfer {
 
     public static String instructions(ItemStack stack) {
         if (FoodBlockEffects.isFood(stack)) return "放下后，每成功吃一口，效果作用于吃的人";
-        if (consumable(stack)) return "吃完或喝完后，所有附加效果作用于食用者，包括负面效果";
+        if (consumable(stack)) {
+            var grants=MiningGrants.on(stack);
+            if (grants!=null) for (String key:grants.getAllKeys()) {
+                var state=grants.getCompound(key);
+                if (TriggerRoutes.mode(state)!=TriggerRoutes.DEFAULT || RecipientRoutes.mode(state)!=RecipientRoutes.ORIGINAL)
+                    return "吃完时按每条特性的接法结算。未改接的效果仍给食用者。";
+            }
+            return "吃完或喝完后，所有附加效果作用于食用者，包括负面效果";
+        }
         return "";
     }
 

@@ -285,16 +285,16 @@ final class UseImpact {
         return role.isEmpty() ? null : role.equals("user") ? user : target;
     }
 
-    static boolean apply(Part kind,ListTag rows,LivingEntity user,LivingEntity target) {
+    static boolean apply(Part kind,ListTag rows,LivingEntity user,LivingEntity target,boolean directed) {
         var first=rows.getCompound(0);
-        var who=first.getBoolean("self") ? user : target;
+        var who=!directed && first.getBoolean("self") ? user : target;
         boolean reverse=ImpactFlip.supports(kind) && ImpactFlip.reversed(rows);
         var type=kind==Part.USE_DAMAGE && !reverse ? type((ServerLevel)user.level(),ResourceLocation.tryParse(first.getString("cause"))) : null;
         if (kind==Part.USE_DAMAGE && !reverse && type==null) return false;
         if (first.contains("sweep")) {
             var area=MeleeSweep.Area.read(first.getCompound("sweep"));
             if (area==null) return false;
-            for (var other:area.recipients(user,target)) applyTo(kind,rows,user,other,reverse,type);
+            for (var other:area.recipients(user,target,directed)) applyTo(kind,rows,user,other,reverse,type);
         } else applyTo(kind,rows,user,who,reverse,type);
         return true;
     }

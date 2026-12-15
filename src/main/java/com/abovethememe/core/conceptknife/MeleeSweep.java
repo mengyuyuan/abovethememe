@@ -67,15 +67,16 @@ final class MeleeSweep {
             return area.valid() ? area : null;
         }
 
-        List<LivingEntity> recipients(LivingEntity user,LivingEntity target) {
-            var box=(caster ? user : target).getBoundingBox().inflate(x,y,z);
+        List<LivingEntity> recipients(LivingEntity user,LivingEntity target,boolean directed) {
+            var box=(!directed && caster ? user : target).getBoundingBox().inflate(x,y,z);
+            var origin=directed ? target : user;
             double reach=ToolWorkHooks.meleeReach(user);
             if (!Double.isFinite(reach) || reach<=0) return List.of();
-            var limits=user.getBoundingBox().inflate(reach);
+            var limits=origin.getBoundingBox().inflate(reach);
             if (!limits.intersects(box)) return List.of();
             return user.level().getEntitiesOfClass(LivingEntity.class,box.intersect(limits),
                     e->e!=user && e!=target && e.isAlive() && !e.isSpectator()
-                            && !user.isAlliedTo(e) && user.distanceToSqr(e)<reach*reach);
+                            && !user.isAlliedTo(e) && origin.distanceToSqr(e)<reach*reach);
         }
     }
 }

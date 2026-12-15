@@ -14,6 +14,7 @@ import net.minecraft.world.phys.HitResult;
 /** The projectile carries only the selected frame, never a reusable ticket. */
 final class LandingGrants {
     private static final String DATA="abovethememe:landing";
+    private static final String ROLES=DATA+"_roles";
     private LandingGrants() {}
 
     private static boolean enabled(CompoundTag state) { return TriggerRoutes.mode(state)==TriggerRoutes.IMPACT; }
@@ -35,6 +36,7 @@ final class LandingGrants {
     static void stamp(Entity shot,CompoundTag grants) {
         if (!(shot instanceof Projectile) || grants==null) return;
         var payload=shot.getPersistentData().getCompound(DATA);
+        var roles=shot.getPersistentData().getCompound(ROLES);
         for (String key:grants.getAllKeys()) {
             var state=grants.getCompound(key);
             if (!enabled(state) || payload.contains(key)) continue;
@@ -47,7 +49,10 @@ final class LandingGrants {
             // originally emitted at the caster's own location.
             if (part.channel().media()) for (int i=0;i<frame.size();i++) frame.getCompound(i).remove("self");
             payload.put(key,frame);
+            int role=RecipientRoutes.mode(state);
+            if (role!=RecipientRoutes.ORIGINAL) roles.putByte(key,(byte)role);
         }
+        if (!roles.isEmpty()) shot.getPersistentData().put(ROLES,roles);
         if (!payload.isEmpty()) shot.getPersistentData().put(DATA,payload);
     }
 
@@ -58,6 +63,8 @@ final class LandingGrants {
         if (!tracked(shot) || hit.getType()==HitResult.Type.MISS) return null;
         var data=shot.getPersistentData();
         var payload=data.getCompound(DATA);
+        var roles=data.getCompound(ROLES);
+        data.remove(ROLES);
         data.remove(DATA);
         if (!(shot.getOwner() instanceof LivingEntity owner) || !(shot.level() instanceof ServerLevel level)) return null;
         var target=hit instanceof EntityHitResult contact && contact.getEntity() instanceof LivingEntity living ? living : null;
@@ -70,20 +77,12 @@ final class LandingGrants {
                 var kind=part.channel();
                 var rows=payload.getList(key,Tag.TAG_COMPOUND);
                 if (!HitEffects.valid(kind,rows)) continue;
-                boolean aimed=needsTarget(kind,rows);
-                if (aimed && (target==null || target.level()!=level || !target.isAlive())) continue;
-                var recipient=target==null || target.level()!=level ? owner : target;
-                int after=recipient.invulnerableTime;
-                // The arrow may just have started its target's hurt interval.
-                // Preserve pre-existing immunity and the native hit's timer.
-                boolean additional=aimed && kind==Part.USE_DAMAGE && !ImpactFlip.reversed(rows)
-                        && after>protection && protection<=10;
-                if (additional) recipient.invulnerableTime=protection;
-                try {
-                    HitEffects.apply(kind,owner,recipient,new CompoundTag(),rows,hit.getLocation(),null,null,hit);
-                } finally {
-                    if (additional) recipient.invulnerableTime=Math.max(after,recipient.invulnerableTime);
-                }
+                var state=new CompoundTag();
+                RecipientRoutes.set(state,roles.getByte(key));
+                if (RecipientRoutes.mode(state)==RecipientRoutes.ORIGINAL && needsTarget(kind,rows)
+                        && (target==null || target.level()!=level || !target.isAlive())) continue;
+                var partner=target==null || target.level()!=level ? owner : target;
+                HitEffects.apply(kind,owner,partner,state,rows,hit.getLocation(),null,null,hit,protection);
             }
         };
     }

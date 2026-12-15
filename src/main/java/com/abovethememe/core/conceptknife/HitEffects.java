@@ -609,24 +609,40 @@ public final class HitEffects {
     static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant,ListTag rows,
                          net.minecraft.world.phys.Vec3 site,net.minecraft.world.item.Item host,
                          CompoundTag launcher,net.minecraft.world.phys.HitResult contact) {
-        if (!valid(part,rows) || !(user.level() instanceof ServerLevel) || target.level()!=user.level()
-                || !ItemPowerActivation.enterCallback(grant)) return false;
+        return apply(part,user,target,grant,rows,site,host,launcher,contact,-1);
+    }
+
+    // Keep the caster, the event partner and the actual recipient distinct.
+    // Only the target of this hit can borrow its pre-hit hurt interval.
+    static boolean apply(Part part,LivingEntity user,LivingEntity partner,CompoundTag grant,ListTag rows,
+                         net.minecraft.world.phys.Vec3 site,net.minecraft.world.item.Item host,
+                         CompoundTag launcher,net.minecraft.world.phys.HitResult contact,int protection) {
+        if (!valid(part,rows) || !(user.level() instanceof ServerLevel)) return false;
+        int mode=RecipientRoutes.mode(grant);
+        boolean directed=mode!=RecipientRoutes.ORIGINAL;
+        var target=directed ? RecipientRoutes.resolve(mode,user,partner,site) : partner;
+        if (target==null || target.level()!=user.level() || !ItemPowerActivation.enterCallback(grant)) return false;
+        int after=target.invulnerableTime;
+        boolean extra=protection>=0 && protection<=10 && after>protection && target==partner && target!=user
+                && part==Part.USE_DAMAGE && !ImpactFlip.reversed(rows) && !rows.getCompound(0).contains("sweep")
+                && (directed || LandingGrants.needsTarget(part,rows));
+        if (extra) target.invulnerableTime=protection;
         // A hit can synchronously trigger another borrowed action. Do not
         // make the outer donor learn (or silence) the detached action.
         var previous=ACTIVE.get();
         if (previous!=null) ACTIVE.remove();
         var casting=UseEmissions.suspend();
         try {
-            if (part==Part.USE_BLINK) return BlinkTransfer.apply(user,target,rows,contact);
-            if (part==Part.USE_WEAR) return WearTransfer.apply(user,host,grant,rows);
-            if (part==Part.USE_COOLDOWN) return CooldownTransfer.apply(user,host,rows);
-            if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target,site,launcher);
-            if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
-            if (contact!=null && part==Part.PARTICLE && FlightTrails.timed(rows))
+            if (part==Part.USE_BLINK) return BlinkTransfer.apply(user,target,rows,contact,directed);
+            if (part==Part.USE_WEAR) return WearTransfer.apply(directed ? target : user,directed && target!=user ? null : host,grant,rows);
+            if (part==Part.USE_COOLDOWN) return CooldownTransfer.apply(directed ? target : user,directed && target!=user ? null : host,rows);
+            if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target,site,launcher,directed);
+            if (part==Part.MOTION) return HitMotion.apply(rows,user,target,directed);
+            if (!directed && contact!=null && part==Part.PARTICLE && FlightTrails.timed(rows))
                 return FlightTrails.emitAt(user,target,rows,site);
-            if (part.media()) return HitMedia.apply(part,rows,user,target,site);
-            if (part==Part.STATUS) return HitStatuses.apply(rows,user,target);
-            if (part.impact()) return UseImpact.apply(part,rows,user,target);
+            if (part.media()) return HitMedia.apply(part,rows,user,target,site,directed);
+            if (part==Part.STATUS) return HitStatuses.apply(rows,user,target,directed);
+            if (part.impact()) return UseImpact.apply(part,rows,user,target,directed);
             double angle=bearing(user,target);
             for (int i=0;i<rows.size();i++) {
                 var row=rows.getCompound(i);
@@ -638,6 +654,7 @@ public final class HitEffects {
             }
             return true;
         } finally {
+            if (extra) target.invulnerableTime=Math.max(after,target.invulnerableTime);
             if (previous!=null) ACTIVE.set(previous);
             UseEmissions.resume(casting);
             ItemPowerActivation.leaveCallback();

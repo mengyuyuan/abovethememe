@@ -144,8 +144,8 @@ public final class BlinkTransfer {
                 +(id.endsWith("/random") ? "在终点向下寻找落脚点。" : "");
     }
 
-    static boolean apply(LivingEntity user,LivingEntity target,ListTag rows,HitResult contact) {
-        var who=targets(rows) ? target : user;
+    static boolean apply(LivingEntity user,LivingEntity target,ListTag rows,HitResult contact,boolean directed) {
+        var who=directed || targets(rows) ? target : user;
         if (!who.isAlive() || who.isRemoved()) return false;
         String id=slot(rows);
         boolean moved=false;

@@ -91,9 +91,17 @@ final class NativeHit {
                 if (consumed) ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));
                 continue;
             }
-            boolean done=part.continuous() || part.channel()==Part.USE_COOLDOWN
-                    ? UseGrants.trigger(eater,grants,key,part,null,null,false,host)
-                    : invoke(part,part.grouped() ? eater : user,eater,state);
+            boolean done;
+            if (part.sampled() && RecipientRoutes.mode(state)!=RecipientRoutes.ORIGINAL) {
+                // A normal meal reports its own eater as source. No other
+                // participant means a feeder-only effect must return unused.
+                var rows=HeldWaves.once(HitEffects.read(state));
+                done=rows!=null && HitEffects.apply(part.channel(),eater,user,state,rows,null,host,grants,null);
+            } else {
+                done=part.continuous() || part.channel()==Part.USE_COOLDOWN
+                        ? UseGrants.trigger(eater,grants,key,part,null,null,false,host)
+                        : invoke(part,part.grouped() ? eater : user,eater,state);
+            }
             if (!done && consumed && !ItemPowerActivation.spent(state))
                 ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));
             if (ItemPowerActivation.spent(state)) grants.remove(key);
