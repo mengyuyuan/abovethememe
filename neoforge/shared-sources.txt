@@ -215,6 +215,7 @@ com/abovethememe/core/sin/KindnessHistory.java
 com/abovethememe/item/QuantumEggItem.java
 com/abovethememe/mixin/AbstractContainerMenuMixin.java
 com/abovethememe/mixin/AreaCloudTargetsMixin.java
+com/abovethememe/mixin/SplashDoseMixin.java
 com/abovethememe/mixin/ArmorReadMixin.java
 com/abovethememe/mixin/AvoidEntityGoalMixin.java
 com/abovethememe/mixin/TemptAccess.java

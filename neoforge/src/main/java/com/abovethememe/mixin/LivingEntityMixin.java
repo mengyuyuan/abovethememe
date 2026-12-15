@@ -48,6 +48,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    @WrapMethod(method="heal")
+    private void above$directHeal(float amount,Operation<Void> original) {
+        HitEffects.heal((LivingEntity)(Object)this,amount,()->original.call(amount));
+    }
+
     @WrapMethod(method="knockback")
     private void above$hitPush(double strength,double x,double z,Operation<Void> original) {
         var entity=(LivingEntity)(Object)this;

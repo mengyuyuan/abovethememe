@@ -25,6 +25,8 @@ public final class HitEffects {
     private final LivingEntity user,victim;
     private final CompoundTag missingStatuses;
     private final HitMedia media;
+    private final UseImpact healing;
+    private static final ThreadLocal<Boolean> INDIRECT_HEAL=new ThreadLocal<>();
     private final HitMotion motion;
     private final HitSpawns spawns;
     private final boolean noFire,noPush,meal;
@@ -46,6 +48,8 @@ public final class HitEffects {
                 && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
+        healing=key!=null || Part.HEAL.missing(stack)
+                ? new UseImpact(user,stack,key!=null ? observed : null,Part.HEAL) : null;
         media=new HitMedia(user,victim,stack,key!=null);
         motion=key!=null || Part.MOTION.missing(stack)
                 ? new HitMotion(user,victim,stack,key!=null ? observed : null) : null;
@@ -60,6 +64,11 @@ public final class HitEffects {
         missingStatuses=Part.FINISH_STATUS.missing(stack)
                 ? ConceptRules.data(stack).getCompound(Part.FINISH_STATUS.field) : null;
         listed=learn ? ToolWorkHooks.listedDoses(stack,eater) : Set.of();
+        // The native potion ingredient already has its own removable sheet.
+        boolean learnHeal=learn && !listed.contains("minecraft:instant_health")
+                && !listed.contains("minecraft:instant_damage");
+        healing=learnHeal || Part.FINISH_HEAL.missing(stack)
+                ? new UseImpact(eater,stack,learnHeal ? observed : null,Part.FINISH_HEAL) : null;
         noFire=Part.FINISH_FIRE.missing(stack);
         noPush=false;
         motion=null;
@@ -154,7 +163,13 @@ public final class HitEffects {
     // Observe only the outermost attempt. Vanilla's own knockback, sounds,
     // thorns and secondary effects belong to hurt, not to the item's script.
     public static boolean damage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
-        if (ACTIVE.get()!=null) return original.getAsBoolean();
+        if (ACTIVE.get()!=null) {
+            // Reactive heals inside hurt don't belong to the weapon's hit callback.
+            if (INDIRECT_HEAL.get()!=null) return original.getAsBoolean();
+            INDIRECT_HEAL.set(true);
+            try { return original.getAsBoolean(); }
+            finally { INDIRECT_HEAL.remove(); }
+        }
         var cast=UseEmissions.suspend();
         if (cast==null) return FlightImpact.damage(victim,cause,amount,original);
         try {
@@ -162,6 +177,25 @@ public final class HitEffects {
         } finally {
             UseEmissions.resume(cast);
         }
+    }
+
+    public static void heal(LivingEntity who,float amount,Runnable original) {
+        var scope=ACTIVE.get();
+        UseImpact action;
+        if (scope!=null) action=scope.participant(who,null) ? scope.healing : null;
+        else {
+            action=UseEmissions.impact();
+            if (action==null) action=FlightImpact.healing(who);
+        }
+        if (action==null || INDIRECT_HEAL.get()!=null || !(amount>0) || !Float.isFinite(amount)) {
+            original.run();
+            return;
+        }
+        // Other listeners can relay a dose to a linked entity. Only the outer
+        // request travels with the paper, so those links run exactly once.
+        INDIRECT_HEAL.set(true);
+        try { action.heal(who,amount,original); }
+        finally { INDIRECT_HEAL.remove(); }
     }
 
     public static boolean fire(Entity victim,float seconds) {
@@ -243,6 +277,7 @@ public final class HitEffects {
             pulse.stamp(Part.MOTION,sample.getCompound(Part.MOTION.name),last);
             pulse.stamp(Part.STATUS,sample.getCompound(Part.STATUS.name),last);
             pulse.stamp(Part.USE_DAMAGE,sample.getCompound(Part.USE_DAMAGE.name),last);
+            pulse.stamp(Part.HEAL,sample.getCompound(Part.HEAL.name),last);
             pulse.stamp(Part.USE_FIRE,sample.getCompound(Part.USE_FIRE.name),last);
             pulse.stamp(Part.USE_PUSH,sample.getCompound(Part.USE_PUSH.name),last);
             pulse.stamp(Part.SOUND,sample.getCompound(Part.SOUND.name),last);
@@ -383,6 +418,7 @@ public final class HitEffects {
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part==Part.HEAL) return UseImpact.describe(part,rows);
         if (part.meal()) return describe(part.channel(),rows);
         if (part.activeUse()) return UseEmissions.describe(part,rows)
                 +(part.continuous() ? HeldPulse.describe(rows) : "");

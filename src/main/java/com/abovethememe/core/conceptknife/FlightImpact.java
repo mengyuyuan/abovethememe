@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 public final class FlightImpact {
     private static final String DATA="abovethememe:flight";
     private static final ThreadLocal<FlightImpact> ACTIVE=new ThreadLocal<>();
-    static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,
+    static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
             Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
             "@shot/(?:use|release|held)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
@@ -117,7 +117,7 @@ public final class FlightImpact {
     private final Entity shot;
     private final String suffix;
     private final CompoundTag data;
-    private LivingEntity victim,user;
+    private LivingEntity victim,user,doseRecipient;
     private UseImpact impact;
     private HitMedia media;
     private CompoundTag note;
@@ -169,7 +169,7 @@ public final class FlightImpact {
         if (impact==null) {
             user=owner(shot);
             if (learn()) note=new CompoundTag();
-            impact=new UseImpact(user,data,suffix,note,Part.SHOT_DAMAGE,Part.SHOT_FIRE,Part.SHOT_PUSH,shot);
+            impact=new UseImpact(user,data,suffix,note,Part.SHOT_DAMAGE,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,shot);
         }
         return impact;
     }
@@ -233,6 +233,30 @@ public final class FlightImpact {
     public static void hit(Entity shot,LivingEntity victim) {
         var scope=ACTIVE.get();
         if (scope!=null && scope.shot==shot && victim.level()==shot.level()) scope.victim=victim;
+    }
+
+    // A splash may hit the ground, and an instant dose needn't apply any
+    // status. The potion call identifies just this recipient for this dose.
+    public static void instant(Entity source,LivingEntity target,Runnable operation) {
+        var scope=ACTIVE.get();
+        if (scope==null || source!=scope.shot || target.level()!=source.level()) {
+            operation.run();
+            return;
+        }
+        var previous=scope.doseRecipient;
+        scope.doseRecipient=target;
+        try {
+            operation.run();
+        } finally {
+            scope.doseRecipient=previous;
+        }
+    }
+
+    static UseImpact healing(LivingEntity recipient) {
+        var scope=ACTIVE.get();
+        if (scope==null || ItemPowerActivation.inCallback()) return null;
+        if (scope.doseRecipient!=null) return scope.doseRecipient==recipient ? scope.actions() : null;
+        return contact(recipient);
     }
 
     static UseImpact contact(LivingEntity recipient) {

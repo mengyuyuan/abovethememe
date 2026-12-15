@@ -23,15 +23,20 @@ import java.util.function.BooleanSupplier;
 final class UseImpact {
     private final LivingEntity user;
     private final Entity projectile;
-    private final CompoundTag note,damageCuts,fireCuts,pushCuts;
+    private final CompoundTag note,damageCuts,fireCuts,pushCuts,healCuts;
     private final String hold;
     private HashMap<String,LivingEntity> targets;
 
-    UseImpact(LivingEntity user,ItemStack item,String hold,CompoundTag note,Part damage,Part fire,Part push) {
-        this(user,ConceptRules.data(item),hold,note,damage,fire,push,null);
+    UseImpact(LivingEntity user,ItemStack item,String hold,CompoundTag note,Part damage,Part fire,Part push,Part heal) {
+        this(user,ConceptRules.data(item),hold,note,damage,fire,push,heal,null);
     }
 
-    UseImpact(LivingEntity user,CompoundTag data,String hold,CompoundTag note,Part damage,Part fire,Part push,Entity projectile) {
+    // A meal or a melee hit has its own non-healing operations.
+    UseImpact(LivingEntity user,ItemStack item,CompoundTag note,Part heal) {
+        this(user,ConceptRules.data(item),"",note,null,null,null,heal,null);
+    }
+
+    UseImpact(LivingEntity user,CompoundTag data,String hold,CompoundTag note,Part damage,Part fire,Part push,Part heal,Entity projectile) {
         this.projectile=projectile;
         this.user=user;
         this.hold=hold;
@@ -39,10 +44,11 @@ final class UseImpact {
         damageCuts=cuts(data,damage);
         fireCuts=cuts(data,fire);
         pushCuts=cuts(data,push);
+        healCuts=cuts(data,heal);
     }
 
     private static CompoundTag cuts(CompoundTag data,Part part) {
-        return data!=null && data.get(part.field) instanceof CompoundTag cuts ? cuts : null;
+        return part!=null && data!=null && data.get(part.field) instanceof CompoundTag cuts ? cuts : null;
     }
 
     // Map roles independently. A source-less pulse stays source-less.
@@ -101,6 +107,24 @@ final class UseImpact {
         return accepted;
     }
 
+    void heal(LivingEntity who,float amount,Runnable original) {
+        if (user!=null && who.level()!=user.level()) {
+            original.run();
+            return;
+        }
+        String slot=address(who,"heal");
+        if (ReleaseSamples.removed(healCuts,slot,hold)) return;
+        float before=who.getHealth();
+        original.run();
+        // Don't teach a cancelled or ineffective heal. Keep the requested
+        // dose so a nearly full recipient cannot reduce a 4 HP spell to 1.
+        if (who.getHealth()>before && select(who,slot)) {
+            var row=new CompoundTag();
+            row.putFloat("value",amount);
+            record(Part.HEAL,slot,who,row);
+        }
+    }
+
     boolean fire(LivingEntity who,float seconds) {
         return fire(who,seconds,0);
     }
@@ -135,7 +159,12 @@ final class UseImpact {
     static String slot(Part kind,ListTag rows) {
         if (rows.isEmpty()) return "";
         var row=rows.getCompound(0);
-        String name=kind==Part.USE_DAMAGE ? row.getString("cause") : kind==Part.USE_FIRE ? "fire" : "push";
+        String name=switch (kind) {
+            case USE_DAMAGE -> row.getString("cause");
+            case USE_FIRE -> "fire";
+            case HEAL -> "heal";
+            default -> "push";
+        };
         return (row.getBoolean("self") ? "user/" : "target/")+name;
     }
 
@@ -145,6 +174,12 @@ final class UseImpact {
     }
 
     static String describe(Part kind,ListTag rows) {
+        if (kind==Part.HEAL) {
+            double total=0;
+            for (int i=0;i<rows.size();i++) total+=rows.getCompound(i).getFloat("value");
+            return "基础治疗 "+(float)total+" 点"+(rows.size()>1 ? "，分 "+rows.size()+" 次" : "")
+                    +"，按接收者当前的生命上限和治疗规则结算。";
+        }
         var first=rows.getCompound(0);
         String value=Double.toString(first.getDouble("value"));
         String action=switch (kind) {
@@ -194,7 +229,9 @@ final class UseImpact {
         double direction=HitEffects.bearing(user,who);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
-            if (kind==Part.USE_DAMAGE) {
+            if (kind==Part.HEAL) {
+                who.heal(row.getFloat("value"));
+            } else if (kind==Part.USE_DAMAGE) {
                 var direct=entity(row.getString("direct"),user,who);
                 var attacker=entity(row.getString("attacker"),user,who);
                 // Immunity is normal gameplay, not a missing resource.
