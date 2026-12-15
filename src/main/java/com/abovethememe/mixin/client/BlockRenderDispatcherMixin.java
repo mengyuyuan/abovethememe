@@ -52,6 +52,9 @@ public abstract class BlockRenderDispatcherMixin {
     }
 
     private static boolean shouldHideStaticMesh(BlockAndTintGetter level, BlockPos pos) {
+        var painted=com.abovethememe.core.conceptknife.BlockSurfaces.CLIENT;
+        var view=painted.isEmpty() ? null : painted.get(pos.asLong());
+        if (view!=null && view.matches(level.getBlockState(pos))) return true;
         return BlockMechanicManager.hasFlag(level, pos,
                 BlockMechanicManager.BLOCK_OPACITY | BlockMechanicManager.BLOCK_TRANSPARENCY)
                 || BlockMechanicManager.hasGraftFlag(level, pos,

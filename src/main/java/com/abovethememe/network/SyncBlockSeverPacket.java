@@ -1,6 +1,7 @@
 package com.abovethememe.network;
 
 import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.BlockSurfaces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
@@ -21,9 +22,11 @@ public class SyncBlockSeverPacket {
     private final boolean clearChunk;
     private final String dimId;
     private int clientHints;
+    private BlockSurfaces.View surface;
     private int[] ambience = com.abovethememe.core.conceptknife.BlockAmbience.EMPTY;
 
     public SyncBlockSeverPacket withAmbience(net.minecraft.server.level.ServerLevel level) {
+        surface = BlockSurfaces.view(level,pos);
         if ((graftMask & BlockMechanicManager.GRAFT_ABILITY) != 0) {
             ambience = com.abovethememe.core.conceptknife.BlockSkillGrafts.ambienceAt(level,pos);
             clientHints = com.abovethememe.core.conceptknife.BlockSkillGrafts.clientHints(level,pos);
@@ -88,12 +91,18 @@ public class SyncBlockSeverPacket {
         buf.writeBoolean(msg.clearChunk);
         buf.writeUtf(PacketWireUtil.clampUtf(msg.dimId, 128), 128);
         buf.writeVarIntArray(msg.ambience);
+        buf.writeBoolean(msg.surface!=null);
+        if (msg.surface!=null) {
+            buf.writeUtf(msg.surface.host());
+            buf.writeUtf(msg.surface.paint());
+        }
     }
 
     public static SyncBlockSeverPacket decode(FriendlyByteBuf buf) {
         var msg = new SyncBlockSeverPacket(buf.readBlockPos(), buf.readInt(), buf.readInt(), buf.readFloat(),
                 buf.readInt(), buf.readUtf(128), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(128));
         msg.ambience = buf.readVarIntArray(64);
+        if (buf.readBoolean()) msg.surface=new BlockSurfaces.View(buf.readUtf(),buf.readUtf());
         return msg;
     }
 
@@ -121,6 +130,7 @@ public class SyncBlockSeverPacket {
                 com.abovethememe.client.vfx.NativeBlockDisplay.forget(msg.pos.getX(),msg.pos.getZ());
                 return;
             }
+            boolean repainted=BlockSurfaces.update(msg.pos,msg.surface);
             var prevGraft = BlockMechanicManager.getClientGraft(msg.pos);
             int prevMask = BlockMechanicManager.getMask(mc.level, msg.pos);
             int prevFlowMask = prevGraft != null ? (prevGraft.graftMask() & (BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA)) : 0;
@@ -142,7 +152,7 @@ public class SyncBlockSeverPacket {
                     chunk.getSkyLightSources().update(mc.level, msg.pos.getX() & 15, msg.pos.getY(), msg.pos.getZ() & 15);
                 }
                 mc.level.getChunkSource().getLightEngine().checkBlock(msg.pos);
-                if (visChanged) {
+                if (visChanged || repainted) {
                     mc.levelRenderer.setBlocksDirty(
                             msg.pos.getX() - 1, msg.pos.getY() - 1, msg.pos.getZ() - 1,
                             msg.pos.getX() + 1, msg.pos.getY() + 1, msg.pos.getZ() + 1);

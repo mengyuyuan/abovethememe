@@ -49,6 +49,11 @@ public final class GraftedBlockWorldRenderer {
     private static final java.util.List<BlockPos> OPAQUE_LIST_SCRATCH = new java.util.ArrayList<>();
     private static final java.util.List<BlockPos> TRANSPARENT_LIST_SCRATCH = new java.util.ArrayList<>();
 
+    public static ModelData modelData(BlockPos pos) {
+        var data=Minecraft.getInstance().level.getModelDataManager().getAt(pos);
+        return data==null ? ModelData.EMPTY : data;
+    }
+
     private GraftedBlockWorldRenderer() {
     }
 
@@ -57,13 +62,17 @@ public final class GraftedBlockWorldRenderer {
         RenderLevelStageEvent.Stage stage = event.getStage();
         boolean solidStage = stage == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS;
         boolean translucentStage = stage == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS;
-        if (!solidStage && !translucentStage) {
+        // NeoForge supplies a bare pose stack at AFTER_SOLID_BLOCKS. The entity
+        // pass has the camera's view matrix bound for entity-cutout buffers.
+        boolean surfaceStage = stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES;
+        if (!solidStage && !translucentStage && !surfaceStage) {
             return;
         }
         Map<Long, BlockUiGraftManager.ClientUiGraftInfo> uiMap = BlockUiGraftManager.getClientGraftsView();
         Map<Long, BlockMechanicManager.GraftEntry> physMap = BlockMechanicManager.getClientGraftsView();
         Map<Long, Integer> maskMap = BlockMechanicManager.getClientMasksView();
-        if (uiMap.isEmpty() && physMap.isEmpty() && maskMap.isEmpty()) {
+        if (uiMap.isEmpty() && physMap.isEmpty() && maskMap.isEmpty()
+                && com.abovethememe.core.conceptknife.BlockSurfaces.CLIENT.isEmpty()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -81,6 +90,10 @@ public final class GraftedBlockWorldRenderer {
 
             MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
 
+            if (surfaceStage) {
+                com.abovethememe.client.render.WorldSurface.render(mc,poseStack,buf,event.getFrustum());
+                return;
+            }
             if (solidStage) {
                 if (!physMap.isEmpty() || !maskMap.isEmpty()) {
                     collectTransparencySwappedBlocks(level, player, physMap, maskMap);

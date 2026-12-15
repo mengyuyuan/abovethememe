@@ -46,6 +46,7 @@ public final class ActionSites {
     final GroundAction.FollowUps followUps=new GroundAction.FollowUps();
 
     final PulseRuns pulses=new PulseRuns();
+    final BlockSurfaces surfaces=new BlockSurfaces();
     final MiningGrants ratings=new MiningGrants();
     final ImpactTracks.Sites cues=new ImpactTracks.Sites();
     final MagneticBlocks magnets=new MagneticBlocks();
@@ -267,6 +268,7 @@ public final class ActionSites {
     void save(CompoundTag tag) {
         cues.save(tag);
         ratings.save(tag);
+        surfaces.save(tag);
         pulses.save(tag);
         magnets.save(tag);
         var out=new ListTag();
@@ -284,6 +286,7 @@ public final class ActionSites {
     void load(CompoundTag tag) {
         cues.load(tag);
         ratings.load(tag);
+        surfaces.load(tag);
         pulses.load(tag);
         magnets.load(tag);
         var rows=tag.getList("actionSites",Tag.TAG_COMPOUND);

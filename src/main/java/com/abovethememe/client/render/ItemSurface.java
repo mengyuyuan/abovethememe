@@ -26,11 +26,25 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
     private static final Map<Pair,ResourceLocation> CACHE=new LinkedHashMap<>(32,.75f,true);
     private static int index;
     public static ItemSurface of(ItemRenderer renderer,ItemStack stack,LivingEntity wearer,MultiBufferSource buffers) {
-        String source=ItemLooks.surface(stack,wearer);
+        return resolve(renderer,stack,ItemLooks.surface(stack,wearer),buffers);
+    }
+    public static ItemSurface world(String source,MultiBufferSource buffers) {
+        return resolve(Minecraft.getInstance().getItemRenderer(),ItemStack.EMPTY,source,buffers);
+    }
+    private static ItemSurface resolve(ItemRenderer renderer,ItemStack stack,String source,MultiBufferSource buffers) {
         if (source==null) return null;
         if (source.isEmpty()) return new ItemSurface(stack,buffers,null);
         var id=ResourceLocation.tryParse(source);
         if (id==null) return null;
+        String prefix="abovethememe:surface/";
+        if (source.startsWith(prefix)) {
+            var blockId=ResourceLocation.tryParse(source.substring(prefix.length()).replaceFirst("/",":"));
+            if (blockId==null) return null;
+            var block=BuiltInRegistries.BLOCK.getOptional(blockId).orElse(null);
+            if (block==null) return null;
+            var model=Minecraft.getInstance().getBlockRenderer().getBlockModel(block.defaultBlockState());
+            return new ItemSurface(stack,buffers,model.getParticleIcon().contents());
+        }
         var item=BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         if (item==null) return null;
         try {
@@ -46,7 +60,25 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
         var manager=Minecraft.getInstance().getTextureManager();
         CACHE.values().forEach(manager::release);
         CACHE.clear();
+        SOLID.clear();
         index=0;
+    }
+
+    // Fully opaque faces can point straight into the existing atlas. Animation,
+    // interpolation and pack timing then remain under the resource pack's control.
+    private static final Map<SpriteContents,Boolean> SOLID=new java.util.IdentityHashMap<>();
+    private static boolean solid(SpriteContents sprite) {
+        return SOLID.computeIfAbsent(sprite,s->{
+            var pixels=s.getOriginalImage();
+            for (int y=0;y<pixels.getHeight();y++) for (int x=0;x<pixels.getWidth();x++)
+                if ((pixels.getPixelRGBA(x,y)>>>24)!=255) return false;
+            return true;
+        });
+    }
+    public TextureAtlasSprite live(TextureAtlasSprite mask) {
+        if (paint==null || !solid(mask.contents()) || !solid(paint)) return null;
+        var sprite=Minecraft.getInstance().getTextureAtlas(mask.atlasLocation()).apply(paint.name());
+        return sprite.contents()==paint ? sprite : null;
     }
 
     public ResourceLocation material(TextureAtlasSprite sprite) {
@@ -107,18 +139,21 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
         return output;
     }
 
-    public static BakedQuad local(BakedQuad quad) {
+    public static BakedQuad local(BakedQuad quad) { return remap(quad,null); }
+    public static BakedQuad remap(BakedQuad quad,TextureAtlasSprite target) {
         var sprite=quad.getSprite();
         var data=quad.getVertices().clone();
         int stride=data.length/4;
         for (int v=0;v<4;v++) {
             int uv=v*stride+4;
-            data[uv]=unit(data[uv],sprite.getU0(),sprite.getU1());
-            data[uv+1]=unit(data[uv+1],sprite.getV0(),sprite.getV1());
+            float u=unit(data[uv],sprite.getU0(),sprite.getU1());
+            float w=unit(data[uv+1],sprite.getV0(),sprite.getV1());
+            data[uv]=Float.floatToRawIntBits(target==null ? u : target.getU0()+u*(target.getU1()-target.getU0()));
+            data[uv+1]=Float.floatToRawIntBits(target==null ? w : target.getV0()+w*(target.getV1()-target.getV0()));
         }
-        return new BakedQuad(data,-1,quad.getDirection(),sprite,quad.isShade(),quad.hasAmbientOcclusion());
+        return new BakedQuad(data,-1,quad.getDirection(),target==null ? sprite : target,quad.isShade(),quad.hasAmbientOcclusion());
     }
-    private static int unit(int uv,float lo,float hi) {
-        return Float.floatToRawIntBits((Float.intBitsToFloat(uv)-lo)/(hi-lo));
+    private static float unit(int uv,float lo,float hi) {
+        return (Float.intBitsToFloat(uv)-lo)/(hi-lo);
     }
 }

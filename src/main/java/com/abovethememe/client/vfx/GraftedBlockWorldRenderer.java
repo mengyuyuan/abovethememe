@@ -47,6 +47,11 @@ public final class GraftedBlockWorldRenderer {
     private static final java.util.List<BlockPos> OPAQUE_LIST_SCRATCH = new java.util.ArrayList<>();
     private static final java.util.List<BlockPos> TRANSPARENT_LIST_SCRATCH = new java.util.ArrayList<>();
 
+    public static ModelData modelData(BlockPos pos) {
+        var data=Minecraft.getInstance().level.getModelDataManager().getAt(pos);
+        return data==null ? ModelData.EMPTY : data;
+    }
+
     private GraftedBlockWorldRenderer() {
     }
 
@@ -61,7 +66,8 @@ public final class GraftedBlockWorldRenderer {
         Map<Long, BlockUiGraftManager.ClientUiGraftInfo> uiMap = BlockUiGraftManager.getClientGraftsView();
         Map<Long, BlockMechanicManager.GraftEntry> physMap = BlockMechanicManager.getClientGraftsView();
         Map<Long, Integer> maskMap = BlockMechanicManager.getClientMasksView();
-        if (uiMap.isEmpty() && physMap.isEmpty() && maskMap.isEmpty()) {
+        if (uiMap.isEmpty() && physMap.isEmpty() && maskMap.isEmpty()
+                && com.abovethememe.core.conceptknife.BlockSurfaces.CLIENT.isEmpty()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -80,6 +86,7 @@ public final class GraftedBlockWorldRenderer {
             MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
 
             if (solidStage) {
+                com.abovethememe.client.render.WorldSurface.render(mc,poseStack,buf,event.getFrustum());
                 if (!physMap.isEmpty() || !maskMap.isEmpty()) {
                     collectTransparencySwappedBlocks(level, player, physMap, maskMap);
                     if (!OPAQUE_LIST_SCRATCH.isEmpty()) {

@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '0.17.24-beta.1'
+version = '0.17.25-beta.1'
 base { archivesName = 'abovethememe-MC1.21.1-NeoForge' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories { mavenCentral() }

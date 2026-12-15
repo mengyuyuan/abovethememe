@@ -51,6 +51,14 @@ public abstract class LevelMixin {
         if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,pos)) ci.cancel();
     }
 
+    @Inject(method = "setBlockEntity", at = @At("RETURN"))
+    private void above$movingSurface(BlockEntity entity,CallbackInfo ci) {
+        if (entity instanceof net.minecraft.world.level.block.piston.PistonMovingBlockEntity piston
+                && (Object)this instanceof ServerLevel level && level.getServer().isSameThread()
+                && level.getBlockEntity(entity.getBlockPos())==entity)
+            com.abovethememe.core.conceptknife.BlockSurfaces.moving(level,piston);
+    }
+
     @Inject(method = "setBlockEntity", at = @At("HEAD"), cancellable = true)
     private void abovethememe$keepExistingEntity(BlockEntity be, CallbackInfo ci) {
         if ((Object)this instanceof ServerLevel level && VirtualMachineScope.override(level,be.getBlockPos())) ci.cancel();

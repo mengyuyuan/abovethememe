@@ -164,8 +164,10 @@ public final class PistonDrive {
                 || path.getToPush().size()!=1 || !path.getToPush().get(0).equals(from)) return false;
         var progress=Blocks.MOVING_PISTON.defaultBlockState().setValue(MovingPistonBlock.FACING,dir);
         if (!level.setBlock(to,progress,Block.UPDATE_MOVE_BY_PISTON|Block.UPDATE_KNOWN_SHAPE)) return false;
+        BlockSurfaces.shift(level,from,to,state);
         if (!level.setBlock(from,Blocks.AIR.defaultBlockState(),
                 Block.UPDATE_MOVE_BY_PISTON|Block.UPDATE_KNOWN_SHAPE|Block.UPDATE_CLIENTS)) {
+            BlockSurfaces.shift(level,to,from,state);
             level.removeBlock(to,false);
             return false;
         }
