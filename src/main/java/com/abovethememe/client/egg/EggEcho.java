@@ -31,6 +31,8 @@ final class EggEcho {
         trail = null;
     }
 
+    void forgetTrail() { trail = null; }
+
     void trace(EggSignal.Trail mark, int clock) {
         trail = mark;
         until = clock + 240;
@@ -58,15 +60,16 @@ final class EggEcho {
         g.fill(x,y+h-1,x+w*elapsed/total,y+h,0xFFFFD498);
     }
 
-    String direction(int clock, boolean silent) {
+    String direction(int clock, boolean silent, boolean paper) {
         if (trail == null || clock >= until) return "";
         var mc = Minecraft.getInstance();
-        String label = silent ? "余响" : "回声";
+        String label = paper && !trail.dimension().equals("abovethememe:photo_studio") ? "相纸" : silent ? "余响" : "回声";
         if (!mc.level.dimension().location().toString().equals(trail.dimension())) {
             String place = switch (trail.dimension()) {
                 case "minecraft:overworld" -> "主世界";
                 case "minecraft:the_nether" -> "下界";
                 case "minecraft:the_end" -> "末地";
+                case "abovethememe:photo_studio" -> "相片里";
                 default -> trail.dimension();
             };
             return label + "在" + place;

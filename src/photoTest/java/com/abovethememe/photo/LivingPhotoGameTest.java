@@ -271,7 +271,10 @@ public final class LivingPhotoGameTest {
         var sl=h.getLevel();
         var m=Photos.current;
         h.assertTrue(m!=null && m.studio()!=null,"Missing studio or recorder");
-        var base=h.absolutePos(new BlockPos(5,2,5));
+        // Only the sheep's chunk exists in this photo. Keep its north wall inside that chunk
+        // even when the GameTest origin puts the sheep exactly on the north boundary.
+        var origin=h.absolutePos(new BlockPos(5,2,5));
+        var base=(origin.getZ()&15)==0?origin.south():origin;
         var spot=base.offset((base.getX()&15)==15?-1:1,0,0);
         sl.setBlockAndUpdate(spot,Blocks.CHEST.defaultBlockState());
         var original=(ChestBlockEntity)sl.getBlockEntity(spot);
@@ -290,6 +293,7 @@ public final class LivingPhotoGameTest {
         h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).size()==1 && f.loaded.isEmpty(),
                 "Dormant sheep missing in preview or viewing forced a chunk load");
         Scene.load(f,m.studio(),f.key(spot));
+        h.assertTrue(f.terrain.containsKey(f.key(base.north())),"Occluder outside the captured chunk");
         var screen=f.toWorld(base.north());
         for (int i=0;i<3;i++) m.studio().setBlockAndUpdate(screen.above(i),Blocks.STONE.defaultBlockState());
         h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).isEmpty(),"Saw the sheep through a wall");

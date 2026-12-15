@@ -114,7 +114,7 @@ public final class EggLens {
 
     private static boolean menuAllowed(Screen screen) {
         return screen instanceof AbstractContainerScreen<?> || screen instanceof OobArchiveScreen
-                || screen instanceof TraitSeverScreen;
+                || screen instanceof TraitSeverScreen || com.abovethememe.photo.Viewer.viewingPrint(screen);
     }
 
     static void beginFrame() {
@@ -148,9 +148,16 @@ public final class EggLens {
 
     static void afterMenu(GuiGraphics g, Screen screen) {
         var mc = Minecraft.getInstance();
-        if (screen != guarded || screen != mc.screen || !safe(mc)) return;
-        capture(g,screen);
+        if (screen != mc.screen) return;
+        boolean share=screen==guarded && safe(mc);
+        if (share) capture(g,screen);
         guarded = null;
+        // Local responses are drawn after capture, otherwise two open prints form an infinite mirror.
+        if (com.abovethememe.photo.Viewer.viewingPrint(screen)) {
+            EggHud.besidePrint(g,share);
+            return;
+        }
+        if (!share) return;
         String label = "共感 · 正在共享游戏界面";
         int top = g.guiHeight()-15;
         g.fill(3,top,mc.font.width(label)+11,top+12,0xc0171b20);
