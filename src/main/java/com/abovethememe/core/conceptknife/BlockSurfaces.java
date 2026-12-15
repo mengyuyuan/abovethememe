@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Each placed unit keeps its own paper identities when two slabs merge. */
 public final class BlockSurfaces {
     private static final String TAG="above$blockSurfaces";
+    final FollowFields sensors=new FollowFields();
     private final Map<Long,Site> sites=new HashMap<>();
     private final Map<Long,Set<Long>> chunks=new HashMap<>();
 
@@ -66,6 +67,7 @@ public final class BlockSurfaces {
     }
 
     private void index(long pos,Site value) {
+        sensors.index(pos,value==null ? List.of() : value.units);
         long chunk=new ChunkPos(BlockPos.of(pos)).toLong();
         if (value==null) {
             sites.remove(pos);
@@ -92,6 +94,7 @@ public final class BlockSurfaces {
     void load(CompoundTag data) {
         sites.clear();
         chunks.clear();
+        sensors.clear();
         var all=data.getList(TAG,Tag.TAG_COMPOUND);
         for (int i=0;i<all.size();i++) {
             var row=all.getCompound(i);
@@ -121,12 +124,30 @@ public final class BlockSurfaces {
         return site.units.get(site.units.size()-1);
     }
 
-    static List<String> mounted(Focus f) {
+    static List<String> mounted(Focus f) { return mounted(f,ItemLooks.LIST); }
+    static List<String> mounted(Focus f,String field) {
         var all=new ArrayList<String>();
         var site=at(f,false);
         if (site!=null) for (var unit:site.units)
-            for (var key:unit.getList(ItemLooks.LIST,Tag.TAG_STRING)) all.add(key.getAsString());
+            for (var key:unit.getList(field,Tag.TAG_STRING)) all.add(key.getAsString());
         return all;
+    }
+
+    // Follow sheets travel on the same physical unit through placement,
+    // harvesting, slab merging, pistons and falling. They never affect paint.
+    static boolean follow(Focus f,String key,boolean add) {
+        var state=f.level().getBlockState(f.pos());
+        if (state.isAir()) return false;
+        var site=at(f,false);
+        if (add) {
+            if (mounted(f,FollowRules.LIST).contains(key)) return false;
+            if (site==null) site=new Site(id(state),new ArrayList<>());
+            if (!FollowRules.change(top(site),key,true)) return false;
+        } else if (site==null || site.units.stream().noneMatch(unit->FollowRules.change(unit,key,false))) {
+            return false;
+        }
+        set(f.level(),f.pos(),site);
+        return true;
     }
     static boolean bare(Focus f) {
         var site=at(f,false);
@@ -171,7 +192,7 @@ public final class BlockSurfaces {
         return true;
     }
 
-    private static final List<String> FIELDS=List.of(ItemLooks.SKIN,ItemLooks.GESTURE,ItemLooks.LIST);
+    private static final List<String> FIELDS=List.of(ItemLooks.SKIN,ItemLooks.GESTURE,ItemLooks.LIST,FollowRules.LIST);
     static void placed(ServerLevel level,BlockPos pos,ItemStack source,ItemStack held,boolean creative) {
         var data=ConceptRules.data(source);
         if (data==null) return;
@@ -203,9 +224,15 @@ public final class BlockSurfaces {
         for (String key:FIELDS) if (unit.contains(key)) data.put(key,unit.get(key).copy());
     }
     static void refund(ServerLevel level,BlockPos pos,Iterable<CompoundTag> units) {
-        for (var unit:units) for (var row:unit.getList(ItemLooks.LIST,Tag.TAG_STRING)) {
-            var sheet=ItemLooks.refund(row.getAsString());
-            if (!sheet.isEmpty()) Block.popResource(level,pos,sheet);
+        for (var unit:units) {
+            for (var row:unit.getList(ItemLooks.LIST,Tag.TAG_STRING)) {
+                var sheet=ItemLooks.refund(row.getAsString());
+                if (!sheet.isEmpty()) Block.popResource(level,pos,sheet);
+            }
+            for (var row:unit.getList(FollowRules.LIST,Tag.TAG_STRING)) {
+                var part=FollowRules.parse(row.getAsString());
+                if (part!=null) Block.popResource(level,pos,part.paper());
+            }
         }
     }
     static void replaced(ServerLevel level,BlockPos pos,BlockState actual) {

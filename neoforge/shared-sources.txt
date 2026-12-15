@@ -112,6 +112,9 @@ com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptDirectory.java
 com/abovethememe/core/conceptknife/ItemLooks.java
+com/abovethememe/core/conceptknife/FollowRules.java
+com/abovethememe/core/conceptknife/FollowMotion.java
+com/abovethememe/core/conceptknife/FollowFields.java
 com/abovethememe/core/conceptknife/BlockSurfaces.java
 com/abovethememe/client/render/ItemSurface.java
 com/abovethememe/client/render/ActorSurface.java
@@ -201,6 +204,9 @@ com/abovethememe/mixin/AbstractContainerMenuMixin.java
 com/abovethememe/mixin/AreaCloudTargetsMixin.java
 com/abovethememe/mixin/ArmorReadMixin.java
 com/abovethememe/mixin/AvoidEntityGoalMixin.java
+com/abovethememe/mixin/TemptAccess.java
+com/abovethememe/mixin/OwnerFollowAccess.java
+com/abovethememe/mixin/FollowGateMixin.java
 com/abovethememe/mixin/BaseFireBlockMixin.java
 com/abovethememe/mixin/BeaconRangeMixin.java
 com/abovethememe/mixin/BellBlockMusicMixin.java

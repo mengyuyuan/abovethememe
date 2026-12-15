@@ -21,7 +21,9 @@ public abstract class MealFinishMixin {
         if (level.isClientSide) return original.call(item,stack,level,consumer);
         java.util.function.Supplier<ItemStack> meal=()->HitEffects.finish(stack,consumer,
                 ()->original.call(item,stack,level,consumer));
-        if (!ConceptItemGrafting.hasAnyGraft(stack) && !ToolRatings.hitGranted(stack)) return meal.get();
-        return ConceptItemGrafting.onLivingUseItemFinishGraftedEffects(stack,consumer,meal);
+        return com.abovethememe.core.conceptknife.FollowMotion.finish(stack,consumer,()->{
+            if (!ConceptItemGrafting.hasAnyGraft(stack) && !ToolRatings.hitGranted(stack)) return meal.get();
+            return ConceptItemGrafting.onLivingUseItemFinishGraftedEffects(stack,consumer,meal);
+        });
     }
 }

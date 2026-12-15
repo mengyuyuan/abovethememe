@@ -293,6 +293,7 @@ public final class RelationCuts implements RuleLayer {
 
     @SubscribeEvent
     public static void follow(LivingEvent.LivingTickEvent event) {
+        FollowMotion.living(event.getEntity());
         if (!(event.getEntity() instanceof Animal animal) || !(animal.level() instanceof ServerLevel level)) return;
         CompoundTag tag=animal.getPersistentData();
         if (!tag.hasUUID(COMPANION) || !animal.isAlive() || animal.isPassenger() || animal.isLeashed()) return;
