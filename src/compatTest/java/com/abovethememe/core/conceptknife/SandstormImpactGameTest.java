@@ -22,7 +22,6 @@ import java.util.List;
 
 import static com.abovethememe.core.conceptknife.ActionRouteGameTest.held;
 import static com.abovethememe.core.conceptknife.ActionRouteGameTest.player;
-import static com.abovethememe.core.conceptknife.ActionRouteGameTest.ready;
 import static com.abovethememe.core.conceptknife.UseMotionGameTest.reload;
 import static com.abovethememe.core.conceptknife.UseMotionGameTestCases.*;
 import static net.minecraft.world.InteractionHand.MAIN_HAND;
@@ -43,7 +42,8 @@ public final class SandstormImpactGameTest {
     private static LivingEntity cow(GameTestHelper h,Vec3 pos) {
         var cow=EntityType.COW.create(h.getLevel());
         cow.setPos(pos);
-        h.assertTrue(h.getLevel().addFreshEntity(cow),"No storm target at "+pos);
+        h.assertTrue(h.getLevel().addFreshEntity(cow) && h.getLevel().getEntity(cow.getUUID())==cow,
+                "Storm target not tracked at "+pos);
         return cow;
     }
 
@@ -149,6 +149,20 @@ public final class SandstormImpactGameTest {
         give(h,from,take(h,held(p,stick),"take/use_shot",""));
         h.assertTrue(!ToolRatings.altered(bottle) && use(q,stick).isEmpty(),"Storm launcher failed to return");
         cast(h,p,bottle,null);
+    }
+
+    // The moving caster's east pair crosses the arena's chunk edge on
+    // pulse six. Wait for both orbit edges as well as the two players.
+    private static void ready(GameTestHelper h,Runnable task) {
+        var start=h.absolutePos(new BlockPos(5,4,2));
+        for (int dx:new int[]{-6,0,7}) for (int dz:new int[]{-1,8}) {
+            var at=start.offset(dx,0,dz);
+            if (h.getLevel().isPositionEntityTicking(at)) continue;
+            if (h.getTick()<80) h.runAfterDelay(1,()->ready(h,task));
+            else h.fail("No entity tracking at storm edge "+at);
+            return;
+        }
+        task.run();
     }
 
     private static void run(GameTestHelper h,boolean link) {

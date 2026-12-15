@@ -178,6 +178,7 @@ public final class ActionSites {
     public static void opened(ServerLevel level,BlockPos pos) {
         var data=get(level);
         var site=data.sites.get(pos.asLong());
+        UseGrants.opened(level,pos,data.ratings.at(pos));
         WaveCues.emit(level,pos,data.cues.at(pos));
         CircuitParts.book(level).opened(level,pos);
         if (site!=null) data.request(level,pos,site,OPEN);

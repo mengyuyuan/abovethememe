@@ -28,9 +28,14 @@ public final class UseGrants {
     private static final String POWERED="above$usePowered", FACE="above$useFace";
     private UseGrants() {}
 
-    private static Part part(String key) {
+    private static Part direct(String key,CompoundTag grants) {
         var part=Part.parse(key);
-        return part!=null && part.activeUse() ? part : null;
+        if (part==null) return null;
+        return switch (TriggerRoutes.mode(grants.getCompound(key))) {
+            case TriggerRoutes.DEFAULT -> part.activeUse() ? part : null;
+            case TriggerRoutes.USE -> part.sampled() ? part : null;
+            default -> null;
+        };
     }
 
     private static String spec(String key,CompoundTag grant,Part part) {
@@ -45,8 +50,8 @@ public final class UseGrants {
         SeveredCapabilityProvider.get(entity).ifPresent(cap->{
             boolean changed=cap.getBorrowedActiveSkills().removeIf(UseGrants::skill);
             for (String key:grants.getAllKeys()) {
-                var part=part(key);
-                if (part==null || LandingGrants.enabled(grants.getCompound(key))) continue;
+                var part=direct(key,grants);
+                if (part==null) continue;
                 cap.addBorrowedActiveSkill(spec(key,grants.getCompound(key),part));
                 changed=true;
             }
@@ -61,22 +66,25 @@ public final class UseGrants {
         for (var hand:net.minecraft.world.InteractionHand.values()) {
             var host=player.getItemInHand(hand);
             var grants=MiningGrants.on(host);
-            if (grants==null || DeathMeal.canEat(host)) continue;
+            if (grants==null) continue;
             for (String key:grants.getAllKeys()) {
-                var part=part(key);
-                if (part!=null && !LandingGrants.enabled(grants.getCompound(key))) skills.add(spec(key,grants.getCompound(key),part));
+                var part=direct(key,grants);
+                if (part!=null && (!DeathMeal.canEat(host) || TriggerRoutes.mode(grants.getCompound(key))==TriggerRoutes.USE))
+                    skills.add(spec(key,grants.getCompound(key),part));
             }
         }
     }
 
     static boolean cast(ServerPlayer player,String spec) {
         if (!player.isAlive() || player.isSpectator()) return false;
-        var grants=MiningGrants.body(player);
-        if (fire(player,grants,spec)) return true;
+        if (fire(player,MiningGrants.body(player),spec)) return true;
         for (var hand:net.minecraft.world.InteractionHand.values()) {
             var host=player.getItemInHand(hand);
-            grants=MiningGrants.on(host);
-            if (grants!=null && !DeathMeal.canEat(host) && fire(player,grants,spec,-1,host.getItem())) {
+            var grants=MiningGrants.on(host);
+            if (grants==null) continue;
+            if (DeathMeal.canEat(host) && grants.getAllKeys().stream().noneMatch(k->
+                    TriggerRoutes.mode(grants.getCompound(k))==TriggerRoutes.USE && spec.startsWith(CAST+k+"|"))) continue;
+            if (fire(player,grants,spec,-1,host.getItem())) {
                 MiningGrants.clearSpent(host,grants);
                 return true;
             }
@@ -94,11 +102,16 @@ public final class UseGrants {
         if (grants==null || ItemPowerActivation.inCallback()) return false;
         boolean done=false;
         for (String key:List.copyOf(grants.getAllKeys())) {
-            var part=part(key);
+            var part=direct(key,grants);
             if (part==null) continue;
             var state=grants.getCompound(key);
-            if (LandingGrants.enabled(state)) continue;
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
+            if (TriggerRoutes.mode(state)==TriggerRoutes.USE) {
+                if (elapsed>0) continue;
+                var rows=HeldWaves.once(HitEffects.read(state));
+                if (rows!=null) done|=apply(part,actor,state,rows,true,host,grants);
+                continue;
+            }
             if (part.continuous() && PulseRuns.finite(state)) {
                 if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true,host);
                 continue;
@@ -135,6 +148,8 @@ public final class UseGrants {
         boolean needsTarget=part.channel()==Part.USE_BLINK && BlinkTransfer.targets(rows)
                 || part.aimed() && !rows.isEmpty() && !rows.getCompound(0).getBoolean("self")
                 || entity && part.channel()==Part.MOTION && HitMotion.targets(rows);
+        if (TriggerRoutes.mode(state)==TriggerRoutes.USE && !rows.isEmpty())
+            needsTarget=LandingGrants.needsTarget(part.channel(),rows);
         if (aimed && needsTarget && actor instanceof ServerPlayer player) {
             recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (recipient==null || !player.hasLineOfSight(recipient)) return true;
@@ -164,8 +179,9 @@ public final class UseGrants {
         var grants=MiningGrants.on(stack);
         if (grants==null) return false;
         for (var key:grants.getAllKeys()) {
-            var part=part(key);
-            if (part!=null && part.continuous() && !LandingGrants.enabled(grants.getCompound(key)) && !PulseRuns.finite(grants.getCompound(key))
+            var part=direct(key,grants);
+            if (part!=null && part.continuous() && TriggerRoutes.mode(grants.getCompound(key))==TriggerRoutes.DEFAULT
+                    && !PulseRuns.finite(grants.getCompound(key))
                     && HeldWaves.tick(part.slot(grants.getCompound(key)))<0)
                 return !DeathMeal.canEat(stack);
         }
@@ -203,35 +219,51 @@ public final class UseGrants {
     }
 
     static void natural(LivingEntity actor,boolean landing) {
+        if (landing) TriggerRoutes.living(actor,actor,TriggerRoutes.LAND);
         if (actor instanceof Player || (actor instanceof Chicken)==landing) return;
         fire(actor,MiningGrants.body(actor),null);
     }
 
+    private static Part stepPart(String key,CompoundTag grants) {
+        var part=Part.parse(key);
+        if (part==null) return null;
+        return switch (TriggerRoutes.mode(grants.getCompound(key))) {
+            case TriggerRoutes.DEFAULT -> part.contact() ? part : null;
+            case TriggerRoutes.STEP -> part.sampled() ? part : null;
+            default -> null;
+        };
+    }
+
     static boolean contact(CompoundTag grants) {
-        if (grants==null) return false;
-        for (String key:grants.getAllKeys()) {
-            var part=part(key);
-            if (part!=null && part.contact()) return true;
-        }
+        if (grants!=null) for (String key:grants.getAllKeys()) if (stepPart(key,grants)!=null) return true;
         return false;
     }
 
     static void step(LivingEntity visitor,CompoundTag grants) {
         if (ItemPowerActivation.inCallback()) return;
         for (String key:List.copyOf(grants.getAllKeys())) {
-            var part=part(key);
-            if (part!=null && part.contact()) trigger(visitor,grants,key,part,null,null);
+            var part=stepPart(key,grants);
+            if (part!=null) trigger(visitor,grants,key,part,null,null);
         }
+    }
+
+    static void rearm(ServerLevel level,BlockPos pos,CompoundTag state) {
+        state.putBoolean(POWERED,level.hasNeighborSignal(pos));
+    }
+
+    static void unbind(CompoundTag state) {
+        state.remove(FACE);
+        state.remove(POWERED);
     }
 
     static void attach(ServerLevel level,BlockPos pos,Direction face,CompoundTag grants) {
         for (String key:grants.getAllKeys()) {
-            var part=part(key);
-            if (part==null || part.contact()) continue;
+            var part=Part.parse(key);
+            if (part==null || !part.sampled()) continue;
             var state=grants.getCompound(key);
             if (state.contains(FACE)) continue;
             state.putString(FACE,face.getName());
-            state.putBoolean(POWERED,level.hasNeighborSignal(pos));
+            rearm(level,pos,state);
         }
     }
 
@@ -239,18 +271,78 @@ public final class UseGrants {
         if (grants==null || !level.isLoaded(pos)) return;
         boolean high=level.hasNeighborSignal(pos);
         for (String key:List.copyOf(grants.getAllKeys())) {
-            var part=part(key);
-            if (part==null || part.contact()) continue;
+            var part=Part.parse(key);
+            if (part==null || !part.sampled()) continue;
             var state=grants.getCompound(key);
+            int mode=TriggerRoutes.mode(state);
+            boolean legacy=mode==TriggerRoutes.DEFAULT && part.activeUse() && !part.contact();
+            if (!legacy && mode!=TriggerRoutes.RISE && mode!=TriggerRoutes.FALL) continue;
             if (high==state.getBoolean(POWERED)) continue;
             state.putBoolean(POWERED,high);
             BlockMechanicManager.BlockSeverSavedData.get(level).setDirty();
-            if (!high) continue;
-            var face=Direction.byName(state.getString(FACE));
-            if (face==null) face=Direction.UP;
-            trigger(emitter(level,pos,face),grants,key,part,pos,face);
+            if (high!=(legacy || mode==TriggerRoutes.RISE)) continue;
+            var face=face(state);
+            if (legacy) trigger(emitter(level,pos,face),grants,key,part,pos,face);
+            else block(level,pos,face,part,state);
         }
         MiningGrants.clearSpent(level,pos,grants);
+    }
+
+    static void opened(ServerLevel level,BlockPos pos,CompoundTag grants) {
+        if (grants==null) return;
+        for (String key:List.copyOf(grants.getAllKeys())) {
+            var state=grants.getCompound(key);
+            if (TriggerRoutes.mode(state)!=TriggerRoutes.OPEN) continue;
+            var part=Part.parse(key);
+            if (part!=null && part.sampled()) block(level,pos,face(state),part,state);
+        }
+    }
+
+    private static Direction face(CompoundTag state) {
+        var face=Direction.byName(state.getString(FACE));
+        return face==null ? Direction.UP : face;
+    }
+
+    private static void block(ServerLevel level,BlockPos pos,Direction face,Part part,CompoundTag state) {
+        if (ItemPowerActivation.inCallback()) return;
+        var rows=HeldWaves.once(HitEffects.read(state));
+        if (rows==null || rows.isEmpty()) return;
+        var kind=part.channel();
+        var source=emitter(level,pos,face);
+        var normal=Vec3.atLowerCornerOf(face.getNormal());
+        var start=Vec3.atCenterOf(pos).add(normal.scale(.501));
+        if (kind.media()) {
+            var anchored=rows.copy();
+            for (int i=0;i<anchored.size();i++) anchored.getCompound(i).remove("self");
+            var hit=new net.minecraft.world.phys.BlockHitResult(start,face,pos,false);
+            HitEffects.apply(kind,source,source,state,anchored,start,null,null,hit);
+        } else if (kind==Part.SPAWN) {
+            HitEffects.apply(kind,source,source,state,rows);
+        } else {
+            var target=first(level,source,start,normal);
+            if (target==null) return;
+            // Costs and caster-only boosts need a real inventory or body.
+            var actor=LandingGrants.needsTarget(kind,rows) ? source : target;
+            HitEffects.apply(kind,actor,target,state,rows);
+        }
+    }
+
+    private static LivingEntity first(ServerLevel level,LivingEntity source,Vec3 start,Vec3 normal) {
+        var ray=new net.minecraft.world.level.ClipContext(start,start.add(normal.scale(32)),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,source);
+        var end=level.clip(ray).getLocation();
+        double closest=start.distanceToSqr(end);
+        LivingEntity found=null;
+        var area=new net.minecraft.world.phys.AABB(start,end).inflate(.01);
+        for (var e:level.getEntitiesOfClass(LivingEntity.class,area,e->e.isAlive() && !e.isSpectator() && e.isPickable())) {
+            var box=e.getBoundingBox();
+            var point=box.contains(start) ? start : box.clip(start,end).orElse(null);
+            if (point!=null && start.distanceToSqr(point)<closest) {
+                closest=start.distanceToSqr(point);
+                found=e;
+            }
+        }
+        return found;
     }
 
     static ArmorStand emitter(ServerLevel level,BlockPos pos,Direction face) {

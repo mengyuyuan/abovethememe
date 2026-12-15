@@ -1,9 +1,6 @@
 package com.abovethememe.core.conceptknife;
 
-import com.abovethememe.core.conceptknife.RuleLayer.Focus;
 import com.abovethememe.core.conceptknife.ToolRatings.Part;
-import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
-import java.util.List;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -14,64 +11,12 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
-import static com.abovethememe.item.JsonTraitPaperItem.TAG_SOURCE_ITEM_ID;
-import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
-
-/** Change the trigger of one mounted operation. The projectile carries only
- * the selected frame, never a reusable ticket, inventory or donor item. */
+/** The projectile carries only the selected frame, never a reusable ticket. */
 final class LandingGrants {
-    private static final String MODE="above$onImpact";
     private static final String DATA="abovethememe:landing";
-    private static final String EDIT=DirectionRules.EDIT+"landing:";
     private LandingGrants() {}
 
-    static boolean enabled(CompoundTag state) { return state.getBoolean(MODE); }
-    static void detach(CompoundTag state) { state.remove(MODE); }
-
-    private static boolean eligible(Part part,String key,CompoundTag state) {
-        return part!=null && part.sampled() && !PulseRuns.tail(key)
-                && !(part.continuous() && PulseRuns.finite(state)) && !HitEffects.read(state).isEmpty();
-    }
-
-    private static String editor(String key,CompoundTag state) {
-        return EDIT+(enabled(state) ? 1 : 0)+":direct/host/"+key;
-    }
-
-    static void list(Focus f,List<TraitEntry> entries) {
-        if (f.block() || f.item() && f.stack().getCount()!=1) return;
-        var grants=MiningGrants.read(f);
-        if (grants==null) return;
-        for (String key:grants.getAllKeys()) {
-            var part=Part.parse(key);
-            var state=grants.getCompound(key);
-            if (!eligible(part,key,state) || ItemPowerActivation.inUse(state)) continue;
-            String from=state.getString(TAG_SOURCE_ITEM_ID);
-            String current=enabled(state) ? "弹体命中" : "直接触发";
-            entries.add(new TraitEntry(KIND_RULE,0,editor(key,state),
-                    "[接法] "+ToolRatings.title(part,state)+" · "+current,
-                    "切换触发时机 · "+from+"\n"
-                    +(f.item() ? "用这件物品发射弹体。" : "由这个生物或玩家发射弹体。")
-                    +"每枚弹体只在首次命中时发动一次，目标类效果需要命中生物。"
-                    +(part.continuous() ? "长按记录取第一波仍在的效果。" : ""),false,from));
-        }
-    }
-
-    static boolean configure(Focus f,String request) {
-        if (!request.startsWith(EDIT) || f.block() || f.item() && f.stack().getCount()!=1) return false;
-        var grants=MiningGrants.read(f);
-        if (grants==null) return false;
-        for (String key:grants.getAllKeys()) {
-            var state=grants.getCompound(key);
-            if (!eligible(Part.parse(key),key,state) || ItemPowerActivation.inUse(state)) continue;
-            String prefix=editor(key,state)+"/";
-            if (!request.equals(prefix+"0") && !request.equals(prefix+"1")) continue;
-            var next=grants.copy();
-            if (request.endsWith("/1")) next.getCompound(key).putBoolean(MODE,true);
-            else detach(next.getCompound(key));
-            return MiningGrants.store(f,next);
-        }
-        return false;
-    }
+    private static boolean enabled(CompoundTag state) { return TriggerRoutes.mode(state)==TriggerRoutes.IMPACT; }
 
     static boolean active(CompoundTag grants) {
         if (grants!=null) for (String key:grants.getAllKeys()) if (enabled(grants.getCompound(key))) return true;
@@ -94,7 +39,7 @@ final class LandingGrants {
             var state=grants.getCompound(key);
             if (!enabled(state) || payload.contains(key)) continue;
             var part=Part.parse(key);
-            if (!eligible(part,key,state)) continue;
+            if (!TriggerRoutes.eligible(part,key,state)) continue;
             var rows=HeldWaves.once(HitEffects.read(state));
             if (rows==null || !HitEffects.valid(part.channel(),rows)) continue;
             var frame=rows.copy();
@@ -143,7 +88,7 @@ final class LandingGrants {
         };
     }
 
-    private static boolean needsTarget(Part kind,ListTag rows) {
+    static boolean needsTarget(Part kind,ListTag rows) {
         return switch (kind) {
             case USE_BLINK -> BlinkTransfer.targets(rows);
             case MOTION -> HitMotion.targets(rows);
