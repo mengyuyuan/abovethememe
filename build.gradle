@@ -54,7 +54,17 @@ minecraft {
             }
         }
         client {
-            if (project.hasProperty('photoPairTest')) {
+            if (project.hasProperty('photoServerTest')) {
+                def guest = project.hasProperty('photoGuest')
+                workingDirectory project.file(guest ? 'build/photoQA/readerB' : 'build/photoQA/readerA')
+                args '--username', guest ? 'ReaderB' : 'ReaderA', '--width', '960', '--height', '540'
+            } else if (project.hasProperty('photoProofTest')) {
+                workingDirectory project.file('build/photoQA/exchange')
+                args '--width', '960', '--height', '540'
+            } else if (project.hasProperty('photoLongTest')) {
+                workingDirectory project.file('build/photoQA/timeline')
+                args '--width', '854', '--height', '480'
+            } else if (project.hasProperty('photoPairTest')) {
                 def guest = project.hasProperty('photoGuest')
                 workingDirectory project.file(guest ? 'build/photoQA/guest' : 'build/photoQA/host')
                 property 'oob.photoRole', guest ? 'guest' : 'host'
@@ -66,6 +76,7 @@ minecraft {
             jvmArgs '-Xmx8G'
         }
         server {
+            if (project.hasProperty('photoServerTest')) workingDirectory project.file('build/photoQA/dedicated')
             args '--nogui'
             jvmArgs '-Xmx2G'
         }
@@ -84,6 +95,9 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
+if (project.hasProperty('photoServerTest')) sourceSets.main.java.srcDir('src/photoServerTest/java')
+if (project.hasProperty('photoProofTest')) sourceSets.main.java.srcDir('src/photoProofTest/java')
+if (project.hasProperty('photoLongTest')) sourceSets.main.java.srcDir('src/photoLongTest/java')
 if (project.hasProperty('photoPairTest')) sourceSets.main.java.srcDir('src/photoPairTest/java')
 if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/photoClientTest/java')
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')

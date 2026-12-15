@@ -27,6 +27,11 @@ import javax.annotation.Nullable;
 
 @Mixin(Level.class)
 public abstract class LevelMixin {
+    @Inject(method="blockEntityChanged",at=@At("HEAD"))
+    private void above$photoInventory(BlockPos pos,CallbackInfo ci) {
+        if ((Object)this instanceof ServerLevel sl) com.abovethememe.photo.FrameHistory.inventory(sl,pos);
+    }
+
 
     // Observe the returned candidates without changing selection or retaining
     // an entity list beyond the native hit callback.

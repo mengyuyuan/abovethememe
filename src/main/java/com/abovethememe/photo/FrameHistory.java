@@ -19,7 +19,11 @@ public final class FrameHistory {
     record Step(long tick,long chunk) {}
     final Deque<Record> history=new ArrayDeque<>();
     final Map<UUID,Deque<Step>> trails=new HashMap<>();
-    private final Map<BlockPos,CompoundTag> watching=new HashMap<>();
+    // Do not retain chunks, or rescan every chest each tick. The vanilla dirty
+    // notification also covers automation and the far half of a large chest.
+    private final Map<BlockEntity,CompoundTag> baseline=new WeakHashMap<>();
+    private final Set<BlockEntity> changed=new LinkedHashSet<>();
+    private final Map<ServerPlayer,BlockPos> handles=new WeakHashMap<>();
     private final List<Record> pending=new ArrayList<>();
     int age;
     long now;
@@ -28,29 +32,80 @@ public final class FrameHistory {
         if (!(chunk.getLevel() instanceof ServerLevel sl) || !sl.getServer().isSameThread()) return;
         Photos manager=Photos.current;
         if (manager==null || manager.server!=sl.getServer()) return;
+        BlockState before=chunk.getBlockState(pos);
+        if (before==state) return;
         if (sl.dimension()==Photos.STUDIO) {
+            // Opening a barrel is a visual state, independent of changes to its contents.
+            if (before.is(net.minecraft.world.level.block.Blocks.BARREL) && state.is(before.getBlock()) &&
+                    before.cycle(net.minecraft.world.level.block.BarrelBlock.OPEN)==state) return;
             manager.edit(pos);
             return;
         }
         if (!manager.memory.mounts.isEmpty() && !state.is(chunk.getBlockState(pos).getBlock())) PhotoMounts.forget(sl,pos);
         if (sl.dimension()!=Level.OVERWORLD || !sl.isPositionEntityTicking(pos)) return;
-        BlockState before=chunk.getBlockState(pos);
-        if (before==state) return;
         CompoundTag event=new CompoundTag();
         event.putLong("Pos",pos.asLong());
         event.put("From",NbtUtils.writeBlockState(before));
         event.put("To",NbtUtils.writeBlockState(state));
         if (before.hasBlockEntity()) {
             BlockEntity be=chunk.getBlockEntities().get(pos);
-            if (be!=null) event.put("Prev",PhotoPort.save(be));
+            if (be!=null) {
+                var previous=manager.history.changed.contains(be)?manager.history.baseline.get(be):null;
+                event.put("Prev",previous==null?PhotoPort.save(be):previous);
+                if (state.is(before.getBlock())) event.put("Next",PhotoPort.save(be));
+            }
         }
         manager.history.pending.add(new Record(sl.getGameTime(),chunk.getPos().toLong(),false,event));
     }
 
     void watch(ServerLevel level,BlockPos pos) {
         if (level.dimension()!=Level.OVERWORLD) return;
-        var be=level.getBlockEntity(pos);
-        if (be instanceof net.minecraft.world.Container) watching.putIfAbsent(pos.immutable(),PhotoPort.save(be));
+        remember(level.getBlockEntity(pos));
+    }
+
+    void handle(ServerPlayer player,BlockPos pos) {
+        if (player.serverLevel().dimension()!=Level.OVERWORLD) return;
+        watch(player.serverLevel(),pos);
+        if (player.level().getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity)
+            handles.put(player,pos.immutable());
+    }
+
+    public static void remember(BlockEntity be) {
+        if (!(be instanceof net.minecraft.world.Container) || !(be.getLevel() instanceof ServerLevel sl) ||
+                !sl.getServer().isSameThread()) return;
+        Photos m=Photos.current;
+        if (m!=null && sl==m.server.overworld() && !be.isRemoved())
+            m.history.baseline.computeIfAbsent(be,PhotoPort::save);
+    }
+
+    public static void inventory(ServerLevel sl,BlockPos pos) {
+        Photos m=Photos.current;
+        if (m==null || m.server!=sl.getServer() || !m.server.isSameThread() ||
+                sl.dimension()!=Level.OVERWORLD && sl.dimension()!=Photos.STUDIO) return;
+        var chunk=sl.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+        if (chunk==null) return;
+        var be=chunk.getBlockEntities().get(pos);
+        if (!(be instanceof net.minecraft.world.Container) || be.isRemoved()) return;
+        if (sl.dimension()==Photos.STUDIO) m.edit(pos);
+        else m.history.changed.add(be);
+    }
+
+    void flushInventories(long tick) {
+        if (changed.isEmpty()) return;
+        var work=new ArrayList<>(changed);
+        changed.clear();
+        for (var be:work) {
+            if (be.isRemoved() || be.getLevel()==null) continue;
+            var next=PhotoPort.save(be);
+            var prev=baseline.put(be,next);
+            if (prev==null || prev.equals(next)) continue;
+            var event=new CompoundTag();
+            var pos=be.getBlockPos();
+            event.putLong("Pos",pos.asLong());
+            event.put("Prev",prev);
+            event.put("Next",next);
+            pending.add(new Record(tick,ChunkPos.asLong(pos),false,event));
+        }
     }
 
     static CompoundTag describe(LivingEntity e,UUID skin,String name) {
@@ -79,7 +134,19 @@ public final class FrameHistory {
         return f;
     }
     private void sample(ServerLevel sl,LivingEntity e,UUID skin,String name) {
-        pending.add(new Record(now,e.chunkPosition().toLong(),true,describe(e,skin,name)));
+        var frame=describe(e,skin,name);
+        if (e instanceof ServerPlayer player) {
+            var handle=handles.get(player);
+            if (player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu menu) {
+                var inventory=menu.getContainer();
+                if (inventory instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)
+                    frame.putLong("Lid",chest.getBlockPos().asLong());
+                else if (handle!=null && inventory instanceof net.minecraft.world.CompoundContainer both &&
+                        sl.hasChunkAt(handle) && sl.getBlockEntity(handle) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest &&
+                        both.contains(chest)) frame.putLong("Lid",handle.asLong());
+            } else handles.remove(player);
+        }
+        pending.add(new Record(now,e.chunkPosition().toLong(),true,frame));
     }
 
     void footstep(UUID id,long tick,long key) {
@@ -94,23 +161,6 @@ public final class FrameHistory {
         age=Math.min(window,age+1);
         if (now%2==0) {
             for (ServerPlayer p:sl.players()) sample(sl,p,p.getUUID(),p.getGameProfile().getName());
-            for (var entry:watching.entrySet()) {
-                BlockPos pos=entry.getKey();
-                if (!sl.hasChunkAt(pos)) continue;
-                var be=sl.getBlockEntity(pos);
-                if (be==null) continue;
-                CompoundTag current=PhotoPort.save(be);
-                if (current.equals(entry.getValue())) continue;
-                CompoundTag event=new CompoundTag();
-                event.putLong("Pos",pos.asLong());
-                event.put("Prev",entry.setValue(current));
-                event.put("Next",current);
-                pending.add(new Record(now,ChunkPos.asLong(pos),false,event));
-            }
-            if (now%100==0) watching.keySet().removeIf(pos -> !sl.hasChunkAt(pos) ||
-                    sl.getNearestPlayer(pos.getX(),pos.getY(),pos.getZ(),12,false)==null);
-        }
-        if (now%2==0) {
             for (Entity e:sl.getAllEntities()) {
                 if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
                 if (e instanceof ImpostorEntity imp && imp.isPlayerDisguise() && !imp.isExposed())
@@ -118,8 +168,15 @@ public final class FrameHistory {
                 footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
+        flushInventories(now);
         for (PhotoTake shot:developing) {
             Photo f=shot.film;
+            // An in-tick shutter must not consume the first future tick before it actually happens.
+            if (shot.end==0 && shot.taken==now) {
+                for (Record r:pending) if (r.tick<=now) shot.record(r,(int)(r.tick-now));
+                f.dirty=true;
+                continue;
+            }
             shot.end++;
             f.end=Math.max(f.end,shot.end);
             for (UUID id:shot.subjects) {
@@ -146,11 +203,17 @@ public final class FrameHistory {
 
     void collect(PhotoTake shot,ServerLevel sl) {
         if (shot.before==0) return;
+        long shutter=shot.taken>0?shot.taken:now;
         for (UUID id:shot.subjects) {
             var trail=trails.get(id);
-            if (trail!=null) for (Step step:trail) if (step.tick>=now-shot.before) shot.add(sl,step.chunk,0);
+            if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
-        for (Record r:history) if (r.tick<=now && now-r.tick<=shot.before) shot.record(r,(int)(r.tick-now));
+        if (shot.after==0 && shutter>now) {
+            // No future-tick collector will see an in-tick "past only" shutter.
+            flushInventories(shutter);
+            for (Record r:pending) if (r.tick==shutter) shot.record(r,0);
+        }
+        for (Record r:history) if (r.tick<=shutter && shutter-r.tick<=shot.before) shot.record(r,(int)(r.tick-shutter));
     }
 
     void collect(Photo f,ServerLevel sl) {
@@ -177,8 +240,10 @@ public final class FrameHistory {
                     if (!f.loaded.contains(key) || (only!=null && key!=only)) continue;
                     BlockPos at=f.toWorld(src);
                     if (event.contains("From")) {
-                        if (sl.getBlockEntity(at)!=null) sl.getChunkAt(at).removeBlockEntity(at);
-                        sl.setBlock(at,PhotoPort.block(sl,event.getCompound(forward?"To":"From")),18);
+                        var target=PhotoPort.block(sl,event.getCompound(forward?"To":"From"));
+                        if (!sl.getBlockState(at).is(target.getBlock()) && sl.getBlockEntity(at)!=null)
+                            sl.getChunkAt(at).removeBlockEntity(at);
+                        sl.setBlock(at,target,18);
                     }
                     if (event.contains(forward?"Next":"Prev"))
                         Scene.restoreBe(sl.getChunkAt(at),at,event.getCompound(forward?"Next":"Prev"));
@@ -199,6 +264,11 @@ public final class FrameHistory {
                 CompoundTag pose=row.copy();
                 pose.putDouble("X",row.getDouble("X")+f.dx);
                 pose.putDouble("Z",row.getDouble("Z")+f.dz);
+                if (row.contains("Lid")) {
+                    var handle=BlockPos.of(row.getLong("Lid"));
+                    if (f.terrain.containsKey(f.key(handle))) pose.putLong("Lid",f.toWorld(handle).asLong());
+                    else pose.remove("Lid");
+                }
                 actors.add(pose);
             }
         }

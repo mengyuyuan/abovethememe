@@ -196,6 +196,9 @@ public final class LivingPhotoGameTest {
         var sl=h.getLevel();
         var m=Photos.current;
         var base=h.absolutePos(new BlockPos(3,2,3));
+        var box=base.east(2);
+        sl.setBlockAndUpdate(box,Blocks.CHEST.defaultBlockState());
+        ((ChestBlockEntity)sl.getBlockEntity(box)).setItem(0,new ItemStack(Items.APPLE));
         var actor=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"landscape"));
         actor.moveTo(base.getX()+.5,base.getY(),base.getZ()+.5,0,-90);
         actor.getPersistentData().putInt("OobBefore",0);
@@ -223,6 +226,19 @@ public final class LivingPhotoGameTest {
         } finally { config.set(previous); }
         h.assertTrue(shots.get(0).terrain.size()==9 && shots.get(1).terrain.size()==25 && shots.get(2).terrain.size()==1,
                 "Empty capture radius leaked into earlier photographs");
+        var original=shots.get(0);
+        Scene.load(original,m.studio(),original.key(base));
+        Scene.load(original,m.studio(),original.key(box));
+        var copied=(ChestBlockEntity)m.studio().getBlockEntity(original.toWorld(box));
+        h.assertTrue(copied!=null && copied.getItem(0).is(Items.APPLE) && original.residents.values().stream()
+                .anyMatch(e->e.getType()==EntityType.SHEEP) && !sheep.isRemoved(),"No sheep or usable chest behind the lens");
+        Scene.retire(original,m.studio(),Set.of());
+        actor.moveTo(base.getX()+.5,base.getY(),base.getZ()-2.5,0,0);
+        var old=new HashSet<>(m.album.active.keySet());
+        m.shoot(actor,camera,false,null,null,new PhotoLens(actor.getEyePosition(),0,12,.2,1));
+        var closeup=m.album.active.values().stream().filter(k->!old.contains(k.id)).findFirst().orElseThrow();
+        h.assertTrue(sheep.isRemoved() && closeup.subjects.contains(sheep.getUUID()) && closeup.terrain.size()==1 &&
+                original.terrain.size()==9,"A subject inherited the empty view radius or changed the first print");
         h.succeed();
     }
 
@@ -260,7 +276,7 @@ public final class LivingPhotoGameTest {
         var chest=(ChestBlockEntity)m.studio().getBlockEntity(f.toWorld(spot));
         h.assertTrue(chest!=null && chest.getItem(0).getCount()==3,"Chest data did not survive the move");
         chest.removeItem(0,3);
-        m.edit(f.toWorld(spot));
+        h.assertTrue(f.edited.contains(spot.asLong()),"Removing a stack without a click was not protected");
         f.data.putInt("Before",20);
         var row=new CompoundTag();
         row.putUUID("Key",actor.getUUID());
@@ -470,5 +486,191 @@ public final class LivingPhotoGameTest {
         var box=new ItemStack(ModItems.CONTAINMENT_BOX.get());
         h.assertTrue(Finger.box(p,box,"") && !Finger.attached(p),"Finger was not contained");
         h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=80)
+    public static void portableLinks(GameTestHelper h) {
+        var previous=UUID.randomUUID();
+        var next=UUID.randomUUID();
+        var data=new CompoundTag();
+        var list=new ListTag();
+        var stack=new CompoundTag();
+        var tag=new CompoundTag();
+        stack.putString("id","abovethememe:living_photo");
+        stack.put("tag",tag);
+        tag.putUUID("Photo",previous);
+        tag.putUUID(PhotoMounts.WINDOW,previous);
+        tag.putUUID("OobWindowId",UUID.randomUUID());
+        tag.putUUID("OobGuest",UUID.randomUUID());
+        tag.putUUID("abovethememe:egg_case",UUID.randomUUID());
+        tag.putUUID("abovethememe:shell",UUID.randomUUID());
+        tag.put("abovethememe:entangled_shell",new CompoundTag());
+        list.add(stack);
+        var other=new CompoundTag();
+        other.putString("id","third_party:album");
+        other.putUUID("Photo",previous);
+        list.add(other);
+        data.put("Creatures",list);
+        PhotoContents.remap(data,previous,next);
+        h.assertTrue(next.equals(tag.getUUID("Photo")) && next.equals(tag.getUUID(PhotoMounts.WINDOW)) &&
+                !tag.hasUUID("OobWindowId") && !tag.hasUUID("OobGuest") && tag.getBoolean("abovethememe:egg_imprint") &&
+                !tag.contains("abovethememe:entangled_shell") && !tag.contains("abovethememe:shell") &&
+                !tag.contains("abovethememe:egg_case") && previous.equals(other.getUUID("Photo")),
+                "Package links gained authority or unrelated third-party data changed");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=160)
+    public static void tenShutters(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var actor=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"ten-shots"));
+        var pos=h.absolutePos(new BlockPos(3,3,3));
+        actor.moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,-90);
+        var lens=new PhotoLens(actor.getEyePosition(),0,-90,.5,1);
+        var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
+        actor.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
+        var radius=com.abovethememe.config.ServerConfig.PHOTO_RADIUS;
+        var before=com.abovethememe.config.ServerConfig.PHOTO_BEFORE;
+        var after=com.abovethememe.config.ServerConfig.PHOTO_AFTER;
+        int r=radius.get(),b=before.get(),a=after.get(),age=m.history.age;
+        int[][] windows={{15,0},{0,15},{3,8},{0,0}};
+        var shots=new ArrayList<Photo>();
+        try {
+            radius.set(0);
+            m.history.age=18000;
+            for (int i=0;i<10;i++) {
+                if (i==4) {
+                    before.set(1);
+                    after.set(2);
+                    actor.getPersistentData().remove("OobBefore");
+                    actor.getPersistentData().remove("OobAfter");
+                }
+                if (i<4) {
+                    actor.getPersistentData().putInt("OobBefore",windows[i][0]);
+                    actor.getPersistentData().putInt("OobAfter",windows[i][1]);
+                }
+                var previous=new HashSet<>(m.album.active.keySet());
+                m.shoot(actor,camera,false,null,null,lens);
+                var f=m.album.active.values().stream().filter(item -> !previous.contains(item.id)).findFirst().orElseThrow();
+                shots.add(f);
+                h.assertTrue(f.time==0 && !f.playing && f.end==0 && f.terrain.size()==1 && f.loaded.isEmpty(),
+                        "Shutter started playback, advanced or loaded its studio");
+            }
+            for (int i=0;i<10;i++) {
+                var f=shots.get(i);
+                int[] expected=i<4?windows[i]:new int[]{1,2};
+                var take=f.takes.get(0);
+                h.assertTrue(f.before()==expected[0]*1200 && f.after()==expected[1]*1200 &&
+                        take.after==f.after() && take.running(m.origin)==(expected[1]>0),"The config changed a previous exposure "+i);
+            }
+            Photo f=shots.get(3);
+            Scene.load(f,m.studio(),f.key(pos));
+            h.assertTrue(f.loaded.size()==1 && shots.stream().filter(item -> !item.loaded.isEmpty()).count()==1,
+                    "A visit woke up an adjacent photo");
+            Scene.retire(f,m.studio(),Set.of());
+            h.assertTrue(shots.stream().allMatch(item->item.loaded.isEmpty()),"An unvisited studio stayed awake");
+        } finally {
+            m.history.age=age;
+            radius.set(r);
+            before.set(b);
+            after.set(a);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=160)
+    public static void villageRoute(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var center=h.absolutePos(new BlockPos(3,3,3));
+        var tag=new CompoundTag();
+        tag.putLong("Center",center.asLong());
+        tag.putInt("Before",18000);
+        tag.putLong("Taken",20000);
+        var f=m.album.create(tag);
+        var past=new FrameHistory();
+        var actor=UUID.randomUUID();
+        var pig=UUID.randomUUID();
+        f.subject(actor);
+        f.subject(pig);
+        var a=f.key(center);
+        var b=f.key(center.east(16));
+        var c=f.key(center.east(32));
+        var d=f.key(center.east(32).south(16));
+        var church=f.key(center.north(16));
+        past.footstep(actor,3000,a);
+        past.footstep(actor,4000,b);
+        past.footstep(actor,5000,c);
+        past.footstep(pig,4000,c);
+        past.footstep(pig,5000,d);
+        past.footstep(UUID.randomUUID(),5000,church);
+        past.collect(f,sl);
+        var other=new CompoundTag();
+        other.putLong("Center",center.asLong());
+        var adjacent=m.album.create(other);
+        Scene.add(adjacent,sl,church);
+        Scene.landscape(f,sl);
+        h.assertTrue(f.terrain.keySet().equals(Set.of(a,b,c,d)) && !f.contains(f.toWorld(center.north(16))),
+                "The church or another print became real");
+        var resident=EntityType.PIG.create(sl);
+        resident.moveTo(center.getX()+.5,center.getY(),center.getZ()+.5,0,0);
+        resident.setNoAi(true);
+        f.list("Creatures").add(Scene.animal(resident,0,0,true));
+        Scene.load(f,m.studio(),a);
+        var live=f.residents.values().stream().filter(e -> e.getType()==EntityType.PIG).findFirst().orElseThrow();
+        var dest=f.toWorld(center.east(16));
+        live.moveTo(dest.getX()+.5,dest.getY(),dest.getZ()+.5,0,0);
+        Scene.followResidents(f,m.studio());
+        h.assertTrue(f.loaded.contains(b),"A pig could not enter a sleeping real column");
+        m.studio().setBlockAndUpdate(dest.below(),Blocks.BRICKS.defaultBlockState());
+        Scene.retire(f,m.studio(),Set.of());
+        f.commit();
+        var restored=new Photo(f.data.copy(),44);
+        Scene.load(restored,m.studio(),b);
+        Scene.load(restored,m.studio(),a);
+        h.assertTrue(restored.residents.values().stream().filter(e -> e.getType()==EntityType.PIG).count()==1 &&
+                m.studio().getBlockState(restored.toWorld(center.east(16).below())).is(Blocks.BRICKS),
+                "Sleep or reload lost the house or duplicated the pig");
+        Scene.retire(restored,m.studio(),Set.of());
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void automaticInventory(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var pos=h.absolutePos(new BlockPos(3,2,3));
+        sl.setBlockAndUpdate(pos,Blocks.CHEST.defaultBlockState());
+        var chest=(ChestBlockEntity)sl.getBlockEntity(pos);
+        chest.setItem(0,new ItemStack(Items.DIAMOND,3));
+        h.runAfterDelay(2,()->{
+            chest.removeItem(0,2);
+            chest.setChanged();
+            h.runAfterDelay(2,()->{
+                var event=m.history.history.stream().filter(r -> !r.actor() && r.body().getLong("Pos")==pos.asLong() &&
+                        r.body().contains("Next")).reduce((a,b)->b).orElseThrow().body();
+                var tag=new CompoundTag();
+                tag.putLong("Center",pos.asLong());
+                tag.putInt("Before",3);
+                var f=m.album.create(tag);
+                Scene.add(f,sl,f.key(pos));
+                f.append(false,-1,event);
+                Scene.load(f,m.studio(),f.key(pos));
+                var at=f.toWorld(pos);
+                var replica=(ChestBlockEntity)m.studio().getBlockEntity(at);
+                h.assertTrue(replica.getItem(0).getCount()==1,"Wrong shutter inventory");
+                m.history.watch(m.studio(),at);
+                m.seek(f,-2);
+                h.assertTrue(replica.getItem(0).getCount()==3 && f.edited.isEmpty(),"Visiting froze the chest or automation lost the previous state");
+                m.seek(f,0);
+                h.assertTrue(replica.getItem(0).getCount()==1,"Inventory did not advance");
+                replica.removeItem(0,1);
+                m.seek(f,-2);
+                h.assertTrue(replica.isEmpty() && chest.getItem(0).getCount()==1,"New work overwritten by replay");
+                Scene.retire(f,m.studio(),Set.of());
+                h.succeed();
+            });
+        });
     }
 }

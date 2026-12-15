@@ -66,6 +66,7 @@ final class Album {
                     String digest=PhotoContents.digest(data);
                     if (fingerprints.contains(digest)) continue;
                     UUID id=data.getUUID("Id");
+                    UUID previousId=id;
                     if (cards.containsKey(id)) {
                         id=UUID.nameUUIDFromBytes(HexFormat.of().parseHex(digest));
                         if (cards.containsKey(id)) continue;
@@ -85,6 +86,7 @@ final class Album {
                         changed=true;
                         continue;
                     }
+                    PhotoContents.remap(data,previousId,id);
                     data.putString("Fingerprint",digest);
                     data.remove("Origin");
                     data.remove("Takes");
@@ -204,19 +206,37 @@ final class Album {
         }
         Path path=root.resolve("exported").resolve("photo-"+id+".oobphoto");
         Scene.makePortable(copy);
+        PhotoContents.remap(copy,f.id,id);
         new PhotoContents(copy).manifest(copy);
         Scene.validate(new Photo(copy,0));
         write(path,copy);
         return path;
     }
 
+    private int checkedAt=-1;
+    // Only the local server directory is read. A client opening its creative inventory
+    // never sends a file or a file name, even when the server is dedicated.
+    void discover(net.minecraft.server.MinecraftServer server) {
+        if (checkedAt==server.getTickCount()) return;
+        checkedAt=server.getTickCount();
+        int before=cards.size();
+        if (!scan()) return;
+        var additions=cards.values().stream().skip(before).toList();
+        for (var player:server.getPlayerList().getPlayers()) {
+            for (var card:additions) sendCard(player,card);
+            ModNetwork.sendToPlayer(player,new PhotoPacket("refresh",new CompoundTag()));
+        }
+    }
+
+    private void sendCard(ServerPlayer p,CompoundTag card) {
+        var visible=card.copy();
+        for (String key:List.of("Origin","Developing","Fingerprint")) visible.remove(key);
+        ModNetwork.sendToPlayer(p,new PhotoPacket("card",visible));
+    }
+
     void sync(ServerPlayer p) {
         ModNetwork.sendToPlayer(p,new PhotoPacket("clear",new CompoundTag()));
-        for (var card:cards.values()) {
-            var visible=card.copy();
-            for (String key:List.of("Origin","Developing","Fingerprint")) visible.remove(key);
-            ModNetwork.sendToPlayer(p,new PhotoPacket("card",visible));
-        }
+        for (var card:cards.values()) sendCard(p,card);
         ModNetwork.sendToPlayer(p,new PhotoPacket("refresh",new CompoundTag()));
     }
     void close() {

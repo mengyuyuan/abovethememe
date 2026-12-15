@@ -1,5 +1,6 @@
 package com.abovethememe.photo;
 
+import com.abovethememe.core.egg.EggBond;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -143,6 +144,7 @@ final class Scene {
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
+        captureObjects(f,level,pos);
         f.dirty=true;
     }
 
@@ -236,6 +238,25 @@ final class Scene {
         }
     }
 
+    // Capture the loose contents of a new real column exactly once. These are part of
+    // the scene and never become subjects whose movement expands the footprint.
+    private static void captureObjects(Photo f,ServerLevel level,ChunkPos column) {
+        var bounds=new AABB(column.getMinBlockX(),LOW,column.getMinBlockZ(),
+                column.getMinBlockX()+16,HIGH,column.getMinBlockZ()+16);
+        for (var e:level.getEntities((Entity)null,bounds,entity -> entity.isAlive() &&
+                column.equals(entity.chunkPosition()) && (
+                entity instanceof net.minecraft.world.entity.vehicle.AbstractMinecart ||
+                entity instanceof net.minecraft.world.entity.vehicle.Boat ||
+                entity instanceof net.minecraft.world.entity.decoration.HangingEntity ||
+                entity instanceof net.minecraft.world.entity.item.ItemEntity))) {
+            if (e.getType()==EntityType.COMMAND_BLOCK_MINECART || e.getPersistentData().getBoolean("OobShutterStand")) continue;
+            var saved=animal(e,0,0,false);
+            if (saved==null) continue;
+            f.list("Creatures").add(saved);
+            if (f.data.contains("Live")) f.list("Live").add(saved.copy());
+        }
+    }
+
     static CompoundTag animal(Entity e,int dx,int dz,boolean captive) {
         CompoundTag c=new CompoundTag(), body=new CompoundTag();
         if (!e.saveAsPassenger(body)) return null;
@@ -243,6 +264,14 @@ final class Scene {
         body.remove("Passengers");
         body.remove("Leash");
         body.remove("leash");
+        if (e instanceof net.minecraft.world.entity.decoration.HangingEntity hanging) {
+            var pos=hanging.getPos();
+            c.putLong("Attachment",pos.offset(-dx,0,-dz).asLong());
+        }
+        if (!(e instanceof LivingEntity)) c.putBoolean("Prop",true);
+        var role=e.getPersistentData();
+        c.putUUID("Role",e.level().dimension()==Photos.STUDIO && role.hasUUID("OobPhotoRole") ?
+                role.getUUID("OobPhotoRole"):UUID.randomUUID());
         c.put("Body",body);
         c.putDouble("X",e.getX()-dx);
         c.putDouble("Y",e.getY());
@@ -252,10 +281,17 @@ final class Scene {
                 e.getPersistentData().getUUID("OobOriginal"):e.getUUID());
         return c;
     }
-    static Entity spawn(ServerLevel sl,CompoundTag row,Vec3 pos,boolean inside) {
+    static Entity spawn(Photo film,ServerLevel sl,CompoundTag row,Vec3 pos,boolean inside) {
         CompoundTag body=row.getCompound("Body").copy();
         body.remove("UUID");
         body.remove("Passengers");
+        if (row.contains("Attachment")) {
+            var point=film.toWorld(BlockPos.of(row.getLong("Attachment")));
+            body.putInt("TileX",point.getX());
+            body.putInt("TileY",point.getY());
+            body.putInt("TileZ",point.getZ());
+            body.putIntArray("block_pos",new int[]{point.getX(),point.getY(),point.getZ()});
+        }
         Entity entity=EntityType.create(body,sl).orElse(null);
         if (entity==null || entity instanceof Player || entity.getType()==EntityType.COMMAND_BLOCK_MINECART) return null;
         entity.setUUID(UUID.randomUUID());
@@ -263,7 +299,18 @@ final class Scene {
         entity.getPersistentData().putBoolean("OobInFrame",inside && row.getBoolean("Captured"));
         if (row.hasUUID("Original")) entity.getPersistentData().putUUID("OobOriginal",row.getUUID("Original"));
         if (entity instanceof Mob mob) mob.setPersistenceRequired();
-        return sl.addFreshEntity(entity)?entity:null;
+        if (!row.hasUUID("Role")) row.putUUID("Role",UUID.randomUUID());
+        UUID role=row.getUUID("Role");
+        if (inside) {
+            entity.getPersistentData().putUUID("OobPhotoRole",role);
+            entity.getPersistentData().putUUID("OobPhotoRoom",film.id);
+        } else {
+            entity.getPersistentData().remove("OobPhotoRole");
+            entity.getPersistentData().remove("OobPhotoRoom");
+        }
+        if (!sl.addFreshEntity(entity)) return null;
+        if (entity instanceof LivingEntity living) EggBond.arriveFromPhoto(living,film.id,role,!inside);
+        return entity;
     }
 
     static LevelChunk chunk(Photo f,ServerLevel sl,long key) {
@@ -297,7 +344,7 @@ final class Scene {
     // A nearby column is authoritative until checkpointed. Never ask the engine to
     // generate or force-load a distant column just to save it.
     static void addResident(Photo f,ServerLevel sl,CompoundTag row,Vec3 position) {
-        var e=spawn(sl,row,position,true);
+        var e=spawn(f,sl,row,position,true);
         if (e!=null) {
             f.residents.put(e.getUUID(),e);
             f.lastGround.put(e.getUUID(),e.position());
@@ -353,6 +400,10 @@ final class Scene {
             if (saved==null) continue;
             // Rewrite all current residents together, including animals crossing from a
             // resting column into one that is staying awake.
+            if (e instanceof LivingEntity living) {
+                living.getPersistentData().putUUID("OobPhotoRole",saved.getUUID("Role"));
+                EggBond.enterPhoto(living,f.id,saved.getUUID("Role"));
+            }
             saved.putUUID("Resident",e.getUUID());
             migrated.add(e.getUUID());
             live.add(saved);

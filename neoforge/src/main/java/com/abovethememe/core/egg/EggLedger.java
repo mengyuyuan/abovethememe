@@ -46,6 +46,7 @@ public final class EggLedger extends SavedData {
     int free(ItemStack shell) {
         if (shell.getCount() != 1 || !shell.is(ModItems.QUANTUM_EGG.get())) return -1;
         CompoundTag tag = meta(shell, false);
+        if (tag!=null && tag.getBoolean("abovethememe:egg_imprint")) return -1;
         for (int i = 0; i < 2; i++) {
             var seat = seats[i];
             if (seat.hasUUID("host") || seat.hasUUID(EggBond.CASE)) continue;

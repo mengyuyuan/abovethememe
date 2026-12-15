@@ -39,6 +39,12 @@ public final class PhotoEvents {
             Finger.status(viewer,e.getTarget());
         }
     }
+    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) {
+            PhotoActions.disconnect(p);
+            Photos.current.departing(p,Photos.current.inside(p));
+        }
+    }
     @SubscribeEvent public static void join(PlayerEvent.PlayerLoggedInEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) {
             Photos.current.album.sync(p);
@@ -88,8 +94,7 @@ public final class PhotoEvents {
             e.setCanceled(true);
             return;
         }
-        if (level.dimension()==Photos.STUDIO) Photos.current.edit(e.getPos());
-        else Photos.current.history.watch(level,e.getPos());
+        if (e.getEntity() instanceof ServerPlayer p) Photos.current.history.handle(p,e.getPos());
     }
     @SubscribeEvent public static void command(RegisterCommandsEvent e) {
         var root=Commands.literal("oobphoto");
