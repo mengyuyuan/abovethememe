@@ -37,6 +37,7 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
+        FINISH_HEAL("finish_heal","食用治疗","吃完后直接恢复生命，食物的营养和状态另算。"),
         FINISH_FIRE("finish_fire","食用点燃","吃完后点燃食用者，保留其他食用效果。"),
         FINISH_STATUS("finish_status","食用状态","只取走吃完时实际获得的这一种状态。"),
         FINISH_SPAWN("finish_spawn","食用召唤","只取走吃完时出现的这一种实体。"),
@@ -44,10 +45,14 @@ public final class ToolRatings implements RuleLayer {
         FINISH_PARTICLE("finish_particle","食用粒子","只取走吃完时产生的这一种粒子。"),
         SHOT_SOUND("shot_sound","弹体音效","只取这一种音效，保留原来的伤害和粒子。"),
         SHOT_PARTICLE("shot_particle","弹体粒子","只取这一种粒子，保留原来的伤害和音效。"),
+        SHOT_HEAL("shot_heal","弹体治疗","只取弹体命中、药水溅射或持续区域直接恢复的生命。"),
         SHOT_DAMAGE("shot_damage","弹体伤害","只取这种弹体命中时造成的这一类伤害。"),
         SHOT_STATUS("shot_status","弹体状态","只取这种弹体命中时实际施加的这一种状态。"),
         SHOT_FIRE("shot_fire","弹体点燃","只取这种弹体命中时的点燃。"),
         SHOT_PUSH("shot_push","弹体击退","只取这种弹体命中后单独施加的击退。"),
+        USE_HEAL("use_heal","右键治疗","只取按下时直接恢复的生命。"),
+        HOLD_HEAL("hold_heal","持续治疗","按住时分波治疗，可取整段或单独一波。"),
+        RELEASE_HEAL("release_heal","松手治疗","只取指定蓄力时长的直接治疗。"),
         USE_DAMAGE("use_damage","右键伤害","只取按下时直接造成的这一类伤害。"),
         HOLD_DAMAGE("hold_damage","持续伤害","只取按住期间直接造成的这一类伤害。"),
         RELEASE_DAMAGE("release_damage","松手伤害","只取松手时直接造成的这一类伤害。"),
@@ -72,12 +77,13 @@ public final class ToolRatings implements RuleLayer {
         RELEASE_SHOT("release_shot","松手发射","只发射蓄力结束时的这一种投射物。"),
         RELEASE_SOUND("release_sound","松手音效","只播放松手时的这一种声音。"),
         RELEASE_PARTICLE("release_particle","松手粒子","只显示松手时的这一种粒子。"),
-        HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，能逐项取走声音、粒子、状态、点燃、击退、位移和召唤。"),
+        HIT("on_hit","命中效果","取走剩余命中效果和随之发生的损耗。用原件实际命中后，能逐项取走声音、粒子、状态、点燃、击退、治疗、位移和召唤。"),
         SPAWN("hit_spawn","命中召唤","取走一种命中时生成的攻击实体，保留其他召唤和普通攻击。"),
         MOTION("hit_motion","命中位移","按命中时的实测速度分开取走竖直或水平方向的运动。"),
         SOUND("hit_sound","命中音效","仅转移这一种命中音效，原件保留其他声音和实效。"),
         PARTICLE("hit_particle","命中粒子","按当前命中位置与方向重放这一种粒子，不附带伤害。"),
         STATUS("hit_status","命中状态","只转移这一种状态，其他状态和击退留在原处。"),
+        HEAL("hit_heal","命中治疗","按近战命中时的实测值，保留受击者和攻击者的区别。"),
         IGNITE("hit_fire","命中点燃","按实测时长点燃目标，保留目标自身的防火判定。"),
         KNOCKBACK("hit_push","命中击退","保留原力度和相对方向，按当前使用者和目标重新计算。");
 
@@ -97,6 +103,7 @@ public final class ToolRatings implements RuleLayer {
             return switch (this) {
                 case USE_MOTION, HOLD_MOTION, RELEASE_MOTION -> MOTION;
                 case FINISH_FIRE -> IGNITE;
+                case FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL -> HEAL;
                 // Use-phase impacts are grouped by participant. Old melee
                 // and meal sheets keep their ungrouped payload and UUID.
                 case HOLD_DAMAGE, RELEASE_DAMAGE, SHOT_DAMAGE -> USE_DAMAGE;
@@ -111,7 +118,7 @@ public final class ToolRatings implements RuleLayer {
         }
         boolean impact() {
             return switch (channel()) {
-                case USE_DAMAGE, USE_FIRE, USE_PUSH -> true;
+                case USE_DAMAGE, USE_FIRE, USE_PUSH, HEAL -> true;
                 default -> false;
             };
         }
@@ -119,10 +126,10 @@ public final class ToolRatings implements RuleLayer {
         boolean flight() { return name.startsWith("shot_"); }
         boolean flightMedia() { return this==SHOT_SOUND || this==SHOT_PARTICLE; }
         boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
-        boolean activeUse() { return channel()!=this || impact(); }
+        boolean activeUse() { return channel()!=this || this==USE_DAMAGE || this==USE_PUSH || this==USE_FIRE; }
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
-        boolean contact() { return meal() || aimed() || flightMedia() || activeUse() && channel()==MOTION; }
+        boolean contact() { return activeUse() && (aimed() || meal() || flightMedia() || channel()==MOTION); }
         boolean release() { return name.startsWith("release_"); }
         boolean grouped() {
             var kind=channel();
@@ -133,12 +140,12 @@ public final class ToolRatings implements RuleLayer {
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
-            if (activeUse()) {
+            if (activeUse() || impact()) {
                 String id=switch (channel()) {
                     case SPAWN -> HitSpawns.slot(rows);
                     case MOTION -> HitMotion.slot(rows);
                     case STATUS -> HitStatuses.slot(rows);
-                    case USE_DAMAGE, USE_FIRE, USE_PUSH -> UseImpact.slot(channel(),rows);
+                    case USE_DAMAGE, USE_FIRE, USE_PUSH, HEAL -> UseImpact.slot(channel(),rows);
                     default -> HitMedia.slot(rows);
                 };
                 return release() || continuous() || flight() ? id+ReleaseSamples.selected(rows) : id;
@@ -148,6 +155,8 @@ public final class ToolRatings implements RuleLayer {
             return media() ? HitMedia.slot(rows) : HitStatuses.slot(rows);
         }
         String label(String slot) {
+            if (this==FINISH_HEAL) return title;
+            if (this==HEAL) return title+(slot.startsWith("user/") ? " · 攻击者" : " · 受击者");
             if (flightMedia()) return FlightImpact.title(title,slot)+" · "+ReleaseSamples.id(slot);
             if (aimed()) {
                 String stage=flight() ? FlightImpact.title(title,slot) : title;
@@ -213,7 +222,7 @@ public final class ToolRatings implements RuleLayer {
         for (var part:PARTS) {
             if (!part.field.equals(field) || !part.grouped()) continue;
             var kind=part.channel();
-            if (!part.flight() && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.SPAWN && !kind.media()) return false;
+            if (!part.flight() && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.HEAL && kind!=Part.SPAWN && !kind.media()) return false;
             for (var slot:map.getAllKeys()) {
                 if (!map.hasUUID(slot)) return false;
                 var suffix=ReleaseSamples.suffix(slot);
@@ -222,6 +231,10 @@ public final class ToolRatings implements RuleLayer {
                         || part.flight() && FlightImpact.validSuffix(suffix))) return false;
                 if (part.flight() && suffix.isEmpty()) return false;
                 String name=ReleaseSamples.id(slot);
+                if (kind==Part.HEAL) {
+                    if (!name.equals("user/heal") && !name.equals("target/heal")) return false;
+                    continue;
+                }
                 if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight() && !kind.media()) {
                     if (!name.startsWith("user/") && !name.startsWith("target/")) return false;
                     name=name.substring(name.indexOf('/')+1);
@@ -268,6 +281,7 @@ public final class ToolRatings implements RuleLayer {
         return switch (part) {
             case HIT -> NativeHit.supports(stack.getItem());
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
+                 HEAL, FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
                  SHOT_STATUS, SHOT_FIRE, SHOT_PUSH, SHOT_DAMAGE, SHOT_SOUND, SHOT_PARTICLE,
@@ -559,7 +573,7 @@ public final class ToolRatings implements RuleLayer {
             if (HitEffects.read(source).isEmpty()) return PulseRuns.title(part,source);
             return (source.getInt(PulseRuns.MODE)==PulseRuns.CATCH ? "截留 · " : "整轮 · ")+part.label(part.slot(source));
         }
-        if (part.activeUse()) return part.label(part.slot(source));
+        if (part.activeUse() || part==Part.HEAL) return part.label(part.slot(source));
         return part.grouped() ? "命中 · "+part.label(part.slot(source)) : part.title;
     }
 
@@ -575,6 +589,8 @@ public final class ToolRatings implements RuleLayer {
         if (part.continuous()) return HitEffects.describe(part,HitEffects.read(source))
                 +"手持按住右键，松开停止。吃完、玩家技能、落地、下蛋或"
                 +(part.contact() ? "踩踏" : "方块通电")+"触发一次。";
+        if (part==Part.HEAL) return HitEffects.describe(part,HitEffects.read(source))
+                +"近战命中触发。贴给食物时治疗食用者，贴给方块时站在上面攻击即可。";
         if (part.contact()) return HitEffects.describe(part,HitEffects.read(source))
                 +"吃完、手持右键、玩家技能、动物落地或下蛋时触发。贴给方块后，踩上去触发。";
         if (part.activeUse()) return HitEffects.describe(part,HitEffects.read(source))

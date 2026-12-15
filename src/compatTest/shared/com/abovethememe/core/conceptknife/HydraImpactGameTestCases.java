@@ -87,6 +87,50 @@ final class HydraImpactGameTestCases {
         return take(h,held(p,bow),part.name+"/item",matches.get(0));
     }
 
+    private static void healingShot(GameTestHelper h,ServerPlayer owner,ItemStack bow,boolean active) {
+        owner.setHealth(8);
+        shoot(h,owner,bow,active ? null : Part.SHOT_HEAL);
+        h.assertTrue(owner.getHealth()==(active ? 13 : 8),"Hydra heal changed "+owner.getHealth());
+    }
+
+    static void healing(GameTestHelper h) {
+        var pos=h.absolutePos(new BlockPos(4,4,2));
+        var p=player(h,pos);
+        var q=player(h,pos.east(3));
+        var bow=bow(p,"heal");
+        var from=held(p,bow);
+        healingShot(h,p,bow,true);
+        var slot="user/heal"+FlightImpact.suffix(bow,Part.RELEASE_SHOT,HYDRA);
+        var paper=take(h,from,"shot_heal/item",slot);
+        healingShot(h,p,bow,false);
+        var stick=new ItemStack(Items.STICK);
+        give(h,held(p,stick),reload(paper));
+        stick=reload(stick);
+        q.setItemInHand(MAIN_HAND,stick);
+        q.setHealth(6);
+        stick.use(h.getLevel(),q,MAIN_HAND);
+        h.assertTrue(q.getHealth()==11 && p.getHealth()==8 && q.getActiveEffects().isEmpty()
+                && h.getLevel().getEntitiesOfClass(AbstractArrow.class,q.getBoundingBox().inflate(3)).isEmpty(),
+                "Healing followed old owner, applied status, or spawned an arrow");
+        give(h,from,take(h,held(p,stick),"take/shot_heal",""));
+        stick.use(h.getLevel(),q,MAIN_HAND);
+        h.assertTrue(q.getHealth()==11 && !ToolRatings.altered(bow),"Hydra heal remained on stick");
+        healingShot(h,p,bow,true);
+        // Detach the entire release, then cut its leech while the release
+        // stays on the other player's stick. The next shot must see each edit.
+        give(h,held(p,stick),take(h,from,"release_shot/item",HYDRA));
+        healingShot(h,q,stick,true);
+        var dose=take(h,from,"shot_heal/item",slot);
+        healingShot(h,q,stick,false);
+        give(h,from,dose);
+        healingShot(h,q,stick,true);
+        give(h,from,take(h,held(p,stick),"take/release_shot",""));
+        h.assertTrue(!ToolRatings.altered(bow) && MiningGrants.on(stick)==null,"Stale launcher or heal");
+        System.out.println("MOD_HEAL_HYDRA "+HYDRA+" bow="+BuiltInRegistries.ITEM.getKey(bow.getItem())
+                +" owner=5/0/5 stick=5/0 launcher=5/0/5 damage=kept poison=300 wear=3 ammo=3");
+        h.succeed();
+    }
+
     static void link(GameTestHelper h) {
         var pos=h.absolutePos(new BlockPos(4,4,2));
         var p=player(h,pos);

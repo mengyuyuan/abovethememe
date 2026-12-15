@@ -18,14 +18,14 @@ public final class UseEmissions {
     private static final ThreadLocal<UseEmissions> ACTIVE=new ThreadLocal<>();
     private enum Phase {
         PRESS(Part.USE_MOTION,Part.USE_SHOT,Part.USE_SOUND,Part.USE_PARTICLE,Part.USE_STATUS,
-                Part.USE_DAMAGE,Part.USE_FIRE,Part.USE_PUSH),
+                Part.USE_DAMAGE,Part.USE_FIRE,Part.USE_PUSH,Part.USE_HEAL),
         HELD(Part.HOLD_MOTION,Part.HOLD_SHOT,Part.HOLD_SOUND,Part.HOLD_PARTICLE,Part.HOLD_STATUS,
-                Part.HOLD_DAMAGE,Part.HOLD_FIRE,Part.HOLD_PUSH),
+                Part.HOLD_DAMAGE,Part.HOLD_FIRE,Part.HOLD_PUSH,Part.HOLD_HEAL),
         RELEASE(Part.RELEASE_MOTION,Part.RELEASE_SHOT,Part.RELEASE_SOUND,Part.RELEASE_PARTICLE,Part.RELEASE_STATUS,
-                Part.RELEASE_DAMAGE,Part.RELEASE_FIRE,Part.RELEASE_PUSH);
+                Part.RELEASE_DAMAGE,Part.RELEASE_FIRE,Part.RELEASE_PUSH,Part.RELEASE_HEAL);
 
-        final Part motion,shots,sound,particles,status,damage,fire,push;
-        Phase(Part motion,Part shots,Part sound,Part particles,Part status,Part damage,Part fire,Part push) {
+        final Part motion,shots,sound,particles,status,damage,fire,push,heal;
+        Phase(Part motion,Part shots,Part sound,Part particles,Part status,Part damage,Part fire,Part push,Part heal) {
             this.motion=motion;
             this.shots=shots;
             this.sound=sound;
@@ -34,6 +34,7 @@ public final class UseEmissions {
             this.damage=damage;
             this.fire=fire;
             this.push=push;
+            this.heal=heal;
         }
 
         boolean cut(ItemStack stack) {
@@ -42,7 +43,7 @@ public final class UseEmissions {
 
         boolean predictedCut(ItemStack stack) {
             return motion.missing(stack) || status.missing(stack) || damage.missing(stack)
-                    || fire.missing(stack) || push.missing(stack);
+                    || fire.missing(stack) || push.missing(stack) || heal.missing(stack);
         }
     }
 
@@ -64,7 +65,7 @@ public final class UseEmissions {
         key=learn ? base : null;
         hold=release ? ReleaseSamples.hold(stack,user,base)
                 : phase==Phase.HELD ? HeldPulse.current(stack,user,base) : "";
-        impact=new UseImpact(user,stack,hold,note,phase.damage,phase.fire,phase.push);
+        impact=new UseImpact(user,stack,hold,note,phase.damage,phase.fire,phase.push,phase.heal);
         motionKey=learn || part.missing(stack) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
         motion=motionKey==null ? null : new HitMotion(user,user,stack,moves,part,

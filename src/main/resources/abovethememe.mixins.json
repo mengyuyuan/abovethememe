@@ -164,6 +164,7 @@
     "ServerActionMediaMixin",
     "AreaCloudAccess",
     "AreaCloudTargetsMixin",
+    "SplashDoseMixin",
     "ServerPlayerActionMediaMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerLevelMixin",

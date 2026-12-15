@@ -224,7 +224,7 @@ public final class ConceptDirectory {
                 case SOUND -> tags.add(Group.SOUND);
                 case PARTICLE -> tags.addAll(EnumSet.of(Group.FX,Group.RENDER));
                 case MOTION, KNOCKBACK, USE_PUSH -> tags.addAll(EnumSet.of(Group.MOTION,Group.PHYSICS));
-                case SPAWN, STATUS, IGNITE, USE_FIRE, USE_DAMAGE -> tags.add(Group.LIFE);
+                case SPAWN, STATUS, IGNITE, USE_FIRE, USE_DAMAGE, HEAL -> tags.add(Group.LIFE);
                 default -> tags.add(Group.CAUSE);
             }
         } else {
