@@ -31,7 +31,7 @@ final class PhotoContents {
         }
         for (Tag row:data.getList("Frames",10)) {
             var frame=(CompoundTag)row;
-            for (String key:frame.getAllKeys()) if (key.equals("Hand") || key.startsWith("Wear"))
+            for (String key:frame.getAllKeys()) if (key.equals("Hand") || key.equals("Exchange") || key.startsWith("Wear"))
                 registry(frame.getString(key),BuiltInRegistries.ITEM);
         }
     }

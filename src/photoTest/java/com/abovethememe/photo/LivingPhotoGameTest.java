@@ -673,6 +673,36 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void recordedHands(GameTestHelper h) {
+        var p=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"witness"));
+        var box=new net.minecraft.world.SimpleContainer(27);
+        var pos=h.absolutePos(new BlockPos(3,2,3));
+        var menu=net.minecraft.world.inventory.ChestMenu.threeRows(5,p.getInventory(),box);
+        var hands=new PhotoHands();
+        var sample=new CompoundTag();
+        box.setItem(0,new ItemStack(Items.DIAMOND,3));
+        hands.observe(p,menu,pos,1);
+        box.removeItem(0,1); // a hopper, or another player
+        hands.observe(p,menu,pos,3);
+        hands.write(sample,3);
+        h.assertTrue(sample.isEmpty(),"Unrelated inventory change was attributed to the viewer");
+        menu.setCarried(box.removeItem(0,1));
+        hands.observe(p,menu,pos,5);
+        hands.write(sample,9);
+        h.assertTrue(sample.getBoolean("Taking") && sample.getString("Exchange").equals("minecraft:diamond")
+                && sample.getInt("Reach")==4 && sample.getAllKeys().size()==4,"Expected a gesture without inventory data");
+        box.setItem(4,menu.getCarried());
+        menu.setCarried(ItemStack.EMPTY);
+        hands.observe(p,menu,pos,10);
+        hands.close();
+        hands.write(sample,12);
+        h.assertTrue(!sample.getBoolean("Taking") && sample.getInt("Reach")==2 &&
+                sample.getLong("ExchangeAt")==pos.asLong(),"Reverse gesture did not survive closing the chest");
+        h.assertTrue(!hands.write(new CompoundTag(),24),"A stale transfer followed the viewer");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void automaticInventory(GameTestHelper h) {
         var sl=h.getLevel();
         var m=Photos.current;

@@ -82,10 +82,14 @@ public final class PhotoEvents {
         e.setCanceled(true);
     }
     @SubscribeEvent public static void openContainer(PlayerContainerEvent.Open e) {
-        if (e.getEntity() instanceof ServerPlayer p) PhotoSites.menu(p,e.getContainer(),true);
+        if (e.getEntity() instanceof ServerPlayer p) {
+            PhotoSites.menu(p,e.getContainer(),true);
+            if (Photos.current!=null) Photos.current.history.observe(p,e.getContainer(),false);
+        }
     }
     @SubscribeEvent public static void closeContainer(PlayerContainerEvent.Close e) {
         if (Photos.current==null || !(e.getEntity() instanceof ServerPlayer p) || p.level()==Photos.current.studio()) return;
+        Photos.current.history.observe(p,e.getContainer(),true);
         PhotoSites.menu(p,e.getContainer(),false);
         // Double chests report a compound inventory. Each changed half supplies
         // its own position via FrameHistory.inventory, even with hopper transfers.

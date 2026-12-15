@@ -24,6 +24,7 @@ public final class FrameHistory {
     private final Map<BlockEntity,CompoundTag> baseline=new WeakHashMap<>();
     private final Set<BlockEntity> changed=new LinkedHashSet<>();
     private final Map<ServerPlayer,BlockPos> handles=new WeakHashMap<>();
+    private final Map<ServerPlayer,PhotoHands> hands=new WeakHashMap<>();
     private final List<Record> pending=new ArrayList<>();
     int age;
     long now;
@@ -136,18 +137,24 @@ public final class FrameHistory {
         }
         return f;
     }
+    BlockPos observe(ServerPlayer player,net.minecraft.world.inventory.AbstractContainerMenu inventory,boolean closing) {
+        BlockPos pos=null;
+        if (inventory instanceof net.minecraft.world.inventory.ChestMenu menu) {
+            pos=PhotoHands.position(player,menu,handles.get(player));
+            if (pos!=null) hands.computeIfAbsent(player,k->new PhotoHands()).observe(player,menu,pos,player.level().getGameTime());
+        }
+        if ((closing || pos==null) && hands.containsKey(player)) hands.get(player).close();
+        return pos;
+    }
+
     private void sample(ServerLevel sl,LivingEntity e,UUID skin,String name) {
         var frame=describe(e,skin,name);
         if (e instanceof ServerPlayer player) {
-            var handle=handles.get(player);
-            if (player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu menu) {
-                var inventory=menu.getContainer();
-                if (inventory instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)
-                    frame.putLong("Lid",chest.getBlockPos().asLong());
-                else if (handle!=null && inventory instanceof net.minecraft.world.CompoundContainer both &&
-                        sl.hasChunkAt(handle) && sl.getBlockEntity(handle) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest &&
-                        both.contains(chest)) frame.putLong("Lid",handle.asLong());
-            } else handles.remove(player);
+            var at=observe(player,player.containerMenu,false);
+            if (at!=null) frame.putLong("Lid",at.asLong());
+            else handles.remove(player);
+            var gesture=hands.get(player);
+            if (gesture!=null && !gesture.write(frame,now)) hands.remove(player);
         }
         pending.add(new Record(now,e.chunkPosition().toLong(),true,frame));
     }
@@ -271,6 +278,11 @@ public final class FrameHistory {
                     var handle=BlockPos.of(row.getLong("Lid"));
                     if (f.terrain.containsKey(f.key(handle))) pose.putLong("Lid",f.toWorld(handle).asLong());
                     else pose.remove("Lid");
+                }
+                if (row.contains("ExchangeAt")) {
+                    var handle=BlockPos.of(row.getLong("ExchangeAt"));
+                    if (f.terrain.containsKey(f.key(handle))) pose.putLong("ExchangeAt",f.toWorld(handle).asLong());
+                    else { pose.remove("ExchangeAt"); pose.remove("Exchange"); }
                 }
                 actors.add(pose);
             }
