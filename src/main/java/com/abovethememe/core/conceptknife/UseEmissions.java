@@ -25,6 +25,7 @@ public final class UseEmissions {
         FIRST("@first","方块优先交互",Anchor.BLOCK),
         ENTITY("@entity","右键生物",Anchor.ENTITY),
         LEFT("@left","左键实体",Anchor.ENTITY),
+        COMPLETE("@complete","使用完成",Anchor.USER),
         THROW("@throw","独立投掷",Anchor.USER),
         SWING("@swing","挥动",Anchor.USER),
         CHECK("@check","破坏检查",Anchor.BLOCK),
@@ -53,6 +54,14 @@ public final class UseEmissions {
     }
 
     private record Click(String suffix,LivingEntity target,BlockPos block) {}
+
+    static boolean predictsCompletion(ItemStack stack) { return Phase.PRESS.predictedCut(stack); }
+
+    static ItemStack complete(ItemStack stack,LivingEntity user,boolean learn,Supplier<ItemStack> original) {
+        var click=new Click(Gesture.COMPLETE.suffix,null,null);
+        return user.level().isClientSide ? predict(stack,user,-1,Phase.PRESS,click,original)
+                : invoke(stack,user,Phase.PRESS,learn,0,click,original);
+    }
 
     public static InteractionResult interact(ItemStack stack,LivingEntity user,ObservedItemUse.Trigger trigger,
                                              LivingEntity target,BlockPos block,boolean observed,Supplier<InteractionResult> original) {

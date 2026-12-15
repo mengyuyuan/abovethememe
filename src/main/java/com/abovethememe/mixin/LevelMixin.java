@@ -3,6 +3,12 @@ package com.abovethememe.mixin;
 import com.abovethememe.core.conceptknife.PistonTransit;
 
 import com.abovethememe.core.conceptknife.BlockUiGraftManager;
+import com.abovethememe.core.conceptknife.HitEffects;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
+import java.util.List;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import com.abovethememe.core.conceptknife.VirtualMachineScope;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -21,6 +27,20 @@ import javax.annotation.Nullable;
 
 @Mixin(Level.class)
 public abstract class LevelMixin {
+
+    // Observe the returned candidates without changing selection or retaining
+    // an entity list beyond the native hit callback.
+    @ModifyReturnValue(method="getEntities(Lnet/minecraft/world/level/entity/EntityTypeTest;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;)Ljava/util/List;",at=@At("RETURN"))
+    private List<?> above$typedSweep(List<?> found,EntityTypeTest<?,?> type,AABB area,Predicate<?> filter) {
+        if (!found.isEmpty() && (Object)this instanceof ServerLevel) HitEffects.query(area,found);
+        return found;
+    }
+
+    @ModifyReturnValue(method="getEntities(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;)Ljava/util/List;",at=@At("RETURN"))
+    private List<?> above$sweep(List<?> found,Entity except,AABB area,Predicate<?> filter) {
+        if (!found.isEmpty() && (Object)this instanceof ServerLevel) HitEffects.query(area,found);
+        return found;
+    }
 
     // Level.addParticle is empty on dedicated servers. Relay the donor's
     // directed particles only while its melee callback is actually running.
