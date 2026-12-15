@@ -1,6 +1,7 @@
 package com.abovethememe.core.egg;
 
 import com.abovethememe.network.EggSignal;
+import com.abovethememe.photo.Photos;
 import com.abovethememe.network.ModNetwork;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -13,6 +14,7 @@ import static com.abovethememe.network.EggSignal.*;
 /** One ephemeral interaction per listener. The cost and cooldown belong to the giving shell. */
 public final class EggResonance {
     public static final int HOLD = 30, COOLDOWN = 200;
+    public static final int IN_PRINT = 16; // EggSignal.access, independent of the UI and direction flags
     private long began = -1, answerAt = -1, quietUntil, lookUntil, traceAfter;
     private LivingEntity partner;
     private boolean requested;
@@ -78,18 +80,26 @@ public final class EggResonance {
         var seat = book.seats[1-i];
         if (!book.locked() || seat.getBoolean("player") || now < traceAfter) return;
         boolean dead = seat.getBoolean("silent");
-        if (!dead && (peer == null || !peer.isAlive() || peer instanceof Player || peer.isRemoved())) return;
+        boolean awake=peer!=null && peer.isAlive() && !(peer instanceof Player) && !peer.isRemoved();
+        boolean paper=seat.hasUUID("photo");
+        if (!dead && !awake && !paper) return;
         traceAfter = now + 12;
-        Trail trail = dead ? (seat.contains("lastPos") ? new Trail(seat.getString("dimension"),
-                BlockPos.of(seat.getLong("lastPos"))) : null)
-                : new Trail(peer.level().dimension().location().toString(),peer.blockPosition());
+        Trail trail;
+        if (paper && !Photos.inPrint(p,seat.getUUID("photo"))) {
+            trail=Photos.printTrail(p,seat.getUUID("photo"));
+        } else if (dead) {
+            trail=seat.contains("lastPos")?new Trail(seat.getString("dimension"),BlockPos.of(seat.getLong("lastPos"))):null;
+        } else if (awake) {
+            trail=new Trail(peer.level().dimension().location().toString(),peer.blockPosition());
+        } else trail=null;
         if (dead && seat.getInt("knocks") < 3) {
             seat.putInt("knocks",seat.getInt("knocks")+1);
             book.setDirty();
         }
         String words = dead ? seat.getString("lastWords") : "";
-        ModNetwork.sendToPlayer(p,new EggSignal(book.session.epoch,dead ? SILENT : OPEN,false,words,true,
-                null,-1,"",-1,trail));
+        if (paper && trail==null && !dead) words="只听见纸页摩擦的声音。";
+        ModNetwork.sendToPlayer(p,new EggSignal(book.session.epoch,dead?SILENT:awake?OPEN:AWAY,false,words,true,
+                null,paper?IN_PRINT:0,"",-1,trail));
     }
 
     enum Gift { AIR, LIFE, FULL, TIRED, LOW, INVALID }

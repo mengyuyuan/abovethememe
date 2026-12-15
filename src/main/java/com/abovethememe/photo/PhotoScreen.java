@@ -27,6 +27,7 @@ final class PhotoScreen extends Screen {
         after=card.getInt("After");
         update(card);
     }
+    boolean viewingPrint() { return !setup && card.hasUUID("Id") && !card.contains("Waiting"); }
     void update(CompoundTag n) {
         // A late clock packet for the previous print must not change this one.
         if (n!=card && (setup || !n.hasUUID("Id") || !card.hasUUID("Id") || !n.getUUID("Id").equals(card.getUUID("Id")))) return;

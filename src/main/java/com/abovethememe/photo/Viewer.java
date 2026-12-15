@@ -79,6 +79,9 @@ public final class Viewer {
     private static UUID request;
     private static boolean clean;
     static boolean joined;
+    public static boolean viewingPrint(net.minecraft.client.gui.screens.Screen screen) {
+        return screen instanceof PhotoScreen print && print.viewingPrint();
+    }
     public static boolean backdrop() { return expose && clean && mc.screen==null; }
     static final Map<UUID,Long> joins=new HashMap<>();
     static final Set<UUID> fingers=new HashSet<>();
@@ -162,7 +165,10 @@ public final class Viewer {
             }
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
-            case "outside" -> { GrayHorizon.clear(); lids.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag(); }
+            case "outside" -> {
+                if (clock.getBoolean("Inside")) com.abovethememe.client.egg.EggHud.changeRoom();
+                GrayHorizon.clear(); lids.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
+            }
             case "wall" -> {
                 if (mc.player==null) return;
                 var players=new HashMap<UUID,RemotePlayer>();
@@ -177,6 +183,8 @@ public final class Viewer {
                     n.put("Rim",clock.get("Rim"));
                 if (clock.getBoolean("Inside")!=n.getBoolean("Inside") || !clock.hasUUID("Id") ||
                         !clock.getUUID("Id").equals(n.getUUID("Id"))) {
+                    if (clock.getBoolean("Inside") || n.getBoolean("Inside"))
+                        com.abovethememe.client.egg.EggHud.changeRoom();
                     ghosts.clear();
                     animals.clear();
                 }

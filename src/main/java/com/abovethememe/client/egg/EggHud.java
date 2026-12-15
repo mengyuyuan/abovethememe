@@ -37,6 +37,7 @@ public final class EggHud {
     private static String partner = "";
 
     static int session() { return epoch; }
+    private static boolean inPrint() { return (access & EggResonance.IN_PRINT)!=0; }
     private static boolean watchOnly() { return (access & WATCH_ONLY) != 0; }
     private static boolean peerWatchOnly() { return (access & PEER_WATCH_ONLY) != 0; }
     private static boolean sharing() {
@@ -49,7 +50,11 @@ public final class EggHud {
         int changed = flags ^ access;
         access = flags;
         if ((changed & WATCH_ONLY) != 0 && watchOnly()) EggLens.stopSending();
-        if ((changed & PEER_WATCH_ONLY) != 0 && peerWatchOnly()) {
+        if ((changed & EggResonance.IN_PRINT)!=0) {
+            echo.clear();
+            thought="";
+        }
+        if ((changed & EggResonance.IN_PRINT)!=0 || (changed & PEER_WATCH_ONLY) != 0 && peerWatchOnly()) {
             EggLens.stopReceiving();
             image = null;
             EggScene.clear();
@@ -110,12 +115,12 @@ public final class EggHud {
         mode = signal.mode();
         human = signal.human();
         if (signal.distress() >= 0) distress = signal.distress();
-        if (!human && signal.trail() != null) echo.trace(signal.trail(),clock);
-        echo.remember(signal);
         if (signal.access() >= 0) {
             updateAccess(signal.access());
             partner = signal.partner();
         }
+        if (!human && signal.trail() != null) echo.trace(signal.trail(),clock);
+        echo.remember(signal);
         if (signal.frame() != null && mode == OPEN && !peerWatchOnly()) {
             image = signal.frame();
             frameAt = clock;
@@ -140,6 +145,9 @@ public final class EggHud {
                 ClientSetup.EGG_ONE_WAY.getTranslatedKeyMessage()).withStyle(preset
                         ? net.minecraft.ChatFormatting.AQUA : net.minecraft.ChatFormatting.GRAY));
     }
+
+    /** A trail names either the physical print or a live animal in this room. */
+    public static void changeRoom() { echo.forgetTrail(); }
 
     public static void step() {
         var mc = Minecraft.getInstance();
@@ -190,7 +198,8 @@ public final class EggHud {
         var key = ClientSetup.EGG_TAP;
         while (key.consumeClick()) {
             if (press != -1 || mc.screen != null || !mc.player.isAlive() || mc.player.isSpectator()) continue;
-            if (mode == SILENT || mode == OPEN && !human && mc.player.isShiftKeyDown()) {
+            if (mode == SILENT || mode == AWAY && !human && inPrint() ||
+                    mode == OPEN && !human && mc.player.isShiftKeyDown()) {
                 if (mode == SILENT) echo.replay(clock);
                 send(EggAction.TRACE,-1,"");
                 press = -2;
@@ -216,6 +225,46 @@ public final class EggHud {
         if (press == -2 && !key.isDown()) press = -1;
     }
 
+    /** The print occupies the central 262 pixels. Keep the live side outside the paper and timeline. */
+    static void besidePrint(GuiGraphics g,boolean sharingScreen) {
+        var mc=Minecraft.getInstance();
+        if (mc.player==null || mode!=OPEN || mc.options.hideGui || mc.getOverlay()!=null) return;
+        int margin=g.guiWidth()/2-131;
+        int w=Math.min(158,margin-12)&~1;
+        if (w<16) return;
+        int x=g.guiWidth()-(margin+w)/2, y=Math.max(18,g.guiHeight()/2-76);
+        if (sharingScreen) {
+            String label=w>=72?"共感 · 正在共享":w>=36?"共享中":"传";
+            g.fill(2,3,mc.font.width(label)+9,16,0xd41a2021);
+            g.drawString(mc.font,label,6,5,0xffffdc9a,false);
+        }
+        boolean live=receiving() && EggLens.live();
+        boolean sight=!peerWatchOnly() && (live || image!=null && clock-frameAt<=38);
+        if (sight) {
+            int h=live?EggLens.height(w):w*9/16;
+            if (h>g.guiHeight()-y-32) {
+                w=Math.max(4,w*(g.guiHeight()-y-32)/h)&~1;
+                h=EggLens.height(w);
+            }
+            g.fill(x-2,y-14,x+w+2,y+h+2,0xed172123);
+            g.fill(x-1,y-1,x+w+1,y+h+1,clock-tappedAt<8?0xffffeac9:0xff9a825d);
+            String name=inPrint()?"纸里的目光":"共感";
+            if (w<mc.font.width(name)) name=mc.font.plainSubstrByWidth("共感",w);
+            g.drawString(mc.font,name,x,y-11,0xfff3deb2,false);
+            if (live) EggLens.show(g,x,y,w,h);
+            else EggScene.show(g,image,x,y,w,h,(clock-openedAt)/20f);
+            y+=h+6;
+        }
+        if (clock-heardAt<104 && !thought.isBlank()) {
+            for (var row:mc.font.split(Component.literal(thought),w)) {
+                if (y+12>g.guiHeight()) break;
+                g.fill(x-2,y,x+w+2,y+12,0xe5131c20);
+                g.drawString(mc.font,row,x,y+2,0xfff5e8c9);
+                y+=12;
+            }
+        }
+    }
+
     public static void draw(GuiGraphics g) {
         var mc = Minecraft.getInstance();
         if (mode == CLEAR || mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null) return;
@@ -237,16 +286,18 @@ public final class EggHud {
         }
         boolean live = receiving() && EggLens.live();
         EggFrame memory = mode == SILENT ? echo.frame(clock) : null;
-        String direction = echo.direction(clock,mode == SILENT);
+        String direction = echo.direction(clock,mode == SILENT,inPrint());
         if (memory == null && (mode != OPEN || !live && (image == null || clock-frameAt > 38))) {
             if (mode == SILENT || mode == AWAY) {
                 String label = mode == AWAY ? "共感尚在 · 等待归来" : "[" + tap + "] " + (echo.empty() ? "听余响" : "回看余响");
+                boolean sleeping = mode==AWAY && !human && inPrint();
+                if (sleeping) label = "纸里很静 · ["+tap+"] 寻找相纸";
                 if (!direction.isEmpty()) label = direction;
                 int right = sw-8;
                 caption(g,label,right,10,0xFFE9D3A5);
-                if (mode == SILENT && clock-heardAt < 100 && !thought.isBlank())
+                if ((mode == SILENT || sleeping) && clock-heardAt < 100 && !thought.isBlank())
                     caption(g,thought,right,23,0xFFB9C9D4);
-                else if (clock-openedAt < 120) caption(g, mode == SILENT
+                else if (!sleeping && clock-openedAt < 120) caption(g, mode == SILENT
                         ? "心跳停了 · 潜行+" + key + " 查看收容" : "另一端暂时离开",right,23,0xFFB9C9D4);
                 return;
             }
@@ -310,7 +361,7 @@ public final class EggHud {
         }
         if (human && (granted || watchOnly())) {
             String status = !sharing() ? (granted ? "等待对方同意共享界面" : "世界视野") :
-                    (live ? (menu ? "实时背包" : "实时画面") : "世界视野") + "  ·  " + key + " 缩放";
+                    (live ? (menu ? "实时界面" : "实时画面") : "世界视野") + "  ·  " + key + " 缩放";
             if (watchOnly()) status = "只看 " + partner + (live ? " · 实时" : " · 世界视野") + "  ·  " + toggle + " 恢复双向";
             else if (age < 6 && sharing() && !menu) status = key + " 缩放   " + toggle + " 单向   " + tap + " 轻叩";
             int right = x+w;

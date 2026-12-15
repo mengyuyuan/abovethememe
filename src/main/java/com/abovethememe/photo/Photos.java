@@ -76,6 +76,24 @@ public final class Photos {
         var d=p.getPersistentData();
         return p.level().dimension()==STUDIO && d.hasUUID(IN)?album.get(d.getUUID(IN)):null;
     }
+    public static boolean inPrint(ServerPlayer p,UUID id) {
+        var d=p.getPersistentData();
+        return p.level().dimension()==STUDIO && d.hasUUID(IN) && id.equals(d.getUUID(IN));
+    }
+    public static String paperFeeling(ServerPlayer p) {
+        if (p.level().dimension()!=STUDIO) return "";
+        return p.getPersistentData().getBoolean(LOST)?"脚下的颜色消失了……我找不到路。":"好薄。伸手就碰得到纸的背面。";
+    }
+    // The egg belongs to a resident of the original film. Looking for the physical print
+    // must not load the film, tick its residents, or disclose the studio's internal coordinates.
+    public static com.abovethememe.network.EggSignal.Trail printTrail(ServerPlayer p,UUID id) {
+        var m=current;
+        if (m==null || m.server!=p.getServer()) return null;
+        m.exits.flush();
+        var at=m.exits.current(id);
+        return at==null?null:new com.abovethememe.network.EggSignal.Trail(
+                at.level().dimension().location().toString(),BlockPos.containing(at.pos()));
+    }
     void edit(BlockPos pos) {
         for (Photo f:album.active.values()) if (!f.writing && !f.loaded.isEmpty() && f.contains(pos)) {
             f.edited.add(f.toSource(pos).asLong());

@@ -45,6 +45,7 @@ public final class EggBond {
         final long[] lastFrame = {-1,-1};
         final long[] nextFrame = new long[2], freshUntil = new long[2];
         final int[] last = {-1,-1};
+        final boolean[] paper = new boolean[2];
         final long[] tapAfter = new long[2], sayAfter = new long[2], viewAfter = new long[2];
         final String[] heard = {"",""};
         final int[] offlineTicks = new int[2];
@@ -65,6 +66,7 @@ public final class EggBond {
             Arrays.fill(nextFrame, 0);
             Arrays.fill(freshUntil, 0);
             Arrays.fill(last, -1);
+            Arrays.fill(paper,false);
             Arrays.fill(heard, "");
             Arrays.fill(offlineTicks, 0);
             Arrays.fill(viewAfter, 0);
@@ -645,7 +647,7 @@ public final class EggBond {
             else s.offlineTicks[i] = 0;
             if (peer != null && !human) {
                 remember(book,other,peer);
-                if (renew) {
+                if (renew && !other.hasUUID("photo")) {
                     var pos = peer.chunkPosition();
                     ((ServerLevel)peer.level()).getChunkSource().addRegionTicket(LISTENING, pos, 2, pos);
                 }
@@ -659,7 +661,11 @@ public final class EggBond {
             }
             if (!ready && human && (s.approved[0] || s.approved[1])) s.reset();
             int mode = mode(book,i,ready);
-            boolean changed = mode != s.last[i];
+            // Re-sample on both sides of the shutter, even when a live video has just arrived.
+            boolean paper = human ? ready && sendsView(book,1-i) &&
+                    peer.level().dimension()==com.abovethememe.photo.Photos.STUDIO : other.hasUUID("photo");
+            boolean changed = mode != s.last[i] || s.paper[i]!=paper;
+            s.paper[i]=paper;
             if (changed) {
                 s.heard[i] = "";
                 s.distress[i] = -1;
@@ -684,6 +690,8 @@ public final class EggBond {
                 String current = reunion ? InnerVoice.reunion(other)
                         : answer ? InnerVoice.reply(peer,player,other)
                         : peer instanceof ServerPlayer p ? InnerVoice.body(p) : InnerVoice.sense(peer,other);
+                if (current.isEmpty() && paper && peer instanceof ServerPlayer p)
+                    current=com.abovethememe.photo.Photos.paperFeeling(p);
                 if (answer || !current.equals(s.heard[i])) {
                     line = current;
                     s.heard[i] = current;
@@ -693,7 +701,8 @@ public final class EggBond {
             if (changed || sample || vitalChange || !line.isEmpty() || now % 80 == 0) {
                 String partner = peer instanceof ServerPlayer target ? target.getGameProfile().getName() : "";
                 ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,answer,
-                        sample ? EggFrame.capture(peer) : null,access(book,i),partner,state,null));
+                        sample ? EggFrame.capture(peer) : null,
+                        access(book,i) | (paper?EggResonance.IN_PRINT:0),partner,state,null));
                 s.last[i] = mode;
             }
         }
