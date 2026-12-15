@@ -207,7 +207,15 @@ public final class FlightImpact {
         if (scope==null) return original.getAsBoolean();
         // A custom projectile may supply its own direct identity even when
         // it never dispatches the platform's cancellable collision event.
-        if (cause.getDirectEntity()==scope.shot) hit(scope.shot,victim);
+        var direct=cause.getDirectEntity();
+        // Some continuous casts attribute the hit directly to the caster.
+        // Require the same caster in both roles and a matching paired field
+        // on the entity currently ticking. Never claim by time or proximity.
+        if (direct==scope.shot) hit(scope.shot,victim);
+        else if (ShotOwner.effect(scope.shot)) {
+            if (direct!=null && direct==cause.getEntity() && direct==owner(scope.shot)) hit(scope.shot,victim);
+            else scope.victim=null; // A different attacker must not inherit the previous contact.
+        }
         var action=contact(victim);
         ACTIVE.remove();
         try {
@@ -215,6 +223,12 @@ public final class FlightImpact {
         } finally {
             ACTIVE.set(scope);
         }
+    }
+
+    public static boolean burn(Entity entity,int ticks) {
+        if (ticks<=0 || ACTIVE.get()==null || !(entity instanceof LivingEntity who)) return false;
+        var impact=contact(who);
+        return impact!=null && impact.fire(who,ticks/20f,ticks);
     }
 
     private static FlightImpact source(LivingEntity who,Entity from) {

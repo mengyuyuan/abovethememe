@@ -34,7 +34,7 @@ final class ShotOwner {
 
     // Some mods implement the same shooting contract on plain entities.
     // Resolve its shape once. Inspecting an item never fires a probe shot.
-    private record Binding(Field owner,Field network) {}
+    private record Binding(Field owner,Field network,Field actor,boolean effect) {}
     private static final ClassValue<java.util.Optional<Binding>> PLAIN=new ClassValue<>() {
         @Override protected java.util.Optional<Binding> computeValue(Class<?> type) {
             try {
@@ -43,7 +43,7 @@ final class ShotOwner {
                 Field owner=fields.get(0);
                 if (Modifier.isFinal(owner.getModifiers())) return java.util.Optional.empty();
                 boolean launch=false;
-                Field network=null;
+                Field network=null,actor=null;
                 String prefix=owner.getName().replace("_","").toLowerCase(Locale.ROOT);
                 prefix=prefix.substring(0,prefix.length()-4);
                 for (Class<?> c=type;c!=null && c!=Entity.class;c=c.getSuperclass()) {
@@ -57,15 +57,23 @@ final class ShotOwner {
                             launch=true;
                     }
                     for (var f:c.getDeclaredFields()) {
-                        if (Modifier.isStatic(f.getModifiers()) || f.getType()!=int.class) continue;
+                        if (Modifier.isStatic(f.getModifiers())) continue;
                         String name=f.getName().replace("_","").toLowerCase(Locale.ROOT);
-                        if (!name.equals(prefix+"networkid") && !name.equals(prefix+"id")) continue;
+                        // A persistent spell often has no shoot() at all. Its cached
+                        // caster and the matching UUID must travel as a single pair.
+                        if (name.equals(prefix) && LivingEntity.class.isAssignableFrom(f.getType())) {
+                            if (actor!=null || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible())
+                                return java.util.Optional.empty();
+                            actor=f;
+                        }
+                        if (f.getType()!=int.class || !name.equals(prefix+"networkid") && !name.equals(prefix+"id")) continue;
                         if (network!=null || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible())
                             return java.util.Optional.empty();
                         network=f;
                     }
                 }
-                if (launch) return java.util.Optional.of(new Binding(owner,network));
+                if (launch || actor!=null && ProjectileInheritance.hasEffectState(type))
+                    return java.util.Optional.of(new Binding(owner,network,actor,!launch));
             } catch (RuntimeException | LinkageError unavailable) {
                 // Leave an unsupported callback on its original item.
             }
@@ -79,10 +87,22 @@ final class ShotOwner {
                 && PLAIN.get(entity.getClass()).isPresent();
     }
 
+    static boolean effect(Entity entity) {
+        if (!plain(entity)) return false;
+        return PLAIN.get(entity.getClass()).orElseThrow().effect;
+    }
+
+    static boolean castBy(Entity shot,LivingEntity user) {
+        return plain(shot) && (effect(shot) ? owner(shot)==user : belongs(shot,user.getUUID()));
+    }
+
     static LivingEntity owner(Entity shot) {
         if (!(shot.level() instanceof net.minecraft.server.level.ServerLevel level) || !plain(shot)) return null;
         try {
-            var id=(UUID)PLAIN.get(shot.getClass()).orElseThrow().owner.get(shot);
+            var binding=PLAIN.get(shot.getClass()).orElseThrow();
+            var id=(UUID)binding.owner.get(shot);
+            if (binding.actor!=null && binding.actor.get(shot) instanceof LivingEntity caster)
+                return caster.level()==level && caster.getUUID().equals(id) ? caster : null;
             return id!=null && level.getEntity(id) instanceof LivingEntity living ? living : null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return null;
@@ -95,9 +115,10 @@ final class ShotOwner {
         var binding=PLAIN.get(shot.getClass()).orElse(null);
         if (binding==null) return false;
         try {
+            if (binding.actor!=null) binding.actor.set(shot,owner);
             binding.owner.set(shot,owner.getUUID());
             if (binding.network!=null) binding.network.setInt(shot,owner.getId());
-            return belongs(shot,owner.getUUID());
+            return castBy(shot,owner);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return false;
         }

@@ -74,7 +74,7 @@ public final class HitSpawns {
 
     private boolean owned(Entity e) {
         if (cast && !(e instanceof Projectile || e instanceof AreaEffectCloud || e instanceof EvokerFangs))
-            return ShotOwner.plain(e) && !KnifeCombatMemory.isReplay(e) && ShotOwner.belongs(e,user.getUUID());
+            return !KnifeCombatMemory.isReplay(e) && ShotOwner.castBy(e,user);
         if (e instanceof LightningBolt bolt) {
             if (bolt.getCause()!=null && bolt.getCause()!=user) return false;
             boolean tagged=false;
@@ -149,12 +149,18 @@ public final class HitSpawns {
             row.put("shot",settings);
         } else if (cast && ShotOwner.plain(e)) {
             row.putBoolean("plain",true);
+            if (ShotOwner.effect(e)) row.putBoolean("effect",true);
             row.put("shot",ProjectileInheritance.capture(e));
         } else return;
 
         // Anchor to the new target or wielder. A muzzle at eye height stays
         // at eye height when a short creature inherits a tall creature's shot.
         var at=e.position();
+        // Some following effects start at an uninitialized X/Z and snap to
+        // the caster on tick one. Do not encode the old world's origin as a
+        // huge launch offset or spawn the transferred effect outside tick range.
+        if (row.getBoolean("effect") && at.x==0 && at.z==0 && e.getDeltaMovement().lengthSqr()==0)
+            at=user.getEyePosition();
         boolean self=at.distanceToSqr(user.position())<at.distanceToSqr(target.position());
         var anchor=self ? user : target;
         boolean eye=at.distanceToSqr(anchor.getEyePosition())<at.distanceToSqr(anchor.position());
@@ -162,8 +168,11 @@ public final class HitSpawns {
         float turn=(float)Math.toRadians(user.getYRot());
         var offset=at.subtract(origin).yRot(turn);
         var motion=e.getDeltaMovement().yRot(turn);
-        if (cast) {
-            row.putBoolean("cast",true);
+        if (cast) row.putBoolean("cast",true);
+        // Storms and ground waves turn with the new caster but should not
+        // tip their whole formation into the floor when the caster looks down.
+        boolean aim=cast && !row.getBoolean("effect");
+        if (aim) {
             float pitch=(float)Math.toRadians(user.getXRot());
             motion=motion.xRot(pitch);
             offset=offset.xRot(pitch);
@@ -179,7 +188,7 @@ public final class HitSpawns {
         row.putDouble("vy",motion.y);
         row.putDouble("vz",motion.z);
         row.putFloat("yaw",e.getYRot()-user.getYRot());
-        row.putFloat("pitch",e.getXRot()-(cast ? user.getXRot() : 0));
+        row.putFloat("pitch",e.getXRot()-(aim ? user.getXRot() : 0));
         if (groups==null) groups=new CompoundTag();
         var rows=groups.getList(id.toString(),Tag.TAG_COMPOUND);
         rows.add(row);
@@ -280,7 +289,7 @@ public final class HitSpawns {
         float turn=(float)Math.toRadians(-user.getYRot());
         var anchor=row.getBoolean("self") ? user : target;
         var origin=row.getBoolean("eye") ? anchor.getEyePosition() : anchor.position();
-        float pitch=row.getBoolean("cast") ? user.getXRot() : 0;
+        float pitch=row.getBoolean("cast") && !row.getBoolean("effect") ? user.getXRot() : 0;
         float vertical=(float)Math.toRadians(-pitch);
         var at=origin.add(new Vec3(row.getDouble("x"),row.getDouble("y"),row.getDouble("z")).xRot(vertical).yRot(turn));
         var speed=new Vec3(row.getDouble("vx"),row.getDouble("vy"),row.getDouble("vz")).xRot(vertical).yRot(turn);
@@ -320,7 +329,7 @@ public final class HitSpawns {
         float tilt=pitch+row.getFloat("pitch");
         // Arrow rotations have the opposite sign to the shooter's look angles.
         // Align frame zero with the actual (possibly spread) trajectory.
-        if (row.getBoolean("cast") && (e instanceof AbstractArrow || row.getBoolean("plain")) && speed.lengthSqr()>1e-12) {
+        if (row.getBoolean("cast") && (e instanceof AbstractArrow || row.getBoolean("plain") && !row.getBoolean("effect")) && speed.lengthSqr()>1e-12) {
             yaw=(float)Math.toDegrees(Math.atan2(speed.x,speed.z));
             tilt=(float)Math.toDegrees(Math.atan2(speed.y,speed.horizontalDistance()));
         }

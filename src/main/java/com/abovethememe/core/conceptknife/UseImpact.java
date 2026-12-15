@@ -102,12 +102,17 @@ final class UseImpact {
     }
 
     boolean fire(LivingEntity who,float seconds) {
+        return fire(who,seconds,0);
+    }
+
+    boolean fire(LivingEntity who,float seconds,int ticks) {
         if (user!=null && who.level()!=user.level()) return false;
         String slot=address(who,"fire");
         if (ReleaseSamples.removed(fireCuts,slot,hold)) return true;
         if (select(who,slot)) {
             var row=new CompoundTag();
             row.putFloat("value",seconds);
+            if (ticks>0) row.putInt("ticks",ticks);
             record(Part.USE_FIRE,slot,who,row);
         }
         return false;
@@ -195,7 +200,10 @@ final class UseImpact {
                 // Immunity is normal gameplay, not a missing resource.
                 who.hurt(new DamageSource(type,direct,attacker),row.getFloat("value"));
             } else if (kind==Part.USE_FIRE) {
-                ToolWorkHooks.ignite(who,row.getFloat("value"));
+                // A raw duration write can also shorten an existing burn. Preserve
+                // that behavior and fractional seconds without rounding to whole seconds.
+                if (row.getInt("ticks")>0) who.setRemainingFireTicks(row.getInt("ticks"));
+                else ToolWorkHooks.ignite(who,row.getFloat("value"));
             } else {
                 double angle=direction+row.getDouble("turn");
                 boolean vertical=row.getBoolean("vertical");
