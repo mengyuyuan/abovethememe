@@ -20,6 +20,73 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void oneBody(GameTestHelper h) {
+        var sl=h.getLevel();
+        var token=UUID.randomUUID();
+        var key=UUID.randomUUID();
+        var placed=new BlockPos(3,2,3);
+        h.setBlock(placed,com.abovethememe.registry.ModBlocks.MINED_ENTITY_BLOCK.get());
+        var block=(com.abovethememe.block.MinedEntityBlockEntity)sl.getBlockEntity(h.absolutePos(placed));
+        block.setPlayerName("Lens");
+        block.setPlayerUuid(key);
+        block.setCapturedPlayerToken(token);
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        data.putLong("Center",block.getBlockPos().asLong());
+        var film=new Photo(data,7);
+        long k=new ChunkPos(block.getBlockPos()).toLong();
+        Scene.add(film,sl,k);
+        var base=film.terrain.get(k).getCompound("Base");
+        boolean seen=false;
+        for (var raw:base.getList("Blocks",10)) {
+            var be=(CompoundTag)raw;
+            if (!"Lens".equals(be.getString("playerName"))) continue;
+            h.assertTrue(!be.hasUUID("capturedPlayerToken") && !be.getBoolean("liveCapturedPlayer")
+                    && key.equals(be.getUUID("playerUuid")),"copied the tether or lost the face");
+            seen=true;
+        }
+        h.assertTrue(seen && token.equals(block.getCapturedPlayerToken()),"changed original");
+        var water=new ItemStack(Items.WATER_BUCKET);
+        var payload=PhotoPort.edit(water);
+        payload.putUUID("abovethememe:liquid_player_token",token);
+        payload.putUUID("abovethememe:liquid_player_uuid",key);
+        payload.putString("abovethememe:liquid_player_name","Lens");
+        var entity=new net.minecraft.world.entity.item.ItemEntity(sl,0,0,0,water);
+        var copy=Scene.animal(entity,0,0,false);
+        h.assertTrue(!copy.toString().contains("liquid_player_")
+                && token.equals(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.extractToken(water)),
+                "bucket copy or original");
+        var change=new CompoundTag();
+        change.put("Prev",PhotoPort.save(block));
+        var box=new CompoundTag();
+        var slots=new ListTag();
+        slots.add(payload.copy());
+        box.put("Items",slots);
+        change.put("Next",box);
+        film.append(false,-8,change);
+        var stored=film.changes.get(-8).get(0);
+        h.assertTrue(!stored.getCompound("Prev").hasUUID("capturedPlayerToken") &&
+                !stored.toString().contains("liquid_player_") && change.getCompound("Prev").hasUUID("capturedPlayerToken")
+                && slots.getCompound(0).hasUUID("abovethememe:liquid_player_token"),"history changed shared state");
+        var live=PhotoPort.save(block);
+        film.terrain.get(k).put("Now",live);
+        stored.put("Prev",change.get("Prev").copy());
+        var reload=new Photo(film.data.copy(),8);
+        h.assertTrue(!reload.changes.get(-8).get(0).getCompound("Prev").hasUUID("capturedPlayerToken") &&
+                reload.terrain.get(k).getCompound("Now").hasUUID("capturedPlayerToken"),"legacy negative vs live room");
+        block.setCapturedPlayerToken(null);
+        var owner=new FakePlayer(sl,new GameProfile(key,"Lens"));
+        film.append(true,-2,FrameHistory.describe(owner,key,"Lens"));
+        owner.setInvisible(true);
+        film.append(true,0,FrameHistory.describe(owner,key,"Lens"));
+        film.time=0;
+        h.assertTrue(FrameHistory.poses(film).isEmpty(),"held an invisible player's previous pose");
+        film.time=-2;
+        h.assertTrue(FrameHistory.poses(film).size()==1,"lost visible pose before the cut");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void coastingTruck(GameTestHelper h) {
         var sl=h.getLevel();
         for (int x=1;x<=9;x++) for (int z=1;z<=11;z++)

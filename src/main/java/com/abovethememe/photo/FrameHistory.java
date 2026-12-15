@@ -1,5 +1,9 @@
 package com.abovethememe.photo;
 
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.conceptknife.LivingGate;
+import com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager;
+import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.entity.ImpostorEntity;
 import net.minecraft.core.BlockPos;
@@ -127,6 +131,27 @@ public final class FrameHistory {
         f.putString("Name",name);
         f.putDouble("X",e.getX()); f.putDouble("Y",e.getY()); f.putDouble("Z",e.getZ());
         f.putFloat("Yaw",e.getYHeadRot()); f.putFloat("Pitch",e.getXRot()); f.putFloat("Body",e.yBodyRot);
+        if (e instanceof ServerPlayer p) {
+            if (PlayerBlockCaptivityManager.isPlayerCaptive(p) || p.isInvisible() || p.isSpectator()) {
+                f.putBoolean("Absent",true);
+                return f;
+            }
+            var cap=SeveredCapabilityProvider.get(p).orElse(null);
+            int form=LivingLiquefactionHandler.getLiquidForm(cap);
+            if (cap!=null && cap.getLiquidSolidifyTicks()<=0 &&
+                    (form==LivingLiquefactionHandler.LIQUID_WATER || form==LivingLiquefactionHandler.LIQUID_LAVA)) {
+                f.putInt("FluidView",form);
+                if (cap.getPigment()!=-1) f.putInt("FluidTint",cap.getPigment());
+                f.putInt("ViewTick",p.tickCount);
+            } else if (form==LivingLiquefactionHandler.LIQUID_NONE) {
+                int gate=LivingGate.visibleKind(p);
+                if (gate!=0) {
+                    f.putInt("GateView",gate);
+                    f.putFloat("GateYaw",p.getYRot());
+                    f.putInt("ViewTick",p.tickCount);
+                }
+            }
+        }
         f.putBoolean("Crouch",e.isShiftKeyDown());
         f.putBoolean("Swing",e.swinging);
         f.putString("Hand",BuiltInRegistries.ITEM.getKey(e.getMainHandItem().getItem()).toString());
@@ -280,7 +305,8 @@ public final class FrameHistory {
             // If the same person appears in two takes at exactly this tick, prefer the later shutter.
             for (int i=rows.size()-1;i>=0;i--) {
                 var row=rows.get(i);
-                if (!seen.add(row.getUUID("Key"))) continue;
+                // An absent sample must also supersede the last visible pose.
+                if (!seen.add(row.getUUID("Key")) || row.getBoolean("Absent")) continue;
                 CompoundTag pose=row.copy();
                 pose.putDouble("X",row.getDouble("X")+f.dx);
                 pose.putDouble("Z",row.getDouble("Z")+f.dz);

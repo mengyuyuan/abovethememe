@@ -1,6 +1,9 @@
 package com.abovethememe.photo;
 
 import java.util.*;
+import java.util.function.Predicate;
+import com.abovethememe.core.conceptknife.LivingGate;
+import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.*;
@@ -39,14 +42,41 @@ record PhotoLens(Vec3 eye,float yaw,float pitch,double tangent,double aspect) {
         return depth>.05 && depth<=96 && Math.abs(delta.dot(right))<=depth*tangent*aspect &&
                 Math.abs(delta.dot(right.cross(ahead)))<=depth*tangent;
     }
+    // Sample the body that was actually visible. A low portal has no head above a wall.
+    static boolean surface(int gate,Vec3 base,float yaw,Predicate<Vec3> clear) {
+        if (gate==LivingGate.NETHER_X || gate==LivingGate.NETHER_Z) {
+            var axis=Vec3.directionFromRotation(0,yaw+90);
+            for (double y:new double[]{1.5,2.91,.09}) for (double x:new double[]{0,-.92,.92})
+                if (clear.test(base.add(axis.scale(x)).add(0,y,0))) return true;
+        } else {
+            boolean flat=gate==LivingGate.END;
+            double radius=flat?1.4:.44;
+            double top=flat?.12:gate==LivingGate.GATEWAY?.97:.82;
+            for (double x:new double[]{0,-radius,radius}) for (double z:new double[]{0,-radius,radius}) {
+                if (clear.test(base.add(x,top,z))) return true;
+                if (!flat && clear.test(base.add(x,.13,z))) return true;
+            }
+        }
+        return false;
+    }
+    private boolean visible(ServerLevel sl,LivingEntity target,Vec3 point) {
+        return inView(point) && sl.clip(new ClipContext(eye,point,ClipContext.Block.VISUAL,
+                ClipContext.Fluid.NONE,target)).getType()==HitResult.Type.MISS;
+    }
     boolean sees(ServerLevel sl,LivingEntity target) {
         if (target.getBoundingBox().contains(eye)) return false;
+        if (target instanceof ServerPlayer p) {
+            int gate=LivingGate.visibleKind(p);
+            int form=LivingLiquefactionHandler.getLiquidForm(p);
+            if (gate!=0 || ((form==LivingLiquefactionHandler.LIQUID_WATER || form==LivingLiquefactionHandler.LIQUID_LAVA)
+                    && LivingLiquefactionHandler.isActivelyLiquefied(p)))
+                return surface(gate,p.position(),p.getYRot(),point->visible(sl,target,point));
+        }
         var right=Vec3.directionFromRotation(0,yaw+90).scale(.42*target.getBbWidth());
         for (double h:new double[]{target.getEyeHeight(),target.getBbHeight()*.5,.08})
             for (int side:new int[]{0,-1,1}) {
                 Vec3 point=target.position().add(0,h,0).add(right.scale(side));
-                if (inView(point) && sl.clip(new ClipContext(eye,point,ClipContext.Block.VISUAL,
-                        ClipContext.Fluid.NONE,target)).getType()==HitResult.Type.MISS) return true;
+                if (visible(sl,target,point)) return true;
             }
         return false;
     }

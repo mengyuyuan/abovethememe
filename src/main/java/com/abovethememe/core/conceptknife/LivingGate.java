@@ -27,6 +27,12 @@ public final class LivingGate implements RuleLayer {
 
     @Override public String prefix() { return "gate:"; }
 
+    /** Only the visible surface belongs in a photograph. Never copy the ticket or exit. */
+    public static int visibleKind(ServerPlayer player) {
+        var link=GateLedger.get(player.serverLevel().getServer()).links.host(player.getUUID());
+        return link!=null && GateTransit.available(player) ? link.kind : 0;
+    }
+
     static int kind(BlockState s) {
         if (s.is(Blocks.NETHER_PORTAL)) return s.getValue(NetherPortalBlock.AXIS) == Direction.Axis.X ? NETHER_X : NETHER_Z;
         if (s.is(Blocks.END_PORTAL)) return END;

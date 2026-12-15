@@ -57,6 +57,13 @@ final class PhotoPortrait {
     }
     private void include(CompoundTag actor,double eyeHeight) {
         Vec3 base=new Vec3(actor.getDouble("X"),actor.getDouble("Y"),actor.getDouble("Z"));
+        if (actor.getBoolean("Absent")) return;
+        if (actor.contains("GateView") || actor.contains("FluidView")) {
+            if (PhotoLens.surface(actor.getInt("GateView"),base,actor.getFloat("GateYaw"),
+                    point->point.distanceToSqr(lens.eye())<=96*96 && lens.forward().dot(point.subtract(lens.eye()))>.12 &&
+                            !hidden(point))) view.add(actor);
+            return;
+        }
         Vec3 eye=base.add(0,eyeHeight,0);
         if (eye.distanceToSqr(lens.eye())>96*96 || lens.forward().dot(eye.subtract(lens.eye()))<.12) return;
         if (hidden(eye) && hidden(base.add(0,.4*eyeHeight,0))) return;
