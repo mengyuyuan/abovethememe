@@ -84,9 +84,17 @@ public final class Photos {
     }
     static void message(ServerPlayer p,String text) { p.displayClientMessage(Component.literal(text),true); }
 
+    record Defaults(int before,int after,int radius) {
+        static Defaults current() {
+            return new Defaults(ServerConfig.PHOTO_BEFORE.get(),ServerConfig.PHOTO_AFTER.get(),ServerConfig.PHOTO_RADIUS.get());
+        }
+    }
+
     static int minutes(ServerPlayer p,boolean before) {
+        return minutes(p,before,(before?ServerConfig.PHOTO_BEFORE:ServerConfig.PHOTO_AFTER).get());
+    }
+    private static int minutes(ServerPlayer p,boolean before,int n) {
         int cap=(before?ServerConfig.PHOTO_MAX_BEFORE:ServerConfig.PHOTO_MAX_AFTER).get();
-        int n=(before?ServerConfig.PHOTO_BEFORE:ServerConfig.PHOTO_AFTER).get();
         String key=before?"OobBefore":"OobAfter";
         if (ServerConfig.PHOTO_SELECT.get() && p.getPersistentData().contains(key)) n=p.getPersistentData().getInt(key);
         return Math.max(0,Math.min(cap,n));
@@ -96,6 +104,11 @@ public final class Photos {
         shoot(p,camera,timed,append,null,PhotoLens.of(p));
     }
     void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append,byte[] exposure,PhotoLens lens) {
+        shoot(p,camera,timed,append,exposure,lens,Defaults.current());
+    }
+    void shoot(ServerPlayer p,ItemStack camera,boolean timed,Photo append,byte[] exposure,PhotoLens lens,Defaults defaults) {
+        int before=minutes(p,true,defaults.before);
+        int after=minutes(p,false,defaults.after);
         ServerLevel sl=p.serverLevel();
         if (sl.dimension()!=Level.OVERWORLD || studio()==null) {
             message(p,"请在主世界取景"); return;
@@ -128,8 +141,8 @@ public final class Photos {
             }
             tag.putByteArray("Cover",thumb);
         }
-        tag.putInt("Before",flat?0:Math.min(history.age,minutes(p,true)*1200));
-        tag.putInt("After",flat?0:minutes(p,false)*1200);
+        tag.putInt("Before",flat?0:Math.min(history.age,before*1200));
+        tag.putInt("After",flat?0:after*1200);
         Photo f=(append==null || flat)?album.create(tag):append;
         exits.mark(f.id,sl,stand);
         f.lastUse=now();
@@ -137,7 +150,7 @@ public final class Photos {
             var take=PhotoTake.start(f,tag,append!=null);
             if (subjects.isEmpty()) {
                 ChunkPos cp=new ChunkPos(center);
-                int radius=ServerConfig.PHOTO_RADIUS.get();
+                int radius=defaults.radius;
                 for (int x=-radius;x<=radius;x++) for (int z=-radius;z<=radius;z++)
                     take.add(sl,ChunkPos.asLong(cp.x+x,cp.z+z),0);
             } else {
@@ -302,7 +315,8 @@ public final class Photos {
         // A captured person follows the physical paper. A voluntary visitor has
         // their own return ticket, even when another copy of the paper is moved.
         UUID follow=f!=null && data.getBoolean("OobTaken")?f.id:null;
-        var point=exits.resolve(follow,back,p,selected);
+        var perch=follow==null && selected==null?PhotoWalk.home(p,f,back):null;
+        var point=perch!=null?perch.at():exits.resolve(follow,back,p,selected);
         ServerLevel dest=point.level();
         Vec3 at=point.pos();
         p.stopRiding();
@@ -311,6 +325,7 @@ public final class Photos {
         if (p.level()==studio()) return;
         p.fallDistance=0;
         clearVisit(p,f);
+        if (perch!=null) perch.restore(p);
         ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
     }
     private void clearVisit(ServerPlayer p,Photo f) {

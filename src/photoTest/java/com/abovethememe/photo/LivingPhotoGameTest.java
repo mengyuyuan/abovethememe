@@ -237,21 +237,17 @@ public final class LivingPhotoGameTest {
         sl.addFreshEntity(sheep);
         var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
         var lens=new PhotoLens(actor.getEyePosition(),0,-90,.5,1);
-        var config=com.abovethememe.config.ServerConfig.PHOTO_RADIUS;
-        int previous=config.get();
+        // Changing the live TOML repeatedly in a tick races the loader's asynchronous config watcher.
         var shots=new ArrayList<Photo>();
-        try {
-            for (int radius:new int[]{1,2,0}) {
-                config.set(radius);
-                var old=new HashSet<>(m.album.active.keySet());
-                m.shoot(actor,camera,false,null,null,lens);
-                var f=m.album.active.values().stream().filter(p->!old.contains(p.id)).findFirst().orElseThrow();
-                shots.add(f);
-                h.assertTrue(f.subjects.isEmpty() && f.loaded.isEmpty() && !sheep.isRemoved() &&
-                        f.list("Creatures").stream().anyMatch(t -> ((CompoundTag)t).getCompound("Body").getString("id").equals("minecraft:sheep")),
-                         "Empty view removed a background animal or started ticking the world");
-            }
-        } finally { config.set(previous); }
+        for (int radius:new int[]{1,2,0}) {
+            var old=new HashSet<>(m.album.active.keySet());
+            m.shoot(actor,camera,false,null,null,lens,new Photos.Defaults(0,0,radius));
+            var f=m.album.active.values().stream().filter(p->!old.contains(p.id)).findFirst().orElseThrow();
+            shots.add(f);
+            h.assertTrue(f.subjects.isEmpty() && f.loaded.isEmpty() && !sheep.isRemoved() &&
+                    f.list("Creatures").stream().anyMatch(t -> ((CompoundTag)t).getCompound("Body").getString("id").equals("minecraft:sheep")),
+                     "Empty view removed a background animal or started ticking the world");
+        }
         h.assertTrue(shots.get(0).terrain.size()==9 && shots.get(1).terrain.size()==25 && shots.get(2).terrain.size()==1,
                 "Empty capture radius leaked into earlier photographs");
         var original=shots.get(0);
@@ -584,19 +580,16 @@ public final class LivingPhotoGameTest {
         var lens=new PhotoLens(actor.getEyePosition(),0,-90,.5,1);
         var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
         actor.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
-        var radius=com.abovethememe.config.ServerConfig.PHOTO_RADIUS;
-        var before=com.abovethememe.config.ServerConfig.PHOTO_BEFORE;
-        var after=com.abovethememe.config.ServerConfig.PHOTO_AFTER;
-        int r=radius.get(),b=before.get(),a=after.get(),age=m.history.age;
+        var initial=Photos.Defaults.current();
+        var defaults=new Photos.Defaults(initial.before(),initial.after(),0);
+        int age=m.history.age;
         int[][] windows={{15,0},{0,15},{3,8},{0,0}};
         var shots=new ArrayList<Photo>();
         try {
-            radius.set(0);
             m.history.age=18000;
             for (int i=0;i<10;i++) {
                 if (i==4) {
-                    before.set(1);
-                    after.set(2);
+                    defaults=new Photos.Defaults(1,2,0);
                     actor.getPersistentData().remove("OobBefore");
                     actor.getPersistentData().remove("OobAfter");
                 }
@@ -605,7 +598,7 @@ public final class LivingPhotoGameTest {
                     actor.getPersistentData().putInt("OobAfter",windows[i][1]);
                 }
                 var previous=new HashSet<>(m.album.active.keySet());
-                m.shoot(actor,camera,false,null,null,lens);
+                m.shoot(actor,camera,false,null,null,lens,defaults);
                 var f=m.album.active.values().stream().filter(item -> !previous.contains(item.id)).findFirst().orElseThrow();
                 shots.add(f);
                 h.assertTrue(f.time==0 && !f.playing && f.end==0 && f.terrain.size()==1 && f.loaded.isEmpty(),
@@ -626,9 +619,6 @@ public final class LivingPhotoGameTest {
             h.assertTrue(shots.stream().allMatch(item->item.loaded.isEmpty()),"An unvisited studio stayed awake");
         } finally {
             m.history.age=age;
-            radius.set(r);
-            before.set(b);
-            after.set(a);
         }
         h.succeed();
     }
