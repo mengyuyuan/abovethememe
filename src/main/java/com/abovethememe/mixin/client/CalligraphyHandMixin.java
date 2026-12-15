@@ -22,6 +22,12 @@ public abstract class CalligraphyHandMixin {
     private void abovethememe$writingHand(LivingEntity entity, ItemStack stack, ItemDisplayContext display,
                                          HumanoidArm arm, PoseStack pose, MultiBufferSource buffers,
                                          int light, CallbackInfo ci) {
+        if (stack.getItem() instanceof com.abovethememe.photo.CameraItem &&
+                ((ItemInHandLayer<?,?>)(Object)this).getParentModel() instanceof net.minecraft.client.model.HumanoidModel<?> model &&
+                com.abovethememe.photo.Shutter.lens(model,entity,stack,arm,pose,buffers,light)) {
+            ci.cancel();
+            return;
+        }
         if (entity instanceof Player player && stack.getItem() instanceof AuthorBrushItem
                 && AuthorCalligraphyRenderer.replacesHeldModel(player, arm)) ci.cancel();
     }

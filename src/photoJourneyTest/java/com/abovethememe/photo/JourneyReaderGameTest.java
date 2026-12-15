@@ -80,6 +80,7 @@ public final class JourneyReaderGameTest {
                 return;
             }
             if (mc.level==null || mc.player==null || mc.screen instanceof ReceivingLevelScreen) return;
+            if ("1".equals(System.getenv("OOB_QA_SHUTTER"))) { ShutterReaderGameTest.tick(mc,name); return; }
             if ("1".equals(System.getenv("OOB_QA_PRESSURE"))) { com.abovethememe.client.aimu.PressureReaderGameTest.tick(mc,name); return; }
             if ("1".equals(System.getenv("OOB_QA_ECHO"))) { com.abovethememe.client.egg.EchoReaderGameTest.tick(mc,name,rejoined); return; }
             if ("1".equals(System.getenv("OOB_QA_GUESTS"))) { GuestReaderGameTest.tick(mc,name); return; }

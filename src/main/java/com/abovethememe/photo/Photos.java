@@ -164,6 +164,10 @@ public final class Photos {
         Photo f=(append==null || flat)?album.create(tag):append;
         exits.mark(f.id,sl,stand);
         f.lastUse=now();
+        var result=new CompoundTag();
+        result.putUUID("Id",f.id);
+        result.putInt("Operator",p.getId());
+        lens.save(result);
         if (!flat) {
             var take=PhotoTake.start(f,tag,append!=null);
             if (subjects.isEmpty()) {
@@ -179,6 +183,14 @@ public final class Photos {
             }
             history.collect(take,sl);
             Scene.landscape(f,sl);
+            // Notify witnesses before the original entities leave their tracking range.
+            // The scenery fallback below populates the room, it never takes someone away.
+            if (!subjects.isEmpty()) {
+                result.putIntArray("Figures",subjects.stream()
+                        .filter(e->f.terrain.containsKey(e.chunkPosition().toLong()))
+                        .mapToInt(Entity::getId).toArray());
+                ModNetwork.sendToTracking(p,new PhotoPacket("shutter",result));
+            } else PhotoActions.send(p,"shutter",result);
             boolean scenery=subjects.isEmpty();
             if (scenery) {
                 for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
@@ -199,6 +211,7 @@ public final class Photos {
                 if (!scenery) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
             }
         }
+        if (flat) PhotoActions.send(p,"shutter",result);
         f.dirty=true;
         album.save(f);
         if (append==null || flat) {
