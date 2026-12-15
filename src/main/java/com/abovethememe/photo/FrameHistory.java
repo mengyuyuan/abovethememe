@@ -273,9 +273,10 @@ public final class FrameHistory {
 
     static ListTag poses(Photo f) {
         ListTag actors=new ListTag();
-        if (PhotoReel.gap(f,f.time)) return actors;
+        int first=PhotoReel.contiguousFrom(f,f.time);
+        if (first>f.time) return actors;
         var seen=new HashSet<UUID>();
-        for (var rows:f.frames.subMap(f.time-4,true,f.time,true).descendingMap().values()) {
+        for (var rows:f.frames.subMap(first,true,f.time,true).descendingMap().values()) {
             // If the same person appears in two takes at exactly this tick, prefer the later shutter.
             for (int i=rows.size()-1;i>=0;i--) {
                 var row=rows.get(i);

@@ -235,7 +235,8 @@ public final class PhotoActions {
                 var packet=new CompoundTag();
                 packet.putUUID("Id",id);
                 PhotoLens.from(hanging).save(packet);
-                if (hanging.data.getBoolean("FirstVisit")) {
+                if (PhotoReel.gap(hanging,hanging.time)) packet.putBoolean("Gap",true);
+                else if (hanging.data.getBoolean("FirstVisit")) {
                     int glass=!hanging.data.getBoolean("Wiped")?-1:hanging.wipeAt<0?42:(int)Math.min(42,m.now()-hanging.wipeAt);
                     packet.putInt("Glass",glass);
                     if (glass>=0) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
@@ -293,7 +294,9 @@ public final class PhotoActions {
             }
             case "splice" -> {
                 if (!PhotoCuts.armed(p)) return;
-                var strip=PhotoReel.cut(f,n.getInt("Start"),f.time);
+                // Another viewer can move the playhead while the request is in flight.
+                if (!n.contains("Start")) return;
+                var strip=PhotoReel.cut(f,n.getInt("Start"),n.contains("Time")?n.getInt("Time"):f.time);
                 if (strip.isEmpty()) { Photos.message(p,"请选一段完整、没有剪过的经历"); return; }
                 if (!p.getInventory().add(strip)) p.drop(strip,false);
             }

@@ -472,6 +472,14 @@ public final class LivingPhotoGameTest {
         var cut=PhotoReel.cut(f,-100,-10);
         h.assertTrue(!cut.isEmpty() && PhotoReel.gap(f,-40) && !PhotoReel.gap(f,-110),"Incorrect cut");
         h.assertTrue(PhotoReel.cut(f,-75,-35).isEmpty(),"Cut the same moment twice");
+        h.assertTrue(PhotoReel.cut(f,-15,-15).isEmpty(),"Zero-length strip");
+        f.time=-10;
+        h.assertTrue(PhotoPortrait.display(f,m.studio()).isEmpty(),"The wall still displayed a cut frame");
+        f.time=-9;
+        h.assertTrue(FrameHistory.poses(f).isEmpty(),"Last cut pose leaked across the white edge");
+        f.time=45;
+        h.assertTrue(FrameHistory.poses(f).size()==1,"Post-cut frame was not held normally");
+        f.time=0;
         var clip=m.album.get(PhotoPort.tag(cut).getUUID("OobWindowId"));
         h.assertTrue(clip.before()==0 && clip.end==90 && clip.frames.keySet().equals(Set.of(10,60,90)) &&
                 clip.changes.keySet().equals(Set.of(60)),"Out-of-range events leaked into clip");
