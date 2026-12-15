@@ -80,14 +80,15 @@ final class NativeHit {
 
     // The meal dispatcher captures the live compound before vanilla consumes
     // the stack. Only completed meals (including accepted animal feed) arrive.
-    static void meal(LivingEntity eater,LivingEntity feeder,CompoundTag grants,boolean consumed) {
+    static void meal(LivingEntity eater,LivingEntity feeder,CompoundTag grants,boolean consumed,Item host) {
         if (!present(grants) || !(eater.level() instanceof ServerLevel level)) return;
         var user=feeder==null ? eater : feeder;
         for (var key:List.copyOf(grants.getAllKeys())) {
             var part=channel(key);
             if (part==null) continue;
             var state=grants.getCompound(key);
-            boolean done=part.continuous() ? UseGrants.trigger(eater,grants,key,part,null,null)
+            boolean done=part.continuous() || part.channel()==Part.USE_COOLDOWN
+                    ? UseGrants.trigger(eater,grants,key,part,null,null,false,host)
                     : invoke(part,part.grouped() ? eater : user,eater,state);
             if (!done && consumed && !ItemPowerActivation.spent(state))
                 ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));

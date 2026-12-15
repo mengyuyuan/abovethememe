@@ -99,6 +99,7 @@
     "RulePiglinMixin",
     "RuleMaskMixin",
     "CurioItemProviderMixin",
+    "ItemCooldownsMixin",
     "ItemAbilitySourceMixin",
     "EnchantmentHelperMixin",
     "BorrowedEquipmentMixin",

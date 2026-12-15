@@ -72,7 +72,7 @@ public final class ReturningBladeGameTest {
         h.assertTrue(!marked(sword),"Native inventory tick failed to clear a missing blade");
     }
 
-    private static void roundTrip(GameTestHelper h,ServerPlayer q,ItemStack stick,ItemStack sword) {
+    private static void roundTrip(GameTestHelper h,ServerPlayer q,ItemStack launcher,ItemStack sword,int ticks) {
         var level=h.getLevel();
         var wall=q.blockPosition().east(3);
         for (int y=1;y<=2;y++) level.setBlockAndUpdate(wall.above(y),Blocks.STONE.defaultBlockState());
@@ -81,10 +81,12 @@ public final class ReturningBladeGameTest {
         cow.setHealth(512);
         cow.moveTo(q.getX()+2,q.getY(),q.getZ()+1,0,0);
         h.assertTrue(level.addFreshEntity(cow),"No blade target");
-        var blade=use(h,q,stick,true);
+        boolean graft=launcher.is(Items.STICK);
+        var blade=use(h,q,launcher,true);
         try {
             int strikes=0;
             for (int i=0;i<64 && !blade.isRemoved();i++) {
+                h.assertTrue(!q.getCooldowns().isOnCooldown(sword.getItem()),"Blade applied cooldown before catch");
                 float before=cow.getHealth();
                 level.tickNonPassenger(blade);
                 if (cow.getHealth()==before) continue;
@@ -93,13 +95,14 @@ public final class ReturningBladeGameTest {
                         && hit.getEntity()==q,"Wrong blade impact "+hit+" delta="+(before-cow.getHealth()));
                 strikes++;
             }
-            h.assertTrue(strikes==2 && blade.isRemoved() && q.getCooldowns().isOnCooldown(sword.getItem()),
-                    "Lost impact or return to new user, strikes="+strikes);
-            h.assertTrue(!marked(stick) && q.getInventory().countItem(Items.STICK)==1
-                    && q.getInventory().countItem(sword.getItem())==0
+            int actual=ItemPowerActivation.cooldownTicks(q,sword.getItem());
+            h.assertTrue(strikes==2 && blade.isRemoved() && actual==ticks,
+                    "Blade strikes="+strikes+" catch cooldown="+actual+" expected="+ticks);
+            h.assertTrue(!marked(launcher) && q.getInventory().countItem(Items.STICK)==(graft ? 1 : 0)
+                    && q.getInventory().countItem(sword.getItem())==(graft ? 0 : 1)
                     && level.getEntitiesOfClass(ItemEntity.class,q.getBoundingBox().inflate(5),
                     e->e.getItem().is(sword.getItem()) || e.getItem().is(Items.STICK)).isEmpty(),
-                    "Blade duplicated a stack or left the graft in flight");
+                    "Blade duplicated a stack or left the launcher in flight");
         } finally {
             cow.discard();
             blade.discard();
@@ -126,7 +129,7 @@ public final class ReturningBladeGameTest {
                 var stick=new ItemStack(Items.STICK);
                 give(h,held(p,stick),paper);
                 stick=reload(stick);
-                roundTrip(h,q,stick,sword);
+                roundTrip(h,q,stick,sword,40);
                 h.assertTrue(!p.getCooldowns().isOnCooldown(sword.getItem())
                         && p.getInventory().countItem(sword.getItem())==1,"Return reached the original owner");
                 give(h,source,reload(take(h,held(p,stick),"take/use_shot","")));
@@ -138,6 +141,49 @@ public final class ReturningBladeGameTest {
                 level.removePlayerImmediately(p,Entity.RemovalReason.DISCARDED);
             }
             System.out.println("RETURN_BLADE_LOST_SOUL "+ID+" use=1/0/1 stick=1/0 owner=uuid+network display=sword impacts=144x2 catch=new copies=0");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",batch="return_blade",timeoutTicks=110)
+    public static void transferReturningBladeCooldown(GameTestHelper h) {
+        ready(h,()->{
+            var level=h.getLevel();
+            var pos=h.absolutePos(new BlockPos(3,4,2));
+            var p=player(h,pos);
+            var q=player(h,pos.south(7));
+            p.setYRot(-90);
+            p.setYHeadRot(-90);
+            level.addNewPlayer(p);
+            level.addNewPlayer(q);
+            try {
+                // LostSoulSwordEntity.caught clears the thrown UUID before writing the timer.
+                var sword=tool(ID);
+                roundTrip(h,p,sword,sword,40);
+                for (int i=0;i<40;i++) p.getCooldowns().tick();
+                var slot=ID+FlightImpact.suffix(sword,ToolRatings.Part.USE_SHOT,ID);
+                var paper=reload(take(h,held(p,sword),"shot_cooldown/item",slot));
+                sword=reload(sword);
+                roundTrip(h,p,sword,sword,0);
+
+                var stick=new ItemStack(Items.STICK);
+                give(h,held(p,stick),paper);
+                stick=reload(stick);
+                use(h,q,stick,false);
+                h.assertTrue(ItemPowerActivation.cooldownTicks(q,Items.STICK)==40
+                        && !q.getCooldowns().isOnCooldown(sword.getItem())
+                        && !p.getCooldowns().isOnCooldown(Items.STICK),"Catch timer applied to wrong item or owner");
+                for (int i=0;i<40;i++) q.getCooldowns().tick();
+                give(h,held(p,sword),reload(take(h,held(q,stick),"take/shot_cooldown","")));
+                use(h,q,stick,false);
+                h.assertTrue(!q.getCooldowns().isOnCooldown(Items.STICK) && MiningGrants.on(stick)==null
+                        && !ToolRatings.altered(sword),"Stale catch timer after return");
+                roundTrip(h,p,sword,sword,40);
+            } finally {
+                level.removePlayerImmediately(q,Entity.RemovalReason.DISCARDED);
+                level.removePlayerImmediately(p,Entity.RemovalReason.DISCARDED);
+            }
+            System.out.println("MOD_COOLDOWN_BLADE "+ID+" catch=40/0/40 impacts=144x2 copies=0 stick=40/0 throw=0");
             h.succeed();
         });
     }

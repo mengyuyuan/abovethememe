@@ -541,7 +541,8 @@ public final class PlayerUniversalTraitHandler {
         IN_PLAYER_ITEM_POWER.set(Boolean.TRUE);
         // An armor skill may delegate to Equipable.swapWithEquipmentSlot. Present the same
         // stack there so vanilla's equality guard leaves the real armor untouched.
-        try (var armor = origProxyItem instanceof net.minecraft.world.item.Equipable wearable
+        var cooldown = CooldownTransfer.watch(proxy);
+        try (cooldown; var armor = origProxyItem instanceof net.minecraft.world.item.Equipable wearable
                 ? BorrowedEquipment.open(player,BorrowedEquipment.index(player,wearable.getEquipmentSlot()),proxy) : null) {
             player.setItemInHand(InteractionHand.MAIN_HAND, proxy);
 
@@ -611,7 +612,7 @@ public final class PlayerUniversalTraitHandler {
         }
         // Some real use callbacks (e.g. I&F's feather bundle) fire and consume their stack, then return PASS.
         boolean used = actionResult.consumesAction() || (actionResult == InteractionResult.PASS
-                && (consumedProxy || player.getCooldowns().isOnCooldown(origProxyItem)));
+                && (consumedProxy || cooldown.blocked() || player.getCooldowns().isOnCooldown(origProxyItem)));
         if (threwException || !used) {
             ConceptSight.tell(player, Component.literal("「" + label + "」未触发，请检查使用条件。")
                     .withStyle(ChatFormatting.YELLOW), true);

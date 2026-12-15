@@ -125,14 +125,23 @@ public final class UseEmissions {
             return predictedCut(stack) || FlightImpact.altered(stack) || shots.missing(stack);
         }
 
+        Part cooldown() {
+            return switch (this) {
+                case PRESS -> Part.USE_COOLDOWN;
+                case HELD -> Part.HOLD_COOLDOWN;
+                case RELEASE -> Part.RELEASE_COOLDOWN;
+            };
+        }
+
         boolean predictedCut(ItemStack stack) {
-            return motion.missing(stack) || status.missing(stack) || damage.missing(stack)
+            return cooldown().missing(stack) || motion.missing(stack) || status.missing(stack) || damage.missing(stack)
                     || fire.missing(stack) || push.missing(stack) || heal.missing(stack)
                     || sound.missing(stack) || particles.missing(stack);
         }
     }
 
     private final HitMedia media;
+    private final CooldownTransfer.Scope clock;
     private final HitSpawns spawns;
     private final HitMotion motion;
     private final String key,hold,motionKey;
@@ -150,6 +159,7 @@ public final class UseEmissions {
         key=learn ? base : null;
         hold=click!=null ? click.suffix : release ? ReleaseSamples.hold(stack,user,base)
                 : phase==Phase.HELD ? HeldPulse.current(stack,user,base) : "";
+        clock=new CooldownTransfer.Scope(stack,user,phase.cooldown(),hold,note);
         impact=new UseImpact(user,stack,hold,note,phase.damage,phase.fire,phase.push,phase.heal);
         motionKey=learn || part.missing(stack) ? motionKey(stack,base) : null;
         moves=learn ? new CompoundTag() : null;
@@ -175,6 +185,11 @@ public final class UseEmissions {
     static UseImpact impact() {
         var scope=ACTIVE.get();
         return scope==null ? null : scope.impact;
+    }
+
+    static CooldownTransfer.Scope cooldown() {
+        var scope=ACTIVE.get();
+        return scope==null ? null : scope.clock;
     }
 
     static HitMotion motion() {

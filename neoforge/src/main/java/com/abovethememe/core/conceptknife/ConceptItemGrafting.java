@@ -1865,7 +1865,8 @@ public final class ConceptItemGrafting {
             boolean consumedProxy = false;
             ItemStack nbtSource = pe.proxy;
             beginItemProxy();
-            try {
+            var cooldown = CooldownTransfer.watch(pe.proxy);
+            try (cooldown) {
                 if (swapped) {
                     player.setItemInHand(hand, pe.proxy);
                 }
@@ -1904,7 +1905,9 @@ public final class ConceptItemGrafting {
                 endItemProxy();
             }
             if (consumedProxy && startedUsing) player.stopUsingItem();
-            if (result == InteractionResult.PASS && (consumedProxy || player.getCooldowns().isOnCooldown(origProxyItem))) {
+            // Some powers signal success only by starting a cooldown, even when that cooldown was cut.
+            if (result == InteractionResult.PASS && (consumedProxy || cooldown.blocked()
+                    || player.getCooldowns().isOnCooldown(origProxyItem))) {
                 result = InteractionResult.CONSUME;
             }
             if (startedUsing && !consumedProxy) {
@@ -1916,7 +1919,7 @@ public final class ConceptItemGrafting {
             }
             if (result.consumesAction()) {
                 advanceProxyCycle(host, pe.cyclePos, entries.size());
-                if (!level.isClientSide && !player.getCooldowns().isOnCooldown(origProxyItem)) {
+                if (!level.isClientSide && !cooldown.blocked() && !player.getCooldowns().isOnCooldown(origProxyItem)) {
                     player.getCooldowns().addCooldown(origProxyItem, consumedProxy ? 15 : 12);
                 }
                 return new InteractionResultHolder<>(result, host);
@@ -1944,7 +1947,7 @@ public final class ConceptItemGrafting {
         ItemStack remainder = ItemStack.EMPTY;
         boolean ate = false;
         beginItemProxy();
-        try {
+        try (var cooldown = CooldownTransfer.watch(pe.proxy)) {
             if (swapped) {
                 entity.setItemInHand(hand, pe.proxy);
             }
@@ -1970,7 +1973,8 @@ public final class ConceptItemGrafting {
                     consumedProxy = true;
                 }
             }
-            if (!level.isClientSide && entity instanceof Player p && !p.getCooldowns().isOnCooldown(origProxyItem)) {
+            if (!level.isClientSide && entity instanceof Player p && !cooldown.blocked()
+                    && !p.getCooldowns().isOnCooldown(origProxyItem)) {
                 p.getCooldowns().addCooldown(origProxyItem, consumedProxy ? 15 : 12);
             }
         } catch (Throwable t) {
@@ -2058,7 +2062,8 @@ public final class ConceptItemGrafting {
             ItemStack result = pe.proxy;
             InteractionResult action = InteractionResult.PASS;
             beginItemProxy();
-            try (var equipment = BorrowedEquipment.open(player, slot, pe.proxy)) {
+            try (var equipment = BorrowedEquipment.open(player, slot, pe.proxy);
+                 var cooldown = CooldownTransfer.watch(pe.proxy)) {
                 // The context captures its stack in its constructor. Construct inside the
                 // virtual slot so the tool, its Forge events and the player see one stack.
                 var hit = new BlockHitResult(ctx.getClickLocation(),ctx.getClickedFace(),ctx.getClickedPos(),ctx.isInside());
@@ -2075,7 +2080,7 @@ public final class ConceptItemGrafting {
                     consumed = !player.getAbilities().instabuild && (replaced || tool && !toolUsable(result));
                     // Preserve custom item cooldowns. Ordinary tools such as vanilla axes
                     // and hoes can operate on consecutive blocks without an extra delay.
-                    if (!tool && (!first || consumed) && !player.getCooldowns().isOnCooldown(source))
+                    if (!tool && (!first || consumed) && !cooldown.blocked() && !player.getCooldowns().isOnCooldown(source))
                         player.getCooldowns().addCooldown(source, consumed ? 15 : 12);
                 }
             } catch (RuntimeException | LinkageError incompatible) {
@@ -2116,7 +2121,7 @@ public final class ConceptItemGrafting {
             boolean consumedProxy = false;
             InteractionResult res = InteractionResult.PASS;
             beginItemProxy();
-            try {
+            try (var cooldown = CooldownTransfer.watch(pe.proxy)) {
                 if (swapped) {
                     player.setItemInHand(hand, pe.proxy);
                 }
@@ -2130,7 +2135,7 @@ public final class ConceptItemGrafting {
                         || (swapped && (heldAfter.isEmpty() || heldAfter.getItem() != origProxyItem || heldAfter.getCount() < 1)))) {
                     consumedProxy = true;
                 }
-                if (!player.level().isClientSide && consumedProxy
+                if (!player.level().isClientSide && consumedProxy && !cooldown.blocked()
                         && !player.getCooldowns().isOnCooldown(origProxyItem)) {
                     player.getCooldowns().addCooldown(origProxyItem, 15);
                 }
@@ -2168,7 +2173,7 @@ public final class ConceptItemGrafting {
         Item origProxyItem = pe.proxy.getItem();
         boolean consumedProxy = false;
         beginItemProxy();
-        try {
+        try (var cooldown = CooldownTransfer.watch(pe.proxy)) {
             if (swapped) {
                 entity.setItemInHand(hand, pe.proxy);
             }
@@ -2184,7 +2189,7 @@ public final class ConceptItemGrafting {
                     || (swapped && (heldAfter.isEmpty() || heldAfter.getItem() != origProxyItem || heldAfter.getCount() < 1)))) {
                 consumedProxy = true;
             }
-            if (!level.isClientSide && consumedProxy && entity instanceof Player p
+            if (!level.isClientSide && consumedProxy && entity instanceof Player p && !cooldown.blocked()
                     && !p.getCooldowns().isOnCooldown(origProxyItem)) {
                 p.getCooldowns().addCooldown(origProxyItem, 15);
             }

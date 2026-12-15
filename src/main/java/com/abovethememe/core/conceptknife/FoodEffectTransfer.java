@@ -41,6 +41,7 @@ public final class FoodEffectTransfer {
         final List<CompoundTag> skills;
         final CompoundTag hits;
         final int count;
+        final net.minecraft.world.item.Item host;
         final BatchPlan.Meal batch;
         boolean confirmed;
         Meal(LivingEntity consumer, ItemStack stack, List<Dose> effects, List<CompoundTag> skills) {
@@ -50,10 +51,11 @@ public final class FoodEffectTransfer {
             this.skills = skills;
             this.hits = MiningGrants.on(stack);
             this.count = stack.getCount();
+            this.host = stack.getItem();
             this.batch = BatchPlan.Meal.capture(stack);
         }
         void apply(@Nullable LivingEntity source) {
-            NativeHit.meal(consumer,source,hits,stack.getCount()<count);
+            NativeHit.meal(consumer,source,hits,stack.getCount()<count,host);
             MealSkills.finish(consumer,skills,stack.getCount()<count);
             if (batch==null) serve(source,consumer);
             else batch.distribute(consumer,consumer.getRandom()::nextFloat,target->serve(source,target));

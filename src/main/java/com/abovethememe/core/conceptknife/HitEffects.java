@@ -26,6 +26,7 @@ public final class HitEffects {
     private final CompoundTag missingStatuses;
     private final HitMedia media;
     private final UseImpact healing;
+    private final CooldownTransfer.Scope clock;
     private static final ThreadLocal<Boolean> INDIRECT_HEAL=new ThreadLocal<>();
     private final HitMotion motion;
     private final HitSpawns spawns;
@@ -48,6 +49,7 @@ public final class HitEffects {
                 && !ItemPowerActivation.inCallback() && !ConceptItemGrafting.isInItemPowerProxy()
                 && !DynamicModBehaviorSniffer.isConceptKnifeCastInProgress()
                 ? ObservedItemUse.hitKey(stack) : null;
+        clock=new CooldownTransfer.Scope(stack,user,Part.HIT_COOLDOWN,"",key!=null ? observed : null);
         healing=key!=null || Part.HEAL.missing(stack)
                 ? new UseImpact(user,stack,key!=null ? observed : null,Part.HEAL) : null;
         media=new HitMedia(user,victim,stack,key!=null);
@@ -61,6 +63,7 @@ public final class HitEffects {
         user=victim=eater;
         meal=true;
         key=learn ? mealKey(stack) : null;
+        clock=new CooldownTransfer.Scope(stack,eater,Part.FINISH_COOLDOWN,"",learn ? observed : null);
         missingStatuses=Part.FINISH_STATUS.missing(stack)
                 ? ConceptRules.data(stack).getCompound(Part.FINISH_STATUS.field) : null;
         listed=learn ? ToolWorkHooks.listedDoses(stack,eater) : Set.of();
@@ -82,6 +85,17 @@ public final class HitEffects {
     // Enter inside FoodEffectTransfer, immediately around the actual Item
     // method. The stack may be gone by the time an item applies its effects.
     public static ItemStack finish(ItemStack stack,LivingEntity eater,Supplier<ItemStack> original) {
+        if (eater.level().isClientSide) {
+            if (!Part.FINISH_COOLDOWN.missing(stack)) return original.get();
+            var outer=suspend();
+            try {
+                ACTIVE.set(new HitEffects(stack,eater,false));
+                return original.get();
+            } finally {
+                ACTIVE.remove();
+                resume(outer);
+            }
+        }
         if (!(eater.level() instanceof ServerLevel level) || !level.getServer().isSameThread())
             return original.get();
         var previous=ACTIVE.get();
@@ -126,6 +140,11 @@ public final class HitEffects {
 
     static void resume(HitEffects previous) {
         if (previous!=null) ACTIVE.set(previous);
+    }
+
+    static CooldownTransfer.Scope cooldown() {
+        var scope=ACTIVE.get();
+        return scope==null ? UseEmissions.cooldown() : scope.clock;
     }
 
     public static HitSpawns spawns() {
@@ -292,6 +311,7 @@ public final class HitEffects {
             pulse.stamp(Part.MOTION,sample.getCompound(Part.MOTION.name),last);
             pulse.stamp(Part.STATUS,sample.getCompound(Part.STATUS.name),last);
             pulse.stamp(Part.USE_DAMAGE,sample.getCompound(Part.USE_DAMAGE.name),last);
+            pulse.stamp(Part.USE_COOLDOWN,sample.getCompound(Part.USE_COOLDOWN.name),last);
             pulse.stamp(Part.HEAL,sample.getCompound(Part.HEAL.name),last);
             pulse.stamp(Part.USE_FIRE,sample.getCompound(Part.USE_FIRE.name),last);
             pulse.stamp(Part.USE_PUSH,sample.getCompound(Part.USE_PUSH.name),last);
@@ -435,12 +455,15 @@ public final class HitEffects {
         if (part.impact() && !slot.equals(UseImpact.slot(part,rows))) return null;
         if (part.media() && !slot.equals(HitMedia.slot(rows))) return null;
         if (part==Part.SPAWN && !slot.equals(HitSpawns.slot(rows))) return null;
+        if (part==Part.USE_COOLDOWN && !slot.equals(CooldownTransfer.slot(rows))) return null;
         if (part==Part.MOTION && !slot.equals(HitMotion.slot(rows))) return null;
         return rows;
     }
 
     static String describe(Part part,ListTag rows) {
         if (rows==null || rows.isEmpty()) return part.description;
+        if (part.channel()==Part.USE_COOLDOWN)
+            return CooldownTransfer.describe(part,rows)+(part.continuous() ? HeldPulse.describe(rows) : "");
         if (part==Part.HEAL) return UseImpact.describe(part,rows);
         if (part.meal()) return describe(part.channel(),rows);
         if (part.activeUse()) return UseEmissions.describe(part,rows)
@@ -457,6 +480,7 @@ public final class HitEffects {
     private static boolean valid(Part part,ListTag rows) {
         if (part==Part.SPAWN) return rows.sizeInBytes()<=HitSpawns.MAX_FORMATION_BYTES && HitSpawns.valid(rows);
         if (rows.isEmpty() || rows.sizeInBytes()>UseHistory.MAX_BYTES) return false;
+        if (part==Part.USE_COOLDOWN) return CooldownTransfer.valid(rows);
         if (part==Part.MOTION) return HitMotion.valid(rows);
         if (part.media()) return HitMedia.valid(part,rows);
         if (part==Part.STATUS) return HitStatuses.valid(rows);
@@ -492,6 +516,11 @@ public final class HitEffects {
     }
 
     static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant,ListTag rows,net.minecraft.world.phys.Vec3 site) {
+        return apply(part,user,target,grant,rows,site,null);
+    }
+
+    static boolean apply(Part part,LivingEntity user,LivingEntity target,CompoundTag grant,ListTag rows,
+                         net.minecraft.world.phys.Vec3 site,net.minecraft.world.item.Item host) {
         if (!valid(part,rows) || !(user.level() instanceof ServerLevel) || target.level()!=user.level()
                 || !ItemPowerActivation.enterCallback(grant)) return false;
         // A hit can synchronously trigger another borrowed action. Do not
@@ -500,6 +529,7 @@ public final class HitEffects {
         if (previous!=null) ACTIVE.remove();
         var casting=UseEmissions.suspend();
         try {
+            if (part==Part.USE_COOLDOWN) return CooldownTransfer.apply(user,host,rows);
             if (part==Part.SPAWN) return HitSpawns.apply(rows,user,target,site);
             if (part==Part.MOTION) return HitMotion.apply(rows,user,target);
             if (part.media()) return HitMedia.apply(part,rows,user,target,site);

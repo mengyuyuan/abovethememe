@@ -37,6 +37,12 @@ public final class ToolRatings implements RuleLayer {
         WARMTH("warmth","防冻","免于冻结，仍可能陷进细雪。"),
         PIGLINS("piglin_neutral","猪灵中立","猪灵将穿戴者视作穿着金甲，主动挑衅仍会激怒它们。"),
         MASK("ender_mask","末影人面具","直视末影人时按原面具的条件遮挡视线。"),
+        HIT_COOLDOWN("hit_cooldown","命中冷却","仅拆下命中时原物品给自己施加的冷却。"),
+        USE_COOLDOWN("use_cooldown","右键冷却","只切走这次操作施加的同类物品冷却。"),
+        HOLD_COOLDOWN("hold_cooldown","持续冷却","按实际施加冷却的时刻分波。"),
+        RELEASE_COOLDOWN("release_cooldown","松手冷却","拆掉松开时的冷却，保留蓄力和原物消耗。"),
+        FINISH_COOLDOWN("finish_cooldown","食用冷却","只取吃完后的冷却，保留食物的其他效果。"),
+        SHOT_COOLDOWN("shot_cooldown","弹体冷却","弹体在飞行或回收时施加的物品冷却。"),
         FINISH_HEAL("finish_heal","食用治疗","吃完后直接恢复生命，食物的营养和状态另算。"),
         FINISH_FIRE("finish_fire","食用点燃","吃完后点燃食用者，保留其他食用效果。"),
         FINISH_STATUS("finish_status","食用状态","只取走吃完时实际获得的这一种状态。"),
@@ -103,6 +109,7 @@ public final class ToolRatings implements RuleLayer {
             return switch (this) {
                 case USE_MOTION, HOLD_MOTION, RELEASE_MOTION -> MOTION;
                 case FINISH_FIRE -> IGNITE;
+                case HIT_COOLDOWN, HOLD_COOLDOWN, RELEASE_COOLDOWN, FINISH_COOLDOWN, SHOT_COOLDOWN -> USE_COOLDOWN;
                 case FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL -> HEAL;
                 // Use-phase impacts are grouped by participant. Old melee
                 // and meal sheets keep their ungrouped payload and UUID.
@@ -126,23 +133,27 @@ public final class ToolRatings implements RuleLayer {
         boolean flight() { return name.startsWith("shot_"); }
         boolean flightMedia() { return this==SHOT_SOUND || this==SHOT_PARTICLE; }
         boolean aimed() { return impact() || this==USE_STATUS || this==HOLD_STATUS || this==RELEASE_STATUS || this==SHOT_STATUS; }
-        boolean activeUse() { return channel()!=this || this==USE_DAMAGE || this==USE_PUSH || this==USE_FIRE; }
+        boolean activeUse() {
+            return this!=HIT_COOLDOWN && (channel()!=this || this==USE_COOLDOWN
+                    || this==USE_DAMAGE || this==USE_PUSH || this==USE_FIRE);
+        }
         boolean meal() { return name.startsWith("finish_"); }
         boolean continuous() { return name.startsWith("hold_"); }
-        boolean contact() { return activeUse() && (aimed() || meal() || flightMedia() || channel()==MOTION); }
+        boolean contact() { return activeUse() && (channel()==USE_COOLDOWN || aimed() || meal() || flightMedia() || channel()==MOTION); }
         boolean press() { return name.startsWith("use_"); }
         boolean release() { return name.startsWith("release_"); }
         boolean grouped() {
             var kind=channel();
-            return kind==STATUS || kind==SPAWN || kind==MOTION || kind.media() || impact();
+            return kind==USE_COOLDOWN || kind==STATUS || kind==SPAWN || kind==MOTION || kind.media() || impact();
         }
         boolean sampled() { return activeUse() || this==IGNITE || this==KNOCKBACK || grouped(); }
         boolean hitPart() { return !activeUse() && sampled(); }
         String slot(CompoundTag source) {
             if (!grouped()) return "";
             var rows=HitEffects.read(source);
-            if (activeUse() || impact()) {
+            if (activeUse() || impact() || this==HIT_COOLDOWN) {
                 String id=switch (channel()) {
+                    case USE_COOLDOWN -> CooldownTransfer.slot(rows);
                     case SPAWN -> HitSpawns.slot(rows);
                     case MOTION -> HitMotion.slot(rows);
                     case STATUS -> HitStatuses.slot(rows);
@@ -162,6 +173,7 @@ public final class ToolRatings implements RuleLayer {
             }
             if (this==FINISH_HEAL) return title;
             if (this==HEAL) return title+(slot.startsWith("user/") ? " · 攻击者" : " · 受击者");
+            if (this==SHOT_COOLDOWN) return FlightImpact.title(title,slot);
             if (flightMedia()) return FlightImpact.title(title,slot)+" · "+ReleaseSamples.id(slot);
             if (aimed()) {
                 String stage=flight() ? FlightImpact.title(title,slot) : title;
@@ -227,7 +239,7 @@ public final class ToolRatings implements RuleLayer {
         for (var part:PARTS) {
             if (!part.field.equals(field) || !part.grouped()) continue;
             var kind=part.channel();
-            if (!part.flight() && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.HEAL && kind!=Part.SPAWN && !kind.media()) return false;
+            if (!part.flight() && kind!=Part.USE_COOLDOWN && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.HEAL && kind!=Part.SPAWN && !kind.media()) return false;
             for (var slot:map.getAllKeys()) {
                 if (!map.hasUUID(slot)) return false;
                 var suffix=ReleaseSamples.suffix(slot);
@@ -241,7 +253,7 @@ public final class ToolRatings implements RuleLayer {
                     if (!name.equals("user/heal") && !name.equals("target/heal")) return false;
                     continue;
                 }
-                if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight() && !kind.media()) {
+                if (kind==Part.STATUS || kind==Part.USE_DAMAGE || part.flight() && !kind.media() && kind!=Part.USE_COOLDOWN) {
                     if (!name.startsWith("user/") && !name.startsWith("target/")) return false;
                     name=name.substring(name.indexOf('/')+1);
                     if (kind==Part.USE_FIRE && name.equals("fire") || kind==Part.USE_PUSH && name.equals("push")) continue;
@@ -288,6 +300,7 @@ public final class ToolRatings implements RuleLayer {
             case HIT -> NativeHit.supports(stack.getItem());
             case IGNITE, KNOCKBACK, STATUS, SOUND, PARTICLE, MOTION, SPAWN,
                  HEAL, FINISH_HEAL, USE_HEAL, HOLD_HEAL, RELEASE_HEAL, SHOT_HEAL,
+                 HIT_COOLDOWN, USE_COOLDOWN, HOLD_COOLDOWN, RELEASE_COOLDOWN, FINISH_COOLDOWN, SHOT_COOLDOWN,
                  FINISH_FIRE, FINISH_STATUS, FINISH_SPAWN, FINISH_SOUND, FINISH_PARTICLE,
                  USE_STATUS, HOLD_STATUS, RELEASE_STATUS,
                  SHOT_STATUS, SHOT_FIRE, SHOT_PUSH, SHOT_DAMAGE, SHOT_SOUND, SHOT_PARTICLE,
@@ -561,7 +574,8 @@ public final class ToolRatings implements RuleLayer {
                     if (!missing && (part.sampled() ? rows==null : !src.has(f,part,slot))) continue;
                     String detail=part.sampled() ? HitEffects.describe(part,rows) : part.description;
                     if (part.continuous() && HeldWaves.tick(slot)>=0)
-                        detail="单切这个时刻，贴给新载体后立即发动一次。";
+                        detail=(part==Part.HOLD_COOLDOWN && rows!=null ? "冷却 "+rows.getCompound(0).getInt("ticks")+" 刻。" : "")
+                                +"单切这个时刻，贴给新载体后立即发动一次。";
                     if (part.release()) detail+=ReleaseSamples.suffix(slot).isEmpty()
                             ? "取走所有蓄力时长的这一项，新载体使用最近一次的结果。"
                             : "只取走这个蓄力时长的结果，新载体无需蓄力。";
