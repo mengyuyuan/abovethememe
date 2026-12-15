@@ -18,6 +18,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -87,6 +88,27 @@ public final class EggBond {
         if (!stack.isEmpty()) recipient.spawnAtLocation(stack);
     }
 
+    // The active shell keeps its own metadata. Pack its partner only while both are loose.
+    private static final String PARTNER = "abovethememe:entangled_shell";
+
+    public static boolean paired(ItemStack shell) {
+        if (!shell.is(ModItems.QUANTUM_EGG.get())) return false;
+        var data = EggLedger.meta(shell, false);
+        // A fresh creative or command stack is an unclaimed pair. Legacy issued shells have a seal.
+        return data == null || !data.hasUUID(EggLedger.SEAL) || data.contains(PARTNER);
+    }
+
+    private static ItemStack pair(ItemStack first, ItemStack second) {
+        EggLedger.meta(first, true).put(PARTNER, EggLedger.pack(second));
+        return first;
+    }
+
+    static ItemStack partner(ItemStack first) {
+        var data = EggLedger.meta(first, false);
+        return data != null && data.contains(PARTNER, 10)
+                ? EggLedger.unpack(data.getCompound(PARTNER)) : ItemStack.EMPTY;
+    }
+
     public static boolean awaken(ServerPlayer p, ItemStack eggs, ItemStack echo) {
         if (!p.isAlive() || p.isSpectator() || !eggs.is(Items.EGG) || eggs.getCount() < 2
                 || !echo.is(Items.ECHO_SHARD)) return false;
@@ -97,8 +119,8 @@ public final class EggBond {
         }
         eggs.shrink(2);
         echo.shrink(1);
-        for (int i = 0; i < 2; i++) give(p, book.issue(i, ItemStack.EMPTY));
-        note(p, "两声轻响。拿起一枚对空右键，再拿另一枚对准生物。");
+        give(p, pair(book.issue(0, ItemStack.EMPTY), book.issue(1, ItemStack.EMPTY)));
+        note(p, "两声轻响。对空右键含一枚，再用手里剩下的那枚右键同伴。");
         return true;
     }
 
@@ -118,8 +140,20 @@ public final class EggBond {
             note(actor, "还需要一位玩家听见它的心声。");
             return false;
         }
+        var data = EggLedger.meta(stack, false);
+        var spare = partner(stack);
+        if (data != null && data.contains(PARTNER)
+                && (book.free(spare) != 1-i || paired(spare))) return false;
+        // Remember the exact slot before consumption. A single loose shell has no partner.
+        var hand = actor.getMainHandItem() == stack ? InteractionHand.MAIN_HAND
+                : actor.getOffhandItem() == stack ? InteractionHand.OFF_HAND : null;
+        if (hand != null && other.isEmpty() && paired(stack)) {
+            spare = book.issue(1-i, ItemStack.EMPTY);
+            other = book.seats[1-i];
+        }
         if (host.isUsingItem()) host.stopUsingItem();
         var physical = book.issue(i, stack);
+        EggLedger.meta(physical, true).remove(PARTNER);
         var seat = book.seats[i];
         // Consume the preset only on successful placement, before this pair's first sample.
         // The stored shell must be neutral if later returned or severed.
@@ -133,6 +167,8 @@ public final class EggBond {
         seat.putBoolean("player", host instanceof Player);
         remember(book, seat, host);
         stack.shrink(1);
+        if (hand != null) actor.setItemInHand(hand, spare);
+        else if (!spare.isEmpty()) give(actor, spare);
         book.session.reset();
         // The second egg connects the pair. Inventory images remain separate from the bond.
         if (other.hasUUID("host")) {
@@ -160,10 +196,11 @@ public final class EggBond {
         int i = book.index(host.getUUID());
         if (i < 0 || !EggCord.key(book,i).equals(key)) return ItemStack.EMPTY;
         var other = book.seats[1-i];
-        boolean pair = book.locked();
-        var peer = pair ? find(actor.server,other,false) : null;
+        boolean linked = book.locked();
+        var peer = linked ? find(actor.server,other,false) : null;
         var shell = book.issue(i,EggLedger.unpack(book.seats[i].getCompound("item")));
-        if (pair) give(actor,book.issue(1-i,EggLedger.unpack(other.getCompound("item"))));
+        if (linked) pair(shell, book.issue(1-i, EggLedger.unpack(other.getCompound("item"))));
+        else rejoin(book, i, actor, shell);
         book.session.reset();
         for (var end : new LivingEntity[]{host,peer}) {
             mouth(end,false);
@@ -204,10 +241,25 @@ public final class EggBond {
         return null;
     }
 
+    // If a loose partner was passed to somebody else, leave it with its new owner.
+    private static void rejoin(EggLedger book, int i, Player player, ItemStack shell) {
+        var inv = player.getInventory();
+        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+            var held = inv.getItem(slot);
+            if (book.free(held) == 1-i && !paired(held)) {
+                pair(shell, held);
+                inv.setItem(slot, ItemStack.EMPTY);
+                return;
+            }
+        }
+    }
+
     private static void clear(EggLedger book, int i, LivingEntity recipient) {
         mouth(find(recipient.getServer(),book.seats[i],false),false);
         var stored = EggLedger.unpack(book.seats[i].getCompound("item"));
-        give(recipient, book.issue(i, stored));
+        var loose = book.issue(i, stored);
+        if (recipient instanceof Player p) rejoin(book, i, p, loose);
+        give(recipient, loose);
         book.session.reset();
         if (recipient instanceof ServerPlayer p && !book.occupied(p.getUUID()))
             ModNetwork.sendToPlayer(p, new EggSignal(book.session.epoch, CLEAR, false, "", false, null));
@@ -525,7 +577,8 @@ public final class EggBond {
             if (!seat.hasUUID(CASE) || !seat.getUUID(CASE).equals(tag.getUUID(CASE))) return false;
         tag.remove(CASE);
         ContainmentBoxItem.clearSeal(box);
-        for (int j = 0; j < 2; j++) give(p, book.issue(j,EggLedger.unpack(book.seats[j].getCompound("item"))));
+        give(p, pair(book.issue(0, EggLedger.unpack(book.seats[0].getCompound("item"))),
+                book.issue(1, EggLedger.unpack(book.seats[1].getCompound("item")))));
         return true;
     }
 

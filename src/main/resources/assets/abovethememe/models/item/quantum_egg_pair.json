@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:item/generated",
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [0, -72, 12],
+      "translation": [-0.45, 4.65, -0.1],
+      "scale": [0.4, 0.4, 0.4]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, -72, 12],
+      "translation": [-0.45, 4.65, -0.1],
+      "scale": [0.4, 0.4, 0.4]
+    }
+  },
+  "textures": { "layer0": "abovethememe:item/quantum_egg_pair" }
+}

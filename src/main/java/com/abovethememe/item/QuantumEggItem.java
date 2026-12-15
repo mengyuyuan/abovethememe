@@ -9,7 +9,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-/** Two visually ordinary shells. All authority belongs to the overworld ledger. */
+/** Two shells share a slot until the first successful use. All authority belongs to the overworld ledger. */
 public final class QuantumEggItem extends Item {
     public QuantumEggItem() {
         super(new Properties().stacksTo(1).fireResistant());
@@ -19,6 +19,6 @@ public final class QuantumEggItem extends Item {
         var held = player.getItemInHand(hand);
         if (player instanceof ServerPlayer server && !EggBond.place(server, server, held))
             return InteractionResultHolder.fail(held);
-        return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
+        return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
     }
 }
