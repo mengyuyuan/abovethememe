@@ -127,6 +127,7 @@ public final class PhotoActions {
         n.putInt("Before",Photos.minutes(p,true));
         n.putInt("After",Photos.minutes(p,false));
         n.putInt("Available",Photos.current.history.age);
+        n.putLong("OpenedAt",Photos.current.now());
         n.putInt("MaxB",ServerConfig.PHOTO_MAX_BEFORE.get());
         n.putInt("MaxA",ServerConfig.PHOTO_MAX_AFTER.get());
         n.putBoolean("CanSet",ServerConfig.PHOTO_SELECT.get());

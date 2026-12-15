@@ -18,7 +18,7 @@ public final class PhotoClient {
     }
     @SubscribeEvent public static void move(MovementInputUpdateEvent e) { Viewer.move(e.getInput()); }
     @SubscribeEvent public static void click(PlayerInteractEvent.LeftClickEmpty e) {
-        if (!e.getEntity().isUsingItem() && e.getEntity().getMainHandItem().getItem() instanceof CameraItem)
+        if (!e.getEntity().isUsingItem() && PhotoCuts.camera(e.getEntity().getMainHandItem()))
             Viewer.send("settings",new CompoundTag());
     }
     @SubscribeEvent public static void inventory(ScreenEvent.Render.Post event) {
