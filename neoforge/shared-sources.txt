@@ -114,6 +114,7 @@ com/abovethememe/core/conceptknife/ConceptDirectory.java
 com/abovethememe/core/conceptknife/ItemLooks.java
 com/abovethememe/core/conceptknife/BlockSurfaces.java
 com/abovethememe/client/render/ItemSurface.java
+com/abovethememe/client/render/ActorSurface.java
 com/abovethememe/client/render/WorldSurface.java
 com/abovethememe/client/render/UsePose.java
 com/abovethememe/core/conceptknife/ConceptSight.java

@@ -181,6 +181,7 @@
     "client.ChatLinesAccess",
     "client.AimuPoseMixin",
     "client.SurfaceMixin",
+    "client.HandSurfaceMixin",
     "client.WieldPoseMixin",
     "client.UseArmMixin",
     "client.WindowMixin",

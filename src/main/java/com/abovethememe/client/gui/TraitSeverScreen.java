@@ -5,6 +5,7 @@ import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.conceptknife.ItemCallbacks;
 import com.abovethememe.core.conceptknife.WavePicker;
+import com.abovethememe.core.conceptknife.ItemLooks;
 import com.abovethememe.item.SeveredHealthBarItem;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.core.conceptknife.TraitOrder;
@@ -578,11 +579,12 @@ public class TraitSeverScreen extends Screen {
                     if (rowHover && btnHover) {
                         hoveringCutBtn = true;
                     }
-                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, WavePicker.page(entry) || WavePicker.cadence(entry) || ActionRouteScreen.editable(entry)
+                    g.fill(btnX, btnY, btnX + btnW, btnY + btnH, WavePicker.page(entry) || WavePicker.cadence(entry) || ItemLooks.switchRow(entry) || ActionRouteScreen.editable(entry)
                             ? (btnHover ? 0xFF218170 : 0xFF15554F) : (btnHover ? 0xCCF43F7A : 0x9935183C));
                     g.fill(btnX, btnY, btnX + btnW, btnY + 1, 0xEEFFFFFF);
                     g.drawCenteredString(font, WavePicker.page(entry) ? Component.literal(wavePicker.caption(entry))
                             : WavePicker.cadence(entry) ? Component.literal(WavePicker.nextMode(entry))
+                            : ItemLooks.switchRow(entry) ? Component.literal(ItemLooks.switchLabel(entry))
                             : ActionRouteScreen.editable(entry) ? Component.literal("接法")
                             : Component.translatable("gui.abovethememe.trait_sever.cut_btn"),
                             btnX + btnW / 2, btnY + 3, 0xFFFFFFFF);
@@ -979,7 +981,7 @@ public class TraitSeverScreen extends Screen {
                         int rowBot = Math.min(listY + listH, ry + ROW_HEIGHT - 2);
                         if (rowBot > rowTop && rowBot >= minY && rowTop <= maxY && !entries.get(idx).severed()
                                 && !WavePicker.page(entries.get(idx)) && !WavePicker.cadence(entries.get(idx))
-                                && !ActionRouteScreen.editable(entries.get(idx))) {
+                                && !ItemLooks.switchRow(entries.get(idx)) && !ActionRouteScreen.editable(entries.get(idx))) {
                             toCut.add(entries.get(idx));
                         }
                     }
@@ -1078,7 +1080,7 @@ public class TraitSeverScreen extends Screen {
             Minecraft.getInstance().setScreen(new ActionRouteScreen(this,data,entry));
             return;
         }
-        playSlashFeedback(x0, y0, x1, y1);
+        if (!ItemLooks.switchRow(entry)) playSlashFeedback(x0, y0, x1, y1);
         ModNetwork.sendToServer(new SeverTraitRequestPacket(
                 data.targetMode(), data.entityId(), data.targetPos(),
                 entry.kind(), entry.traitBit(), entry.keyId(), 0.0f

@@ -34,6 +34,10 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
     private static ItemSurface resolve(ItemRenderer renderer,ItemStack stack,String source,MultiBufferSource buffers) {
         if (source==null) return null;
         if (source.isEmpty()) return new ItemSurface(stack,buffers,null);
+        if (source.startsWith(ItemLooks.HIDE)) {
+            var sample=ActorSurface.skin(source);
+            return sample==null ? null : new ItemSurface(stack,buffers,sample);
+        }
         var id=ResourceLocation.tryParse(source);
         if (id==null) return null;
         String prefix="abovethememe:surface/";
@@ -60,6 +64,7 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
         var manager=Minecraft.getInstance().getTextureManager();
         CACHE.values().forEach(manager::release);
         CACHE.clear();
+        ActorSurface.clear();
         SOLID.clear();
         index=0;
     }
@@ -76,7 +81,8 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
         });
     }
     public TextureAtlasSprite live(TextureAtlasSprite mask) {
-        if (paint==null || !solid(mask.contents()) || !solid(paint)) return null;
+        if (paint==null || paint.name().getPath().startsWith("textures/") || paint.name().getPath().startsWith("skins/")
+                || !solid(mask.contents()) || !solid(paint)) return null;
         var sprite=Minecraft.getInstance().getTextureAtlas(mask.atlasLocation()).apply(paint.name());
         return sprite.contents()==paint ? sprite : null;
     }
@@ -99,7 +105,7 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
 
     // Transparent pixels in the donor describe its shape, not holes to punch
     // into a new object. Extend the nearest opaque edge into those pixels.
-    private static int[] pigments(SpriteContents ink,int w,int h) {
+    static int[] pigments(SpriteContents ink,int w,int h) {
         var color=new int[w*h];
         var frontier=new ArrayDeque<Integer>();
         var pixels=ink.getOriginalImage();

@@ -103,6 +103,8 @@ public final class ConceptRules {
         }
         tooltip.add(Component.literal(stack.getTag().getString(HINT)).withStyle(ChatFormatting.AQUA));
         if (key(stack).startsWith(ToolRatings.PREFIX) || key(stack).startsWith(ItemLooks.PREFIX)) {
+            String wear=ItemLooks.hint(stack);
+            if (!wear.isEmpty()) tooltip.add(Component.literal(wear).withStyle(ChatFormatting.GOLD));
             tooltip.add(Component.literal("对空贴自己，右键贴目标。背包里拿纸右键物品，整叠只取一件。").withStyle(ChatFormatting.GRAY));
             return;
         }
@@ -168,8 +170,9 @@ public final class ConceptRules {
         if (request.actionKind() != KIND_RULE || request.intParam()!=0 || request.targetMode()!=focus.mode()
                 || !player.isAlive() || player.isSpectator()) return false;
         var key = request.strParam();
-        if (key.startsWith(ActionSettings.EDIT) || key.startsWith(ToolRatings.EDIT)) {
-            boolean changed=key.startsWith(ToolRatings.EDIT) ? ToolRatings.configure(focus,key) : ActionRoutes.configure(focus,key);
+        if (key.startsWith(ActionSettings.EDIT) || key.startsWith(ToolRatings.EDIT) || key.startsWith(ItemLooks.EDIT)) {
+            boolean changed=key.startsWith(ItemLooks.EDIT) ? ItemLooks.configure(focus,key)
+                    : key.startsWith(ToolRatings.EDIT) ? ToolRatings.configure(focus,key) : ActionRoutes.configure(focus,key);
             if (!changed) return false;
             player.getInventory().setChanged();
             player.containerMenu.broadcastChanges();
