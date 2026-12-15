@@ -16,9 +16,6 @@ public final class PhotoClient {
 
         Viewer.tick();
     }
-    @SubscribeEvent public static void cleanScene(RenderLivingEvent.Pre<?,?> event) {
-        if (Viewer.backdrop()) event.setCanceled(true);
-    }
     @SubscribeEvent public static void move(MovementInputUpdateEvent e) { Viewer.move(e.getInput()); }
     @SubscribeEvent public static void click(PlayerInteractEvent.LeftClickEmpty e) {
         if (!e.getEntity().isUsingItem() && e.getEntity().getMainHandItem().getItem() instanceof CameraItem)

@@ -295,6 +295,11 @@ final class Scene {
         Entity entity=EntityType.create(body,sl).orElse(null);
         if (entity==null || entity instanceof Player || entity.getType()==EntityType.COMMAND_BLOCK_MINECART) return null;
         entity.setUUID(UUID.randomUUID());
+        if (!inside) {
+            // A horse needs a wider exit than the person holding the paper.
+            var clear=Photos.landing(sl,pos,entity);
+            if (clear!=null) pos=clear;
+        }
         entity.moveTo(pos.x,pos.y,pos.z,entity.getYRot(),entity.getXRot());
         entity.getPersistentData().putBoolean("OobInFrame",inside && row.getBoolean("Captured"));
         if (row.hasUUID("Original")) entity.getPersistentData().putUUID("OobOriginal",row.getUUID("Original"));

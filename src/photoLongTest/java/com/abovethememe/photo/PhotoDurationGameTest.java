@@ -22,6 +22,10 @@ import java.util.*;
 /** Optional normal-speed run. Never compiled into a regular client, jar or short GameTest run. */
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class PhotoDurationGameTest {
+    private static final String save="PhotoDurationQA-"+System.currentTimeMillis();
+    private static final boolean restart="1".equals(System.getenv("OOB_PHOTO_RESTART"));
+    private static volatile int stage;
+    private static int delay;
     private static boolean started;
     private static final String replay=System.getenv("OOB_REPLAY_PHOTO");
     private static volatile boolean ready,done;
@@ -34,6 +38,28 @@ public final class PhotoDurationGameTest {
         var mc=Minecraft.getInstance();
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
         if (done) { mc.stop(); return; }
+        if (stage==1) {
+            stage=2;
+            mc.level.disconnect();
+            mc.clearLevel(new TitleScreen());
+            return;
+        }
+        if (stage==2) {
+            if (mc.screen instanceof TitleScreen && mc.getSingleplayerServer()==null && ++delay>=20) {
+                stage=3;
+                mc.createWorldOpenFlows().loadLevel(mc.screen,save);
+            }
+            return;
+        }
+        if (stage==3 && (mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen ||
+                mc.screen instanceof net.minecraft.client.gui.screens.BackupConfirmScreen)) {
+            // Only reopening the fresh test world above.
+            for (var child:mc.screen.children()) if (child instanceof net.minecraft.client.gui.components.Button button && button.active) {
+                button.onPress();
+                break;
+            }
+            return;
+        }
         if (!started) {
             if (mc.screen instanceof AccessibilityOnboardingScreen) mc.setScreen(new TitleScreen());
             if (!(mc.screen instanceof TitleScreen)) return;
@@ -41,10 +67,22 @@ public final class PhotoDurationGameTest {
             mc.options.pauseOnLostFocus=false;
             mc.options.framerateLimit().set(30);
             var settings=new LevelSettings("PhotoDurationQA",GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
-            mc.createWorldOpenFlows().createFreshLevel("PhotoDurationQA-"+System.currentTimeMillis(),settings,new WorldOptions(4,false,false),
+            mc.createWorldOpenFlows().createFreshLevel(save,settings,new WorldOptions(4,false,false),
                     r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
         }
-        if (mc.level!=null && mc.player!=null && mc.screen==null && mc.player.tickCount>50) ready=true;
+        if (mc.level!=null && mc.player!=null && mc.screen==null && mc.player.tickCount>50) {
+            if (stage==3) stage=4;
+            ready=true;
+        }
+    }
+    private static void testClock(Photos m) {
+        // Only the new disposable PhotoDurationQA world calls this. A Dayun
+        // ambush can otherwise displace the tripod halfway through the recording.
+        com.abovethememe.config.ServerConfig.ENABLE_DAYUN_ANOMALY.set(false);
+        if ("1".equals(System.getenv("OOB_PHOTO_FAST"))) {
+            var server=m.server;
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"tick rate 60");
+        }
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void change(TickEvent.ServerTickEvent e) {
@@ -61,6 +99,7 @@ public final class PhotoDurationGameTest {
             return;
         }
         if (shutter==0) {
+            testClock(m);
             var p=sl.players().get(0);
             p.connection.teleport(10.5,-60,4.5,0,0);
             var sheep=EntityType.SHEEP.create(sl);
@@ -93,10 +132,19 @@ public final class PhotoDurationGameTest {
         try {
             if (t==0) {
                 var player=sl.players().get(0);
+                player.connection.teleport(10.5,-60,4.5,0,0);
                 var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
                 player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
                 m.shoot(player,camera,false,null);
                 id=m.album.active.values().stream().filter(f->f.data.getLong("Taken")==shutter && m.origin.equals(f.data.getUUID("Origin"))).findFirst().orElseThrow().id;
+            }
+            if (stage==4) {
+                testClock(m);
+                var resumed=m.album.get(id);
+                check(resumed!=null && resumed.end>=6000 && resumed.end<=t &&
+                        (resumed.frames.containsKey(-18000) || resumed.frames.containsKey(-17999)),"history after restart");
+                System.out.println("DURATION-RESUMED t="+t+" end="+resumed.end+" first="+resumed.frames.firstKey());
+                stage=5;
             }
             if (t!=0 && t!=6000 && t!=18000 && t!=18010) return;
             Photo f=m.album.get(id);
@@ -113,6 +161,11 @@ public final class PhotoDurationGameTest {
             check(f.time==Math.min(t,18000),"future at "+t);
             m.seek(f,0);
             System.out.println("DURATION-OBSERVED t="+t+" end="+f.end+" events="+recorded+" frames="+f.frames.size());
+            if (t==0 && f.frames.isEmpty()) throw new IllegalStateException("Test scene missing from shutter");
+            if (t==6000 && restart && stage==0) {
+                ready=false;
+                stage=1;
+            }
             if (t==18010) {
                 Scene.load(f,m.studio(),f.key(door));
                 for (int at:new int[]{-18000,-17999,0,5999,6000,18000,-2,0}) {
@@ -121,7 +174,12 @@ public final class PhotoDurationGameTest {
                     check(m.studio().getBlockState(f.toWorld(door)).getValue(TrapDoorBlock.OPEN)==open,"play at "+at);
                 }
                 Scene.retire(f,m.studio(),Set.of());
-                check(f.frames.size()>=17999,"missing player samples");
+                if (restart) {
+                    check(stage==5 && f.frames.firstKey()<=-17999 && f.frames.lastKey()>=17999,"missing boundaries");
+                    check(f.frames.keySet().stream().allMatch(at->at>=-18000 && at<=18000),"samples outside recording");
+                    for (int at=f.frames.firstKey();at<=18000;at+=2) if (!f.frames.containsKey(at))
+                        check(at>=6000 && at<=6100,"unexpected missing sample "+at);
+                } else check(f.frames.size()>=17999,"missing player samples");
                 var file=m.album.export(f);
                 var portable=new Photo(PhotoPort.read(file),0);
                 check(portable.frames.size()==f.frames.size() && portable.end==18000 && portable.before()==18000,"partial export");

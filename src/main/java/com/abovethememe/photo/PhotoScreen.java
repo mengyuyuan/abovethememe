@@ -13,7 +13,8 @@ final class PhotoScreen extends Screen {
     private int before,after,time,end,age;
     private boolean playing,gap;
     private Integer startMark;
-    private int push,dent;
+    private int push,dent,quiet;
+    private boolean imprint;
     private Button playback;
     PhotoScreen(CompoundTag card,boolean setup) {
         super(Component.literal(setup?"留影相机":"留影相册"));
@@ -25,6 +26,10 @@ final class PhotoScreen extends Screen {
         update(card);
     }
     void update(CompoundTag n) {
+        // A late clock packet for the previous print must not change this one.
+        if (n!=card && (setup || !n.hasUUID("Id") || !card.hasUUID("Id") || !n.getUUID("Id").equals(card.getUUID("Id")))) return;
+        quiet=n.getInt("Quiet");
+        imprint=n.getBoolean("Imprint");
         if (n.contains("TakeCount")) card.putInt("TakeCount",n.getInt("TakeCount"));
         if (n.contains("Before") && !setup && (before!=n.getInt("Before") || after!=n.getInt("After"))) {
             before=n.getInt("Before");
@@ -39,6 +44,48 @@ final class PhotoScreen extends Screen {
         dent=n.getInt("Dent");
         if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
     }
+    private void border(GuiGraphics g,int x,int y) {
+        if (card.contains("Waiting")) return;
+        boolean still=card.getBoolean("Ordinary");
+        // Perforated film for an ordinary exposure, a silver glint for a
+        // live window and a pressed gold edge for the last grouped portrait.
+        int tint=still?0xff523a29:imprint?0xff85602f:0xff263337;
+        for (int side:new int[]{-1,1}) {
+            int left=side<0?x-128:x+117;
+            g.fill(left,y-101,left+11,y+31,tint);
+            int mid=left+5;
+            if (still) {
+                for (int i=0;i<13;i++) g.fill(mid-2,y-97+i*10,mid+3,y-93+i*10,0xffe2d0b4);
+            } else if (imprint) {
+                g.fill(mid-3,y-100,mid-2,y+30,0xffd2aa67);
+                g.fill(mid+3,y-100,mid+4,y+30,0xffd2aa67);
+                for (int i=0;i<8;i++) {
+                    int cy=y-91+i*16;
+                    g.fill(mid-1,cy,mid+2,cy+1,0xfff0d699);
+                    g.fill(mid,cy-1,mid+1,cy+2,0xfff0d699);
+                }
+            } else {
+                g.fill(mid,y-99,mid+1,y+29,0xff56676a);
+                int glint=(age*2+side*21+160)%160;
+                for (int i=0;i<16;i++) {
+                    int py=y-101+glint-i;
+                    if (py>=y-101 && py<y+31) g.fill(mid-1,py,mid+2,py+1,((16-i)*14<<24)|0xbbf8ef);
+                }
+            }
+        }
+        if (quiet>0) {
+            int at=y+30-(int)Math.round(132*Math.min(1,quiet/80.0));
+            g.fill(x-117,at,x+117,y+31,0x34f2dbac);
+            g.fill(x-117,at,x+117,at+1,0xd4fff6d4);
+        }
+        if (still || imprint) {
+            g.fill(x-128,y+31,x+128,y+32,imprint?0xffbf9753:0xffab9579);
+            int ink=imprint?0xff84612b:0xff685441;
+            if (still || before+after==0)
+                g.drawCenteredString(font,still?"普通底片":"最后的合影",x,y+41,ink);
+        }
+    }
+
     private Button button(int x,int y,int w,String name,Runnable run) {
         return addRenderableWidget(Button.builder(Component.literal(name),b->run.run()).bounds(x,y,w,18).build());
     }
@@ -153,6 +200,7 @@ final class PhotoScreen extends Screen {
             }
             if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
             else Viewer.preview(g,card,x,y-35);
+            border(g,x,y);
             if (push>0) {
                 int gap=Math.min(120,push);
                 g.fill(x-gap,y+57,x+gap,y+59,0xff877966);
@@ -163,11 +211,16 @@ final class PhotoScreen extends Screen {
                 g.fill(x+i,y+dy+18,x+i+1,y+dy+19,0x96151313);
                 g.fill(x+i,y+dy+17,x+i+1,y+dy+18,0xb2f9f2d9);
             }
-            if (card.contains("Date") && my>y-101 && my<y+31 && Math.abs(mx-x)<117) {
+            if (card.contains("Date") && my>y+2 && my<y+32 && Math.abs(mx-x)<117) {
                 var pos=net.minecraft.core.BlockPos.of(card.getLong("Center"));
-                g.fill(x-117,y+17,x+117,y+31,0xac101715);
-                g.drawCenteredString(font,(card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"")+card.getString("Date")+"    第 "+card.getLong("Day")+" 天    "+
-                        pos.getX()+" / "+pos.getY()+" / "+pos.getZ(),x,y+20,0xffece4d1);
+                int tick=(card.getInt("DayTime")+6000)%24000;
+                String clock=card.contains("DayTime")?String.format(Locale.ROOT,"   %02d:%02d",tick/1000,tick%1000*60/1000):"";
+                String date=card.getString("Date")+"   第 "+card.getLong("Day")+" 天"+clock;
+                String count=card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"";
+                String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
+                g.fill(x-117,y+4,x+117,y+31,0xba101715);
+                g.drawCenteredString(font,font.plainSubstrByWidth(date,230),x,y+7,0xffece4d1);
+                g.drawCenteredString(font,font.plainSubstrByWidth(place,230),x,y+19,0xffece4d1);
             }
             if (!card.getBoolean("Ordinary") && before+after>0) {
 

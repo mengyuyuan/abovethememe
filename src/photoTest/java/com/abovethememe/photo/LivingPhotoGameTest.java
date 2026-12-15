@@ -637,6 +637,42 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void dormantPaper(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var pos=h.absolutePos(new BlockPos(3,2,3));
+        var tag=new CompoundTag();
+        tag.putLong("Center",pos.asLong());
+        var f=m.album.create(tag);
+        m.album.save(f);
+        m.album.active.remove(f.id);
+        sl.setBlockAndUpdate(pos,Blocks.CHEST.defaultBlockState());
+        var box=(ChestBlockEntity)sl.getBlockEntity(pos);
+        var paper=PhotoCatalog.paper(f.card());
+        box.setItem(0,paper);
+        h.runAfterDelay(3,()->{
+            var at=Vec3.atBottomCenterOf(pos.above());
+            var exit=m.exits.current(f.id);
+            h.assertTrue(exit!=null && exit.level()==sl && exit.pos().equals(at) && !m.album.active.containsKey(f.id),
+                    "A sleeping print must follow its chest without loading its terrain");
+            box.removeItemNoUpdate(0);
+            var unsafe=at.add(0,30,0);
+            m.exits.mark(f.id,sl,unsafe);
+            m.exits.mark(f.id,m.studio(),at);
+            var copy=new PhotoExits(m,m.memory.exits.copy());
+            var traveller=EntityType.PIG.create(sl);
+            var home=copy.resolve(f.id,new CompoundTag(),traveller);
+            h.assertTrue(copy.current(f.id).pos().equals(unsafe) && home.level()==sl && home.pos().distanceTo(at)<1.5,
+                    "A new service could not recover the earlier usable exit");
+            for (var block:List.of(Blocks.LAVA,Blocks.MAGMA_BLOCK,Blocks.CACTUS,Blocks.CAMPFIRE)) {
+                sl.setBlock(pos,block.defaultBlockState(),2);
+                h.assertTrue(!Photos.safeSurface(sl,pos.above(),pos),"Dangerous return surface "+block);
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void automaticInventory(GameTestHelper h) {
         var sl=h.getLevel();
         var m=Photos.current;

@@ -18,6 +18,8 @@ public final class PhotoEvents {
     }
     // The album owns the studio replicas. Do not duplicate them from vanilla region files.
     @SubscribeEvent public static void load(net.minecraftforge.event.entity.EntityJoinLevelEvent e) {
+        if (Photos.current!=null && e.getLevel() instanceof ServerLevel sl &&
+                Photos.current.server==sl.getServer() && sl.getServer().isSameThread()) Photos.current.exits.joined(e.getEntity());
         if (e.loadedFromDisk() && e.getLevel().dimension()==Photos.STUDIO &&
                 !(e.getEntity() instanceof net.minecraft.world.entity.player.Player)) e.setCanceled(true);
     }
@@ -26,7 +28,7 @@ public final class PhotoEvents {
                 p.level().dimension()==Photos.STUDIO && p.getPersistentData().hasUUID(Photos.IN)) {
             var film=Photos.current.album.active.get(p.getPersistentData().getUUID(Photos.IN));
             if (film!=null && p.getPersistentData().getInt("OobStudioX")==film.dx && p.getPersistentData().getInt("OobStudioZ")==film.dz &&
-                    !film.contains(e.getNewPos().center())) p.getPersistentData().putBoolean(Photos.LOST,true);
+                    !film.contains(e.getNewPos().center())) Photos.lose(p,film);
         }
         if (Photos.current!=null && e.didChunkChange() && e.getEntity() instanceof net.minecraft.world.entity.LivingEntity actor &&
                 actor.level() instanceof ServerLevel sl && sl==Photos.current.server.overworld()) {
@@ -41,9 +43,13 @@ public final class PhotoEvents {
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) {
+            Photos.current.exits.carrier(p);
             PhotoActions.disconnect(p);
             Photos.current.departing(p,Photos.current.inside(p));
         }
+    }
+    @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) Photos.current.exits.carrier(p);
     }
     @SubscribeEvent public static void join(PlayerEvent.PlayerLoggedInEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && Photos.current!=null) {
@@ -81,10 +87,10 @@ public final class PhotoEvents {
     @SubscribeEvent public static void closeContainer(PlayerContainerEvent.Close e) {
         if (Photos.current==null || !(e.getEntity() instanceof ServerPlayer p) || p.level()==Photos.current.studio()) return;
         PhotoSites.menu(p,e.getContainer(),false);
-        for (var slot:e.getContainer().slots) if (slot.container!=p.getInventory())
-            Photos.current.locate(slot.getItem(),p.serverLevel(),
-                    slot.container instanceof net.minecraft.world.level.block.entity.BlockEntity be?
-                        net.minecraft.world.phys.Vec3.atBottomCenterOf(be.getBlockPos().above()):p.position());
+        // Double chests report a compound inventory. Each changed half supplies
+        // its own position via FrameHistory.inventory, even with hopper transfers.
+        for (var slot:e.getContainer().slots) if (slot.container instanceof net.minecraft.world.entity.Entity carrier)
+            Photos.current.exits.stack(slot.getItem(),p.serverLevel(),carrier.position());
     }
     @SubscribeEvent public static void click(PlayerInteractEvent.RightClickBlock e) {
         if (Photos.current==null || !(e.getLevel() instanceof ServerLevel level)) return;

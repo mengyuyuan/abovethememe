@@ -20,6 +20,9 @@ final class Album {
     private final Set<String> fingerprints=new HashSet<>();
     private final Map<UUID,CompoundTag> waiting=new HashMap<>();
 
+    boolean hasPrints() { return !cards.isEmpty() || !active.isEmpty(); }
+    boolean known(UUID id) { return active.containsKey(id) || cards.containsKey(id) && !waiting.containsKey(id); }
+
     CompoundTag pending(UUID id) { return waiting.get(id); }
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
         Thread t = new Thread(task,"OOB photo writer");

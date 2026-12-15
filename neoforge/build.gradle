@@ -3,7 +3,12 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '0.18.7-beta.1'
+version = '0.18.8-beta.1'
+// Keep the 30-minute test independent of normal builds and their class loaders.
+if (project.hasProperty('photoLongTest')) {
+    layout.buildDirectory.set(file('build/photoQA/timeline-classes'))
+    sourceSets.main.java.destinationDirectory.set(layout.buildDirectory.dir('classes/java/main'))
+}
 base { archivesName = 'abovethememe-MC1.21.1-NeoForge' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories { mavenCentral() }
@@ -16,10 +21,21 @@ neoForge {
     runs {
         client {
             client()
-            gameDirectory = file(project.hasProperty('photoProofTest') ? 'build/photoQA/exchange' :
+            gameDirectory = file(project.hasProperty('photoLongTest') ? 'build/photoQA/timeline' :
+                    project.hasProperty('photoProofTest') ? 'build/photoQA/exchange' :
                     project.hasProperty('photoClientTest') ? 'build/photoQA/client' : 'run/client')
+            if (project.hasProperty('photoJourneyTest')) {
+                def role=project.hasProperty('photoObserver') ? 'C' : project.hasProperty('photoGuest') ? 'B' : 'A'
+                gameDirectory = file("build/photoQA/journey/reader${role}")
+                programArgument '--username'
+                programArgument "Reader${role}".toString()
+            }
         }
-        server { server(); gameDirectory = file('run/server'); programArgument '--nogui' }
+        server {
+            server()
+            gameDirectory = file(project.hasProperty('photoJourneyTest') ? 'build/photoQA/journey/server' : 'run/server')
+            programArgument '--nogui'
+        }
         gameTestServer {
             type = 'gameTestServer'
             gameDirectory = file(project.hasProperty('photoTest') ? 'build/photoQA/gametest' : 'run/gametest')
@@ -52,9 +68,12 @@ processResources {
     from('../src/main/resources') { include 'assets/**' }
     filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
 }
-if (providers.gradleProperty('photoClientTest').isPresent() || providers.gradleProperty('photoProofTest').isPresent()) {
+def photoClientFixture = ['photoLongTest','photoProofTest','photoClientTest','photoJourneyTest'].find { project.hasProperty(it) }
+if (photoClientFixture != null) {
     def clientFixtures = tasks.register('syncPhotoClientTests', Sync) {
-        from(project.hasProperty('photoProofTest') ? '../src/photoProofTest/java' : '../src/photoClientTest/java') {
+        inputs.file('build.gradle')
+        inputs.property('fixture',photoClientFixture)
+        from("../src/${photoClientFixture}/java") {
             filter { line ->
                 line.replace('net.minecraftforge.api.distmarker.', 'net.neoforged.api.distmarker.')
                     .replace('net.minecraftforge.event.TickEvent;', 'net.neoforged.neoforge.client.event.ClientTickEvent;')
@@ -63,8 +82,13 @@ if (providers.gradleProperty('photoClientTest').isPresent() || providers.gradleP
                     .replace('@Mod.EventBusSubscriber', '@EventBusSubscriber')
                     .replace('TickEvent.ClientTickEvent event', 'ClientTickEvent.Post event')
                     .replace('event.phase!=TickEvent.Phase.END || ', '')
+                    .replace('TickEvent.ServerTickEvent e', 'net.neoforged.neoforge.event.tick.ServerTickEvent.Post e')
+                    .replace('e.phase!=TickEvent.Phase.END || ', '')
+                    .replace('new ServerData("PhotoQA",ip,true),false)', 'new ServerData("PhotoQA",ip,ServerData.Type.OTHER),false,null)')
+                    .replace('OOB_JOURNEY_PORT","45934','OOB_JOURNEY_PORT","45935')
                     .replace('.clearLevel(new TitleScreen())', '.disconnect(new TitleScreen())')
                     .replace('.loadLevel(mc.screen,saveA)', '.openWorld(saveA,mc::stop)')
+                    .replace('.loadLevel(mc.screen,save)', '.openWorld(save,mc::stop)')
                     .replace('.createWorldDimensions());', '.createWorldDimensions(),mc.screen);')
             }
         }

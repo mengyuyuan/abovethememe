@@ -65,7 +65,7 @@ public final class Viewer {
     private static UUID request;
     private static boolean clean;
     static boolean joined;
-    static boolean backdrop() { return expose && clean && mc.screen==null; }
+    public static boolean backdrop() { return expose && clean && mc.screen==null; }
     static final Map<UUID,Long> joins=new HashMap<>();
     private static final Map<UUID,Long> pressed=new HashMap<>();
     static float press(net.minecraft.world.entity.player.Player player) {
@@ -334,10 +334,18 @@ public final class Viewer {
         }
         if (PhotoCuts.camera(mc.player.getMainHandItem()))
             if (mc.player.getUseItem().getItem() instanceof CameraItem) {
+                boolean quiet=PhotoPort.tag(mc.player.getMainHandItem()).getLong("QuietUntil")>mc.level.getGameTime();
+                int ink=quiet?0xffe2b278:0xfff5efe1;
+                if (quiet) {
+                    for (int sx:new int[]{1,-1}) {
+                        int x=sx<0?12:w-12;
+                        for (int y=23;y<h-22;y+=12) g.fill(x-2,y,x+2,y+6,0xc8e2b278);
+                    }
+                }
                 for (int sx:new int[]{1,-1}) for (int sy:new int[]{1,-1}) {
                     int x=sx<0?18:w-18,y=sy<0?16:h-16;
-                    g.fill(x,y,x-18*sx,y-sy,0xfff5efe1);
-                    g.fill(x,y,x-sx,y-18*sy,0xfff5efe1);
+                    g.fill(x,y,x-18*sx,y-sy,ink);
+                    g.fill(x,y,x-sx,y-18*sy,ink);
                 }
                 g.drawCenteredString(mc.font,"松开快门    左键取消",w/2,h-63,0xfff3e8cb);
             } else g.drawCenteredString(mc.font,"按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
@@ -378,6 +386,7 @@ public final class Viewer {
             actor.moveTo(at.x,at.y,at.z,row.getFloat("Yaw"),row.getFloat("Pitch"));
             actor.yHeadRotO=actor.yHeadRot=row.getFloat("Yaw");
             actor.yBodyRotO=actor.yBodyRot=row.getFloat("Body");
+            actor.setOnGround(row.getBoolean("Ground"));
             actor.setShiftKeyDown(row.getBoolean("Crouch"));
             actor.setSprinting(row.getBoolean("Sprint"));
             actor.setSwimming(row.getBoolean("Swim"));
@@ -425,8 +434,17 @@ public final class Viewer {
                 if (distance<.5 || distance>96) continue;
                 int scale=(int)Math.max(1,Math.min(256,sy/distance));
                 int px=x+(int)(delta.dot(right)*sx/distance),py=y-(int)(delta.dot(up)*sy/distance);
-                if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+2*scale)
+                if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+2*scale) {
+                    if (actor.onGround()) {
+                        int r=Math.max(1,Math.min(94,Math.round(actor.getBbWidth()*scale*.53f)));
+                        int h=Math.max(1,r/4);
+                        for (int line=-h;line<=h;line++) {
+                            int span=(int)Math.round(r*Math.sqrt(1-(double)(line*line)/((h+.5)*(h+.5))));
+                            g.fill(px-span,py+line,px+span,py+line+1,0x44131112);
+                        }
+                    }
                     PhotoClient.drawPlayer(g,actor,px,py,scale,yaw);
+                }
             }
         } finally { g.disableScissor(); }
     }

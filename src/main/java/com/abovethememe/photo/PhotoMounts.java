@@ -37,8 +37,7 @@ final class PhotoMounts {
         if (id==null) return false;
         var f=m.album.get(id);
         if (f==null) return false;
-        f.exitLevel=p.serverLevel();
-        f.exit=net.minecraft.world.phys.Vec3.atBottomCenterOf(pos.above());
+        m.exits.mark(f.id,p.serverLevel(),net.minecraft.world.phys.Vec3.atBottomCenterOf(pos.above()));
         m.watch(p,f);
         var card=f.card();
         card.putLong("Mount",pos.asLong());
@@ -67,6 +66,7 @@ final class PhotoMounts {
             if (focus.level()==Photos.current.studio() || focus.level().isEmptyBlock(focus.pos()) || lookup(focus.level(),focus.pos())!=null)
                 return false;
             Photos.current.memory.mounts.putUUID(key(focus.level(),focus.pos()),id);
+            Photos.current.exits.mark(id,focus.level(),net.minecraft.world.phys.Vec3.atBottomCenterOf(focus.pos().above()));
             return true;
         }
         if (!focus.item() || PhotoPort.tag(focus.stack()).hasUUID(WINDOW)) return false;
