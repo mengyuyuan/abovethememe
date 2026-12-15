@@ -38,8 +38,9 @@ public final class WireTransit {
         else {
             motion++;
             if (!arrived() && motion%WirePath.STEP_TICKS==0) {
-                var state=level.getBlockState(from.relative(direction,motion/WirePath.STEP_TICKS));
-                remaining=state.is(Blocks.COMPARATOR) ? 2 : 2*state.getValue(RepeaterBlock.DELAY);
+                var pos=from.relative(direction,motion/WirePath.STEP_TICKS);
+                var state=level.getBlockState(pos);
+                remaining=state.is(Blocks.COMPARATOR) ? 2 : CircuitParts.delay(level,pos,2*state.getValue(RepeaterBlock.DELAY));
             }
         }
         if (distance==1) return WirePath.travel(from,end,motion,0);

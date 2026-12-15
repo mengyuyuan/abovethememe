@@ -160,6 +160,7 @@ public final class ActionSites {
         var data=get(level);
         var site=data.sites.get(pos.asLong());
         WaveCues.emit(level,pos,data.cues.at(pos));
+        CircuitParts.book(level).opened(level,pos);
         if (site!=null) data.request(level,pos,site,OPEN);
     }
 

@@ -85,10 +85,10 @@ public final class WirePath {
             int control=Math.max(level.getControlInputSignal(a,side,repeater),
                     level.getControlInputSignal(b,other,repeater));
             if (repeater) {
-                if (state.getValue(RepeaterBlock.LOCKED) || control>0) return null;
+                if (!CircuitParts.unlocked(level,pos) && (state.getValue(RepeaterBlock.LOCKED) || control>0)) return null;
                 signal=15;
             } else {
-                signal=compare(signal,control,state.getValue(ComparatorBlock.MODE)==ComparatorMode.SUBTRACT);
+                signal=compare(signal,CircuitParts.sideInput(level,pos,state,control),state.getValue(ComparatorBlock.MODE)==ComparatorMode.SUBTRACT);
             }
         }
         return null;

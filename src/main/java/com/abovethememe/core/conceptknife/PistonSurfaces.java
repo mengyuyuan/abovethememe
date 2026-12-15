@@ -28,7 +28,7 @@ public final class PistonSurfaces {
             this.powered=powered;
         }
     }
-    private record Edge(BlockPos pos,Part part,Connection origin) {}
+    private record Edge(BlockPos pos,Part part,Connection origin,int remaining,long lastTick) {}
     private final Map<Long,EnumMap<Part,Connection>> mounted=new HashMap<>();
     private final List<Edge> pending=new ArrayList<>();
 
@@ -65,6 +65,7 @@ public final class PistonSurfaces {
         if (!level.getServer().isSameThread()) return;
         ActionSites.power(level,pos);
         var data=BlockSeverSavedData.get(level);
+        data.pistons.circuits.changed(level,pos);
         var surfaces=data.pistons.surfaces;
         var links=surfaces.mounted.get(pos.asLong());
         if (links==null) return;
@@ -73,11 +74,16 @@ public final class PistonSurfaces {
             if (c.powered==high) return;
             c.powered=high;
             data.setDirty();
-            if (high==(part==Part.PUSH)) surfaces.pending.add(new Edge(pos.immutable(),part,c));
+            if (high==(part==Part.PUSH)) {
+                // When both directions are present only the return stroke waits.
+                int wait=part==Part.PUSH && links.containsKey(Part.PULL) ? 0 : data.pistons.circuits.delay(pos,0);
+                surfaces.pending.add(new Edge(pos.immutable(),part,c,wait,level.getGameTime()));
+            }
         });
     }
 
     static void flush(ServerLevel level) {
+        CircuitParts.book(level).tick(level);
         var surfaces=PistonDrive.surfaces(level);
         var pending=surfaces.pending;
         if (pending.isEmpty()) return;
@@ -86,7 +92,18 @@ public final class PistonSurfaces {
         pending.clear();
         for (var edge:work) {
             var links=surfaces.mounted.get(edge.pos.asLong());
-            if (links==null || links.get(edge.part)!=edge.origin || !level.isLoaded(edge.pos)) continue;
+            if (links==null || links.get(edge.part)!=edge.origin) continue;
+            if (!level.isPositionEntityTicking(edge.pos)) {
+                pending.add(edge);
+                continue;
+            }
+            BlockSeverSavedData.get(level).setDirty();
+            long tick=level.getGameTime();
+            int remaining=edge.remaining-(tick==edge.lastTick ? 0 : 1);
+            if (remaining>0) {
+                pending.add(new Edge(edge.pos,edge.part,edge.origin,remaining,tick));
+                continue;
+            }
             var face=edge.origin.face;
             boolean push=edge.part==Part.PUSH;
             PistonDrive.move(level,edge.pos.relative(face,push ? 1 : 2),push ? face : face.getOpposite(),null,!push);
@@ -111,9 +128,23 @@ public final class PistonSurfaces {
             list.add(row);
         }));
         if (!list.isEmpty()) tag.put("pistonSurfaces",list);
+        var queue=new ListTag();
+        for (var edge:pending) {
+            var links=mounted.get(edge.pos.asLong());
+            if (links==null || links.get(edge.part)!=edge.origin) continue;
+            var row=new CompoundTag();
+            row.putLong("at",edge.pos.asLong());
+            row.putString("part",edge.part.key);
+            row.putInt("remaining",edge.remaining);
+            row.putLong("lastTick",edge.lastTick);
+            queue.add(row);
+        }
+        if (!queue.isEmpty()) tag.put("pistonEdges",queue);
     }
 
     void load(CompoundTag tag) {
+        mounted.clear();
+        pending.clear();
         var rows=tag.getList("pistonSurfaces",Tag.TAG_COMPOUND);
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
@@ -122,6 +153,15 @@ public final class PistonSurfaces {
             if (part==null || !part.portable() || face==null || !row.contains("at",Tag.TAG_LONG)) continue;
             mounted.computeIfAbsent(row.getLong("at"),k->new EnumMap<>(Part.class))
                     .put(part,new Connection(face,row.getBoolean("high")));
+        }
+        var queue=tag.getList("pistonEdges",Tag.TAG_COMPOUND);
+        for (int i=0;i<queue.size();i++) {
+            var row=queue.getCompound(i);
+            long key=row.getLong("at");
+            var links=mounted.get(key);
+            var part=Part.find(row.getString("part"));
+            if (links!=null && part!=null && links.containsKey(part))
+                pending.add(new Edge(BlockPos.of(key),part,links.get(part),row.getInt("remaining"),row.getLong("lastTick")));
         }
     }
 }

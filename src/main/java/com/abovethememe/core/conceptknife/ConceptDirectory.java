@@ -120,6 +120,12 @@ public final class ConceptDirectory {
             case "supply" -> tags.addAll(EnumSet.of(Group.ENERGY,Group.RELATION,Group.CAUSE));
             case "trigger" -> tags.addAll(EnumSet.of(Group.RELATION,Group.CAUSE,Group.INTERACTION,Group.SKILL));
             case "wiring", "relay" -> tags.addAll(EnumSet.of(Group.SKILL,Group.INTERACTION,Group.CAUSE,Group.LIFE));
+            case "circuit" -> {
+                tags.add(Group.REDSTONE);
+                if (key.contains("/delay/") || key.contains("/pulse/")) tags.add(Group.TIME);
+                if (key.contains("/eye/")) tags.add(Group.SENSE);
+                if (key.contains("/lock/") || key.contains("/compare/") || key.contains("/subtract/")) tags.add(Group.CONDITION);
+            }
             case "piston" -> {
                 tags.add(Group.REDSTONE);
                 tags.add(switch (key) {
