@@ -50,6 +50,11 @@ final class MiningGrants {
         var grants=on(source);
         if (grants==null) return;
         var sites=ActionSites.get(level).ratings.sites;
+        // Placement creates a block host. Keep the item copy intact in creative.
+        if (LandingGrants.active(grants)) {
+            grants=grants.copy();
+            for (String key:grants.getAllKeys()) LandingGrants.detach(grants.getCompound(key));
+        }
         UseGrants.attach(level,pos,net.minecraft.core.Direction.UP,grants);
         sites.put(pos.asLong(),add(sites.get(pos.asLong()),grants));
         BlockSeverSavedData.get(level).setDirty();

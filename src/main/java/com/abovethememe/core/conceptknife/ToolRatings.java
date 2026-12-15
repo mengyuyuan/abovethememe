@@ -606,7 +606,10 @@ public final class ToolRatings implements RuleLayer {
             if (!stream.edit().equals(key) || ItemPowerActivation.inUse(stream.state)) continue;
             int next=(stream.mode()+1)%3;
             if (next==0) stream.state.remove(PulseRuns.MODE);
-            else stream.state.putInt(PulseRuns.MODE,next);
+            else {
+                stream.state.putInt(PulseRuns.MODE,next);
+                LandingGrants.detach(stream.state);
+            }
             if (stream.mounts!=null) return MiningGrants.store(f,stream.mounts);
             stream.savePaper(f);
             return true;
@@ -655,7 +658,7 @@ public final class ToolRatings implements RuleLayer {
         }
     }
 
-    private static String title(Part part,CompoundTag source) {
+    static String title(Part part,CompoundTag source) {
         return ImpactFlip.label(part,baseTitle(part,source),ImpactFlip.reversed(HitEffects.read(source)));
     }
 
@@ -740,6 +743,7 @@ public final class ToolRatings implements RuleLayer {
 
     private static String grantHint(Part part,CompoundTag source,ServerLevel level) {
         String problem=pending(part,source,level);
+        if (problem.isEmpty() && LandingGrants.enabled(source)) return "随弹体首次命中发动，取回后按新载体重新选择。";
         return problem.isEmpty() ? hint(part,source) : problem+"。可取回原纸，补齐后自动恢复。";
     }
 
@@ -747,7 +751,9 @@ public final class ToolRatings implements RuleLayer {
         var part=Part.parse(key);
         if (part==null) return ItemStack.EMPTY;
         var paper=ConceptRules.paper(PREFIX+key,title(part,source)+" · "+source.getString(TAG_SOURCE_ITEM_ID),hint(part,source));
-        ConceptRules.write(paper).put(PAYLOAD,source.copy());
+        var payload=source.copy();
+        LandingGrants.detach(payload);
+        ConceptRules.write(paper).put(PAYLOAD,payload);
         return paper;
     }
 

@@ -120,7 +120,7 @@ public final class FlightImpact {
     static final class Launch {
         final String profile,phase,mode;
         final boolean learn;
-        final CompoundTag cuts;
+        final CompoundTag cuts,grants;
 
         Launch(ItemStack stack,Part part,boolean learn,String hold) {
             profile=key(stack);
@@ -128,11 +128,13 @@ public final class FlightImpact {
             mode=mode(stack,profile);
             this.learn=learn;
             cuts=mask(ConceptRules.data(stack),null);
+            grants=MiningGrants.on(stack);
         }
 
         void stamp(Entity shot,ResourceLocation type,LivingEntity user) {
             String suffix="@shot/"+phase+"/"+type+mode;
             FlightImpact.stamp(shot,learn ? profile : null,suffix,user.getUUID(),cuts);
+            LandingGrants.stamp(shot,grants);
         }
     }
 
@@ -156,6 +158,7 @@ public final class FlightImpact {
     private LivingEntity victim,user,doseRecipient,arrival;
     private UseImpact impact;
     private HitMedia media;
+    private Runnable landing;
     private CompoundTag note;
 
     private FlightImpact(Entity shot,CompoundTag tag) {
@@ -276,7 +279,7 @@ public final class FlightImpact {
 
     public static boolean tracked(Entity entity) {
         return ACTIVE.get()!=null || !(entity instanceof LivingEntity) && (entity.getPersistentData().contains(DATA)
-                || entity.getPersistentData().contains(ReturningCast.ANCHOR));
+                || LandingGrants.tracked(entity) || entity.getPersistentData().contains(ReturningCast.ANCHOR));
     }
 
     public static void tick(Entity entity,Runnable tick) {
@@ -287,6 +290,8 @@ public final class FlightImpact {
                 && (entity instanceof Projectile || entity instanceof AreaEffectCloud
                 || entity instanceof EvokerFangs || ShotOwner.plain(entity)))
             scope=new FlightImpact(entity,data);
+        else if (entity.level() instanceof ServerLevel && LandingGrants.tracked(entity))
+            scope=new FlightImpact(entity,new CompoundTag());
         if (scope==null && parent==null) {
             tick.run();
             return;
@@ -296,10 +301,24 @@ public final class FlightImpact {
         try {
             tick.run();
             if (scope!=null) scope.finish((ServerLevel)entity.level());
+            if (scope!=null && scope.landing!=null) {
+                ACTIVE.remove();
+                scope.landing.run();
+            }
         } finally {
             if (parent==null) ACTIVE.remove();
             else ACTIVE.set(parent);
         }
+    }
+
+    static void collision(Projectile shot,net.minecraft.world.phys.HitResult result) {
+        if (result instanceof net.minecraft.world.phys.EntityHitResult event
+                && event.getEntity() instanceof LivingEntity target) hit(shot,target);
+        var landing=LandingGrants.take(shot,result);
+        if (landing==null) return;
+        var scope=ACTIVE.get();
+        if (scope!=null && scope.shot==shot) scope.landing=landing;
+        else landing.run();
     }
 
     public static void hit(Entity shot,LivingEntity victim) {

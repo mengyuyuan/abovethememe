@@ -144,7 +144,7 @@ public final class BlinkTransfer {
                 +(id.endsWith("/random") ? "在终点向下寻找落脚点。" : "");
     }
 
-    static boolean apply(LivingEntity user,LivingEntity target,ListTag rows) {
+    static boolean apply(LivingEntity user,LivingEntity target,ListTag rows,HitResult contact) {
         var who=targets(rows) ? target : user;
         if (!who.isAlive() || who.isRemoved()) return false;
         String id=slot(rows);
@@ -152,7 +152,9 @@ public final class BlinkTransfer {
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             if (id.endsWith("/impact")) {
-                if (!(user.pick(32,1,false) instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK) return false;
+                if (contact instanceof net.minecraft.world.phys.EntityHitResult) return land(who,contact.getLocation(),true);
+                var result=contact!=null ? contact : user.pick(32,1,false);
+                if (!(result instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK) return false;
                 var face=hit.getDirection();
                 double gap=face==Direction.UP ? 0 : face==Direction.DOWN ? who.getBbHeight() : who.getBbWidth()/2;
                 var dest=hit.getLocation().add(Vec3.atLowerCornerOf(face.getNormal()).scale(gap+1.0E-4));

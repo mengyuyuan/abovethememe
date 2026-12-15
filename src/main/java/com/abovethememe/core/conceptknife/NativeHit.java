@@ -87,6 +87,10 @@ final class NativeHit {
             var part=channel(key);
             if (part==null) continue;
             var state=grants.getCompound(key);
+            if (LandingGrants.enabled(state)) {
+                if (consumed) ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));
+                continue;
+            }
             boolean done=part.continuous() || part.channel()==Part.USE_COOLDOWN
                     ? UseGrants.trigger(eater,grants,key,part,null,null,false,host)
                     : invoke(part,part.grouped() ? eater : user,eater,state);
@@ -103,6 +107,7 @@ final class NativeHit {
             var part=channel(key);
             if (part==null || part.activeUse() || !seen.add(key)) continue;
             var state=grants.getCompound(key);
+            if (LandingGrants.enabled(state)) continue;
             if (invoke(part,user,target,state) && part==Part.HIT) changed=true;
             if (ItemPowerActivation.spent(state)) grants.remove(key);
         }

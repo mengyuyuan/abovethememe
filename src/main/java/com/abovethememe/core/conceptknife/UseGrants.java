@@ -46,7 +46,7 @@ public final class UseGrants {
             boolean changed=cap.getBorrowedActiveSkills().removeIf(UseGrants::skill);
             for (String key:grants.getAllKeys()) {
                 var part=part(key);
-                if (part==null) continue;
+                if (part==null || LandingGrants.enabled(grants.getCompound(key))) continue;
                 cap.addBorrowedActiveSkill(spec(key,grants.getCompound(key),part));
                 changed=true;
             }
@@ -64,7 +64,7 @@ public final class UseGrants {
             if (grants==null || DeathMeal.canEat(host)) continue;
             for (String key:grants.getAllKeys()) {
                 var part=part(key);
-                if (part!=null) skills.add(spec(key,grants.getCompound(key),part));
+                if (part!=null && !LandingGrants.enabled(grants.getCompound(key))) skills.add(spec(key,grants.getCompound(key),part));
             }
         }
     }
@@ -97,6 +97,7 @@ public final class UseGrants {
             var part=part(key);
             if (part==null) continue;
             var state=grants.getCompound(key);
+            if (LandingGrants.enabled(state)) continue;
             if (selected!=null && !selected.equals(spec(key,state,part))) continue;
             if (part.continuous() && PulseRuns.finite(state)) {
                 if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true,host);
@@ -105,7 +106,7 @@ public final class UseGrants {
             if (!part.continuous() && elapsed>0) continue;
             var rows=HitEffects.read(state);
             if (part.continuous()) rows=elapsed>=0 ? HeldWaves.due(rows,elapsed) : HeldWaves.once(rows);
-            if (rows!=null) done|=apply(part,actor,state,rows,true,host);
+            if (rows!=null) done|=apply(part,actor,state,rows,true,host,grants);
         }
         return done;
     }
@@ -113,6 +114,11 @@ public final class UseGrants {
     // Reacquire the recipient on every aimed pulse. A missed pulse elapses
     // normally. Food and contact blocks always use the eater or visitor.
     static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,boolean aimed,Item host) {
+        return apply(part,actor,state,rows,aimed,host,null);
+    }
+
+    private static boolean apply(Part part,LivingEntity actor,CompoundTag state,net.minecraft.nbt.ListTag rows,
+                                 boolean aimed,Item host,CompoundTag grants) {
         LivingEntity recipient=actor;
         String trigger=part.press() ? ReleaseSamples.selected(rows) : "";
         boolean entity=UseEmissions.entitySite(trigger);
@@ -133,7 +139,7 @@ public final class UseGrants {
             recipient=ConceptKnifeDispatcher.findAimedLiving(player.serverLevel(),player,32);
             if (recipient==null || !player.hasLineOfSight(recipient)) return true;
         }
-        return HitEffects.apply(part.channel(),actor,recipient,state,rows,site,host);
+        return HitEffects.apply(part.channel(),actor,recipient,state,rows,site,host,grants,null);
     }
 
     static boolean trigger(LivingEntity actor,CompoundTag grants,String key,Part part,BlockPos pos,Direction face) {
@@ -159,7 +165,7 @@ public final class UseGrants {
         if (grants==null) return false;
         for (var key:grants.getAllKeys()) {
             var part=part(key);
-            if (part!=null && part.continuous() && !PulseRuns.finite(grants.getCompound(key))
+            if (part!=null && part.continuous() && !LandingGrants.enabled(grants.getCompound(key)) && !PulseRuns.finite(grants.getCompound(key))
                     && HeldWaves.tick(part.slot(grants.getCompound(key)))<0)
                 return !DeathMeal.canEat(stack);
         }

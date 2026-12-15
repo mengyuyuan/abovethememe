@@ -90,7 +90,7 @@ public final class HitSpawns {
         this.target=target;
         this.learn=learn;
         cast=part.activeUse() && !part.meal();
-        launch=cast && (learn || FlightImpact.altered(item)) ? new FlightImpact.Launch(item,part,learn,hold) : null;
+        launch=cast && (learn || FlightImpact.altered(item) || LandingGrants.active(MiningGrants.on(item))) ? new FlightImpact.Launch(item,part,learn,hold) : null;
         holes=part.missing(item) ? ConceptRules.data(item).getCompound(part.field) : null;
     }
 
@@ -289,6 +289,10 @@ public final class HitSpawns {
     }
 
     static boolean apply(ListTag ref,LivingEntity user,LivingEntity target,Vec3 site) {
+        return apply(ref,user,target,site,null);
+    }
+
+    static boolean apply(ListTag ref,LivingEntity user,LivingEntity target,Vec3 site,CompoundTag grants) {
         var level=(ServerLevel)user.level();
         var rows=stored(level,ref);
         if (rows==null) return false;
@@ -302,6 +306,10 @@ public final class HitSpawns {
                 if (e==null || e.getType()!=type) break;
                 if (prepare(e,rows.getCompound(i),user,target,site)) {
                     FlightLinks.replay(level,e,ref);
+                    if (grants!=null) {
+                        LandingGrants.stamp(e,grants);
+                        LandingGrants.stamp(e,MiningGrants.body(user));
+                    }
                     if (level.addFreshEntity(e)) {
                         added=true;
                         continue;
