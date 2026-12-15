@@ -62,13 +62,14 @@ public abstract class SurfaceMixin {
             var sprite=faces.get(start).getSprite();
             int end=start+1;
             while (end<faces.size() && faces.get(end).getSprite()==sprite) end++;
-            var texture=view.material(sprite);
+            var live=view.live(sprite);
+            var texture=live==null ? view.material(sprite) : null;
             var type=RenderType.entityTranslucent(texture==null ? sprite.atlasLocation() : texture);
             var buffer=ItemRenderer.getFoilBufferDirect(view.buffers(),type,true,stack.hasFoil());
             List<BakedQuad> batch=faces.subList(start,end);
-            if (texture!=null) {
+            if (texture!=null || live!=null) {
                 batch=new ArrayList<>(end-start);
-                for (int i=start;i<end;i++) batch.add(ItemSurface.local(faces.get(i)));
+                for (int i=start;i<end;i++) batch.add(ItemSurface.remap(faces.get(i),live));
             }
             next.call(renderer,pose,buffer,batch,stack,light,overlay);
             start=end;

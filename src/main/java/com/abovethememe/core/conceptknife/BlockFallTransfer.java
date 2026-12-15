@@ -33,6 +33,7 @@ public final class BlockFallTransfer {
                                             Supplier<FallingBlockEntity> original) {
         if (!level.getBlockState(pos).is(state.getBlock()) || moving(level,pos)) return original.get();
         var physical = snapshot(level,pos);
+        var appearance = BlockSurfaces.payload(level,pos);
         var abilities = BlockSkillGrafts.beforeFall(level,pos);
         var previous = MOVING.get();
         MOVING.set(new Origin(level,pos.immutable()));
@@ -51,6 +52,7 @@ public final class BlockFallTransfer {
             falling.getPersistentData().put(KEY,physical);
         }
         if (abilities != null) BlockSkillGrafts.carry(level,pos,falling,abilities);
+        BlockSurfaces.carry(falling,appearance);
         BlockUiGraftManager.carryFalling(level,pos,falling);
         if (!falling.isAddedToWorld() || falling.isRemoved()) {
             // A mod refused the entity after the origin was already removed. Pay back only
@@ -110,6 +112,7 @@ public final class BlockFallTransfer {
             BlockPhysicsTraitHandler.onGraftedFallingBlockPlaced(level,falling,pos);
             falling.getPersistentData().remove(BlockPhysicsTraitHandler.TAG_GRAFTED_GRAVITY);
         }
+        BlockSurfaces.land(level,pos,falling,null);
         BlockSkillGrafts.landed(level,falling,pos);
         BlockUiGraftManager.landFalling(level,falling,pos);
     }
@@ -131,6 +134,7 @@ public final class BlockFallTransfer {
             }
         }
         BlockSkillGrafts.dropFalling(level,falling,pos,item);
+        BlockSurfaces.land(level,pos,falling,item);
         BlockUiGraftManager.dropFalling(level,falling,pos);
     }
 }

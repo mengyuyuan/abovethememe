@@ -37,6 +37,7 @@ public final class BlockHarvest {
     private boolean forceDrop;
     private int severed;
     private int materialCuts;
+    private final java.util.Deque<net.minecraft.nbt.CompoundTag> surfaces=new java.util.ArrayDeque<>();
     private BorrowedMining mining;
     private ItemStack lootTool;
 
@@ -125,6 +126,7 @@ public final class BlockHarvest {
     }
 
     private void snapshot(BlockPos at) {
+        BlockSurfaces.snapshot(level,at,surfaces);
         materialCuts += BlockSkillGrafts.harvestIngredients(level,at,papers);
         int creative = BlockSeverSavedData.get(level).creative(at);
         BlockPhysicalTraits.sheets(level,at).forEach((flag,paper) -> {
@@ -145,7 +147,25 @@ public final class BlockHarvest {
         BlockHarvest h = CURRENT.get();
         if (h == null || h.claimed || !h.removed || !h.survival || h.level != level || h.player != miner
                 || !h.pos.equals(pos) || !state.is(h.state.getBlock())
-                || h.severed == 0 && h.materialCuts == 0 && h.papers.isEmpty() && !h.forceDrop) return drops;
+                || h.severed == 0 && h.materialCuts == 0 && h.papers.isEmpty() && h.surfaces.isEmpty() && !h.forceDrop) return drops;
+        if (!h.surfaces.isEmpty()) {
+            var separated=new ArrayList<ItemStack>();
+            for (var drop:drops) {
+                if (h.surfaces.isEmpty() || !drop.is(state.getBlock().asItem())) {
+                    separated.add(drop);
+                    continue;
+                }
+                int count=drop.getCount();
+                while (count>0 && !h.surfaces.isEmpty()) {
+                    var item=drop.copyWithCount(1);
+                    BlockSurfaces.attach(item,h.surfaces.removeFirst());
+                    separated.add(item);
+                    count--;
+                }
+                if (count>0) separated.add(drop.copyWithCount(count));
+            }
+            drops=separated;
+        }
         // Preserve the original order and single-carrier path in the usual
         // case. Only independently cut, merged blocks require redistribution.
         if (h.materialCuts<2) {
@@ -200,10 +220,14 @@ public final class BlockHarvest {
         if (!survival || !removed) return;
         if (forceDrop && !claimed) {
             var stack = new ItemStack(state.getBlock().asItem());
-            if (!stack.isEmpty()) Block.popResource(level,pos,attach(stack));
+            if (!stack.isEmpty()) {
+                if (!surfaces.isEmpty()) BlockSurfaces.attach(stack,surfaces.removeFirst());
+                Block.popResource(level,pos,attach(stack));
+            }
         }
         // Stone dropping cobblestone, a missing loot table or an incompatible host must never
         // turn the next unrelated drop into a carrier. Give back any unassigned traits instead.
+        BlockSurfaces.refund(level,pos,surfaces);
         for (ItemStack paper : papers) Block.popResource(level,pos,paper);
     }
 }

@@ -1055,6 +1055,7 @@ public final class BlockMechanicManager {
     }
 
     public static void clearClientCaches() {
+        BlockSurfaces.CLIENT.clear();
         CLIENT_POS_MASK.clear();
         CLIENT_SILENCE_COUNT = 0;
         CLIENT_GRAFT_MAP.clear();
@@ -1064,6 +1065,7 @@ public final class BlockMechanicManager {
     }
 
     public static void clearClientChunkCache(int chunkX, int chunkZ) {
+        BlockSurfaces.forget(chunkX,chunkZ);
         var maskIt = CLIENT_POS_MASK.entrySet().iterator();
         while (maskIt.hasNext()) {
             var e = maskIt.next();
@@ -3731,6 +3733,7 @@ public final class BlockMechanicManager {
         ChunkPos playerChunk = sp.chunkPosition();
         java.util.Set<Long> allPos = new java.util.HashSet<>(data.masks.keySet());
         allPos.addAll(data.grafts.keySet());
+        allPos.addAll(data.pistons.sites.surfaces.positions());
         for (Long key : allPos) {
             BlockPos pos = BlockPos.of(key);
             if (Math.abs((pos.getX() >> 4) - playerChunk.x) > viewDist
@@ -3740,7 +3743,7 @@ public final class BlockMechanicManager {
             }
             int m = data.masks.getOrDefault(key, 0);
             GraftEntry ge = data.grafts.get(key);
-            if (m != 0 || ge != null) {
+            if (m != 0 || ge != null || BlockSurfaces.view(sl,pos)!=null) {
                 ModNetwork.sendToPlayer(sp, new SyncBlockSeverPacket(
                         pos, m,
                         ge != null ? ge.graftMask() : 0,
@@ -3758,7 +3761,8 @@ public final class BlockMechanicManager {
     public static void onChunkUnWatch(ChunkWatchEvent.UnWatch event) {
         ServerLevel sl = event.getLevel();
         ConcurrentHashMap<Long, Set<Long>> dimIdx = SERVER_CHUNK_INDEX.get(sl.dimension());
-        if (dimIdx != null && dimIdx.containsKey(event.getPos().toLong())) {
+        if (dimIdx != null && dimIdx.containsKey(event.getPos().toLong())
+                || !ActionSites.get(sl).surfaces.inChunk(event.getPos().toLong()).isEmpty()) {
             ModNetwork.sendToPlayer(event.getPlayer(),
                     SyncBlockSeverPacket.clearChunk(event.getPos(), sl.dimension().location().toString()));
         }
@@ -3768,20 +3772,22 @@ public final class BlockMechanicManager {
     public static void onChunkWatch(ChunkWatchEvent.Watch event) {
         ServerLevel sl = event.getLevel();
         ConcurrentHashMap<Long, Set<Long>> dimIdx = SERVER_CHUNK_INDEX.get(sl.dimension());
-        if (dimIdx == null) {
-            return;
+        long chunk=event.getPos().toLong();
+        Set<Long> positions = dimIdx==null ? null : dimIdx.get(chunk);
+        var painted=ActionSites.get(sl).surfaces.inChunk(chunk);
+        if (!painted.isEmpty()) {
+            var union=new java.util.HashSet<>(painted);
+            if (positions!=null) union.addAll(positions);
+            positions=union;
         }
-        Set<Long> positions = dimIdx.get(event.getPos().toLong());
-        if (positions == null || positions.isEmpty()) {
-            return;
-        }
+        if (positions==null || positions.isEmpty()) return;
         BlockSeverSavedData data = BlockSeverSavedData.get(sl);
         ServerPlayer sp = event.getPlayer();
         for (long packed : positions) {
             BlockPos pos = BlockPos.of(packed);
             int m = data.getMask(pos);
             GraftEntry ge = data.getGraft(pos);
-            if (m != 0 || ge != null) {
+            if (m != 0 || ge != null || BlockSurfaces.view(sl,pos)!=null) {
                 ModNetwork.sendToPlayer(sp, new SyncBlockSeverPacket(
                         pos, m,
                         ge != null ? ge.graftMask() : 0,

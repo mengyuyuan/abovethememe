@@ -21,9 +21,10 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
  * recipe, animation query used by combat, inventory or stored resources. */
 public final class ItemLooks implements RuleLayer {
     static final String PREFIX="appearance:";
-    private static final String LIST="above$appearance", BODY="held_appearance/";
+    static final String LIST="above$appearance", SKIN=LIST+"_surface", GESTURE=LIST+"_pose";
+    private static final String BODY="held_appearance/";
     private static final String BASE="surface", POSE="pose";
-    private static final String SURFACE_HINT="只取物品模型的基础贴图，保留轮廓和功能。使用资源包首帧。独立渲染器可能没有可替换的表面。";
+    private static final String SURFACE_HINT="物品和世界方块可互换表面，保留轮廓和功能。不透明贴图沿用动画，透明轮廓用首帧。独立渲染器可能没有可替换的表面。";
     private static final String POSE_HINT="只改手部动作，不赋予格挡、进食或发射效果。非人形骨骼没有手臂挂点时保留原动作。";
     private static final String HOW="物品直接使用。贴给玩家或生物后作用于手里使用的物品。后贴优先，可逐张取回。";
     private static final ThreadLocal<ItemStack> STARTING=new ThreadLocal<>();
@@ -72,7 +73,17 @@ public final class ItemLooks implements RuleLayer {
         var root=ConceptRules.data(stack);
         return root==null || !root.contains(LIST,Tag.TAG_LIST) ? null : root.getList(LIST,Tag.TAG_STRING);
     }
+    static String paint(String row) {
+        var p=read(row);
+        return p!=null && BASE.equals(p.channel) ? p.item : null;
+    }
+    static ItemStack refund(String row) {
+        var p=read(row);
+        return p==null ? ItemStack.EMPTY : p.paper();
+    }
+
     private static List<String> mounted(Focus f) {
+        if (f.block()) return BlockSurfaces.mounted(f);
         List<String> rows=new ArrayList<>();
         if (f.item()) {
             var entries=items(f.stack());
@@ -124,6 +135,14 @@ public final class ItemLooks implements RuleLayer {
             if (part!=null) entries.add(new TraitEntry(KIND_RULE,0,PREFIX+"take/"+key,
                     "[已嫁接] "+part.label()+" · "+part.item,part.detail()+HOW,false,part.item));
         }
+        if (f.block()) {
+            var state=f.level().getBlockState(f.pos());
+            if (!BlockSurfaces.supported(state)) return;
+            String donor=BlockSurfaces.donor(state);
+            entries.add(new TraitEntry(KIND_RULE,0,PREFIX+"block/surface/"+donor,
+                    "[外观] 表面材质 · "+donor,SURFACE_HINT,BlockSurfaces.bare(f),donor));
+            return;
+        }
         if (!f.item()) return;
         for (String channel:List.of(POSE,BASE)) {
             var part=original(f.stack(),channel);
@@ -137,9 +156,17 @@ public final class ItemLooks implements RuleLayer {
         if (key.startsWith("take/")) {
             var row=key.substring(5);
             var part=read(row);
+            if (f.block()) return part!=null && BlockSurfaces.take(f,row) ? part.paper() : ItemStack.EMPTY;
             var all=mounted(f);
             if (part==null || !all.remove(row) || !store(f,all)) return ItemStack.EMPTY;
             return part.paper();
+        }
+        if (f.block()) {
+            var state=f.level().getBlockState(f.pos());
+            String donor=BlockSurfaces.donor(state);
+            var token=UUID.randomUUID();
+            return key.equals("block/surface/"+donor) && BlockSurfaces.cut(f,token)
+                    ? new Piece(BASE,token,UseAnim.NONE,donor).paper() : ItemStack.EMPTY;
         }
         if (!f.item() || !key.startsWith("item/")) return ItemStack.EMPTY;
         String[] fields=key.split("/",4);
@@ -157,6 +184,7 @@ public final class ItemLooks implements RuleLayer {
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
         var part=read(key);
         if (part==null) return false;
+        if (f.block()) return BlockSurfaces.give(f,key,part.id,part.item,BASE.equals(part.channel));
         if (f.item() && cut(f.stack(),part.channel) && source(f.stack()).equals(part.item)
                 && part.id.equals(ConceptRules.data(f.stack()).getUUID(hole(part.channel)))) {
             ConceptRules.clear(f.stack(),hole(part.channel));

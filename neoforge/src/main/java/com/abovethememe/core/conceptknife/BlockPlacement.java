@@ -47,7 +47,7 @@ public final class BlockPlacement {
             if (previous == null) CURRENT.remove();
             else CURRENT.set(previous);
         }
-        if (frame != null && result.consumesAction()) frame.commit(stack.getCount() < count);
+        if (frame != null && result.consumesAction()) frame.commit(stack.getCount() < count,stack);
         return result;
     }
 
@@ -83,7 +83,7 @@ public final class BlockPlacement {
         return true;
     }
 
-    private void commit(boolean consumed) {
+    private void commit(boolean consumed,ItemStack held) {
         for (BlockPos pos : changes) {
             BlockState actual = level.getBlockState(pos);
             BlockSkillGrafts.replaced(level,pos,actual);
@@ -91,7 +91,10 @@ public final class BlockPlacement {
         }
         if (target == null || !matches(source,level.getBlockState(target))) return;
         boolean creative = player.getAbilities().instabuild;
-        if (consumed || creative) MiningGrants.placed(level,target,source);
+        if (consumed || creative) {
+            MiningGrants.placed(level,target,source);
+            BlockSurfaces.placed(level,target,source,held,creative);
+        }
         BlockMechanicManager.installPlaced(level,target,player,
                 consumed || creative ? source : ItemStack.EMPTY,merging,consumed && !creative);
     }
