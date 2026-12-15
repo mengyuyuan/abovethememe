@@ -228,6 +228,25 @@ public final class HitEffects {
     // Observe only the outermost attempt. Vanilla's own knockback, sounds,
     // thorns and secondary effects belong to hurt, not to the item's script.
     public static boolean damage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
+        // Wait for the real health change, including damage cancellation,
+        // absorption and immunity. A counter must not teach the attacking item.
+        float before=victim.getHealth();
+        int protection=victim.invulnerableTime;
+        boolean accepted=resolveDamage(victim,cause,amount,original);
+        if (accepted && victim.getHealth()<before && victim.isAlive() && !ItemPowerActivation.inCallback()
+                && cause.getEntity() instanceof LivingEntity attacker && attacker!=victim
+                && attacker.level()==victim.level() && attacker.isAlive() && victim.level() instanceof ServerLevel) {
+            var flight=FlightImpact.suspend();
+            try {
+                TriggerRoutes.struck(victim,attacker,cause,protection);
+            } finally {
+                FlightImpact.resume(flight);
+            }
+        }
+        return accepted;
+    }
+
+    private static boolean resolveDamage(LivingEntity victim,DamageSource cause,float amount,BooleanSupplier original) {
         var direct=cause.getDirectEntity();
         if (direct!=null && !(direct instanceof LivingEntity) && direct.getPersistentData().contains(ReturningCast.ANCHOR)
                 && ShotOwner.belongs(direct,victim.getUUID())) return false;

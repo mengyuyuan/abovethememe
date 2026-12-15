@@ -30,7 +30,9 @@ final class MiningGrants {
     }
     static CompoundTag body(LivingEntity actor) { return get(actor.getPersistentData()); }
     CompoundTag at(BlockPos pos) { return sites.get(pos.asLong()); }
-    static CompoundTag on(ItemStack stack) { return get(ConceptRules.data(stack)); }
+    // Forge keeps the NBT on a zero-count stack until the hand is refreshed.
+    // The meal already captured its grants before consumption.
+    static CompoundTag on(ItemStack stack) { return stack.isEmpty() ? null : get(ConceptRules.data(stack)); }
 
     static void clearSpent(ItemStack host,CompoundTag grants) {
         if (grants.isEmpty() && on(host)==grants) ConceptRules.clear(host,MOUNT);
@@ -47,14 +49,12 @@ final class MiningGrants {
     }
 
     static void placed(ServerLevel level,BlockPos pos,ItemStack source) {
-        var grants=on(source);
-        if (grants==null) return;
+        var original=on(source);
+        if (original==null) return;
         var sites=ActionSites.get(level).ratings.sites;
         // Placement creates a block host. Keep the item copy intact in creative.
-        if (LandingGrants.active(grants)) {
-            grants=grants.copy();
-            for (String key:grants.getAllKeys()) LandingGrants.detach(grants.getCompound(key));
-        }
+        var grants=original.copy();
+        for (String key:grants.getAllKeys()) TriggerRoutes.detach(grants.getCompound(key));
         UseGrants.attach(level,pos,net.minecraft.core.Direction.UP,grants);
         sites.put(pos.asLong(),add(sites.get(pos.asLong()),grants));
         BlockSeverSavedData.get(level).setDirty();

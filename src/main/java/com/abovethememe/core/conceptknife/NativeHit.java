@@ -87,7 +87,7 @@ final class NativeHit {
             var part=channel(key);
             if (part==null) continue;
             var state=grants.getCompound(key);
-            if (LandingGrants.enabled(state)) {
+            if (TriggerRoutes.mode(state)!=TriggerRoutes.DEFAULT) {
                 if (consumed) ConceptKnifeDispatcher.returnFromMeal(level,eater,ToolRatings.sheet(key,state));
                 continue;
             }
@@ -105,9 +105,9 @@ final class NativeHit {
         boolean changed=false;
         for (var key:List.copyOf(grants.getAllKeys())) {
             var part=channel(key);
-            if (part==null || part.activeUse() || !seen.add(key)) continue;
+            if (part==null || part.activeUse()) continue;
             var state=grants.getCompound(key);
-            if (LandingGrants.enabled(state)) continue;
+            if (TriggerRoutes.mode(state)!=TriggerRoutes.DEFAULT || !seen.add(key)) continue;
             if (invoke(part,user,target,state) && part==Part.HIT) changed=true;
             if (ItemPowerActivation.spent(state)) grants.remove(key);
         }

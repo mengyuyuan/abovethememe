@@ -117,6 +117,29 @@ final class UseImpactGameTestCases {
         } finally { v.discard(); }
     }
 
+    private void melee() {
+        var stick=new ItemStack(Items.STICK);
+        var focus=held(actor,stick);
+        give(h,focus,take(h,source,"use_damage/item",ATTACK));
+        var route=ConceptRules.entries(focus).stream()
+                .filter(r->r.keyId().startsWith(DirectionRules.EDIT+"landing:0:direct/host/use_damage/"))
+                .findFirst().orElseThrow();
+        h.assertTrue(!ActionRoutes.configure(focus,route.keyId()+"/6")
+                && ActionRoutes.configure(focus,route.keyId()+"/2"),"Bad melee option");
+        other.setItemInHand(MAIN_HAND,stick);
+        var target=cow();
+        var direct=h.getLevel().damageSources().playerAttack(other);
+        h.assertTrue(target.hurt(direct,2) && target.getMaxHealth()-target.getHealth()==5
+                && target.getLastHurtByMob()==other && target.invulnerableTime>10,
+                "Melee expected 2+3, got "+(target.getMaxHealth()-target.getHealth()));
+        h.assertTrue(!target.hurt(direct,2) && target.getMaxHealth()-target.getHealth()==5,
+                "Damage fired on a rejected hit");
+        returnFrom(stick,"use_damage");
+        target.invulnerableTime=0;
+        h.assertTrue(target.hurt(direct,2) && target.getMaxHealth()-target.getHealth()==7,"Old effect remained");
+        System.out.println("EDGE_MELEE_DAMAGE hit=2+3 immune=0 return=2 attribution=1");
+    }
+
     void press() {
         nativeCast(-1,false,3,true,true,true);
         var damage=take(h,source,"use_damage/item",ATTACK);
@@ -136,6 +159,7 @@ final class UseImpactGameTestCases {
         // A replayed player attack still has vanilla recoil.
         single(damage,"use_damage",3,0,-1);
         nativeCast(-1,false,3,true,false,false);
+        melee();
         single(push,"use_push",0,0,.75);
         nativeCast(-1,false,3,true,false,true);
         var at=other.blockPosition().below();
