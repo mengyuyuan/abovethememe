@@ -23,10 +23,16 @@ public final class PhotoEvents {
                 if (previous.contains(key)) p.getPersistentData().putInt(key,previous.getInt(key));
         }
     }
+    @SubscribeEvent public static void watch(net.minecraftforge.event.level.ChunkWatchEvent.Watch e) {
+        if (Photos.current!=null && e.getLevel()==Photos.current.server.overworld()) Photos.current.sites.watch(e.getChunk());
+    }
     // The album owns the studio replicas. Do not duplicate them from vanilla region files.
     @SubscribeEvent public static void load(net.minecraftforge.event.entity.EntityJoinLevelEvent e) {
         if (Photos.current!=null && e.getLevel() instanceof ServerLevel sl &&
-                Photos.current.server==sl.getServer() && sl.getServer().isSameThread()) Photos.current.exits.joined(e.getEntity());
+                Photos.current.server==sl.getServer() && sl.getServer().isSameThread()) {
+            Photos.current.exits.joined(e.getEntity());
+            Photos.current.sites.joined(e.getEntity());
+        }
         if (e.loadedFromDisk() && e.getLevel().dimension()==Photos.STUDIO &&
                 !(e.getEntity() instanceof net.minecraft.world.entity.player.Player)) e.setCanceled(true);
     }

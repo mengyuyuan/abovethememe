@@ -71,6 +71,10 @@ minecraft {
                 def album=project.findProperty('photoProofTest')=='album'
                 workingDirectory project.file(album ? 'build/photoQA/album' : 'build/photoQA/exchange')
                 if (album) args '--username','AlbumGuest'
+                if (project.findProperty('photoProofTest')=='sites') {
+                    workingDirectory project.file('build/photoQA/sites')
+                    property 'oob.naturalVisit','true'
+                }
                 args '--width', '960', '--height', '540'
             } else if (project.hasProperty('photoLongTest')) {
                 workingDirectory project.file('build/photoQA/timeline')

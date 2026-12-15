@@ -55,6 +55,7 @@ public final class PhotoProofGameTest {
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         var mc=Minecraft.getInstance();
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
+        if (Boolean.getBoolean("oob.naturalVisit")) { NaturalVisitGameTest.tick(mc); return; }
         if (System.getenv("OOB_QA_ALBUM")!=null) { AlbumVisitorGameTest.tick(mc); return; }
         if (failed!=null || ++timeout>1700) {
             System.out.println("EXCHANGE-FAILED round="+round+" step="+step+" "+failed);

@@ -29,6 +29,7 @@ public final class Photos {
     static Photos current;
     final MinecraftServer server;
     final UUID origin;
+    final PhotoSites sites=new PhotoSites();
     final FrameHistory history=new FrameHistory();
     final Album album;
     final PhotoMemory memory;
@@ -319,6 +320,8 @@ public final class Photos {
         exits.flush();
         if (p.level()!=studio()) exits.mark(f.id,p.serverLevel(),pos);
         var destination=exits.resolve(f.id,p.getPersistentData().getCompound(RETURN),p);
+        f.visitor=null;
+        f.data.remove("FirstVisit");
         memory.recall(f.id,all);
         var occupants=new ArrayList<>(studio().players());
         for (var e:occupants) if (inside(e)==f && (all || e.getPersistentData().getBoolean("OobTaken"))) {
@@ -333,6 +336,13 @@ public final class Photos {
             if (!a.getBoolean("Captured")) continue;
             Entity returned=Scene.spawn(f,out,a,destination.pos(),false);
             if (returned==null) continue;
+            if (returned instanceof net.minecraft.world.entity.npc.Villager v && out==server.overworld() &&
+                    f.data.hasUUID("StudioOrigin") && f.data.getUUID("StudioOrigin").equals(origin) &&
+                    f.center.distToCenterSqr(v.position())<196) {
+                var facing=net.minecraft.core.Direction.fromYRot(f.data.getFloat("Yaw")).getOpposite();
+                var desk=f.center.relative(facing,3).relative(facing.getCounterClockWise());
+                v.getNavigation().moveTo(desk.getX()+.5,desk.getY(),desk.getZ()+.5,.55);
+            }
             // Entity UUIDs are local to a world. Only the photo that recorded the source
             // follows its released form, and only until the original exposure ends.
             if (out==server.overworld() && a.hasUUID("Original"))
@@ -479,6 +489,7 @@ public final class Photos {
         if (!inside) {
             if (!f.flat() && studio()!=null) {
                 tag.put("Poses",PhotoPortrait.display(f,studio()));
+                if (f.visitor!=null) tag.putInt("Footstep",(int)(52+now()-f.visitAt));
                 PhotoLens.from(f).save(tag);
             }
         }
@@ -487,6 +498,7 @@ public final class Photos {
     void tick() {
         long tick=now();
         exits.tick(tick);
+        if (tick%5==0) sites.approach(server.overworld());
         var developing=album.active.values().stream().flatMap(f -> f.takes.stream()).filter(s -> s.running(origin)).toList();
         history.tick(server.overworld(),developing);
         for (var shot:developing) if (shot.end==shot.after || tick%1200==0) album.save(shot.film);
