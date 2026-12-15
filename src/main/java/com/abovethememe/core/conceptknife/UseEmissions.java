@@ -247,6 +247,8 @@ public final class UseEmissions {
 
     static String describe(Part part,ListTag rows) {
         if (part.channel()==Part.MOTION) return HitMotion.describe(rows);
+        if (part.flightMedia()) return HitMedia.describe(part,rows)
+                +"瞄准生物时在目标处播放，对空使用时在自身播放。";
         if (part.aimed()) {
             String effect=part.impact() ? UseImpact.describe(part.channel(),rows) : HitStatuses.describe(rows);
             return effect+(rows.getCompound(0).getBoolean("self") ? "施加给使用者。" : "手持或技能瞄准 32 格内的生物，吃下或踩踏时作用于当事者。");

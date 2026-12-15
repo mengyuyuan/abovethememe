@@ -23,7 +23,8 @@ import java.util.LinkedHashMap;
 /** A separate recording for every sound and particle type in a synchronous
  * item hit. Nothing from the rest of the tick or the viewer's private packets. */
 public final class HitMedia {
-    private final LivingEntity user,target;
+    private final Entity user,target;
+    private final boolean flight;
     private final CompoundTag silent,hidden;
     private final String hold;
     private final boolean learn;
@@ -36,6 +37,7 @@ public final class HitMedia {
     }
 
     HitMedia(LivingEntity user,LivingEntity target,ItemStack item,boolean learn,Part sound,Part particles,String hold) {
+        flight=false;
         this.hold=hold;
         this.user=user;
         this.target=target;
@@ -46,6 +48,18 @@ public final class HitMedia {
         hidden=data==null ? null : data.getCompound(particles.field);
     }
 
+    HitMedia(Entity shot,LivingEntity owner,CompoundTag data,String suffix,boolean learn) {
+        flight=true;
+        target=shot;
+        user=owner!=null ? owner : shot;
+        hold=suffix;
+        this.learn=learn;
+        var travel=shot.getDeltaMovement();
+        yaw=travel.horizontalDistanceSqr()>1e-10 ? (float)Math.atan2(travel.z,travel.x) : bearing(user,target);
+        silent=data.getCompound(Part.SHOT_SOUND.field);
+        hidden=data.getCompound(Part.SHOT_PARTICLE.field);
+    }
+
     public ServerLevel level() { return (ServerLevel)user.level(); }
 
     public Entity swapEmitter(Entity next) {
@@ -54,7 +68,7 @@ public final class HitMedia {
         return old;
     }
 
-    private static float bearing(LivingEntity user,LivingEntity target) {
+    private static float bearing(Entity user,Entity target) {
         var delta=target.position().subtract(user.position());
         return (float)(delta.horizontalDistanceSqr()>1e-10
                 ? Math.atan2(delta.z,delta.x) : Math.toRadians(user.getYRot()+90));
@@ -63,7 +77,7 @@ public final class HitMedia {
     // Entity sounds keep their exact owner. For a raw position use the victim
     // unless the effect was emitted directly at the wielder's feet or eyes.
     private boolean atUser(Vec3 point) {
-        return user!=target && (point.distanceToSqr(user.position())<1e-6 ||
+        return !flight && user!=target && (point.distanceToSqr(user.position())<1e-6 ||
                 point.distanceToSqr(user.getEyePosition())<1e-6);
     }
 
@@ -77,7 +91,7 @@ public final class HitMedia {
 
     public boolean sound(Entity actor,Vec3 point,SoundEvent sound,SoundSource category,float volume,float pitch) {
         if (actor==null) actor=emitter;
-        if (point==null || actor!=null && actor!=target && actor!=user) return false;
+        if (point==null || actor!=null && actor!=target && (flight || actor!=user)) return false;
         var id=BuiltInRegistries.SOUND_EVENT.getKey(sound);
         if (id==null || !audible(id,category)) return false;
         String name=id.toString();
@@ -99,7 +113,9 @@ public final class HitMedia {
     }
 
     public void relay(ParticleOptions options,double x,double y,double z,double dx,double dy,double dz) {
-        if (options==null || !Double.isFinite(x+y+z+dx+dy+dz)) return;
+        // Flight effects drawn in ClientLevel are observed on that client.
+        // Relaying an empty server-side Level.addParticle would double every trail.
+        if (flight || options==null || !Double.isFinite(x+y+z+dx+dy+dz)) return;
         try {
             var type=options.getType();
             if (BuiltInRegistries.PARTICLE_TYPE.getKey(type)==null) return;
@@ -181,7 +197,12 @@ public final class HitMedia {
             var group=sample.getCompound(track.part.name);
             group.put(track.id,rows);
             sample.put(track.part.name,group);
-            if (sample.sizeInBytes()>UseHistory.MAX_BYTES) group.remove(track.id);
+            var budget=sample;
+            if (flight) {
+                budget=new CompoundTag();
+                budget.put(track.part.name,group);
+            }
+            if (budget.sizeInBytes()>UseHistory.MAX_BYTES) group.remove(track.id);
         });
     }
 

@@ -15,7 +15,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "29";
+    private static final String PROTOCOL_VERSION = "30";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -216,6 +216,12 @@ public class ModNetwork {
                 EggMouthPacket::encode, EggMouthPacket::decode, EggMouthPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(nextId(), AdhesionStrokePacket.class,
                 AdhesionStrokePacket::encode, AdhesionStrokePacket::decode, AdhesionStrokePacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), FlightVisualPacket.class,
+                FlightVisualPacket::encode, FlightVisualPacket::decode, FlightVisualPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), FlightVisualPacket.Sample.class,
+                FlightVisualPacket.Sample::encode, FlightVisualPacket.Sample::decode, FlightVisualPacket.Sample::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     public static int nextId() {

@@ -1,6 +1,8 @@
 package com.abovethememe.mixin.client;
 
 import com.abovethememe.client.vfx.NativeBlockDisplay;
+import com.abovethememe.core.conceptknife.FlightVisuals;
+import net.minecraft.world.entity.Entity;
 import com.abovethememe.core.conceptknife.BlockEssence;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -18,6 +20,11 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ClientLevel.class)
 public abstract class NativeBlockDisplayMixin {
+    @WrapOperation(method="tickNonPassenger",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/Entity;tick()V"))
+    private void abovethememe$trail(Entity entity,Operation<Void> original) {
+        FlightVisuals.tick(entity,()->original.call(entity));
+    }
+
     @WrapOperation(method = "doAnimateTick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/Block;animateTick(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)V"))
     private void abovethememe$display(Block block, BlockState state, Level level, BlockPos pos, RandomSource random,
@@ -29,6 +36,7 @@ public abstract class NativeBlockDisplayMixin {
     @WrapOperation(method="addParticle",at=@At(value="INVOKE", target="Lnet/minecraft/client/renderer/LevelRenderer;addParticle(Lnet/minecraft/core/particles/ParticleOptions;ZDDDDDD)V"))
     private void abovethememe$placeParticle(LevelRenderer renderer, ParticleOptions options, boolean forced,
                                              double x,double y,double z,double dx,double dy,double dz,Operation<Void> original) {
+        if (FlightVisuals.particle(options,x,y,z,dx,dy,dz)) return;
         Vec3 p = NativeBlockDisplay.relocate(x,y,z);
         if (p == Vec3.ZERO) return;
         original.call(renderer,options,forced,p==null?x:p.x,p==null?y:p.y,p==null?z:p.z,dx,dy,dz);
@@ -37,6 +45,7 @@ public abstract class NativeBlockDisplayMixin {
     @WrapOperation(method="addAlwaysVisibleParticle",at=@At(value="INVOKE", target="Lnet/minecraft/client/renderer/LevelRenderer;addParticle(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDDDD)V"))
     private void abovethememe$placeAlwaysVisible(LevelRenderer renderer, ParticleOptions options, boolean forced, boolean visible,
                                                  double x,double y,double z,double dx,double dy,double dz,Operation<Void> original) {
+        if (FlightVisuals.particle(options,x,y,z,dx,dy,dz)) return;
         Vec3 p = NativeBlockDisplay.relocate(x,y,z);
         if (p == Vec3.ZERO) return;
         original.call(renderer,options,forced,visible,p==null?x:p.x,p==null?y:p.y,p==null?z:p.z,dx,dy,dz);

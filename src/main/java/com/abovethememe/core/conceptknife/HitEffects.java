@@ -120,7 +120,9 @@ public final class HitEffects {
 
     public static HitMedia media() {
         var call=ACTIVE.get();
-        return call==null ? UseEmissions.media() : call.media;
+        if (call!=null) return call.media;
+        var use=UseEmissions.media();
+        return use!=null ? use : FlightImpact.media();
     }
 
     static double bearing(LivingEntity user,LivingEntity target) {
@@ -249,6 +251,17 @@ public final class HitEffects {
             remember(key,sample,spawns);
         }
 
+        // A local trail can fill a gap, never replace a server broadcast.
+        void trail(String key,String id,ListTag rows) {
+            var last=values.get(key);
+            if (last!=null && last.getCompound(Part.PARTICLE.name).contains(id)) return;
+            var sample=new CompoundTag();
+            var group=new CompoundTag();
+            group.put(id,rows);
+            sample.put(Part.PARTICLE.name,group);
+            remember(key,sample,null);
+        }
+
         void remember(String key,CompoundTag sample,CompoundTag spawns) {
             var last=values.get(key);
             var next=last==null ? new CompoundTag() : last.copy();
@@ -294,7 +307,7 @@ public final class HitEffects {
     }
 
     private static CompoundTag lastHit(ServerLevel level,ItemStack stack,Part part,String slot) {
-        if (part.flight()) return ObservedItemUse.get(level).hits.values.get(FlightImpact.key(stack)+ReleaseSamples.suffix(slot));
+        if (part.flight()) return ObservedItemUse.get(level).hits.values.get(FlightImpact.profile(stack,part)+ReleaseSamples.suffix(slot));
         if (part.meal()) return ObservedItemUse.get(level).hits.values.get(mealKey(stack));
         if (part.activeUse()) return ObservedItemUse.get(level).hits.values.get(UseEmissions.key(stack,part)
                 +(part.release() ? ReleaseSamples.time(slot) : ""));
@@ -311,7 +324,7 @@ public final class HitEffects {
                 UseEmissions.key(stack,part),stack,part);
         var slots=new java.util.TreeSet<String>();
         if (part.flight()) {
-            String profile=FlightImpact.key(stack);
+            String profile=FlightImpact.profile(stack,part);
             for (var entry:ObservedItemUse.get(level).hits.values.entrySet()) {
                 if (!entry.getKey().startsWith(profile)) continue;
                 String suffix=entry.getKey().substring(profile.length());

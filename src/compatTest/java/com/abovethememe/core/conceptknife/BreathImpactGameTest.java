@@ -57,14 +57,14 @@ public final class BreathImpactGameTest {
         return cow;
     }
 
-    private static void check(GameTestHelper h,LivingEntity cow,ServerPlayer owner,boolean damage,boolean fire) {
+    private static void check(GameTestHelper h,LivingEntity cow,ServerPlayer owner,boolean damage,boolean fire,String stage) {
         var source=cow.getLastDamageSource();
         h.assertTrue(cow.getMaxHealth()-cow.getHealth()==(damage ? 7.5f : 0)
                 && (!damage || source!=null && source.is(DamageTypes.MOB_ATTACK)
                 && source.getEntity()==owner && source.getDirectEntity()==owner),
-                "Wrong breath damage="+damage+" hp="+cow.getHealth()+" source="+source);
+                "Wrong breath damage="+damage+" hp="+cow.getHealth()+" source="+source+stage);
         h.assertTrue(Math.max(0,cow.getRemainingFireTicks())==(fire ? 60 : 0),
-                "Wrong breath ignition="+fire+" ticks="+cow.getRemainingFireTicks());
+                "Wrong breath ignition="+fire+" ticks="+cow.getRemainingFireTicks()+stage);
     }
 
     private static void cast(GameTestHelper h,ServerPlayer p,ItemStack jaw,Part missing) {
@@ -73,6 +73,17 @@ public final class BreathImpactGameTest {
         h.assertTrue(breath!=null && !breath.isRemoved() && (borrowed
                 ? KnifeCombatMemory.isReplay(breath) && breath.distanceToSqr(p)<9 && ShotOwner.castBy(breath,p)
                 : p.getCooldowns().isOnCooldown(jaw.getItem())),"Missing breath, wrong origin or jaw cooldown");
+        var launch=FlightImpact.data(breath);
+        h.assertTrue(FlightParticleTypes.referenced(breath).stream().anyMatch(id->
+                id.toString().equals("legendary_monsters:flame_static")),"Missing client breath particle reference");
+        if (missing!=null) {
+            String address=missing==Part.SHOT_DAMAGE ? "target/minecraft:mob_attack" : "target/fire";
+            h.assertTrue(launch!=null && launch.getCompound(missing.field).hasUUID(address+launch.getString("suffix")),
+                    "Missing "+missing+" on launch borrowed="+borrowed+" tag="+launch);
+        }
+        // FieryJawEventHandler independently rolls 50% ignition for any damage dealt
+        // while this item is held. Switch hands after launch to isolate the breath.
+        p.setItemInHand(MAIN_HAND,ItemStack.EMPTY);
         try {
             // Spawn only after the separate 80-tick ignition and push from the jaw's use callback.
             // A fresh target on pulse two avoids both knockback and vanilla damage immunity.
@@ -81,11 +92,15 @@ public final class BreathImpactGameTest {
                 try {
                     for (int i=1;i<=3;i++) {
                         h.getLevel().tickNonPassenger(breath);
-                        check(h,cow,p,i==3 && missing!=Part.SHOT_DAMAGE,i==3 && missing!=Part.SHOT_FIRE);
+                        check(h,cow,p,i==3 && missing!=Part.SHOT_DAMAGE,i==3 && missing!=Part.SHOT_FIRE,
+                                " borrowed="+borrowed+" missing="+missing+" pulse="+pulse+" tick="+i);
                     }
                 } finally { cow.discard(); }
             }
-        } finally { breath.discard(); }
+        } finally {
+            breath.discard();
+            p.setItemInHand(MAIN_HAND,jaw);
+        }
     }
 
     private static void transfer(GameTestHelper h,ServerPlayer p,ServerPlayer q,ItemStack jaw,Part part) {
@@ -100,7 +115,7 @@ public final class BreathImpactGameTest {
         var cow=target(h,q,2);
         try {
             h.assertTrue(use(q,stick)==null,"A single detached effect spawned a breath");
-            check(h,cow,q,damage,!damage);
+            check(h,cow,q,damage,!damage," single="+part);
         } finally { cow.discard(); }
         give(h,from,take(h,held(p,stick),"take/"+part.name,""));
         h.assertTrue(!ToolRatings.altered(jaw) && MiningGrants.on(stick)==null,"Breath effect did not return");
@@ -133,7 +148,7 @@ public final class BreathImpactGameTest {
                 h.assertTrue(!ToolRatings.altered(jaw) && use(q,stick)==null,"Breath not returned");
                 cast(h,p,jaw,null);
             } finally { h.getLevel().removePlayerImmediately(p,Entity.RemovalReason.DISCARDED); }
-            System.out.println("BREATH_IMPACT_SPLIT legendary_monsters:fire_breath ticks=3,6 mob_attack=7.5/0/7.5 fire=60/0/60 stick=single owner=new restored=both linked=60/0/60 near_caster=1");
+            System.out.println("BREATH_IMPACT_SPLIT legendary_monsters:fire_breath ticks=3,6 mob_attack=7.5/0/7.5 fire=60/0/60 stick=single owner=new restored=both linked=60/0/60 near_caster=1 after_launch=empty_hand");
             h.succeed();
         });
     }
