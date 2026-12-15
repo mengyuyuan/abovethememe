@@ -59,6 +59,8 @@ final class ActionRouteScreen extends Screen {
     private boolean chance() { return kind.equals("chance"); }
     private boolean axis() { return kind.equals("axis"); }
     private String[] axes() {
+        if (row.keyId().contains(":direct/")) return host.equals("harm")
+                ? new String[]{"直接伤害","直接治疗"} : new String[]{"直接治疗","魔法伤害"};
         return switch(host) {
             case "vertical" -> new String[]{"向下","向上"};
             case "radial" -> new String[]{"吸引","排斥"};

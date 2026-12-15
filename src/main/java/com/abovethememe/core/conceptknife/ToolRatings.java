@@ -227,21 +227,23 @@ public final class ToolRatings implements RuleLayer {
         }
     }
     private static final Part[] PARTS=Part.values();
-    private static final java.util.regex.Pattern RELEASE_SLOT=java.util.regex.Pattern.compile(
+    static final java.util.regex.Pattern RELEASE_SLOT=java.util.regex.Pattern.compile(
             "@(?:[0-9]+|20[+])(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
     private static final java.util.regex.Pattern HELD_SLOT=java.util.regex.Pattern.compile(
             "@held(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?(?:![0-9]+)?");
 
     // A cut of e.g. target/minecraft:player_attack is a ticket, not
-    // player data. Only recognize our own top-level UUID maps and keys.
+    // player data. Only recognize UUID cuts and one-byte directions on matching slots.
     static boolean registryCuts(String field,Tag value) {
-        if (!field.startsWith("above$cut_") || !(value instanceof CompoundTag map) || map.isEmpty()) return false;
+        boolean direction=field.startsWith(ImpactFlip.FIELD);
+        if ((!direction && !field.startsWith("above$cut_")) || !(value instanceof CompoundTag map) || map.isEmpty()) return false;
         for (var part:PARTS) {
-            if (!part.field.equals(field) || !part.grouped()) continue;
+            if (direction ? !ImpactFlip.supports(part) || !ImpactFlip.field(part).equals(field)
+                    : !part.field.equals(field) || !part.grouped()) continue;
             var kind=part.channel();
             if (!part.flight() && kind!=Part.USE_COOLDOWN && kind!=Part.STATUS && kind!=Part.USE_DAMAGE && kind!=Part.HEAL && kind!=Part.SPAWN && !kind.media()) return false;
             for (var slot:map.getAllKeys()) {
-                if (!map.hasUUID(slot)) return false;
+                if (direction ? !map.contains(slot,Tag.TAG_BYTE) || map.getByte(slot)!=1 : !map.hasUUID(slot)) return false;
                 var suffix=ReleaseSamples.suffix(slot);
                 if (!suffix.isEmpty() && !(part.continuous() && HELD_SLOT.matcher(suffix).matches()
                         || part.press() && UseEmissions.click(suffix)
@@ -266,7 +268,7 @@ public final class ToolRatings implements RuleLayer {
         return false;
     }
     static final String EDIT=PREFIX+"cadence/";
-    private static final String PAYLOAD="abovethememe:rating_source";
+    static final String PAYLOAD="abovethememe:rating_source";
     private static final String HINT="持物挖掘，或贴给玩家、脚下方块和坐骑。可切回，贴回原件恢复。";
 
     @Override public String prefix() { return PREFIX; }
@@ -279,20 +281,25 @@ public final class ToolRatings implements RuleLayer {
     public static boolean hitGranted(ItemStack stack) { return NativeHit.present(MiningGrants.on(stack)); }
     public static boolean hitMissing(ItemStack stack) { return Part.HIT.missing(stack); }
     static boolean altered(ItemStack stack) {
-        for (var part:PARTS) if (part.missing(stack)) return true;
+        for (var part:PARTS) if (part.missing(stack) || ImpactFlip.altered(stack,part)) return true;
         return false;
     }
     static void transferred(ItemStack stack) {
         ConceptRules.clear(stack,FlightLinks.LINK);
-        for (var part:PARTS) if (part.missing(stack)) ConceptRules.clear(stack,part.field);
+        for (var part:PARTS) clearPart(stack,part);
+    }
+
+    private static void clearPart(ItemStack stack,Part part) {
+        if (part.missing(stack)) ConceptRules.clear(stack,part.field);
+        if (ImpactFlip.altered(stack,part)) ConceptRules.clear(stack,ImpactFlip.field(part));
     }
 
     static boolean mealAltered(ItemStack stack) {
-        for (var part:PARTS) if (part.meal() && part.missing(stack)) return true;
+        for (var part:PARTS) if (part.meal() && (part.missing(stack) || ImpactFlip.altered(stack,part))) return true;
         return false;
     }
     static void transferredMeal(ItemStack stack) {
-        for (var part:PARTS) if (part.meal() && part.missing(stack)) ConceptRules.clear(stack,part.field);
+        for (var part:PARTS) if (part.meal()) clearPart(stack,part);
     }
 
     private static boolean supports(ItemStack stack,Part part) {
@@ -344,6 +351,15 @@ public final class ToolRatings implements RuleLayer {
             else group.putUUID(slot,origin);
             marker(part,group.isEmpty() ? null : group);
         }
+        void direction(Part part,String slot,ListTag rows) {
+            if (!ImpactFlip.supports(part)) return;
+            var current=ImpactFlip.flags(ConceptRules.data(stack),part);
+            if (current==null && rows==null) return;
+            var next=current==null ? new CompoundTag() : current.copy();
+            ImpactFlip.transfer(part,slot,next,rows);
+            if (!next.equals(current) && (current!=null || !next.isEmpty()))
+                marker(ImpactFlip.field(part),next.isEmpty() ? null : next);
+        }
         void marker(Part part,Tag marker) { marker(part.field,marker); }
         void marker(String field,Tag marker) {
             if (marker==null) ConceptRules.clear(stack,field);
@@ -382,6 +398,8 @@ public final class ToolRatings implements RuleLayer {
                         rows=selected.continuous() ? HeldWaves.freeze(f.level(),rows) : HitSpawns.freeze(f.level(),rows);
                     }
                     HitEffects.write(minimal,rows);
+                    if (ImpactFlip.supports(selected))
+                        ImpactFlip.capture(selected,slot,ImpactFlip.flags(ConceptRules.data(stack),selected),HitEffects.read(minimal));
                     if (selected.press() || selected.release() || selected.continuous() || selected.flight()) ReleaseSamples.tag(minimal,slot);
                 }
                 return minimal;
@@ -398,8 +416,10 @@ public final class ToolRatings implements RuleLayer {
             }
             if (payload.isEmpty()) return payload;
             var nbt=payload.getCompound(TAG_SOURCE_ITEM_NBT);
-            for (var part:PARTS)
-                if (selected!=Part.HIT || !part.hitPart()) nbt.remove(part.field);
+            for (var part:PARTS) if (selected!=Part.HIT || !part.hitPart()) {
+                nbt.remove(part.field);
+                if (ImpactFlip.supports(part)) nbt.remove(ImpactFlip.field(part));
+            }
             if (nbt.isEmpty()) payload.remove(TAG_SOURCE_ITEM_NBT);
             return payload;
         }
@@ -479,7 +499,7 @@ public final class ToolRatings implements RuleLayer {
             var cuts=HeldWaves.holes(rows());
             for (int time:HeldWaves.times(rows())) {
                 entries.add(new TraitEntry(KIND_RULE,0,PREFIX+key(time),
-                        "[单波] "+part.label(slot()+"!"+time)+" · "+source(),
+                        "[单波] "+ImpactFlip.label(part,part.label(slot()+"!"+time),ImpactFlip.at(rows(),time))+" · "+source(),
                         "只取这一波，保留其余时刻。",cuts.hasUUID(Integer.toString(time)),source()));
             }
         }
@@ -491,9 +511,7 @@ public final class ToolRatings implements RuleLayer {
         }
 
         void savePaper(Focus f) {
-            ConceptRules.write(f.stack()).put(PAYLOAD,state);
-            ConceptRules.write(f.stack()).putString(TAG_DISPLAY_LABEL,title(part,state)+" · "+source());
-            ConceptRules.hint(f.stack(),hint(part,state));
+            updatePaper(f.stack(),ticket,state);
         }
 
         ItemStack cut(Focus f,String key) {
@@ -512,13 +530,14 @@ public final class ToolRatings implements RuleLayer {
             return sheet;
         }
 
-        boolean restore(Focus f,Part child,String id,String slot,UUID token) {
+        boolean restore(Focus f,Part child,String id,String slot,UUID token,ListTag frame) {
             int time=HeldWaves.tick(slot);
             if (child!=part || time<0 || !source().equals(id) || !slot.equals(slot()+"!"+time)
                     || ItemPowerActivation.inUse(state)) return false;
             var cuts=HeldWaves.holes(rows());
             String at=Integer.toString(time);
             if (!cuts.hasUUID(at) || !token.equals(cuts.getUUID(at))) return false;
+            if (ImpactFlip.supports(part)) ImpactFlip.restoreWave(rows(),time,frame);
             change(f,time,null);
             return true;
         }
@@ -572,6 +591,10 @@ public final class ToolRatings implements RuleLayer {
                     boolean missing=src.hole(part,slot)!=null;
                     var rows=part.sampled() ? HitEffects.observed(f.level(),src.stack,part,slot) : null;
                     if (!missing && (part.sampled() ? rows==null : !src.has(f,part,slot))) continue;
+                    if (rows!=null && ImpactFlip.altered(src.stack,part)) {
+                        rows=rows.copy();
+                        ImpactFlip.capture(part,slot,ImpactFlip.flags(ConceptRules.data(src.stack),part),rows);
+                    }
                     String detail=part.sampled() ? HitEffects.describe(part,rows) : part.description;
                     if (part.continuous() && HeldWaves.tick(slot)>=0)
                         detail=(part==Part.HOLD_COOLDOWN && rows!=null ? "冷却 "+rows.getCompound(0).getInt("ticks")+" 刻。" : "")
@@ -579,7 +602,7 @@ public final class ToolRatings implements RuleLayer {
                     if (part.release()) detail+=ReleaseSamples.suffix(slot).isEmpty()
                             ? "取走所有蓄力时长的这一项，新载体使用最近一次的结果。"
                             : "只取走这个蓄力时长的结果，新载体无需蓄力。";
-                    String label=part.label(slot);
+                    String label=ImpactFlip.label(part,part.label(slot),rows!=null && ImpactFlip.reversed(rows));
                     entries.add(new TraitEntry(KIND_RULE,0,PREFIX+src.key(part,slot),
                             (part.meal() ? "[食用] " : part.activeUse() ? "[主动] " : part.hitPart() ? "[命中] " : src.whole!=null ? "[器物权能] " : part.wearable() ? "[装备] " : "[工具] ")+label+" · "+src.id(),
                             detail,missing,src.id()));
@@ -589,6 +612,10 @@ public final class ToolRatings implements RuleLayer {
     }
 
     private static String title(Part part,CompoundTag source) {
+        return ImpactFlip.label(part,baseTitle(part,source),ImpactFlip.reversed(HitEffects.read(source)));
+    }
+
+    private static String baseTitle(Part part,CompoundTag source) {
         if (part.continuous() && PulseRuns.finite(source)) {
             if (HitEffects.read(source).isEmpty()) return PulseRuns.title(part,source);
             return (source.getInt(PulseRuns.MODE)==PulseRuns.CATCH ? "截留 · " : "整轮 · ")+part.label(part.slot(source));
@@ -610,7 +637,7 @@ public final class ToolRatings implements RuleLayer {
                 +"手持按住右键，松开停止。吃完、玩家技能、落地、下蛋或"
                 +(part.contact() ? "踩踏" : "方块通电")+"触发一次。";
         if (part==Part.HEAL) return HitEffects.describe(part,HitEffects.read(source))
-                +"近战命中触发。贴给食物时治疗食用者，贴给方块时站在上面攻击即可。";
+                +"近战命中触发。贴给食物时作用于食用者，贴给方块时站在上面攻击即可。";
         if (part.contact()) return HitEffects.describe(part,HitEffects.read(source))
                 +"吃完、手持右键、玩家技能、动物落地或下蛋时触发。贴给方块后，踩上去触发。";
         if (part.activeUse()) return HitEffects.describe(part,HitEffects.read(source))
@@ -629,6 +656,7 @@ public final class ToolRatings implements RuleLayer {
         var rows=HitEffects.read(source);
         if (rows.isEmpty()) return part.continuous() && PulseRuns.finite(source) ? "" : "缺少实测记录";
         var channel=part.channel();
+        if (channel==Part.USE_DAMAGE && ImpactFlip.reversed(rows)) return "";
         String name=switch (channel) {
             case SPAWN -> HitSpawns.slot(rows);
             case SOUND, PARTICLE -> HitMedia.slot(rows);
@@ -673,7 +701,7 @@ public final class ToolRatings implements RuleLayer {
         return paper;
     }
 
-    static void updateTail(ItemStack paper,String key,CompoundTag ticket) {
+    static void updatePaper(ItemStack paper,String key,CompoundTag ticket) {
         var part=Part.parse(key);
         var tag=ConceptRules.write(paper);
         tag.putString(TAG_KEY_ID,PREFIX+key);
@@ -718,8 +746,11 @@ public final class ToolRatings implements RuleLayer {
             var result=sheet(part.prefix+origin,payload);
             // Move the holes with the parent. Only its current holder can
             // receive them back, even after cutting the rest of the tool.
-            if (part==Part.HIT) for (var child:PARTS)
-                if (child.hitPart() && child.missing(src.stack)) src.marker(child,null);
+            if (part==Part.HIT) for (var child:PARTS) if (child.hitPart()) {
+                if (child.missing(src.stack)) src.marker(child,null);
+                if (ImpactFlip.altered(src.stack,child)) src.marker(ImpactFlip.field(child),null);
+            }
+            src.direction(part,slot,null);
             src.change(part,slot,origin);
             src.syncFlight(f,part,origin);
             src.dirty(f);
@@ -747,7 +778,7 @@ public final class ToolRatings implements RuleLayer {
         String slot=part.slot(payload);
         if (part.continuous() && HeldWaves.tick(slot)>=0) {
             for (var stream:streams(f))
-                if (stream.restore(f,part,payload.getString(TAG_SOURCE_ITEM_ID),slot,id)) return true;
+                if (stream.restore(f,part,payload.getString(TAG_SOURCE_ITEM_ID),slot,id,HitEffects.read(payload))) return true;
         }
         for (var src:sources(f)) {
             if (id.equals(src.hole(part,slot))
@@ -755,9 +786,13 @@ public final class ToolRatings implements RuleLayer {
                 if (part==Part.HIT) {
                     NativeHit.restore(f.actor(),src.stack,src.whole,payload);
                     var nested=payload.getCompound(TAG_SOURCE_ITEM_NBT);
-                    for (var child:PARTS)
-                        if (child.hitPart() && nested.contains(child.field)) src.marker(child,nested.get(child.field));
+                    for (var child:PARTS) if (child.hitPart()) {
+                        if (nested.contains(child.field)) src.marker(child,nested.get(child.field));
+                        if (ImpactFlip.supports(child) && nested.contains(ImpactFlip.field(child)))
+                            src.marker(ImpactFlip.field(child),nested.get(ImpactFlip.field(child)));
+                    }
                 }
+                src.direction(part,slot,HitEffects.read(payload));
                 src.change(part,slot,null);
                 if (part.continuous()) {
                     var cuts=HeldWaves.holes(HitEffects.read(payload));

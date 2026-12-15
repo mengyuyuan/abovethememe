@@ -34,7 +34,8 @@ public final class UseGrants {
     }
 
     private static String spec(String key,CompoundTag grant,Part part) {
-        return CAST+key+"|"+(PulseRuns.tail(key) ? PulseRuns.title(part,grant) : part.label(part.slot(grant)));
+        return CAST+key+"|"+(PulseRuns.tail(key) ? PulseRuns.title(part,grant) : ImpactFlip.label(part,
+                part.label(part.slot(grant)),ImpactFlip.reversed(HitEffects.read(grant))));
     }
 
     static boolean skill(String spec) { return spec!=null && spec.startsWith(CAST); }

@@ -55,16 +55,7 @@ final class FlightLinks {
             }
             return false;
         }
-        var data=ConceptRules.data(stack);
-        var cuts=new CompoundTag();
-        for (var part:FlightImpact.PARTS) {
-            var group=data.getCompound(part.field);
-            if (group.isEmpty()) continue;
-            var markers=new CompoundTag();
-            for (var slot:group.getAllKeys())
-                if (group.hasUUID(slot)) markers.putUUID(slot,group.getUUID(slot));
-            if (!markers.isEmpty()) cuts.put(part.field,markers);
-        }
+        var cuts=FlightImpact.mask(ConceptRules.data(stack),null);
         if (!cuts.equals(links.get(key))) {
             links.put(key,cuts);
             book.setDirty();
@@ -76,8 +67,7 @@ final class FlightLinks {
     // alternate frames. Always overwrite even an empty mask. Never trust a
     // prefilled mask on a paper or use a frame's own tags as a snapshot.
     static void freeze(ServerLevel level,CompoundTag sample) {
-        var frozen=new CompoundTag();
-        sample.put(SNAPSHOT,frozen);
+        sample.put(SNAPSHOT,new CompoundTag());
         var rows=HitEffects.read(sample);
         if (rows.isEmpty()) return;
         var first=rows.getCompound(0);
@@ -85,13 +75,7 @@ final class FlightLinks {
         String suffix=first.getString(SUFFIX);
         if (!FlightImpact.validSuffix(suffix)) return;
         var cuts=ObservedItemUse.get(level).hits.flightLinks.getCompound(first.getUUID(LINK).toString());
-        for (var part:FlightImpact.PARTS) {
-            var group=cuts.getCompound(part.field);
-            var selected=new CompoundTag();
-            for (var slot:group.getAllKeys())
-                if (slot.endsWith(suffix) && group.hasUUID(slot)) selected.putUUID(slot,group.getUUID(slot));
-            if (!selected.isEmpty()) frozen.put(part.field,selected);
-        }
+        sample.put(SNAPSHOT,FlightImpact.mask(cuts,suffix));
     }
 
     // HeldWaves.select returns a fresh frame. Scope only that exact object,
@@ -115,6 +99,6 @@ final class FlightLinks {
         var cuts=frame!=null && frame.ref==ref ? frame.cuts
                 : ObservedItemUse.get(level).hits.flightLinks.getCompound(first.getUUID(LINK).toString());
         // Later changes to the bow must not affect a projectile already in flight.
-        if (!cuts.isEmpty()) FlightImpact.stamp(shot,null,first.getString(SUFFIX),null,cuts.copy());
+        if (!cuts.isEmpty()) FlightImpact.stamp(shot,null,first.getString(SUFFIX),null,cuts);
     }
 }

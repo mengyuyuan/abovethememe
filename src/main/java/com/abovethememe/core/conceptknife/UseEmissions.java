@@ -122,7 +122,8 @@ public final class UseEmissions {
         }
 
         boolean cut(ItemStack stack) {
-            return predictedCut(stack) || FlightImpact.altered(stack) || shots.missing(stack);
+            return predictedCut(stack) || FlightImpact.altered(stack) || shots.missing(stack)
+                    || ImpactFlip.altered(stack,damage) || ImpactFlip.altered(stack,heal);
         }
 
         Part cooldown() {

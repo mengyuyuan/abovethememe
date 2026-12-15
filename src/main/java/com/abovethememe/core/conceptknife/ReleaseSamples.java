@@ -99,11 +99,13 @@ final class ReleaseSamples {
                     byId.computeIfAbsent(id(slot),k->new TreeSet<>()).add(slot);
             }
         }
+        var flipped=ImpactFlip.supports(part) ? ImpactFlip.flags(ConceptRules.data(stack),part) : null;
         byId.forEach((id,times)->{
             if (holes.hasUUID(id)) return;
             // A whole cut excludes every child and vice versa, even for an
             // old screen's request. A missing child can still be restored.
-            if (times.size()>1 || !choices.contains(id)) choices.addAll(times);
+            if (times.size()>1 || !choices.contains(id) || flipped!=null && times.stream().anyMatch(flipped::getBoolean))
+                choices.addAll(times);
         });
         return choices;
     }

@@ -101,7 +101,7 @@ final class HeldWaves {
         var first=new CompoundTag();
         for (String name:rows.getCompound(0).getAllKeys()) {
             switch (name) {
-                case FIRST, PERIOD, TIMES, FRAMES, EXTRA, RHYTHM, PHRASE, CUTS -> {}
+                case FIRST, PERIOD, TIMES, FRAMES, EXTRA, RHYTHM, PHRASE, CUTS, ImpactFlip.EXCEPTIONS -> {}
                 default -> first.put(name,rows.getCompound(0).get(name).copy());
             }
         }
@@ -111,6 +111,14 @@ final class HeldWaves {
     }
 
     private static ListTag at(ListTag rows,long ordinal) {
+        var variant=variant(rows,ordinal);
+        var first=rows.getCompound(0);
+        if (!ImpactFlip.reversed(rows) && !first.contains(ImpactFlip.EXCEPTIONS)) return variant;
+        int[] times=first.getIntArray(TIMES);
+        return ImpactFlip.frame(rows,variant,ordinal<times.length ? times[(int)ordinal] : -1);
+    }
+
+    private static ListTag variant(ListTag rows,long ordinal) {
         var first=rows.getCompound(0);
         var frames=first.getIntArray(FRAMES);
         if (frames.length==0) return rows;
@@ -144,7 +152,9 @@ final class HeldWaves {
     // A discrete trigger uses the first remaining pulse, including after
     // the original first pulse has been moved to a different carrier.
     static ListTag once(ListTag rows) {
-        if (rows.isEmpty() || !rows.getCompound(0).contains(CUTS)) return rows;
+        if (rows.isEmpty()) return rows;
+        if (!rows.getCompound(0).contains(CUTS))
+            return rows.getCompound(0).contains(ImpactFlip.EXCEPTIONS) ? at(rows,0) : rows;
         int[] times=times(rows);
         var missing=holes(rows);
         for (int i=0;i<times.length;i++)

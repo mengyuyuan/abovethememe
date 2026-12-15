@@ -2,6 +2,7 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.core.conceptknife.ToolRatings.Part;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -23,7 +24,7 @@ import java.util.regex.Pattern;
 public final class FlightImpact {
     private static final String DATA="abovethememe:flight";
     private static final ThreadLocal<FlightImpact> ACTIVE=new ThreadLocal<>();
-    static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
+    private static final Part[] PARTS={Part.SHOT_DAMAGE,Part.SHOT_STATUS,Part.SHOT_FIRE,Part.SHOT_PUSH,Part.SHOT_HEAL,
             Part.SHOT_COOLDOWN,Part.SHOT_SOUND,Part.SHOT_PARTICLE};
     private static final Pattern SUFFIX=Pattern.compile(
             "@shot/(?:use|release|held|block|first|entity|left|throw|swing|check|start|mine)/[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?");
@@ -32,8 +33,48 @@ public final class FlightImpact {
 
     static boolean altered(ItemStack stack) {
         var data=ConceptRules.data(stack);
-        if (data!=null) for (var part:PARTS) if (data.contains(part.field)) return true;
+        if (data!=null) for (var part:PARTS)
+            if (data.contains(part.field) || ImpactFlip.supports(part) && data.contains(ImpactFlip.field(part))) return true;
         return false;
+    }
+
+    // A reversed heal may synchronously call hurt. Do not let it create a
+    // damage sample or replace the current collision's selected recipient.
+    static FlightImpact suspend() {
+        var previous=ACTIVE.get();
+        if (previous!=null) ACTIVE.remove();
+        return previous;
+    }
+
+    static void resume(FlightImpact previous) {
+        if (previous!=null) ACTIVE.set(previous);
+    }
+
+    // The bow, a borrowed launcher and a finite volley must filter the same
+    // fields. Copy all launch modes until the projectile type is known.
+    static CompoundTag mask(CompoundTag source,String suffix) {
+        var result=new CompoundTag();
+        if (source==null || source.isEmpty()) return result;
+        for (var part:PARTS) {
+            if (source.get(part.field) instanceof CompoundTag cuts) {
+                var selected=new CompoundTag();
+                for (var slot:cuts.getAllKeys())
+                    if (cuts.hasUUID(slot) && (suffix==null || slot.endsWith(suffix)))
+                        selected.putUUID(slot,cuts.getUUID(slot));
+                if (!selected.isEmpty()) result.put(part.field,selected);
+            }
+            if (!ImpactFlip.supports(part)) continue;
+            String field=ImpactFlip.field(part);
+            if (!(source.get(field) instanceof CompoundTag flips)) continue;
+            var selected=new CompoundTag();
+            for (var slot:flips.getAllKeys()) {
+                if (!flips.contains(slot,Tag.TAG_BYTE) || flips.getByte(slot)!=1) continue;
+                String mode=ReleaseSamples.suffix(slot);
+                if (suffix==null ? validSuffix(mode) : suffix.equals(mode)) selected.putBoolean(slot,true);
+            }
+            if (!selected.isEmpty()) result.put(field,selected);
+        }
+        return result;
     }
 
     static String key(ItemStack stack) {
@@ -79,16 +120,14 @@ public final class FlightImpact {
     static final class Launch {
         final String profile,phase,mode;
         final boolean learn;
-        final CompoundTag cuts=new CompoundTag();
+        final CompoundTag cuts;
 
         Launch(ItemStack stack,Part part,boolean learn,String hold) {
             profile=key(stack);
             phase=stage(part,hold);
             mode=mode(stack,profile);
             this.learn=learn;
-            var data=ConceptRules.data(stack);
-            if (data!=null) for (var child:PARTS)
-                if (data.contains(child.field)) cuts.put(child.field,data.getCompound(child.field).copy());
+            cuts=mask(ConceptRules.data(stack),null);
         }
 
         void stamp(Entity shot,ResourceLocation type,LivingEntity user) {
@@ -99,16 +138,7 @@ public final class FlightImpact {
 
     static void stamp(Entity shot,String profile,String suffix,UUID owner,CompoundTag cuts) {
         if (!validSuffix(suffix)) return;
-        var tag=new CompoundTag();
-        for (var part:PARTS) {
-            var group=cuts.getCompound(part.field);
-            if (group.isEmpty()) continue;
-            var subset=new CompoundTag();
-            for (String slot:group.getAllKeys()) {
-                if (group.hasUUID(slot) && slot.endsWith(suffix)) subset.putUUID(slot,group.getUUID(slot));
-            }
-            if (!subset.isEmpty()) tag.put(part.field,subset);
-        }
+        var tag=mask(cuts,suffix);
         if (profile!=null && owner!=null) {
             tag.putString("profile",profile);
             tag.putUUID("owner",owner);

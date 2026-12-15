@@ -265,7 +265,7 @@ final class PulseRuns {
         if (held) {
             UUID next=UUID.randomUUID();
             String newKey=run.part.name+TAIL+next;
-            if (paper) ToolRatings.updateTail(f.stack(),newKey,rest.ticket());
+            if (paper) ToolRatings.updatePaper(f.stack(),newKey,rest.ticket());
             else {
                 var updated=grants.copy();
                 // Keep the original face and redstone edge latch.
