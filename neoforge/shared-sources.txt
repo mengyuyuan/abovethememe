@@ -288,6 +288,7 @@ com/abovethememe/mixin/RuleFreezeMixin.java
 com/abovethememe/mixin/RulePiglinMixin.java
 com/abovethememe/mixin/RuleSnowMixin.java
 com/abovethememe/mixin/SeatTransferMixin.java
+com/abovethememe/mixin/PlainShotMixin.java
 com/abovethememe/mixin/ServerActionMediaMixin.java
 com/abovethememe/mixin/ServerGamePacketListenerImplMixin.java
 com/abovethememe/mixin/ServerLevelMixin.java

@@ -56,6 +56,22 @@ record ShotSignature(String key, String profile, String label, CompoundTag row, 
         return safe;
     }
 
+    // A thrown bottle is consumed before the delayed effect can be sampled.
+    // A fresh bottle with the same formula must still find that observation.
+    static void potionMode(ItemStack stack, CompoundTag mode) {
+        var id=net.minecraft.core.registries.BuiltInRegistries.POTION.getKey(PotionUtils.getPotion(stack));
+        if (id!=null) mode.putString("Potion",id.toString());
+        var custom=PotionUtils.getCustomEffects(stack);
+        if (custom.isEmpty()) return;
+        var formula=new StringBuilder();
+        for (var effect:custom) {
+            formula.append(ToolWorkHooks.statusId(effect)).append('/').append(effect.getAmplifier())
+                    .append('/').append(effect.getDuration()).append('/').append(effect.isAmbient())
+                    .append('/').append(effect.isVisible()).append('/').append(effect.showIcon()).append(';');
+        }
+        mode.putString("customDose",digest(formula.toString()));
+    }
+
     static String base(String key) {
         int split = key.indexOf('#');
         return split < 0 ? key : key.substring(0, split);

@@ -3,6 +3,7 @@ package com.abovethememe.mixin;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
+import com.abovethememe.core.conceptknife.FlightImpact;
 import com.abovethememe.core.conceptknife.HitEffects;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -23,8 +24,10 @@ public abstract class ServerLevelMixin {
     @WrapMethod(method="addFreshEntity(Lnet/minecraft/world/entity/Entity;)Z")
     private boolean above$hitSpawn(Entity entity,Operation<Boolean> original) {
         var spawns=HitEffects.spawns();
-        return spawns==null ? original.call(entity)
-                : spawns.emit((ServerLevel)(Object)this,entity,()->original.call(entity));
+        if (spawns!=null) return spawns.emit((ServerLevel)(Object)this,entity,()->original.call(entity));
+        boolean added=original.call(entity);
+        if (added) FlightImpact.spawned(entity);
+        return added;
     }
 
     @Shadow

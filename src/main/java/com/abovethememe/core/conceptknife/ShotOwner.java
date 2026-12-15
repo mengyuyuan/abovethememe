@@ -79,6 +79,16 @@ final class ShotOwner {
                 && PLAIN.get(entity.getClass()).isPresent();
     }
 
+    static LivingEntity owner(Entity shot) {
+        if (!(shot.level() instanceof net.minecraft.server.level.ServerLevel level) || !plain(shot)) return null;
+        try {
+            var id=(UUID)PLAIN.get(shot.getClass()).orElseThrow().owner.get(shot);
+            return id!=null && level.getEntity(id) instanceof LivingEntity living ? living : null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
     // Bind only the newly created entity. Never persist or restore the old
     // player's identity or numeric entity ID.
     static boolean bind(Entity shot,LivingEntity owner) {

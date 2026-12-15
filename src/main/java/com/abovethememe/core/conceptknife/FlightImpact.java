@@ -8,7 +8,10 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.AreaEffectCloud;
+import net.minecraft.world.entity.projectile.EvokerFangs;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.UUID;
@@ -40,8 +43,16 @@ public final class FlightImpact {
         return part.release() ? "release" : part.continuous() ? "held" : "use";
     }
 
+    // Separate observations by the complete recipe. Keep the original ticket
+    // address on the bottle itself so 0.17.35 cuts and transferred launchers
+    // still agree about which effect is absent.
+    private static String mode(ItemStack stack,String profile) {
+        return stack.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem
+                ? ObservedItemUse.itemMode(stack,false) : ReleaseSamples.mode(profile);
+    }
+
     static String suffix(ItemStack stack,Part part,String type) {
-        return "@shot/"+stage(part)+"/"+type+ReleaseSamples.mode(key(stack));
+        return "@shot/"+stage(part)+"/"+type+mode(stack,key(stack));
     }
 
     static String title(String title,String slot) {
@@ -55,26 +66,27 @@ public final class FlightImpact {
 
     // Read before the item can be consumed, but bind only after successful insertion.
     static final class Launch {
-        final String profile,phase;
+        final String profile,phase,mode;
         final boolean learn;
         final CompoundTag cuts=new CompoundTag();
 
         Launch(ItemStack stack,Part part,boolean learn) {
             profile=key(stack);
             phase=stage(part);
+            mode=mode(stack,profile);
             this.learn=learn;
             var data=ConceptRules.data(stack);
             if (data!=null) for (var child:PARTS)
                 if (data.contains(child.field)) cuts.put(child.field,data.getCompound(child.field).copy());
         }
 
-        void stamp(Projectile shot,ResourceLocation type,LivingEntity user) {
-            String suffix="@shot/"+phase+"/"+type+ReleaseSamples.mode(profile);
+        void stamp(Entity shot,ResourceLocation type,LivingEntity user) {
+            String suffix="@shot/"+phase+"/"+type+mode;
             FlightImpact.stamp(shot,learn ? profile : null,suffix,user.getUUID(),cuts);
         }
     }
 
-    static void stamp(Projectile shot,String profile,String suffix,UUID owner,CompoundTag cuts) {
+    static void stamp(Entity shot,String profile,String suffix,UUID owner,CompoundTag cuts) {
         if (!validSuffix(suffix)) return;
         var tag=new CompoundTag();
         for (var part:PARTS) {
@@ -95,29 +107,49 @@ public final class FlightImpact {
         shot.getPersistentData().put(DATA,tag);
     }
 
-    private final Projectile shot;
+    private final Entity shot;
     private final String suffix;
     private final CompoundTag data;
     private LivingEntity victim,user;
     private UseImpact impact;
     private CompoundTag note;
 
-    private FlightImpact(Projectile shot,CompoundTag tag) {
+    private FlightImpact(Entity shot,CompoundTag tag) {
         this.shot=shot;
         data=tag;
         suffix=tag.getString("suffix");
+    }
+
+    private static LivingEntity owner(Entity e) {
+        if (e instanceof Projectile p) return p.getOwner() instanceof LivingEntity living ? living : null;
+        if (e instanceof AreaEffectCloud cloud) return cloud.getOwner();
+        if (e instanceof EvokerFangs fangs) return fangs.getOwner();
+        return ShotOwner.owner(e);
+    }
+
+    // A bottle can already be gone when the cloud applies its first dose.
+    // Copy the flight's original identity and cuts, never a nearby item's state.
+    public static void spawned(Entity child) {
+        var scope=ACTIVE.get();
+        if (scope==null || !(child instanceof AreaEffectCloud cloud) || child.isRemoved()
+                || !(scope.shot instanceof Projectile || ShotOwner.plain(scope.shot))
+                || scope.shot.level()!=child.level() || ItemPowerActivation.inCallback()
+                || VanillaAndForgeCloud.isReplay(child) || child.getPersistentData().contains(DATA)) return;
+        var caster=cloud.getOwner();
+        if (caster!=null && caster==owner(scope.shot))
+            child.getPersistentData().put(DATA,scope.data.copy());
     }
 
     // A deflection or a transferred owner keeps the launch-time cuts but
     // cannot teach the old tool the new wielder's effects.
     private boolean learn() {
         return user!=null && data.hasUUID("owner") && data.getUUID("owner").equals(user.getUUID())
-                && shot.getOwner()==user && !KnifeCombatMemory.isReplay(shot);
+                && owner(shot)==user && !KnifeCombatMemory.isReplay(shot) && !VanillaAndForgeCloud.isReplay(shot);
     }
 
     private UseImpact actions() {
         if (impact==null) {
-            if (shot.getOwner() instanceof LivingEntity owner) user=owner;
+            user=owner(shot);
             if (learn()) note=new CompoundTag();
             impact=new UseImpact(user,data,suffix,note,Part.SHOT_DAMAGE,Part.SHOT_FIRE,Part.SHOT_PUSH,shot);
         }
@@ -132,12 +164,17 @@ public final class FlightImpact {
         ObservedItemUse.get(level).hits.remember(data.getString("profile")+suffix,note,null);
     }
 
+    public static boolean tracked(Entity entity) {
+        return ACTIVE.get()!=null || !(entity instanceof LivingEntity) && entity.getPersistentData().contains(DATA);
+    }
+
     public static void tick(Entity entity,Runnable tick) {
         var parent=ACTIVE.get();
         FlightImpact scope=null;
-        if (entity instanceof Projectile shot && entity.level() instanceof ServerLevel
-                && shot.getPersistentData().get(DATA) instanceof CompoundTag data)
-            scope=new FlightImpact(shot,data);
+        if (entity.level() instanceof ServerLevel && entity.getPersistentData().get(DATA) instanceof CompoundTag data
+                && (entity instanceof Projectile || entity instanceof AreaEffectCloud
+                || entity instanceof EvokerFangs || ShotOwner.plain(entity)))
+            scope=new FlightImpact(entity,data);
         if (scope==null && parent==null) {
             tick.run();
             return;
@@ -153,7 +190,7 @@ public final class FlightImpact {
         }
     }
 
-    static void hit(Projectile shot,LivingEntity victim) {
+    public static void hit(Entity shot,LivingEntity victim) {
         var scope=ACTIVE.get();
         if (scope!=null && scope.shot==shot && victim.level()==shot.level()) scope.victim=victim;
     }
@@ -161,7 +198,7 @@ public final class FlightImpact {
     static UseImpact contact(LivingEntity recipient) {
         var scope=ACTIVE.get();
         if (scope==null || scope.victim==null || ItemPowerActivation.inCallback()
-                || recipient!=scope.victim && recipient!=scope.shot.getOwner()) return null;
+                || recipient!=scope.victim && recipient!=owner(scope.shot)) return null;
         return scope.actions();
     }
 
@@ -183,7 +220,9 @@ public final class FlightImpact {
     private static FlightImpact source(LivingEntity who,Entity from) {
         var scope=ACTIVE.get();
         if (scope==null) return null;
-        if (from==scope.shot && who!=scope.shot.getOwner()) hit(scope.shot,who);
+        // A cloud or splash can select several targets even when the bottle hit a block.
+        if (from==scope.shot || (scope.shot instanceof AreaEffectCloud || scope.shot instanceof ThrownPotion)
+                && from!=null && from==owner(scope.shot)) hit(scope.shot,who);
         if (contact(who)==null) return null;
         return from==null || from==scope.shot || from==scope.user || from==who ? scope : null;
     }

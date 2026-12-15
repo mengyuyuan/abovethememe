@@ -119,7 +119,7 @@ public final class ObservedItemUse extends SavedData {
 
     static String hitKey(ItemStack stack) {
         var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return key(id,stack)+"@"+version(id.getNamespace());
+        return id+itemMode(stack,true)+"@"+version(id.getNamespace());
     }
 
     static ObservedItemUse get(ServerLevel level) {
@@ -128,12 +128,18 @@ public final class ObservedItemUse extends SavedData {
     }
 
     private static String key(ResourceLocation id,ItemStack stack) {
+        return id+itemMode(stack,false);
+    }
+
+    static String itemMode(ItemStack stack,boolean includeDose) {
         var mode=ShotSignature.discriminators(stack.getTag());
-        if (mode.isEmpty()) return id.toString();
+        if (includeDose && stack.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem)
+            ShotSignature.potionMode(stack,mode);
+        if (mode.isEmpty()) return "";
         // Hash only the same narrow spell/mode fields used for volley separation.
         var sorted=new java.util.TreeMap<String,String>();
         mode.getAllKeys().forEach(k->sorted.put(k,mode.get(k).getAsString()));
-        return id+"#"+UUID.nameUUIDFromBytes(sorted.toString().getBytes(StandardCharsets.UTF_8));
+        return "#"+UUID.nameUUIDFromBytes(sorted.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private void index(String key,Map<Trigger,CompoundTag> profile) {
