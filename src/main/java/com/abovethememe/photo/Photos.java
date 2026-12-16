@@ -210,6 +210,7 @@ public final class Photos {
                 }
                 var kind=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
                 if (FilmObjects.foreign(kind)) f.append(true,0,FilmObjects.motion(e,kind.toString()),take.index);
+                history.animals.capture(take,e,a);
                 f.list("Creatures").add(a);
                 if (f.data.contains("Live")) f.list("Live").add(a.copy());
                 if (f.loaded.contains(e.chunkPosition().toLong()))
@@ -541,7 +542,20 @@ public final class Photos {
         f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
         if (inside) {
-            tag.put("Poses",FrameHistory.poses(f));
+            var poses=FrameHistory.poses(f);
+            tag.put("Poses",poses);
+            if (f.data.contains("AnimalTracks")) {
+                var past=new HashSet<UUID>();
+                for (var raw:poses) {
+                    var row=(CompoundTag)raw;
+                    if (row.getBoolean("PastAnimal")) past.add(row.getUUID("Key"));
+                }
+                if (!past.isEmpty()) tag.putIntArray("Replaced",f.residents.values().stream().filter(e->{
+                    var data=e.getPersistentData();
+                    return data.hasUUID("OobPhotoRole") && past.contains(data.getUUID("OobPhotoRole"));
+                }).mapToInt(Entity::getId).toArray());
+            }
+            tag.put("Lids",FrameHistory.lids(f));
             int x=p.blockPosition().getX()>>4,z=p.blockPosition().getZ()>>4;
             var area=new ArrayList<Long>();
             for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {

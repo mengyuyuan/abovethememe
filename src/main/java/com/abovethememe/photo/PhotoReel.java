@@ -71,6 +71,7 @@ final class PhotoReel {
         Photo reel=m.album.create(tag);
         reel.lastUse=m.now();
         var library=f.data.getCompound(AvatarData.KEY);
+        AnimalHistory.cut(f,reel,from,to);
         PhotoMotion.edge(f,from,reel,0,library);
         f.frames.subMap(from,true,to,true).forEach((tick,rows)->rows.forEach(row->
                 reel.append(true,tick-from,row,0,library)));

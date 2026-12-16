@@ -241,6 +241,9 @@ public final class PhotoActions {
             if (op.equals("wall")) {
                 var packet=new CompoundTag();
                 packet.putUUID("Id",id);
+                packet.putInt("Time",hanging.time);
+                packet.putInt("End",hanging.end);
+                packet.putBoolean("Playing",hanging.playing);
                 PhotoLens.from(hanging).save(packet);
                 if (PhotoReel.gap(hanging,hanging.time)) packet.putBoolean("Gap",true);
                 else if (hanging.data.getBoolean("FirstVisit")) {

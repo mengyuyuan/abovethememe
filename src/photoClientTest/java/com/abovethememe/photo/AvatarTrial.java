@@ -36,6 +36,14 @@ public final class AvatarTrial {
     static volatile byte[] background;
     @SubscribeEvent public static void render(net.minecraftforge.client.event.RenderLevelStageEvent e) {
         if (role==null || e.getStage()!=net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        if ("pasture".equals(role)) {
+            if (frame>45 && frame<177) inspectPasture();
+            return;
+        }
+        if ("smooth".equals(role)) {
+            if (frame>58 && frame<160) inspectMotion();
+            return;
+        }
         if (source) {
             if (frame>=62 && frame<70 && background==null) {
                 try (var src=Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
@@ -93,7 +101,9 @@ public final class AvatarTrial {
             try {
                 if (server.getPlayerList().getPlayers().isEmpty() || done) return;
                 var player=server.getPlayerList().getPlayers().get(0);
-                if (source) capture(player,t); else if (sample) sample(player,t); else view(player,t);
+                if ("pasture".equals(role)) pasture(player,t);
+                else if ("smooth".equals(role)) smooth(player,t);
+                else if (source) capture(player,t); else if (sample) sample(player,t); else view(player,t);
             } catch (Throwable failure) { failure.printStackTrace();System.out.println("AVATAR-FAIL "+failure);done=true; }
         });
     }
@@ -177,6 +187,114 @@ public final class AvatarTrial {
     private static int cue(String name,int offset) {
         return film.frames.entrySet().stream().filter(e->e.getValue().stream().anyMatch(v->name.equals(v.getString(AvatarData.ACTION))))
             .findFirst().orElseThrow().getKey()+offset;
+    }
+    // Count actual changes in the rendered old photo, separately from raw GPU frames.
+    static final Set<Double> places=new HashSet<>(),items=new HashSet<>(),paused=new HashSet<>();
+    static final Set<Float> steps=new HashSet<>(),lids=new HashSet<>(),angles=new HashSet<>();
+    static int movingFrames;
+    static net.minecraft.core.BlockPos box;
+    private static Object field(String name) throws Exception {
+        var f=Viewer.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(null);
+    }
+    private static void inspectMotion() {
+        try {
+            var figures=(Map<?,?>)field("ghosts");
+            if (figures.isEmpty()) return;
+            var actor=(net.minecraft.world.entity.LivingEntity)figures.values().iterator().next();
+            var head=(PhotoPlayhead)field("timeline");
+            if (frame>=147) { paused.add(actor.getX());return; }
+            if (head.playing() && head.frame>=-106 && head.frame< -86) {
+                movingFrames++;
+                places.add(actor.getX());
+                steps.add(actor.walkAnimation.position(AvatarPlayer.partial(actor)));
+                angles.add(actor.yBodyRot);
+            }
+            if (box!=null && Minecraft.getInstance().level.getBlockEntity(box) instanceof
+                    net.minecraft.world.level.block.entity.ChestBlockEntity chest) lids.add(chest.getOpenNess(1));
+            for (var transfer:(List<?>)field("transfers")) {
+                var at=transfer.getClass().getDeclaredMethod("at",double.class);
+                at.setAccessible(true);
+                var prop=at.invoke(transfer,head.frame);
+                var point=prop.getClass().getDeclaredMethod("point");
+                point.setAccessible(true);
+                items.add(((Vec3)point.invoke(prop)).y);
+            }
+        } catch (Exception bad) { throw new AssertionError(bad); }
+    }
+    private static final int[] starts={-17998,-96,17964};
+    private static final int[] draws=new int[3],sheepDraws=new int[3];
+    private static final List<Set<Vec3>> people=List.of(new HashSet<>(),new HashSet<>(),new HashSet<>());
+    private static final Set<Vec3> walkingSheep=new HashSet<>();
+    private static final List<Set<Vec3>> pigs=List.of(new HashSet<>(),new HashSet<>(),new HashSet<>());
+    private static void inspectPasture() {
+        try {
+            var head=(PhotoPlayhead)field("timeline");
+            if (!head.playing()) return;
+            for (int i=0;i<starts.length;i++) if (head.frame>=starts[i] && head.frame<starts[i]+20) {
+                draws[i]++;
+                for (var actor:((Map<?,?>)field("ghosts")).values())
+                    people.get(i).add(((net.minecraft.world.entity.Entity)actor).position());
+                for (var actor:((Map<?,?>)field("animals")).values()) {
+                    if (actor instanceof net.minecraft.world.entity.animal.Pig pig) pigs.get(i).add(pig.position());
+                    if (actor instanceof net.minecraft.world.entity.animal.Sheep sheep) {
+                        sheepDraws[i]++;
+                        if (i==0) walkingSheep.add(sheep.position());
+                    }
+                }
+            }
+        } catch (Exception bad) { throw new AssertionError(bad); }
+    }
+    private static void pasture(ServerPlayer p,int t) throws Exception {
+        var m=Photos.current;
+        if (t==20) {
+            var data=PhotoPort.read(PhotoPort.folder().resolve("avatar.oobphoto"));
+            film=m.album.get(data.getUUID("Id"));
+            require(film!=null && film.before()==18000 && film.end==18000,"long import");
+            m.enter(p,film,null,false);
+        }
+        if (t==42) p.connection.teleport(film.dx+8.5,-60,film.dz+.6,0,8);
+        for (int i=0;i<starts.length;i++) if (t==55+i*43) {
+            m.seek(film,starts[i]);
+            film.playing=true;
+        }
+        if (t==177) {
+            for (int i=0;i<starts.length;i++) {
+                System.out.println("AVATAR-PASTURE t="+starts[i]+" frames="+draws[i]+" player="+people.get(i).size()
+                        +" pig="+pigs.get(i).size()+" sheep="+sheepDraws[i]);
+                require(draws[i]>20 && people.get(i).size()>draws[i]*.85 && pigs.get(i).size()>draws[i]*.85
+                        && (i<2?sheepDraws[i]>draws[i]*.85:sheepDraws[i]==0),"pasture playback "+i);
+            }
+            System.out.println("AVATAR-SHEEP first="+walkingSheep.size());
+            require(walkingSheep.size()>draws[0]*.85,"sheep motion not interpolated");
+            require(film.residents.values().stream().anyMatch(e->e instanceof net.minecraft.world.entity.animal.Sheep),
+                    "live sheep missing");
+            System.out.println("AVATAR-PASS PASTURE");
+            done=true;
+        }
+    }
+    private static void smooth(ServerPlayer p,int t) throws Exception {
+        var m=Photos.current;
+        if (t==20) {
+            var data=PhotoPort.read(PhotoPort.folder().resolve("avatar.oobphoto"));
+            film=m.album.get(data.getUUID("Id"));
+            require(film!=null,"old photo missing");
+            m.enter(p,film,null,false);
+            box=film.toWorld(net.minecraft.core.BlockPos.of(film.frames.get(-64).get(0).getLong("Lid")));
+            m.seek(film,-106);
+        }
+        if (t==42) p.connection.teleport(film.dx+10.5,-60,film.dz+1.5,0,9);
+        if (t==60) film.playing=true;
+        if (t==140) { film.playing=false;m.seek(film,-101); }
+        if (t==161) {
+            System.out.println("AVATAR-FRAMES rendered="+movingFrames+" positions="+places.size()+" strides="+steps.size()+
+                    " angles="+angles.size()+" lid="+lids.size()+" exchange="+items.size()+" paused="+paused.size());
+            require(movingFrames>20 && places.size()>movingFrames*.85 && steps.size()>movingFrames*.85 &&
+                    angles.size()>4 && lids.size()>8 && items.size()>12 && paused.size()==1,"motion continuity");
+            System.out.println("AVATAR-PASS SMOOTH");
+            done=true;
+        }
     }
     private static void sample(ServerPlayer p,int t) throws Exception {
         var m=Photos.current;

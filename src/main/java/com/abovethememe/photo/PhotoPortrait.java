@@ -72,10 +72,13 @@ final class PhotoPortrait {
     private void live(LivingEntity e) {
         real.add(e.getUUID());
         if (e instanceof com.abovethememe.entity.ImpostorEntity imp) {
-            include(PhotoFace.record(imp),e.getEyeHeight());
+            var face=PhotoFace.record(imp);
+            face.putLong("LiveTick",e.level().getGameTime());
+            include(face,e.getEyeHeight());
             return;
         }
         var row=FrameHistory.describe(e,e.getUUID(),e.getName().getString());
+        row.putLong("LiveTick",e.level().getGameTime());
         if (e instanceof ServerPlayer player && Photos.current!=null) {
             Photos.current.motion.record(player,Photos.current.now(),row);
         }
@@ -115,12 +118,26 @@ final class PhotoPortrait {
             if (d.hasUUID(Photos.IN) && f.id.equals(d.getUUID(Photos.IN)) && !d.getBoolean(Photos.LOST) && !p.isInvisible())
                 live(p);
         }
+        var poses=FrameHistory.poses(f);
         if (f.time>=0 || snapshot) {
-            for (var e:f.residents.values()) if (e instanceof LivingEntity l && l.isAlive() && !l.isInvisible()) live(l);
+            // After a cut, pre-shutter footage can start at zero on the new timeline.
+            Set<UUID> projected=new HashSet<>();
+            if (!snapshot) for (var raw:poses) {
+                var p=(CompoundTag)raw;
+                if (p.getBoolean("PastAnimal")) projected.add(p.getUUID("Key"));
+            }
+            for (var e:f.residents.values()) if (e instanceof LivingEntity l && l.isAlive() && !l.isInvisible()) {
+                var tags=l.getPersistentData();
+                if (!tags.hasUUID("OobPhotoRole") || !projected.contains(tags.getUUID("OobPhotoRole"))) live(l);
+            }
             int i=0;
-            for (var data:f.list(f.data.contains("Live")?"Live":"Creatures")) sleeping((CompoundTag)data,i++);
+            for (var data:f.list(f.data.contains("Live")?"Live":"Creatures")) {
+                var row=(CompoundTag)data;
+                if (!row.hasUUID("Role") || !projected.contains(row.getUUID("Role"))) sleeping(row,i);
+                i++;
+            }
         }
-        for (var t:FrameHistory.poses(f)) {
+        for (var t:poses) {
             var row=(CompoundTag)t;
             var id=row.getUUID("Key");
             boolean missing=FilmObjects.absent(row.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
@@ -137,6 +154,7 @@ final class PhotoPortrait {
         var actors=new PhotoPortrait(f,sl).capture(true);
         for (var t:actors) {
             var a=(CompoundTag)t;
+            a.remove("LiveTick");
             if (a.contains(AvatarData.RIG)) PhotoMotion.attach(f,a,null);
             a.putDouble("X",a.getDouble("X")-f.dx);
             a.putDouble("Z",a.getDouble("Z")-f.dz);

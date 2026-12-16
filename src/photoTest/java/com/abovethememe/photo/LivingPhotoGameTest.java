@@ -20,6 +20,48 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void animalHistorySurvivesRestart(GameTestHelper h) {
+        var sheep=EntityType.SHEEP.create(h.getLevel());
+        sheep.setColor(DyeColor.BLUE);
+        var old=new FrameHistory();
+        old.age=8;
+        old.now=100;
+        for (int tick=88;tick<100;tick+=4) {
+            sheep.moveTo(4+(tick-88)/4.,65,5,0,0);
+            old.animals.observe(sheep,tick);
+        }
+        var resumed=new FrameHistory();
+        PhotoMemory.restore(resumed,100,8,PhotoMemory.snapshot(old));
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        data.putInt("Before",8);
+        data.putLong("Taken",100);
+        var photo=new Photo(data,0);
+        var take=PhotoTake.start(photo,data,false);
+        take.area.add(sheep.chunkPosition().toLong());
+        var resident=Scene.animal(sheep,0,0,true);
+        resumed.animals.capture(take,sheep,resident);
+        photo.time=-7;
+        var pose=FrameHistory.poses(photo).getCompound(0);
+        h.assertTrue(pose.getUUID("Key").equals(resident.getUUID("Role")) && pose.getDouble("X")==5 &&
+                pose.getInt("Color")==DyeColor.BLUE.getId() && pose.getList("Ahead",10).getCompound(0).getDouble("X")==6,
+                "Interrupted sheep motion after restart");
+        photo.time=0;
+        h.assertTrue(FrameHistory.poses(photo).isEmpty(),"Sheep shown twice at the shutter");
+        var strip=new Photo(data.copy(),1);
+        strip.data.remove("AnimalTracks");
+        strip.end=4;
+        AnimalHistory.cut(photo,strip,-8,-4);
+        strip.time=2;
+        var clipped=FrameHistory.poses(strip).getCompound(0);
+        h.assertTrue(clipped.getInt("T")==0 && clipped.getDouble("X")==5+strip.dx &&
+                clipped.getList("Ahead",10).getCompound(0).getInt("T")==4,"Rebased animal lost time or position");
+        resumed.animals.expire(109,8);
+        h.assertTrue(PhotoMemory.snapshot(resumed).getList("AnimalTracks",10).isEmpty(),"Expired history retained");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void portableMotionWindow(GameTestHelper h) {
         try {
             var dir=Files.createTempDirectory(PhotoPort.folder(),"motion");

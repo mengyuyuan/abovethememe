@@ -34,6 +34,15 @@ public final class PhotoDurationGameTest {
     private static long shutter,wall;
     private static UUID id;
     private static final List<String> errors=new ArrayList<>();
+    private static int settle;
+    @SubscribeEvent public static void render(net.minecraftforge.client.event.RenderLevelStageEvent e) {
+        if (PhotoPasture.posed && PhotoPasture.backdrop==null &&
+                e.getStage()==net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_LEVEL && ++settle>45) {
+            try (var image=net.minecraft.client.Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
+                PhotoPasture.backdrop=Viewer.exposure(image);
+            }
+        }
+    }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         var mc=Minecraft.getInstance();
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
@@ -79,6 +88,7 @@ public final class PhotoDurationGameTest {
         // Only the new disposable PhotoDurationQA world calls this. A Dayun
         // ambush can otherwise displace the tripod halfway through the recording.
         com.abovethememe.config.ServerConfig.ENABLE_DAYUN_ANOMALY.set(false);
+        if (PhotoPasture.enabled) com.abovethememe.config.ServerConfig.MADUBIAO_ENABLED.set(false);
         if ("1".equals(System.getenv("OOB_PHOTO_FAST"))) {
             var server=m.server;
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"tick rate 60");
@@ -101,17 +111,24 @@ public final class PhotoDurationGameTest {
         if (shutter==0) {
             testClock(m);
             var p=sl.players().get(0);
-            p.connection.teleport(10.5,-60,4.5,0,0);
-            var sheep=EntityType.SHEEP.create(sl);
-            sheep.moveTo(10.5,-60,10.5,0,0);
-            sheep.setNoAi(true);
-            sl.addFreshEntity(sheep);
+            if (PhotoPasture.enabled) {
+                if (!PhotoPasture.posed) PhotoPasture.build(sl,p);
+                if (PhotoPasture.backdrop==null) return;
+                PhotoPasture.start(sl,p);
+            } else {
+                p.connection.teleport(10.5,-60,4.5,0,0);
+                var sheep=EntityType.SHEEP.create(sl);
+                sheep.moveTo(10.5,-60,10.5,0,0);
+                sheep.setNoAi(true);
+                sl.addFreshEntity(sheep);
+            }
             sl.setBlock(door,Blocks.OAK_TRAPDOOR.defaultBlockState(),2);
             shutter=m.now()+18100;
             wall=System.nanoTime();
             System.out.println("DURATION-BEGIN tick="+m.now()+" shutter="+shutter);
         }
         int delta=(int)(m.now()-shutter);
+        if (PhotoPasture.enabled) PhotoPasture.move(sl,sl.players().get(0),delta);
         if (changes.contains(delta)) {
             sl.setBlock(door,sl.getBlockState(door).cycle(TrapDoorBlock.OPEN),2);
             System.out.println("DURATION-DOOR t="+delta+" open="+sl.getBlockState(door).getValue(TrapDoorBlock.OPEN));
@@ -132,10 +149,11 @@ public final class PhotoDurationGameTest {
         try {
             if (t==0) {
                 var player=sl.players().get(0);
-                player.connection.teleport(10.5,-60,4.5,0,0);
+                if (!PhotoPasture.enabled) player.connection.teleport(10.5,-60,4.5,0,0);
                 var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
                 player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
-                m.shoot(player,camera,false,null);
+                if (PhotoPasture.enabled) m.shoot(player,camera,false,null,PhotoPasture.backdrop,PhotoPasture.tripod);
+                else m.shoot(player,camera,false,null);
                 id=m.album.active.values().stream().filter(f->f.data.getLong("Taken")==shutter && m.origin.equals(f.data.getUUID("Origin"))).findFirst().orElseThrow().id;
             }
             if (stage==4) {
@@ -180,14 +198,16 @@ public final class PhotoDurationGameTest {
                     for (int at=f.frames.firstKey();at<=18000;at+=2) if (!f.frames.containsKey(at))
                         check(at>=6000 && at<=6100,"unexpected missing sample "+at);
                 } else check(f.frames.size()>=17999,"missing player samples");
+                if (PhotoPasture.enabled) f.data.putString("Title","牧场半小时");
                 var file=m.album.export(f);
                 var portable=new Photo(PhotoPort.read(file),0);
                 check(portable.frames.size()==f.frames.size() && portable.end==18000 && portable.before()==18000,"partial export");
+                if (PhotoPasture.enabled) PhotoPasture.inspect(portable,file);
                 if (replay!=null)
                     System.out.println("DURATION-REPLAY-END frames="+portable.frames.size()+" events="+recorded+" errors="+errors);
                 else System.out.println("DURATION-END ticks="+(t+18100)+" seconds="+(System.nanoTime()-wall)/1000000000+" errors="+errors);
                 done=true;
             }
-        } catch (Exception ex) { ex.printStackTrace(); System.out.println("DURATION-FAILED "+ex); done=true; }
+        } catch (Exception | AssertionError ex) { ex.printStackTrace(); System.out.println("DURATION-FAILED "+ex); done=true; }
     }
 }

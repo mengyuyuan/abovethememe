@@ -360,6 +360,7 @@ com/abovethememe/photo/CameraItem.java
 com/abovethememe/photo/Album.java
 com/abovethememe/photo/Photo.java
 com/abovethememe/photo/FrameHistory.java
+com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/Scene.java
 com/abovethememe/photo/Photos.java
 com/abovethememe/photo/PhotoActions.java
@@ -408,3 +409,5 @@ com/abovethememe/photo/AvatarSource.java
 com/abovethememe/photo/PhotoMotion.java
 com/abovethememe/photo/AvatarLink.java
 com/abovethememe/photo/AvatarPlayer.java
+com/abovethememe/photo/PhotoPlayhead.java
+com/abovethememe/mixin/client/PhotoLidMixin.java
