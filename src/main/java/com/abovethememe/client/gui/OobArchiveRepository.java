@@ -173,6 +173,8 @@ public final class OobArchiveRepository {
         list.add(buildImpostorEntry());
         list.add(buildAimuEntry());
         list.add(buildEggEntry());
+        list.add(buildCameraEntry());
+        list.add(buildFingerEntry());
         list.add(buildAuthorBrushEntry());
         list.add(buildConceptSampleEntry());
         list.add(buildConceptGraftProtocolEntry());
@@ -573,13 +575,56 @@ public final class OobArchiveRepository {
                 "待定",0xC5AB7E,"待测","共感记录","一对跨越维度传递视野和心声的鸡蛋",map);
     }
 
+    private static ArchiveEntry buildCameraEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("留影馆 · 未领的合影"),
+                ArchiveBlock.para("进门时，红帘之间的相框里只有一层雾。取出柜台木桶里的相机，再看一眼墙上。"),
+                ArchiveBlock.note("要是相片里有人靠近下沿，先给他腾个落脚的地方。")));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("快门留下了谁"),
+                ArchiveBlock.bullet("手持相机按 H 打开机背，选模式和快门前后的分钟数。按住右键取景，松开拍照。"),
+                ArchiveBlock.bullet("选「记录」，入镜者留在外面活动。选「封印」，入镜者会被收进相片。第一次观察动物，建议先选记录。"),
+                ArchiveBlock.bullet("举起相片打开预览，向前走入画面。片内按 H 调出时间轴，点「初见」追到拍摄对象最早留下的身影。按 G 结束跟随。")));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("回到快门"),
+                ArchiveBlock.bullet("片中有人走进灰景找不到回路时，把同一张照片拨回「快门」。片内外都可以操作。"),
+                ArchiveBlock.bullet("按 H 点「离片」离开。要放出被封印的人和生物，对地面使用相片。"),
+                ArchiveBlock.note("快门前只保留实际录到的经历。场景可能比羊更早出现，刚生成的羊没有更早的足迹。")));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretNote("洗印员的便笺"),
+                ArchiveBlock.secretPara("客人说合影少洗了一张。我指给他看，一张在柜台，一张在墙上。他摇头说，第二张里的人刚刚跟着第一张走了。")));
+        return new ArchiveEntry("memory_camera","OOB-留影相机","留影相机",
+                "待定",0x79B9C4,AnomalyDepth.MEMORY_CAMERA.label()+" 级","留影记录","可以走进的相片",map);
+    }
+
+    private static ArchiveEntry buildFingerEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("失效收容台 · 唯一静默点"),
+                ArchiveBlock.para("铁栏后的村民站得一动不动。打开木桶以前，先听听他有没有出声。取走枯指，再听一次。")));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("接指与触碰"),
+                ArchiveBlock.bullet("拿枯指对空右键接指。主手空出后，对准目标按住右键约半秒。短按仍能交易。"),
+                ArchiveBlock.bullet("双手空着，对空长按右键触碰自己。副手放相机或活动相片时，触碰的是副手物品。")));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("静默期"),
+                ArchiveBlock.bullet("马化或苦闷尚未完成时，触碰可暂时压制症状。效果结束后进度会继续，完全异化的部分无法靠接指逆转。"),
+                ArchiveBlock.bullet("可用空收容盒收回手指，也可用概念刀切下接合关系。")));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretNote("值班记录"),
+                ArchiveBlock.secretPara("他又能和我做生意了。我刚在表上填完「痊愈」，就听见柜台对面传来了一声马喘。")));
+        return new ArchiveEntry("nietzsche_finger","OOB-尼采的手指","尼采的手指",
+                "待定",0xB99C79,AnomalyDepth.NIETZSCHE_FINGER.label()+" 级","静默记录","暂时压制尚未完成的异化",map);
+    }
+
     private static ArchiveEntry buildEndstreamIndexEntry() {
         Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
         map.put(TruthLayer.SURFACE, List.of(
                 ArchiveBlock.heading("OOB-CN 终流待归档异常项目总录"),
                 ArchiveBlock.para("本目录收录总部档案库《终流》批次中已完成初筛登记的全部在案异常项目简报。"),
                 ArchiveBlock.bullet("OOB-玉净瓶：琉璃瓶内盛日光（磨骨肉）、月光（蚀魂魄）、星光（解真灵）三种神水，三水合一可转死为生。"),
-                ArchiveBlock.bullet("OOB-尼采的手指（信息深度 " + AnomalyDepth.NIETZSCHE_FINGER.label() + " 级）：枯朽褐色人类手指，可消除收容物感染症状并短暂压制收容物特性；完全异化后失效。"),
+                ArchiveBlock.bullet("OOB-尼采的手指可暂时压制未完成的异化。详见独立档案「尼采的手指」。"),
                 ArchiveBlock.bullet("OOB-共享单车：黄色单车，车身叠加无数不可触碰的闪烁蓝色人影；【已被证实可用 OOB-概念刀从人影中切出完整的人】。"),
                 ArchiveBlock.bullet("OOB-酆都印：九条烛龙盘踞的黑玉四方印，自动择善主，掌生死轮回、册封鬼仙与调动阴兵。"),
                 ArchiveBlock.bullet("OOB-作者之笔：古朴毛笔，可直接修改当前所处现实。")
@@ -600,7 +645,7 @@ public final class OobArchiveRepository {
         ));
         map.put(TruthLayer.TRUTH, List.of(
                 ArchiveBlock.heading("待扩充接入沙盒名单"),
-                ArchiveBlock.secretPara("OOB-尼采的手指（反模因消毒与特性压制）、OOB-玉净瓶（三水转生）与 OOB-共享单车（概念刀联动救援事件）已被列入总部下一批沙盒具象化候选名单。")
+                ArchiveBlock.secretPara("OOB-玉净瓶（三水转生）与 OOB-共享单车（概念刀联动救援事件）已被列入总部下一批沙盒具象化候选名单。")
         ));
         return new ArchiveEntry(
                 "endstream_index", "OOB-终流索引", "在案收容物名录",
