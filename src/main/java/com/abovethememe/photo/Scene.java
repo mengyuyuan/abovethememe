@@ -250,8 +250,15 @@ final class Scene {
                 entity instanceof net.minecraft.world.entity.decoration.HangingEntity ||
                 entity instanceof net.minecraft.world.entity.item.ItemEntity))) {
             if (e.getType()==EntityType.COMMAND_BLOCK_MINECART || e.getPersistentData().getBoolean("OobShutterStand")) continue;
+            // A moving vehicle may visit several newly exposed columns. Its live inventory is unique.
+            boolean vehicle=PhotoRide.kind(e)!=0;
+            if (vehicle && f.list("Creatures").stream().anyMatch(raw->{
+                var a=(CompoundTag)raw;
+                return a.hasUUID("Role") && a.getUUID("Role").equals(e.getUUID());
+            })) continue;
             var saved=animal(e,0,0,false);
             if (saved==null) continue;
+            if (vehicle) saved.putUUID("Role",e.getUUID());
             f.list("Creatures").add(saved);
             if (f.data.contains("Live")) f.list("Live").add(saved.copy());
         }

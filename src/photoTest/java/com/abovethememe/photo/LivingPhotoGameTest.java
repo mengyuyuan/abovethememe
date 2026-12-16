@@ -20,6 +20,45 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void rideSeamsAndSeats(GameTestHelper h) {
+        UUID boat=UUID.randomUUID(),a=UUID.randomUUID(),b=UUID.randomUUID();
+        var front=new PhotoRide.Seat(a,0,128,256);
+        var rear=new PhotoRide.Seat(b,0,128,-256);
+        var both=new PhotoRide(3,List.of(front,rear));
+        var one=new PhotoRide(3,List.of(front));
+        var left=new PhotoProps.Page(boat,0,ChunkPos.asLong(-1,0),20,PhotoRide.BOAT,"",1);
+        left.ride=both;
+        for (int i=0;i<=9;i++) left.sample(i,new Vec3(-.25,64,2),-45,0,0xf000);
+        h.assertTrue(left.used==4,"stationary boat was recorded repeatedly");
+        var right=new PhotoProps.Page(boat,10,0,30,PhotoRide.BOAT,"",1);
+        right.ride=one;
+        right.sample(0,new Vec3(.25,64,2),45,0,0x1000);
+        right.sample(1,new Vec3(.25,64,2),45,0,0x3000);
+        right.sample(2,new Vec3(14,64,2),90,0,0);
+        var clip=new ListTag();
+        var before=left.write(6,9,left.chunk);
+        var after=right.write(0,2,0);
+        after.putInt("T",4);
+        clip.add(before); clip.add(after);
+        var pose=PhotoProps.pose(clip,before,3.5);
+        h.assertTrue(pose.state()==0 && Math.abs(pose.yaw())<.001,"paddle phase or yaw spun back");
+        h.assertTrue(PhotoRide.Seat.world(pose,front.local()).distanceToSqr(0,64.25,2.5)<1e-8 &&
+                PhotoRide.Seat.world(pose,rear.local()).distanceToSqr(0,64.25,1.5)<1e-8,"seats slid on turn");
+        h.assertTrue(PhotoProps.Page.read(before,0).ride.equals(both) && PhotoProps.Page.read(after,4).ride.equals(one)
+                && PhotoProps.pose(clip,before,4)==null && PhotoProps.pose(clip,after,3.99)==null,"seat hand-off");
+        h.assertTrue(PhotoProps.pose(clip,after,4.5).state()==0x2000 && PhotoProps.pose(clip,after,5.5).at().x==.25,
+                "paddling in place or teleport");
+        h.assertTrue(PhotoProps.pose(clip,before,3.5).equals(pose),"reverse seat changed");
+        after.putInt("Take",1);
+        h.assertTrue(PhotoProps.pose(clip,before,3.5).at().x==-.25,"borrowed seat from another exposure");
+        after.putIntArray("Drive",new int[]{1});
+        h.assertTrue(PhotoProps.Page.read(after,4)==null,"broken phase data retained");
+        before.getList("Seats",10).getCompound(0).putIntArray("Offset",new int[]{0,Integer.MIN_VALUE,1});
+        h.assertTrue(PhotoProps.Page.read(before,0)==null,"invalid offset retained");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void followTheSamePig(GameTestHelper h) {
         CompoundTag root=new CompoundTag();
         root.putUUID("Id",UUID.randomUUID());

@@ -144,7 +144,10 @@ final class PhotoPortrait {
             if (!row.getBoolean("Outside") && !missing && (snapshot || f.time==0 && (real.contains(id) || f.subjects.contains(id)))) continue;
             // A visitor can watch their earlier self. Give only the projected copy
             // its own render key, keeping the original skin, pose and recording.
-            if (real.contains(id)) row.putUUID("Key",new UUID(id.getMostSignificantBits() ^ Long.MIN_VALUE,id.getLeastSignificantBits()));
+            if (real.contains(id)) {
+                if (!row.hasUUID("CueActor")) row.putUUID("CueActor",id);
+                row.putUUID("Key",new UUID(id.getMostSignificantBits() ^ Long.MIN_VALUE,id.getLeastSignificantBits()));
+            }
             include(row,row.contains("Eye")?row.getFloat("Eye"):1.55);
         }
         return view;

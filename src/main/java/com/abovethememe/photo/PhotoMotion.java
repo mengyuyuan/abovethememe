@@ -251,6 +251,7 @@ public final class PhotoMotion {
     static boolean connects(Photo f,CompoundTag a,CompoundTag b) {
         int dt=b.getInt("T")-a.getInt("T");
         if (dt<=0 || dt>(a.getBoolean("FilmTrack") || a.getBoolean("PastAnimal")?4:3) || a.getBoolean("Absent") || b.getBoolean("Absent")
+                || a.getBoolean("Riding")!=b.getBoolean("Riding")
                 || a.getInt("Take")!=b.getInt("Take") || a.getInt("GateView")!=b.getInt("GateView")
                 || a.getInt("FluidView")!=b.getInt("FluidView") || !a.getString("Mob").equals(b.getString("Mob"))
                 || !a.getString(AvatarData.RIG).equals(b.getString(AvatarData.RIG))

@@ -21,6 +21,7 @@ final class PropHistory {
         final UUID id;
         final int kind;
         final String item;
+        List<PhotoRide.Seat> seats;
         float yaw,pitch;
         int age;
         Watch(Entity e) {
@@ -31,6 +32,7 @@ final class PropHistory {
             else if (e instanceof ThrownTrident) { kind=PhotoProps.TRIDENT; icon=Items.TRIDENT; }
             else if (e instanceof SpectralArrow) { kind=PhotoProps.SPECTRAL; icon=Items.SPECTRAL_ARROW; }
             else if (e instanceof AbstractArrow) { kind=PhotoProps.ARROW; icon=Items.ARROW; }
+            else if (PhotoRide.kind(e)!=0) kind=PhotoRide.kind(e);
             else {
                 kind=PhotoProps.THROWN;
                 if (e instanceof ItemSupplier thrown && !thrown.getItem().isEmpty()) icon=thrown.getItem().getItem();
@@ -44,11 +46,16 @@ final class PropHistory {
     private final Map<Integer,Watch> watches=new HashMap<>();
     private final Map<Long,Deque<PhotoProps.Page>> columns=new HashMap<>();
     private final List<PhotoProps.Page> opened=new ArrayList<>();
+    final Set<UUID> changedSeats=new HashSet<>();
     private boolean ready;
     static boolean eligible(Entity e) {
         return e instanceof ItemEntity || e instanceof ExperienceOrb || e instanceof Projectile;
     }
     void join(Entity e,boolean fresh) {
+        if (PhotoRide.kind(e)!=0) {
+            watches.computeIfAbsent(e.getId(),k->new Watch(e));
+            return;
+        }
         if (!eligible(e)) return;
         watches.computeIfAbsent(e.getId(),k->new Watch(e));
         if (fresh && !e.isInvisible()) PhotoCues.object(e,e instanceof Projectile?"Launch":
@@ -80,31 +87,61 @@ final class PropHistory {
         long chunk=ChunkPos.asLong(BlockPos.containing(pos));
         int count=count(e);
         String icon=icon(w,e);
+        var ride=w.kind>=PhotoRide.BOAT?PhotoRide.capture(e,last==null?null:last.ride):null;
         if (last==null || last.start+last.span+1!=tick || last.chunk!=chunk || tick%PhotoProps.LENGTH==0
-                || last.count!=count || !last.item.equals(icon)) {
+                || last.count!=count || !last.item.equals(icon) || !Objects.equals(ride,last.ride)) {
             last=new PhotoProps.Page(w.id,tick,chunk,e==null?w.age:e.tickCount,w.kind,icon,count);
+            last.ride=ride;
         }
         boolean aimed=w.kind>=PhotoProps.ARROW;
-        last.sample((int)(tick-last.start),pos,aimed?(e==null?w.yaw:e.getYRot()):0,aimed?(e==null?w.pitch:e.getXRot()):0);
+        last.sample((int)(tick-last.start),pos,aimed?(e==null?w.yaw:PhotoRide.heading(e)):0,
+                aimed?(e==null?w.pitch:e.getXRot()):0,ride==null?0:PhotoRide.drive(e));
         return last;
+    }
+    private void change(ServerLevel level,Watch w,UUID id,boolean board) {
+        changedSeats.add(id);
+        var e=level.getEntity(id);
+        if (!(e instanceof LivingEntity) || e.isInvisible()) return;
+        String type=switch (w.kind) {
+            case PhotoRide.BOAT -> "Boat";
+            case PhotoRide.HORSE -> "Horse";
+            default -> "Cart";
+        };
+        PhotoCues.ride(e,w.id,(board?"Mount":"Leave")+type);
+    }
+    private void seats(ServerLevel level,Watch w,List<PhotoRide.Seat> now) {
+        if (w.seats!=null && !now.equals(w.seats)) {
+            for (var old:w.seats) if (now.stream().noneMatch(s->s.actor().equals(old.actor())))
+                change(level,w,old.actor(),false);
+            for (var seat:now) if (w.seats.stream().noneMatch(s->s.actor().equals(seat.actor())))
+                change(level,w,seat.actor(),true);
+        }
+        w.seats=now;
     }
     void tick(ServerLevel level,long tick,int window) {
         bootstrap(level);
         opened.clear();
+        changedSeats.clear();
         for (var it=watches.entrySet().iterator();it.hasNext();) {
             var entry=it.next();
             var w=entry.getValue();
             var e=level.getEntity(entry.getKey());
             if (e==null || e.isRemoved() || !w.id.equals(e.getUUID())) {
                 it.remove();
+                if (w.seats!=null) seats(level,w,List.of());
                 if (w.hit==null) continue;
                 e=null; // The impact discarded the projectile in this very tick.
             } else {
-                if (e.isInvisible() || e instanceof ItemEntity drop && drop.getItem().isEmpty()) { w.hit=null; continue; }
-                if (!w.grounded && e.onGround() && w.hit==null) PhotoCues.object(e,"Land",e.position());
+                if (e.isInvisible() || !PhotoRide.record(e) || e instanceof ItemEntity drop && drop.getItem().isEmpty()) {
+                    if (w.kind>=PhotoRide.BOAT) seats(level,w,List.of());
+                    w.hit=null;
+                    continue;
+                }
+                if (w.kind<PhotoRide.BOAT && !w.grounded && e.onGround() && w.hit==null) PhotoCues.object(e,"Land",e.position());
                 w.grounded=e.onGround();
             }
             var page=point(w,e,tick,e==null?w.hit:e.position(),w.page);
+            if (page.ride!=null) seats(level,w,page.ride.seats());
             if (page!=w.page) {
                 remember(page);
                 opened.add(page);
@@ -137,7 +174,7 @@ final class PropHistory {
         bootstrap(level);
         for (var entry:watches.entrySet()) {
             var e=level.getEntity(entry.getKey());
-            if (e==null || e.isRemoved() || e.isInvisible() || !shot.owns(e.chunkPosition().toLong())) continue;
+            if (e==null || e.isRemoved() || e.isInvisible() || !PhotoRide.record(e) || !shot.owns(e.chunkPosition().toLong())) continue;
             shot.film.props.attach(shot,point(entry.getValue(),e,shutter,e.position(),null),shutter);
         }
     }

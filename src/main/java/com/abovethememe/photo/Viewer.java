@@ -241,7 +241,7 @@ public final class Viewer {
                 var creatures=prior==null?new HashMap<UUID,LivingEntity>():prior.creatures;
                 var playhead=prior==null?new PhotoPlayhead():prior.timeline;
                 sync(playhead,n);
-                pose(n.getUUID("Id"),n.getList("Poses",10),players,creatures);
+                pose(n,players,creatures);
                 var figures=new ArrayList<LivingEntity>(players.values());
                 figures.addAll(creatures.values());
                 walls.put(n.getUUID("Id"),new Wall(n,figures,transfers(n,players),mc.player.tickCount,players,creatures,playhead));
@@ -265,13 +265,17 @@ public final class Viewer {
                 clock=n;
                 PhotoSky.update(clock,timeline.frame,true);
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
-                pose(n.getUUID("Id"),n.getList("Poses",10),ghosts,animals);
+                pose(n,ghosts,animals);
                 transfers=transfers(n,ghosts);
             }
         }
     }
 
-    static boolean replaced(LivingEntity mob) {
+    public static boolean hideCarriage(Entity e) {
+        if (!(e instanceof net.minecraft.world.entity.vehicle.Boat || e instanceof net.minecraft.world.entity.vehicle.Minecart)) return false;
+        return PhotoRide.kind(e)!=0 && (backdrop() || !e.isVehicle() && replaced(e));
+    }
+    static boolean replaced(Entity mob) {
         if (!clock.contains("Replaced") || mob.level().dimension()!=Photos.STUDIO) return false;
         for (int id:clock.getIntArray("Replaced")) if (id==mob.getId()) return true;
         return false;
@@ -589,8 +593,11 @@ public final class Viewer {
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);
     }
 
-    private static void pose(UUID photo,ListTag frames,Map<UUID,PhotoDouble> ghosts,Map<UUID,LivingEntity> animals) {
+    private static void pose(CompoundTag packet,Map<UUID,PhotoDouble> ghosts,Map<UUID,LivingEntity> animals) {
         if (mc.level==null) return;
+        UUID photo=packet.getUUID("Id");
+        var frames=packet.getList("Poses",10);
+        var rides=new RideDisplay(packet,frames);
         Set<UUID> present=new HashSet<>(),mobs=new HashSet<>();
         for (Tag raw:frames) {
             CompoundTag row=(CompoundTag)raw;
@@ -607,7 +614,7 @@ public final class Viewer {
                 } else {
                     var kind=BuiltInRegistries.ENTITY_TYPE.get(type);
                     if (actor==null || actor.getType()!=kind) {
-                        if (!(kind.create(mc.level) instanceof LivingEntity mob)) continue;
+                        if (!((kind==EntityType.HORSE?new RideDisplay.FilmHorse():kind.create(mc.level)) instanceof LivingEntity mob)) continue;
                         animals.put(id,mob);
                         actor=mob;
                     }
@@ -630,7 +637,8 @@ public final class Viewer {
                 prior.show(row);
                 actor=prior;
             }
-            AvatarPlayer.bind(photo,actor,row);
+            if (actor instanceof RideDisplay.FilmHorse horse) horse.coat=row.getInt("Coat");
+            AvatarPlayer.bind(photo,actor,row,rides.link(row));
             Vec3 at=new Vec3(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z"));
             float pace=(float)Math.min(1,actor.position().distanceTo(at)*2);
             actor.moveTo(at.x,at.y,at.z,row.getFloat("Yaw"),row.getFloat("Pitch"));

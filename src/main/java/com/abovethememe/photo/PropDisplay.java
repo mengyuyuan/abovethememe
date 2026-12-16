@@ -54,6 +54,18 @@ final class PropDisplay {
         return e;
     }
 
+    static Entity vehicle(CompoundTag row,PhotoProps.Pose p) {
+        int key=row.getInt("Kind");
+        if (key==PhotoRide.BOAT && (row.getInt("Style") & PhotoRide.CHEST)!=0) key+=10;
+        var model=models.computeIfAbsent(key,k->RideDisplay.create(k));
+        model.setPos(p.at());
+        model.setYRot(model.yRotO=p.yaw()); model.setXRot(model.xRotO=p.pitch());
+        model.tickCount=(int)p.age();
+        model.xOld=p.at().x; model.yOld=p.at().y; model.zOld=p.at().z;
+        RideDisplay.configure(model,row,p);
+        return model;
+    }
+
     private static void draw(UUID photo,CompoundTag row,PhotoProps.Pose p,PoseStack pose,
                              MultiBufferSource buffer,int light,boolean flat) {
         int kind=row.getInt("Kind");
@@ -75,6 +87,12 @@ final class PropDisplay {
                         light,OverlayTexture.NO_OVERLAY,pose,buffer,mc.level,0);
                 pose.translate((i%2==0?.065:-.045),.023,.05);
             }
+            return;
+        }
+        if (kind>=PhotoRide.BOAT) {
+            if (kind==PhotoRide.HORSE && !row.getBoolean("DrawMount")) return;
+            var ride=vehicle(row,p);
+            mc.getEntityRenderDispatcher().getRenderer(ride).render(ride,p.yaw(),p.age()-ride.tickCount,pose,buffer,light);
             return;
         }
         Entity e=model(kind,row.getInt("N"));

@@ -574,8 +574,14 @@ public final class Photos {
         }
         if (inside) {
             tag.put("Poses",poses);
-            if (f.data.contains("AnimalTracks")) {
+            if (f.data.contains("AnimalTracks") || tag.contains(PhotoProps.KEY)) {
                 var past=new HashSet<UUID>();
+                for (var raw:tag.getList(PhotoProps.KEY,10)) {
+                    var row=(CompoundTag)raw;
+                    int k=row.getInt("Kind"),t=row.getInt("T");
+                    if ((k==PhotoRide.BOAT || k==PhotoRide.CART) && t<=f.time && f.time<=t+row.getInt("Span"))
+                        past.add(row.getUUID("Object"));
+                }
                 for (var raw:poses) {
                     var row=(CompoundTag)raw;
                     if (row.getBoolean("PastAnimal")) past.add(row.getUUID("Key"));

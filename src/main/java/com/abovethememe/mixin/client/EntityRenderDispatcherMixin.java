@@ -39,7 +39,8 @@ public abstract class EntityRenderDispatcherMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     private void abovethememe$exposeScenery(Entity entity, double x, double y, double z,
             float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
-        if (entity instanceof LivingEntity && com.abovethememe.photo.Viewer.backdrop()) ci.cancel();
+        if (entity instanceof LivingEntity && com.abovethememe.photo.Viewer.backdrop()
+                || com.abovethememe.photo.Viewer.hideCarriage(entity)) ci.cancel();
     }
 
     @WrapOperation(
