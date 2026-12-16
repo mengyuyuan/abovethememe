@@ -119,7 +119,8 @@ final class AvatarPlayer {
     }
     static void bind(UUID id,LivingEntity actor,CompoundTag row,RideDisplay.Link rides,ListTag ink) {
         RideDisplay.detach(actor);
-        if (!row.contains("Moment") && !row.contains("LiveTick") && !row.contains(AvatarData.RIG)) {
+        if (!row.contains("Moment") && !row.contains("LiveTick") && !row.contains(AvatarData.RIG)
+                && !row.contains(PhotoAlchemy.AURA)) {
             actors.remove(actor);
             return;
         }
@@ -165,6 +166,17 @@ final class AvatarPlayer {
     static float partial(LivingEntity actor) {
         var p=actors.get(actor);
         return p==null?1:p.partial;
+    }
+    // Read the already sampled body, including any seat transform. Never attach a live effect.
+    static void aura(LivingEntity actor,Vec3 offset,PhotoPlayback.Sprite draw) {
+        var playback=actors.get(actor);
+        if (playback==null) return;
+        var sample=playback.low;
+        long state=sample.getLong(PhotoAlchemy.AURA);
+        if (state==0 || offset.lengthSqr()>48*48) return;
+        double advance=playback.anchor.contains("Moment")?playback.frame-sample.getInt("T"):0;
+        PhotoPlayback.aura(offset,actor.getBbWidth(),actor.getBbHeight(),PhotoRide.key(playback.anchor).hashCode(),
+                (int)state,(state>>32)+advance,draw);
     }
     // The body, attachments, first-person camera and mesh all reuse this sample.
     static Vec3 position(LivingEntity actor,double frame,boolean preview) {

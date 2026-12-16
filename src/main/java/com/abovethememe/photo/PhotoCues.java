@@ -2,6 +2,7 @@ package com.abovethememe.photo;
 
 import java.util.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceLocation;
@@ -17,8 +18,21 @@ public final class PhotoCues {
     static final String KEY="Cues";
     static final int AFTERGLOW=60;
     private static final int LOOKBACK=40;
-    private static final Set<String> PARTICLES=Set.of("smoke","large_smoke","flame","heart","crit","poof",
-            "cloud","splash","happy_villager","explosion","explosion_emitter","damage_indicator","electric_spark","end_rod");
+    private static boolean simple(ParticleType<?> type) {
+        return type instanceof SimpleParticleType || type==ParticleTypes.DUST || type==ParticleTypes.DUST_COLOR_TRANSITION;
+    }
+    static boolean known(String type) {
+        if (type.equals("entity_effect")) return true;
+        if (type.length()>128) return false;
+        var id=ResourceLocation.tryParse("minecraft:"+type);
+        return id!=null && BuiltInRegistries.PARTICLE_TYPE.containsKey(id) && simple(BuiltInRegistries.PARTICLE_TYPE.get(id));
+    }
+    private static int rgb(org.joml.Vector3f color) {
+        return 0xff000000 | channel(color.x)<<16 | channel(color.y)<<8 | channel(color.z);
+    }
+    private static int channel(float value) {
+        return Math.round(net.minecraft.util.Mth.clamp(value,0,1)*255);
+    }
     static int duration(String kind) {
         return switch (kind) {
             case "Graze" -> 40;
@@ -28,7 +42,7 @@ public final class PhotoCues {
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
             case "Hurt" -> 10;
-            case "Death","Love","Dust" -> 20;
+            case "Death","Love","Dust","Splash","Lingering" -> 20;
             case "Burst" -> AFTERGLOW;
             case "Fall","Settle","Prime" -> 1;
             case "Impact" -> 8;
@@ -117,13 +131,22 @@ public final class PhotoCues {
         row.putLong("Fork",bolt.seed);
         history.cue(bolt.level().getGameTime(),row);
     }
+    public static void splash(net.minecraft.world.entity.projectile.ThrownPotion potion,Vec3 hit) {
+        if (potion.level().isClientSide) return;
+        object(potion,potion.getItem().is(net.minecraft.world.item.Items.LINGERING_POTION)?"Lingering":"Splash",hit);
+    }
+    static boolean splash(String kind) {
+        return "Splash".equals(kind) || "Lingering".equals(kind);
+    }
     static void object(Entity e,String kind,Vec3 pos) {
+        if (e.getType()==EntityType.POTION && "Impact".equals(kind)) return;
         var history=recording(e.level());
         if (history==null || e.isInvisible()) return;
         var row=at(kind,pos);
         row.putUUID("Object",e.getUUID());
         if (e instanceof net.minecraft.world.entity.projectile.Projectile projectile) {
-            if ("Impact".equals(kind)) history.props.impact(projectile,pos);
+            if (splash(kind)) row.putInt("Tint",PhotoAlchemy.color(e));
+            if ("Impact".equals(kind) || splash(kind)) history.props.impact(projectile,pos);
             if (projectile.getOwner()!=null) row.putUUID("Source",projectile.getOwner().getUUID());
         }
         history.cue(e.level().getGameTime(),row);
@@ -149,10 +172,18 @@ public final class PhotoCues {
     public static void dust(ServerLevel level,net.minecraft.core.particles.ParticleOptions options,
                             double x,double y,double z,int count,double dx,double dy,double dz,double speed) {
         var history=recording(level);
-        if (history==null || count<=0) return;
+        if (history==null || count<0 || !simple(options.getType())) return;
         var key=BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType());
-        if (key==null || !key.getNamespace().equals("minecraft") || !PARTICLES.contains(key.getPath())) return;
+        if (key==null || !key.getNamespace().equals("minecraft")) return;
         var row=at("Dust",new Vec3(x,y,z));
+        if (options instanceof DustParticleOptions dust) {
+            row.putInt("Tint",rgb(dust.getColor()));
+            row.putFloat("Size",dust.getScale());
+        } else if (options instanceof DustColorTransitionOptions fade) {
+            row.putInt("Tint",rgb(fade.getFromColor()));
+            row.putInt("Until",rgb(fade.getToColor()));
+            row.putFloat("Size",fade.getScale());
+        }
         row.putString("Type",key.getPath());
         row.putInt("Count",count);
         row.putFloat("DX",(float)dx); row.putFloat("DY",(float)dy); row.putFloat("DZ",(float)dz);
@@ -229,6 +260,8 @@ public final class PhotoCues {
             case "Settle" -> "方块落定";
             case "Bolt" -> "闪电";
             case "Impact" -> "命中";
+            case "Splash" -> "喷溅药水破碎";
+            case "Lingering" -> "滞留药水破碎";
             case "Launch" -> "发射";
             case "Drop" -> "掉落";
             case "Experience" -> "经验球";
@@ -258,6 +291,10 @@ public final class PhotoCues {
         if (row.getString("Cue").startsWith("Dayun") && !label.isEmpty()) {
             f.markers.merge(time,label,(first,action)->first.equals("大运撞击") || first.equals("滑行碰撞")
                     || first.equals("重拳落地")?first:action);
+            return;
+        }
+        if (splash(row.getString("Cue"))) {
+            f.markers.merge(time,label,(first,action)->first.equals("死亡") || first.equals("爆炸")?first:action);
             return;
         }
         if ("Death".equals(row.getString("Cue")) || "Burst".equals(row.getString("Cue"))) {
@@ -382,7 +419,8 @@ public final class PhotoCues {
         // Only explosions have a long tail. Keep the regular event scan short even in a noisy crowd.
         if (!f.bursts.isEmpty())
             collect(f,eye,list,f.bursts.subMap(f.time-AFTERGLOW-8,true,end,true),true,audio);
-        collect(f,eye,list,f.cues.subMap(f.time-20,true,end,true),false,audio);
+        int behind=f.playing && f.speed<0?8:0;
+        collect(f,eye,list,f.cues.subMap(f.time-20-behind,true,end,true),false,audio);
         return list;
     }
     private static void collect(Photo f,Vec3 eye,ListTag list,NavigableMap<Integer,List<CompoundTag>> events,
@@ -392,11 +430,11 @@ public final class PhotoCues {
             if (bursts!=kind.equals("Burst")) continue;
             if (!kind.equals("DayunSlam") && !kind.equals("DayunCrash") && !kind.equals("DayunBump") &&
                     !kind.equals("Dust") && !kind.equals("Burst") && !kind.equals("Impact") &&
-                    !kind.equals("Love") && !kind.equals("Bolt") && !kind.equals("Sound")) continue;
+                    !kind.equals("Love") && !kind.equals("Bolt") && !kind.equals("Sound") && !splash(kind)) continue;
             int t=r.getInt("T"),age=r.getInt("Age");
             if (kind.equals("Sound") && (!audio || t>f.time)) continue;
             int lifetime=kind.equals("Sound") || kind.equals("Bolt")?8:duration(kind);
-            if (age<0 || age>=lifetime || f.time-t>=lifetime-age+(bursts && f.playing && f.speed<0?8:0) ||
+            if (age<0 || age>=lifetime || f.time-t>=lifetime-age+(f.playing && f.speed<0?8:0) ||
                     !PhotoReel.intact(f.data,Math.min(t,f.time),Math.max(t,f.time))) continue;
             double x=r.getDouble("X")+f.dx,y=r.getDouble("Y"),z=r.getDouble("Z")+f.dz;
             if (!(eye.distanceToSqr(x,y,z)<=96*96)) continue;
@@ -414,9 +452,16 @@ public final class PhotoCues {
             } else {
                 row.putInt("Seed",r.getInt("Seed"));
                 if (bursts) row.putFloat("Radius",extent(r.getFloat("Radius")));
+                if (splash(kind)) row.putInt("Tint",r.getInt("Tint")&PhotoAlchemy.RGB);
                 if (kind.equals("Bolt")) row.putLong("Fork",r.getLong("Fork"));
                 if (kind.equals("Dust")) {
-                    if (!PARTICLES.contains(r.getString("Type"))) continue;
+                    if (!known(r.getString("Type"))) continue;
+                    if (r.contains("Tint",3)) {
+                        row.putInt("Tint",r.getInt("Tint")|0xff000000);
+                        if (r.contains("Until",3)) row.putInt("Until",r.getInt("Until")|0xff000000);
+                        float size=r.getFloat("Size");
+                        row.putFloat("Size",Float.isFinite(size)?net.minecraft.util.Mth.clamp(size,.01f,4):1);
+                    }
                     row.putString("Type",r.getString("Type"));
                     row.putInt("Count",r.getInt("Count"));
                     for (String k:List.of("DX","DY","DZ","Speed")) row.putFloat(k,r.getFloat(k));

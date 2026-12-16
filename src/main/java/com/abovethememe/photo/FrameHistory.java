@@ -236,6 +236,7 @@ public final class FrameHistory {
         f.putBoolean("Riding",e.isPassenger());
         if (!f.contains("GateView") && !f.contains("FluidView")) PhotoFold.write(f,PhotoFold.capture(e));
         PhotoGesture.record(e,f);
+        PhotoAlchemy.put(f,PhotoAlchemy.capture(e));
         if (e.onGround()) f.putBoolean("Ground",true);
         f.putBoolean("Sprint",e.isSprinting());
         f.putBoolean("Swim",e.isSwimming());

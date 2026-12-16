@@ -242,7 +242,7 @@ public final class PhotoMotion {
     private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
             "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
             "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye",PhotoFold.KEY,
-            PhotoGesture.MOUTH,PhotoGesture.HAND);
+            PhotoGesture.MOUTH,PhotoGesture.HAND,PhotoAlchemy.AURA);
     static CompoundTag step(Photo f,CompoundTag row) {
         var out=new CompoundTag();
         for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());
@@ -336,6 +336,7 @@ public final class PhotoMotion {
                         pose.putInt(k,Math.round(net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k))));
                 if (pose.contains("Reach")) pose.putInt("Reach",row.getInt("Reach")+delta);
                 PhotoGesture.edge(pose,delta);
+                PhotoAlchemy.put(pose,PhotoAlchemy.advance(row.getLong(PhotoAlchemy.AURA),delta));
                 pose.putFloat("SwingProgress",PhotoPlayhead.swing(row.getFloat("SwingProgress"),next.getFloat("SwingProgress"),alpha));
                 for (String k:List.of("StepAge","FromAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
                 pose.remove("GroundGait");

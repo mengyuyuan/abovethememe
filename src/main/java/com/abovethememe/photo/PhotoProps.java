@@ -11,7 +11,7 @@ final class PhotoProps {
     static final String KEY="Props";
     static final int LENGTH=200;
     static final int DROP=1,XP=2,ARROW=3,TRIDENT=4,THROWN=5,SPECTRAL=6;
-    static final int FALL=12,FUSE=13;
+    static final int FALL=12,FUSE=13,MIST=14;
     private static final double ANGLE=360.0/65536;
     private static final int WIDTH=4;
     static final class Page {
@@ -26,6 +26,8 @@ final class PhotoProps {
         CompoundTag block;
         boolean settled;
         int fuse;
+        int tint=-1;
+        String emitter="";
         private int[] drive;
 
         Page(UUID id,long start,long chunk,int age,int kind,String item,int count) {
@@ -65,7 +67,7 @@ final class PhotoProps {
         static Page read(CompoundTag row,long start) {
             int[] points=row.getIntArray("Trail");
             int span=row.getInt("Span"),kind=row.getInt("Kind");
-            if (!row.hasUUID("Object") || kind<DROP || kind>FUSE || span<0 || span>=LENGTH
+            if (!row.hasUUID("Object") || kind<DROP || kind>MIST || span<0 || span>=LENGTH
                     || points.length<WIDTH || points.length>WIDTH*(span+1) || points.length%WIDTH!=0
                     || points[0]!=0 || row.getString("Item").length()>256) return null;
             for (int i=WIDTH;i<points.length;i+=WIDTH)
@@ -73,6 +75,14 @@ final class PhotoProps {
             var page=new Page(row.getUUID("Object"),start,row.getLong("Chunk"),row.getInt("Age"),
                     kind,row.getString("Item"),Math.max(1,row.getInt("N")));
             page.trail=points; page.used=points.length; page.span=span;
+            if ((kind==THROWN || kind==DROP || kind==MIST) && row.contains("Tint",3))
+                page.tint=row.getInt("Tint")&PhotoAlchemy.RGB;
+            if (kind==THROWN && page.tint>=0) page.settled=row.getBoolean("Settled");
+            if (kind==MIST) {
+                if (page.tint<0) return null;
+                page.emitter=row.getString("Emitter");
+                if (!PhotoCues.known(page.emitter)) return null;
+            }
             if (kind==FALL) {
                 page.block=PhotoPistons.appearance(row.getCompound("Falling"),true);
                 if (page.block==null) return null;
@@ -87,9 +97,11 @@ final class PhotoProps {
                 page.ride=PhotoRide.read(row);
                 if (page.ride==null) return null;
             }
-            if ((page.ride!=null || kind==PhotoDayun.FLAT) && row.contains("Drive")) {
+            if ((page.ride!=null || kind==PhotoDayun.FLAT || kind==MIST) && row.contains("Drive")) {
                 page.drive=row.getIntArray("Drive");
                 if (page.drive.length!=points.length/WIDTH) return null;
+                if (kind==MIST) for (int value:page.drive)
+                    if (value < ~32768 || value>32768) return null;
                 if (kind==PhotoDayun.FLAT) for (int value:page.drive)
                     if ((value&~63)!=0 || (value&7)>5) return null;
             }
@@ -121,10 +133,10 @@ final class PhotoProps {
             if (ride!=null) ride.write(row);
             if (rig!=null) rig.write(row,from,until);
             if (kind==FUSE) row.putInt("Fuse",fuse-from);
-            if (kind==FALL) {
-                row.put("Falling",block.copy());
-                if (settled && until==span) row.putBoolean("Settled",true);
-            }
+            if (kind==FALL) row.put("Falling",block.copy());
+            if (tint>=0) row.putInt("Tint",tint);
+            if (kind==MIST) row.putString("Emitter",emitter);
+            if (settled && until==span) row.putBoolean("Settled",true);
             if (drive!=null) row.putIntArray("Drive",Arrays.copyOfRange(drive,a/WIDTH,b/WIDTH+1));
             return row;
         }
@@ -207,6 +219,7 @@ final class PhotoProps {
                 rows.add(s.write(first,last,ChunkPos.asLong(x,z)));
                 if (s.page.kind==FALL) f.film.inFlight(s.page.block);
                 if (s.page.kind==FUSE) packet.putBoolean("FuseTrail",true);
+                if (s.page.kind==MIST) packet.putBoolean("Mist",true);
             }
         }
         if (!rows.isEmpty()) packet.put(KEY,rows);
@@ -218,6 +231,8 @@ final class PhotoProps {
     }
     private static int mix(int kind,int a,int b,double u) {
         if (a==b || u==0 || kind==PhotoDayun.FLAT) return a;
+        // Waiting, exposure and a sudden radius loss on contact are discrete observations.
+        if (kind==MIST) return (a^b)<0 || Math.abs(b-a)>256?a:(int)Math.round(Mth.lerp(u,a,b));
         int hi=(a>>>16)+(int)Math.round((short)((b>>>16)-(a>>>16))*u);
         int lo=kind==PhotoRide.HORSE?
                 (int)Math.round(Mth.lerp(u,a&255,b&255)) | (int)Math.round(Mth.lerp(u,a>>8&255,b>>8&255))<<8:
@@ -231,7 +246,7 @@ final class PhotoProps {
     static Pose pose(ListTag rows,CompoundTag row,double frame) {
         double elapsed=frame-row.getInt("T");
         if (elapsed<0 || elapsed>=row.getInt("Span")+1) return null;
-        // Landing is an interpolation endpoint. At that tick the terrain already owns this block.
+        // Landing and breakage are interpolation endpoints. The surface or splash takes over.
         if (row.getBoolean("Settled") && elapsed>=row.getInt("Span")) return null;
         int[] path=row.getIntArray("Trail");
         int i=0;

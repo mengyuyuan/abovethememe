@@ -32,6 +32,8 @@ public final class PhotoClientGameTest {
                 && "1".equals(System.getenv("OOB_QA_FOLLOW"))) FollowTest.frame();
     }
     @SubscribeEvent public static void weatherSound(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
+        if (MistTest.enabled && e.getSound()!=null && "entity.splash_potion.break".equals(e.getSound().getLocation().getPath())
+                && PhotoSky.active()) MistTest.sounds++;
         if ("1".equals(System.getenv("OOB_QA_GRAVITY")) && e.getSound()!=null)
             GravityTest.sound(e.getSound().getLocation().toString());
         if ("1".equals(System.getenv("OOB_QA_SKY")) && e.getSound()!=null)
@@ -62,7 +64,7 @@ public final class PhotoClientGameTest {
             boolean village="1".equals(System.getenv("OOB_QA_VILLAGE"));
             if ((village || "1".equals(System.getenv("OOB_QA_CONTACT")) || "1".equals(System.getenv("OOB_QA_LAMB"))
                     || "1".equals(System.getenv("OOB_QA_ENCOUNTER")) || "1".equals(System.getenv("OOB_QA_PISTON"))
-                    || "1".equals(System.getenv("OOB_QA_GRAVITY"))
+                    || "1".equals(System.getenv("OOB_QA_GRAVITY")) || MistTest.enabled
                     || System.getenv("OOB_QA_FILM")!=null)
                     && "1".equals(System.getenv("OOB_QA_BACKGROUND")))
                 org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
@@ -74,6 +76,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if (MistTest.enabled) { MistTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_VILLAGE"))) { VillageTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CONTACT"))) { ContactTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_DAYUN"))) { DayunTest.tick(mc,t); return; }

@@ -13,6 +13,18 @@ import com.abovethememe.port.StackData;
 
 public final class PhotoPort {
     static final String VERSION = "1.21.1";
+    static int bottle(ItemStack stack) {
+        return com.abovethememe.port.PotionUtils.contents(stack).getColor()&0xffffff;
+    }
+    static void tint(ItemStack stack,int rgb) {
+        com.abovethememe.port.PotionUtils.setColor(stack,rgb&0xffffff);
+    }
+    static int mist(net.minecraft.world.entity.AreaEffectCloud cloud) {
+        return ((com.abovethememe.mixin.AreaCloudAccess)cloud).abovethememe$contents().getColor()&0xffffff;
+    }
+    static int visibleColor(net.minecraft.world.entity.LivingEntity actor) {
+        return net.minecraft.world.item.alchemy.PotionContents.getColor(actor.getActiveEffects())&0xffffff;
+    }
     static CompoundTag avatar(net.minecraft.server.level.ServerPlayer player) {
         if (!net.neoforged.fml.ModList.get().isLoaded("yes_steve_model")) return new CompoundTag();
         var data=player.saveWithoutId(new CompoundTag());

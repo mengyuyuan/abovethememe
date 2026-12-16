@@ -38,15 +38,15 @@ final class PhotoLook {
     }
     static void player(CompoundTag pose,ISeveredCapability cap) { apply(pose,read(cap)); }
     static void sample(ListTag list,int t,String model) {
-        sample(list,t,new Appearance(model,0,0,new CompoundTag()));
+        sample(list,t,new Appearance(model,0,0,new CompoundTag(),0));
     }
-    private record Appearance(String model,int paper,int mouth,CompoundTag outfit) {
-        static final Appearance EMPTY=new Appearance("",0,0,new CompoundTag());
-        boolean isEmpty() { return model.isEmpty() && paper==0 && mouth==0 && outfit.isEmpty(); }
+    private record Appearance(String model,int paper,int mouth,CompoundTag outfit,long aura) {
+        static final Appearance EMPTY=new Appearance("",0,0,new CompoundTag(),0);
+        boolean isEmpty() { return model.isEmpty() && paper==0 && mouth==0 && outfit.isEmpty() && aura==0; }
         Appearance after(long ticks) {
             var next=PhotoMob.after(outfit,ticks);
-            return mouth==0 && next==outfit || ticks==0?this:
-                    new Appearance(model,paper,PhotoGesture.advance(mouth,ticks),next);
+            return mouth==0 && next==outfit && aura==0 || ticks==0?this:
+                    new Appearance(model,paper,PhotoGesture.advance(mouth,ticks),next,PhotoAlchemy.advance(aura,ticks));
         }
     }
     private static Appearance capture(LivingEntity actor) {
@@ -54,16 +54,20 @@ final class PhotoLook {
         int paper=PhotoFold.capture(actor);
         int mouth=PhotoGesture.mouth(actor);
         var outfit=PhotoMob.capture(actor);
-        return model.isEmpty() && paper==0 && mouth==0 && outfit.isEmpty()?Appearance.EMPTY:new Appearance(model,paper,mouth,outfit);
+        long aura=PhotoAlchemy.capture(actor);
+        return model.isEmpty() && paper==0 && mouth==0 && outfit.isEmpty() && aura==0?
+                Appearance.EMPTY:new Appearance(model,paper,mouth,outfit,aura);
     }
     private static Appearance saved(CompoundTag row) {
-        return new Appearance(row.getString("View"),PhotoFold.read(row),row.getInt(PhotoGesture.MOUTH),PhotoMob.read(row));
+        return new Appearance(row.getString("View"),PhotoFold.read(row),row.getInt(PhotoGesture.MOUTH),
+                PhotoMob.read(row),row.getLong(PhotoAlchemy.AURA));
     }
     private static void sample(ListTag list,int t,Appearance look) {
         var row=new CompoundTag();
         row.putInt("T",t); row.putString("View",look.model);
         PhotoFold.write(row,look.paper);
         PhotoGesture.writeMouth(row,look.mouth);
+        PhotoAlchemy.put(row,look.aura);
         if (!look.outfit.isEmpty()) row.put(PhotoMob.KEY,look.outfit.copy());
         list.add(row);
     }
@@ -93,6 +97,7 @@ final class PhotoLook {
         if (i>0) {
             var look=list.getCompound(i-1);
             apply(row,look.getString("View"));
+            PhotoAlchemy.put(row,PhotoAlchemy.advance(look.getLong(PhotoAlchemy.AURA),row.getInt("T")-look.getInt("T")));
             PhotoFold.write(row,PhotoFold.read(look));
             PhotoGesture.writeMouth(row,PhotoGesture.advance(look.getInt(PhotoGesture.MOUTH),
                     row.getInt("T")-look.getInt("T")));
