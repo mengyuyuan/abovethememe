@@ -78,6 +78,96 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void sharedAnimatedSprites(GameTestHelper h) {
+        var f=inkFilm(6,12);
+        var ref=new FilmMotion.Ref(FilmObjects.mobKey("fixture:atlas",UUID.randomUUID()),0);
+        var second=new FilmMotion.Ref(ref.key(),1);
+        var blank=new FilmArt.Ink(2,2,new int[4]);
+        var red=new FilmArt.Ink(2,2,new int[]{0xff0000ff,0,-1,1});
+        var blue=new FilmArt.Ink(2,2,new int[]{0xffff0000,0,-1,2});
+        var a=FilmTiles.pack(red);
+        var b=FilmTiles.pack(blue);
+        var mesh=new FilmArt("",1,List.of(blank,blank,blank),List.of(new FilmArt.Frame(0,
+                List.of(new FilmArt.Quad(0,-1,new short[20])))));
+        try { f.film.received(ref.key(),mesh.bytes()); }
+        catch (java.io.IOException failure) { throw new AssertionError(failure); }
+        var base=new FilmPose.Base(mesh);
+        var both=new byte[16][];
+        both[0]=a;both[2]=b;
+        var left=FilmTiles.of(both);
+        var swap=both.clone();
+        swap[0]=b;swap[2]=a.clone();
+        var right=FilmTiles.of(swap);
+        var one=new byte[16][];
+        one[1]=a.clone();
+        var moved=FilmTiles.of(one);
+        h.assertTrue(Arrays.equals(left.select(mesh.ink(),true).get(0).rgba(),red.rgba()) &&
+                !left.fits(2) && left.fits(3) && !left.same(right),"binding or dimensions");
+        var pool=new FilmTiles.Pool();
+        var first=pool.retain(left);
+        int cost=pool.bytes;
+        var copy=pool.retain(right);
+        h.assertTrue(cost>0 && pool.bytes==cost && first.slots[0]==copy.slots[2],"history duplicates");
+        pool.release(first);
+        h.assertTrue(pool.bytes==cost,"early history eviction");
+        pool.release(copy);
+        h.assertTrue(pool.bytes==0,"history retained after expiry");
+        var send=new FilmTiles.Sender();
+        var receive=new FilmTiles.Receiver();
+        var literal=send.write(left);
+        var repeat=send.write(right);
+        h.assertTrue(repeat.length==10 && repeat.length<literal.length &&
+                receive.read(Arrays.copyOf(literal,literal.length-1),FilmPose.MAX)==null &&
+                receive.read(repeat,FilmPose.MAX)==null && receive.read(literal,FilmPose.MAX).same(left) &&
+                receive.read(repeat,FilmPose.MAX).same(right) && new FilmTiles.Receiver().read(repeat,FilmPose.MAX)==null &&
+                receive.read(repeat,right.weight-1)==null,"truncated, stale or oversized dictionary");
+        var still=new byte[]{0};
+        var patch=FilmPixels.encode(mesh.ink(),Arrays.asList(null,red,null),FilmPose.MAX);
+        h.assertTrue(f.motion.append(f,ref,base.layout(),-3,-3,still,"",patch,FilmUv.NONE,left) &&
+                f.motion.append(f,ref,base.layout(),0,0,still,"",patch,FilmUv.NONE,right) &&
+                f.motion.append(f,ref,base.layout(),3,3,still,"",patch,FilmUv.NONE,right) &&
+                f.motion.append(f,ref,base.layout(),6,6,still,"",FilmPixels.NONE,FilmUv.NONE,moved) &&
+                f.motion.append(f,second,base.layout(),0,0,still,"",FilmPixels.NONE,FilmUv.NONE,moved),"tile poses");
+        f.commit();
+        var saved=PhotoSegments.snapshot(f.data);
+        var motion=new Photo(saved.copy(),1).motion;
+        var track=motion.tracks.get(ref);
+        h.assertTrue(motion.entries==4 && motion.tileRefs==6 && motion.pixelBytes==a.length+b.length+patch.length &&
+                motion.tileBytes==a.length+b.length && track.entries.get(0).end==3 &&
+                track.entries.get(0).tiles.slots[2]==motion.tracks.get(second).entries.get(0).tiles.slots[1],
+                "palette, repeat or exposure sharing");
+        var window=new FilmWindow();
+        var reverse=new FilmTiles.Sender();
+        for (var span:track.entries.descendingMap().values()) {
+            var row=new CompoundTag();
+            row.putString("Key",ref.key());row.putInt("Layout",base.layout());
+            row.putInt("T",span.start);row.putInt("Last",span.end);row.putByteArray("XYZ",span.delta);
+            row.putByteArray("Tiles",reverse.write(span.tiles));
+            window.accept(row,base);
+        }
+        h.assertTrue(window.sample(ref,-.1f,-3,6).tiles().same(left) && window.sample(ref,2,-3,6).tiles().same(right) &&
+                window.sample(ref,6,-3,6).tiles().same(moved),"backward stream or premature blend");
+        var clip=inkFilm(0,1);
+        clip.data.put(FilmArt.KEY,f.film.art().copy());
+        motion.cut(clip.motion,5,6);
+        clip.commit();
+        var cropped=new Photo(clip.data.copy(),2).motion;
+        h.assertTrue(cropped.tracks.get(ref).entries.get(0).tiles.same(right) &&
+                cropped.tracks.get(ref).entries.get(1).tiles.same(moved),"cut starts in hold");
+        var last=inkFilm(0,0);
+        last.data.put(FilmArt.KEY,f.film.art().copy());
+        motion.cut(last.motion,6,6);last.commit();
+        h.assertTrue(last.motion.tileBytes==a.length && last.data.getList(FilmPixels.KEY,7).size()==1,
+                "trim retains unused tile");
+        var broken=saved.copy();
+        ((ByteArrayTag)broken.getList(FilmPixels.KEY,7).get(motion.slot(b))).getAsByteArray()[4]^=1;
+        var repaired=new Photo(broken,3).motion;
+        var kept=repaired.tracks.get(ref).entries.get(0);
+        h.assertTrue(repaired.damaged && kept.tiles.mask==4 && Arrays.equals(kept.tiles.slots[2],a) &&
+                Arrays.equals(kept.pixels,patch) && repaired.tracks.get(ref).at(0)!=null,"damage leaked to neighbor");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
     public static void packedMaterialSlots(GameTestHelper h) {
         var clear=new FilmArt.Ink(2,1,new int[]{0,-1});
         var base=Collections.nCopies(16,clear);

@@ -48,6 +48,7 @@ public final class FrameHistory {
         }
     }
     final Map<UUID,Deque<Step>> trails=new HashMap<>();
+    final TrailColumns footprints=new TrailColumns();
     // Do not retain chunks, or rescan every chest each tick. The vanilla dirty
     // notification also covers automation and the far half of a large chest.
     private final Map<BlockEntity,CompoundTag> baseline=new WeakHashMap<>();
@@ -85,6 +86,7 @@ public final class FrameHistory {
         if (manager==null || manager.server!=sl.getServer()) return;
         BlockState before=chunk.getBlockState(pos);
         if (before==state) return;
+        if (sl.dimension()==Level.OVERWORLD) manager.history.footprints.invalidate(chunk.getPos().toLong());
         if (sl.dimension()==Photos.STUDIO) {
             // Opening a barrel is a visual state, independent of changes to its contents.
             if (before.is(net.minecraft.world.level.block.Blocks.BARREL) && state.is(before.getBlock()) &&
@@ -246,6 +248,7 @@ public final class FrameHistory {
     void footstep(UUID id,long tick,long key) {
         var trail=trails.computeIfAbsent(id,k->new ArrayDeque<>());
         if (!trail.isEmpty() && trail.getLast().chunk==key) trail.removeLast();
+        else if (!trail.isEmpty() && tick==now) footprints.left(trail.getLast().chunk);
         trail.addLast(new Step(tick,key));
     }
 
@@ -339,6 +342,7 @@ public final class FrameHistory {
         long expire=now-window;
         expireBefore(expire);
         if (now%100==0) animals.expire(now,window);
+        footprints.tick(sl,now,window);
         if (now%100==0) ink.prune(expire);
         if (now%100==0) trails.values().removeIf(q -> {
             while (!q.isEmpty() && q.getFirst().tick<expire) q.removeFirst();

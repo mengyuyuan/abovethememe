@@ -87,9 +87,10 @@ final class FilmPose {
         final int start,end;
         final byte[] delta,pixels,uv;
         final Base surface;
-        Span(int start,int end,byte[] delta,Base surface,byte[] pixels,byte[] uv) {
+        final FilmTiles tiles;
+        Span(int start,int end,byte[] delta,Base surface,byte[] pixels,byte[] uv,FilmTiles tiles) {
             this.start=start;this.end=end;this.delta=delta;this.surface=surface;this.pixels=pixels;
-            this.uv=uv;
+            this.uv=uv;this.tiles=tiles;
         }
     }
     static final class Track {
@@ -105,6 +106,9 @@ final class FilmPose {
             return add(start,end,delta,surface,pixels,FilmUv.NONE);
         }
         boolean add(int start,int end,byte[] delta,Base surface,byte[] pixels,byte[] uv) {
+            return add(start,end,delta,surface,pixels,uv,FilmTiles.NONE);
+        }
+        boolean add(int start,int end,byte[] delta,Base surface,byte[] pixels,byte[] uv,FilmTiles tiles) {
             if (end<start || delta==null || delta.length==0 || delta.length>MAX || pixels.length>MAX) return false;
             var left=entries.floorEntry(start);
             var right=entries.higherEntry(start);
@@ -113,12 +117,12 @@ final class FilmPose {
                 var prior=left.getValue();
                 if (prior.end>=start) return false;
                 if (start-prior.end<=STEP && surface==prior.surface && Arrays.equals(prior.delta,delta) &&
-                        Arrays.equals(prior.pixels,pixels) && Arrays.equals(prior.uv,uv)) {
-                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface,prior.pixels,prior.uv));
+                        Arrays.equals(prior.pixels,pixels) && Arrays.equals(prior.uv,uv) && prior.tiles.same(tiles)) {
+                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface,prior.pixels,prior.uv,prior.tiles));
                     return true;
                 }
             }
-            entries.put(start,new Span(start,end,delta,surface,pixels,uv));
+            entries.put(start,new Span(start,end,delta,surface,pixels,uv,tiles));
             return true;
         }
         // Source time, even when the clip starts inside an interpolation interval.

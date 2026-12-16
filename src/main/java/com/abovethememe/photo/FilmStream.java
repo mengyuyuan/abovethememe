@@ -6,7 +6,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Geometry uploads remain tied to the authenticated shutter, not to the item held later. */
 final class FilmStream {
-    private record Exposure(UUID photo,int take,Set<String> keys,long expires,Set<Long> cells) {}
+    private record Exposure(UUID photo,int take,Set<String> keys,long expires,Set<Long> cells,FilmTiles.Receiver tiles) {}
     private static final class Uploads {
         final FilmLink.Parts parts=new FilmLink.Parts();
         final Map<UUID,Exposure> requests=new LinkedHashMap<>();
@@ -48,7 +48,7 @@ final class FilmStream {
         packet.putInt("SparkAfter",shot.after);
         packet.putLongArray("Cells",shot.area.stream().filter(shot::owns).mapToLong(Long::longValue).toArray());
         if (uploads.requests.size()>=FilmArt.COUNT) uploads.requests.remove(uploads.requests.keySet().iterator().next());
-        uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+shot.after+1200,new HashSet<>(shot.area)));
+        uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+shot.after+1200,new HashSet<>(shot.area),new FilmTiles.Receiver()));
     }
     static void dust(ServerPlayer p,CompoundTag packet) {
         var uploads=open.get(p);
@@ -95,8 +95,9 @@ final class FilmStream {
         var delta=packet.getByteArray(model?"Data":"XYZ");
         var pixels=model?FilmPixels.NONE:packet.getByteArray("Pixels");
         var uv=model?FilmUv.NONE:packet.getByteArray("UV");
+        var wire=model?FilmPixels.NONE:packet.getByteArray("Tiles");
         uploads.begin(now);
-        int payload=delta.length+pixels.length+uv.length;
+        int payload=delta.length+pixels.length+uv.length+wire.length;
         if (delta.length==0 || payload>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
                 (uploads.bytes+=payload)>65536) return;
         if (model) {
@@ -122,7 +123,9 @@ final class FilmStream {
             if (points==null || (delta=FilmPose.pack(points,base.rest()))==null) return;
         }
         boolean first=!f.motion.animated(key);
-        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form,pixels,uv)) return;
+        var tiles=request.tiles.read(wire,FilmPose.MAX-delta.length-pixels.length-uv.length);
+        if (tiles==null) { tiles=FilmTiles.NONE;f.motion.damaged=true; }
+        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form,pixels,uv,tiles)) return;
         if (packet.getBoolean("PixelLimit") || packet.getBoolean("UvLimit")) f.motion.limited=true;
         if (first) f.film.revision++;
         f.dirty=true;
@@ -133,6 +136,7 @@ final class FilmStream {
         final FilmDust.Sender dust=new FilmDust.Sender();
         private final Set<String> forms=new HashSet<>();
         private final Set<Integer> pixels=new LinkedHashSet<>();
+        private final FilmTiles.Sender tiles=new FilmTiles.Sender();
         private final Map<FilmWindow.Stamp,Integer> ends=new LinkedHashMap<>();
         private int budget;
         private long tick=Long.MIN_VALUE;
@@ -170,6 +174,11 @@ final class FilmStream {
                     budget-=span.pixels.length;
                     if (pixels.size()>FilmWindow.COUNT) pixels.remove(pixels.iterator().next());
                 }
+            }
+            if (span.tiles.mask!=0) {
+                var wire=tiles.write(span.tiles);
+                packet.putByteArray("Tiles",wire);
+                budget-=wire.length;
             }
             PhotoActions.send(p,"filmPose",packet);
             budget-=span.delta.length+160;

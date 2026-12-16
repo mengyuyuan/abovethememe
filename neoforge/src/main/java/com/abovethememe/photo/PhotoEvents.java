@@ -28,6 +28,14 @@ public final class PhotoEvents {
     }
     @SubscribeEvent public static void start(ServerStartedEvent e) { Photos.start(e.getServer()); }
     @SubscribeEvent public static void stop(ServerStoppingEvent e) { Photos.stop(); }
+    @SubscribeEvent public static void loaded(net.neoforged.neoforge.event.level.ChunkEvent.Load e) {
+        if (e.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk)
+            TrailColumns.event(chunk,false);
+    }
+    @SubscribeEvent public static void unloaded(net.neoforged.neoforge.event.level.ChunkEvent.Unload e) {
+        if (e.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk)
+            TrailColumns.event(chunk,true);
+    }
     @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) {
 
         if (Photos.current!=null) Photos.current.tick();

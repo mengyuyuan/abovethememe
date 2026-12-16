@@ -23,7 +23,8 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
-    private static final boolean stitched="1".equals(System.getenv("OOB_QA_ATLAS"));
+    private static final boolean tiles="1".equals(System.getenv("OOB_QA_TILES"));
+    private static final boolean stitched=tiles || "1".equals(System.getenv("OOB_QA_ATLAS"));
     private static volatile FilmAtlasTest attachments;
     private static final boolean scrolling=stitched || "1".equals(System.getenv("OOB_QA_UV"));
     private static final boolean animated=scrolling || "1".equals(System.getenv("OOB_QA_PIXELS"));
@@ -431,6 +432,7 @@ final class FilmClientTest {
                 if (animated) checkPixels(portable);
                 if (scrolling) checkUv(portable);
                 if (stitched) attachments.checkExport(portable);
+                if (tiles) FilmAtlasTest.compare(portable,file);
                 var card=portable.card();
                 System.out.println("MOTION-WRITE "+type+" actors="+card.getInt("MotionActors")+" range="+card.getInt("MotionStart")+
                         ".."+card.getInt("MotionEnd")+" poses="+portable.motion.entries+" cost="+portable.motion.bytes+
@@ -458,7 +460,7 @@ final class FilmClientTest {
                     }
                     check(direct,"lost unregistered sprite with a vanilla texture");
                 }
-                Files.copy(file,Path.of(stitched?"atlas.oobphoto":scrolling?"uv.oobphoto":animated?"pixels.oobphoto":layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(file,Path.of(tiles?"tiles.oobphoto":stitched?"atlas.oobphoto":scrolling?"uv.oobphoto":animated?"pixels.oobphoto":layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
@@ -541,8 +543,9 @@ final class FilmClientTest {
                 check(!reopened.motion.damaged && reopened.motion.pixelBytes==film.motion.pixelBytes,"lost pixel library");
                 for (var e:film.motion.tracks.entrySet()) for (var span:e.getValue().entries.values())
                     check(java.util.Arrays.equals(span.pixels,reopened.motion.tracks.get(e.getKey()).entries.get(span.start).pixels) &&
+                            span.tiles.same(reopened.motion.tracks.get(e.getKey()).entries.get(span.start).tiles) &&
                             java.util.Arrays.equals(span.uv,reopened.motion.tracks.get(e.getKey()).entries.get(span.start).uv),
-                            "re-export changed a patch or UV");
+                            "re-export changed a tile, patch or UV");
             }
             if (sparks) check(copy.getList(FilmDust.KEY,10).equals(film.list(FilmDust.KEY)) &&
                     copy.getCompound(FilmDust.ICONS).equals(film.data.getCompound(FilmDust.ICONS)),"lost particles");

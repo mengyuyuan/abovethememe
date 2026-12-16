@@ -36,6 +36,39 @@ final class FilmDisplay {
         final List<String> slots=new ArrayList<>();
         int bytes;
         private final Map<Paint,ResourceLocation[]> changed=new LinkedHashMap<>(32,.75f,true);
+        private record Sprite(ResourceLocation id,int bytes) {}
+        // The receiver interns the bytes for each advertised sprite. Mesh variants can share it.
+        private final Map<byte[],Sprite> sprites=new LinkedHashMap<>(FilmWindow.COUNT,.75f,true);
+        private final ResourceLocation[] bindings=new ResourceLocation[FilmPixels.LAYERS];
+        private int spriteBytes;
+        ResourceLocation[] bind(Mesh mesh,FilmWindow.Blend motion) {
+            var base=motion.pixels().length==0?null:paint(mesh,motion.pixels());
+            var tiles=motion.tiles();
+            if (tiles.mask==0) return base;
+            Arrays.fill(bindings,null);
+            if (base!=null) System.arraycopy(base,0,bindings,0,Math.min(base.length,bindings.length));
+            for (int i=0;i<tiles.slots.length;i++) {
+                var tile=tiles.slots[i];
+                if (tile==null) continue;
+                var sprite=sprites.get(tile);
+                if (sprite==null) {
+                    var ink=FilmTiles.image(tile);
+                    if (ink==null) continue;
+                    sprite=new Sprite(Mesh.upload(ink),ink.rgba().length*4);
+                    sprites.put(tile,sprite);
+                    spriteBytes+=sprite.bytes;
+                    while (spriteBytes>(4<<20) || sprites.size()>FilmWindow.COUNT) {
+                        var oldest=sprites.values().iterator();
+                        var expired=oldest.next();
+                        oldest.remove();
+                        spriteBytes-=expired.bytes;
+                        mc.getTextureManager().release(expired.id);
+                    }
+                }
+                bindings[i]=sprite.id;
+            }
+            return bindings;
+        }
         ResourceLocation[] paint(Mesh mesh,byte[] bytes) {
             // A shared mesh can appear at different moments in two takes. Never mutate its base texture.
             var key=new Paint(mesh,bytes);
@@ -54,6 +87,8 @@ final class FilmDisplay {
             for (var id:textures) if (id!=null) mc.getTextureManager().release(id);
         }
         void close() {
+            sprites.values().forEach(sprite->mc.getTextureManager().release(sprite.id));
+            sprites.clear();
             changed.values().forEach(Sheet::release);
             changed.clear();
             meshes.values().forEach(Mesh::close);
@@ -165,7 +200,7 @@ final class FilmDisplay {
                 var alternate=sheet.meshes.get(motion.form());
                 if (alternate!=null) mesh=alternate; else motion=null;
             }
-            var layers=motion==null || motion.pixels().length==0?null:sheet.paint(mesh,motion.pixels());
+            var layers=motion==null?null:sheet.bind(mesh,motion);
             mesh.draw(pose,out,light,time+info.offset,motion,layers);
         }
         else {
