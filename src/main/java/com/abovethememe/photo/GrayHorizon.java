@@ -30,6 +30,10 @@ final class GrayHorizon {
         var mc=Minecraft.getInstance();
         if (mc.player==null || !clock.contains("Area") || !clock.contains("Rim")) return;
         int cx=mc.player.blockPosition().getX()>>4,cz=mc.player.blockPosition().getZ()>>4;
+        if (clock.contains("ViewCell")) {
+            cx=ChunkPos.getX(clock.getLong("ViewCell"));
+            cz=ChunkPos.getZ(clock.getLong("ViewCell"));
+        }
         var area=clock.getLongArray("Area");
         var rim=clock.getCompound("Rim");
         if (cached==null || cached.rim!=rim || !Arrays.equals(cached.area,area))

@@ -12,6 +12,11 @@ final class PhotoPlayhead {
     private boolean playing;
     double frame;
 
+    static int cycle(boolean playing,int speed,boolean back) {
+        if (back) return !playing || speed>=0?-4:switch(speed) {case -4 -> -8; case -8 -> -2; default -> -4;};
+        return !playing || speed<=0?4:switch(speed) {case 4 -> 8; case 8 -> 16; case 16 -> 1; case 1 -> 2; default -> 4;};
+    }
+
     static boolean allowed(int speed) {
         return switch(speed) {case -8,-4,-2,1,2,4,8,16 -> true; default -> false;};
     }

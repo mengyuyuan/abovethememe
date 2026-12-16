@@ -1,0 +1,32 @@
+package com.abovethememe.mixin.client;
+
+import com.abovethememe.photo.PhotoView;
+import org.spongepowered.asm.mixin.*;
+import org.spongepowered.asm.mixin.injection.*;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.Vec3;
+
+@Mixin(Camera.class)
+abstract class PhotoCameraMixin {
+    @Shadow protected abstract void setPosition(Vec3 pos);
+    @Shadow protected abstract void setRotation(float yaw,float pitch);
+    @Shadow private boolean detached;
+
+    @Inject(method="setup",at=@At("TAIL"))
+    private void above$oldView(BlockGetter level,Entity entity,boolean third,boolean front,float partial,CallbackInfo ci) {
+        if (!PhotoView.active() || entity!=Minecraft.getInstance().player ||
+                (Object)this!=Minecraft.getInstance().gameRenderer.getMainCamera()) return;
+        var shot=PhotoView.camera();
+        if (shot!=null) {
+            // At the shutter the visitor can occupy the recorded player's exact head position.
+            // Vanilla draws the camera entity whenever detached, even from inside its own face.
+            detached=!entity.getBoundingBox().inflate(.32).contains(shot.point());
+            setPosition(shot.point());
+            setRotation(shot.yaw(),shot.pitch());
+        }
+    }
+}

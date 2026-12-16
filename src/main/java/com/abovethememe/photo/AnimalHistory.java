@@ -114,6 +114,7 @@ final class AnimalHistory {
         var pages=trails.get(actor.getUUID());
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
+        if (actor.hasCustomName()) row.putString("Name",actor.getName().getString());
         row.putUUID("Key",resident==null?actor.getUUID():resident.getUUID("Role"));
         if (resident!=null) row.putUUID("CueActor",actor.getUUID());
         if (resident==null) row.putBoolean("Outside",true);
@@ -188,6 +189,24 @@ final class AnimalHistory {
             to.list(TRACKS).add(piece);
         }
     }
+    // The cast index also sees samples that have not been flushed to the photo file yet.
+    static void index(Photo f,PhotoCast cast) {
+        for (var value:f.data.getList(TRACKS,10)) {
+            var row=(CompoundTag)value;
+            if (!row.hasUUID("Key")) continue;
+            var live=active(f,row);
+            var a=live==null?row.getIntArray("Points"):live.points.elements();
+            int end=(live==null?a.length:live.points.size())/STRIDE;
+            int release=row.getInt("Release");
+            for (int i=0;i<end;i++) {
+                int k=i*STRIDE,t=a[k];
+                if (t>=release || a[k+4]<0) continue;
+                int last=Math.min(release-1,t+4);
+                if (i+1<end) last=Math.min(last,a[k+STRIDE]-1);
+                cast.add(f,row,t,last,a[k+1]/64.,a[k+2]/64.,a[k+3]/64.);
+            }
+        }
+    }
     private static CompoundTag pose(CompoundTag track,int[] a,int index) {
         var row=new CompoundTag();
         int i=index*STRIDE, bits=a[i+4];
@@ -197,10 +216,8 @@ final class AnimalHistory {
         row.putBoolean("PastAnimal",true);
         row.putInt("CueTake",track.getInt(track.contains("CueTake")?"CueTake":"Take"));
         if (track.hasUUID("CueActor")) row.putUUID("CueActor",track.getUUID("CueActor"));
-        if (track.getBoolean("Outside")) {
-            row.putBoolean("Outside",true);
-            for (String k:List.of("Eye","Width","Height")) row.putFloat(k,track.getFloat(k));
-        }
+        if (track.getBoolean("Outside")) row.putBoolean("Outside",true);
+        for (String k:List.of("Eye","Width","Height")) if (track.contains(k)) row.putFloat(k,track.getFloat(k));
         row.putDouble("X",a[i+1]/64.); row.putDouble("Y",a[i+2]/64.); row.putDouble("Z",a[i+3]/64.);
         row.putFloat("Yaw",(byte)bits*(360f/256));
         row.putFloat("Body",(byte)(bits>>8)*(360f/256));

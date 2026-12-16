@@ -33,6 +33,10 @@ final class PhotoScreen extends Screen {
         update(card);
     }
     boolean viewingPrint() { return !setup && card.hasUUID("Id") && !card.contains("Waiting"); }
+    void find() {
+        net.minecraft.client.Minecraft.getInstance().setScreen(new PhotoFinder(this,card.getUUID("Id"),
+                PhotoView.active()?PhotoView.subject:Viewer.pointed()));
+    }
     // Card updates are broadcast to all readers on a cut or a reset. Keep the local
     // viewer controls and full resolution print, which are absent from the public card.
     void edition(CompoundTag n) {
@@ -253,6 +257,7 @@ final class PhotoScreen extends Screen {
             }
             button(x+78,Math.max(0,y-126),46,"改名",()->editTitle(true));
             boolean still=card.getBoolean("Ordinary");
+            if (inside && !still) button(x+6,Math.max(0,y-126),69,"找人和事件",this::find);
             int bottom=y+61;
             if (!still) {
                 if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
@@ -296,11 +301,11 @@ final class PhotoScreen extends Screen {
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_BRACKET -> { send("nextCue"); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_K -> { send("play"); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_J -> {
-                    speed=!playing || speed>=0?-4:switch(speed) {case -4 -> -8; case -8 -> -2; default -> -4;};
+                    speed=PhotoPlayhead.cycle(playing,speed,true);
                     send("speed"); return true;
                 }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_L -> {
-                    speed=!playing || speed<=0?4:switch(speed) {case 4 -> 8; case 8 -> 16; case 16 -> 1; case 1 -> 2; default -> 4;};
+                    speed=PhotoPlayhead.cycle(playing,speed,false);
                     send("speed"); return true;
                 }
             }
@@ -343,6 +348,18 @@ final class PhotoScreen extends Screen {
     }
     @Override public boolean mouseClicked(double a,double b,int i) {
         if (naming) return super.mouseClicked(a,b,i);
+        if (i==0 && viewingPrint() && !gap && !inside && !card.getBoolean("Ordinary") &&
+                Math.abs(a-width/2)<117 && b>=height/2-101 && b<height/2+31) {
+            var actor=Viewer.portrait(a,b);
+            if (actor!=null) {
+                var n=new CompoundTag();
+                for (String k:java.util.List.of("Id","Frame","Mount")) if (card.contains(k)) n.put(k,card.get(k));
+                n.putUUID("Subject",actor);
+                Viewer.send("enterFocus",n);
+                onClose();
+                return true;
+            }
+        }
         if (setup && i==0 && card.getBoolean("CanSet")) {
             for (int row=0;row<2;row++) if (fields[row].getValue().isEmpty()) adjust(row,0);
             for (int row=0;row<2;row++) {
@@ -411,7 +428,7 @@ final class PhotoScreen extends Screen {
                 String type=PhotoCatalog.kind(card);
                 int start=x-117+font.width(type)+9;
                 g.drawString(font,type,x-117,top+5,0xffefd4a5,false);
-                g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),x+71-start),start,top+5,0xfff3f5eb,false);
+                g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),x+(inside?2:71)-start),start,top+5,0xfff3f5eb,false);
             }
             g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
             g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
@@ -425,6 +442,11 @@ final class PhotoScreen extends Screen {
             if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
             else Viewer.preview(g,card,x,y-35);
             border(g,x,y,partial);
+            if (!inside && !gap && !card.getBoolean("Ordinary") && !card.contains("Waiting")
+                    && Math.abs(mx-x)<117 && my>=y-101 && my<y+31 && Viewer.portrait(mx,my)!=null) {
+                g.fill(x-49,y-99,x+49,y-84,0xdc142527);
+                g.drawCenteredString(font,"点击入片跟随",x,y-96,0xfffce0a7);
+            }
             if (push>0) {
                 int gap=Math.min(120,Math.round(push+Viewer.sinceClock()));
                 g.fill(x-gap,y+57,x+gap,y+59,0xff877966);

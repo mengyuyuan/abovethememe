@@ -124,11 +124,20 @@ final class AvatarPlayer {
         var p=actors.get(e);
         return p==null?fallback:p.t;
     }
-    // Called once before projecting each actor. The body, attachments and mesh all reuse this sample.
+    static double eye(LivingEntity actor) {
+        var p=actors.get(actor);
+        return p==null || !p.low.contains("Eye") || !p.high.contains("Eye")?0:p.between("Eye");
+    }
+    static boolean approximate(LivingEntity actor) {
+        var p=actors.get(actor);
+        return p==null || p.anchor.getBoolean("PastAnimal") || p.anchor.getBoolean("Riding")
+                || p.anchor.contains("GateView") || p.anchor.contains("FluidView");
+    }
     static float partial(LivingEntity actor) {
         var p=actors.get(actor);
         return p==null?1:p.partial;
     }
+    // The body, attachments, first-person camera and mesh all reuse this sample.
     static Vec3 position(LivingEntity actor,double frame,boolean preview) {
         var p=actors.get(actor);
         if (p==null) return actor.position();
