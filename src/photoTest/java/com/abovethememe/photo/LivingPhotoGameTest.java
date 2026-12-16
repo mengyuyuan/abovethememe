@@ -1338,6 +1338,99 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void encounterAfterEmptyView(GameTestHelper h) {
+        var sl=h.getLevel();
+        var f=inkFilm(0,0);
+        var view=new CompoundTag();
+        view.putLong("Taken",sl.getGameTime()-1);
+        view.putInt("After",30);
+        view.putBoolean("Outside",true);
+        var shot=PhotoTake.start(f,view,false);
+        var point=h.absolutePos(new BlockPos(4,2,4));
+        long key=ChunkPos.asLong(point);
+        f.terrain.clear();
+        f.terrain.put(key,new CompoundTag());
+        shot.area.add(key);
+        var cow=h.spawn(EntityType.COW,new BlockPos(4,2,4));
+        cow.setNoAi(true);
+        var history=new FrameHistory();
+        var hurt=PhotoCues.at("Hurt",cow.position());
+        hurt.putUUID("Actor",cow.getUUID());
+        hurt.put("Combatant",AnimalHistory.description(cow));
+        history.cue(sl.getGameTime(),hurt);
+        history.tick(sl,List.of(shot));
+        var id=cow.getUUID();
+        h.assertTrue(shot.localActors.contains(id) && !shot.subjects.contains(id) &&
+                animalAt(f,id,0)==null && animalAt(f,id,1).getInt("HurtAt")==1,"Missed first visitor to empty view");
+        cow.moveTo(point.getX()+18,point.getY(),point.getZ(),0,0);
+        history.tick(sl,List.of(shot));
+        h.assertTrue(animalAt(f,id,2)==null && shot.area.size()==1,"An incidental encounter extended the footprint");
+        cow.moveTo(point.getX()+.5,point.getY(),point.getZ()+.5,0,0);
+        history.tick(sl,List.of(shot));
+        h.assertTrue(animalAt(f,id,3)!=null && f.list("AnimalTracks").size()==1,"Duplicate or missing returning cow");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void pastEncounter(GameTestHelper h) {
+        var sl=h.getLevel();
+        var wolf=h.spawn(EntityType.WOLF,new BlockPos(4,2,4));
+        var sheep=h.spawn(EntityType.SHEEP,new BlockPos(4,2,4));
+        for (var actor:List.of(wolf,sheep)) {
+            actor.setNoAi(true);
+            actor.setNoGravity(true);
+        }
+        var id=sheep.getUUID();
+        var pack=wolf.getUUID();
+        long key=sheep.chunkPosition().toLong();
+        h.runAfterDelay(7,()->{
+            wolf.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+            sheep.hurt(sl.damageSources().mobAttack(wolf),30);
+            sheep.setDeltaMovement(Vec3.ZERO);
+        });
+        h.runAfterDelay(17,wolf::discard);
+        h.runAfterDelay(33,()->{
+            h.assertTrue(sl.getEntity(id)==null && sl.getEntity(pack)==null,"Subjects remained in world");
+            var restored=new FrameHistory();
+            PhotoMemory.restore(restored,sl.getGameTime(),400,PhotoMemory.snapshot(Photos.current.history));
+            var tag=new CompoundTag();
+            tag.putUUID("Id",UUID.randomUUID());
+            tag.putLong("Taken",sl.getGameTime());
+            tag.putInt("Before",35);
+            tag.putBoolean("Outside",true);
+            var f=new Photo(tag,0);
+            var take=PhotoTake.start(f,tag,false);
+            take.area.add(key);
+            f.terrain.put(key,new CompoundTag());
+            restored.collect(take,sl);
+            f.commit();
+            var labels=new HashMap<String,Integer>();
+            f.cues.forEach((time,rows)->rows.forEach(r->{
+                h.assertTrue(!r.contains("Combatant"),"Leaked history descriptor");
+                if (r.hasUUID("Actor") && (id.equals(r.getUUID("Actor")) || pack.equals(r.getUUID("Actor"))))
+                    labels.put(r.getString("Cue"),time);
+            }));
+            h.assertTrue(labels.keySet().containsAll(Set.of("Swing","Strike","Hurt","Death")),"Missing contact "+labels);
+            int at=labels.get("Death");
+            h.assertTrue("死亡".equals(f.markers.get(at)) && at<0,"Wrong marker "+f.markers);
+            var hit=animalAt(f,id,at+2);
+            var swing=animalAt(f,pack,at+2);
+            h.assertTrue(hit!=null && hit.getInt("DeathAt")==at && hit.getInt("HurtAt")==at &&
+                    swing!=null && swing.getInt("SwingAt")==at && !swing.contains("DeathAt"),"Mixed or missing actors");
+            h.assertTrue(animalAt(f,pack,at+9)!=null && animalAt(f,pack,at+10)==null,"Removal held a stale pose");
+            h.assertTrue(animalAt(f,id,at+15)!=null && animalAt(f,id,at+21)==null &&
+                    animalAt(f,id,0)==null && f.subjects.isEmpty(),"Death duration or footprint");
+            var excerpt=inkFilm(0,5);
+            AnimalHistory.cut(f,excerpt,at+3,at+8);
+            PhotoCues.cut(f,excerpt,at+3,at+8);
+            var clipped=animalAt(excerpt,id,0);
+            h.assertTrue(clipped!=null && clipped.getInt("DeathAt")==-3 && clipped.getInt("HurtAt")==-3,
+                    "Cut restarted the fall");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void pastureHistory(GameTestHelper h) {
         var sl=h.getLevel();
         var history=Photos.current.history;

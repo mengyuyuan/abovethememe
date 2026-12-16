@@ -32,7 +32,9 @@ final class PhotoTake {
             var data=(CompoundTag)raw;
             if (data.getBoolean("Outside") && data.getInt("Take")==index && data.hasUUID("Key")) {
                 animals.put(data.getUUID("Key"),new AnimalHistory.Track(data));
-                if (data.getBoolean("Reborn") || data.getBoolean("Newborn")) localActors.add(data.getUUID("Key"));
+                if (!data.getBoolean("Ended") &&
+                        (data.getBoolean("Reborn") || data.getBoolean("Newborn") || data.getBoolean("Encounter")))
+                    localActors.add(data.getUUID("Key"));
             }
         }
         for (long key:row.getLongArray("Area")) area.add(key);

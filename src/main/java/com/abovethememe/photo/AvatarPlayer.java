@@ -174,8 +174,7 @@ final class AvatarPlayer {
         p.frame=p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment");
         p.apply(actor,preview);
         if (p.rides!=null) p.rides.position(actor,p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment"),p.low,p.high);
-        if (p.anchor.getBoolean("PastAnimal"))
-            PhotoPlayback.action(actor,p.anchor,p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment"));
+        PhotoPlayback.action(actor,p.anchor,p.frame);
         return actor.position();
     }
     static boolean draw(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {

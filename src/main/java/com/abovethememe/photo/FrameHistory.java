@@ -37,14 +37,14 @@ public final class FrameHistory {
             if (rows.isEmpty()) columns.remove(old.chunk);
         }
     }
-    private void copyColumn(PhotoTake shot,long key,long cursor,int elapsed) {
+    private void copyColumn(PhotoTake shot,ServerLevel sl,long key,long cursor,int elapsed) {
         ink.copy(shot,key,cursor-elapsed,elapsed);
         props.copyColumn(shot,key,cursor-elapsed);
         var rows=columns.get(key);
         if (rows==null) return;
         for (Record r:rows) {
             long at=r.tick-cursor+elapsed;
-            if (at>=-shot.before && at<=elapsed) shot.record(r,(int)at);
+            if (at>=-shot.before && at<=elapsed) recordHistory(shot,sl,r,(int)at,cursor-elapsed);
         }
     }
     final Map<UUID,Deque<Step>> trails=new HashMap<>();
@@ -288,7 +288,7 @@ public final class FrameHistory {
         props.changedSeats.addAll(changedLooks);
         changedLooks.clear();
         for (var id:props.changedSeats) {
-            if (!(sl.getEntity(id) instanceof LivingEntity rider) || !rider.isAlive()) continue;
+            if (!(sl.getEntity(id) instanceof LivingEntity rider) || rider.isRemoved()) continue;
             if (now%2!=0) {
                 footstep(id,now,rider.chunkPosition().toLong());
                 if (rider instanceof ServerPlayer || rider instanceof ImpostorEntity && !rider.isInvisible())
@@ -305,7 +305,12 @@ public final class FrameHistory {
             // Bound rolling memory independently of the number of creatures in loaded chunks.
             int remaining=now%4==0?12:0;
             for (Entity e:sl.getAllEntities()) {
-                if (!e.isAlive() || !(e instanceof LivingEntity) && (remaining==0 || !FilmObjects.extra(e))) continue;
+                if (!e.isAlive()) {
+                    // Dying animals keep moving until the world actually removes them.
+                    if (window>0 && e instanceof Mob mob && !e.isRemoved()) animals.observe(mob,now);
+                    continue;
+                }
+                if (!(e instanceof LivingEntity) && (remaining==0 || !FilmObjects.extra(e))) continue;
                 if (e instanceof ImpostorEntity imp && !imp.isInvisible())
                     pending.add(new Record(now,imp.chunkPosition().toLong(),true,PhotoFace.record(imp)));
                 if (remaining>0 && !e.isInvisible() && !(e instanceof ServerPlayer)) {
@@ -345,7 +350,7 @@ public final class FrameHistory {
                 long key=e.chunkPosition().toLong();
                 if (shot.add(sl,key,shot.end)) {
                     Scene.extendLandscape(f,sl,key);
-                    copyColumn(shot,key,now,shot.end);
+                    copyColumn(shot,sl,key,now,shot.end);
                 }
                 if (!shot.area.contains(key)) continue;
                 if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after || props.changedSeats.contains(id));
@@ -353,11 +358,17 @@ public final class FrameHistory {
                         (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
                     f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
             }
-            for (var id:shot.localActors) {
+            for (var it=shot.localActors.iterator();it.hasNext();) {
+                var id=it.next();
                 var e=sl.getEntity(id);
                 var animal=shot.animals.get(id);
-                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l && shot.owns(e.chunkPosition().toLong())?l:null,
+                if (animal!=null && animal.row.getInt("Release")<=shot.end)
+                    animal.follow(shot.end,e instanceof LivingEntity l && shot.owns(e.chunkPosition().toLong())?l:null,
                         shot.end==shot.after || props.changedSeats.contains(id));
+                if (e==null && animal!=null && animal.row.getBoolean("Fallen")) {
+                    animal.row.putBoolean("Ended",true);
+                    it.remove();
+                }
             }
             for (Record r:pending) recordNow(shot,sl,r,shot.end);
             f.dirty=true;
@@ -377,8 +388,27 @@ public final class FrameHistory {
         if (timing!=null) timing.accept(System.nanoTime()-began);
     }
 
-    private void recordNow(PhotoTake shot,ServerLevel sl,Record r,int time) {
+    private void recordHistory(PhotoTake shot,ServerLevel sl,Record r,int time,long zero) {
         shot.record(r,time);
+        var row=r.body();
+        if (r.actor() || !row.contains("Combatant",10) || !row.hasUUID("Actor") || !shot.owns(r.chunk())
+                || !shot.outside && time>=0) return;
+        var id=row.getUUID("Actor");
+        if (shot.subjects.contains(id)) return;
+        var track=shot.animals.get(id);
+        if (track==null) {
+            var current=sl.getEntity(id) instanceof Mob mob?mob:null;
+            // A scenery shutter will capture all still-living residents after collecting history.
+            if (shot.end==0 && shot.subjects.isEmpty() && current!=null && current.isAlive() &&
+                    shot.owns(current.chunkPosition().toLong())) return;
+            animals.encounter(shot,id,row.getCompound("Combatant"),current,zero,shot.end);
+            track=shot.animals.get(id);
+        }
+        if (track!=null && "Death".equals(row.getString("Cue"))) track.row.putBoolean("Fallen",true);
+    }
+
+    private void recordNow(PhotoTake shot,ServerLevel sl,Record r,int time) {
+        recordHistory(shot,sl,r,time,sl.getGameTime()-shot.end);
         var row=r.body();
         if (r.actor() || !shot.outside || time<0 || !row.hasUUID("Actor")) return;
         boolean born="Birth".equals(row.getString("Cue"));
@@ -416,9 +446,10 @@ public final class FrameHistory {
         if (shot.after==0 && shutter>now) {
             // No future-tick collector will see an in-tick "past only" shutter.
             flushInventories(shutter);
-            for (Record r:pending) if (r.tick==shutter) shot.record(r,0);
+            for (Record r:pending) if (r.tick==shutter) recordHistory(shot,sl,r,0,shutter);
         }
-        for (Record r:history) if (r.tick<=shutter && shutter-r.tick<=shot.before) shot.record(r,(int)(r.tick-shutter));
+        for (Record r:history) if (r.tick<=shutter && shutter-r.tick<=shot.before)
+            recordHistory(shot,sl,r,(int)(r.tick-shutter),shutter);
     }
 
     void collect(Photo f,ServerLevel sl) {
@@ -497,7 +528,6 @@ public final class FrameHistory {
         if (first>f.time) return actors;
         var seen=new HashSet<UUID>();
         AnimalHistory.project(f,actors,seen);
-        PhotoCues.animate(f,actors);
         for (var rows:f.frames.subMap(first,true,f.time,true).descendingMap().values()) {
             // If the same person appears in two takes at exactly this tick, prefer the later shutter.
             for (int i=rows.size()-1;i>=0;i--) {
@@ -525,6 +555,7 @@ public final class FrameHistory {
             }
         }
         FilmObjects.residents(f,actors,seen);
+        PhotoCues.animate(f,actors);
         return actors;
     }
 }

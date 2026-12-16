@@ -21,7 +21,7 @@ public final class PhotoCues {
     static int duration(String kind) {
         return switch (kind) {
             case "Graze" -> 40;
-            case "Birth","Shear","Dye","Fleece" -> 1;
+            case "Birth","Shear","Dye","Fleece","Strike" -> 1;
             case "Bite","Spit","Join","Unjoin","Touch","Recoil","RestoreFace" -> 1;
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
@@ -57,12 +57,26 @@ public final class PhotoCues {
         else if (signal==18 && entity instanceof Animal) action(entity,"Love");
         else if (signal==3) action(entity,"Death");
     }
+    public static void damage(Entity victim,net.minecraft.world.damagesource.DamageSource damage) {
+        if (victim.isInvisible() || recording(victim.level())==null) return;
+        action(victim,"Hurt");
+        // A projectile impact must not place its distant owner on the scene.
+        if (damage.getDirectEntity() instanceof Mob source && source!=victim && source.level()==victim.level())
+            action(source,"Strike");
+    }
     public static void action(Entity entity,String kind) {
-        if (!(entity instanceof Mob) || entity.isInvisible()) return;
+        if (!(entity instanceof Mob) && !(entity instanceof net.minecraft.server.level.ServerPlayer && "Hurt".equals(kind))
+                || entity.isInvisible()) return;
         var history=recording(entity.level());
         if (history==null) return;
         var row=at(kind,entity.position().add(0,entity.getBbHeight()*.8,0));
         row.putUUID("Actor",entity.getUUID());
+        if ("Hurt".equals(kind) || "Death".equals(kind) || "Strike".equals(kind) || "Swing".equals(kind)) {
+            history.changedLooks.add(entity.getUUID());
+            if (entity instanceof Mob mob && !"Swing".equals(kind) &&
+                    BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("minecraft"))
+                row.put("Combatant",AnimalHistory.description(mob));
+        }
         history.cue(entity.level().getGameTime(),row);
     }
     static void ride(Entity actor,java.util.UUID vehicle,String kind) {
@@ -155,6 +169,7 @@ public final class PhotoCues {
 
     static void append(Photo f,int time,CompoundTag source,int take) {
         var row=source.copy();
+        row.remove("Combatant"); // Only needed to recover an actor from the rolling history.
         row.putInt("T",time);
         row.putInt("Take",take);
         f.list(KEY).add(row);
@@ -178,6 +193,7 @@ public final class PhotoCues {
             case "Recoil" -> "指尖弹回";
             case "RestoreFace" -> "外形恢复";
             case "Hurt" -> "受伤";
+            case "Strike" -> "击中";
             case "Death" -> "死亡";
             case "Love" -> "求偶";
             case "Birth" -> "幼崽出生";
@@ -218,7 +234,12 @@ public final class PhotoCues {
                     || first.equals("重拳落地")?first:action);
             return;
         }
+        if ("Death".equals(row.getString("Cue"))) {
+            f.markers.put(time,label);
+            return;
+        }
         if (!label.isEmpty()) f.markers.merge(time,label,(first,action)->switch (first) {
+            case "挥动","受伤" -> "Strike".equals(row.getString("Cue"))?action:first;
             case "开始降水","放晴","雷暴","雷暴消退","天色变化" -> action;
             case "求偶","经验球","掉落","吃草" -> switch (row.getString("Cue")) {
                 case "Birth","Shear","Dye","Fleece" -> action;
@@ -291,18 +312,19 @@ public final class PhotoCues {
         var actors=new HashMap<UUID,CompoundTag>();
         for (var raw:poses) {
             var p=(CompoundTag)raw;
-            if (p.getBoolean("PastAnimal")) actors.put(p.getUUID(p.hasUUID("CueActor")?"CueActor":"Key"),p);
+            actors.put(p.getUUID(p.hasUUID("CueActor")?"CueActor":"Key"),p);
         }
         if (actors.isEmpty()) return;
         for (var rows:f.cues.subMap(f.time-LOOKBACK,true,f.time,true).values()) for (var row:rows) {
             if (!row.hasUUID("Actor")) continue;
             var p=actors.get(row.getUUID("Actor"));
-            if (p==null || p.getInt("CueTake")!=row.getInt("Take")) continue;
+            if (p==null || p.getInt(p.contains("CueTake")?"CueTake":"Take")!=row.getInt("Take")) continue;
             int tick=row.getInt("T"),age=row.getInt("Age");
             String kind=row.getString("Cue");
             if (age<0 || age>=duration(kind) || f.time-tick>=duration(kind)-age ||
                     !PhotoReel.intact(f.data,tick,f.time)) continue;
-            if ("Graze".equals(kind) || "Death".equals(kind) || "Hurt".equals(kind) || "Swing".equals(kind))
+            if ("Hurt".equals(kind) || p.getBoolean("PastAnimal") &&
+                    ("Graze".equals(kind) || "Death".equals(kind) || "Swing".equals(kind)))
                 p.putInt(kind+"At",tick-age);
         }
     }

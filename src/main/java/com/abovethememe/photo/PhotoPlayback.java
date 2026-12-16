@@ -19,12 +19,13 @@ final class PhotoPlayback {
     private static final Map<String,ResourceLocation> sprites=new HashMap<>();
 
     static void action(LivingEntity actor,CompoundTag anchor,double frame) {
-        if (!anchor.getBoolean("PastAnimal")) return;
         int now=Mth.floor(frame);
+        int hurt=now-anchor.getInt("HurtAt");
+        actor.hurtTime=anchor.contains("HurtAt") && hurt>=0?Math.max(0,10-hurt):0;
+        if (!anchor.getBoolean("PastAnimal")) return;
         if (actor instanceof com.abovethememe.mixin.PhotoSheepMixin sheep)
             sheep.above$photoGrazing(anchor.contains("GrazeAt")?Mth.clamp(40-(now-anchor.getInt("GrazeAt")),0,40):0);
         actor.deathTime=anchor.contains("DeathAt")?Mth.clamp(now-anchor.getInt("DeathAt")+1,0,20):0;
-        actor.hurtTime=anchor.contains("HurtAt")?Mth.clamp(10-(now-anchor.getInt("HurtAt")),0,10):0;
         if (anchor.contains("SwingAt")) {
             double phase=(frame-anchor.getInt("SwingAt"))/6;
             actor.attackAnim=actor.oAttackAnim=phase>=0 && phase<1?(float)phase:0;

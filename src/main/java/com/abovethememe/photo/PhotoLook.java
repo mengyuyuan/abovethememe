@@ -150,13 +150,16 @@ final class PhotoLook {
         });
     }
     void write(UUID id,CompoundTag row,long zero,int before) {
+        write(id,row,zero,before,0);
+    }
+    void write(UUID id,CompoundTag row,long zero,int before,int end) {
         var map=history.get(id);
         if (map==null) return;
         var out=new ListTag();
         long from=zero-before;
         var first=map.floorEntry(from);
         if (first!=null && !first.getValue().isEmpty()) sample(out,-before,first.getValue().after(from-first.getKey()));
-        map.subMap(from,false,zero,true).forEach((t,m)->sample(out,(int)(t-zero),m));
+        map.subMap(from,false,zero+end,true).forEach((t,m)->sample(out,(int)(t-zero),m));
         if (!out.isEmpty()) row.put(KEY,out);
     }
     void load(UUID id,CompoundTag row,long zero) {
