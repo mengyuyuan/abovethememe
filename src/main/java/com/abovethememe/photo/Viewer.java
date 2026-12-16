@@ -626,7 +626,7 @@ public final class Viewer {
                 var type=ResourceLocation.tryParse(row.getString("Mob"));
                 if (type==null) continue;
                 actor=animals.get(id);
-                if (!BuiltInRegistries.ENTITY_TYPE.containsKey(type)) {
+                if (row.getBoolean("FilmObject") || !BuiltInRegistries.ENTITY_TYPE.containsKey(type)) {
                     actor=FilmDisplay.stand(photo,row,actor);
                     animals.put(id,actor);
                 } else {
@@ -681,6 +681,7 @@ public final class Viewer {
                 }
             }
             actor.attackAnim=actor.oAttackAnim=row.getFloat("SwingProgress");
+            if (row.getBoolean("PastAnimal") && actor instanceof Mob) continue;
             var held=FilmDisplay.item(photo,row.getString("Hand"));
             if (!ItemStack.matches(actor.getMainHandItem(),held)) actor.setItemInHand(InteractionHand.MAIN_HAND,held);
             if (actor instanceof com.abovethememe.entity.ImpostorEntity imp) imp.showPhotoPose(row);

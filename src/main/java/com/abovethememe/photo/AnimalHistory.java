@@ -297,6 +297,7 @@ final class AnimalHistory {
                 previous=next;
             }
             row.put("Ahead",ahead);
+            PhotoLook.wardrobe(track,row,f.time);
             row.putInt("Moment",f.time);
             row.putBoolean("Moving",f.playing);
             row.putDouble("X",row.getDouble("X")+f.dx);

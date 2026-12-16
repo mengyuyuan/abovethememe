@@ -38,29 +38,33 @@ final class PhotoLook {
     }
     static void player(CompoundTag pose,ISeveredCapability cap) { apply(pose,read(cap)); }
     static void sample(ListTag list,int t,String model) {
-        sample(list,t,new Appearance(model,0,0));
+        sample(list,t,new Appearance(model,0,0,new CompoundTag()));
     }
-    private record Appearance(String model,int paper,int mouth) {
-        static final Appearance EMPTY=new Appearance("",0,0);
-        boolean isEmpty() { return model.isEmpty() && paper==0 && mouth==0; }
+    private record Appearance(String model,int paper,int mouth,CompoundTag outfit) {
+        static final Appearance EMPTY=new Appearance("",0,0,new CompoundTag());
+        boolean isEmpty() { return model.isEmpty() && paper==0 && mouth==0 && outfit.isEmpty(); }
         Appearance after(long ticks) {
-            return mouth==0 || ticks==0?this:new Appearance(model,paper,PhotoGesture.advance(mouth,ticks));
+            var next=PhotoMob.after(outfit,ticks);
+            return mouth==0 && next==outfit || ticks==0?this:
+                    new Appearance(model,paper,PhotoGesture.advance(mouth,ticks),next);
         }
     }
     private static Appearance capture(LivingEntity actor) {
         var model=read(SeveredCapabilityProvider.existing(actor));
         int paper=PhotoFold.capture(actor);
         int mouth=PhotoGesture.mouth(actor);
-        return model.isEmpty() && paper==0 && mouth==0?Appearance.EMPTY:new Appearance(model,paper,mouth);
+        var outfit=PhotoMob.capture(actor);
+        return model.isEmpty() && paper==0 && mouth==0 && outfit.isEmpty()?Appearance.EMPTY:new Appearance(model,paper,mouth,outfit);
     }
     private static Appearance saved(CompoundTag row) {
-        return new Appearance(row.getString("View"),PhotoFold.read(row),row.getInt(PhotoGesture.MOUTH));
+        return new Appearance(row.getString("View"),PhotoFold.read(row),row.getInt(PhotoGesture.MOUTH),PhotoMob.read(row));
     }
     private static void sample(ListTag list,int t,Appearance look) {
         var row=new CompoundTag();
         row.putInt("T",t); row.putString("View",look.model);
         PhotoFold.write(row,look.paper);
         PhotoGesture.writeMouth(row,look.mouth);
+        if (!look.outfit.isEmpty()) row.put(PhotoMob.KEY,look.outfit.copy());
         list.add(row);
     }
     static void track(CompoundTag track,int tick,LivingEntity actor) {
@@ -93,6 +97,25 @@ final class PhotoLook {
             PhotoGesture.writeMouth(row,PhotoGesture.advance(look.getInt(PhotoGesture.MOUTH),
                     row.getInt("T")-look.getInt("T")));
         }
+    }
+    // One baseline and just the changes within the interpolation window, even during reverse playback.
+    static void wardrobe(CompoundTag track,CompoundTag row,int time) {
+        if (!track.contains(KEY)) return;
+        var list=track.getList(KEY,10);
+        var changes=new ListTag();
+        int start=time-8;
+        int first=upper(list,start);
+        for (int i=Math.max(0,first-1);i<list.size() && changes.size()<17;i++) {
+            var entry=list.getCompound(i);
+            int tick=entry.getInt("T");
+            if (tick>time+8) break;
+            var state=PhotoMob.after(PhotoMob.read(entry),(long)start-tick);
+            if (state.isEmpty() && changes.isEmpty()) continue;
+            var change=state.copy();
+            change.putInt("T",Math.max(start,tick));
+            changes.add(change);
+        }
+        if (!changes.isEmpty()) row.put(PhotoMob.KEY,changes);
     }
     static void cut(CompoundTag piece,int start,int end) {
         if (!piece.contains(KEY)) return;

@@ -383,6 +383,9 @@ com/abovethememe/photo/PhotoInk.java
 com/abovethememe/photo/PhotoBlade.java
 com/abovethememe/photo/BladeDisplay.java
 com/abovethememe/photo/PhotoLook.java
+com/abovethememe/photo/PhotoMob.java
+com/abovethememe/photo/PhotoDraw.java
+com/abovethememe/photo/MobDisplay.java
 com/abovethememe/photo/InkDisplay.java
 com/abovethememe/client/vfx/PhotoBrushVfx.java
 com/abovethememe/photo/RideDisplay.java
@@ -401,6 +404,8 @@ com/abovethememe/mixin/PhotoOrbMergeMixin.java
 com/abovethememe/photo/PhotoPlayback.java
 com/abovethememe/mixin/PhotoSignalsMixin.java
 com/abovethememe/mixin/PhotoSwingMixin.java
+com/abovethememe/mixin/PhotoMobMixin.java
+com/abovethememe/mixin/PhotoVillagerMixin.java
 com/abovethememe/mixin/PhotoSheepMixin.java
 com/abovethememe/photo/Scene.java
 com/abovethememe/photo/Photos.java
@@ -443,6 +448,9 @@ com/abovethememe/photo/FilmBlock.java
 com/abovethememe/photo/FilmObjects.java
 com/abovethememe/photo/FilmLink.java
 com/abovethememe/photo/FilmCapture.java
+com/abovethememe/photo/FilmFaces.java
+com/abovethememe/photo/FilmHull.java
+com/abovethememe/photo/FilmStudio.java
 com/abovethememe/photo/FilmDisplay.java
 com/abovethememe/photo/FilmItemRenderer.java
 com/abovethememe/photo/AvatarData.java

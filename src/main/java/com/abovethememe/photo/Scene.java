@@ -282,7 +282,8 @@ final class Scene {
                 role.getUUID("OobPhotoRole"):UUID.randomUUID());
         c.put("Body",body);
         if (FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) {
-            c.putUUID("FilmId",e.getUUID());
+            c.putUUID("FilmId",e.level().dimension()==Photos.STUDIO && role.hasUUID("OobFilmId")?
+                    role.getUUID("OobFilmId"):e.getUUID());
             c.putFloat("Width",e.getBbWidth());
             c.putFloat("Height",e.getBbHeight());
         }
@@ -322,7 +323,9 @@ final class Scene {
         if (entity instanceof Mob mob) mob.setPersistenceRequired();
         if (!row.hasUUID("Role")) row.putUUID("Role",UUID.randomUUID());
         UUID role=row.getUUID("Role");
+        entity.getPersistentData().remove("OobFilmId");
         if (inside) {
+            if (row.hasUUID("FilmId")) entity.getPersistentData().putUUID("OobFilmId",row.getUUID("FilmId"));
             entity.getPersistentData().putUUID("OobPhotoRole",role);
             entity.getPersistentData().putUUID("OobPhotoRoom",film.id);
         } else {

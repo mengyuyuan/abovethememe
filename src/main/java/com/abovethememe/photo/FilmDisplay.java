@@ -24,7 +24,7 @@ final class FilmDisplay {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,Sheet> sheets=new LinkedHashMap<>(8,.75f,true);
     private static final Map<LivingEntity,Actor> actors=new WeakHashMap<>();
-    private record Actor(Mesh mesh,int time,float width,float height) {}
+    private record Actor(UUID photo,String source,String role,int time,float width,float height) {}
     private static final class Sheet {
         final FilmLink.Parts parts=new FilmLink.Parts();
         final Map<String,Mesh> meshes=new HashMap<>();
@@ -69,6 +69,10 @@ final class FilmDisplay {
         AvatarPlayer.clear();
         if (gray!=null) { gray.close(); gray=null; }
     }
+    static int itemVersion(UUID photo) {
+        var sheet=sheets.get(photo);
+        return sheet==null?0:sheet.items.size();
+    }
     static ItemStack item(UUID photo,String name) {
         if (name.isEmpty()) return ItemStack.EMPTY;
         var key=ResourceLocation.tryParse(name);
@@ -85,14 +89,9 @@ final class FilmDisplay {
     static LivingEntity stand(UUID photo,CompoundTag frame,LivingEntity previous) {
         var id=frame.getUUID("Key");
         var stand=previous!=null && actors.containsKey(previous)?previous:new ArmorStand(mc.level,0,0,0);
-        var sheet=sheets.get(photo);
         String type=frame.getString("Mob");
-        Mesh mesh=sheet==null?null:sheet.meshes.get(FilmObjects.mobKey(type,id));
-        if (sheet!=null && mesh==null) {
-            String prefix="e/"+type+"#";
-            for (var e:sheet.meshes.entrySet()) if (e.getKey().startsWith(prefix)) { mesh=e.getValue(); break; }
-        }
-        actors.put(stand,new Actor(mesh,frame.getInt("T"),size(frame.getFloat("Width")),size(frame.getFloat("Height"))));
+        actors.put(stand,new Actor(photo,FilmObjects.mobKey(type,FilmObjects.actorId(frame)),FilmObjects.mobKey(type,id),
+                frame.getInt("T"),size(frame.getFloat("Width")),size(frame.getFloat("Height"))));
         return stand;
     }
     private static float size(float value) { return value>0 && value<32?value:1; }
@@ -102,7 +101,12 @@ final class FilmDisplay {
         if (info==null) return false;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-actor.yBodyRot));
-        if (info.mesh!=null) info.mesh.draw(pose,out,light,AvatarPlayer.time(actor,info.time));
+        // A paused picture can receive its last model packet after this actor was bound.
+        // Never borrow the first animal of the same type: it can have a different coat or equipment.
+        var sheet=sheets.get(info.photo);
+        var mesh=sheet==null?null:sheet.meshes.get(info.source);
+        if (mesh==null && sheet!=null) mesh=sheet.meshes.get(info.role);
+        if (mesh!=null) mesh.draw(pose,out,light,AvatarPlayer.time(actor,info.time));
         else {
             pose.scale(info.width,info.height,info.width);
             silhouette(pose,out,light,1);

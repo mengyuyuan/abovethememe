@@ -8,6 +8,7 @@ import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -21,6 +22,11 @@ final class FilmObjects {
     private final Map<String,Integer> shapes=new HashMap<>();
     private final Map<String,ItemStack> items=new HashMap<>();
     int revision;
+    final Set<String> extras=new HashSet<>();
+    void indexObject(CompoundTag pose) {
+        if (pose.getBoolean("FilmObject") && pose.hasUUID("Key") && extras.size()<FilmArt.COUNT)
+            extras.add(mobKey(pose.getString("Mob"),actorId(pose)));
+    }
 
     FilmObjects(CompoundTag data) { this.data=data; }
     static boolean foreign(ResourceLocation key) {
@@ -42,6 +48,10 @@ final class FilmObjects {
         return name.toString();
     }
     static String mobKey(String type,UUID id) { return "e/"+type+"#"+id; }
+    static UUID actorId(CompoundTag row) {
+        // A resident gets a local role. Art is keyed to the original visible actor at exposure.
+        return row.getUUID(row.hasUUID("CueActor")?"CueActor":"Key");
+    }
     static UUID identity(CompoundTag row) {
         for (String key:List.of("Original","FilmId","Role","Key")) if (row.hasUUID(key)) return row.getUUID(key);
         return new UUID(0,BlockPos.containing(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z")).asLong());
@@ -128,16 +138,24 @@ final class FilmObjects {
         }
     }
 
-    static CompoundTag motion(LivingEntity e,String type) {
+    static boolean extra(Entity e) {
+        // Dedicated tracks already supply dropped items, arrows, vehicles and experience.
+        return !(e instanceof LivingEntity) && !PropHistory.eligible(e) && PhotoRide.kind(e)==0 &&
+                e.isAlive() && !e.isInvisible() && foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()));
+    }
+    static float facing(Entity e) { return e instanceof LivingEntity living?living.yBodyRot:e.getYRot(); }
+    static CompoundTag motion(Entity e,String type) {
         var row=new CompoundTag();
         row.putUUID("Skin",e.getUUID());
         row.putUUID("Key",e.getUUID());
         row.putString("Mob",type);
         row.putBoolean("FilmTrack",true);
-        PhotoGesture.writeMouth(row,PhotoGesture.mouth(e));
+        if (e instanceof LivingEntity living) {
+            PhotoGesture.writeMouth(row,PhotoGesture.mouth(living));
+            row.putFloat("Stride",living.walkAnimation.position()); row.putFloat("Pace",living.walkAnimation.speed());
+        } else row.putBoolean("FilmObject",true);
         row.putDouble("X",e.getX()); row.putDouble("Y",e.getY()); row.putDouble("Z",e.getZ());
-        row.putFloat("Body",e.yBodyRot); row.putFloat("Yaw",e.getYHeadRot()); row.putFloat("Pitch",e.getXRot());
-        row.putFloat("Stride",e.walkAnimation.position()); row.putFloat("Pace",e.walkAnimation.speed());
+        row.putFloat("Body",facing(e)); row.putFloat("Yaw",e.getYHeadRot()); row.putFloat("Pitch",e.getXRot());
         row.putFloat("Width",e.getBbWidth()); row.putFloat("Height",e.getBbHeight());
         row.putBoolean("Ground",e.onGround());
         return row;

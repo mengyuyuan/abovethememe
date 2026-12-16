@@ -84,6 +84,7 @@ final class Photo {
     void index(String key, NavigableMap<Integer,List<CompoundTag>> map) {
         for (Tag t : list(key)) {
             CompoundTag row = (CompoundTag)t;
+            if (map==frames) film.indexObject(row);
             map.computeIfAbsent(row.getInt("T"), k -> new ArrayList<>()).add(row);
         }
     }
@@ -106,7 +107,7 @@ final class Photo {
         row.putInt("T",tick);
         list(pose ? "Frames" : "Changes").add(row);
         (pose ? frames : changes).computeIfAbsent(tick,k -> new ArrayList<>()).add(row);
-        if (pose) gait.changed(tick);
+        if (pose) { gait.changed(tick); film.indexObject(row); }
         dirty = true;
     }
     void subject(UUID player) {

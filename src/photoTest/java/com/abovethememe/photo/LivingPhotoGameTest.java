@@ -26,6 +26,121 @@ public final class LivingPhotoGameTest {
         var columns=new ListTag(); columns.add(new CompoundTag()); root.put("Chunks",columns);
         return new Photo(root,0);
     }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void outfitCutAndExport(GameTestHelper h) {
+        var track=new CompoundTag();
+        track.putUUID("Key",UUID.randomUUID());
+        track.putString("Mob","minecraft:skeleton");
+        var mob=EntityType.SKELETON.create(h.getLevel());
+        mob.setItemSlot(EquipmentSlot.MAINHAND,new ItemStack(Items.BOW));
+        mob.setAggressive(true);
+        mob.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
+        PhotoLook.track(track,-18,mob);
+        int ticks=mob.getUseItemRemainingTicks();
+        h.assertTrue(ticks>18,"draw did not begin");
+        mob.stopUsingItem();
+        mob.setAggressive(false);
+        mob.setItemSlot(EquipmentSlot.MAINHAND,ItemStack.EMPTY);
+        PhotoLook.track(track,3,mob);
+        var looks=track.getList(PhotoLook.KEY,10);
+        var raw=looks.getCompound(0).getCompound(PhotoMob.KEY);
+        raw.putString("WearOFFHAND","absentmod:lantern");
+        raw.putString("WearHEAD","invalid hat");
+        raw.putString("Owner","not a visual");
+        var tracks=new ListTag(); tracks.add(track);
+        var data=new CompoundTag(); data.put("AnimalTracks",tracks);
+        var contents=new PhotoContents(data);
+        h.assertTrue(contents.models.containsKey("i/absentmod:lantern") &&
+                contents.missing.contains("absentmod:lantern"),"missing cross-mod manifest");
+        PhotoLook.cut(track,-5,9);
+        var row=new CompoundTag();
+        PhotoLook.wardrobe(track,row,6);
+        var changes=row.getList(PhotoMob.KEY,10);
+        var first=changes.getCompound(0);
+        h.assertTrue(changes.size()==2 && first.getInt("T")==0 && first.getInt("Draw")==ticks-13 &&
+                first.getInt("Flags")==PhotoMob.ATTACK && first.getString("Hand").equals("minecraft:bow") &&
+                !first.contains("Owner") && !first.contains("WearHEAD"),"cut mid draw "+changes);
+        h.assertTrue(changes.getCompound(1).getInt("T")==8 && !changes.getCompound(1).contains("Hand"),"empty hand");
+        PhotoLook.cut(track,9,11);
+        h.assertTrue(!track.contains(PhotoLook.KEY) && new PhotoContents(data).models.isEmpty(),"stale accessory");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void villageHistory(GameTestHelper h) {
+        var history=new PhotoLook();
+        var v=EntityType.VILLAGER.create(h.getLevel());
+        v.setVillagerData(new net.minecraft.world.entity.npc.VillagerData(
+                net.minecraft.world.entity.npc.VillagerType.TAIGA,net.minecraft.world.entity.npc.VillagerProfession.FARMER,4));
+        v.setUnhappyCounter(30);
+        history.observe(v,100);
+        v.setUnhappyCounter(26);
+        history.observe(v,104);
+        v.setUnhappyCounter(0);
+        history.observe(v,132);
+        var track=new CompoundTag();
+        history.write(v.getUUID(),track,140,35);
+        h.assertTrue(track.getList(PhotoLook.KEY,10).size()==1,"constant wardrobe duplicated");
+        var row=new CompoundTag();
+        PhotoLook.wardrobe(track,row,-16);
+        var state=row.getList(PhotoMob.KEY,10).getCompound(0);
+        h.assertTrue(state.getString("Job").equals("minecraft:farmer") && state.getString("Region").equals("minecraft:taiga")
+                && state.getInt("Rank")==4 && state.getInt("Shake")==14,"worker "+state);
+        var pig=EntityType.PIG.create(h.getLevel());
+        h.assertTrue(PhotoMob.capture(pig).isEmpty(),"idle animal acquired metadata");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void matchingForeignCoats(GameTestHelper h) {
+        var data=new CompoundTag();
+        var tracks=new ListTag();
+        var frames=new ListTag();
+        data.put("AnimalTracks",tracks);
+        data.put("Frames",frames);
+        for (int i=0;i<2;i++) {
+            var track=new CompoundTag();
+            track.putUUID("Key",UUID.randomUUID());
+            track.putUUID("CueActor",UUID.randomUUID());
+            track.putString("Mob","absentmod:fox");
+            tracks.add(track);
+            var frame=new CompoundTag();
+            frame.putUUID("Key",track.getUUID("CueActor"));
+            frame.putString("Mob","absentmod:fox");
+            frames.add(frame);
+        }
+        var models=new PhotoContents(data).models;
+        h.assertTrue(models.size()==2,"local roles duplicated art");
+        for (var raw:tracks) {
+            var track=(CompoundTag)raw;
+            var name=FilmObjects.mobKey("absentmod:fox",FilmObjects.actorId(track));
+            h.assertTrue(models.containsKey(name) && models.get(name).getUUID("Who").equals(track.getUUID("CueActor")),
+                    "wrong animal in a group shot");
+        }
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void portableObjectAndHull(GameTestHelper h) {
+        var scene=inkFilm(0,8);
+        var object=EntityType.BOAT.create(h.getLevel());
+        h.assertTrue(!FilmObjects.extra(object),"dedicated boat captured twice");
+        var pose=FilmObjects.motion(object,"absentmod:airship");
+        scene.append(true,0,pose);
+        String key=FilmObjects.mobKey("absentmod:airship",object.getUUID());
+        h.assertTrue(scene.film.extras.contains(key) && new Photo(scene.data.copy(),1).film.extras.contains(key)
+                && new PhotoContents(scene.data).models.containsKey(key),"lost foreign object");
+        var views=new ArrayList<FilmArt.Ink>();
+        for (int face=0;face<6;face++) {
+            int[] pixels=new int[32*32];
+            for (int y=0;y<32;y++) for (int x=0;x<32;x++)
+                if (face>=4 || y>=16 || x>=12 && x<20) pixels[32*y+x]=-1;
+            views.add(new FilmArt.Ink(32,32,pixels));
+        }
+        var hull=FilmHull.build("tower",1,views,.5f,.5f,1);
+        h.assertTrue(hull!=null && hull.frames().get(0).faces().size()>6,"lost silhouette");
+        for (var view:views) Arrays.fill(view.rgba(),0);
+        h.assertTrue(FilmHull.build("empty",1,views,.5f,.5f,1)==null && FilmHull.icon("empty",views.get(0))==null,
+                "invisible renderer produced a box");
+        h.succeed();
+    }
     private static ListTag brushAt(Photo f,int tick) {
         var packet=new CompoundTag();
         f.time=tick;
@@ -1682,9 +1797,12 @@ public final class LivingPhotoGameTest {
             h.assertTrue(x!=null && !x.id.equals(f.id) && x.frames.containsKey(-10),"Independent import failed");
             h.assertTrue("封印的小羊".equals(x.card().getString("Title")),"Lost sealed photo name");
             h.assertTrue(x.time==0 && x.terrain.get(x.key(spot)).getInt("BaseTime")==-10,"Lost source cursor in transit");
-            x=new Photo(x.data,17);
+            // The studio permits timeline writes only on the current album's real islands.
+            // A fixed slot may be occupied by an unrelated test, or still hold a prior run's blocks.
+            x=m.album.create(x.data.copy());
             Scene.load(x,m.studio(),x.key(spot));
             h.assertTrue(m.studio().getBlockState(x.toWorld(spot)).is(Blocks.CHEST),"Copy started at wrong point of recording");
+            Scene.retire(x,m.studio(),Set.of());
             other.close();
         } catch (Exception e) { throw new RuntimeException(e); }
         m.seek(f,0);
@@ -2074,6 +2192,10 @@ public final class LivingPhotoGameTest {
         var cp=new ChunkPos(start);
         var neighbour=sl.getChunk(cp.x+1,cp.z+1);
         var at=new BlockPos(neighbour.getPos().getMinBlockX(),start.getY()+40,neighbour.getPos().getMinBlockZ());
+        // Reused GameTest worlds retain retired terrain. Start the placement test in actual air.
+        while (at.getY()<sl.getMaxBuildHeight()-5 && !m.studio().getBlockState(f.toWorld(at)).isAir())
+            at=at.above();
+        h.assertTrue(m.studio().getBlockState(f.toWorld(at)).isAir(),"No free cell for relief fixture");
         sl.setBlock(at,Blocks.COBBLESTONE.defaultBlockState(),2);
         sl.setBlock(at.east().above(3),Blocks.OAK_LEAVES.defaultBlockState(),2);
         int resident=sl.getChunkSource().getLoadedChunksCount();

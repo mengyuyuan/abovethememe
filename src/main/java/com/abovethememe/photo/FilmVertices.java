@@ -3,22 +3,8 @@ package com.abovethememe.photo;
 import com.mojang.blaze3d.vertex.*;
 import java.util.List;
 
-final class FilmVertices implements VertexConsumer {
-    private final List<FilmArt.Quad> faces;
-    private final short[] points=new short[20];
-    private int index,color=-1,material;
-    void layer(int layer) { finish(); material=layer; }
-    private boolean open;
-    FilmVertices(List<FilmArt.Quad> faces) { this.faces=faces; }
-
-    void finish() {
-        if (!open) return;
-        open=false;
-        if (++index==4) {
-            if (faces!=null && faces.size()<FilmArt.QUADS) faces.add(new FilmArt.Quad(material,color,points.clone()));
-            index=0;
-        }
-    }
+final class FilmVertices extends FilmFaces implements VertexConsumer {
+    FilmVertices(List<FilmArt.Quad> faces) { super(faces); }
     @Override public VertexConsumer vertex(double x,double y,double z) {
         finish();
         open=true;

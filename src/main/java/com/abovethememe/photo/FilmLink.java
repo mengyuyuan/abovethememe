@@ -137,7 +137,8 @@ final class FilmLink {
         var art=f.film.art();
         for (String k:art.getAllKeys()) {
             if (k.startsWith("i/") && !FilmObjects.absent(k.substring(2),BuiltInRegistries.ITEM)) continue;
-            if (k.startsWith("e/") && !FilmObjects.absent(k.substring(2).split("#",2)[0],BuiltInRegistries.ENTITY_TYPE)) continue;
+            if (k.startsWith("e/") && !f.film.extras.contains(k) &&
+                    !FilmObjects.absent(k.substring(2).split("#",2)[0],BuiltInRegistries.ENTITY_TYPE)) continue;
             if (k.startsWith("b/") && !f.film.hasSlot(k)) continue;
             if (!sent.add(k)) continue;
             split(f.id,k,art.getByteArray(k),part->PhotoActions.send(p,"filmPart",part));
