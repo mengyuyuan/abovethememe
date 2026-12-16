@@ -7,7 +7,7 @@ import net.minecraft.nbt.CompoundTag;
 final class FilmWindow {
     static final int COUNT=96;
     record Stamp(FilmMotion.Ref ref,int start) {}
-    record Blend(short[] a,short[] b,float alpha,String form,int[] from,int[] to,byte[] pixels,short[] uv,short[] travel) {
+    record Blend(short[] a,short[] b,float alpha,String form,int[] from,int[] to,byte[] pixels,short[] uv,short[] travel,FilmTiles tiles) {
         float coord(int i) { return a[i]+(b[i]-a[i])*alpha; }
         int color(int i) { return FilmTint.mix(from[i],to[i],alpha); }
         float shift(int i) { return FilmUv.offset(uv,i)+(travel==null?0:FilmUv.offset(travel,i)*alpha); }
@@ -16,14 +16,16 @@ final class FilmWindow {
         final int start,end;
         final byte[] data,pixels,uv;
         final FilmPose.Base surface;
+        final FilmTiles tiles;
         short[] decoded;
         short[] offset,travel,destination;
         int[] colors;
         boolean tried;
-        Sample(int start,int end,byte[] data,FilmPose.Base surface,byte[] pixels,byte[] uv) {
+        Sample(int start,int end,byte[] data,FilmPose.Base surface,byte[] pixels,byte[] uv,FilmTiles tiles) {
             this.start=start;this.end=end;this.data=data;this.surface=surface;
             this.pixels=pixels;
             this.uv=uv;
+            this.tiles=tiles;
         }
         short[] read() {
             if (!tried) {
@@ -38,11 +40,12 @@ final class FilmWindow {
                 destination=other.offset;
                 travel=surface.uv().steps(offset,destination);
             }
-            return new Blend(decoded,other.decoded,alpha,surface.form(),colors,other.colors,pixels,offset,other==this?null:travel);
+            return new Blend(decoded,other.decoded,alpha,surface.form(),colors,other.colors,pixels,offset,other==this?null:travel,tiles);
         }
     }
     private final Set<Stamp> queue=new LinkedHashSet<>();
     private final Map<Integer,byte[]> palette=new LinkedHashMap<>();
+    private final FilmTiles.Receiver tiles=new FilmTiles.Receiver();
     private final Map<FilmMotion.Ref,NavigableMap<Integer,Sample>> tracks=new HashMap<>();
     void accept(CompoundTag packet,FilmPose.Base base) {
         int start=packet.getInt("T"),end=packet.getInt("Last");
@@ -62,7 +65,9 @@ final class FilmWindow {
         }
         var uv=packet.getByteArray("UV");
         if (uv.length+bytes.length+pixels.length>FilmPose.MAX || !base.uv().valid(uv)) uv=FilmUv.NONE;
-        map.put(start,new Sample(start,end,bytes,base,pixels,uv));
+        var sprites=tiles.read(packet.getByteArray("Tiles"),FilmPose.MAX-bytes.length-pixels.length-uv.length);
+        if (sprites==null || !sprites.fits(base.layers().size())) sprites=FilmTiles.NONE;
+        map.put(start,new Sample(start,end,bytes,base,pixels,uv,sprites));
         queue.add(new Stamp(ref,start));
         if (queue.size()>COUNT) {
             var stamp=queue.iterator().next();

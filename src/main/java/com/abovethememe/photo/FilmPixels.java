@@ -74,6 +74,11 @@ final class FilmPixels {
                 data.putInt(shift==0?rest.rgba()[i]^b.image.rgba()[i]:b.image.rgba()[i]);
             }
         }
+        return pack(data,limit);
+    }
+    static byte[] pack(ByteBuffer data,int limit) {
+        int raw=data.capacity();
+        if (limit<=4 || raw<9 || raw>MAX) return null;
         var zip=new Deflater(Deflater.BEST_SPEED);
         try {
             zip.setInput(data.array());zip.finish();
@@ -96,9 +101,8 @@ final class FilmPixels {
     static boolean valid(List<FilmArt.Ink> base,byte[] bytes) {
         return read(base,bytes,false)!=null;
     }
-    private static List<FilmArt.Ink> read(List<FilmArt.Ink> base,byte[] bytes,boolean render) {
-        if (bytes.length==0) return base;
-        if (!bounded(bytes)) return null;
+    static ByteBuffer unpack(byte[] bytes) {
+        if (bytes.length==0 || !bounded(bytes)) return null;
         int n=ByteBuffer.wrap(bytes).getInt();
         var data=ByteBuffer.allocate(n+1);
         var zip=new Inflater();
@@ -108,6 +112,12 @@ final class FilmPixels {
         } catch (DataFormatException invalid) { return null; }
         finally { zip.end(); }
         data.limit(n);
+        return data;
+    }
+    private static List<FilmArt.Ink> read(List<FilmArt.Ink> base,byte[] bytes,boolean render) {
+        if (bytes.length==0) return base;
+        var data=unpack(bytes);
+        if (data==null) return null;
         var result=render?new ArrayList<>(base):base;
         int prev=-1;
         while (data.hasRemaining()) {

@@ -140,17 +140,23 @@ final class Scene {
         CompoundTag c=new CompoundTag();
         c.putInt("X",pos.x);
         c.putInt("Z",pos.z);
-        var chunk=level.getChunk(pos.x,pos.z);
-        var base=capture(chunk);
-        PhotoContents.imprint(base.get("Blocks"));
-        c.put("Base",base);
-        c.putIntArray("Outline",PhotoRelief.outline(chunk,f.center.getY()));
-        c.putInt(PhotoWeather.GRID,PhotoWeather.grid(chunk));
+        var m=Photos.current;
+        var cached=m!=null && m.server.overworld()==level?m.history.footprints.find(level,pos):null;
+        if (cached==null) {
+            var chunk=level.getChunk(pos.x,pos.z);
+            terrain(c,chunk,f.center.getY());
+        } else c.merge(cached);
+        PhotoContents.imprint(c.getCompound("Base").get("Blocks"));
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
         captureObjects(f,level,pos);
         f.dirty=true;
+    }
+    static void terrain(CompoundTag column,LevelChunk chunk,int fallback) {
+        column.put("Base",capture(chunk));
+        column.putIntArray("Outline",PhotoRelief.outline(chunk,fallback));
+        column.putInt(PhotoWeather.GRID,PhotoWeather.grid(chunk));
     }
 
     // A neighbouring column contributes only a small height silhouette, never its block data.

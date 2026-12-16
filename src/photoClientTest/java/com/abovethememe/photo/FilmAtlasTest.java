@@ -3,6 +3,7 @@ package com.abovethememe.photo;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.math.Axis;
 import java.util.*;
+import java.nio.file.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.*;
@@ -121,7 +122,7 @@ final class FilmAtlasTest {
         var images=new HashSet<Integer>();
         var track=photo.motion.tracks.values().iterator().next();
         for (var sample:track.entries.values()) {
-            var pixels=FilmPixels.decode(sample.surface.layers(),sample.pixels);
+            var pixels=sample.tiles.select(FilmPixels.decode(sample.surface.layers(),sample.pixels),true);
             boolean found=false;
             for (var layer:pixels) {
                 int hash=Arrays.hashCode(layer.rgba());
@@ -133,14 +134,56 @@ final class FilmAtlasTest {
         System.out.println("ATLAS-WRITE checked="+track.entries.size()+" fireFrames="+images.size()+
                 " sourceFrames="+frames.size()+" maxLayers="+max);
     }
+    static void compare(Photo candidate,Path file) throws java.io.IOException {
+        var raw=PhotoPort.read(file);
+        raw.remove(FilmMotion.KEY);raw.remove(FilmPixels.KEY);
+        var legacy=new Photo(raw,0);
+        var wire=new FilmTiles.Sender();
+        var identities=new HashSet<java.nio.ByteBuffer>();
+        int samples=0,legacySent=0,newSent=0;
+        for (var e:candidate.motion.tracks.entrySet()) for (var span:e.getValue().entries.values()) {
+            var base=span.surface.layers();
+            var image=span.tiles.select(FilmPixels.decode(base,span.pixels),true);
+            var combined=FilmPixels.encode(base,image,FilmPose.MAX);
+            check(combined!=null && legacy.motion.append(legacy,e.getKey(),span.surface.layout(),span.start,span.end,
+                    span.delta,span.surface.form(),combined,span.uv),"cannot reconstruct combined baseline");
+            var decoded=FilmPixels.decode(base,combined);
+            for (int i=0;i<base.size();i++)
+                check(Arrays.equals(image.get(i).rgba(),decoded.get(i).rgba()),"changed layer "+i+" at "+span.start);
+            for (var tile:span.tiles.slots) if (tile!=null) identities.add(java.nio.ByteBuffer.wrap(tile));
+            legacySent+=combined.length;
+            newSent+=span.pixels.length+wire.write(span.tiles).length;
+            samples++;
+        }
+        legacy.motion.save(raw);
+        var baseline=Path.of("combined-baseline.oobphoto");
+        PhotoPort.write(raw,baseline);
+        var reopened=new Photo(PhotoPort.read(baseline),0);
+        check(reopened.motion.tileRefs==0 && !reopened.motion.damaged && reopened.motion.entries==samples,"combined read");
+        var m=candidate.motion;
+        System.out.println("TILES-COMPARE samples="+samples+" refs="+m.tileRefs+" distinct="+identities.size()+
+                " tileBytes="+m.tileBytes+" library="+reopened.motion.pixelBytes+"->"+m.pixelBytes+
+                " motion="+reopened.motion.bytes+"->"+m.bytes+" wire="+legacySent+"->"+newSent+
+                " file="+Files.size(baseline)+"->"+Files.size(file));
+        check(m.tileRefs>identities.size() && m.pixelBytes<reopened.motion.pixelBytes && newSent<legacySent &&
+                Files.size(file)<Files.size(baseline),"repeating animation did not shrink");
+        if (System.getenv("OOB_QA_TILE_BASE")!=null) {
+            var prior=new Photo(PhotoPort.read(Path.of(System.getenv("OOB_QA_TILE_BASE"))),0);
+            check(!prior.motion.damaged && prior.motion.tileRefs==0 && prior.motion.entries>25,"legacy import");
+            for (var t:prior.motion.tracks.values()) for (var s:t.entries.values())
+                check(FilmPixels.decode(s.surface.layers(),s.pixels)!=null,"legacy decode");
+            System.out.println("TILES-LEGACY read="+prior.motion.entries+" pixels="+prior.motion.pixelBytes);
+        }
+    }
     private static volatile Set<Integer> itemTiles,blockTiles;
     static void readerMaterials(net.minecraft.nbt.CompoundTag art,ResourceLocation item) {
         itemTiles=palette(FilmArt.read(art.getByteArray("i/"+item)));
         blockTiles=palette(FilmArt.read(art.getByteArray(art.getAllKeys().stream().filter(k->k.startsWith("b/")).findFirst().orElseThrow())));
     }
     static void checkReader(LivingEntity actor,FilmPose.Span expected,FilmWindow.Blend received,int at) {
-        var ref=FilmPixels.decode(expected.surface.layers(),expected.pixels);
-        var image=FilmPixels.decode(expected.surface.layers(),received.pixels());
+        var ref=expected.tiles.select(FilmPixels.decode(expected.surface.layers(),expected.pixels),true);
+        var image=received.tiles().select(FilmPixels.decode(expected.surface.layers(),received.pixels()),true);
+        check(expected.tiles.same(received.tiles()),"tile identity at "+at);
         for (int i=0;i<ref.size();i++) check(Arrays.equals(ref.get(i).rgba(),image.get(i).rgba()),"atlas receiver slot "+i);
         // Observe the bindings issued by the real playback path, not just the importer's NBT.
         var mc=Minecraft.getInstance();

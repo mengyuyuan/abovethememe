@@ -15,7 +15,7 @@ final class FilmMotion {
     // Immutable compressed rectangles. One copy across movement, repeated animation cycles and actors.
     private final Map<java.nio.ByteBuffer,Integer> slots=new HashMap<>();
     private final List<byte[]> palette=new ArrayList<>();
-    int pixelBytes,uvBytes;
+    int pixelBytes,uvBytes,tileBytes,tileRefs;
     int slot(byte[] pixels) { return slots.getOrDefault(java.nio.ByteBuffer.wrap(pixels),-1); }
     private final Map<String,byte[]> packed=new HashMap<>();
     byte[] wire(Photo f,String form) {
@@ -52,6 +52,9 @@ final class FilmMotion {
         return append(f,ref,layout,start,end,delta,form,pixels,FilmUv.NONE);
     }
     boolean append(Photo f,Ref ref,int layout,int start,int end,byte[] delta,String form,byte[] pixels,byte[] uv) {
+        return append(f,ref,layout,start,end,delta,form,pixels,uv,FilmTiles.NONE);
+    }
+    boolean append(Photo f,Ref ref,int layout,int start,int end,byte[] delta,String form,byte[] pixels,byte[] uv,FilmTiles tiles) {
         if (start< -f.before() || end<start || end>f.end || ref.take<0 || !ref.key.startsWith("e/")) return false;
         var template=base(f,ref.key);
         var surface=form.isEmpty()?template:form.startsWith("v/")?base(f,form):null;
@@ -60,9 +63,15 @@ final class FilmMotion {
             damaged=true;
             pixels=FilmPixels.NONE;
         }
-        return add(ref,template,start,end,delta,surface,pixels,uv);
+        return add(ref,template,start,end,delta,surface,pixels,uv,tiles);
     }
-    private boolean add(Ref ref,FilmPose.Base template,int start,int end,byte[] delta,FilmPose.Base surface,byte[] pixels,byte[] uv) {
+    private void store(byte[] data) {
+        slots.put(java.nio.ByteBuffer.wrap(data),palette.size());
+        palette.add(data);
+        bytes+=data.length+96;
+        pixelBytes+=data.length;
+    }
+    private boolean add(Ref ref,FilmPose.Base template,int start,int end,byte[] delta,FilmPose.Base surface,byte[] pixels,byte[] uv,FilmTiles tiles) {
         if (bytes+delta.length+96>TOTAL || tracks.size()>=FilmArt.COUNT && !tracks.containsKey(ref)) {
             limited=true; return false;
         }
@@ -81,17 +90,40 @@ final class FilmMotion {
             limited=true;
             pixels=FilmPixels.NONE;
         }
-        if (!track.add(start,end,delta,surface,pixels,uv)) return false;
-        if (pixels.length>0 && id<0) {
-            slots.put(java.nio.ByteBuffer.wrap(pixels),palette.size());
-            palette.add(pixels);
-            bytes+=pixels.length+96;
-            pixelBytes+=pixels.length;
+        int refs=0;
+        if (!tiles.fits(surface.layers().size()) || tiles.mask!=0 && delta.length+pixels.length+uv.length+tiles.weight>FilmPose.MAX) {
+            damaged=true;
+            tiles=FilmTiles.NONE;
+        }
+        if (tiles.mask!=0) {
+            var canonical=tiles.slots.clone();
+            int need=bytes+delta.length+uv.length+96+(id<0 && pixels.length>0?pixels.length+96:0);
+            refs=112+Integer.bitCount(tiles.mask)*8;
+            for (int i=0;i<canonical.length;i++) {
+                var tile=canonical[i];
+                if (tile==null) continue;
+                int cached=slot(tile);
+                if (cached>=0) canonical[i]=palette.get(cached);
+                else for (int j=0;j<=i;j++) {
+                    if (j==i) need+=tile.length+96;
+                    else if (Arrays.equals(canonical[j],tile)) { canonical[i]=canonical[j];break; }
+                }
+            }
+            if (need+refs>TOTAL) {
+                limited=true;tiles=FilmTiles.NONE;refs=0;
+            } else tiles=FilmTiles.of(canonical);
+        }
+        if (!track.add(start,end,delta,surface,pixels,uv,tiles)) return false;
+        if (pixels.length>0 && id<0) store(pixels);
+        for (var tile:tiles.slots) if (tile!=null && slot(tile)<0) {
+            store(tile);
+            tileBytes+=tile.length;
         }
         if (!surface.form().isEmpty()) forms.add(surface.form());
         if (track.entries.size()>n) {
             entries++;
-            bytes+=delta.length+uv.length+96;
+            bytes+=delta.length+uv.length+96+refs;
+            tileRefs+=Integer.bitCount(tiles.mask);
             uvBytes+=uv.length;
         }
         active.add(ref.key);
@@ -134,9 +166,16 @@ final class FilmMotion {
                         pixels=FilmPixels.NONE;
                     }
                 }
+                var tiles=FilmTiles.NONE;
+                if (surface!=null && row.contains("Tiles")) {
+                    var table=row.getIntArray("Tiles");
+                    tiles=FilmTiles.load(table,surface.layers().size(),id->id>=0 && id<library.size()?
+                            ((ByteArrayTag)library.get(id)).getAsByteArray():null);
+                    if (tiles.mask==0 || tiles.mask!=table[0]) damaged=true;
+                }
                 if (surface==null || t< -f.before() || end<t || end>f.end || FilmTint.offset(delta,surface.rest().length/12)<0 ||
                         row.getInt("Check")!=(Arrays.hashCode(delta)^form.hashCode()) ||
-                        !add(ref,template,t,end,delta,surface,pixels,uv)) damaged=true;
+                        !add(ref,template,t,end,delta,surface,pixels,uv,tiles)) damaged=true;
                 if (limited && bytes>=TOTAL-96) break;
             }
         }
@@ -169,6 +208,7 @@ final class FilmMotion {
                     row.putInt("Pixel",slot(span.pixels));
                     row.putInt("PixelCheck",Arrays.hashCode(span.pixels));
                 }
+                if (span.tiles.mask!=0) row.putIntArray("Tiles",span.tiles.save(this::slot));
                 poses.add(row);
             }
             group.put("Poses",poses);
@@ -196,7 +236,7 @@ final class FilmMotion {
             for (var span:track.entries.values()) {
                 if (span.end<from) continue;
                 if (span.start>to) break;
-                out.add(ref,track.base,Math.max(0,span.start-from),Math.min(to,span.end)-from,span.delta,span.surface,span.pixels,span.uv);
+                out.add(ref,track.base,Math.max(0,span.start-from),Math.min(to,span.end)-from,span.delta,span.surface,span.pixels,span.uv,span.tiles);
             }
             var last=track.entries.floorEntry(to);
             if (last!=null && last.getValue().end<to) edge(out,ref,track,to,to-from);
@@ -205,12 +245,12 @@ final class FilmMotion {
     private static void edge(FilmMotion out,Ref ref,FilmPose.Track track,int t,int dst) {
         var p=track.at(t);
         if (p==null) return;
-        var surface=track.entries.floorEntry(t).getValue().surface;
+        var prior=track.entries.floorEntry(t).getValue();
+        var surface=prior.surface;
         var colors=track.colorsAt(t);
         if (colors==null) return;
         var delta=FilmTint.attach(FilmPose.pack(p,surface.rest()),FilmTint.runs(colors),surface.tint());
-        if (delta!=null) out.add(ref,track.base,dst,dst,delta,surface,track.entries.floorEntry(t).getValue().pixels,
-                FilmUv.pack(track.uvAt(t)));
+        if (delta!=null) out.add(ref,track.base,dst,dst,delta,surface,prior.pixels,FilmUv.pack(track.uvAt(t)),prior.tiles);
         else out.limited=true;
     }
     void pruneForms(CompoundTag art) {

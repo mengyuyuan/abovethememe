@@ -22,6 +22,8 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class PhotoClientGameTest {
     @SubscribeEvent public static void filmFrame(net.minecraftforge.client.event.RenderLevelStageEvent e) {
+        if (TrailTest.enabled && e.getStage()==net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES)
+            TrailTest.frame();
         if (e.getStage()==net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES
                 && "1".equals(System.getenv("OOB_QA_FOLLOW"))) FollowTest.frame();
     }
@@ -31,6 +33,11 @@ public final class PhotoClientGameTest {
     }
     static int frame;
     static boolean started;
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void trailServer(TickEvent.ServerTickEvent e) {
+        if (e.phase!=TickEvent.Phase.END || !TrailTest.enabled) return;
+        TrailTest.server();
+    }
     @SubscribeEvent public static void dayunServer(TickEvent.ServerTickEvent e) {
         if (e.phase!=TickEvent.Phase.END || !"1".equals(System.getenv("OOB_QA_DAYUN"))) return;
         DayunTest.server();
@@ -39,6 +46,7 @@ public final class PhotoClientGameTest {
         var mc=Minecraft.getInstance();
         if (System.getenv("OOB_AVATAR")!=null) return;
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
+        if (TrailTest.enabled) { TrailTest.client(mc); return; }
         if ("1".equals(System.getenv("OOB_QA_LAND"))) { PhotoPanoramaTest.tick(mc); return; }
         if (!started) {
             if (mc.screen instanceof AccessibilityOnboardingScreen) mc.setScreen(new TitleScreen());
