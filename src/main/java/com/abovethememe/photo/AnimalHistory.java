@@ -31,7 +31,10 @@ final class AnimalHistory {
         return bits;
     }
     void observe(LivingEntity animal,long now) {
-        if (now%PERIOD!=0 || !(animal instanceof Mob) ||
+        if (now%PERIOD==0) transition(animal,now);
+    }
+    void transition(LivingEntity animal,long now) {
+        if (!(animal instanceof Mob) ||
                 !BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getNamespace().equals("minecraft")) return;
         add(animal.getUUID(),(int)now,coord(animal.getX()),coord(animal.getY()),coord(animal.getZ()),flags(animal));
     }
@@ -114,6 +117,7 @@ final class AnimalHistory {
         var pages=trails.get(actor.getUUID());
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
+        if (actor instanceof net.minecraft.world.entity.animal.horse.Horse horse) row.putInt("Coat",PhotoRide.coat(horse));
         if (actor.hasCustomName()) row.putString("Name",actor.getName().getString());
         row.putUUID("Key",resident==null?actor.getUUID():resident.getUUID("Role"));
         if (resident!=null) row.putUUID("CueActor",actor.getUUID());
@@ -213,6 +217,7 @@ final class AnimalHistory {
         row.putInt("T",a[i]);
         row.putUUID("Key",track.getUUID("Key"));
         row.putString("Mob",track.getString("Mob"));
+        if (track.contains("Coat")) row.putInt("Coat",track.getInt("Coat"));
         row.putBoolean("PastAnimal",true);
         row.putInt("CueTake",track.getInt(track.contains("CueTake")?"CueTake":"Take"));
         if (track.hasUUID("CueActor")) row.putUUID("CueActor",track.getUUID("CueActor"));

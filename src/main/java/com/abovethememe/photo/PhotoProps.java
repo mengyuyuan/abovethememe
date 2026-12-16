@@ -20,6 +20,8 @@ final class PhotoProps {
         final String item;
         int span,used;
         int[] trail=new int[WIDTH];
+        PhotoRide ride;
+        private int[] drive;
 
         Page(UUID id,long start,long chunk,int age,int kind,String item,int count) {
             this.id=id; this.start=start; this.chunk=chunk; this.age=age;
@@ -27,29 +29,38 @@ final class PhotoProps {
         }
         // x and z are local unsigned 16-bit coordinates, y signed, angles modulo one turn.
         void sample(int t,Vec3 at,float yaw,float pitch) {
+            sample(t,at,yaw,pitch,0);
+        }
+        void sample(int t,Vec3 at,float yaw,float pitch,int state) {
             int xz=((Mth.floor(at.x*4096-ChunkPos.getX(chunk)*65536.0)&65535)<<16)
                     |(Mth.floor(at.z*4096-ChunkPos.getZ(chunk)*65536.0)&65535);
             int y=Mth.floor(at.y*4096);
             int angles=((int)Math.round(yaw/ANGLE)<<16)|((int)Math.round(pitch/ANGLE)&65535);
             if (used!=0) {
-                if (trail[used-3]==xz && trail[used-2]==y && trail[used-1]==angles) {
+                int previous=drive==null?0:drive[used/WIDTH-1];
+                if (trail[used-3]==xz && trail[used-2]==y && trail[used-1]==angles && state==previous) {
                     span=t;
                     return;
                 }
                 // Hold exactly until the last still tick, even after a long pause on the ground.
-                if (span>trail[used-WIDTH]) point(span,trail[used-3],trail[used-2],trail[used-1]);
+                if (span>trail[used-WIDTH]) point(span,trail[used-3],trail[used-2],trail[used-1],previous);
             }
-            point(t,xz,y,angles);
+            point(t,xz,y,angles,state);
             span=t;
         }
-        private void point(int t,int xz,int y,int angles) {
+        private void point(int t,int xz,int y,int angles,int state) {
             if (used==trail.length) trail=Arrays.copyOf(trail,Math.min(WIDTH*LENGTH,used*2));
+            if (state!=0 && drive==null) drive=new int[trail.length/WIDTH];
+            if (drive!=null) {
+                if (used/WIDTH==drive.length) drive=Arrays.copyOf(drive,trail.length/WIDTH);
+                drive[used/WIDTH]=state;
+            }
             trail[used++]=t; trail[used++]=xz; trail[used++]=y; trail[used++]=angles;
         }
         static Page read(CompoundTag row,long start) {
             int[] points=row.getIntArray("Trail");
             int span=row.getInt("Span"),kind=row.getInt("Kind");
-            if (!row.hasUUID("Object") || kind<DROP || kind>SPECTRAL || span<0 || span>=LENGTH
+            if (!row.hasUUID("Object") || kind<DROP || kind>PhotoRide.HORSE || span<0 || span>=LENGTH
                     || points.length<WIDTH || points.length>WIDTH*(span+1) || points.length%WIDTH!=0
                     || points[0]!=0 || row.getString("Item").length()>256) return null;
             for (int i=WIDTH;i<points.length;i+=WIDTH)
@@ -57,6 +68,14 @@ final class PhotoProps {
             var page=new Page(row.getUUID("Object"),start,row.getLong("Chunk"),row.getInt("Age"),
                     kind,row.getString("Item"),Math.max(1,row.getInt("N")));
             page.trail=points; page.used=points.length; page.span=span;
+            if (kind>=PhotoRide.BOAT) {
+                page.ride=PhotoRide.read(row);
+                if (page.ride==null) return null;
+                if (row.contains("Drive")) {
+                    page.drive=row.getIntArray("Drive");
+                    if (page.drive.length!=points.length/WIDTH) return null;
+                }
+            }
             return page;
         }
         // All motion ticks have a point. Unrepresented ticks repeat the previous position.
@@ -82,6 +101,8 @@ final class PhotoProps {
             if (count!=1) row.putInt("N",count);
             row.putInt("Span",until-from);
             row.putIntArray("Trail",points);
+            if (ride!=null) ride.write(row);
+            if (drive!=null) row.putIntArray("Drive",Arrays.copyOfRange(drive,a/WIDTH,b/WIDTH+1));
             return row;
         }
     }
@@ -166,7 +187,18 @@ final class PhotoProps {
         if (!rows.isEmpty()) packet.put(KEY,rows);
     }
 
-    record Pose(Vec3 at,float yaw,float pitch,float age) {}
+    record Pose(Vec3 at,float yaw,float pitch,float age,int state) {}
+    private static int state(CompoundTag row,int i) {
+        return row.contains("Drive")?row.getIntArray("Drive")[i/WIDTH]:0;
+    }
+    private static int mix(int kind,int a,int b,double u) {
+        if (a==b || u==0) return a;
+        int hi=(a>>>16)+(int)Math.round((short)((b>>>16)-(a>>>16))*u);
+        int lo=kind==PhotoRide.HORSE?
+                (int)Math.round(Mth.lerp(u,a&255,b&255)) | (int)Math.round(Mth.lerp(u,a>>8&255,b>>8&255))<<8:
+                (a+(int)Math.round((short)(b-a)*u))&65535;
+        return hi<<16 | lo;
+    }
     private static Vec3 at(long column,int[] path,int i) {
         return new Vec3(ChunkPos.getX(column)*16.0+(path[i+1]>>>16)/4096.0,path[i+2]/4096.0,
                 ChunkPos.getZ(column)*16.0+(path[i+1]&65535)/4096.0);
@@ -180,22 +212,27 @@ final class PhotoProps {
         long key=row.getLong("Chunk");
         Vec3 a=at(key,path,i),b=a;
         int origin=path[i+3],end=origin;
+        int kind=row.getInt("Kind"),drive=state(row,i),target=drive;
         double u=elapsed-(int)elapsed;
         if (i+WIDTH<path.length && path[i+WIDTH]==(int)elapsed+1) {
             b=at(key,path,i+WIDTH);
             end=path[i+WIDTH+3];
+            target=state(row,i+WIDTH);
         } else if (u>0 && (int)elapsed==row.getInt("Span")) {
             // Consecutive pages can cross a column seam. Never bridge an unloaded or cut tick.
             for (Tag raw:rows) {
                 var next=(CompoundTag)raw;
                 if (next.getInt("T")!=Mth.floor(frame)+1 || next.getInt("Take")!=row.getInt("Take")
-                        || !next.getUUID("Object").equals(row.getUUID("Object"))) continue;
+                        || next.getInt("Kind")!=kind || !next.getUUID("Object").equals(row.getUUID("Object"))) continue;
                 var other=next.getIntArray("Trail");
                 b=at(next.getLong("Chunk"),other,0); end=other[3];
+                target=state(next,0);
                 break;
             }
         }
-        return new Pose(a.lerp(b,u),angle(origin>>>16,end>>>16,u),angle(origin,end,u),(float)(row.getInt("Age")+elapsed));
+        if (kind>=PhotoRide.BOAT && a.distanceToSqr(b)>16) u=0;
+        return new Pose(a.lerp(b,u),angle(origin>>>16,end>>>16,u),angle(origin,end,u),
+                (float)(row.getInt("Age")+elapsed),mix(kind,drive,target,u));
     }
     private static float angle(int a,int b,double u) {
         return (float)(((short)a+(short)(b-a)*u)*ANGLE);

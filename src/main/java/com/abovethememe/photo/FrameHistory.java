@@ -247,6 +247,16 @@ public final class FrameHistory {
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
         props.tick(sl,now,window);
+        // Capture the exact hand-off once even if it falls between the regular 2/4 tick samples.
+        for (var id:props.changedSeats) {
+            if (!(sl.getEntity(id) instanceof LivingEntity rider) || !rider.isAlive()) continue;
+            if (now%2!=0) {
+                footstep(id,now,rider.chunkPosition().toLong());
+                if (rider instanceof ServerPlayer)
+                    pending.add(new Record(now,rider.chunkPosition().toLong(),true,sample(rider,now)));
+            }
+            if (window>0 && now%4!=0) animals.transition(rider,now);
+        }
         long day=sl.getDayTime();
         int conditions=PhotoWeather.conditions(sl);
         weather.add(now,day,now,conditions,null);
@@ -298,8 +308,8 @@ public final class FrameHistory {
                     copyColumn(shot,key,now,shot.end);
                 }
                 if (!shot.area.contains(key)) continue;
-                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after);
-                else if (shot.outside && shot.end==shot.after && now%2!=0 &&
+                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after || props.changedSeats.contains(id));
+                else if (shot.outside && shot.end==shot.after && now%2!=0 && !(e instanceof ServerPlayer && props.changedSeats.contains(id)) &&
                         (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
                     f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
             }

@@ -108,12 +108,14 @@ final class AvatarPlayer {
             }
         });
     }
-    static void bind(UUID id,LivingEntity actor,CompoundTag row) {
+    static void bind(UUID id,LivingEntity actor,CompoundTag row,RideDisplay.Link rides) {
+        RideDisplay.detach(actor);
         if (!row.contains("Moment") && !row.contains("LiveTick") && !row.contains(AvatarData.RIG)) {
             actors.remove(actor);
             return;
         }
         var playback=actors.computeIfAbsent(actor,k->new Playback());
+        playback.rides=rides;
         playback.accept(id,row);
     }
     static boolean ready(LivingEntity e) {
@@ -143,6 +145,7 @@ final class AvatarPlayer {
         if (p==null) return actor.position();
         p.advance(frame);
         p.apply(actor,preview);
+        if (p.rides!=null) p.rides.position(actor,p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment"),p.low,p.high);
         if (p.anchor.getBoolean("PastAnimal"))
             PhotoPlayback.action(actor,p.anchor,p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment"));
         return actor.position();
@@ -156,6 +159,7 @@ final class AvatarPlayer {
         return true;
     }
     private static final class Playback {
+        RideDisplay.Link rides;
         UUID photo;
         String rig;
         CompoundTag anchor,low,high,prior,following,liveFrom;

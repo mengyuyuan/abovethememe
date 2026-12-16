@@ -202,6 +202,7 @@
     "client.PhotoChunkViewMixin",
     "client.PhotoWeatherMixin",
     "client.PhotoSoundAccess",
+    "client.PhotoSeatAccess",
     "client.PhotoChannels",
     "client.PhotoLidMixin",
     "PhotoSheepMixin",

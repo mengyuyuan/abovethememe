@@ -26,6 +26,7 @@ public final class PhotoCues {
             case "Death","Love","Burst","Dust" -> 20;
             case "Impact" -> 8;
             case "Bolt" -> 3;
+            case "MountBoat","LeaveBoat","MountCart","LeaveCart","MountHorse","LeaveHorse" -> 1;
             case "Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
             default -> 0;
         };
@@ -54,6 +55,14 @@ public final class PhotoCues {
         var row=at(kind,entity.position().add(0,entity.getBbHeight()*.8,0));
         row.putUUID("Actor",entity.getUUID());
         history.cue(entity.level().getGameTime(),row);
+    }
+    static void ride(Entity actor,java.util.UUID vehicle,String kind) {
+        var history=recording(actor.level());
+        if (history==null) return;
+        var row=at(kind,actor.position());
+        row.putUUID("Actor",actor.getUUID());
+        row.putUUID("Object",vehicle);
+        history.cue(actor.level().getGameTime(),row);
     }
     static void effect(Level level,Vec3 pos,String kind) {
         var history=recording(level);
@@ -156,6 +165,12 @@ public final class PhotoCues {
             case "Drop" -> "掉落";
             case "Experience" -> "经验球";
             case "Land" -> "落地";
+            case "MountBoat" -> "上船";
+            case "LeaveBoat" -> "下船";
+            case "MountCart" -> "坐上矿车";
+            case "LeaveCart" -> "离开矿车";
+            case "MountHorse" -> "上马";
+            case "LeaveHorse" -> "下马";
             case "Merge" -> "合并";
             case "Pickup" -> "拾取";
             case "Swing" -> "挥动";
