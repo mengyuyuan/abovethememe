@@ -1,0 +1,265 @@
+package com.abovethememe.photo;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.*;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.phys.Vec3;
+import java.util.*;
+
+/** Render only local, validated quads. A substitute actor exists solely on the viewer's client. */
+final class FilmDisplay {
+    private static final Minecraft mc=Minecraft.getInstance();
+    private static final Map<UUID,Sheet> sheets=new LinkedHashMap<>(8,.75f,true);
+    private static final Map<LivingEntity,Actor> actors=new WeakHashMap<>();
+    private record Actor(Mesh mesh,int time,float width,float height) {}
+    private static final class Sheet {
+        final FilmLink.Parts parts=new FilmLink.Parts();
+        final Map<String,Mesh> meshes=new HashMap<>();
+        final Map<String,ItemStack> items=new HashMap<>();
+        final List<String> slots=new ArrayList<>();
+        int bytes;
+        void close() { meshes.values().forEach(Mesh::close); }
+    }
+
+    static void receive(String op,CompoundTag packet) {
+        if (!packet.hasUUID("Id")) return;
+        UUID id=packet.getUUID("Id");
+        Sheet sheet=sheets.get(id);
+        if (op.equals("filmSlots")) {
+            if (sheet==null) {
+                if (sheets.size()>=4) sheets.remove(sheets.keySet().iterator().next()).close();
+                sheet=new Sheet();
+                sheets.put(id,sheet);
+            }
+            sheet.slots.clear();
+            sheet.slots.add("");
+            for (Tag key:packet.getList("Slots",8)) if (sheet.slots.size()<128) sheet.slots.add(key.getAsString());
+            return;
+        }
+        String key=packet.getString("Key");
+        if (sheet==null || key.length()>320 || sheet.meshes.containsKey(key) || sheet.meshes.size()>=FilmArt.COUNT) return;
+        var bytes=sheet.parts.add(key,packet);
+        if (bytes==null || sheet.bytes+bytes.length>FilmArt.TOTAL) return;
+        var art=FilmArt.read(bytes);
+        if (art==null) return;
+        sheet.bytes+=bytes.length;
+        sheet.meshes.put(key,new Mesh(art));
+        if (key.startsWith("i/")) sheet.items.put(key.substring(2),FilmObjects.imprint(key.substring(2),bytes));
+    }
+    static void clear() {
+        sheets.values().forEach(Sheet::close);
+        sheets.clear();
+        actors.clear();
+        sections.clear();
+        FilmItemRenderer.clear();
+        FilmCapture.clear();
+        if (gray!=null) { gray.close(); gray=null; }
+    }
+    static ItemStack item(UUID photo,String name) {
+        if (name.isEmpty()) return ItemStack.EMPTY;
+        var key=ResourceLocation.tryParse(name);
+        if (key==null) return ItemStack.EMPTY;
+        if (BuiltInRegistries.ITEM.containsKey(key)) {
+            var item=BuiltInRegistries.ITEM.get(key);
+            return item==Items.AIR?ItemStack.EMPTY:new ItemStack(item);
+        }
+        var s=sheets.get(photo);
+        if (s!=null && s.items.containsKey(name)) return s.items.get(name).copy();
+        return FilmObjects.imprint(name,new byte[0]);
+    }
+
+    static LivingEntity stand(UUID photo,CompoundTag frame,LivingEntity previous) {
+        var id=frame.getUUID("Key");
+        var stand=previous!=null && actors.containsKey(previous)?previous:new ArmorStand(mc.level,0,0,0);
+        var sheet=sheets.get(photo);
+        String type=frame.getString("Mob");
+        Mesh mesh=sheet==null?null:sheet.meshes.get(FilmObjects.mobKey(type,id));
+        if (sheet!=null && mesh==null) {
+            String prefix="e/"+type+"#";
+            for (var e:sheet.meshes.entrySet()) if (e.getKey().startsWith(prefix)) { mesh=e.getValue(); break; }
+        }
+        actors.put(stand,new Actor(mesh,frame.getInt("T"),size(frame.getFloat("Width")),size(frame.getFloat("Height"))));
+        return stand;
+    }
+    private static float size(float value) { return value>0 && value<32?value:1; }
+    static boolean actor(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
+        var info=actors.get(actor);
+        if (info==null) return false;
+        pose.pushPose();
+        pose.mulPose(Axis.YP.rotationDegrees(-actor.yBodyRot));
+        if (info.mesh!=null) info.mesh.draw(pose,out,light,info.time);
+        else {
+            pose.scale(info.width,info.height,info.width);
+            silhouette(pose,out,light,1);
+        }
+        pose.popPose();
+        return true;
+    }
+    static boolean portrait(GuiGraphics g,LivingEntity e,int x,int y,int scale,float yaw,float pitch) {
+        if (!actors.containsKey(e)) return false;
+        g.flush();
+        var pose=g.pose();
+        pose.pushPose();
+        pose.translate(x,y,50);
+        pose.scale(-scale,-scale,scale);
+        pose.mulPose(Axis.XP.rotationDegrees(pitch));
+        pose.mulPose(Axis.YP.rotationDegrees(yaw));
+        var buffers=mc.renderBuffers().bufferSource();
+        actor(e,pose,buffers,LightTexture.FULL_BRIGHT);
+        buffers.endBatch();
+        pose.popPose();
+        return true;
+    }
+
+    static final class Mesh {
+        final FilmArt art;
+        final ResourceLocation[] textures;
+        Mesh(FilmArt art) {
+            this.art=art;
+            textures=new ResourceLocation[art.ink().size()];
+        }
+        void close() {
+            for (var id:textures) if (id!=null) mc.getTextureManager().release(id);
+            Arrays.fill(textures,null);
+        }
+        ResourceLocation texture(int i) {
+            if (textures[i]!=null) return textures[i];
+            var ink=art.ink().get(i);
+            var pixels=new NativeImage(ink.width(),ink.height(),false);
+            for (int y=0;y<ink.height();y++) for (int x=0;x<ink.width();x++)
+                pixels.setPixelRGBA(x,y,ink.rgba()[y*ink.width()+x]);
+            return textures[i]=mc.getTextureManager().register("oob_film",new DynamicTexture(pixels));
+        }
+        void draw(PoseStack pose,MultiBufferSource out,int light,int time) {
+            var frames=art.frames();
+            var a=frames.get(0);
+            var b=a;
+            for (var frame:frames) {
+                b=frame;
+                if (frame.time()>=time) break;
+                a=frame;
+            }
+            float blend=a.time()==b.time() || a.faces().size()!=b.faces().size()?0:
+                    Math.max(0,Math.min(1,(time-a.time())/(float)(b.time()-a.time())));
+            for (int i=0;i<a.faces().size();i++) {
+                var face=a.faces().get(i);
+                short[] p=face.points(),q=blend==0 || face.material()!=b.faces().get(i).material()?p:b.faces().get(i).points();
+                float ax=p[5]-p[0],ay=p[6]-p[1],az=p[7]-p[2];
+                float bx=p[10]-p[0],by=p[11]-p[1],bz=p[12]-p[2];
+                float nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+                float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
+                if (length<.001f) continue;
+                var v=out.getBuffer(RenderType.entityCutoutNoCull(texture(face.material())));
+                for (int j=0;j<20;j+=5) FilmVertices.draw(v,pose,
+                        (p[j]+(q[j]-p[j])*blend)/512f,(p[j+1]+(q[j+1]-p[j+1])*blend)/512f,
+                        (p[j+2]+(q[j+2]-p[j+2])*blend)/512f,face.color(),
+                        p[j+3]/16384f,p[j+4]/16384f,light,nx/length,ny/length,nz/length);
+            }
+        }
+    }
+
+    private static Mesh gray;
+    private static Mesh paper() {
+        if (gray==null) {
+            int[] pixels=new int[256];
+            for (int i=0;i<256;i++) {
+                int l=(i%16==0 || i%16==15 || i<16 || i>=240)?166:88+(i*31^(i>>2))%18;
+                pixels[i]=0xff080400+l*0x10101;
+            }
+            var faces=new ArrayList<FilmArt.Quad>();
+            for (int[] corners:new int[][]{{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3}}) {
+                var points=new short[20];
+                for (int i=0;i<4;i++) {
+                    for (int j=0;j<3;j++) points[i*5+j]=(short)(((corners[i]>>j)&1)*512);
+                    points[i*5+3]=(short)(i<2?0:16384);
+                    points[i*5+4]=(short)(i==0 || i==3?0:16384);
+                }
+                faces.add(new FilmArt.Quad(0,-1,points));
+            }
+            gray=new Mesh(new FilmArt("",1,List.of(new FilmArt.Ink(16,16,pixels)),List.of(new FilmArt.Frame(0,faces))));
+        }
+        return gray;
+    }
+    static void silhouette(PoseStack pose,MultiBufferSource out,int light,int kind) {
+        pose.pushPose();
+        if (kind==1) {
+            pose.translate(-.43,0,-.34);
+            pose.scale(.86f,.67f,.68f);
+            paper().draw(pose,out,light,0);
+            pose.translate(.17,.94,-.2);
+            pose.scale(.66f,.55f,.8f);
+        } else {
+            pose.translate(.16,.06,.44);
+            pose.scale(.68f,.88f,.12f);
+        }
+        paper().draw(pose,out,light,0);
+        pose.popPose();
+    }
+
+    private record Section(long tick,List<BlockPos> positions) {}
+    private static final Map<LevelChunkSection,Section> sections=new WeakHashMap<>();
+    static void blocks(PoseStack stack,Vec3 eye,MultiBufferSource out,CompoundTag clock) {
+        if (!clock.hasUUID("Id")) return;
+        var sheet=sheets.get(clock.getUUID("Id"));
+        if (sheet==null || sheet.slots.size()<2) return;
+        var level=mc.level;
+        long now=level.getGameTime();
+        int budget=48000;
+        for (long key:clock.getLongArray("Area")) {
+            var cp=new ChunkPos(key);
+            if (Math.abs(cp.getMiddleBlockX()-eye.x)>56 || Math.abs(cp.getMiddleBlockZ()-eye.z)>56) continue;
+            var chunk=level.getChunkSource().getChunkNow(cp.x,cp.z);
+            if (chunk==null) continue;
+            for (int y=Scene.LOW;y<Scene.HIGH;y+=16) {
+                if (Math.abs(y+8-eye.y)>56) continue;
+                var part=chunk.getSection(chunk.getSectionIndex(y));
+                if (part.hasOnlyAir() || !part.maybeHas(s->s.getBlock() instanceof FilmBlock)) continue;
+                var section=sections.get(part);
+                if (section==null || now-section.tick>=10 || now<section.tick) {
+                    var positions=new ArrayList<BlockPos>();
+                    for (int i=0;i<4096;i++) if (part.getBlockState(i&15,i>>8,(i>>4)&15).getBlock() instanceof FilmBlock)
+                        positions.add(new BlockPos(cp.getMinBlockX()+(i&15),y+(i>>8),cp.getMinBlockZ()+((i>>4)&15)));
+                    section=new Section(now,positions);
+                    sections.put(part,section);
+                }
+                for (var pos:section.positions) {
+                    if (pos.distToCenterSqr(eye)>48*48) continue;
+                    var state=level.getBlockState(pos);
+                    if (!(state.getBlock() instanceof FilmBlock)) continue;
+                    int slot=state.getValue(FilmBlock.SLOT);
+                    var mesh=slot<sheet.slots.size()?sheet.meshes.get(sheet.slots.get(slot)):null;
+                    if (mesh==null) mesh=paper();
+                    if (state.getValue(FilmBlock.SHAPE)==1 && buried(pos)) continue;
+                    stack.pushPose();
+                    stack.translate(pos.getX()-eye.x,pos.getY()-eye.y,pos.getZ()-eye.z);
+                    mesh.draw(stack,out,LevelRenderer.getLightColor(level,pos.above()),0);
+                    stack.popPose();
+                    budget-=mesh.art.frames().get(0).faces().size();
+                    if (budget<0) return;
+                }
+            }
+        }
+    }
+    private static boolean buried(BlockPos pos) {
+        for (var d:net.minecraft.core.Direction.values()) {
+            var at=pos.relative(d);
+            var state=mc.level.getBlockState(at);
+            if (state.getBlock() instanceof FilmBlock && state.getValue(FilmBlock.SHAPE)==1) continue;
+            if (!state.isSolidRender(mc.level,at)) return false;
+        }
+        return true;
+    }
+}

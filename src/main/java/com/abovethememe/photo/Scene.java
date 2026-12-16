@@ -55,7 +55,7 @@ final class Scene {
             for (Tag e:palette) {
                 String key=((CompoundTag)e).getString("Name");
                 var id=ResourceLocation.tryParse(key);
-                if (id==null || !BuiltInRegistries.BLOCK.containsKey(id) || UNSAFE.contains(key))
+                if (id==null || UNSAFE.contains(key))
                     throw new IOException("Unavailable block "+key);
             }
             check(b);
@@ -183,22 +183,23 @@ final class Scene {
         return out;
     }
 
-    static void restoreBe(LevelChunk chunk, BlockPos pos, CompoundTag saved) {
+    static void restoreBe(Photo f,LevelChunk chunk, BlockPos pos, CompoundTag saved) {
         var be=chunk.getBlockEntity(pos);
         if (be==null || !BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString().equals(saved.getString("id"))) return;
         CompoundTag copy=saved.copy();
+        f.film.inventory(copy);
         copy.putInt("x",pos.getX());
         copy.putInt("y",pos.getY());
         copy.putInt("z",pos.getZ());
         PhotoPort.restore(be,copy);
     }
-    static void paste(ServerLevel level, LevelChunk chunk, CompoundTag data) {
+    static void paste(Photo f,ServerLevel level, LevelChunk chunk, CompoundTag data) {
         int x=chunk.getPos().getMinBlockX(), z=chunk.getPos().getMinBlockZ();
         var box=new BoundingBox(x,LOW,z,x+15,HIGH-1,z+15);
         level.getBlockTicks().clearArea(box);
         level.getFluidTicks().clearArea(box);
         var states=new ArrayList<BlockState>();
-        for (Tag t:data.getList("Palette",10)) states.add(PhotoPort.block(level,(CompoundTag)t));
+        for (Tag t:data.getList("Palette",10)) states.add(f.film.resolve(level,(CompoundTag)t));
         int[] runs=data.getIntArray("Runs");
         BlockPos.MutableBlockPos pos=new BlockPos.MutableBlockPos();
         int i=0;
@@ -223,7 +224,7 @@ final class Scene {
         for (Tag t:data.getList("Blocks",10)) {
             CompoundTag be=(CompoundTag)t;
             int y=be.getInt("y");
-            if (y>=LOW && y<HIGH) restoreBe(chunk,new BlockPos(x+(be.getInt("x")&15),y,z+(be.getInt("z")&15)),be);
+            if (y>=LOW && y<HIGH) restoreBe(f,chunk,new BlockPos(x+(be.getInt("x")&15),y,z+(be.getInt("z")&15)),be);
         }
         PhotoTicks.restore(level,chunk,data);
         chunk.setUnsaved(true);
@@ -270,6 +271,11 @@ final class Scene {
         c.putUUID("Role",e.level().dimension()==Photos.STUDIO && role.hasUUID("OobPhotoRole") ?
                 role.getUUID("OobPhotoRole"):UUID.randomUUID());
         c.put("Body",body);
+        if (FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) {
+            c.putUUID("FilmId",e.getUUID());
+            c.putFloat("Width",e.getBbWidth());
+            c.putFloat("Height",e.getBbHeight());
+        }
         if (e instanceof com.abovethememe.entity.ImpostorEntity imp) PhotoFace.sleep(c,imp);
         c.putDouble("X",e.getX()-dx);
         c.putDouble("Y",e.getY());
@@ -281,6 +287,8 @@ final class Scene {
     }
     static Entity spawn(Photo film,ServerLevel sl,CompoundTag row,Vec3 pos,boolean inside) {
         CompoundTag body=row.getCompound("Body").copy();
+        if (FilmObjects.missingMob(body)) return null;
+        film.film.inventory(body);
         body.remove("UUID");
         body.remove("Passengers");
         if (row.contains("Attachment")) {
@@ -331,7 +339,7 @@ final class Scene {
             for (Entity e:sl.getEntities((Entity)null,area,e -> !(e instanceof Player) && e.chunkPosition().equals(c.getPos()))) {
                 if (!f.residents.containsKey(e.getUUID())) e.discard();
             }
-            paste(sl,c,col.getCompound(col.contains("Now")?"Now":"Base"));
+            paste(f,sl,c,col.getCompound(col.contains("Now")?"Now":"Base"));
             for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
                 CompoundTag a=(CompoundTag)t;
                 Vec3 at=new Vec3(a.getDouble("X"),a.getDouble("Y"),a.getDouble("Z"));
@@ -389,7 +397,9 @@ final class Scene {
                 continue;
             }
             CompoundTag col=f.terrain.get(key);
-            col.put("Now",capture(chunk));
+            var snapshot=capture(chunk);
+            f.film.restorePalette(snapshot);
+            col.put("Now",snapshot);
             col.putInt("Cursor",f.time);
         }
         if (keys.isEmpty()) return;
@@ -415,7 +425,7 @@ final class Scene {
         for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
             CompoundTag a=(CompoundTag)t;
             long at=f.key(BlockPos.containing(a.getDouble("X"),0,a.getDouble("Z")));
-            if (!f.loaded.contains(at) && (!a.hasUUID("Resident") || !migrated.contains(a.getUUID("Resident")))) live.add(a);
+            if (FilmObjects.missingMob(a.getCompound("Body")) || !f.loaded.contains(at) && (!a.hasUUID("Resident") || !migrated.contains(a.getUUID("Resident")))) live.add(a);
         }
         f.data.put("Live",live);
         for (Entity e:sleep) {

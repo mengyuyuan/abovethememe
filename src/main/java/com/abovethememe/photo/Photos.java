@@ -196,6 +196,7 @@ public final class Photos {
                 for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
                         && living.isAlive() && take.owns(e.chunkPosition().toLong())) subjects.add(living);
             }
+            var taken=new ArrayList<LivingEntity>();
             for (LivingEntity e:subjects) {
                 if (e instanceof ServerPlayer || !f.terrain.containsKey(e.chunkPosition().toLong())) continue;
                 CompoundTag a=Scene.animal(e,0,0,!scenery);
@@ -204,12 +205,16 @@ public final class Photos {
                     a.putUUID("Original",e.getUUID());
                     com.abovethememe.core.egg.EggBond.enterPhoto(e,f.id,a.getUUID("Role"));
                 }
+                var kind=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+                if (FilmObjects.foreign(kind)) f.append(true,0,FilmObjects.motion(e,kind.toString()),take.index);
                 f.list("Creatures").add(a);
                 if (f.data.contains("Live")) f.list("Live").add(a.copy());
                 if (f.loaded.contains(e.chunkPosition().toLong()))
                     Scene.addResident(f,studio(),a,e.position().add(f.dx,0,f.dz));
-                if (!scenery) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
+                if (!scenery) taken.add(e);
             }
+            FilmLink.ask(p,f,false);
+            for (var e:taken) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
         }
         if (flat) PhotoActions.send(p,"shutter",result);
         f.dirty=true;
@@ -551,6 +556,7 @@ public final class Photos {
                 PhotoLens.from(f).save(tag);
             }
         }
+        FilmLink.show(p,f);
         ModNetwork.sendToPlayer(p,new PhotoPacket("clock",tag));
     }
     void tick() {

@@ -9,6 +9,7 @@ import java.util.*;
 /** All coordinates in the file are source coordinates. Translation belongs to this session only. */
 final class Photo {
     final CompoundTag data;
+    final FilmObjects film;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
     final UUID id;
@@ -31,6 +32,7 @@ final class Photo {
 
     Photo(CompoundTag tag, int slot) {
         data = tag;
+        film=new FilmObjects(tag);
         id = tag.getUUID("Id");
         center = BlockPos.of(tag.getLong("Center"));
         // Keep the studio islands separated even when the source was at the world border.

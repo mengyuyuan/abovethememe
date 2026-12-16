@@ -889,7 +889,12 @@ class ConceptAuthenticityRegressionTest {
         assertTrue(dsBody.contains("graftedTool(") && dsBody.contains(".getDestroySpeed(state)"));
         String dropBody = itemMixin.substring(dsEnd,itemMixin.indexOf("abovethememe$blockOrProxyMineBlock",dsEnd));
         assertTrue(dropBody.contains("graftedTool(") && dropBody.contains(".isCorrectToolForDrops(state)"));
-        assertTrue(dsBody.contains("1.0f") && dropBody.contains("setReturnValue(false)"));
+        // A severed base can still receive an independent numeric grant.
+        assertTrue(dsBody.contains("ToolRatings.speed(self,state,1.0f)"));
+        assertTrue(dropBody.contains("ToolRatings.harvest(self,state,false)"));
+        String ratings=Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/ToolRatings.java"));
+        assertTrue(ratings.contains("return base || best(host,state,false,0)>0;")
+                && ratings.contains("if (grants==null) return base;"));
 
         String blockMgr = Files.readString(Path.of("src/main/java/com/abovethememe/core/conceptknife/BlockMechanicManager.java"), StandardCharsets.UTF_8);
         assertTrue(blockMgr.contains("\"redstone\""));

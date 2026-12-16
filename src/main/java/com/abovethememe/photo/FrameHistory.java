@@ -205,10 +205,20 @@ public final class FrameHistory {
         age=Math.min(window,age+1);
         if (now%2==0) {
             for (ServerPlayer p:sl.players()) sample(sl,p,p.getUUID(),p.getGameProfile().getName());
+            // Bound rolling memory independently of the number of creatures in loaded chunks.
+            int remaining=now%4==0?12:0;
             for (Entity e:sl.getAllEntities()) {
                 if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
                 if (e instanceof ImpostorEntity imp && !imp.isInvisible())
                     pending.add(new Record(now,imp.chunkPosition().toLong(),true,PhotoFace.record(imp)));
+                if (remaining>0 && !e.isInvisible() && !(e instanceof ServerPlayer)) {
+                    var id=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+                    if (FilmObjects.foreign(id) && sl.getNearestPlayer(e,48)!=null) {
+                        pending.add(new Record(now,e.chunkPosition().toLong(),true,
+                                FilmObjects.motion((LivingEntity)e,id.toString())));
+                        remaining--;
+                    }
+                }
                 footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
@@ -284,13 +294,13 @@ public final class FrameHistory {
                     if (!f.loaded.contains(key) || (only!=null && key!=only)) continue;
                     BlockPos at=f.toWorld(src);
                     if (event.contains("From")) {
-                        var target=PhotoPort.block(sl,event.getCompound(forward?"To":"From"));
+                        var target=f.film.resolve(sl,event.getCompound(forward?"To":"From"));
                         if (!sl.getBlockState(at).is(target.getBlock()) && sl.getBlockEntity(at)!=null)
                             sl.getChunkAt(at).removeBlockEntity(at);
                         sl.setBlock(at,target,18);
                     }
                     if (event.contains(forward?"Next":"Prev"))
-                        Scene.restoreBe(sl.getChunkAt(at),at,event.getCompound(forward?"Next":"Prev"));
+                        Scene.restoreBe(f,sl.getChunkAt(at),at,event.getCompound(forward?"Next":"Prev"));
                 }
             }
         } finally { f.writing=busy; }
@@ -307,9 +317,12 @@ public final class FrameHistory {
                 var row=rows.get(i);
                 // An absent sample must also supersede the last visible pose.
                 if (!seen.add(row.getUUID("Key")) || row.getBoolean("Absent")) continue;
+                if (row.getBoolean("FilmTrack") && !FilmObjects.absent(row.getString("Mob"),
+                        net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE)) continue;
                 CompoundTag pose=row.copy();
-                pose.putDouble("X",row.getDouble("X")+f.dx);
-                pose.putDouble("Z",row.getDouble("Z")+f.dz);
+                if (row.getBoolean("FilmTrack")) FilmObjects.between(f,pose);
+                pose.putDouble("X",pose.getDouble("X")+f.dx);
+                pose.putDouble("Z",pose.getDouble("Z")+f.dz);
                 if (row.contains("Lid")) {
                     var handle=BlockPos.of(row.getLong("Lid"));
                     if (f.terrain.containsKey(f.key(handle))) pose.putLong("Lid",f.toWorld(handle).asLong());
@@ -323,6 +336,7 @@ public final class FrameHistory {
                 actors.add(pose);
             }
         }
+        FilmObjects.residents(f,actors,seen);
         return actors;
     }
 }

@@ -87,7 +87,10 @@ public final class Viewer {
     static final Map<UUID,Long> joins=new HashMap<>();
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
-    static void send(String op,CompoundTag data) { ModNetwork.sendToServer(new PhotoPacket(op,data)); }
+    static void send(String op,CompoundTag data) {
+        if (op.equals("export") || op.equals("cover")) FilmCapture.authorize();
+        ModNetwork.sendToServer(new PhotoPacket(op,data));
+    }
     static void folder() {
         var path=PhotoPort.folder();
         try { java.nio.file.Files.createDirectories(path); net.minecraft.Util.getPlatform().openFile(path.toFile()); }
@@ -95,6 +98,7 @@ public final class Viewer {
     }
     static void clear() {
         Shutter.clear();
+        FilmDisplay.clear();
         GrayRoad.clear();
         GrayHorizon.clear();
         ghosts.clear();
@@ -137,6 +141,8 @@ public final class Viewer {
                 }
             }
             case "refresh" -> refresh();
+            case "filmAsk" -> FilmCapture.answer(n);
+            case "filmSlots","filmPart" -> FilmDisplay.receive(op,n);
             case "summary" -> {
                 var card=PhotoCatalog.cards.get(n.getUUID("Id"));
                 if (card!=null) {
@@ -177,7 +183,7 @@ public final class Viewer {
                 if (mc.player==null) return;
                 var players=new HashMap<UUID,PhotoDouble>();
                 var creatures=new HashMap<UUID,LivingEntity>();
-                pose(n.getList("Poses",10),players,creatures);
+                pose(n.getUUID("Id"),n.getList("Poses",10),players,creatures);
                 var figures=new ArrayList<LivingEntity>(players.values());
                 figures.addAll(creatures.values());
                 walls.put(n.getUUID("Id"),new Wall(n,figures,transfers(n,players),mc.player.tickCount));
@@ -196,7 +202,7 @@ public final class Viewer {
                 replayLids(n);
                 clock=n;
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
-                pose(n.getList("Poses",10),ghosts,animals);
+                pose(n.getUUID("Id"),n.getList("Poses",10),ghosts,animals);
                 transfers=transfers(n,ghosts);
             }
         }
@@ -227,6 +233,7 @@ public final class Viewer {
     }
     static void tick() {
         if (mc.player==null || mc.level==null) return;
+        FilmCapture.aim();
         if (!pendingPressure.isEmpty())
             pendingPressure.values().removeIf(p->p.until<mc.level.getGameTime() || applyPressure(p.data));
         boolean knock=facingEdge() && mc.options.keyAttack.isDown();
@@ -430,7 +437,8 @@ public final class Viewer {
                 if (e instanceof PhotoDouble past && past.shaped())
                     pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(n.getFloat("Pitch")));
                 pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(yaw));
-                mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),1,pose,out,light);
+                if (!FilmDisplay.actor(e,pose,out,light))
+                    mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),1,pose,out,light);
                 pose.popPose();
             }
             for (var prop:wall.transfers) {
@@ -493,7 +501,7 @@ public final class Viewer {
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);
     }
 
-    private static void pose(ListTag frames,Map<UUID,PhotoDouble> ghosts,Map<UUID,LivingEntity> animals) {
+    private static void pose(UUID photo,ListTag frames,Map<UUID,PhotoDouble> ghosts,Map<UUID,LivingEntity> animals) {
         if (mc.level==null) return;
         Set<UUID> present=new HashSet<>(),mobs=new HashSet<>();
         for (Tag raw:frames) {
@@ -503,13 +511,18 @@ public final class Viewer {
             LivingEntity actor;
             if (row.contains("Mob")) {
                 var type=ResourceLocation.tryParse(row.getString("Mob"));
-                if (type==null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type)) continue;
-                var kind=BuiltInRegistries.ENTITY_TYPE.get(type);
+                if (type==null) continue;
                 actor=animals.get(id);
-                if (actor==null || actor.getType()!=kind) {
-                    if (!(kind.create(mc.level) instanceof LivingEntity mob)) continue;
-                    animals.put(id,mob);
-                    actor=mob;
+                if (!BuiltInRegistries.ENTITY_TYPE.containsKey(type)) {
+                    actor=FilmDisplay.stand(photo,row,actor);
+                    animals.put(id,actor);
+                } else {
+                    var kind=BuiltInRegistries.ENTITY_TYPE.get(type);
+                    if (actor==null || actor.getType()!=kind) {
+                        if (!(kind.create(mc.level) instanceof LivingEntity mob)) continue;
+                        animals.put(id,mob);
+                        actor=mob;
+                    }
                 }
                 mobs.add(id);
                 if (actor instanceof Mob m && actor.isBaby()!=row.getBoolean("Baby")) m.setBaby(row.getBoolean("Baby"));
@@ -548,15 +561,13 @@ public final class Viewer {
             if (actor instanceof RemotePlayer || actor instanceof com.abovethememe.entity.ImpostorEntity) {
                 for (var slot:EquipmentSlot.values()) {
                     if (slot==EquipmentSlot.MAINHAND) continue;
-                    var key=ResourceLocation.tryParse(row.getString("Wear"+slot.name()));
-                    var item=key==null?Items.AIR:BuiltInRegistries.ITEM.get(key);
-                    if (!actor.getItemBySlot(slot).is(item)) actor.setItemSlot(slot,item==Items.AIR?ItemStack.EMPTY:new ItemStack(item));
+                    var item=FilmDisplay.item(photo,row.getString("Wear"+slot.name()));
+                    if (!ItemStack.matches(actor.getItemBySlot(slot),item)) actor.setItemSlot(slot,item);
                 }
             }
             actor.attackAnim=actor.oAttackAnim=row.getFloat("SwingProgress");
-            var name=ResourceLocation.tryParse(row.getString("Hand"));
-            if (name!=null && !actor.getMainHandItem().is(BuiltInRegistries.ITEM.get(name)))
-                actor.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(BuiltInRegistries.ITEM.get(name)));
+            var held=FilmDisplay.item(photo,row.getString("Hand"));
+            if (!ItemStack.matches(actor.getMainHandItem(),held)) actor.setItemInHand(InteractionHand.MAIN_HAND,held);
             if (actor instanceof com.abovethememe.entity.ImpostorEntity imp) imp.showPhotoPose(row);
             if (row.getBoolean("Using") && !actor.isUsingItem()) actor.startUsingItem(InteractionHand.MAIN_HAND);
             if (!row.getBoolean("Using") && actor.isUsingItem()) actor.stopUsingItem();
@@ -602,7 +613,8 @@ public final class Viewer {
                             g.fill(px-span,py+line,px+span,py+line+1,0x44131112);
                         }
                     }
-                    PhotoClient.drawPlayer(g,actor,px,py,scale,yaw,clock.getFloat("Pitch"));
+                    if (!FilmDisplay.portrait(g,actor,px,py,scale,yaw,clock.getFloat("Pitch")))
+                        PhotoClient.drawPlayer(g,actor,px,py,scale,yaw,clock.getFloat("Pitch"));
                 }
             }
             for (var prop:transfers) {
@@ -685,10 +697,8 @@ public final class Viewer {
             if (!row.contains("ExchangeAt") || !row.hasUUID("Key")) continue;
             var actor=actors.get(row.getUUID("Key"));
             if (actor==null) continue;
-            var id=ResourceLocation.tryParse(row.getString("Exchange"));
-            if (id==null || !BuiltInRegistries.ITEM.containsKey(id)) continue;
-            var item=BuiltInRegistries.ITEM.get(id);
-            if (item==Items.AIR) continue;
+            var item=FilmDisplay.item(at.getUUID("Id"),row.getString("Exchange"));
+            if (item.isEmpty()) continue;
             var box=Vec3.atCenterOf(BlockPos.of(row.getLong("ExchangeAt"))).add(0,.43,0);
             var hand=actor.position().add(0,actor.getBbHeight()*.62,0)
                     .add(Vec3.directionFromRotation(0,row.getFloat("Body")+90).scale(.32))
@@ -697,7 +707,7 @@ public final class Viewer {
             double age=Math.max(0,Math.min(1,row.getInt("Reach")/12.0));
             double u=row.getBoolean("Taking")?age:1-age;
             var point=box.lerp(hand,u*u*(3-2*u)).add(0,Math.sin(u*Math.PI)*.21,0);
-            result.add(new Transfer(new ItemStack(item),point,(float)(.24+.11*Math.sin(Math.PI*age))));
+            result.add(new Transfer(item,point,(float)(.24+.11*Math.sin(Math.PI*age))));
         }
         return result;
     }
@@ -720,9 +730,10 @@ public final class Viewer {
     static void render(PoseStack stack,Vec3 eye) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
+        if (clock.getBoolean("Inside")) FilmDisplay.blocks(stack,eye,buffer,clock);
         if (clock.getBoolean("Inside")) for (var actor:animals.values()) renderFigure(stack,eye,buffer,actor);
         for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
-        if (!ghosts.isEmpty() || !animals.isEmpty()) {
+        if (clock.getBoolean("Inside") || !ghosts.isEmpty() || !animals.isEmpty()) {
             exchanges(stack,eye,buffer);
             buffer.endBatch();
         }
@@ -736,6 +747,11 @@ public final class Viewer {
         // The photographer can stand inside their recorded self. Cull only the intersecting body.
         if (p.lengthSqr()>16384 || actor.getBoundingBox().inflate(.18).contains(eye)
                 || actor.getEyePosition().distanceToSqr(eye)<.36) return;
+        stack.pushPose();
+        stack.translate(p.x,p.y,p.z);
+        boolean drawn=FilmDisplay.actor(actor,stack,buffer,net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,actor.blockPosition()));
+        stack.popPose();
+        if (drawn) return;
         mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),1,stack,buffer,
                 mc.getEntityRenderDispatcher().getPackedLightCoords(actor,1));
     }

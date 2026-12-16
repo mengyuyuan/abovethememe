@@ -25,10 +25,10 @@ final class PhotoPortrait {
             }
             return new Runs(ends,ids,base.getList("Palette",10));
         }
-        BlockState state(ServerLevel sl,BlockPos pos) {
+        BlockState state(Photo f,ServerLevel sl,BlockPos pos) {
             int i=((pos.getY()-Scene.LOW)<<8)|((pos.getZ()&15)<<4)|(pos.getX()&15);
             int n=Arrays.binarySearch(ends,i+1);
-            return PhotoPort.block(sl,palette.getCompound(ids[n<0?-n-1:n]));
+            return f.film.resolve(sl,palette.getCompound(ids[n<0?-n-1:n]));
         }
     }
     private final Photo f;
@@ -50,7 +50,7 @@ final class PhotoPortrait {
             var column=f.terrain.get(key);
             if (column==null) return null;
             var chunk=f.loaded.contains(key)?sl.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4):null;
-            var state=chunk!=null?chunk.getBlockState(pos):sleeping.computeIfAbsent(key,k->Runs.read(column)).state(sl,pos);
+            var state=chunk!=null?chunk.getBlockState(pos):sleeping.computeIfAbsent(key,k->Runs.read(column)).state(f,sl,pos);
             if (state.isAir() || state.getVisualShape(sl,pos,CollisionContext.empty()).isEmpty()) return null;
             return state.getVisualShape(sl,pos,CollisionContext.empty()).clip(lens.eye(),target,pos)==null?null:Boolean.TRUE;
         },level->Boolean.FALSE);
@@ -87,7 +87,7 @@ final class PhotoPortrait {
         include(row,e.getEyeHeight());
     }
     private void sleeping(CompoundTag data,int index) {
-        if (data.getBoolean("Prop")) return;
+        if (data.getBoolean("Prop") || FilmObjects.missingMob(data.getCompound("Body"))) return;
         var pos=new Vec3(data.getDouble("X"),data.getDouble("Y"),data.getDouble("Z"));
         if (f.loaded.contains(f.key(BlockPos.containing(pos)))) return;
         var body=data.getCompound("Body");
@@ -117,10 +117,11 @@ final class PhotoPortrait {
             int i=0;
             for (var data:f.list(f.data.contains("Live")?"Live":"Creatures")) sleeping((CompoundTag)data,i++);
         }
-        if (!snapshot) for (var t:FrameHistory.poses(f)) {
+        for (var t:FrameHistory.poses(f)) {
             var row=(CompoundTag)t;
             var id=row.getUUID("Key");
-            if (f.time==0 && (real.contains(id) || f.subjects.contains(id))) continue;
+            boolean missing=FilmObjects.absent(row.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
+            if (!missing && (snapshot || f.time==0 && (real.contains(id) || f.subjects.contains(id)))) continue;
             // A visitor can watch their earlier self. Give only the projected copy
             // its own render key, keeping the original skin, pose and recording.
             if (real.contains(id)) row.putUUID("Key",new UUID(id.getMostSignificantBits() ^ Long.MIN_VALUE,id.getLeastSignificantBits()));

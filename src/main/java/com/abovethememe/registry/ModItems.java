@@ -30,6 +30,7 @@ public class ModItems {
             DeferredRegister.create(ForgeRegistries.ITEMS, AboveTheMemeMod.MOD_ID);
 
     public static final RegistryObject<Item> MEMORY_CAMERA = ITEMS.register("memory_camera", com.abovethememe.photo.CameraItem::new);
+    public static final RegistryObject<Item> FILM_ITEM = ITEMS.register("film_item", com.abovethememe.photo.FilmItem::new);
     public static final RegistryObject<Item> LIVING_PHOTO = ITEMS.register("living_photo", com.abovethememe.photo.PhotoPaper::new);
     public static final RegistryObject<Item> NIETZSCHE_FINGER = ITEMS.register("nietzsche_finger", com.abovethememe.photo.Finger::new);
     public static final RegistryObject<Item> KINDNESS_SWORD = ITEMS.register("kindness_sword", KindnessSwordItem::new);

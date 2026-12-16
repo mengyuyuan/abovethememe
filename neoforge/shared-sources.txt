@@ -272,7 +272,6 @@ com/abovethememe/mixin/HippogryphArmorMixin.java
 com/abovethememe/mixin/HoneyBlockMixin.java
 com/abovethememe/mixin/HopperWaitMixin.java
 com/abovethememe/mixin/IronFurnaceAnimationMixin.java
-com/abovethememe/mixin/IronFurnaceBlockMixin.java
 com/abovethememe/mixin/IronFurnaceContainerMixin.java
 com/abovethememe/mixin/IronFurnaceGeneratorSlotMixin.java
 com/abovethememe/mixin/IronFurnaceSlotMixin.java
@@ -397,3 +396,10 @@ com/abovethememe/photo/PhotoContents.java
 com/abovethememe/photo/PhotoSegments.java
 com/abovethememe/photo/PhotoExits.java
 com/abovethememe/photo/PhotoHands.java
+com/abovethememe/photo/FilmArt.java
+com/abovethememe/photo/FilmBlock.java
+com/abovethememe/photo/FilmObjects.java
+com/abovethememe/photo/FilmLink.java
+com/abovethememe/photo/FilmCapture.java
+com/abovethememe/photo/FilmDisplay.java
+com/abovethememe/photo/FilmItemRenderer.java

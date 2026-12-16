@@ -1,0 +1,226 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.client.render.ItemSurface;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.*;
+import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.*;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import java.io.*;
+import java.util.*;
+
+/** Bake public model output on the photographer's client. Sample only while aiming, never in the background. */
+final class FilmCapture {
+    private static final Minecraft mc=Minecraft.getInstance();
+    private static final Map<UUID,Deque<Sample>> recent=new LinkedHashMap<>();
+    private record Sample(long tick,List<ResourceLocation> textures,List<FilmArt.Quad> mesh) {}
+    private static final java.util.regex.Pattern LAYER=java.util.regex.Pattern.compile(
+            "([a-z0-9_.-]+:textures/[a-z0-9_./-]+[.]png)");
+    private static final FilmVertices discard=new FilmVertices(null);
+
+    private static long requestedUntil;
+    static void authorize() { requestedUntil=net.minecraft.Util.getMillis()+12000; }
+    static void clear() { recent.clear(); requestedUntil=0; }
+
+    static void aim() {
+        if (mc.level==null || mc.player==null || mc.player.tickCount%3!=0) return;
+        long now=mc.level.getGameTime();
+        recent.values().removeIf(q->q.isEmpty() || now-q.getLast().tick>30 || now<q.getLast().tick);
+        if (!mc.player.isHolding(PhotoCuts::camera) || mc.screen!=null || !mc.options.keyUse.isDown()) return;
+        int budget=5;
+        var eye=mc.player.getEyePosition();
+        var look=mc.player.getLookAngle();
+        for (var e:mc.level.entitiesForRendering()) {
+            if (!(e instanceof LivingEntity mob) || mob.isInvisible() || !mob.isAlive() ||
+                    !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) continue;
+            var ray=mob.getEyePosition().subtract(eye);
+            if (ray.lengthSqr()>96*96 || ray.normalize().dot(look)<.45) continue;
+            try {
+                var frame=sample(mob);
+                if (frame==null) continue;
+                var q=recent.computeIfAbsent(e.getUUID(),k->new ArrayDeque<>());
+                q.addLast(frame);
+                while (q.size()>=FilmArt.SAMPLES) q.removeFirst();
+                if (recent.size()>12) recent.remove(recent.keySet().iterator().next());
+            } catch (RuntimeException | LinkageError incompatible) { /* renderer owns a private pipeline */ }
+            if (--budget==0) break;
+        }
+    }
+
+    private static Sample sample(LivingEntity mob) {
+        var renderer=mc.getEntityRenderDispatcher().getRenderer(mob);
+        var texture=renderer.getTextureLocation(mob);
+        var layers=new ArrayList<ResourceLocation>();
+        var faces=new ArrayList<FilmArt.Quad>();
+        var stream=new FilmVertices(faces);
+        var pose=new PoseStack();
+        // Store vertices in body space. The negative supplies position and heading at playback.
+        pose.mulPose(Axis.YP.rotationDegrees(mob.yBodyRot));
+        MultiBufferSource capture=type->{
+            if (type.mode()!=VertexFormat.Mode.QUADS) return discard;
+            // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
+            String description=type.toString();
+            var match=LAYER.matcher(description);
+            var layer=description.contains(texture.toString())?texture:
+                    match.find()?ResourceLocation.tryParse(match.group(1)):null;
+            if (!FilmObjects.foreign(layer) || mc.getResourceManager().getResource(layer).isEmpty()) return discard;
+            if (!layers.contains(layer)) {
+                if (layers.size()>=8) return discard;
+                layers.add(layer);
+            }
+            stream.layer(layers.indexOf(layer));
+            return stream;
+        };
+        renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
+        stream.finish();
+        return faces.isEmpty()?null:new Sample(mc.level.getGameTime(),layers,faces);
+    }
+
+    static void answer(CompoundTag ask) {
+        if (!ask.hasUUID("Id") || net.minecraft.Util.getMillis()>requestedUntil) return;
+        requestedUntil=0;
+        var token=ask.getUUID("Id");
+        int used=0,count=0;
+        var nearby=new HashMap<UUID,LivingEntity>();
+        if (mc.level!=null) for (var e:mc.level.entitiesForRendering())
+            if (e instanceof LivingEntity living && !living.isInvisible()) nearby.put(living.getUUID(),living);
+        for (var t:ask.getList("Rows",10)) {
+            if (mc.level==null || count++>=FilmArt.COUNT) break;
+            var row=(CompoundTag)t;
+            String key=row.getString("Key");
+            var spec=row.getCompound("Spec");
+            if (key.length()>320) continue;
+            try {
+                FilmArt art=null;
+                if (key.startsWith("e/") && spec.hasUUID("Who")) {
+                    var who=spec.getUUID("Who");
+                    var mob=nearby.get(who);
+                    var type=ResourceLocation.tryParse(spec.getString("Type"));
+                    if (!FilmObjects.foreign(type) || !key.equals(FilmObjects.mobKey(type.toString(),who))) continue;
+                    if (mob!=null && !BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).equals(type)) continue;
+                    if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type) &&
+                            BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level) instanceof LivingEntity preview) mob=preview;
+                    art=actor(who,mob);
+                } else if (key.startsWith("b/") && key.equals(FilmObjects.blockKey(spec))) {
+                    var id=ResourceLocation.tryParse(spec.getString("Name"));
+                    if (!FilmObjects.foreign(id) || !BuiltInRegistries.BLOCK.containsKey(id)) continue;
+                    art=baked(PhotoPort.block(mc.level,spec),ItemStack.EMPTY);
+                } else if (key.startsWith("i/")) {
+                    var id=ResourceLocation.tryParse(key.substring(2));
+                    if (!FilmObjects.foreign(id) || !BuiltInRegistries.ITEM.containsKey(id)) continue;
+                    art=baked(null,new ItemStack(BuiltInRegistries.ITEM.get(id)));
+                }
+                if (art==null) continue;
+                byte[] bytes=art.bytes();
+                if (bytes.length>FilmArt.MAX || used+bytes.length>FilmArt.TOTAL) continue;
+                used+=bytes.length;
+                FilmLink.split(token,key,bytes,chunk->Viewer.send("filmReply",chunk));
+            } catch (IOException | RuntimeException | LinkageError unsupported) {
+                com.abovethememe.AboveTheMemeMod.LOGGER.debug("Could not expose {}",key,unsupported);
+            }
+        }
+        var done=new CompoundTag();
+        done.putUUID("Id",token);
+        done.putBoolean("Done",true);
+        Viewer.send("filmReply",done);
+    }
+
+    private static FilmArt actor(UUID id,LivingEntity mob) throws IOException {
+        var q=recent.remove(id);
+        if (q==null) q=new ArrayDeque<>();
+        if (mob!=null) {
+            var frame=sample(mob);
+            if (frame!=null) q.addLast(frame);
+        }
+        if (q.isEmpty()) return null;
+        var last=q.getLast();
+        var inks=new ArrayList<FilmArt.Ink>();
+        int used=512;
+        for (var layer:last.textures) {
+            var resource=mc.getResourceManager().getResource(layer);
+            if (resource.isEmpty()) return null;
+            try (var stream=resource.get().open();var image=NativeImage.read(stream)) {
+                int limit=(int)Math.min(256,Math.sqrt(65536d/last.textures.size()));
+                if (last.textures.size()>1) limit=Integer.highestOneBit(limit);
+                var ink=ink(image,image.getWidth(),image.getHeight(),limit);
+                used+=ink.rgba().length*4;
+                inks.add(ink);
+            }
+        }
+        var frames=new LinkedList<FilmArt.Frame>();
+        for (var it=q.descendingIterator();it.hasNext();) {
+            var frame=it.next();
+            int time=(int)(frame.tick-last.tick);
+            if (!last.textures.equals(frame.textures) || time< -32 || (!frames.isEmpty() && time>=frames.getFirst().time())) continue;
+            used+=frame.mesh.size()*45+3;
+            if (used>FilmArt.MAX) break;
+            frames.addFirst(new FilmArt.Frame(time,frame.mesh));
+        }
+        return frames.isEmpty()?null:new FilmArt(mob==null?"":mob.getType().getDescription().getString(),1,inks,frames);
+    }
+
+    private static FilmArt.Ink ink(NativeImage image,int width,int height,int max) {
+        double ratio=Math.min(1d,(double)max/Math.max(width,height));
+        int w=Math.max(1,(int)(width*ratio)),h=Math.max(1,(int)(height*ratio));
+        int[] pixels=new int[w*h];
+        for (int y=0;y<h;y++) for (int x=0;x<w;x++)
+            pixels[x+y*w]=image.getPixelRGBA(x*width/w,y*height/h);
+        return new FilmArt.Ink(w,h,pixels);
+    }
+
+    private static FilmArt baked(BlockState state,ItemStack item) {
+        boolean block=state!=null;
+        var model=block?mc.getBlockRenderer().getBlockModel(state):mc.getItemRenderer().getModel(item,mc.level,null,0);
+        if (model==null || model.isCustomRenderer()) return null;
+        var ink=new ArrayList<FilmArt.Ink>();
+        var indices=new IdentityHashMap<TextureAtlasSprite,Integer>();
+        var faces=new ArrayList<FilmArt.Quad>();
+        var dirs=new ArrayList<>(Arrays.asList(Direction.values()));
+        dirs.add(null);
+        for (var face:dirs) for (var q:model.getQuads(state,face,RandomSource.create(42))) {
+            var sprite=q.getSprite();
+            if (faces.size()>=FilmArt.QUADS || sprite.contents().name().getPath().equals("missingno")) continue;
+            if (!indices.containsKey(sprite)) {
+                if (indices.size()>=32) continue;
+                var s=sprite.contents();
+                indices.put(sprite,ink.size());
+                ink.add(ink(s.getOriginalImage(),s.width(),s.height(),block?64:32));
+            }
+            int tint=-1;
+            if (q.isTinted()) tint=0xff000000 | (block?
+                    mc.getBlockColors().getColor(state,null,null,q.getTintIndex()):
+                    mc.getItemColors().getColor(item,q.getTintIndex()));
+            var coords=ItemSurface.local(q).getVertices();
+            int stride=coords.length/4;
+            short[] points=new short[20];
+            for (int i=0;i<4;i++) {
+                for (int j=0;j<3;j++) points[i*5+j]=FilmArt.fixed(Float.intBitsToFloat(coords[i*stride+j]),512);
+                for (int j=0;j<2;j++) points[i*5+3+j]=FilmArt.fixed(Float.intBitsToFloat(coords[i*stride+4+j]),16384);
+            }
+            faces.add(new FilmArt.Quad(indices.get(sprite),tint,points));
+        }
+        if (faces.isEmpty()) return null;
+        int shape=1;
+        if (block) {
+            var collision=state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE,net.minecraft.core.BlockPos.ZERO);
+            if (collision.isEmpty()) shape=0;
+            else {
+                AABB bounds=collision.bounds();
+                if (bounds.maxY<=.51) shape=2;
+                else if (bounds.minY>=.49) shape=3;
+            }
+        }
+        String label=block?state.getBlock().getName().getString():item.getHoverName().getString();
+        return new FilmArt(label,shape,ink,List.of(new FilmArt.Frame(0,faces)));
+    }
+}

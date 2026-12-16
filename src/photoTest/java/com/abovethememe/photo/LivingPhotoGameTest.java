@@ -20,6 +20,84 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void portableNegative(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var pos=h.absolutePos(new BlockPos(2,2,2));
+        var root=new CompoundTag();
+        root.putLong("Center",pos.asLong());
+        root.putInt("Before",8);
+        var f=m.album.create(root);
+        long key=f.key(pos);
+        Scene.add(f,sl,key);
+        var base=f.terrain.get(key).getCompound("Base");
+        var tile=new CompoundTag();
+        tile.putString("Name","oob_missing:stairs");
+        var palette=new ListTag();
+        palette.add(NbtUtils.writeBlockState(Blocks.AIR.defaultBlockState()));
+        palette.add(tile);
+        int i=(pos.getY()-Scene.LOW)*256+(pos.getZ()&15)*16+(pos.getX()&15);
+        base.put("Palette",palette);
+        base.putIntArray("Runs",new int[]{0,i,1,1,0,Scene.CELLS-i-1});
+        base.remove("Blocks");
+        var creature=new CompoundTag();
+        var body=new CompoundTag();
+        var who=UUID.randomUUID();
+        body.putString("id","oob_missing:owl");
+        creature.put("Body",body);
+        creature.putUUID("Original",who);
+        creature.putDouble("X",pos.getX()+.5);
+        creature.putDouble("Y",pos.getY()+1);
+        creature.putDouble("Z",pos.getZ()+.5);
+        f.list("Creatures").add(creature);
+        var row=creature.copy();
+        row.remove("Body");
+        row.putUUID("Key",who);
+        row.putUUID("Skin",who);
+        row.putBoolean("FilmTrack",true);
+        row.putString("Mob","oob_missing:owl");
+        f.append(true,-4,row);
+        row.putDouble("X",pos.getX()+1.5);
+        f.append(true,0,row);
+        var item=new CompoundTag();
+        item.putString("id","oob_missing:seed");
+        item.putByte("Count",(byte)3);
+        item.putByte("Slot",(byte)7);
+        var nested=new ListTag();
+        nested.add(item);
+        f.film.inventory(nested);
+        h.assertTrue(item.getString("id").equals("abovethememe:film_item") && item.getByte("Slot")==7 &&
+                item.getInt(item.contains("count")?"count":"Count")==3,"nested count/slot");
+        var art=new CompoundTag();
+        art.putByteArray("e/oob_missing:owl",new byte[]{1,2,3});
+        root.put(FilmArt.KEY,art);
+        FilmArt.clean(root);
+        h.assertTrue(!root.contains(FilmArt.KEY),"malformed drawing survived");
+        try {
+            Scene.validate(f);
+            Scene.load(f,m.studio(),key);
+            h.assertTrue(m.studio().getBlockState(f.toWorld(pos)).getBlock() instanceof FilmBlock,"missing block was air");
+            f.time=-2;
+            var poses=FrameHistory.poses(f);
+            h.assertTrue(poses.size()==1 && Math.abs(poses.getCompound(0).getDouble("X")-f.toWorld(pos).getX()-1)<.001,
+                    "actor was lost or did not interpolate");
+            f.time=0;
+            h.assertTrue(FrameHistory.poses(f).size()==1,"duplicate at shutter");
+            Scene.retire(f,m.studio(),Set.of());
+            h.assertTrue(new PhotoContents(root).missing.containsAll(List.of("oob_missing:stairs","oob_missing:owl")),
+                    "sleep overwrote unresolved ids");
+            Scene.reset(f,m.studio());
+            h.assertTrue(f.list("Creatures").getCompound(0).equals(creature) && !root.contains("Live"),"reset lost the negative");
+            tile.putString("Name","minecraft:command_block");
+            boolean rejected=false;
+            try { Scene.validate(f); } catch (java.io.IOException invalid) { rejected=true; }
+            tile.putString("Name","oob_missing:stairs");
+            h.assertTrue(rejected,"control block allowed");
+        } catch (java.io.IOException ex) { throw new RuntimeException(ex); }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void oneBody(GameTestHelper h) {
         var sl=h.getLevel();
         var token=UUID.randomUUID();
@@ -341,12 +419,14 @@ public final class LivingPhotoGameTest {
             data.putUUID("Id",missing);
             var row=new CompoundTag();
             row.putString("Hand","oob_missing:test");
+            row.putUUID("Key",UUID.randomUUID());
+            row.putUUID("Skin",UUID.randomUUID());
             var frames=new ListTag();
             frames.add(row);
             data.put("Frames",frames);
             var path=dir.resolve("orphan.oobphoto");
             Album.write(path,data);
-            h.assertTrue(album.scan() && album.get(missing)==null && album.pending(missing).getString("Waiting").contains("oob_missing:test")
+            h.assertTrue(album.scan() && album.get(missing)!=null && album.pending(missing)==null
                     && PhotoPort.read(path).equals(data),"Missing registry entry lost its package");
             album.close();
             // Simulate a library created before import-time cut lists were retained.
@@ -360,7 +440,7 @@ public final class LivingPhotoGameTest {
             Album.write(base.resolve(id+".card"),meta);
             var next=new Album(dir);
             next.open();
-            h.assertTrue(next.active.isEmpty() && next.get(id)!=null && next.pending(missing)!=null,"Reopening the library duplicated a package");
+            h.assertTrue(next.active.isEmpty() && next.get(id)!=null && next.get(missing)!=null,"Reopening the library duplicated a package");
             var legacy=next.get(id);
             h.assertTrue(!PhotoReel.gap(legacy,3),"Migration overwrote the current edition");
             Scene.reset(legacy,h.getLevel());

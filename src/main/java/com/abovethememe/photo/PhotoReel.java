@@ -44,7 +44,7 @@ final class PhotoReel {
         Photos m=Photos.current;
         CompoundTag tag=new CompoundTag();
         for (String k:List.of("Center","EyeX","EyeY","EyeZ","Yaw","Pitch","Tangent","Aspect","Date","Day",
-                "Background","Author","Cover","Print","Skyline")) if (f.data.contains(k)) tag.put(k,f.data.get(k).copy());
+                "Background","Author","Cover","Print","Skyline",FilmArt.KEY)) if (f.data.contains(k)) tag.put(k,f.data.get(k).copy());
         tag.putString("Title","剪下的 "+((to-from)/20.0)+" 秒 · "+f.data.getString("Author"));
         tag.putInt("Before",0);
         tag.putInt("End",to-from);

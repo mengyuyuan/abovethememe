@@ -40,6 +40,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if (System.getenv("OOB_QA_FILM")!=null) { FilmClientTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_BODY"))) { PhotoBodyTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_FACE"))) { PhotoFaceTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_SPLICE"))) { PhotoSpliceTest.tick(mc,t); return; }
