@@ -42,16 +42,16 @@ final class PhotoCast {
         Integer next(int tick) { return ranges.higherKey(tick); }
         // Match the same occurrence that FrameHistory.poses projects. Never backfill
         // an earlier label with a disguise that appears later in the photograph.
-        private CompoundTag face(Photo f) {
-            if (!visible(f.time)) return null;
+        CompoundTag face(Photo f,int tick) {
+            if (!visible(tick)) return null;
             if (animal!=null) {
                 var view=new CompoundTag();
                 view.putString("Mob",animal.getString("Mob"));
-                view.putInt("T",f.time);
+                view.putInt("T",tick);
                 PhotoLook.pose(animal,view);
                 return view;
             }
-            for (var group:f.frames.subMap(f.time-4,true,f.time,true).descendingMap().values())
+            for (var group:f.frames.subMap(tick-4,true,tick,true).descendingMap().values())
                 for (int i=group.size()-1;i>=0;i--) {
                     var frame=group.get(i);
                     if (frame.hasUUID("Key") && id.equals(frame.getUUID("Key"))) return frame;
@@ -61,7 +61,7 @@ final class PhotoCast {
         void write(CompoundTag row,Photo f) {
             int tick=f.time;
             row.putUUID("Subject",id);
-            var face=face(f);
+            var face=face(f,tick);
             if (face!=null) {
                 row.putString("SubjectName",PhotoFace.name(face));
                 row.putString("Mob",PhotoFace.kind(face));

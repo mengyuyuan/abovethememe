@@ -60,7 +60,10 @@ final class PhotoWeather {
                     else if (thunder(tail.flags)==0 && thunder(code)>0) mark="雷暴";
                     else if (thunder(tail.flags)>0 && thunder(code)==0) mark="雷暴消退";
                     else if (Math.abs(day-tail.dayAt(t))>20) mark="天色变化";
-                    if (mark!=null) film.markers.putIfAbsent((int)t,mark);
+                    if (mark!=null) {
+                        film.markers.putIfAbsent((int)t,mark);
+                        film.skyMarks.putIfAbsent((int)t,mark);
+                    }
                 }
             }
             tail=new Span(t,end,day,phase,code);
@@ -204,6 +207,8 @@ final class PhotoWeather {
         return column==null?0:column.getInt(LANE);
     }
     void window(Photo f,Vec3 eye,CompoundTag packet) {
+        if (packet.getBoolean("Inside") && f.data.contains("DayTime"))
+            packet.putLong("StillDay",Math.max(0,f.data.getLong("Day")-1)*24000L+f.data.getInt("DayTime"));
         if (tracks.isEmpty() || PhotoReel.gap(f,f.time)) return;
         boolean inside=packet.getBoolean("Inside");
         BlockPos here=inside?f.toSource(BlockPos.containing(eye)):f.center;

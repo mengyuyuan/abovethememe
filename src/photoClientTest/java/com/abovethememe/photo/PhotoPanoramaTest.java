@@ -111,8 +111,10 @@ final class PhotoPanoramaTest {
             p.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             expect(!p.getPersistentData().getBoolean(Photos.LOST),"Lost by reaching");
             p.connection.teleport(f.dx+9,-60,f.dz+16.01,0,35);
-            expect(p.getPersistentData().getBoolean(Photos.LOST),"Not lost on first grey step");
-            System.out.println("LAND-EDGE 15.97=safe 16.01=lost");
+            expect(!p.getPersistentData().getBoolean(Photos.LOST),"Lost on first grey step");
+            expect(PhotoMargin.depth(f,p.getX(),p.getZ())<.02,"Wrong edge distance");
+            p.connection.teleport(f.dx+9,-60,f.dz+48.01,0,35);
+            System.out.println("LAND-EDGE 16.01=safe 48.01=outside");
         });
         if (t==288) {
             photograph(mc,"lost");

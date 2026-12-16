@@ -160,10 +160,10 @@ public final class PhotoBlade {
     static boolean visible(Photo f,ServerPlayer player) {
         return f.hasBlade && ConceptSight.canSee(player);
     }
-    private static boolean secret(CompoundTag row) {
+    static boolean secret(CompoundTag row) {
         return !"Arc".equals(row.getString("Cue")) || row.getInt("Style")==STYLE_RULE_SEVER;
     }
-    private static boolean event(CompoundTag row) {
+    static boolean event(CompoundTag row) {
         return switch (row.getString("Cue")) { case "Arc","Lift","Graft" -> true; default -> false; };
     }
     static boolean mark(Photo f,int t,CompoundTag row) {
@@ -172,6 +172,11 @@ public final class PhotoBlade {
         if (row.getInt("Age")!=0) return true;
         if (!secret(row)) { f.markers.putIfAbsent(t,"挥刀"); return true; }
         if ("Arc".equals(row.getString("Cue"))) { f.bladeMarks.putIfAbsent(t,"切割"); return true; }
+        f.bladeMarks.put(t,title(row));
+        return true;
+    }
+    static String title(CompoundTag row) {
+        if ("Arc".equals(row.getString("Cue"))) return secret(row)?"切割":"挥刀";
         String text=switch (row.getInt("Route")) {
             case BAG -> "切入背包";
             case OFF -> "切入副手";
@@ -186,8 +191,7 @@ public final class PhotoBlade {
         };
         String title=PhotoInk.clean(row.getString("LocalPaper"));
         if (!title.isBlank()) text+=" · "+title.substring(0,title.offsetByCodePoints(0,Math.min(10,title.codePointCount(0,title.length()))));
-        f.bladeMarks.put(t,text);
-        return true;
+        return text;
     }
     // Import and export share this whitelist. Do not propagate stack tags, private titles or arbitrary fields.
     static void portable(CompoundTag root) {

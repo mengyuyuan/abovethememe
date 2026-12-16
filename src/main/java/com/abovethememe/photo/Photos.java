@@ -274,6 +274,40 @@ public final class Photos {
         int x=src.getX()>>4,z=src.getZ()>>4;
         for (int i=-2;i<=2;i++) for (int j=-2;j<=2;j++) Scene.load(f,studio(),ChunkPos.asLong(x+i,z+j));
     }
+
+    // Keep the synchronous landing area small. Outside it only populate recorded
+    // columns that vanilla already has ready for this viewer. No overworld tickets.
+    private void reveal(Photo f,ServerPlayer p,ListTag poses,int radius) {
+        if (f.loaded.size()==f.terrain.size()) return;
+        var here=p.chunkPosition();
+        int x=here.x-(f.dx>>4),z=here.z-(f.dz>>4);
+        // On a seek the animal may be well ahead of the body. Its ground goes first.
+        int count=0;
+        long start=System.nanoTime();
+        for (var entry:poses) {
+            var row=(CompoundTag)entry;
+            if (!row.hasUUID("Key") || !f.subjects.contains(row.getUUID("Key"))) continue;
+            var at=BlockPos.containing(row.getDouble("X"),0,row.getDouble("Z"));
+            int u=(at.getX()-f.dx)>>4,v=(at.getZ()-f.dz)>>4;
+            if (Math.abs(u-x)>radius || Math.abs(v-z)>radius) continue;
+            if (revealColumn(f,p,u,v) && (++count==4 || System.nanoTime()-start>=3000000L)) return;
+        }
+        for (int r=0;r<=radius;r++) for (int i=-r;i<=r;i++) {
+            int stride=Math.abs(i)==r?1:2*r;
+            for (int j=-r;j<=r;j+=stride) {
+                if (revealColumn(f,p,x+i,z+j) && (++count==4 || System.nanoTime()-start>=3000000L)) return;
+            }
+        }
+    }
+    private boolean revealColumn(Photo f,ServerPlayer p,int x,int z) {
+        long key=ChunkPos.asLong(x,z);
+        if (!f.terrain.containsKey(key) || f.loaded.contains(key)) return false;
+        var source=p.serverLevel().getChunkSource();
+        var cp=new ChunkPos(x+(f.dx>>4),z+(f.dz>>4));
+        if (source.getChunkNow(cp.x,cp.z)==null || !source.chunkMap.getPlayers(cp,false).contains(p)) return false;
+        Scene.load(f,p.serverLevel(),key);
+        return true;
+    }
     void enter(ServerPlayer p,Photo f,Vec3 src,boolean captured) {
         ServerLevel stage=studio();
         if (f.flat() || f.suppressed>now() || stage==null || p.level()==stage) return;
@@ -326,6 +360,7 @@ public final class Photos {
         f.safe.put(p.getUUID(),at);
         p.stopRiding();
         p.fallDistance=0;
+        for (var shot:f.takes) if (shot.running(origin)) shot.followOutside(server.overworld(),true);
         ModNetwork.safeTeleport(p,stage,at.x,at.y,at.z,
                 captured?p.getYRot():f.data.getFloat("Yaw"),captured?p.getXRot():f.data.getFloat("Pitch"));
         if (p.level()!=stage) {
@@ -404,6 +439,7 @@ public final class Photos {
         if (f!=null) f.focus.stop(f,p);
         var data=p.getPersistentData();
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
+        data.remove("OobDriftX"); data.remove("OobDriftZ");
         horizons.remove(p); data.remove("OobRimCell");
         PhotoManuscript.clear(p);
         data.remove("OobPrintReceipt");
@@ -478,6 +514,7 @@ public final class Photos {
     void seek(Photo f,int target) {
         f.fraction=0;
         int next=Math.max(-f.before(),Math.min(f.end,target));
+        if (f.looping() && (next<f.loopA || next>f.loopB)) f.stopLoop();
         if (studio()!=null) FrameHistory.seekBlocks(f,studio(),f.time,next,null);
         f.time=next;
         f.dirty=true;
@@ -491,6 +528,7 @@ public final class Photos {
         var data=p.getPersistentData();
         data.putBoolean(LOST,true);
         if (data.contains("OobLostAt")) return;
+        data.putDouble("OobDriftX",p.getX()); data.putDouble("OobDriftZ",p.getZ());
         var safe=f.safe.get(p.getUUID());
         if (safe==null && f.contains(p.blockPosition()) && p.getY()>=Scene.LOW) safe=p.position();
         if (safe==null) safe=Vec3.atBottomCenterOf(f.toWorld(f.center));
@@ -533,6 +571,7 @@ public final class Photos {
         p.fallDistance=0;
         p.getPersistentData().remove(LOST);
         p.getPersistentData().remove("OobLostAt");
+        p.getPersistentData().remove("OobDriftX"); p.getPersistentData().remove("OobDriftZ");
         f.safe.put(p.getUUID(),at);
     }
     private void afterReset(ServerPlayer p,Photo f) {
@@ -590,6 +629,10 @@ public final class Photos {
         tag.putBoolean("Inside",inside);
         f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
+        if (tag.getBoolean("Lost")) {
+            tag.putDouble("DriftX",p.getPersistentData().getDouble("OobDriftX"));
+            tag.putDouble("DriftZ",p.getPersistentData().getDouble("OobDriftZ"));
+        }
         var poses=inside?FrameHistory.poses(f):null;
         var eye=inside?f.focus.aim(p,f,poses,tag):PhotoLens.from(f).eye();
         if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) visuals(f,eye,tag,blade,false);
@@ -615,11 +658,17 @@ public final class Photos {
             tag.put("Lids",FrameHistory.lids(f));
             int x=BlockPos.containing(eye).getX()>>4,z=BlockPos.containing(eye).getZ()>>4;
             tag.putLong("ViewCell",ChunkPos.asLong(x,z));
+            int radius=server.getPlayerList().getViewDistance();
+            if (!tag.getBoolean("Lost") && !tag.hasUUID("Focus")) reveal(f,p,poses,radius);
             var area=new ArrayList<Long>();
-            for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
-                if (f.loaded.contains(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
+            for (long key:f.loaded) {
+                int u=ChunkPos.getX(key)+(f.dx>>4),v=ChunkPos.getZ(key)+(f.dz>>4);
+                if (Math.max(Math.abs(u-x),Math.abs(v-z))<=Math.max(3,radius))
+                    area.add(ChunkPos.asLong(u,v));
             }
+            Collections.sort(area);
             tag.putLongArray("Area",area);
+            PhotoMargin.write(f,studio().players(),p,tag);
             tag.putInt("Horizon",f.center.getY());
             var view=new Horizon(f.id,ChunkPos.asLong(x,z),f.terrain.size(),f.data.getCompound("Rim").size());
             if (!view.equals(horizons.put(p,view))) tag.put("Rim",Scene.rim(f,x,z));
@@ -641,6 +690,15 @@ public final class Photos {
         exits.tick(tick);
         if (tick%5==0) sites.approach(server.overworld());
         var developing=album.active.values().stream().flatMap(f -> f.takes.stream()).filter(s -> s.running(origin)).toList();
+        if (!developing.isEmpty()) {
+            var visitors=new HashSet<UUID>();
+            var stage=studio();
+            if (stage!=null) for (var player:stage.players()) {
+                var data=player.getPersistentData();
+                if (data.hasUUID(IN)) visitors.add(data.getUUID(IN));
+            }
+            for (var shot:developing) shot.followOutside(server.overworld(),visitors.contains(shot.film.id));
+        }
         history.tick(server.overworld(),developing);
         for (var shot:developing) if (shot.end==shot.after || tick%1200==0) album.save(shot.film);
 
@@ -667,15 +725,22 @@ public final class Photos {
                 }
                 // A friend may have restored this print while the traveller was offline.
                 if (data.getLong("OobPhotoReset")!=f.data.getLong("Reset")) afterReset(p,f);
-                if (data.getBoolean(LOST) || !f.contains(p.blockPosition()) || p.getY()<Scene.LOW) {
+                boolean wasLost=data.getBoolean(LOST);
+                if (wasLost || p.getY()<Scene.LOW || PhotoMargin.depth(f,p.getX(),p.getZ())>PhotoMargin.LIMIT) {
+                    if (!wasLost) {
+                        // Send the road origin before the correction to the safe position.
+                        lose(p,f);
+                        sync(p,f);
+                    }
                     stayLost(p,f);
                 } else {
-                    f.safe.put(p.getUUID(),p.position());
-                    if (tick%5==0 || f.loaded.isEmpty()) nearby(f,f.toSource(p.blockPosition()));
+                    if (f.contains(p.blockPosition())) f.safe.put(p.getUUID(),p.position());
+                    if (tick%5==0 || !f.loaded.contains(f.key(f.toSource(p.blockPosition()))) && f.contains(p.blockPosition()))
+                        nearby(f,f.toSource(p.blockPosition()));
                 }
                 if (f.loaded.contains(f.key(f.center))) f.edge.place(f,studio());
                 if (f.edge.step(this,f,p)) continue;
-                if (tick%2==0) sync(p,f);
+                if (tick%2==0 && wasLost==data.getBoolean(LOST)) sync(p,f);
             }
             if (tick%2==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {
                 Photo watched=album.get(viewing.get(p.getUUID()));
@@ -696,8 +761,14 @@ public final class Photos {
                         var data=player.getPersistentData();
                         if (!data.hasUUID(IN) || !data.getUUID(IN).equals(f.id)) continue;
                         var cp=new ChunkPos(f.toSource(player.blockPosition()));
-                        for (int x=-3;x<=3;x++) for (int z=-3;z<=3;z++)
-                            keep.add(ChunkPos.asLong(cp.x+x,cp.z+z));
+                        int radius=Math.max(3,server.getPlayerList().getViewDistance());
+                        for (long key:f.loaded) {
+                            int x=ChunkPos.getX(key),z=ChunkPos.getZ(key);
+                            if (Math.max(Math.abs(x-cp.x),Math.abs(z-cp.z))>radius) continue;
+                            if (Math.max(Math.abs(x-cp.x),Math.abs(z-cp.z))<=3 ||
+                                    studio().getChunkSource().getChunkNow(x+(f.dx>>4),z+(f.dz>>4))!=null)
+                                keep.add(key);
+                        }
                     }
                     f.focus.keep(f,studio(),keep);
                     int was=f.loaded.size();
@@ -706,16 +777,26 @@ public final class Photos {
                 }
             }
             if (f.playing) {
-                if (tick-f.lastUse>60 || (f.speed>0?f.time>=f.end:f.time<=-f.before())) {
+                if (tick-f.lastUse>60 || !f.looping() && (f.speed>0?f.time>=f.end:f.time<=-f.before())) {
                     f.playing=false;
                     f.fraction=0;
                 } else {
                     int ticks=f.fraction+f.speed;
-                    if (ticks/4!=0) seek(f,f.time+ticks/4);
+                    if (ticks/4!=0) {
+                        int target=f.time+ticks/4;
+                        if (f.looping()) {
+                            // Show both endpoints even at 4x. A wrap is a seek, never a sound crossing.
+                            if (f.speed>0 && f.time==f.loopB) { target=f.loopA; f.seekSerial++; }
+                            else if (f.speed<0 && f.time==f.loopA) { target=f.loopB; f.seekSerial++; }
+                            else target=Math.max(f.loopA,Math.min(f.loopB,target));
+                        }
+                        seek(f,target);
+                    }
                     f.fraction=ticks%4;
                 }
             }
             boolean sleeping=tick-f.lastUse>60;
+            if (sleeping) f.stopLoop();
             if (!f.loaded.isEmpty() && (sleeping || tick%1200==0)) {
                 Scene.store(f,studio());
                 if (sleeping) Scene.retire(f,studio(),Set.of());

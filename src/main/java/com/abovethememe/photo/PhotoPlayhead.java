@@ -25,11 +25,17 @@ final class PhotoPlayhead {
         packet.putInt("Seek",f.seekSerial);
         packet.putInt("Speed",f.speed);
         packet.putInt("Fraction",f.fraction);
+        if (f.looping()) {
+            packet.putInt("LoopA",f.loopA);
+            packet.putInt("LoopB",f.loopB);
+        }
     }
 
     void accept(net.minecraft.nbt.CompoundTag packet,long now) {
-        accept(packet.getUUID("Id"),packet.getInt("Time"),packet.getInt("End"),packet.getBoolean("Playing"),
-                now,-packet.getInt("Before"),packet.getInt("Speed"),packet.getInt("Fraction"),packet.getInt("Seek"));
+        boolean loop=packet.getInt("LoopA")<packet.getInt("LoopB");
+        accept(packet.getUUID("Id"),packet.getInt("Time"),loop?packet.getInt("LoopB"):packet.getInt("End"),
+                packet.getBoolean("Playing"),now,loop?packet.getInt("LoopA"):-packet.getInt("Before"),
+                packet.getInt("Speed"),packet.getInt("Fraction"),packet.getInt("Seek"));
     }
     void accept(UUID id,int tick,int end,boolean moving,long now) {
         accept(id,tick,end,moving,now,Integer.MIN_VALUE,4,0,0);

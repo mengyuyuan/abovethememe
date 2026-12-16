@@ -12,15 +12,29 @@ final class PhotoScreen extends Screen {
     private final CompoundTag card;
     private final boolean setup,inside;
     private int before,after,time,end,age;
-    private boolean playing,gap,naming;
+    private boolean playing,gap,naming,more;
     private int speed=4;
     private String prevCue="",nextCue="",atCue="";
     private String skyTime="";
     private int prevTime,nextTime;
     private EditBox titleField;
     private Integer startMark;
+    Integer loopStart;
+    int loopA,loopB;
+    private PhotoBookmarks bookmarks;
+    private PhotoJournalScreen journal;
+    void journal() {
+        if (journal==null) journal=new PhotoJournalScreen(this,card,bookmarks);
+        minecraft.setScreen(journal);
+    }
+    int cursor() { return time; }
+    void jump(int at) {
+        time=Math.max(-before,Math.min(end,at));
+        send("seek");
+        minecraft.setScreen(this);
+    }
     private int push,dent,quiet;
-    private boolean imprint;
+    private boolean imprint,panning;
     private Button playback,splice;
     private final EditBox[] fields=new EditBox[2];
     PhotoScreen(CompoundTag card,boolean setup) {
@@ -83,6 +97,7 @@ final class PhotoScreen extends Screen {
         gap=n.getBoolean("Gap");
         if (PhotoPlayhead.allowed(n.getInt("Speed"))) speed=n.getInt("Speed");
         if (n.contains("Speed")) {
+            loopA=n.getInt("LoopA"); loopB=n.getInt("LoopB");
             prevCue=n.getString("PrevCueName"); prevTime=n.getInt("PrevCue");
             nextCue=n.getString("NextCueName"); nextTime=n.getInt("NextCue");
             atCue=n.getString("AtCue");
@@ -138,12 +153,16 @@ final class PhotoScreen extends Screen {
     private Button button(int x,int y,int w,String name,Runnable run) {
         return addRenderableWidget(Button.builder(Component.literal(name),b->run.run()).bounds(x,y,w,18).build());
     }
-    private void send(String op) {
+    CompoundTag target() {
         CompoundTag t=new CompoundTag();
         if (card.hasUUID("Id")) t.putUUID("Id",card.getUUID("Id"));
-        if (startMark!=null) t.putInt("Start",startMark);
         if (card.contains("Mount")) t.putLong("Mount",card.getLong("Mount"));
         if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
+        return t;
+    }
+    private void send(String op) {
+        CompoundTag t=target();
+        if (startMark!=null) t.putInt("Start",startMark);
         if (op.equals("play")) t.putBoolean("Playing",!playing);
         if (op.equals("speed")) t.putInt("Speed",speed);
         if (op.equals("mode")) t.putBoolean("Seal",card.getBoolean("Seal"));
@@ -157,6 +176,12 @@ final class PhotoScreen extends Screen {
         // Merely inspecting the back of a new camera should leave the
         // player's defaults under the server's control.
         if (card.getBoolean("CanSet") && (before!=card.getInt("Before") || after!=card.getInt("After"))) send("set");
+    }
+    private void enter(CompoundTag destination) {
+        if (!PhotoPass.enter(card,destination)) {
+            Viewer.send(destination.hasUUID("Subject")?"enterFocus":"enter",destination);
+            onClose();
+        }
     }
     private void action(String op) {
         if (setup) { saveChoice(); send(op); super.onClose(); }
@@ -231,6 +256,39 @@ final class PhotoScreen extends Screen {
         send("rename");
         editTitle(false);
     }
+    private int axis() { return inside?height-83:height/2; }
+    private void dock(int x) {
+        int y=height-22;
+        if (card.hasUUID("FirstSubject")) {
+            button(x-144,y-28,24,"初见",()->{
+                var n=target();
+                n.putUUID("Subject",card.getUUID("FirstSubject"));
+                n.putBoolean("First",true);
+                Viewer.send("focus",n);
+                onClose();
+            }).setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                    "跟随至首次出现  "+precise(card.getInt("FirstTime")))));
+        }
+        playback=button(x-144,y,46,playing?"暂停":"播放",()->send("play"));
+        playback.active=before+after>0;
+        button(x-96,y,46,"快门",()->{time=0;send("seek");});
+        button(x-48,y,46,"找人",this::find);
+        button(x,y,46,"事件",this::journal);
+        button(x+48,y,46,more?"收起":"更多",()->{more=!more;rebuildWidgets();});
+        button(x+96,y,48,"离片",()->action("leave"));
+        if (!more) return;
+        button(x-144,y-53,55,"改名",()->editTitle(true));
+        button(x-87,y-53,56,"导出",()->send("export"));
+        if (card.getBoolean("Knife")) {
+            button(x-29,y-53,56,"切下关系",()->send("bladeRoster"));
+            if (before+after>0) {
+                button(x+29,y-53,56,"标起点",()->{startMark=time;send("seek");});
+                splice=button(x+87,y-53,57,"剪到这",()->{if(startMark!=null)send("splice");});
+            }
+        }
+        if (card.getBoolean("Brush")) button(x-144,y-74,113,"手稿 · 相片中的人",()->send("roster"));
+        if (Viewer.joined && !card.contains("Frame")) button(x+29,y-74,115,"指尖压住相纸",()->action("suppress"));
+    }
     @Override protected void init() {
         int x=width/2, y=height/2;
         if (naming) {
@@ -258,14 +316,22 @@ final class PhotoScreen extends Screen {
                 button(x-48,y+63,96,"关闭",this::onClose);
                 return;
             }
+            if (inside) {
+                if (bookmarks==null) bookmarks=new PhotoBookmarks(minecraft.player.getUUID(),card.getUUID("Id"));
+                dock(x);return;
+            }
             button(x+78,Math.max(0,y-126),46,"改名",()->editTitle(true));
             boolean still=card.getBoolean("Ordinary");
-            if (inside && !still) button(x+6,Math.max(0,y-126),69,"找人和事件",this::find);
+            if (!still) {
+                if (bookmarks==null) bookmarks=new PhotoBookmarks(minecraft.player.getUUID(),card.getUUID("Id"));
+                int top=Math.max(0,y-126);
+                button(x+29,top,46,"事件",this::journal);
+            }
             int bottom=y+61;
             if (!still) {
                 if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
                 button(x-69,bottom,49,"快门",() -> { time=0;send("seek"); });
-                button(x-18,bottom,65,inside?"离开相片":"进入相片",()->action(inside?"leave":"enter"));
+                button(x-18,bottom,65,"进入相片",()->enter(target()));
                 boolean blade=card.getBoolean("Knife"),brush=card.getBoolean("Brush");
                 boolean occupied=blade && before+after>0 || Viewer.joined && !card.contains("Frame");
                 int tools=bottom+(occupied?40:20);
@@ -281,9 +347,17 @@ final class PhotoScreen extends Screen {
         }
     }
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() { if (setup) saveChoice(); else if (!inside) send("lower"); super.onClose(); }
+    @Override public void onClose() {
+        PhotoPass.cancel();
+        if (setup) saveChoice(); else if (!inside) send("lower");
+        super.onClose();
+    }
     @Override public void tick() { if (!setup && !card.contains("Waiting") && age++%20==0) send("view"); }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if (PhotoPass.busy()) {
+            if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) PhotoPass.cancel();
+            return true;
+        }
         if (naming) {
             if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { editTitle(false); return true; }
             if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
@@ -292,12 +366,17 @@ final class PhotoScreen extends Screen {
             }
             return super.keyPressed(key,scan,modifiers);
         }
+        if (!inside && viewingPrint() && !card.getBoolean("Ordinary") && minecraft.options.keyUp.matches(key,scan)) {
+            enter(target());return true;
+        }
+        if (inside && com.abovethememe.client.ClientSetup.PHOTO_VIEW.matches(key,scan)) { onClose();return true; }
         if (setup && (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
             onClose();
             return true;
         }
         if (!setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0) {
             switch (key) {
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_E -> { journal(); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_COMMA -> { send("prevTick"); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_PERIOD -> { send("nextTick"); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_BRACKET -> { send("prevCue"); return true; }
@@ -320,7 +399,7 @@ final class PhotoScreen extends Screen {
         return super.keyPressed(key,scan,modifiers);
     }
     private boolean scrub(double px,double py,int b) {
-        if (naming || setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>6 || Math.abs(px-width/2)>118) return false;
+        if (naming || setup || b!=0 || before+after<=0 || Math.abs(py-axis()-38)>6 || Math.abs(px-width/2)>118) return false;
         int scale=before>0 && after>0?118:236;
         int origin=width/2+(before==0?-118:after==0?118:0);
         time=Math.min(end,(int)Math.round((px-origin)/scale*(px<origin?before:after)));
@@ -336,7 +415,8 @@ final class PhotoScreen extends Screen {
             adjust(row,delta>0?1:-1);
             return true;
         }
-        if (setup || before+after==0 || delta==0 || Math.abs(y-height/2-38)>15 || Math.abs(x-width/2)>122) return false;
+        if (setup || before+after==0 || delta==0 || PhotoPass.busy()) return false;
+        if (!inside && (Math.abs(y-axis()-38)>15 || Math.abs(x-width/2)>122)) return false;
         time=Math.max(-before,Math.min(end,time+(delta>0?20:-20)));
         send("seek");
         return true;
@@ -350,7 +430,12 @@ final class PhotoScreen extends Screen {
         return origin+(int)Math.round((double)t*span/Math.max(1,t<0?before:after));
     }
     @Override public boolean mouseClicked(double a,double b,int i) {
+        if (PhotoPass.busy()) return true;
         if (naming) return super.mouseClicked(a,b,i);
+        if (i==0 && inside && !PhotoView.active() && b<height-(more?98:55)) {
+            panning=true;
+            return true;
+        }
         if (i==0 && viewingPrint() && !gap && !inside && !card.getBoolean("Ordinary") &&
                 Math.abs(a-width/2)<117 && b>=height/2-101 && b<height/2+31) {
             var actor=Viewer.portrait(a,b);
@@ -358,8 +443,7 @@ final class PhotoScreen extends Screen {
                 var n=new CompoundTag();
                 for (String k:java.util.List.of("Id","Frame","Mount")) if (card.contains(k)) n.put(k,card.get(k));
                 n.putUUID("Subject",actor);
-                Viewer.send("enterFocus",n);
-                onClose();
+                enter(n);
                 return true;
             }
         }
@@ -376,7 +460,7 @@ final class PhotoScreen extends Screen {
             }
         }
         if (i==0 && !setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0 &&
-                b>=height/2+45 && b<height/2+58 && Math.abs(a-width/2)<45) {
+                b>=axis()+45 && b<axis()+58 && Math.abs(a-width/2)<45) {
             send(a<width/2?"back":"forward");
             return true;
         }
@@ -385,7 +469,18 @@ final class PhotoScreen extends Screen {
         if (naming) setFocused(titleField);
         return handled;
     }
-    @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) { return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy); }
+    @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) {
+        if (panning && i==0 && minecraft.player!=null) {
+            double factor=600.0/Math.max(1,width);
+            minecraft.player.turn(-dx*factor,-dy*factor);
+            return true;
+        }
+        return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy);
+    }
+    @Override public boolean mouseReleased(double a,double b,int i) {
+        if (i==0 && panning) { panning=false;return true; }
+        return super.mouseReleased(a,b,i);
+    }
 
     static String precise(double tick) {
         long value=Math.round(Math.abs(tick)*5);
@@ -424,81 +519,93 @@ final class PhotoScreen extends Screen {
                 g.drawString(font,available(),x-49,y+41,0xff96b5b4,false);
             } else g.drawCenteredString(font,available(),x,y+33,0xff96b5b4);
         } else {
-            g.fill(0,0,width,height,0x620a0c10);
-            if (!card.contains("Waiting")) {
-                int top=Math.max(0,y-126);
-                g.fill(x-124,top,x+77,top+18,0xdc1a2021);
-                String type=PhotoCatalog.kind(card);
-                int start=x-117+font.width(type)+9;
-                g.drawString(font,type,x-117,top+5,0xffefd4a5,false);
-                g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),x+(inside?2:71)-start),start,top+5,0xfff3f5eb,false);
-            }
-            g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
-            g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
-            g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
-            Viewer.cover(g,card,x-117,y-101,234,132);
-            if (card.contains("Waiting")) {
-                g.fill(x-117,y-5,x+117,y+31,0xd11a1815);
-                g.drawWordWrap(font,Component.literal(card.getString("Waiting")),x-112,y,220,0xffffe0bd);
-                g.drawCenteredString(font,"原包已保留，补齐内容后重启游戏",x,y+41,0xff4a3a2e);
-            }
-            if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
-            else Viewer.preview(g,card,x,y-35);
-            border(g,x,y,partial);
-            if (!inside && !gap && !card.getBoolean("Ordinary") && !card.contains("Waiting")
-                    && Math.abs(mx-x)<117 && my>=y-101 && my<y+31 && Viewer.portrait(mx,my)!=null) {
-                g.fill(x-49,y-99,x+49,y-84,0xdc142527);
-                g.drawCenteredString(font,"点击入片跟随",x,y-96,0xfffce0a7);
-            }
-            if (push>0) {
-                int gap=Math.min(120,Math.round(push+Viewer.sinceClock()));
-                g.fill(x-gap,y+57,x+gap,y+59,0xff877966);
-                g.fill(x-gap+1,y+56,x+gap-1,y+58,0xffffffff);
-            }
-            if (dent>0) for (int i=-12;i<=12;i++) {
-                int dy=3+Math.round(Math.max(0,dent-Viewer.sinceClock())*(12-Math.abs(i))/32);
-                g.fill(x+i,y+dy+18,x+i+1,y+dy+19,0x96151313);
-                g.fill(x+i,y+dy+17,x+i+1,y+dy+18,0xb2f9f2d9);
-            }
-            if (card.contains("Date") && my>y+2 && my<y+32 && Math.abs(mx-x)<117) {
-                var pos=net.minecraft.core.BlockPos.of(card.getLong("Center"));
-                int tick=(card.getInt("DayTime")+6000)%24000;
-                String clock=card.contains("DayTime")?String.format(Locale.ROOT,"   %02d:%02d",tick/1000,tick%1000*60/1000):"";
-                String date=card.getString("Date")+"   第 "+card.getLong("Day")+" 天"+clock;
-                String count=card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"";
-                String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
-                boolean hasRig=card.getInt("Characters")>0;
-                boolean motion=card.contains("MotionActors") || card.getBoolean("PoseDamage");
-                boolean sparks=card.contains("SparkFrames") || card.getBoolean("DustDamage") || card.getBoolean("DustLimit");
-                int top=y+(hasRig?-8:4)-(motion?12:0)-(sparks?12:0);
-                g.fill(x-117,top-(skyTime.isEmpty()?0:12),x+117,y+31,0xba101715);
-                if (!skyTime.isEmpty()) g.drawCenteredString(font,skyTime,x,top-9,0xffacddff);
-                if (sparks) {
-                    String status=card.getBoolean("DustDamage")?" · 部分损坏":card.getBoolean("DustLimit")?" · 已达上限":"";
-                    g.drawCenteredString(font,"模组粒子  "+card.getInt("SparkFrames")+" 刻"+status,x,top+3,0xffacddff);
-                    top+=12;
+            if (inside) {
+                y=axis();
+                g.fill(x-148,y+28,x+148,height,0xf21b292d);
+                g.fill(x-145,y+29,x+145,y+59,0xffe6e2d8);
+                g.fill(x-144,y+30,x+144,y+31,0xffc8aa70);
+            } else {
+                g.fill(0,0,width,height,0x620a0c10);
+                if (!card.contains("Waiting")) {
+                    int top=Math.max(0,y-126);
+                    g.fill(x-124,top,x+77,top+18,0xdc1a2021);
+                    String type=PhotoCatalog.kind(card);
+                    int start=x-117+font.width(type)+9;
+                    g.drawString(font,type,x-117,top+5,0xffefd4a5,false);
+                    int stop=x+(card.getBoolean("Ordinary")?71:inside?-23:25);
+                    g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),Math.max(0,stop-start)),start,top+5,0xfff3f5eb,false);
                 }
-                if (motion) {
-                    String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":
-                            card.contains("MotionForms")?"变体 "+card.getInt("MotionForms"):"可间断";
-                    if (card.contains("MotionPixels") && !card.getBoolean("PoseDamage") && !card.getBoolean("PoseLimit"))
-                        status=card.contains("MotionForms")?"变体 "+card.getInt("MotionForms")+" · 动态贴图":"动态贴图";
-                    String span=card.contains("MotionActors")?card.getInt("MotionActors")+" 位  "+
-                            precise(card.getInt("MotionStart"))+" 至 "+precise(card.getInt("MotionEnd")):"";
-                    g.drawCenteredString(font,font.plainSubstrByWidth("近景动作 "+span+" · "+status,230),x,top+3,0xffb2dfcc);
+                g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
+                g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
+                g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
+                Viewer.cover(g,card,x-117,y-101,234,132);
+                if (card.contains("Waiting")) {
+                    g.fill(x-117,y-5,x+117,y+31,0xd11a1815);
+                    g.drawWordWrap(font,Component.literal(card.getString("Waiting")),x-112,y,220,0xffffe0bd);
+                    g.drawCenteredString(font,"原包已保留，补齐内容后重启游戏",x,y+41,0xff4a3a2e);
                 }
-                if (hasRig) {
-                    String details="模型 "+card.getInt("Characters")+" · 基础步态 · 特殊动作 "+card.getInt("Expressions");
-                    g.drawCenteredString(font,details,x,y-5,0xffdfc590);
+                if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
+                else Viewer.preview(g,card,x,y-35);
+                if (PhotoPass.zoom(g,x,y-35)) return;
+                border(g,x,y,partial);
+                if (!inside && !gap && !card.getBoolean("Ordinary") && !card.contains("Waiting")
+                        && Math.abs(mx-x)<117 && my>=y-101 && my<y+31 && Viewer.portrait(mx,my)!=null) {
+                    g.fill(x-49,y-99,x+49,y-84,0xdc142527);
+                    g.drawCenteredString(font,"点击入片跟随",x,y-96,0xfffce0a7);
                 }
-                g.drawCenteredString(font,font.plainSubstrByWidth(date,230),x,y+7,0xffece4d1);
-                g.drawCenteredString(font,font.plainSubstrByWidth(place,230),x,y+19,0xffece4d1);
+                if (push>0) {
+                    int gap=Math.min(120,Math.round(push+Viewer.sinceClock()));
+                    g.fill(x-gap,y+57,x+gap,y+59,0xff877966);
+                    g.fill(x-gap+1,y+56,x+gap-1,y+58,0xffffffff);
+                }
+                if (dent>0) for (int i=-12;i<=12;i++) {
+                    int dy=3+Math.round(Math.max(0,dent-Viewer.sinceClock())*(12-Math.abs(i))/32);
+                    g.fill(x+i,y+dy+18,x+i+1,y+dy+19,0x96151313);
+                    g.fill(x+i,y+dy+17,x+i+1,y+dy+18,0xb2f9f2d9);
+                }
+                if (card.contains("Date") && my>y+2 && my<y+32 && Math.abs(mx-x)<117) {
+                    var pos=net.minecraft.core.BlockPos.of(card.getLong("Center"));
+                    int tick=(card.getInt("DayTime")+6000)%24000;
+                    String clock=card.contains("DayTime")?String.format(Locale.ROOT,"   %02d:%02d",tick/1000,tick%1000*60/1000):"";
+                    String date=card.getString("Date")+"   第 "+card.getLong("Day")+" 天"+clock;
+                    String count=card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"";
+                    String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
+                    boolean hasRig=card.getInt("Characters")>0;
+                    boolean motion=card.contains("MotionActors") || card.getBoolean("PoseDamage");
+                    boolean sparks=card.contains("SparkFrames") || card.getBoolean("DustDamage") || card.getBoolean("DustLimit");
+                    int top=y+(hasRig?-8:4)-(motion?12:0)-(sparks?12:0);
+                    g.fill(x-117,top-(skyTime.isEmpty()?0:12),x+117,y+31,0xba101715);
+                    if (!skyTime.isEmpty()) g.drawCenteredString(font,skyTime,x,top-9,0xffacddff);
+                    if (sparks) {
+                        String status=card.getBoolean("DustDamage")?" · 部分损坏":card.getBoolean("DustLimit")?" · 已达上限":"";
+                        g.drawCenteredString(font,"模组粒子  "+card.getInt("SparkFrames")+" 刻"+status,x,top+3,0xffacddff);
+                        top+=12;
+                    }
+                    if (motion) {
+                        String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":
+                                card.contains("MotionForms")?"变体 "+card.getInt("MotionForms"):"可间断";
+                        if (card.contains("MotionPixels") && !card.getBoolean("PoseDamage") && !card.getBoolean("PoseLimit"))
+                            status=card.contains("MotionForms")?"变体 "+card.getInt("MotionForms")+" · 动态贴图":"动态贴图";
+                        String span=card.contains("MotionActors")?card.getInt("MotionActors")+" 位  "+
+                                precise(card.getInt("MotionStart"))+" 至 "+precise(card.getInt("MotionEnd")):"";
+                        g.drawCenteredString(font,font.plainSubstrByWidth("近景动作 "+span+" · "+status,230),x,top+3,0xffb2dfcc);
+                    }
+                    if (hasRig) {
+                        String details="模型 "+card.getInt("Characters")+" · 基础步态 · 特殊动作 "+card.getInt("Expressions");
+                        g.drawCenteredString(font,details,x,y-5,0xffdfc590);
+                    }
+                    g.drawCenteredString(font,font.plainSubstrByWidth(date,230),x,y+7,0xffece4d1);
+                    g.drawCenteredString(font,font.plainSubstrByWidth(place,230),x,y+19,0xffece4d1);
+                }
             }
             if (!card.getBoolean("Ordinary") && before+after>0) {
 
                 int start=x-118;
                 g.fill(start,y+37,start+236,y+40,0xffcbc4b8);
                 g.fill(start,y+37,coordinate(end),y+40,0xff365451);
+                if (loopA<loopB) g.fill(coordinate(loopA),y+33,coordinate(loopB)+1,y+36,0xff5286ae);
+                if (loopStart!=null) g.fill(coordinate(loopStart),y+32,coordinate(loopStart)+2,y+42,0xff5286ae);
+                if (bookmarks!=null) bookmarks.draw(g,y+40,this::coordinate);
                 for (var t:card.getList("Cuts",10)) {
                     var r=(CompoundTag)t;
                     g.fill(coordinate(r.getInt("In")),y+36,coordinate(r.getInt("Out"))+1,y+41,0xffffffff);
@@ -514,12 +621,18 @@ final class PhotoScreen extends Screen {
                         g.fill(begin,y+32,begin+2,y+44,tint);
                         String length=from==to?"移动到另一端":splice.active?"剪取 "+precise(to-from).substring(1):"这段已有白痕";
                         int r=font.width(length)/2;
-                        g.fill(x-r-5,y-99,x+r+5,y-84,0xe21c2225);
-                        g.drawCenteredString(font,length,x,y-96,splice.active?0xffffdf9b:0xfff4cbbb);
+                        int top=inside?y-(more?32:0):y-99;
+                        g.fill(x-r-5,top,x+r+5,top+15,0xe21c2225);
+                        g.drawCenteredString(font,length,x,top+3,splice.active?0xffffdf9b:0xfff4cbbb);
                     }
                 }
                 double displayTime=playing && card.hasUUID("Id")?Viewer.currentTime(card.getUUID("Id"),time):time;
                 int mid=coordinate(0);
+                if (inside && card.hasUUID("FirstSubject")) {
+                    int at=coordinate(card.getInt("FirstTime"));
+                    g.fill(at-1,y+32,at+2,y+39,0xff247393);
+                    g.fill(at-2,y+32,at+3,y+34,0xff247393);
+                }
                 if (!prevCue.isEmpty()) g.fill(coordinate(prevTime)-1,y+34,coordinate(prevTime)+1,y+39,0xffe6a049);
                 if (!nextCue.isEmpty()) g.fill(coordinate(nextTime)-1,y+34,coordinate(nextTime)+1,y+39,0xffe6a049);
                 double pin=mid+displayTime*(before>0 && after>0?118:236)/Math.max(1,displayTime<0?before:after);
@@ -536,7 +649,7 @@ final class PhotoScreen extends Screen {
                 }+"× ";
                 String current=rate+precise(displayTime);
                 g.drawString(font,current,x-font.width(current)/2,y+46,0xff9d412d,false);
-                if (Math.abs(mx-x)<=118 && Math.abs(my-y-38)<=7 && !naming) {
+                if (!inside && Math.abs(mx-x)<=118 && Math.abs(my-y-38)<=7 && !naming) {
                     g.fill(x-117,y-9,x+117,y+31,0xe21c2225);
                     String label="[ "+(prevCue.isEmpty()?"上一事件":prevCue)+"     "+
                             (atCue.isEmpty()?"事件":atCue)+"     "+(nextCue.isEmpty()?"下一事件":nextCue)+" ]";

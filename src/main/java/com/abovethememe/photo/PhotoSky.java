@@ -38,8 +38,15 @@ public final class PhotoSky {
         PhotoRain.clear();
     }
     private static PhotoWeather.Sky sample(CompoundTag packet,double frame) {
-        if (!packet.contains(PhotoWeather.KEY) || packet.getBoolean("Lost") || packet.getBoolean("Gap")) return null;
-        return PhotoWeather.sample(packet.getLongArray(PhotoWeather.KEY),frame);
+        if (packet.getBoolean("Lost") || packet.getBoolean("Gap")) return null;
+        var keys=packet.getLongArray(PhotoWeather.KEY);
+        var sky=PhotoWeather.sample(keys,frame);
+        if (sky!=null || !packet.getBoolean("Inside")) return sky;
+        // At world creation recording can start a tick before the first weather
+        // measurement. Never expose the current overworld time through that gap.
+        if (keys.length>=5 && frame<keys[0] && frame>=keys[0]-1)
+            return PhotoWeather.sample(keys,keys[0]);
+        return packet.contains("StillDay")?new PhotoWeather.Sky(packet.getLong("StillDay"),0,0,0):null;
     }
     static void update(CompoundTag packet,double time,boolean sound) {
         boolean inside=packet.getBoolean("Inside");

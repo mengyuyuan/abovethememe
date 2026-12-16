@@ -42,9 +42,10 @@ final class PhotoPlayback {
         return false;
     }
     // Some effects are sounded by the vanilla client only. Use the local event when no sound was recorded.
+    static boolean previewing;
     static void sound(CompoundTag last,CompoundTag clock) {
         if (mc.level==null || mc.player==null || mc.isPaused() || !clock.contains(PhotoCues.KEY)
-                || !clock.getBoolean("Inside") && !(mc.screen instanceof PhotoScreen)) return;
+                || !clock.getBoolean("Inside") && !Viewer.viewingPrint(mc.screen)) return;
         var rows=clock.getList(PhotoCues.KEY,10);
         for (int i=rows.size()-1;i>=0;i--) {
             var r=rows.getCompound(i);
@@ -69,9 +70,13 @@ final class PhotoPlayback {
                 pos=mc.player.getEyePosition().add(offset.yRot((clock.getFloat("Yaw")-mc.player.getYRot())*Mth.DEG_TO_RAD));
             }
             float volume=burst||bolt?2:splash?1:r.getFloat("Volume"),pitch=burst?.86f:bolt||splash?1:r.getFloat("Pitch");
-            if (volume>0 && pitch>0 && Float.isFinite(volume) && Float.isFinite(pitch))
-                mc.level.playLocalSound(pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.get(id),
-                        source,Math.min(4,volume),Mth.clamp(pitch,.5f,2f),false);
+            if (volume>0 && pitch>0 && Float.isFinite(volume) && Float.isFinite(pitch)) {
+                previewing=!clock.getBoolean("Inside");
+                try {
+                    mc.level.playLocalSound(pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.get(id),
+                            source,Math.min(4,volume),Mth.clamp(pitch,.5f,2f),false);
+                } finally { previewing=false; }
+            }
         }
     }
 

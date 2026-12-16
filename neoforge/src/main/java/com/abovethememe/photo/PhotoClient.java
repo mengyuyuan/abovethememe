@@ -38,7 +38,43 @@ public final class PhotoClient {
                 new org.joml.Vector3f(),q,new org.joml.Quaternionf(),actor);
     }
     @SubscribeEvent public static void quit(ClientPlayerNetworkEvent.LoggingOut e) { Viewer.clear(); Viewer.fingers.clear(); }
-    @SubscribeEvent public static void hud(RenderGuiEvent.Post e) { Viewer.hud(e.getGuiGraphics()); }
+    @SubscribeEvent public static void hud(RenderGuiEvent.Post e) {
+        if (!PhotoPass.overlay(e.getGuiGraphics())) Viewer.hud(e.getGuiGraphics());
+    }
+    @SubscribeEvent public static void crossing(ScreenEvent.Render.Pre e) {
+        if (!PhotoPass.busy()) return;
+        var screen=e.getScreen();
+        if ((screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen ||
+                screen instanceof net.minecraft.client.gui.screens.ProgressScreen ||
+                screen instanceof net.minecraft.client.gui.screens.GenericMessageScreen) &&
+                PhotoPass.overlay(e.getGuiGraphics())) e.setCanceled(true);
+    }
+    @SubscribeEvent public static void fade(RenderPlayerEvent.Pre e) {
+        var player=(net.minecraft.client.player.AbstractClientPlayer)e.getEntity();
+        float alpha=PhotoFade.visibility(player);
+        if (alpha>=1) return;
+        e.setCanceled(true);
+        if (alpha<.01f || player.isInvisible()) return;
+        var pose=e.getPoseStack();
+        var model=e.getRenderer().getModel();
+        float t=e.getPartialTick();
+        float body=net.minecraft.util.Mth.rotLerp(t,player.yBodyRotO,player.yBodyRot);
+        pose.pushPose();
+        try {
+            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180-body));
+            pose.scale(-.9375f,-.9375f,.9375f);
+            pose.translate(0,-1.501,0);
+            model.crouching=player.isCrouching();
+            model.riding=player.isPassenger();
+            model.attackTime=player.getAttackAnim(t);
+            float walk=player.walkAnimation.position(t),speed=player.walkAnimation.speed(t);
+            model.prepareMobModel(player,walk,speed,t);
+            model.setupAnim(player,walk,speed,player.tickCount+t,player.getYHeadRot()-body,player.getXRot());
+            var layer=net.minecraft.client.renderer.RenderType.entityTranslucent(player.getSkin().texture());
+            model.renderToBuffer(pose,e.getMultiBufferSource().getBuffer(layer),e.getPackedLight(),
+                    net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,(Math.round(255*alpha)<<24)|0xffffff);
+        } finally { pose.popPose(); }
+    }
     @SubscribeEvent public static void world(RenderLevelStageEvent e) {
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY || e.getStage()==RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
             Viewer.brush(e.getPoseStack(),e.getCamera().getPosition(),e.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY);
@@ -47,19 +83,21 @@ public final class PhotoClient {
             Shutter.world(e.getPoseStack(),e.getCamera().getPosition(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
         }
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-            if (Viewer.lost()) GrayRoad.render(e.getPoseStack(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
-            else Viewer.shutter();
+            PhotoFade.world(e.getPoseStack(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
+            if (!Viewer.lost()) Viewer.shutter();
         }
     }
     @SubscribeEvent public static void silence(net.neoforged.neoforge.client.event.sound.PlaySoundEvent e) {
-        if (Viewer.lost() && Minecraft.getInstance().screen==null && e.getSound()!=null &&
-                e.getSound().getSource()!=net.minecraft.sounds.SoundSource.MASTER) e.setSound(null);
+        if (PhotoFade.mute(e.getSound())) e.setSound(null);
     }
     @SubscribeEvent public static void lostAction(InputEvent.InteractionKeyMappingTriggered e) {
         if (Viewer.lost() || PhotoView.active()) { e.setSwingHand(false); e.setCanceled(true); }
     }
     @SubscribeEvent public static void lostHand(RenderHandEvent e) {
-        if (Viewer.lost() || PhotoView.active()) e.setCanceled(true);
+        var mc=Minecraft.getInstance();
+        if (Viewer.lost() || PhotoView.active() || PhotoPass.busy() ||
+                mc.level!=null && mc.level.dimension()==Photos.STUDIO &&
+                (mc.screen instanceof PhotoScreen || PhotoCatalog.id(e.getItemStack())!=null)) e.setCanceled(true);
     }
 
     @SubscribeEvent public static void frame(RenderItemInFrameEvent e) {

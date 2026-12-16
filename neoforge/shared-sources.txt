@@ -363,6 +363,9 @@ com/abovethememe/photo/Photo.java
 com/abovethememe/photo/PhotoCast.java
 com/abovethememe/photo/PhotoFocus.java
 com/abovethememe/photo/PhotoFinder.java
+com/abovethememe/photo/PhotoJournal.java
+com/abovethememe/photo/PhotoJournalScreen.java
+com/abovethememe/photo/PhotoBookmarks.java
 com/abovethememe/photo/PhotoView.java
 com/abovethememe/photo/PhotoWindow.java
 com/abovethememe/photo/PhotoRenderColumns.java
@@ -395,6 +398,7 @@ com/abovethememe/photo/PhotoWeather.java
 com/abovethememe/photo/PhotoSky.java
 com/abovethememe/photo/PhotoRain.java
 com/abovethememe/mixin/client/PhotoSkyMixin.java
+com/abovethememe/mixin/client/PhotoSunMixin.java
 com/abovethememe/mixin/client/PhotoWeatherMixin.java
 com/abovethememe/mixin/client/PhotoSoundAccess.java
 com/abovethememe/mixin/client/PhotoChannels.java
@@ -440,6 +444,11 @@ com/abovethememe/photo/PhotoWalk.java
 com/abovethememe/photo/PhotoManuscript.java
 com/abovethememe/photo/PhotoRosterScreen.java
 com/abovethememe/photo/GrayRoad.java
+com/abovethememe/photo/PhotoMargin.java
+com/abovethememe/photo/PhotoPass.java
+com/abovethememe/photo/PhotoFade.java
+com/abovethememe/photo/PhotoPlate.java
+com/abovethememe/mixin/PhotoGroundMixin.java
 com/abovethememe/photo/GrayHorizon.java
 com/abovethememe/photo/PhotoRelief.java
 com/abovethememe/photo/PhotoTake.java

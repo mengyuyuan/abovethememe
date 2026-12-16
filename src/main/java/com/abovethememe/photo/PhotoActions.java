@@ -8,6 +8,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.*;
 
 public final class PhotoActions {
+    private static final net.minecraft.server.level.TicketType<UUID> APPROACH=
+            net.minecraft.server.level.TicketType.create("abovethememe:photo_approach",java.util.Comparator.<UUID>naturalOrder(),30);
     private record Timer(long due,PhotoLens lens,net.minecraft.world.entity.item.ItemEntity stand,byte[] pixels) {}
     private static final Map<ServerPlayer,Timer> delayed=new WeakHashMap<>();
     private record Exposure(ItemStack camera,boolean timed,UUID append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
@@ -133,8 +135,12 @@ public final class PhotoActions {
         PhotoSites.firstView(p,f);
         if (p.level()!=Photos.current.studio()) f.edge.raise(p,true,Photos.current.now());
         CompoundTag n=f.card();
-        if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));
-        n.putBoolean("Inside",Photos.current.inside(p)==f);
+        boolean inside=Photos.current.inside(p)==f;
+        if (inside) {
+            n.remove("Cover");
+            if (!p.getPersistentData().getBoolean(Photos.LOST)) f.focus.markFirst(f,p,n);
+        } else if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));
+        n.putBoolean("Inside",inside);
         show(p,n);
     }
     private static net.minecraft.world.entity.decoration.ItemFrame frame(ServerPlayer p,CompoundTag tag,UUID id) {
@@ -283,7 +289,7 @@ public final class PhotoActions {
         if (f==null || !id.equals(f.id)) return;
         if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
         if (switch(op) {
-            case "enter","seek","play","back","forward","view","speed","prevCue","nextCue","prevTick","nextTick" -> true;
+            case "enter","seek","play","back","forward","view","speed","prevCue","nextCue","prevTick","nextTick","loop","unloop","journal" -> true;
             default -> false;
         }) m.watch(p,f);
         if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest") ||
@@ -316,6 +322,20 @@ public final class PhotoActions {
         }
         if (f.flat() || f.suppressed>m.now()) return;
         switch (op) {
+            case "approach" -> {
+                if (inside==null && m.studio()!=null)
+                    m.studio().getChunkSource().addRegionTicket(APPROACH,new net.minecraft.world.level.ChunkPos(f.toWorld(f.center)),1,f.id);
+            }
+            case "journal" -> send(p,"journal",PhotoJournal.page(f,n,PhotoBlade.visible(f,p)));
+            case "unloop" -> { f.stopLoop(); f.seekSerial++; }
+            case "loop" -> {
+                int a=n.getInt("LoopA"),b=n.getInt("LoopB");
+                if (a>=b || a < -f.before() || b>f.end) return;
+                f.loopA=a; f.loopB=b;
+                f.seekSerial++;
+                m.seek(f,f.speed<0?b:a);
+                f.playing=true;
+            }
             case "cast","focus","unfocus" -> {
                 if (inside==f) f.focus.request(m,f,p,op,n);
             }
@@ -356,7 +376,7 @@ public final class PhotoActions {
                     if (!PhotoPlayhead.allowed(value)) return;
                     if (value!=f.speed) { f.seekSerial++; f.fraction=0; f.speed=value; }
                 }
-                if (play && (!f.playing || speed)) {
+                if (play && !f.looping() && (!f.playing || speed)) {
                     if (f.speed>0 && f.time==f.end) m.seek(f,-f.before());
                     else if (f.speed<0 && f.time<=-f.before()) m.seek(f,f.end);
                 }

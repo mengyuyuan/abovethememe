@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "PhotoChunkMixin",
+    "PhotoGroundMixin",
     "PhotoSignalsMixin",
     "PhotoSwingMixin",
     "PhotoMobMixin",
@@ -197,6 +198,7 @@
   "client": [
     "client.PhotoHandMixin",
     "client.PhotoSkyMixin",
+    "client.PhotoSunMixin",
     "client.PhotoCameraMixin",
     "client.PhotoInputMixin",
     "client.PhotoViewAreaMixin",

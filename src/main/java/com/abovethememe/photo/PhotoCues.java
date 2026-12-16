@@ -51,7 +51,7 @@ public final class PhotoCues {
                  "DayunLift","DayunFold","DayunCoast" -> 1;
             case "Bolt" -> 3;
             case "MountBoat","LeaveBoat","MountCart","LeaveCart","MountHorse","LeaveHorse" -> 1;
-            case "Work","Draw","Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
+            case "Work","Draw","Sound","Launch","Drop","Experience","Land","Merge","Pickup","Open","Take","Store" -> 1;
             default -> 0;
         };
     }
@@ -233,7 +233,35 @@ public final class PhotoCues {
         if (PhotoInk.is(row)) { f.ink.index(f,time,row); return; }
         if (PhotoBlade.mark(f,time,row)) return;
         if (row.getInt("Age")!=0) return;
-        String label=switch (row.getString("Cue")) {
+        String label=title(row);
+        if (row.getString("Cue").startsWith("Dayun") && !label.isEmpty()) {
+            f.markers.merge(time,label,(first,action)->first.equals("大运撞击") || first.equals("滑行碰撞")
+                    || first.equals("重拳落地")?first:action);
+            return;
+        }
+        if (splash(row.getString("Cue"))) {
+            f.markers.merge(time,label,(first,action)->first.equals("死亡") || first.equals("爆炸")?first:action);
+            return;
+        }
+        if ("Death".equals(row.getString("Cue")) || "Burst".equals(row.getString("Cue"))) {
+            f.markers.put(time,label);
+            return;
+        }
+        if (!label.isEmpty()) f.markers.merge(time,label,(first,action)->switch (first) {
+            case "挥动","受伤" -> "Strike".equals(row.getString("Cue"))?action:first;
+            case "开始降水","放晴","雷暴","雷暴消退","天色变化" -> action;
+            case "求偶","经验球","掉落","吃草" -> switch (row.getString("Cue")) {
+                case "Birth","Shear","Dye","Fleece" -> action;
+                default -> first;
+            };
+            default -> first;
+        });
+    }
+    static String title(CompoundTag row) {
+        return switch (row.getString("Cue")) {
+            case "Open" -> "开箱";
+            case "Take" -> "从箱中取出";
+            case "Store" -> "放入箱中";
             case "Graze" -> "吃草";
             case "Extend" -> "活塞推出";
             case "Retract" -> "活塞收回";
@@ -288,28 +316,6 @@ public final class PhotoCues {
             case "DayunBump" -> "滑行碰撞";
             default -> "";
         };
-        if (row.getString("Cue").startsWith("Dayun") && !label.isEmpty()) {
-            f.markers.merge(time,label,(first,action)->first.equals("大运撞击") || first.equals("滑行碰撞")
-                    || first.equals("重拳落地")?first:action);
-            return;
-        }
-        if (splash(row.getString("Cue"))) {
-            f.markers.merge(time,label,(first,action)->first.equals("死亡") || first.equals("爆炸")?first:action);
-            return;
-        }
-        if ("Death".equals(row.getString("Cue")) || "Burst".equals(row.getString("Cue"))) {
-            f.markers.put(time,label);
-            return;
-        }
-        if (!label.isEmpty()) f.markers.merge(time,label,(first,action)->switch (first) {
-            case "挥动","受伤" -> "Strike".equals(row.getString("Cue"))?action:first;
-            case "开始降水","放晴","雷暴","雷暴消退","天色变化" -> action;
-            case "求偶","经验球","掉落","吃草" -> switch (row.getString("Cue")) {
-                case "Birth","Shear","Dye","Fleece" -> action;
-                default -> first;
-            };
-            default -> first;
-        });
     }
     static Integer nearby(Photo f,boolean next) {
         return nearby(f,next,false);

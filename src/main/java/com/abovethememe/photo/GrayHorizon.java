@@ -13,7 +13,8 @@ import net.minecraft.world.phys.Vec3;
 /** A height field shared across tile boundaries. A real column always wins over the relief.
  * Mesh coordinates stay local even for a print far from the origin of the studio. */
 final class GrayHorizon {
-    private static final int SIZE=11*16, HALF=SIZE/2, COARSE=4;
+    private static final int COARSE=4;
+    private final int size,half;
     private static GrayHorizon cached;
     private final int x0,z0,ground;
     private final long[] area;
@@ -45,15 +46,29 @@ final class GrayHorizon {
         stack.translate(cached.x0-eye.x,-eye.y,cached.z0-eye.z);
         var data=cached.mesh.elements();
         float shade=PhotoSky.horizonLight();
-        for (int i=0;i<cached.mesh.size();i+=4)
-            PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)(shade*data[i+3]));
+        for (int i=0;i<cached.mesh.size();i+=4) {
+            int value=(int)data[i+3];
+            if (value>=0) PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)(shade*value));
+            else {
+                int rgb=-value;
+                int dim=(int)(shade*(rgb>>16))<<16 | (int)(shade*(rgb>>8&255))<<8 | (int)(shade*(rgb&255));
+                PhotoClient.ink(v,stack,data[i],data[i+1],data[i+2],0xff000000|dim);
+            }
+        }
         stack.popPose();
         buffer.endBatch(layer);
     }
 
     GrayHorizon(int cx,int cz,int ground,long[] area,CompoundTag rim) {
-        this.x0=(cx-5)*16;
-        this.z0=(cz-5)*16;
+        // Push the distant backdrop behind every visible column. The detailed
+        // outline still uses the original local sample, never a larger capture.
+        int radius=5;
+        for (long key:area) radius=Math.max(radius,Math.max(Math.abs(ChunkPos.getX(key)-cx),Math.abs(ChunkPos.getZ(key)-cz)));
+        radius=Math.min(radius,32);
+        size=(2*radius+1)*16;
+        half=size/2;
+        this.x0=(cx-radius)*16;
+        this.z0=(cz-radius)*16;
         this.ground=ground;
         this.rim=rim;
         this.area=area;
@@ -63,23 +78,23 @@ final class GrayHorizon {
         centerZ=center.getZ()-z0;
         var real=new HashSet<Long>();
         for (long key:area) real.add(key);
-        var field=new int[SIZE*SIZE];
-        var loaded=new boolean[SIZE*SIZE];
-        var measured=new boolean[SIZE*SIZE];
-        for (int z=0;z<SIZE;z+=16) for (int x=0;x<SIZE;x+=16) {
+        var field=new int[size*size];
+        var loaded=new boolean[size*size];
+        var measured=new boolean[size*size];
+        for (int z=0;z<size;z+=16) for (int x=0;x<size;x+=16) {
             long key=ChunkPos.asLong((x0+x)>>4,(z0+z)>>4);
             var cells=rim.getIntArray(Long.toString(key));
             boolean valid=PhotoRelief.valid(cells),solid=real.contains(key);
             for (int i=0;i<256;i++) {
-                int at=x+(i&15)+(z+(i>>4))*SIZE;
+                int at=x+(i&15)+(z+(i>>4))*size;
                 loaded[at]=solid;
                 measured[at]=valid;
                 field[at]=valid?PhotoRelief.sample(cells,i&15,i>>4):(ground-Scene.LOW)<<3;
             }
         }
         extend(field,measured);
-        for (int z=0;z<SIZE;z++) for (int x=0;x<SIZE;x++) {
-            int i=z*SIZE+x;
+        for (int z=0;z<size;z++) for (int x=0;x<size;x++) {
+            int i=z*size+x;
             if (loaded[i]) continue;
             int cell=field[i],kind=cell&7;
             float y=floor(cell);
@@ -88,11 +103,28 @@ final class GrayHorizon {
             if (kind==PhotoRelief.WATER) paper=99+((noise>>8)&7);
             else if (kind==PhotoRelief.LEAVES && (cell>>>12)>=3) paper=94+(noise&7);
             if (!measured[i]) paper=120;
-            float fog=Math.min(.92f,(float)Math.hypot(x-HALF,z-HALF)/124);
+            float fog=Math.min(.92f,(float)Math.hypot(x-half,z-half)/124);
             int shade=(int)(paper+(210-paper)*fog);
-            int step=measured[i]?1:COARSE;
+            // Fade the terrain itself too. A viewer still in colour sees a fringe,
+            // rather than one straight grey line at a chunk boundary.
+            float colour=fringe(loaded,x,z);
+            int step=measured[i] || colour>=0?1:COARSE;
             if (x%step==0 && z%step==0) {
-                top(x,z,x+step,z+step,y,shade);
+                int tint=switch (kind) {
+                    case PhotoRelief.WATER -> 0x466da3;
+                    case PhotoRelief.LEAVES -> 0x46622c;
+                    case PhotoRelief.ROOF,PhotoRelief.WOOD -> 0x715139;
+                    case 0 -> 0x648340;
+                    default -> 0;
+                };
+                if (colour>0 && tint!=0) {
+                    int rgb=0;
+                    for (int bit=0;bit<=16;bit+=8) {
+                        int channel=(int)blend(shade,(tint>>bit&255)+(noise&15)-7,colour);
+                        rgb|=channel<<bit;
+                    }
+                    top(x,z,x+1,z+1,y,-rgb);
+                } else top(x,z,x+step,z+step,y,shade);
                 if (kind==PhotoRelief.WATER && fog<.48f) {
                     // A frozen reflection, independent of time and player motion.
                     for (int line=0;line<4;line++) {
@@ -124,8 +156,8 @@ final class GrayHorizon {
             }
             for (int side=0;side<4;side++) {
                 int u=x+DX[side],w=z+DZ[side];
-                if (u<0 || w<0 || u>=SIZE || w>=SIZE) continue;
-                int n=w*SIZE+u;
+                if (u<0 || w<0 || u>=size || w>=size) continue;
+                int n=w*size+u;
                 int wall=shade-(side%2==0?14:25);
                 if (loaded[n]) {
                     // Only a boundary against a real column needs an underground curtain.
@@ -147,13 +179,24 @@ final class GrayHorizon {
         mountains(field);
     }
 
+    private float fringe(boolean[] real,int x,int z) {
+        int a=(x&15)<8?-8:8,b=(z&15)<8?-8:8;
+        double u=8-Math.abs((x&15)-7.5),v=8-Math.abs((z&15)-7.5);
+        boolean side=x+a>=0 && x+a<size,end=z+b>=0 && z+b<size;
+        if (!side || !real[z*size+x+a]) u=8;
+        if (!end || !real[(z+b)*size+x]) v=8;
+        double distance=Math.min(u,v);
+        if (side && end && real[(z+b)*size+x+a])
+            distance=Math.min(distance,Math.hypot(8-Math.abs((x&15)-7.5),8-Math.abs((z&15)-7.5)));
+        else if (distance==8) return -1;
+        return 1-PhotoFade.ease(distance,0,8);
+    }
     private static int hash(int x,int z) {
         int v=x*73428767^z*912931;
         return (v^(v>>>15))*1597334677;
     }
     private static float floor(int cell) {
-        int gap=cell>>>12;
-        return PhotoRelief.top(cell)-(gap>=3?gap:0)-((cell&7)==PhotoRelief.WATER?1/9f:0);
+        return PhotoMargin.height(cell);
     }
     private float band(double x,double z,int row,float fallback) {
         if (peaks.length!=PhotoRelief.RAYS*PhotoRelief.BANDS) return fallback;
@@ -173,17 +216,17 @@ final class GrayHorizon {
     // Extend from the closest measured ground. Distant relief converges on the three
     // angular bands, with no borrowing from the world the viewer happens to be in.
     private void extend(int[] cells,boolean[] measured) {
-        int width=SIZE/COARSE;
+        int width=size/COARSE;
         int[] distance=new int[width*width],queue=new int[distance.length];
         float[] base=new float[distance.length];
         Arrays.fill(distance,-1);
         Arrays.fill(base,ground);
         int count=0;
         for (int k=0;k<distance.length;k++) {
-            int at=k%width*COARSE+k/width*COARSE*SIZE;
+            int at=k%width*COARSE+k/width*COARSE*size;
             if (!measured[at]) continue;
             float sum=0;
-            for (int j=0;j<COARSE;j++) for (int i=0;i<COARSE;i++) sum+=floor(cells[at+j*SIZE+i]);
+            for (int j=0;j<COARSE;j++) for (int i=0;i<COARSE;i++) sum+=floor(cells[at+j*size+i]);
             base[k]=sum/(COARSE*COARSE);
             queue[count++]=k;
             distance[k]=0;
@@ -222,9 +265,11 @@ final class GrayHorizon {
             }
         }
         for (int k=0;k<distance.length;k++) if (distance[k]!=0) {
-            int at=k%width*COARSE+k/width*COARSE*SIZE;
-            int sample=(Math.round(base[k])-Scene.LOW)<<3;
-            for (int j=0;j<COARSE;j++) Arrays.fill(cells,at+j*SIZE,at+j*SIZE+COARSE,sample);
+            int at=k%width*COARSE+k/width*COARSE*size;
+            // Preserve the distant mountain line. The first two unmeasured rings
+            // meet the same plain used by the virtual walking surface.
+            int sample=(Math.round(blend(ground,base[k],(distance[k]-8)/6.0))-Scene.LOW)<<3;
+            for (int j=0;j<COARSE;j++) Arrays.fill(cells,at+j*size,at+j*size+COARSE,sample);
         }
     }
     private static float blend(float a,float b,double f) {
@@ -235,16 +280,16 @@ final class GrayHorizon {
     private void mountains(int[] field) {
         for (int side=0;side<4;side++) {
             float lastA=0,lastB=0,lastEdge=0;
-            for (int i=0;i<=SIZE;i++) {
-                int x=side==0?i:side==1?SIZE:side==2?SIZE-i:0;
-                int z=side==0?0:side==1?i:side==2?SIZE:SIZE-i;
+            for (int i=0;i<=size;i++) {
+                int x=side==0?i:side==1?size:side==2?size-i:0;
+                int z=side==0?0:side==1?i:side==2?size:size-i;
                 int dx=DZ[side],dz=-DX[side];
-                int u=Math.min(x,SIZE-1),v=Math.min(z,SIZE-1);
-                float edge=floor(field[u+v*SIZE]);
+                int u=Math.min(x,size-1),v=Math.min(z,size-1);
+                float edge=floor(field[u+v*size]);
                 float a=band(x,z,2,edge),b=blend(a,ground,.42);
                 if (i>0) {
-                    int ix=Math.min(x+Math.min(0,dx),SIZE-1),iz=Math.min(z+Math.min(0,dz),SIZE-1);
-                    float h=floor(field[iz*SIZE+ix]);
+                    int ix=Math.min(x+Math.min(0,dx),size-1),iz=Math.min(z+Math.min(0,dz),size-1);
+                    float h=floor(field[iz*size+ix]);
                     strip(x+dx,z+dz,x,z,1,h,h,186,1.55f,lastA,a,202);
                     strip(x+dx,z+dz,x,z,1.55f,lastA,a,202,2.7f,lastB,b,215);
                     strip(x+dx,z+dz,x,z,2.7f,lastB,b,215,7,ground,ground,220);
@@ -264,7 +309,7 @@ final class GrayHorizon {
             }
         }
     }
-    private static float scale(int x,float factor) { return HALF+(x-HALF)*factor; }
+    private float scale(int x,float factor) { return half+(x-half)*factor; }
     private void strip(int x,int z,int u,int v,float inner,float a,float b,int in,float outer,float c,float d,int out) {
         point(scale(x,inner),a,scale(z,inner),in);
         point(scale(u,inner),b,scale(v,inner),in);
@@ -283,6 +328,8 @@ final class GrayHorizon {
         point(u,bottom,v,shade-18); point(a,bottom,b,shade-18);
     }
     private void point(float x,float y,float z,int shade) {
-        mesh.add(x); mesh.add(y); mesh.add(z); mesh.add(Math.max(0,Math.min(255,shade)));
+        mesh.add(x); mesh.add(y); mesh.add(z);
+        // Negative entries store a packed 24-bit tint in the same-sized mesh.
+        mesh.add(shade < -255?shade:Math.max(0,Math.min(255,shade)));
     }
 }
