@@ -135,6 +135,7 @@ public final class Viewer {
     static void clear() {
         Shutter.clear();
         FilmDisplay.clear();
+        PropDisplay.clear();
         lidTracks.clear();
         timeline=new PhotoPlayhead();
         GrayRoad.clear();
@@ -282,6 +283,7 @@ public final class Viewer {
         return true;
     }
     static void tick() {
+        PropDisplay.releaseOldLevel();
         if (mc.player==null || mc.level==null) return;
         FilmCapture.aim();
         if (!pendingPressure.isEmpty())
@@ -517,6 +519,7 @@ public final class Viewer {
                             net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,pose,out,mc.level,0);
                 } finally { pose.popPose(); }
             }
+            PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
             if (n.contains("Glass") && mc.player!=null) glass(wall,pose,out,light);
             return true;
         } finally { pose.popPose(); }
@@ -704,6 +707,8 @@ public final class Viewer {
                     g.renderItem(prop.item,-8,-8);
                 } finally { g.pose().popPose(); }
             }
+            PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
+                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,g,x,y);
             PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
         } finally { g.disableScissor(); }
     }
@@ -806,7 +811,10 @@ public final class Viewer {
         for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
         if (clock.getBoolean("Inside") || !ghosts.isEmpty() || !animals.isEmpty()) {
             exchanges(stack,eye,buffer);
-            if (clock.getBoolean("Inside")) PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
+            if (clock.getBoolean("Inside")) {
+                PropDisplay.world(clock,timeline.frame,eye,stack,buffer);
+                PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
+            }
             buffer.endBatch();
         }
         GrayHorizon.render(stack,eye,clock);

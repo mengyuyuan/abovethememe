@@ -8,6 +8,8 @@
     "PhotoChunkMixin",
     "PhotoSignalsMixin",
     "PhotoSwingMixin",
+    "PhotoItemMergeMixin",
+    "PhotoOrbMergeMixin",
     "AbstractContainerMenuMixin",
     "RelationOrbMixin",
     "RelationItemMixin",

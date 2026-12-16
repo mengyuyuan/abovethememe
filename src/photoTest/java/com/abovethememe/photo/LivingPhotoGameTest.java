@@ -20,6 +20,134 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void propSeamsAndCuts(GameTestHelper h) {
+        long a=ChunkPos.asLong(-1,0),b=ChunkPos.asLong(0,0);
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        data.putInt("Before",10); data.putInt("After",20); data.putInt("End",20);
+        data.putLong("Taken",200);
+        var cols=new ListTag();
+        for (int x:new int[]{-1,0}) {
+            var col=new CompoundTag();
+            col.putInt("X",x);
+            cols.add(col);
+        }
+        data.put("Chunks",cols);
+        var f=new Photo(data,0);
+        var shot=PhotoTake.start(f,data,false);
+        var id=UUID.randomUUID();
+        var first=new PhotoProps.Page(id,190,a,2,PhotoProps.ARROW,"minecraft:arrow",1);
+        for (int i=0;i<9;i++) first.sample(i,new Vec3(-1,-50,.75),179,0);
+        first.sample(9,new Vec3(-.25,-50,.75),179,0);
+        h.assertTrue(first.used==12,"Still section was expanded");
+        var next=new PhotoProps.Page(id,200,b,12,PhotoProps.ARROW,"minecraft:arrow",1);
+        next.sample(0,new Vec3(.25,-50,.75),-179,0);
+        for (int i=1;i<40;i++) next.sample(i,new Vec3(.25+i*.125,-50,.75),-179,0);
+        f.props.attach(shot,first,200);
+        f.props.attach(shot,next,200);
+        f.props.attach(shot,next,200);
+        f.commit();
+        h.assertTrue(f.list("Props").size()==2 && f.list("Props").getCompound(1).getInt("Span")==20,
+                "Shutter overlap duplicated a page or leaked the future");
+        var film=new Photo(f.data.copy(),0);
+        film.time=-1;
+        var packet=new CompoundTag();
+        var eye=new Vec3(0,-50,0);
+        film.props.window(film,eye,packet);
+        var rows=packet.getList("Props",10);
+        h.assertTrue(rows.size()==2,"Page boundary dropped");
+        var left=rows.stream().map(t->(CompoundTag)t).filter(r->r.getInt("T")<0).findFirst().orElseThrow();
+        var seam=PhotoProps.pose(rows,left,-.5);
+        h.assertTrue(seam.at().distanceToSqr(0,-50,.75)<1e-8 && Math.abs(seam.yaw())==180,"Chunk or angle seam jumped");
+        h.assertTrue(PhotoProps.pose(rows,left,-2.5).at().x==-1,"Still point drifted before release");
+        h.assertTrue(PhotoProps.pose(rows,left,0)==null && PhotoProps.pose(rows,left,-.5).equals(seam),"Reverse is inconsistent");
+        var strip=new PhotoProps();
+        film.props.cut(strip,-4,2);
+        var clip=new CompoundTag();
+        strip.save(clip);
+        var cut=clip.getList("Props",10);
+        h.assertTrue(cut.size()==2 && cut.getCompound(0).getInt("Age")==8 && cut.getCompound(1).getInt("Span")==2
+                && PhotoProps.pose(cut,cut.getCompound(0),3.5).equals(seam),"Cut lost phase or exposed extra points");
+        var skip=new CompoundTag(); skip.putInt("In",0); skip.putInt("Out",3);
+        film.list("Cuts").add(skip);
+        var before=new CompoundTag();
+        film.props.window(film,eye,before);
+        h.assertTrue(before.getList("Props",10).size()==1,"Interpolated across a cut");
+        film.time=1;
+        var gap=new CompoundTag();
+        film.props.window(film,eye,gap);
+        h.assertTrue(!gap.contains("Props"),"Visible inside a cut");
+        film.time=4;
+        var after=new CompoundTag();
+        film.props.window(film,eye,after);
+        h.assertTrue(after.getList("Props",10).getCompound(0).getInt("T")==4,"Replayed a removed point");
+        var far=new CompoundTag();
+        film.props.window(film,eye.add(200,0,0),far);
+        h.assertTrue(!far.contains("Props"),"Distant packet included motion");
+        var foreign=new CompoundTag();
+        var paths=new ListTag();
+        var page=new PhotoProps.Page(UUID.randomUUID(),0,b,0,PhotoProps.DROP,"testpack:sigil",1);
+        page.sample(0,Vec3.ZERO,0,0);
+        paths.add(page.write(0,0,b)); foreign.put(PhotoProps.KEY,paths);
+        var info=new PhotoContents(foreign);
+        h.assertTrue(info.models.containsKey("i/testpack:sigil") && info.missing.contains("testpack:sigil"),
+                "Foreign drops were omitted from the portable item manifest");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void propHistoryAndSharing(GameTestHelper h) {
+        try {
+            var key=ChunkPos.asLong(0,0);
+            var item=new PhotoProps.Page(UUID.randomUUID(),400,key,10,PhotoProps.DROP,"minecraft:diamond",3);
+            item.sample(0,new Vec3(4,70,2),0,0);
+            item.sample(1,new Vec3(4,69,2),0,0);
+            var stored=item.write(0,1,key);
+            stored.putLong("Start",400);
+            var rows=new ListTag(); rows.add(stored);
+            var root=new CompoundTag(); root.put("Props",rows); root.putLong("Tick",900);
+            var hist=new FrameHistory();
+            PhotoMemory.restore(hist,900,1000,root);
+            h.assertTrue(PhotoMemory.snapshot(hist).getList("Props",10).size()==1,"Restart lost the rolling track");
+            var dir=Files.createTempDirectory(PhotoPort.folder(),"prop-strips");
+            var origin=UUID.randomUUID();
+            for (int zero:new int[]{800,900}) {
+                var tag=new CompoundTag();
+                tag.putUUID("Id",UUID.randomUUID()); tag.putUUID("Origin",origin);
+                tag.putLong("Taken",zero); tag.putInt("Before",800);
+                var f=new Photo(tag,0);
+                var shot=PhotoTake.start(f,tag,false);
+                hist.props.copyColumn(shot,key,zero);
+                f.commit();
+                h.assertTrue(!tag.contains("Props"),"Motion created a new column");
+                var col=new CompoundTag();
+                f.terrain.put(key,col); f.list("Chunks").add(col);
+                shot.area.add(key);
+                hist.props.copyColumn(shot,key,zero);
+                f.commit();
+                var saved=PhotoSegments.snapshot(tag);
+                PhotoSegments.pack(dir,saved);
+                h.assertTrue(saved.getList("Segments",10).size()==1 && saved.getList("Props",10).isEmpty(),"Not packed");
+                PhotoSegments.expand(dir,saved);
+                var reopened=new Photo(saved,0);
+                reopened.time=400-zero;
+                var packet=new CompoundTag();
+                reopened.props.window(reopened,new Vec3(4,70,2),packet);
+                var view=packet.getList("Props",10);
+                h.assertTrue(view.size()==1 && view.getCompound(0).getInt("N")==3 &&
+                        PhotoProps.pose(view,view.getCompound(0),400.5-zero).at().y==69.5,"Shifted or lost portable path");
+            }
+            try (var files=Files.list(dir)) {
+                h.assertTrue(files.count()==1,"Two photos of the same drop wrote duplicate strips");
+            }
+            var expired=new FrameHistory();
+            PhotoMemory.restore(expired,920,100,root);
+            h.assertTrue(!PhotoMemory.snapshot(expired).contains("Props"),"Expired motion resurrected");
+        } catch (Exception e) { throw new RuntimeException(e); }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void betweenAnimalSamples(GameTestHelper h) {
         var data=new CompoundTag();
         data.putUUID("Id",UUID.randomUUID());

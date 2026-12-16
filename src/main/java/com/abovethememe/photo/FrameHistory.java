@@ -37,6 +37,7 @@ public final class FrameHistory {
         }
     }
     private void copyColumn(PhotoTake shot,long key,long cursor,int elapsed) {
+        props.copyColumn(shot,key,cursor-elapsed);
         var rows=columns.get(key);
         if (rows==null) return;
         for (Record r:rows) {
@@ -58,6 +59,7 @@ public final class FrameHistory {
         pending.add(new Record(tick,key,false,row));
     }
     final AnimalHistory animals=new AnimalHistory();
+    final PropHistory props=new PropHistory();
     java.util.function.LongConsumer timing;
     int age;
     long now;
@@ -242,6 +244,7 @@ public final class FrameHistory {
         now=sl.getGameTime();
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
+        props.tick(sl,now,window);
         if (now%2==0) {
             for (ServerPlayer p:sl.players()) pending.add(new Record(now,p.chunkPosition().toLong(),true,sample(p,now)));
             // Bound rolling memory independently of the number of creatures in loaded chunks.
@@ -267,11 +270,13 @@ public final class FrameHistory {
             Photo f=shot.film;
             // An in-tick shutter must not consume the first future tick before it actually happens.
             if (shot.end==0 && shot.taken==now) {
+                props.develop(shot,now);
                 for (Record r:pending) if (r.tick<=now) shot.record(r,(int)(r.tick-now));
                 f.dirty=true;
                 continue;
             }
             shot.end++;
+            props.develop(shot,now);
             f.end=Math.max(f.end,shot.end);
             for (UUID id:shot.subjects) {
                 var e=sl.getEntity(id);
@@ -307,12 +312,13 @@ public final class FrameHistory {
     }
 
     void collect(PhotoTake shot,ServerLevel sl) {
-        if (shot.before==0) return;
         long shutter=shot.taken>0?shot.taken:now;
-        for (UUID id:shot.subjects) {
+        if (shot.before>0) for (UUID id:shot.subjects) {
             var trail=trails.get(id);
             if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
+        props.collect(shot,sl,shutter,now);
+        if (shot.before==0) return;
         if (shot.after==0 && shutter>now) {
             // No future-tick collector will see an in-tick "past only" shutter.
             flushInventories(shutter);

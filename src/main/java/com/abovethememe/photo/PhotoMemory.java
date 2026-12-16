@@ -33,6 +33,7 @@ final class PhotoMemory {
         h.now=now;
         if (elapsed<0 || elapsed>window) return;
         h.animals.load(root,now,window);
+        h.props.load(root,now,window);
         h.age=Math.min(window,root.getInt("Age")+(int)elapsed);
         for (Tag t:root.getList("History",10)) {
             var entry=(CompoundTag)t;
@@ -78,6 +79,7 @@ final class PhotoMemory {
         });
         root.put("Tracks",tracks);
         h.animals.save(root);
+        h.props.save(root);
         return root;
     }
 

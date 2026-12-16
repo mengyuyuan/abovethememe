@@ -63,6 +63,7 @@ final class FilmLink {
         var prev=pending.get(p);
         if (prev!=null && prev.photo==f) { prev.export|=export; return; }
         if (export) Scene.store(f,Photos.current.studio());
+        f.props.save(f.data);
         var keys=new PhotoContents(f.data).models;
         keys.keySet().removeIf(k->k.length()>320 || f.film.art().contains(k));
         if (keys.isEmpty()) { if (export) write(p,f); return; }
