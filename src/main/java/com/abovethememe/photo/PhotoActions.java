@@ -262,6 +262,7 @@ public final class PhotoActions {
                 } else if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 if (packet.contains("Poses") && hanging.suppressed<=m.now()) {
                     hanging.props.window(hanging,PhotoLens.from(hanging).eye(),packet);
+                    hanging.ink.window(hanging,PhotoLens.from(hanging).eye(),packet);
                     hanging.weather.window(hanging,PhotoLens.from(hanging).eye(),packet);
                 }
                 FilmLink.show(p,hanging);

@@ -19,6 +19,80 @@ import java.nio.file.*;
 @GameTestHolder("abovethememe")
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
+    private static Photo inkFilm(int before,int end) {
+        var root=new CompoundTag();
+        root.putUUID("Id",UUID.randomUUID());
+        root.putInt("Before",before); root.putInt("End",end); root.putInt("After",end);
+        var columns=new ListTag(); columns.add(new CompoundTag()); root.put("Chunks",columns);
+        return new Photo(root,0);
+    }
+    private static ListTag brushAt(Photo f,int tick) {
+        var packet=new CompoundTag();
+        f.time=tick;
+        f.ink.window(f,new Vec3(f.dx+6,70,f.dz+7),packet);
+        return packet.getList("Ink",10);
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void longLivedPrison(GameTestHelper h) {
+        var m=new PhotoInk.Memory();
+        var guard=UUID.randomUUID();
+        var prisoner=UUID.randomUUID();
+        var rec=new com.abovethememe.core.authorbrush.VoidPrisonManager.PrisonRecord(prisoner,guard,
+                net.minecraft.world.level.Level.OVERWORLD.location(),6,70,7,2,4,826);
+        m.remember(new FrameHistory.Record(1,0,false,PhotoInk.box(rec,true)));
+        m.remember(new FrameHistory.Record(4991,0,false,PhotoInk.box(rec,false)));
+        m.prune(4900);
+        var root=new CompoundTag(); m.save(root);
+        var loaded=new PhotoInk.Memory();
+        loaded.load(root,5000,100);
+        var f=inkFilm(60,80);
+        var shot=PhotoTake.start(f,f.data,false);
+        shot.area.add(0L);
+        loaded.copy(shot,0,5000,0);
+        var list=brushAt(f,-20);
+        h.assertTrue(list.size()==1 && list.getCompound(0).getInt("Age")==4939 &&
+                list.getCompound(0).getInt("Stop")==-9 && list.getCompound(0).getUUID("Actor").equals(prisoner),
+                "lost the standing barrier or its owner");
+        h.assertTrue(!f.markers.containsKey(-60) && "解囚".equals(f.markers.get(-9)) && brushAt(f,5).isEmpty(),
+                "invented a second opening or failed to stop");
+        var cut=inkFilm(0,25);
+        PhotoCues.cut(f,cut,-26,-1);
+        var clipped=brushAt(cut,6).getCompound(0);
+        h.assertTrue(clipped.getInt("Age")==4973 && clipped.getInt("Stop")==17,"lost cage on trim");
+        var again=new Photo(cut.data.copy(),6);
+        h.assertTrue(brushAt(again,6).getCompound(0).getDouble("X")==again.dx+6,"foreign island coordinates");
+        loaded.prune(5000);
+        var retired=new CompoundTag(); loaded.save(retired);
+        h.assertTrue(!retired.contains("InkMemory"),"expired cage still loaded");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void seekIntoCalligraphy(GameTestHelper h) {
+        var f=inkFilm(80,100);
+        var row=PhotoCues.at("Ink",new Vec3(7,70,6));
+        row.putString("Phase","SkyAsh"); row.putInt("Span",160);
+        row.putLong("Cast",888); row.putLong("Pattern",444);
+        row.putUUID("Author",UUID.randomUUID());
+        row.putString("Label","天穹 寿尽"); row.putString("Command","private");
+        PhotoCues.append(f,-70,row,2);
+        var copy=inkFilm(0,50);
+        PhotoCues.cut(f,copy,50,100);
+        var frame=brushAt(copy,11);
+        var part=frame.getCompound(0);
+        h.assertTrue(frame.size()==1 && part.getInt("Age")==120 && part.getLong("Cast")==888 &&
+                part.getInt("Take")==2 && part.getLong("Pattern")==444 && !part.contains("Command"),"lost skill phase or leaked raw data");
+        h.assertTrue(brushAt(copy,49).isEmpty() && frame.equals(brushAt(copy,11)) && copy.markers.isEmpty(),
+                "retriggered spent effect on backwards seek");
+        var cut=new CompoundTag(); cut.putInt("In",10); cut.putInt("Out",13);
+        f.list("Cuts").add(cut);
+        h.assertTrue(brushAt(f,12).isEmpty() && brushAt(f,14).isEmpty(),"bridged a missing strip");
+        var corrupt=row.copy();
+        corrupt.putFloat("HX",Float.NaN);
+        PhotoCues.append(f,20,corrupt,0);
+        h.assertTrue(brushAt(f,20).isEmpty(),"invalid direction reached renderer");
+        h.succeed();
+    }
+
     @GameTest(template="arena",timeoutTicks=100)
     public static void rideSeamsAndSeats(GameTestHelper h) {
         UUID boat=UUID.randomUUID(),a=UUID.randomUUID(),b=UUID.randomUUID();
@@ -1201,6 +1275,9 @@ public final class LivingPhotoGameTest {
         var expected=new HashSet<Long>();
         expected.add(pig.chunkPosition().toLong());
         // Keep the pig away from the neighbouring arena's entity cleanup.
+        // The offset may be outside the randomized game-test arena's loaded columns.
+        // Load the destination before moving, as a player accompanying the pig would.
+        sl.getChunkAt(base.offset(16,0,-16));
         pig.moveTo(x+16,base.getY(),base.getZ()-15.5,0,0);
         expected.add(pig.chunkPosition().toLong());
         h.runAfterDelay(6,()->{
@@ -1210,6 +1287,7 @@ public final class LivingPhotoGameTest {
             checkPig(h,f,id,4,x+16);
             f.commit();
             var resumed=new Photo(f.data.copy(),15);
+            sl.getChunkAt(base.offset(17,0,-16));
             pig.moveTo(x+17,base.getY(),base.getZ()-15.5,0,0);
             // A randomly located arena can place the last step on a third column.
             expected.add(pig.chunkPosition().toLong());

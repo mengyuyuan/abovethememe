@@ -49,6 +49,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if ("1".equals(System.getenv("OOB_QA_INK"))) { InkTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_RIDE"))) { RideTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_FOLLOW"))) { FollowTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CUES"))) { PhotoCueTest.tick(mc,t); return; }

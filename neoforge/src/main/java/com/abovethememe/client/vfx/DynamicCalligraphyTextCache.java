@@ -67,6 +67,7 @@ public final class DynamicCalligraphyTextCache {
         public float aspectRatio() {
             return width / (float) Math.max(1, height);
         }
+        public ResourceLocation location() { return textureId; }
 
         void close() {
             Runnable releaseTask = () -> {

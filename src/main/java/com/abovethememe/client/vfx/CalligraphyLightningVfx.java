@@ -25,7 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /** Branching thunder dragon, cloud discharges and terrain-following electric snakes. */
 public final class CalligraphyLightningVfx {
 
-    private static final class DragonVfx {
+    static final class DragonVfx {
         final int targetEntityId;
         final double tx;
         final double ty;
@@ -61,7 +61,7 @@ public final class CalligraphyLightningVfx {
         }
     }
 
-    private record GroundSnakesVfx(double ox, double oy, double oz, float radius,
+    record GroundSnakesVfx(double ox, double oy, double oz, float radius,
                                    long seed, long startMs, long durationMs, GroundCurrent paths) {
         boolean isExpired(long now) {
             return now - startMs > durationMs;
@@ -147,13 +147,16 @@ public final class CalligraphyLightningVfx {
     // ---------- AFTER_SKY: Volumetric Supercell Storm Canopy Shader ----------
 
     public static void renderSkyStage(Minecraft mc, PoseStack pose, Vec3 camPos, long now) {
-        if (DRAGONS.isEmpty() || mc.level == null) return;
+        if (DRAGONS.isEmpty() || mc.level == null || com.abovethememe.photo.Viewer.backdrop()) return;
+        sky(mc,pose,camPos,now,DRAGONS.get(0));
+    }
+
+    static void sky(Minecraft mc,PoseStack pose,Vec3 camPos,long now,DragonVfx active) {
         ShaderInstance rawSkyShader = ModShaders.stormCloudCanopy;
         boolean useCustom = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(rawSkyShader);
         boolean shaderPack = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
         if (!useCustom && !shaderPack) return;
 
-        DragonVfx active = DRAGONS.get(0);
         float t = active.phase(now);
         float sec = (now % 120000L) * 0.001f;
         Vec3 stormTarget = new Vec3(active.lastX + 9.0, active.lastY + 27.0, active.lastZ - 7.0).subtract(camPos);
@@ -238,7 +241,13 @@ public final class CalligraphyLightningVfx {
     }
 
     public static void renderWorld(Minecraft mc, PoseStack pose, Vec3 camPos, float pt, long now) {
-        if ((DRAGONS.isEmpty() && SNAKES.isEmpty()) || mc.level == null) return;
+        if (com.abovethememe.photo.Viewer.backdrop()) return;
+        render(mc,pose,camPos,pt,now,DRAGONS,SNAKES);
+    }
+
+    static void render(Minecraft mc,PoseStack pose,Vec3 camPos,float pt,long now,
+                       List<DragonVfx> dragons,List<GroundSnakesVfx> snakes) {
+        if ((dragons.isEmpty() && snakes.isEmpty()) || mc.level == null) return;
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
         float sec = (now % 120000L) * 0.001f;
         ShaderInstance rawRibbon = ModShaders.volumetricRibbonGlow;
@@ -250,7 +259,7 @@ public final class CalligraphyLightningVfx {
         ShaderInstance dragon = ModShaders.lightningDragon;
         boolean custom = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(dragon);
         boolean low = com.abovethememe.config.ClientConfig.getVfxDensityMultiplier() < .6f;
-        for (DragonVfx ld : DRAGONS) {
+        for (DragonVfx ld : dragons) {
             float t = ld.phase(now);
             if (t >= 0.78f) continue;
             float dragonFade = t <= 0.52f ? smoothstep(0.0f, 0.08f, t) : smoothstep(0.78f, 0.52f, t);
@@ -323,12 +332,12 @@ public final class CalligraphyLightningVfx {
         }
 
         // Tile the scorch on solid ground and reuse each branch for both passes.
-        if (!SNAKES.isEmpty()) {
+        if (!snakes.isEmpty()) {
             Matrix4f mat = pose.last().pose();
 
             // A. Honeycomb-Free Organic Soot Scorch Crater (ModShaders.volumetricFireShell Mode=1.0, or CharcoalEmber texture under shader packs)
             RenderSystem.defaultBlendFunc();
-            for (GroundSnakesVfx gs : SNAKES) {
+            for (GroundSnakesVfx gs : snakes) {
                 float t = Mth.clamp((now - gs.startMs) / (float) gs.durationMs, 0.0f, 1.0f);
                 float craterFade = 1.0f - smoothstep(0.68f, 1.0f, t);
                 if (craterFade <= 0.02f) continue;
@@ -373,7 +382,7 @@ public final class CalligraphyLightningVfx {
                 RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLightningArcId());
             }
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-            for (GroundSnakesVfx gs : SNAKES) {
+            for (GroundSnakesVfx gs : snakes) {
                 float t = Mth.clamp((now - gs.startMs) / (float) gs.durationMs, 0.0f, 1.0f);
                 float env = smoothstep(0.0f, 0.06f, t) * (1.0f - smoothstep(0.62f, 1.0f, t));
                 emitCurrent(bb, mat, camPos, gs, t, env, false);
@@ -392,7 +401,7 @@ public final class CalligraphyLightningVfx {
                 RenderSystem.setShaderTexture(0, CalligraphyVfxTextures.getLightningArcId());
             }
             bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-            for (GroundSnakesVfx gs : SNAKES) {
+            for (GroundSnakesVfx gs : snakes) {
                 float t = Mth.clamp((now - gs.startMs) / (float) gs.durationMs, 0.0f, 1.0f);
                 float env = smoothstep(0.0f, 0.06f, t) * (1.0f - smoothstep(0.62f, 1.0f, t));
 
@@ -404,7 +413,7 @@ public final class CalligraphyLightningVfx {
         }
     }
 
-    private static float[] computeSpineParams(float t) {
+    static float[] computeSpineParams(float t) {
         float headParam;
         if (t < 0.14f) {
             headParam = Mth.lerp(t / 0.14f, 0.08f, 0.28f);
@@ -464,7 +473,7 @@ public final class CalligraphyLightningVfx {
         }
     }
 
-    private static Vec3 evalDragonDive(Vec3 start, Vec3 end, float u, float time, long seed) {
+    static Vec3 evalDragonDive(Vec3 start, Vec3 end, float u, float time, long seed) {
         // Keep the final tangent pointed into the target. Before that, the spine
         // bends through a wind-blown S-curve instead of spinning around the head.
         double depth = u * (.53 + .47*u);

@@ -1126,6 +1126,16 @@ public final class AuthorCalligraphyManager {
 
     public static void broadcastNearby(ServerLevel sl, Vec3 origin, double radius,
                                        @Nullable UUID alwaysIncludeUuid, AuthorCalligraphyVfxPacket packet) {
+        broadcastLinked(sl, origin, radius, alwaysIncludeUuid, packet.seed(), packet);
+    }
+
+    static void broadcastLinked(ServerLevel sl, Vec3 origin, long cast, AuthorCalligraphyVfxPacket packet) {
+        broadcastLinked(sl, origin, 160.0, null, cast, packet);
+    }
+
+    private static void broadcastLinked(ServerLevel sl, Vec3 origin, double radius,
+                                        @Nullable UUID alwaysIncludeUuid, long cast, AuthorCalligraphyVfxPacket packet) {
+        com.abovethememe.photo.PhotoInk.observe(sl, cast, packet);
         double rSq = radius * radius;
         for (ServerPlayer sp : sl.players()) {
             if (sp instanceof FakePlayer) {

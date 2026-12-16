@@ -124,6 +124,14 @@ public final class Viewer {
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
     static CompoundTag clock() { return clock; }
+    public record Mesh(boolean rising,long seed,long duration,float progress,float seconds) {}
+    public static Mesh dissolve(LivingEntity actor) { return AvatarPlayer.dissolve(actor); }
+    static void brush(PoseStack pose,Vec3 eye,boolean sky) {
+        if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || !clock.getBoolean("Inside")
+                || !clock.contains(PhotoInk.INK) || lost()) return;
+        if (sky && !PhotoView.active()) timeline.sample(System.nanoTime(),mc.isPaused());
+        InkDisplay.world(clock,timeline.frame,eye,pose,sky);
+    }
     static LivingEntity figure(UUID id) { return ghosts.containsKey(id)?ghosts.get(id):animals.get(id); }
     static double cameraTime() { return timeline.sample(System.nanoTime(),mc.isPaused()); }
     static void send(String op,CompoundTag data) {
@@ -140,6 +148,7 @@ public final class Viewer {
         Shutter.clear();
         FilmDisplay.clear();
         PropDisplay.clear();
+        com.abovethememe.client.vfx.PhotoBrushVfx.clear();
         PhotoSky.clear();
         lidTracks.clear();
         timeline=new PhotoPlayhead();
@@ -546,6 +555,7 @@ public final class Viewer {
                 } finally { pose.popPose(); }
             }
             PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
+            InkDisplay.project(n,time,eye,aim,right,pose,out,null,0,0);
             PhotoSky.wall(n,time,pose,out,light);
             if (n.contains("Glass") && mc.player!=null) glass(wall,pose,out,light);
             return true;
@@ -598,6 +608,7 @@ public final class Viewer {
         UUID photo=packet.getUUID("Id");
         var frames=packet.getList("Poses",10);
         var rides=new RideDisplay(packet,frames);
+        var ink=packet.contains(PhotoInk.INK)?packet.getList(PhotoInk.INK,10):null;
         Set<UUID> present=new HashSet<>(),mobs=new HashSet<>();
         for (Tag raw:frames) {
             CompoundTag row=(CompoundTag)raw;
@@ -638,7 +649,7 @@ public final class Viewer {
                 actor=prior;
             }
             if (actor instanceof RideDisplay.FilmHorse horse) horse.coat=row.getInt("Coat");
-            AvatarPlayer.bind(photo,actor,row,rides.link(row));
+            AvatarPlayer.bind(photo,actor,row,rides.link(row),ink);
             Vec3 at=new Vec3(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z"));
             float pace=(float)Math.min(1,actor.position().distanceTo(at)*2);
             actor.moveTo(at.x,at.y,at.z,row.getFloat("Yaw"),row.getFloat("Pitch"));
@@ -778,6 +789,7 @@ public final class Viewer {
             PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
                     net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,g,x,y);
             PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
+            InkDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),g,x,y);
             PhotoSky.preview(clock,time,g,x,y);
         } finally { g.disableScissor(); }
     }

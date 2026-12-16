@@ -568,6 +568,7 @@ public final class Photos {
         var eye=inside?f.focus.aim(p,f,poses,tag):PhotoLens.from(f).eye();
         if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
             f.props.window(f,eye,tag);
+            f.ink.window(f,eye,tag);
             f.weather.window(f,eye,tag);
             var events=PhotoCues.window(f,eye);
             if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);

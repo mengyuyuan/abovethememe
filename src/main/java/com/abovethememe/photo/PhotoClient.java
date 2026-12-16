@@ -40,6 +40,8 @@ public final class PhotoClient {
     @SubscribeEvent public static void quit(ClientPlayerNetworkEvent.LoggingOut e) { Viewer.clear(); Viewer.fingers.clear(); }
     @SubscribeEvent public static void hud(RenderGuiEvent.Post e) { Viewer.hud(e.getGuiGraphics()); }
     @SubscribeEvent public static void world(RenderLevelStageEvent e) {
+        if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY || e.getStage()==RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
+            Viewer.brush(e.getPoseStack(),e.getCamera().getPosition(),e.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY);
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
             Viewer.render(e.getPoseStack(),e.getCamera().getPosition());
             Shutter.world(e.getPoseStack(),e.getCamera().getPosition(),e.getPartialTick());
@@ -81,6 +83,9 @@ public final class PhotoClient {
             float x=i==0 || i==3?a:c, y=i<2?b:d;
             v.vertex(stack.last().pose(),x,y,0).color(light,light,light-18,alpha).endVertex();
         }
+    }
+    static void ink(VertexConsumer v,PoseStack pose,float x,float y,float z,int color) {
+        v.vertex(pose.last().pose(),x,y,z).color(color).endVertex();
     }
     static void vertex(VertexConsumer v,PoseStack pose,float x,float y,float z,int gray) {
         v.vertex(pose.last().pose(),x,y,z).color(gray,gray,gray,255).endVertex();
