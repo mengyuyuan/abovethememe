@@ -405,6 +405,7 @@ public final class Photos {
         if (f!=null) f.focus.stop(f,p);
         var data=p.getPersistentData();
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
+        data.remove("OobDriftX"); data.remove("OobDriftZ");
         horizons.remove(p); data.remove("OobRimCell");
         PhotoManuscript.clear(p);
         data.remove("OobPrintReceipt");
@@ -493,6 +494,7 @@ public final class Photos {
         var data=p.getPersistentData();
         data.putBoolean(LOST,true);
         if (data.contains("OobLostAt")) return;
+        data.putDouble("OobDriftX",p.getX()); data.putDouble("OobDriftZ",p.getZ());
         var safe=f.safe.get(p.getUUID());
         if (safe==null && f.contains(p.blockPosition()) && p.getY()>=Scene.LOW) safe=p.position();
         if (safe==null) safe=Vec3.atBottomCenterOf(f.toWorld(f.center));
@@ -535,6 +537,7 @@ public final class Photos {
         p.fallDistance=0;
         p.getPersistentData().remove(LOST);
         p.getPersistentData().remove("OobLostAt");
+        p.getPersistentData().remove("OobDriftX"); p.getPersistentData().remove("OobDriftZ");
         f.safe.put(p.getUUID(),at);
     }
     private void afterReset(ServerPlayer p,Photo f) {
@@ -592,6 +595,10 @@ public final class Photos {
         tag.putBoolean("Inside",inside);
         f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
+        if (tag.getBoolean("Lost")) {
+            tag.putDouble("DriftX",p.getPersistentData().getDouble("OobDriftX"));
+            tag.putDouble("DriftZ",p.getPersistentData().getDouble("OobDriftZ"));
+        }
         var poses=inside?FrameHistory.poses(f):null;
         var eye=inside?f.focus.aim(p,f,poses,tag):PhotoLens.from(f).eye();
         if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) visuals(f,eye,tag,blade,false);
@@ -622,6 +629,7 @@ public final class Photos {
                 if (f.loaded.contains(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
             }
             tag.putLongArray("Area",area);
+            PhotoMargin.write(f,studio().players(),p,tag);
             tag.putInt("Horizon",f.center.getY());
             var view=new Horizon(f.id,ChunkPos.asLong(x,z),f.terrain.size(),f.data.getCompound("Rim").size());
             if (!view.equals(horizons.put(p,view))) tag.put("Rim",Scene.rim(f,x,z));
@@ -678,15 +686,21 @@ public final class Photos {
                 }
                 // A friend may have restored this print while the traveller was offline.
                 if (data.getLong("OobPhotoReset")!=f.data.getLong("Reset")) afterReset(p,f);
-                if (data.getBoolean(LOST) || !f.contains(p.blockPosition()) || p.getY()<Scene.LOW) {
+                boolean wasLost=data.getBoolean(LOST);
+                if (wasLost || p.getY()<Scene.LOW || PhotoMargin.depth(f,p.getX(),p.getZ())>PhotoMargin.LIMIT) {
+                    if (!wasLost) {
+                        // Send the road origin before the correction to the safe position.
+                        lose(p,f);
+                        sync(p,f);
+                    }
                     stayLost(p,f);
                 } else {
-                    f.safe.put(p.getUUID(),p.position());
+                    if (f.contains(p.blockPosition())) f.safe.put(p.getUUID(),p.position());
                     if (tick%5==0 || f.loaded.isEmpty()) nearby(f,f.toSource(p.blockPosition()));
                 }
                 if (f.loaded.contains(f.key(f.center))) f.edge.place(f,studio());
                 if (f.edge.step(this,f,p)) continue;
-                if (tick%2==0) sync(p,f);
+                if (tick%2==0 && wasLost==data.getBoolean(LOST)) sync(p,f);
             }
             if (tick%2==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {
                 Photo watched=album.get(viewing.get(p.getUUID()));

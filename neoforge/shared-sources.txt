@@ -443,6 +443,11 @@ com/abovethememe/photo/PhotoWalk.java
 com/abovethememe/photo/PhotoManuscript.java
 com/abovethememe/photo/PhotoRosterScreen.java
 com/abovethememe/photo/GrayRoad.java
+com/abovethememe/photo/PhotoMargin.java
+com/abovethememe/photo/PhotoPass.java
+com/abovethememe/photo/PhotoFade.java
+com/abovethememe/photo/PhotoPlate.java
+com/abovethememe/mixin/PhotoGroundMixin.java
 com/abovethememe/photo/GrayHorizon.java
 com/abovethememe/photo/PhotoRelief.java
 com/abovethememe/photo/PhotoTake.java

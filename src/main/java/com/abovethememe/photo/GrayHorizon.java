@@ -45,8 +45,15 @@ final class GrayHorizon {
         stack.translate(cached.x0-eye.x,-eye.y,cached.z0-eye.z);
         var data=cached.mesh.elements();
         float shade=PhotoSky.horizonLight();
-        for (int i=0;i<cached.mesh.size();i+=4)
-            PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)(shade*data[i+3]));
+        for (int i=0;i<cached.mesh.size();i+=4) {
+            int value=(int)data[i+3];
+            if (value>=0) PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)(shade*value));
+            else {
+                int rgb=-value;
+                int dim=(int)(shade*(rgb>>16))<<16 | (int)(shade*(rgb>>8&255))<<8 | (int)(shade*(rgb&255));
+                PhotoClient.ink(v,stack,data[i],data[i+1],data[i+2],0xff000000|dim);
+            }
+        }
         stack.popPose();
         buffer.endBatch(layer);
     }
@@ -90,9 +97,26 @@ final class GrayHorizon {
             if (!measured[i]) paper=120;
             float fog=Math.min(.92f,(float)Math.hypot(x-HALF,z-HALF)/124);
             int shade=(int)(paper+(210-paper)*fog);
-            int step=measured[i]?1:COARSE;
+            // Fade the terrain itself too. A viewer still in colour sees a fringe,
+            // rather than one straight grey line at a chunk boundary.
+            float colour=fringe(loaded,x,z);
+            int step=measured[i] || colour>=0?1:COARSE;
             if (x%step==0 && z%step==0) {
-                top(x,z,x+step,z+step,y,shade);
+                int tint=switch (kind) {
+                    case PhotoRelief.WATER -> 0x466da3;
+                    case PhotoRelief.LEAVES -> 0x46622c;
+                    case PhotoRelief.ROOF,PhotoRelief.WOOD -> 0x715139;
+                    case 0 -> 0x648340;
+                    default -> 0;
+                };
+                if (colour>0 && tint!=0) {
+                    int rgb=0;
+                    for (int bit=0;bit<=16;bit+=8) {
+                        int channel=(int)blend(shade,(tint>>bit&255)+(noise&15)-7,colour);
+                        rgb|=channel<<bit;
+                    }
+                    top(x,z,x+1,z+1,y,-rgb);
+                } else top(x,z,x+step,z+step,y,shade);
                 if (kind==PhotoRelief.WATER && fog<.48f) {
                     // A frozen reflection, independent of time and player motion.
                     for (int line=0;line<4;line++) {
@@ -147,13 +171,24 @@ final class GrayHorizon {
         mountains(field);
     }
 
+    private static float fringe(boolean[] real,int x,int z) {
+        int a=(x&15)<8?-8:8,b=(z&15)<8?-8:8;
+        double u=8-Math.abs((x&15)-7.5),v=8-Math.abs((z&15)-7.5);
+        boolean side=x+a>=0 && x+a<SIZE,end=z+b>=0 && z+b<SIZE;
+        if (!side || !real[z*SIZE+x+a]) u=8;
+        if (!end || !real[(z+b)*SIZE+x]) v=8;
+        double distance=Math.min(u,v);
+        if (side && end && real[(z+b)*SIZE+x+a])
+            distance=Math.min(distance,Math.hypot(8-Math.abs((x&15)-7.5),8-Math.abs((z&15)-7.5)));
+        else if (distance==8) return -1;
+        return 1-PhotoFade.ease(distance,0,8);
+    }
     private static int hash(int x,int z) {
         int v=x*73428767^z*912931;
         return (v^(v>>>15))*1597334677;
     }
     private static float floor(int cell) {
-        int gap=cell>>>12;
-        return PhotoRelief.top(cell)-(gap>=3?gap:0)-((cell&7)==PhotoRelief.WATER?1/9f:0);
+        return PhotoMargin.height(cell);
     }
     private float band(double x,double z,int row,float fallback) {
         if (peaks.length!=PhotoRelief.RAYS*PhotoRelief.BANDS) return fallback;
@@ -223,7 +258,9 @@ final class GrayHorizon {
         }
         for (int k=0;k<distance.length;k++) if (distance[k]!=0) {
             int at=k%width*COARSE+k/width*COARSE*SIZE;
-            int sample=(Math.round(base[k])-Scene.LOW)<<3;
+            // Preserve the distant mountain line. The first two unmeasured rings
+            // meet the same plain used by the virtual walking surface.
+            int sample=(Math.round(blend(ground,base[k],(distance[k]-8)/6.0))-Scene.LOW)<<3;
             for (int j=0;j<COARSE;j++) Arrays.fill(cells,at+j*SIZE,at+j*SIZE+COARSE,sample);
         }
     }
@@ -283,6 +320,8 @@ final class GrayHorizon {
         point(u,bottom,v,shade-18); point(a,bottom,b,shade-18);
     }
     private void point(float x,float y,float z,int shade) {
-        mesh.add(x); mesh.add(y); mesh.add(z); mesh.add(Math.max(0,Math.min(255,shade)));
+        mesh.add(x); mesh.add(y); mesh.add(z);
+        // Negative entries store a packed 24-bit tint in the same-sized mesh.
+        mesh.add(shade < -255?shade:Math.max(0,Math.min(255,shade)));
     }
 }

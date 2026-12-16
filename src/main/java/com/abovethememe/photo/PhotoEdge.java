@@ -21,8 +21,11 @@ final class PhotoEdge {
         Vec3 center=Vec3.atBottomCenterOf(f.toWorld(f.center));
         Vec3 back=lens.eye().subtract(center).multiply(1,0,1).normalize();
         if (back.lengthSqr()<.1) back=Vec3.directionFromRotation(0,lens.yaw()).scale(-1);
-        for (int dist=3;dist>=0;dist--) {
-            Vec3 pos=center.add(back.scale(dist));
+        // Prefer the space behind the lens, keeping the subject in front of the visitor.
+        for (int dist=7;dist>=0;dist--) {
+            Vec3 pos=dist==7?lens.eye().add(Vec3.directionFromRotation(0,lens.yaw()).scale(-2)).add(0,-1.62,0)
+                    :center.add(back.scale(dist));
+            if (dist==7 && lens.eye().distanceToSqr(center)>144) continue;
             if (!f.contains(BlockPos.containing(pos))) continue;
             for (int dy:new int[]{0,1,-1,2,-2}) {
                 var at=BlockPos.containing(pos).above(dy);
