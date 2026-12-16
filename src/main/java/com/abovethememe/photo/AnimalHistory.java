@@ -109,12 +109,12 @@ final class AnimalHistory {
         var track=f.takes.get(i).animals.get(row.getUUID("Key"));
         return track!=null && track.row==row?track:null;
     }
-    void capture(PhotoTake take,LivingEntity actor) {
+    void capture(PhotoTake take,LivingEntity actor,CompoundTag resident) {
         var pages=trails.get(actor.getUUID());
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
-        row.putUUID("Key",actor.getUUID());
-        row.putBoolean("Outside",true);
+        row.putUUID("Key",resident==null?actor.getUUID():resident.getUUID("Role"));
+        if (resident==null) row.putBoolean("Outside",true);
         row.putInt("Take",take.index);
         row.putFloat("Eye",actor.getEyeHeight());
         row.putFloat("Width",actor.getBbWidth());
@@ -130,9 +130,15 @@ final class AnimalHistory {
             out.add(time);
             out.addElements(out.size(),a,i+1,STRIDE-1);
         }
+        if (resident!=null && out.isEmpty()) return;
         track.follow(0,actor,true);
         take.film.list(TRACKS).add(row);
-        take.animals.put(actor.getUUID(),track);
+        if (resident==null) take.animals.put(actor.getUUID(),track);
+        else {
+            // At zero the sealed creature itself takes the place of the last historical pose.
+            row.putInt("Release",0);
+            track.flush();
+        }
     }
     static void cut(Photo from,Photo to,int start,int end) {
         for (var raw:from.data.getList(TRACKS,10)) {

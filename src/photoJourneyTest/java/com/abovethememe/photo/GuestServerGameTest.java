@@ -99,7 +99,7 @@ final class GuestServerGameTest {
                 c.connection.teleport(42.5,100,42.5,180,0);
                 b.getInventory().setItem(6,new ItemStack(Items.DIAMOND,3));
                 c.getInventory().setItem(7,new ItemStack(Items.EMERALD,5));
-                hands(a,new ItemStack(ModItems.MEMORY_CAMERA.get()),ItemStack.EMPTY);
+                hands(a,JourneyServerGameTest.sealingCamera(),ItemStack.EMPTY);
                 next("ready");
             }
             case 1 -> {

@@ -75,7 +75,7 @@ final class EchoServerGameTest {
             case 2 -> {
                 if (!granted(a) || !granted(b) || delivered(a)<2) return false;
                 check(serial(b)==0,"watcher sent video");
-                equip(a,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+                equip(a,JourneyServerGameTest.sealingCamera());
                 next("UI granted A to B, reverse=0");
             }
             case 3 -> {
@@ -130,7 +130,7 @@ final class EchoServerGameTest {
                 sheep.setNoAi(true);
                 check(sl.addFreshEntity(sheep) && EggBond.place(a,sheep,a.getMainHandItem()),"sheep");
                 a.connection.teleport(40.5,100,35.5,0,9);
-                equip(a,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+                equip(a,JourneyServerGameTest.sealingCamera());
                 next("bond with sheep");
             }
             case 10 -> {

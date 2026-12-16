@@ -102,6 +102,43 @@ public final class PhotoClientGameTest {
             sheep.setNoAi(true);
             p.level().addFreshEntity(sheep);
         });
+        if ("1".equals(System.getenv("OOB_QA_MODES"))) {
+            if (t==42) Viewer.send("settings",new CompoundTag());
+            if (t==55) snap(mc,"modes");
+            if (t==60) {
+                var screen=(PhotoScreen)mc.screen;
+                screen.mouseClicked(screen.width/2+55,screen.height/2-94,0);
+                screen.onClose();
+            }
+            if (t==80) s.execute(()->{
+                var p=s.getPlayerList().getPlayers().get(0);
+                if (!PhotoActions.sealing(p.getMainHandItem())) throw new AssertionError("Mode not synchronized");
+                var lens=new PhotoLens(new net.minecraft.world.phys.Vec3(10.5,-58.38,.5),0,8,.7,16./9);
+                Photos.current.shoot(p,p.getMainHandItem(),true,null,null,lens);
+            });
+            if (t==124) Viewer.send("inside",new CompoundTag());
+            if (t==135) snap(mc,"seal");
+            if (t==140) {
+                var screen=(PhotoScreen)mc.screen;
+                screen.mouseClicked(screen.width/2+98,Math.max(0,screen.height/2-126)+9,0);
+                for (char c:"合影里的小羊".toCharArray()) if (!screen.charTyped(c,0)) throw new AssertionError("Title lost focus");
+            }
+            if (t==146) snap(mc,"title");
+            if (t==150) mc.screen.keyPressed(257,0,0);
+            if (t==164) {
+                snap(mc,"named");
+                s.execute(()->{
+                    var p=s.getPlayerList().getPlayers().get(0);
+                    var f=Photos.current.inside(p);
+                    if (f==null || !p.getPersistentData().getBoolean("OobTaken") || !"合影里的小羊".equals(f.data.getString("Title")) ||
+                            f.residents.values().stream().noneMatch(e->e.getType()==EntityType.SHEEP))
+                        throw new AssertionError("Sealed group or name lost");
+                    System.out.println("PHOTO-MODES-PASS sealed player and sheep with renamed photo");
+                });
+            }
+            if (t==175) mc.stop();
+            return;
+        }
         if (t==80) s.execute(() -> {
             var p=s.getPlayerList().getPlayers().get(0);
             PhotoActions.begin(p,p.getMainHandItem(),false,null);

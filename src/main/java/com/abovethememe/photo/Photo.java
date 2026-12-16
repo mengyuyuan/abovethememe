@@ -111,7 +111,7 @@ final class Photo {
     int after() { return data.getInt("After"); }
     CompoundTag card() {
         CompoundTag card = new CompoundTag();
-        for (String k : List.of("Id","Author","Title","Cover","Ordinary","Before","After","Version","Day","DayTime","Date","Taken","Center"))
+        for (String k : List.of("Id","Author","Title","Renamed","Cover","Mode","Ordinary","Before","After","Version","Day","DayTime","Date","Taken","Center"))
             if (data.contains(k)) card.put(k,data.get(k).copy());
         card.putBoolean("Imprint",data.contains("Portrait"));
         card.putBoolean("Gap",PhotoReel.gap(this,time));

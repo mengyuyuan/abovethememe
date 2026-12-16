@@ -26,6 +26,10 @@ final class Album {
     boolean known(UUID id) { return active.containsKey(id) || cards.containsKey(id) && !waiting.containsKey(id); }
 
     CompoundTag pending(UUID id) { return waiting.get(id); }
+    String renamed(UUID id) {
+        var card=cards.get(id);
+        return card!=null && card.getBoolean("Renamed")?card.getString("Title"):null;
+    }
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
         Thread t = new Thread(task,"OOB photo writer");
         t.setDaemon(true);

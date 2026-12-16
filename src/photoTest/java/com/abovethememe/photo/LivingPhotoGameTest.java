@@ -75,7 +75,7 @@ public final class LivingPhotoGameTest {
         take.area.add(sheep.chunkPosition().toLong());
         take.outside=true;
         take.subject(sheep.getUUID());
-        resumed.animals.capture(take,sheep);
+        resumed.animals.capture(take,sheep,null);
         photo.time=-7;
         var pose=FrameHistory.poses(photo).getCompound(0);
         h.assertTrue(pose.getUUID("Key").equals(sheep.getUUID()) && pose.getDouble("X")==5 &&
@@ -735,9 +735,12 @@ public final class LivingPhotoGameTest {
         sl.addFreshEntity(pig);
         var id=pig.getUUID();
         var lens=new PhotoLens(actor.getEyePosition(),0,14,.2,1);
-        m.shoot(actor,new ItemStack(ModItems.MEMORY_CAMERA.get()),false,null,null,lens);
+        var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
+        m.shoot(actor,camera,false,null,null,lens);
         var f=m.album.active.values().stream().filter(k->k.subjects.contains(id)).findFirst().orElseThrow();
         h.assertTrue(sl.getEntity(id)==pig && f.terrain.size()==1 && f.loaded.isEmpty(),"Pig left source world");
+        h.assertTrue("record".equals(f.card().getString("Mode")) && !PhotoActions.sealing(camera),"Record default");
+        rename(h,actor,f,"猪探险");
         checkPig(h,f,id,0,x);
         // Keep the pig away from the neighbouring arena's entity cleanup.
         pig.moveTo(x+16,base.getY(),base.getZ()-15.5,0,0);
@@ -754,6 +757,7 @@ public final class LivingPhotoGameTest {
             checkPig(h,resumed,id,8,x+17);
             try {
                 var imported=new Photo(PhotoPort.read(m.album.export(resumed)),16);
+                h.assertTrue("猪探险".equals(imported.card().getString("Title")),"Lost recorded photo name");
                 checkPig(h,imported,id,8,x+17);
                 checkPig(h,imported,id,0,x);
                 h.assertTrue(imported.terrain.size()==2 && imported.takes.isEmpty(),"Incomplete portable footprint");
@@ -764,6 +768,17 @@ public final class LivingPhotoGameTest {
             pig.discard();
             h.succeed();
         });
+    }
+    private static void rename(GameTestHelper h,FakePlayer p,Photo f,String title) {
+        var paper=PhotoCatalog.paper(f.card());
+        p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,paper);
+        var request=new CompoundTag();
+        request.putUUID("Id",f.id);
+        request.putString("Title"," "+title+" ");
+        PhotoActions.request(p,"rename",request);
+        paper.getItem().inventoryTick(paper,p.level(),p,0,false);
+        h.assertTrue(title.equals(f.card().getString("Title")) && title.equals(paper.getHoverName().getString()),
+                "Photo title did not reach held paper");
     }
     private static void checkPig(GameTestHelper h,Photo f,UUID id,int tick,double x) {
         f.time=tick;
@@ -793,9 +808,19 @@ public final class LivingPhotoGameTest {
         sl.addFreshEntity(sheep);
         var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
         actor.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
+        var choice=new CompoundTag();
+        choice.putBoolean("Seal",true);
+        PhotoActions.request(actor,"mode",choice);
+        h.assertTrue(PhotoActions.sealing(camera.copy()) && !PhotoActions.sealing(new ItemStack(ModItems.MEMORY_CAMERA.get())),
+                "Mode is not attached to one camera");
         m.shoot(actor,camera,false,null);
         var f=m.album.active.values().stream().filter(p->p.subjects.contains(sheep.getUUID())).findFirst().orElseThrow();
-        h.assertTrue(!sheep.isRemoved() && f.terrain.size()==1,"Shutter did not take exactly the visible sheep's chunk");
+        h.assertTrue("seal".equals(f.card().getString("Mode")),"Sealed print missing mode");
+        rename(h,actor,f,"封印的小羊");
+        choice.putBoolean("Seal",false);
+        PhotoActions.request(actor,"mode",choice);
+        h.assertTrue(!PhotoActions.sealing(camera) && "seal".equals(f.card().getString("Mode")),"Changing mode changed a print");
+        h.assertTrue(sheep.isRemoved() && f.terrain.size()==1,"Shutter did not take exactly the visible sheep's chunk");
         h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).size()==1 && f.loaded.isEmpty(),
                 "Dormant sheep missing in preview or viewing forced a chunk load");
         Scene.load(f,m.studio(),f.key(spot));
@@ -831,13 +856,6 @@ public final class LivingPhotoGameTest {
         h.assertTrue(chest.getItem(0).getCount()==3 && original.getItem(0).getCount()==3,"Reset damaged the source");
         h.assertTrue(!f.data.contains("Portrait"),"Reset kept a sealed portrait");
         h.assertTrue(f.time==0 && !f.playing && f.edited.isEmpty(),"Bad reset cursor");
-        // Simulate a pre-0.20.3 captive alongside the new recording. Only the former can be released.
-        var legacy=EntityType.PIG.create(sl);
-        legacy.moveTo(base.getX()+.5,base.getY(),base.getZ()+.5,0,0);
-        var old=Scene.animal(legacy,0,0,true);
-        old.putUUID("Original",sheep.getUUID());
-        f.list("Creatures").add(old);
-        Scene.addResident(f,m.studio(),old,legacy.position().add(f.dx,0,f.dz));
         var scheduled=f.toWorld(spot).above();
         m.studio().scheduleTick(scheduled,Blocks.STONE,50);
         m.studio().scheduleTick(scheduled,net.minecraft.world.level.material.Fluids.WATER,60);
@@ -860,6 +878,7 @@ public final class LivingPhotoGameTest {
             other.open();
             Photo x=other.get(imported.getUUID("Id"));
             h.assertTrue(x!=null && !x.id.equals(f.id) && x.frames.containsKey(-10),"Independent import failed");
+            h.assertTrue("封印的小羊".equals(x.card().getString("Title")),"Lost sealed photo name");
             h.assertTrue(x.time==0 && x.terrain.get(x.key(spot)).getInt("BaseTime")==-10,"Lost source cursor in transit");
             x=new Photo(x.data,17);
             Scene.load(x,m.studio(),x.key(spot));

@@ -135,6 +135,7 @@ public final class Photos {
             message(p,"请在主世界取景"); return;
         }
         boolean flat=PhotoPort.tag(camera).getLong("QuietUntil")>now();
+        boolean seal=!flat && PhotoActions.sealing(camera);
         var subjects=lens.subjects(p,timed);
         BlockPos center=subjects.isEmpty()?lens.scenery(p):subjects.get(0).blockPosition();
         Vec3 stand=lens.eye().add(0,-p.getEyeHeight(),0);
@@ -152,6 +153,7 @@ public final class Photos {
         lens.save(tag);
         tag.putBoolean("Background",!flat && exposure!=null);
         tag.putBoolean("Ordinary",flat);
+        if (!flat) tag.putString("Mode",seal?"seal":"record");
         if (exposure!=null) {
             tag.putByteArray("Print",exposure);
             byte[] thumb=new byte[PhotoCatalog.BYTES];
@@ -184,23 +186,32 @@ public final class Photos {
                     take.add(sl,e.chunkPosition().toLong(),0);
                 }
             }
-            // A landscape starts with the configured radius. Background animals can extend
-            // it from now on, without pulling in distant places they visited before the shot.
-            take.outside=true;
+            if (append!=null && !tag.getString("Mode").equals(f.data.getString("Mode"))) f.data.putString("Mode","mixed");
+            take.outside=!seal;
             history.collect(take,sl);
             Scene.landscape(f,sl);
-            if (subjects.isEmpty()) {
+            boolean scenery=subjects.isEmpty();
+            // An empty view starts with the configured radius. A seal never takes
+            // anyone behind the lens. Recording follows background animals from here.
+            if (scenery) {
                 for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
                         && living.isAlive() && take.owns(e.chunkPosition().toLong())) {
                     subjects.add(living);
-                    take.subject(e.getUUID());
+                    if (!seal) take.subject(e.getUUID());
                 }
             }
-            for (var e:subjects) if (take.area.contains(e.chunkPosition().toLong()))
-                history.expose(take,e);
-            FilmLink.ask(p,f,false);
+            if (seal) {
+                if (!scenery) result.putIntArray("Figures",subjects.stream()
+                        .filter(e->take.area.contains(e.chunkPosition().toLong())).mapToInt(Entity::getId).toArray());
+                ModNetwork.sendToTracking(p,new PhotoPacket("shutter",result));
+                seal(p,take,subjects,scenery);
+            } else {
+                for (var e:subjects) if (take.area.contains(e.chunkPosition().toLong()))
+                    history.expose(take,e);
+                FilmLink.ask(p,f,false);
+            }
         }
-        PhotoActions.send(p,"shutter",result);
+        if (!seal) PhotoActions.send(p,"shutter",result);
         f.dirty=true;
         album.save(f);
         if (append==null || flat) {
@@ -209,6 +220,32 @@ public final class Photos {
                 if (!p.getInventory().add(paper)) p.drop(paper,false);
         }
         for (ServerPlayer viewer:server.getPlayerList().getPlayers()) PhotoActions.card(viewer,f);
+        if (seal) for (var e:subjects) if (e instanceof ServerPlayer victim && f.terrain.containsKey(e.chunkPosition().toLong()))
+            enter(victim,f,e.position(),true);
+    }
+
+    private void seal(ServerPlayer p,PhotoTake take,List<LivingEntity> subjects,boolean scenery) {
+        var f=take.film;
+        var taken=new ArrayList<LivingEntity>();
+        for (LivingEntity e:subjects) {
+            if (e instanceof ServerPlayer || !take.area.contains(e.chunkPosition().toLong())) continue;
+            CompoundTag a=Scene.animal(e,0,0,!scenery);
+            if (a==null) continue;
+            if (!scenery) {
+                a.putUUID("Original",e.getUUID());
+                com.abovethememe.core.egg.EggBond.enterPhoto(e,f.id,a.getUUID("Role"));
+            }
+            var kind=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+            if (FilmObjects.foreign(kind)) f.append(true,0,FilmObjects.motion(e,kind.toString()),take.index);
+            history.animals.capture(take,e,a);
+            f.list("Creatures").add(a);
+            if (f.data.contains("Live")) f.list("Live").add(a.copy());
+            if (f.loaded.contains(e.chunkPosition().toLong()))
+                Scene.addResident(f,studio(),a,e.position().add(f.dx,0,f.dz));
+            if (!scenery) taken.add(e);
+        }
+        FilmLink.ask(p,f,false);
+        for (var e:taken) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
     }
 
     private static CompoundTag anchor(ServerPlayer p) {

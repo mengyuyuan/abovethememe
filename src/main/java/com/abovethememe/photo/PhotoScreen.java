@@ -12,7 +12,8 @@ final class PhotoScreen extends Screen {
     private final CompoundTag card;
     private final boolean setup,inside;
     private int before,after,time,end,age;
-    private boolean playing,gap;
+    private boolean playing,gap,naming;
+    private EditBox titleField;
     private Integer startMark;
     private int push,dent,quiet;
     private boolean imprint;
@@ -32,6 +33,8 @@ final class PhotoScreen extends Screen {
     // viewer controls and full resolution print, which are absent from the public card.
     void edition(CompoundTag n) {
         if (!viewingPrint() || !card.getUUID("Id").equals(n.getUUID("Id"))) return;
+        if (n.contains("Title")) card.putString("Title",n.getString("Title"));
+        if (n.contains("Mode")) card.putString("Mode",n.getString("Mode"));
         var cuts=n.getList("Cuts",10);
         if (!cuts.equals(card.getList("Cuts",10))) {
             card.put("Cuts",cuts.copy());
@@ -112,6 +115,8 @@ final class PhotoScreen extends Screen {
         if (card.contains("Mount")) t.putLong("Mount",card.getLong("Mount"));
         if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
         if (op.equals("play")) t.putBoolean("Playing",!playing);
+        if (op.equals("mode")) t.putBoolean("Seal",card.getBoolean("Seal"));
+        if (op.equals("rename")) t.putString("Title",titleField.getValue().strip());
         t.putInt("Time",time);
         t.putInt("Before",before);
         t.putInt("After",after);
@@ -181,9 +186,36 @@ final class PhotoScreen extends Screen {
         int recorded=(int)Math.min(before*1200L,card.getInt("Available")+elapsed);
         return "本次可留  "+stamp(-recorded)+"  /  "+stamp(after*1200);
     }
+    private void mode(boolean seal) {
+        card.putBoolean("Seal",seal);
+        send("mode");
+    }
+    private void editTitle(boolean editing) {
+        naming=editing;
+        titleField=null;
+        rebuildWidgets();
+    }
+    private void saveTitle() {
+        if (titleField.getValue().isBlank()) return;
+        send("rename");
+        editTitle(false);
+    }
     @Override protected void init() {
         int x=width/2, y=height/2;
-        if (setup) {
+        if (naming) {
+            String draft=titleField==null?card.getString("Title"):titleField.getValue();
+            titleField=addRenderableWidget(new EditBox(font,x-110,y-11,220,18,Component.literal("照片名字")));
+            titleField.setMaxLength(256);
+            titleField.setFilter(s->s.codePoints().noneMatch(c->Character.isISOControl(c) || c=='§'));
+            titleField.setValue(draft);
+            setInitialFocus(titleField);
+            titleField.setCursorPosition(draft.length());
+            titleField.setHighlightPos(0);
+            button(x-110,y+16,108,"取消",()->editTitle(false));
+            button(x+2,y+16,108,"保存名字",this::saveTitle);
+        } else if (setup) {
+            button(x-110,y-103,108,"记录 · 留在外面",()->mode(false));
+            button(x+2,y-103,108,"封印 · 收进相片",()->mode(true));
             dial(0);
             dial(1);
             button(x-110,y+58,72,"保存",this::onClose);
@@ -195,6 +227,7 @@ final class PhotoScreen extends Screen {
                 button(x-48,y+63,96,"关闭",this::onClose);
                 return;
             }
+            button(x+78,Math.max(0,y-126),46,"改名",()->editTitle(true));
             boolean still=card.getBoolean("Ordinary");
             int bottom=y+61;
             if (!still) {
@@ -219,6 +252,14 @@ final class PhotoScreen extends Screen {
     @Override public void onClose() { if (setup) saveChoice(); else if (!inside) send("lower"); super.onClose(); }
     @Override public void tick() { if (!setup && !card.contains("Waiting") && age++%20==0) send("view"); }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if (naming) {
+            if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { editTitle(false); return true; }
+            if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
+                saveTitle();
+                return true;
+            }
+            return super.keyPressed(key,scan,modifiers);
+        }
         if (setup && (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
             onClose();
             return true;
@@ -232,7 +273,7 @@ final class PhotoScreen extends Screen {
         return super.keyPressed(key,scan,modifiers);
     }
     private boolean scrub(double px,double py,int b) {
-        if (setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>6 || Math.abs(px-width/2)>118) return false;
+        if (naming || setup || b!=0 || before+after<=0 || Math.abs(py-height/2-38)>6 || Math.abs(px-width/2)>118) return false;
         int scale=before>0 && after>0?118:236;
         int origin=width/2+(before==0?-118:after==0?118:0);
         time=Math.min(end,(int)Math.round((px-origin)/scale*(px<origin?before:after)));
@@ -241,6 +282,7 @@ final class PhotoScreen extends Screen {
     }
     // Forge 1.20 uses one scroll axis. NeoForge 1.21 supplies two.
     public boolean mouseScrolled(double x,double y,double delta) {
+        if (naming) return false;
         if (setup && delta!=0 && card.getBoolean("CanSet") && Math.abs(y-height/2+36)<=40) {
             int row=x<width/2?0:1;
             if (Math.abs(x-center(row))>54) return false;
@@ -261,6 +303,7 @@ final class PhotoScreen extends Screen {
         return origin+(int)Math.round((double)t*span/Math.max(1,t<0?before:after));
     }
     @Override public boolean mouseClicked(double a,double b,int i) {
+        if (naming) return super.mouseClicked(a,b,i);
         if (setup && i==0 && card.getBoolean("CanSet")) {
             for (int row=0;row<2;row++) if (fields[row].getValue().isEmpty()) adjust(row,0);
             for (int row=0;row<2;row++) {
@@ -278,7 +321,10 @@ final class PhotoScreen extends Screen {
             send(a<width/2?"back":"forward");
             return true;
         }
-        return scrub(a,b,i)||super.mouseClicked(a,b,i);
+        boolean handled=scrub(a,b,i)||super.mouseClicked(a,b,i);
+        // Button dispatch focuses the clicked widget after its callback rebuilt the form.
+        if (naming) setFocused(titleField);
+        return handled;
     }
     @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) { return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy); }
 
@@ -296,10 +342,17 @@ final class PhotoScreen extends Screen {
     public void renderBackground(GuiGraphics g,int mx,int my,float partial) {}
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         int x=width/2,y=height/2;
-        if (setup) {
+        if (naming) {
+            g.fill(0,0,width,height,0x78000000);
+            g.fill(x-124,y-44,x+124,y+44,0xff1a2021);
+            g.fill(x-124,y-45,x+124,y-43,0xffddb76e);
+            g.drawCenteredString(font,PhotoCatalog.kind(card)+"  /  给照片起名",x,y-32,0xffefd4a5);
+        } else if (setup) {
             g.fill(x-124,y-107,x+124,y+105,0xfa1a2021);
             g.fill(x-124,y-108,x+124,y-106,0xffddb76e);
-            g.drawCenteredString(font,"留 影    /    显 影 时 间",x,y-98,0xffefd4a5);
+            boolean seal=card.getBoolean("Seal");
+            int left=x+(seal?2:-110);
+            g.fill(left,y-85,left+108,y-83,seal?0xffec9e76:0xff8ae0c4);
             g.fill(x,y-79,x+1,y+2,0xff43514d);
             drawDial(g,0);
             drawDial(g,1);
@@ -313,6 +366,14 @@ final class PhotoScreen extends Screen {
             } else g.drawCenteredString(font,available(),x,y+33,0xff96b5b4);
         } else {
             g.fill(0,0,width,height,0x620a0c10);
+            if (!card.contains("Waiting")) {
+                int top=Math.max(0,y-126);
+                g.fill(x-124,top,x+77,top+18,0xdc1a2021);
+                String type=PhotoCatalog.kind(card);
+                int start=x-117+font.width(type)+9;
+                g.drawString(font,type,x-117,top+5,0xffefd4a5,false);
+                g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),x+71-start),start,top+5,0xfff3f5eb,false);
+            }
             g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
             g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
             g.fill(x-128,y-101,x+128,y+31,0xff181a1c);

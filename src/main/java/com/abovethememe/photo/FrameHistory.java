@@ -200,7 +200,7 @@ public final class FrameHistory {
     void expose(PhotoTake shot,LivingEntity e) {
         if (e instanceof ServerPlayer || e instanceof ImpostorEntity)
             shot.film.append(true,0,sample(e,shot.taken),shot.index);
-        else animals.capture(shot,e);
+        else animals.capture(shot,e,null);
     }
 
     void footstep(UUID id,long tick,long key) {
