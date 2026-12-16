@@ -1,6 +1,14 @@
 package com.abovethememe.photo;
 
 import com.abovethememe.registry.ModItems;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.world.entity.LivingEntity;
 import java.nio.file.*;
 import net.minecraft.client.*;
 import net.minecraft.core.BlockPos;
@@ -15,7 +23,8 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
-    private static final boolean sparks="1".equals(System.getenv("OOB_QA_SPARKS"));
+    private static final boolean layers="1".equals(System.getenv("OOB_QA_LAYERS"));
+    private static final boolean sparks=layers || "1".equals(System.getenv("OOB_QA_SPARKS"));
     private static final boolean variants=sparks || "1".equals(System.getenv("OOB_QA_FORMS"));
     private static final boolean motion=variants || "1".equals(System.getenv("OOB_QA_MOTION"));
     private static volatile String expectedForm;
@@ -57,8 +66,72 @@ final class FilmClientTest {
         }
     }
 
+    private static boolean installed;
+    private static final int BLUE=0xffef9a32;
+    // QA alone adds a two-material badge to a real renderer. The receiving client never creates it.
+    private static <T extends LivingEntity,M extends EntityModel<T>> void badge(Minecraft mc,LivingEntityRenderer<T,M> renderer) {
+        var icon=new FilmArt.Ink(16,16,new int[256]);
+        var large=new FilmArt.Ink(256,256,new int[65536]);
+        var test=new java.util.ArrayList<>(java.util.List.of(large,icon,large));
+        int used=FilmCapture.fit(test);
+        check(used<=65536 && used>64000 && test.get(1)==icon && test.get(0).width()>128 &&
+                test.get(0).width()==test.get(2).width(),"layer budget");
+        var texture=new DynamicTexture(9,9,true);
+        for (int y=0;y<9;y++) for (int x=0;x<9;x++)
+            texture.getPixels().setPixelRGBA(x,y,Math.abs(x-4)+Math.abs(y-4)<=2?-1:BLUE);
+        texture.upload();
+        var id=mc.getTextureManager().register("photo_layer_test",texture);
+        installed=renderer.addLayer(new RenderLayer<T,M>(renderer) {
+            @Override public void render(PoseStack pose,MultiBufferSource out,int light,T entity,float swing,
+                                         float amount,float partial,float age,float yaw,float pitch) {
+                pose.pushPose();
+                pose.translate(0,-1.15,0);
+                square(pose,out,light,key("minecraft:textures/block/gold_block.png"),.24f,0);
+                square(pose,out,light,id,.17f,-.012f);
+                pose.popPose();
+            }
+            private void square(PoseStack pose,MultiBufferSource out,int light,ResourceLocation key,float r,float z) {
+                var v=out.getBuffer(RenderType.entityCutoutNoCull(key));
+                PhotoClient.weather(v,pose,-r,-r,z,0,0,-1,light);
+                PhotoClient.weather(v,pose,r,-r,z,1,0,-1,light);
+                PhotoClient.weather(v,pose,r,r,z,1,1,-1,light);
+                PhotoClient.weather(v,pose,-r,r,z,0,1,-1,light);
+            }
+        });
+    }
+    private static void checkLayers(net.minecraft.nbt.CompoundTag art) {
+        int count=0;
+        for (String name:art.getAllKeys()) if (name.startsWith("e/") || name.startsWith("v/")) {
+            var actor=FilmArt.read(art.getByteArray(name));
+            int slot=-1;
+            for (int i=0;i<actor.ink().size();i++) {
+                var ink=actor.ink().get(i);
+                if (ink.width()==9 && ink.height()==9 && ink.rgba()[0]==BLUE && ink.rgba()[40]==-1) slot=i;
+            }
+            check(slot>0 && actor.ink().get(slot-1).width()==16,"missing gold or runtime image "+name);
+            for (var frame:actor.frames()) {
+                int mask=0;
+                for (var face:frame.faces()) {
+                    if (face.material()==slot) mask|=1;
+                    if (face.material()==slot-1) mask|=2;
+                }
+                check(mask==3,"missing badge geometry");
+            }
+            count++;
+        }
+        check(count>1,"missing layer variants");
+        System.out.println("LAYERS-PASS forms="+count+" source="+source);
+    }
     static void tick(Minecraft mc,int t) {
         if (done || t>245) { mc.stop();return; }
+        if (layers && source && t==17) {
+            try {
+                var probe=BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level);
+                if (probe instanceof LivingEntity living && mc.getEntityRenderDispatcher().getRenderer(living)
+                        instanceof LivingEntityRenderer<?,?> renderer) badge(mc,renderer);
+                check(installed,"no QA layer");
+            } catch (Throwable error) { error.printStackTrace();done=true;return; }
+        }
         if (sparks && source && t>=32 && t<=197 && t%2==0) {
             try {
                 var kind=BuiltInRegistries.PARTICLE_TYPE.get(effect);
@@ -219,6 +292,7 @@ final class FilmClientTest {
             var file=m.album.export(film);
             var copy=PhotoPort.read(file);
             var art=copy.getCompound(FilmArt.KEY);
+            if (layers) checkLayers(art);
             int poses=0;
             for (String k:art.getAllKeys()) {
                 var model=FilmArt.read(art.getByteArray(k));
@@ -260,7 +334,7 @@ final class FilmClientTest {
                     }
                     check(direct,"lost unregistered sprite with a vanilla texture");
                 }
-                Files.copy(file,Path.of(sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(file,Path.of(layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
@@ -280,6 +354,7 @@ final class FilmClientTest {
                     && !BuiltInRegistries.BLOCK.containsKey(block),"dependency leaked into reader");
             var path=PhotoPort.folder().resolve("source.oobphoto");
             var data=PhotoPort.read(path);
+            if (layers) checkLayers(data.getCompound(FilmArt.KEY));
             film=m.album.get(data.getUUID("Id"));
             check(film!=null,"import");
             Scene.reset(film,m.studio());
