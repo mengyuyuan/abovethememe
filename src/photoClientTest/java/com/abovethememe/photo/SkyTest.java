@@ -72,7 +72,7 @@ final class SkyTest {
                 System.out.println("SKY-VIEW step="+step+" at="+packet.getInt("Time")+" levelDay="+mc.level.getDayTime()
                         +" levelRain="+mc.level.getRainLevel(1)+" state="+state+" active="+active+" held="+(loop!=null && held.getBoolean(loop)));
                 if (step<=9) {
-                    check(state!=null && state.day()==15500 && mc.level.getDayTime()==15500 && mc.level.getRainLevel(1)>.98,
+                    check(state!=null && state.day()==15500 && mc.level.getDayTime()==15500 && mc.level.dayTime()==15500 && mc.level.getRainLevel(1)>.98,
                             "recorded storm absent");
                     check(PhotoSky.type(packet.getIntArray(PhotoWeather.GRID),mc.player.getBlockX(),mc.player.getBlockZ())==1,
                             "print inherited void biome");
@@ -84,7 +84,7 @@ final class SkyTest {
                     if (active) playing=loop;
                 }
                 if (step==8 && playing!=null) check(playing==loop && held.getBoolean(loop),"rain channel did not freeze");
-                if (step==10) check(state!=null && mc.level.getDayTime()==6000 && mc.level.getRainLevel(1)==0 && loop==null,
+                if (step==10) check(state!=null && mc.level.getDayTime()==6000 && mc.level.dayTime()==6000 && mc.level.getRainLevel(1)==0 && loop==null,
                         "storm remained after seek");
                 if (step==10) {
                     System.out.println("SKY-ACCENTS blasts="+blasts+" thunder="+thunder);

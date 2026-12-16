@@ -18,6 +18,7 @@ final class PhotoFocus {
         final Set<BlockPos> changes=new HashSet<>();
         Vec3 last;
         long refresh,check;
+        int recorded;
         ChunkPos area,body;
         Lens(UUID key) { this.key=key; }
     }
@@ -26,6 +27,20 @@ final class PhotoFocus {
     PhotoCast cast(Photo f) {
         if (index==null || !index.current(f)) index=new PhotoCast(f);
         return index;
+    }
+    // Only build the cast on an explicit request. The preferred animal is the one
+    // at the shutter centre, even if another animal is nearer at the current time.
+    void markFirst(Photo f,ServerPlayer player,CompoundTag card) {
+        var lens=viewers.get(player.getUUID());
+        var roles=cast(f).byId;
+        PhotoCast.Role subject=lens==null?null:roles.get(lens.key);
+        if (subject==null) subject=roles.values().stream().filter(r->f.subjects.contains(r.id))
+                .min(Comparator.comparingDouble((PhotoCast.Role r)->r.place.distSqr(f.center))
+                        .thenComparing(r->r.id)).orElse(null);
+        if (subject!=null) {
+            card.putUUID("FirstSubject",subject.id);
+            card.putInt("FirstTime",subject.ranges.firstKey());
+        }
     }
     void request(Photos m,Photo f,ServerPlayer p,String op,CompoundTag n) {
         if (op.equals("unfocus")) { stop(f,p); return; }
@@ -39,8 +54,9 @@ final class PhotoFocus {
         var role=actors.byId.get(key);
         if (role==null) { Photos.message(p,"这段相片里已没有这个身影"); return; }
         int step=n.getInt("Part");
-        if (step!=0) {
-            Integer target=step<0?role.previous(f.time):role.next(f.time);
+        if (step!=0 || n.getBoolean("First")) {
+            Integer target=n.getBoolean("First")?role.ranges.firstKey():
+                    step<0?role.previous(f.time):role.next(f.time);
             if (target==null) return;
             f.playing=false;
             f.seekSerial++;
@@ -120,11 +136,13 @@ final class PhotoFocus {
         var source=sl.getChunkSource();
         var center=new ChunkPos(f.toSource(BlockPos.containing(lens.last)));
         long now=sl.getGameTime();
-        if (center.equals(lens.area) && p.chunkPosition().equals(lens.body) && now<lens.check) {
+        if (center.equals(lens.area) && p.chunkPosition().equals(lens.body) &&
+                lens.recorded==f.terrain.size() && now<lens.check) {
             flush(p,sl,lens);
             return;
         }
         lens.check=now+10;
+        lens.recorded=f.terrain.size();
         lens.area=center;
         lens.body=p.chunkPosition();
         boolean renew=now>=lens.refresh;
