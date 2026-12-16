@@ -6,7 +6,7 @@ license="MIT"
 modId="abovethememe"
 version="${version}"
 displayName="模因之上 / Above the Meme"
-description="模因之上的异常收容物"
+description="用概念刀切下传送门的特性，贴给同行的朋友。用作者之笔改写世界，走进留影相机拍下的过去。用一本书和一张纸合成收容书，查阅异常档案。"
 
 [[mixins]]
 config="abovethememe.mixins.json"
