@@ -11,6 +11,7 @@ final class Photo {
     final CompoundTag data;
     final FilmObjects film;
     final FilmMotion motion=new FilmMotion();
+    final FilmDust dust;
     int avatarBytes;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
@@ -61,6 +62,7 @@ final class Photo {
                 throw new IllegalArgumentException("Photo chunk outside studio region");
             if (terrain.put(ChunkPos.asLong(x,z),chunk)!=null) throw new IllegalArgumentException("Duplicate column");
         }
+        dust=new FilmDust(this);
         for (Tag t : list("Actors")) subjects.add(((CompoundTag)t).getUUID("Actor"));
         for (long key : tag.getLongArray("Edited")) edited.add(key);
         for (Tag t:tag.getList("Takes",10)) new PhotoTake(this,(CompoundTag)t);
@@ -134,6 +136,7 @@ final class Photo {
         if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
         card.putInt("TakeCount",takes.size());
         motion.describe(card);
+        dust.describe(card);
         if (avatarBytes>0) {
             var models=data.getCompound(AvatarData.KEY);
             int actions=0;

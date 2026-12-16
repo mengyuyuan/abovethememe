@@ -73,7 +73,7 @@ final class FilmLink {
                                 s.getUUID("Who").equals(FilmObjects.actorId(row))))) watch.add(k);
             });
         keys.keySet().removeIf(k->k.length()>320 || f.film.art().contains(k) && !watch.contains(k));
-        if (keys.isEmpty()) { if (export) write(p,f); return; }
+        if (keys.isEmpty() && shot==null) { if (export) write(p,f); return; }
         if (prev!=null) finish(p,prev);
         var ask=new Request(f,keys);
         ask.export=export;
@@ -92,7 +92,7 @@ final class FilmLink {
         var packet=new CompoundTag();
         packet.putUUID("Id",ask.token);
         packet.put("Rows",rows);
-        if (!watch.isEmpty()) FilmStream.open(p,shot,ask.token,watch,packet);
+        if (shot!=null) FilmStream.open(p,shot,ask.token,watch,packet);
         PhotoActions.send(p,"filmAsk",packet);
     }
     static void reply(ServerPlayer p,CompoundTag packet) {
@@ -134,8 +134,10 @@ final class FilmLink {
         }
     }
 
-    static void show(ServerPlayer p,Photo f,CompoundTag message) {
-        FilmStream.window(p,f,message,artwork(p,f));
+    static void show(ServerPlayer p,Photo f,CompoundTag message,net.minecraft.world.phys.Vec3 eye) {
+        var sent=artwork(p,f);
+        FilmStream.window(p,f,message,sent);
+        sent.dust.send(p,f,message,eye);
     }
     private static FilmStream.Sent artwork(ServerPlayer p,Photo f) {
         AvatarLink.show(p,f);

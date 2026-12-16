@@ -69,7 +69,8 @@ final class PhotoScreen extends Screen {
         quiet=n.getInt("Quiet");
         imprint=n.getBoolean("Imprint");
         if (n.contains("TakeCount")) card.putInt("TakeCount",n.getInt("TakeCount"));
-        for (var key:java.util.List.of("MotionActors","MotionStart","MotionEnd","MotionForms","PoseDamage","PoseLimit"))
+        for (var key:java.util.List.of("MotionActors","MotionStart","MotionEnd","MotionForms","PoseDamage","PoseLimit",
+                "SparkFrames","DustLimit","DustDamage"))
             if (n.contains(key)) card.put(key,n.get(key));
         if (n.contains("Before") && !setup && (before!=n.getInt("Before") || after!=n.getInt("After"))) {
             before=n.getInt("Before");
@@ -468,9 +469,15 @@ final class PhotoScreen extends Screen {
                 String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
                 boolean hasRig=card.getInt("Characters")>0;
                 boolean motion=card.contains("MotionActors") || card.getBoolean("PoseDamage");
-                int top=y+(hasRig?-8:4)-(motion?12:0);
+                boolean sparks=card.contains("SparkFrames") || card.getBoolean("DustDamage") || card.getBoolean("DustLimit");
+                int top=y+(hasRig?-8:4)-(motion?12:0)-(sparks?12:0);
                 g.fill(x-117,top-(skyTime.isEmpty()?0:12),x+117,y+31,0xba101715);
                 if (!skyTime.isEmpty()) g.drawCenteredString(font,skyTime,x,top-9,0xffacddff);
+                if (sparks) {
+                    String status=card.getBoolean("DustDamage")?" · 部分损坏":card.getBoolean("DustLimit")?" · 已达上限":"";
+                    g.drawCenteredString(font,"模组粒子  "+card.getInt("SparkFrames")+" 刻"+status,x,top+3,0xffacddff);
+                    top+=12;
+                }
                 if (motion) {
                     String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":
                             card.contains("MotionForms")?"变体 "+card.getInt("MotionForms"):"可间断";

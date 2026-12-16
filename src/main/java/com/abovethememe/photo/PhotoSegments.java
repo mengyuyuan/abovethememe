@@ -15,11 +15,17 @@ final class PhotoSegments {
     static CompoundTag snapshot(CompoundTag data) {
         CompoundTag result=new CompoundTag();
         for (String key:data.getAllKeys()) {
-            if (key.equals("Frames") || key.equals("Changes") || key.equals(PhotoCues.KEY) || key.equals(PhotoProps.KEY)) {
+            if (key.equals("Frames") || key.equals("Changes") || key.equals(PhotoCues.KEY) ||
+                    key.equals(PhotoProps.KEY) || key.equals(FilmDust.KEY)) {
                 // Recorded rows are immutable. The writer owns the list and only edits its own copies.
                 var rows=new ListTag();
                 rows.addAll(data.getList(key,10));
                 result.put(key,rows);
+            } else if (key.equals(FilmDust.ICONS)) {
+                var source=data.getCompound(key);
+                var palette=new CompoundTag();
+                for (String name:source.getAllKeys()) palette.put(name,source.get(name));
+                result.put(key,palette);
             } else if (key.equals(FilmMotion.KEY)) {
                 // FilmMotion publishes a new tree on commit, old snapshots stay immutable.
                 result.put(key,data.get(key));

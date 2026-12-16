@@ -6,12 +6,15 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Geometry uploads remain tied to the authenticated shutter, not to the item held later. */
 final class FilmStream {
-    private record Exposure(UUID photo,int take,Set<String> keys,long expires) {}
+    private record Exposure(UUID photo,int take,Set<String> keys,long expires,Set<Long> cells) {}
     private static final class Uploads {
         final FilmLink.Parts parts=new FilmLink.Parts();
         final Map<UUID,Exposure> requests=new LinkedHashMap<>();
         long tick;
-        int bytes,count;
+        int bytes,count,dustBytes;
+        void begin(long now) {
+            if (tick!=now) { tick=now;count=bytes=dustBytes=0; }
+        }
     }
     private static final Map<ServerPlayer,Uploads> open=new WeakHashMap<>();
     static void clear() { open.clear(); }
@@ -21,6 +24,19 @@ final class FilmStream {
         if (uploads==null) return;
         long now=Photos.current.now();
         uploads.requests.values().removeIf(e->e.expires<now || !Photos.current.album.active.containsKey(e.photo));
+        for (var entry:uploads.requests.entrySet()) {
+            var request=entry.getValue();
+            var f=Photos.current.album.active.get(request.photo);
+            if (request.take>=f.takes.size()) continue;
+            var shot=f.takes.get(request.take);
+            if (shot.area.size()==request.cells.size()) continue;
+            var extra=shot.area.stream().filter(request.cells::add).filter(shot::owns).mapToLong(Long::longValue).toArray();
+            if (extra.length==0) continue;
+            var packet=new CompoundTag();
+            packet.putUUID("Id",entry.getKey());
+            packet.putLongArray("Cells",extra);
+            PhotoActions.send(p,"filmCells",packet);
+        }
         if (uploads.requests.isEmpty()) forget(p);
     }
     static void open(ServerPlayer p,PhotoTake shot,UUID token,Set<String> keys,CompoundTag packet) {
@@ -29,8 +45,35 @@ final class FilmStream {
         packet.putLong("Taken",shot.taken);
         packet.putInt("Before",shot.before);
         packet.putInt("After",after);
+        packet.putInt("SparkAfter",shot.after);
+        packet.putLongArray("Cells",shot.area.stream().filter(shot::owns).mapToLong(Long::longValue).toArray());
         if (uploads.requests.size()>=FilmArt.COUNT) uploads.requests.remove(uploads.requests.keySet().iterator().next());
-        uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+after+1200));
+        uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+shot.after+1200,new HashSet<>(shot.area)));
+    }
+    static void dust(ServerPlayer p,CompoundTag packet) {
+        var uploads=open.get(p);
+        if (uploads==null || !packet.hasUUID("Id")) return;
+        var request=uploads.requests.get(packet.getUUID("Id"));
+        long now=Photos.current.now();
+        if (request==null || now>request.expires) return;
+        var f=Photos.current.album.active.get(request.photo);
+        if (f==null || request.take>=f.takes.size()) return;
+        var shot=f.takes.get(request.take);
+        int tick=packet.getInt("T");
+        if (!Photos.current.origin.equals(shot.origin) || tick< -shot.before || tick>shot.end ||
+                f.dust.has(tick,request.take)) return;
+        var points=packet.getByteArray("Points");
+        var tiles=packet.getList("Tiles",7);
+        if (!FilmDust.validFrame(points) || tiles.size()>FilmDust.COUNT) return;
+        uploads.begin(now);
+        if ((uploads.dustBytes+=points.length+96)>65536) return;
+        Map<Long,byte[]> offered=new HashMap<>();
+        for (var raw:tiles) {
+            var pixels=((net.minecraft.nbt.ByteArrayTag)raw).getAsByteArray();
+            if (!FilmDust.valid(pixels) || (uploads.dustBytes+=pixels.length)>65536) return;
+            offered.put(FilmDust.digest(pixels),pixels);
+        }
+        if (f.dust.add(tick,request.take,points,shot,offered)) f.dirty=true;
     }
     static void form(ServerPlayer p,CompoundTag packet) { receive(p,packet,true); }
     static void reply(ServerPlayer p,CompoundTag packet) { receive(p,packet,false); }
@@ -50,7 +93,7 @@ final class FilmStream {
         String form=packet.getString("Form");
         if (!form.isEmpty() && (form.length()!=66 || !form.startsWith("v/"))) return;
         var delta=packet.getByteArray(model?"Data":"XYZ");
-        if (uploads.tick!=now) { uploads.tick=now;uploads.count=uploads.bytes=0; }
+        uploads.begin(now);
         if (delta.length==0 || delta.length>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
                 (uploads.bytes+=delta.length)>65536) return;
         if (model) {
@@ -83,6 +126,7 @@ final class FilmStream {
 
     // One bounded FIFO per delivered sheet. Identical eviction order on the receiver.
     static final class Sent {
+        final FilmDust.Sender dust=new FilmDust.Sender();
         private final Set<String> forms=new HashSet<>();
         private final Map<FilmWindow.Stamp,Integer> ends=new LinkedHashMap<>();
         private int budget;
@@ -116,6 +160,7 @@ final class FilmStream {
         }
     }
     static void window(ServerPlayer p,Photo f,CompoundTag message,Sent sent) {
+        f.dust.describe(message);
         if (f.motion.tracks.isEmpty() && f.motion.offset==0 && !f.motion.damaged) return;
         f.motion.describe(message);
         int t=f.time;

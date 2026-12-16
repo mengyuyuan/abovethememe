@@ -29,11 +29,17 @@ final class FilmDisplay {
     private static final class Sheet {
         final FilmLink.Parts parts=new FilmLink.Parts();
         final FilmWindow poses=new FilmWindow();
+        final SparkDisplay dust=new SparkDisplay();
         final Map<String,Mesh> meshes=new HashMap<>();
         final Map<String,ItemStack> items=new HashMap<>();
         final List<String> slots=new ArrayList<>();
         int bytes;
-        void close() { meshes.values().forEach(Mesh::close); }
+        void close() { meshes.values().forEach(Mesh::close);dust.close(); }
+    }
+    static SparkDisplay sparks(CompoundTag clock) {
+        if (!clock.contains("SparkFrom") || !clock.hasUUID("Id")) return null;
+        var sheet=sheets.get(clock.getUUID("Id"));
+        return sheet==null?null:sheet.dust;
     }
 
     static void receive(String op,CompoundTag packet) {
@@ -49,6 +55,10 @@ final class FilmDisplay {
             sheet.slots.clear();
             sheet.slots.add("");
             for (Tag key:packet.getList("Slots",8)) if (sheet.slots.size()<128) sheet.slots.add(key.getAsString());
+            return;
+        }
+        if (op.equals("filmDust")) {
+            if (sheet!=null) sheet.dust.receive(packet);
             return;
         }
         String key=packet.getString("Key");

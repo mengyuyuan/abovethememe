@@ -181,6 +181,7 @@ public final class PhotoActions {
         if (op.equals("filmReply")) { FilmLink.reply(p,n); return; }
         if (op.equals("filmPose")) { FilmStream.reply(p,n); return; }
         if (op.equals("filmForm")) { FilmStream.form(p,n); return; }
+        if (op.equals("filmDust")) { FilmStream.dust(p,n); return; }
         if (op.equals("cover")) { expose(p,n); return; }
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {
@@ -268,7 +269,8 @@ public final class PhotoActions {
                     PhotoBlade.window(hanging,PhotoLens.from(hanging).eye(),packet,PhotoBlade.visible(hanging,p));
                     hanging.weather.window(hanging,PhotoLens.from(hanging).eye(),packet);
                 }
-                FilmLink.show(p,hanging,packet);
+                FilmLink.show(p,hanging,packet,packet.contains("Poses") && hanging.suppressed<=m.now()?
+                        PhotoLens.from(hanging).eye():null);
                 send(p,"wall",packet);
             } else {
                 m.watch(p,hanging);
