@@ -26,6 +26,57 @@ public final class LivingPhotoGameTest {
         var columns=new ListTag(); columns.add(new CompoundTag()); root.put("Chunks",columns);
         return new Photo(root,0);
     }
+    private static byte[] sparks(FilmDust.Dot... dots) {
+        var buf=java.nio.ByteBuffer.allocate(dots.length*FilmDust.STRIDE);
+        for (var dot:dots) dot.put(buf);
+        return buf.array();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void portableParticleTracks(GameTestHelper h) {
+        byte[] red={1,1,1,-1,0,0,-1},blue={1,1,1,-1,-1,0,0};
+        long a=FilmDust.digest(red),b=FilmDust.digest(blue);
+        var first=new FilmDust.Dot(7,a,1.25,-58.5,3,.25f,3.1f,0xffff0000,0x00f000a0);
+        var next=new FilmDust.Dot(7,b,2.25,-57.5,3,.5f,-3.1f,0x00ff0000,0x00e00090);
+        var outside=new FilmDust.Dot(8,a,-.001,-58,3,1,0,-1,0);
+        var input=java.nio.ByteBuffer.wrap(sparks(first,next,outside));
+        var point=FilmDust.Dot.read(input);
+        var half=point.between(FilmDust.Dot.read(input),.5f);
+        h.assertTrue(point.light()==first.light() && half.x()==1.75 && half.size()==.375f &&
+                Math.abs(half.roll()-Math.PI)<.001 && Math.abs((half.color()>>>24)-128)<=1 &&
+                FilmDust.Dot.read(input).x()<0 && point.between(outside,.5f)==point,"particle interpolation or codec");
+        var f=inkFilm(12,20);
+        var palette=Map.of(a,red,b,blue);
+        h.assertTrue(!f.dust.add(-13,0,sparks(first),null,palette) && !f.dust.add(21,0,sparks(first),null,palette)
+                && !f.dust.add(1,0,new byte[5],null,palette) && !f.dust.add(1,0,sparks(first),null,Map.of(a,blue))
+                && f.dust.icons.isEmpty(),"invalid time, frame or sprite");
+        h.assertTrue(f.dust.add(-5,0,sparks(outside,first),null,palette) &&
+                !f.dust.add(-5,0,sparks(first),null,palette) &&
+                f.list(FilmDust.KEY).getCompound(0).getByteArray("Points").length==FilmDust.STRIDE,"footprint and duplicate");
+        f.commit();
+        var saved=PhotoSegments.snapshot(f.data);
+        h.assertTrue(f.dust.add(0,0,sparks(first),null,palette) && f.dust.add(0,1,sparks(next),null,palette) &&
+                f.dust.add(1,0,sparks(next),null,palette) && f.dust.add(2,0,sparks(next),null,palette) &&
+                saved.getCompound(FilmDust.ICONS).getAllKeys().size()==1 && saved.getList(FilmDust.KEY,10).size()==1,
+                "later exposure mutated earlier snapshot");
+        f.commit();
+        var copy=new Photo(f.data.copy(),1);
+        h.assertTrue(!copy.dust.damaged && copy.dust.frames.size()==4 && copy.dust.has(0,1) &&
+                copy.dust.has(0,0) && copy.dust.has(-5,0),"lost separate exposures");
+        var clip=inkFilm(0,1);
+        copy.dust.cut(clip.dust,1,2);
+        clip.commit();
+        var read=new Photo(clip.data.copy(),2);
+        h.assertTrue(!read.dust.damaged && read.dust.frames.size()==2 && read.dust.has(0,0) &&
+                read.dust.has(1,0) && read.dust.icons.keySet().equals(Set.of(b)),"cut retained unused pixels");
+        var broken=f.data.copy();
+        broken.getCompound(FilmDust.ICONS).remove(Long.toHexString(a));
+        var row=broken.getList(FilmDust.KEY,10).getCompound(3);
+        row.putInt("Check",~row.getInt("Check"));
+        var repair=new Photo(broken,3);
+        h.assertTrue(repair.dust.damaged && !repair.dust.has(-5,0) && !repair.dust.has(1,0) &&
+                repair.dust.has(0,1) && repair.dust.has(2,0),"corrupt pixels or frame leaked to other samples");
+        h.succeed();
+    }
     @GameTest(template="arena",timeoutTicks=100)
     public static void pulsingForeignLayer(GameTestHelper h) {
         var f=inkFilm(0,6);

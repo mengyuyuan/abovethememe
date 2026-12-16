@@ -202,7 +202,8 @@ public final class Viewer {
             case "refresh" -> refresh();
             case "avatarPart","avatarDrop" -> AvatarPlayer.packet(op,n);
             case "filmAsk" -> FilmCapture.answer(n);
-            case "filmSlots","filmPart","filmPose" -> FilmDisplay.receive(op,n);
+            case "filmSlots","filmPart","filmPose","filmDust" -> FilmDisplay.receive(op,n);
+            case "filmCells" -> SparkRecorder.extend(n);
             case "summary" -> {
                 var card=PhotoCatalog.cards.get(n.getUUID("Id"));
                 if (card!=null) {
@@ -562,6 +563,7 @@ public final class Viewer {
                 } finally { pose.popPose(); }
             }
             PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
+            SparkDisplay.draw(n,time,eye,pose,out,aim,right,null,0,0);
             InkDisplay.project(n,time,eye,aim,right,pose,out,null,0,0);
             PhotoSky.wall(n,time,pose,out,light);
             if (n.contains("Glass") && mc.player!=null) glass(wall,pose,out,light);
@@ -797,6 +799,7 @@ public final class Viewer {
             PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
                     net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,g,x,y);
             PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
+            SparkDisplay.draw(clock,time,camera,g.pose(),g.bufferSource(),ahead,right,g,x,y);
             InkDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),g,x,y);
             PhotoSky.preview(clock,time,g,x,y);
         } finally { g.disableScissor(); }
@@ -905,6 +908,7 @@ public final class Viewer {
             if (clock.getBoolean("Inside")) {
                 PropDisplay.world(clock,timeline.frame,eye,stack,buffer);
                 PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
+                SparkDisplay.draw(clock,timeline.frame,eye,stack,buffer,null,null,null,0,0);
                 PhotoSky.world(stack,eye,buffer);
             }
             buffer.endBatch();

@@ -613,7 +613,7 @@ public final class Photos {
                 PhotoLens.from(f).save(tag);
             }
         }
-        FilmLink.show(p,f,tag);
+        FilmLink.show(p,f,tag,tag.getBoolean("Lost") || f.suppressed>now()?null:eye);
         ModNetwork.sendToPlayer(p,new PhotoPacket("clock",tag));
     }
     void tick() {

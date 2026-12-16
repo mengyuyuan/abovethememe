@@ -15,7 +15,8 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
-    private static final boolean variants="1".equals(System.getenv("OOB_QA_FORMS"));
+    private static final boolean sparks="1".equals(System.getenv("OOB_QA_SPARKS"));
+    private static final boolean variants=sparks || "1".equals(System.getenv("OOB_QA_FORMS"));
     private static final boolean motion=variants || "1".equals(System.getenv("OOB_QA_MOTION"));
     private static volatile String expectedForm;
     private static volatile int[] expectedColors;
@@ -26,6 +27,10 @@ final class FilmClientTest {
     private static long nanos;
     private static final long[] costs=new long[153];
     private static final boolean forge="1.20.1".equals(PhotoPort.VERSION);
+    private static final ResourceLocation effect=key(forge?"alexsmobs:dna":"mutantmonsters:skull_spirit");
+    private static volatile java.util.Map<Integer,FilmDust.Dot> expectedDust;
+    private static long sparkCost;
+    private static final long[] sparkTimes=new long[153];
     private static final ResourceLocation type=key(forge?"alexsmobs:grizzly_bear":"mutantmonsters:mutant_snow_golem");
     private static final ResourceLocation item=key(forge?"alexsmobs:banana":"mutantmonsters:creeper_shard");
     private static final ResourceLocation block=key(forge?"alexsmobs:bison_fur_block":"ironfurnaces:diamond_furnace");
@@ -38,12 +43,46 @@ final class FilmClientTest {
     private static ResourceLocation key(String id) { return ResourceLocation.tryParse(id); }
     private static void check(boolean ok,String why) { if (!ok) throw new AssertionError("FILM-FAIL "+why); }
 
+    // A client-only effect with no particle registry entry and no third-party texture.
+    private static final class DirectSpark extends net.minecraft.client.particle.TextureSheetParticle {
+        DirectSpark(Minecraft mc) {
+            super(mc.level,8.5,-58.5,7.4);
+            var flame=mc.particleEngine.createParticle(net.minecraft.core.particles.ParticleTypes.FLAME,8.5,-58.5,7.4,0,0,0);
+            setSprite(((com.abovethememe.mixin.client.PhotoSpriteAccess)flame).above$photoSprite());
+            setColor(19/255f,171/255f,174/255f);
+            lifetime=8;
+        }
+        public net.minecraft.client.particle.ParticleRenderType getRenderType() {
+            return net.minecraft.client.particle.ParticleRenderType.PARTICLE_SHEET_OPAQUE;
+        }
+    }
+
     static void tick(Minecraft mc,int t) {
         if (done || t>245) { mc.stop();return; }
+        if (sparks && source && t>=32 && t<=197 && t%2==0) {
+            try {
+                var kind=BuiltInRegistries.PARTICLE_TYPE.get(effect);
+                if (t==42) mc.particleEngine.add(new DirectSpark(mc));
+                check(kind instanceof net.minecraft.core.particles.ParticleOptions,"particle registration "+effect);
+                for (int side=0;side<2;side++) {
+                    double a=t*.17+side*Math.PI;
+                    var mote=mc.particleEngine.createParticle((net.minecraft.core.particles.ParticleOptions)kind,
+                            8.5+1.35*Math.cos(a),-58.65+Math.sin(a)*.88,7.4,.01*Math.cos(a),.02,0);
+                    check(mote!=null,"factory "+effect);
+                }
+            } catch (Throwable error) { error.printStackTrace();done=true;return; }
+        }
         if (motion && source && t>=50 && t<=202) {
             costs[t-50]=FilmObserver.workNanos-nanos;
             nanos=FilmObserver.workNanos;
+            sparkTimes[t-50]=SparkRecorder.nanos-sparkCost;
+            sparkCost=SparkRecorder.nanos;
             if (t==202) {
+                if (sparks) {
+                    java.util.Arrays.sort(sparkTimes,1,sparkTimes.length);
+                    System.out.println("SPARK-COST p95us="+sparkTimes[145]/1000+" p99us="+sparkTimes[151]/1000+
+                            " ring="+SparkRecorder.residentBytes()+" uploaded="+SparkRecorder.uploaded);
+                }
                 java.util.Arrays.sort(costs,1,costs.length);
                 System.out.println("MOTION-LOCAL ticks=152 p95us="+costs[145]/1000+" p99us="+costs[151]/1000+
                         " ringEstimate="+FilmObserver.residentBytes()+" uploadedXYZ="+FilmObserver.uploaded+
@@ -54,6 +93,22 @@ final class FilmClientTest {
             try {
                 var actor=Viewer.figure(projection);
                 check(actor!=null,"no projection "+projection);
+                if (sparks) {
+                    var clock=Viewer.clock();
+                    var display=FilmDisplay.sparks(clock);
+                    check(display!=null && clock.getInt("Time")==at,"missed spark window "+at);
+                    var sample=new java.util.HashMap<Integer,FilmDust.Dot>();
+                    display.sample(clock,at,(take,dot)->sample.put(dot.id(),dot));
+                    check(!sample.isEmpty() && sample.equals(expectedDust),"different spark points "+at+" "+
+                            sample.size()+"/"+expectedDust.size());
+                    var mid=new java.util.HashMap<Integer,FilmDust.Dot>();
+                    display.sample(clock,at+.5,(take,dot)->mid.put(dot.id(),dot));
+                    check(!sample.equals(mid),"stationary sub-frame "+at);
+                    var again=new java.util.HashMap<Integer,FilmDust.Dot>();
+                    display.sample(clock,at,(take,dot)->again.put(dot.id(),dot));
+                    check(again.equals(sample),"seek changed particle state");
+                    System.out.println("SPARK-READ tick="+at+" particles="+sample.size()+" half="+mid.size());
+                }
                 float time=AvatarPlayer.time(actor,-999);
                 var measured=FilmDisplay.poseAt(actor,time);
                 check(measured!=null && Math.abs(time-at)<.01,"no decoded pose at "+at+" got "+time);
@@ -192,7 +247,20 @@ final class FilmClientTest {
                     check(count==(forge?2:1),"expected form count, got "+count);
                     check(forge || tints>=10,"jack-o-lantern glow was lost");
                 }
-                Files.copy(file,Path.of(variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+                if (sparks) {
+                    var dust=portable.dust;
+                    System.out.println("SPARK-WRITE "+effect+" frames="+dust.frames.size()+" data="+dust.bytes+
+                            " icons="+dust.icons.size()+" package="+Files.size(file));
+                    check(!dust.damaged && !dust.limited && dust.frames.size()>100 && !dust.icons.isEmpty() &&
+                            dust.frames.firstKey()< -43 && dust.frames.lastKey()>83,"incomplete spark strip");
+                    boolean direct=false;
+                    for (var raw:portable.list(FilmDust.KEY)) {
+                        var points=java.nio.ByteBuffer.wrap(((net.minecraft.nbt.CompoundTag)raw).getByteArray("Points"));
+                        while (points.hasRemaining()) if (FilmDust.Dot.read(points).color()==0xff13abae) direct=true;
+                    }
+                    check(direct,"lost unregistered sprite with a vanilla texture");
+                }
+                Files.copy(file,Path.of(sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
@@ -207,6 +275,7 @@ final class FilmClientTest {
     private static void reader(ServerPlayer p,int t) throws Exception {
         var m=Photos.current;
         if (t==30) {
+            if (sparks) check(!BuiltInRegistries.PARTICLE_TYPE.containsKey(effect),"reader has original particle");
             check(!BuiltInRegistries.ENTITY_TYPE.containsKey(type) && !BuiltInRegistries.ITEM.containsKey(item)
                     && !BuiltInRegistries.BLOCK.containsKey(block),"dependency leaked into reader");
             var path=PhotoPort.folder().resolve("source.oobphoto");
@@ -231,6 +300,19 @@ final class FilmClientTest {
             expected=track.at(at);
             expectedForm=track.entries.floorEntry(at).getValue().surface.form();
             expectedColors=track.colorsAt(at);
+            if (sparks) {
+                var expected=new java.util.HashMap<Integer,FilmDust.Dot>();
+                for (var raw:film.list(FilmDust.KEY)) {
+                    var row=(net.minecraft.nbt.CompoundTag)raw;
+                    if (row.getInt("T")!=at) continue;
+                    var points=java.nio.ByteBuffer.wrap(row.getByteArray("Points"));
+                    while (points.hasRemaining()) {
+                        var dot=FilmDust.Dot.read(points);
+                        expected.put(dot.id(),dot);
+                    }
+                }
+                expectedDust=expected;
+            }
             m.seek(film,at);
             var rows=FrameHistory.poses(film);
             projection=java.util.stream.StreamSupport.stream(rows.spliterator(),false).map(r->(net.minecraft.nbt.CompoundTag)r)
@@ -252,6 +334,8 @@ final class FilmClientTest {
             var copy=PhotoPort.read(m.album.export(film));
             if (motion) check(checked==(variants?4:3) && new Photo(copy,1).motion.entries==film.motion.entries,"lost portable poses");
             if (variants) check(new Photo(copy,1).card().getInt("MotionForms")==film.card().getInt("MotionForms"),"lost forms");
+            if (sparks) check(copy.getList(FilmDust.KEY,10).equals(film.list(FilmDust.KEY)) &&
+                    copy.getCompound(FilmDust.ICONS).equals(film.data.getCompound(FilmDust.ICONS)),"lost particles");
             check(new PhotoContents(copy).missing.contains(type.toString()) && new PhotoContents(copy).missing.contains(block.toString()),"checkpoint");
             m.leave(p,film);
             check(p.getInventory().getItem(0).is(ModItems.FILM_ITEM.get()),"carry");

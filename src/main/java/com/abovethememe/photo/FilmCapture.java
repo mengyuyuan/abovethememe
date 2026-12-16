@@ -35,11 +35,15 @@ final class FilmCapture {
         shutter=expose;
         requestedUntil=net.minecraft.Util.getMillis()+12000;
     }
-    static void clear() { recent.clear(); sampled.clear(); requestedUntil=0; pending=null; FilmStudio.clear(); FilmObserver.clear(); }
+    static void clear() {
+        recent.clear();sampled.clear();requestedUntil=0;pending=null;
+        FilmStudio.clear();FilmObserver.clear();SparkRecorder.clear();
+    }
 
     static void aim() {
         sampled.clear();
         FilmObserver.tick();
+        SparkRecorder.tick();
         develop();
         if (mc.level==null || mc.player==null || mc.player.tickCount%3!=0) return;
         long now=mc.level.getGameTime();
@@ -128,6 +132,7 @@ final class FilmCapture {
         if (!ask.hasUUID("Id") || net.minecraft.Util.getMillis()>requestedUntil) return;
         requestedUntil=0;
         if (!shutter) ask.remove("Taken");
+        if (shutter && ask.contains("Taken")) SparkRecorder.expose(ask);
         if (mc.level!=null) pending=new Batch(ask);
     }
     // Time-slice large modpacks. A single custom draw cannot be preempted, so yield after each readback.
@@ -254,7 +259,7 @@ final class FilmCapture {
         return frames.isEmpty()?null:new FilmArt(label,1,inks,frames);
     }
 
-    private static FilmArt.Ink ink(NativeImage image,int width,int height,int max) {
+    static FilmArt.Ink ink(NativeImage image,int width,int height,int max) {
         double ratio=Math.min(1d,(double)max/Math.max(width,height));
         int w=Math.max(1,(int)(width*ratio)),h=Math.max(1,(int)(height*ratio));
         int[] pixels=new int[w*h];
