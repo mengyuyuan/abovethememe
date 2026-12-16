@@ -33,6 +33,97 @@ public final class LivingPhotoGameTest {
         return packet.getList("Ink",10);
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void paperFoldTiming(GameTestHelper h) {
+        var viewer=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"origami"));
+        var cap=com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(viewer).orElseThrow();
+        var track=new CompoundTag();
+        PhotoLook.track(track,0,viewer);
+        h.assertTrue(!track.contains(PhotoLook.KEY),"unnecessary empty pose");
+        cap.set2d(true);
+        cap.setSurfaceMode(com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.WALL_SPLAT);
+        cap.setAttachedFace(net.minecraft.core.Direction.NORTH);
+        cap.setSplatTicks(23);
+        PhotoLook.track(track,4,viewer);
+        PhotoLook.track(track,5,viewer);
+        cap.set2d(false);
+        PhotoLook.track(track,10,viewer);
+        PhotoLook.cut(track,7,12);
+        h.assertTrue(track.getList(PhotoLook.KEY,10).size()==2,"fold change lost during cut");
+        var first=new CompoundTag();
+        PhotoLook.pose(track,first);
+        var display=PhotoFold.display(PhotoFold.read(first));
+        h.assertTrue(display!=null && display.getSplatTicks()==23 && display.getAttachedFace()==net.minecraft.core.Direction.NORTH
+                && !cap.is2d(),"rendering activated a real attachment");
+        var last=new CompoundTag();
+        last.putInt("T",3);
+        PhotoLook.pose(track,last);
+        h.assertTrue(PhotoFold.read(last)==0,"unfolding skipped");
+        last.putInt(PhotoFold.KEY,3<<12|1);
+        h.assertTrue(PhotoFold.read(last)==0,"unknown fold");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void dayunClockAndCut(GameTestHelper h) {
+        var id=UUID.randomUUID();
+        var left=new PhotoProps.Page(id,0,ChunkPos.asLong(-1,0),100,PhotoDayun.TRUCK,"",1);
+        left.rig=new PhotoDayun();
+        for (int i=0;i<=12;i++) {
+            left.sample(i,new Vec3(-.25,65,2),175,0);
+            left.rig.put(i,new com.abovethememe.core.dayun.DayunPose(3,i+18,100+i,0,1,6.20f,.25f,0,i,2.5f,-.75f),0);
+        }
+        var right=new PhotoProps.Page(id,13,0,113,PhotoDayun.TRUCK,"",1);
+        right.rig=new PhotoDayun();
+        right.sample(0,new Vec3(.25,65,2),-175,0);
+        right.rig.put(0,new com.abovethememe.core.dayun.DayunPose(3,31,113,0,1,.08f,.75f,0,13,2.5f,-.75f),0);
+        var before=left.write(9,12,left.chunk);
+        var after=right.write(0,0,right.chunk);
+        after.putInt("T",4);
+        var clip=new ListTag();
+        clip.add(before); clip.add(after);
+        var pose=PhotoProps.pose(clip,before,3.5);
+        var truck=pose.truck();
+        h.assertTrue(left.used==4 && before.getIntArray("Rig").length==12
+                && PhotoProps.pose(clip,before,0).truck().smash()==9,"stationary rig lost clipped punch");
+        h.assertTrue(Math.abs(pose.at().x)<.001 && truck.smash()==12.5f && truck.reach()==2.5f
+                && truck.rise()==-.75f && Math.abs(truck.weight()-.5f)<.01 && Math.cos(truck.step())>.999,
+                "truck at seam "+truck);
+        h.assertTrue(PhotoProps.Page.read(before,0).write(0,3,left.chunk).equals(before)
+                && PhotoProps.pose(clip,before,3.5).equals(pose),"resume or reverse changed the punch");
+        after.putInt("Take",1);
+        h.assertTrue(PhotoProps.pose(clip,before,3.5).truck().smash()==12,"crossed exposures");
+        before.putIntArray("Rig",new int[]{0,0,0});
+        h.assertTrue(PhotoProps.Page.read(before,0)==null,"short rig data");
+        after.putIntArray("Rig",new int[]{7,0,0});
+        h.assertTrue(PhotoProps.Page.read(after,4)==null,"unknown truck form");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void dayunSuppressionAndPaper(GameTestHelper h) {
+        var coast=new PhotoProps.Page(UUID.randomUUID(),0,0,40,PhotoDayun.TRUCK,"",1);
+        coast.rig=new PhotoDayun();
+        var paused=new com.abovethememe.core.dayun.DayunPose(1,7,7,13,0,0,0,0,0,2,0);
+        for (int i=0;i<2;i++) {
+            coast.sample(i,new Vec3(2+i,66,3),90,0);
+            coast.rig.put(i,paused,330+i*100);
+        }
+        var row=coast.write(0,1,0);
+        var pose=PhotoProps.pose(new ListTag(),row,.5);
+        h.assertTrue(pose.at().x==2.5 && pose.truck().ticks()==7 && pose.truck().quiet()==13
+                && Math.abs(net.minecraft.util.Mth.wrapDegrees(pose.truck().spin())-20)<.01,"wheel angle or suppression");
+        var flat=new PhotoProps.Page(UUID.randomUUID(),0,0,0,PhotoDayun.FLAT,"",1);
+        flat.sample(0,new Vec3(1,65,1),0,0,9);
+        flat.sample(1,new Vec3(1,65,1),0,0,12);
+        var path=flat.write(0,1,0);
+        h.assertTrue(PhotoProps.Page.read(path,0)!=null && PhotoProps.pose(new ListTag(),path,.95).state()==9
+                && PhotoProps.pose(new ListTag(),path,1).state()==12,"interpolated an invalid wall normal");
+        path.putIntArray("Drive",new int[]{8,15});
+        h.assertTrue(PhotoProps.Page.read(path,0)==null,"invalid wall face");
+        var tires=net.minecraft.resources.ResourceLocation.tryParse("abovethememe:dayun_tires");
+        h.assertTrue(PhotoCues.soundAllowed(tires,net.minecraft.sounds.SoundSource.HOSTILE)
+                && !PhotoCues.soundAllowed(tires,net.minecraft.sounds.SoundSource.MUSIC),"wrong tire channel");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
     public static void bladeDeliveries(GameTestHelper h) {
         var level=h.getLevel();
         var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"courier"));

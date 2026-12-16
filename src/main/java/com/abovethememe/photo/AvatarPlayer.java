@@ -127,6 +127,14 @@ final class AvatarPlayer {
         var p=actors.get(entity);
         return p!=null && p.anchor.getBoolean("MissingSkin");
     }
+    static com.abovethememe.capability.flat2d.IFlat2dCapability paper(LivingEntity actor) {
+        var p=actors.get(actor);
+        return p==null?null:p.paper;
+    }
+    static int origami(LivingEntity actor) {
+        var p=actors.get(actor);
+        return p==null?-1:p.fold>>>12;
+    }
     static float time(LivingEntity e,float fallback) {
         var p=actors.get(e);
         return p==null?fallback:p.t;
@@ -190,6 +198,8 @@ final class AvatarPlayer {
         CompoundTag anchor,low,high,prior,following,liveFrom;
         long liveStart;
         float t,alpha,partial;
+        int fold;
+        com.abovethememe.capability.flat2d.IFlat2dCapability paper;
         Matrix4f[] joint;
         float[] values,previous;
         final org.joml.Quaternionf from=new org.joml.Quaternionf(),to=new org.joml.Quaternionf();
@@ -207,7 +217,7 @@ final class AvatarPlayer {
             }
             liveStart=System.nanoTime();
             photo=id;
-            rig=row.contains("GateView") || row.contains("FluidView") || row.contains("Mob") || !row.hasUUID("Skin")
+            rig=row.contains("GateView") || row.contains("FluidView") || row.contains("Mob") || row.contains(PhotoFold.KEY) || !row.hasUUID("Skin")
                     ? "":row.getString(AvatarData.RIG);
             anchor=row;
             advance(row.getInt("Moment"));
@@ -277,6 +287,11 @@ final class AvatarPlayer {
             return PhotoPlayhead.swing(low.getFloat("SwingProgress"),high.getFloat("SwingProgress"),alpha);
         }
         void apply(LivingEntity actor,boolean preview) {
+            int bits=PhotoFold.read(low);
+            if (fold!=bits) {
+                fold=bits;
+                paper=PhotoFold.display(bits);
+            }
             actor.setPos(between("X"),between("Y"),between("Z"));
             actor.yHeadRotO=actor.yHeadRot=actor.yRotO=angle("Yaw");
             actor.setYRot(actor.yHeadRot);

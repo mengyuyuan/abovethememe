@@ -77,6 +77,12 @@ public class DayunFlatRenderer extends EntityRenderer<DayunFlatEntity> {
     @Override
     public void render(DayunFlatEntity entity, float entityYaw, float partialTick,
                        PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+        draw(entity.getAttachedFace(),Mth.rotLerp(partialTick,entity.yRotO,entity.getYRot()),entity.isApproaching(),
+                entity.getBuckTelegraph()>0,entity.isTamed(),entity.tickCount+partialTick,poseStack,buffer);
+    }
+
+    public static void draw(Direction face,float yaw,boolean approaching,boolean buck,boolean tamed,float age,
+                            PoseStack poseStack,MultiBufferSource buffer) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
             return;
@@ -85,14 +91,13 @@ public class DayunFlatRenderer extends EntityRenderer<DayunFlatEntity> {
                 .map(IFlat2dCapability::is2d)
                 .orElse(false);
         boolean showBody = viewerIs2d || mc.player.isSpectator();
-        if (!showBody && !entity.isApproaching()) {
+        if (!showBody && !approaching) {
             return;
         }
 
         poseStack.pushPose();
         try {
-            Direction face = entity.getAttachedFace();
-            if (!entity.isApproaching()) poseStack.translate(0.0f, 0.03f, 0.0f);
+            if (!approaching) poseStack.translate(0.0f, 0.03f, 0.0f);
             switch (face) {
                 case NORTH -> poseStack.mulPose(Axis.XP.rotationDegrees(-90.0f));
                 case SOUTH -> poseStack.mulPose(Axis.XP.rotationDegrees(90.0f));
@@ -101,18 +106,15 @@ public class DayunFlatRenderer extends EntityRenderer<DayunFlatEntity> {
                 case DOWN -> poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
                 case UP -> {}
             }
-            float yaw = Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot());
-            if (entity.isApproaching() && face.getAxis()!=Direction.Axis.Y)
+            if (approaching && face.getAxis()!=Direction.Axis.Y)
                 yaw = face.getAxis()==Direction.Axis.X ? 0 : 90;
             poseStack.mulPose(Axis.YP.rotationDegrees(-yaw + 90.0f));
 
-            if (entity.isApproaching()) reflect(poseStack.last(),buffer,entity.tickCount+partialTick);
+            if (approaching) reflect(poseStack.last(),buffer,age);
             if (!showBody) return;
 
-            int buck = entity.getBuckTelegraph();
-            boolean tamed = entity.isTamed();
             int r = 255, g = 255, b = 255;
-            if (buck > 0 && ((entity.tickCount / 2) % 2 == 0)) {
+            if (buck && ((int)age / 2) % 2 == 0) {
                 r = 255;
                 g = 175;
                 b = 65;

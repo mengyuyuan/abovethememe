@@ -2,6 +2,7 @@ package com.abovethememe.core.dayun;
 
 import com.abovethememe.entity.DayunTruckEntity;
 import com.abovethememe.photo.Finger;
+import com.abovethememe.photo.PhotoDayun;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -44,6 +45,7 @@ public final class DayunCoast {
                 if (!touching.add(target.getUUID())) continue;
                 double impulse=Math.min(1.6,distance)-target.getDeltaMovement().dot(forward);
                 if (impulse<=0) continue;
+                if (!target.isInvisible()) PhotoDayun.contact(truck,target.position(),PhotoDayun.Contact.BUMP);
                 target.push(forward.x*impulse,Math.min(.24,impulse*.22),forward.z*impulse);
                 target.hurtMarked=true;
             }

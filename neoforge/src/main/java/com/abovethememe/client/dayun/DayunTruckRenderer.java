@@ -39,20 +39,25 @@ public class DayunTruckRenderer extends EntityRenderer<DayunTruckEntity> {
 
     @Override public void render(DayunTruckEntity entity, float yaw, float partial,
                                   PoseStack poses, MultiBufferSource buffers, int light) {
+        var viewer=net.minecraft.client.Minecraft.getInstance().getCameraEntity();
+        draw(com.abovethememe.core.dayun.DayunPose.live(entity,partial),Mth.rotLerp(partial,entity.yRotO,entity.getYRot()),
+                viewer==null || viewer.distanceToSqr(entity)<38*38,poses,buffers,light);
+        super.render(entity,yaw,partial,poses,buffers,light);
+    }
+
+    public static void draw(com.abovethememe.core.dayun.DayunPose truck,float yaw,boolean detail,
+                            PoseStack poses,MultiBufferSource buffers,int light) {
         poses.pushPose();
         try {
-            poses.mulPose(Axis.YP.rotationDegrees(-Mth.rotLerp(partial,entity.yRotO,entity.getYRot())));
-            int state=entity.getDayunState();
-            long quiet=com.abovethememe.photo.Finger.remaining(entity,5);
-            float frame=quiet>0?0:partial;
-            float phase=entity.getMechProgress();
-            if (state==DayunTruckEntity.STATE_MECH_TRANSFORM)
-                phase=Mth.clamp(phase+frame/DayunMotion.TRANSFORM_TICKS,0,1);
+            poses.mulPose(Axis.YP.rotationDegrees(-yaw));
+            int state=truck.state();
+            int quiet=truck.quiet();
+            float phase=truck.phase();
             if (state==DayunTruckEntity.STATE_FOLD_INTO_2D) {
-                float fold=DayunMotion.smooth((entity.getStateTicks()+frame)/DayunMotion.FOLD_TICKS);
+                float fold=DayunMotion.smooth(truck.ticks()/DayunMotion.FOLD_TICKS);
                 poses.scale(1+.12f*fold,1-.986f*fold,1+.12f*fold);
             }
-            var mesh=new DayunRig(poses,buffers.getBuffer(RenderType.entityCutoutNoCull(ATLAS_TEX)),light,entity,partial,phase);
+            var mesh=new DayunRig(poses,buffers.getBuffer(RenderType.entityCutoutNoCull(ATLAS_TEX)),light,truck,detail);
             mesh.render();
             if (quiet<=12 && phase<.22f && state!=DayunTruckEntity.STATE_FOLD_INTO_2D) {
                 var rays=buffers.getBuffer(RenderType.entityTranslucent(WHITE_TEX));
@@ -65,7 +70,6 @@ public class DayunTruckRenderer extends EntityRenderer<DayunTruckEntity> {
         } finally {
             poses.popPose();
         }
-        super.render(entity,yaw,partial,poses,buffers,light);
     }
 
     private static void drawLightBeam(VertexConsumer vc, PoseStack.Pose pose, float cx, float len, float alpha) {

@@ -212,6 +212,7 @@ com/abovethememe/core/conceptknife/WireTransit.java
 com/abovethememe/core/dayun/DayunAmbush.java
 com/abovethememe/core/dayun/DayunCoast.java
 com/abovethememe/core/dayun/DayunMotion.java
+com/abovethememe/core/dayun/DayunPose.java
 com/abovethememe/core/dayun/DayunSurfacePath.java
 com/abovethememe/core/dayun/PaperWater.java
 com/abovethememe/core/egg/EggBond.java
@@ -364,6 +365,7 @@ com/abovethememe/photo/PhotoFocus.java
 com/abovethememe/photo/PhotoFinder.java
 com/abovethememe/photo/PhotoView.java
 com/abovethememe/photo/PhotoWindow.java
+com/abovethememe/photo/PhotoRenderColumns.java
 com/abovethememe/mixin/client/PhotoCameraMixin.java
 com/abovethememe/mixin/client/PhotoInputMixin.java
 com/abovethememe/mixin/client/PhotoViewAreaMixin.java
@@ -373,6 +375,8 @@ com/abovethememe/photo/FrameHistory.java
 com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/PhotoCues.java
 com/abovethememe/photo/PhotoProps.java
+com/abovethememe/photo/PhotoDayun.java
+com/abovethememe/photo/PhotoFold.java
 com/abovethememe/photo/PhotoRide.java
 com/abovethememe/photo/PhotoInk.java
 com/abovethememe/photo/PhotoBlade.java

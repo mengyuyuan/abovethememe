@@ -38,15 +38,31 @@ final class PhotoLook {
     }
     static void player(CompoundTag pose,ISeveredCapability cap) { apply(pose,read(cap)); }
     static void sample(ListTag list,int t,String model) {
+        sample(list,t,new Appearance(model,0));
+    }
+    private record Appearance(String model,int paper) {
+        static final Appearance EMPTY=new Appearance("",0);
+        boolean isEmpty() { return model.isEmpty() && paper==0; }
+    }
+    private static Appearance capture(LivingEntity actor) {
+        var model=read(SeveredCapabilityProvider.existing(actor));
+        int paper=PhotoFold.capture(actor);
+        return model.isEmpty() && paper==0?Appearance.EMPTY:new Appearance(model,paper);
+    }
+    private static Appearance saved(CompoundTag row) {
+        return new Appearance(row.getString("View"),PhotoFold.read(row));
+    }
+    private static void sample(ListTag list,int t,Appearance look) {
         var row=new CompoundTag();
-        row.putInt("T",t); row.putString("View",model);
+        row.putInt("T",t); row.putString("View",look.model);
+        PhotoFold.write(row,look.paper);
         list.add(row);
     }
     static void track(CompoundTag track,int tick,LivingEntity actor) {
-        var look=read(SeveredCapabilityProvider.existing(actor));
+        var look=capture(actor);
         if (look.isEmpty() && !track.contains(KEY)) return;
         var list=track.getList(KEY,10);
-        if (!list.isEmpty() && list.getCompound(list.size()-1).getString("View").equals(look)) return;
+        if (!list.isEmpty() && saved(list.getCompound(list.size()-1)).equals(look)) return;
         sample(list,tick,look);
         track.put(KEY,list);
     }
@@ -62,7 +78,11 @@ final class PhotoLook {
         if (!track.contains(KEY)) return;
         var list=track.getList(KEY,10);
         int i=upper(list,row.getInt("T"));
-        if (i>0) apply(row,list.getCompound(i-1).getString("View"));
+        if (i>0) {
+            var look=list.getCompound(i-1);
+            apply(row,look.getString("View"));
+            PhotoFold.write(row,PhotoFold.read(look));
+        }
     }
     static void cut(CompoundTag piece,int start,int end) {
         if (!piece.contains(KEY)) return;
@@ -73,16 +93,16 @@ final class PhotoLook {
             var row=list.getCompound(i);
             int t=row.getInt("T");
             if (t>end) break;
-            var model=row.getString("View");
+            var model=saved(row);
             if (!model.isEmpty() || !out.isEmpty()) sample(out,Math.max(t,start)-start,model);
         }
         if (out.isEmpty()) piece.remove(KEY); else piece.put(KEY,out);
     }
 
     // Ordinary animals have no extra per-frame data. Only actual appearance changes acquire a timeline.
-    private final Map<UUID,NavigableMap<Long,String>> history=new HashMap<>();
+    private final Map<UUID,NavigableMap<Long,Appearance>> history=new HashMap<>();
     void observe(LivingEntity actor,long now) {
-        var look=read(SeveredCapabilityProvider.existing(actor));
+        var look=capture(actor);
         var map=history.get(actor.getUUID());
         if (map==null && look.isEmpty() || map!=null && look.equals(map.lastEntry().getValue())) return;
         history.computeIfAbsent(actor.getUUID(),id->new TreeMap<>()).put(now,look);
@@ -109,7 +129,7 @@ final class PhotoLook {
     void load(UUID id,CompoundTag row,long zero) {
         for (var raw:row.getList(KEY,10)) {
             var r=(CompoundTag)raw;
-            history.computeIfAbsent(id,k->new TreeMap<>()).put(zero+r.getInt("T"),r.getString("View"));
+            history.computeIfAbsent(id,k->new TreeMap<>()).put(zero+r.getInt("T"),saved(r));
         }
     }
 }

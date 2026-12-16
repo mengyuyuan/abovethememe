@@ -24,7 +24,8 @@ final class RideDisplay {
 
     RideDisplay(CompoundTag packet,ListTag actors) {
         for (var raw:packet.getList(PhotoProps.KEY,10))
-            if (((CompoundTag)raw).getInt("Kind")>=PhotoRide.BOAT) vehicles.add(raw);
+            if (((CompoundTag)raw).getInt("Kind")>=PhotoRide.BOAT && ((CompoundTag)raw).getInt("Kind")<=PhotoRide.HORSE)
+                vehicles.add(raw);
         if (vehicles.isEmpty()) return;
         for (var raw:actors) {
             var actor=(CompoundTag)raw;

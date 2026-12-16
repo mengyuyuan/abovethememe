@@ -126,7 +126,7 @@ public final class PhotoMotion {
     // Reconstruct locomotion from authoritative game state even if the photographer never saw this player.
     void record(ServerPlayer player,long now,CompoundTag row) {
         if (files.isEmpty() || row.getBoolean("Absent") || row.contains("FluidView") || row.contains("GateView") ||
-                row.contains("Mob") || row.contains("MissingSkin") || !row.hasUUID("Skin")
+                row.contains("Mob") || row.contains("MissingSkin") || row.contains(PhotoFold.KEY) || !row.hasUUID("Skin")
                 || !player.getUUID().equals(row.getUUID("Skin"))) return;
         var s=players.computeIfAbsent(player.getUUID(),id->new State());
         identify(player,s,now);
@@ -241,7 +241,7 @@ public final class PhotoMotion {
     // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
     private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
             "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
-            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye");
+            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye",PhotoFold.KEY);
     static CompoundTag step(Photo f,CompoundTag row) {
         var out=new CompoundTag();
         for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());

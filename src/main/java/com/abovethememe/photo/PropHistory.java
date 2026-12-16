@@ -22,6 +22,7 @@ final class PropHistory {
         final int kind;
         final String item;
         List<PhotoRide.Seat> seats;
+        final PhotoDayun.Track dayun;
         float yaw,pitch;
         int age;
         Watch(Entity e) {
@@ -32,6 +33,8 @@ final class PropHistory {
             else if (e instanceof ThrownTrident) { kind=PhotoProps.TRIDENT; icon=Items.TRIDENT; }
             else if (e instanceof SpectralArrow) { kind=PhotoProps.SPECTRAL; icon=Items.SPECTRAL_ARROW; }
             else if (e instanceof AbstractArrow) { kind=PhotoProps.ARROW; icon=Items.ARROW; }
+            else if (e instanceof com.abovethememe.entity.DayunTruckEntity) kind=PhotoDayun.TRUCK;
+            else if (e instanceof com.abovethememe.entity.DayunFlatEntity) kind=PhotoDayun.FLAT;
             else if (PhotoRide.kind(e)!=0) kind=PhotoRide.kind(e);
             else {
                 kind=PhotoProps.THROWN;
@@ -39,6 +42,7 @@ final class PropHistory {
                 else if (e instanceof AbstractHurtingProjectile) icon=Items.FIRE_CHARGE;
                 else icon=Items.SNOWBALL;
             }
+            dayun=kind==PhotoDayun.TRUCK || kind==PhotoDayun.FLAT?new PhotoDayun.Track():null;
             item=icon==Items.AIR?"":BuiltInRegistries.ITEM.getKey(icon).toString();
             grounded=e.onGround();
         }
@@ -48,12 +52,17 @@ final class PropHistory {
     private final List<PhotoProps.Page> opened=new ArrayList<>();
     final Set<UUID> changedSeats=new HashSet<>();
     private boolean ready;
+    void crash(com.abovethememe.entity.DayunTruckEntity truck,Entity victim) {
+        var watch=watches.computeIfAbsent(truck.getId(),key->new Watch(truck));
+        if (watch.dayun!=null && truck.getUUID().equals(watch.id)) watch.dayun.crash(truck,victim);
+    }
     static boolean eligible(Entity e) {
         return e instanceof ItemEntity || e instanceof ExperienceOrb || e instanceof Projectile;
     }
     void join(Entity e,boolean fresh) {
         if (fresh && e instanceof ItemEntity drop) PhotoBlade.dropped(drop);
-        if (PhotoRide.kind(e)!=0) {
+        if (PhotoRide.kind(e)!=0 || e instanceof com.abovethememe.entity.DayunTruckEntity
+                || e instanceof com.abovethememe.entity.DayunFlatEntity) {
             watches.computeIfAbsent(e.getId(),k->new Watch(e));
             return;
         }
@@ -84,11 +93,11 @@ final class PropHistory {
         if (e instanceof ItemEntity item) return BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).toString();
         return w.item;
     }
-    private static PhotoProps.Page point(Watch w,Entity e,long tick,Vec3 pos,PhotoProps.Page last) {
+    private static PhotoProps.Page point(Watch w,Entity e,long tick,Vec3 pos,PhotoProps.Page last,boolean live) {
         long chunk=ChunkPos.asLong(BlockPos.containing(pos));
         int count=count(e);
         String icon=icon(w,e);
-        var ride=w.kind>=PhotoRide.BOAT?PhotoRide.capture(e,last==null?null:last.ride):null;
+        var ride=w.kind>=PhotoRide.BOAT && w.kind<=PhotoRide.HORSE?PhotoRide.capture(e,last==null?null:last.ride):null;
         if (last==null || last.start+last.span+1!=tick || last.chunk!=chunk || tick%PhotoProps.LENGTH==0
                 || last.count!=count || !last.item.equals(icon) || !Objects.equals(ride,last.ride)) {
             last=new PhotoProps.Page(w.id,tick,chunk,e==null?w.age:e.tickCount,w.kind,icon,count);
@@ -96,7 +105,9 @@ final class PropHistory {
         }
         boolean aimed=w.kind>=PhotoProps.ARROW;
         last.sample((int)(tick-last.start),pos,aimed?(e==null?w.yaw:PhotoRide.heading(e)):0,
-                aimed?(e==null?w.pitch:e.getXRot()):0,ride==null?0:PhotoRide.drive(e));
+                aimed?(e==null?w.pitch:e.getXRot()):0,
+                e instanceof com.abovethememe.entity.DayunFlatEntity flat?PhotoDayun.flat(flat):ride==null?0:PhotoRide.drive(e));
+        if (w.dayun!=null) w.dayun.sample(e,last,tick,live);
         return last;
     }
     private void change(ServerLevel level,Watch w,UUID id,boolean board) {
@@ -134,14 +145,14 @@ final class PropHistory {
                 e=null; // The impact discarded the projectile in this very tick.
             } else {
                 if (e.isInvisible() || !PhotoRide.record(e) || e instanceof ItemEntity drop && drop.getItem().isEmpty()) {
-                    if (w.kind>=PhotoRide.BOAT) seats(level,w,List.of());
+                    if (w.seats!=null) seats(level,w,List.of());
                     w.hit=null;
                     continue;
                 }
                 if (w.kind<PhotoRide.BOAT && !w.grounded && e.onGround() && w.hit==null) PhotoCues.object(e,"Land",e.position());
                 w.grounded=e.onGround();
             }
-            var page=point(w,e,tick,e==null?w.hit:e.position(),w.page);
+            var page=point(w,e,tick,e==null?w.hit:e.position(),w.page,true);
             if (page.ride!=null) seats(level,w,page.ride.seats());
             if (page!=w.page) {
                 remember(page);
@@ -176,7 +187,7 @@ final class PropHistory {
         for (var entry:watches.entrySet()) {
             var e=level.getEntity(entry.getKey());
             if (e==null || e.isRemoved() || e.isInvisible() || !PhotoRide.record(e) || !shot.owns(e.chunkPosition().toLong())) continue;
-            shot.film.props.attach(shot,point(entry.getValue(),e,shutter,e.position(),null),shutter);
+            shot.film.props.attach(shot,point(entry.getValue(),e,shutter,e.position(),null,false),shutter);
         }
     }
     void save(CompoundTag root) {

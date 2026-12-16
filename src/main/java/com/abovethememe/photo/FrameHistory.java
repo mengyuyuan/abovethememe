@@ -197,6 +197,7 @@ public final class FrameHistory {
         f.putFloat("Stride",e.walkAnimation.position());
         f.putFloat("Pace",e.walkAnimation.speed());
         f.putBoolean("Riding",e.isPassenger());
+        if (!f.contains("GateView") && !f.contains("FluidView")) PhotoFold.write(f,PhotoFold.capture(e));
         if (e.onGround()) f.putBoolean("Ground",true);
         f.putBoolean("Sprint",e.isSprinting());
         f.putBoolean("Swim",e.isSwimming());

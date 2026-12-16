@@ -89,6 +89,17 @@ final class PropDisplay {
             }
             return;
         }
+        if (kind==PhotoDayun.TRUCK) {
+            if (p.truck()!=null) com.abovethememe.client.dayun.DayunTruckRenderer.draw(p.truck(),p.yaw(),
+                    !flat && p.at().distanceToSqr(mc.gameRenderer.getMainCamera().getPosition())<38*38,pose,buffer,light);
+            return;
+        }
+        if (kind==PhotoDayun.FLAT) {
+            int flags=p.state();
+            com.abovethememe.client.dayun.DayunFlatRenderer.draw(net.minecraft.core.Direction.from3DDataValue(flags&7),
+                    p.yaw(),(flags&8)!=0,(flags&16)!=0,(flags&32)!=0,p.age(),pose,buffer);
+            return;
+        }
         if (kind>=PhotoRide.BOAT) {
             if (kind==PhotoRide.HORSE && !row.getBoolean("DrawMount")) return;
             var ride=vehicle(row,p);
