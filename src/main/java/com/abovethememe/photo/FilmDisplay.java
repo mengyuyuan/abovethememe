@@ -66,6 +66,7 @@ final class FilmDisplay {
         sections.clear();
         FilmItemRenderer.clear();
         FilmCapture.clear();
+        AvatarPlayer.clear();
         if (gray!=null) { gray.close(); gray=null; }
     }
     static ItemStack item(UUID photo,String name) {
@@ -96,6 +97,7 @@ final class FilmDisplay {
     }
     private static float size(float value) { return value>0 && value<32?value:1; }
     static boolean actor(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
+        if (AvatarPlayer.draw(actor,pose,out,light)) return true;
         var info=actors.get(actor);
         if (info==null) return false;
         pose.pushPose();
@@ -109,13 +111,15 @@ final class FilmDisplay {
         return true;
     }
     static boolean portrait(GuiGraphics g,LivingEntity e,int x,int y,int scale,float yaw,float pitch) {
-        if (!actors.containsKey(e)) return false;
+        if (!actors.containsKey(e) && !AvatarPlayer.ready(e)) return false;
         g.flush();
         var pose=g.pose();
         pose.pushPose();
         pose.translate(x,y,50);
-        pose.scale(-scale,-scale,scale);
-        pose.mulPose(Axis.XP.rotationDegrees(pitch));
+        // GUI depth grows towards the viewer. The world camera faces +Z at yaw zero.
+        boolean avatar=AvatarPlayer.ready(e);
+        pose.scale(-scale,-scale,avatar?-scale:scale);
+        pose.mulPose(Axis.XP.rotationDegrees(avatar?-pitch:pitch));
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         var buffers=mc.renderBuffers().bufferSource();
         actor(e,pose,buffers,LightTexture.FULL_BRIGHT);

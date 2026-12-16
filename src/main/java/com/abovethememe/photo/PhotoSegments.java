@@ -20,12 +20,45 @@ final class PhotoSegments {
                 var rows=new ListTag();
                 rows.addAll(data.getList(key,10));
                 result.put(key,rows);
+            } else if (key.equals(AvatarData.KEY)) {
+                // Bytes are immutable. Only the membership of the clip table can change during an async save.
+                var source=data.getCompound(key);
+                var library=new CompoundTag();
+                for (String id:source.getAllKeys()) {
+                    var group=source.getCompound(id);
+                    var copy=new CompoundTag();
+                    copy.putByteArray("Mesh",group.getByteArray("Mesh"));
+                    var clips=group.getCompound("Clips");
+                    var table=new CompoundTag();
+                    for (String action:clips.getAllKeys()) table.put(action,clips.get(action));
+                    copy.put("Clips",table);
+                    library.put(id,copy);
+                }
+                result.put(key,library);
             } else result.put(key,data.get(key).copy());
         }
         return result;
     }
 
     static void pack(Path dir,CompoundTag data) throws IOException {
+        var models=data.getCompound(AvatarData.KEY);
+        for (String id:models.getAllKeys()) {
+            var group=models.getCompound(id);
+            var bytes=group.getByteArray("Mesh");
+            if (!id.matches("[0-9a-f]{64}") || bytes.length==0) continue;
+            var file=dir.resolve(id+".avatar");
+            if (!Files.isRegularFile(file) || Files.size(file)!=bytes.length) {
+                if (!id.equals(AvatarData.hash(bytes))) continue;
+                Files.createDirectories(dir);
+                var temp=Files.createTempFile(dir,"avatar-",".tmp");
+                try {
+                    Files.write(temp,bytes);
+                    Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING);
+                } finally { Files.deleteIfExists(temp); }
+            }
+            group.remove("Mesh");
+            group.putBoolean("MeshRef",true);
+        }
         var takes=data.getList("Takes",10);
         if (takes.isEmpty()) return;
         var refs=new ListTag();
@@ -74,6 +107,24 @@ final class PhotoSegments {
     }
 
     static void expand(Path dir,CompoundTag data) throws IOException {
+        var models=data.getCompound(AvatarData.KEY);
+        int remaining=AvatarData.TOTAL,attempts=0;
+        for (String id:models.getAllKeys()) {
+            if (++attempts>24) break;
+            var group=models.getCompound(id);
+            if (!group.getBoolean("MeshRef") || !id.matches("[0-9a-f]{64}")) continue;
+            group.remove("MeshRef");
+            var file=dir.resolve(id+".avatar");
+            try {
+                if (!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) || Files.size(file)>Math.min(remaining,AvatarData.MAX)) continue;
+                try (var stream=Files.newInputStream(file)) {
+                    byte[] bytes=stream.readNBytes(Math.min(remaining,AvatarData.MAX)+1);
+                    if (bytes.length>remaining || bytes.length>AvatarData.MAX || !id.equals(AvatarData.hash(bytes))) continue;
+                    remaining-=bytes.length;
+                    group.putByteArray("Mesh",bytes);
+                }
+            } catch (IOException missing) { /* Only this actor reverts to its recorded skin. */ }
+        }
         if (!data.contains("Segments")) return;
         for (Tag entry:data.getList("Segments",10)) {
             var ref=(CompoundTag)entry;

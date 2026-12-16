@@ -23,6 +23,7 @@ final class PhotoMemory {
             recalls.merge(root.getCompound("Recalls"));
             exits.merge(root.getCompound("Exits"));
             mounts.merge(root.getCompound("Mounts"));
+            photos.motion.restore(root);
             restore(photos.history,photos.now(),ServerConfig.PHOTO_MAX_BEFORE.get()*1200,root);
         } catch (Exception e) { AboveTheMemeMod.LOGGER.warn("Incomplete local photo history",e); }
     }
@@ -81,6 +82,7 @@ final class PhotoMemory {
     void close(Photos photos) {
         photos.exits.flush();
         var root=snapshot(photos.history);
+        photos.motion.save(root,photos.history);
         root.putUUID("Origin",photos.origin);
         root.put("Recalls",recalls);
         root.put("Exits",exits);

@@ -91,7 +91,7 @@ final class Album {
                     }
                     String reason="";
                     if (!PhotoPort.VERSION.equals(data.getString("Version"))) reason="需要游戏版本 "+data.getString("Version");
-                    else FilmArt.clean(data);
+                    else { FilmArt.clean(data); AvatarData.clean(data); }
                     if (!reason.isEmpty()) {
                         var card=PhotoContents.waiting(data,reason);
                         waiting.put(id,card);
@@ -154,6 +154,7 @@ final class Album {
             if (!id.equals(data.getUUID("Id")) || !PhotoPort.VERSION.equals(data.getString("Version"))) return null;
             PhotoSegments.expand(root.resolve("segments"),data);
             FilmArt.clean(data);
+            AvatarData.clean(data);
             f=new Photo(data,slot(id));
             PhotoTake.resume(f);
             recover(f);
@@ -270,6 +271,7 @@ final class Album {
 
     void sync(ServerPlayer p) {
         FilmLink.forget(p);
+        AvatarLink.forget(p);
         ModNetwork.sendToPlayer(p,new PhotoPacket("clear",new CompoundTag()));
         for (var card:cards.values()) sendCard(p,card);
         ModNetwork.sendToPlayer(p,new PhotoPacket("refresh",new CompoundTag()));

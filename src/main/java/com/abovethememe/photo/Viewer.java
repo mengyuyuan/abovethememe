@@ -141,6 +141,7 @@ public final class Viewer {
                 }
             }
             case "refresh" -> refresh();
+            case "avatarPart","avatarDrop" -> AvatarPlayer.packet(op,n);
             case "filmAsk" -> FilmCapture.answer(n);
             case "filmSlots","filmPart" -> FilmDisplay.receive(op,n);
             case "summary" -> {
@@ -290,13 +291,7 @@ public final class Viewer {
         expose=false;
         if (mc.screen!=null || mc.player==null || mc.level==null) return;
         try (NativeImage src=Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
-            byte[] pixels=new byte[4*PhotoCatalog.BYTES];
-            for (int i=0;i<pixels.length/2;i++) {
-                int c=src.getPixelRGBA((i%256)*src.getWidth()/256,(i/256)*src.getHeight()/144);
-                int packed=((c&248)<<8)|((c>>5)&2016)|((c>>19)&31);
-                pixels[2*i]=(byte)(packed>>8);
-                pixels[2*i+1]=(byte)packed;
-            }
+            byte[] pixels=exposure(src);
             for (int part=0;part<4;part++) {
                 CompoundTag n=new CompoundTag();
                 n.putUUID("Request",request);
@@ -307,6 +302,17 @@ public final class Viewer {
                 send("cover",n);
             }
         }
+    }
+
+    static byte[] exposure(NativeImage src) {
+        byte[] pixels=new byte[4*PhotoCatalog.BYTES];
+        for (int i=0;i<pixels.length/2;i++) {
+            int c=src.getPixelRGBA((i%256)*src.getWidth()/256,(i/256)*src.getHeight()/144);
+            int packed=((c&248)<<8)|((c>>5)&2016)|((c>>19)&31);
+            pixels[2*i]=(byte)(packed>>8);
+            pixels[2*i+1]=(byte)packed;
+        }
+        return pixels;
     }
 
     static void releasePreview(UUID id) {
@@ -422,7 +428,7 @@ public final class Viewer {
             float yaw=n.getFloat("Yaw");
             Vec3 aim=Vec3.directionFromRotation(n.getFloat("Pitch"),yaw),right=Vec3.directionFromRotation(0,yaw+90);
             for (var e:wall.actors) {
-                Vec3 delta=e.position().subtract(eye);
+                Vec3 delta=AvatarPlayer.position(e).subtract(eye);
                 double distance=delta.dot(aim);
                 if (distance<.5) continue;
                 float scale=(float)(.253125/(Math.max(.1,n.getDouble("Tangent"))*distance));
@@ -434,7 +440,9 @@ public final class Viewer {
                 pose.pushPose();
                 pose.translate(-x,y,-.035);
                 pose.scale(scale,scale,.01f);
-                if (e instanceof PhotoDouble past && past.shaped())
+                if (AvatarPlayer.ready(e))
+                    pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(-n.getFloat("Pitch")));
+                else if (e instanceof PhotoDouble past && past.shaped())
                     pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(n.getFloat("Pitch")));
                 pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(yaw));
                 if (!FilmDisplay.actor(e,pose,out,light))
@@ -542,6 +550,7 @@ public final class Viewer {
                 prior.show(row);
                 actor=prior;
             }
+            AvatarPlayer.bind(photo,actor,row);
             Vec3 at=new Vec3(row.getDouble("X"),row.getDouble("Y"),row.getDouble("Z"));
             float pace=(float)Math.min(1,actor.position().distanceTo(at)*2);
             actor.moveTo(at.x,at.y,at.z,row.getFloat("Yaw"),row.getFloat("Pitch"));
@@ -591,7 +600,7 @@ public final class Viewer {
             double sy=66/Math.max(.1,clock.getDouble("Tangent"));
             double sx=117/Math.max(.1,clock.getDouble("Tangent")*clock.getDouble("Aspect"));
             for (var actor:figures) {
-                Vec3 delta=actor.position().subtract(camera);
+                Vec3 delta=AvatarPlayer.position(actor).subtract(camera);
                 double distance=delta.dot(ahead);
                 if (distance<.5 || distance>96) continue;
                 int scale=(int)Math.max(1,Math.min(256,sy/distance));
@@ -743,7 +752,7 @@ public final class Viewer {
 
     private static void renderFigure(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource buffer,
                                      LivingEntity actor) {
-        Vec3 p=actor.position().subtract(eye);
+        Vec3 p=AvatarPlayer.position(actor).subtract(eye);
         // The photographer can stand inside their recorded self. Cull only the intersecting body.
         if (p.lengthSqr()>16384 || actor.getBoundingBox().inflate(.18).contains(eye)
                 || actor.getEyePosition().distanceToSqr(eye)<.36) return;

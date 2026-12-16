@@ -13,6 +13,15 @@ import net.minecraft.world.level.block.state.BlockState;
 
 public final class PhotoPort {
     static final String VERSION = "1.20.1";
+    static CompoundTag avatar(net.minecraft.server.level.ServerPlayer player) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("yes_steve_model")) return new CompoundTag();
+        var data=player.saveWithoutId(new CompoundTag());
+        String key="yes_steve_model:model_id";
+        for (String parent:new String[]{"ForgeCaps","neoforge:attachments","NeoForgeData","ForgeData"}) {
+            if (data.getCompound(parent).contains(key,10)) return data.getCompound(parent).getCompound(key);
+        }
+        return data.getCompound(key);
+    }
     public static Path folder() {
         return net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("abovethememe/photos");
     }

@@ -122,6 +122,7 @@ final class FilmLink {
     }
 
     static void show(ServerPlayer p,Photo f) {
+        AvatarLink.show(p,f);
         var cache=delivered.computeIfAbsent(p,k->new LinkedHashMap<>(8,.75f,true));
         var previous=cache.get(f.id);
         if (previous!=null && previous.revision==f.film.revision) return;

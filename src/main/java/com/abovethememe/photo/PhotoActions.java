@@ -59,6 +59,7 @@ public final class PhotoActions {
     }
     static void tick(ServerPlayer p) {
         FilmLink.tick(p);
+        AvatarLink.tick(p);
         var exposure=pending.get(p);
         if (exposure!=null && exposure.expiry<=Photos.current.now()) finish(p,exposure,null);
         var t=delayed.get(p);
@@ -84,6 +85,8 @@ public final class PhotoActions {
     }
     static void disconnect(ServerPlayer p) {
         FilmLink.forget(p);
+        AvatarLink.forget(p);
+        if (Photos.current!=null) Photos.current.motion.disconnect(p.getUUID());
         var timer=delayed.remove(p);
         if (timer!=null) timer.stand.getPersistentData().remove("OobShutterStand");
         pending.remove(p);
@@ -93,6 +96,7 @@ public final class PhotoActions {
         delayed.clear();
         pending.clear();
         FilmLink.clear();
+        AvatarLink.clear();
     }
     static void send(ServerPlayer p,String op,CompoundTag n) {
         ModNetwork.sendToPlayer(p,new PhotoPacket(op,n));

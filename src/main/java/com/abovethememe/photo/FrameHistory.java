@@ -184,6 +184,7 @@ public final class FrameHistory {
     private void sample(ServerLevel sl,LivingEntity e,UUID skin,String name) {
         var frame=describe(e,skin,name);
         if (e instanceof ServerPlayer player) {
+            if (Photos.current!=null) Photos.current.motion.record(player,now,frame);
             var at=observe(player,player.containerMenu,false);
             if (at!=null) frame.putLong("Lid",at.asLong());
             else handles.remove(player);
@@ -320,6 +321,7 @@ public final class FrameHistory {
                 if (row.getBoolean("FilmTrack") && !FilmObjects.absent(row.getString("Mob"),
                         net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE)) continue;
                 CompoundTag pose=row.copy();
+                PhotoMotion.window(f,pose);
                 if (row.getBoolean("FilmTrack")) FilmObjects.between(f,pose);
                 pose.putDouble("X",pose.getDouble("X")+f.dx);
                 pose.putDouble("Z",pose.getDouble("Z")+f.dz);

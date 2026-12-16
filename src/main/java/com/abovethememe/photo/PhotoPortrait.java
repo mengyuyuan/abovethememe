@@ -76,6 +76,9 @@ final class PhotoPortrait {
             return;
         }
         var row=FrameHistory.describe(e,e.getUUID(),e.getName().getString());
+        if (e instanceof ServerPlayer player && Photos.current!=null) {
+            Photos.current.motion.record(player,Photos.current.now(),row);
+        }
         if (!(e instanceof ServerPlayer)) {
             row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
             row.putBoolean("Baby",e.isBaby());
@@ -134,6 +137,7 @@ final class PhotoPortrait {
         var actors=new PhotoPortrait(f,sl).capture(true);
         for (var t:actors) {
             var a=(CompoundTag)t;
+            if (a.contains(AvatarData.RIG)) PhotoMotion.attach(f,a,null);
             a.putDouble("X",a.getDouble("X")-f.dx);
             a.putDouble("Z",a.getDouble("Z")-f.dz);
         }
