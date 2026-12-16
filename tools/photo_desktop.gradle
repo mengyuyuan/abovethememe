@@ -1,0 +1,15 @@
+// Background runs must not open a loading window or grab input on the interactive desktop.
+if (System.getProperty('os.name').startsWith('Windows') && System.getenv('OOB_QA_BACKGROUND') == '1') {
+    def probe = file('tools/photo_desktop.py')
+    if (!probe.isFile()) probe = file('../tools/photo_desktop.py')
+    tasks.matching { it.name == 'runClient' }.configureEach {
+        doFirst {
+            def check = new ProcessBuilder('python', probe.absolutePath, '--probe').redirectErrorStream(true).start()
+            def result = check.inputStream.getText('UTF-8').trim()
+            if (check.waitFor() != 0 || !result.startsWith('PHOTO-DESKTOP verified PhotoQA_')) {
+                throw new GradleException("Photo QA desktop is not isolated. Run python ${probe} runClient ...")
+            }
+            logger.lifecycle(result)
+        }
+    }
+}

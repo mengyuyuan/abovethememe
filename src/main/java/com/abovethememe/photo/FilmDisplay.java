@@ -253,9 +253,10 @@ final class FilmDisplay {
                 if ((color>>>24)==0) continue;
                 var id=layers==null || layers[face.material()]==null?texture(face.material()):layers[face.material()];
                 var v=out.getBuffer((color>>>24)==255?RenderType.entityCutoutNoCull(id):RenderType.entityTranslucent(id));
+                float u=motion==null?0:motion.shift(2*i),w=motion==null?0:motion.shift(2*i+1);
                 for (int j=0,k=0;j<20;j+=5,k+=3) FilmVertices.draw(v,pose,
                         xyz[k]/512f,xyz[k+1]/512f,xyz[k+2]/512f,color,
-                        p[j+3]/16384f,p[j+4]/16384f,light,nx/length,ny/length,nz/length);
+                        (p[j+3]+u)/FilmUv.UNIT,(p[j+4]+w)/FilmUv.UNIT,light,nx/length,ny/length,nz/length);
             }
         }
     }

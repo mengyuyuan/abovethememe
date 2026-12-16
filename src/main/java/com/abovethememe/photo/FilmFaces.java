@@ -9,7 +9,7 @@ class FilmFaces {
     final short[] points=new short[20];
     int index,color=-1;
     boolean open,overflow;
-    private int material;
+    private int material,offset;
     private VertexFormat.Mode mode=VertexFormat.Mode.QUADS;
     private boolean odd;
     FilmFaces(List<FilmArt.Quad> faces) { this.faces=faces; }
@@ -20,9 +20,13 @@ class FilmFaces {
         };
     }
     void layer(int layer,VertexFormat.Mode primitive) {
+        layer(layer,primitive,0);
+    }
+    void layer(int layer,VertexFormat.Mode primitive,int offset) {
         finish();
         index=0;odd=false;
         material=layer;
+        this.offset=offset;
         mode=primitive;
     }
     void finish() {
@@ -33,6 +37,11 @@ class FilmFaces {
             if (faces.size()>=FilmArt.QUADS) overflow=true;
             else {
                 var face=points.clone();
+                // Apply once to the copy. Strips and fans reuse the unmodified source vertices.
+                if (offset!=0) for (int j=3;j<20;j+=5) {
+                    face[j]+=(short)(offset>>16);
+                    face[j+1]+=(short)offset;
+                }
                 if (index==3) {
                     // The second triangle is degenerate. Keep the winding of odd strip faces.
                     System.arraycopy(points,10,face,15,5);
