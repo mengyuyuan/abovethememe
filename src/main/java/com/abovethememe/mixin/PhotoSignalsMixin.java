@@ -18,7 +18,7 @@ abstract class PhotoSignalsMixin {
 
     @Inject(method="broadcastDamageEvent",at=@At("HEAD"))
     private void above$photoHurt(Entity entity,net.minecraft.world.damagesource.DamageSource damage,CallbackInfo ci) {
-        PhotoCues.action(entity,"Hurt");
+        PhotoCues.damage(entity,damage);
     }
 
     @Inject(method="sendParticles(Lnet/minecraft/core/particles/ParticleOptions;DDDIDDDD)I",at=@At("HEAD"))

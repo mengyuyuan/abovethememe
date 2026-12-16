@@ -2,14 +2,14 @@ package com.abovethememe.photo;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.*;
-import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Sheep;
 
-/** Compact rolling positions. Only animals actually included by a shutter enter the portable file. */
+/** Compact rolling positions. Shutter subjects and local event participants share the same samples. */
 final class AnimalHistory {
     private static final int STRIDE=5, PERIOD=4;
     private static final String TRACKS="AnimalTracks";
@@ -40,9 +40,22 @@ final class AnimalHistory {
         looks.observe(animal,now);
         add(animal.getUUID(),(int)now,coord(animal.getX()),coord(animal.getY()),coord(animal.getZ()),flags(animal));
     }
+    void leave(UUID id,long now) {
+        var pages=trails.get(id);
+        if (pages==null || pages.isEmpty()) return;
+        var last=pages.peekLast();
+        if (last.samples[last.size-1]>=0) add(id,(int)now,0,0,0,Integer.MIN_VALUE);
+    }
+    boolean returning(UUID id) {
+        var pages=trails.get(id);
+        if (pages==null || pages.isEmpty()) return false;
+        var last=pages.peekLast();
+        return last.samples[last.size-1]<0;
+    }
     private void add(UUID id,int time,int x,int y,int z,int flags) {
         var pages=trails.computeIfAbsent(id,key->new ArrayDeque<>());
         var page=pages.peekLast();
+        if (page!=null && page.size>0 && page.samples[page.size-STRIDE]==time) page.size-=STRIDE;
         if (page==null || page.size==page.samples.length) pages.addLast(page=new Page());
         page.samples[page.size++]=time;
         page.samples[page.size++]=x;
@@ -126,36 +139,69 @@ final class AnimalHistory {
     void arrive(PhotoTake take,LivingEntity actor,int tick,boolean born) {
         capture(take,actor,null,tick,born?"Newborn":"Reborn");
     }
-    private void capture(PhotoTake take,LivingEntity actor,CompoundTag resident,int start,String arrival) {
-        var pages=trails.get(actor.getUUID());
+    static CompoundTag description(LivingEntity actor) {
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
         if (actor instanceof net.minecraft.world.entity.animal.horse.Horse horse) row.putInt("Coat",PhotoRide.coat(horse));
+        row.putFloat("Eye",actor.getEyeHeight());
+        row.putFloat("Width",actor.getBbWidth());
+        row.putFloat("Height",actor.getBbHeight());
+        return row;
+    }
+    private void history(PhotoTake take,UUID id,Track track,long zero,int end,boolean local) {
+        var pages=trails.get(id);
+        if (pages==null || end<=-take.before) return;
+        var out=track.points;
+        for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
+            var a=page.samples;
+            int time=a[i]-(int)zero;
+            if (time< -take.before || time>=end) continue;
+            // Positions are in 1/64 blocks. Arithmetic shift floors negative coordinates too.
+            long key=ChunkPos.asLong(a[i+1]>>10,a[i+3]>>10);
+            if (a[i+4]<0 || !(local?take.owns(key):take.area.contains(key))) {
+                // Do not hold the last visible pose into an unloaded or out-of-frame column.
+                if (!out.isEmpty() && out.getInt(out.size()-1)>=0) track.follow(time,null,true);
+                continue;
+            }
+            out.add(time);
+            out.addElements(out.size(),a,i+1,STRIDE-1);
+        }
+        looks.write(id,track.row,zero,take.before,end);
+    }
+    // An observed encounter can outlive both participants. Recover their recorded poses
+    // without resolving an entity from disk or creating an independent studio resident.
+    void encounter(PhotoTake take,UUID id,CompoundTag body,Mob current,long zero,int end) {
+        var row=body.copy();
+        row.putUUID("Key",id);
+        row.putInt("Take",take.index);
+        row.putBoolean("Encounter",true);
+        var track=new Track(row);
+        history(take,id,track,zero,end,true);
+        if (take.outside) {
+            if (track.points.isEmpty() && current==null) return;
+            row.putBoolean("Outside",true);
+            track.follow(end,current!=null && take.owns(current.chunkPosition().toLong())?current:null,true);
+            take.localActors.add(id);
+        } else {
+            if (track.points.isEmpty()) return;
+            row.putInt("Release",0);
+        }
+        take.film.list(TRACKS).add(row);
+        take.animals.put(id,track);
+    }
+    private void capture(PhotoTake take,LivingEntity actor,CompoundTag resident,int start,String arrival) {
+        var row=description(actor);
         if (actor.hasCustomName()) row.putString("Name",actor.getName().getString());
         row.putUUID("Key",resident==null?actor.getUUID():resident.getUUID("Role"));
         if (resident!=null) row.putUUID("CueActor",actor.getUUID());
         if (resident==null) row.putBoolean("Outside",true);
         row.putInt("Take",take.index);
-        row.putFloat("Eye",actor.getEyeHeight());
-        row.putFloat("Width",actor.getBbWidth());
-        row.putFloat("Height",actor.getBbHeight());
         var track=new Track(row);
-        var out=track.points;
         if (arrival!=null) {
             row.putBoolean(arrival,true);
             take.localActors.add(actor.getUUID());
-        }
-        if (arrival==null && pages!=null && take.before>0) for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
-            var a=page.samples;
-            int time=a[i]-(int)take.taken;
-            if (time< -take.before || time>=0) continue;
-            var source=BlockPos.containing(a[i+1]/64.,a[i+2]/64.,a[i+3]/64.);
-            if (!take.area.contains(take.film.key(source))) continue;
-            out.add(time);
-            out.addElements(out.size(),a,i+1,STRIDE-1);
-        }
-        if (resident!=null && out.isEmpty()) return;
-        if (arrival==null && take.before>0) looks.write(actor.getUUID(),row,take.taken,take.before);
+        } else history(take,actor.getUUID(),track,take.taken,0,false);
+        if (resident!=null && track.points.isEmpty()) return;
         track.follow(start,actor,true);
         take.film.list(TRACKS).add(row);
         if (resident==null) take.animals.put(actor.getUUID(),track);
