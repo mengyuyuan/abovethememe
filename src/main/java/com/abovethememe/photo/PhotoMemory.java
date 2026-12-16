@@ -32,6 +32,7 @@ final class PhotoMemory {
         long elapsed=now-root.getLong("Tick");
         h.now=now;
         if (elapsed<0 || elapsed>window) return;
+        h.animals.load(root,now,window);
         h.age=Math.min(window,root.getInt("Age")+(int)elapsed);
         for (Tag t:root.getList("History",10)) {
             var entry=(CompoundTag)t;
@@ -76,6 +77,7 @@ final class PhotoMemory {
             tracks.add(tag);
         });
         root.put("Tracks",tracks);
+        h.animals.save(root);
         return root;
     }
 

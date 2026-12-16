@@ -189,6 +189,7 @@
   ],
   "client": [
     "client.PhotoHandMixin",
+    "client.PhotoLidMixin",
     "client.PhotoAlbumMixin",
     "client.ChestMotionMixin",
     "client.HeadMotionMixin",

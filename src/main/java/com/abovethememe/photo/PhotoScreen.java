@@ -58,7 +58,7 @@ final class PhotoScreen extends Screen {
         dent=n.getInt("Dent");
         if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
     }
-    private void border(GuiGraphics g,int x,int y) {
+    private void border(GuiGraphics g,int x,int y,float partial) {
         if (card.contains("Waiting")) return;
         boolean still=card.getBoolean("Ordinary");
         // Perforated film for an ordinary exposure, a silver glint for a
@@ -80,7 +80,7 @@ final class PhotoScreen extends Screen {
                 }
             } else {
                 g.fill(mid,y-99,mid+1,y+29,0xff56676a);
-                int glint=(age*2+side*21+160)%160;
+                int glint=(int)(((age+partial)*2+side*21+160)%160);
                 for (int i=0;i<16;i++) {
                     int py=y-101+glint-i;
                     if (py>=y-101 && py<y+31) g.fill(mid-1,py,mid+2,py+1,((16-i)*14<<24)|0xbbf8ef);
@@ -88,7 +88,7 @@ final class PhotoScreen extends Screen {
             }
         }
         if (quiet>0) {
-            int at=y+30-(int)Math.round(132*Math.min(1,quiet/80.0));
+            int at=y+30-(int)Math.round(132*Math.max(0,Math.min(1,(quiet-Viewer.sinceClock())/80.0)));
             g.fill(x-117,at,x+117,y+31,0x34f2dbac);
             g.fill(x-117,at,x+117,at+1,0xd4fff6d4);
         }
@@ -282,6 +282,10 @@ final class PhotoScreen extends Screen {
     }
     @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) { return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy); }
 
+    static String precise(double tick) {
+        long value=Math.round(Math.abs(tick)*5);
+        return String.format(Locale.ROOT,"%s%02d:%02d.%02d",tick<0?"−":tick>0?"+":"",value/6000,value/100%60,value%100);
+    }
     static String precise(int t) {
         return stamp(t)+String.format(Locale.ROOT,".%02d",Math.abs(t%20)*5);
     }
@@ -320,14 +324,14 @@ final class PhotoScreen extends Screen {
             }
             if (gap) g.fill(x-117,y-101,x+117,y+31,0xffe5e0d4);
             else Viewer.preview(g,card,x,y-35);
-            border(g,x,y);
+            border(g,x,y,partial);
             if (push>0) {
-                int gap=Math.min(120,push);
+                int gap=Math.min(120,Math.round(push+Viewer.sinceClock()));
                 g.fill(x-gap,y+57,x+gap,y+59,0xff877966);
                 g.fill(x-gap+1,y+56,x+gap-1,y+58,0xffffffff);
             }
             if (dent>0) for (int i=-12;i<=12;i++) {
-                int dy=3+dent*(12-Math.abs(i))/32;
+                int dy=3+Math.round(Math.max(0,dent-Viewer.sinceClock())*(12-Math.abs(i))/32);
                 g.fill(x+i,y+dy+18,x+i+1,y+dy+19,0x96151313);
                 g.fill(x+i,y+dy+17,x+i+1,y+dy+18,0xb2f9f2d9);
             }
@@ -371,13 +375,18 @@ final class PhotoScreen extends Screen {
                         g.drawCenteredString(font,length,x,y-96,splice.active?0xffffdf9b:0xfff4cbbb);
                     }
                 }
-                int mid=coordinate(0), pin=coordinate(time);
+                double displayTime=playing && card.hasUUID("Id")?Viewer.currentTime(card.getUUID("Id"),time):time;
+                int mid=coordinate(0);
+                double pin=mid+displayTime*(before>0 && after>0?118:236)/Math.max(1,displayTime<0?before:after);
                 g.fill(mid,y+33,mid+1,y+43,0xff252627);
-                g.fill(pin-1,y+32,pin+2,y+44,0xffb0442a);
+                g.pose().pushPose();
+                g.pose().translate(pin,0,0);
+                g.fill(-1,y+32,2,y+44,0xffb0442a);
+                g.pose().popPose();
                 g.drawString(font,before%20==0?stamp(-before):precise(-before),start,y+46,0xff414446,false);
                 String right=end%20==0?stamp(end):precise(end);
                 g.drawString(font,right,x+118-font.width(right),y+46,0xff414446,false);
-                String current="<  "+precise(time)+"  >";
+                String current="<  "+precise(displayTime)+"  >";
                 g.drawString(font,current,x-font.width(current)/2,y+46,0xff9d412d,false);
             }
         }

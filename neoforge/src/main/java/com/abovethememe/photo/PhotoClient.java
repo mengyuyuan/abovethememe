@@ -21,6 +21,9 @@ public final class PhotoClient {
         if (!e.getEntity().isUsingItem() && PhotoCuts.camera(e.getEntity().getMainHandItem()))
             Viewer.send("settings",new CompoundTag());
     }
+    @SubscribeEvent public static void resident(RenderLivingEvent.Pre<?,?> event) {
+        if (Viewer.replaced(event.getEntity())) event.setCanceled(true);
+    }
     @SubscribeEvent public static void inventory(ScreenEvent.Render.Post event) {
         if (event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen screen)
             Viewer.inventory(event.getGuiGraphics(),screen);

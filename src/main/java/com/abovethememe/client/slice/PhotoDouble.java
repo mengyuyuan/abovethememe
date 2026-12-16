@@ -11,8 +11,8 @@ import net.minecraft.nbt.CompoundTag;
 
 /** A local rendering stand-in. Its appearance has no server link or gameplay capability. */
 public final class PhotoDouble extends RemotePlayer {
-    private int gate,fluid,tint,age;
-    private float gateYaw;
+    private int gate,fluid,tint;
+    private float gateYaw,age;
 
     public PhotoDouble(ClientLevel level,GameProfile profile) { super(level,profile); }
 
@@ -23,6 +23,12 @@ public final class PhotoDouble extends RemotePlayer {
         tint=frame.contains("FluidTint") ? frame.getInt("FluidTint") : -1;
         age=frame.getInt("ViewTick");
         gateYaw=frame.getFloat("GateYaw");
+    }
+
+    public void animate(float tick,float yaw) { age=tick; gateYaw=yaw; }
+
+    public void useProgress(int remaining) {
+        if (isUsingItem()) useItemRemaining=Math.max(0,remaining);
     }
 
     public boolean shaped() { return gate!=0 || fluid!=0; }

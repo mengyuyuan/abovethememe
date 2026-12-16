@@ -29,7 +29,18 @@ public final class Viewer {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,PhotoDouble> ghosts=new HashMap<>();
     private static final Map<UUID,LivingEntity> animals=new HashMap<>();
-    private record Transfer(ItemStack item,Vec3 point,float size) {
+    private record Transfer(ItemStack item,PhotoDouble actor,Vec3 box,int start,boolean taking) {
+        Prop at(double frame) {
+            double age=Math.max(0,Math.min(1,(frame-start)/12.0));
+            double u=taking?age:1-age;
+            Vec3 hand=actor.position().add(0,actor.getBbHeight()*.62,0)
+                    .add(Vec3.directionFromRotation(0,actor.yBodyRot+90).scale(.32))
+                    .add(Vec3.directionFromRotation(0,actor.yHeadRot).scale(.41));
+            var point=box.lerp(hand,u*u*(3-2*u)).add(0,Math.sin(u*Math.PI)*.21,0);
+            return new Prop(item,point,(float)(.24+.11*Math.sin(Math.PI*age)));
+        }
+    }
+    private record Prop(ItemStack item,Vec3 point,float size) {
         // GUI actors have no world depth buffer. Do not pin an item to the
         // witness's back when the hand is on the far side of their body.
         boolean hidden(Vec3 eye,List<LivingEntity> figures) {
@@ -41,7 +52,23 @@ public final class Viewer {
         }
     }
     private static List<Transfer> transfers=List.of();
-    private record Wall(CompoundTag optics,List<LivingEntity> actors,List<Transfer> transfers,int tick) {}
+    private static PhotoPlayhead timeline=new PhotoPlayhead();
+    private record Wall(CompoundTag optics,List<LivingEntity> actors,List<Transfer> transfers,int tick,
+                        Map<UUID,PhotoDouble> players,Map<UUID,LivingEntity> creatures,PhotoPlayhead timeline) {}
+    private static void sync(PhotoPlayhead playhead,CompoundTag packet) {
+        playhead.accept(packet.getUUID("Id"),packet.getInt("Time"),packet.getInt("End"),
+                packet.getBoolean("Playing"),System.nanoTime());
+    }
+    // Live paper effects continue when the recording itself is stopped.
+    private static long lastClock;
+    static float sinceClock() {
+        if (mc.isPaused() || lastClock==0) return 0;
+        return Math.min(clock.getBoolean("Inside") || clock.getBoolean("Playing")?2:4,(System.nanoTime()-lastClock)*2e-8f);
+    }
+    static double currentTime(UUID id,int fallback) {
+        return clock.hasUUID("Id") && id.equals(clock.getUUID("Id")) && clock.getBoolean("Playing")
+                ?timeline.sample(System.nanoTime(),mc.isPaused()):fallback;
+    }
     private static final Map<UUID,Wall> walls=new HashMap<>();
     private static final Map<UUID,Integer> looked=new HashMap<>();
     static int wallFigures() { return walls.values().stream().mapToInt(w->w.actors.size()).sum(); }
@@ -50,12 +77,24 @@ public final class Viewer {
     private static boolean creative,expose;
     private static UUID caption;
     private static final Set<BlockPos> lids=new HashSet<>();
+    private static final Map<BlockPos,Integer> lidTracks=new HashMap<>();
+    public static float lidHeight(ChestBlockEntity chest,float live) {
+        if (lidTracks.isEmpty() || mc.level==null || chest.getLevel()!=mc.level || mc.level.dimension()!=Photos.STUDIO) return live;
+        var bits=lidTracks.get(chest.getBlockPos());
+        if (bits==null) return live;
+        return Math.max(live,PhotoPlayhead.openness(bits,timeline.sample(System.nanoTime(),mc.isPaused())-clock.getInt("Time")));
+    }
     private static void replayLids(CompoundTag at) {
         // Client-only animation: no menu, inventory, comparator, server event or item transfer.
+        lidTracks.clear();
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || !at.getBoolean("Inside") || at.getBoolean("Lost")) {
             if (mc.level!=null && mc.level.dimension()==Photos.STUDIO) for (var pos:lids) lid(pos,false,false);
             lids.clear();
             return;
+        }
+        for (var raw:at.getList("Lids",10)) {
+            var row=(CompoundTag)raw;
+            lidTracks.put(BlockPos.of(row.getLong("Pos")),row.getInt("Open"));
         }
         Set<BlockPos> opened=new HashSet<>();
         for (Tag data:at.getList("Poses",10)) {
@@ -73,7 +112,7 @@ public final class Viewer {
     private static void lid(BlockPos pos,boolean open,boolean sound) {
         if (!mc.level.hasChunkAt(pos) || !(mc.level.getBlockEntity(pos) instanceof ChestBlockEntity chest)) return;
         if (!open && mc.player!=null && mc.player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu) return;
-        chest.triggerEvent(1,open?1:0);
+        if (!lidTracks.containsKey(pos)) chest.triggerEvent(1,open?1:0);
         if (sound) mc.level.playLocalSound(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5,
                 open?SoundEvents.CHEST_OPEN:SoundEvents.CHEST_CLOSE,SoundSource.BLOCKS,.5f,.96f,false);
     }
@@ -99,6 +138,8 @@ public final class Viewer {
     static void clear() {
         Shutter.clear();
         FilmDisplay.clear();
+        lidTracks.clear();
+        timeline=new PhotoPlayhead();
         GrayRoad.clear();
         GrayHorizon.clear();
         ghosts.clear();
@@ -178,16 +219,19 @@ public final class Viewer {
             case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
             case "outside" -> {
                 if (clock.getBoolean("Inside")) com.abovethememe.client.egg.EggHud.changeRoom();
-                GrayHorizon.clear(); lids.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
+                GrayHorizon.clear(); lids.clear(); lidTracks.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
             }
             case "wall" -> {
                 if (mc.player==null) return;
-                var players=new HashMap<UUID,PhotoDouble>();
-                var creatures=new HashMap<UUID,LivingEntity>();
+                var prior=walls.get(n.getUUID("Id"));
+                var players=prior==null?new HashMap<UUID,PhotoDouble>():prior.players;
+                var creatures=prior==null?new HashMap<UUID,LivingEntity>():prior.creatures;
+                var playhead=prior==null?new PhotoPlayhead():prior.timeline;
+                sync(playhead,n);
                 pose(n.getUUID("Id"),n.getList("Poses",10),players,creatures);
                 var figures=new ArrayList<LivingEntity>(players.values());
                 figures.addAll(creatures.values());
-                walls.put(n.getUUID("Id"),new Wall(n,figures,transfers(n,players),mc.player.tickCount));
+                walls.put(n.getUUID("Id"),new Wall(n,figures,transfers(n,players),mc.player.tickCount,players,creatures,playhead));
             }
             case "clock" -> {
                 if (!n.contains("Rim") && clock.contains("Rim") && clock.hasUUID("Id") && clock.getUUID("Id").equals(n.getUUID("Id")))
@@ -201,6 +245,8 @@ public final class Viewer {
                 }
                 if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) GrayRoad.clear();
                 replayLids(n);
+                sync(timeline,n);
+                lastClock=System.nanoTime();
                 clock=n;
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
                 pose(n.getUUID("Id"),n.getList("Poses",10),ghosts,animals);
@@ -209,6 +255,11 @@ public final class Viewer {
         }
     }
 
+    static boolean replaced(LivingEntity mob) {
+        if (!clock.contains("Replaced") || mob.level().dimension()!=Photos.STUDIO) return false;
+        for (int id:clock.getIntArray("Replaced")) if (id==mob.getId()) return true;
+        return false;
+    }
     private static boolean knocking;
     private static boolean facingEdge() {
         if (!clock.getBoolean("Near") || !clock.getBoolean("Inside") || mc.screen!=null || mc.player==null) return false;
@@ -427,8 +478,9 @@ public final class Viewer {
             Vec3 eye=new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ"));
             float yaw=n.getFloat("Yaw");
             Vec3 aim=Vec3.directionFromRotation(n.getFloat("Pitch"),yaw),right=Vec3.directionFromRotation(0,yaw+90);
+            double time=wall.timeline.sample(System.nanoTime(),mc.isPaused());
             for (var e:wall.actors) {
-                Vec3 delta=AvatarPlayer.position(e).subtract(eye);
+                Vec3 delta=AvatarPlayer.position(e,time,false).subtract(eye);
                 double distance=delta.dot(aim);
                 if (distance<.5) continue;
                 float scale=(float)(.253125/(Math.max(.1,n.getDouble("Tangent"))*distance));
@@ -446,10 +498,11 @@ public final class Viewer {
                     pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(n.getFloat("Pitch")));
                 pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(yaw));
                 if (!FilmDisplay.actor(e,pose,out,light))
-                    mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),1,pose,out,light);
+                    mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),AvatarPlayer.partial(e),pose,out,light);
                 pose.popPose();
             }
-            for (var prop:wall.transfers) {
+            for (var transfer:wall.transfers) {
+                var prop=transfer.at(time);
                 var d=prop.point.subtract(eye);
                 double depth=d.dot(aim);
                 if (depth<.5 || depth>96 || prop.hidden(eye,wall.actors)) continue;
@@ -481,7 +534,7 @@ public final class Viewer {
             g.fill(0,0,w,h,0x18878989);
             g.drawCenteredString(mc.font,"迷 失    /    "+key+"  拨回快门",w/2,h-63,0xfff5f1ea);
         } else if (mc.level.dimension()==Photos.STUDIO) {
-            g.drawCenteredString(mc.font,key+"   "+PhotoScreen.precise(clock.getInt("Time")),w/2,2,0xffeae6d9);
+            g.drawCenteredString(mc.font,key+"   "+PhotoScreen.precise(timeline.frame),w/2,2,0xffeae6d9);
             if (facingEdge()) {
                 String forward=mc.options.keyUp.getTranslatedKeyMessage().getString();
                 g.drawCenteredString(mc.font,(clock.getBoolean("Open")?forward+"  跨出白边":"持续 "+forward+"  挤开纸角")+
@@ -599,19 +652,22 @@ public final class Viewer {
             figures.sort(Comparator.comparingDouble((LivingEntity e)->e.distanceToSqr(camera)).reversed());
             double sy=66/Math.max(.1,clock.getDouble("Tangent"));
             double sx=117/Math.max(.1,clock.getDouble("Tangent")*clock.getDouble("Aspect"));
+            double time=timeline.sample(System.nanoTime(),mc.isPaused());
             for (var actor:figures) {
-                Vec3 delta=AvatarPlayer.position(actor).subtract(camera);
+                Vec3 delta=AvatarPlayer.position(actor,time,true).subtract(camera);
                 double distance=delta.dot(ahead);
                 if (distance<.5 || distance>96) continue;
-                int scale=(int)Math.max(1,Math.min(256,sy/distance));
-                int px=x+(int)(delta.dot(right)*sx/distance),py=y-(int)(delta.dot(up)*sy/distance);
+                double exactScale=Math.max(1,Math.min(256,sy/distance));
+                double horizontal=delta.dot(right)*sx/distance,vertical=delta.dot(up)*sy/distance;
                 if (clock.contains("Footstep") && actor instanceof net.minecraft.world.entity.npc.Villager) {
-                    double t=Math.min(1,Math.max(0,clock.getInt("Footstep")/52.));
+                    double t=Math.min(1,Math.max(0,(clock.getInt("Footstep")+sinceClock())/52.));
                     double walk=t*t*(3-2*t);
-                    py+=(int)(walk*44+Math.max(0,t-.8)*600-Math.abs(Math.sin(t*17))*3);
-                    px+=(int)(Math.sin(t*17)*2);
-                    scale=(int)(scale*(1+walk*.93));
+                    vertical-=walk*44+Math.max(0,t-.8)*600-Math.abs(Math.sin(t*17))*3;
+                    horizontal+=Math.sin(t*17)*2;
+                    exactScale*=1+walk*.93;
                 }
+                int px=x+(int)Math.round(horizontal),py=y-(int)Math.round(vertical);
+                int scale=(int)Math.round(exactScale);
                 float height=actor instanceof PhotoDouble past?past.pictureHeight():actor.getBbHeight();
                 if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+height*scale) {
                     if (actor.onGround()) {
@@ -622,11 +678,19 @@ public final class Viewer {
                             g.fill(px-span,py+line,px+span,py+line+1,0x44131112);
                         }
                     }
-                    if (!FilmDisplay.portrait(g,actor,px,py,scale,yaw,clock.getFloat("Pitch")))
-                        PhotoClient.drawPlayer(g,actor,px,py,scale,yaw,clock.getFloat("Pitch"));
+                    g.pose().pushPose();
+                    try {
+                        g.pose().translate(px+horizontal-Math.round(horizontal),py-vertical+Math.round(vertical),0);
+                        float fine=(float)(exactScale/scale);
+                        g.pose().scale(fine,fine,1);
+                        g.pose().translate(-px,-py,0);
+                        if (!FilmDisplay.portrait(g,actor,px,py,scale,yaw,clock.getFloat("Pitch")))
+                            PhotoClient.drawPlayer(g,actor,px,py,scale,yaw,clock.getFloat("Pitch"));
+                    } finally { g.pose().popPose(); }
                 }
             }
-            for (var prop:transfers) {
+            for (var transfer:transfers) {
+                var prop=transfer.at(time);
                 var d=prop.point.subtract(camera);
                 double depth=d.dot(ahead);
                 if (depth<.5 || depth>96 || prop.hidden(camera,figures)) continue;
@@ -681,8 +745,10 @@ public final class Viewer {
         pose.pushPose();
         pose.translate(at.x,at.y+.035,at.z);
         pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-clock.getFloat("EdgeYaw")));
-        float gap=clock.getBoolean("Open")?1:Math.min(1,clock.getInt("Push")/120f);
-        float curl=clock.getInt("Dent")*.007f;
+        float elapsed=sinceClock();
+        int push=clock.getInt("Push");
+        float gap=clock.getBoolean("Open")?1:push==0?0:Math.min(1,(push+elapsed)/120f);
+        float curl=Math.max(0,clock.getInt("Dent")-elapsed)*.007f;
         // Fine corner marks and a glowing paper seam that opens from the middle.
         for (int side:new int[]{-1,1}) {
             float x=.94f*side;
@@ -697,8 +763,7 @@ public final class Viewer {
     }
     // The prop is drawn from the sampled gesture. It has no world entity,
     // collision, inventory, timer or dependency on a chest still being here.
-    // Compute once per clock update. The handheld print, frame and room share
-    // the recorded contact point, even if a visitor has since moved the box.
+    // Anchor once per update, then follow the hand in every rendered frame.
     private static List<Transfer> transfers(CompoundTag at,Map<UUID,PhotoDouble> actors) {
         var result=new ArrayList<Transfer>();
         for (var t:at.getList("Poses",10)) {
@@ -709,19 +774,14 @@ public final class Viewer {
             var item=FilmDisplay.item(at.getUUID("Id"),row.getString("Exchange"));
             if (item.isEmpty()) continue;
             var box=Vec3.atCenterOf(BlockPos.of(row.getLong("ExchangeAt"))).add(0,.43,0);
-            var hand=actor.position().add(0,actor.getBbHeight()*.62,0)
-                    .add(Vec3.directionFromRotation(0,row.getFloat("Body")+90).scale(.32))
-                    .add(Vec3.directionFromRotation(0,row.getFloat("Yaw")).scale(.41));
-            if (hand.distanceToSqr(box)>100) continue;
-            double age=Math.max(0,Math.min(1,row.getInt("Reach")/12.0));
-            double u=row.getBoolean("Taking")?age:1-age;
-            var point=box.lerp(hand,u*u*(3-2*u)).add(0,Math.sin(u*Math.PI)*.21,0);
-            result.add(new Transfer(item,point,(float)(.24+.11*Math.sin(Math.PI*age))));
+            if (actor.position().distanceToSqr(box)>121) continue;
+            result.add(new Transfer(item,actor,box,row.getInt("T")-row.getInt("Reach"),row.getBoolean("Taking")));
         }
         return result;
     }
     private static void exchanges(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource out) {
-        for (var prop:transfers) {
+        for (var transfer:transfers) {
+            var prop=transfer.at(timeline.frame);
             if (prop.point.distanceToSqr(eye)>4096) continue;
             var d=prop.point.subtract(eye);
             stack.pushPose();
@@ -739,6 +799,7 @@ public final class Viewer {
     static void render(PoseStack stack,Vec3 eye) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
+        timeline.sample(System.nanoTime(),mc.isPaused());
         if (clock.getBoolean("Inside")) FilmDisplay.blocks(stack,eye,buffer,clock);
         if (clock.getBoolean("Inside")) for (var actor:animals.values()) renderFigure(stack,eye,buffer,actor);
         for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
@@ -752,7 +813,7 @@ public final class Viewer {
 
     private static void renderFigure(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource buffer,
                                      LivingEntity actor) {
-        Vec3 p=AvatarPlayer.position(actor).subtract(eye);
+        Vec3 p=AvatarPlayer.position(actor,timeline.frame,false).subtract(eye);
         // The photographer can stand inside their recorded self. Cull only the intersecting body.
         if (p.lengthSqr()>16384 || actor.getBoundingBox().inflate(.18).contains(eye)
                 || actor.getEyePosition().distanceToSqr(eye)<.36) return;
@@ -761,7 +822,7 @@ public final class Viewer {
         boolean drawn=FilmDisplay.actor(actor,stack,buffer,net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,actor.blockPosition()));
         stack.popPose();
         if (drawn) return;
-        mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),1,stack,buffer,
-                mc.getEntityRenderDispatcher().getPackedLightCoords(actor,1));
+        mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),AvatarPlayer.partial(actor),stack,buffer,
+                mc.getEntityRenderDispatcher().getPackedLightCoords(actor,AvatarPlayer.partial(actor)));
     }
 }

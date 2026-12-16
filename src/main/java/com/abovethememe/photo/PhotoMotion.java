@@ -193,36 +193,55 @@ public final class PhotoMotion {
         return used;
     }
 
-    // The next few poses form a strictly bounded interpolation window. Never bridge cuts,
-    // model switches, disappearances, retakes, teleports, or a missing interval.
+    // Send a single previous pose for timing jitter and the next few poses for sub-tick drawing.
+    // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
+    private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
+            "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
+            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft");
+    static CompoundTag step(Photo f,CompoundTag row) {
+        var out=new CompoundTag();
+        for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());
+        out.putDouble("X",row.getDouble("X")+f.dx);
+        out.putDouble("Z",row.getDouble("Z")+f.dz);
+        return out;
+    }
+    static boolean connects(Photo f,CompoundTag a,CompoundTag b) {
+        int dt=b.getInt("T")-a.getInt("T");
+        if (dt<=0 || dt>(a.getBoolean("FilmTrack") || a.getBoolean("PastAnimal")?4:3) || a.getBoolean("Absent") || b.getBoolean("Absent")
+                || a.getInt("Take")!=b.getInt("Take") || a.getInt("GateView")!=b.getInt("GateView")
+                || a.getInt("FluidView")!=b.getInt("FluidView") || !a.getString("Mob").equals(b.getString("Mob"))
+                || !a.getString(AvatarData.RIG).equals(b.getString(AvatarData.RIG))
+                || !Objects.equals(a.get("Skin"),b.get("Skin")) || !a.getString("Shape").equals(b.getString("Shape"))
+                || !PhotoReel.intact(f.data,a.getInt("T"),b.getInt("T"))) return false;
+        double max=a.getBoolean("FilmTrack")?4:a.getBoolean("Ground") && b.getBoolean("Ground")?dt:3;
+        return dist(a,b)<=max*max;
+    }
+    private static CompoundTag actor(List<CompoundTag> rows,UUID key) {
+        for (int i=rows.size()-1;i>=0;i--) if (key.equals(rows.get(i).getUUID("Key"))) return rows.get(i);
+        return null;
+    }
     static void window(Photo f,CompoundTag pose) {
-        if (!pose.contains(AvatarData.RIG)) return;
         window(f,pose,f.time);
     }
     private static void window(Photo f,CompoundTag pose,int moment) {
         int t=pose.getInt("T");
+        var key=pose.getUUID("Key");
+        pose.remove("Behind");
+        for (var rows:f.frames.subMap(t-4,true,t,false).descendingMap().values()) {
+            var earlier=actor(rows,key);
+            if (earlier==null) continue;
+            if (connects(f,earlier,pose)) pose.put("Behind",step(f,earlier));
+            break;
+        }
         var next=new ListTag();
         int end=Math.min(f.end,moment+8);
-        int last=t;
-        CompoundTag previous=pose;
-        outer: for (var e:f.frames.subMap(t,false,Math.max(t,end),true).entrySet()) {
-            var rows=e.getValue();
-            for (int i=rows.size()-1;i>=0;i--) {
-                var r=rows.get(i);
-                if (!r.getUUID("Key").equals(pose.getUUID("Key"))) continue;
-                if (e.getKey()-last>3 || r.getBoolean("Absent") || r.getInt("Take")!=pose.getInt("Take") ||
-                        !pose.getString(AvatarData.RIG).equals(r.getString(AvatarData.RIG)) ||
-                        !PhotoReel.intact(f.data,last,e.getKey()) || dist(previous,r)>9) break outer;
-                var step=new CompoundTag();
-                for (String key:List.of("T","X","Y","Z","Yaw","Body","Pitch","StepAge","Move","FromMove","FromAge",
-                        AvatarData.ACTION,AvatarData.AGE,"ArmAction","SwingProgress"))
-                    if (r.contains(key)) step.put(key,r.get(key).copy());
-                step.putDouble("X",r.getDouble("X")+f.dx);
-                step.putDouble("Z",r.getDouble("Z")+f.dz);
-                next.add(step);
-                last=e.getKey();previous=r;
-                break;
-            }
+        var previous=pose;
+        for (var rows:f.frames.subMap(t,false,Math.max(t,end),true).values()) {
+            var r=actor(rows,key);
+            if (r==null) continue;
+            if (!connects(f,previous,r)) break;
+            next.add(step(f,r));
+            previous=r;
         }
         pose.put("Ahead",next);
         pose.putInt("Moment",moment);
@@ -236,8 +255,7 @@ public final class PhotoMotion {
         for (var rows:f.frames.subMap(first,true,t,true).descendingMap().values()) {
             for (int i=rows.size()-1;i>=0;i--) {
                 var row=rows.get(i);
-                if (!seen.add(row.getUUID("Key")) || row.getInt("T")==t || row.getBoolean("Absent")
-                        || !row.contains(AvatarData.RIG)) continue;
+                if (!seen.add(row.getUUID("Key")) || row.getInt("T")==t || row.getBoolean("Absent")) continue;
                 var pose=row.copy();
                 window(f,pose,t);
                 var ahead=pose.getList("Ahead",10);
@@ -249,11 +267,17 @@ public final class PhotoMotion {
                     int offset=k.equals("X")?f.dx:k.equals("Z")?f.dz:0;
                     pose.putDouble(k,net.minecraft.util.Mth.lerp((double)alpha,row.getDouble(k),next.getDouble(k)-offset));
                 }
-                for (String k:List.of("Yaw","Body","Pitch"))
-                    pose.putFloat(k,net.minecraft.util.Mth.rotLerp(alpha,row.getFloat(k),next.getFloat(k)));
-                pose.putFloat("SwingProgress",net.minecraft.util.Mth.lerp(alpha,row.getFloat("SwingProgress"),next.getFloat("SwingProgress")));
+                for (String k:List.of("Yaw","Body","Pitch","GateYaw","Tilt","Locked"))
+                    if (row.contains(k)) pose.putFloat(k,net.minecraft.util.Mth.rotLerp(alpha,row.getFloat(k),next.getFloat(k)));
+                for (String k:List.of("Pace","Stride","Progress"))
+                    if (row.contains(k)) pose.putFloat(k,net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k)));
+                for (String k:List.of("ViewTick","Death","UseLeft"))
+                    if (row.contains(k) && next.contains(k))
+                        pose.putInt(k,Math.round(net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k))));
+                if (pose.contains("Reach")) pose.putInt("Reach",row.getInt("Reach")+delta);
+                pose.putFloat("SwingProgress",PhotoPlayhead.swing(row.getFloat("SwingProgress"),next.getFloat("SwingProgress"),alpha));
                 for (String k:List.of("StepAge","FromAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
-                pose.remove("Ahead");pose.remove("Moving");pose.remove("Moment");
+                pose.remove("Ahead");pose.remove("Behind");pose.remove("Moving");pose.remove("Moment");
                 dest.append(true,at,pose,0,library);
             }
         }

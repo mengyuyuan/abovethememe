@@ -102,7 +102,7 @@ final class FilmDisplay {
         if (info==null) return false;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-actor.yBodyRot));
-        if (info.mesh!=null) info.mesh.draw(pose,out,light,info.time);
+        if (info.mesh!=null) info.mesh.draw(pose,out,light,AvatarPlayer.time(actor,info.time));
         else {
             pose.scale(info.width,info.height,info.width);
             silhouette(pose,out,light,1);
@@ -147,7 +147,7 @@ final class FilmDisplay {
                 pixels.setPixelRGBA(x,y,ink.rgba()[y*ink.width()+x]);
             return textures[i]=mc.getTextureManager().register("oob_film",new DynamicTexture(pixels));
         }
-        void draw(PoseStack pose,MultiBufferSource out,int light,int time) {
+        void draw(PoseStack pose,MultiBufferSource out,int light,float time) {
             var frames=art.frames();
             var a=frames.get(0);
             var b=a;
@@ -157,7 +157,7 @@ final class FilmDisplay {
                 a=frame;
             }
             float blend=a.time()==b.time() || a.faces().size()!=b.faces().size()?0:
-                    Math.max(0,Math.min(1,(time-a.time())/(float)(b.time()-a.time())));
+                    Math.max(0,Math.min(1,(time-a.time())/(b.time()-a.time())));
             for (int i=0;i<a.faces().size();i++) {
                 var face=a.faces().get(i);
                 short[] p=face.points(),q=blend==0 || face.material()!=b.faces().get(i).material()?p:b.faces().get(i).points();

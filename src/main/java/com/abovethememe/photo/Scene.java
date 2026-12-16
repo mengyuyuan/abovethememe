@@ -62,7 +62,9 @@ final class Scene {
             if (c.contains("Now")) throw new IOException("Unexpected runtime state");
         }
         for (var entries:f.frames.values()) for (var row:entries) {
-            if (!row.hasUUID("Key") || !row.hasUUID("Skin") || row.getString("Name").length()>64 ||
+            String mob=row.getString("Mob");
+            boolean validAppearance=row.hasUUID("Skin") || (!mob.isEmpty() && ResourceLocation.tryParse(mob)!=null);
+            if (!row.hasUUID("Key") || !validAppearance || row.getString("Name").length()>64 ||
                     !Double.isFinite(row.getDouble("X")+row.getDouble("Y")+row.getDouble("Z")))
                 throw new IOException("Invalid actor");
         }

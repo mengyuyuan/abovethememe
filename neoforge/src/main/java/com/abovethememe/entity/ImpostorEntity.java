@@ -1059,6 +1059,14 @@ public class ImpostorEntity extends PathfinderMob {
         return this.entityData.get(DATA_HELD_ITEM);
     }
 
+    /** Only the detached photographic double receives these sampled channels. */
+    public void animatePhoto(float tilt,float locked,float mutation) {
+        if (!level().isClientSide) return;
+        getEntityData().set(DATA_NECK_TILT_DEG,tilt);
+        getEntityData().set(DATA_LOCKED_BODY_YAW,locked);
+        getEntityData().set(DATA_MUTATION_PROGRESS,mutation);
+    }
+
     /** Set only the appearance of an unspawned client-side photographic figure. */
     public void showPhotoPose(CompoundTag row) {
         if (!level().isClientSide || !row.contains("Shape")) return;

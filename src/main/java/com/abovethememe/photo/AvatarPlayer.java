@@ -109,8 +109,10 @@ final class AvatarPlayer {
         });
     }
     static void bind(UUID id,LivingEntity actor,CompoundTag row) {
-        if (!row.contains(AvatarData.RIG) || row.contains("GateView") || row.contains("FluidView") ||
-                row.contains("Mob") || !row.hasUUID("Skin")) { actors.remove(actor); return; }
+        if (!row.contains("Moment") && !row.contains("LiveTick") && !row.contains(AvatarData.RIG)) {
+            actors.remove(actor);
+            return;
+        }
         var playback=actors.computeIfAbsent(actor,k->new Playback());
         playback.accept(id,row);
     }
@@ -118,54 +120,93 @@ final class AvatarPlayer {
         var p=actors.get(e);
         return p!=null && p.model()!=null;
     }
-    static Vec3 position(LivingEntity e) {
+    static float time(LivingEntity e,float fallback) {
         var p=actors.get(e);
-        if (p==null || p.model()==null) return e.position();
-        p.advance();
-        return new Vec3(p.between("X"),p.between("Y"),p.between("Z"));
+        return p==null?fallback:p.t;
+    }
+    // Called once before projecting each actor. The body, attachments and mesh all reuse this sample.
+    static float partial(LivingEntity actor) {
+        var p=actors.get(actor);
+        return p==null?1:p.partial;
+    }
+    static Vec3 position(LivingEntity actor,double frame,boolean preview) {
+        var p=actors.get(actor);
+        if (p==null) return actor.position();
+        p.advance(frame);
+        p.apply(actor,preview);
+        return actor.position();
     }
     static boolean draw(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
         var p=actors.get(actor);
         if (p==null) return false;
         var model=p.model();
         if (model==null) return false;
-        p.advance();
         p.draw(actor,model,pose,out,light);
         return true;
     }
     private static final class Playback {
         UUID photo;
         String rig;
-        CompoundTag anchor,low,high;
-        long start;
-        float origin,t,alpha;
+        CompoundTag anchor,low,high,prior,following,liveFrom;
+        long liveStart;
+        float t,alpha,partial;
         Matrix4f[] joint;
         float[] values,previous;
         final org.joml.Quaternionf from=new org.joml.Quaternionf(),to=new org.joml.Quaternionf();
         void accept(UUID id,CompoundTag row) {
-            long now=System.nanoTime();
-            int tick=row.getInt("Moment");
-            float at=tick;
-            if (id.equals(photo) && row.getBoolean("Moving") && anchor.getBoolean("Moving") &&
-                    row.getInt("Take")==anchor.getInt("Take") && row.getString(AvatarData.RIG).equals(rig)) {
-                float predicted=origin+(now-start)*2e-8f;
-                if (Math.abs(predicted-tick)<1.25f && tick>anchor.getInt("Moment"))
-                    at=tick+(predicted-tick)*.65f;
+            // Visitors seen through the paper have no future samples. Interpolate the two
+            // latest live observations, independently of the playback controls for the recording.
+            liveFrom=null;
+            if (row.contains("LiveTick") && id.equals(photo) && anchor.contains("LiveTick")) {
+                long elapsed=row.getLong("LiveTick")-anchor.getLong("LiveTick");
+                if (elapsed>0 && elapsed<=8 && distance(row,anchor)<4 &&
+                        Math.abs(row.getDouble("Y")-anchor.getDouble("Y"))<4 &&
+                        row.getString(AvatarData.RIG).equals(rig) &&
+                        row.getInt("FluidView")==anchor.getInt("FluidView") && row.getInt("GateView")==anchor.getInt("GateView"))
+                    liveFrom=anchor;
             }
-            start=now; origin=at; photo=id; rig=row.getString(AvatarData.RIG); anchor=row;
+            liveStart=System.nanoTime();
+            photo=id;
+            rig=row.contains("GateView") || row.contains("FluidView") || row.contains("Mob") || !row.hasUUID("Skin")
+                    ? "":row.getString(AvatarData.RIG);
+            anchor=row;
+            advance(row.getInt("Moment"));
         }
         Model model() {
+            if (rig.isEmpty()) return null;
             var sheet=sheets.get(photo);
             return sheet==null?null:sheet.models.get(rig);
         }
-        void advance() {
-            t=origin;
-            if (anchor.getBoolean("Moving")) t+=Math.min(7,(System.nanoTime()-start)*2e-8f);
+        void advance(double frame) {
             low=high=anchor;
-            for (var entry:anchor.getList("Ahead",10)) {
-                high=(CompoundTag)entry;
-                if (high.getInt("T")>t) break;
-                low=high;
+            prior=following=null;
+            alpha=0;
+            if (!anchor.contains("Moment")) {
+                t=anchor.getInt("T");
+                if (liveFrom!=null) {
+                    low=liveFrom;
+                    float duration=anchor.getLong("LiveTick")-liveFrom.getLong("LiveTick");
+                    alpha=Math.min(1,(System.nanoTime()-liveStart)*2e-8f/duration);
+                    if (alpha>=1) low=high;
+                    else t=alpha*duration;
+                }
+                return;
+            }
+            t=(float)(anchor.getBoolean("Moving")?frame:anchor.getInt("Moment"));
+            var ahead=anchor.getList("Ahead",10);
+            if (anchor.contains("Behind")) prior=anchor.getCompound("Behind");
+            if (t<anchor.getInt("T") && prior!=null) {
+                low=prior;prior=null;
+                if (!ahead.isEmpty()) following=ahead.getCompound(0);
+            } else {
+                for (int i=0;i<ahead.size();i++) {
+                    high=ahead.getCompound(i);
+                    if (high.getInt("T")>t) {
+                        if (i+1<ahead.size()) following=ahead.getCompound(i+1);
+                        break;
+                    }
+                    prior=low;low=high;
+                }
             }
             float a=low.getInt("T"),b=high.getInt("T");
             t=Mth.clamp(t,a,Math.max(a,b));
@@ -176,6 +217,52 @@ final class AvatarPlayer {
         }
         float angle(String k) {
             return Mth.rotLerp(alpha,low.getFloat(k),high.getFloat(k));
+        }
+        static double distance(CompoundTag a,CompoundTag b) {
+            return Math.hypot(a.getDouble("X")-b.getDouble("X"),a.getDouble("Z")-b.getDouble("Z"));
+        }
+        static float pace(CompoundTag a,CompoundTag b) {
+            if (a==null || b==null || a==b) return 0;
+            long span=a.contains("LiveTick")?b.getLong("LiveTick")-a.getLong("LiveTick"):b.getInt("T")-a.getInt("T");
+            return (float)Math.min(1,distance(a,b)*4/Math.max(1,span));
+        }
+        float swing() {
+            return PhotoPlayhead.swing(low.getFloat("SwingProgress"),high.getFloat("SwingProgress"),alpha);
+        }
+        void apply(LivingEntity actor,boolean preview) {
+            actor.setPos(between("X"),between("Y"),between("Z"));
+            actor.yHeadRotO=actor.yHeadRot=actor.yRotO=angle("Yaw");
+            actor.setYRot(actor.yHeadRot);
+            actor.yBodyRotO=actor.yBodyRot=angle("Body");
+            actor.setXRot(actor.xRotO=angle("Pitch"));
+            actor.oAttackAnim=actor.attackAnim=swing();
+            if (actor instanceof com.abovethememe.client.slice.PhotoDouble past) {
+                if (past.shaped()) past.animate((float)between("ViewTick"),angle("GateYaw"));
+                if (low.contains("UseLeft")) past.useProgress(high.contains("UseLeft")?
+                        Math.round((float)between("UseLeft")):low.getInt("UseLeft"));
+            }
+            if (actor instanceof com.abovethememe.entity.ImpostorEntity imp && anchor.contains("Shape"))
+                imp.animatePhoto(angle("Tilt"),angle("Locked"),(float)between("Progress"));
+            if (low.contains("Death")) actor.deathTime=Mth.clamp((int)between("Death"),0,20);
+            float age=anchor.contains("LiveTick")?
+                    (liveFrom==null || low==high?anchor:liveFrom).getLong("LiveTick")%100000+t:t;
+            int whole=Mth.floor(age);
+            partial=preview?1:age-whole;
+            actor.tickCount=20000+whole;
+            float stride=(float)between("Stride"),speed=(float)between("Pace");
+            if (stride==0 && speed==0 && (anchor.contains("Moment") || liveFrom!=null)) {
+                // Many server-only players (including older photo files) have no client walk cycle.
+                // Reconstruct a reversible gait from the local horizontal speed, with a short stop/start ramp.
+                float moving=pace(low,high);
+                speed=Mth.lerp(alpha,Math.max(moving,pace(prior,low)),Math.max(moving,pace(high,following)));
+                stride=.85f*age;
+            }
+            // Vanilla evaluates position(partial) a second time. Cancel that offset so it
+            // sees the sampled phase at every frame, including when the playhead is frozen.
+            if (anchor.getBoolean("Riding")) speed=0;
+            actor.walkAnimation.setSpeed(speed);
+            actor.walkAnimation.update(stride+speed*(1-partial)-actor.walkAnimation.position(),1);
+            actor.walkAnimation.setSpeed(speed);
         }
         void sample(AvatarData.Clip clip,float seconds,float mix) {
             if (clip==null || mix<=0) return;
@@ -220,7 +307,7 @@ final class AvatarPlayer {
                 for (int k=3;k<9;k++) values[j+k]=Mth.lerp(transition,previous[j+k],values[j+k]);
             }
             var arm=m.clips.get(low.getString("ArmAction"));
-            if (arm!=null) sample(arm,(float)between("SwingProgress")*arm.duration(),1);
+            if (arm!=null) sample(arm,swing()*arm.duration(),1);
             var extra=m.clips.get(low.getString(AvatarData.ACTION));
             if (extra!=null) {
                 float elapsed=(low.getInt(AvatarData.AGE)+ticks)/20f;

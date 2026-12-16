@@ -30,6 +30,7 @@ public final class FrameHistory {
     private final Map<ServerPlayer,BlockPos> handles=new WeakHashMap<>();
     private final Map<ServerPlayer,PhotoHands> hands=new WeakHashMap<>();
     private final List<Record> pending=new ArrayList<>();
+    final AnimalHistory animals=new AnimalHistory();
     int age;
     long now;
 
@@ -164,6 +165,7 @@ public final class FrameHistory {
         f.putBoolean("Swim",e.isSwimming());
         f.putBoolean("Flying",e.isFallFlying());
         f.putBoolean("Using",e.isUsingItem());
+        if (e.isUsingItem()) f.putInt("UseLeft",e.getUseItemRemainingTicks());
         f.putInt("Death",e.deathTime);
         for (var slot:EquipmentSlot.values()) {
             if (slot==EquipmentSlot.MAINHAND || e.getItemBySlot(slot).isEmpty()) continue;
@@ -220,6 +222,7 @@ public final class FrameHistory {
                         remaining--;
                     }
                 }
+                if (window>0) animals.observe((LivingEntity)e,now);
                 footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
@@ -250,6 +253,7 @@ public final class FrameHistory {
         pending.clear();
         long expire=now-window;
         while (!history.isEmpty() && history.peekFirst().tick<expire) history.removeFirst();
+        if (now%100==0) animals.expire(now,window);
         if (now%100==0) trails.values().removeIf(q -> {
             while (!q.isEmpty() && q.getFirst().tick<expire) q.removeFirst();
             return q.isEmpty();
@@ -307,6 +311,39 @@ public final class FrameHistory {
         } finally { f.writing=busy; }
     }
 
+    static ListTag lids(Photo f) {
+        var result=new ListTag();
+        if (PhotoReel.gap(f,f.time)) return result;
+        int first=f.time-12;
+        var targets=new HashMap<UUID,CompoundTag>();
+        var bits=new HashMap<Long,Integer>();
+        for (int t=first-4;t<=Math.min(f.end,f.time+8);t++) {
+            if (PhotoReel.gap(f,t)) {
+                if (t>f.time) break;
+                targets.clear(); bits.clear();
+                continue;
+            }
+            var rows=f.frames.get(t);
+            if (rows!=null) for (var row:rows) {
+                UUID key=row.getUUID("Key");
+                if (row.contains("Lid") && !row.getBoolean("Absent")) targets.put(key,row);
+                else targets.remove(key);
+            }
+            if (t<first) continue;
+            for (var row:targets.values()) if (t-row.getInt("T")<=4)
+                bits.merge(row.getLong("Lid"),1<<(t-first),(a,b)->a|b);
+        }
+        for (var e:bits.entrySet()) {
+            var src=BlockPos.of(e.getKey());
+            if (!f.terrain.containsKey(f.key(src))) continue;
+            var lid=new CompoundTag();
+            lid.putLong("Pos",f.toWorld(src).asLong());
+            lid.putInt("Open",e.getValue());
+            result.add(lid);
+        }
+        return result;
+    }
+
     static ListTag poses(Photo f) {
         ListTag actors=new ListTag();
         int first=PhotoReel.contiguousFrom(f,f.time);
@@ -322,7 +359,7 @@ public final class FrameHistory {
                         net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE)) continue;
                 CompoundTag pose=row.copy();
                 PhotoMotion.window(f,pose);
-                if (row.getBoolean("FilmTrack")) FilmObjects.between(f,pose);
+                if (!f.playing && row.getBoolean("FilmTrack")) FilmObjects.between(f,pose);
                 pose.putDouble("X",pose.getDouble("X")+f.dx);
                 pose.putDouble("Z",pose.getDouble("Z")+f.dz);
                 if (row.contains("Lid")) {
@@ -338,6 +375,7 @@ public final class FrameHistory {
                 actors.add(pose);
             }
         }
+        AnimalHistory.project(f,actors);
         FilmObjects.residents(f,actors,seen);
         return actors;
     }
