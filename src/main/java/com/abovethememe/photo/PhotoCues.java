@@ -21,6 +21,7 @@ public final class PhotoCues {
     static int duration(String kind) {
         return switch (kind) {
             case "Graze" -> 40;
+            case "Extend","Retract" -> PhotoPistons.SPAN;
             case "Birth","Shear","Dye","Fleece","Strike" -> 1;
             case "Bite","Spit","Join","Unjoin","Touch","Recoil","RestoreFace" -> 1;
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
@@ -183,6 +184,8 @@ public final class PhotoCues {
         if (row.getInt("Age")!=0) return;
         String label=switch (row.getString("Cue")) {
             case "Graze" -> "吃草";
+            case "Extend" -> "活塞推出";
+            case "Retract" -> "活塞收回";
             case "Work" -> "村民工作";
             case "Draw" -> "开始蓄力";
             case "Bite" -> "含住鸡蛋";
@@ -300,6 +303,7 @@ public final class PhotoCues {
             if (tick<start && !PhotoReel.intact(from.data,tick,start)) continue;
             int age=row.getInt("Age")+Math.max(0,start-tick);
             if (age<0 || age>=duration(row.getString("Cue"))) continue;
+            if (PhotoPistons.stroke(row.getString("Cue")) && PhotoPistons.stop(from,row)<=start) continue;
             var copy=row.copy();
             if (age!=0) copy.putInt("Age",age);
             append(to,Math.max(0,tick-start),copy,row.getInt("Take"));

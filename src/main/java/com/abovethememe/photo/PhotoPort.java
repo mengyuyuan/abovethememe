@@ -47,7 +47,6 @@ public final class PhotoPort {
     static CompoundTag save(BlockEntity be) { return be.saveWithFullMetadata(); }
     static void restore(BlockEntity be, CompoundTag data) {
         be.load(data);
-        be.setChanged();
     }
     static BlockState block(Level level, CompoundTag t) {
         return NbtUtils.readBlockState(level.registryAccess().registryOrThrow(Registries.BLOCK).asLookup(),t);

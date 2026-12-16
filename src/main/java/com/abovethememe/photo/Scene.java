@@ -222,6 +222,8 @@ final class Scene {
         copy.putInt("y",pos.getY());
         copy.putInt("z",pos.getZ());
         PhotoPort.restore(be,copy);
+        chunk.setUnsaved(true);
+        if (chunk.getLevel() instanceof ServerLevel sl) sl.getChunkSource().blockChanged(pos);
     }
     static void paste(Photo f,ServerLevel level, LevelChunk chunk, CompoundTag data) {
         int x=chunk.getPos().getMinBlockX(), z=chunk.getPos().getMinBlockZ();
@@ -244,10 +246,11 @@ final class Scene {
                 }
                 pos.set(x+(i&15),y,z+((i>>4)&15));
                 BlockState old=chunk.getBlockState(pos);
-                if (old!=state) {
-                    if (old.hasBlockEntity()) chunk.removeBlockEntity(pos);
-                    chunk.setBlockState(pos.immutable(),state,false);
-                    if (state.getLightEmission()!=0 || old.getLightEmission()!=0) level.getChunkSource().getLightEngine().checkBlock(pos.immutable());
+                var target=state;
+                if (state.is(Blocks.MOVING_PISTON) && PhotoPistons.projected(f,f.toSource(pos)))
+                    target=Blocks.AIR.defaultBlockState();
+                if (old!=target) {
+                    FrameHistory.project(chunk,pos.immutable(),target,false);
                 }
             }
         }
@@ -468,6 +471,7 @@ final class Scene {
             if (FilmObjects.missingMob(a.getCompound("Body")) || !f.loaded.contains(at) && (!a.hasUUID("Resident") || !migrated.contains(a.getUUID("Resident")))) live.add(a);
         }
         f.data.put("Live",live);
+        f.data.putBoolean("VisitSnapshot",true);
         for (Entity e:sleep) {
             f.residents.remove(e.getUUID());
             f.lastGround.remove(e.getUUID());
@@ -498,24 +502,60 @@ final class Scene {
         for (long key:entering) load(f,sl,key);
     }
 
+    static boolean sameCaptive(CompoundTag original,CompoundTag live) {
+        if (!original.getBoolean("Captured") || !live.getBoolean("Captured")) return false;
+        String key=original.hasUUID("Role") && live.hasUUID("Role")?"Role":"Original";
+        return original.hasUUID(key) && live.hasUUID(key) && original.getUUID(key).equals(live.getUUID(key));
+    }
+
+    // Prior versions only removed released captives from Live. Never recapture them on upgrade.
+    static void migrateCaptives(Photo f) {
+        if (f.data.getBoolean("VisitSnapshot") || !f.data.contains("Live")) return;
+        var live=f.list("Live");
+        f.list("Creatures").removeIf(raw -> {
+            var row=(CompoundTag)raw;
+            return row.getBoolean("Captured") && live.stream().noneMatch(t -> sameCaptive(row,(CompoundTag)t));
+        });
+        f.data.putBoolean("VisitSnapshot",true);
+        f.dirty=true;
+    }
+
+    // An explicit entrance starts a new visit only when this particular print is empty.
+    // Sleeping columns, joining a friend and reconnecting inside keep their checkpoints.
+    static void beginVisit(Photo f,ServerLevel level) {
+        for (var player:level.players()) if (Photos.inPrint(player,f.id)) return;
+        if (f.loaded.isEmpty() && !f.data.contains("Live") && f.edited.isEmpty() &&
+                f.terrain.values().stream().noneMatch(c -> c.contains("Now"))) return;
+        restoreWorld(f,level);
+        f.safe.clear();
+        f.data.putLong("Reset",f.data.getLong("Reset")+1);
+    }
+
     static void reset(Photo f,ServerLevel level) {
-        f.gait.changed(Integer.MIN_VALUE);
         f.time=0;
         f.playing=false;
-        f.edited.clear();
-        for (long k:f.data.getLongArray("InitialEdits")) f.edited.add(k);
+        f.fraction=0;
         for (var key:List.of("Portrait","Cuts")) {
             if (f.data.contains("Initial"+key)) f.data.put(key,f.data.get("Initial"+key).copy());
             else f.data.remove(key);
         }
-        f.data.remove("Live");
-        for (var c:f.terrain.values()) { c.remove("Now"); c.remove("Cursor"); }
         var keys=new ArrayList<>(f.loaded);
+        restoreWorld(f,level);
+        for (long key:keys) load(f,level,key);
+    }
+
+    private static void restoreWorld(Photo f,ServerLevel level) {
+        f.gait.changed(Integer.MIN_VALUE);
+        f.edited.clear();
+        for (long k:f.data.getLongArray("InitialEdits")) f.edited.add(k);
+        f.data.remove("Live");
+        f.data.remove("VisitSnapshot");
+        for (var c:f.terrain.values()) { c.remove("Now"); c.remove("Cursor"); }
+        if (!f.loaded.isEmpty()) current(f,level).forEach(Entity::discard);
+        else f.residents.values().forEach(Entity::discard);
         f.loaded.clear();
-        f.residents.values().forEach(Entity::discard);
         f.residents.clear();
         f.lastGround.clear();
-        for (long key:keys) load(f,level,key);
         f.dirty=true;
     }
 }

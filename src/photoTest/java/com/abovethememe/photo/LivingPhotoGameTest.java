@@ -2457,6 +2457,11 @@ public final class LivingPhotoGameTest {
         m.release(actor,f,actor.position(),true);
         h.assertTrue(f.subjects.size()==oldCount+1,"Released animal no longer contributes to its own developing photo");
         h.assertTrue(f.list("Live").stream().noneMatch(t -> ((CompoundTag)t).getBoolean("Captured")),"Release duplicated captives");
+        Scene.beginVisit(f,m.studio());
+        Scene.load(f,m.studio(),f.key(base));
+        h.assertTrue(f.residents.values().stream().noneMatch(e -> e.getPersistentData().getBoolean("OobInFrame")),
+                "Re-entry recaptured a released sheep");
+        Scene.retire(f,m.studio(),Set.of());
         h.succeed();
     }
 
@@ -3049,6 +3054,193 @@ public final class LivingPhotoGameTest {
                 sample.getLong("ExchangeAt")==pos.asLong(),"Reverse gesture did not survive closing the chest");
         h.assertTrue(!hands.write(new CompoundTag(),24),"A stale transfer followed the viewer");
         h.succeed();
+    }
+
+    private static CompoundTag blockChange(BlockPos source,net.minecraft.world.level.block.Block from,
+                                           net.minecraft.world.level.block.Block to) {
+        var row=new CompoundTag();
+        row.putLong("Pos",source.asLong());
+        row.put("From",NbtUtils.writeBlockState(from.defaultBlockState()));
+        row.put("To",NbtUtils.writeBlockState(to.defaultBlockState()));
+        return row;
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void sharedVisit(GameTestHelper h) {
+        var m=Photos.current;
+        var studio=m.studio();
+        var src=h.absolutePos(new BlockPos(4,2,4));
+        var tag=new CompoundTag();
+        tag.putLong("Center",src.asLong());
+        tag.putString("Title","合照");
+        tag.putInt("End",9);
+        tag.putLongArray("InitialEdits",new long[]{src.below().asLong()});
+        var f=m.album.create(tag);
+        long key=f.key(src);
+        h.getLevel().setBlockAndUpdate(src,Blocks.EMERALD_BLOCK.defaultBlockState());
+        Scene.add(f,h.getLevel(),key);
+        var sheep=EntityType.SHEEP.create(h.getLevel());
+        sheep.moveTo(src.getX()+.5,src.getY()+1,src.getZ()+.5,0,0);
+        var animal=Scene.animal(sheep,0,0,true);
+        f.list("Creatures").add(animal);
+        var cut=new CompoundTag();
+        cut.putInt("In",2);
+        cut.putInt("Out",4);
+        f.list("Cuts").add(cut);
+        var dest=f.toWorld(src);
+        Scene.load(f,studio,key);
+        var inside=f.residents.values().stream().filter(e -> e.getType()==EntityType.SHEEP).findFirst().orElseThrow();
+        inside.discard();
+        studio.setBlockAndUpdate(dest,Blocks.BRICKS.defaultBlockState());
+        studio.scheduleTick(dest,Blocks.BRICKS,55);
+        Scene.retire(f,studio,Set.of());
+        var other=new FakePlayer(studio,new GameProfile(UUID.randomUUID(),"visitor"));
+        other.getPersistentData().putUUID(Photos.IN,f.id);
+        studio.players().add(other);
+        try {
+            Scene.beginVisit(f,studio);
+        } finally { studio.players().remove(other); }
+        Scene.load(f,studio,key);
+        h.assertTrue(studio.getBlockState(dest).is(Blocks.BRICKS) && f.edited.contains(src.asLong()) &&
+                f.residents.values().stream().noneMatch(e->e.getType()==EntityType.SHEEP),
+                "Joining a friend or waking a column reset the print");
+        Scene.retire(f,studio,Set.of());
+        f.commit();
+        var legacy=f.data.copy();
+        legacy.remove("VisitSnapshot");
+        h.assertTrue(new Photo(legacy,12).list("Creatures").stream().noneMatch(t->((CompoundTag)t).getBoolean("Captured")),
+                "Legacy checkpoint regained a released animal");
+        m.seek(f,7);
+        Scene.beginVisit(f,studio);
+        h.assertTrue(f.time==7 && "合照".equals(f.data.getString("Title")) && f.list("Cuts").contains(cut) &&
+                f.edited.equals(Set.of(src.below().asLong())) && f.loaded.isEmpty() &&
+                !f.data.contains("Live") && !f.terrain.get(key).contains("Now") && !f.terrain.get(key).contains("Cursor"),
+                "Fresh visit changed the edition, eagerly loaded terrain or retained temporary edits");
+        Scene.load(f,studio,key);
+        h.assertTrue(studio.getBlockState(dest).is(Blocks.EMERALD_BLOCK) &&
+                !studio.getBlockTicks().hasScheduledTick(dest,Blocks.BRICKS) &&
+                f.residents.values().stream().filter(e->e.getType()==EntityType.SHEEP).count()==1,
+                "Missing original landscape or resident");
+        Scene.retire(f,studio,Set.of());
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void quietBlockReplay(GameTestHelper h) {
+        var m=Photos.current;
+        var sl=h.getLevel();
+        var studio=m.studio();
+        var source=h.absolutePos(new BlockPos(4,2,4));
+        var sand=source.above(3);
+        sl.setBlockAndUpdate(source,Blocks.CHEST.defaultBlockState());
+        var original=(ChestBlockEntity)sl.getBlockEntity(source);
+        original.setItem(0,new ItemStack(Items.DIAMOND,3));
+        var tag=new CompoundTag();
+        tag.putLong("Center",source.asLong());
+        tag.putInt("End",4);
+        var f=m.album.create(tag);
+        long key=f.key(source);
+        Scene.add(f,sl,key);
+        var remove=blockChange(source,Blocks.CHEST,Blocks.AIR);
+        remove.put("Prev",PhotoPort.save(original));
+        f.append(false,1,remove);
+        f.append(false,2,blockChange(sand,Blocks.AIR,Blocks.SAND));
+        f.append(false,3,blockChange(sand,Blocks.SAND,Blocks.GOLD_BLOCK));
+        Scene.load(f,studio,key);
+        var box=f.toWorld(source);
+        var falling=f.toWorld(sand);
+        var chest=(ChestBlockEntity)studio.getBlockEntity(box);
+        var loot=chest.removeItem(0,3);
+        h.assertTrue(loot.getCount()==3 && f.edited.contains(source.asLong()),"Extraction not protected");
+        for (int i=0;i<10;i++) {
+            m.seek(f,2);
+            h.assertTrue(studio.getBlockState(falling).is(Blocks.SAND) &&
+                    !studio.getBlockTicks().hasScheduledTick(falling,Blocks.SAND),"Replay scheduled a new fall");
+            m.seek(f,4);
+            h.assertTrue(studio.getBlockState(falling).is(Blocks.GOLD_BLOCK),"Out-of-order forward seek");
+            m.seek(f,0);
+            h.assertTrue(studio.getBlockState(falling).isAir() && studio.getBlockEntity(box)==chest && chest.isEmpty(),
+                    "History refilled the edited chest or failed to rewind");
+        }
+        h.assertTrue(original.getItem(0).getCount()==3 && loot.getCount()==3 && f.edited.size()==1,"Source or edits changed");
+        Scene.reset(f,studio);
+        var restored=(ChestBlockEntity)studio.getBlockEntity(box);
+        h.assertTrue(restored.getItem(0).getCount()==3 && f.edited.isEmpty(),"Explicit reset failed");
+        m.seek(f,4);
+        h.assertTrue(studio.getBlockState(box).isAir() && studio.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                new net.minecraft.world.phys.AABB(box).inflate(1)).isEmpty(),"Replayed chest dropped a second stack");
+        m.seek(f,0);
+        h.assertTrue(((ChestBlockEntity)studio.getBlockEntity(box)).getItem(0).getCount()==3,"Rewound chest missing contents");
+        studio.setBlockAndUpdate(falling,Blocks.SAND.defaultBlockState());
+        h.assertTrue(studio.getBlockTicks().hasScheduledTick(falling,Blocks.SAND) && f.edited.contains(sand.asLong()),
+                "Live placement lost native behavior");
+        Scene.retire(f,studio,Set.of());
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void stickyHistory(GameTestHelper h) {
+        var m=Photos.current;
+        var sl=h.getLevel();
+        var base=h.absolutePos(new BlockPos(4,2,4));
+        var dir=(base.getX()&15)<13?net.minecraft.core.Direction.EAST:net.minecraft.core.Direction.WEST;
+        var near=base.relative(dir);
+        var far=base.relative(dir,2);
+        sl.setBlockAndUpdate(far,Blocks.AIR.defaultBlockState());
+        sl.setBlockAndUpdate(base,Blocks.STICKY_PISTON.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.piston.PistonBaseBlock.FACING,dir));
+        sl.setBlockAndUpdate(near,Blocks.GOLD_BLOCK.defaultBlockState());
+        h.runAfterDelay(3,()->sl.setBlockAndUpdate(base.above(),Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        h.runAfterDelay(10,()->{
+            h.assertTrue(sl.getBlockState(far).is(Blocks.GOLD_BLOCK),"Piston did not extend");
+            sl.setBlockAndUpdate(base.above(),Blocks.AIR.defaultBlockState());
+        });
+        h.runAfterDelay(18,()->{
+            h.assertTrue(sl.getBlockState(near).is(Blocks.GOLD_BLOCK),"Piston did not retract");
+            var memory=new FrameHistory();
+            PhotoMemory.restore(memory,sl.getGameTime(),120,PhotoMemory.snapshot(m.history));
+            var tag=new CompoundTag();
+            tag.putLong("Center",base.asLong());
+            tag.putLong("Taken",sl.getGameTime());
+            tag.putInt("Before",17);
+            var f=m.album.create(tag);
+            var take=PhotoTake.start(f,tag,false);
+            long key=f.key(base);
+            take.add(sl,key,0);
+            memory.collect(take,sl);
+            var moments=new HashMap<String,Integer>();
+            f.cues.forEach((t,rows)->rows.forEach(row->{
+                if ("minecraft:gold_block".equals(row.getCompound("Moved").getString("Name")))
+                    moments.put(row.getString("Cue"),t);
+            }));
+            h.assertTrue(moments.size()==2,"Missing sticky strokes "+moments);
+            int extend=moments.get("Extend"),pull=moments.get("Retract");
+            h.assertTrue(extend<pull && pull<0,"Reversed order");
+            var studio=m.studio();
+            Scene.load(f,studio,key);
+            var eye=Vec3.atCenterOf(f.toWorld(base));
+            for (int t:new int[]{extend,pull}) {
+                m.seek(f,t+1);
+                var window=new CompoundTag();
+                PhotoPistons.window(f,eye,window);
+                h.assertTrue(window.getList(PhotoPistons.KEY,10).size()==2,"Missing head or cargo at "+t);
+                h.assertTrue(studio.getBlockEntity(f.toWorld(near))==null && studio.getBlockEntity(f.toWorld(far))==null &&
+                        studio.getBlockEntity(f.toWorld(base))==null,"A working piston entered playback");
+                var strip=inkFilm(0,1);
+                strip.terrain.put(key,new CompoundTag());
+                PhotoCues.cut(f,strip,t+1,t+2);
+                var clipped=new CompoundTag();
+                PhotoPistons.window(strip,Vec3.atCenterOf(strip.toWorld(base)),clipped);
+                h.assertTrue(clipped.getList(PhotoPistons.KEY,10).size()==2 &&
+                        clipped.getList(PhotoPistons.KEY,10).getCompound(0).getInt("Start")==-1,"Clip restarted motion");
+            }
+            m.seek(f,extend+4);
+            h.assertTrue(studio.getBlockState(f.toWorld(far)).is(Blocks.GOLD_BLOCK),"Missing extended endpoint");
+            m.seek(f,0);
+            h.assertTrue(studio.getBlockState(f.toWorld(near)).is(Blocks.GOLD_BLOCK) && f.edited.isEmpty(),"Retracted endpoint edited");
+            Scene.retire(f,studio,Set.of());
+            h.succeed();
+        });
     }
 
     @GameTest(template="arena",timeoutTicks=100)

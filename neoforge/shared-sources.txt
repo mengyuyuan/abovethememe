@@ -402,6 +402,8 @@ com/abovethememe/photo/PropDisplay.java
 com/abovethememe/mixin/PhotoItemMergeMixin.java
 com/abovethememe/mixin/PhotoOrbMergeMixin.java
 com/abovethememe/photo/PhotoPlayback.java
+com/abovethememe/photo/PhotoPistons.java
+com/abovethememe/photo/PistonDisplay.java
 com/abovethememe/mixin/PhotoSignalsMixin.java
 com/abovethememe/mixin/PhotoSwingMixin.java
 com/abovethememe/mixin/PhotoMobMixin.java

@@ -154,6 +154,7 @@ public final class Viewer {
         Shutter.clear();
         FilmDisplay.clear();
         PropDisplay.clear();
+        PistonDisplay.clear();
         com.abovethememe.client.vfx.PhotoBrushVfx.clear();
         PhotoSky.clear();
         lidTracks.clear();
@@ -562,6 +563,7 @@ public final class Viewer {
                             net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,pose,out,mc.level,0);
                 } finally { pose.popPose(); }
             }
+            PistonDisplay.project(n,time,eye,aim,right,pose,out,light,true,0,0);
             PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
             SparkDisplay.draw(n,time,eye,pose,out,aim,right,null,0,0);
             InkDisplay.project(n,time,eye,aim,right,pose,out,null,0,0);
@@ -794,6 +796,9 @@ public final class Viewer {
                     g.renderItem(prop.item,-8,-8);
                 } finally { g.pose().popPose(); }
             }
+            PistonDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
+                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,false,x,y);
+            if (clock.contains(PhotoPistons.KEY)) g.flush();
             PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
                     net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,g,x,y);
             PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
@@ -904,6 +909,7 @@ public final class Viewer {
         if (clock.getBoolean("Inside") || !ghosts.isEmpty() || !animals.isEmpty()) {
             exchanges(stack,eye,buffer);
             if (clock.getBoolean("Inside")) {
+                PistonDisplay.world(clock,timeline.frame,eye,stack,buffer);
                 PropDisplay.world(clock,timeline.frame,eye,stack,buffer);
                 PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
                 SparkDisplay.draw(clock,timeline.frame,eye,stack,buffer,null,null,null,0,0);
