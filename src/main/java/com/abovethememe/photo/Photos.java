@@ -31,6 +31,7 @@ public final class Photos {
     final UUID origin;
     final PhotoSites sites=new PhotoSites();
     final FrameHistory history=new FrameHistory();
+    final PhotoMotion motion;
     final Album album;
     final PhotoMemory memory;
     final PhotoExits exits;
@@ -43,6 +44,7 @@ public final class Photos {
     Photos(MinecraftServer server,Path path,UUID origin) {
         this.server=server;
         this.origin=origin;
+        motion=new PhotoMotion(path);
         album=new Album(path);
         album.open();
         album.resume(origin);
@@ -68,6 +70,7 @@ public final class Photos {
         PhotoActions.clear();
         current.memory.close(current);
         current.album.close();
+        current.motion.close();
         current=null;
     }
     ServerLevel studio() { return server.getLevel(STUDIO); }

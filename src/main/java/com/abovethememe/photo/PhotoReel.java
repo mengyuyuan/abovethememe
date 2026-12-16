@@ -70,7 +70,11 @@ final class PhotoReel {
         }
         Photo reel=m.album.create(tag);
         reel.lastUse=m.now();
-        f.frames.subMap(from,true,to,true).forEach((tick,rows)->rows.forEach(row->reel.append(true,tick-from,row)));
+        var library=f.data.getCompound(AvatarData.KEY);
+        PhotoMotion.edge(f,from,reel,0,library);
+        f.frames.subMap(from,true,to,true).forEach((tick,rows)->rows.forEach(row->
+                reel.append(true,tick-from,row,0,library)));
+        PhotoMotion.edge(f,to,reel,to-from,library);
         f.changes.subMap(from,false,to,true).forEach((tick,rows)->rows.forEach(row->reel.append(false,tick-from,row)));
         var cut=new CompoundTag();
         cut.putInt("In",from); cut.putInt("Out",to);

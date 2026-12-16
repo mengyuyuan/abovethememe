@@ -403,3 +403,8 @@ com/abovethememe/photo/FilmLink.java
 com/abovethememe/photo/FilmCapture.java
 com/abovethememe/photo/FilmDisplay.java
 com/abovethememe/photo/FilmItemRenderer.java
+com/abovethememe/photo/AvatarData.java
+com/abovethememe/photo/AvatarSource.java
+com/abovethememe/photo/PhotoMotion.java
+com/abovethememe/photo/AvatarLink.java
+com/abovethememe/photo/AvatarPlayer.java

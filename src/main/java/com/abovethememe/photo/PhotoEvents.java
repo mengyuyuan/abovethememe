@@ -127,6 +127,10 @@ public final class PhotoEvents {
         }
         if (e.getEntity() instanceof ServerPlayer p) Photos.current.history.handle(p,e.getPos());
     }
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void observeCommand(net.minecraftforge.event.CommandEvent e) {
+        PhotoMotion.command(e.getParseResults());
+    }
     @SubscribeEvent public static void command(RegisterCommandsEvent e) {
         var root=Commands.literal("oobphoto");
         for (String op:java.util.List.of("reset","time","exit")) {

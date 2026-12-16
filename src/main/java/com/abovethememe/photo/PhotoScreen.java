@@ -338,7 +338,12 @@ final class PhotoScreen extends Screen {
                 String date=card.getString("Date")+"   第 "+card.getLong("Day")+" 天"+clock;
                 String count=card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"";
                 String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
-                g.fill(x-117,y+4,x+117,y+31,0xba101715);
+                boolean hasRig=card.getInt("Characters")>0;
+                g.fill(x-117,y+(hasRig?-8:4),x+117,y+31,0xba101715);
+                if (hasRig) {
+                    String details="模型 "+card.getInt("Characters")+" · 基础步态 · 特殊动作 "+card.getInt("Expressions");
+                    g.drawCenteredString(font,details,x,y-5,0xffdfc590);
+                }
                 g.drawCenteredString(font,font.plainSubstrByWidth(date,230),x,y+7,0xffece4d1);
                 g.drawCenteredString(font,font.plainSubstrByWidth(place,230),x,y+19,0xffece4d1);
             }
@@ -369,8 +374,8 @@ final class PhotoScreen extends Screen {
                 int mid=coordinate(0), pin=coordinate(time);
                 g.fill(mid,y+33,mid+1,y+43,0xff252627);
                 g.fill(pin-1,y+32,pin+2,y+44,0xffb0442a);
-                g.drawString(font,stamp(-before),start,y+46,0xff414446,false);
-                String right=stamp(end);
+                g.drawString(font,before%20==0?stamp(-before):precise(-before),start,y+46,0xff414446,false);
+                String right=end%20==0?stamp(end):precise(end);
                 g.drawString(font,right,x+118-font.width(right),y+46,0xff414446,false);
                 String current="<  "+precise(time)+"  >";
                 g.drawString(font,current,x-font.width(current)/2,y+46,0xff9d412d,false);

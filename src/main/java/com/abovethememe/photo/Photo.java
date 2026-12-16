@@ -10,6 +10,7 @@ import java.util.*;
 final class Photo {
     final CompoundTag data;
     final FilmObjects film;
+    int avatarBytes;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
     final UUID id;
@@ -34,6 +35,7 @@ final class Photo {
         data = tag;
         film=new FilmObjects(tag);
         id = tag.getUUID("Id");
+        avatarBytes=AvatarData.size(tag.getCompound(AvatarData.KEY));
         center = BlockPos.of(tag.getLong("Center"));
         // Keep the studio islands separated even when the source was at the world border.
         dx = (((slot+200) % 400) - 200) * 131072 - (center.getX() & ~15);
@@ -75,11 +77,15 @@ final class Photo {
         append(pose,tick,record,0);
     }
     void append(boolean pose,int tick,CompoundTag record,int take) {
+        append(pose,tick,record,take,null);
+    }
+    void append(boolean pose,int tick,CompoundTag record,int take,CompoundTag library) {
         CompoundTag row = record.copy();
         if (!pose) {
             PhotoContents.imprint(row.get("Prev"));
             PhotoContents.imprint(row.get("Next"));
         }
+        if (pose && row.contains(AvatarData.RIG)) PhotoMotion.attach(this,row,library);
         if (take>0) row.putInt("Take",take);
         row.putInt("T",tick);
         list(pose ? "Frames" : "Changes").add(row);
@@ -107,6 +113,14 @@ final class Photo {
         card.putBoolean("Gap",PhotoReel.gap(this,time));
         if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
         card.putInt("TakeCount",takes.size());
+        if (avatarBytes>0) {
+            var models=data.getCompound(AvatarData.KEY);
+            int actions=0;
+            for (String id:models.getAllKeys()) for (String key:models.getCompound(id).getCompound("Clips").getAllKeys())
+                if (key.startsWith("+")) actions++;
+            card.putInt("Characters",models.size());
+            card.putInt("Expressions",actions);
+        }
         card.putInt("Time",time);
         card.putInt("End",end);
         card.putBoolean("Playing",playing);

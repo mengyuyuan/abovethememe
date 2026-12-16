@@ -20,6 +20,110 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void portableMotionWindow(GameTestHelper h) {
+        try {
+            var dir=Files.createTempDirectory(PhotoPort.folder(),"motion");
+            byte[] mesh=AvatarData.encode(o->{
+                o.writeFloat(1);o.writeFloat(1);
+                o.writeShort(1);o.writeShort(1);o.writeShort(1);
+                o.writeShort(-1);o.writeByte(0);
+                for (int i=0;i<6;i++) o.writeFloat(0);
+                o.writeShort(1);
+                for (int i=0;i<23;i++) o.writeFloat(0);
+                o.writeInt(-1);
+            });
+            byte[] clip=AvatarData.encode(o->{
+                o.writeFloat(2);o.writeBoolean(false);o.writeShort(1);
+                o.writeShort(0);o.writeByte(0);o.writeShort(2);
+                for (float value:new float[]{0,0,0,0,2,45,0,0}) o.writeFloat(value);
+            });
+            String id=AvatarData.hash(mesh);
+            var clips=new CompoundTag();
+            clips.putByteArray("+wave",clip);
+            clips.putByteArray("+wink",clip);
+            clips.putByteArray("broken",new byte[]{1,2});
+            var group=new CompoundTag();
+            group.putByteArray("Mesh",mesh);
+            group.put("Clips",clips);
+            var library=new CompoundTag();
+            library.put(id,group);
+            library.put("invalid-id",group.copy());
+            var tag=new CompoundTag();
+            tag.putUUID("Id",UUID.randomUUID());
+            tag.put(AvatarData.KEY,library);
+            AvatarData.clean(tag);
+            library=tag.getCompound(AvatarData.KEY);
+            h.assertTrue(library.size()==1 && library.getCompound(id).getCompound("Clips").size()==2,"Damaged extras must be isolated");
+            var shutter=new CompoundTag();
+            shutter.putUUID("Origin",UUID.randomUUID());
+            shutter.putLong("Taken",20000);
+            for (String key:List.of("Before","After","End")) {
+                shutter.putInt(key,18000);
+                tag.putInt(key,18000);
+            }
+            var takes=new ListTag();
+            takes.add(shutter);
+            tag.put("Takes",takes);
+            var f=new Photo(tag,27);
+            var a=new CompoundTag();
+            a.putString(AvatarData.RIG,id);
+            a.putString(AvatarData.ACTION,"+wave");
+            a.putUUID("Key",UUID.randomUUID());
+            var b=a.copy();
+            b.putUUID("Key",UUID.randomUUID());
+            b.putString(AvatarData.ACTION,"+wink");
+            // All 180 ten-second boundaries, including both endpoints of the half-hour window.
+            for (int t=-18000;t<=18000;t+=2) {
+                if (Math.floorMod(t+4,200)>8) continue;
+                a.putDouble("X",3+Math.floorMod(t+4,200)*.25);
+                a.putInt(AvatarData.AGE,Math.floorMod(t+4,200)+12);
+                f.append(true,t,a);
+                f.append(true,t,b);
+            }
+            h.assertTrue(f.avatarBytes==mesh.length+2*clip.length,"Shared rig size grew with the number of actors");
+            var saved=PhotoSegments.snapshot(f.data);
+            PhotoSegments.pack(dir,saved);
+            h.assertTrue(saved.getList("Segments",10).size()==180 && !saved.getCompound(AvatarData.KEY).getCompound(id).contains("Mesh")
+                    && f.data.getCompound(AvatarData.KEY).getCompound(id).contains("Mesh"),"Packing mutated the playing photo or lost strips");
+            var missing=saved.copy();
+            PhotoSegments.expand(dir,saved);
+            AvatarData.clean(saved);
+            var fresh=new Photo(saved,33);
+            h.assertTrue(fresh.frames.firstKey()==-18000 && fresh.frames.lastKey()==18000 && fresh.avatarBytes==f.avatarBytes,
+                    "Motion missing after cold load");
+            fresh.time=-1;
+            var poses=FrameHistory.poses(fresh);
+            var wave=poses.getCompound(0).getString(AvatarData.ACTION).equals("+wave")?poses.getCompound(0):poses.getCompound(1);
+            var ahead=wave.getList("Ahead",10);
+            h.assertTrue(poses.size()==2 && ahead.size()==3 && ahead.getCompound(0).getInt("T")==0 &&
+                    ahead.getCompound(0).getString(AvatarData.ACTION).equals("+wave"),"Mixed actors across shutter");
+            var strip=new CompoundTag();
+            strip.putUUID("Id",UUID.randomUUID());
+            var dest=new Photo(strip,54);
+            PhotoMotion.edge(fresh,-1,dest,0,library);
+            var first=dest.frames.get(0).stream().filter(row->row.getUUID("Key").equals(a.getUUID("Key"))).findFirst().orElseThrow();
+            h.assertTrue(first.getInt(AvatarData.AGE)==15 && first.getDouble("X")==3.75 && !first.contains("Ahead"),
+                    "Mid-gesture splice lost gesture phase or leaked studio coordinates");
+            fresh.append(true,0,a,1);
+            var anchor=fresh.frames.get(-2).get(0).copy();
+            PhotoMotion.window(fresh,anchor);
+            h.assertTrue(anchor.getList("Ahead",10).isEmpty(),"Retake must break interpolation");
+            var cut=new CompoundTag();
+            cut.putInt("In",0);cut.putInt("Out",3);
+            fresh.list("Cuts").add(cut);
+            var other=fresh.frames.get(-2).get(1).copy();
+            PhotoMotion.window(fresh,other);
+            h.assertTrue(other.getList("Ahead",10).isEmpty(),"Interpolated over a cut");
+            Files.delete(dir.resolve(id+".avatar"));
+            PhotoSegments.expand(dir,missing);
+            AvatarData.clean(missing);
+            h.assertTrue(!missing.contains(AvatarData.KEY) && new Photo(missing,0).frames.size()==f.frames.size(),
+                    "Missing model lost world history");
+            h.succeed();
+        } catch (Exception error) { throw new RuntimeException(error); }
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void portableNegative(GameTestHelper h) {
         var sl=h.getLevel();
         var m=Photos.current;

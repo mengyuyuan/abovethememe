@@ -25,6 +25,7 @@ public final class PhotoClientGameTest {
     static boolean started;
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         var mc=Minecraft.getInstance();
+        if (System.getenv("OOB_AVATAR")!=null) return;
         if (event.phase!=TickEvent.Phase.END || mc.getOverlay()!=null) return;
         if ("1".equals(System.getenv("OOB_QA_LAND"))) { PhotoPanoramaTest.tick(mc); return; }
         if (!started) {
