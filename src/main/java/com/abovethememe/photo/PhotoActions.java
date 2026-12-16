@@ -179,6 +179,7 @@ public final class PhotoActions {
         Photos m=Photos.current;
         if (m==null || m.server!=p.getServer() || !p.isAlive()) return;
         if (op.equals("filmReply")) { FilmLink.reply(p,n); return; }
+        if (op.equals("filmPose")) { FilmStream.reply(p,n); return; }
         if (op.equals("cover")) { expose(p,n); return; }
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {
@@ -266,7 +267,7 @@ public final class PhotoActions {
                     PhotoBlade.window(hanging,PhotoLens.from(hanging).eye(),packet,PhotoBlade.visible(hanging,p));
                     hanging.weather.window(hanging,PhotoLens.from(hanging).eye(),packet);
                 }
-                FilmLink.show(p,hanging);
+                FilmLink.show(p,hanging,packet);
                 send(p,"wall",packet);
             } else {
                 m.watch(p,hanging);

@@ -75,6 +75,7 @@ final class PhotoReel {
         reel.lastUse=m.now();
         var library=f.data.getCompound(AvatarData.KEY);
         AnimalHistory.cut(f,reel,from,to);
+        f.motion.cut(reel.motion,from,to);
         PhotoCues.cut(f,reel,from,to);
         f.props.cut(reel.props,from,to);
         f.weather.cut(reel,from,to);

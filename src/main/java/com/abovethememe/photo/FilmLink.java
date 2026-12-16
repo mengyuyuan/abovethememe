@@ -11,7 +11,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 final class FilmLink {
     private static final Map<ServerPlayer,Request> pending=new WeakHashMap<>();
     private static final Map<ServerPlayer,Map<UUID,Delivery>> delivered=new WeakHashMap<>();
-    private record Delivery(int revision,Set<String> keys) {}
+    private record Delivery(int revision,Set<String> keys,FilmStream.Sent poses) {}
 
     private static final class Request {
         final UUID token=UUID.randomUUID();
@@ -65,7 +65,16 @@ final class FilmLink {
         if (export) Scene.store(f,Photos.current.studio());
         f.props.save(f.data);
         var keys=new PhotoContents(f.data).models;
-        keys.keySet().removeIf(k->k.length()>320 || f.film.art().contains(k));
+        var shot=export || f.takes.isEmpty()?null:f.takes.get(f.takes.size()-1);
+        var watch=new HashSet<String>();
+        if (shot!=null && (shot.before>0 || shot.outside && shot.after>0))
+            keys.forEach((k,s)->{
+                if (k.startsWith("e/") && s.hasUUID("Who") && (shot.subjects.contains(s.getUUID("Who")) ||
+                        f.film.extras.contains(k) && f.frames.getOrDefault(0,List.of()).stream().anyMatch(row->
+                                row.getInt("Take")==shot.index && row.getBoolean("FilmObject") &&
+                                s.getUUID("Who").equals(FilmObjects.actorId(row))))) watch.add(k);
+            });
+        keys.keySet().removeIf(k->k.length()>320 || f.film.art().contains(k) && !watch.contains(k));
         if (keys.isEmpty()) { if (export) write(p,f); return; }
         if (prev!=null) finish(p,prev);
         var ask=new Request(f,keys);
@@ -76,11 +85,16 @@ final class FilmLink {
             var row=new CompoundTag();
             row.putString("Key",e.getKey());
             row.put("Spec",e.getValue());
+            if (watch.contains(e.getKey())) {
+                row.putBoolean("Observe",true);
+                if (f.film.art().contains(e.getKey())) row.putBoolean("Reuse",true);
+            }
             rows.add(row);
         }
         var packet=new CompoundTag();
         packet.putUUID("Id",ask.token);
         packet.put("Rows",rows);
+        if (!watch.isEmpty()) FilmStream.open(p,shot,ask.token,watch,packet);
         PhotoActions.send(p,"filmAsk",packet);
     }
     static void reply(ServerPlayer p,CompoundTag packet) {
@@ -100,13 +114,14 @@ final class FilmLink {
         r.photo.dirty=true;
     }
     static void tick(ServerPlayer p) {
+        FilmStream.tick(p);
         var r=pending.get(p);
         if (r==null) return;
         r.photo.lastUse=Photos.current.now();
         if (Photos.current.now()>=r.expiry) finish(p,r);
     }
-    static void forget(ServerPlayer p) { pending.remove(p); delivered.remove(p); }
-    static void clear() { pending.clear(); delivered.clear(); }
+    static void forget(ServerPlayer p) { pending.remove(p); delivered.remove(p); FilmStream.forget(p); }
+    static void clear() { pending.clear(); delivered.clear(); FilmStream.clear(); }
     private static void finish(ServerPlayer p,Request r) {
         pending.remove(p);
         if (r.photo.dirty) Photos.current.album.save(r.photo);
@@ -122,14 +137,18 @@ final class FilmLink {
         }
     }
 
-    static void show(ServerPlayer p,Photo f) {
+    static void show(ServerPlayer p,Photo f,CompoundTag message) {
+        FilmStream.window(p,f,message,artwork(p,f));
+    }
+    private static FilmStream.Sent artwork(ServerPlayer p,Photo f) {
         AvatarLink.show(p,f);
         var cache=delivered.computeIfAbsent(p,k->new LinkedHashMap<>(8,.75f,true));
         var previous=cache.get(f.id);
-        if (previous!=null && previous.revision==f.film.revision) return;
+        if (previous!=null && previous.revision==f.film.revision) return previous.poses;
         if (previous==null && cache.size()>=4) cache.remove(cache.keySet().iterator().next());
         Set<String> sent=previous==null?new HashSet<>():previous.keys;
-        cache.put(f.id,new Delivery(f.film.revision,sent));
+        var poses=previous==null?new FilmStream.Sent():previous.poses;
+        cache.put(f.id,new Delivery(f.film.revision,sent,poses));
         var tag=new CompoundTag();
         tag.putUUID("Id",f.id);
         tag.put("Slots",f.film.palette());
@@ -137,11 +156,12 @@ final class FilmLink {
         var art=f.film.art();
         for (String k:art.getAllKeys()) {
             if (k.startsWith("i/") && !FilmObjects.absent(k.substring(2),BuiltInRegistries.ITEM)) continue;
-            if (k.startsWith("e/") && !f.film.extras.contains(k) &&
+            if (k.startsWith("e/") && !f.film.extras.contains(k) && !f.motion.animated(k) &&
                     !FilmObjects.absent(k.substring(2).split("#",2)[0],BuiltInRegistries.ENTITY_TYPE)) continue;
             if (k.startsWith("b/") && !f.film.hasSlot(k)) continue;
             if (!sent.add(k)) continue;
             split(f.id,k,art.getByteArray(k),part->PhotoActions.send(p,"filmPart",part));
         }
+        return poses;
     }
 }

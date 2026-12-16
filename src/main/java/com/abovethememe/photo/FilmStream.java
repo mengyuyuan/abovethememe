@@ -1,0 +1,119 @@
+package com.abovethememe.photo;
+
+import java.util.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
+
+/** Geometry uploads remain tied to the authenticated shutter, not to the item held later. */
+final class FilmStream {
+    private record Exposure(UUID photo,int take,Set<String> keys,long expires) {}
+    private static final class Uploads {
+        final Map<UUID,Exposure> requests=new LinkedHashMap<>();
+        long tick;
+        int bytes,count;
+    }
+    private static final Map<ServerPlayer,Uploads> open=new WeakHashMap<>();
+    static void clear() { open.clear(); }
+    static void forget(ServerPlayer p) { open.remove(p); }
+    static void tick(ServerPlayer p) {
+        var uploads=open.get(p);
+        if (uploads==null) return;
+        long now=Photos.current.now();
+        uploads.requests.values().removeIf(e->e.expires<now || !Photos.current.album.active.containsKey(e.photo));
+        if (uploads.requests.isEmpty()) forget(p);
+    }
+    static void open(ServerPlayer p,PhotoTake shot,UUID token,Set<String> keys,CompoundTag packet) {
+        var uploads=open.computeIfAbsent(p,k->new Uploads());
+        int after=shot.outside?shot.after:0;
+        packet.putLong("Taken",shot.taken);
+        packet.putInt("Before",shot.before);
+        packet.putInt("After",after);
+        if (uploads.requests.size()>=FilmArt.COUNT) uploads.requests.remove(uploads.requests.keySet().iterator().next());
+        uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+after+1200));
+    }
+    static void reply(ServerPlayer p,CompoundTag packet) {
+        var uploads=open.get(p);
+        if (uploads==null || !packet.hasUUID("Id")) return;
+        var request=uploads.requests.get(packet.getUUID("Id"));
+        long now=Photos.current.now();
+        if (request==null || now>request.expires) return;
+        String key=packet.getString("Key");
+        if (!request.keys.contains(key)) return;
+        var f=Photos.current.album.active.get(request.photo);
+        if (f==null || request.take>=f.takes.size()) return;
+        var shot=f.takes.get(request.take);
+        int t=packet.getInt("T"),layout=packet.getInt("Layout");
+        if (!Photos.current.origin.equals(shot.origin) || t< -shot.before || t>(shot.outside?shot.end:0)) return;
+        var delta=packet.getByteArray("XYZ");
+        if (uploads.tick!=now) { uploads.tick=now;uploads.count=uploads.bytes=0; }
+        if (delta.length==0 || delta.length>FilmPose.MAX || ++uploads.count>48 ||
+                (uploads.bytes+=delta.length)>65536) return;
+        if (packet.getBoolean("Absolute")) {
+            // A later exposure of the same actor may have a different shutter posture.
+            var base=f.motion.base(f,key);
+            if (base==null || base.layout()!=layout) return;
+            var points=FilmPose.unpack(delta,base.rest().length,null);
+            if (points==null || (delta=FilmPose.pack(points,base.rest()))==null) return;
+        }
+        boolean first=!f.motion.animated(key);
+        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta)) return;
+        if (first) f.film.revision++;
+        f.dirty=true;
+    }
+
+    // One bounded FIFO per delivered sheet. Identical eviction order on the receiver.
+    static final class Sent {
+        private final Map<FilmWindow.Stamp,Integer> ends=new LinkedHashMap<>();
+        private int budget;
+        private long tick=Long.MIN_VALUE;
+        void send(ServerPlayer p,Photo f,FilmMotion.Ref ref,FilmPose.Track track,FilmPose.Span span) {
+            var stamp=new FilmWindow.Stamp(ref,span.start);
+            if (ends.getOrDefault(stamp,Integer.MIN_VALUE)==span.end) return;
+            if (tick!=Photos.current.now()) { tick=Photos.current.now();budget=64*1024; }
+            if (budget<=0) return;
+            var packet=new CompoundTag();
+            packet.putUUID("Id",f.id);
+            packet.putString("Key",ref.key());
+            packet.putInt("Take",ref.take());
+            packet.putInt("Layout",track.base.layout());
+            packet.putInt("T",span.start);packet.putInt("Last",span.end);
+            packet.putByteArray("XYZ",span.delta);
+            PhotoActions.send(p,"filmPose",packet);
+            budget-=span.delta.length+160;
+            ends.put(stamp,span.end);
+            if (ends.size()>FilmWindow.COUNT) ends.remove(ends.keySet().iterator().next());
+        }
+    }
+    static void window(ServerPlayer p,Photo f,CompoundTag message,Sent sent) {
+        if (f.motion.tracks.isEmpty() && f.motion.offset==0 && !f.motion.damaged) return;
+        f.motion.describe(message);
+        int t=f.time;
+        int low=Integer.MIN_VALUE,high=Integer.MAX_VALUE;
+        for (var raw:f.data.getList("Cuts",10)) {
+            var cut=(CompoundTag)raw;
+            if (cut.getInt("Out")<t) low=Math.max(low,cut.getInt("Out")+1);
+            else if (cut.getInt("In")>t) high=Math.min(high,cut.getInt("In")-1);
+            else return;
+        }
+        var refs=new LinkedHashSet<FilmMotion.Ref>();
+        for (var raw:message.getList("Poses",10)) {
+            var row=(CompoundTag)raw;
+            if (!row.hasUUID("Key") || !row.contains("Mob")) continue;
+            var ref=FilmMotion.ref(row);
+            if (f.motion.offset!=0) row.putInt("ArtOffset",f.motion.offset);
+            if (!f.motion.tracks.containsKey(ref)) continue;
+            row.putBoolean("RecordedModel",true);
+            if (low!=Integer.MIN_VALUE) row.putInt("MotionMin",low);
+            if (high!=Integer.MAX_VALUE) row.putInt("MotionMax",high);
+            refs.add(ref);
+        }
+        // Fill the two current endpoints before prefetching in either direction.
+        for (int radius:new int[]{FilmPose.STEP,9}) for (var ref:refs) {
+            var track=f.motion.tracks.get(ref);
+            int min=Math.max(t-radius,low),max=Math.min(t+radius,high);
+            var first=track.entries.floorEntry(min);
+            if (first!=null && first.getValue().end>=min) min=first.getKey();
+            for (var span:track.entries.subMap(min,true,max,true).values()) sent.send(p,f,ref,track,span);
+        }
+    }
+}

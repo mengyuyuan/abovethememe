@@ -27,6 +27,62 @@ public final class LivingPhotoGameTest {
         return new Photo(root,0);
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void foreignPoseWindow(GameTestHelper h) {
+        var f=inkFilm(20,90);
+        String key=FilmObjects.mobKey("fixture:visitor",UUID.randomUUID());
+        var one=new FilmMotion.Ref(key,0);
+        var two=new FilmMotion.Ref(key,1);
+        var face=new FilmArt.Quad(0,-1,new short[20]);
+        var art=new FilmArt("test",1,List.of(new FilmArt.Ink(1,1,new int[]{-1})),
+                List.of(new FilmArt.Frame(0,List.of(face))));
+        try { f.film.received(key,art.bytes()); }
+        catch (java.io.IOException error) { throw new AssertionError(error); }
+        var base=new FilmPose.Base(art);
+        var point=base.rest().clone();
+        point[0]=300;
+        point[2]=-900;
+        byte[] a={0},b=FilmPose.pack(point,base.rest());
+        int layout=base.layout();
+        face.points()[3]=99;
+        int changed=FilmPose.layout(List.of(face));
+        h.assertTrue(layout!=changed && !f.motion.append(f,one,changed,0,0,a) &&
+                !f.motion.append(f,one,layout,0,0,new byte[]{4}) &&
+                !f.motion.append(f,one,layout,-21,0,b),"UV, invalid stream or time accepted");
+        h.assertTrue(f.motion.append(f,one,layout,-3,-3,a) && f.motion.append(f,one,layout,0,0,a) &&
+                f.motion.append(f,one,layout,3,3,b) && f.motion.append(f,one,layout,9,9,a) &&
+                f.motion.append(f,two,layout,0,0,b) && !f.motion.append(f,two,layout,0,0,a),"row merge or duplicate");
+        f.commit();
+        var old=PhotoSegments.snapshot(f.data);
+        f.motion.append(f,one,layout,12,12,b);
+        f.commit();
+        var copy=old.copy();
+        var read=new Photo(copy,1);
+        var track=read.motion.tracks.get(one);
+        h.assertTrue(!read.motion.damaged && read.motion.entries==4 && track.at(1)[0]==100 &&
+                track.at(4)==null && read.motion.tracks.get(two).at(0)[0]==300,"motion cross-talk or snapshot mutated");
+        var clip=inkFilm(0,1);
+        read.motion.cut(clip.motion,1,2);
+        var trimmed=clip.motion.tracks.get(one);
+        h.assertTrue(trimmed.at(0)[2]==-300 && trimmed.at(1)[0]==200 && clip.motion.entries==2,"cut not interpolated");
+        var window=new FilmWindow();
+        for (var span:track.entries.descendingMap().values()) {
+            var packet=new CompoundTag();
+            packet.putString("Key",key);
+            packet.putInt("Layout",layout);packet.putInt("T",span.start);
+            packet.putInt("Last",span.end);packet.putByteArray("XYZ",span.delta);
+            window.accept(packet,base);
+        }
+        h.assertTrue(window.sample(one,base,1.5f,-3,9).coord(0)==150 &&
+                window.sample(one,base,1.5f,-3,2).coord(0)==0 && window.sample(two,base,0,-3,9)==null &&
+                window.sample(one,base,7,-3,9)==null,"reverse, cut, missing section or second exposure");
+        copy.getList(FilmMotion.KEY,10).getCompound(0).getList("Poses",10).getCompound(1).putInt("Check",0);
+        var damaged=new Photo(copy,2);
+        h.assertTrue(damaged.motion.damaged && damaged.motion.entries==3 &&
+                damaged.motion.tracks.get(two).at(0)[0]==300,"bad row spread to other take");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void outfitCutAndExport(GameTestHelper h) {
         var track=new CompoundTag();
         track.putUUID("Key",UUID.randomUUID());

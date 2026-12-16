@@ -19,20 +19,27 @@ import net.minecraft.world.phys.AABB;
 import java.io.*;
 import java.util.*;
 
-/** Bake public model output on the photographer's client. Sample only while aiming, never in the background. */
+/** Bake textures on request. Visible surfaces also supply a bounded, client-local pose history. */
 final class FilmCapture {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,Deque<Sample>> recent=new LinkedHashMap<>();
-    private record Sample(long tick,List<ResourceLocation> textures,List<FilmArt.Quad> mesh) {}
+    private static final Map<UUID,Sample> sampled=new HashMap<>();
+    record Sample(long tick,List<ResourceLocation> textures,List<FilmArt.Quad> mesh) {}
     private static final java.util.regex.Pattern LAYER=java.util.regex.Pattern.compile(
             "([a-z0-9_.-]+:textures/[a-z0-9_./-]+[.]png)");
     private static final FilmVertices discard=new FilmVertices(null);
 
     private static long requestedUntil;
-    static void authorize() { requestedUntil=net.minecraft.Util.getMillis()+12000; }
-    static void clear() { recent.clear(); requestedUntil=0; pending=null; FilmStudio.clear(); }
+    private static boolean shutter;
+    static void authorize(boolean expose) {
+        shutter=expose;
+        requestedUntil=net.minecraft.Util.getMillis()+12000;
+    }
+    static void clear() { recent.clear(); sampled.clear(); requestedUntil=0; pending=null; FilmStudio.clear(); FilmObserver.clear(); }
 
     static void aim() {
+        sampled.clear();
+        FilmObserver.tick();
         develop();
         if (mc.level==null || mc.player==null || mc.player.tickCount%3!=0) return;
         long now=mc.level.getGameTime();
@@ -58,7 +65,9 @@ final class FilmCapture {
         }
     }
 
-    private static Sample sample(Entity mob) {
+    static Sample sample(Entity mob) {
+        var hit=sampled.get(mob.getUUID());
+        if (hit!=null && hit.tick==mc.level.getGameTime()) return hit;
         var renderer=mc.getEntityRenderDispatcher().getRenderer(mob);
         var texture=renderer.getTextureLocation(mob);
         var layers=new ArrayList<ResourceLocation>();
@@ -84,18 +93,24 @@ final class FilmCapture {
         };
         renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
         stream.finish();
-        return faces.isEmpty() || stream.overflow?null:new Sample(mc.level.getGameTime(),layers,faces);
+        if (faces.isEmpty() || stream.overflow) return null;
+        var result=new Sample(mc.level.getGameTime(),layers,faces);
+        sampled.put(mob.getUUID(),result);
+        return result;
     }
 
     private static Batch pending;
     private static final class Batch {
         final UUID token;
+        final CompoundTag request;
+        int materials;
         final Deque<CompoundTag> rows=new ArrayDeque<>();
         final Map<UUID,Entity> nearby=new HashMap<>();
         final net.minecraft.client.multiplayer.ClientLevel level=mc.level;
         int used;
         Batch(CompoundTag ask) {
             token=ask.getUUID("Id");
+            request=ask;
             var wanted=new HashSet<UUID>();
             for (var raw:ask.getList("Rows",10)) {
                 if (rows.size()>=FilmArt.COUNT) break;
@@ -111,6 +126,7 @@ final class FilmCapture {
     static void answer(CompoundTag ask) {
         if (!ask.hasUUID("Id") || net.minecraft.Util.getMillis()>requestedUntil) return;
         requestedUntil=0;
+        if (!shutter) ask.remove("Taken");
         if (mc.level!=null) pending=new Batch(ask);
     }
     // Time-slice large modpacks. A single custom draw cannot be preempted, so yield after each readback.
@@ -136,7 +152,11 @@ final class FilmCapture {
                     if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type))
                         mob=BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level);
                     var subject=mob;
-                    bytes=tryModel(()->actor(who,subject),FilmArt.MAX);
+                    bytes=tryModel(()->actor(who,subject,batch),FilmArt.MAX);
+                    if (bytes!=null && row.getBoolean("Observe") &&
+                            (row.getBoolean("Reuse") || batch.used+bytes.length<=FilmArt.TOTAL))
+                        FilmObserver.watch(batch.request,key,who,bytes,batch.materials,row.getBoolean("Reuse"));
+                    if (row.getBoolean("Reuse")) continue;
                     if (bytes==null && mob!=null) {
                         readback=true;
                         bytes=encode(FilmStudio.actor(mob),FilmArt.MAX);
@@ -188,7 +208,7 @@ final class FilmCapture {
         return bytes.length<=limit?bytes:null;
     }
 
-    private static FilmArt actor(UUID id,Entity mob) throws IOException {
+    private static FilmArt actor(UUID id,Entity mob,Batch batch) throws IOException {
         var q=recent.remove(id);
         if (q==null) q=new ArrayDeque<>();
         if (mob!=null) {
@@ -197,6 +217,7 @@ final class FilmCapture {
         }
         if (q.isEmpty()) return null;
         var last=q.getLast();
+        batch.materials=last.textures.hashCode();
         var inks=new ArrayList<FilmArt.Ink>();
         int used=512;
         for (var layer:last.textures) {

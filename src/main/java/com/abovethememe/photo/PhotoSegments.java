@@ -20,6 +20,9 @@ final class PhotoSegments {
                 var rows=new ListTag();
                 rows.addAll(data.getList(key,10));
                 result.put(key,rows);
+            } else if (key.equals(FilmMotion.KEY)) {
+                // FilmMotion publishes a new tree on commit, old snapshots stay immutable.
+                result.put(key,data.get(key));
             } else if (key.equals(AvatarData.KEY)) {
                 // Bytes are immutable. Only the membership of the clip table can change during an async save.
                 var source=data.getCompound(key);

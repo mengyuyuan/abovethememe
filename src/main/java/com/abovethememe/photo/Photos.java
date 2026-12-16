@@ -613,7 +613,7 @@ public final class Photos {
                 PhotoLens.from(f).save(tag);
             }
         }
-        FilmLink.show(p,f);
+        FilmLink.show(p,f,tag);
         ModNetwork.sendToPlayer(p,new PhotoPacket("clock",tag));
     }
     void tick() {

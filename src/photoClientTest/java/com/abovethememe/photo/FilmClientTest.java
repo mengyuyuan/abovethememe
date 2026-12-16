@@ -15,6 +15,13 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
+    private static final boolean motion="1".equals(System.getenv("OOB_QA_MOTION"));
+    private static volatile java.util.UUID projection;
+    private static volatile int at;
+    private static volatile short[] expected;
+    private static volatile int checked;
+    private static long nanos;
+    private static final long[] costs=new long[153];
     private static final boolean forge="1.20.1".equals(PhotoPort.VERSION);
     private static final ResourceLocation type=key(forge?"alexsmobs:grizzly_bear":"mutantmonsters:mutant_snow_golem");
     private static final ResourceLocation item=key(forge?"alexsmobs:banana":"mutantmonsters:creeper_shard");
@@ -30,6 +37,28 @@ final class FilmClientTest {
 
     static void tick(Minecraft mc,int t) {
         if (done || t>245) { mc.stop();return; }
+        if (motion && source && t>=50 && t<=202) {
+            costs[t-50]=FilmObserver.workNanos-nanos;
+            nanos=FilmObserver.workNanos;
+            if (t==202) {
+                java.util.Arrays.sort(costs,1,costs.length);
+                System.out.println("MOTION-LOCAL ticks=152 p95us="+costs[145]/1000+" p99us="+costs[151]/1000+
+                        " ringEstimate="+FilmObserver.residentBytes()+" uploadedXYZ="+FilmObserver.uploaded);
+            }
+        }
+        if (motion && !source && (t==82 || t==124 || t==156)) {
+            try {
+                var actor=Viewer.figure(projection);
+                check(actor!=null,"no projection "+projection);
+                float time=AvatarPlayer.time(actor,-999);
+                var measured=FilmDisplay.poseAt(actor,time);
+                check(measured!=null && Math.abs(time-at)<.01,"no decoded pose at "+at+" got "+time);
+                for (int i=0;i<expected.length;i++)
+                    check(Math.abs(measured.coord(i)-expected[i])<=.51,"wrong vertex "+i);
+                System.out.println("MOTION-READ "+time+" XYZ="+expected.length+" hash="+java.util.Arrays.hashCode(expected));
+                checked++;
+            } catch (Throwable error) { error.printStackTrace();done=true;return; }
+        }
         if (source && hull && t==78) {
             try {
                 var subject=(Mob)mc.level.getEntity(mob.getId());
@@ -88,7 +117,7 @@ final class FilmClientTest {
             p.getInventory().clearContent();
             p.getInventory().setItem(0,new ItemStack(ModItems.MEMORY_CAMERA.get()));
             p.getPersistentData().putInt("OobBefore",1);
-            p.getPersistentData().putInt("OobAfter",0);
+            p.getPersistentData().putInt("OobAfter",motion?1:0);
             sl.setDayTime(1000);
             for (int x=0;x<16;x++) for (int z=0;z<16;z++)
                 sl.setBlock(new BlockPos(x,-61,z),Blocks.SMOOTH_STONE.defaultBlockState(),2);
@@ -106,7 +135,12 @@ final class FilmClientTest {
             mob.setYHeadRot(90+t);
             mob.setYBodyRot(145);
         }
-        if (t==159) {
+        if (motion && t>98 && t<190 && mob!=null) {
+            mob.setYHeadRot((float)(145+60*Math.sin(t*.14)));
+            mob.setXRot((float)(35*Math.cos(t*.11)));
+            mob.teleportTo(8.5+Math.sin(t*.09),-60,8.5);
+        }
+        if (t==(motion?208:159)) {
             film=m.album.active.values().stream().filter(f->f.subjects.contains(mob.getUUID())).findFirst().orElseThrow();
             var file=m.album.export(film);
             var copy=PhotoPort.read(file);
@@ -123,7 +157,16 @@ final class FilmClientTest {
             }
             check(poses>1 && art.contains("i/"+item) && art.getAllKeys().stream().anyMatch(k->k.startsWith("b/"+block)),"art "+art.getAllKeys());
             check(film.frames.values().stream().flatMap(java.util.Collection::stream).anyMatch(r->r.getBoolean("FilmTrack")),"motion");
-            if (hull) {
+            if (motion) {
+                var portable=new Photo(copy,0);
+                var card=portable.card();
+                System.out.println("MOTION-WRITE "+type+" actors="+card.getInt("MotionActors")+" range="+card.getInt("MotionStart")+
+                        ".."+card.getInt("MotionEnd")+" poses="+portable.motion.entries+" cost="+portable.motion.bytes+
+                        " package="+Files.size(file));
+                check(!portable.motion.damaged && card.getInt("MotionStart")< -10 && card.getInt("MotionEnd")>40 &&
+                        portable.motion.entries>6,"recorded motion");
+                Files.copy(file,Path.of("motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+            } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
                 for (String k:art.getAllKeys()) art.putByteArray(k,samples[k.startsWith("e/")?0:k.startsWith("b/")?1:2].bytes());
@@ -153,19 +196,32 @@ final class FilmClientTest {
             p.getInventory().setItem(0,stack);
             check(!FrameHistory.poses(film).isEmpty(),"initial pose");
         }
-        if (t==58) p.connection.teleport(film.dx+8.5,-60,film.dz+3.5,0,6);
-        if (t==95) {
+        if (motion && (t==58 || t==95 || t==134)) {
+            var track=film.motion.tracks.values().iterator().next();
+            var start=track.entries.ceilingKey(t==58?8:t==95?-20:46);
+            check(start!=null,"observation");
+            at=track.at(start+1)!=null?start+1:start;
+            expected=track.at(at);
+            m.seek(film,at);
+            var rows=FrameHistory.poses(film);
+            projection=java.util.stream.StreamSupport.stream(rows.spliterator(),false).map(r->(net.minecraft.nbt.CompoundTag)r)
+                    .filter(r->r.getString("Mob").equals(type.toString())).findFirst().orElseThrow().getUUID("Key");
+            p.connection.teleport(film.dx+8.5,-60,film.dz+3.5,0,6);
+        }
+        if (t==58 && !motion) p.connection.teleport(film.dx+8.5,-60,film.dz+3.5,0,6);
+        if (t==95 && !motion) {
             m.seek(film,-12);
             check(FrameHistory.poses(film).stream().anyMatch(r->((net.minecraft.nbt.CompoundTag)r).getBoolean("FilmTrack")),"rewind");
             p.connection.teleport(film.dx+4.5,-60,film.dz+6,-58,7);
         }
-        if (t==134) {
+        if (t==134 && !motion) {
             m.seek(film,0);
             p.connection.teleport(film.dx+8.5,-60,film.dz+13.5,180,6);
         }
         if (t==175) {
             Scene.store(film,m.studio());
             var copy=PhotoPort.read(m.album.export(film));
+            if (motion) check(checked==3 && new Photo(copy,1).motion.entries==film.motion.entries,"lost portable poses");
             check(new PhotoContents(copy).missing.contains(type.toString()) && new PhotoContents(copy).missing.contains(block.toString()),"checkpoint");
             m.leave(p,film);
             check(p.getInventory().getItem(0).is(ModItems.FILM_ITEM.get()),"carry");
