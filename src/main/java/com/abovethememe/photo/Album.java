@@ -219,6 +219,7 @@ final class Album {
         copy.remove("Origin");
         copy.remove("StudioOrigin");
         copy.remove("Takes");
+        for (var raw:copy.getList("AnimalTracks",10)) ((CompoundTag)raw).remove("Take");
         copy.remove("Developing");
         for (Tag t:copy.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
         copy.putInt("Time",0);

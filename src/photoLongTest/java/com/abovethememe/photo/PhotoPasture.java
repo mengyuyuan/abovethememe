@@ -23,6 +23,7 @@ final class PhotoPasture {
     static volatile byte[] backdrop;
     private static ImpostorEntity pig;
     private static LivingEntity sheep;
+    private static net.minecraft.world.entity.animal.Pig walker;
     private static Field deadline;
 
     static void build(ServerLevel sl,ServerPlayer p) {
@@ -45,6 +46,10 @@ final class PhotoPasture {
         sheep=EntityType.SHEEP.create(sl);
         sheep.moveTo(8.5,-60,11.5,180,0);
         sl.addFreshEntity(sheep);
+        walker=EntityType.PIG.create(sl);
+        walker.setNoAi(true);
+        walker.moveTo(11,-60,6,0,0);
+        sl.addFreshEntity(walker);
         pig=ModEntities.IMPOSTOR.get().create(sl);
         pig.setNoAi(true);
         pig.setPersistenceRequired();
@@ -79,7 +84,11 @@ final class PhotoPasture {
             deadline.setLong(sl.getServer(),net.minecraft.Util.getMillis()-50);
         } catch (IllegalAccessException ex) { throw new AssertionError(ex); }
         double u=t*.033, v=t*.027;
-        walk(p,8.5+4*Math.sin(u),7+.95*Math.cos(u),4*Math.cos(u),-.95*Math.sin(u),t);
+        double reach=t>0 && Math.sin(u)<0?9.5:4;
+        walk(p,8.5+reach*Math.sin(u),7+.95*Math.cos(u),reach*Math.cos(u),-.95*Math.sin(u),t);
+        // After the shutter, the ordinary pig and the photographer open different columns.
+        double path=t>0?t*.017:0;
+        walk(walker,11+5*(1-Math.cos(path)),6,Math.sin(path),0,t);
         walk(pig,8+3.5*Math.sin(v),3.35-2.1*Math.cos(v),3.5*Math.cos(v),2.1*Math.sin(v),t);
         if (t%63==0) p.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
         if (t==0) sheep.moveTo(8.5,-60,11.5,180,0);
@@ -96,9 +105,20 @@ final class PhotoPasture {
                 +" player="+people+" pig="+pigs+" residents="+animals.size()+" chunks="+f.terrain.size());
         int grazers=f.data.getList("AnimalTracks",10).stream().mapToInt(raw->
                 ((net.minecraft.nbt.CompoundTag)raw).getIntArray("Points").length/5).sum();
-        System.out.println("DURATION-SHEEP points="+grazers);
-        if (grazers<4500 || people<17999 || pigs<17999 || animals.stream().noneMatch(r->
-                "minecraft:sheep".equals(((net.minecraft.nbt.CompoundTag)r).getCompound("Body").getString("id"))))
+        System.out.println("DURATION-ANIMALS points="+grazers);
+        if (walker==null) return; // A replay has no live test herd.
+        for (var animal:new LivingEntity[]{walker,sheep}) {
+            var track=f.data.getList("AnimalTracks",10).stream().map(raw->(net.minecraft.nbt.CompoundTag)raw)
+                    .filter(row->animal.getUUID().equals(row.getUUID("Key"))).findFirst().orElseThrow();
+            int[] points=track.getIntArray("Points");
+            if (animal.isRemoved() || points.length<9000*5 || points[0]>-17996 || points[points.length-5]!=18000)
+                throw new AssertionError("incomplete track "+track.getString("Mob"));
+        }
+        if (!f.terrain.containsKey(net.minecraft.world.level.ChunkPos.asLong(-1,0)) ||
+                !f.terrain.containsKey(net.minecraft.world.level.ChunkPos.asLong(1,0)))
+            throw new AssertionError("missing new columns");
+        if (grazers<18000 || people<17999 || pigs<17999 || animals.stream().anyMatch(r->
+                ((net.minecraft.nbt.CompoundTag)r).getBoolean("Captured")))
             throw new AssertionError("pasture take incomplete");
     }
 }

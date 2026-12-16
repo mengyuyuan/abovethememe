@@ -73,15 +73,16 @@ public final class LivingPhotoGameTest {
         var photo=new Photo(data,0);
         var take=PhotoTake.start(photo,data,false);
         take.area.add(sheep.chunkPosition().toLong());
-        var resident=Scene.animal(sheep,0,0,true);
-        resumed.animals.capture(take,sheep,resident);
+        take.outside=true;
+        take.subject(sheep.getUUID());
+        resumed.animals.capture(take,sheep);
         photo.time=-7;
         var pose=FrameHistory.poses(photo).getCompound(0);
-        h.assertTrue(pose.getUUID("Key").equals(resident.getUUID("Role")) && pose.getDouble("X")==5 &&
+        h.assertTrue(pose.getUUID("Key").equals(sheep.getUUID()) && pose.getDouble("X")==5 &&
                 pose.getInt("Color")==DyeColor.BLUE.getId() && pose.getList("Ahead",10).getCompound(0).getDouble("X")==6,
                 "Interrupted sheep motion after restart");
         photo.time=0;
-        h.assertTrue(FrameHistory.poses(photo).isEmpty(),"Sheep shown twice at the shutter");
+        h.assertTrue(FrameHistory.poses(photo).size()==1,"Expected one sheep at the shutter");
         var strip=new Photo(data.copy(),1);
         strip.data.remove("AnimalTracks");
         strip.end=4;
@@ -696,8 +697,8 @@ public final class LivingPhotoGameTest {
             m.shoot(actor,camera,false,null,null,lens,new Photos.Defaults(0,0,radius));
             var f=m.album.active.values().stream().filter(p->!old.contains(p.id)).findFirst().orElseThrow();
             shots.add(f);
-            h.assertTrue(f.subjects.isEmpty() && f.loaded.isEmpty() && !sheep.isRemoved() &&
-                    f.list("Creatures").stream().anyMatch(t -> ((CompoundTag)t).getCompound("Body").getString("id").equals("minecraft:sheep")),
+            h.assertTrue(f.subjects.contains(sheep.getUUID()) && f.loaded.isEmpty() && !sheep.isRemoved() &&
+                    FrameHistory.poses(f).stream().anyMatch(t -> ((CompoundTag)t).getUUID("Key").equals(sheep.getUUID())),
                      "Empty view removed a background animal or started ticking the world");
         }
         h.assertTrue(shots.get(0).terrain.size()==9 && shots.get(1).terrain.size()==25 && shots.get(2).terrain.size()==1,
@@ -707,15 +708,68 @@ public final class LivingPhotoGameTest {
         Scene.load(original,m.studio(),original.key(box));
         var copied=(ChestBlockEntity)m.studio().getBlockEntity(original.toWorld(box));
         h.assertTrue(copied!=null && copied.getItem(0).is(Items.APPLE) && original.residents.values().stream()
-                .anyMatch(e->e.getType()==EntityType.SHEEP) && !sheep.isRemoved(),"No sheep or usable chest behind the lens");
+                .noneMatch(e->e.getType()==EntityType.SHEEP) && !sheep.isRemoved(),"No sheep or usable chest behind the lens");
         Scene.retire(original,m.studio(),Set.of());
         actor.moveTo(base.getX()+.5,base.getY(),base.getZ()-2.5,0,0);
         var old=new HashSet<>(m.album.active.keySet());
         m.shoot(actor,camera,false,null,null,new PhotoLens(actor.getEyePosition(),0,12,.2,1));
         var closeup=m.album.active.values().stream().filter(k->!old.contains(k.id)).findFirst().orElseThrow();
-        h.assertTrue(sheep.isRemoved() && closeup.subjects.contains(sheep.getUUID()) && closeup.terrain.size()==1 &&
+        h.assertTrue(!sheep.isRemoved() && closeup.subjects.contains(sheep.getUUID()) && closeup.terrain.size()==1 &&
                 original.terrain.size()==9,"A subject inherited the empty view radius or changed the first print");
         h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=120)
+    public static void followPigBeyondLens(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var base=h.absolutePos(new BlockPos(5,2,5));
+        var actor=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"observer"));
+        actor.moveTo(base.getX()+.5,base.getY(),base.getZ()-2.5,0,0);
+        actor.getPersistentData().putInt("OobBefore",0);
+        actor.getPersistentData().putInt("OobAfter",1);
+        var pig=EntityType.PIG.create(sl);
+        pig.setNoAi(true);
+        double x=base.getX()+.5;
+        pig.moveTo(x,base.getY(),base.getZ()+.5,0,0);
+        sl.addFreshEntity(pig);
+        var id=pig.getUUID();
+        var lens=new PhotoLens(actor.getEyePosition(),0,14,.2,1);
+        m.shoot(actor,new ItemStack(ModItems.MEMORY_CAMERA.get()),false,null,null,lens);
+        var f=m.album.active.values().stream().filter(k->k.subjects.contains(id)).findFirst().orElseThrow();
+        h.assertTrue(sl.getEntity(id)==pig && f.terrain.size()==1 && f.loaded.isEmpty(),"Pig left source world");
+        checkPig(h,f,id,0,x);
+        // Keep the pig away from the neighbouring arena's entity cleanup.
+        pig.moveTo(x+16,base.getY(),base.getZ()-15.5,0,0);
+        h.runAfterDelay(6,()->{
+            h.assertTrue(f.terrain.containsKey(pig.chunkPosition().toLong()) && f.loaded.isEmpty(),
+                    "Pig did not extend the sleeping photo: end="+f.end+" removed="+pig.isRemoved()+
+                            " position="+pig.chunkPosition()+" terrain="+f.terrain.keySet()+" loaded="+f.loaded.size());
+            checkPig(h,f,id,4,x+16);
+            f.commit();
+            var resumed=new Photo(f.data.copy(),15);
+            pig.moveTo(x+17,base.getY(),base.getZ()-15.5,0,0);
+            var restored=resumed.takes.get(0);
+            for (int i=0;i<4;i++) new FrameHistory().tick(sl,List.of(restored));
+            checkPig(h,resumed,id,8,x+17);
+            try {
+                var imported=new Photo(PhotoPort.read(m.album.export(resumed)),16);
+                checkPig(h,imported,id,8,x+17);
+                checkPig(h,imported,id,0,x);
+                h.assertTrue(imported.terrain.size()==2 && imported.takes.isEmpty(),"Incomplete portable footprint");
+            } catch (Exception e) { throw new RuntimeException(e); }
+            m.seek(f,0);
+            m.release(actor,f,actor.position(),false);
+            h.assertTrue(sl.getEntity(id)==pig && f.subjects.size()==1,"Paper duplicated an outside animal");
+            pig.discard();
+            h.succeed();
+        });
+    }
+    private static void checkPig(GameTestHelper h,Photo f,UUID id,int tick,double x) {
+        f.time=tick;
+        var rows=FrameHistory.poses(f).stream().map(t->(CompoundTag)t)
+                .filter(r->id.equals(r.getUUID("Key"))).toList();
+        h.assertTrue(rows.size()==1 && rows.get(0).getDouble("X")==x+f.dx,"Wrong pig pose at "+tick);
     }
 
     @GameTest(template="arena",timeoutTicks=200)
@@ -741,7 +795,7 @@ public final class LivingPhotoGameTest {
         actor.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
         m.shoot(actor,camera,false,null);
         var f=m.album.active.values().stream().filter(p->p.subjects.contains(sheep.getUUID())).findFirst().orElseThrow();
-        h.assertTrue(sheep.isRemoved() && f.terrain.size()==1,"Shutter did not take exactly the visible sheep's chunk");
+        h.assertTrue(!sheep.isRemoved() && f.terrain.size()==1,"Shutter did not take exactly the visible sheep's chunk");
         h.assertTrue(new PhotoPortrait(f,m.studio()).capture(true).size()==1 && f.loaded.isEmpty(),
                 "Dormant sheep missing in preview or viewing forced a chunk load");
         Scene.load(f,m.studio(),f.key(spot));
@@ -777,6 +831,13 @@ public final class LivingPhotoGameTest {
         h.assertTrue(chest.getItem(0).getCount()==3 && original.getItem(0).getCount()==3,"Reset damaged the source");
         h.assertTrue(!f.data.contains("Portrait"),"Reset kept a sealed portrait");
         h.assertTrue(f.time==0 && !f.playing && f.edited.isEmpty(),"Bad reset cursor");
+        // Simulate a pre-0.20.3 captive alongside the new recording. Only the former can be released.
+        var legacy=EntityType.PIG.create(sl);
+        legacy.moveTo(base.getX()+.5,base.getY(),base.getZ()+.5,0,0);
+        var old=Scene.animal(legacy,0,0,true);
+        old.putUUID("Original",sheep.getUUID());
+        f.list("Creatures").add(old);
+        Scene.addResident(f,m.studio(),old,legacy.position().add(f.dx,0,f.dz));
         var scheduled=f.toWorld(spot).above();
         m.studio().scheduleTick(scheduled,Blocks.STONE,50);
         m.studio().scheduleTick(scheduled,net.minecraft.world.level.material.Fluids.WATER,60);

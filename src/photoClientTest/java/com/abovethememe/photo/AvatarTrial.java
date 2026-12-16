@@ -150,8 +150,9 @@ public final class AvatarTrial {
             require(background!=null,"missing landscape exposure");
             var lens=new PhotoLens(new Vec3(8.5,-58.38,5.2),0,10,.70,16.0/9);
             m.shoot(p,new ItemStack(ModItems.MEMORY_CAMERA.get()),true,null,background,lens);
-            film=m.inside(p);
-            require(film!=null,"shutter");
+            require(m.inside(p)==null && p.level()==m.server.overworld(),"shutter took the player");
+            film=m.album.active.values().stream().filter(f->f.subjects.contains(p.getUUID()) &&
+                    f.data.getLong("Taken")==m.now()).findFirst().orElseThrow();
         }
         if (t==346) {
             var data=film.data.getCompound(AvatarData.KEY);

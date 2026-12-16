@@ -141,11 +141,11 @@ final class PhotoPortrait {
             var row=(CompoundTag)t;
             var id=row.getUUID("Key");
             boolean missing=FilmObjects.absent(row.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
-            if (!missing && (snapshot || f.time==0 && (real.contains(id) || f.subjects.contains(id)))) continue;
+            if (!row.getBoolean("Outside") && !missing && (snapshot || f.time==0 && (real.contains(id) || f.subjects.contains(id)))) continue;
             // A visitor can watch their earlier self. Give only the projected copy
             // its own render key, keeping the original skin, pose and recording.
             if (real.contains(id)) row.putUUID("Key",new UUID(id.getMostSignificantBits() ^ Long.MIN_VALUE,id.getLeastSignificantBits()));
-            include(row,1.55);
+            include(row,row.contains("Eye")?row.getFloat("Eye"):1.55);
         }
         return view;
     }
@@ -154,7 +154,7 @@ final class PhotoPortrait {
         var actors=new PhotoPortrait(f,sl).capture(true);
         for (var t:actors) {
             var a=(CompoundTag)t;
-            a.remove("LiveTick");
+            for (String key:List.of("LiveTick","Moment","Moving","Ahead","Behind")) a.remove(key);
             if (a.contains(AvatarData.RIG)) PhotoMotion.attach(f,a,null);
             a.putDouble("X",a.getDouble("X")-f.dx);
             a.putDouble("Z",a.getDouble("Z")-f.dz);

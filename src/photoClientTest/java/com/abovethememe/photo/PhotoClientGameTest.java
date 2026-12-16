@@ -232,7 +232,11 @@ public final class PhotoClientGameTest {
                     new net.minecraft.world.phys.AABB(8,-61,2,13,-56,7));
             System.out.println("QA-TIMER inside="+(f!=null)+" camera="+drops.stream().anyMatch(e->PhotoCuts.camera(e.getItem()))+
                     " paper="+drops.stream().anyMatch(e->PhotoCatalog.id(e.getItem())!=null));
-            if (f!=null) {
+            if (f!=null) throw new AssertionError("Timer moved photographer");
+            f=drops.stream().map(e->PhotoCatalog.id(e.getItem())).filter(java.util.Objects::nonNull)
+                    .map(m.album::get).filter(shot->shot.subjects.contains(p.getUUID())).findFirst().orElseThrow();
+            m.enter(p,f,null,false);
+            if (m.inside(p)==f) {
                 var pos=f.toWorld(f.center.north(2));
                 p.connection.teleport(pos.getX()+.5,pos.getY(),pos.getZ()+.5,180,0);
             }

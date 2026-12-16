@@ -154,7 +154,10 @@ final class PhotoFaceTest {
             case 7 -> {
                 m.enter(p,film,new Vec3(8.5,-60,7.5),false);
                 // Move the living cast out of the shot. Their earlier selves must stay put.
-                for (var actor:film.residents.values()) actor.moveTo(film.dx+2,-60,film.dz+4,0,0);
+                for (var actor:new ImpostorEntity[]{left,right}) {
+                    check(!actor.isRemoved() && actor.level()==m.server.overworld(),"impostor taken by shutter");
+                    actor.moveTo(2,-60,4,0,0);
+                }
                 p.connection.teleport(film.dx+8.5,-60,film.dz+7.5,0,9);
                 m.sync(p,film);
                 next("inside");

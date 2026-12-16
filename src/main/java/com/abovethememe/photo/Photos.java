@@ -184,43 +184,23 @@ public final class Photos {
                     take.add(sl,e.chunkPosition().toLong(),0);
                 }
             }
+            // A landscape starts with the configured radius. Background animals can extend
+            // it from now on, without pulling in distant places they visited before the shot.
+            take.outside=true;
             history.collect(take,sl);
             Scene.landscape(f,sl);
-            // Notify witnesses before the original entities leave their tracking range.
-            // The scenery fallback below populates the room, it never takes someone away.
-            if (!subjects.isEmpty()) {
-                result.putIntArray("Figures",subjects.stream()
-                        .filter(e->f.terrain.containsKey(e.chunkPosition().toLong()))
-                        .mapToInt(Entity::getId).toArray());
-                ModNetwork.sendToTracking(p,new PhotoPacket("shutter",result));
-            } else PhotoActions.send(p,"shutter",result);
-            boolean scenery=subjects.isEmpty();
-            if (scenery) {
+            if (subjects.isEmpty()) {
                 for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
-                        && living.isAlive() && take.owns(e.chunkPosition().toLong())) subjects.add(living);
-            }
-            var taken=new ArrayList<LivingEntity>();
-            for (LivingEntity e:subjects) {
-                if (e instanceof ServerPlayer || !f.terrain.containsKey(e.chunkPosition().toLong())) continue;
-                CompoundTag a=Scene.animal(e,0,0,!scenery);
-                if (a==null) continue;
-                if (!scenery) {
-                    a.putUUID("Original",e.getUUID());
-                    com.abovethememe.core.egg.EggBond.enterPhoto(e,f.id,a.getUUID("Role"));
+                        && living.isAlive() && take.owns(e.chunkPosition().toLong())) {
+                    subjects.add(living);
+                    take.subject(e.getUUID());
                 }
-                var kind=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
-                if (FilmObjects.foreign(kind)) f.append(true,0,FilmObjects.motion(e,kind.toString()),take.index);
-                history.animals.capture(take,e,a);
-                f.list("Creatures").add(a);
-                if (f.data.contains("Live")) f.list("Live").add(a.copy());
-                if (f.loaded.contains(e.chunkPosition().toLong()))
-                    Scene.addResident(f,studio(),a,e.position().add(f.dx,0,f.dz));
-                if (!scenery) taken.add(e);
             }
+            for (var e:subjects) if (take.area.contains(e.chunkPosition().toLong()))
+                history.expose(take,e);
             FilmLink.ask(p,f,false);
-            for (var e:taken) { e.stopRiding(); e.ejectPassengers(); e.discard(); }
         }
-        if (flat) PhotoActions.send(p,"shutter",result);
+        PhotoActions.send(p,"shutter",result);
         f.dirty=true;
         album.save(f);
         if (append==null || flat) {
@@ -229,8 +209,6 @@ public final class Photos {
                 if (!p.getInventory().add(paper)) p.drop(paper,false);
         }
         for (ServerPlayer viewer:server.getPlayerList().getPlayers()) PhotoActions.card(viewer,f);
-        if (!flat) for (var e:subjects) if (e instanceof ServerPlayer victim && f.terrain.containsKey(e.chunkPosition().toLong()))
-            enter(victim,f,e.position(),true);
     }
 
     private static CompoundTag anchor(ServerPlayer p) {

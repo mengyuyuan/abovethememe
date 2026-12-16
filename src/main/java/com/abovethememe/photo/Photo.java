@@ -86,6 +86,8 @@ final class Photo {
             PhotoContents.imprint(row.get("Prev"));
             PhotoContents.imprint(row.get("Next"));
         }
+        if (pose && take<takes.size() && takes.get(take).outside && takes.get(take).subjects.contains(row.getUUID("Key")))
+            row.putBoolean("Outside",true);
         if (pose && row.contains(AvatarData.RIG)) PhotoMotion.attach(this,row,library);
         if (take>0) row.putInt("Take",take);
         row.putInt("T",tick);

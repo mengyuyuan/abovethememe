@@ -124,7 +124,7 @@ final class PhotoPanoramaTest {
                 m.seek(f,0);
                 expect(!p.getPersistentData().getBoolean(Photos.LOST) && f.contains(p.blockPosition()),"No rescue");
                 expect(f.loaded.size()==1 && f.terrain.size()==1 && f.list("Chunks").size()==1,"View range grew the print");
-                expect(f.residents.values().stream().anyMatch(e->e.getType()==EntityType.SHEEP),"Missing sheep");
+                expect(FrameHistory.poses(f).stream().anyMatch(e->"minecraft:sheep".equals(((net.minecraft.nbt.CompoundTag)e).getString("Mob"))),"Missing sheep");
                 var chest=(ChestBlockEntity)m.studio().getBlockEntity(f.toWorld(new BlockPos(3,-60,4)));
                 expect(chest.getItem(0).getCount()==3,"Missing apples");
                 expect(m.studio().getBlockState(f.toWorld(new BlockPos(12,-61,16))).isAir(),"Real river in grey neighbour");
@@ -204,7 +204,7 @@ final class PhotoPanoramaTest {
         ServerConfig.PHOTO_RADIUS.set(originalRadius);
         var p=m.server.overworld().players().get(0);
         var f=m.album.active.values().stream().filter(v->v.data.hasUUID("Origin") && m.origin.equals(v.data.getUUID("Origin"))).findFirst().orElseThrow();
-        expect(f.terrain.size()==1 && f.subjects.isEmpty() && f.loaded.isEmpty() && f.before()==0 && f.after()==0,"Not an empty radius 0 photo");
+        expect(f.terrain.size()==1 && !f.subjects.contains(p.getUUID()) && f.loaded.isEmpty() && f.before()==0 && f.after()==0,"Not an empty radius 0 photo");
         expect(f.data.getByteArray("Print").length==PhotoCatalog.BYTES*4,"No exposure");
         expect(f.data.getCompound("Rim").size()==8,"Missing a corner");
         expect(f.data.getCompound("Rim").getAllKeys().stream().allMatch(k->f.data.getCompound("Rim").getIntArray(k).length==128),"Neighbour data");

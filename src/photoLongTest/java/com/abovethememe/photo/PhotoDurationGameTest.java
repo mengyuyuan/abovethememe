@@ -152,9 +152,16 @@ public final class PhotoDurationGameTest {
                 if (!PhotoPasture.enabled) player.connection.teleport(10.5,-60,4.5,0,0);
                 var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
                 player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,camera);
-                if (PhotoPasture.enabled) m.shoot(player,camera,false,null,PhotoPasture.backdrop,PhotoPasture.tripod);
+                if (PhotoPasture.enabled) m.shoot(player,camera,true,null,PhotoPasture.backdrop,PhotoPasture.tripod);
                 else m.shoot(player,camera,false,null);
                 id=m.album.active.values().stream().filter(f->f.data.getLong("Taken")==shutter && m.origin.equals(f.data.getUUID("Origin"))).findFirst().orElseThrow().id;
+            }
+            if (PhotoPasture.enabled && t==0) {
+                var player=sl.players().get(0);
+                var shot=m.album.get(id);
+                check(m.inside(player)==null && shot.subjects.contains(player.getUUID()) &&
+                        FrameHistory.poses(shot).stream().anyMatch(raw->player.getUUID().equals(((net.minecraft.nbt.CompoundTag)raw).getUUID("Key"))),
+                        "player missing from source or shutter");
             }
             if (stage==4) {
                 testClock(m);
