@@ -30,9 +30,10 @@ final class FilmCapture {
 
     private static long requestedUntil;
     static void authorize() { requestedUntil=net.minecraft.Util.getMillis()+12000; }
-    static void clear() { recent.clear(); requestedUntil=0; }
+    static void clear() { recent.clear(); requestedUntil=0; pending=null; FilmStudio.clear(); }
 
     static void aim() {
+        develop();
         if (mc.level==null || mc.player==null || mc.player.tickCount%3!=0) return;
         long now=mc.level.getGameTime();
         recent.values().removeIf(q->q.isEmpty() || now-q.getLast().tick>30 || now<q.getLast().tick);
@@ -41,12 +42,12 @@ final class FilmCapture {
         var eye=mc.player.getEyePosition();
         var look=mc.player.getLookAngle();
         for (var e:mc.level.entitiesForRendering()) {
-            if (!(e instanceof LivingEntity mob) || mob.isInvisible() || !mob.isAlive() ||
+            if (!(e instanceof LivingEntity) && !FilmObjects.extra(e) || e.isInvisible() || !e.isAlive() ||
                     !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) continue;
-            var ray=mob.getEyePosition().subtract(eye);
+            var ray=e.getEyePosition().subtract(eye);
             if (ray.lengthSqr()>96*96 || ray.normalize().dot(look)<.45) continue;
             try {
-                var frame=sample(mob);
+                var frame=sample(e);
                 if (frame==null) continue;
                 var q=recent.computeIfAbsent(e.getUUID(),k->new ArrayDeque<>());
                 q.addLast(frame);
@@ -57,7 +58,7 @@ final class FilmCapture {
         }
     }
 
-    private static Sample sample(LivingEntity mob) {
+    private static Sample sample(Entity mob) {
         var renderer=mc.getEntityRenderDispatcher().getRenderer(mob);
         var texture=renderer.getTextureLocation(mob);
         var layers=new ArrayList<ResourceLocation>();
@@ -65,9 +66,9 @@ final class FilmCapture {
         var stream=new FilmVertices(faces);
         var pose=new PoseStack();
         // Store vertices in body space. The negative supplies position and heading at playback.
-        pose.mulPose(Axis.YP.rotationDegrees(mob.yBodyRot));
+        pose.mulPose(Axis.YP.rotationDegrees(FilmObjects.facing(mob)));
         MultiBufferSource capture=type->{
-            if (type.mode()!=VertexFormat.Mode.QUADS) return discard;
+            if (!FilmFaces.accepts(type.mode())) return discard;
             // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
             String description=type.toString();
             var match=LAYER.matcher(description);
@@ -78,64 +79,116 @@ final class FilmCapture {
                 if (layers.size()>=8) return discard;
                 layers.add(layer);
             }
-            stream.layer(layers.indexOf(layer));
+            stream.layer(layers.indexOf(layer),type.mode());
             return stream;
         };
         renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
         stream.finish();
-        return faces.isEmpty()?null:new Sample(mc.level.getGameTime(),layers,faces);
+        return faces.isEmpty() || stream.overflow?null:new Sample(mc.level.getGameTime(),layers,faces);
     }
 
+    private static Batch pending;
+    private static final class Batch {
+        final UUID token;
+        final Deque<CompoundTag> rows=new ArrayDeque<>();
+        final Map<UUID,Entity> nearby=new HashMap<>();
+        final net.minecraft.client.multiplayer.ClientLevel level=mc.level;
+        int used;
+        Batch(CompoundTag ask) {
+            token=ask.getUUID("Id");
+            var wanted=new HashSet<UUID>();
+            for (var raw:ask.getList("Rows",10)) {
+                if (rows.size()>=FilmArt.COUNT) break;
+                var row=(CompoundTag)raw;
+                var spec=row.getCompound("Spec");
+                if (spec.hasUUID("Who")) wanted.add(spec.getUUID("Who"));
+                rows.add(row);
+            }
+            if (!wanted.isEmpty()) for (var e:level.entitiesForRendering())
+                if (wanted.contains(e.getUUID()) && !e.isInvisible()) nearby.put(e.getUUID(),e);
+        }
+    }
     static void answer(CompoundTag ask) {
         if (!ask.hasUUID("Id") || net.minecraft.Util.getMillis()>requestedUntil) return;
         requestedUntil=0;
-        var token=ask.getUUID("Id");
-        int used=0,count=0;
-        var nearby=new HashMap<UUID,LivingEntity>();
-        if (mc.level!=null) for (var e:mc.level.entitiesForRendering())
-            if (e instanceof LivingEntity living && !living.isInvisible()) nearby.put(living.getUUID(),living);
-        for (var t:ask.getList("Rows",10)) {
-            if (mc.level==null || count++>=FilmArt.COUNT) break;
-            var row=(CompoundTag)t;
+        if (mc.level!=null) pending=new Batch(ask);
+    }
+    // Time-slice large modpacks. A single custom draw cannot be preempted, so yield after each readback.
+    private static void develop() {
+        var batch=pending;
+        if (batch==null) return;
+        if (mc.level!=batch.level) { pending=null;return; }
+        long until=System.nanoTime()+2_000_000;
+        boolean readback=false;
+        while (!batch.rows.isEmpty() && batch.used<FilmArt.TOTAL) {
+            var row=batch.rows.removeFirst();
             String key=row.getString("Key");
             var spec=row.getCompound("Spec");
             if (key.length()>320) continue;
             try {
-                FilmArt art=null;
+                byte[] bytes=null;
                 if (key.startsWith("e/") && spec.hasUUID("Who")) {
                     var who=spec.getUUID("Who");
-                    var mob=nearby.get(who);
+                    var mob=batch.nearby.get(who);
                     var type=ResourceLocation.tryParse(spec.getString("Type"));
                     if (!FilmObjects.foreign(type) || !key.equals(FilmObjects.mobKey(type.toString(),who))) continue;
                     if (mob!=null && !BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).equals(type)) continue;
-                    if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type) &&
-                            BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level) instanceof LivingEntity preview) mob=preview;
-                    art=actor(who,mob);
+                    if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type))
+                        mob=BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level);
+                    var subject=mob;
+                    bytes=tryModel(()->actor(who,subject),FilmArt.MAX);
+                    if (bytes==null && mob!=null) {
+                        readback=true;
+                        bytes=encode(FilmStudio.actor(mob),FilmArt.MAX);
+                    }
                 } else if (key.startsWith("b/") && key.equals(FilmObjects.blockKey(spec))) {
                     var id=ResourceLocation.tryParse(spec.getString("Name"));
                     if (!FilmObjects.foreign(id) || !BuiltInRegistries.BLOCK.containsKey(id)) continue;
-                    art=baked(PhotoPort.block(mc.level,spec),ItemStack.EMPTY);
+                    var state=PhotoPort.block(mc.level,spec);
+                    bytes=tryModel(()->baked(state,ItemStack.EMPTY),FilmArt.MAX);
+                    if (bytes==null) {
+                        readback=true;
+                        bytes=encode(FilmStudio.block(state),FilmArt.MAX);
+                    }
                 } else if (key.startsWith("i/")) {
                     var id=ResourceLocation.tryParse(key.substring(2));
                     if (!FilmObjects.foreign(id) || !BuiltInRegistries.ITEM.containsKey(id)) continue;
-                    art=baked(null,new ItemStack(BuiltInRegistries.ITEM.get(id)));
+                    var item=new ItemStack(BuiltInRegistries.ITEM.get(id));
+                    bytes=tryModel(()->baked(null,item),FilmArt.ITEM);
+                    if (bytes==null) {
+                        readback=true;
+                        bytes=encode(FilmStudio.item(item),FilmArt.ITEM);
+                    }
                 }
-                if (art==null) continue;
-                byte[] bytes=art.bytes();
-                if (bytes.length>FilmArt.MAX || used+bytes.length>FilmArt.TOTAL) continue;
-                used+=bytes.length;
-                FilmLink.split(token,key,bytes,chunk->Viewer.send("filmReply",chunk));
+                if (bytes!=null && batch.used+bytes.length<=FilmArt.TOTAL) {
+                    batch.used+=bytes.length;
+                    FilmLink.split(batch.token,key,bytes,chunk->Viewer.send("filmReply",chunk));
+                }
             } catch (IOException | RuntimeException | LinkageError unsupported) {
                 com.abovethememe.AboveTheMemeMod.LOGGER.debug("Could not expose {}",key,unsupported);
             }
+            if (readback || System.nanoTime()>=until) break;
         }
+        if (!batch.rows.isEmpty() && batch.used<FilmArt.TOTAL) return;
+        pending=null;
         var done=new CompoundTag();
-        done.putUUID("Id",token);
+        done.putUUID("Id",batch.token);
         done.putBoolean("Done",true);
         Viewer.send("filmReply",done);
     }
 
-    private static FilmArt actor(UUID id,LivingEntity mob) throws IOException {
+    private interface Bake { FilmArt get() throws IOException; }
+    private static byte[] tryModel(Bake bake,int limit) {
+        try { return encode(bake.get(),limit); }
+        catch (RuntimeException | LinkageError | IOException unsupported) { return null; }
+    }
+    private static byte[] encode(FilmArt art,int limit) throws IOException {
+        if (art==null) return null;
+        byte[] bytes=art.bytes();
+        return bytes.length<=limit?bytes:null;
+    }
+
+    private static FilmArt actor(UUID id,Entity mob) throws IOException {
         var q=recent.remove(id);
         if (q==null) q=new ArrayDeque<>();
         if (mob!=null) {
@@ -189,9 +242,10 @@ final class FilmCapture {
         dirs.add(null);
         for (var face:dirs) for (var q:model.getQuads(state,face,RandomSource.create(42))) {
             var sprite=q.getSprite();
-            if (faces.size()>=FilmArt.QUADS || sprite.contents().name().getPath().equals("missingno")) continue;
+            if (faces.size()>=FilmArt.QUADS) return null;
+            if (sprite.contents().name().getPath().equals("missingno")) continue;
             if (!indices.containsKey(sprite)) {
-                if (indices.size()>=32) continue;
+                if (indices.size()>=32) return null;
                 var s=sprite.contents();
                 indices.put(sprite,ink.size());
                 ink.add(ink(s.getOriginalImage(),s.width(),s.height(),block?64:32));
@@ -210,8 +264,12 @@ final class FilmCapture {
             faces.add(new FilmArt.Quad(indices.get(sprite),tint,points));
         }
         if (faces.isEmpty()) return null;
+        String label=block?state.getBlock().getName().getString():item.getHoverName().getString();
+        return new FilmArt(label,shape(state),ink,List.of(new FilmArt.Frame(0,faces)));
+    }
+    static int shape(BlockState state) {
         int shape=1;
-        if (block) {
+        if (state!=null) {
             var collision=state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE,net.minecraft.core.BlockPos.ZERO);
             if (collision.isEmpty()) shape=0;
             else {
@@ -220,7 +278,6 @@ final class FilmCapture {
                 else if (bounds.minY>=.49) shape=3;
             }
         }
-        String label=block?state.getBlock().getName().getString():item.getHoverName().getString();
-        return new FilmArt(label,shape,ink,List.of(new FilmArt.Frame(0,faces)));
+        return shape;
     }
 }

@@ -45,9 +45,11 @@ public final class PhotoClientGameTest {
             if (!(mc.screen instanceof TitleScreen)) return;
             started=true;
             mc.options.pauseOnLostFocus=false;
-            if ("1".equals(System.getenv("OOB_QA_CONTACT")) && "1".equals(System.getenv("OOB_QA_BACKGROUND")))
+            boolean village="1".equals(System.getenv("OOB_QA_VILLAGE"));
+            if ((village || "1".equals(System.getenv("OOB_QA_CONTACT")) || System.getenv("OOB_QA_FILM")!=null)
+                    && "1".equals(System.getenv("OOB_QA_BACKGROUND")))
                 org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
-            var settings=new LevelSettings("PhotoQA",GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
+            var settings=new LevelSettings("PhotoQA",GameType.CREATIVE,false,village?Difficulty.NORMAL:Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
             mc.createWorldOpenFlows().createFreshLevel("PhotoQA-"+System.currentTimeMillis(),settings,new WorldOptions(4,false,false),
                     r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
             return;
@@ -55,6 +57,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if ("1".equals(System.getenv("OOB_QA_VILLAGE"))) { VillageTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CONTACT"))) { ContactTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_DAYUN"))) { DayunTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_BLADE"))) { BladeTest.tick(mc,t); return; }

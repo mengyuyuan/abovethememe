@@ -27,8 +27,11 @@ final class PhotoContents {
             for (var raw:track.getList(PhotoLook.KEY,10)) {
                 String type=((CompoundTag)raw).getString("View");
                 if (type.contains(":")) registry(type,BuiltInRegistries.ENTITY_TYPE);
+                var outfit=PhotoMob.read((CompoundTag)raw);
+                if (!outfit.isEmpty()) for (var slot:PhotoMob.SLOTS)
+                    registry(outfit.getString(PhotoMob.slot(slot)),BuiltInRegistries.ITEM);
             }
-            if (track.hasUUID("Key")) actor(track.getString("Mob"),track.getUUID("Key"));
+            if (track.hasUUID("Key")) actor(track.getString("Mob"),FilmObjects.actorId(track));
         }
         for (Tag row:data.getList("Chunks",10)) {
             var base=((CompoundTag)row).getCompound(((CompoundTag)row).contains("Now")?"Now":"Base");
@@ -48,16 +51,17 @@ final class PhotoContents {
             var frame=(CompoundTag)row;
             if (frame.contains("Mob")) {
                 registry(frame.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
-                if (frame.hasUUID("Key")) actor(frame.getString("Mob"),frame.getUUID("Key"));
+                if (frame.hasUUID("Key")) actor(frame.getString("Mob"),FilmObjects.actorId(frame));
             }
             for (String key:frame.getAllKeys()) if (key.equals("Hand") || key.equals("Exchange") || key.startsWith("Wear"))
                 registry(frame.getString(key),BuiltInRegistries.ITEM);
         }
     }
 
-    private final Set<UUID> actors=new HashSet<>();
+    private final Map<UUID,String> actors=new HashMap<>();
     private void actor(String type,UUID id) {
-        if (models.size()>=FilmArt.COUNT || !actors.add(id) || !FilmObjects.foreign(ResourceLocation.tryParse(type))) return;
+        if (models.size()>=FilmArt.COUNT || type.equals(actors.put(id,type)) ||
+                !FilmObjects.foreign(ResourceLocation.tryParse(type))) return;
         var spec=new CompoundTag();
         spec.putString("Type",type);
         spec.putUUID("Who",id);

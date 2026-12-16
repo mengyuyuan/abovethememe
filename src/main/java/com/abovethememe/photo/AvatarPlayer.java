@@ -118,6 +118,7 @@ final class AvatarPlayer {
         playback.rides=rides;
         playback.ink=ink;
         playback.accept(id,row);
+        playback.dress(actor);
     }
     static boolean ready(LivingEntity e) {
         var p=actors.get(e);
@@ -204,6 +205,13 @@ final class AvatarPlayer {
         float t,alpha,partial;
         int fold;
         final PhotoGesture.Pose gesture=new PhotoGesture.Pose();
+        MobDisplay outfit;
+        void dress(LivingEntity actor) {
+            if (!(actor instanceof net.minecraft.world.entity.Mob mob) || !anchor.getBoolean("PastAnimal")) return;
+            if (outfit==null && !anchor.contains(PhotoMob.KEY)) return;
+            if (outfit==null) outfit=new MobDisplay();
+            outfit.sample(mob,photo,anchor,t);
+        }
         com.abovethememe.capability.flat2d.IFlat2dCapability paper;
         Matrix4f[] joint;
         float[] values,previous;
@@ -298,6 +306,7 @@ final class AvatarPlayer {
         }
         void apply(LivingEntity actor,boolean preview) {
             sampleGesture();
+            dress(actor);
             int bits=PhotoFold.read(low);
             if (fold!=bits) {
                 fold=bits;

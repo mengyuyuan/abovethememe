@@ -277,18 +277,19 @@ public final class FrameHistory {
             // Bound rolling memory independently of the number of creatures in loaded chunks.
             int remaining=now%4==0?12:0;
             for (Entity e:sl.getAllEntities()) {
-                if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
+                if (!e.isAlive() || !(e instanceof LivingEntity) && (remaining==0 || !FilmObjects.extra(e))) continue;
                 if (e instanceof ImpostorEntity imp && !imp.isInvisible())
                     pending.add(new Record(now,imp.chunkPosition().toLong(),true,PhotoFace.record(imp)));
                 if (remaining>0 && !e.isInvisible() && !(e instanceof ServerPlayer)) {
                     var id=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
                     if (FilmObjects.foreign(id) && sl.getNearestPlayer(e,48)!=null) {
                         pending.add(new Record(now,e.chunkPosition().toLong(),true,
-                                FilmObjects.motion((LivingEntity)e,id.toString())));
+                                FilmObjects.motion(e,id.toString())));
                         remaining--;
                     }
                 }
-                if (window>0) animals.observe((LivingEntity)e,now);
+                if (!(e instanceof LivingEntity living)) continue;
+                if (window>0) animals.observe(living,now);
                 footstep(e.getUUID(),now,e.chunkPosition().toLong());
             }
         }
@@ -364,6 +365,13 @@ public final class FrameHistory {
             if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
         props.collect(shot,sl,shutter,now);
+        int budget=12;
+        for (var e:sl.getAllEntities()) {
+            if (!shot.owns(e.chunkPosition().toLong()) || !FilmObjects.extra(e)) continue;
+            var type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+            shot.film.append(true,0,FilmObjects.motion(e,type.toString()),shot.index);
+            if (--budget==0) break;
+        }
         for (var key:shot.area) ink.copy(shot,key,shutter,0);
         shot.film.weather.collect(shot,weather,sl,shutter);
         if (shot.before==0) {
@@ -462,7 +470,7 @@ public final class FrameHistory {
                 var row=rows.get(i);
                 // An absent sample must also supersede the last visible pose.
                 if (!seen.add(row.getUUID("Key")) || row.getBoolean("Absent")) continue;
-                if (row.getBoolean("FilmTrack") && !row.getBoolean("Outside") && !FilmObjects.absent(row.getString("Mob"),
+                if (row.getBoolean("FilmTrack") && !row.getBoolean("FilmObject") && !row.getBoolean("Outside") && !FilmObjects.absent(row.getString("Mob"),
                         net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE)) continue;
                 CompoundTag pose=row.copy();
                 PhotoMotion.window(f,row,pose);

@@ -9,8 +9,8 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 
 /** Keep the separate framebuffer isolated from the player's level, projection and input. */
-final class EggSurface {
-    static void world(Matrix4f projection, Runnable draw) {
+public final class EggSurface {
+    public static void world(Matrix4f projection, Runnable draw) {
         var mc = Minecraft.getInstance();
         var mv = RenderSystem.getModelViewStack();
         RenderSystem.backupProjectionMatrix();

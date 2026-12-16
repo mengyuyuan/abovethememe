@@ -79,6 +79,7 @@ final class PhotoTake {
     boolean owns(long key) { return area.contains(key) && film.terrain.get(key).getInt("Take")==index; }
 
     void record(FrameHistory.Record r,int at) {
+        if (at==0 && r.actor() && r.body().getBoolean("FilmObject")) return;
         if (!area.contains(r.chunk())) return;
         if (!r.actor() && r.body().contains("Cue")) {
             boolean subject=r.body().hasUUID("Actor") && subjects.contains(r.body().getUUID("Actor"));

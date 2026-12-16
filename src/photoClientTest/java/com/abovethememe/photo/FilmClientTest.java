@@ -21,6 +21,8 @@ final class FilmClientTest {
     private static final ResourceLocation block=key(forge?"alexsmobs:bison_fur_block":"ironfurnaces:diamond_furnace");
     private static final BlockPos chest=new BlockPos(6,-60,9),stand=new BlockPos(10,-60,9);
     private static volatile boolean done;
+    private static final boolean hull="1".equals(System.getenv("OOB_QA_HULL"));
+    private static volatile FilmArt[] samples;
     private static Photo film;
     private static Mob mob;
     private static ResourceLocation key(String id) { return ResourceLocation.tryParse(id); }
@@ -28,6 +30,36 @@ final class FilmClientTest {
 
     static void tick(Minecraft mc,int t) {
         if (done || t>245) { mc.stop();return; }
+        if (source && hull && t==78) {
+            try {
+                var subject=(Mob)mc.level.getEntity(mob.getId());
+                check(subject!=null,"no client subject");
+                var forms=new FilmArt[]{FilmStudio.actor(subject),FilmStudio.block(mc.level.getBlockState(stand)),
+                        FilmStudio.item(new ItemStack(BuiltInRegistries.ITEM.get(item)))};
+                for (int i=0;i<forms.length;i++) {
+                    var art=forms[i];
+                    check(art!=null,"empty view "+i);
+                    int count=art.frames().get(0).faces().size();
+                    int bytes=art.bytes().length;
+                    System.out.println("HULL-ART "+i+" faces="+count+" bytes="+bytes+" layers="+art.ink().size());
+                    check(FilmArt.read(art.bytes())!=null && (i==2?bytes<=FilmArt.ITEM:count>=6),"incomplete view "+i);
+                    if (i!=1) check((i==2 || count>6) && java.util.Arrays.stream(art.ink().get(0).rgba())
+                            .anyMatch(c->c>>>24==0),"lost transparent background "+i);
+                }
+                var triangles=new java.util.ArrayList<FilmArt.Quad>();
+                var stream=new FilmFaces(triangles);
+                for (var mode:java.util.List.of(com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLES,
+                        com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLE_FAN,com.mojang.blaze3d.vertex.VertexFormat.Mode.TRIANGLE_STRIP)) {
+                    stream.layer(0,mode);
+                    for (int i=0;i<4;i++) {
+                        stream.points[stream.index*5]=(short)i; stream.open=true; stream.finish();
+                    }
+                }
+                check(triangles.size()==5 && triangles.get(4).points()[0]==2 && triangles.get(4).points()[5]==1 &&
+                        triangles.get(4).points()[15]==3,"triangle winding");
+                samples=forms;
+            } catch (Throwable error) { error.printStackTrace();done=true;return; }
+        }
         if (source && t==62) {
             mc.options.keyUse.setDown(true);
             mc.gameMode.useItem(mc.player,net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -91,7 +123,13 @@ final class FilmClientTest {
             }
             check(poses>1 && art.contains("i/"+item) && art.getAllKeys().stream().anyMatch(k->k.startsWith("b/"+block)),"art "+art.getAllKeys());
             check(film.frames.values().stream().flatMap(java.util.Collection::stream).anyMatch(r->r.getBoolean("FilmTrack")),"motion");
-            Files.copy(file,Path.of("source.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+            if (hull) {
+                check(samples!=null,"missing six-view sample");
+                // Force only the local test export down the fallback path, even when raw quads worked.
+                for (String k:art.getAllKeys()) art.putByteArray(k,samples[k.startsWith("e/")?0:k.startsWith("b/")?1:2].bytes());
+                PhotoPort.write(copy,Path.of("hull.oobphoto"));
+                System.out.println("HULL-PASS "+Files.size(Path.of("hull.oobphoto")));
+            } else Files.copy(file,Path.of("source.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             System.out.println("FILM-PASS SOURCE "+file);
             done=true;
         }

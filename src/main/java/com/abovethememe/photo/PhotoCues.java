@@ -32,7 +32,7 @@ public final class PhotoCues {
                  "DayunLift","DayunFold","DayunCoast" -> 1;
             case "Bolt" -> 3;
             case "MountBoat","LeaveBoat","MountCart","LeaveCart","MountHorse","LeaveHorse" -> 1;
-            case "Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
+            case "Work","Draw","Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
             default -> 0;
         };
     }
@@ -46,6 +46,9 @@ public final class PhotoCues {
         row.putString("Cue",kind);
         row.putDouble("X",pos.x); row.putDouble("Y",pos.y); row.putDouble("Z",pos.z);
         return row;
+    }
+    public static boolean watching(Entity actor) {
+        return recording(actor.level())!=null && actor.level().getEntity(actor.getId())==actor;
     }
     public static void signal(Entity entity,byte signal) {
         if (!(entity instanceof Mob)) return;
@@ -164,6 +167,8 @@ public final class PhotoCues {
         if (row.getInt("Age")!=0) return;
         String label=switch (row.getString("Cue")) {
             case "Graze" -> "吃草";
+            case "Work" -> "村民工作";
+            case "Draw" -> "开始蓄力";
             case "Bite" -> "含住鸡蛋";
             case "Spit" -> "取出鸡蛋";
             case "Join" -> "接指";
