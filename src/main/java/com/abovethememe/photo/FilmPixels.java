@@ -9,7 +9,8 @@ import java.util.zip.*;
 final class FilmPixels {
     static final String KEY="FilmPixels";
     static final byte[] NONE=new byte[0];
-    static final int MAX=65536*4+8*5;
+    static final int LAYERS=16; // low four bits of a rectangle header
+    static final int MAX=65536*4+LAYERS*5;
     private record Box(int slot,int x,int y,int w,int h,FilmArt.Ink image) {}
 
     // Fit the live layer to the size the appearance actually retained after sharing its texture budget.
@@ -31,7 +32,7 @@ final class FilmPixels {
     private static int tiles(int n,int step) { return (n+step-1)/step; }
     private static byte[] encode(List<FilmArt.Ink> base,List<FilmArt.Ink> live,int limit,boolean preview) {
         if (live.isEmpty()) return NONE;
-        if (base.size()!=live.size() || live.size()>8) return null;
+        if (base.size()!=live.size() || live.size()>LAYERS) return null;
         var boxes=new ArrayList<Box>();
         int raw=0;
         for (int slot=0;slot<live.size();slot++) {
@@ -113,7 +114,7 @@ final class FilmPixels {
             if (data.remaining()<5) return null;
             int flags=data.get()&255,slot=flags&15,shift=flags>>>4,x0=data.get()&255,y0=data.get()&255;
             int w=1+(data.get()&255),h=1+(data.get()&255);
-            if (slot<=prev || slot>=base.size() || slot>=8 || shift>8) return null;
+            if (slot<=prev || slot>=base.size() || shift>8) return null;
             int step=1<<shift,stride=tiles(w,step);
             int length=stride*tiles(h,step)*4;
             if (data.remaining()<length) return null;
