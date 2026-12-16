@@ -114,6 +114,12 @@ final class AnimalHistory {
         return track!=null && track.row==row?track:null;
     }
     void capture(PhotoTake take,LivingEntity actor,CompoundTag resident) {
+        capture(take,actor,resident,0,false);
+    }
+    void reborn(PhotoTake take,LivingEntity actor,int tick) {
+        capture(take,actor,null,tick,true);
+    }
+    private void capture(PhotoTake take,LivingEntity actor,CompoundTag resident,int start,boolean reborn) {
         var pages=trails.get(actor.getUUID());
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
@@ -128,7 +134,11 @@ final class AnimalHistory {
         row.putFloat("Height",actor.getBbHeight());
         var track=new Track(row);
         var out=track.points;
-        if (pages!=null && take.before>0) for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
+        if (reborn) {
+            row.putBoolean("Reborn",true);
+            take.reborn.add(actor.getUUID());
+        }
+        if (!reborn && pages!=null && take.before>0) for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
             var a=page.samples;
             int time=a[i]-(int)take.taken;
             if (time< -take.before || time>=0) continue;
@@ -138,7 +148,7 @@ final class AnimalHistory {
             out.addElements(out.size(),a,i+1,STRIDE-1);
         }
         if (resident!=null && out.isEmpty()) return;
-        track.follow(0,actor,true);
+        track.follow(start,actor,true);
         take.film.list(TRACKS).add(row);
         if (resident==null) take.animals.put(actor.getUUID(),track);
         else {

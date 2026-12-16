@@ -108,7 +108,7 @@ final class AvatarPlayer {
             }
         });
     }
-    static void bind(UUID id,LivingEntity actor,CompoundTag row,RideDisplay.Link rides) {
+    static void bind(UUID id,LivingEntity actor,CompoundTag row,RideDisplay.Link rides,ListTag ink) {
         RideDisplay.detach(actor);
         if (!row.contains("Moment") && !row.contains("LiveTick") && !row.contains(AvatarData.RIG)) {
             actors.remove(actor);
@@ -116,6 +116,7 @@ final class AvatarPlayer {
         }
         var playback=actors.computeIfAbsent(actor,k->new Playback());
         playback.rides=rides;
+        playback.ink=ink;
         playback.accept(id,row);
     }
     static boolean ready(LivingEntity e) {
@@ -144,6 +145,7 @@ final class AvatarPlayer {
         var p=actors.get(actor);
         if (p==null) return actor.position();
         p.advance(frame);
+        p.frame=p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment");
         p.apply(actor,preview);
         if (p.rides!=null) p.rides.position(actor,p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment"),p.low,p.high);
         if (p.anchor.getBoolean("PastAnimal"))
@@ -158,7 +160,26 @@ final class AvatarPlayer {
         p.draw(actor,model,pose,out,light);
         return true;
     }
+    static Viewer.Mesh dissolve(LivingEntity actor) {
+        if (actors.isEmpty()) return null;
+        var p=actors.get(actor);
+        if (p==null || p.ink==null || !p.anchor.contains("Moment")) return null;
+        for (var raw:p.ink) {
+            var row=(CompoundTag)raw;
+            boolean rise="Rise".equals(row.getString("Cue"));
+            if (!rise && !"Ash".equals(row.getString("Cue"))) continue;
+            if (PhotoRide.take(p.anchor)!=row.getInt("Take") || !row.hasUUID("Actor") ||
+                    !row.getUUID("Actor").equals(PhotoRide.key(p.anchor))) continue;
+            double age=p.frame-row.getInt("T")+row.getInt("Age");
+            if (age<0 || age>=row.getInt("Span")) continue;
+            int span=rise?row.getInt("Span"):Math.min(56,row.getInt("Span"));
+            return new Viewer.Mesh(rise,row.getLong("Pattern"),span*50L,(float)Math.min(1,age/span),(float)(age*.05));
+        }
+        return null;
+    }
     private static final class Playback {
+        ListTag ink;
+        double frame;
         RideDisplay.Link rides;
         UUID photo;
         String rig;

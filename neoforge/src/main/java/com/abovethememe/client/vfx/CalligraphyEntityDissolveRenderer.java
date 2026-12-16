@@ -190,10 +190,11 @@ public final class CalligraphyEntityDissolveRenderer {
             return;
         }
         LivingEntity entity = event.getEntity();
-        if (entity == null || EFFECTS.isEmpty()) {
-            return;
-        }
-        EntityMeshEffect effect = getActiveEffect(entity.getId());
+        if (entity == null) return;
+        var film = com.abovethememe.photo.Viewer.dissolve(entity);
+        EntityMeshEffect effect = film == null ? (EFFECTS.isEmpty() ? null : getActiveEffect(entity.getId())) :
+                new EntityMeshEffect(film.rising() ? MODE_LIFE_RECONSTRUCT : MODE_DEATH_ASH, null,
+                        film.duration(), film.seed(), 0, 1, 0);
         if (effect == null) {
             return;
         }
@@ -207,7 +208,7 @@ public final class CalligraphyEntityDissolveRenderer {
 
         long now = System.currentTimeMillis();
         float pt = event.getPartialTick();
-        float progress = effect.progress(now);
+        float progress = film == null ? effect.progress(now) : film.progress();
         double ex = Mth.lerp(pt, entity.xo, entity.getX());
         double ey = Mth.lerp(pt, entity.yo, entity.getY());
         double ez = Mth.lerp(pt, entity.zo, entity.getZ());
@@ -244,7 +245,7 @@ public final class CalligraphyEntityDissolveRenderer {
                     entityTex,
                     effect,
                     progress,
-                    (now % 120000L) * 0.001f,
+                    film == null ? (now % 120000L) * 0.001f : film.seconds(),
                     invBasePose,
                     ex, ey, ez,
                     Math.max(0.4f, entity.getBbWidth()),
@@ -609,7 +610,8 @@ public final class CalligraphyEntityDissolveRenderer {
         long sample = (long)(progress * effect.durationMs) / 40;
         if (sample == effect.lastSurfaceSample) return;
         effect.lastSurfaceSample = sample;
-        emitEdgeParticles(buckets, effect, progress, shaderSeed, invBasePose, entX, entY, entZ, bbHeight);
+        if (effect.casterUuid != null)
+            emitEdgeParticles(buckets, effect, progress, shaderSeed, invBasePose, entX, entY, entZ, bbHeight);
     }
 
     private record QueuedDissolveQuad(CapturedBucket bucket, int base, float rMul, float gMul, float bMul, float aMul) {

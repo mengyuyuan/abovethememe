@@ -188,6 +188,10 @@ public final class VoidPrisonManager {
         return hasActivePrisons;
     }
 
+    public static java.util.List<PrisonRecord> photoSnapshot() {
+        return java.util.List.copyOf(ACTIVE_PRISONS.values());
+    }
+
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         clearRuntime();
@@ -1468,6 +1472,7 @@ public final class VoidPrisonManager {
     }
 
     private static void broadcastPrisonSync(ServerLevel sl, PrisonRecord rec, int entityId, int activeFlag) {
+        com.abovethememe.photo.PhotoInk.prison(sl, rec, activeFlag != 0);
         AuthorCalligraphyVfxPacket pkt = new AuthorCalligraphyVfxPacket(
                 AuthorCalligraphyVfxPacket.PHASE_IMPRISON_SYNC,
                 AuthorCalligraphySpell.IMPRISON.ordinal(),

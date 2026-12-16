@@ -374,6 +374,9 @@ com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/PhotoCues.java
 com/abovethememe/photo/PhotoProps.java
 com/abovethememe/photo/PhotoRide.java
+com/abovethememe/photo/PhotoInk.java
+com/abovethememe/photo/InkDisplay.java
+com/abovethememe/client/vfx/PhotoBrushVfx.java
 com/abovethememe/photo/RideDisplay.java
 com/abovethememe/mixin/client/PhotoSeatAccess.java
 com/abovethememe/photo/PhotoWeather.java

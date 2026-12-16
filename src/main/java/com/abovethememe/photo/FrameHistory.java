@@ -25,6 +25,7 @@ public final class FrameHistory {
     final Deque<Record> history=new ArrayDeque<>();
     private final Map<Long,Deque<Record>> columns=new HashMap<>();
     void rememberRecord(Record record) {
+        if (!record.actor && PhotoInk.is(record.body)) { ink.remember(record); return; }
         history.addLast(record);
         columns.computeIfAbsent(record.chunk,k->new ArrayDeque<>()).addLast(record);
     }
@@ -37,6 +38,7 @@ public final class FrameHistory {
         }
     }
     private void copyColumn(PhotoTake shot,long key,long cursor,int elapsed) {
+        ink.copy(shot,key,cursor-elapsed,elapsed);
         props.copyColumn(shot,key,cursor-elapsed);
         var rows=columns.get(key);
         if (rows==null) return;
@@ -60,6 +62,7 @@ public final class FrameHistory {
     }
     final AnimalHistory animals=new AnimalHistory();
     final PropHistory props=new PropHistory();
+    final PhotoInk.Memory ink=new PhotoInk.Memory();
     final PhotoWeather.Track weather=new PhotoWeather.Track();
     java.util.function.LongConsumer timing;
     int age;
@@ -246,6 +249,7 @@ public final class FrameHistory {
         now=sl.getGameTime();
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
+        ink.start(sl,now,pending);
         props.tick(sl,now,window);
         // Capture the exact hand-off once even if it falls between the regular 2/4 tick samples.
         for (var id:props.changedSeats) {
@@ -287,7 +291,7 @@ public final class FrameHistory {
             // An in-tick shutter must not consume the first future tick before it actually happens.
             if (shot.end==0 && shot.taken==now) {
                 props.develop(shot,now);
-                for (Record r:pending) if (r.tick<=now) shot.record(r,(int)(r.tick-now));
+                for (Record r:pending) if (r.tick<=now) recordNow(shot,sl,r,(int)(r.tick-now));
                 f.dirty=true;
                 continue;
             }
@@ -313,7 +317,13 @@ public final class FrameHistory {
                         (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
                     f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
             }
-            for (Record r:pending) shot.record(r,shot.end);
+            if (!shot.reborn.isEmpty()) for (var id:shot.reborn) {
+                var e=sl.getEntity(id);
+                var animal=shot.animals.get(id);
+                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l && shot.owns(e.chunkPosition().toLong())?l:null,
+                        shot.end==shot.after || props.changedSeats.contains(id));
+            }
+            for (Record r:pending) recordNow(shot,sl,r,shot.end);
             f.dirty=true;
         }
         for (var row:pending) rememberRecord(row);
@@ -321,11 +331,23 @@ public final class FrameHistory {
         long expire=now-window;
         expireBefore(expire);
         if (now%100==0) animals.expire(now,window);
+        if (now%100==0) ink.prune(expire);
         if (now%100==0) trails.values().removeIf(q -> {
             while (!q.isEmpty() && q.getFirst().tick<expire) q.removeFirst();
             return q.isEmpty();
         });
         if (timing!=null) timing.accept(System.nanoTime()-began);
+    }
+
+    private void recordNow(PhotoTake shot,ServerLevel sl,Record r,int time) {
+        shot.record(r,time);
+        var row=r.body();
+        if (r.actor() || !shot.outside || !"Rise".equals(row.getString("Phase")) || !PhotoInk.is(row)
+                || time<0 || !shot.owns(r.chunk()) || !row.hasUUID("Actor")) return;
+        var id=row.getUUID("Actor");
+        // A revival has a new identity. Record its result only inside the existing footprint.
+        if (!shot.animals.containsKey(id) && sl.getEntity(id) instanceof net.minecraft.world.entity.Mob mob)
+            animals.reborn(shot,mob,time);
     }
 
     void collect(PhotoTake shot,ServerLevel sl) {
@@ -335,8 +357,13 @@ public final class FrameHistory {
             if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
         props.collect(shot,sl,shutter,now);
+        for (var key:shot.area) ink.copy(shot,key,shutter,0);
         shot.film.weather.collect(shot,weather,sl,shutter);
-        if (shot.before==0) return;
+        if (shot.before==0) {
+            if (shot.after==0 && shutter>now) for (var r:pending)
+                if (r.tick==shutter && PhotoInk.is(r.body)) shot.record(r,0);
+            return;
+        }
         if (shot.after==0 && shutter>now) {
             // No future-tick collector will see an in-tick "past only" shutter.
             flushInventories(shutter);

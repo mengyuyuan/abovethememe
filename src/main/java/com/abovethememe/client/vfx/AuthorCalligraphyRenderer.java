@@ -1175,7 +1175,9 @@ public final class AuthorCalligraphyRenderer {
         float pt = event.getPartialTick();
         int maxDrops = Math.round(132 * density);
         boolean halos = false;
+        boolean backdrop = com.abovethememe.photo.Viewer.backdrop();
         for (ActiveWritingVfx w : WRITINGS) {
+            if (backdrop && recordedOnFilm(w.spell)) continue;
             if (w.targetEntityId < 0 || mc.level == null) continue;
             Entity target = mc.level.getEntity(w.targetEntityId);
             if (target == null || !target.isAlive()) continue;
@@ -1209,6 +1211,7 @@ public final class AuthorCalligraphyRenderer {
         RenderSystem.disableDepthTest();
         try {
             for (ActiveWritingVfx w : WRITINGS) {
+                if (backdrop && recordedOnFilm(w.spell)) continue;
                 long elapsed = now - w.startMs;
                 float writeProg = Mth.clamp(elapsed / (float) w.writeDurationMs, 0.0f, 1.0f);
                 Player caster = mc.level.getPlayerByUUID(w.casterUuid);
@@ -1470,6 +1473,13 @@ public final class AuthorCalligraphyRenderer {
         } finally {
             RenderSystem.enableDepthTest();
         }
+    }
+
+    private static boolean recordedOnFilm(AuthorCalligraphySpell spell) {
+        return switch (spell) {
+            case IMPRISON, DEATH, LIFE, LIGHTNING -> true;
+            default -> false;
+        };
     }
 
     // ---------- Torn void surface ----------

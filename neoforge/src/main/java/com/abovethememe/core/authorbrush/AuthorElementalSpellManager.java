@@ -519,7 +519,7 @@ public final class AuthorElementalSpellManager {
                             spell.ordinal(), casterUuid, -1,
                             bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5,
                             br, bg, bb, DEATH_BLOCK_TICKS, seed, regId));
-                    addActive(new DeathBlockEffect(sl.dimension(), casterUuid, bp, deathInfo.serverReadableLabel()));
+                    addActive(new DeathBlockEffect(sl.dimension(), casterUuid, bp, deathInfo.serverReadableLabel(), seed));
                     return true;
                 }
                 // SKY mode: 天穹 寿尽
@@ -590,7 +590,7 @@ public final class AuthorElementalSpellManager {
                     CalligraphyDeathLedger.DeathRecord rec = dead.get(i);
                     long recSeed = seed ^ (i * 0x9E3779B97F4A7C15L);
                     int delay = (i / CalligraphyDeathLedger.MAX_RESURRECT_PER_CAST) * 20;
-                    addActive(new LifeReconstructEffect(sl.dimension(), casterUuid, rec, recSeed, delay));
+                    addActive(new LifeReconstructEffect(sl.dimension(), casterUuid, rec, recSeed, delay, seed));
                 }
                 RealityLogLedger.appendEntry(
                         RealityLogEntry.Category.STORY,
@@ -1744,7 +1744,9 @@ public final class AuthorElementalSpellManager {
         boolean committed = false;
         int tick = 0;
 
-        DeathBlockEffect(ResourceKey<Level> dim, UUID casterUuid, BlockPos bp, String label) {
+        final long cast;
+        DeathBlockEffect(ResourceKey<Level> dim, UUID casterUuid, BlockPos bp, String label, long cast) {
+            this.cast = cast;
             this.dim = dim;
             this.casterUuid = casterUuid;
             this.bp = bp;
@@ -1807,7 +1809,7 @@ public final class AuthorElementalSpellManager {
                             if (i > 0) {
                                 int col = old.getMapColor(sl, cur).col;
                                 var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(old.getBlock());
-                                AuthorCalligraphyManager.broadcastNearby(sl, Vec3.atCenterOf(cur), new AuthorCalligraphyVfxPacket(
+                                AuthorCalligraphyManager.broadcastLinked(sl, Vec3.atCenterOf(cur), cast, new AuthorCalligraphyVfxPacket(
                                         AuthorCalligraphyVfxPacket.PHASE_DEATH_BLOCK_ASH,
                                         AuthorCalligraphySpell.DEATH.ordinal(), casterUuid, -1,
                                         cur.getX()+.5, cur.getY()+.5, cur.getZ()+.5,
@@ -1852,8 +1854,10 @@ public final class AuthorElementalSpellManager {
         @Nullable
         WeakReference<LivingEntity> spawnedRef;
 
+        final long cast;
         LifeReconstructEffect(ResourceKey<Level> dim, UUID casterUuid, CalligraphyDeathLedger.DeathRecord rec, long seed,
-                              int delay) {
+                              int delay, long cast) {
+            this.cast = cast;
             this.dim = dim;
             this.casterUuid = casterUuid;
             this.rec = rec;
@@ -1871,7 +1875,7 @@ public final class AuthorElementalSpellManager {
             tick++;
             if (tick <= 0) return false;
             if (tick == 1) {
-                AuthorCalligraphyManager.broadcastNearby(sl, new Vec3(rec.x(), rec.y(), rec.z()),
+                AuthorCalligraphyManager.broadcastLinked(sl, new Vec3(rec.x(), rec.y(), rec.z()), cast,
                         new AuthorCalligraphyVfxPacket(
                                 AuthorCalligraphyVfxPacket.PHASE_LIFE_RECONSTRUCT,
                                 AuthorCalligraphySpell.LIFE.ordinal(), casterUuid, -1,
@@ -1889,7 +1893,7 @@ public final class AuthorElementalSpellManager {
                     restored.setDeltaMovement(0.0, 0.18, 0.0);
                     restored.hurtMarked = true;
                     sl.playSound(null, restored.blockPosition(), SoundEvents.MOSS_STEP, SoundSource.PLAYERS, 1.3f, 1.2f);
-                    AuthorCalligraphyManager.broadcastNearby(sl, restored.position(), new AuthorCalligraphyVfxPacket(
+                    AuthorCalligraphyManager.broadcastLinked(sl, restored.position(), cast, new AuthorCalligraphyVfxPacket(
                             AuthorCalligraphyVfxPacket.PHASE_LIFE_RECONSTRUCT,
                             AuthorCalligraphySpell.LIFE.ordinal(), casterUuid, restored.getId(),
                             rec.x(), rec.y(), rec.z(),

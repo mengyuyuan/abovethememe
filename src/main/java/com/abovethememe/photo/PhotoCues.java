@@ -152,6 +152,7 @@ public final class PhotoCues {
         f.dirty=true;
     }
     static void mark(Photo f,int time,CompoundTag row) {
+        if (PhotoInk.is(row)) { f.ink.index(f,time,row); return; }
         if (row.getInt("Age")!=0) return;
         String label=switch (row.getString("Cue")) {
             case "Graze" -> "吃草";
@@ -209,7 +210,9 @@ public final class PhotoCues {
             tag.putString("AtCue",f.markers.get(f.time));
     }
     static void cut(Photo from,Photo to,int start,int end) {
+        from.ink.cut(from,to,start,end);
         for (var rows:from.cues.subMap(start-LOOKBACK,true,end,true).values()) for (var row:rows) {
+            if (PhotoInk.is(row)) continue;
             int tick=row.getInt("T");
             if (tick<start && !PhotoReel.intact(from.data,tick,start)) continue;
             int age=row.getInt("Age")+Math.max(0,start-tick);

@@ -55,11 +55,11 @@ public final class CalligraphyConceptualVfx {
         }
     }
 
-    private record VoidPrisonVfx(UUID prisonerUuid, int targetEntityId, double cx, double cy, double cz,
+    record VoidPrisonVfx(UUID prisonerUuid, int targetEntityId, double cx, double cy, double cz,
                                  float radius, float height, long seed, long startMs) {
     }
 
-    private record PrisonImpactRipple(UUID prisonerUuid, long seed, Vec3 hit,
+    record PrisonImpactRipple(UUID prisonerUuid, long seed, Vec3 hit,
                                       long startMs, long durationMs) {
         boolean isExpired(long now) {
             return now - startMs > durationMs;
@@ -533,7 +533,7 @@ public final class CalligraphyConceptualVfx {
     // ---------- AFTER_SKY Stage: ModShaders.skyWitherDome (discard keeps real MC sky intact until torn!) ----------
 
     public static void renderSkyStage(Minecraft mc, PoseStack pose, Vec3 camPos, long now) {
-        if (SKY_WITHERS.isEmpty() || mc.level == null) return;
+        if (SKY_WITHERS.isEmpty() || mc.level == null || com.abovethememe.photo.Viewer.backdrop()) return;
         SkyWitherVfx active = SKY_WITHERS.get(0);
         float p = Mth.clamp((now - active.startMs) / (float) active.durationMs, 0.0f, 1.0f);
         float sec = (now % 120000L) * 0.001f;
@@ -655,8 +655,9 @@ public final class CalligraphyConceptualVfx {
         if (!FIRE_VORTICES.isEmpty() || !FIRE_ASH_MOTES.isEmpty()) {
             renderFireInfernoAndAshes(mc, pose, camPos, camRot, pt, now);
         }
+        if (com.abovethememe.photo.Viewer.backdrop()) return;
         if (!VOID_PRISONS.isEmpty()) {
-            renderVoidPrisonCubes(mc, pose, camPos, now);
+            renderVoidPrisonCubes(mc, pose, camPos, now, VOID_PRISONS.values(), PRISON_RIPPLES);
         }
         if (!SKY_WITHERS.isEmpty() || !DEATH_ENTITIES.isEmpty() || !DEATH_ASH_MOTES.isEmpty()) {
             renderDeathCollapseAndBrushStream(mc, pose, camPos, camRot, pt, now);
@@ -1106,7 +1107,8 @@ public final class CalligraphyConceptualVfx {
 
     // ---------- 3. IMPRISON Translucent: Live Screen-Space Refractive Void Cube + Impact Ripples ----------
 
-    private static void renderVoidPrisonCubes(Minecraft mc, PoseStack pose, Vec3 camPos, long now) {
+    static void renderVoidPrisonCubes(Minecraft mc, PoseStack pose, Vec3 camPos, long now,
+                                      Iterable<VoidPrisonVfx> prisons, Iterable<PrisonImpactRipple> ripples) {
         BufferBuilder bb = Tesselator.getInstance().getBuilder();
         float sec = (now % 120000L) * 0.001f;
         ShaderInstance cubeShader = com.abovethememe.client.shader.ShaderCompatBridge.canUseCustomWorldShader(ModShaders.voidCubeBarrier)
@@ -1117,7 +1119,7 @@ public final class CalligraphyConceptualVfx {
         float resW = Math.max(1.0f, (float) mainTarget.width);
         float resH = Math.max(1.0f, (float) mainTarget.height);
 
-        for (VoidPrisonVfx vp : VOID_PRISONS.values()) {
+        for (VoidPrisonVfx vp : prisons) {
             if (camPos.distanceToSqr(vp.cx, vp.cy, vp.cz) > 160.0 * 160.0) continue;
 
             if (refrTexId < 0) refrTexId = cubeShader != null ? captureRefractionSnapshot(mc) : 0;
@@ -1126,7 +1128,7 @@ public final class CalligraphyConceptualVfx {
 
             float[][] imp = new float[][]{{0, 0, 0, 2}, {0, 0, 0, 2}, {0, 0, 0, 2}, {0, 0, 0, 2}};
             int impCount = 0;
-            for (PrisonImpactRipple rp : PRISON_RIPPLES) {
+            for (PrisonImpactRipple rp : ripples) {
                 if (impCount >= 4) break;
                 if (rp.prisonerUuid.equals(vp.prisonerUuid) && rp.seed == vp.seed) {
                     float age01 = Mth.clamp((now - rp.startMs) / (float) rp.durationMs, 0.0f, 1.0f);

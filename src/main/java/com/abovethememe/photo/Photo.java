@@ -14,6 +14,7 @@ final class Photo {
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
     final PhotoProps props=new PhotoProps();
+    final PhotoInk ink=new PhotoInk();
     final PhotoWeather weather=new PhotoWeather();
     final PhotoMotion.Gait gait=new PhotoMotion.Gait();
     final PhotoFocus focus=new PhotoFocus();
