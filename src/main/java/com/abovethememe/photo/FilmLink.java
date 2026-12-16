@@ -19,13 +19,11 @@ final class FilmLink {
         final Map<String,CompoundTag> wanted;
         final long expiry;
         final Parts parts=new Parts();
-        int size;
         boolean export;
         Request(Photo f,Map<String,CompoundTag> keys) {
             photo=f;
             wanted=keys;
             expiry=Photos.current.now()+200;
-            size=FilmArt.used(f.film.art());
         }
     }
     static final class Parts {
@@ -106,9 +104,8 @@ final class FilmLink {
         byte[] data=r.parts.add(key,packet);
         if (data==null) return;
         r.wanted.remove(key);
-        if (r.size+data.length>FilmArt.TOTAL || r.photo.film.art().size()>=FilmArt.COUNT ||
+        if (FilmArt.used(r.photo.film.art())+data.length>FilmArt.TOTAL || r.photo.film.art().size()>=FilmArt.COUNT ||
                 FilmArt.read(data)==null || r.photo.film.art().contains(key)) return;
-        r.size+=data.length;
         r.photo.film.received(key,data);
         r.photo.lastUse=Photos.current.now();
         r.photo.dirty=true;
@@ -155,6 +152,7 @@ final class FilmLink {
         PhotoActions.send(p,"filmSlots",tag);
         var art=f.film.art();
         for (String k:art.getAllKeys()) {
+            if (k.startsWith("v/")) continue; // Delivered by the pose window at its first appearance.
             if (k.startsWith("i/") && !FilmObjects.absent(k.substring(2),BuiltInRegistries.ITEM)) continue;
             if (k.startsWith("e/") && !f.film.extras.contains(k) && !f.motion.animated(k) &&
                     !FilmObjects.absent(k.substring(2).split("#",2)[0],BuiltInRegistries.ENTITY_TYPE)) continue;

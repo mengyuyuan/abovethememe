@@ -27,6 +27,101 @@ public final class LivingPhotoGameTest {
         return new Photo(root,0);
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void pulsingForeignLayer(GameTestHelper h) {
+        var f=inkFilm(0,6);
+        var ref=new FilmMotion.Ref(FilmObjects.mobKey("fixture:light",UUID.randomUUID()),0);
+        var face=new FilmArt.Quad(0,0xff000000,new short[20]);
+        var art=new FilmArt("",1,List.of(new FilmArt.Ink(1,1,new int[]{-1})),
+                List.of(new FilmArt.Frame(0,Collections.nCopies(16,face))));
+        try { f.film.received(ref.key(),art.bytes()); }
+        catch (java.io.IOException exception) { throw new AssertionError(exception); }
+        var base=new FilmPose.Base(art);
+        int[] colors=new int[16];
+        for (int i=0;i<16;i++) colors[i]=0x3f60c090+i*3;
+        var changed=FilmTint.attach(new byte[]{0},FilmTint.runs(colors),base.tint());
+        var corrupt=changed.clone();
+        corrupt[4]=0;
+        h.assertTrue(Arrays.equals(FilmTint.colors(base,changed),colors) && base.decode(corrupt)==null &&
+                base.decode(new byte[]{2,0,6,0,16})==null,"color run bounds");
+        int layout=base.layout();
+        h.assertTrue(f.motion.append(f,ref,layout,0,0,new byte[]{0}) &&
+                f.motion.append(f,ref,layout,3,3,changed) && !f.motion.append(f,ref,layout,6,6,corrupt),"tint-only change");
+        var clip=inkFilm(0,1);
+        clip.data.put(FilmArt.KEY,f.film.art().copy());
+        f.motion.cut(clip.motion,1,2);
+        clip.commit();
+        var read=new Photo(clip.data.copy(),2);
+        var track=read.motion.tracks.get(ref);
+        h.assertTrue(read.motion.entries==2 && !read.motion.damaged &&
+                track.colorsAt(0)[0]==0xbf204030 && track.colorsAt(1)[0]==0x7f408060,
+                "RGBA interpolation across edit");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void changingForeignSurfaces(GameTestHelper h) {
+        var f=inkFilm(12,20);
+        var ref=new FilmMotion.Ref(FilmObjects.mobKey("fixture:shape",UUID.randomUUID()),0);
+        var tag=new FilmArt.Quad(0,-1,new short[20]);
+        var coat=new FilmArt.Ink(1,1,new int[]{0xff123456});
+        var rest=new FilmArt("",1,List.of(coat),List.of(new FilmArt.Frame(0,List.of(tag))));
+        var other=new FilmArt("",1,List.of(new FilmArt.Ink(1,1,new int[]{0xff778899})),rest.frames());
+        var extra=new FilmArt("",1,List.of(coat),List.of(new FilmArt.Frame(0,List.of(tag,tag))));
+        String skin,shape;
+        try {
+            var a=other.bytes();var b=extra.bytes();
+            skin=FilmForm.key(a);shape=FilmForm.key(b);
+            f.film.received(ref.key(),rest.bytes());
+            f.film.received(skin,a);
+            f.film.received(shape,b);
+            var packet=FilmForm.pack(b);
+            h.assertTrue(Arrays.equals(FilmForm.unpack(packet,b.length),b) && FilmForm.unpack(packet,b.length-1)==null
+                    && FilmForm.read(skin,b)==null && FilmForm.unpack(Arrays.copyOf(packet,packet.length-1),b.length)==null,
+                    "form identity, truncated packet or decoded size");
+        } catch (java.io.IOException exception) { throw new AssertionError(exception); }
+        byte[] fixed={0};
+        int layout=new FilmPose.Base(rest).layout(),changed=new FilmPose.Base(extra).layout();
+        h.assertTrue(f.motion.append(f,ref,layout,-6,-6,fixed,skin) &&
+                f.motion.append(f,ref,layout,-3,-3,fixed) && f.motion.append(f,ref,layout,0,0,fixed) &&
+                f.motion.append(f,ref,changed,3,3,fixed,shape) && f.motion.append(f,ref,layout,6,6,fixed,skin) &&
+                !f.motion.append(f,ref,changed,9,9,fixed,skin),"wrong shape received");
+        f.commit();
+        var data=f.data.copy();
+        FilmArt.clean(data);
+        var read=new Photo(data,1);
+        var track=read.motion.tracks.get(ref);
+        h.assertTrue(read.card().getInt("MotionForms")==2 && !read.motion.damaged && read.motion.entries==4 &&
+                track.at(2).length==12 && track.at(3).length==24 && track.at(5).length==24,"shape boundary or deduplication");
+        var window=new FilmWindow();
+        for (var span:track.entries.descendingMap().values()) {
+            var row=new CompoundTag();
+            row.putString("Key",ref.key());row.putInt("T",span.start);row.putInt("Last",span.end);
+            row.putInt("Layout",span.surface.layout());row.putByteArray("XYZ",span.delta);
+            window.accept(row,span.surface);
+        }
+        h.assertTrue(window.sample(ref,5.99f,-6,6).form().equals(shape) &&
+                window.sample(ref,-3.01f,-6,6).form().equals(skin) && window.sample(ref,-3,-6,6).form().isEmpty() &&
+                window.sample(ref,2.999f,-6,6).a().length==12 && window.sample(ref,3,-6,6).a().length==24,
+                "blended across mesh or skin switch");
+        var clip=inkFilm(0,3);
+        clip.data.put(FilmArt.KEY,read.film.art().copy());
+        read.motion.cut(clip.motion,2,5);
+        clip.motion.pruneForms(clip.film.art());
+        clip.commit();
+        var strip=new Photo(clip.data.copy(),2);
+        var cut=strip.motion.tracks.get(ref);
+        h.assertTrue(cut.at(0).length==12 && cut.at(1).length==24 && cut.at(3).length==24 &&
+                !strip.film.art().contains(skin) && read.film.art().contains(skin),"trim leaked or broke form");
+        data.getCompound(FilmArt.KEY).putByteArray(shape,new byte[]{1,2});
+        FilmArt.clean(data);
+        var damaged=new Photo(data,3);
+        h.assertTrue(damaged.motion.damaged && damaged.motion.entries==3 &&
+                damaged.motion.tracks.get(ref).at(3)==null && damaged.motion.tracks.get(ref).at(6).length==12,
+                "one damaged form blocked other appearances");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void foreignPoseWindow(GameTestHelper h) {
         var f=inkFilm(20,90);
         String key=FilmObjects.mobKey("fixture:visitor",UUID.randomUUID());
@@ -72,9 +167,9 @@ public final class LivingPhotoGameTest {
             packet.putInt("Last",span.end);packet.putByteArray("XYZ",span.delta);
             window.accept(packet,base);
         }
-        h.assertTrue(window.sample(one,base,1.5f,-3,9).coord(0)==150 &&
-                window.sample(one,base,1.5f,-3,2).coord(0)==0 && window.sample(two,base,0,-3,9)==null &&
-                window.sample(one,base,7,-3,9)==null,"reverse, cut, missing section or second exposure");
+        h.assertTrue(window.sample(one,1.5f,-3,9).coord(0)==150 &&
+                window.sample(one,1.5f,-3,2).coord(0)==0 && window.sample(two,0,-3,9)==null &&
+                window.sample(one,7,-3,9)==null,"reverse, cut, missing section or second exposure");
         copy.getList(FilmMotion.KEY,10).getCompound(0).getList("Poses",10).getCompound(1).putInt("Check",0);
         var damaged=new Photo(copy,2);
         h.assertTrue(damaged.motion.damaged && damaged.motion.entries==3 &&

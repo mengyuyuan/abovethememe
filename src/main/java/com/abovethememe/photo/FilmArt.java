@@ -90,10 +90,13 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
         if (!data.contains(KEY)) return;
         var art=data.getCompound(KEY);
         int used=0,entries=0;
-        for (String key:new ArrayList<>(art.getAllKeys())) {
+        var keys=new ArrayList<>(art.getAllKeys());
+        keys.sort(Comparator.comparing(k->k.startsWith("v/")));
+        for (String key:keys) {
             byte[] bytes=art.getByteArray(key);
-            if (key.length()>320 || key.length()<3 || key.charAt(1)!='/' || "ebi".indexOf(key.charAt(0))<0 ||
-                    entries>=COUNT || used+bytes.length>TOTAL || read(bytes)==null) art.remove(key);
+            if (key.length()>320 || key.length()<3 || key.charAt(1)!='/' || "ebiv".indexOf(key.charAt(0))<0 ||
+                    entries>=COUNT || used+bytes.length>TOTAL ||
+                    (key.startsWith("v/")?FilmForm.read(key,bytes):read(bytes))==null) art.remove(key);
             else { used+=bytes.length; entries++; }
         }
         if (art.isEmpty()) data.remove(KEY);

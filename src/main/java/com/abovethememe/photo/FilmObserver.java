@@ -14,7 +14,34 @@ import net.minecraft.world.level.Level;
 public final class FilmObserver {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final int LIMIT=12<<20;
-    private record Frame(UUID id,long tick,int layout,int materials,byte[] xyz) {}
+    private record Frame(UUID id,long tick,Style style,byte[] xyz,byte[] tint) {}
+    private static final Map<Style,Style> styles=new HashMap<>();
+    private static final Deque<CompoundTag> chunks=new ArrayDeque<>();
+    // Keep a single example for each set of UVs and materials. No pixel reads until a shutter asks for it.
+    private static final class Style {
+        final FilmCapture.Sample sample;
+        final int hash;
+        int references;
+        Style(FilmCapture.Sample sample) {
+            this.sample=sample;
+            hash=31*FilmPose.layout(sample.mesh())+sample.textures().hashCode();
+        }
+        int cost() { return 256+sample.mesh().size()*104+sample.textures().size()*160; }
+        @Override public int hashCode() { return hash; }
+        @Override public boolean equals(Object other) {
+            if (other==this) return true;
+            if (!(other instanceof Style b) || hash!=b.hash || sample.mesh().size()!=b.sample.mesh().size()
+                    || !sample.textures().equals(b.sample.textures())) return false;
+            for (int i=0;i<sample.mesh().size();i++) {
+                var a=sample.mesh().get(i);
+                var face=b.sample.mesh().get(i);
+                if (a.material()!=face.material()) return false;
+                for (int j=3;j<20;j+=5)
+                    if (a.points()[j]!=face.points()[j] || a.points()[j+1]!=face.points()[j+1]) return false;
+            }
+            return true;
+        }
+    }
     private static final Deque<Frame> order=new ArrayDeque<>();
     private static final Map<UUID,NavigableMap<Long,Frame>> history=new HashMap<>();
     private static final class Visible {
@@ -30,8 +57,8 @@ public final class FilmObserver {
     static int residentBytes() { return used; }
 
     static void clear() {
-        seen.clear();history.clear();order.clear();feeds.clear();
-        used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=0;
+        seen.clear();history.clear();order.clear();feeds.clear();styles.clear();chunks.clear();
+        used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=0;
     }
     public static void visible(Entity e) {
         if (mc.player==null || mc.level!=world || world==null || world.dimension()!=Level.OVERWORLD ||
@@ -71,10 +98,12 @@ public final class FilmObserver {
                     if (sample!=null) {
                         var points=FilmPose.pack(FilmPose.xyz(sample.mesh()),null);
                         if (points!=null) {
-                            var frame=new Frame(id,now,FilmPose.layout(sample.mesh()),sample.textures().hashCode(),points);
+                            var style=styles.computeIfAbsent(new Style(sample),s->s);
+                            if (style.references++==0) used+=style.cost();
+                            var frame=new Frame(id,now,style,points,FilmTint.runs(sample.mesh()));
                             history.computeIfAbsent(id,k->new TreeMap<>()).put(now,frame);
                             order.addLast(frame);
-                            used+=points.length+160;
+                            used+=points.length+frame.tint.length+184;
                             saved=true;
                         }
                     }
@@ -92,35 +121,69 @@ public final class FilmObserver {
                 var track=history.get(frame.id);
                 track.remove(frame.tick);
                 if (track.isEmpty()) history.remove(frame.id);
-                used-=frame.xyz.length+160;
+                if (--frame.style.references==0) {
+                    styles.remove(frame.style);
+                    used-=frame.style.cost();
+                }
+                used-=frame.xyz.length+frame.tint.length+184;
             }
         }
-        if (!feeds.isEmpty()) flush(now);
+        if (!chunks.isEmpty()) {
+            var part=chunks.removeFirst();
+            Viewer.send("filmForm",part);
+            uploadedForms+=part.getByteArray("Data").length;
+        } else if (!feeds.isEmpty()) flush(now);
         workNanos+=System.nanoTime()-started;
     }
 
+    static long uploadedForms;
+    static final class Book {
+        private final Map<Style,FilmPose.Base> known=new HashMap<>();
+        private int bytes;
+        FilmPose.Base prepare(Feed feed,Frame frame) {
+            var style=frame.style;
+            if (known.containsKey(style)) return known.get(style);
+            if (known.size()>=FilmArt.COUNT || bytes>=FilmArt.TOTAL) return null;
+            var raw=FilmCapture.variant(style.sample);
+            if (raw==null || bytes+raw.length>FilmArt.TOTAL) {
+                known.put(style,null);
+                return null;
+            }
+            String form=FilmForm.key(raw);
+            bytes+=raw.length;
+            var template=new FilmPose.Base(style.sample.mesh(),form);
+            known.put(style,template);
+            FilmLink.split(feed.token,feed.key,FilmForm.pack(raw),part->{
+                part.putString("Form",form);
+                part.putInt("T",(int)(frame.tick-feed.taken));
+                chunks.addLast(part);
+            });
+            return template;
+        }
+    }
     private static final class Feed {
         final UUID token,actor;
         final String key;
         final long taken,last;
         final FilmPose.Base base;
-        final int materials;
-        final boolean reuse;
+        final Style shutter;
+        final Book forms;
         long cursor;
-        Feed(CompoundTag ask,String key,UUID actor,FilmPose.Base base,int materials,boolean reuse) {
+        Feed(CompoundTag ask,String key,UUID actor,FilmPose.Base base,Style shutter,Book forms) {
             token=ask.getUUID("Id");this.key=key;this.actor=actor;
             taken=ask.getLong("Taken");
             cursor=taken-ask.getInt("Before");
             last=taken+ask.getInt("After");
-            this.base=base;this.materials=materials;this.reuse=reuse;
+            this.base=base;this.shutter=shutter;this.forms=forms;
         }
     }
-    static void watch(CompoundTag ask,String key,UUID actor,byte[] bytes,int materials,boolean reuse) {
+    static void watch(CompoundTag ask,String key,UUID actor,byte[] bytes,FilmCapture.Sample sample,boolean reuse,Book forms) {
         if (!ask.contains("Taken") || feeds.size()>=FilmArt.COUNT ||
                 Math.abs(ask.getLong("Taken")-tick)>240 || ask.getInt("After")>ServerConfig.PHOTO_MAX_AFTER.get()*1200 ||
                 ask.getInt("Before")>ServerConfig.PHOTO_MAX_BEFORE.get()*1200) return;
         var art=FilmArt.read(bytes);
-        if (art!=null) feeds.addLast(new Feed(ask,key,actor,new FilmPose.Base(art),materials,reuse));
+        if (art!=null && sample!=null)
+            feeds.addLast(new Feed(ask,key,actor,new FilmPose.Base(art),reuse?null:new Style(sample),forms));
     }
     // Round robin across simultaneous exposures. A slow connection does not create another frame queue.
     private static void flush(long now) {
@@ -138,21 +201,21 @@ public final class FilmObserver {
             var frame=entry.getValue();
             if (frame.tick>feed.last) continue;
             idle=0;
-            feed.cursor=frame.tick+1;
             feeds.addLast(feed);
-            if (frame.layout!=feed.base.layout() || frame.materials!=feed.materials) continue;
-            byte[] data=frame.xyz;
-            if (!feed.reuse) {
-                var point=FilmPose.unpack(data,feed.base.rest().length,null);
-                if (point==null) continue;
-                data=FilmPose.pack(point,feed.base.rest());
-                if (data==null) continue;
-            }
+            var surface=frame.style.equals(feed.shutter)?feed.base:feed.forms.prepare(feed,frame);
+            // The new base must arrive in full before any pose depending on it.
+            if (!chunks.isEmpty()) break;
+            feed.cursor=frame.tick+1;
+            if (surface==null) continue;
+            var point=FilmPose.unpack(frame.xyz,surface.rest().length,null);
+            if (point==null) continue;
+            byte[] data=FilmTint.attach(FilmPose.pack(point,surface.rest()),frame.tint,surface.tint());
+            if (data==null) continue;
             var packet=new CompoundTag();
             packet.putUUID("Id",feed.token);packet.putString("Key",feed.key);
             packet.putInt("T",(int)(frame.tick-feed.taken));
-            packet.putInt("Layout",frame.layout);packet.putByteArray("XYZ",data);
-            if (feed.reuse) packet.putBoolean("Absolute",true);
+            packet.putInt("Layout",surface.layout());packet.putByteArray("XYZ",data);
+            if (!surface.form().isEmpty()) packet.putString("Form",surface.form());
             Viewer.send("filmPose",packet);
             uploaded+=data.length;
             budget-=data.length+160;

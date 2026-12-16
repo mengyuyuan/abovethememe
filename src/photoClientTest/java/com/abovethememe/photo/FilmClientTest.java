@@ -15,7 +15,10 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
-    private static final boolean motion="1".equals(System.getenv("OOB_QA_MOTION"));
+    private static final boolean variants="1".equals(System.getenv("OOB_QA_FORMS"));
+    private static final boolean motion=variants || "1".equals(System.getenv("OOB_QA_MOTION"));
+    private static volatile String expectedForm;
+    private static volatile int[] expectedColors;
     private static volatile java.util.UUID projection;
     private static volatile int at;
     private static volatile short[] expected;
@@ -43,16 +46,24 @@ final class FilmClientTest {
             if (t==202) {
                 java.util.Arrays.sort(costs,1,costs.length);
                 System.out.println("MOTION-LOCAL ticks=152 p95us="+costs[145]/1000+" p99us="+costs[151]/1000+
-                        " ringEstimate="+FilmObserver.residentBytes()+" uploadedXYZ="+FilmObserver.uploaded);
+                        " ringEstimate="+FilmObserver.residentBytes()+" uploadedXYZ="+FilmObserver.uploaded+
+                        " uploadedForms="+FilmObserver.uploadedForms);
             }
         }
-        if (motion && !source && (t==82 || t==124 || t==156)) {
+        if (motion && !source && (t==82 || t==124 || t==156 || variants && t==199)) {
             try {
                 var actor=Viewer.figure(projection);
                 check(actor!=null,"no projection "+projection);
                 float time=AvatarPlayer.time(actor,-999);
                 var measured=FilmDisplay.poseAt(actor,time);
                 check(measured!=null && Math.abs(time-at)<.01,"no decoded pose at "+at+" got "+time);
+                if (variants) {
+                    check(measured.form().equals(expectedForm) && measured.a().length==expected.length,"wrong form");
+                    for (int i=0;i<expectedColors.length;i++) check(measured.color(i)==expectedColors[i],"lost tint "+i);
+                    check(measured.form().isEmpty()==(t==82 || t==199),"wrong transition at "+at);
+                    System.out.println("FORM-READ t="+time+" "+(measured.form().isEmpty()?"base":measured.form())+
+                            " coordinates="+expected.length+" colors="+java.util.Arrays.hashCode(expectedColors));
+                }
                 for (int i=0;i<expected.length;i++)
                     check(Math.abs(measured.coord(i)-expected[i])<=.51,"wrong vertex "+i);
                 System.out.println("MOTION-READ "+time+" XYZ="+expected.length+" hash="+java.util.Arrays.hashCode(expected));
@@ -97,7 +108,7 @@ final class FilmClientTest {
             mc.options.keyUse.setDown(false);
             if (mc.player.isUsingItem()) mc.gameMode.releaseUsingItem(mc.player);
         }
-        if (source && t==84 || !source && (t==82 || t==124 || t==156)) {
+        if (source && t==84 || !source && (t==82 || t==124 || t==156 || variants && t==199)) {
             Screenshot.grab(mc.gameDirectory,"film-"+t+".png",mc.getMainRenderTarget(),s->{});
         }
         var server=mc.getSingleplayerServer();
@@ -140,6 +151,14 @@ final class FilmClientTest {
             mob.setXRot((float)(35*Math.cos(t*.11)));
             mob.teleportTo(8.5+Math.sin(t*.09),-60,8.5);
         }
+        // Only the fixture drives these mods' public state. Production sees no mod-specific classes.
+        if (variants && mob!=null && t>=30) {
+            boolean early=t<65,late=t>=117 && t<159;
+            if (forge) {
+                mob.getClass().getMethod("setHoneyed",boolean.class).invoke(mob,early);
+                mob.getClass().getMethod("setSnowy",boolean.class).invoke(mob,late);
+            } else mob.getClass().getMethod("setJackOLantern",boolean.class).invoke(mob,!early && !late);
+        }
         if (t==(motion?208:159)) {
             film=m.album.active.values().stream().filter(f->f.subjects.contains(mob.getUUID())).findFirst().orElseThrow();
             var file=m.album.export(film);
@@ -165,7 +184,15 @@ final class FilmClientTest {
                         " package="+Files.size(file));
                 check(!portable.motion.damaged && card.getInt("MotionStart")< -10 && card.getInt("MotionEnd")>40 &&
                         portable.motion.entries>6,"recorded motion");
-                Files.copy(file,Path.of("motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+                if (variants) {
+                    int count=card.getInt("MotionForms");
+                    var movement=portable.motion.tracks.values().iterator().next();
+                    long tints=movement.entries.values().stream().filter(s->s.delta[0]==2).count();
+                    System.out.println("FORM-WRITE "+type+" unique="+count+" tints="+tints);
+                    check(count==(forge?2:1),"expected form count, got "+count);
+                    check(forge || tints>=10,"jack-o-lantern glow was lost");
+                }
+                Files.copy(file,Path.of(variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
@@ -196,12 +223,14 @@ final class FilmClientTest {
             p.getInventory().setItem(0,stack);
             check(!FrameHistory.poses(film).isEmpty(),"initial pose");
         }
-        if (motion && (t==58 || t==95 || t==134)) {
+        if (motion && (t==58 || t==95 || t==134 || variants && t==174)) {
             var track=film.motion.tracks.values().iterator().next();
-            var start=track.entries.ceilingKey(t==58?8:t==95?-20:46);
+            var start=track.entries.ceilingKey(t==58?8:t==95?(variants?-45:-20):t==134?46:80);
             check(start!=null,"observation");
             at=track.at(start+1)!=null?start+1:start;
             expected=track.at(at);
+            expectedForm=track.entries.floorEntry(at).getValue().surface.form();
+            expectedColors=track.colorsAt(at);
             m.seek(film,at);
             var rows=FrameHistory.poses(film);
             projection=java.util.stream.StreamSupport.stream(rows.spliterator(),false).map(r->(net.minecraft.nbt.CompoundTag)r)
@@ -218,10 +247,11 @@ final class FilmClientTest {
             m.seek(film,0);
             p.connection.teleport(film.dx+8.5,-60,film.dz+13.5,180,6);
         }
-        if (t==175) {
+        if (t==(variants?215:175)) {
             Scene.store(film,m.studio());
             var copy=PhotoPort.read(m.album.export(film));
-            if (motion) check(checked==3 && new Photo(copy,1).motion.entries==film.motion.entries,"lost portable poses");
+            if (motion) check(checked==(variants?4:3) && new Photo(copy,1).motion.entries==film.motion.entries,"lost portable poses");
+            if (variants) check(new Photo(copy,1).card().getInt("MotionForms")==film.card().getInt("MotionForms"),"lost forms");
             check(new PhotoContents(copy).missing.contains(type.toString()) && new PhotoContents(copy).missing.contains(block.toString()),"checkpoint");
             m.leave(p,film);
             check(p.getInventory().getItem(0).is(ModItems.FILM_ITEM.get()),"carry");
