@@ -461,6 +461,7 @@ final class Scene {
     }
 
     static void reset(Photo f,ServerLevel level) {
+        f.gait.changed(Integer.MIN_VALUE);
         f.time=0;
         f.playing=false;
         f.edited.clear();

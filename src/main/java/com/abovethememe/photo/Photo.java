@@ -13,6 +13,7 @@ final class Photo {
     int avatarBytes;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
+    final PhotoMotion.Gait gait=new PhotoMotion.Gait();
     final UUID id;
     final BlockPos center;
     final Map<Long, CompoundTag> terrain = new LinkedHashMap<>();
@@ -90,6 +91,7 @@ final class Photo {
         row.putInt("T",tick);
         list(pose ? "Frames" : "Changes").add(row);
         (pose ? frames : changes).computeIfAbsent(tick,k -> new ArrayList<>()).add(row);
+        if (pose) gait.changed(tick);
         dirty = true;
     }
     void subject(UUID player) {

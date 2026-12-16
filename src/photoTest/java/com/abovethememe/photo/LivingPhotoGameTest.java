@@ -20,6 +20,40 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void frozenWalkCounter(GameTestHelper h) {
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        data.putInt("End",14);
+        var film=new Photo(data,0);
+        var row=new CompoundTag();
+        var id=UUID.randomUUID();
+        row.putUUID("Key",id);
+        row.putUUID("Skin",id);
+        row.putBoolean("Ground",true);
+        row.putFloat("Stride",545);
+        row.putFloat("Pace",Float.MIN_VALUE);
+        for (int i=0;i<4;i++) {
+            row.putDouble("X",i*.25);
+            film.append(true,i*2,row);
+        }
+        row.putDouble("X",20);
+        film.append(true,8,row);
+        row.putBoolean("Riding",true);
+        film.append(true,10,row);
+        film.time=6;
+        var last=FrameHistory.poses(film).getCompound(0);
+        h.assertTrue(last.getFloat("Stride")==548 && last.getList("Ahead",10).isEmpty(),"Stalled gait or teleport blended");
+        film.time=2;
+        var first=FrameHistory.poses(film).getCompound(0);
+        h.assertTrue(first.getFloat("Stride")==546 && first.getList("Ahead",10).getCompound(0).getFloat("Stride")==547,
+                "Gait changed when rewinding");
+        h.assertTrue(film.frames.get(2).get(0).getFloat("Stride")==545,"Playback modified the negative");
+        film.time=10;
+        h.assertTrue(!FrameHistory.poses(film).getCompound(0).getBoolean("GroundGait"),"Walking on a mount");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void animalHistorySurvivesRestart(GameTestHelper h) {
         var sheep=EntityType.SHEEP.create(h.getLevel());
         sheep.setColor(DyeColor.BLUE);
@@ -148,13 +182,13 @@ public final class LivingPhotoGameTest {
                     "Mid-gesture splice lost gesture phase or leaked studio coordinates");
             fresh.append(true,0,a,1);
             var anchor=fresh.frames.get(-2).get(0).copy();
-            PhotoMotion.window(fresh,anchor);
+            PhotoMotion.window(fresh,fresh.frames.get(-2).get(0),anchor);
             h.assertTrue(anchor.getList("Ahead",10).isEmpty(),"Retake must break interpolation");
             var cut=new CompoundTag();
             cut.putInt("In",0);cut.putInt("Out",3);
             fresh.list("Cuts").add(cut);
             var other=fresh.frames.get(-2).get(1).copy();
-            PhotoMotion.window(fresh,other);
+            PhotoMotion.window(fresh,fresh.frames.get(-2).get(1),other);
             h.assertTrue(other.getList("Ahead",10).isEmpty(),"Interpolated over a cut");
             Files.delete(dir.resolve(id+".avatar"));
             PhotoSegments.expand(dir,missing);

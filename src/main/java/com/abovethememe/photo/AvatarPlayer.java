@@ -250,12 +250,17 @@ final class AvatarPlayer {
             partial=preview?1:age-whole;
             actor.tickCount=20000+whole;
             float stride=(float)between("Stride"),speed=(float)between("Pace");
-            if (stride==0 && speed==0 && (anchor.contains("Moment") || liveFrom!=null)) {
-                // Many server-only players (including older photo files) have no client walk cycle.
-                // Reconstruct a reversible gait from the local horizontal speed, with a short stop/start ramp.
+            if (anchor.contains("Moment") || liveFrom!=null) {
                 float moving=pace(low,high);
-                speed=Mth.lerp(alpha,Math.max(moving,pace(prior,low)),Math.max(moving,pace(high,following)));
-                stride=.85f*age;
+                float travel=Mth.lerp(alpha,Math.max(moving,pace(prior,low)),Math.max(moving,pace(high,following)));
+                if (low.getBoolean("GroundGait") && high.getBoolean("GroundGait")) {
+                    // A frozen stride can retain tiny, nonzero speeds for thousands of ticks.
+                    // The corrected phase comes from the film. Set amplitude from the same motion.
+                    if (travel>0 && (speed<travel*.5f || speed>travel*1.5f)) speed=travel;
+                } else if ((stride==0 && speed==0) || (liveFrom!=null && speed<travel*.5f && anchor.getBoolean("Ground"))) {
+                    speed=travel;
+                    stride=.85f*age;
+                }
             }
             // Vanilla evaluates position(partial) a second time. Cancel that offset so it
             // sees the sampled phase at every frame, including when the playhead is frozen.
