@@ -230,6 +230,7 @@ final class Album {
             track.remove("Take");
         }
         copy.remove("Developing");
+        copy.remove("VisitSnapshot");
         for (Tag t:copy.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
         copy.putInt("Time",0);
         copy.putInt("After",f.end);

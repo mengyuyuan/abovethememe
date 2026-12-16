@@ -12,6 +12,17 @@ import net.minecraft.world.ticks.*;
 
 /** Save relative delays. A year in the album consumes none of a repeater's remaining ticks. */
 final class PhotoTicks {
+    // A time jump replaces this cell's history. Leave all neighbouring and edited cells alone.
+    static void supersede(ServerLevel level,BlockPos pos,net.minecraft.world.level.block.state.BlockState old,
+                          net.minecraft.world.level.block.state.BlockState next) {
+        var blocks=level.getBlockTicks();
+        var fluids=level.getFluidTicks();
+        if (blocks.hasScheduledTick(pos,old.getBlock()) || blocks.hasScheduledTick(pos,next.getBlock()))
+            blocks.clearArea(new net.minecraft.world.level.levelgen.structure.BoundingBox(pos));
+        if (fluids.hasScheduledTick(pos,old.getFluidState().getType()) || fluids.hasScheduledTick(pos,next.getFluidState().getType()))
+            fluids.clearArea(new net.minecraft.world.level.levelgen.structure.BoundingBox(pos));
+    }
+
     static void capture(LevelChunk chunk, CompoundTag out) {
         long now=chunk.getLevel().getGameTime();
         save(chunk.getBlockTicks(),BuiltInRegistries.BLOCK,now,out,"BlockTicks");

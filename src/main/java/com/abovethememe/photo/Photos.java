@@ -293,6 +293,7 @@ public final class Photos {
                     f.terrain.containsKey(f.key(BlockPos.containing(camera)))) src=camera;
         }
         if (!f.terrain.containsKey(f.key(BlockPos.containing(src)))) return;
+        Scene.beginVisit(f,stage);
         nearby(f,BlockPos.containing(src));
         f.edge.place(f,stage);
         Vec3 at=src.add(f.dx,0,f.dz);
@@ -453,6 +454,8 @@ public final class Photos {
                 if (resident!=null) resident.discard();
                 f.lastGround.remove(id);
             }
+            // A released captive no longer belongs to the print. Keep the recorded track.
+            f.list("Creatures").removeIf(raw -> Scene.sameCaptive((CompoundTag)raw,a));
             iterator.remove();
         }
         f.dirty=true;
@@ -584,6 +587,7 @@ public final class Photos {
             f.ink.window(f,eye,tag);
             PhotoBlade.window(f,eye,tag,blade);
             f.weather.window(f,eye,tag);
+            PhotoPistons.window(f,eye,tag);
             var events=PhotoCues.window(f,eye);
             if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
         }

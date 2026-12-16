@@ -65,6 +65,27 @@ public final class FrameHistory {
     final AnimalHistory animals=new AnimalHistory();
     final PropHistory props=new PropHistory();
     final Set<UUID> changedLooks=new HashSet<>();
+    private BlockPos projecting;
+
+    public static boolean projecting(Level level,BlockPos pos) {
+        if (level.dimension()!=Photos.STUDIO) return false;
+        var m=Photos.current;
+        return m!=null && m.server.isSameThread() && level==m.studio() && pos.equals(m.history.projecting);
+    }
+
+    static void project(LevelChunk chunk,BlockPos pos,BlockState state,boolean sync) {
+        var old=chunk.getBlockState(pos);
+        if (old==state) return;
+        var level=(ServerLevel)chunk.getLevel();
+        if (sync) PhotoTicks.supersede(level,pos,old,state);
+        if (old.hasBlockEntity() && !old.is(state.getBlock())) chunk.removeBlockEntity(pos);
+        var history=Photos.current.history;
+        var prior=history.projecting;
+        history.projecting=pos;
+        try { chunk.setBlockState(pos,state,false); }
+        finally { history.projecting=prior; }
+        if (sync) level.sendBlockUpdated(pos,old,state,2);
+    }
     final Set<net.minecraft.world.entity.AgeableMob> newborns=new LinkedHashSet<>();
     final PhotoGesture gestures=new PhotoGesture();
     final PhotoInk.Memory ink=new PhotoInk.Memory();
@@ -98,6 +119,7 @@ public final class FrameHistory {
             manager.history.relief.changed(key);
         }
         if (sl.dimension()==Photos.STUDIO) {
+            if (projecting(sl,pos)) return;
             // Opening a barrel is a visual state, independent of changes to its contents.
             if (before.is(net.minecraft.world.level.block.Blocks.BARREL) && state.is(before.getBlock()) &&
                     before.cycle(net.minecraft.world.level.block.BarrelBlock.OPEN)==state) return;
@@ -134,6 +156,8 @@ public final class FrameHistory {
     }
 
     public static void remember(BlockEntity be) {
+        if (be instanceof net.minecraft.world.level.block.piston.PistonMovingBlockEntity piston)
+            PhotoPistons.record(piston);
         if (!(be instanceof net.minecraft.world.Container) || !(be.getLevel() instanceof ServerLevel sl) ||
                 !sl.getServer().isSameThread()) return;
         Photos m=Photos.current;
@@ -475,11 +499,13 @@ public final class FrameHistory {
                     long key=f.key(src);
                     if (!f.loaded.contains(key) || (only!=null && key!=only)) continue;
                     BlockPos at=f.toWorld(src);
+                    if (at.getY()<Scene.LOW || at.getY()>=Scene.HIGH) continue;
                     if (event.contains("From")) {
                         var target=f.film.resolve(sl,event.getCompound(forward?"To":"From"));
-                        if (!sl.getBlockState(at).is(target.getBlock()) && sl.getBlockEntity(at)!=null)
-                            sl.getChunkAt(at).removeBlockEntity(at);
-                        sl.setBlock(at,target,18);
+                        // A moving piston is rendered from the playhead. A live piston tick would push visitors.
+                        if (target.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON))
+                            target=net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+                        project(sl.getChunkAt(at),at,target,true);
                     }
                     if (event.contains(forward?"Next":"Prev"))
                         Scene.restoreBe(f,sl.getChunkAt(at),at,event.getCompound(forward?"Next":"Prev"));

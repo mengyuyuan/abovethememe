@@ -79,6 +79,7 @@ final class Photo {
         }
         PhotoContents.imprint(tag.get("Changes"));
         index("Changes",changes);
+        Scene.migrateCaptives(this);
     }
 
     ListTag list(String key) {

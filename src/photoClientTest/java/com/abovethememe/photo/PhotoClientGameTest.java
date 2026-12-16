@@ -59,7 +59,8 @@ public final class PhotoClientGameTest {
             mc.options.pauseOnLostFocus=false;
             boolean village="1".equals(System.getenv("OOB_QA_VILLAGE"));
             if ((village || "1".equals(System.getenv("OOB_QA_CONTACT")) || "1".equals(System.getenv("OOB_QA_LAMB"))
-                    || "1".equals(System.getenv("OOB_QA_ENCOUNTER")) || System.getenv("OOB_QA_FILM")!=null)
+                    || "1".equals(System.getenv("OOB_QA_ENCOUNTER")) || "1".equals(System.getenv("OOB_QA_PISTON"))
+                    || System.getenv("OOB_QA_FILM")!=null)
                     && "1".equals(System.getenv("OOB_QA_BACKGROUND")))
                 org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
             var settings=new LevelSettings("PhotoQA",GameType.CREATIVE,false,village?Difficulty.NORMAL:Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
@@ -78,6 +79,7 @@ public final class PhotoClientGameTest {
         if ("1".equals(System.getenv("OOB_QA_RIDE"))) { RideTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_FOLLOW"))) { FollowTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_ENCOUNTER"))) { EncounterTest.tick(mc,t); return; }
+        if ("1".equals(System.getenv("OOB_QA_PISTON"))) { PistonTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_LAMB"))) { LambTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CUES"))) { PhotoCueTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_PROPS"))) { PropTest.tick(mc,t); return; }
