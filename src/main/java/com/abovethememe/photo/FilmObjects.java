@@ -134,6 +134,7 @@ final class FilmObjects {
         row.putUUID("Key",e.getUUID());
         row.putString("Mob",type);
         row.putBoolean("FilmTrack",true);
+        PhotoGesture.writeMouth(row,PhotoGesture.mouth(e));
         row.putDouble("X",e.getX()); row.putDouble("Y",e.getY()); row.putDouble("Z",e.getZ());
         row.putFloat("Body",e.yBodyRot); row.putFloat("Yaw",e.getYHeadRot()); row.putFloat("Pitch",e.getXRot());
         row.putFloat("Stride",e.walkAnimation.position()); row.putFloat("Pace",e.walkAnimation.speed());

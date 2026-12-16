@@ -12,7 +12,7 @@ final class PhotoCast {
     static final class Role {
         final UUID id;
         final NavigableMap<Integer,Integer> ranges=new TreeMap<>();
-        String name="",mob="";
+        CompoundTag animal;
         BlockPos place;
         int closest=Integer.MAX_VALUE,number;
         Role(UUID id) { this.id=id; }
@@ -40,10 +40,32 @@ final class PhotoCast {
             return r==null?null:r.getValue();
         }
         Integer next(int tick) { return ranges.higherKey(tick); }
-        void write(CompoundTag row,int tick) {
+        // Match the same occurrence that FrameHistory.poses projects. Never backfill
+        // an earlier label with a disguise that appears later in the photograph.
+        private CompoundTag face(Photo f) {
+            if (!visible(f.time)) return null;
+            if (animal!=null) {
+                var view=new CompoundTag();
+                view.putString("Mob",animal.getString("Mob"));
+                view.putInt("T",f.time);
+                PhotoLook.pose(animal,view);
+                return view;
+            }
+            for (var group:f.frames.subMap(f.time-4,true,f.time,true).descendingMap().values())
+                for (int i=group.size()-1;i>=0;i--) {
+                    var frame=group.get(i);
+                    if (frame.hasUUID("Key") && id.equals(frame.getUUID("Key"))) return frame;
+                }
+            return null;
+        }
+        void write(CompoundTag row,Photo f) {
+            int tick=f.time;
             row.putUUID("Subject",id);
-            row.putString("SubjectName",name);
-            row.putString("Mob",mob);
+            var face=face(f);
+            if (face!=null) {
+                row.putString("SubjectName",PhotoFace.name(face));
+                row.putString("Mob",PhotoFace.kind(face));
+            }
             row.putInt("Number",number);
             row.putLong("Place",place.asLong());
             row.putBoolean("Visible",visible(tick));
@@ -98,8 +120,7 @@ final class PhotoCast {
         if (Math.abs(tick)<r.closest) {
             r.closest=Math.abs(tick);
             r.place=pos;
-            r.mob=row.getString("Mob");
-            r.name=row.getString("Name");
+            if (!row.contains("T")) r.animal=row;
         }
     }
     CompoundTag page(Photo f,int page,UUID prefer) {
@@ -111,7 +132,7 @@ final class PhotoCast {
         out.putInt("Page",page); out.putInt("Count",order.size());
         for (int i=page*PAGE;i<Math.min(order.size(),(page+1)*PAGE);i++) {
             var row=new CompoundTag();
-            order.get(i).write(row,f.time);
+            order.get(i).write(row,f);
             rows.add(row);
         }
         out.put("Roles",rows);

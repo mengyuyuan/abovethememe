@@ -31,6 +31,7 @@ public final class Finger extends Item {
         return InteractionResultHolder.sidedSuccess(stack,level.isClientSide);
     }
     static void attach(ServerPlayer player,boolean active) {
+        if (attached(player)!=active) PhotoGesture.join(player,active);
         player.getPersistentData().putBoolean(ATTACHED,active);
         if (active) player.getPersistentData().putLong("OobJoinAt",player.level().getGameTime());
         sync(player);
@@ -55,8 +56,7 @@ public final class Finger extends Item {
         }
         if (!kind.isEmpty() || !attached(p)) return false;
         PhotoPort.edit(box).putString(ContainmentBoxItem.TAG_SEALED_ANOMALY,SEALED);
-        p.getPersistentData().remove(ATTACHED);
-        sync(p);
+        attach(p,false);
         return true;
     }
     public static long remaining(Entity target,int depth) {
@@ -135,6 +135,7 @@ public final class Finger extends Item {
                 (e instanceof ItemFrame frame && paper(p,frame.getItem(),frame.position())) ||
                 (e instanceof Player other && (paper(p,other.getMainHandItem(),other.position()) ||
                         paper(p,other.getOffhandItem(),other.position())))) {
+            PhotoGesture.touch(p,e.getBoundingBox().getCenter(),false,false);
             ModNetwork.sendToTracking(p,new PhotoPacket("contact",gesture));
             return;
         }
@@ -150,6 +151,8 @@ public final class Finger extends Item {
             } else e.getPersistentData().putLong("Nietzsche"+depth,now+(depth==4?600:240));
         }
         if (e instanceof LivingEntity living) AimuTattoo.refresh(living);
+        PhotoGesture.touch(p,e.getBoundingBox().getCenter(),p==e,gesture.getBoolean("Bounce"));
+        if (e instanceof com.abovethememe.entity.ImpostorEntity imp) PhotoFold.changed(imp);
         ModNetwork.sendToTracking(p,new PhotoPacket("contact",gesture));
         ModNetwork.sendToTracking(e,new PhotoPacket("pressure",pressure(e)));
     }

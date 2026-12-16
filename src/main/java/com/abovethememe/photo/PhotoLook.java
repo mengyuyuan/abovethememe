@@ -38,31 +38,39 @@ final class PhotoLook {
     }
     static void player(CompoundTag pose,ISeveredCapability cap) { apply(pose,read(cap)); }
     static void sample(ListTag list,int t,String model) {
-        sample(list,t,new Appearance(model,0));
+        sample(list,t,new Appearance(model,0,0));
     }
-    private record Appearance(String model,int paper) {
-        static final Appearance EMPTY=new Appearance("",0);
-        boolean isEmpty() { return model.isEmpty() && paper==0; }
+    private record Appearance(String model,int paper,int mouth) {
+        static final Appearance EMPTY=new Appearance("",0,0);
+        boolean isEmpty() { return model.isEmpty() && paper==0 && mouth==0; }
+        Appearance after(long ticks) {
+            return mouth==0 || ticks==0?this:new Appearance(model,paper,PhotoGesture.advance(mouth,ticks));
+        }
     }
     private static Appearance capture(LivingEntity actor) {
         var model=read(SeveredCapabilityProvider.existing(actor));
         int paper=PhotoFold.capture(actor);
-        return model.isEmpty() && paper==0?Appearance.EMPTY:new Appearance(model,paper);
+        int mouth=PhotoGesture.mouth(actor);
+        return model.isEmpty() && paper==0 && mouth==0?Appearance.EMPTY:new Appearance(model,paper,mouth);
     }
     private static Appearance saved(CompoundTag row) {
-        return new Appearance(row.getString("View"),PhotoFold.read(row));
+        return new Appearance(row.getString("View"),PhotoFold.read(row),row.getInt(PhotoGesture.MOUTH));
     }
     private static void sample(ListTag list,int t,Appearance look) {
         var row=new CompoundTag();
         row.putInt("T",t); row.putString("View",look.model);
         PhotoFold.write(row,look.paper);
+        PhotoGesture.writeMouth(row,look.mouth);
         list.add(row);
     }
     static void track(CompoundTag track,int tick,LivingEntity actor) {
         var look=capture(actor);
         if (look.isEmpty() && !track.contains(KEY)) return;
         var list=track.getList(KEY,10);
-        if (!list.isEmpty() && saved(list.getCompound(list.size()-1)).equals(look)) return;
+        if (!list.isEmpty()) {
+            var prior=list.getCompound(list.size()-1);
+            if (saved(prior).after(tick-prior.getInt("T")).equals(look)) return;
+        }
         sample(list,tick,look);
         track.put(KEY,list);
     }
@@ -82,6 +90,8 @@ final class PhotoLook {
             var look=list.getCompound(i-1);
             apply(row,look.getString("View"));
             PhotoFold.write(row,PhotoFold.read(look));
+            PhotoGesture.writeMouth(row,PhotoGesture.advance(look.getInt(PhotoGesture.MOUTH),
+                    row.getInt("T")-look.getInt("T")));
         }
     }
     static void cut(CompoundTag piece,int start,int end) {
@@ -93,7 +103,7 @@ final class PhotoLook {
             var row=list.getCompound(i);
             int t=row.getInt("T");
             if (t>end) break;
-            var model=saved(row);
+            var model=saved(row).after(Math.max(0,start-t));
             if (!model.isEmpty() || !out.isEmpty()) sample(out,Math.max(t,start)-start,model);
         }
         if (out.isEmpty()) piece.remove(KEY); else piece.put(KEY,out);
@@ -104,7 +114,7 @@ final class PhotoLook {
     void observe(LivingEntity actor,long now) {
         var look=capture(actor);
         var map=history.get(actor.getUUID());
-        if (map==null && look.isEmpty() || map!=null && look.equals(map.lastEntry().getValue())) return;
+        if (map==null && look.isEmpty() || map!=null && look.equals(map.lastEntry().getValue().after(now-map.lastKey()))) return;
         history.computeIfAbsent(actor.getUUID(),id->new TreeMap<>()).put(now,look);
     }
     void expire(Set<UUID> present,long oldest) {
@@ -122,7 +132,7 @@ final class PhotoLook {
         var out=new ListTag();
         long from=zero-before;
         var first=map.floorEntry(from);
-        if (first!=null && !first.getValue().isEmpty()) sample(out,-before,first.getValue());
+        if (first!=null && !first.getValue().isEmpty()) sample(out,-before,first.getValue().after(from-first.getKey()));
         map.subMap(from,false,zero,true).forEach((t,m)->sample(out,(int)(t-zero),m));
         if (!out.isEmpty()) row.put(KEY,out);
     }

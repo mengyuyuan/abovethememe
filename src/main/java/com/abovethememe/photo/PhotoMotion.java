@@ -241,7 +241,8 @@ public final class PhotoMotion {
     // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
     private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
             "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
-            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye",PhotoFold.KEY);
+            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye",PhotoFold.KEY,
+            PhotoGesture.MOUTH,PhotoGesture.HAND);
     static CompoundTag step(Photo f,CompoundTag row) {
         var out=new CompoundTag();
         for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());
@@ -330,6 +331,7 @@ public final class PhotoMotion {
                     if (row.contains(k) && next.contains(k))
                         pose.putInt(k,Math.round(net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k))));
                 if (pose.contains("Reach")) pose.putInt("Reach",row.getInt("Reach")+delta);
+                PhotoGesture.edge(pose,delta);
                 pose.putFloat("SwingProgress",PhotoPlayhead.swing(row.getFloat("SwingProgress"),next.getFloat("SwingProgress"),alpha));
                 for (String k:List.of("StepAge","FromAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
                 pose.remove("GroundGait");

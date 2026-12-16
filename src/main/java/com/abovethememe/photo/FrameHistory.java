@@ -63,6 +63,7 @@ public final class FrameHistory {
     final AnimalHistory animals=new AnimalHistory();
     final PropHistory props=new PropHistory();
     final Set<UUID> changedLooks=new HashSet<>();
+    final PhotoGesture gestures=new PhotoGesture();
     final PhotoInk.Memory ink=new PhotoInk.Memory();
     final PhotoWeather.Track weather=new PhotoWeather.Track();
     java.util.function.LongConsumer timing;
@@ -198,6 +199,7 @@ public final class FrameHistory {
         f.putFloat("Pace",e.walkAnimation.speed());
         f.putBoolean("Riding",e.isPassenger());
         if (!f.contains("GateView") && !f.contains("FluidView")) PhotoFold.write(f,PhotoFold.capture(e));
+        PhotoGesture.record(e,f);
         if (e.onGround()) f.putBoolean("Ground",true);
         f.putBoolean("Sprint",e.isSprinting());
         f.putBoolean("Swim",e.isSwimming());
@@ -261,7 +263,7 @@ public final class FrameHistory {
             if (!(sl.getEntity(id) instanceof LivingEntity rider) || !rider.isAlive()) continue;
             if (now%2!=0) {
                 footstep(id,now,rider.chunkPosition().toLong());
-                if (rider instanceof ServerPlayer)
+                if (rider instanceof ServerPlayer || rider instanceof ImpostorEntity && !rider.isInvisible())
                     pending.add(new Record(now,rider.chunkPosition().toLong(),true,sample(rider,now)));
             }
             if (window>0 && now%4!=0) animals.transition(rider,now);
@@ -318,7 +320,7 @@ public final class FrameHistory {
                 }
                 if (!shot.area.contains(key)) continue;
                 if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after || props.changedSeats.contains(id));
-                else if (shot.outside && shot.end==shot.after && now%2!=0 && !(e instanceof ServerPlayer && props.changedSeats.contains(id)) &&
+                else if (shot.outside && shot.end==shot.after && now%2!=0 && !props.changedSeats.contains(id) &&
                         (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
                     f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
             }

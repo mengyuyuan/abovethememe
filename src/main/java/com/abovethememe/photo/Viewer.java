@@ -131,6 +131,7 @@ public final class Viewer {
         return AvatarPlayer.paper(actor);
     }
     public static int origami(LivingEntity actor) { return AvatarPlayer.origami(actor); }
+    public static PhotoGesture.Pose gesture(net.minecraft.world.entity.Entity actor) { return AvatarPlayer.gesture(actor); }
     static void brush(PoseStack pose,Vec3 eye,boolean sky) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || !clock.getBoolean("Inside")
                 || !clock.contains(PhotoInk.INK) && (sky || !clock.contains(PhotoBlade.KEY)) || lost()) return;

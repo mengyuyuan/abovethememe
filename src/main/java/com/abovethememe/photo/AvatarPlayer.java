@@ -139,6 +139,10 @@ final class AvatarPlayer {
         var p=actors.get(e);
         return p==null?fallback:p.t;
     }
+    static PhotoGesture.Pose gesture(net.minecraft.world.entity.Entity e) {
+        var p=actors.get(e);
+        return p==null?null:p.gesture;
+    }
     static double eye(LivingEntity actor) {
         var p=actors.get(actor);
         return p==null || !p.low.contains("Eye") || !p.high.contains("Eye")?0:p.between("Eye");
@@ -199,6 +203,7 @@ final class AvatarPlayer {
         long liveStart;
         float t,alpha,partial;
         int fold;
+        final PhotoGesture.Pose gesture=new PhotoGesture.Pose();
         com.abovethememe.capability.flat2d.IFlat2dCapability paper;
         Matrix4f[] joint;
         float[] values,previous;
@@ -221,6 +226,11 @@ final class AvatarPlayer {
                     ? "":row.getString(AvatarData.RIG);
             anchor=row;
             advance(row.getInt("Moment"));
+            sampleGesture();
+        }
+        private void sampleGesture() {
+            float elapsed=anchor.contains("LiveTick")?t:t-low.getInt("T");
+            gesture.sample(low,elapsed);
         }
         Model model() {
             if (rig.isEmpty()) return null;
@@ -287,6 +297,7 @@ final class AvatarPlayer {
             return PhotoPlayhead.swing(low.getFloat("SwingProgress"),high.getFloat("SwingProgress"),alpha);
         }
         void apply(LivingEntity actor,boolean preview) {
+            sampleGesture();
             int bits=PhotoFold.read(low);
             if (fold!=bits) {
                 fold=bits;

@@ -33,6 +33,79 @@ public final class LivingPhotoGameTest {
         return packet.getList("Ink",10);
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void cheekAndKnuckle(GameTestHelper h) {
+        var f=inkFilm(0,8);
+        var row=new CompoundTag();
+        row.putUUID("Key",UUID.randomUUID());
+        row.putUUID("Skin",UUID.randomUUID());
+        row.putDouble("X",3);row.putDouble("Z",4);
+        // Cross the 80 tick wrap while the egg is entering and the hand is recoiling.
+        int cheek=PhotoGesture.pack(79,2,77);
+        row.putInt(PhotoGesture.MOUTH,cheek);
+        row.putShort(PhotoGesture.HAND,(short)(26 | 5<<5 | 512 | 1024));
+        f.append(true,0,row);
+        PhotoGesture.edge(row,2);
+        f.append(true,2,row);
+        var dest=inkFilm(0,1);
+        PhotoMotion.edge(f,1,dest,0,null);
+        var pose=new PhotoGesture.Pose();
+        var boundary=dest.frames.get(0).get(0);
+        pose.sample(boundary,.5f);
+        h.assertTrue(pose.held() && pose.roll()==.5f && pose.bite()==3.5f && pose.breath()==78.5f
+                && pose.joined() && pose.self() && pose.reach()>.6 && pose.reach()<.8 && pose.recoil()>.7,
+                "Cut reset the egg or gesture");
+        var track=new CompoundTag();
+        var look=new CompoundTag();
+        look.putInt("T",-3);
+        look.putInt(PhotoGesture.MOUTH,cheek);
+        var looks=new ListTag();
+        looks.add(look);
+        var clear=new CompoundTag();
+        clear.putInt("T",2);
+        looks.add(clear);
+        track.put(PhotoLook.KEY,looks);
+        PhotoLook.cut(track,-1,3);
+        var animal=new CompoundTag();
+        animal.putInt("T",2);
+        PhotoLook.pose(track,animal);
+        pose.sample(animal,0);
+        h.assertTrue(pose.held() && pose.roll()==3 && pose.bite()==6 && !pose.joined(),"Animal mouth phase");
+        var free=new CompoundTag();
+        free.putInt("T",3);
+        PhotoLook.pose(track,free);
+        pose.sample(free,0);
+        h.assertTrue(!pose.held() && !pose.joined() && pose.recoil()==0 && pose.reach()==0,"Stale shell or hand");
+        pose.sample(f.frames.get(0).get(0),0);
+        h.assertTrue(pose.roll()==79 && pose.reach()==1 && pose.recoil()==0,"Rewind mutated source");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void noFutureFace(GameTestHelper h) {
+        var film=inkFilm(6,9);
+        var imp=com.abovethememe.registry.ModEntities.IMPOSTOR.get().create(h.getLevel());
+        imp.moveTo(5,70,5,0,0);
+        imp.setMobDisguise("minecraft:villager","first");
+        var older=PhotoFace.record(imp);
+        older.putString("Name","private");
+        film.append(true,-6,older);
+        imp.setMimicIdentity(UUID.randomUUID(),"Guest",ItemStack.EMPTY);
+        film.append(true,0,PhotoFace.record(imp));
+        imp.setMobDisguise("minecraft:cow","third");
+        film.append(true,4,PhotoFace.record(imp));
+        var index=film.focus.cast(film);
+        for (int t:new int[]{0,5,-6,-1,0}) {
+            film.time=t;
+            var page=index.page(film,0,imp.getUUID()).getList("Roles",10).getCompound(0);
+            String name=t==0?"Guest":"";
+            String mob=t==5?"minecraft:cow":t==-6?"minecraft:villager":"";
+            h.assertTrue(name.equals(page.getString("SubjectName")) && mob.equals(page.getString("Mob"))
+                    && page.getInt("Number")==1,"Name or role leaked across a change at "+t+" "+page);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void paperFoldTiming(GameTestHelper h) {
         var viewer=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"origami"));
         var cap=com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(viewer).orElseThrow();
@@ -943,6 +1016,10 @@ public final class LivingPhotoGameTest {
         creature.putDouble("Y",pos.getY()+1);
         creature.putDouble("Z",pos.getZ()+.5);
         f.list("Creatures").add(creature);
+        // Scene.add also records loose objects from the column. Compare the whole
+        // negative, including their order and the missing creature's original body.
+        var negative=f.list("Creatures").copy();
+        System.out.println("PHOTO-NEGATIVE entries="+f.list("Creatures").size()+" owl="+f.list("Creatures").indexOf(creature));
         var row=creature.copy();
         row.remove("Body");
         row.putUUID("Key",who);
@@ -980,7 +1057,7 @@ public final class LivingPhotoGameTest {
             h.assertTrue(new PhotoContents(root).missing.containsAll(List.of("oob_missing:stairs","oob_missing:owl")),
                     "sleep overwrote unresolved ids");
             Scene.reset(f,m.studio());
-            h.assertTrue(f.list("Creatures").getCompound(0).equals(creature) && !root.contains("Live"),"reset lost the negative");
+            h.assertTrue(f.list("Creatures").equals(negative) && !root.contains("Live"),"reset changed the negative or left active residents");
             tile.putString("Name","minecraft:command_block");
             boolean rejected=false;
             try { Scene.validate(f); } catch (java.io.IOException invalid) { rejected=true; }

@@ -23,6 +23,10 @@ final class PhotoFace {
             // The articulated renderer needs the facial state, never the AI or its live target.
             row.putString("Mob",ACTOR);
             row.putString("Shape",imp.getDisguiseKind());
+            if (!imp.isPlayerDisguise()) {
+                row.remove("Name");
+                row.remove("Skin");
+            }
             row.putBoolean("Revealed",exposed);
             row.putFloat("Tilt",imp.getNeckTiltDeg());
             row.putFloat("Locked",imp.getLockedBodyYaw());
@@ -56,7 +60,7 @@ final class PhotoFace {
             for (String field:look.getAllKeys()) {
                 switch (field) {
                     case "Skin","Name","Hand","Body","Pitch","Yaw","Crouch","Swing","SwingProgress","Eye",
-                         "Ground","Stride","Pace","Riding","Using","Sprint","Swim","Flying","Death",
+                         "Ground","Stride","Pace","Riding","Using","Sprint","Swim","Flying","Death",PhotoGesture.MOUTH,
                          "WearOFFHAND","WearHEAD","WearCHEST","WearLEGS","WearFEET",
                          "Shape","Revealed","Tilt","Locked","Mask","Progress","Gaze","Melt","Variant","Mob" ->
                         row.put(field,look.get(field).copy());
@@ -88,5 +92,18 @@ final class PhotoFace {
             row.remove("Mob");
             row.putFloat("Eye",1.62f);
         } else creature(row,shape);
+    }
+
+    // The tracking panel only identifies the surface in this frame. Old photos can
+    // have a stale player name under a villager or animal disguise.
+    static String kind(CompoundTag pose) {
+        String mob=pose.getString("Mob");
+        if (!ACTOR.equals(mob)) return mob;
+        String shape=pose.getString("Shape");
+        return PLAYER.equals(shape) || ACTOR.equals(shape)?"":shape;
+    }
+    static String name(CompoundTag pose) {
+        if (!kind(pose).isEmpty()) return "";
+        return pose.getString("Name");
     }
 }
