@@ -121,12 +121,12 @@ final class AnimalHistory {
         return track!=null && track.row==row?track:null;
     }
     void capture(PhotoTake take,LivingEntity actor,CompoundTag resident) {
-        capture(take,actor,resident,0,false);
+        capture(take,actor,resident,0,null);
     }
-    void reborn(PhotoTake take,LivingEntity actor,int tick) {
-        capture(take,actor,null,tick,true);
+    void arrive(PhotoTake take,LivingEntity actor,int tick,boolean born) {
+        capture(take,actor,null,tick,born?"Newborn":"Reborn");
     }
-    private void capture(PhotoTake take,LivingEntity actor,CompoundTag resident,int start,boolean reborn) {
+    private void capture(PhotoTake take,LivingEntity actor,CompoundTag resident,int start,String arrival) {
         var pages=trails.get(actor.getUUID());
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
@@ -141,11 +141,11 @@ final class AnimalHistory {
         row.putFloat("Height",actor.getBbHeight());
         var track=new Track(row);
         var out=track.points;
-        if (reborn) {
-            row.putBoolean("Reborn",true);
-            take.reborn.add(actor.getUUID());
+        if (arrival!=null) {
+            row.putBoolean(arrival,true);
+            take.localActors.add(actor.getUUID());
         }
-        if (!reborn && pages!=null && take.before>0) for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
+        if (arrival==null && pages!=null && take.before>0) for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
             var a=page.samples;
             int time=a[i]-(int)take.taken;
             if (time< -take.before || time>=0) continue;
@@ -155,7 +155,7 @@ final class AnimalHistory {
             out.addElements(out.size(),a,i+1,STRIDE-1);
         }
         if (resident!=null && out.isEmpty()) return;
-        if (!reborn && take.before>0) looks.write(actor.getUUID(),row,take.taken,take.before);
+        if (arrival==null && take.before>0) looks.write(actor.getUUID(),row,take.taken,take.before);
         track.follow(start,actor,true);
         take.film.list(TRACKS).add(row);
         if (resident==null) take.animals.put(actor.getUUID(),track);

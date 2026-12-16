@@ -26,6 +26,11 @@ public final class PhotoEvents {
     public static void impact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent e) {
         PhotoCues.object(e.getProjectile(),"Impact",e.getRayTraceResult().getLocation());
     }
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void breed(net.neoforged.neoforge.event.entity.living.BabyEntitySpawnEvent e) {
+        var history=PhotoCues.recording(e.getParentA().level());
+        if (history!=null && e.getChild()!=null) history.newborns.add(e.getChild());
+    }
     @SubscribeEvent public static void start(ServerStartedEvent e) { Photos.start(e.getServer()); }
     @SubscribeEvent public static void stop(ServerStoppingEvent e) { Photos.stop(); }
     @SubscribeEvent public static void loaded(net.neoforged.neoforge.event.level.ChunkEvent.Load e) {

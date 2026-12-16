@@ -641,11 +641,8 @@ public final class Viewer {
                     }
                 }
                 mobs.add(id);
-                if (actor instanceof Mob m && actor.isBaby()!=row.getBoolean("Baby")) m.setBaby(row.getBoolean("Baby"));
-                if (actor instanceof net.minecraft.world.entity.animal.Sheep sheep) {
-                    sheep.setColor(net.minecraft.world.item.DyeColor.byId(row.getInt("Color")));
-                    sheep.setSheared(row.getBoolean("Sheared"));
-                }
+                if (!row.getBoolean("PastAnimal") && actor instanceof Mob mob)
+                    AvatarPlayer.appearance(mob,PhotoMotion.animalState(row));
             } else {
                 if (!row.hasUUID("Skin")) continue;
                 present.add(id);

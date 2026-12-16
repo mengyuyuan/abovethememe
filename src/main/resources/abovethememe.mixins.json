@@ -9,6 +9,7 @@
     "PhotoSignalsMixin",
     "PhotoSwingMixin",
     "PhotoMobMixin",
+    "PhotoWoolMixin",
     "PhotoVillagerMixin",
     "PhotoItemMergeMixin",
     "PhotoOrbMergeMixin",

@@ -14,7 +14,7 @@ final class PhotoTake {
     int end;
     boolean outside;
     final Map<UUID,AnimalHistory.Track> animals=new HashMap<>();
-    final Set<UUID> reborn=new HashSet<>();
+    final Set<UUID> localActors=new HashSet<>();
     final Set<Long> area=new HashSet<>();
     final Set<UUID> subjects=new HashSet<>();
 
@@ -32,7 +32,7 @@ final class PhotoTake {
             var data=(CompoundTag)raw;
             if (data.getBoolean("Outside") && data.getInt("Take")==index && data.hasUUID("Key")) {
                 animals.put(data.getUUID("Key"),new AnimalHistory.Track(data));
-                if (data.getBoolean("Reborn")) reborn.add(data.getUUID("Key"));
+                if (data.getBoolean("Reborn") || data.getBoolean("Newborn")) localActors.add(data.getUUID("Key"));
             }
         }
         for (long key:row.getLongArray("Area")) area.add(key);
