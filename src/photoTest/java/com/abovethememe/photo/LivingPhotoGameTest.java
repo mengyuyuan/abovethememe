@@ -78,6 +78,25 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void packedMaterialSlots(GameTestHelper h) {
+        var clear=new FilmArt.Ink(2,1,new int[]{0,-1});
+        var base=Collections.nCopies(16,clear);
+        var patch=new ArrayList<FilmArt.Ink>(Collections.nCopies(16,null));
+        for (int slot:new int[]{0,7,8,15}) patch.set(slot,new FilmArt.Ink(2,1,new int[]{slot+1,-1}));
+        var encoded=FilmPixels.encode(base,patch,FilmPose.MAX);
+        h.assertTrue(encoded!=null && FilmPixels.valid(base,encoded) &&
+                !FilmPixels.valid(base.subList(0,15),encoded),"material slots must belong to the mesh");
+        var exact=FilmPixels.decode(base,encoded);
+        for (int i=0;i<base.size();i++)
+            h.assertTrue(exact.get(i).rgba()[0]==(patch.get(i)==null?0:i+1) && exact.get(i).rgba()[1]==-1,
+                    "texture crossed slots "+i);
+        var preview=FilmPixels.preview(base,patch,FilmPose.MAX);
+        h.assertTrue(FilmPixels.decode(base,preview).get(15).rgba()[0]==16 &&
+                FilmPixels.encode(Collections.nCopies(17,clear),Collections.nCopies(17,clear),FilmPose.MAX)==null &&
+                clear.rgba()[0]==0,"preview, limits or immutable base");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
     public static void scrollingForeignTexture(GameTestHelper h) {
         var f=inkFilm(8,12);
         var ref=new FilmMotion.Ref(FilmObjects.mobKey("fixture:scroll",UUID.randomUUID()),0);

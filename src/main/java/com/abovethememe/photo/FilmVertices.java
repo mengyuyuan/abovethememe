@@ -14,8 +14,7 @@ final class FilmVertices extends FilmFaces implements VertexConsumer {
         return this;
     }
     @Override public VertexConsumer uv(float u,float v) {
-        points[index*5+3]=FilmArt.fixed(u,16384);
-        points[index*5+4]=FilmArt.fixed(v,16384);
+        coordinates(u,v);
         return this;
     }
     @Override public VertexConsumer color(int r,int g,int b,int a) {

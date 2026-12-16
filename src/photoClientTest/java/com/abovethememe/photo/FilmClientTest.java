@@ -23,7 +23,9 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
-    private static final boolean scrolling="1".equals(System.getenv("OOB_QA_UV"));
+    private static final boolean stitched="1".equals(System.getenv("OOB_QA_ATLAS"));
+    private static volatile FilmAtlasTest attachments;
+    private static final boolean scrolling=stitched || "1".equals(System.getenv("OOB_QA_UV"));
     private static final boolean animated=scrolling || "1".equals(System.getenv("OOB_QA_PIXELS"));
     private static volatile short[] expectedUv;
     private static final boolean layers=animated || "1".equals(System.getenv("OOB_QA_LAYERS"));
@@ -160,6 +162,7 @@ final class FilmClientTest {
             sheet.upload();
             atlas=mc.getTextureManager().register("photo_uv_test",sheet);
         } else atlas=null;
+        if (stitched) attachments=new FilmAtlasTest(mc,item,block);
         installed=renderer.addLayer(new RenderLayer<T,M>(renderer) {
             long painted=Long.MIN_VALUE;
             @Override public void render(PoseStack pose,MultiBufferSource out,int light,T entity,float swing,
@@ -171,6 +174,7 @@ final class FilmClientTest {
                     texture.upload();
                 }
                 pose.pushPose();
+                if (stitched) attachments.render(pose,out,light,painted);
                 pose.translate(0,-1.15,0);
                 square(pose,out,light,key("minecraft:textures/block/gold_block.png"),animated?.38f:.24f,0);
                 square(pose,out,light,id,animated?.31f:.17f,-.012f);
@@ -284,6 +288,7 @@ final class FilmClientTest {
                 float time=AvatarPlayer.time(actor,-999);
                 var measured=FilmDisplay.poseAt(actor,time);
                 check(measured!=null && Math.abs(time-at)<.01,"no decoded pose at "+at+" got "+time);
+                if (stitched) FilmAtlasTest.checkReader(actor,expectedImage,measured,at);
                 if (scrolling) {
                     var paused=FilmDisplay.poseAt(actor,time);
                     for (int i=0;i<expectedImage.surface.uv().size();i++) {
@@ -425,6 +430,7 @@ final class FilmClientTest {
                 var portable=new Photo(copy,0);
                 if (animated) checkPixels(portable);
                 if (scrolling) checkUv(portable);
+                if (stitched) attachments.checkExport(portable);
                 var card=portable.card();
                 System.out.println("MOTION-WRITE "+type+" actors="+card.getInt("MotionActors")+" range="+card.getInt("MotionStart")+
                         ".."+card.getInt("MotionEnd")+" poses="+portable.motion.entries+" cost="+portable.motion.bytes+
@@ -452,7 +458,7 @@ final class FilmClientTest {
                     }
                     check(direct,"lost unregistered sprite with a vanilla texture");
                 }
-                Files.copy(file,Path.of(scrolling?"uv.oobphoto":animated?"pixels.oobphoto":layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(file,Path.of(stitched?"atlas.oobphoto":scrolling?"uv.oobphoto":animated?"pixels.oobphoto":layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
@@ -473,6 +479,7 @@ final class FilmClientTest {
             var path=PhotoPort.folder().resolve("source.oobphoto");
             var data=PhotoPort.read(path);
             if (layers) checkLayers(data.getCompound(FilmArt.KEY));
+            if (stitched) FilmAtlasTest.readerMaterials(data.getCompound(FilmArt.KEY),item);
             film=m.album.get(data.getUUID("Id"));
             check(film!=null,"import");
             Scene.reset(film,m.studio());

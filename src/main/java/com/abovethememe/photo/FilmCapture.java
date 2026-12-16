@@ -7,6 +7,7 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,7 +26,7 @@ final class FilmCapture {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,Deque<Sample>> recent=new LinkedHashMap<>();
     private static final Map<UUID,Sample> sampled=new HashMap<>();
-    record Sample(long tick,List<ResourceLocation> textures,List<FilmArt.Quad> mesh) {}
+    record Sample(long tick,List<FilmAtlas.Layer> textures,List<FilmArt.Quad> mesh) {}
     private static final java.util.regex.Pattern LAYER=java.util.regex.Pattern.compile(
             "[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final FilmVertices discard=new FilmVertices(null);
@@ -38,7 +39,7 @@ final class FilmCapture {
     }
     static void clear() {
         recent.clear();sampled.clear();requestedUntil=0;pending=null;
-        FilmStudio.clear();FilmObserver.clear();SparkRecorder.clear();
+        FilmStudio.clear();FilmObserver.clear();FilmAtlas.clear();SparkRecorder.clear();
     }
 
     static void aim() {
@@ -77,6 +78,7 @@ final class FilmCapture {
     }
     private static boolean available(ResourceLocation id) {
         if (id==null) return false;
+        if (mc.getTextureManager().getTexture(id,null) instanceof TextureAtlas) return true;
         String path=id.getPath();
         if (path.equals("missingno") || path.startsWith("textures/atlas/")) return false;
         if (dynamic(id)!=null) return true;
@@ -98,7 +100,7 @@ final class FilmCapture {
         var hit=sampled.get(mob.getUUID());
         if (hit!=null && hit.tick==mc.level.getGameTime()) return hit;
         var renderer=mc.getEntityRenderDispatcher().getRenderer(mob);
-        var layers=new ArrayList<ResourceLocation>();
+        var atlas=new FilmAtlas();
         var faces=new ArrayList<FilmArt.Quad>();
         var stream=new FilmVertices(faces);
         var pose=new PoseStack();
@@ -109,17 +111,20 @@ final class FilmCapture {
             // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
             var layer=material(type);
             if (layer==null) return discard;
-            if (!layers.contains(layer)) {
-                if (layers.size()>=8) return discard;
-                layers.add(layer);
+            int offset=type instanceof FilmOffset shift?shift.above$photoOffset():0;
+            if (mc.getTextureManager().getTexture(layer,null) instanceof TextureAtlas sheet) {
+                stream.layer(-1,type.mode(),offset,atlas.pass(layer,sheet));
+            } else {
+                int slot=atlas.slot(new FilmAtlas.Layer(layer,null));
+                if (slot<0) return discard;
+                stream.layer(slot,type.mode(),offset);
             }
-            stream.layer(layers.indexOf(layer),type.mode(),type instanceof FilmOffset shift?shift.above$photoOffset():0);
             return stream;
         };
         renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
         stream.finish();
         if (faces.isEmpty() || stream.overflow) return null;
-        var result=new Sample(mc.level.getGameTime(),layers,faces);
+        var result=new Sample(mc.level.getGameTime(),atlas.layers,faces);
         sampled.put(mob.getUUID(),result);
         return result;
     }
@@ -250,14 +255,20 @@ final class FilmCapture {
         batch.shutter=last;
         return actorArt(mob==null?"":mob.getType().getDescription().getString(),q,List.of());
     }
-    // Only mutable CPU images can disappear or change under the same name before a shutter.
+    // Save mutable images and the displayed frame of animated sprites while they are still current.
     static List<FilmArt.Ink> live(Sample sample) {
         List<FilmArt.Ink> layers=null;
         for (int i=0;i<sample.textures.size();i++) {
-            var image=dynamic(sample.textures.get(i));
-            if (image==null) continue;
+            var layer=sample.textures.get(i);
+            FilmArt.Ink live;
+            if (layer.sprite()!=null) live=layer.tile(true);
+            else {
+                var image=dynamic(layer.texture());
+                live=image==null?null:ink(image,image.getWidth(),image.getHeight(),256);
+            }
+            if (live==null) continue;
             if (layers==null) layers=new ArrayList<>(Collections.nCopies(sample.textures.size(),null));
-            layers.set(i,ink(image,image.getWidth(),image.getHeight(),256));
+            layers.set(i,live);
         }
         if (layers==null) return List.of();
         var images=new ArrayList<>(layers);
@@ -278,13 +289,19 @@ final class FilmCapture {
                 inks.add(original.get(inks.size()));
                 continue;
             }
-            var live=dynamic(layer);
+            if (layer.sprite()!=null) {
+                var tile=layer.tile(false);
+                // A resource pack may have removed the attachment while the shutter was pending.
+                inks.add(tile==null?new FilmArt.Ink(1,1,new int[1]):tile);
+                continue;
+            }
+            var live=dynamic(layer.texture());
             FilmArt.Ink pixels;
             if (live!=null) {
                 // DynamicTexture owns this image. Copy only the sampled pixels and leave its lifetime alone.
                 pixels=ink(live,live.getWidth(),live.getHeight(),256);
             } else {
-                var resource=mc.getResourceManager().getResource(layer);
+                var resource=mc.getResourceManager().getResource(layer.texture());
                 if (resource.isEmpty()) return null;
                 try (var stream=resource.get().open();var image=NativeImage.read(stream)) {
                     pixels=ink(image,image.getWidth(),image.getHeight(),256);
@@ -333,11 +350,14 @@ final class FilmCapture {
     }
 
     static FilmArt.Ink ink(NativeImage image,int width,int height,int max) {
+        return ink(image,0,0,width,height,max);
+    }
+    static FilmArt.Ink ink(NativeImage image,int x0,int y0,int width,int height,int max) {
         double ratio=Math.min(1d,(double)max/Math.max(width,height));
         int w=Math.max(1,(int)(width*ratio)),h=Math.max(1,(int)(height*ratio));
         int[] pixels=new int[w*h];
         for (int y=0;y<h;y++) for (int x=0;x<w;x++)
-            pixels[x+y*w]=image.getPixelRGBA(x*width/w,y*height/h);
+            pixels[x+y*w]=image.getPixelRGBA(x0+x*width/w,y0+y*height/h);
         return new FilmArt.Ink(w,h,pixels);
     }
 
@@ -358,7 +378,7 @@ final class FilmCapture {
                 if (indices.size()>=32) return null;
                 var s=sprite.contents();
                 indices.put(sprite,ink.size());
-                ink.add(ink(s.getOriginalImage(),s.width(),s.height(),block?64:32));
+                ink.add(FilmAtlas.image(s,block?64:32));
             }
             int tint=-1;
             if (q.isTinted()) tint=0xff000000 | (block?
