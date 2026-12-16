@@ -283,7 +283,7 @@ public final class PhotoActions {
         if (f==null || !id.equals(f.id)) return;
         if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
         if (switch(op) {
-            case "enter","seek","play","back","forward","view","speed","prevCue","nextCue","prevTick","nextTick" -> true;
+            case "enter","seek","play","back","forward","view","speed","prevCue","nextCue","prevTick","nextTick","loop","unloop","journal" -> true;
             default -> false;
         }) m.watch(p,f);
         if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest") ||
@@ -316,6 +316,16 @@ public final class PhotoActions {
         }
         if (f.flat() || f.suppressed>m.now()) return;
         switch (op) {
+            case "journal" -> send(p,"journal",PhotoJournal.page(f,n,PhotoBlade.visible(f,p)));
+            case "unloop" -> { f.stopLoop(); f.seekSerial++; }
+            case "loop" -> {
+                int a=n.getInt("LoopA"),b=n.getInt("LoopB");
+                if (a>=b || a < -f.before() || b>f.end) return;
+                f.loopA=a; f.loopB=b;
+                f.seekSerial++;
+                m.seek(f,f.speed<0?b:a);
+                f.playing=true;
+            }
             case "cast","focus","unfocus" -> {
                 if (inside==f) f.focus.request(m,f,p,op,n);
             }
@@ -356,7 +366,7 @@ public final class PhotoActions {
                     if (!PhotoPlayhead.allowed(value)) return;
                     if (value!=f.speed) { f.seekSerial++; f.fraction=0; f.speed=value; }
                 }
-                if (play && (!f.playing || speed)) {
+                if (play && !f.looping() && (!f.playing || speed)) {
                     if (f.speed>0 && f.time==f.end) m.seek(f,-f.before());
                     else if (f.speed<0 && f.time<=-f.before()) m.seek(f,f.end);
                 }

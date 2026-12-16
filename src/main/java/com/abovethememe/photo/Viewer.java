@@ -117,7 +117,7 @@ public final class Viewer {
     private static boolean clean;
     static boolean joined;
     public static boolean viewingPrint(net.minecraft.client.gui.screens.Screen screen) {
-        return screen instanceof PhotoScreen print && print.viewingPrint();
+        return screen instanceof PhotoJournalScreen || screen instanceof PhotoScreen print && print.viewingPrint();
     }
     public static boolean backdrop() { return expose && clean && mc.screen==null; }
     public static boolean movingSubject(Entity entity) {
@@ -200,6 +200,7 @@ public final class Viewer {
                 UUID id=n.getUUID("Id");
                 PhotoCatalog.cards.put(id,n);
                 if (mc.screen instanceof PhotoScreen screen) screen.edition(n);
+                if (mc.screen instanceof PhotoJournalScreen screen) screen.edition(n);
                 for (String size:new String[]{"Cover","Print"}) {
                     var old=images.remove(id+size);
                     if (old!=null) mc.getTextureManager().release(old);
@@ -242,6 +243,9 @@ public final class Viewer {
             }
             case "cast" -> {
                 if (mc.screen instanceof PhotoFinder screen) screen.receive(n);
+            }
+            case "journal" -> {
+                if (mc.screen instanceof PhotoJournalScreen screen) screen.receive(n);
             }
             case "focus" -> PhotoView.begin(n);
             case "focusArea" -> PhotoWindow.update(n);
@@ -287,6 +291,7 @@ public final class Viewer {
                 clock=n;
                 PhotoSky.update(clock,timeline.frame,true);
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
+                if (mc.screen instanceof PhotoJournalScreen s) s.back.update(n);
                 pose(n,ghosts,animals);
                 transfers=transfers(n,ghosts);
             }

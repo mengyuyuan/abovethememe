@@ -51,7 +51,7 @@ public final class PhotoView {
         }
         return null;
     }
-    private static String display(String name,String mob,int index) {
+    static String display(String name,String mob,int index) {
         if (name.isBlank() && !mob.isBlank()) {
             var id=ResourceLocation.tryParse(mob);
             name=id!=null && BuiltInRegistries.ENTITY_TYPE.containsKey(id)?

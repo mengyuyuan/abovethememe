@@ -219,6 +219,10 @@ public final class PhotoInk {
             locks.computeIfAbsent(key,k->new TreeMap<>()).put(tick,r);
         } else brief.computeIfAbsent(tick,k->new ArrayList<>()).add(r);
         if (r.getInt("Age")!=0) return;
+        String mark=title(r);
+        if (!mark.isEmpty()) f.markers.put(tick,mark);
+    }
+    static String title(CompoundTag r) {
         String mark=switch (r.getString("Phase")) {
             case "Write" -> "落笔 · "+r.getString("Rune");
             case "Prison" -> "囚禁";
@@ -232,7 +236,7 @@ public final class PhotoInk {
             case "Rise" -> "生灵重构";
             default -> "";
         };
-        if (!mark.isEmpty() && mark.length()<20) f.markers.put(tick,mark);
+        return mark.length()<20?mark:"";
     }
     private static void piece(Photo from,Photo to,CompoundTag row,int start) {
         int t=row.getInt("T");

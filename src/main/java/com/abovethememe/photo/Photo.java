@@ -32,11 +32,15 @@ final class Photo {
     final NavigableMap<Integer,List<CompoundTag>> bursts=new TreeMap<>();
     final NavigableMap<Integer,String> markers=new TreeMap<>();
     final NavigableMap<Integer,String> bladeMarks=new TreeMap<>();
+    final Map<Integer,String> skyMarks=new HashMap<>();
     boolean hasBlade;
     final Set<UUID> subjects = new HashSet<>();
     final int dx, dz;
     int time, end, seekSerial;
     int speed=4, fraction; // Quarter-ticks, shared within a viewing session.
+    int loopA,loopB;
+    boolean looping() { return loopA<loopB; }
+    void stopLoop() { loopA=loopB=0; }
     boolean playing, writing;
     volatile boolean dirty;
     final java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();

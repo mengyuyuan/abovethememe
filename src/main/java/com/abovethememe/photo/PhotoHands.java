@@ -47,6 +47,7 @@ final class PhotoHands {
 
     void observe(ServerPlayer p,ChestMenu menu,BlockPos pos,long now) {
         var next=counts(p,menu);
+        if (previous==null || menuId!=menu.containerId) record(p,pos,now,"Open",0);
         if (previous!=null && menuId==menu.containerId) {
             var items=new LinkedHashSet<>(previous.box.keySet());
             items.addAll(next.box.keySet());
@@ -56,6 +57,7 @@ final class PhotoHands {
                 int received=next.player.getOrDefault(item,0)-previous.player.getOrDefault(item,0);
                 if (Integer.signum(taken)==Integer.signum(received)) {
                     motion=new Motion(pos.immutable(),item,taken>0,now);
+                    record(p,pos,now,taken>0?"Take":"Store",Math.min(Math.abs(taken),Math.abs(received)));
                     break;
                 }
             }
@@ -64,6 +66,14 @@ final class PhotoHands {
         menuId=menu.containerId;
     }
 
+    private static void record(ServerPlayer player,BlockPos pos,long tick,String kind,int quantity) {
+        var history=PhotoCues.recording(player.level());
+        if (history==null || player.isInvisible() || player.isSpectator()) return;
+        var event=PhotoCues.at(kind,net.minecraft.world.phys.Vec3.atCenterOf(pos));
+        event.putUUID("Actor",player.getUUID());
+        if (quantity>0) event.putInt("N",quantity);
+        history.cue(tick,event);
+    }
     void close() { previous=null; menuId=-1; }
     boolean write(CompoundTag frame,long tick) {
         if (motion!=null) {

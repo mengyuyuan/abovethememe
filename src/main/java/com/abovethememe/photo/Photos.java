@@ -478,6 +478,7 @@ public final class Photos {
     void seek(Photo f,int target) {
         f.fraction=0;
         int next=Math.max(-f.before(),Math.min(f.end,target));
+        if (f.looping() && (next<f.loopA || next>f.loopB)) f.stopLoop();
         if (studio()!=null) FrameHistory.seekBlocks(f,studio(),f.time,next,null);
         f.time=next;
         f.dirty=true;
@@ -706,16 +707,26 @@ public final class Photos {
                 }
             }
             if (f.playing) {
-                if (tick-f.lastUse>60 || (f.speed>0?f.time>=f.end:f.time<=-f.before())) {
+                if (tick-f.lastUse>60 || !f.looping() && (f.speed>0?f.time>=f.end:f.time<=-f.before())) {
                     f.playing=false;
                     f.fraction=0;
                 } else {
                     int ticks=f.fraction+f.speed;
-                    if (ticks/4!=0) seek(f,f.time+ticks/4);
+                    if (ticks/4!=0) {
+                        int target=f.time+ticks/4;
+                        if (f.looping()) {
+                            // Show both endpoints even at 4x. A wrap is a seek, never a sound crossing.
+                            if (f.speed>0 && f.time==f.loopB) { target=f.loopA; f.seekSerial++; }
+                            else if (f.speed<0 && f.time==f.loopA) { target=f.loopB; f.seekSerial++; }
+                            else target=Math.max(f.loopA,Math.min(f.loopB,target));
+                        }
+                        seek(f,target);
+                    }
                     f.fraction=ticks%4;
                 }
             }
             boolean sleeping=tick-f.lastUse>60;
+            if (sleeping) f.stopLoop();
             if (!f.loaded.isEmpty() && (sleeping || tick%1200==0)) {
                 Scene.store(f,studio());
                 if (sleeping) Scene.retire(f,studio(),Set.of());

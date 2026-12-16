@@ -50,7 +50,7 @@ final class PhotoRain extends AbstractTickableSoundInstance {
     static void update(CompoundTag packet,PhotoWeather.Sky sky) {
         boolean studio=packet.getBoolean("Inside");
         if (mc.player==null || mc.level==null || sky==null || sky.rain()==0 ||
-                (studio?!PhotoSky.active():!(mc.screen instanceof PhotoScreen)) ||
+                (studio?!PhotoSky.active():!Viewer.viewingPrint(mc.screen)) ||
                 mc.options.getSoundSourceVolume(SoundSource.MASTER)==0 || mc.options.getSoundSourceVolume(SoundSource.WEATHER)==0) {
             clear();
             return;

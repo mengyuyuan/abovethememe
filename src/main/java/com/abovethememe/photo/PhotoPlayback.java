@@ -44,7 +44,7 @@ final class PhotoPlayback {
     // Some effects are sounded by the vanilla client only. Use the local event when no sound was recorded.
     static void sound(CompoundTag last,CompoundTag clock) {
         if (mc.level==null || mc.player==null || mc.isPaused() || !clock.contains(PhotoCues.KEY)
-                || !clock.getBoolean("Inside") && !(mc.screen instanceof PhotoScreen)) return;
+                || !clock.getBoolean("Inside") && !Viewer.viewingPrint(mc.screen)) return;
         var rows=clock.getList(PhotoCues.KEY,10);
         for (int i=rows.size()-1;i>=0;i--) {
             var r=rows.getCompound(i);

@@ -19,6 +19,20 @@ final class PhotoScreen extends Screen {
     private int prevTime,nextTime;
     private EditBox titleField;
     private Integer startMark;
+    Integer loopStart;
+    int loopA,loopB;
+    private PhotoBookmarks bookmarks;
+    private PhotoJournalScreen journal;
+    void journal() {
+        if (journal==null) journal=new PhotoJournalScreen(this,card,bookmarks);
+        minecraft.setScreen(journal);
+    }
+    int cursor() { return time; }
+    void jump(int at) {
+        time=Math.max(-before,Math.min(end,at));
+        send("seek");
+        minecraft.setScreen(this);
+    }
     private int push,dent,quiet;
     private boolean imprint;
     private Button playback,splice;
@@ -83,6 +97,7 @@ final class PhotoScreen extends Screen {
         gap=n.getBoolean("Gap");
         if (PhotoPlayhead.allowed(n.getInt("Speed"))) speed=n.getInt("Speed");
         if (n.contains("Speed")) {
+            loopA=n.getInt("LoopA"); loopB=n.getInt("LoopB");
             prevCue=n.getString("PrevCueName"); prevTime=n.getInt("PrevCue");
             nextCue=n.getString("NextCueName"); nextTime=n.getInt("NextCue");
             atCue=n.getString("AtCue");
@@ -138,12 +153,16 @@ final class PhotoScreen extends Screen {
     private Button button(int x,int y,int w,String name,Runnable run) {
         return addRenderableWidget(Button.builder(Component.literal(name),b->run.run()).bounds(x,y,w,18).build());
     }
-    private void send(String op) {
+    CompoundTag target() {
         CompoundTag t=new CompoundTag();
         if (card.hasUUID("Id")) t.putUUID("Id",card.getUUID("Id"));
-        if (startMark!=null) t.putInt("Start",startMark);
         if (card.contains("Mount")) t.putLong("Mount",card.getLong("Mount"));
         if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
+        return t;
+    }
+    private void send(String op) {
+        CompoundTag t=target();
+        if (startMark!=null) t.putInt("Start",startMark);
         if (op.equals("play")) t.putBoolean("Playing",!playing);
         if (op.equals("speed")) t.putInt("Speed",speed);
         if (op.equals("mode")) t.putBoolean("Seal",card.getBoolean("Seal"));
@@ -260,7 +279,12 @@ final class PhotoScreen extends Screen {
             }
             button(x+78,Math.max(0,y-126),46,"改名",()->editTitle(true));
             boolean still=card.getBoolean("Ordinary");
-            if (inside && !still) button(x+6,Math.max(0,y-126),69,"找人和事件",this::find);
+            if (!still) {
+                if (bookmarks==null) bookmarks=new PhotoBookmarks(minecraft.player.getUUID(),card.getUUID("Id"));
+                int top=Math.max(0,y-126);
+                if (inside) button(x-19,top,45,"找人",this::find);
+                button(x+29,top,46,"事件",this::journal);
+            }
             int bottom=y+61;
             if (!still) {
                 if (before+after>0) playback=button(x-124,bottom,53,playing?"暂停":"播放",()->send("play"));
@@ -298,6 +322,7 @@ final class PhotoScreen extends Screen {
         }
         if (!setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0) {
             switch (key) {
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_E -> { journal(); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_COMMA -> { send("prevTick"); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_PERIOD -> { send("nextTick"); return true; }
                 case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_BRACKET -> { send("prevCue"); return true; }
@@ -431,7 +456,8 @@ final class PhotoScreen extends Screen {
                 String type=PhotoCatalog.kind(card);
                 int start=x-117+font.width(type)+9;
                 g.drawString(font,type,x-117,top+5,0xffefd4a5,false);
-                g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),x+(inside?2:71)-start),start,top+5,0xfff3f5eb,false);
+                int stop=x+(card.getBoolean("Ordinary")?71:inside?-23:25);
+                g.drawString(font,font.plainSubstrByWidth(card.getString("Title"),Math.max(0,stop-start)),start,top+5,0xfff3f5eb,false);
             }
             g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
             g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
@@ -499,6 +525,9 @@ final class PhotoScreen extends Screen {
                 int start=x-118;
                 g.fill(start,y+37,start+236,y+40,0xffcbc4b8);
                 g.fill(start,y+37,coordinate(end),y+40,0xff365451);
+                if (loopA<loopB) g.fill(coordinate(loopA),y+33,coordinate(loopB)+1,y+36,0xff5286ae);
+                if (loopStart!=null) g.fill(coordinate(loopStart),y+32,coordinate(loopStart)+2,y+42,0xff5286ae);
+                if (bookmarks!=null) bookmarks.draw(g,y+40,this::coordinate);
                 for (var t:card.getList("Cuts",10)) {
                     var r=(CompoundTag)t;
                     g.fill(coordinate(r.getInt("In")),y+36,coordinate(r.getInt("Out"))+1,y+41,0xffffffff);

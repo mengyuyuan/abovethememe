@@ -363,6 +363,9 @@ com/abovethememe/photo/Photo.java
 com/abovethememe/photo/PhotoCast.java
 com/abovethememe/photo/PhotoFocus.java
 com/abovethememe/photo/PhotoFinder.java
+com/abovethememe/photo/PhotoJournal.java
+com/abovethememe/photo/PhotoJournalScreen.java
+com/abovethememe/photo/PhotoBookmarks.java
 com/abovethememe/photo/PhotoView.java
 com/abovethememe/photo/PhotoWindow.java
 com/abovethememe/photo/PhotoRenderColumns.java
