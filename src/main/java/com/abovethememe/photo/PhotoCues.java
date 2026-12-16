@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 /** Short lived, visual-only events on the same clock as the pose and block tracks. */
 public final class PhotoCues {
     static final String KEY="Cues";
+    static final int AFTERGLOW=60;
     private static final int LOOKBACK=40;
     private static final Set<String> PARTICLES=Set.of("smoke","large_smoke","flame","heart","crit","poof",
             "cloud","splash","happy_villager","explosion","explosion_emitter","damage_indicator","electric_spark","end_rod");
@@ -27,7 +28,9 @@ public final class PhotoCues {
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
             case "Hurt" -> 10;
-            case "Death","Love","Burst","Dust" -> 20;
+            case "Death","Love","Dust" -> 20;
+            case "Burst" -> AFTERGLOW;
+            case "Fall","Settle","Prime" -> 1;
             case "Impact" -> 8;
             case "DayunCrash","DayunBump","DayunSlam" -> 12;
             case "DayunApproach","DayunWarning","DayunCharge","DayunTransform","DayunChase",
@@ -88,9 +91,24 @@ public final class PhotoCues {
         row.putUUID("Object",vehicle);
         history.cue(actor.level().getGameTime(),row);
     }
-    static void effect(Level level,Vec3 pos,String kind) {
+    static void burst(Level level,Explosion event,Vec3 pos,float radius) {
         var history=recording(level);
-        if (history!=null) history.cue(level.getGameTime(),at(kind,pos));
+        if (history==null) return;
+        var row=at("Burst",pos);
+        row.putFloat("Radius",extent(radius));
+        if (event.getDirectSourceEntity() instanceof net.minecraft.world.entity.item.PrimedTnt source)
+            row.putUUID("Object",source.getUUID());
+        history.cue(level.getGameTime(),row);
+    }
+    private static float extent(float radius) {
+        return Float.isFinite(radius) && radius>0?Math.min(radius,64):4;
+    }
+    public static void landed(net.minecraft.world.entity.item.FallingBlockEntity entity,BlockPos pos) {
+        var history=recording(entity.level());
+        if (history==null || !PropHistory.movingBlock(entity) || entity.isInvisible()) return;
+        var at=Vec3.atBottomCenterOf(pos);
+        history.props.settle(entity,at);
+        object(entity,"Settle",at);
     }
     static void lightning(LightningBolt bolt) {
         var history=recording(bolt.level());
@@ -179,6 +197,8 @@ public final class PhotoCues {
         f.dirty=true;
     }
     static void mark(Photo f,int time,CompoundTag row) {
+        if ("Burst".equals(row.getString("Cue")))
+            f.bursts.computeIfAbsent(time,t->new ArrayList<>()).add(row);
         if (PhotoInk.is(row)) { f.ink.index(f,time,row); return; }
         if (PhotoBlade.mark(f,time,row)) return;
         if (row.getInt("Age")!=0) return;
@@ -204,6 +224,9 @@ public final class PhotoCues {
             case "Dye" -> "羊毛染色";
             case "Fleece" -> "羊毛长回";
             case "Burst" -> "爆炸";
+            case "Prime" -> "TNT 点燃";
+            case "Fall" -> "方块坠落";
+            case "Settle" -> "方块落定";
             case "Bolt" -> "闪电";
             case "Impact" -> "命中";
             case "Launch" -> "发射";
@@ -237,7 +260,7 @@ public final class PhotoCues {
                     || first.equals("重拳落地")?first:action);
             return;
         }
-        if ("Death".equals(row.getString("Cue"))) {
+        if ("Death".equals(row.getString("Cue")) || "Burst".equals(row.getString("Cue"))) {
             f.markers.put(time,label);
             return;
         }
@@ -297,7 +320,7 @@ public final class PhotoCues {
     }
     static void cut(Photo from,Photo to,int start,int end) {
         from.ink.cut(from,to,start,end);
-        for (var rows:from.cues.subMap(start-LOOKBACK,true,end,true).values()) for (var row:rows) {
+        for (var rows:from.cues.subMap(start-AFTERGLOW,true,end,true).values()) for (var row:rows) {
             if (PhotoInk.is(row)) continue;
             int tick=row.getInt("T");
             if (tick<start && !PhotoReel.intact(from.data,tick,start)) continue;
@@ -350,16 +373,31 @@ public final class PhotoCues {
                 && !last.getBoolean("Lost") && !next.getBoolean("Lost") && !next.getBoolean("Gap");
     }
     static ListTag window(Photo f,Vec3 eye) {
+        return window(f,eye,true);
+    }
+    static ListTag window(Photo f,Vec3 eye,boolean audio) {
         var list=new ListTag();
         if (f.cues.isEmpty() || PhotoReel.gap(f,f.time)) return list;
-        for (var rows:f.cues.subMap(f.time-20,true,f.time,true).descendingMap().values()) for (var r:rows) {
+        int end=f.time+(f.playing && f.speed>0?8:0);
+        // Only explosions have a long tail. Keep the regular event scan short even in a noisy crowd.
+        if (!f.bursts.isEmpty())
+            collect(f,eye,list,f.bursts.subMap(f.time-AFTERGLOW-8,true,end,true),true,audio);
+        collect(f,eye,list,f.cues.subMap(f.time-20,true,end,true),false,audio);
+        return list;
+    }
+    private static void collect(Photo f,Vec3 eye,ListTag list,NavigableMap<Integer,List<CompoundTag>> events,
+                                boolean bursts,boolean audio) {
+        for (var rows:events.descendingMap().values()) for (var r:rows) {
             String kind=r.getString("Cue");
+            if (bursts!=kind.equals("Burst")) continue;
             if (!kind.equals("DayunSlam") && !kind.equals("DayunCrash") && !kind.equals("DayunBump") &&
                     !kind.equals("Dust") && !kind.equals("Burst") && !kind.equals("Impact") &&
                     !kind.equals("Love") && !kind.equals("Bolt") && !kind.equals("Sound")) continue;
             int t=r.getInt("T"),age=r.getInt("Age");
+            if (kind.equals("Sound") && (!audio || t>f.time)) continue;
             int lifetime=kind.equals("Sound") || kind.equals("Bolt")?8:duration(kind);
-            if (age<0 || age>=lifetime || f.time-t>=lifetime-age || !PhotoReel.intact(f.data,t,f.time)) continue;
+            if (age<0 || age>=lifetime || f.time-t>=lifetime-age+(bursts && f.playing && f.speed<0?8:0) ||
+                    !PhotoReel.intact(f.data,Math.min(t,f.time),Math.max(t,f.time))) continue;
             double x=r.getDouble("X")+f.dx,y=r.getDouble("Y"),z=r.getDouble("Z")+f.dz;
             if (!(eye.distanceToSqr(x,y,z)<=96*96)) continue;
             // A packet carries scalar rendering parameters only, never arbitrary imported NBT.
@@ -375,6 +413,7 @@ public final class PhotoCues {
                 row.putFloat("Volume",r.getFloat("Volume")); row.putFloat("Pitch",r.getFloat("Pitch"));
             } else {
                 row.putInt("Seed",r.getInt("Seed"));
+                if (bursts) row.putFloat("Radius",extent(r.getFloat("Radius")));
                 if (kind.equals("Bolt")) row.putLong("Fork",r.getLong("Fork"));
                 if (kind.equals("Dust")) {
                     if (!PARTICLES.contains(r.getString("Type"))) continue;
@@ -385,6 +424,5 @@ public final class PhotoCues {
             }
             list.add(row);
         }
-        return list;
     }
 }

@@ -36,6 +36,7 @@ public abstract class FallingBlockEntityMixin {
         boolean placed = original.call(level, pos, state, flags);
         if (placed && !level.isClientSide && level instanceof ServerLevel sl) {
             BlockFallTransfer.landed(sl,(FallingBlockEntity) (Object) this,pos);
+            com.abovethememe.photo.PhotoCues.landed((FallingBlockEntity)(Object)this,pos);
         }
         return placed;
     }

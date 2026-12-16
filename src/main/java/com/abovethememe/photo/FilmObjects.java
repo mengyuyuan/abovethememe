@@ -18,6 +18,7 @@ import java.util.*;
 final class FilmObjects {
     private final CompoundTag data;
     private final Map<String,Integer> slots=new LinkedHashMap<>();
+    private final Set<String> airborne=new HashSet<>();
     private final List<CompoundTag> originals=new ArrayList<>();
     private final Map<String,Integer> shapes=new HashMap<>();
     private final Map<String,ItemStack> items=new HashMap<>();
@@ -83,7 +84,13 @@ final class FilmObjects {
         });
         return ModBlocks.FILM_BLOCK.get().defaultBlockState().setValue(FilmBlock.SLOT,slot).setValue(FilmBlock.SHAPE,shape);
     }
-    boolean hasSlot(String key) { return slots.containsKey(key); }
+    // A block may appear only in flight. A preview must not depend on loading a studio column.
+    void inFlight(CompoundTag state) {
+        if (airborne.size()>=FilmArt.COUNT || !absent(state.getString("Name"),BuiltInRegistries.BLOCK)) return;
+        var key=blockKey(state);
+        if (key.length()<=320 && !slots.containsKey(key) && airborne.add(key)) revision++;
+    }
+    boolean needsMesh(String key) { return slots.containsKey(key) || airborne.contains(key); }
     ListTag palette() {
         var list=new ListTag();
         for (String k:slots.keySet()) list.add(StringTag.valueOf(k));

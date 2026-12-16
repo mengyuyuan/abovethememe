@@ -19,6 +19,9 @@ final class PistonDisplay {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<CompoundTag,BlockState> states=new WeakHashMap<>();
     static void clear() { states.clear(); }
+    static BlockState state(CompoundTag tag) {
+        return states.computeIfAbsent(tag,s->PhotoPort.block(mc.level,s));
+    }
 
     interface Draw { void model(BlockState state,Vec3 corner); }
 
@@ -27,7 +30,7 @@ final class PistonDisplay {
         for (var raw:packet.getList(PhotoPistons.KEY,10)) {
             var r=(CompoundTag)raw;
             if (frame<r.getInt("In") || frame>=r.getInt("Stop")) continue;
-            var block=states.computeIfAbsent(r.getCompound("Moved"),s->PhotoPort.block(mc.level,s));
+            var block=state(r.getCompound("Moved"));
             if (block.getRenderShape()!=RenderShape.MODEL) continue;
             var end=Vec3.atLowerCornerOf(BlockPos.of(r.getLong("Cell")));
             var facing=Direction.from3DDataValue(r.getInt("Facing"));

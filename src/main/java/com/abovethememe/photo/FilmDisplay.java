@@ -336,6 +336,13 @@ final class FilmDisplay {
 
     private record Section(long tick,List<BlockPos> positions) {}
     private static final Map<LevelChunkSection,Section> sections=new WeakHashMap<>();
+    static void falling(UUID photo,CompoundTag state,PoseStack stack,MultiBufferSource out,int light,float time) {
+        var sheet=sheets.get(photo);
+        var mesh=sheet==null?null:sheet.meshes.get(FilmObjects.blockKey(state));
+        if (mesh==null) mesh=paper();
+        mesh.draw(stack,out,light,time);
+    }
+
     static void blocks(PoseStack stack,Vec3 eye,MultiBufferSource out,CompoundTag clock) {
         if (!clock.hasUUID("Id")) return;
         var sheet=sheets.get(clock.getUUID("Id"));

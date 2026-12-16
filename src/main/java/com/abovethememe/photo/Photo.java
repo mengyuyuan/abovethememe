@@ -29,6 +29,7 @@ final class Photo {
     final Set<Long> edited = new HashSet<>();
     final NavigableMap<Integer,List<CompoundTag>> frames = new TreeMap<>(), changes = new TreeMap<>();
     final NavigableMap<Integer,List<CompoundTag>> cues=new TreeMap<>();
+    final NavigableMap<Integer,List<CompoundTag>> bursts=new TreeMap<>();
     final NavigableMap<Integer,String> markers=new TreeMap<>();
     final NavigableMap<Integer,String> bladeMarks=new TreeMap<>();
     boolean hasBlade;

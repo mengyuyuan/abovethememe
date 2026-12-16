@@ -1225,6 +1225,85 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void fallingBoundary(GameTestHelper h) {
+        var f=inkFilm(20,20);
+        var shot=PhotoTake.start(f,f.data,false);
+        var stone=new PhotoProps.Page(UUID.randomUUID(),197,0,4,PhotoProps.FALL,"",1);
+        stone.block=NbtUtils.writeBlockState(Blocks.ANVIL.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.AnvilBlock.FACING,net.minecraft.core.Direction.WEST));
+        stone.sample(0,new Vec3(2.5,71,2.5),0,0);
+        stone.sample(1,new Vec3(2.5,70.5,2.5),0,0);
+        stone.sample(2,new Vec3(2.5,69.75,2.5),0,0);
+        var end=new PhotoProps.Page(stone.id,200,0,7,PhotoProps.FALL,"",1);
+        end.block=stone.block;
+        end.settled=true;
+        end.sample(0,new Vec3(2.5,69,2.5),0,0);
+        var fuse=new PhotoProps.Page(UUID.randomUUID(),192,0,3,PhotoProps.FUSE,"",1);
+        fuse.fuse=22;
+        fuse.sample(0,Vec3.ZERO,0,0);
+        fuse.sample(7,Vec3.ZERO,0,0);
+        for (var page:List.of(stone,end,fuse)) f.props.attach(shot,page,200);
+        f.commit();
+        var reload=new Photo(f.data.copy(),0);
+        var film=inkFilm(0,2);
+        reload.props.cut(film.props,-2,0);
+        var packet=new CompoundTag();
+        film.props.window(film,Vec3.ZERO,packet);
+        var rows=packet.getList("Props",10);
+        h.assertTrue(rows.size()==3 && packet.getBoolean("FuseTrail"),"Lost a page crossing the ten-second seam");
+        var a=rows.getCompound(0);
+        var b=rows.getCompound(1);
+        var c=rows.getCompound(2);
+        h.assertTrue(a.getCompound("Falling").equals(stone.block) && PhotoProps.pose(rows,a,1.5).at().y==69.375 &&
+                PhotoProps.pose(rows,a,2)==null && PhotoProps.pose(rows,b,2)==null,"Landing had a gap or duplicate");
+        h.assertTrue(c.getInt("Fuse")==16 && PhotoProps.pose(rows,c,1).state()==15,"Clip restarted the fuse");
+        c.putInt("Fuse",-1);
+        h.assertTrue(PhotoProps.Page.read(c,0)==null,"Invalid fuse");
+        var foreign=a.getCompound("Falling");
+        foreign.putString("Name","testpack:fallen_star");
+        foreign.putString("Body","private");
+        var restored=PhotoProps.Page.read(a,0);
+        h.assertTrue(restored!=null && !restored.block.contains("Body") &&
+                new PhotoContents(packet).models.containsKey(FilmObjects.blockKey(restored.block)),
+                "Lost portable mesh key or carried unexpected NBT");
+        film.film.inFlight(restored.block);
+        int revision=film.film.revision;
+        film.film.inFlight(restored.block);
+        h.assertTrue(film.film.needsMesh(FilmObjects.blockKey(restored.block)) &&
+                film.film.palette().isEmpty() && revision==film.film.revision,
+                "Airborne art should be requested once without occupying a terrain slot");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void smokeAfterCut(GameTestHelper h) {
+        var f=inkFilm(80,80);
+        var blast=PhotoCues.at("Burst",Vec3.ZERO);
+        blast.putFloat("Radius",3);
+        blast.putInt("Seed",81);
+        blast.putString("Extra","private");
+        PhotoCues.append(f,-41,blast,0);
+        var reload=new Photo(f.data.copy(),0);
+        var clip=inkFilm(0,30);
+        PhotoCues.cut(reload,clip,0,30);
+        var rows=PhotoCues.window(clip,Vec3.ZERO);
+        var row=rows.getCompound(0);
+        h.assertTrue(rows.size()==1 && row.getInt("Age")==41 && row.getInt("Seed")==81 &&
+                row.getFloat("Radius")==3 && !row.contains("Extra") && clip.markers.isEmpty(),
+                "Late smoke or clip origin lost");
+        clip.time=19;
+        h.assertTrue(PhotoCues.window(clip,Vec3.ZERO).isEmpty(),"Old smoke did not expire");
+        var gap=new CompoundTag();
+        gap.putInt("In",-12);gap.putInt("Out",-6);
+        reload.list("Cuts").add(gap);
+        h.assertTrue(PhotoCues.window(reload,Vec3.ZERO).isEmpty(),"Smoke crossed a cut");
+        var copy=inkFilm(0,10);
+        PhotoCues.cut(reload,copy,0,10);
+        h.assertTrue(copy.cues.isEmpty(),"Second edit reached through a gap");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void propHistoryAndSharing(GameTestHelper h) {
         try {
             var key=ChunkPos.asLong(0,0);
