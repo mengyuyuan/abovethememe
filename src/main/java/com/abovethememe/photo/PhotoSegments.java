@@ -15,7 +15,7 @@ final class PhotoSegments {
     static CompoundTag snapshot(CompoundTag data) {
         CompoundTag result=new CompoundTag();
         for (String key:data.getAllKeys()) {
-            if (key.equals("Frames") || key.equals("Changes") || key.equals(PhotoCues.KEY)) {
+            if (key.equals("Frames") || key.equals("Changes") || key.equals(PhotoCues.KEY) || key.equals(PhotoProps.KEY)) {
                 // Recorded rows are immutable. The writer owns the list and only edits its own copies.
                 var rows=new ListTag();
                 rows.addAll(data.getList(key,10));
@@ -62,7 +62,7 @@ final class PhotoSegments {
         var takes=data.getList("Takes",10);
         if (takes.isEmpty()) return;
         var refs=new ListTag();
-        for (String key:List.of("Frames","Changes",PhotoCues.KEY)) {
+        for (String key:List.of("Frames","Changes",PhotoCues.KEY,PhotoProps.KEY)) {
             var loose=new ListTag();
             var groups=new LinkedHashMap<Strip,ListTag>();
             for (Tag entry:data.getList(key,10)) {
@@ -77,7 +77,8 @@ final class PhotoSegments {
                     loose.add(row);
                     continue;
                 }
-                long chunk=key.equals("Changes")?ChunkPos.asLong(BlockPos.of(row.getLong("Pos"))):
+                long chunk=key.equals(PhotoProps.KEY)?row.getLong("Chunk"):
+                        key.equals("Changes")?ChunkPos.asLong(BlockPos.of(row.getLong("Pos"))):
                         ChunkPos.asLong(BlockPos.containing(row.getDouble("X"),0,row.getDouble("Z")));
                 var copy=row.copy();
                 copy.remove("Take");
@@ -132,7 +133,7 @@ final class PhotoSegments {
             if (!hash.matches("[0-9a-f]{64}")) throw new IOException("Invalid segment reference");
             var segment=PhotoPort.read(dir.resolve(hash+".nbt"));
             if (!hash.equals(PhotoContents.digest(segment))) throw new IOException("Photo segment damaged: "+hash);
-            for (String key:List.of("Frames","Changes",PhotoCues.KEY)) for (Tag t:segment.getList(key,10)) {
+            for (String key:List.of("Frames","Changes",PhotoCues.KEY,PhotoProps.KEY)) for (Tag t:segment.getList(key,10)) {
                 var row=(CompoundTag)t;
                 if (ref.getInt("Take")!=0) row.putInt("Take",ref.getInt("Take"));
                 row.putInt("T",row.getInt("T")+ref.getInt("Offset"));

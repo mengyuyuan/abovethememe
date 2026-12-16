@@ -24,7 +24,7 @@ public final class PhotoEvents {
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
     public static void impact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent e) {
-        PhotoCues.effect(e.getProjectile().level(),e.getRayTraceResult().getLocation(),"Impact");
+        PhotoCues.object(e.getProjectile(),"Impact",e.getRayTraceResult().getLocation());
     }
     @SubscribeEvent public static void start(ServerStartedEvent e) { Photos.start(e.getServer()); }
     @SubscribeEvent public static void stop(ServerStoppingEvent e) { Photos.stop(); }
@@ -48,6 +48,7 @@ public final class PhotoEvents {
                 Photos.current.server==sl.getServer() && sl.getServer().isSameThread()) {
             Photos.current.exits.joined(e.getEntity());
             Photos.current.sites.joined(e.getEntity());
+            if (sl==Photos.current.server.overworld()) Photos.current.history.props.join(e.getEntity(),!e.loadedFromDisk());
         }
         if (e.loadedFromDisk() && e.getLevel().dimension()==Photos.STUDIO &&
                 !(e.getEntity() instanceof net.minecraft.world.entity.player.Player)) e.setCanceled(true);

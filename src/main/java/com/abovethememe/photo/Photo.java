@@ -13,6 +13,7 @@ final class Photo {
     int avatarBytes;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
+    final PhotoProps props=new PhotoProps();
     final PhotoMotion.Gait gait=new PhotoMotion.Gait();
     final UUID id;
     final BlockPos center;
@@ -58,6 +59,7 @@ final class Photo {
         for (Tag t:tag.getList("Takes",10)) new PhotoTake(this,(CompoundTag)t);
         index("Frames",frames);
         index(PhotoCues.KEY,cues);
+        props.load(this);
         cues.forEach((t,rows)->rows.forEach(row->PhotoCues.mark(this,t,row)));
         // Older local negatives predate the imprint filter. Leave Now and Live intact.
         for (var column:terrain.values()) PhotoContents.imprint(column.getCompound("Base").get("Blocks"));
@@ -137,6 +139,7 @@ final class Photo {
     }
     void commit() {
         PhotoTake.save(this);
+        props.save(data);
         data.putInt("Time",time);
         data.putInt("End",end);
         data.putLongArray("Edited",edited.stream().mapToLong(Long::longValue).toArray());

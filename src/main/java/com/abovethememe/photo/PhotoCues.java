@@ -25,7 +25,7 @@ public final class PhotoCues {
             case "Hurt" -> 10;
             case "Death","Love","Burst","Dust" -> 20;
             case "Impact" -> 8;
-            case "Sound" -> 1;
+            case "Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
             default -> 0;
         };
     }
@@ -57,6 +57,35 @@ public final class PhotoCues {
     static void effect(Level level,Vec3 pos,String kind) {
         var history=recording(level);
         if (history!=null) history.cue(level.getGameTime(),at(kind,pos));
+    }
+    static void object(Entity e,String kind,Vec3 pos) {
+        var history=recording(e.level());
+        if (history==null || e.isInvisible()) return;
+        var row=at(kind,pos);
+        row.putUUID("Object",e.getUUID());
+        if (e instanceof net.minecraft.world.entity.projectile.Projectile projectile) {
+            if ("Impact".equals(kind)) history.props.impact(projectile,pos);
+            if (projectile.getOwner()!=null) row.putUUID("Source",projectile.getOwner().getUUID());
+        }
+        history.cue(e.level().getGameTime(),row);
+    }
+    public static void pickup(LivingEntity actor,Entity e,int count) {
+        if (count<=0 || !PropHistory.eligible(e)) return;
+        var history=recording(e.level());
+        if (history==null || e.isInvisible()) return;
+        var row=at("Pickup",e.position());
+        row.putUUID("Object",e.getUUID());
+        row.putUUID("Collector",actor.getUUID());
+        row.putInt("N",count);
+        history.cue(e.level().getGameTime(),row);
+    }
+    public static void merge(Entity dest,Entity source) {
+        var history=recording(dest.level());
+        if (history==null || dest.isInvisible() || source.isInvisible()) return;
+        var row=at("Merge",dest.position());
+        row.putUUID("Object",source.getUUID());
+        row.putUUID("Into",dest.getUUID());
+        history.cue(dest.level().getGameTime(),row);
     }
     public static void dust(ServerLevel level,net.minecraft.core.particles.ParticleOptions options,
                             double x,double y,double z,int count,double dx,double dy,double dz,double speed) {
@@ -114,6 +143,12 @@ public final class PhotoCues {
             case "Love" -> "求偶";
             case "Burst" -> "爆炸";
             case "Impact" -> "命中";
+            case "Launch" -> "发射";
+            case "Drop" -> "掉落";
+            case "Experience" -> "经验球";
+            case "Land" -> "落地";
+            case "Merge" -> "合并";
+            case "Pickup" -> "拾取";
             case "Swing" -> "挥动";
             default -> "";
         };

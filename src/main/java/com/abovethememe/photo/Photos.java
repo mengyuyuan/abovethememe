@@ -559,8 +559,10 @@ public final class Photos {
         tag.putBoolean("Inside",inside);
         f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
-        if (!f.cues.isEmpty() && !tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
-            var events=PhotoCues.window(f,inside?p.getEyePosition():PhotoLens.from(f).eye());
+        if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
+            var eye=inside?p.getEyePosition():PhotoLens.from(f).eye();
+            f.props.window(f,eye,tag);
+            var events=PhotoCues.window(f,eye);
             if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
         }
         if (inside) {
