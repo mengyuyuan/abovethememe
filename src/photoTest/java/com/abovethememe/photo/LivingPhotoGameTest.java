@@ -520,6 +520,7 @@ public final class LivingPhotoGameTest {
         var tracks=new ListTag(); tracks.add(track);
         var data=new CompoundTag(); data.put("AnimalTracks",tracks);
         var contents=new PhotoContents(data);
+        h.assertTrue(contents.models.equals(PhotoContents.models(data)),"shutter skipped a worn model");
         h.assertTrue(contents.models.containsKey("i/absentmod:lantern") &&
                 contents.missing.contains("absentmod:lantern"),"missing cross-mod manifest");
         PhotoLook.cut(track,-5,9);
@@ -2142,7 +2143,12 @@ public final class LivingPhotoGameTest {
             for (int i=0;i<4;i++) new FrameHistory().tick(sl,List.of(restored));
             checkPig(h,resumed,id,8,x+17);
             try {
-                var imported=new Photo(PhotoPort.read(m.album.export(resumed)),16);
+                var file=m.album.export(resumed);
+                var notice=FilmLink.exportMessage(file);
+                h.assertTrue(notice.contains(file.getFileName().toString()) && notice.endsWith(FilmLink.fileSize(Files.size(file)))
+                        && FilmLink.fileSize(1576926).equals("1.58 MB") && FilmLink.fileSize(240425).equals("240.4 KB")
+                        && FilmLink.fileSize(999).equals("999 B"),"wrong exported size");
+                var imported=new Photo(PhotoPort.read(file),16);
                 h.assertTrue("猪探险".equals(imported.card().getString("Title")),"Lost recorded photo name");
                 checkPig(h,imported,id,8,x+17);
                 checkPig(h,imported,id,0,x);
@@ -2648,6 +2654,74 @@ public final class LivingPhotoGameTest {
             }
             h.succeed();
         });
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void isolatedShutterBuffers(GameTestHelper h) {
+        var sl=h.getLevel();
+        var at=h.absolutePos(new BlockPos(2,2,2));
+        sl.setBlock(at,Blocks.GOLD_BLOCK.defaultBlockState(),2);
+        var chunk=sl.getChunkAt(at);
+        var col=new CompoundTag();
+        Scene.terrain(col,chunk,at.getY());
+        var original=col.copy();
+        sl.setBlock(at,Blocks.DIAMOND_BLOCK.defaultBlockState(),2);
+        var now=Scene.capture(chunk);
+        h.assertTrue(col.equals(original) && !now.equals(col.getCompound("Base")),"scratch runs leaked");
+        col.put("Now",now);
+        col.putInt("Cursor",5);
+        var tile=new CompoundTag();
+        tile.putString("id","oob_missing:machine");
+        var nested=new CompoundTag();
+        nested.putString("id","oob_missing:gear");
+        nested.putInt("count",1);
+        tile.put("Item",nested);
+        now.getList("Blocks",10).add(tile);
+        var root=new CompoundTag();
+        var columns=new ListTag(); columns.add(col);root.put("Chunks",columns);
+        var before=root.copy();
+        var writing=PhotoSegments.snapshot(root);
+        var other=PhotoSegments.column(col);
+        h.assertTrue(writing.equals(root) && other.equals(col),"snapshot dropped a field");
+        h.assertTrue(other.getCompound("Base").get("Runs")==col.getCompound("Base").get("Runs")
+                && other.get("Outline")==col.get("Outline"),"immutable terrain duplicated");
+        sl.setBlock(at,Blocks.IRON_BLOCK.defaultBlockState(),2);
+        nested.putInt("count",9);
+        col.put("Now",Scene.capture(chunk));
+        col.putInt("Cursor",12);
+        col.getCompound("Base").putIntArray("Runs",new int[]{0,Scene.CELLS});
+        col.putIntArray("Outline",new int[128]);
+        columns.clear();
+        h.assertTrue(writing.equals(before) && other.equals(before.getList("Chunks",10).getCompound(0)),
+                "later edits changed an in-flight save");
+        var models=PhotoContents.models(writing);
+        h.assertTrue(models.containsKey("i/oob_missing:gear") && models.equals(new PhotoContents(writing).models),
+                "shutter missed a nested item");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void shutterSightlines(GameTestHelper h) {
+        var sl=h.getLevel();
+        var cp=new ChunkPos(h.absolutePos(new BlockPos(2,2,2)));
+        for (var center:List.of(new BlockPos(cp.getMinBlockX(),80,cp.getMaxBlockZ()),
+                new BlockPos(cp.getMaxBlockX(),80,cp.getMinBlockZ()),new BlockPos(-1,80,-16))) {
+            int[] expected=new int[PhotoRelief.RAYS*PhotoRelief.BANDS];
+            for (int ray=0;ray<PhotoRelief.RAYS;ray++) {
+                double angle=ray*(2*Math.PI/PhotoRelief.RAYS);
+                for (int r=24;r<=176;r+=3) {
+                    int x=center.getX()+(int)Math.round(Math.cos(angle)*r);
+                    int z=center.getZ()+(int)Math.round(Math.sin(angle)*r);
+                    var c=sl.getChunkSource().getChunkNow(x>>4,z>>4);
+                    if (c==null) continue;
+                    int i=(r<54?0:r<100?1:2)*PhotoRelief.RAYS+ray;
+                    int top=c.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING,x,z)+1;
+                    expected[i]=Math.max(expected[i],top-Scene.LOW);
+                }
+            }
+            h.assertTrue(Arrays.equals(expected,PhotoRelief.skyline(sl,center)),"changed panorama at "+center);
+        }
+        h.succeed();
     }
 
     @GameTest(template="arena",timeoutTicks=100)

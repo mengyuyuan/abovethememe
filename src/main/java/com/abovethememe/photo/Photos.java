@@ -138,6 +138,7 @@ public final class Photos {
         boolean flat=PhotoPort.tag(camera).getLong("QuietUntil")>now();
         boolean seal=!flat && PhotoActions.sealing(camera);
         var subjects=lens.subjects(p,timed);
+        history.step("lens");
         BlockPos center=subjects.isEmpty()?lens.scenery(p):subjects.get(0).blockPosition();
         Vec3 stand=lens.eye().add(0,-p.getEyeHeight(),0);
         sl.playSound(null,BlockPos.containing(stand),net.minecraft.sounds.SoundEvents.TRIPWIRE_CLICK_ON,
@@ -176,6 +177,11 @@ public final class Photos {
         result.putUUID("Id",f.id);
         result.putInt("Operator",p.getId());
         lens.save(result);
+        history.step("header");
+        // For a print the flash needs only the accepted photo id and lens. A seal must
+        // additionally select visible figures inside the captured footprint first.
+        if (!seal) PhotoActions.send(p,"shutter",result);
+        history.step("flash");
         if (!flat) {
             var take=PhotoTake.start(f,tag,append!=null);
             if (subjects.isEmpty()) {
@@ -191,8 +197,11 @@ public final class Photos {
             }
             if (append!=null && !tag.getString("Mode").equals(f.data.getString("Mode"))) f.data.putString("Mode","mixed");
             take.outside=!seal;
+            history.step("center");
             history.collect(take,sl);
+            history.step("rows");
             Scene.landscape(f,sl);
+            history.step("landscape");
             boolean scenery=subjects.isEmpty();
             // An empty view starts with the configured radius. A seal never takes
             // anyone behind the lens. Recording follows background animals from here.
@@ -211,17 +220,20 @@ public final class Photos {
             } else {
                 for (var e:subjects) if (take.area.contains(e.chunkPosition().toLong()))
                     history.expose(take,e);
+                history.step("actors");
                 FilmLink.ask(p,f,false);
             }
         }
-        if (!seal) PhotoActions.send(p,"shutter",result);
+        history.step("signal");
         f.dirty=true;
         album.save(f);
+        history.step("save");
         if (append==null || flat) {
             ItemStack paper=PhotoCatalog.paper(f.card());
             if (!timed || PhotoLens.setDown(sl,stand,paper,12)==null)
                 if (!p.getInventory().add(paper)) p.drop(paper,false);
         }
+        history.step("paper");
         for (ServerPlayer viewer:server.getPlayerList().getPlayers()) PhotoActions.card(viewer,f);
         if (seal) for (var e:subjects) if (e instanceof ServerPlayer victim && f.terrain.containsKey(e.chunkPosition().toLong()))
             enter(victim,f,e.position(),true);

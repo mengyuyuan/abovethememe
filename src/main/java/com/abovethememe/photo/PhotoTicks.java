@@ -20,7 +20,7 @@ final class PhotoTicks {
 
     private static <T> void save(TickContainerAccess<T> ticks, Registry<T> ids, long now,
                                  CompoundTag out, String key) {
-        if (!(ticks instanceof LevelChunkTicks<T> list)) return;
+        if (!(ticks instanceof LevelChunkTicks<T> list) || list.count()==0) return;
         var stored=new ListTag();
         list.getAll().sorted(Comparator.comparingLong(ScheduledTick::subTickOrder)).forEach(t -> {
             var data=new CompoundTag();

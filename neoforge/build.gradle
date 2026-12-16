@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '0.22.8-beta.1'
+version = '0.22.9-beta.1'
 // Keep the 30-minute test independent of normal builds and their class loaders.
 if (project.hasProperty('photoLongTest')) {
     layout.buildDirectory.set(file('build/photoQA/timeline-classes'))
@@ -91,6 +91,7 @@ if (photoClientFixture != null) {
                 line.replace('net.minecraftforge.api.distmarker.', 'net.neoforged.api.distmarker.')
                     .replace('net.minecraftforge.event.TickEvent;', 'net.neoforged.neoforge.client.event.ClientTickEvent;')
                     .replace('net.minecraftforge.client.event.RenderLevelStageEvent','net.neoforged.neoforge.client.event.RenderLevelStageEvent')
+                    .replace('net.minecraftforge.client.event.RenderGuiEvent','net.neoforged.neoforge.client.event.RenderGuiEvent')
                     .replace('net.minecraftforge.client.event.sound.', 'net.neoforged.neoforge.client.event.sound.')
                     .replace('net.minecraftforge.eventbus.', 'net.neoforged.bus.')
                     .replace('net.minecraftforge.fml.common.Mod;', 'net.neoforged.fml.common.EventBusSubscriber;')

@@ -94,11 +94,15 @@ final class Scene {
         if (sum!=CELLS) throw new IOException("Incomplete column");
     }
 
+    // Keep only scratch space. The exact-sized array published in the column is never reused.
+    private static final ThreadLocal<IntArrayList> runBuffer=new ThreadLocal<>();
     static CompoundTag capture(LevelChunk chunk) {
         CompoundTag out=new CompoundTag();
         ListTag palette=new ListTag(), blocks=new ListTag();
         var ids=new IdentityHashMap<BlockState,Integer>();
-        var runs=new IntArrayList();
+        var runs=runBuffer.get();
+        if (runs==null) runs=new IntArrayList();
+        else runBuffer.remove(); // A mod callback can capture another column on this thread.
         BlockState last=null;
         int len=0;
         for (int y=LOW;y<HIGH;y+=16) {
@@ -119,6 +123,11 @@ final class Scene {
             }
         }
         runs.add(len);
+        int[] packed=runs.toIntArray();
+        if (runs.elements().length<=32768) {
+            runs.clear();
+            runBuffer.set(runs);
+        }
         for (BlockEntity be:chunk.getBlockEntities().values()) {
             if (be.isRemoved()) continue;
             CompoundTag tag=PhotoPort.save(be);
@@ -127,7 +136,7 @@ final class Scene {
             blocks.add(tag);
         }
         out.put("Palette",palette);
-        out.putIntArray("Runs",runs.toIntArray());
+        out.putIntArray("Runs",packed);
         out.put("Blocks",blocks);
         PhotoTicks.capture(chunk,out);
         return out;
@@ -137,20 +146,23 @@ final class Scene {
         if (f.terrain.containsKey(key)) return;
         ChunkPos pos=new ChunkPos(key);
         if (Math.abs(pos.x-(long)(f.center.getX()>>4))>=4094 || Math.abs(pos.z-(long)(f.center.getZ()>>4))>=4094) return;
-        CompoundTag c=new CompoundTag();
-        c.putInt("X",pos.x);
-        c.putInt("Z",pos.z);
         var m=Photos.current;
         var cached=m!=null && m.server.overworld()==level?m.history.footprints.find(level,pos):null;
+        var c=cached==null?new CompoundTag():PhotoSegments.column(cached);
+        c.putInt("X",pos.x);
+        c.putInt("Z",pos.z);
         if (cached==null) {
             var chunk=level.getChunk(pos.x,pos.z);
+            if (m!=null) m.history.step("getChunk");
             terrain(c,chunk,f.center.getY());
-        } else c.merge(cached);
+            if (m!=null) m.history.step("capture");
+        }
         PhotoContents.imprint(c.getCompound("Base").get("Blocks"));
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
         captureObjects(f,level,pos);
+        if (m!=null) m.history.step(cached==null?"objects":"snapshot");
         f.dirty=true;
     }
     static void terrain(CompoundTag column,LevelChunk chunk,int fallback) {

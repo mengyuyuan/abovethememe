@@ -1,10 +1,8 @@
 package com.abovethememe.photo;
 
-import java.util.HashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -53,15 +51,23 @@ final class PhotoRelief {
     // A single low resolution panorama at the shutter point. Absent regions stay absent.
     // Look up each loaded column once, including misses. No tickets or terrain generation.
     static int[] skyline(ServerLevel sl,BlockPos center) {
-        var seen=new HashMap<Long,LevelChunk>();
+        // The farthest ray reaches 176 blocks (11 columns) either side of the eye.
+        // A fixed grid also remembers misses without boxing a long for every sample.
+        final int radius=11,width=radius*2+1;
+        int west=(center.getX()>>4)-radius,north=(center.getZ()>>4)-radius;
+        var seen=new boolean[width*width];
+        var chunks=new LevelChunk[width*width];
         int[] out=new int[RAYS*BANDS];
         for (int ray=0;ray<RAYS;ray++) {
             double angle=ray*(2*Math.PI/RAYS),dx=Math.cos(angle),dz=Math.sin(angle);
             for (int r=24;r<=176;r+=3) {
                 int x=center.getX()+(int)Math.round(dx*r),z=center.getZ()+(int)Math.round(dz*r);
-                long key=ChunkPos.asLong(x>>4,z>>4);
-                if (!seen.containsKey(key)) seen.put(key,sl.getChunkSource().getChunkNow(x>>4,z>>4));
-                var chunk=seen.get(key);
+                int slot=((z>>4)-north)*width+(x>>4)-west;
+                if (!seen[slot]) {
+                    seen[slot]=true;
+                    chunks[slot]=sl.getChunkSource().getChunkNow(x>>4,z>>4);
+                }
+                var chunk=chunks[slot];
                 if (chunk==null) continue;
                 int h=chunk.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z)+1;
                 int index=(r<54?0:r<100?1:2)*RAYS+ray;

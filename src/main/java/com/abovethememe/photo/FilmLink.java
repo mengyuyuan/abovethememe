@@ -62,7 +62,7 @@ final class FilmLink {
         if (prev!=null && prev.photo==f) { prev.export|=export; return; }
         if (export) Scene.store(f,Photos.current.studio());
         f.props.save(f.data);
-        var keys=new PhotoContents(f.data).models;
+        var keys=PhotoContents.models(f.data);
         var shot=export || f.takes.isEmpty()?null:f.takes.get(f.takes.size()-1);
         var watch=new HashSet<String>();
         if (shot!=null && (shot.before>0 || shot.outside && shot.after>0))
@@ -127,11 +127,25 @@ final class FilmLink {
     private static void write(ServerPlayer p,Photo f) {
         try {
             var file=Photos.current.album.export(f);
-            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("已导出到 config/abovethememe/photos/exported/"+file.getFileName()));
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal(exportMessage(file)));
         } catch (IOException e) {
             com.abovethememe.AboveTheMemeMod.LOGGER.warn("Unable to export photo {}",f.id,e);
             Photos.message(p,"照片包写入失败，请查看日志");
         }
+    }
+
+    static String exportMessage(java.nio.file.Path file) {
+        String path="已导出到 config/abovethememe/photos/exported/"+file.getFileName();
+        try {
+            return path+"  ·  "+fileSize(java.nio.file.Files.size(file));
+        } catch (IOException ignored) {
+            return path; // The export has succeeded even if a sync tool has moved it.
+        }
+    }
+    static String fileSize(long bytes) {
+        if (bytes<1000) return bytes+" B";
+        if (bytes<1_000_000) return String.format(Locale.ROOT,"%.1f KB",bytes/1000d);
+        return String.format(Locale.ROOT,"%.2f MB",bytes/1_000_000d);
     }
 
     static void show(ServerPlayer p,Photo f,CompoundTag message,net.minecraft.world.phys.Vec3 eye) {

@@ -21,6 +21,10 @@ import net.minecraftforge.fml.common.Mod;
 /** Isolated client verification only. Run with -PphotoClientTest -PvanillaOnly. */
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class PhotoClientGameTest {
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void shutterFrame(net.minecraftforge.client.event.RenderGuiEvent.Post e) {
+        if (TrailTest.enabled) ShutterTiming.gui();
+    }
     @SubscribeEvent public static void filmFrame(net.minecraftforge.client.event.RenderLevelStageEvent e) {
         if (TrailTest.enabled && e.getStage()==net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES)
             TrailTest.frame();

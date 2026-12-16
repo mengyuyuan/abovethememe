@@ -14,7 +14,13 @@ final class PhotoContents {
     final Map<String,CompoundTag> models=new LinkedHashMap<>();
     final Set<String> mods=new TreeSet<>(), missing=new TreeSet<>();
 
-    PhotoContents(CompoundTag data) {
+    private final boolean modelsOnly;
+    static Map<String,CompoundTag> models(CompoundTag data) {
+        return new PhotoContents(data,true).models;
+    }
+    PhotoContents(CompoundTag data) { this(data,false); }
+    private PhotoContents(CompoundTag data,boolean modelsOnly) {
+        this.modelsOnly=modelsOnly;
         for (Tag row:data.getList(data.contains("Live")?"Live":"Creatures",10)) {
             var body=((CompoundTag)row).getCompound("Body");
             registry(body.getString("id"),BuiltInRegistries.ENTITY_TYPE);
@@ -68,17 +74,24 @@ final class PhotoContents {
         models.put(FilmObjects.mobKey(type,id),spec);
     }
     private void block(CompoundTag state) {
-        registry(state.getString("Name"),BuiltInRegistries.BLOCK);
-        if (FilmObjects.foreign(ResourceLocation.tryParse(state.getString("Name"))) && models.size()<FilmArt.COUNT)
+        String name=state.getString("Name");
+        if (modelsOnly && local(name)) return;
+        if (!modelsOnly) registry(name,BuiltInRegistries.BLOCK);
+        if (FilmObjects.foreign(ResourceLocation.tryParse(name)) && models.size()<FilmArt.COUNT)
             models.putIfAbsent(FilmObjects.blockKey(state),state);
     }
+    private static boolean local(String name) {
+        return name.startsWith("minecraft:") || name.startsWith("abovethememe:") || name.indexOf(':')<=0;
+    }
     private void registry(String value,net.minecraft.core.Registry<?> registry) {
-        if (value.isEmpty()) return;
+        // The shutter requests artwork only. Export also needs the full dependency manifest.
+        if (value.isEmpty() || modelsOnly && (registry!=BuiltInRegistries.ITEM || local(value))) return;
         var id=ResourceLocation.tryParse(value);
         if (id==null) return;
-        mods.add(id.getNamespace());
         if (registry==BuiltInRegistries.ITEM && FilmObjects.foreign(id) && models.size()<FilmArt.COUNT)
             models.computeIfAbsent("i/"+id,k->new CompoundTag());
+        if (modelsOnly) return;
+        mods.add(id.getNamespace());
         if (!registry.containsKey(id)) missing.add(id.toString());
     }
     private void nested(Tag tag) {
@@ -87,7 +100,7 @@ final class PhotoContents {
         } else if (tag instanceof CompoundTag compound) {
             if (compound.contains("Count") || compound.contains("count") || compound.contains("components",10))
                 registry(compound.getString("id"),BuiltInRegistries.ITEM);
-            if (compound.contains("x") && compound.contains("y") && compound.contains("z") && compound.contains("id"))
+            if (!modelsOnly && compound.contains("x") && compound.contains("y") && compound.contains("z") && compound.contains("id"))
                 registry(compound.getString("id"),BuiltInRegistries.BLOCK_ENTITY_TYPE);
             for (String key:compound.getAllKeys()) nested(compound.get(key));
         }

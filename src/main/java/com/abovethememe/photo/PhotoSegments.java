@@ -12,6 +12,24 @@ final class PhotoSegments {
     private static final int LENGTH=200;
     private record Strip(int take,long chunk,long start) {}
 
+    // Runs and silhouettes are published once, then replaced as whole arrays. A cut
+    // rebases its own deep copy. Keep containers, block entities and cursors private.
+    static CompoundTag column(CompoundTag source) {
+        var result=new CompoundTag();
+        for (String key:source.getAllKeys()) {
+            var value=source.get(key);
+            if ((key.equals("Base") || key.equals("Now")) && value instanceof CompoundTag terrain) {
+                var copy=new CompoundTag();
+                for (String field:terrain.getAllKeys()) {
+                    var entry=terrain.get(field);
+                    copy.put(field,field.equals("Runs") && entry instanceof IntArrayTag?entry:entry.copy());
+                }
+                result.put(key,copy);
+            } else result.put(key,key.equals("Outline") && value instanceof IntArrayTag?value:value.copy());
+        }
+        return result;
+    }
+
     static CompoundTag snapshot(CompoundTag data) {
         CompoundTag result=new CompoundTag();
         for (String key:data.getAllKeys()) {
@@ -21,6 +39,10 @@ final class PhotoSegments {
                 var rows=new ListTag();
                 rows.addAll(data.getList(key,10));
                 result.put(key,rows);
+            } else if (key.equals("Chunks")) {
+                var chunks=new ListTag();
+                for (var entry:data.getList(key,10)) chunks.add(column((CompoundTag)entry));
+                result.put(key,chunks);
             } else if (key.equals(FilmDust.ICONS)) {
                 var source=data.getCompound(key);
                 var palette=new CompoundTag();

@@ -69,6 +69,10 @@ public final class FrameHistory {
     final PhotoInk.Memory ink=new PhotoInk.Memory();
     final PhotoWeather.Track weather=new PhotoWeather.Track();
     java.util.function.LongConsumer timing;
+    java.util.function.Consumer<String> shutterStep;
+    void step(String name) {
+        if (shutterStep!=null) shutterStep.accept(name);
+    }
     int age;
     long now;
 
@@ -377,6 +381,7 @@ public final class FrameHistory {
             var trail=trails.get(id);
             if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
+        step("trails");
         props.collect(shot,sl,shutter,now);
         int budget=12;
         for (var e:sl.getAllEntities()) {
@@ -387,6 +392,7 @@ public final class FrameHistory {
         }
         for (var key:shot.area) ink.copy(shot,key,shutter,0);
         shot.film.weather.collect(shot,weather,sl,shutter);
+        step("props_weather");
         if (shot.before==0) {
             if (shot.after==0 && shutter>now) for (var r:pending)
                 if (r.tick==shutter && PhotoInk.is(r.body)) shot.record(r,0);
