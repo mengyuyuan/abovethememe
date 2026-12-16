@@ -1,0 +1,115 @@
+package com.abovethememe.photo;
+
+import com.abovethememe.capability.sever.*;
+import java.util.*;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+
+/** Only the visible shell. Never copy disguise NBT, inventory, capabilities or AI into a pose. */
+final class PhotoLook {
+    static final String KEY="Looks";
+    private static final String MISSING="missing";
+    private static String read(ISeveredCapability cap) {
+        if (cap==null) return "";
+        if (cap.hasBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)) {
+            var kind=cap.getBorrowedDisguiseEntityId();
+            if ("minecraft:player".equals(kind)) {
+                var profile=cap.getBorrowedDisguiseNbt();
+                String skin=profile==null?"":profile.getString("abovethememe:player_uuid");
+                if (skin.length()==36) return "@"+skin;
+            } else if (kind!=null && !kind.isBlank() && kind.length()<160) return kind;
+        }
+        return cap.hasSeveredTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)?MISSING:"";
+    }
+    private static void apply(CompoundTag row,String look) {
+        if (look.isEmpty() || look.length()>160) return;
+        if (look.equals(MISSING)) row.putBoolean("MissingSkin",true);
+        else if (look.startsWith("@")) {
+            try {
+                row.putUUID("Skin",UUID.fromString(look.substring(1)));
+                row.remove("Mob");
+                if (!row.contains("Name")) row.putString("Name","");
+            } catch (IllegalArgumentException ignored) {}
+        } else if (!look.equals("minecraft:player") && ResourceLocation.tryParse(look)!=null) {
+            row.putString("Mob",look);
+            row.remove("Sheared"); row.remove("Color"); row.remove("Coat");
+        }
+    }
+    static void player(CompoundTag pose,ISeveredCapability cap) { apply(pose,read(cap)); }
+    static void sample(ListTag list,int t,String model) {
+        var row=new CompoundTag();
+        row.putInt("T",t); row.putString("View",model);
+        list.add(row);
+    }
+    static void track(CompoundTag track,int tick,LivingEntity actor) {
+        var look=read(SeveredCapabilityProvider.existing(actor));
+        if (look.isEmpty() && !track.contains(KEY)) return;
+        var list=track.getList(KEY,10);
+        if (!list.isEmpty() && list.getCompound(list.size()-1).getString("View").equals(look)) return;
+        sample(list,tick,look);
+        track.put(KEY,list);
+    }
+    private static int upper(ListTag list,int time) {
+        int lo=0,hi=list.size();
+        while (lo<hi) {
+            int mid=(lo+hi)>>>1;
+            if (list.getCompound(mid).getInt("T")<=time) lo=mid+1; else hi=mid;
+        }
+        return lo;
+    }
+    static void pose(CompoundTag track,CompoundTag row) {
+        if (!track.contains(KEY)) return;
+        var list=track.getList(KEY,10);
+        int i=upper(list,row.getInt("T"));
+        if (i>0) apply(row,list.getCompound(i-1).getString("View"));
+    }
+    static void cut(CompoundTag piece,int start,int end) {
+        if (!piece.contains(KEY)) return;
+        var list=piece.getList(KEY,10);
+        var out=new ListTag();
+        int index=upper(list,start);
+        for (int i=Math.max(0,index-1);i<list.size();i++) {
+            var row=list.getCompound(i);
+            int t=row.getInt("T");
+            if (t>end) break;
+            var model=row.getString("View");
+            if (!model.isEmpty() || !out.isEmpty()) sample(out,Math.max(t,start)-start,model);
+        }
+        if (out.isEmpty()) piece.remove(KEY); else piece.put(KEY,out);
+    }
+
+    // Ordinary animals have no extra per-frame data. Only actual appearance changes acquire a timeline.
+    private final Map<UUID,NavigableMap<Long,String>> history=new HashMap<>();
+    void observe(LivingEntity actor,long now) {
+        var look=read(SeveredCapabilityProvider.existing(actor));
+        var map=history.get(actor.getUUID());
+        if (map==null && look.isEmpty() || map!=null && look.equals(map.lastEntry().getValue())) return;
+        history.computeIfAbsent(actor.getUUID(),id->new TreeMap<>()).put(now,look);
+    }
+    void expire(Set<UUID> present,long oldest) {
+        history.entrySet().removeIf(e->{
+            if (!present.contains(e.getKey())) return true;
+            var map=e.getValue();
+            var from=map.floorKey(oldest);
+            if (from!=null) map.headMap(from,false).clear();
+            return map.size()==1 && map.firstEntry().getValue().isEmpty();
+        });
+    }
+    void write(UUID id,CompoundTag row,long zero,int before) {
+        var map=history.get(id);
+        if (map==null) return;
+        var out=new ListTag();
+        long from=zero-before;
+        var first=map.floorEntry(from);
+        if (first!=null && !first.getValue().isEmpty()) sample(out,-before,first.getValue());
+        map.subMap(from,false,zero,true).forEach((t,m)->sample(out,(int)(t-zero),m));
+        if (!out.isEmpty()) row.put(KEY,out);
+    }
+    void load(UUID id,CompoundTag row,long zero) {
+        for (var raw:row.getList(KEY,10)) {
+            var r=(CompoundTag)raw;
+            history.computeIfAbsent(id,k->new TreeMap<>()).put(zero+r.getInt("T"),r.getString("View"));
+        }
+    }
+}

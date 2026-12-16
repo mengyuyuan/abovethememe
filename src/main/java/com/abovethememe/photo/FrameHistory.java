@@ -62,6 +62,7 @@ public final class FrameHistory {
     }
     final AnimalHistory animals=new AnimalHistory();
     final PropHistory props=new PropHistory();
+    final Set<UUID> changedLooks=new HashSet<>();
     final PhotoInk.Memory ink=new PhotoInk.Memory();
     final PhotoWeather.Track weather=new PhotoWeather.Track();
     java.util.function.LongConsumer timing;
@@ -187,6 +188,7 @@ public final class FrameHistory {
                     f.putInt("ViewTick",p.tickCount);
                 }
             }
+            if (!f.contains("FluidView") && !f.contains("GateView")) PhotoLook.player(f,cap);
         }
         f.putBoolean("Crouch",e.isShiftKeyDown());
         f.putBoolean("Swing",e.swinging);
@@ -252,6 +254,8 @@ public final class FrameHistory {
         ink.start(sl,now,pending);
         props.tick(sl,now,window);
         // Capture the exact hand-off once even if it falls between the regular 2/4 tick samples.
+        props.changedSeats.addAll(changedLooks);
+        changedLooks.clear();
         for (var id:props.changedSeats) {
             if (!(sl.getEntity(id) instanceof LivingEntity rider) || !rider.isAlive()) continue;
             if (now%2!=0) {

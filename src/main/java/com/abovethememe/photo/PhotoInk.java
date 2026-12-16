@@ -20,7 +20,7 @@ public final class PhotoInk {
         var m=Photos.current;
         return m!=null && m.server.overworld()==sl && m.server.isSameThread()?m.history:null;
     }
-    private static String clean(String text) {
+    static String clean(String text) {
         if (text==null) return "";
         var s=new StringBuilder();
         text.codePoints().filter(c->!Character.isISOControl(c) && c!='§' &&

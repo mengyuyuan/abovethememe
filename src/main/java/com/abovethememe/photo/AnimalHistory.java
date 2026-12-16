@@ -20,6 +20,7 @@ final class AnimalHistory {
         int size;
     }
     private final Map<UUID,Deque<Page>> trails=new HashMap<>();
+    private final PhotoLook looks=new PhotoLook();
     private static int angle(float a) { return Math.round(a*256/360)&255; }
     private static int coord(double n) { return (int)Math.round(n*64); }
     private static int flags(LivingEntity animal) {
@@ -36,6 +37,7 @@ final class AnimalHistory {
     void transition(LivingEntity animal,long now) {
         if (!(animal instanceof Mob) ||
                 !BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getNamespace().equals("minecraft")) return;
+        looks.observe(animal,now);
         add(animal.getUUID(),(int)now,coord(animal.getX()),coord(animal.getY()),coord(animal.getZ()),flags(animal));
     }
     private void add(UUID id,int time,int x,int y,int z,int flags) {
@@ -49,7 +51,7 @@ final class AnimalHistory {
         page.samples[page.size++]=flags;
     }
     void expire(long now,int window) {
-        if (window==0) { trails.clear(); return; }
+        if (window==0) trails.clear();
         trails.values().removeIf(pages->{
             while (!pages.isEmpty()) {
                 var p=pages.peekFirst();
@@ -58,12 +60,15 @@ final class AnimalHistory {
             }
             return pages.isEmpty();
         });
+        looks.expire(trails.keySet(),now-window);
     }
-    void save(CompoundTag root) {
+    void save(CompoundTag root,long now,int window) {
         var entries=new ListTag();
+        root.putLong("LookBase",now);
         trails.forEach((id,pages)->{
             var tag=new CompoundTag();
             tag.putUUID("Key",id);
+            looks.write(id,tag,now,window);
             var samples=new IntArrayList();
             for (var p:pages) samples.addElements(samples.size(),p.samples,0,p.size);
             tag.putIntArray("Points",samples.toIntArray());
@@ -75,6 +80,7 @@ final class AnimalHistory {
         for (var raw:root.getList(TRACKS,10)) {
             var row=(CompoundTag)raw;
             var id=row.getUUID("Key");
+            looks.load(id,row,root.getLong("LookBase"));
             var a=row.getIntArray("Points");
             for (int i=0;i+STRIDE<=a.length;i+=STRIDE) {
                 int age=(int)now-a[i];
@@ -97,6 +103,7 @@ final class AnimalHistory {
             boolean absent=e==null || e.isRemoved() || e.isInvisible();
             boolean hidden=!points.isEmpty() && points.getInt(points.size()-1)<0;
             if (tick>0 && hidden==absent && (absent || !last && tick%PERIOD!=0)) return;
+            if (!absent) PhotoLook.track(row,tick,e);
             points.add(tick);
             points.add(e==null?0:coord(e.getX()));
             points.add(e==null?0:coord(e.getY()));
@@ -148,6 +155,7 @@ final class AnimalHistory {
             out.addElements(out.size(),a,i+1,STRIDE-1);
         }
         if (resident!=null && out.isEmpty()) return;
+        if (!reborn && take.before>0) looks.write(actor.getUUID(),row,take.taken,take.before);
         track.follow(start,actor,true);
         take.film.list(TRACKS).add(row);
         if (resident==null) take.animals.put(actor.getUUID(),track);
@@ -196,6 +204,7 @@ final class AnimalHistory {
             if (end>start) edge(from,track,a,end,start,out);
             if (out.isEmpty()) continue;
             var piece=track.copy();
+            PhotoLook.cut(piece,start,end);
             piece.putInt("CueTake",track.getInt(track.contains("CueTake")?"CueTake":"Take"));
             piece.remove("Take");
             piece.putInt("Release",Math.min(end+1,track.getInt("Release"))-start);
@@ -242,6 +251,7 @@ final class AnimalHistory {
         row.putInt("Color",(bits>>26)&15);
         row.putBoolean("Sheared",(bits&(1<<30))!=0);
         if (bits<0) row.putBoolean("Absent",true);
+        PhotoLook.pose(track,row);
         return row;
     }
 

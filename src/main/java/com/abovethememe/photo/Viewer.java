@@ -126,9 +126,10 @@ public final class Viewer {
     static CompoundTag clock() { return clock; }
     public record Mesh(boolean rising,long seed,long duration,float progress,float seconds) {}
     public static Mesh dissolve(LivingEntity actor) { return AvatarPlayer.dissolve(actor); }
+    public static boolean missingSkin(LivingEntity actor) { return AvatarPlayer.missing(actor); }
     static void brush(PoseStack pose,Vec3 eye,boolean sky) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || !clock.getBoolean("Inside")
-                || !clock.contains(PhotoInk.INK) || lost()) return;
+                || !clock.contains(PhotoInk.INK) && (sky || !clock.contains(PhotoBlade.KEY)) || lost()) return;
         if (sky && !PhotoView.active()) timeline.sample(System.nanoTime(),mc.isPaused());
         InkDisplay.world(clock,timeline.frame,eye,pose,sky);
     }

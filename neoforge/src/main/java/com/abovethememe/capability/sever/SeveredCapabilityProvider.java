@@ -15,6 +15,9 @@ public final class SeveredCapabilityProvider {
     public static Optional<ISeveredCapability> get(LivingEntity entity) {
         return entity == null ? Optional.empty() : Optional.of(entity.getData(TYPE));
     }
+    public static ISeveredCapability existing(LivingEntity entity) {
+        return entity.getExistingDataOrNull(TYPE);
+    }
 
     public static void syncToPersistentData(LivingEntity entity, ISeveredCapability value) {
         entity.getPersistentData().put(TAG_MIRROR, value.serializeNBT());

@@ -556,7 +556,8 @@ public final class Photos {
         tag.putInt("End",f.end);
         tag.putBoolean("Playing",f.playing);
         PhotoPlayhead.write(f,tag);
-        PhotoCues.marker(f,tag);
+        boolean blade=PhotoBlade.visible(f,p);
+        PhotoCues.marker(f,tag,blade);
         tag.putBoolean("Imprint",f.data.contains("Portrait"));
         tag.putInt("Quiet",(int)Math.max(0,f.suppressed-now()));
         tag.putBoolean("Gap",PhotoReel.gap(f,f.time));
@@ -569,6 +570,7 @@ public final class Photos {
         if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
             f.props.window(f,eye,tag);
             f.ink.window(f,eye,tag);
+            PhotoBlade.window(f,eye,tag,blade);
             f.weather.window(f,eye,tag);
             var events=PhotoCues.window(f,eye);
             if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);

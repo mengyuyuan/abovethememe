@@ -243,6 +243,7 @@ public class ModNetwork {
         if (entity == null || entity.level().isClientSide) {
             return;
         }
+        if (packet instanceof ConceptSlashPacket slash) slash.recordOnFilm(entity);
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity, CHANNEL.wrap(packet));
     }
 

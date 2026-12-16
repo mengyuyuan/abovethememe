@@ -33,6 +33,100 @@ public final class LivingPhotoGameTest {
         return packet.getList("Ink",10);
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void bladeDeliveries(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"courier"));
+        var at=Vec3.atCenterOf(h.absolutePos(new BlockPos(2,2,2)));
+        p.setPos(at.x,at.y,at.z);
+        var request=new com.abovethememe.network.SeverTraitRequestPacket(p.getId(),
+                com.abovethememe.network.SeverTraitRequestPacket.ACTION_CORE_JSON,0,"",0);
+        var old=new ItemStack(ModItems.JSON_TRAIT_PAPER.get());
+        p.getInventory().setItem(31,old);
+        PhotoBlade.observe(p,request,()->{});
+        PhotoBlade.observe(p,request,()->p.getInventory().setItem(30,new ItemStack(ModItems.JSON_TRAIT_PAPER.get())));
+        PhotoBlade.observe(p,request,()->p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,
+                new ItemStack(ModItems.JSON_TRAIT_PAPER.get())));
+        var drop=new net.minecraft.world.entity.item.ItemEntity(level,at.x,at.y,at.z,new ItemStack(ModItems.JSON_TRAIT_PAPER.get()));
+        PhotoBlade.observe(p,request,()->level.addFreshEntity(drop));
+        drop.discard();
+        var pick=new ItemStack(Items.IRON_PICKAXE);
+        p.getInventory().setItem(4,pick);
+        var slot=new net.minecraft.world.inventory.Slot(p.getInventory(),4,0,0);
+        var paper=com.abovethememe.item.JsonTraitPaperItem.createItemUnbreakablePaper("tool");
+        h.assertTrue(paper.getItem().overrideStackedOnOther(paper,slot,net.minecraft.world.inventory.ClickAction.SECONDARY,p)
+                && paper.isEmpty(),"item graft failed");
+        h.runAfterDelay(2,()->{
+            var events=Photos.current.history.history.stream().map(FrameHistory.Record::body)
+                    .filter(r->r.hasUUID("Author") && r.getUUID("Author").equals(p.getUUID())).toList();
+            var routes=events.stream().filter(r->r.getString("Cue").equals("Lift")).map(r->r.getInt("Route")).toList();
+            h.assertTrue(routes.equals(List.of(PhotoBlade.BAG,PhotoBlade.OFF,PhotoBlade.FLOOR)),"wrong delivery or phantom cut "+routes);
+            h.assertTrue(events.size()==4 && events.get(3).getString("Cue").equals("Graft")
+                    && events.get(3).getInt("Host")==PhotoBlade.ITEM,"missing item graft");
+            h.succeed();
+        });
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void bladeSecrecyAndSeek(GameTestHelper h) {
+        var viewer=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"witness"));
+        var f=inkFilm(25,45);
+        var row=PhotoCues.at("Lift",new Vec3(7,70,6));
+        row.putInt("Host",PhotoBlade.BLOCK); row.putInt("Route",PhotoBlade.OFF);
+        row.putString("LocalPaper","机密内容");
+        row.putString("RuleKey","not public");
+        row.putFloat("DX",.83f);
+        PhotoCues.append(f,-6,row,0);
+        var eye=new Vec3(f.dx+7,70,f.dz+6);
+        var hidden=new CompoundTag();
+        PhotoBlade.window(f,eye,hidden,PhotoBlade.visible(f,viewer));
+        PhotoCues.marker(f,hidden,PhotoBlade.visible(f,viewer));
+        h.assertTrue(hidden.isEmpty() && PhotoCues.nearby(f,false,false)==null,"exposed metadata without a knife");
+        viewer.getInventory().setItem(23,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+        var packet=new CompoundTag();
+        PhotoBlade.window(f,eye,packet,PhotoBlade.visible(f,viewer));
+        PhotoCues.marker(f,packet,PhotoBlade.visible(f,viewer));
+        var sheet=packet.getList(PhotoBlade.KEY,10).getCompound(0);
+        h.assertTrue(sheet.getInt("Route")==PhotoBlade.OFF && !sheet.contains("RuleKey") && !sheet.contains("LocalPaper")
+                && packet.getString("PrevCueName").contains("机密内容"),"knife in inventory, wrong title or route");
+        var cut=inkFilm(0,26);
+        PhotoCues.cut(f,cut,3,29);
+        var frame=new CompoundTag();
+        PhotoBlade.window(cut,eye,frame,true);
+        h.assertTrue(frame.getList(PhotoBlade.KEY,10).getCompound(0).getInt("Age")==9 && cut.bladeMarks.isEmpty(),
+                "cut restarted a paper or invented a second marker");
+        var copy=f.data.copy(); PhotoBlade.portable(copy);
+        var imported=new Photo(copy,20);
+        var moved=new CompoundTag(); PhotoBlade.window(imported,eye.add(imported.dx,0,imported.dz),moved,true);
+        h.assertTrue(!copy.toString().contains("机密内容") && !copy.toString().contains("not public") &&
+                moved.getList(PhotoBlade.KEY,10).getCompound(0).getDouble("X")==7+imported.dx &&
+                f.bladeMarks.get(-6).contains("机密内容"),"portable cue leaked or changed the original");
+        var gap=new CompoundTag(); gap.putInt("In",-4); gap.putInt("Out",-3); f.list("Cuts").add(gap);
+        var stopped=new CompoundTag(); PhotoBlade.window(f,eye,stopped,true);
+        h.assertTrue(stopped.isEmpty(),"sheet crossed a physical cut");
+        row.putFloat("DX",Float.NaN);
+        PhotoCues.append(f,1,row,0);
+        var invalid=new CompoundTag(); PhotoBlade.window(f,eye,invalid,true);
+        h.assertTrue(invalid.isEmpty(),"unsafe coordinates reached the client");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void animalShellTrim(GameTestHelper h) {
+        var track=new CompoundTag();
+        var looks=new ListTag();
+        PhotoLook.sample(looks,-18,"minecraft:cow");
+        PhotoLook.sample(looks,2,"missing");
+        PhotoLook.sample(looks,7,"");
+        track.put(PhotoLook.KEY,looks);
+        PhotoLook.cut(track,-5,14);
+        for (int t:new int[]{0,6,7,11,12,17,3}) {
+            var pose=new CompoundTag();
+            pose.putInt("T",t); pose.putString("Mob","minecraft:pig");
+            PhotoLook.pose(track,pose);
+            h.assertTrue(pose.getString("Mob").equals(t<7?"minecraft:cow":"minecraft:pig") &&
+                    pose.getBoolean("MissingSkin")==(t>=7 && t<12),"wrong appearance after trim "+t);
+        }
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
     public static void longLivedPrison(GameTestHelper h) {
         var m=new PhotoInk.Memory();
         var guard=UUID.randomUUID();

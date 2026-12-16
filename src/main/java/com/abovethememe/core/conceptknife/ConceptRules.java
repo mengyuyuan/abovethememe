@@ -225,6 +225,7 @@ public final class ConceptRules {
             boolean print=!field && focus.block() && user.getAbilities().instabuild;
             boolean installed=field ? MagneticBlocks.install(focus,paper) : EffectRoutes.install(focus,data(paper),!print);
             if (!installed) return false;
+            com.abovethememe.photo.PhotoBlade.graft(focus,paper);
             if (!print) paper.shrink(1);
             user.getInventory().setChanged();
             return true;
@@ -233,6 +234,7 @@ public final class ConceptRules {
         for (RuleLayer layer : LAYERS) {
             if (!key.startsWith(layer.prefix())) continue;
             if (!layer.apply(focus,paper,key.substring(layer.prefix().length()))) return false;
+            com.abovethememe.photo.PhotoBlade.graft(focus,paper);
             paper.shrink(1);
             user.getInventory().setChanged();
             ConceptSight.sound(user.serverLevel(), user.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,

@@ -263,6 +263,7 @@ public final class PhotoActions {
                 if (packet.contains("Poses") && hanging.suppressed<=m.now()) {
                     hanging.props.window(hanging,PhotoLens.from(hanging).eye(),packet);
                     hanging.ink.window(hanging,PhotoLens.from(hanging).eye(),packet);
+                    PhotoBlade.window(hanging,PhotoLens.from(hanging).eye(),packet,PhotoBlade.visible(hanging,p));
                     hanging.weather.window(hanging,PhotoLens.from(hanging).eye(),packet);
                 }
                 FilmLink.show(p,hanging);
@@ -328,7 +329,7 @@ public final class PhotoActions {
             case "leave" -> { if (inside==f) m.leave(p,f); }
             case "seek" -> { f.playing=false; f.seekSerial++; m.seek(f,n.getInt("Time")); }
             case "prevCue","nextCue" -> {
-                Integer t=PhotoCues.nearby(f,op.equals("nextCue"));
+                Integer t=PhotoCues.nearby(f,op.equals("nextCue"),PhotoBlade.visible(f,p));
                 if (t!=null) {
                     f.playing=false;
                     f.seekSerial++;

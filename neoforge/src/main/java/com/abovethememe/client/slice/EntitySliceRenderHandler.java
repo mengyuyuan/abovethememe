@@ -208,7 +208,8 @@ public class EntitySliceRenderHandler {
         boolean disguiseBackedOff = retryAfter != null && System.currentTimeMillis() < retryAfter;
         boolean hasDisguise = !disguiseId.isEmpty() && !disguiseBackedOff;
         boolean splitHalf = cap.getSliceHalfSign() != 0;
-        boolean severedTexture = cap.hasSeveredTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE);
+        boolean severedTexture = cap.hasSeveredTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE)
+                || com.abovethememe.photo.Viewer.missingSkin(entity);
         boolean suppressLiquidVisual = entity.isPassenger() || LivingLiquefactionHandler.isEntitySleepingSafe(entity)
                 || entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon;
         int liquidForm = suppressLiquidVisual ? LivingLiquefactionHandler.LIQUID_NONE : LivingLiquefactionHandler.getLiquidForm(cap);

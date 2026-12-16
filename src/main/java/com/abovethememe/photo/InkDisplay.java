@@ -16,7 +16,7 @@ final class InkDisplay {
     private final CompoundTag packet;
     private final ListTag ink;
     private final double time;
-    private final Vec3 eye,forward,right,up;
+    final Vec3 eye,forward,right,up;
     private final PoseStack pose;
     private final MultiBufferSource out;
     private final boolean world,wall;
@@ -52,11 +52,11 @@ final class InkDisplay {
     }
     static void project(CompoundTag packet,double time,Vec3 eye,Vec3 aim,Vec3 right,PoseStack pose,
                         MultiBufferSource out,GuiGraphics gui,int cx,int cy) {
-        if (!packet.contains(PhotoInk.INK)) return;
+        if (!packet.contains(PhotoInk.INK) && !packet.contains(PhotoBlade.KEY)) return;
         new InkDisplay(packet,time,eye,aim,right,pose,out,gui,cx,cy).draw(false);
         if (gui!=null) gui.flush();
     }
-    private static Vec3 at(CompoundTag r) { return new Vec3(r.getDouble("X"),r.getDouble("Y"),r.getDouble("Z")); }
+    static Vec3 at(CompoundTag r) { return new Vec3(r.getDouble("X"),r.getDouble("Y"),r.getDouble("Z")); }
     private static Vec3 delta(CompoundTag r) { return new Vec3(r.getFloat("HX"),r.getFloat("HY"),r.getFloat("HZ")); }
     private double age(CompoundTag r) { return time-r.getInt("T")+r.getInt("Age"); }
     private CompoundTag paired(CompoundTag r,String kind) {
@@ -68,7 +68,7 @@ final class InkDisplay {
         }
         return null;
     }
-    private Vec3 body(CompoundTag r,String field,double height,Vec3 fallback) {
+    Vec3 body(CompoundTag r,String field,double height,Vec3 fallback) {
         if (!r.hasUUID(field)) return fallback;
         UUID who=r.getUUID(field);
         for (var t:packet.getList("Poses",10)) {
@@ -123,6 +123,7 @@ final class InkDisplay {
                 case "Bloom","Rise" -> life(row,point,u,seed);
             }
         }
+        if (!sky && packet.contains(PhotoBlade.KEY)) BladeDisplay.draw(this,packet.getList(PhotoBlade.KEY,10),time);
         if (world) fx.draw(pose,eye,sky);
     }
     private static double smooth(double t) {
@@ -149,19 +150,29 @@ final class InkDisplay {
         var v=out.getBuffer(RenderType.debugQuads());
         corner(v,a,color); corner(v,b,color); corner(v,c,color); corner(v,d,color);
     }
-    private void line(Vec3 a,Vec3 b,double width,int rgb,double opacity) {
+    void line(Vec3 a,Vec3 b,double width,int rgb,double opacity) {
         var dir=b.subtract(a);
         if (dir.lengthSqr()<1.e-10 || opacity<.005) return;
         var side=dir.cross(a.subtract(eye)).normalize().scale(width);
         quad(a.subtract(side),a.add(side),b.add(side),b.subtract(side),rgb,opacity);
     }
-    private void mote(Vec3 point,double size,int rgb,double alpha) {
+    void mote(Vec3 point,double size,int rgb,double alpha) {
         var x=right.scale(size);
         var y=up.scale(size);
         quad(point.subtract(x).add(y),point.add(x).add(y),point.add(x).subtract(y),point.subtract(x).subtract(y),rgb,alpha);
     }
     private void tex(VertexConsumer v,Vec3 p,float u,float w,int color) {
         PhotoClient.weather(v,pose,(float)p.x,(float)p.y,(float)p.z,u,w,color,LightTexture.FULL_BRIGHT);
+    }
+    void sheet(net.minecraft.resources.ResourceLocation image,Vec3 at,Vec3 x,Vec3 y,double opacity) {
+        var a=project(at.subtract(x).add(y));
+        var b=project(at.add(x).add(y));
+        var c=project(at.add(x).subtract(y));
+        var d=project(at.subtract(x).subtract(y));
+        if (a==null || b==null || c==null || d==null) return;
+        var v=out.getBuffer(RenderType.entityTranslucent(image));
+        int color=(int)Math.round(255*opacity)<<24 | 0xffffff;
+        tex(v,a,0,0,color); tex(v,b,1,0,color); tex(v,c,1,1,color); tex(v,d,0,1,color);
     }
     private void label(String text,Vec3 where,Vec3 across,Vec3 vertical,float progress,double alpha) {
         var entry=DynamicCalligraphyTextCache.getOrCreate(text);

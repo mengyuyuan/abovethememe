@@ -24,6 +24,10 @@ final class PhotoContents {
         for (Tag row:data.getList("AnimalTracks",10)) {
             var track=(CompoundTag)row;
             registry(track.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
+            for (var raw:track.getList(PhotoLook.KEY,10)) {
+                String type=((CompoundTag)raw).getString("View");
+                if (type.contains(":")) registry(type,BuiltInRegistries.ENTITY_TYPE);
+            }
             if (track.hasUUID("Key")) actor(track.getString("Mob"),track.getUUID("Key"));
         }
         for (Tag row:data.getList("Chunks",10)) {
