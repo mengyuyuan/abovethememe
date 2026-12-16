@@ -103,7 +103,8 @@ final class FilmCapture {
     private static final class Batch {
         final UUID token;
         final CompoundTag request;
-        int materials;
+        Sample shutter;
+        final FilmObserver.Book forms=new FilmObserver.Book();
         final Deque<CompoundTag> rows=new ArrayDeque<>();
         final Map<UUID,Entity> nearby=new HashMap<>();
         final net.minecraft.client.multiplayer.ClientLevel level=mc.level;
@@ -155,8 +156,11 @@ final class FilmCapture {
                     bytes=tryModel(()->actor(who,subject,batch),FilmArt.MAX);
                     if (bytes!=null && row.getBoolean("Observe") &&
                             (row.getBoolean("Reuse") || batch.used+bytes.length<=FilmArt.TOTAL))
-                        FilmObserver.watch(batch.request,key,who,bytes,batch.materials,row.getBoolean("Reuse"));
-                    if (row.getBoolean("Reuse")) continue;
+                        FilmObserver.watch(batch.request,key,who,bytes,batch.shutter,row.getBoolean("Reuse"),batch.forms);
+                    if (row.getBoolean("Reuse")) {
+                        if (System.nanoTime()>=until) break;
+                        continue;
+                    }
                     if (bytes==null && mob!=null) {
                         readback=true;
                         bytes=encode(FilmStudio.actor(mob),FilmArt.MAX);
@@ -217,7 +221,14 @@ final class FilmCapture {
         }
         if (q.isEmpty()) return null;
         var last=q.getLast();
-        batch.materials=last.textures.hashCode();
+        batch.shutter=last;
+        return actorArt(mob==null?"":mob.getType().getDescription().getString(),q);
+    }
+    static byte[] variant(Sample sample) {
+        return tryModel(()->actorArt("",new ArrayDeque<>(List.of(sample))),FilmArt.MAX);
+    }
+    private static FilmArt actorArt(String label,Deque<Sample> q) throws IOException {
+        var last=q.getLast();
         var inks=new ArrayList<FilmArt.Ink>();
         int used=512;
         for (var layer:last.textures) {
@@ -240,7 +251,7 @@ final class FilmCapture {
             if (used>FilmArt.MAX) break;
             frames.addFirst(new FilmArt.Frame(time,frame.mesh));
         }
-        return frames.isEmpty()?null:new FilmArt(mob==null?"":mob.getType().getDescription().getString(),1,inks,frames);
+        return frames.isEmpty()?null:new FilmArt(label,1,inks,frames);
     }
 
     private static FilmArt.Ink ink(NativeImage image,int width,int height,int max) {

@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 final class FilmStream {
     private record Exposure(UUID photo,int take,Set<String> keys,long expires) {}
     private static final class Uploads {
+        final FilmLink.Parts parts=new FilmLink.Parts();
         final Map<UUID,Exposure> requests=new LinkedHashMap<>();
         long tick;
         int bytes,count;
@@ -31,7 +32,9 @@ final class FilmStream {
         if (uploads.requests.size()>=FilmArt.COUNT) uploads.requests.remove(uploads.requests.keySet().iterator().next());
         uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+after+1200));
     }
-    static void reply(ServerPlayer p,CompoundTag packet) {
+    static void form(ServerPlayer p,CompoundTag packet) { receive(p,packet,true); }
+    static void reply(ServerPlayer p,CompoundTag packet) { receive(p,packet,false); }
+    private static void receive(ServerPlayer p,CompoundTag packet,boolean model) {
         var uploads=open.get(p);
         if (uploads==null || !packet.hasUUID("Id")) return;
         var request=uploads.requests.get(packet.getUUID("Id"));
@@ -44,29 +47,47 @@ final class FilmStream {
         var shot=f.takes.get(request.take);
         int t=packet.getInt("T"),layout=packet.getInt("Layout");
         if (!Photos.current.origin.equals(shot.origin) || t< -shot.before || t>(shot.outside?shot.end:0)) return;
-        var delta=packet.getByteArray("XYZ");
+        String form=packet.getString("Form");
+        if (!form.isEmpty() && (form.length()!=66 || !form.startsWith("v/"))) return;
+        var delta=packet.getByteArray(model?"Data":"XYZ");
         if (uploads.tick!=now) { uploads.tick=now;uploads.count=uploads.bytes=0; }
-        if (delta.length==0 || delta.length>FilmPose.MAX || ++uploads.count>48 ||
+        if (delta.length==0 || delta.length>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
                 (uploads.bytes+=delta.length)>65536) return;
+        if (model) {
+            var art=f.film.art();
+            if (form.isEmpty() || !art.contains(key) || art.contains(form)) return;
+            var bytes=uploads.parts.add(packet.getUUID("Id")+"/"+key+"/"+form,packet);
+            if (bytes==null) return;
+            int remaining=FilmArt.TOTAL-FilmArt.used(art);
+            var raw=FilmForm.unpack(bytes,remaining);
+            if (art.size()>=FilmArt.COUNT || raw==null) {
+                f.motion.limited=true;f.dirty=true;return;
+            }
+            if (FilmForm.read(form,raw)==null) return;
+            f.film.received(form,raw);
+            f.dirty=true;
+            return;
+        }
         if (packet.getBoolean("Absolute")) {
             // A later exposure of the same actor may have a different shutter posture.
-            var base=f.motion.base(f,key);
+            var base=f.motion.base(f,form.isEmpty()?key:form);
             if (base==null || base.layout()!=layout) return;
             var points=FilmPose.unpack(delta,base.rest().length,null);
             if (points==null || (delta=FilmPose.pack(points,base.rest()))==null) return;
         }
         boolean first=!f.motion.animated(key);
-        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta)) return;
+        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form)) return;
         if (first) f.film.revision++;
         f.dirty=true;
     }
 
     // One bounded FIFO per delivered sheet. Identical eviction order on the receiver.
     static final class Sent {
+        private final Set<String> forms=new HashSet<>();
         private final Map<FilmWindow.Stamp,Integer> ends=new LinkedHashMap<>();
         private int budget;
         private long tick=Long.MIN_VALUE;
-        void send(ServerPlayer p,Photo f,FilmMotion.Ref ref,FilmPose.Track track,FilmPose.Span span) {
+        void send(ServerPlayer p,Photo f,FilmMotion.Ref ref,FilmPose.Span span) {
             var stamp=new FilmWindow.Stamp(ref,span.start);
             if (ends.getOrDefault(stamp,Integer.MIN_VALUE)==span.end) return;
             if (tick!=Photos.current.now()) { tick=Photos.current.now();budget=64*1024; }
@@ -75,7 +96,17 @@ final class FilmStream {
             packet.putUUID("Id",f.id);
             packet.putString("Key",ref.key());
             packet.putInt("Take",ref.take());
-            packet.putInt("Layout",track.base.layout());
+            packet.putInt("Layout",span.surface.layout());
+            var form=span.surface.form();
+            if (!form.isEmpty()) {
+                if (forms.add(form)) {
+                    var bytes=f.motion.wire(f,form);
+                    if (bytes==null) { forms.remove(form);return; }
+                    FilmLink.split(f.id,form,bytes,part->PhotoActions.send(p,"filmPart",part));
+                    budget-=bytes.length;
+                }
+                packet.putString("Form",form);
+            }
             packet.putInt("T",span.start);packet.putInt("Last",span.end);
             packet.putByteArray("XYZ",span.delta);
             PhotoActions.send(p,"filmPose",packet);
@@ -113,7 +144,7 @@ final class FilmStream {
             int min=Math.max(t-radius,low),max=Math.min(t+radius,high);
             var first=track.entries.floorEntry(min);
             if (first!=null && first.getValue().end>=min) min=first.getKey();
-            for (var span:track.entries.subMap(min,true,max,true).values()) sent.send(p,f,ref,track,span);
+            for (var span:track.entries.subMap(min,true,max,true).values()) sent.send(p,f,ref,span);
         }
     }
 }

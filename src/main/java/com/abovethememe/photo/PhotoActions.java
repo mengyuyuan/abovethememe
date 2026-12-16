@@ -180,6 +180,7 @@ public final class PhotoActions {
         if (m==null || m.server!=p.getServer() || !p.isAlive()) return;
         if (op.equals("filmReply")) { FilmLink.reply(p,n); return; }
         if (op.equals("filmPose")) { FilmStream.reply(p,n); return; }
+        if (op.equals("filmForm")) { FilmStream.form(p,n); return; }
         if (op.equals("cover")) { expose(p,n); return; }
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {

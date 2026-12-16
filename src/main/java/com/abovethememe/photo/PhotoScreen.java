@@ -69,7 +69,7 @@ final class PhotoScreen extends Screen {
         quiet=n.getInt("Quiet");
         imprint=n.getBoolean("Imprint");
         if (n.contains("TakeCount")) card.putInt("TakeCount",n.getInt("TakeCount"));
-        for (var key:java.util.List.of("MotionActors","MotionStart","MotionEnd","PoseDamage","PoseLimit"))
+        for (var key:java.util.List.of("MotionActors","MotionStart","MotionEnd","MotionForms","PoseDamage","PoseLimit"))
             if (n.contains(key)) card.put(key,n.get(key));
         if (n.contains("Before") && !setup && (before!=n.getInt("Before") || after!=n.getInt("After"))) {
             before=n.getInt("Before");
@@ -472,7 +472,8 @@ final class PhotoScreen extends Screen {
                 g.fill(x-117,top-(skyTime.isEmpty()?0:12),x+117,y+31,0xba101715);
                 if (!skyTime.isEmpty()) g.drawCenteredString(font,skyTime,x,top-9,0xffacddff);
                 if (motion) {
-                    String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":"可间断";
+                    String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":
+                            card.contains("MotionForms")?"变体 "+card.getInt("MotionForms"):"可间断";
                     String span=card.contains("MotionActors")?card.getInt("MotionActors")+" 位  "+
                             precise(card.getInt("MotionStart"))+" 至 "+precise(card.getInt("MotionEnd")):"";
                     g.drawCenteredString(font,"近景动作 "+span+" · "+status,x,top+3,0xffb2dfcc);

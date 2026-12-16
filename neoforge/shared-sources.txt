@@ -449,6 +449,8 @@ com/abovethememe/photo/FilmObjects.java
 com/abovethememe/photo/FilmLink.java
 com/abovethememe/photo/FilmCapture.java
 com/abovethememe/photo/FilmMotion.java
+com/abovethememe/photo/FilmForm.java
+com/abovethememe/photo/FilmTint.java
 com/abovethememe/photo/FilmPose.java
 com/abovethememe/photo/FilmObserver.java
 com/abovethememe/photo/FilmStream.java

@@ -53,17 +53,21 @@ final class FilmDisplay {
         }
         String key=packet.getString("Key");
         if (op.equals("filmPose")) {
-            var mesh=sheet==null?null:sheet.meshes.get(key);
+            var form=packet.getString("Form");
+            var mesh=sheet==null?null:sheet.meshes.get(form.isEmpty()?key:form);
+            if (mesh!=null && !form.equals(mesh.form)) return;
             if (mesh!=null) sheet.poses.accept(packet,mesh.base());
             return;
         }
         if (sheet==null || key.length()>320 || sheet.meshes.containsKey(key) || sheet.meshes.size()>=FilmArt.COUNT) return;
         var bytes=sheet.parts.add(key,packet);
+        boolean variant=key.startsWith("v/");
+        if (variant && bytes!=null) bytes=FilmForm.unpack(bytes,FilmArt.TOTAL-sheet.bytes);
         if (bytes==null || sheet.bytes+bytes.length>FilmArt.TOTAL) return;
-        var art=FilmArt.read(bytes);
+        var art=variant?FilmForm.read(key,bytes):FilmArt.read(bytes);
         if (art==null) return;
         sheet.bytes+=bytes.length;
-        sheet.meshes.put(key,new Mesh(art));
+        sheet.meshes.put(key,new Mesh(art,variant?key:""));
         if (key.startsWith("i/")) sheet.items.put(key.substring(2),FilmObjects.imprint(key.substring(2),bytes));
     }
     static void clear() {
@@ -107,8 +111,7 @@ final class FilmDisplay {
     static FilmWindow.Blend poseAt(LivingEntity actor,float time) {
         var info=actors.get(actor);
         var sheet=info==null?null:sheets.get(info.photo);
-        var mesh=sheet==null?null:sheet.meshes.get(info.ref.key());
-        return mesh==null?null:sheet.poses.sample(info.ref,mesh.base(),time,info.low,info.high);
+        return sheet==null?null:sheet.poses.sample(info.ref,time,info.low,info.high);
     }
     static boolean actor(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
         if (AvatarPlayer.draw(actor,pose,out,light)) return true;
@@ -124,6 +127,10 @@ final class FilmDisplay {
         if (mesh!=null) {
             float time=AvatarPlayer.time(actor,info.time);
             var motion=poseAt(actor,time);
+            if (motion!=null && !motion.form().isEmpty()) {
+                var alternate=sheet.meshes.get(motion.form());
+                if (alternate!=null) mesh=alternate; else motion=null;
+            }
             mesh.draw(pose,out,light,time+info.offset,motion);
         }
         else {
@@ -155,12 +162,15 @@ final class FilmDisplay {
         final FilmArt art;
         final ResourceLocation[] textures;
         private final int[] layouts;
+        private final String form;
         private FilmPose.Base base;
         FilmPose.Base base() {
-            if (base==null) base=new FilmPose.Base(art);
+            if (base==null) base=new FilmPose.Base(art,form);
             return base;
         }
-        Mesh(FilmArt art) {
+        Mesh(FilmArt art) { this(art,""); }
+        Mesh(FilmArt art,String form) {
+            this.form=form;
             this.art=art;
             layouts=art.frames().stream().mapToInt(f->FilmPose.layout(f.faces())).toArray();
             textures=new ResourceLocation[art.ink().size()];
@@ -202,9 +212,12 @@ final class FilmDisplay {
                 float nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
                 float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
                 if (length<.001f) continue;
-                var v=out.getBuffer(RenderType.entityCutoutNoCull(texture(face.material())));
+                int color=motion==null?face.color():motion.color(i);
+                if ((color>>>24)==0) continue;
+                var id=texture(face.material());
+                var v=out.getBuffer((color>>>24)==255?RenderType.entityCutoutNoCull(id):RenderType.entityTranslucent(id));
                 for (int j=0,k=0;j<20;j+=5,k+=3) FilmVertices.draw(v,pose,
-                        xyz[k]/512f,xyz[k+1]/512f,xyz[k+2]/512f,face.color(),
+                        xyz[k]/512f,xyz[k+1]/512f,xyz[k+2]/512f,color,
                         p[j+3]/16384f,p[j+4]/16384f,light,nx/length,ny/length,nz/length);
             }
         }

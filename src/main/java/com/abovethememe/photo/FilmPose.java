@@ -72,15 +72,22 @@ final class FilmPose {
         finally { zip.end(); }
     }
 
-    record Base(int layout,short[] rest) {
-        Base(FilmArt art) { this(FilmPose.layout(base(art)),xyz(base(art))); }
-        short[] decode(byte[] bytes) { return unpack(bytes,rest.length,rest); }
+    record Base(int layout,short[] rest,String form,byte[] tint) {
+        Base(FilmArt art) { this(art,""); }
+        Base(FilmArt art,String form) { this(base(art),form); }
+        Base(List<FilmArt.Quad> faces,String form) { this(FilmPose.layout(faces),xyz(faces),form,FilmTint.runs(faces)); }
+        short[] decode(byte[] bytes) {
+            int skip=FilmTint.offset(bytes,rest.length/12);
+            if (skip<0) return null;
+            return unpack(skip==0?bytes:Arrays.copyOfRange(bytes,skip,bytes.length),rest.length,rest);
+        }
     }
     static final class Span {
         final int start,end;
         final byte[] delta;
-        Span(int start,int end,byte[] delta) {
-            this.start=start;this.end=end;this.delta=delta;
+        final Base surface;
+        Span(int start,int end,byte[] delta,Base surface) {
+            this.start=start;this.end=end;this.delta=delta;this.surface=surface;
         }
     }
     static final class Track {
@@ -89,7 +96,7 @@ final class FilmPose {
         Track(Base base) { this.base=base; }
 
         // Adjacent identical samples, including a completely still actor, share one interval.
-        boolean add(int start,int end,byte[] delta) {
+        boolean add(int start,int end,byte[] delta,Base surface) {
             if (end<start || delta==null || delta.length==0 || delta.length>MAX) return false;
             var left=entries.floorEntry(start);
             var right=entries.higherEntry(start);
@@ -97,25 +104,43 @@ final class FilmPose {
             if (left!=null) {
                 var prior=left.getValue();
                 if (prior.end>=start) return false;
-                if (start-prior.end<=STEP && Arrays.equals(prior.delta,delta)) {
-                    entries.put(prior.start,new Span(prior.start,end,prior.delta));
+                if (start-prior.end<=STEP && surface==prior.surface && Arrays.equals(prior.delta,delta)) {
+                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface));
                     return true;
                 }
             }
-            entries.put(start,new Span(start,end,delta));
+            entries.put(start,new Span(start,end,delta,surface));
             return true;
         }
         // Source time, even when the clip starts inside an interpolation interval.
+        int[] colorsAt(int tick) {
+            var left=entries.floorEntry(tick);
+            if (left==null) return null;
+            var a=left.getValue();
+            var colors=FilmTint.colors(a.surface,a.delta);
+            if (tick<=a.end || colors==null) return colors;
+            var next=entries.higherEntry(tick);
+            if (next==null || next.getKey()-a.end>STEP) return null;
+            var b=next.getValue();
+            if (a.surface!=b.surface) return colors;
+            var target=FilmTint.colors(b.surface,b.delta);
+            if (target==null) return null;
+            float alpha=(tick-a.end)/(float)(b.start-a.end);
+            for (int i=0;i<colors.length;i++) colors[i]=FilmTint.mix(colors[i],target[i],alpha);
+            return colors;
+        }
         short[] at(int tick) {
             var left=entries.floorEntry(tick);
             if (left==null) return null;
             var a=left.getValue();
-            if (a.end>=tick) return base.decode(a.delta);
+            if (a.end>=tick) return a.surface.decode(a.delta);
             var next=entries.higherEntry(tick);
             if (next==null || next.getKey()-a.end>STEP) return null;
             var b=next.getValue();
-            var p=base.decode(a.delta);
-            var q=base.decode(b.delta);
+            var p=a.surface.decode(a.delta);
+            // Appearance is discrete even when the two sets of vertices have the same length.
+            if (a.surface!=b.surface) return p;
+            var q=b.surface.decode(b.delta);
             return p==null || q==null?null:between(p,q,(tick-a.end)/(float)(b.start-a.end));
         }
     }

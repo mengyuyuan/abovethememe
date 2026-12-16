@@ -11,6 +11,11 @@ final class FilmMotion {
     private final Map<String,FilmPose.Base> bases=new HashMap<>();
     final Map<Ref,FilmPose.Track> tracks=new LinkedHashMap<>();
     private final Set<String> active=new HashSet<>();
+    private final Set<String> forms=new HashSet<>();
+    private final Map<String,byte[]> packed=new HashMap<>();
+    byte[] wire(Photo f,String form) {
+        return packed.computeIfAbsent(form,k->FilmForm.pack(f.film.art().getByteArray(k)));
+    }
     int bytes,entries,offset;
     boolean damaged,limited;
     private boolean changed;
@@ -23,26 +28,33 @@ final class FilmMotion {
     FilmPose.Base base(Photo f,String key) {
         var base=bases.get(key);
         if (base!=null) return base;
-        if (!key.startsWith("e/") || key.length()>320) return null;
-        var art=FilmArt.read(f.film.art().getByteArray(key));
+        boolean variant=key.startsWith("v/");
+        if (!variant && !key.startsWith("e/") || key.length()>320) return null;
+        var bytes=f.film.art().getByteArray(key);
+        var art=variant?FilmForm.read(key,bytes):FilmArt.read(bytes);
         if (art==null) return null;
-        base=new FilmPose.Base(art);
+        base=new FilmPose.Base(art,variant?key:"");
         bases.put(key,base);
         return base;
     }
     boolean append(Photo f,Ref ref,int layout,int start,int end,byte[] delta) {
-        if (start< -f.before() || end<start || end>f.end || ref.take<0) return false;
-        var template=base(f,ref.key);
-        if (template==null || template.layout()!=layout || template.decode(delta)==null) return false;
-        return add(ref,template,start,end,delta);
+        return append(f,ref,layout,start,end,delta,"");
     }
-    private boolean add(Ref ref,FilmPose.Base template,int start,int end,byte[] delta) {
+    boolean append(Photo f,Ref ref,int layout,int start,int end,byte[] delta,String form) {
+        if (start< -f.before() || end<start || end>f.end || ref.take<0 || !ref.key.startsWith("e/")) return false;
+        var template=base(f,ref.key);
+        var surface=form.isEmpty()?template:form.startsWith("v/")?base(f,form):null;
+        if (template==null || surface==null || surface.layout()!=layout || surface.decode(delta)==null) return false;
+        return add(ref,template,start,end,delta,surface);
+    }
+    private boolean add(Ref ref,FilmPose.Base template,int start,int end,byte[] delta,FilmPose.Base surface) {
         if (bytes+delta.length+96>TOTAL || tracks.size()>=FilmArt.COUNT && !tracks.containsKey(ref)) {
             limited=true; return false;
         }
         var track=tracks.computeIfAbsent(ref,k->new FilmPose.Track(template));
         int n=track.entries.size();
-        if (!track.add(start,end,delta)) return false;
+        if (!track.add(start,end,delta,surface)) return false;
+        if (!surface.form().isEmpty()) forms.add(surface.form());
         if (track.entries.size()>n) {
             entries++;
             bytes+=delta.length+96;
@@ -59,15 +71,18 @@ final class FilmMotion {
             var group=(CompoundTag)raw;
             var ref=new Ref(group.getString("Key"),group.getInt("Take"));
             var template=base(f,ref.key);
-            if (template==null || template.layout()!=group.getInt("Layout") || ref.take<0) {
+            if (template==null || !ref.key.startsWith("e/") || template.layout()!=group.getInt("Layout") || ref.take<0) {
                 damaged=true;continue;
             }
             for (var sample:group.getList("Poses",10)) {
                 var row=(CompoundTag)sample;
                 int t=row.getInt("T"),end=row.getInt("Last");
                 var delta=row.getByteArray("XYZ");
-                if (t< -f.before() || end<t || end>f.end || delta.length==0 || delta.length>FilmPose.MAX ||
-                        row.getInt("Check")!=Arrays.hashCode(delta) || !add(ref,template,t,end,delta)) damaged=true;
+                var form=row.getString("Form");
+                var surface=form.isEmpty()?template:form.startsWith("v/")?base(f,form):null;
+                if (surface==null || t< -f.before() || end<t || end>f.end || FilmTint.offset(delta,surface.rest().length/12)<0 ||
+                        row.getInt("Check")!=(Arrays.hashCode(delta)^form.hashCode()) ||
+                        !add(ref,template,t,end,delta,surface)) damaged=true;
                 if (limited && bytes>=TOTAL-96) break;
             }
         }
@@ -89,7 +104,9 @@ final class FilmMotion {
                 var row=new CompoundTag();
                 row.putInt("T",span.start);row.putInt("Last",span.end);
                 row.putByteArray("XYZ",span.delta);
-                row.putInt("Check",Arrays.hashCode(span.delta));
+                var form=span.surface.form();
+                if (!form.isEmpty()) row.putString("Form",form);
+                row.putInt("Check",Arrays.hashCode(span.delta)^form.hashCode());
                 poses.add(row);
             }
             group.put("Poses",poses);
@@ -111,7 +128,7 @@ final class FilmMotion {
             for (var span:track.entries.values()) {
                 if (span.end<from) continue;
                 if (span.start>to) break;
-                out.add(ref,track.base,Math.max(0,span.start-from),Math.min(to,span.end)-from,span.delta);
+                out.add(ref,track.base,Math.max(0,span.start-from),Math.min(to,span.end)-from,span.delta,span.surface);
             }
             var last=track.entries.floorEntry(to);
             if (last!=null && last.getValue().end<to) edge(out,ref,track,to,to-from);
@@ -120,11 +137,19 @@ final class FilmMotion {
     private static void edge(FilmMotion out,Ref ref,FilmPose.Track track,int t,int dst) {
         var p=track.at(t);
         if (p==null) return;
-        var delta=FilmPose.pack(p,track.base.rest());
-        if (delta!=null) out.add(ref,track.base,dst,dst,delta);
+        var surface=track.entries.floorEntry(t).getValue().surface;
+        var colors=track.colorsAt(t);
+        if (colors==null) return;
+        var delta=FilmTint.attach(FilmPose.pack(p,surface.rest()),FilmTint.runs(colors),surface.tint());
+        if (delta!=null) out.add(ref,track.base,dst,dst,delta,surface);
         else out.limited=true;
     }
+    void pruneForms(CompoundTag art) {
+        for (var key:new ArrayList<>(art.getAllKeys()))
+            if (key.startsWith("v/") && !forms.contains(key)) art.remove(key);
+    }
     void describe(CompoundTag card) {
+        if (!forms.isEmpty()) card.putInt("MotionForms",forms.size());
         if (entries!=0) {
             int from=Integer.MAX_VALUE,to=Integer.MIN_VALUE;
             for (var track:tracks.values()) {
