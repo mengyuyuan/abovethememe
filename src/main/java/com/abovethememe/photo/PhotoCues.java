@@ -17,10 +17,11 @@ public final class PhotoCues {
     static final String KEY="Cues";
     private static final int LOOKBACK=40;
     private static final Set<String> PARTICLES=Set.of("smoke","large_smoke","flame","heart","crit","poof",
-            "cloud","splash","happy_villager","explosion","explosion_emitter","damage_indicator","electric_spark");
+            "cloud","splash","happy_villager","explosion","explosion_emitter","damage_indicator","electric_spark","end_rod");
     static int duration(String kind) {
         return switch (kind) {
             case "Graze" -> 40;
+            case "Bite","Spit","Join","Unjoin","Touch","Recoil","RestoreFace" -> 1;
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
             case "Hurt" -> 10;
@@ -163,6 +164,13 @@ public final class PhotoCues {
         if (row.getInt("Age")!=0) return;
         String label=switch (row.getString("Cue")) {
             case "Graze" -> "吃草";
+            case "Bite" -> "含住鸡蛋";
+            case "Spit" -> "取出鸡蛋";
+            case "Join" -> "接指";
+            case "Unjoin" -> "取下手指";
+            case "Touch" -> "触碰";
+            case "Recoil" -> "指尖弹回";
+            case "RestoreFace" -> "外形恢复";
             case "Hurt" -> "受伤";
             case "Death" -> "死亡";
             case "Love" -> "求偶";

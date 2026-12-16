@@ -38,6 +38,8 @@ public final class EggMouth {
     public static void forget(Entity e) { if (has(e)) HELD.remove(e.getUUID()); }
     public static void clear() { HELD.clear(); }
     public static boolean has(Entity e) {
+        var replay=com.abovethememe.photo.Viewer.gesture(e);
+        if (replay!=null) return replay.held();
         Bite bite = HELD.get(e.getUUID());
         return bite != null && bite.id == e.getId();
     }
@@ -62,9 +64,8 @@ public final class EggMouth {
 
     // Shared world time keeps the same cheek visible to different observers, including late arrivals.
     // Rest against one side, then roll across in about two thirds of a second.
-    private static float roll(Entity owner, float partial) {
-        long tick = owner.level().getGameTime()+owner.getId()*23L;
-        float phase = (Math.floorMod(tick,80)+partial)*(Mth.PI/40f);
+    private static float roll(float ticks) {
+        float phase = ticks*(Mth.PI/40f);
         float s = Mth.clamp(Mth.sin(phase)*2,-1,1);
         return s*(1.5f-.5f*s*s);
     }
@@ -72,13 +73,24 @@ public final class EggMouth {
     public static void render(PoseStack stack, MultiBufferSource buffers, ModelPart.Cube head,
                               ModelPart.Cube lip, ModelPart hat, ResourceLocation skin, Entity owner,
                               int light, float age, float partial) {
-        Bite bite = HELD.get(owner.getUUID());
-        if (bite == null || bite.id != owner.getId()) return;
-        float t = Mth.clamp((owner.level().getGameTime()-bite.start+partial)/6f,0,1);
+        var replay=com.abovethememe.photo.Viewer.gesture(owner);
+        float ticks,opening;
+        if (replay!=null) {
+            if (!replay.held()) return;
+            opening=replay.bite();
+            ticks=replay.roll();
+            age=replay.breath();
+        } else {
+            Bite bite = HELD.get(owner.getUUID());
+            if (bite == null || bite.id != owner.getId()) return;
+            opening=owner.level().getGameTime()-bite.start+partial;
+            ticks=Math.floorMod(owner.level().getGameTime()+owner.getId()*23L,80)+partial;
+        }
+        float t = Mth.clamp(opening/6f,0,1);
         float held = t*t*(3-2*t);
         float breath = Mth.sin(age*.15f);
         float scale = Mth.clamp(Math.min(head.maxX-head.minX,head.maxY-head.minY)/8f,.38f,1.25f);
-        float roll = held*roll(owner,partial);
+        float roll = held*roll(ticks);
         float puff = scale*(1+.036f*breath);
         var pose = stack.last();
         var face = buffers.getBuffer(RenderType.entityCutoutNoCull(skin));

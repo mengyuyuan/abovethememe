@@ -186,6 +186,7 @@ public final class EggBond {
             book.setDirty();
         }
         mouth(host,true);
+        com.abovethememe.photo.PhotoGesture.mouth(host,true);
         if (host instanceof ServerPlayer p) note(p,book.locked() ? "听见另一端的呼吸了。" : "另一枚蛋在等着回应。");
         else note(actor,"它含住了蛋。");
         return true;
@@ -193,6 +194,13 @@ public final class EggBond {
 
     static void mouth(LivingEntity host, boolean held) {
         if (host != null) ModNetwork.sendToTracking(host,new EggMouthPacket(host.getId(),host.getUUID(),held));
+        if (!held && host!=null) com.abovethememe.photo.PhotoGesture.mouth(host,false);
+    }
+
+    /** Snapshot the two visible shells once per sampling tick. */
+    public static void visibleMouths(MinecraftServer server,Set<UUID> visible) {
+        for (var seat:EggLedger.get(server).seats)
+            if (seat.hasUUID("host") && !seat.getBoolean("silent")) visible.add(seat.getUUID("host"));
     }
 
     // The menu returns one actual shell via the normal knife result. Only occupied seats
@@ -345,6 +353,7 @@ public final class EggBond {
         seat.remove("lastWords");
         remember(book,seat,body);
         mouth(body,true);
+        com.abovethememe.photo.PhotoGesture.mouth(body,true);
         book.session.reset();
         book.setDirty();
     }

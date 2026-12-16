@@ -1039,7 +1039,12 @@ public class ImpostorEntity extends PathfinderMob {
 
     @Override public void tick() {
         super.tick();
-        if (!level().isClientSide) this.entityData.set(FINGER_EXPOSED,com.abovethememe.photo.Finger.quiet(this,5));
+        if (!level().isClientSide) {
+            boolean exposed=com.abovethememe.photo.Finger.quiet(this,5);
+            if (!exposed && this.entityData.get(FINGER_EXPOSED) && !isExposed())
+                com.abovethememe.photo.PhotoGesture.restored(this);
+            this.entityData.set(FINGER_EXPOSED,exposed);
+        }
     }
 
     public boolean isExposed() {

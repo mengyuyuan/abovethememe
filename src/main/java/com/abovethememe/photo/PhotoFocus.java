@@ -53,7 +53,7 @@ final class PhotoFocus {
         }
         var reply=new CompoundTag();
         reply.putUUID("Id",f.id);
-        role.write(reply,f.time);
+        role.write(reply,f);
         reply.putBoolean("Eyes",n.getBoolean("Eyes"));
         PhotoActions.send(p,"focus",reply);
         m.sync(p,f);

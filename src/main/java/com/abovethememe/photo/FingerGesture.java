@@ -80,11 +80,15 @@ public final class FingerGesture {
         return click!=null && p==click.owner && age<=CONTACT;
     }
     static boolean self(Player p) {
+        var replay=AvatarPlayer.gesture(p);
+        if (replay!=null) return replay.self();
         if (active(p)) return click.self();
         var end=endings.get(p.getUUID());
         return end!=null && end.self;
     }
     static float reach(Player p,float partial) {
+        var replay=AvatarPlayer.gesture(p);
+        if (replay!=null) return replay.reach();
         if (!Viewer.fingers.contains(p.getUUID())) return 0;
         if (active(p)) {
             float u=Math.min(1,(age+partial)/CONTACT);
@@ -99,6 +103,8 @@ public final class FingerGesture {
         return 1-u*u*(3-2*u);
     }
     static float recoil(Player p,float partial) {
+        var replay=AvatarPlayer.gesture(p);
+        if (replay!=null) return replay.recoil();
         var end=endings.get(p.getUUID());
         if (end==null || !end.bounce || active(p)) return 0;
         double t=p.level().getGameTime()-end.start+partial-(p==mc.player?0:4);

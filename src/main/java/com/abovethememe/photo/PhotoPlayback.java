@@ -80,6 +80,7 @@ final class PhotoPlayback {
             case "heart","flame" -> type;
             case "damage_indicator" -> "damage";
             case "crit","electric_spark" -> "spark_"+(phase/2);
+            case "end_rod" -> "glitter_"+(7-phase/2);
             case "splash" -> "splash_"+(phase/4);
             case "happy_villager" -> "glitter_"+(phase/2);
             default -> "generic_"+(7-phase/2);

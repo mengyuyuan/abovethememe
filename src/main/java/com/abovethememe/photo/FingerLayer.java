@@ -52,8 +52,10 @@ public final class FingerLayer<T extends LivingEntity,M extends EntityModel<T>> 
         return skin;
     }
     public static void hand(PoseStack pose,MultiBufferSource out,int light,Player host,ModelPart arm,float partial) {
-        if (!Viewer.fingers.contains(host.getUUID()) || host.isInvisible()) return;
-        float age=Math.max(0,host.level().getGameTime()-Viewer.joins.getOrDefault(host.getUUID(),-40L)+partial);
+        var replay=AvatarPlayer.gesture(host);
+        if (host.isInvisible() || (replay!=null?!replay.joined():!Viewer.fingers.contains(host.getUUID()))) return;
+        float age=replay!=null?replay.age():
+                Math.max(0,host.level().getGameTime()-Viewer.joins.getOrDefault(host.getUUID(),-40L)+partial);
         float joined=Math.min(1,age/25f);
         float press=FingerGesture.reach(host,partial);
         pose.pushPose();

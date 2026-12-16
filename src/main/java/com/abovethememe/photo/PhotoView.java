@@ -21,6 +21,7 @@ public final class PhotoView {
     private static final Minecraft mc=Minecraft.getInstance();
     static UUID photo,subject;
     private static String label="";
+    private static int number;
     static boolean eyes;
     private static boolean visible,approximate,pending;
     private static float orbit,tilt=13,distance=3.5f;
@@ -39,13 +40,24 @@ public final class PhotoView {
     public static float handTime(LivingEntity player) { return AvatarPlayer.partial(player); }
     static boolean show(LivingEntity actor) { return !active() || !eyes || actor!=Viewer.figure(subject); }
     static String name(CompoundTag data) {
-        String name=data.getString("SubjectName");
-        if (name.isBlank()) {
-            var id=ResourceLocation.tryParse(data.getString("Mob"));
-            name=id!=null && BuiltInRegistries.ENTITY_TYPE.containsKey(id)?
-                    BuiltInRegistries.ENTITY_TYPE.get(id).getDescription().getString():data.getString("Mob");
+        String current=currentName(Viewer.clock(),data.getUUID("Subject"),data.getInt("Number"));
+        return current!=null?current:display(data.getString("SubjectName"),data.getString("Mob"),data.getInt("Number"));
+    }
+    private static String currentName(CompoundTag clock,UUID key,int index) {
+        for (var raw:clock.getList("Poses",10)) {
+            var pose=(CompoundTag)raw;
+            if (pose.hasUUID("Key") && key.equals(pose.getUUID("Key")))
+                return display(PhotoFace.name(pose),PhotoFace.kind(pose),index);
         }
-        return name+" · "+data.getInt("Number");
+        return null;
+    }
+    private static String display(String name,String mob,int index) {
+        if (name.isBlank() && !mob.isBlank()) {
+            var id=ResourceLocation.tryParse(mob);
+            name=id!=null && BuiltInRegistries.ENTITY_TYPE.containsKey(id)?
+                    BuiltInRegistries.ENTITY_TYPE.get(id).getDescription().getString():mob;
+        }
+        return (name.isBlank()?"身影":name)+" · "+index;
     }
     static void begin(CompoundTag msg) {
         if (!msg.hasUUID("Id") || !msg.hasUUID("Subject")) return;
@@ -55,6 +67,7 @@ public final class PhotoView {
         }
         photo=msg.getUUID("Id");
         subject=msg.getUUID("Subject");
+        number=msg.getInt("Number");
         eyes=msg.getBoolean("Eyes");
         label=name(msg);
         visible=false;
@@ -71,6 +84,8 @@ public final class PhotoView {
         if (data.getBoolean("Lost") || !data.getBoolean("Inside") || !photo.equals(data.getUUID("Id"))
                 || !data.hasUUID("Focus") || !subject.equals(data.getUUID("Focus"))) { clear(); return; }
         visible=data.getBoolean("InFrame");
+        var current=currentName(data,subject,number);
+        if (current!=null) label=current;
         pending=false;
     }
     static void end() {
