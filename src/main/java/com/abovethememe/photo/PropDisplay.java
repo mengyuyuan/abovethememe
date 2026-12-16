@@ -22,6 +22,15 @@ final class PropDisplay {
             net.minecraft.resources.ResourceLocation.tryParse("minecraft:textures/entity/experience_orb.png");
     private static final int[] XP_STEPS={1,3,7,17,37,73,149,307,617,1237,2477};
     static void clear() { models.clear(); }
+    static void lightning(long seed,Vec3 offset,PoseStack pose,MultiBufferSource out) {
+        var bolt=(LightningBolt)models.computeIfAbsent(100,k->new LightningBolt(EntityType.LIGHTNING_BOLT,mc.level));
+        bolt.seed=seed;
+        pose.pushPose();
+        try {
+            pose.translate(offset.x,offset.y,offset.z);
+            mc.getEntityRenderDispatcher().getRenderer(bolt).render(bolt,0,0,pose,out,LightTexture.FULL_BRIGHT);
+        } finally { pose.popPose(); }
+    }
     static void releaseOldLevel() {
         if (!models.isEmpty() && models.values().iterator().next().level()!=mc.level) clear();
     }

@@ -193,6 +193,10 @@
   ],
   "client": [
     "client.PhotoHandMixin",
+    "client.PhotoSkyMixin",
+    "client.PhotoWeatherMixin",
+    "client.PhotoSoundAccess",
+    "client.PhotoChannels",
     "client.PhotoLidMixin",
     "PhotoSheepMixin",
     "client.PhotoAlbumMixin",

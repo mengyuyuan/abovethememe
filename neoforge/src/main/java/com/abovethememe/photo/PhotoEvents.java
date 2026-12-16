@@ -49,6 +49,8 @@ public final class PhotoEvents {
             Photos.current.exits.joined(e.getEntity());
             Photos.current.sites.joined(e.getEntity());
             if (sl==Photos.current.server.overworld()) Photos.current.history.props.join(e.getEntity(),!e.loadedFromDisk());
+            if (!e.loadedFromDisk() && e.getEntity() instanceof net.minecraft.world.entity.LightningBolt bolt)
+                PhotoCues.lightning(bolt);
         }
         if (e.loadedFromDisk() && e.getLevel().dimension()==Photos.STUDIO &&
                 !(e.getEntity() instanceof net.minecraft.world.entity.player.Player)) e.setCanceled(true);

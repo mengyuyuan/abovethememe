@@ -10,6 +10,7 @@ final class PhotoTake {
     final UUID origin;
     final long taken;
     final int index, before, after;
+    final int climate;
     int end;
     boolean outside;
     final Map<UUID,AnimalHistory.Track> animals=new HashMap<>();
@@ -19,6 +20,7 @@ final class PhotoTake {
     PhotoTake(Photo film,CompoundTag row) {
         this.film=film;
         this.index=film.takes.size();
+        climate=row.contains(PhotoWeather.LANE)?row.getInt(PhotoWeather.LANE):film.weather.newLane(index);
         origin=row.hasUUID("Origin")?row.getUUID("Origin"):null;
         taken=row.getLong("Taken");
         before=row.getInt("Before");
@@ -65,6 +67,7 @@ final class PhotoTake {
         if (col==null) return false;
         if (fresh) {
             col.putInt("Take",index);
+            col.putInt(PhotoWeather.LANE,climate);
             col.putInt("BaseTime",cursor);
         }
         area.add(key);
@@ -105,6 +108,7 @@ final class PhotoTake {
             for (var animal:shot.animals.values()) animal.flush();
             if (shot.end>=shot.after) shot.animals.clear();
             t.putLong("Taken",shot.taken);
+            t.putInt(PhotoWeather.LANE,shot.climate);
             t.putInt("Before",shot.before);
             t.putInt("After",shot.after);
             t.putInt("End",shot.end);

@@ -14,6 +14,7 @@ final class Photo {
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
     final PhotoProps props=new PhotoProps();
+    final PhotoWeather weather=new PhotoWeather();
     final PhotoMotion.Gait gait=new PhotoMotion.Gait();
     final UUID id;
     final BlockPos center;
@@ -61,6 +62,7 @@ final class Photo {
         index(PhotoCues.KEY,cues);
         props.load(this);
         cues.forEach((t,rows)->rows.forEach(row->PhotoCues.mark(this,t,row)));
+        weather.load(this);
         // Older local negatives predate the imprint filter. Leave Now and Live intact.
         for (var column:terrain.values()) PhotoContents.imprint(column.getCompound("Base").get("Blocks"));
         for (Tag entry:tag.getList("Creatures",10)) {
@@ -140,6 +142,7 @@ final class Photo {
     void commit() {
         PhotoTake.save(this);
         props.save(data);
+        weather.save(this);
         data.putInt("Time",time);
         data.putInt("End",end);
         data.putLongArray("Edited",edited.stream().mapToLong(Long::longValue).toArray());

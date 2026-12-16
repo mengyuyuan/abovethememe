@@ -15,6 +15,7 @@ final class PhotoScreen extends Screen {
     private boolean playing,gap,naming;
     private int speed=4;
     private String prevCue="",nextCue="",atCue="";
+    private String skyTime="";
     private int prevTime,nextTime;
     private EditBox titleField;
     private Integer startMark;
@@ -44,6 +45,19 @@ final class PhotoScreen extends Screen {
             if (startMark!=null && !PhotoReel.intact(card,startMark,startMark)) startMark=null;
         }
         gap=n.getBoolean("Gap");
+        skyTime="";
+        if (!gap && n.contains(PhotoWeather.KEY)) {
+            var sky=PhotoWeather.sample(n.getLongArray(PhotoWeather.KEY),time);
+            if (sky!=null) {
+                int kind=n.getInt(PhotoWeather.GRID);
+                if (n.getBoolean("Inside") && minecraft!=null && minecraft.player!=null)
+                    kind=PhotoSky.type(n.getIntArray(PhotoWeather.GRID),minecraft.player.getBlockX(),minecraft.player.getBlockZ());
+                String weather=sky.rain()==0?"晴":kind==0?"阴":kind==2?"雪":sky.thunder()>.1?"雷雨":"雨";
+                int tick=Math.floorMod(sky.day()+6000,24000);
+                skyTime=String.format(Locale.ROOT,"回放   第 %d 天   %02d:%02d   %s",Math.floorDiv(sky.day(),24000)+1,
+                        tick/1000,tick%1000*60/1000,weather);
+            }
+        }
     }
     void update(CompoundTag n) {
         // A late clock packet for the previous print must not change this one.
@@ -429,7 +443,9 @@ final class PhotoScreen extends Screen {
                 String count=card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"";
                 String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
                 boolean hasRig=card.getInt("Characters")>0;
-                g.fill(x-117,y+(hasRig?-8:4),x+117,y+31,0xba101715);
+                int top=y+(hasRig?-8:4);
+                g.fill(x-117,top-(skyTime.isEmpty()?0:12),x+117,y+31,0xba101715);
+                if (!skyTime.isEmpty()) g.drawCenteredString(font,skyTime,x,top-9,0xffacddff);
                 if (hasRig) {
                     String details="模型 "+card.getInt("Characters")+" · 基础步态 · 特殊动作 "+card.getInt("Expressions");
                     g.drawCenteredString(font,details,x,y-5,0xffdfc590);

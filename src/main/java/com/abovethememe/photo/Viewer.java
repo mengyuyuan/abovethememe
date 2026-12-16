@@ -136,6 +136,7 @@ public final class Viewer {
         Shutter.clear();
         FilmDisplay.clear();
         PropDisplay.clear();
+        PhotoSky.clear();
         lidTracks.clear();
         timeline=new PhotoPlayhead();
         GrayRoad.clear();
@@ -247,6 +248,7 @@ public final class Viewer {
                 sync(timeline,n);
                 lastClock=System.nanoTime();
                 clock=n;
+                PhotoSky.update(clock,timeline.frame,true);
                 if (mc.screen instanceof PhotoScreen s) s.update(n);
                 pose(n.getUUID("Id"),n.getList("Poses",10),ghosts,animals);
                 transfers=transfers(n,ghosts);
@@ -284,6 +286,7 @@ public final class Viewer {
     }
     static void tick() {
         PropDisplay.releaseOldLevel();
+        PhotoSky.update(clock,timeline.frame,true);
         if (mc.player==null || mc.level==null) return;
         FilmCapture.aim();
         if (!pendingPressure.isEmpty())
@@ -468,17 +471,18 @@ public final class Viewer {
             var wall=walls.get(id);
             boolean gap=wall!=null && wall.optics.getBoolean("Gap");
             var image=gap?blankPrint():texture(card,"Cover",128,72);
+            double time=wall==null?0:wall.timeline.sample(System.nanoTime(),mc.isPaused());
+            int color=wall==null || gap?0xffffffff:PhotoSky.tint(wall.optics,time);
             var v=out.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(image));
-            PhotoClient.corner(v,pose,-.45f,-.253125f,0,1,light);
-            PhotoClient.corner(v,pose,.45f,-.253125f,1,1,light);
-            PhotoClient.corner(v,pose,.45f,.253125f,1,0,light);
-            PhotoClient.corner(v,pose,-.45f,.253125f,0,0,light);
+            PhotoClient.weather(v,pose,.45f,-.253125f,-.008f,0,1,color,light);
+            PhotoClient.weather(v,pose,-.45f,-.253125f,-.008f,1,1,color,light);
+            PhotoClient.weather(v,pose,-.45f,.253125f,-.008f,1,0,color,light);
+            PhotoClient.weather(v,pose,.45f,.253125f,-.008f,0,0,color,light);
             if (wall==null || gap) return true;
             var n=wall.optics;
             Vec3 eye=new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ"));
             float yaw=n.getFloat("Yaw");
             Vec3 aim=Vec3.directionFromRotation(n.getFloat("Pitch"),yaw),right=Vec3.directionFromRotation(0,yaw+90);
-            double time=wall.timeline.sample(System.nanoTime(),mc.isPaused());
             for (var e:wall.actors) {
                 Vec3 delta=AvatarPlayer.position(e,time,false).subtract(eye);
                 double distance=delta.dot(aim);
@@ -520,6 +524,7 @@ public final class Viewer {
                 } finally { pose.popPose(); }
             }
             PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
+            PhotoSky.wall(n,time,pose,out,light);
             if (n.contains("Glass") && mc.player!=null) glass(wall,pose,out,light);
             return true;
         } finally { pose.popPose(); }
@@ -710,6 +715,7 @@ public final class Viewer {
             PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
                     net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,g,x,y);
             PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
+            PhotoSky.preview(clock,time,g,x,y);
         } finally { g.disableScissor(); }
     }
     static void inventory(GuiGraphics g,CreativeModeInventoryScreen screen) {
@@ -806,6 +812,8 @@ public final class Viewer {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
         timeline.sample(System.nanoTime(),mc.isPaused());
+        PhotoSky.update(clock,timeline.frame,false);
+        GrayHorizon.render(stack,eye,clock);
         if (clock.getBoolean("Inside")) FilmDisplay.blocks(stack,eye,buffer,clock);
         if (clock.getBoolean("Inside")) for (var actor:animals.values()) renderFigure(stack,eye,buffer,actor);
         for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
@@ -814,10 +822,10 @@ public final class Viewer {
             if (clock.getBoolean("Inside")) {
                 PropDisplay.world(clock,timeline.frame,eye,stack,buffer);
                 PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
+                PhotoSky.world(stack,eye,buffer);
             }
             buffer.endBatch();
         }
-        GrayHorizon.render(stack,eye,clock);
         edge(stack,eye);
     }
 

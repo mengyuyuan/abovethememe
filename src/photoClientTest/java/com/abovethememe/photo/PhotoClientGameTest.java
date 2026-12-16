@@ -21,6 +21,10 @@ import net.minecraftforge.fml.common.Mod;
 /** Isolated client verification only. Run with -PphotoClientTest -PvanillaOnly. */
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class PhotoClientGameTest {
+    @SubscribeEvent public static void weatherSound(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
+        if ("1".equals(System.getenv("OOB_QA_SKY")) && e.getSound()!=null)
+            SkyTest.sound(e.getSound().getLocation().toString());
+    }
     static int frame;
     static boolean started;
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
@@ -43,6 +47,7 @@ public final class PhotoClientGameTest {
         int t=++frame;
         if ("1".equals(System.getenv("OOB_QA_CUES"))) { PhotoCueTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_PROPS"))) { PropTest.tick(mc,t); return; }
+        if ("1".equals(System.getenv("OOB_QA_SKY"))) { SkyTest.tick(mc,t); return; }
         if (System.getenv("OOB_QA_FILM")!=null) { FilmClientTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_BODY"))) { PhotoBodyTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_FACE"))) { PhotoFaceTest.tick(mc,t); return; }

@@ -25,6 +25,7 @@ public final class PhotoCues {
             case "Hurt" -> 10;
             case "Death","Love","Burst","Dust" -> 20;
             case "Impact" -> 8;
+            case "Bolt" -> 3;
             case "Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
             default -> 0;
         };
@@ -57,6 +58,13 @@ public final class PhotoCues {
     static void effect(Level level,Vec3 pos,String kind) {
         var history=recording(level);
         if (history!=null) history.cue(level.getGameTime(),at(kind,pos));
+    }
+    static void lightning(LightningBolt bolt) {
+        var history=recording(bolt.level());
+        if (history==null || bolt.isInvisible()) return;
+        var row=at("Bolt",bolt.position());
+        row.putLong("Fork",bolt.seed);
+        history.cue(bolt.level().getGameTime(),row);
     }
     static void object(Entity e,String kind,Vec3 pos) {
         var history=recording(e.level());
@@ -142,6 +150,7 @@ public final class PhotoCues {
             case "Death" -> "死亡";
             case "Love" -> "求偶";
             case "Burst" -> "爆炸";
+            case "Bolt" -> "闪电";
             case "Impact" -> "命中";
             case "Launch" -> "发射";
             case "Drop" -> "掉落";
@@ -152,7 +161,10 @@ public final class PhotoCues {
             case "Swing" -> "挥动";
             default -> "";
         };
-        if (!label.isEmpty()) f.markers.putIfAbsent(time,label);
+        if (!label.isEmpty()) f.markers.merge(time,label,(first,action)->switch (first) {
+            case "开始降水","放晴","雷暴","雷暴消退","天色变化" -> action;
+            default -> first;
+        });
     }
     static Integer nearby(Photo f,boolean next) {
         Integer at=next?f.markers.higherKey(f.time):f.markers.lowerKey(f.time);
@@ -223,15 +235,23 @@ public final class PhotoCues {
         int before=last.getInt("Time"),after=next.getInt("Time");
         return at>before && at<=after && after-before<=8;
     }
+    // A deliberate stop on the trigger itself may audition that one event. Never replay the skipped interval.
+    static boolean audible(CompoundTag last,CompoundTag next,int at,boolean accent) {
+        if (crossed(last,next,at)) return true;
+        return accent && !next.getBoolean("Playing") && at==next.getInt("Time") && at!=last.getInt("Time")
+                && next.getInt("Seek")!=last.getInt("Seek") && last.hasUUID("Id") && next.hasUUID("Id")
+                && last.getUUID("Id").equals(next.getUUID("Id")) && last.getBoolean("Inside")==next.getBoolean("Inside")
+                && !last.getBoolean("Lost") && !next.getBoolean("Lost") && !next.getBoolean("Gap");
+    }
     static ListTag window(Photo f,Vec3 eye) {
         var list=new ListTag();
         if (f.cues.isEmpty() || PhotoReel.gap(f,f.time)) return list;
         for (var rows:f.cues.subMap(f.time-20,true,f.time,true).descendingMap().values()) for (var r:rows) {
             String kind=r.getString("Cue");
             if (!kind.equals("Dust") && !kind.equals("Burst") && !kind.equals("Impact") &&
-                    !kind.equals("Love") && !kind.equals("Sound")) continue;
+                    !kind.equals("Love") && !kind.equals("Bolt") && !kind.equals("Sound")) continue;
             int t=r.getInt("T"),age=r.getInt("Age");
-            int lifetime=kind.equals("Sound")?8:duration(kind);
+            int lifetime=kind.equals("Sound") || kind.equals("Bolt")?8:duration(kind);
             if (age<0 || age>=lifetime || f.time-t>=lifetime-age || !PhotoReel.intact(f.data,t,f.time)) continue;
             double x=r.getDouble("X")+f.dx,y=r.getDouble("Y"),z=r.getDouble("Z")+f.dz;
             if (!(eye.distanceToSqr(x,y,z)<=96*96)) continue;
@@ -242,12 +262,13 @@ public final class PhotoCues {
             if (age!=0) row.putInt("Age",age);
             row.putDouble("X",x); row.putDouble("Y",y); row.putDouble("Z",z);
             if (kind.equals("Sound")) {
-                if (f.speed<0 || r.getString("Sound").length()>160 || r.getString("Bus").length()>16) continue;
+                if ((f.playing && f.speed<0) || r.getString("Sound").length()>160 || r.getString("Bus").length()>16) continue;
                 row.putString("Sound",r.getString("Sound"));
                 row.putString("Bus",r.getString("Bus"));
                 row.putFloat("Volume",r.getFloat("Volume")); row.putFloat("Pitch",r.getFloat("Pitch"));
             } else {
                 row.putInt("Seed",r.getInt("Seed"));
+                if (kind.equals("Bolt")) row.putLong("Fork",r.getLong("Fork"));
                 if (kind.equals("Dust")) {
                     if (!PARTICLES.contains(r.getString("Type"))) continue;
                     row.putString("Type",r.getString("Type"));

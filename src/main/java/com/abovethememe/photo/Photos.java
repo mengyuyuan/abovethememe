@@ -147,6 +147,8 @@ public final class Photos {
         tag.putString("Date",java.time.LocalDate.now().toString());
         tag.putLong("Day",sl.getDayTime()/24000+1);
         tag.putInt("DayTime",Math.floorMod(sl.getDayTime(),24000));
+        tag.putLong("PrintDay",sl.getDayTime());
+        tag.putInt("PrintRain",PhotoWeather.conditions(sl));
         tag.putLong("Taken",now());
         tag.putString("Title","留影 · "+p.getGameProfile().getName()+"  "+center.getX()+" / "+center.getZ()+"  #"+now());
         tag.putLong("Center",center.asLong());
@@ -562,6 +564,7 @@ public final class Photos {
         if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
             var eye=inside?p.getEyePosition():PhotoLens.from(f).eye();
             f.props.window(f,eye,tag);
+            f.weather.window(f,eye,tag);
             var events=PhotoCues.window(f,eye);
             if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
         }

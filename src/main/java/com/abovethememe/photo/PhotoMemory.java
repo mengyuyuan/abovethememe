@@ -34,6 +34,7 @@ final class PhotoMemory {
         if (elapsed<0 || elapsed>window) return;
         h.animals.load(root,now,window);
         h.props.load(root,now,window);
+        h.weather.decode(root.getLongArray(PhotoWeather.KEY),now-window,now,null);
         h.age=Math.min(window,root.getInt("Age")+(int)elapsed);
         for (Tag t:root.getList("History",10)) {
             var entry=(CompoundTag)t;
@@ -80,6 +81,7 @@ final class PhotoMemory {
         root.put("Tracks",tracks);
         h.animals.save(root);
         h.props.save(root);
+        root.putLongArray(PhotoWeather.KEY,h.weather.encode(h.now-h.age,h.now));
         return root;
     }
 

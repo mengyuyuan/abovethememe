@@ -145,6 +145,7 @@ final class Scene {
         PhotoContents.imprint(base.get("Blocks"));
         c.put("Base",base);
         c.putIntArray("Outline",PhotoRelief.outline(chunk,f.center.getY()));
+        c.putInt(PhotoWeather.GRID,PhotoWeather.grid(chunk));
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
