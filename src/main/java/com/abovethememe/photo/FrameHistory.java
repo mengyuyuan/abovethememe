@@ -358,7 +358,7 @@ public final class FrameHistory {
                 if (row.getBoolean("FilmTrack") && !FilmObjects.absent(row.getString("Mob"),
                         net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE)) continue;
                 CompoundTag pose=row.copy();
-                PhotoMotion.window(f,pose);
+                PhotoMotion.window(f,row,pose);
                 if (!f.playing && row.getBoolean("FilmTrack")) FilmObjects.between(f,pose);
                 pose.putDouble("X",pose.getDouble("X")+f.dx);
                 pose.putDouble("Z",pose.getDouble("Z")+f.dz);

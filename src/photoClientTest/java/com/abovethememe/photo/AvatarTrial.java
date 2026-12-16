@@ -225,6 +225,8 @@ public final class AvatarTrial {
     }
     private static final int[] starts={-17998,-96,17964};
     private static final int[] draws=new int[3],sheepDraws=new int[3];
+    private static final List<Set<Float>> legs=List.of(new HashSet<>(),new HashSet<>(),new HashSet<>());
+    private static final List<Set<Float>> pigSteps=List.of(new HashSet<>(),new HashSet<>(),new HashSet<>());
     private static final List<Set<Vec3>> people=List.of(new HashSet<>(),new HashSet<>(),new HashSet<>());
     private static final Set<Vec3> walkingSheep=new HashSet<>();
     private static final List<Set<Vec3>> pigs=List.of(new HashSet<>(),new HashSet<>(),new HashSet<>());
@@ -234,10 +236,20 @@ public final class AvatarTrial {
             if (!head.playing()) return;
             for (int i=0;i<starts.length;i++) if (head.frame>=starts[i] && head.frame<starts[i]+20) {
                 draws[i]++;
-                for (var actor:((Map<?,?>)field("ghosts")).values())
-                    people.get(i).add(((net.minecraft.world.entity.Entity)actor).position());
+                for (var actor:((Map<?,?>)field("ghosts")).values()) {
+                    var past=(com.abovethememe.client.slice.PhotoDouble)actor;
+                    people.get(i).add(past.position());
+                    var renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(past);
+                    if (renderer instanceof net.minecraft.client.renderer.entity.player.PlayerRenderer player)
+                        legs.get(i).add(player.getModel().rightLeg.xRot);
+                }
                 for (var actor:((Map<?,?>)field("animals")).values()) {
-                    if (actor instanceof net.minecraft.world.entity.animal.Pig pig) pigs.get(i).add(pig.position());
+                    if (actor instanceof net.minecraft.world.entity.animal.Pig pig) {
+                        pigs.get(i).add(pig.position());
+                        var walk=pig.walkAnimation;
+                        float part=AvatarPlayer.partial(pig);
+                        if (walk.speed(part)>.01f) pigSteps.get(i).add(walk.position(part));
+                    }
                     if (actor instanceof net.minecraft.world.entity.animal.Sheep sheep) {
                         sheepDraws[i]++;
                         if (i==0) walkingSheep.add(sheep.position());
@@ -262,7 +274,10 @@ public final class AvatarTrial {
         if (t==177) {
             for (int i=0;i<starts.length;i++) {
                 System.out.println("AVATAR-PASTURE t="+starts[i]+" frames="+draws[i]+" player="+people.get(i).size()
-                        +" pig="+pigs.get(i).size()+" sheep="+sheepDraws[i]);
+                        +" pig="+pigs.get(i).size()+" sheep="+sheepDraws[i]+" legAngles="+legs.get(i).size()
+                        +" pigSteps="+pigSteps.get(i).size());
+                require(legs.get(i).size()>draws[i]*.8 && pigSteps.get(i).size()>draws[i]*.85,
+                        "Feet sliding in pasture segment "+i);
                 require(draws[i]>20 && people.get(i).size()>draws[i]*.85 && pigs.get(i).size()>draws[i]*.85
                         && (i<2?sheepDraws[i]>draws[i]*.85:sheepDraws[i]==0),"pasture playback "+i);
             }

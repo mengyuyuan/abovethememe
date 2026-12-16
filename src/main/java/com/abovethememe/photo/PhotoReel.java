@@ -80,6 +80,7 @@ final class PhotoReel {
         var cut=new CompoundTag();
         cut.putInt("In",from); cut.putInt("Out",to);
         f.list("Cuts").add(cut);
+        f.gait.changed(from);
         f.dirty=true;
         m.album.save(reel);
         m.album.save(f);

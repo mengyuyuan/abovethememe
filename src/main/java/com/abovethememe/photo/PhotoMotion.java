@@ -193,6 +193,48 @@ public final class PhotoMotion {
         return used;
     }
 
+    // Server players can have a nonzero but frozen walk counter. Integrate ground travel
+    // once in film order so a seek, a pause and two viewers all get the same leg phase.
+    // The original rows are shared with the album writer and must stay immutable.
+    static final class Gait {
+        private final Map<UUID,CompoundTag> last=new HashMap<>();
+        private final Map<CompoundTag,Double> phase=new IdentityHashMap<>();
+        private int through=Integer.MIN_VALUE;
+
+        void changed(int tick) {
+            if (tick>through) return;
+            through=Integer.MIN_VALUE;
+            last.clear();
+            phase.clear();
+        }
+        private static boolean walking(CompoundTag row) {
+            return row.getBoolean("Ground") && !row.getBoolean("Riding") && !row.getBoolean("Swim") &&
+                    !row.getBoolean("Flying") && !row.getBoolean("Absent") && !row.contains("GateView") &&
+                    !row.contains("FluidView") && !row.getBoolean("FilmTrack") && !row.contains(AvatarData.RIG);
+        }
+        void project(Photo f,CompoundTag source,CompoundTag out) {
+            if (source.getBoolean("PastAnimal") || !walking(source)) return;
+            int tick=source.getInt("T");
+            if (tick>through) {
+                for (var rows:f.frames.subMap(through,false,tick,true).values()) for (var row:rows) {
+                    var prev=last.put(row.getUUID("Key"),row);
+                    if (prev==null || !walking(row) || !walking(prev) || !connects(f,prev,row)) continue;
+                    int dt=row.getInt("T")-prev.getInt("T");
+                    double travel=Math.hypot(row.getDouble("X")-prev.getDouble("X"),row.getDouble("Z")-prev.getDouble("Z"));
+                    double expected=Math.min(dt,4*travel);
+                    double advance=row.getFloat("Stride")-prev.getFloat("Stride");
+                    // Prefer the recorded cycle unless the feet stalled or jumped while moving.
+                    if (expected>0 && (advance<expected*.5 || advance>expected*1.5)) advance=expected;
+                    else if (expected==0) advance=Math.max(0,Math.min(advance,dt));
+                    phase.put(row,phase.getOrDefault(prev,(double)prev.getFloat("Stride"))+advance);
+                }
+                through=tick;
+            }
+            out.putFloat("Stride",phase.getOrDefault(source,(double)source.getFloat("Stride")).floatValue());
+            out.putBoolean("GroundGait",true);
+        }
+    }
+
     // Send a single previous pose for timing jitter and the next few poses for sub-tick drawing.
     // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
     private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
@@ -201,6 +243,7 @@ public final class PhotoMotion {
     static CompoundTag step(Photo f,CompoundTag row) {
         var out=new CompoundTag();
         for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());
+        f.gait.project(f,row,out);
         out.putDouble("X",row.getDouble("X")+f.dx);
         out.putDouble("Z",row.getDouble("Z")+f.dz);
         return out;
@@ -220,7 +263,8 @@ public final class PhotoMotion {
         for (int i=rows.size()-1;i>=0;i--) if (key.equals(rows.get(i).getUUID("Key"))) return rows.get(i);
         return null;
     }
-    static void window(Photo f,CompoundTag pose) {
+    static void window(Photo f,CompoundTag source,CompoundTag pose) {
+        f.gait.project(f,source,pose);
         window(f,pose,f.time);
     }
     private static void window(Photo f,CompoundTag pose,int moment) {
@@ -257,6 +301,7 @@ public final class PhotoMotion {
                 var row=rows.get(i);
                 if (!seen.add(row.getUUID("Key")) || row.getInt("T")==t || row.getBoolean("Absent")) continue;
                 var pose=row.copy();
+                f.gait.project(f,row,pose);
                 window(f,pose,t);
                 var ahead=pose.getList("Ahead",10);
                 if (ahead.isEmpty()) continue;
@@ -277,6 +322,7 @@ public final class PhotoMotion {
                 if (pose.contains("Reach")) pose.putInt("Reach",row.getInt("Reach")+delta);
                 pose.putFloat("SwingProgress",PhotoPlayhead.swing(row.getFloat("SwingProgress"),next.getFloat("SwingProgress"),alpha));
                 for (String k:List.of("StepAge","FromAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
+                pose.remove("GroundGait");
                 pose.remove("Ahead");pose.remove("Behind");pose.remove("Moving");pose.remove("Moment");
                 dest.append(true,at,pose,0,library);
             }
