@@ -141,7 +141,7 @@ public final class Viewer {
     static LivingEntity figure(UUID id) { return ghosts.containsKey(id)?ghosts.get(id):animals.get(id); }
     static double cameraTime() { return timeline.sample(System.nanoTime(),mc.isPaused()); }
     static void send(String op,CompoundTag data) {
-        if (op.equals("export") || op.equals("cover")) FilmCapture.authorize();
+        if (op.equals("export") || op.equals("cover")) FilmCapture.authorize(op.equals("cover"));
         ModNetwork.sendToServer(new PhotoPacket(op,data));
     }
     static void folder() {
@@ -202,7 +202,7 @@ public final class Viewer {
             case "refresh" -> refresh();
             case "avatarPart","avatarDrop" -> AvatarPlayer.packet(op,n);
             case "filmAsk" -> FilmCapture.answer(n);
-            case "filmSlots","filmPart" -> FilmDisplay.receive(op,n);
+            case "filmSlots","filmPart","filmPose" -> FilmDisplay.receive(op,n);
             case "summary" -> {
                 var card=PhotoCatalog.cards.get(n.getUUID("Id"));
                 if (card!=null) {
@@ -626,7 +626,7 @@ public final class Viewer {
                 var type=ResourceLocation.tryParse(row.getString("Mob"));
                 if (type==null) continue;
                 actor=animals.get(id);
-                if (row.getBoolean("FilmObject") || !BuiltInRegistries.ENTITY_TYPE.containsKey(type)) {
+                if (row.getBoolean("RecordedModel") || row.getBoolean("FilmObject") || !BuiltInRegistries.ENTITY_TYPE.containsKey(type)) {
                     actor=FilmDisplay.stand(photo,row,actor);
                     animals.put(id,actor);
                 } else {

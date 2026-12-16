@@ -24,9 +24,11 @@ final class FilmDisplay {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,Sheet> sheets=new LinkedHashMap<>(8,.75f,true);
     private static final Map<LivingEntity,Actor> actors=new WeakHashMap<>();
-    private record Actor(UUID photo,String source,String role,int time,float width,float height) {}
+    private record Actor(UUID photo,FilmMotion.Ref ref,String role,int time,float width,float height,
+                         int offset,int low,int high) {}
     private static final class Sheet {
         final FilmLink.Parts parts=new FilmLink.Parts();
+        final FilmWindow poses=new FilmWindow();
         final Map<String,Mesh> meshes=new HashMap<>();
         final Map<String,ItemStack> items=new HashMap<>();
         final List<String> slots=new ArrayList<>();
@@ -50,6 +52,11 @@ final class FilmDisplay {
             return;
         }
         String key=packet.getString("Key");
+        if (op.equals("filmPose")) {
+            var mesh=sheet==null?null:sheet.meshes.get(key);
+            if (mesh!=null) sheet.poses.accept(packet,mesh.base());
+            return;
+        }
         if (sheet==null || key.length()>320 || sheet.meshes.containsKey(key) || sheet.meshes.size()>=FilmArt.COUNT) return;
         var bytes=sheet.parts.add(key,packet);
         if (bytes==null || sheet.bytes+bytes.length>FilmArt.TOTAL) return;
@@ -90,11 +97,19 @@ final class FilmDisplay {
         var id=frame.getUUID("Key");
         var stand=previous!=null && actors.containsKey(previous)?previous:new ArmorStand(mc.level,0,0,0);
         String type=frame.getString("Mob");
-        actors.put(stand,new Actor(photo,FilmObjects.mobKey(type,FilmObjects.actorId(frame)),FilmObjects.mobKey(type,id),
-                frame.getInt("T"),size(frame.getFloat("Width")),size(frame.getFloat("Height"))));
+        actors.put(stand,new Actor(photo,FilmMotion.ref(frame),FilmObjects.mobKey(type,id),
+                frame.getInt("T"),size(frame.getFloat("Width")),size(frame.getFloat("Height")),frame.getInt("ArtOffset"),
+                frame.contains("MotionMin")?frame.getInt("MotionMin"):Integer.MIN_VALUE,
+                frame.contains("MotionMax")?frame.getInt("MotionMax"):Integer.MAX_VALUE));
         return stand;
     }
     private static float size(float value) { return value>0 && value<32?value:1; }
+    static FilmWindow.Blend poseAt(LivingEntity actor,float time) {
+        var info=actors.get(actor);
+        var sheet=info==null?null:sheets.get(info.photo);
+        var mesh=sheet==null?null:sheet.meshes.get(info.ref.key());
+        return mesh==null?null:sheet.poses.sample(info.ref,mesh.base(),time,info.low,info.high);
+    }
     static boolean actor(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
         if (AvatarPlayer.draw(actor,pose,out,light)) return true;
         var info=actors.get(actor);
@@ -104,9 +119,13 @@ final class FilmDisplay {
         // A paused picture can receive its last model packet after this actor was bound.
         // Never borrow the first animal of the same type: it can have a different coat or equipment.
         var sheet=sheets.get(info.photo);
-        var mesh=sheet==null?null:sheet.meshes.get(info.source);
+        var mesh=sheet==null?null:sheet.meshes.get(info.ref.key());
         if (mesh==null && sheet!=null) mesh=sheet.meshes.get(info.role);
-        if (mesh!=null) mesh.draw(pose,out,light,AvatarPlayer.time(actor,info.time));
+        if (mesh!=null) {
+            float time=AvatarPlayer.time(actor,info.time);
+            var motion=poseAt(actor,time);
+            mesh.draw(pose,out,light,time+info.offset,motion);
+        }
         else {
             pose.scale(info.width,info.height,info.width);
             silhouette(pose,out,light,1);
@@ -135,8 +154,15 @@ final class FilmDisplay {
     static final class Mesh {
         final FilmArt art;
         final ResourceLocation[] textures;
+        private final int[] layouts;
+        private FilmPose.Base base;
+        FilmPose.Base base() {
+            if (base==null) base=new FilmPose.Base(art);
+            return base;
+        }
         Mesh(FilmArt art) {
             this.art=art;
+            layouts=art.frames().stream().mapToInt(f->FilmPose.layout(f.faces())).toArray();
             textures=new ResourceLocation[art.ink().size()];
         }
         void close() {
@@ -152,28 +178,33 @@ final class FilmDisplay {
             return textures[i]=mc.getTextureManager().register("oob_film",new DynamicTexture(pixels));
         }
         void draw(PoseStack pose,MultiBufferSource out,int light,float time) {
+            draw(pose,out,light,time,null);
+        }
+        void draw(PoseStack pose,MultiBufferSource out,int light,float time,FilmWindow.Blend motion) {
             var frames=art.frames();
-            var a=frames.get(0);
-            var b=a;
-            for (var frame:frames) {
-                b=frame;
-                if (frame.time()>=time) break;
-                a=frame;
-            }
-            float blend=a.time()==b.time() || a.faces().size()!=b.faces().size()?0:
+            int l=motion==null?0:frames.size()-1;
+            while (l+1<frames.size() && frames.get(l+1).time()<=time) l++;
+            int r=Math.min(l+1,frames.size()-1);
+            var a=frames.get(l);
+            var b=frames.get(r);
+            float blend=l==r || layouts[l]!=layouts[r] || a.faces().size()!=b.faces().size() || b.time()-a.time()>4?0:
                     Math.max(0,Math.min(1,(time-a.time())/(b.time()-a.time())));
+            float[] xyz=new float[12];
             for (int i=0;i<a.faces().size();i++) {
                 var face=a.faces().get(i);
                 short[] p=face.points(),q=blend==0 || face.material()!=b.faces().get(i).material()?p:b.faces().get(i).points();
-                float ax=p[5]-p[0],ay=p[6]-p[1],az=p[7]-p[2];
-                float bx=p[10]-p[0],by=p[11]-p[1],bz=p[12]-p[2];
+                for (int k=0;k<12;k++) {
+                    int j=k/3*5+k%3;
+                    xyz[k]=motion==null?p[j]+(q[j]-p[j])*blend:motion.coord(i*12+k);
+                }
+                float ax=xyz[3]-xyz[0],ay=xyz[4]-xyz[1],az=xyz[5]-xyz[2];
+                float bx=xyz[6]-xyz[0],by=xyz[7]-xyz[1],bz=xyz[8]-xyz[2];
                 float nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
                 float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
                 if (length<.001f) continue;
                 var v=out.getBuffer(RenderType.entityCutoutNoCull(texture(face.material())));
-                for (int j=0;j<20;j+=5) FilmVertices.draw(v,pose,
-                        (p[j]+(q[j]-p[j])*blend)/512f,(p[j+1]+(q[j+1]-p[j+1])*blend)/512f,
-                        (p[j+2]+(q[j+2]-p[j+2])*blend)/512f,face.color(),
+                for (int j=0,k=0;j<20;j+=5,k+=3) FilmVertices.draw(v,pose,
+                        xyz[k]/512f,xyz[k+1]/512f,xyz[k+2]/512f,face.color(),
                         p[j+3]/16384f,p[j+4]/16384f,light,nx/length,ny/length,nz/length);
             }
         }

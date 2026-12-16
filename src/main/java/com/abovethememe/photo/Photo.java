@@ -10,6 +10,7 @@ import java.util.*;
 final class Photo {
     final CompoundTag data;
     final FilmObjects film;
+    final FilmMotion motion=new FilmMotion();
     int avatarBytes;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
@@ -52,6 +53,7 @@ final class Photo {
         dz = (((slot / 400 + 200) % 400) - 200) * 131072 - (center.getZ() & ~15);
         time = tag.getInt("Time");
         end = tag.getInt("End");
+        motion.load(this);
         for (Tag t : list("Chunks")) {
             CompoundTag chunk = (CompoundTag)t;
             int x = chunk.getInt("X"), z = chunk.getInt("Z");
@@ -131,6 +133,7 @@ final class Photo {
         card.putBoolean("Gap",PhotoReel.gap(this,time));
         if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
         card.putInt("TakeCount",takes.size());
+        motion.describe(card);
         if (avatarBytes>0) {
             var models=data.getCompound(AvatarData.KEY);
             int actions=0;
@@ -145,6 +148,7 @@ final class Photo {
         return card;
     }
     void commit() {
+        motion.save(data);
         PhotoTake.save(this);
         props.save(data);
         weather.save(this);

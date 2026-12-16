@@ -69,6 +69,8 @@ final class PhotoScreen extends Screen {
         quiet=n.getInt("Quiet");
         imprint=n.getBoolean("Imprint");
         if (n.contains("TakeCount")) card.putInt("TakeCount",n.getInt("TakeCount"));
+        for (var key:java.util.List.of("MotionActors","MotionStart","MotionEnd","PoseDamage","PoseLimit"))
+            if (n.contains(key)) card.put(key,n.get(key));
         if (n.contains("Before") && !setup && (before!=n.getInt("Before") || after!=n.getInt("After"))) {
             before=n.getInt("Before");
             after=n.getInt("After");
@@ -465,9 +467,16 @@ final class PhotoScreen extends Screen {
                 String count=card.getInt("TakeCount")>1?card.getInt("TakeCount")+" 次曝光   ":"";
                 String place=count+pos.getX()+" / "+pos.getY()+" / "+pos.getZ();
                 boolean hasRig=card.getInt("Characters")>0;
-                int top=y+(hasRig?-8:4);
+                boolean motion=card.contains("MotionActors") || card.getBoolean("PoseDamage");
+                int top=y+(hasRig?-8:4)-(motion?12:0);
                 g.fill(x-117,top-(skyTime.isEmpty()?0:12),x+117,y+31,0xba101715);
                 if (!skyTime.isEmpty()) g.drawCenteredString(font,skyTime,x,top-9,0xffacddff);
+                if (motion) {
+                    String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":"可间断";
+                    String span=card.contains("MotionActors")?card.getInt("MotionActors")+" 位  "+
+                            precise(card.getInt("MotionStart"))+" 至 "+precise(card.getInt("MotionEnd")):"";
+                    g.drawCenteredString(font,"近景动作 "+span+" · "+status,x,top+3,0xffb2dfcc);
+                }
                 if (hasRig) {
                     String details="模型 "+card.getInt("Characters")+" · 基础步态 · 特殊动作 "+card.getInt("Expressions");
                     g.drawCenteredString(font,details,x,y-5,0xffdfc590);

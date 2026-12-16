@@ -13,6 +13,14 @@ import net.minecraft.client.renderer.LevelRenderer;
 // has no LocalPlayer coordinates to change. Allow those invocations to be absent.
 @Mixin(value=LevelRenderer.class,priority=1100)
 abstract class PhotoViewAreaMixin {
+    // Custom renderers need not extend LivingEntityRenderer or emit Forge living events.
+    // Observe the world pass only, before optional shader passes change its buffers.
+    @ModifyVariable(method="renderEntity",at=@At("HEAD"),argsOnly=true,ordinal=0,require=0)
+    private net.minecraft.world.entity.Entity above$observed(net.minecraft.world.entity.Entity actor) {
+        com.abovethememe.photo.FilmObserver.visible(actor);
+        return actor;
+    }
+
     @ModifyExpressionValue(method="setupRender",require=0,at=@At(value="INVOKE",
             target="Lnet/minecraft/client/player/LocalPlayer;getX()D",ordinal=0))
     private double above$centerX(double player) {

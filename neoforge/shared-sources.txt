@@ -448,6 +448,11 @@ com/abovethememe/photo/FilmBlock.java
 com/abovethememe/photo/FilmObjects.java
 com/abovethememe/photo/FilmLink.java
 com/abovethememe/photo/FilmCapture.java
+com/abovethememe/photo/FilmMotion.java
+com/abovethememe/photo/FilmPose.java
+com/abovethememe/photo/FilmObserver.java
+com/abovethememe/photo/FilmStream.java
+com/abovethememe/photo/FilmWindow.java
 com/abovethememe/photo/FilmFaces.java
 com/abovethememe/photo/FilmHull.java
 com/abovethememe/photo/FilmStudio.java
