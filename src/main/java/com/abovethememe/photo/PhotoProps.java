@@ -11,6 +11,7 @@ final class PhotoProps {
     static final String KEY="Props";
     static final int LENGTH=200;
     static final int DROP=1,XP=2,ARROW=3,TRIDENT=4,THROWN=5,SPECTRAL=6;
+    static final int FALL=12,FUSE=13;
     private static final double ANGLE=360.0/65536;
     private static final int WIDTH=4;
     static final class Page {
@@ -22,6 +23,9 @@ final class PhotoProps {
         int[] trail=new int[WIDTH];
         PhotoRide ride;
         PhotoDayun rig;
+        CompoundTag block;
+        boolean settled;
+        int fuse;
         private int[] drive;
 
         Page(UUID id,long start,long chunk,int age,int kind,String item,int count) {
@@ -61,7 +65,7 @@ final class PhotoProps {
         static Page read(CompoundTag row,long start) {
             int[] points=row.getIntArray("Trail");
             int span=row.getInt("Span"),kind=row.getInt("Kind");
-            if (!row.hasUUID("Object") || kind<DROP || kind>PhotoDayun.FLAT || span<0 || span>=LENGTH
+            if (!row.hasUUID("Object") || kind<DROP || kind>FUSE || span<0 || span>=LENGTH
                     || points.length<WIDTH || points.length>WIDTH*(span+1) || points.length%WIDTH!=0
                     || points[0]!=0 || row.getString("Item").length()>256) return null;
             for (int i=WIDTH;i<points.length;i+=WIDTH)
@@ -69,7 +73,14 @@ final class PhotoProps {
             var page=new Page(row.getUUID("Object"),start,row.getLong("Chunk"),row.getInt("Age"),
                     kind,row.getString("Item"),Math.max(1,row.getInt("N")));
             page.trail=points; page.used=points.length; page.span=span;
-            if (kind==PhotoDayun.TRUCK) {
+            if (kind==FALL) {
+                page.block=PhotoPistons.appearance(row.getCompound("Falling"),true);
+                if (page.block==null) return null;
+                page.settled=row.getBoolean("Settled");
+            } else if (kind==FUSE) {
+                page.fuse=row.getInt("Fuse");
+                if (!row.contains("Fuse") || page.fuse<span) return null;
+            } else if (kind==PhotoDayun.TRUCK) {
                 page.rig=PhotoDayun.read(row,span);
                 if (page.rig==null) return null;
             } else if (kind>=PhotoRide.BOAT && kind<=PhotoRide.HORSE) {
@@ -109,6 +120,11 @@ final class PhotoProps {
             row.putIntArray("Trail",points);
             if (ride!=null) ride.write(row);
             if (rig!=null) rig.write(row,from,until);
+            if (kind==FUSE) row.putInt("Fuse",fuse-from);
+            if (kind==FALL) {
+                row.put("Falling",block.copy());
+                if (settled && until==span) row.putBoolean("Settled",true);
+            }
             if (drive!=null) row.putIntArray("Drive",Arrays.copyOfRange(drive,a/WIDTH,b/WIDTH+1));
             return row;
         }
@@ -189,6 +205,8 @@ final class PhotoProps {
                 int x=ChunkPos.getX(s.page.chunk)+(f.dx>>4),z=ChunkPos.getZ(s.page.chunk)+(f.dz>>4);
                 if (Math.abs(x*16.0+8-eye.x)>104 || Math.abs(z*16.0+8-eye.z)>104) continue;
                 rows.add(s.write(first,last,ChunkPos.asLong(x,z)));
+                if (s.page.kind==FALL) f.film.inFlight(s.page.block);
+                if (s.page.kind==FUSE) packet.putBoolean("FuseTrail",true);
             }
         }
         if (!rows.isEmpty()) packet.put(KEY,rows);
@@ -213,6 +231,8 @@ final class PhotoProps {
     static Pose pose(ListTag rows,CompoundTag row,double frame) {
         double elapsed=frame-row.getInt("T");
         if (elapsed<0 || elapsed>=row.getInt("Span")+1) return null;
+        // Landing is an interpolation endpoint. At that tick the terrain already owns this block.
+        if (row.getBoolean("Settled") && elapsed>=row.getInt("Span")) return null;
         int[] path=row.getIntArray("Trail");
         int i=0;
         while (i+WIDTH<path.length && path[i+WIDTH]<=elapsed) i+=WIDTH;
@@ -242,8 +262,8 @@ final class PhotoProps {
         if (kind>=PhotoRide.BOAT && a.distanceToSqr(b)>16) u=0;
         float age=(float)(row.getInt("Age")+elapsed);
         var truck=kind==PhotoDayun.TRUCK?PhotoDayun.pose(row,(int)elapsed,following,(float)u,age):null;
-        return new Pose(a.lerp(b,u),angle(origin>>>16,end>>>16,u),angle(origin,end,u),
-                age,mix(kind,drive,target,u),truck);
+        int state=kind==FUSE?row.getInt("Fuse")-(int)elapsed:mix(kind,drive,target,u);
+        return new Pose(a.lerp(b,u),angle(origin>>>16,end>>>16,u),angle(origin,end,u),age,state,truck);
     }
     private static float angle(int a,int b,double u) {
         return (float)(((short)a+(short)(b-a)*u)*ANGLE);

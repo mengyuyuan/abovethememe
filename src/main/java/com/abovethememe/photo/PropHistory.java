@@ -7,6 +7,8 @@ import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.projectile.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.ChunkPos;
@@ -21,6 +23,7 @@ final class PropHistory {
         final UUID id;
         final int kind;
         final String item;
+        net.minecraft.world.level.block.state.BlockState block;
         List<PhotoRide.Seat> seats;
         final PhotoDayun.Track dayun;
         float yaw,pitch;
@@ -29,6 +32,11 @@ final class PropHistory {
             id=e.getUUID();
             Item icon=Items.AIR;
             if (e instanceof ItemEntity) kind=PhotoProps.DROP;
+            else if (e instanceof FallingBlockEntity fall) {
+                kind=PhotoProps.FALL;
+                block=fall.getBlockState();
+            }
+            else if (e instanceof PrimedTnt) kind=PhotoProps.FUSE;
             else if (e instanceof ExperienceOrb) kind=PhotoProps.XP;
             else if (e instanceof ThrownTrident) { kind=PhotoProps.TRIDENT; icon=Items.TRIDENT; }
             else if (e instanceof SpectralArrow) { kind=PhotoProps.SPECTRAL; icon=Items.SPECTRAL_ARROW; }
@@ -59,8 +67,18 @@ final class PropHistory {
     static boolean eligible(Entity e) {
         return e instanceof ItemEntity || e instanceof ExperienceOrb || e instanceof Projectile;
     }
+    static boolean movingBlock(Entity e) {
+        // Custom entity types keep their existing full-model recording. A modded block
+        // carried by the vanilla falling entity still uses the exact block state.
+        return e.getType()==EntityType.FALLING_BLOCK || e.getType()==EntityType.TNT;
+    }
     void join(Entity e,boolean fresh) {
         if (fresh && e instanceof ItemEntity drop) PhotoBlade.dropped(drop);
+        if (movingBlock(e)) {
+            watches.computeIfAbsent(e.getId(),k->new Watch(e));
+            if (fresh && !e.isInvisible()) PhotoCues.object(e,e instanceof PrimedTnt?"Prime":"Fall",e.position());
+            return;
+        }
         if (PhotoRide.kind(e)!=0 || e instanceof com.abovethememe.entity.DayunTruckEntity
                 || e instanceof com.abovethememe.entity.DayunFlatEntity) {
             watches.computeIfAbsent(e.getId(),k->new Watch(e));
@@ -75,6 +93,12 @@ final class PropHistory {
         var w=watches.computeIfAbsent(e.getId(),k->new Watch(e));
         w.hit=pos;
         w.yaw=e.getYRot(); w.pitch=e.getXRot(); w.age=e.tickCount;
+    }
+    void settle(FallingBlockEntity e,Vec3 pos) {
+        var watch=watches.get(e.getId());
+        if (watch==null || !watch.id.equals(e.getUUID())) return;
+        watch.hit=pos;
+        watch.age=e.tickCount;
     }
     private void remember(PhotoProps.Page page) {
         columns.computeIfAbsent(page.chunk,k->new ArrayDeque<>()).addLast(page);
@@ -98,12 +122,20 @@ final class PropHistory {
         int count=count(e);
         String icon=icon(w,e);
         var ride=w.kind>=PhotoRide.BOAT && w.kind<=PhotoRide.HORSE?PhotoRide.capture(e,last==null?null:last.ride):null;
+        int fuse=e instanceof PrimedTnt lit?Math.max(0,lit.getFuse()):0;
+        var state=e instanceof FallingBlockEntity falling?falling.getBlockState():w.block;
+        boolean changed=w.block!=state;
+        w.block=state;
         if (last==null || last.start+last.span+1!=tick || last.chunk!=chunk || tick%PhotoProps.LENGTH==0
+                || changed || w.kind==PhotoProps.FUSE && last.fuse-(tick-last.start)!=fuse
                 || last.count!=count || !last.item.equals(icon) || !Objects.equals(ride,last.ride)) {
             last=new PhotoProps.Page(w.id,tick,chunk,e==null?w.age:e.tickCount,w.kind,icon,count);
             last.ride=ride;
+            if (w.block!=null) last.block=NbtUtils.writeBlockState(w.block);
+            last.fuse=fuse;
         }
-        boolean aimed=w.kind>=PhotoProps.ARROW;
+        if (w.kind==PhotoProps.FALL && e==null) last.settled=true;
+        boolean aimed=w.kind>=PhotoProps.ARROW && w.kind<=PhotoDayun.FLAT;
         last.sample((int)(tick-last.start),pos,aimed?(e==null?w.yaw:PhotoRide.heading(e)):0,
                 aimed?(e==null?w.pitch:e.getXRot()):0,
                 e instanceof com.abovethememe.entity.DayunFlatEntity flat?PhotoDayun.flat(flat):ride==null?0:PhotoRide.drive(e));
@@ -142,7 +174,7 @@ final class PropHistory {
                 it.remove();
                 if (w.seats!=null) seats(level,w,List.of());
                 if (w.hit==null) continue;
-                e=null; // The impact discarded the projectile in this very tick.
+                e=null; // Keep the last contact point even when impact or landing removed the entity.
             } else {
                 if (e.isInvisible() || !PhotoRide.record(e) || e instanceof ItemEntity drop && drop.getItem().isEmpty()) {
                     if (w.seats!=null) seats(level,w,List.of());

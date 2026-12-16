@@ -51,8 +51,11 @@ final class PhotoContents {
             nested(event.getCompound("Prev"));
             nested(event.getCompound("Next"));
         }
-        for (Tag row:data.getList(PhotoProps.KEY,10))
-            registry(((CompoundTag)row).getString("Item"),BuiltInRegistries.ITEM);
+        for (Tag row:data.getList(PhotoProps.KEY,10)) {
+            var prop=(CompoundTag)row;
+            registry(prop.getString("Item"),BuiltInRegistries.ITEM);
+            if (prop.getInt("Kind")==PhotoProps.FALL) block(prop.getCompound("Falling"));
+        }
         for (var source:List.of("Frames","Portrait")) for (Tag row:data.getList(source,10)) {
             var frame=(CompoundTag)row;
             if (frame.contains("Mob")) {

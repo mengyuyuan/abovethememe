@@ -256,21 +256,17 @@ public final class PhotoActions {
                 packet.putInt("End",hanging.end);
                 packet.putBoolean("Playing",hanging.playing);
                 PhotoPlayhead.write(hanging,packet);
-                PhotoLens.from(hanging).save(packet);
+                var lens=PhotoLens.from(hanging);
+                lens.save(packet);
                 if (PhotoReel.gap(hanging,hanging.time)) packet.putBoolean("Gap",true);
                 else if (hanging.data.getBoolean("FirstVisit")) {
                     int glass=!hanging.data.getBoolean("Wiped")?-1:hanging.wipeAt<0?42:(int)Math.min(42,m.now()-hanging.wipeAt);
                     packet.putInt("Glass",glass);
                     if (glass>=0) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 } else if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
-                if (packet.contains("Poses") && hanging.suppressed<=m.now()) {
-                    hanging.props.window(hanging,PhotoLens.from(hanging).eye(),packet);
-                    hanging.ink.window(hanging,PhotoLens.from(hanging).eye(),packet);
-                    PhotoBlade.window(hanging,PhotoLens.from(hanging).eye(),packet,PhotoBlade.visible(hanging,p));
-                    hanging.weather.window(hanging,PhotoLens.from(hanging).eye(),packet);
-                }
-                FilmLink.show(p,hanging,packet,packet.contains("Poses") && hanging.suppressed<=m.now()?
-                        PhotoLens.from(hanging).eye():null);
+                boolean active=packet.contains("Poses") && hanging.suppressed<=m.now();
+                if (active) Photos.visuals(hanging,lens.eye(),packet,PhotoBlade.visible(hanging,p),true);
+                FilmLink.show(p,hanging,packet,active?lens.eye():null);
                 send(p,"wall",packet);
             } else {
                 m.watch(p,hanging);

@@ -561,7 +561,17 @@ public final class Photos {
         viewers.put(p.getUUID(),now()+60);
         f.lastUse=now();
     }
-    void sync(ServerPlayer p,Photo f) {
+    // The print, wall and studio use the same visual windows. A wall never carries audio.
+    static void visuals(Photo f,Vec3 eye,CompoundTag tag,boolean blade,boolean wall) {
+        f.props.window(f,eye,tag);
+        f.ink.window(f,eye,tag);
+        PhotoBlade.window(f,eye,tag,blade);
+        f.weather.window(f,eye,tag);
+        PhotoPistons.window(f,eye,tag);
+        var events=PhotoCues.window(f,eye,!wall);
+        if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
+    }
+    PhotoPacket sync(ServerPlayer p,Photo f) {
         var tag=new CompoundTag();
         tag.putUUID("Id",f.id);
         tag.putInt("Time",f.time);
@@ -582,15 +592,7 @@ public final class Photos {
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
         var poses=inside?FrameHistory.poses(f):null;
         var eye=inside?f.focus.aim(p,f,poses,tag):PhotoLens.from(f).eye();
-        if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
-            f.props.window(f,eye,tag);
-            f.ink.window(f,eye,tag);
-            PhotoBlade.window(f,eye,tag,blade);
-            f.weather.window(f,eye,tag);
-            PhotoPistons.window(f,eye,tag);
-            var events=PhotoCues.window(f,eye);
-            if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
-        }
+        if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) visuals(f,eye,tag,blade,false);
         if (inside) {
             tag.put("Poses",poses);
             if (f.data.contains("AnimalTracks") || tag.contains(PhotoProps.KEY)) {
@@ -630,7 +632,9 @@ public final class Photos {
             }
         }
         FilmLink.show(p,f,tag,tag.getBoolean("Lost") || f.suppressed>now()?null:eye);
-        ModNetwork.sendToPlayer(p,new PhotoPacket("clock",tag));
+        var clock=new PhotoPacket("clock",tag);
+        ModNetwork.sendToPlayer(p,clock);
+        return clock;
     }
     void tick() {
         long tick=now();

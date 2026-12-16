@@ -48,6 +48,7 @@ final class PropDisplay {
             case PhotoProps.TRIDENT -> new ThrownTrident(EntityType.TRIDENT,mc.level);
             case PhotoProps.SPECTRAL -> new SpectralArrow(EntityType.SPECTRAL_ARROW,mc.level);
             case PhotoProps.XP -> new ExperienceOrb(mc.level,0,0,0,value);
+            case PhotoProps.FUSE -> new net.minecraft.world.entity.item.PrimedTnt(EntityType.TNT,mc.level);
             default -> new Arrow(EntityType.ARROW,mc.level);
         };
         models.put(key,e);
@@ -69,6 +70,26 @@ final class PropDisplay {
     private static void draw(UUID photo,CompoundTag row,PhotoProps.Pose p,PoseStack pose,
                              MultiBufferSource buffer,int light,boolean flat) {
         int kind=row.getInt("Kind");
+        if (kind==PhotoProps.FALL) {
+            var tag=row.getCompound("Falling");
+            pose.translate(-.5,0,-.5);
+            if (FilmObjects.absent(tag.getString("Name"),net.minecraft.core.registries.BuiltInRegistries.BLOCK)) {
+                FilmDisplay.falling(photo,tag,pose,buffer,light,p.age());
+            } else {
+                var state=PistonDisplay.state(tag);
+                if (state.getRenderShape()==net.minecraft.world.level.block.RenderShape.MODEL)
+                    mc.getBlockRenderer().renderSingleBlock(state,pose,buffer,light,OverlayTexture.NO_OVERLAY);
+            }
+            return;
+        }
+        if (kind==PhotoProps.FUSE) {
+            var model=(net.minecraft.world.entity.item.PrimedTnt)model(kind,1);
+            model.setPos(p.at());
+            model.setFuse(p.state());
+            model.tickCount=(int)p.age();
+            mc.getEntityRenderDispatcher().getRenderer(model).render(model,0,p.age()-model.tickCount,pose,buffer,light);
+            return;
+        }
         boolean drop=kind==PhotoProps.DROP;
         if (drop || kind==PhotoProps.THROWN) {
             var stack=FilmDisplay.item(photo,row.getString("Item"));

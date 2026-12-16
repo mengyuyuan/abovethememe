@@ -62,6 +62,33 @@ final class PhotoPistons {
         return false;
     }
 
+    // Retain only the state used by the block renderer. No item or block entity payload.
+    static CompoundTag appearance(CompoundTag state,boolean portable) {
+        String name=state.getString("Name");
+        var id=name.length()<=192?ResourceLocation.tryParse(name):null;
+        if (id==null) return null;
+        var clean=new CompoundTag();
+        clean.putString("Name",name);
+        var props=new CompoundTag();
+        var original=state.getCompound("Properties");
+        if (BuiltInRegistries.BLOCK.containsKey(id)) {
+            for (var property:BuiltInRegistries.BLOCK.get(id).getStateDefinition().getProperties()) {
+                String key=property.getName(),value=original.getString(key);
+                if (!value.isEmpty() && value.length()<=128 && property.getValue(value).isPresent()) props.putString(key,value);
+            }
+        } else {
+            // A missing block can still have a baked mesh in the portable art library.
+            if (!portable || original.size()>32) return null;
+            for (String key:original.getAllKeys()) {
+                if (key.length()>64 || !original.contains(key,Tag.TAG_STRING) || original.getString(key).length()>128)
+                    return null;
+                props.putString(key,original.getString(key));
+            }
+        }
+        if (!props.isEmpty()) clean.put("Properties",props);
+        return clean;
+    }
+
     // Include the next two server updates to keep a short stroke visible between clock packets.
     static void window(Photo f,Vec3 eye,CompoundTag clock) {
         if (f.cues.isEmpty() || PhotoReel.gap(f,f.time)) return;
@@ -78,20 +105,8 @@ final class PhotoPistons {
                     eye.distanceToSqr(Vec3.atCenterOf(dest))>96*96) continue;
             int stop=stop(f,r);
             if (stop<=t || stop<=f.time-2) continue;
-            var state=r.getCompound("Moved");
-            String name=state.getString("Name");
-            var id=name.length()<=192?ResourceLocation.tryParse(name):null;
-            if (id==null || !BuiltInRegistries.BLOCK.containsKey(id)) continue;
-            // No entity data, components or arbitrary nested tags from a portable photo.
-            var clean=new CompoundTag();
-            clean.putString("Name",name);
-            var props=new CompoundTag();
-            var original=state.getCompound("Properties");
-            for (var property:BuiltInRegistries.BLOCK.get(id).getStateDefinition().getProperties()) {
-                String key=property.getName(),value=original.getString(key);
-                if (!value.isEmpty() && value.length()<=128 && property.getValue(value).isPresent()) props.putString(key,value);
-            }
-            if (!props.isEmpty()) clean.put("Properties",props);
+            var clean=appearance(r.getCompound("Moved"),false);
+            if (clean==null) continue;
             var out=new CompoundTag();
             out.putLong("Cell",dest.asLong());
             out.putInt("Start",t-age);

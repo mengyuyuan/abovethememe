@@ -20,7 +20,8 @@ public final class PhotoEvents {
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
     public static void detonate(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate e) {
-        PhotoCues.effect(e.getLevel(),e.getExplosion().center(),"Burst");
+        var event=e.getExplosion();
+        PhotoCues.burst(e.getLevel(),event,event.center(),event.radius());
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
     public static void impact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent e) {

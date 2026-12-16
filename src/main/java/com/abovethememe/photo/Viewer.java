@@ -120,6 +120,11 @@ public final class Viewer {
         return screen instanceof PhotoScreen print && print.viewingPrint();
     }
     public static boolean backdrop() { return expose && clean && mc.screen==null; }
+    public static boolean movingSubject(Entity entity) {
+        return PropHistory.eligible(entity) || PropHistory.movingBlock(entity) ||
+                entity instanceof com.abovethememe.entity.DayunTruckEntity ||
+                entity instanceof com.abovethememe.entity.DayunFlatEntity;
+    }
     static final Map<UUID,Long> joins=new HashMap<>();
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
@@ -498,8 +503,12 @@ public final class Viewer {
         var id=PhotoCatalog.id(stack);
         var card=PhotoCatalog.cards.get(id);
         if (card==null || card.getByteArray("Cover").length!=PhotoCatalog.BYTES) return false;
+        var wall=walls.get(id);
+        int interval=6;
+        if (wall!=null && wall.timeline.playing())
+            interval=Math.min(interval,32/Math.max(1,Math.abs(wall.optics.getInt("Speed"))));
         if (mc.player!=null && mc.screen==null && frame.distanceToSqr(mc.player)<=64 && mc.level.dimension()!=Photos.STUDIO &&
-                mc.player.tickCount-looked.getOrDefault(id,-10)>=6) {
+                mc.player.tickCount-looked.getOrDefault(id,-10)>=interval) {
             looked.put(id,mc.player.tickCount);
             var tag=new CompoundTag();
             tag.putUUID("Id",id);
@@ -508,7 +517,6 @@ public final class Viewer {
         }
         pose.pushPose();
         try {
-            var wall=walls.get(id);
             boolean gap=wall!=null && wall.optics.getBoolean("Gap");
             var image=gap?blankPrint():texture(card,"Cover",128,72);
             double time=wall==null?0:wall.timeline.sample(System.nanoTime(),mc.isPaused());
@@ -565,6 +573,7 @@ public final class Viewer {
             }
             PistonDisplay.project(n,time,eye,aim,right,pose,out,light,true,0,0);
             PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
+            PhotoPlayback.wall(n,time,eye,aim,right,pose,out);
             SparkDisplay.draw(n,time,eye,pose,out,aim,right,null,0,0);
             InkDisplay.project(n,time,eye,aim,right,pose,out,null,0,0);
             PhotoSky.wall(n,time,pose,out,light);

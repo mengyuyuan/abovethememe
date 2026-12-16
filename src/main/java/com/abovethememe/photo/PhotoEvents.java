@@ -20,7 +20,9 @@ public final class PhotoEvents {
     }
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void detonate(net.minecraftforge.event.level.ExplosionEvent.Detonate e) {
-        PhotoCues.effect(e.getLevel(),e.getExplosion().getPosition(),"Burst");
+        var event=e.getExplosion();
+        PhotoCues.burst(e.getLevel(),event,event.getPosition(),
+                ((com.abovethememe.mixin.PhotoExplosionAccess)event).above$photoRadius());
     }
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void impact(net.minecraftforge.event.entity.ProjectileImpactEvent e) {
