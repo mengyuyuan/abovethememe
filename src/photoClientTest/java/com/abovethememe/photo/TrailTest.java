@@ -24,6 +24,8 @@ import net.minecraft.world.phys.Vec3;
  * Only the visitor moves by command. No fake actor samples, chunk tickets or photo edits. */
 final class TrailTest {
     static final boolean enabled="1".equals(System.getenv("OOB_QA_TRAIL"));
+    private static final boolean valley=ValleyTest.enabled;
+    private static final int floor=valley?ValleyTest.Y:-60;
     private static final String save="PhotoTrail-"+System.currentTimeMillis();
     private static final double X=2056.5,Z=1032.5;
     private static final NavigableMap<Long,Vec3> actual=new TreeMap<>();
@@ -64,7 +66,7 @@ final class TrailTest {
                 if ("1".equals(System.getenv("OOB_QA_BACKGROUND"))) org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
                 var settings=new LevelSettings(save,GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
                 mc.createWorldOpenFlows().createFreshLevel(save,settings,new WorldOptions(4,false,false),
-                        r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
+                        r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(valley?WorldPresets.NORMAL:WorldPresets.FLAT).createWorldDimensions());
                 return;
             }
             if (stage==3) {
@@ -95,6 +97,7 @@ final class TrailTest {
                 System.out.println("TRAIL-FRAMES "+stats(frames)+" over50ms="+frames.stream().filter(t->t>50_000_000).count());
                 check(shown.containsAll(cells) && ground.containsAll(cells),"incomplete view of "+cells.size()+" chunks");
                 check(missing==0 && pauses==0 && back>0 && !Viewer.lost(),"unexpected break in playback");
+                if (valley) ValleyTest.finish();
                 check(error==null,error);
                 System.out.println("TRAIL-PASS "+save);
                 stage=9;
@@ -110,9 +113,9 @@ final class TrailTest {
             else replay(m,p);
         } catch (Throwable ex) { fail(ex); }
     }
-    private static BlockPos marker(long cell) {
+    static BlockPos marker(long cell) {
         var c=new ChunkPos(cell);
-        return new BlockPos(c.getMinBlockX()+8,-60,c.getMinBlockZ()+11);
+        return new BlockPos(c.getMinBlockX()+8,floor,c.getMinBlockZ()+11);
     }
     private static void walk(Photos m,ServerPlayer p,ServerLevel sl) throws Exception {
         age++;
@@ -120,14 +123,19 @@ final class TrailTest {
             sl.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,m.server);
             sl.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,m.server);
             sl.setDayTime(2500);
-            p.connection.teleport(X,-60,Z-4,0,14);
+            if (valley) {
+                ValleyTest.deck(sl,8);
+                p.connection.teleport(X-3,floor,Z,-90,0);
+            } else p.connection.teleport(X,floor,Z-4,0,14);
             p.getPersistentData().putInt("OobBefore",1);
-            p.getPersistentData().putInt("OobAfter",1);
+            p.getPersistentData().putInt("OobAfter",valley?2:1);
         }
-        if (age<50) return;
-        if (age==50) {
+        if (valley && age>8) ValleyTest.deck(sl,age);
+        int begin=valley?560:50;
+        if (age<begin) return;
+        if (age==begin) {
             var pig=EntityType.PIG.create(sl);
-            pig.moveTo(X,-60,Z,-90,0);
+            pig.moveTo(X,floor,Z,-90,0);
             pig.setPersistenceRequired();
             check(sl.addFreshEntity(pig),"spawn");
             key=pig.getUUID();
@@ -144,23 +152,27 @@ final class TrailTest {
             check(parked!=null,"vanished with player nearby");
             if (from==0) from=film.end;
             var c=new ChunkPos(BlockPos.containing(parked));
-            if (film.end-from>=32 && sl.getChunkSource().getChunkNow(c.x,c.z)==null && to==0) {
+            if (valley && to==0) ValleyTest.west(p,film.end);
+            if (film.end-from>=32 && (!valley || film.end>=180) && sl.getChunkSource().getChunkNow(c.x,c.z)==null && to==0) {
                 System.out.println("TRAIL-UNLOADED tick="+film.end+" cell="+c);
-                p.connection.teleport(parked.x,-60,parked.z-4,0,14);
+                p.connection.teleport(parked.x,floor,parked.z-(valley?0:4),0,14);
                 to=-1;
             }
             check(film.end-from<220,"did not unload and return");
             return;
         }
         actual.put(sl.getGameTime(),pig.position());
-        cells.add(pig.chunkPosition().toLong());
+        if (cells.add(pig.chunkPosition().toLong()) && valley) ValleyTest.measure(sl,pig);
+        if (valley && film!=null && to==0) parked=pig.position();
         if (parked!=null && to<=0) {
-            if (to==0) return;
-            to=film.end;
-            pig.setNoAi(false);
-            System.out.println("TRAIL-RETURN id="+key+" gap=["+from+","+to+")");
+            if (to==0 && !valley) return;
+            if (to<0) {
+                to=film.end;
+                pig.setNoAi(false);
+                System.out.println("TRAIL-RETURN id="+key+" gap=["+from+","+to+")");
+            }
         }
-        for (int dx=0;dx<=1;dx++) {
+        if (!valley) for (int dx=0;dx<=1;dx++) {
             long k=ChunkPos.asLong(pig.chunkPosition().x+dx,pig.chunkPosition().z);
             if (marked.add(k)) {
                 sl.setBlockAndUpdate(marker(k),Blocks.GOLD_BLOCK.defaultBlockState());
@@ -172,14 +184,15 @@ final class TrailTest {
         // erase the diamond block. Only the targeted shutter check adds this extra marker.
         if ("1".equals(System.getenv("OOB_QA_TRAIL_SHUTTER_ONLY")) && distance>=32 && distance<33)
             sl.setBlockAndUpdate(marker(ChunkPos.asLong(128,64)).above(2),Blocks.DIAMOND_BLOCK.defaultBlockState());
-        if (age%4==0) p.connection.teleport(pig.getX(),-60,pig.getZ()-4,0,14);
+        if (valley) ValleyTest.follow(p,pig,age,film,to>0);
+        else if (age%4==0) p.connection.teleport(pig.getX(),floor,pig.getZ()-4,0,14);
         if (distance>=256 && film==null) {
             long cold=cells.stream().map(ChunkPos::new).filter(c->sl.getChunkSource().getChunkNow(c.x,c.z)==null).count();
             taken=sl.getGameTime();
             int before=m.history.footprints.hits;
-            var lens=new PhotoLens(new Vec3(pig.getX(),p.getEyeY(),pig.getZ()-4),0,14,.13,1);
+            var lens=valley?ValleyTest.timer(p,pig):new PhotoLens(new Vec3(pig.getX(),p.getEyeY(),pig.getZ()-4),0,14,.13,1);
             long start=System.nanoTime();
-            m.shoot(p,new ItemStack(ModItems.MEMORY_CAMERA.get()),false,null,null,lens);
+            m.shoot(p,new ItemStack(ModItems.MEMORY_CAMERA.get()),valley,null,null,lens);
             long elapsed=System.nanoTime()-start;
             int hits=m.history.footprints.hits-before;
             film=m.album.active.values().stream().filter(f->f.subjects.contains(key)).findFirst().orElseThrow();
@@ -188,8 +201,8 @@ final class TrailTest {
                     " elapsedMs="+elapsed/1e6+" before="+film.before()+" hits="+hits+" id="+key);
             // Grass under a new marker may turn to dirt after the pig leaves, invalidating that
             // copy. A full read on a miss is correct. Verify every block on both paths below.
-            if (hits==0) error="no cold columns reused";
-            check(cold>0 && film.subjects.size()==1,"cold column test setup");
+            if (!valley && hits==0) error="no cold columns reused";
+            check(cold>0 && film.subjects.size()==(valley?2:1) && (!valley || film.subjects.contains(p.getUUID())),"cold column test setup");
             if ("1".equals(System.getenv("OOB_QA_TRAIL_SHUTTER_ONLY"))) {
                 // Force a separate full read only AFTER measuring the shutter, as a reference.
                 check(hits<cold,"edited start was never invalidated");
@@ -207,7 +220,7 @@ final class TrailTest {
                 return;
             }
         }
-        if (distance>=352 && parked==null) {
+        if (!valley && distance>=352 && parked==null) {
             pig.getNavigation().stop();
             pig.setNoAi(true);
             parked=pig.position();
@@ -229,8 +242,8 @@ final class TrailTest {
             return;
         }
         if (age%12==2 || pig.getNavigation().isDone())
-            pig.getNavigation().moveTo(pig.getX()+10,-60,Z,1.45);
-        check(age<2300 && (film==null || film.end<1199),"navigation stalled or ran out of time");
+            pig.getNavigation().moveTo(pig.getX()+10,floor,Z,1.45);
+        check(age<begin+2600 && (film==null || film.end<film.after()),"navigation stalled or ran out of time");
     }
     private static String stats(List<Long> list) {
         var a=list.stream().mapToLong(Long::longValue).sorted().toArray();
@@ -239,6 +252,7 @@ final class TrailTest {
     }
     private static void verify(Photo f,String label) {
         f.commit();
+        if (valley) ValleyTest.verify(f,label,last);
         var row=f.list("AnimalTracks").stream().map(t->(CompoundTag)t)
                 .filter(r->key.equals(r.getUUID("Key"))).findFirst().orElseThrow();
         int[] a=row.getIntArray("Points");
@@ -306,6 +320,7 @@ final class TrailTest {
         if (pig==null || !PhotoView.detached() || !key.equals(PhotoView.subject)) { missing++;return; }
         if (t>to) back++;
         long k=new ChunkPos(film.toSource(pig.blockPosition())).toLong();
+        if (valley) ValleyTest.inspect(k,film,Viewer.clock());
         var pos=film.toWorld(marker(k));
         if (mc.level.getBlockState(pos).is(Blocks.GOLD_BLOCK) && mc.level.getBlockState(pos.above()).is(Blocks.LAPIS_BLOCK))
             ground.add(k);

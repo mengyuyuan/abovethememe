@@ -163,19 +163,28 @@ final class Scene {
     static void landscape(Photo f,ServerLevel sl) {
         if (!f.data.contains("Skyline")) f.data.putIntArray("Skyline",PhotoRelief.skyline(sl,f.center));
         CompoundTag rim=f.data.getCompound("Rim");
-        for (long key:f.terrain.keySet()) {
-            ChunkPos cp=new ChunkPos(key);
-            for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
-                int x=cp.x+i,z=cp.z+j;
-                long k=ChunkPos.asLong(x,z);
-                if (f.terrain.containsKey(k) || rim.contains(Long.toString(k))) continue;
-                var chunk=sl.getChunkSource().getChunkNow(x,z);
-                if (chunk==null) continue;
-                int[] surface=PhotoRelief.outline(chunk,f.center.getY());
-                rim.putIntArray(Long.toString(k),surface);
-            }
-        }
+        for (long key:f.terrain.keySet()) border(f,sl,key,rim);
         f.data.put("Rim",rim);
+    }
+    // Crossing another boundary changes only the eight neighbours of the new footprint.
+    static void extendLandscape(Photo f,ServerLevel sl,long key) {
+        if (!f.data.contains("Rim")) { landscape(f,sl);return; }
+        border(f,sl,key,f.data.getCompound("Rim"));
+    }
+    private static void border(Photo f,ServerLevel sl,long key,CompoundTag rim) {
+        var m=Photos.current;
+        for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++) {
+            if (i==0 && j==0) continue;
+            int x=ChunkPos.getX(key)+i,z=ChunkPos.getZ(key)+j;
+            long k=ChunkPos.asLong(x,z);
+            if (f.terrain.containsKey(k)) continue;
+            String name=Long.toString(k);
+            if (rim.contains(name)) continue;
+            var chunk=sl.getChunkSource().getChunkNow(x,z);
+            int[] surface=chunk!=null?PhotoRelief.outline(chunk,f.center.getY()):
+                    m!=null && m.server.overworld()==sl?m.history.relief.copy(k,f.center.getY()):null;
+            if (surface!=null) rim.putIntArray(name,surface);
+        }
     }
     static CompoundTag rim(Photo f,int x,int z) {
         CompoundTag out=new CompoundTag(),rim=f.data.getCompound("Rim");
