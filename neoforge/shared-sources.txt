@@ -375,6 +375,9 @@ com/abovethememe/photo/PhotoCues.java
 com/abovethememe/photo/PhotoProps.java
 com/abovethememe/photo/PhotoRide.java
 com/abovethememe/photo/PhotoInk.java
+com/abovethememe/photo/PhotoBlade.java
+com/abovethememe/photo/BladeDisplay.java
+com/abovethememe/photo/PhotoLook.java
 com/abovethememe/photo/InkDisplay.java
 com/abovethememe/client/vfx/PhotoBrushVfx.java
 com/abovethememe/photo/RideDisplay.java

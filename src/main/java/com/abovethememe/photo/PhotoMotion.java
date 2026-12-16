@@ -125,7 +125,9 @@ public final class PhotoMotion {
     }
     // Reconstruct locomotion from authoritative game state even if the photographer never saw this player.
     void record(ServerPlayer player,long now,CompoundTag row) {
-        if (files.isEmpty() || row.getBoolean("Absent") || row.contains("FluidView") || row.contains("GateView")) return;
+        if (files.isEmpty() || row.getBoolean("Absent") || row.contains("FluidView") || row.contains("GateView") ||
+                row.contains("Mob") || row.contains("MissingSkin") || !row.hasUUID("Skin")
+                || !player.getUUID().equals(row.getUUID("Skin"))) return;
         var s=players.computeIfAbsent(player.getUUID(),id->new State());
         identify(player,s,now);
         if (s.source==null) return;
@@ -254,6 +256,7 @@ public final class PhotoMotion {
                 || a.getBoolean("Riding")!=b.getBoolean("Riding")
                 || a.getInt("Take")!=b.getInt("Take") || a.getInt("GateView")!=b.getInt("GateView")
                 || a.getInt("FluidView")!=b.getInt("FluidView") || !a.getString("Mob").equals(b.getString("Mob"))
+                || a.getBoolean("MissingSkin")!=b.getBoolean("MissingSkin")
                 || !a.getString(AvatarData.RIG).equals(b.getString(AvatarData.RIG))
                 || !Objects.equals(a.get("Skin"),b.get("Skin")) || !a.getString("Shape").equals(b.getString("Shape"))
                 || !PhotoReel.intact(f.data,a.getInt("T"),b.getInt("T"))) return false;

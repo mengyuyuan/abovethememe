@@ -80,7 +80,7 @@ final class PhotoMemory {
             tracks.add(tag);
         });
         root.put("Tracks",tracks);
-        h.animals.save(root);
+        h.animals.save(root,h.now,h.age);
         h.props.save(root);
         h.ink.save(root);
         root.putLongArray(PhotoWeather.KEY,h.weather.encode(h.now-h.age,h.now));

@@ -779,6 +779,7 @@ public class JsonTraitPaperItem extends Item {
             ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                     20, 0.4, 0.4, 0.4, 0.12);
             ConceptSight.sound(sl, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0f, 1.2f);
+            com.abovethememe.photo.PhotoBlade.block(sp,pos,stack);
             ConceptSight.tell(sp, Component.literal("✦ 已将「" + tag.getString(TAG_DISPLAY_LABEL)
                             + "」安装到「" + sl.getBlockState(pos).getBlock().getName().getString() + "」。原有交互的方块请空手潜行右键顶面。")
                     .withStyle(ChatFormatting.AQUA), true);
@@ -904,9 +905,14 @@ public class JsonTraitPaperItem extends Item {
                                                              ItemStack stack, int traitBit, String keyId, CompoundTag tag,
                                                              boolean interactive, @Nullable net.minecraft.core.Direction face) {
         var reaction = com.abovethememe.core.conceptknife.TraitReactions.onBlockPaper(sl, player, pos, stack, keyId, interactive);
-        if (reaction != InteractionResult.PASS) return reaction;
+        if (reaction != InteractionResult.PASS) {
+            if (interactive && reaction==InteractionResult.SUCCESS) com.abovethememe.photo.PhotoBlade.block(player,pos,stack);
+            return reaction;
+        }
         if (com.abovethememe.core.conceptknife.BlockSkillGrafts.isAbility(tag.getString(TAG_PAPER_KIND), keyId)) {
-            return com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive,face);
+            var installed=com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive,face);
+            if (interactive && installed==InteractionResult.SUCCESS) com.abovethememe.photo.PhotoBlade.block(player,pos,stack);
+            return installed;
         }
         if (("portal_pair".equals(keyId) || "portal".equals(keyId))) {
             if (interactive && player instanceof ServerPlayer sp) {
@@ -1076,6 +1082,7 @@ public class JsonTraitPaperItem extends Item {
         }
         com.abovethememe.core.conceptknife.BlockPhysicalTraits.installed(sl,pos,before,
                 player != null && player.getAbilities().instabuild);
+        if (interactive) com.abovethememe.photo.PhotoBlade.block(player,pos,stack);
         if (interactive && keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
             BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl,pos);
         }
@@ -1438,6 +1445,7 @@ public class JsonTraitPaperItem extends Item {
             });
             ConceptSight.particles(sl, ParticleTypes.PORTAL, target.getX(), target.getY() + 0.6, target.getZ(), 24, 0.35, 0.4, 0.35, 0.12);
             ConceptSight.sound(sl, target.blockPosition(), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.3f);
+            com.abovethememe.photo.PhotoBlade.graft(sp,target,stack);
             ConceptSight.tell(sp, Component.literal("✦ 已将你的重生点绑定到移动目标「" + target.getDisplayName().getString() + "」！")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             if (!player.getAbilities().instabuild) {
@@ -1468,6 +1476,7 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResult.CONSUME;
         }
 
+        com.abovethememe.photo.PhotoBlade.graft(player,target,stack);
         if (stealthToPlayer) {
             if (player instanceof ServerPlayer sp) {
                 ConceptSight.tell(sp, Component.literal("✦ 已悄悄将「" + graftedLabel.getString() + "」贴还给「"
@@ -2207,6 +2216,7 @@ public class JsonTraitPaperItem extends Item {
             }
         }
         Component paperName = paperStack.getHoverName().copy();
+        com.abovethememe.photo.PhotoBlade.item(player,paperStack);
         if (!player.getAbilities().instabuild) {
             paperStack.shrink(1);
         }
@@ -2254,6 +2264,7 @@ public class JsonTraitPaperItem extends Item {
             }
         }
         Component paperName = paperStack.getHoverName().copy();
+        com.abovethememe.photo.PhotoBlade.item(player,paperStack);
         if (player.level().isClientSide) {
             if (ConceptSight.canSee(player)) player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
         } else if (player instanceof ServerPlayer sp) {
@@ -2405,6 +2416,7 @@ public class JsonTraitPaperItem extends Item {
     }
 
     private static void finishUse(ServerLevel sl, ServerPlayer sp, ItemStack stack) {
+        com.abovethememe.photo.PhotoBlade.graft(sp,sp,stack);
         com.abovethememe.core.resonance.RuleEcho.graft(sl, sp, stack);
         ConceptSight.particles(sl, ParticleTypes.ENCHANT, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.4, 0.5, 0.4, 0.1);
         ConceptSight.sound(sl, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.2f);

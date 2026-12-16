@@ -69,6 +69,7 @@ final class Album {
                     var modified=Files.getLastModifiedTime(path);
                     if (modified.equals(seen.put(path,modified))) continue;
                     CompoundTag data=PhotoPort.read(path);
+                    PhotoBlade.portable(data);
                     if (!"OOB_PHOTO_1".equals(data.getString("Format")) || !data.hasUUID("Id"))
                         throw new IOException("Unrecognised photo format");
                     if (data.contains("Segments")) throw new IOException("Incomplete photo package");
@@ -250,6 +251,7 @@ final class Album {
         }
         Path path=root.resolve("exported").resolve("photo-"+id+".oobphoto");
         Scene.makePortable(copy);
+        PhotoBlade.portable(copy);
         PhotoContents.remap(copy,f.id,id);
         new PhotoContents(copy).manifest(copy);
         Scene.validate(new Photo(copy,0));

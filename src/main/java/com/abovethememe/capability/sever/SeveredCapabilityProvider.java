@@ -48,6 +48,9 @@ public class SeveredCapabilityProvider implements ICapabilitySerializable<Compou
     public static Optional<ISeveredCapability> get(LivingEntity entity) {
         return entity.getCapability(CAPABILITY).resolve();
     }
+    public static ISeveredCapability existing(LivingEntity entity) {
+        return get(entity).orElse(null);
+    }
 
     public static void syncToPersistentData(LivingEntity entity, ISeveredCapability cap) {
         entity.getPersistentData().put("abovethememe:severed", cap.serializeNBT());

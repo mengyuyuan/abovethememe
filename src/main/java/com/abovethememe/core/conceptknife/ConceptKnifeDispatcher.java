@@ -2137,6 +2137,10 @@ public class ConceptKnifeDispatcher {
     }
 
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
+        com.abovethememe.photo.PhotoBlade.observe(sp,msg,()->dispatchTraitRequest(sp,msg));
+    }
+
+    private static void dispatchTraitRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
         if (WorldConceptHandler.isActionFrozen(sp)) return;
         if (msg.targetMode()==OpenTraitSeverScreenPacket.MODE_CLICK_CHOICE) {
             RightClickChoices.respond(sp,msg);

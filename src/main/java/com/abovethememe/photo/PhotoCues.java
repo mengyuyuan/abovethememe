@@ -21,6 +21,7 @@ public final class PhotoCues {
     static int duration(String kind) {
         return switch (kind) {
             case "Graze" -> 40;
+            case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
             case "Hurt" -> 10;
             case "Death","Love","Burst","Dust" -> 20;
@@ -153,6 +154,7 @@ public final class PhotoCues {
     }
     static void mark(Photo f,int time,CompoundTag row) {
         if (PhotoInk.is(row)) { f.ink.index(f,time,row); return; }
+        if (PhotoBlade.mark(f,time,row)) return;
         if (row.getInt("Age")!=0) return;
         String label=switch (row.getString("Cue")) {
             case "Graze" -> "吃草";
@@ -183,13 +185,24 @@ public final class PhotoCues {
         });
     }
     static Integer nearby(Photo f,boolean next) {
-        Integer at=next?f.markers.higherKey(f.time):f.markers.lowerKey(f.time);
+        return nearby(f,next,false);
+    }
+    private static Integer adjacent(Photo f,int from,boolean next,boolean blade) {
+        Integer at=next?f.markers.higherKey(from):f.markers.lowerKey(from);
+        if (!blade) return at;
+        Integer other=next?f.bladeMarks.higherKey(from):f.bladeMarks.lowerKey(from);
+        if (at==null) return other;
+        if (other==null) return at;
+        return next?Math.min(at,other):Math.max(at,other);
+    }
+    static Integer nearby(Photo f,boolean next,boolean blade) {
+        Integer at=adjacent(f,f.time,next,blade);
         while (at!=null) {
             Integer previous=at;
             for (var raw:f.data.getList("Cuts",10)) {
                 var gap=(CompoundTag)raw;
                 if (at>=gap.getInt("In") && at<=gap.getInt("Out")) {
-                    at=next?f.markers.higherKey(gap.getInt("Out")):f.markers.lowerKey(gap.getInt("In"));
+                    at=adjacent(f,gap.getInt(next?"Out":"In"),next,blade);
                     break;
                 }
             }
@@ -198,16 +211,22 @@ public final class PhotoCues {
         return at!=null && at>=-f.before() && at<=f.end?at:null;
     }
     static void marker(Photo f,CompoundTag tag) {
-        if (f.markers.isEmpty()) return;
+        marker(f,tag,false);
+    }
+    private static String label(Photo f,int time,boolean blade) {
+        return blade?f.bladeMarks.getOrDefault(time,f.markers.get(time)):f.markers.get(time);
+    }
+    static void marker(Photo f,CompoundTag tag,boolean blade) {
+        if (f.markers.isEmpty() && (!blade || f.bladeMarks.isEmpty())) return;
         for (boolean next:new boolean[]{false,true}) {
-            Integer t=nearby(f,next);
+            Integer t=nearby(f,next,blade);
             if (t==null) continue;
             String key=next?"NextCue":"PrevCue";
             tag.putInt(key,t);
-            tag.putString(key+"Name",f.markers.get(t));
+            tag.putString(key+"Name",label(f,t,blade));
         }
-        if (f.markers.containsKey(f.time) && !PhotoReel.gap(f,f.time))
-            tag.putString("AtCue",f.markers.get(f.time));
+        var name=label(f,f.time,blade);
+        if (name!=null && !PhotoReel.gap(f,f.time)) tag.putString("AtCue",name);
     }
     static void cut(Photo from,Photo to,int start,int end) {
         from.ink.cut(from,to,start,end);

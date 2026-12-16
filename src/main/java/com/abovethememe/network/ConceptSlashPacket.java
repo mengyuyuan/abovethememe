@@ -59,6 +59,11 @@ public class ConceptSlashPacket {
         return style;
     }
 
+    void recordOnFilm(net.minecraft.world.entity.Entity anchor) {
+        com.abovethememe.photo.PhotoBlade.arc(anchor,new net.minecraft.world.phys.Vec3(x,y,z),
+                new net.minecraft.world.phys.Vec3(dirX,dirY,dirZ),new net.minecraft.world.phys.Vec3(nx,ny,nz),radius,colorArgb,style);
+    }
+
     public static void encode(ConceptSlashPacket msg, FriendlyByteBuf buf) {
         buf.writeDouble(msg.x);
         buf.writeDouble(msg.y);

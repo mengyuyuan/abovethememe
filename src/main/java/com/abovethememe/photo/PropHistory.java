@@ -52,6 +52,7 @@ final class PropHistory {
         return e instanceof ItemEntity || e instanceof ExperienceOrb || e instanceof Projectile;
     }
     void join(Entity e,boolean fresh) {
+        if (fresh && e instanceof ItemEntity drop) PhotoBlade.dropped(drop);
         if (PhotoRide.kind(e)!=0) {
             watches.computeIfAbsent(e.getId(),k->new Watch(e));
             return;

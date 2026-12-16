@@ -95,6 +95,7 @@ public final class RightClickChoices {
     private static boolean commit(ServerPlayer who,ItemStack host,ItemStack paper,int mode) {
         if (ConceptRules.special(paper)) return ConceptRules.apply(ConceptRules.item(who,mode,host),paper);
         if (!ConceptItemGrafting.canGraft(host,paper) || !ConceptItemGrafting.graftTraitOntoItem(host,paper)) return false;
+        com.abovethememe.photo.PhotoBlade.item(who,paper);
         if (!who.getAbilities().instabuild) paper.shrink(1);
         return true;
     }

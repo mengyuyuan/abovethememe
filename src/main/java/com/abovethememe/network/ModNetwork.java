@@ -247,6 +247,7 @@ public class ModNetwork {
         if (entity == null || entity.level().isClientSide) {
             return;
         }
+        if (packet instanceof ConceptSlashPacket slash) slash.recordOnFilm(entity);
         CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity), packet);
     }
 

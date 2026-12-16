@@ -123,6 +123,10 @@ final class AvatarPlayer {
         var p=actors.get(e);
         return p!=null && p.model()!=null;
     }
+    static boolean missing(LivingEntity entity) {
+        var p=actors.get(entity);
+        return p!=null && p.anchor.getBoolean("MissingSkin");
+    }
     static float time(LivingEntity e,float fallback) {
         var p=actors.get(e);
         return p==null?fallback:p.t;
