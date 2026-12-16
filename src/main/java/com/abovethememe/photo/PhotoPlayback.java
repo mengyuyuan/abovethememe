@@ -106,6 +106,9 @@ final class PhotoPlayback {
                 case "Burst" -> 9;
                 case "Love" -> 7;
                 case "Impact" -> 6;
+                case "DayunSlam" -> 24;
+                case "DayunCrash" -> 11;
+                case "DayunBump" -> 5;
                 default -> Mth.clamp(r.getInt("Count"),1,32);
             };
             if (center.lengthSqr()>32*32) count=Math.min(count,4);
@@ -118,7 +121,10 @@ final class PhotoPlayback {
                 double x=Math.cos(a),z=Math.sin(a);
                 double spread=blast?(i==0?0:.42+phase*1.7):.15+.45*phase;
                 Vec3 at;
-                if (kind.equals("Dust")) {
+                if (kind.startsWith("Dayun")) {
+                    double radius=kind.equals("DayunSlam")?.44+phase*1.68:.28+phase*.74;
+                    at=center.add(x*radius,.09+(.34+v*.22)*Math.sin(phase*Math.PI),z*radius);
+                } else if (kind.equals("Dust")) {
                     double drift=age*Mth.clamp(r.getFloat("Speed"),-1,1);
                     at=center.add(x*(r.getFloat("DX")+drift),v*(r.getFloat("DY")+drift)+phase*.52,
                             z*(r.getFloat("DZ")+drift));

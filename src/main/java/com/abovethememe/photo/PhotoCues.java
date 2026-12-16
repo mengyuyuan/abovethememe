@@ -26,13 +26,16 @@ public final class PhotoCues {
             case "Hurt" -> 10;
             case "Death","Love","Burst","Dust" -> 20;
             case "Impact" -> 8;
+            case "DayunCrash","DayunBump","DayunSlam" -> 12;
+            case "DayunApproach","DayunWarning","DayunCharge","DayunTransform","DayunChase",
+                 "DayunLift","DayunFold","DayunCoast" -> 1;
             case "Bolt" -> 3;
             case "MountBoat","LeaveBoat","MountCart","LeaveCart","MountHorse","LeaveHorse" -> 1;
             case "Sound","Launch","Drop","Experience","Land","Merge","Pickup" -> 1;
             default -> 0;
         };
     }
-    private static FrameHistory recording(Level level) {
+    static FrameHistory recording(Level level) {
         Photos m=Photos.current;
         return m!=null && level instanceof ServerLevel sl && m.server==sl.getServer() &&
                 sl.getServer().isSameThread() && sl==m.server.overworld()?m.history:null;
@@ -121,6 +124,8 @@ public final class PhotoCues {
 
     // Only short world effects. Private streams and music channels are never sampled.
     static boolean soundAllowed(ResourceLocation id,SoundSource source) {
+        if (source==SoundSource.HOSTILE && id!=null && "abovethememe".equals(id.getNamespace())
+                && "dayun_tires".equals(id.getPath())) return true;
         if (source==null || id==null || !id.getNamespace().equals("minecraft")) return false;
         var path=id.getPath();
         if (path.equals("block.chest.open") || path.equals("block.chest.close")) return false;
@@ -177,8 +182,24 @@ public final class PhotoCues {
             case "Merge" -> "合并";
             case "Pickup" -> "拾取";
             case "Swing" -> "挥动";
+            case "DayunApproach" -> "大运贴面接近";
+            case "DayunWarning" -> "大运现身";
+            case "DayunCharge" -> "大运冲刺";
+            case "DayunCrash" -> "大运撞击";
+            case "DayunTransform" -> "急刹变形";
+            case "DayunChase" -> "汽车人追逐";
+            case "DayunLift" -> "举拳";
+            case "DayunSlam" -> "重拳落地";
+            case "DayunFold" -> "折回二维";
+            case "DayunCoast" -> "惯性滑行";
+            case "DayunBump" -> "滑行碰撞";
             default -> "";
         };
+        if (row.getString("Cue").startsWith("Dayun") && !label.isEmpty()) {
+            f.markers.merge(time,label,(first,action)->first.equals("大运撞击") || first.equals("滑行碰撞")
+                    || first.equals("重拳落地")?first:action);
+            return;
+        }
         if (!label.isEmpty()) f.markers.merge(time,label,(first,action)->switch (first) {
             case "开始降水","放晴","雷暴","雷暴消退","天色变化" -> action;
             default -> first;
@@ -285,7 +306,8 @@ public final class PhotoCues {
         if (f.cues.isEmpty() || PhotoReel.gap(f,f.time)) return list;
         for (var rows:f.cues.subMap(f.time-20,true,f.time,true).descendingMap().values()) for (var r:rows) {
             String kind=r.getString("Cue");
-            if (!kind.equals("Dust") && !kind.equals("Burst") && !kind.equals("Impact") &&
+            if (!kind.equals("DayunSlam") && !kind.equals("DayunCrash") && !kind.equals("DayunBump") &&
+                    !kind.equals("Dust") && !kind.equals("Burst") && !kind.equals("Impact") &&
                     !kind.equals("Love") && !kind.equals("Bolt") && !kind.equals("Sound")) continue;
             int t=r.getInt("T"),age=r.getInt("Age");
             int lifetime=kind.equals("Sound") || kind.equals("Bolt")?8:duration(kind);

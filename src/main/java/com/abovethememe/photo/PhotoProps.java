@@ -21,6 +21,7 @@ final class PhotoProps {
         int span,used;
         int[] trail=new int[WIDTH];
         PhotoRide ride;
+        PhotoDayun rig;
         private int[] drive;
 
         Page(UUID id,long start,long chunk,int age,int kind,String item,int count) {
@@ -60,7 +61,7 @@ final class PhotoProps {
         static Page read(CompoundTag row,long start) {
             int[] points=row.getIntArray("Trail");
             int span=row.getInt("Span"),kind=row.getInt("Kind");
-            if (!row.hasUUID("Object") || kind<DROP || kind>PhotoRide.HORSE || span<0 || span>=LENGTH
+            if (!row.hasUUID("Object") || kind<DROP || kind>PhotoDayun.FLAT || span<0 || span>=LENGTH
                     || points.length<WIDTH || points.length>WIDTH*(span+1) || points.length%WIDTH!=0
                     || points[0]!=0 || row.getString("Item").length()>256) return null;
             for (int i=WIDTH;i<points.length;i+=WIDTH)
@@ -68,13 +69,18 @@ final class PhotoProps {
             var page=new Page(row.getUUID("Object"),start,row.getLong("Chunk"),row.getInt("Age"),
                     kind,row.getString("Item"),Math.max(1,row.getInt("N")));
             page.trail=points; page.used=points.length; page.span=span;
-            if (kind>=PhotoRide.BOAT) {
+            if (kind==PhotoDayun.TRUCK) {
+                page.rig=PhotoDayun.read(row,span);
+                if (page.rig==null) return null;
+            } else if (kind>=PhotoRide.BOAT && kind<=PhotoRide.HORSE) {
                 page.ride=PhotoRide.read(row);
                 if (page.ride==null) return null;
-                if (row.contains("Drive")) {
-                    page.drive=row.getIntArray("Drive");
-                    if (page.drive.length!=points.length/WIDTH) return null;
-                }
+            }
+            if ((page.ride!=null || kind==PhotoDayun.FLAT) && row.contains("Drive")) {
+                page.drive=row.getIntArray("Drive");
+                if (page.drive.length!=points.length/WIDTH) return null;
+                if (kind==PhotoDayun.FLAT) for (int value:page.drive)
+                    if ((value&~63)!=0 || (value&7)>5) return null;
             }
             return page;
         }
@@ -102,6 +108,7 @@ final class PhotoProps {
             row.putInt("Span",until-from);
             row.putIntArray("Trail",points);
             if (ride!=null) ride.write(row);
+            if (rig!=null) rig.write(row,from,until);
             if (drive!=null) row.putIntArray("Drive",Arrays.copyOfRange(drive,a/WIDTH,b/WIDTH+1));
             return row;
         }
@@ -187,12 +194,12 @@ final class PhotoProps {
         if (!rows.isEmpty()) packet.put(KEY,rows);
     }
 
-    record Pose(Vec3 at,float yaw,float pitch,float age,int state) {}
+    record Pose(Vec3 at,float yaw,float pitch,float age,int state,com.abovethememe.core.dayun.DayunPose truck) {}
     private static int state(CompoundTag row,int i) {
         return row.contains("Drive")?row.getIntArray("Drive")[i/WIDTH]:0;
     }
     private static int mix(int kind,int a,int b,double u) {
-        if (a==b || u==0) return a;
+        if (a==b || u==0 || kind==PhotoDayun.FLAT) return a;
         int hi=(a>>>16)+(int)Math.round((short)((b>>>16)-(a>>>16))*u);
         int lo=kind==PhotoRide.HORSE?
                 (int)Math.round(Mth.lerp(u,a&255,b&255)) | (int)Math.round(Mth.lerp(u,a>>8&255,b>>8&255))<<8:
@@ -214,6 +221,7 @@ final class PhotoProps {
         int origin=path[i+3],end=origin;
         int kind=row.getInt("Kind"),drive=state(row,i),target=drive;
         double u=elapsed-(int)elapsed;
+        CompoundTag following=null;
         if (i+WIDTH<path.length && path[i+WIDTH]==(int)elapsed+1) {
             b=at(key,path,i+WIDTH);
             end=path[i+WIDTH+3];
@@ -227,12 +235,15 @@ final class PhotoProps {
                 var other=next.getIntArray("Trail");
                 b=at(next.getLong("Chunk"),other,0); end=other[3];
                 target=state(next,0);
+                following=next;
                 break;
             }
         }
         if (kind>=PhotoRide.BOAT && a.distanceToSqr(b)>16) u=0;
+        float age=(float)(row.getInt("Age")+elapsed);
+        var truck=kind==PhotoDayun.TRUCK?PhotoDayun.pose(row,(int)elapsed,following,(float)u,age):null;
         return new Pose(a.lerp(b,u),angle(origin>>>16,end>>>16,u),angle(origin,end,u),
-                (float)(row.getInt("Age")+elapsed),mix(kind,drive,target,u));
+                age,mix(kind,drive,target,u),truck);
     }
     private static float angle(int a,int b,double u) {
         return (float)(((short)a+(short)(b-a)*u)*ANGLE);

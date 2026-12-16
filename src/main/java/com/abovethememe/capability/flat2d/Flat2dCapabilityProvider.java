@@ -46,6 +46,10 @@ public class Flat2dCapabilityProvider implements ICapabilitySerializable<Compoun
         backend.deserializeNBT(nbt);
     }
 
+    public static IFlat2dCapability existing(LivingEntity entity) {
+        return get(entity).orElse(null);
+    }
+
     public static Optional<IFlat2dCapability> get(@Nullable LivingEntity entity) {
         if (entity == null) {
             return Optional.empty();

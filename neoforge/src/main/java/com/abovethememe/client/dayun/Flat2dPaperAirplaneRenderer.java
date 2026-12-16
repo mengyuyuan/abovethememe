@@ -40,6 +40,8 @@ public final class Flat2dPaperAirplaneRenderer {
     // A fast boat also satisfies the old glide speed heuristic. Decide on one
     // shape before handling speed or local glide memory, including for observers.
     private static Fold fold(Player player) {
+        int recorded=com.abovethememe.photo.Viewer.origami(player);
+        if (recorded>=0) return recorded==1?Fold.BOAT:recorded==2?Fold.PLANE:Fold.NONE;
         if (player == null || player.isSpectator() || player.isPassenger()) return Fold.NONE;
         var cap = Flat2dCapabilityProvider.get(player).orElse(null);
         if (cap == null || !cap.is2d() || cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER) return Fold.NONE;

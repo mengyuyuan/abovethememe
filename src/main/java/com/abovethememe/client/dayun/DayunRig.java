@@ -32,30 +32,28 @@ final class DayunRig {
 
     private final PoseStack p;
     private final VertexConsumer out;
-    private final DayunTruckEntity truck;
+    private final com.abovethememe.core.dayun.DayunPose truck;
     private final int light;
     private final float age, phase, open, raise, stand, arms, step, speed, spin;
     private final float up, down, recovery, crouch, impact, sway, bob, armourPitch;
     private final boolean detail;
 
-    DayunRig(PoseStack p,VertexConsumer out,int light,DayunTruckEntity entity,float partial,float phase) {
+    DayunRig(PoseStack p,VertexConsumer out,int light,com.abovethememe.core.dayun.DayunPose truck,boolean detail) {
         this.p=p;
         this.out=out;
         this.light=light;
-        this.truck=entity;
-        this.phase=phase;
-        long quiet=com.abovethememe.photo.Finger.remaining(entity,5);
-        lampLight=quiet>12?light:0xf000f0;
-        age=quiet>0?entity.getStateTicks():entity.tickCount+partial;
+        this.truck=truck;
+        this.phase=truck.phase();
+        lampLight=truck.quiet()>12?light:0xf000f0;
+        age=truck.age();
         open=ease(.02f,.45f);
         raise=ease(.08f,.86f);
         stand=ease(.17f,.93f);
         arms=ease(.25f,.94f);
-        if (quiet>0) partial=0;
-        step=entity.stridePhase(partial);
-        speed=entity.strideWeight(partial)*stand;
-        spin=entity.getDayunState()==DayunTruckEntity.STATE_TRUCK_CHARGE ? entity.wheelRotation(partial):0;
-        var strike=DayunMotion.pose(entity.smashTime(partial));
+        step=truck.step();
+        speed=truck.weight()*stand;
+        spin=truck.state()==DayunTruckEntity.STATE_TRUCK_CHARGE ? truck.spin():0;
+        var strike=DayunMotion.pose(truck.smash());
         recovery=strike.recover();
         up=strike.lift()*(1-recovery);
         down=strike.swing()*(1-recovery);
@@ -64,8 +62,7 @@ final class DayunRig {
         sway=Mth.sin(step)*speed;
         bob=-.075f*Math.abs(Mth.sin(step))*speed+.032f*Mth.sin(age*.15f)*stand;
         armourPitch=8*speed-14*up+47*down+6*impact;
-        var viewer=net.minecraft.client.Minecraft.getInstance().getCameraEntity();
-        detail=viewer==null || viewer.distanceToSqr(entity)<38*38;
+        this.detail=detail;
     }
 
     private float ease(float start,float end) { return DayunMotion.smooth((phase-start)/(end-start)); }
@@ -363,8 +360,8 @@ final class DayunRig {
         float shoulderY=torsoY+.376f+.08f*up;
         float shoulderZ=torsoZ-.082f+.164f*down;
         float early=Mth.sin(up*Mth.PI);
-        float drive=truck.getSmashReach();
-        float rise=truck.getSmashRise();
+        float drive=truck.reach();
+        float rise=truck.rise();
         float arc=Mth.sin(Mth.PI*down)*(1-recovery);
         float hx=mix(up,s*1.305f,s*.884f);
         hx=mix(down,hx,s*DayunMotion.FIST_OFFSET);

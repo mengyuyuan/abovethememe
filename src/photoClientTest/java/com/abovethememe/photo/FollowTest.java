@@ -67,8 +67,8 @@ final class FollowTest {
         if (step==5 && t==14 && mc.screen instanceof PhotoScreen screen) screen.find();
         try {
             if (step>=5 && t==25) {
-                inspect(mc,step);
                 Screenshot.grab(mc.gameDirectory,"follow-"+step+".png",mc.getMainRenderTarget(),msg->{});
+                inspect(mc,step);
             }
             if (t!=32) return;
             if (step==5) {
@@ -147,12 +147,26 @@ final class FollowTest {
             if (step==10) verify(point.distanceTo(actor.getEyePosition())<2.8,"camera ignored wall");
         }
         if (step==11) {
+            // A successful block lookup does not imply that the terrain renderer built the distant garden.
+            try (var image=Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+                int green=0,gold=0;
+                for (int y=image.getHeight()/10;y<image.getHeight()*4/5;y+=2)
+                    for (int x=0;x<image.getWidth();x+=2) {
+                        int rgb=image.getPixelRGBA(x,y);
+                        int r=rgb&255,g=rgb>>8&255,b=rgb>>16&255;
+                        if (g>r+10 && g>b+15) green++;
+                        if (r>135 && g>95 && g>b+50 && r>b+65) gold++;
+                    }
+                System.out.println("FOLLOW-GARDEN green="+green+" gold="+gold);
+                verify(green+gold>100,"missing visible distant garden");
+            }
             System.out.println("FOLLOW-FRAMES speed=0.25 frames="+frames+" distance="+(maxZ-minZ)+" maxMs="+slowest);
             verify(frames>0 && maxZ>minZ,"distant projection did not advance");
         }
         if (step==13) {
             verify(!PhotoView.active() && point.distanceTo(mc.player.getEyePosition())<.1,"camera not restored");
             verify(PhotoWindow.get(mc.level.getChunkSource(),(f.dx+FAR)>>4,f.dz>>4)==null,"remote column retained");
+            verify(PhotoRenderColumns.empty(),"remote render flags retained");
         }
         if (step==14) verify(mc.screen instanceof PhotoScreen && mc.level.dimension()==Level.OVERWORLD,"outside");
         if (step==16) {

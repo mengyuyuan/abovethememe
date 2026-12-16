@@ -18,6 +18,13 @@ public final class PhotoWindow {
     private static volatile ClientChunkCache owner;
     private static final Map<Long,LevelChunk> extra=new ConcurrentHashMap<>();
     private static final Set<Long> incoming=new HashSet<>();
+    private static boolean dirty;
+    static void flush() {
+        if (!dirty) return;
+        dirty=false;
+        var level=Minecraft.getInstance().level;
+        PhotoRenderColumns.update(level!=null && owner==level.getChunkSource()?level:null,extra.keySet());
+    }
     public static LevelChunk get(ClientChunkCache cache,int x,int z) {
         return owner==cache?extra.get(ChunkPos.asLong(x,z)):null;
     }
@@ -31,6 +38,7 @@ public final class PhotoWindow {
         chunk.replaceWithPacketData(buf,data,blocks);
         extra.put(pos.toLong(),chunk);
         level.onChunkLoaded(pos);
+        dirty=true;
         return chunk;
     }
     static void update(CompoundTag tag) {
@@ -44,11 +52,18 @@ public final class PhotoWindow {
         incoming.retainAll(keep);
         for (long k:tag.getLongArray("Incoming")) if (keep.contains(k)) incoming.add(k);
         for (long k:extra.keySet()) if (!keep.contains(k)) release(level,k);
-        if (keep.isEmpty()) owner=null;
+        if (keep.isEmpty()) {
+            flush();
+            owner=null;
+        }
     }
     static void clear() {
         var level=Minecraft.getInstance().level;
         if (level!=null && owner==level.getChunkSource()) for (long k:extra.keySet()) release(level,k);
+        if (owner!=null) {
+            dirty=true;
+            flush();
+        }
         owner=null;
         incoming.clear();
         extra.clear();
@@ -56,6 +71,7 @@ public final class PhotoWindow {
     private static void release(ClientLevel level,long key) {
         var chunk=extra.remove(key);
         if (chunk==null) return;
+        dirty=true;
         var cp=chunk.getPos();
         if (level.getChunkSource().getChunk(cp.x,cp.z,false)!=null) {
             chunk.clearAllBlockEntities();

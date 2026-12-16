@@ -31,6 +31,10 @@ public final class PhotoClientGameTest {
     }
     static int frame;
     static boolean started;
+    @SubscribeEvent public static void dayunServer(TickEvent.ServerTickEvent e) {
+        if (e.phase!=TickEvent.Phase.END || !"1".equals(System.getenv("OOB_QA_DAYUN"))) return;
+        DayunTest.server();
+    }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         var mc=Minecraft.getInstance();
         if (System.getenv("OOB_AVATAR")!=null) return;
@@ -49,6 +53,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if ("1".equals(System.getenv("OOB_QA_DAYUN"))) { DayunTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_BLADE"))) { BladeTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_INK"))) { InkTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_RIDE"))) { RideTest.tick(mc,t); return; }

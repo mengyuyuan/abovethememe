@@ -158,6 +158,11 @@ public final class Flat2dSurfaceTransitionTracker {
         PoseTarget liveTarget = (style == MobPaperStyle.PLAYER_FULL_2D)
                 ? computePlayerTargetPose(living, flatCap, partialTick)
                 : computeMobTargetPose(living, flatCap, style, partialTick);
+        // A seek or reverse must not restart a live 240 ms transition on an old image.
+        if (com.abovethememe.photo.Viewer.paperPose(living)!=null) {
+            applyPose(poseStack,liveTarget);
+            return;
+        }
         long now = System.nanoTime();
 
         TransitionState st = STATES.get(living.getId());
@@ -183,6 +188,10 @@ public final class Flat2dSurfaceTransitionTracker {
             st.lastBlendedPose = blended;
         }
 
+        applyPose(poseStack,blended);
+    }
+
+    private static void applyPose(PoseStack poseStack,PoseTarget blended) {
         poseStack.translate(blended.tx(), blended.ty(), blended.tz());
         poseStack.mulPose(blended.q());
         poseStack.translate(0.0f, blended.centerY(), blended.localZ());

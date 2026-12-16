@@ -127,6 +127,10 @@ public final class Viewer {
     public record Mesh(boolean rising,long seed,long duration,float progress,float seconds) {}
     public static Mesh dissolve(LivingEntity actor) { return AvatarPlayer.dissolve(actor); }
     public static boolean missingSkin(LivingEntity actor) { return AvatarPlayer.missing(actor); }
+    public static com.abovethememe.capability.flat2d.IFlat2dCapability paperPose(LivingEntity actor) {
+        return AvatarPlayer.paper(actor);
+    }
+    public static int origami(LivingEntity actor) { return AvatarPlayer.origami(actor); }
     static void brush(PoseStack pose,Vec3 eye,boolean sky) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || !clock.getBoolean("Inside")
                 || !clock.contains(PhotoInk.INK) && (sky || !clock.contains(PhotoBlade.KEY)) || lost()) return;
@@ -316,6 +320,7 @@ public final class Viewer {
         return true;
     }
     static void tick() {
+        PhotoWindow.flush();
         if (PhotoView.subject!=null && !PhotoView.active()) PhotoView.clear();
         PropDisplay.releaseOldLevel();
         PhotoSky.update(clock,timeline.frame,true);

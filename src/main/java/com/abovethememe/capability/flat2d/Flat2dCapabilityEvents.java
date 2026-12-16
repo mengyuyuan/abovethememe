@@ -100,6 +100,7 @@ public class Flat2dCapabilityEvents {
         if (living == null || living.level().isClientSide) {
             return;
         }
+        com.abovethememe.photo.PhotoFold.changed(living);
         Flat2dCapabilityProvider.get(living).ifPresent(cap -> {
             Flat2dCapabilityProvider.syncToPersistentData(living, cap);
             SyncFlat2dPacket pkt = SyncFlat2dPacket.from(living, cap);

@@ -9,6 +9,7 @@ import com.abovethememe.core.conceptknife.BladeRules;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.dayun.DayunManager;
 import com.abovethememe.core.dayun.DayunMotion;
+import com.abovethememe.photo.PhotoDayun;
 import com.abovethememe.item.ContainmentBoxItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -392,6 +393,7 @@ public class DayunTruckEntity extends Entity {
                 && visible(sl,position(),primary.position())) victims.add(primary);
         Direction splatFace = Direction.getNearest(fwd.x, 0.0, fwd.z).getOpposite();
         for (LivingEntity le : victims) {
+            PhotoDayun.crash(this,le);
             boolean already2d = Flat2dCapabilityProvider.get(le).map(IFlat2dCapability::is2d).orElse(false);
             Direction wallFace = hasSolidWallAhead(sl, le, fwd) ? splatFace : null;
             if (!already2d) {
@@ -681,6 +683,7 @@ public class DayunTruckEntity extends Entity {
             if (canContact(primary) && overlaps(sl,fist,primary)) victims.add(primary);
         }
         if (!contact) return false;
+        PhotoDayun.contact(this,center,PhotoDayun.Contact.SLAM);
         sl.playSound(null,BlockPos.containing(center),SoundEvents.ANVIL_LAND,SoundSource.HOSTILE,1.55f,.53f);
         sl.playSound(null,BlockPos.containing(center),SoundEvents.IRON_GOLEM_STEP,SoundSource.HOSTILE,1.65f,.51f);
         for (LivingEntity victim : victims) {

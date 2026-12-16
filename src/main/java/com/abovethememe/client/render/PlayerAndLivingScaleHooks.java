@@ -44,7 +44,8 @@ public final class PlayerAndLivingScaleHooks {
                 poseStack.scale(s, s, s);
             }
         }
-        IFlat2dCapability flatCap = Flat2dCapabilityProvider.get(living).orElse(null);
+        IFlat2dCapability flatCap = com.abovethememe.photo.Viewer.paperPose(living);
+        if (flatCap == null) flatCap = Flat2dCapabilityProvider.get(living).orElse(null);
         if (flatCap != null && flatCap.is2d()) {
             if (flatCap.getSurfaceMode() == IFlat2dCapability.SurfaceMode.BOUND_BOOK) {
                 poseStack.scale(.13f, .13f, .007f);

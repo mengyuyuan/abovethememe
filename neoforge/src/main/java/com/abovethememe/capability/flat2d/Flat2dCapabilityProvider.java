@@ -12,6 +12,10 @@ public final class Flat2dCapabilityProvider {
             Attachments.register("flat2d", TAG_MIRROR, Flat2dCapabilityImpl::new,
                     IFlat2dCapability::serializeNBT, IFlat2dCapability::deserializeNBT);
 
+    public static IFlat2dCapability existing(LivingEntity entity) {
+        return entity.getExistingDataOrNull(TYPE);
+    }
+
     public static Optional<IFlat2dCapability> get(LivingEntity entity) {
         return entity == null ? Optional.empty() : Optional.of(entity.getData(TYPE));
     }
