@@ -7,19 +7,20 @@ import net.minecraft.nbt.CompoundTag;
 final class FilmWindow {
     static final int COUNT=96;
     record Stamp(FilmMotion.Ref ref,int start) {}
-    record Blend(short[] a,short[] b,float alpha,String form,int[] from,int[] to) {
+    record Blend(short[] a,short[] b,float alpha,String form,int[] from,int[] to,byte[] pixels) {
         float coord(int i) { return a[i]+(b[i]-a[i])*alpha; }
         int color(int i) { return FilmTint.mix(from[i],to[i],alpha); }
     }
     private static final class Sample {
         final int start,end;
-        final byte[] data;
+        final byte[] data,pixels;
         final FilmPose.Base surface;
         short[] decoded;
         int[] colors;
         boolean tried;
-        Sample(int start,int end,byte[] data,FilmPose.Base surface) {
+        Sample(int start,int end,byte[] data,FilmPose.Base surface,byte[] pixels) {
             this.start=start;this.end=end;this.data=data;this.surface=surface;
+            this.pixels=pixels;
         }
         short[] read() {
             if (!tried) {
@@ -30,6 +31,7 @@ final class FilmWindow {
         }
     }
     private final Set<Stamp> queue=new LinkedHashSet<>();
+    private final Map<Integer,byte[]> palette=new LinkedHashMap<>();
     private final Map<FilmMotion.Ref,NavigableMap<Integer,Sample>> tracks=new HashMap<>();
     void accept(CompoundTag packet,FilmPose.Base base) {
         int start=packet.getInt("T"),end=packet.getInt("Last");
@@ -37,7 +39,17 @@ final class FilmWindow {
         if (start>end || bytes.length==0 || bytes.length>FilmPose.MAX || packet.getInt("Layout")!=base.layout()) return;
         var ref=new FilmMotion.Ref(packet.getString("Key"),packet.getInt("Take"));
         var map=tracks.computeIfAbsent(ref,k->new TreeMap<>());
-        map.put(start,new Sample(start,end,bytes,base));
+        byte[] pixels=FilmPixels.NONE;
+        if (packet.contains("Pixel")) {
+            int id=packet.getInt("Pixel");
+            if (packet.contains("Pixels")) {
+                var data=packet.getByteArray("Pixels");
+                if (data.length<=FilmPose.MAX && FilmPixels.bounded(data)) palette.put(id,data);
+                if (palette.size()>COUNT) palette.remove(palette.keySet().iterator().next());
+            }
+            pixels=palette.getOrDefault(id,FilmPixels.NONE);
+        }
+        map.put(start,new Sample(start,end,bytes,base,pixels));
         queue.add(new Stamp(ref,start));
         if (queue.size()>COUNT) {
             var stamp=queue.iterator().next();
@@ -58,11 +70,11 @@ final class FilmWindow {
         var points=a.read();
         if (points==null) return null;
         var form=a.surface.form();
-        if (time<=a.end) return new Blend(points,points,0,form,a.colors,a.colors);
+        if (time<=a.end) return new Blend(points,points,0,form,a.colors,a.colors,a.pixels);
         var right=map.higherEntry(t);
         if (right==null || right.getKey()>high || right.getKey()-a.end>FilmPose.STEP ||
-                right.getValue().surface!=a.surface) return new Blend(points,points,0,form,a.colors,a.colors);
+                right.getValue().surface!=a.surface) return new Blend(points,points,0,form,a.colors,a.colors,a.pixels);
         var next=right.getValue().read();
-        return next==null?null:new Blend(points,next,(time-a.end)/(right.getKey()-a.end),form,a.colors,right.getValue().colors);
+        return next==null?null:new Blend(points,next,(time-a.end)/(right.getKey()-a.end),form,a.colors,right.getValue().colors,a.pixels);
     }
 }

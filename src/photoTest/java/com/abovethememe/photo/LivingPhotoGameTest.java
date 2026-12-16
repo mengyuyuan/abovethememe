@@ -78,6 +78,95 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void animatedForeignTexture(GameTestHelper h) {
+        var f=inkFilm(8,12);
+        String key=FilmObjects.mobKey("fixture:animated",UUID.randomUUID());
+        var one=new FilmMotion.Ref(key,0);
+        var two=new FilmMotion.Ref(key,1);
+        var face=new FilmArt.Quad(1,-1,new short[20]);
+        var clear=new FilmArt.Ink(256,256,new int[65536]);
+        var art=new FilmArt("",1,List.of(new FilmArt.Ink(1,1,new int[]{123}),clear),
+                List.of(new FilmArt.Frame(0,List.of(face))));
+        try { f.film.received(key,art.bytes()); }
+        catch (java.io.IOException exception) { throw new AssertionError(exception); }
+        var red=new FilmArt.Ink(256,256,clear.rgba().clone());
+        var blue=new FilmArt.Ink(256,256,clear.rgba().clone());
+        red.rgba()[65535]=0x80ff0000;
+        blue.rgba()[0]=-1;blue.rgba()[65535]=0xff0000ff;
+        var a=FilmPixels.encode(art.ink(),Arrays.asList(null,red),FilmPose.MAX);
+        var b=FilmPixels.encode(art.ink(),Arrays.asList(null,blue),FilmPose.MAX);
+        var result=FilmPixels.decode(art.ink(),b);
+        h.assertTrue(a.length<40 && b.length<2048 && result.get(0)==art.ink().get(0) &&
+                Arrays.equals(result.get(1).rgba(),blue.rgba()) && clear.rgba()[65535]==0 &&
+                FilmPixels.decode(art.ink(),Arrays.copyOf(a,a.length-1))==null &&
+                FilmPixels.decode(art.ink(),Arrays.copyOf(b,b.length+1))==null &&
+                FilmPixels.decode(List.of(clear),a)==null && FilmPixels.decode(art.ink(),new byte[]{127,-1,-1,-1,0})==null,
+                "texture edges, immutable base, truncated or oversized delta");
+        var noisy=clear.rgba().clone();
+        var random=new java.util.Random(7744);
+        for (int y=9;y<210;y++) for (int x=7;x<174;x++) noisy[y*256+x]=random.nextInt()|0xff000000;
+        var high=Arrays.asList(null,new FilmArt.Ink(256,256,noisy));
+        var preview=FilmPixels.preview(art.ink(),high,FilmPose.MAX);
+        h.assertTrue(FilmPixels.encode(art.ink(),high,FilmPose.MAX)==null &&
+                preview!=null && preview.length<=FilmPose.MAX && FilmPixels.valid(art.ink(),preview) &&
+                FilmPixels.preview(art.ink(),high,8)==null,"noisy texture fallback budget");
+        var limited=FilmPixels.decode(art.ink(),preview);
+        var output=limited.get(1).rgba();
+        h.assertTrue(limited.get(0)==art.ink().get(0) && output[0]==0 && output[8*256+7]==0 &&
+                output[9*256+7]==noisy[11*256+9] && output[209*256+173]==noisy[209*256+173] &&
+                output[210*256+173]==0 && output[209*256+174]==0,"downsampled rectangle leaked outside bounds");
+        var base=new FilmPose.Base(art);
+        int layout=base.layout();
+        byte[] rest={0};
+        var moved=FilmPose.pack(new short[]{60,0,0,0,0,0,0,0,0,0,0,0},base.rest());
+        h.assertTrue(f.motion.append(f,one,layout,-3,-3,rest) &&
+                f.motion.append(f,one,layout,0,0,rest,"",a) && f.motion.append(f,one,layout,3,3,moved,"",b) &&
+                f.motion.append(f,one,layout,6,6,rest,"",a.clone()) && f.motion.append(f,two,layout,0,0,rest,"",b.clone()) &&
+                f.motion.append(f,two,layout,3,3,rest,"",b.clone()),"texture samples");
+        f.commit();
+        var saved=PhotoSegments.snapshot(f.data);
+        var copy=new Photo(saved.copy(),1);
+        var motion=copy.motion;
+        h.assertTrue(!motion.damaged && motion.entries==5 && motion.pixelBytes==a.length+b.length &&
+                saved.getList(FilmPixels.KEY,7).size()==2 && motion.tracks.get(one).entries.get(0).pixels==
+                motion.tracks.get(one).entries.get(6).pixels,"repeated textures or pose-only collapse");
+        var window=new FilmWindow();
+        var sent=new HashSet<Integer>();
+        for (var ref:List.of(one,two)) for (var span:motion.tracks.get(ref).entries.descendingMap().values()) {
+            var row=new CompoundTag();
+            row.putInt("Take",ref.take());row.putString("Key",key);row.putInt("Layout",layout);
+            row.putInt("T",span.start);row.putInt("Last",span.end);row.putByteArray("XYZ",span.delta);
+            if (span.pixels.length>0) {
+                int id=motion.slot(span.pixels);
+                row.putInt("Pixel",id);
+                if (sent.add(id)) row.putByteArray("Pixels",span.pixels);
+            }
+            window.accept(row,base);
+        }
+        var mid=window.sample(one,1.5f,-3,6);
+        h.assertTrue(mid.coord(0)==30 && Arrays.equals(mid.pixels(),a) &&
+                Arrays.equals(window.sample(two,1.5f,-3,6).pixels(),b) &&
+                Arrays.equals(window.sample(one,3,-3,6).pixels(),b) &&
+                window.sample(one,-1,-3,6).pixels().length==0 &&
+                window.sample(one,1.5f,1,6)==null,"texture crossed time, exposure or cut");
+        var clip=inkFilm(0,1);
+        clip.data.put(FilmArt.KEY,f.film.art().copy());
+        motion.tracks.remove(two);
+        motion.cut(clip.motion,1,2);
+        clip.commit();
+        var strip=new Photo(clip.data.copy(),2);
+        var track=strip.motion.tracks.get(one);
+        h.assertTrue(strip.motion.pixelBytes==a.length && track.at(0)[0]==20 && track.at(1)[0]==40 &&
+                Arrays.equals(track.entries.get(1).pixels,a),"trim inside texture hold");
+        var broken=saved.copy();
+        ((ByteArrayTag)broken.getList(FilmPixels.KEY,7).get(0)).getAsByteArray()[4]^=1;
+        var repaired=new Photo(broken,3);
+        var kept=repaired.motion.tracks.get(one);
+        h.assertTrue(repaired.motion.damaged && kept.at(1)[0]==20 && kept.entries.floorEntry(0).getValue().pixels.length==0 &&
+                Arrays.equals(kept.entries.get(3).pixels,b),"bad image discarded neighboring motion");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
     public static void pulsingForeignLayer(GameTestHelper h) {
         var f=inkFilm(0,6);
         var ref=new FilmMotion.Ref(FilmObjects.mobKey("fixture:light",UUID.randomUUID()),0);

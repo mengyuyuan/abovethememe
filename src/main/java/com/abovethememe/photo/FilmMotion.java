@@ -12,6 +12,11 @@ final class FilmMotion {
     final Map<Ref,FilmPose.Track> tracks=new LinkedHashMap<>();
     private final Set<String> active=new HashSet<>();
     private final Set<String> forms=new HashSet<>();
+    // Immutable compressed rectangles. One copy across movement, repeated animation cycles and actors.
+    private final Map<java.nio.ByteBuffer,Integer> slots=new HashMap<>();
+    private final List<byte[]> palette=new ArrayList<>();
+    int pixelBytes;
+    int slot(byte[] pixels) { return slots.getOrDefault(java.nio.ByteBuffer.wrap(pixels),-1); }
     private final Map<String,byte[]> packed=new HashMap<>();
     byte[] wire(Photo f,String form) {
         return packed.computeIfAbsent(form,k->FilmForm.pack(f.film.art().getByteArray(k)));
@@ -41,19 +46,38 @@ final class FilmMotion {
         return append(f,ref,layout,start,end,delta,"");
     }
     boolean append(Photo f,Ref ref,int layout,int start,int end,byte[] delta,String form) {
+        return append(f,ref,layout,start,end,delta,form,FilmPixels.NONE);
+    }
+    boolean append(Photo f,Ref ref,int layout,int start,int end,byte[] delta,String form,byte[] pixels) {
         if (start< -f.before() || end<start || end>f.end || ref.take<0 || !ref.key.startsWith("e/")) return false;
         var template=base(f,ref.key);
         var surface=form.isEmpty()?template:form.startsWith("v/")?base(f,form):null;
         if (template==null || surface==null || surface.layout()!=layout || surface.decode(delta)==null) return false;
-        return add(ref,template,start,end,delta,surface);
+        if (pixels.length>FilmPose.MAX || !FilmPixels.valid(surface.layers(),pixels)) {
+            damaged=true;
+            pixels=FilmPixels.NONE;
+        }
+        return add(ref,template,start,end,delta,surface,pixels);
     }
-    private boolean add(Ref ref,FilmPose.Base template,int start,int end,byte[] delta,FilmPose.Base surface) {
+    private boolean add(Ref ref,FilmPose.Base template,int start,int end,byte[] delta,FilmPose.Base surface,byte[] pixels) {
         if (bytes+delta.length+96>TOTAL || tracks.size()>=FilmArt.COUNT && !tracks.containsKey(ref)) {
             limited=true; return false;
         }
         var track=tracks.computeIfAbsent(ref,k->new FilmPose.Track(template));
         int n=track.entries.size();
-        if (!track.add(start,end,delta,surface)) return false;
+        int id=pixels.length==0?-1:slot(pixels);
+        if (id>=0) pixels=palette.get(id);
+        else if (pixels.length>0 && bytes+delta.length+pixels.length+192>TOTAL) {
+            limited=true;
+            pixels=FilmPixels.NONE;
+        }
+        if (!track.add(start,end,delta,surface,pixels)) return false;
+        if (pixels.length>0 && id<0) {
+            slots.put(java.nio.ByteBuffer.wrap(pixels),palette.size());
+            palette.add(pixels);
+            bytes+=pixels.length+96;
+            pixelBytes+=pixels.length;
+        }
         if (!surface.form().isEmpty()) forms.add(surface.form());
         if (track.entries.size()>n) {
             entries++;
@@ -67,6 +91,7 @@ final class FilmMotion {
         offset=f.data.getInt("ArtOffset");
         damaged=f.data.getBoolean("PoseDamage");
         limited=f.data.getBoolean("PoseLimit");
+        var library=f.data.getList(FilmPixels.KEY,7);
         for (var raw:f.data.getList(KEY,10)) {
             var group=(CompoundTag)raw;
             var ref=new Ref(group.getString("Key"),group.getInt("Take"));
@@ -80,9 +105,19 @@ final class FilmMotion {
                 var delta=row.getByteArray("XYZ");
                 var form=row.getString("Form");
                 var surface=form.isEmpty()?template:form.startsWith("v/")?base(f,form):null;
+                var pixels=FilmPixels.NONE;
+                if (row.contains("Pixel")) {
+                    int id=row.getInt("Pixel");
+                    if (id>=0 && id<library.size()) pixels=((ByteArrayTag)library.get(id)).getAsByteArray();
+                    if (pixels.length==0 || pixels.length>FilmPose.MAX || !FilmPixels.bounded(pixels) ||
+                            Arrays.hashCode(pixels)!=row.getInt("PixelCheck")) {
+                        damaged=true;
+                        pixels=FilmPixels.NONE;
+                    }
+                }
                 if (surface==null || t< -f.before() || end<t || end>f.end || FilmTint.offset(delta,surface.rest().length/12)<0 ||
                         row.getInt("Check")!=(Arrays.hashCode(delta)^form.hashCode()) ||
-                        !add(ref,template,t,end,delta,surface)) damaged=true;
+                        !add(ref,template,t,end,delta,surface,pixels)) damaged=true;
                 if (limited && bytes>=TOTAL-96) break;
             }
         }
@@ -107,12 +142,22 @@ final class FilmMotion {
                 var form=span.surface.form();
                 if (!form.isEmpty()) row.putString("Form",form);
                 row.putInt("Check",Arrays.hashCode(span.delta)^form.hashCode());
+                if (span.pixels.length>0) {
+                    row.putInt("Pixel",slot(span.pixels));
+                    row.putInt("PixelCheck",Arrays.hashCode(span.pixels));
+                }
                 poses.add(row);
             }
             group.put("Poses",poses);
             groups.add(group);
         }
         if (groups.isEmpty()) data.remove(KEY); else data.put(KEY,groups);
+        if (palette.isEmpty()) data.remove(FilmPixels.KEY);
+        else {
+            var library=new ListTag();
+            for (var pixels:palette) library.add(new ByteArrayTag(pixels));
+            data.put(FilmPixels.KEY,library);
+        }
         changed=false;
     }
     // Copies only retained samples. If the edit falls between observations, bake the exact cut pose.
@@ -128,7 +173,7 @@ final class FilmMotion {
             for (var span:track.entries.values()) {
                 if (span.end<from) continue;
                 if (span.start>to) break;
-                out.add(ref,track.base,Math.max(0,span.start-from),Math.min(to,span.end)-from,span.delta,span.surface);
+                out.add(ref,track.base,Math.max(0,span.start-from),Math.min(to,span.end)-from,span.delta,span.surface,span.pixels);
             }
             var last=track.entries.floorEntry(to);
             if (last!=null && last.getValue().end<to) edge(out,ref,track,to,to-from);
@@ -141,7 +186,7 @@ final class FilmMotion {
         var colors=track.colorsAt(t);
         if (colors==null) return;
         var delta=FilmTint.attach(FilmPose.pack(p,surface.rest()),FilmTint.runs(colors),surface.tint());
-        if (delta!=null) out.add(ref,track.base,dst,dst,delta,surface);
+        if (delta!=null) out.add(ref,track.base,dst,dst,delta,surface,track.entries.floorEntry(t).getValue().pixels);
         else out.limited=true;
     }
     void pruneForms(CompoundTag art) {
@@ -149,6 +194,7 @@ final class FilmMotion {
             if (key.startsWith("v/") && !forms.contains(key)) art.remove(key);
     }
     void describe(CompoundTag card) {
+        if (!palette.isEmpty()) card.putInt("MotionPixels",palette.size());
         if (!forms.isEmpty()) card.putInt("MotionForms",forms.size());
         if (entries!=0) {
             int from=Integer.MAX_VALUE,to=Integer.MIN_VALUE;

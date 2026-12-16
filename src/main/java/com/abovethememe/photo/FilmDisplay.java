@@ -26,6 +26,7 @@ final class FilmDisplay {
     private static final Map<LivingEntity,Actor> actors=new WeakHashMap<>();
     private record Actor(UUID photo,FilmMotion.Ref ref,String role,int time,float width,float height,
                          int offset,int low,int high) {}
+    private record Paint(Mesh mesh,byte[] pixels) {}
     private static final class Sheet {
         final FilmLink.Parts parts=new FilmLink.Parts();
         final FilmWindow poses=new FilmWindow();
@@ -34,7 +35,30 @@ final class FilmDisplay {
         final Map<String,ItemStack> items=new HashMap<>();
         final List<String> slots=new ArrayList<>();
         int bytes;
-        void close() { meshes.values().forEach(Mesh::close);dust.close(); }
+        private final Map<Paint,ResourceLocation[]> changed=new LinkedHashMap<>(32,.75f,true);
+        ResourceLocation[] paint(Mesh mesh,byte[] bytes) {
+            // A shared mesh can appear at different moments in two takes. Never mutate its base texture.
+            var key=new Paint(mesh,bytes);
+            var hit=changed.get(key);
+            if (hit!=null) return hit;
+            var base=mesh.art.ink();
+            var layers=FilmPixels.decode(base,bytes);
+            var result=new ResourceLocation[base.size()];
+            if (layers!=null) for (int i=0;i<base.size();i++)
+                if (layers.get(i)!=base.get(i)) result[i]=Mesh.upload(layers.get(i));
+            changed.put(key,result);
+            if (changed.size()>32) release(changed.remove(changed.keySet().iterator().next()));
+            return result;
+        }
+        private static void release(ResourceLocation[] textures) {
+            for (var id:textures) if (id!=null) mc.getTextureManager().release(id);
+        }
+        void close() {
+            changed.values().forEach(Sheet::release);
+            changed.clear();
+            meshes.values().forEach(Mesh::close);
+            dust.close();
+        }
     }
     static SparkDisplay sparks(CompoundTag clock) {
         if (!clock.contains("SparkFrom") || !clock.hasUUID("Id")) return null;
@@ -141,7 +165,8 @@ final class FilmDisplay {
                 var alternate=sheet.meshes.get(motion.form());
                 if (alternate!=null) mesh=alternate; else motion=null;
             }
-            mesh.draw(pose,out,light,time+info.offset,motion);
+            var layers=motion==null || motion.pixels().length==0?null:sheet.paint(mesh,motion.pixels());
+            mesh.draw(pose,out,light,time+info.offset,motion,layers);
         }
         else {
             pose.scale(info.width,info.height,info.width);
@@ -191,16 +216,18 @@ final class FilmDisplay {
         }
         ResourceLocation texture(int i) {
             if (textures[i]!=null) return textures[i];
-            var ink=art.ink().get(i);
+            return textures[i]=upload(art.ink().get(i));
+        }
+        private static ResourceLocation upload(FilmArt.Ink ink) {
             var pixels=new NativeImage(ink.width(),ink.height(),false);
             for (int y=0;y<ink.height();y++) for (int x=0;x<ink.width();x++)
                 pixels.setPixelRGBA(x,y,ink.rgba()[y*ink.width()+x]);
-            return textures[i]=mc.getTextureManager().register("oob_film",new DynamicTexture(pixels));
+            return mc.getTextureManager().register("oob_film",new DynamicTexture(pixels));
         }
         void draw(PoseStack pose,MultiBufferSource out,int light,float time) {
-            draw(pose,out,light,time,null);
+            draw(pose,out,light,time,null,null);
         }
-        void draw(PoseStack pose,MultiBufferSource out,int light,float time,FilmWindow.Blend motion) {
+        void draw(PoseStack pose,MultiBufferSource out,int light,float time,FilmWindow.Blend motion,ResourceLocation[] layers) {
             var frames=art.frames();
             int l=motion==null?0:frames.size()-1;
             while (l+1<frames.size() && frames.get(l+1).time()<=time) l++;
@@ -224,7 +251,7 @@ final class FilmDisplay {
                 if (length<.001f) continue;
                 int color=motion==null?face.color():motion.color(i);
                 if ((color>>>24)==0) continue;
-                var id=texture(face.material());
+                var id=layers==null || layers[face.material()]==null?texture(face.material()):layers[face.material()];
                 var v=out.getBuffer((color>>>24)==255?RenderType.entityCutoutNoCull(id):RenderType.entityTranslucent(id));
                 for (int j=0,k=0;j<20;j+=5,k+=3) FilmVertices.draw(v,pose,
                         xyz[k]/512f,xyz[k+1]/512f,xyz[k+2]/512f,color,
