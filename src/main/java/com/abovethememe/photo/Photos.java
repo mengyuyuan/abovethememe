@@ -274,6 +274,40 @@ public final class Photos {
         int x=src.getX()>>4,z=src.getZ()>>4;
         for (int i=-2;i<=2;i++) for (int j=-2;j<=2;j++) Scene.load(f,studio(),ChunkPos.asLong(x+i,z+j));
     }
+
+    // Keep the synchronous landing area small. Outside it only populate recorded
+    // columns that vanilla already has ready for this viewer. No overworld tickets.
+    private void reveal(Photo f,ServerPlayer p,ListTag poses,int radius) {
+        if (f.loaded.size()==f.terrain.size()) return;
+        var here=p.chunkPosition();
+        int x=here.x-(f.dx>>4),z=here.z-(f.dz>>4);
+        // On a seek the animal may be well ahead of the body. Its ground goes first.
+        int count=0;
+        long start=System.nanoTime();
+        for (var entry:poses) {
+            var row=(CompoundTag)entry;
+            if (!row.hasUUID("Key") || !f.subjects.contains(row.getUUID("Key"))) continue;
+            var at=BlockPos.containing(row.getDouble("X"),0,row.getDouble("Z"));
+            int u=(at.getX()-f.dx)>>4,v=(at.getZ()-f.dz)>>4;
+            if (Math.abs(u-x)>radius || Math.abs(v-z)>radius) continue;
+            if (revealColumn(f,p,u,v) && (++count==4 || System.nanoTime()-start>=3000000L)) return;
+        }
+        for (int r=0;r<=radius;r++) for (int i=-r;i<=r;i++) {
+            int stride=Math.abs(i)==r?1:2*r;
+            for (int j=-r;j<=r;j+=stride) {
+                if (revealColumn(f,p,x+i,z+j) && (++count==4 || System.nanoTime()-start>=3000000L)) return;
+            }
+        }
+    }
+    private boolean revealColumn(Photo f,ServerPlayer p,int x,int z) {
+        long key=ChunkPos.asLong(x,z);
+        if (!f.terrain.containsKey(key) || f.loaded.contains(key)) return false;
+        var source=p.serverLevel().getChunkSource();
+        var cp=new ChunkPos(x+(f.dx>>4),z+(f.dz>>4));
+        if (source.getChunkNow(cp.x,cp.z)==null || !source.chunkMap.getPlayers(cp,false).contains(p)) return false;
+        Scene.load(f,p.serverLevel(),key);
+        return true;
+    }
     void enter(ServerPlayer p,Photo f,Vec3 src,boolean captured) {
         ServerLevel stage=studio();
         if (f.flat() || f.suppressed>now() || stage==null || p.level()==stage) return;
@@ -624,10 +658,15 @@ public final class Photos {
             tag.put("Lids",FrameHistory.lids(f));
             int x=BlockPos.containing(eye).getX()>>4,z=BlockPos.containing(eye).getZ()>>4;
             tag.putLong("ViewCell",ChunkPos.asLong(x,z));
+            int radius=server.getPlayerList().getViewDistance();
+            if (!tag.getBoolean("Lost") && !tag.hasUUID("Focus")) reveal(f,p,poses,radius);
             var area=new ArrayList<Long>();
-            for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
-                if (f.loaded.contains(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
+            for (long key:f.loaded) {
+                int u=ChunkPos.getX(key)+(f.dx>>4),v=ChunkPos.getZ(key)+(f.dz>>4);
+                if (Math.max(Math.abs(u-x),Math.abs(v-z))<=Math.max(3,radius))
+                    area.add(ChunkPos.asLong(u,v));
             }
+            Collections.sort(area);
             tag.putLongArray("Area",area);
             PhotoMargin.write(f,studio().players(),p,tag);
             tag.putInt("Horizon",f.center.getY());
@@ -696,7 +735,8 @@ public final class Photos {
                     stayLost(p,f);
                 } else {
                     if (f.contains(p.blockPosition())) f.safe.put(p.getUUID(),p.position());
-                    if (tick%5==0 || f.loaded.isEmpty()) nearby(f,f.toSource(p.blockPosition()));
+                    if (tick%5==0 || !f.loaded.contains(f.key(f.toSource(p.blockPosition()))) && f.contains(p.blockPosition()))
+                        nearby(f,f.toSource(p.blockPosition()));
                 }
                 if (f.loaded.contains(f.key(f.center))) f.edge.place(f,studio());
                 if (f.edge.step(this,f,p)) continue;
@@ -721,8 +761,14 @@ public final class Photos {
                         var data=player.getPersistentData();
                         if (!data.hasUUID(IN) || !data.getUUID(IN).equals(f.id)) continue;
                         var cp=new ChunkPos(f.toSource(player.blockPosition()));
-                        for (int x=-3;x<=3;x++) for (int z=-3;z<=3;z++)
-                            keep.add(ChunkPos.asLong(cp.x+x,cp.z+z));
+                        int radius=Math.max(3,server.getPlayerList().getViewDistance());
+                        for (long key:f.loaded) {
+                            int x=ChunkPos.getX(key),z=ChunkPos.getZ(key);
+                            if (Math.max(Math.abs(x-cp.x),Math.abs(z-cp.z))>radius) continue;
+                            if (Math.max(Math.abs(x-cp.x),Math.abs(z-cp.z))<=3 ||
+                                    studio().getChunkSource().getChunkNow(x+(f.dx>>4),z+(f.dz>>4))!=null)
+                                keep.add(key);
+                        }
                     }
                     f.focus.keep(f,studio(),keep);
                     int was=f.loaded.size();

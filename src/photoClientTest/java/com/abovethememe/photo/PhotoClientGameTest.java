@@ -66,7 +66,7 @@ public final class PhotoClientGameTest {
             if ((village || "1".equals(System.getenv("OOB_QA_CONTACT")) || "1".equals(System.getenv("OOB_QA_LAMB"))
                     || "1".equals(System.getenv("OOB_QA_ENCOUNTER")) || "1".equals(System.getenv("OOB_QA_PISTON"))
                     || "1".equals(System.getenv("OOB_QA_GRAVITY")) || MistTest.enabled || JournalTest.enabled || SheepVisitTest.enabled || ThresholdTest.enabled
-                    || System.getenv("OOB_QA_FILM")!=null)
+                    || TrailViewTest.enabled || System.getenv("OOB_QA_FILM")!=null)
                     && "1".equals(System.getenv("OOB_QA_BACKGROUND")))
                 org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
             var settings=new LevelSettings("PhotoQA",GameType.CREATIVE,false,village?Difficulty.NORMAL:Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
@@ -81,6 +81,7 @@ public final class PhotoClientGameTest {
         if (JournalTest.enabled) { JournalTest.tick(mc,t); return; }
         if (SheepVisitTest.enabled) { SheepVisitTest.tick(mc,t); return; }
         if (ThresholdTest.enabled) { ThresholdTest.tick(mc,t); return; }
+        if (TrailViewTest.enabled) { TrailViewTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_VILLAGE"))) { VillageTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CONTACT"))) { ContactTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_DAYUN"))) { DayunTest.tick(mc,t); return; }

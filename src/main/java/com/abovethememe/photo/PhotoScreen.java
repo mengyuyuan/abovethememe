@@ -259,6 +259,16 @@ final class PhotoScreen extends Screen {
     private int axis() { return inside?height-83:height/2; }
     private void dock(int x) {
         int y=height-22;
+        if (card.hasUUID("FirstSubject")) {
+            button(x-144,y-28,24,"初见",()->{
+                var n=target();
+                n.putUUID("Subject",card.getUUID("FirstSubject"));
+                n.putBoolean("First",true);
+                Viewer.send("focus",n);
+                onClose();
+            }).setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                    "跟随至首次出现  "+precise(card.getInt("FirstTime")))));
+        }
         playback=button(x-144,y,46,playing?"暂停":"播放",()->send("play"));
         playback.active=before+after>0;
         button(x-96,y,46,"快门",()->{time=0;send("seek");});
@@ -618,6 +628,11 @@ final class PhotoScreen extends Screen {
                 }
                 double displayTime=playing && card.hasUUID("Id")?Viewer.currentTime(card.getUUID("Id"),time):time;
                 int mid=coordinate(0);
+                if (inside && card.hasUUID("FirstSubject")) {
+                    int at=coordinate(card.getInt("FirstTime"));
+                    g.fill(at-1,y+32,at+2,y+39,0xff247393);
+                    g.fill(at-2,y+32,at+3,y+34,0xff247393);
+                }
                 if (!prevCue.isEmpty()) g.fill(coordinate(prevTime)-1,y+34,coordinate(prevTime)+1,y+39,0xffe6a049);
                 if (!nextCue.isEmpty()) g.fill(coordinate(nextTime)-1,y+34,coordinate(nextTime)+1,y+39,0xffe6a049);
                 double pin=mid+displayTime*(before>0 && after>0?118:236)/Math.max(1,displayTime<0?before:after);

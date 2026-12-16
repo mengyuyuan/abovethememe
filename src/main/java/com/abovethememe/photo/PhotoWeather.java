@@ -207,6 +207,8 @@ final class PhotoWeather {
         return column==null?0:column.getInt(LANE);
     }
     void window(Photo f,Vec3 eye,CompoundTag packet) {
+        if (packet.getBoolean("Inside") && f.data.contains("DayTime"))
+            packet.putLong("StillDay",Math.max(0,f.data.getLong("Day")-1)*24000L+f.data.getInt("DayTime"));
         if (tracks.isEmpty() || PhotoReel.gap(f,f.time)) return;
         boolean inside=packet.getBoolean("Inside");
         BlockPos here=inside?f.toSource(BlockPos.containing(eye)):f.center;

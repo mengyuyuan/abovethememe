@@ -135,8 +135,12 @@ public final class PhotoActions {
         PhotoSites.firstView(p,f);
         if (p.level()!=Photos.current.studio()) f.edge.raise(p,true,Photos.current.now());
         CompoundTag n=f.card();
-        if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));
-        n.putBoolean("Inside",Photos.current.inside(p)==f);
+        boolean inside=Photos.current.inside(p)==f;
+        if (inside) {
+            n.remove("Cover");
+            if (!p.getPersistentData().getBoolean(Photos.LOST)) f.focus.markFirst(f,p,n);
+        } else if (f.data.getByteArray("Print").length==4*PhotoCatalog.BYTES) n.put("Print",f.data.get("Print"));
+        n.putBoolean("Inside",inside);
         show(p,n);
     }
     private static net.minecraft.world.entity.decoration.ItemFrame frame(ServerPlayer p,CompoundTag tag,UUID id) {
