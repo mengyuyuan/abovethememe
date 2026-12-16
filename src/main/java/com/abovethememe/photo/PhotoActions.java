@@ -260,8 +260,10 @@ public final class PhotoActions {
                     packet.putInt("Glass",glass);
                     if (glass>=0) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 } else if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
-                if (packet.contains("Poses") && hanging.suppressed<=m.now())
+                if (packet.contains("Poses") && hanging.suppressed<=m.now()) {
                     hanging.props.window(hanging,PhotoLens.from(hanging).eye(),packet);
+                    hanging.weather.window(hanging,PhotoLens.from(hanging).eye(),packet);
+                }
                 FilmLink.show(p,hanging);
                 send(p,"wall",packet);
             } else {

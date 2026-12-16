@@ -68,6 +68,10 @@ public final class PhotoClient {
         int r=rgb>>16&255,g=rgb>>8&255,b=rgb&255;
         v.vertex(pose.last().pose(),x,y,z).color(r,g,b,255).uv(.5f,.5f).overlayCoords(overlay).uv2(light).normal(pose.last().normal(),0,0,-1).endVertex();
     }
+    static void weather(VertexConsumer v,PoseStack pose,float x,float y,float z,float u,float w,int argb,int light) {
+        int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+        v.vertex(pose.last().pose(),x,y,z).color(argb).uv(u,w).overlayCoords(overlay).uv2(light).normal(pose.last().normal(),0,0,-1).endVertex();
+    }
     static void corner(VertexConsumer v,PoseStack pose,float x,float y,float u,float w,int light) {
         int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
         v.vertex(pose.last().pose(),-x,y,-.008f).color(255,255,255,255).uv(u,w).overlayCoords(overlay).uv2(light).normal(pose.last().normal(),0,0,-1).endVertex();

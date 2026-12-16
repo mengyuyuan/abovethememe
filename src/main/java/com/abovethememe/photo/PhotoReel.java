@@ -44,7 +44,8 @@ final class PhotoReel {
         Photos m=Photos.current;
         CompoundTag tag=new CompoundTag();
         for (String k:List.of("Center","EyeX","EyeY","EyeZ","Yaw","Pitch","Tangent","Aspect","Date","Day",
-                "Background","Author","Cover","Print","Skyline",FilmArt.KEY)) if (f.data.contains(k)) tag.put(k,f.data.get(k).copy());
+                "DayTime","PrintDay","PrintRain","Background","Author","Cover","Print","Skyline",FilmArt.KEY))
+            if (f.data.contains(k)) tag.put(k,f.data.get(k).copy());
         tag.putString("Title","剪下的 "+((to-from)/20.0)+" 秒 · "+f.data.getString("Author"));
         tag.putInt("Before",0);
         tag.putInt("End",to-from);
@@ -59,6 +60,8 @@ final class PhotoReel {
             rebase(f,e.getKey(),base,c.getInt("BaseTime"),from);
             col.put("Base",base);
             if (c.contains("Outline")) col.put("Outline",c.get("Outline").copy());
+            for (String key:List.of(PhotoWeather.GRID,PhotoWeather.LANE))
+                if (c.contains(key)) col.putInt(key,c.getInt(key));
             columns.add(col);
         }
         tag.put("Chunks",columns);
@@ -74,6 +77,7 @@ final class PhotoReel {
         AnimalHistory.cut(f,reel,from,to);
         PhotoCues.cut(f,reel,from,to);
         f.props.cut(reel.props,from,to);
+        f.weather.cut(reel,from,to);
         PhotoMotion.edge(f,from,reel,0,library);
         f.frames.subMap(from,true,to,true).forEach((tick,rows)->rows.forEach(row->
                 reel.append(true,tick-from,row,0,library)));

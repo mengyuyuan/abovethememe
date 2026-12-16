@@ -363,6 +363,13 @@ com/abovethememe/photo/FrameHistory.java
 com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/PhotoCues.java
 com/abovethememe/photo/PhotoProps.java
+com/abovethememe/photo/PhotoWeather.java
+com/abovethememe/photo/PhotoSky.java
+com/abovethememe/photo/PhotoRain.java
+com/abovethememe/mixin/client/PhotoSkyMixin.java
+com/abovethememe/mixin/client/PhotoWeatherMixin.java
+com/abovethememe/mixin/client/PhotoSoundAccess.java
+com/abovethememe/mixin/client/PhotoChannels.java
 com/abovethememe/photo/PropHistory.java
 com/abovethememe/photo/PropDisplay.java
 com/abovethememe/mixin/PhotoItemMergeMixin.java

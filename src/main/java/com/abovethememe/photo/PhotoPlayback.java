@@ -31,17 +31,30 @@ final class PhotoPlayback {
         }
     }
 
-    // Use only a continuous forward crossing. Repeated sync, seeking, switching and pause are silent.
+    private static boolean explicit(ListTag rows,CompoundTag cue,String name) {
+        for (Tag raw:rows) {
+            var other=(CompoundTag)raw;
+            if (other.getInt("T")==cue.getInt("T") && name.equals(other.getString("Sound"))
+                    && point(other).distanceToSqr(point(cue))<.01) return true;
+        }
+        return false;
+    }
+    // Some effects are sounded by the vanilla client only. Use the local event when no sound was recorded.
     static void sound(CompoundTag last,CompoundTag clock) {
         if (mc.level==null || mc.player==null || mc.isPaused() || !clock.contains(PhotoCues.KEY)
                 || !clock.getBoolean("Inside") && !(mc.screen instanceof PhotoScreen)) return;
         var rows=clock.getList(PhotoCues.KEY,10);
         for (int i=rows.size()-1;i>=0;i--) {
             var r=rows.getCompound(i);
-            if (!"Sound".equals(r.getString("Cue")) || !PhotoCues.crossed(last,clock,r.getInt("T"))) continue;
-            var id=ResourceLocation.tryParse(r.getString("Sound"));
+            String kind=r.getString("Cue");
+            boolean burst=kind.equals("Burst"),bolt=kind.equals("Bolt");
+            if ((!burst && !bolt && !kind.equals("Sound")) || r.getInt("Age")!=0) continue;
+            String name=burst?"minecraft:entity.generic.explode":bolt?"minecraft:entity.lightning_bolt.thunder":r.getString("Sound");
+            boolean accent=name.equals("minecraft:entity.generic.explode") || name.equals("minecraft:entity.lightning_bolt.thunder");
+            if (!PhotoCues.audible(last,clock,r.getInt("T"),accent) || ((burst || bolt) && explicit(rows,r,name))) continue;
+            var id=ResourceLocation.tryParse(name);
             SoundSource source;
-            try { source=SoundSource.valueOf(r.getString("Bus")); }
+            try { source=burst?SoundSource.BLOCKS:bolt?SoundSource.WEATHER:SoundSource.valueOf(r.getString("Bus")); }
             catch (IllegalArgumentException ignored) { continue; }
             if (!PhotoCues.soundAllowed(id,source) || !BuiltInRegistries.SOUND_EVENT.containsKey(id)) continue;
             var pos=point(r);
@@ -50,7 +63,7 @@ final class PhotoPlayback {
                 var offset=pos.subtract(clock.getDouble("EyeX"),clock.getDouble("EyeY"),clock.getDouble("EyeZ"));
                 pos=mc.player.getEyePosition().add(offset.yRot((clock.getFloat("Yaw")-mc.player.getYRot())*Mth.DEG_TO_RAD));
             }
-            float volume=r.getFloat("Volume"),pitch=r.getFloat("Pitch");
+            float volume=burst||bolt?2:r.getFloat("Volume"),pitch=burst?.86f:bolt?1:r.getFloat("Pitch");
             if (volume>0 && pitch>0 && Float.isFinite(volume) && Float.isFinite(pitch))
                 mc.level.playLocalSound(pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.get(id),
                         source,Math.min(4,volume),Mth.clamp(pitch,.5f,2f),false);
@@ -77,7 +90,7 @@ final class PhotoPlayback {
         for (Tag raw:clock.getList(PhotoCues.KEY,10)) {
             var r=(CompoundTag)raw;
             String kind=r.getString("Cue");
-            if ("Sound".equals(kind)) continue;
+            if ("Sound".equals(kind) || "Bolt".equals(kind)) continue;
             double age=frame-r.getInt("T")+r.getInt("Age");
             if (age<0 || age>=PhotoCues.duration(kind)) continue;
             Vec3 center=point(r).subtract(eye);
@@ -120,6 +133,12 @@ final class PhotoPlayback {
     }
     static void world(CompoundTag clock,double frame,Vec3 eye,PoseStack pose,MultiBufferSource out) {
         if (!clock.contains(PhotoCues.KEY)) return;
+        for (Tag raw:clock.getList(PhotoCues.KEY,10)) {
+            var row=(CompoundTag)raw;
+            double age=frame-row.getInt("T")+row.getInt("Age");
+            if (!"Bolt".equals(row.getString("Cue")) || age<0 || age>=3) continue;
+            PropDisplay.lightning(row.getLong("Fork"),point(row).subtract(eye),pose,out);
+        }
         sample(clock,frame,eye,(image,d,r)->{
             pose.pushPose();
             pose.translate(d.x,d.y,d.z);
@@ -135,6 +154,23 @@ final class PhotoPlayback {
     static void preview(CompoundTag clock,double frame,GuiGraphics g,int x,int y,
                         Vec3 eye,Vec3 forward,Vec3 right,Vec3 up,double sx,double sy) {
         if (!clock.contains(PhotoCues.KEY)) return;
+        for (Tag raw:clock.getList(PhotoCues.KEY,10)) {
+            var row=(CompoundTag)raw;
+            double age=frame-row.getInt("T")+row.getInt("Age");
+            if (!"Bolt".equals(row.getString("Cue")) || age<0 || age>=3) continue;
+            var at=point(row).subtract(eye);
+            double depth=at.dot(forward);
+            if (depth<.5) continue;
+            var random=new Random(row.getLong("Fork"));
+            double u=x+at.dot(right)*sx/depth,v=y-at.dot(up)*sy/depth;
+            if (Math.abs(u-x)>150 || v>y+95) continue;
+            for (int i=0;i<180 && v>=y-66;i++,v--) {
+                int a=(int)u,b=(int)v;
+                g.fill(a-2,b,a+3,b+1,0x68789fff);
+                g.fill(a,b,a+1,b+1,0xfff1faff);
+                u+=random.nextDouble()*1.9-.95;
+            }
+        }
         sample(clock,frame,eye,(image,d,r)->{
             double depth=d.dot(forward);
             if (depth<.5) return;

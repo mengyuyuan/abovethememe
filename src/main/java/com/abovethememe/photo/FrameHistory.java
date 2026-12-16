@@ -60,6 +60,7 @@ public final class FrameHistory {
     }
     final AnimalHistory animals=new AnimalHistory();
     final PropHistory props=new PropHistory();
+    final PhotoWeather.Track weather=new PhotoWeather.Track();
     java.util.function.LongConsumer timing;
     int age;
     long now;
@@ -245,6 +246,10 @@ public final class FrameHistory {
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
         props.tick(sl,now,window);
+        long day=sl.getDayTime();
+        int conditions=PhotoWeather.conditions(sl);
+        weather.add(now,day,now,conditions,null);
+        weather.expire(now-window);
         if (now%2==0) {
             for (ServerPlayer p:sl.players()) pending.add(new Record(now,p.chunkPosition().toLong(),true,sample(p,now)));
             // Bound rolling memory independently of the number of creatures in loaded chunks.
@@ -276,6 +281,7 @@ public final class FrameHistory {
                 continue;
             }
             shot.end++;
+            f.weather.track(shot.climate).add(shot.end,day,now,conditions,f);
             props.develop(shot,now);
             f.end=Math.max(f.end,shot.end);
             for (UUID id:shot.subjects) {
@@ -318,6 +324,7 @@ public final class FrameHistory {
             if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
         props.collect(shot,sl,shutter,now);
+        shot.film.weather.collect(shot,weather,sl,shutter);
         if (shot.before==0) return;
         if (shot.after==0 && shutter>now) {
             // No future-tick collector will see an in-tick "past only" shutter.

@@ -20,6 +20,102 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void skyWindowsAndPrints(GameTestHelper h) {
+        var root=new CompoundTag();
+        root.putUUID("Id",UUID.randomUUID());
+        root.putInt("Before",100); root.putInt("End",20); root.putInt("After",20);
+        var cols=new ListTag();
+        for (int i=0;i<2;i++) {
+            var c=new CompoundTag();
+            c.putInt("X",i); c.putInt(PhotoWeather.LANE,i);
+            c.putInt(PhotoWeather.GRID,i==0?0x55555555:0xaaaaaaaa);
+            cols.add(c);
+        }
+        root.put("Chunks",cols);
+        var f=new Photo(root,0);
+        int clear=PhotoWeather.pack(0,0,true),storm=PhotoWeather.pack(1,.7f,false);
+        var screen=f.weather.track(0);
+        for (int i=-100;i<3;i++) screen.add(i,6100+i,8000+i,clear,f);
+        for (int i=3;i<=20;i++) screen.add(i,18000,8000+i,storm,f);
+        for (int i=0;i<=20;i++) f.weather.track(1).add(i,900+i,500+i,clear,f);
+        h.assertTrue(screen.encode(-100,20).length==10,"Steady sky was sampled per tick");
+        h.assertTrue(f.markers.containsKey(3),"Missing weather transition");
+        f.commit();
+        var saved=new Photo(f.data.copy(),4);
+        saved.time=4;
+        var out=new CompoundTag();
+        out.putBoolean("Inside",true);
+        saved.weather.window(saved,new Vec3(saved.dx+1,70,saved.dz+1),out);
+        var keys=out.getLongArray(PhotoWeather.KEY);
+        var sky=PhotoWeather.sample(keys,4.5);
+        h.assertTrue(sky!=null && sky.day()==18000 && sky.rain()==1 && Math.abs(sky.thunder()-.7)<.001
+                && sky.phase()==8004.5,"Frozen clock or weather phase lost");
+        h.assertTrue(PhotoWeather.sample(keys,2.5).rain()==.5f && PhotoWeather.sample(keys,2.5).day()==6102,
+                "Intensity did not interpolate or day command smeared");
+        h.assertTrue(PhotoWeather.sample(keys,13)==null && PhotoWeather.sample(keys,-5)==null,"Window too wide");
+        var grid=out.getIntArray(PhotoWeather.GRID);
+        h.assertTrue(PhotoWeather.type(grid[6],-1,-1)==1 && PhotoWeather.type(grid[7],17,3)==2,
+                "Biome coordinates or sign bits were lost");
+        var other=new CompoundTag();
+        other.putBoolean("Inside",true);
+        saved.weather.window(saved,new Vec3(saved.dx+19,70,saved.dz+1),other);
+        h.assertTrue(PhotoWeather.sample(other.getLongArray(PhotoWeather.KEY),4).day()==904,
+                "Mixed exposures shared the wrong sky");
+        var clip=root.copy();
+        clip.remove(PhotoWeather.KEY);
+        clip.putInt("Before",0); clip.putInt("End",4);
+        var reel=new Photo(clip,1);
+        saved.weather.cut(reel,4,8);
+        reel.commit();
+        var viewed=new Photo(clip.copy(),2);
+        var inside=new CompoundTag();
+        viewed.weather.window(viewed,Vec3.ZERO,inside);
+        h.assertTrue(PhotoWeather.sample(inside.getLongArray(PhotoWeather.KEY),.5).equals(sky)
+                && clip.getInt("DayTime")==18000,"Cut weather restarted");
+        var gap=new CompoundTag(); gap.putInt("In",2); gap.putInt("Out",5);
+        saved.list("Cuts").add(gap);
+        var blank=new CompoundTag();
+        saved.weather.window(saved,Vec3.ZERO,blank);
+        h.assertTrue(!blank.contains(PhotoWeather.KEY),"Cut displayed a sky");
+        saved.time=1;
+        saved.weather.window(saved,Vec3.ZERO,blank);
+        h.assertTrue(PhotoWeather.sample(blank.getLongArray(PhotoWeather.KEY),2)==null,"Seek looked into a cut");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void weatherNegative(GameTestHelper h) {
+        var ramp=new PhotoWeather.Track();
+        for (int i=0;i<=16;i++) ramp.add(i-8,23998+i,5000+i,PhotoWeather.pack(i/16f,i/32f,true),null);
+        var raw=ramp.encode(-8,8);
+        var small=PhotoWeather.compact(raw);
+        h.assertTrue(small.length<raw.length/3,"Weather window was not compacted");
+        for (int i=-32;i<=32;i++) h.assertTrue(PhotoWeather.sample(raw,i*.25).equals(PhotoWeather.sample(small,i*.25)),
+                "Fractional ramp or midnight changed during compaction");
+        ramp.add(9,6000,5017,PhotoWeather.pack(0,0,true),null);
+        var jump=ramp.encode(-7,9);
+        h.assertTrue(PhotoWeather.compact(jump)==jump,"Smoothed a discontinuous clock");
+        var a=new FrameHistory();
+        a.now=8300; a.age=300;
+        int wet=PhotoWeather.pack(.75f,.3f,true);
+        for (int i=7600;i<=8300;i++) a.weather.add(i,20000+i,i,wet,null);
+        var b=new FrameHistory();
+        PhotoMemory.restore(b,8304,250,PhotoMemory.snapshot(a));
+        b.weather.add(8304,28500,8304,wet,null);
+        var pre=b.weather.encode(7600,8400);
+        h.assertTrue(pre.length==10 && pre[0]==8054 && PhotoWeather.sample(pre,8302)==null,
+                "Restart filled a missing interval or retained expired weather");
+        var copy=new PhotoWeather.Track();
+        b.weather.copy(copy,8280,8304,-8304,null);
+        var keys=copy.encode(-24,0);
+        h.assertTrue(PhotoWeather.sample(keys,-24).day()==28280 && PhotoWeather.sample(keys,-4).rain()==.75f
+                && PhotoWeather.sample(keys,-2)==null,"Pre-roll cursor shifted on load");
+        b.weather.expire(8305);
+        h.assertTrue(b.weather.encode(0,8400).length==0,"Expired weather survived");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void propSeamsAndCuts(GameTestHelper h) {
         long a=ChunkPos.asLong(-1,0),b=ChunkPos.asLong(0,0);
         var data=new CompoundTag();
@@ -249,6 +345,10 @@ public final class LivingPhotoGameTest {
                 && !PhotoCues.crossed(b,b,8) && !PhotoCues.crossed(b,a,7),"Audio interval repeated");
         b.putInt("Seek",1);
         h.assertTrue(!PhotoCues.crossed(a,b,7),"Seek replayed a one-shot");
+        b.putBoolean("Playing",false);
+        h.assertTrue(PhotoCues.audible(a,b,8,true) && !PhotoCues.audible(a,b,7,true)
+                && !PhotoCues.audible(a,b,8,false) && !PhotoCues.audible(b,b,8,true),"Incorrect seek accent");
+        b.putBoolean("Playing",true);
         b.putInt("Seek",0);
         b.putBoolean("Gap",true);
         h.assertTrue(!PhotoCues.crossed(a,b,7),"Cut leaked sound");

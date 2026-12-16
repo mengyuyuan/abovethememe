@@ -40,8 +40,9 @@ final class GrayHorizon {
         stack.pushPose();
         stack.translate(cached.x0-eye.x,-eye.y,cached.z0-eye.z);
         var data=cached.mesh.elements();
+        float shade=PhotoSky.horizonLight();
         for (int i=0;i<cached.mesh.size();i+=4)
-            PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)data[i+3]);
+            PhotoClient.vertex(v,stack,data[i],data[i+1],data[i+2],(int)(shade*data[i+3]));
         stack.popPose();
         buffer.endBatch(layer);
     }
