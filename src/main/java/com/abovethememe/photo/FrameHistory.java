@@ -163,6 +163,7 @@ public final class FrameHistory {
         f.putString("Name",name);
         f.putDouble("X",e.getX()); f.putDouble("Y",e.getY()); f.putDouble("Z",e.getZ());
         f.putFloat("Yaw",e.getYHeadRot()); f.putFloat("Pitch",e.getXRot()); f.putFloat("Body",e.yBodyRot);
+        f.putFloat("Eye",e.getEyeHeight());
         if (e instanceof ServerPlayer p) {
             if (PlayerBlockCaptivityManager.isPlayerCaptive(p) || p.isInvisible() || p.isSpectator()) {
                 f.putBoolean("Absent",true);
@@ -365,6 +366,7 @@ public final class FrameHistory {
                     }
                     if (event.contains(forward?"Next":"Prev"))
                         Scene.restoreBe(f,sl.getChunkAt(at),at,event.getCompound(forward?"Next":"Prev"));
+                    if (only==null) f.focus.changed(at);
                 }
             }
         } finally { f.writing=busy; }

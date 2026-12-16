@@ -55,10 +55,12 @@ final class PhotoRain extends AbstractTickableSoundInstance {
             clear();
             return;
         }
-        int x=mc.player.getBlockX(),z=mc.player.getBlockZ();
+        var at=PhotoView.active()?mc.gameRenderer.getMainCamera().getBlockPosition():mc.player.blockPosition();
+        int x=at.getX(),z=at.getZ();
         int type=studio?PhotoSky.type(packet.getIntArray(PhotoWeather.GRID),x,z):packet.getInt(PhotoWeather.GRID);
         if (type!=1) { clear(); return; }
-        boolean roof=studio && mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z)>mc.player.getEyeY();
+        boolean roof=studio && mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z)>
+                (PhotoView.active()?mc.gameRenderer.getMainCamera().getPosition().y:mc.player.getEyeY());
         float gain=sky.rain()*(roof?.075f:.26f)*(studio?1:.55f);
         boolean pause=!packet.getBoolean("Playing") || mc.isPaused();
         if (loop!=null && (!loop.photo.equals(packet.getUUID("Id")) || studio!=loop.inside || roof!=loop.sheltered

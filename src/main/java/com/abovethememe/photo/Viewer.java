@@ -123,6 +123,9 @@ public final class Viewer {
     static final Map<UUID,Long> joins=new HashMap<>();
     static final Set<UUID> fingers=new HashSet<>();
     private static CompoundTag clock=new CompoundTag();
+    static CompoundTag clock() { return clock; }
+    static LivingEntity figure(UUID id) { return ghosts.containsKey(id)?ghosts.get(id):animals.get(id); }
+    static double cameraTime() { return timeline.sample(System.nanoTime(),mc.isPaused()); }
     static void send(String op,CompoundTag data) {
         if (op.equals("export") || op.equals("cover")) FilmCapture.authorize();
         ModNetwork.sendToServer(new PhotoPacket(op,data));
@@ -133,6 +136,7 @@ public final class Viewer {
         catch (java.io.IOException e) { com.abovethememe.AboveTheMemeMod.LOGGER.warn("Photo folder",e); }
     }
     static void clear() {
+        PhotoView.clear();
         Shutter.clear();
         FilmDisplay.clear();
         PropDisplay.clear();
@@ -214,9 +218,19 @@ public final class Viewer {
                 pendingPressure.remove(n.getUUID("Key"));
                 if (!applyPressure(n)) pendingPressure.put(n.getUUID("Key"),new Pressure(n,mc.level.getGameTime()+60));
             }
+            case "cast" -> {
+                if (mc.screen instanceof PhotoFinder screen) screen.receive(n);
+            }
+            case "focus" -> PhotoView.begin(n);
+            case "focusArea" -> PhotoWindow.update(n);
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
-            case "settings","show" -> mc.setScreen(new PhotoScreen(n,op.equals("settings")));
+            case "settings","show" -> {
+                var screen=new PhotoScreen(n,op.equals("settings"));
+                if (n.getBoolean("Inside") && PhotoView.active()) screen.find();
+                else mc.setScreen(screen);
+            }
             case "outside" -> {
+                PhotoView.clear();
                 if (clock.getBoolean("Inside")) com.abovethememe.client.egg.EggHud.changeRoom();
                 GrayHorizon.clear(); lids.clear(); lidTracks.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
             }
@@ -233,6 +247,7 @@ public final class Viewer {
                 walls.put(n.getUUID("Id"),new Wall(n,figures,transfers(n,players),mc.player.tickCount,players,creatures,playhead));
             }
             case "clock" -> {
+                PhotoView.clock(n);
                 if (!n.contains("Rim") && clock.contains("Rim") && clock.hasUUID("Id") && clock.getUUID("Id").equals(n.getUUID("Id")))
                     n.put("Rim",clock.get("Rim"));
                 if (clock.getBoolean("Inside")!=n.getBoolean("Inside") || !clock.hasUUID("Id") ||
@@ -263,6 +278,7 @@ public final class Viewer {
     }
     private static boolean knocking;
     private static boolean facingEdge() {
+        if (PhotoView.active()) return false;
         if (!clock.getBoolean("Near") || !clock.getBoolean("Inside") || mc.screen!=null || mc.player==null) return false;
         Vec3 out=Vec3.directionFromRotation(0,clock.getFloat("EdgeYaw")+180);
         return mc.player.getLookAngle().dot(out)>.77;
@@ -271,6 +287,7 @@ public final class Viewer {
         return mc.level!=null && mc.level.dimension()==Photos.STUDIO && clock.getBoolean("Inside") && clock.getBoolean("Lost");
     }
     static void move(net.minecraft.client.player.Input input) {
+        if (PhotoView.active()) { PhotoView.freeze(input); return; }
         if (lost()) { GrayRoad.move(input); return; }
         if (!facingEdge() || !input.up || clock.getBoolean("Open")) return;
         input.forwardImpulse=0;
@@ -285,6 +302,7 @@ public final class Viewer {
         return true;
     }
     static void tick() {
+        if (PhotoView.subject!=null && !PhotoView.active()) PhotoView.clear();
         PropDisplay.releaseOldLevel();
         PhotoSky.update(clock,timeline.frame,true);
         if (mc.player==null || mc.level==null) return;
@@ -534,6 +552,7 @@ public final class Viewer {
         if (mc.player==null || mc.level==null || mc.options.hideGui || mc.screen!=null) return;
         int w=g.guiWidth(),h=g.guiHeight();
         String key=ClientSetup.PHOTO_VIEW.getTranslatedKeyMessage().getString();
+        if (PhotoView.active()) { PhotoView.hud(g,w,h,key,timeline.frame); return; }
         Shutter.paper(g,w,h);
         if (flash>0) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
         if (clock.getBoolean("Lost") && mc.level.dimension()==Photos.STUDIO) {
@@ -645,7 +664,39 @@ public final class Viewer {
         ghosts.keySet().retainAll(present);
         animals.keySet().retainAll(mobs);
     }
+    private record PortraitHit(UUID id,int x,int y,int half,int height) {}
+    private static final List<PortraitHit> portraits=new ArrayList<>();
+    static UUID portrait(double x,double y) {
+        for (int i=portraits.size()-1;i>=0;i--) {
+            var hit=portraits.get(i);
+            if (Math.abs(x-hit.x)<=hit.half && y>=hit.y-hit.height && y<=hit.y) return hit.id;
+        }
+        return null;
+    }
+    static UUID pointed() {
+        if (mc.level==null || !clock.getBoolean("Inside")) return null;
+        var camera=mc.gameRenderer.getMainCamera();
+        Vec3 from=camera.getPosition();
+        Vec3 to=from.add(Vec3.directionFromRotation(camera.getXRot(),camera.getYRot()).scale(96));
+        UUID best=null;
+        double d=mc.level.clip(new net.minecraft.world.level.ClipContext(from,to,
+                net.minecraft.world.level.ClipContext.Block.VISUAL,
+                net.minecraft.world.level.ClipContext.Fluid.NONE,mc.player)).getLocation().distanceToSqr(from);
+        for (var raw:clock.getList("Poses",10)) {
+            var row=(CompoundTag)raw;
+            if (!row.hasUUID("Key")) continue;
+            var actor=figure(row.getUUID("Key"));
+            if (actor==null) continue;
+            var hit=actor.getBoundingBox().inflate(.12).clip(from,to);
+            if (hit.isPresent() && hit.get().distanceToSqr(from)<d) {
+                d=hit.get().distanceToSqr(from);
+                best=row.getUUID("Key");
+            }
+        }
+        return best;
+    }
     static void preview(GuiGraphics g,CompoundTag card,int x,int y) {
+        portraits.clear();
         if (mc.level==null || clock.getBoolean("Inside") || !clock.hasUUID("Id") ||
                 !card.getUUID("Id").equals(clock.getUUID("Id")) || card.getBoolean("Ordinary")) return;
         Vec3 camera=new Vec3(clock.getDouble("EyeX"),clock.getDouble("EyeY"),clock.getDouble("EyeZ"));
@@ -655,8 +706,10 @@ public final class Viewer {
         Vec3 up=right.cross(ahead);
         g.enableScissor(x-117,y-66,x+117,y+66);
         try {
-            var figures=new ArrayList<LivingEntity>(ghosts.values());
-            figures.addAll(animals.values());
+            var ids=new IdentityHashMap<LivingEntity,UUID>();
+            ghosts.forEach((id,e)->ids.put(e,id));
+            animals.forEach((id,e)->ids.put(e,id));
+            var figures=new ArrayList<LivingEntity>(ids.keySet());
             figures.sort(Comparator.comparingDouble((LivingEntity e)->e.distanceToSqr(camera)).reversed());
             double sy=66/Math.max(.1,clock.getDouble("Tangent"));
             double sx=117/Math.max(.1,clock.getDouble("Tangent")*clock.getDouble("Aspect"));
@@ -678,6 +731,8 @@ public final class Viewer {
                 int scale=(int)Math.round(exactScale);
                 float height=actor instanceof PhotoDouble past?past.pictureHeight():actor.getBbHeight();
                 if (Math.abs(px-x)<=117+scale && py>=y-66 && py<y+66+height*scale) {
+                    portraits.add(new PortraitHit(ids.get(actor),px,py,Math.max(3,Math.round(scale*actor.getBbWidth()*.6f)),
+                            Math.max(4,Math.round(height*scale))));
                     if (actor.onGround()) {
                         int r=Math.max(1,Math.min(94,Math.round(actor.getBbWidth()*scale*.53f)));
                         int h=Math.max(1,r/4);
@@ -811,7 +866,7 @@ public final class Viewer {
     static void render(PoseStack stack,Vec3 eye) {
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
-        timeline.sample(System.nanoTime(),mc.isPaused());
+        if (!PhotoView.active()) timeline.sample(System.nanoTime(),mc.isPaused());
         PhotoSky.update(clock,timeline.frame,false);
         GrayHorizon.render(stack,eye,clock);
         if (clock.getBoolean("Inside")) FilmDisplay.blocks(stack,eye,buffer,clock);
@@ -831,6 +886,7 @@ public final class Viewer {
 
     private static void renderFigure(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource buffer,
                                      LivingEntity actor) {
+        if (!PhotoView.show(actor)) return;
         Vec3 p=AvatarPlayer.position(actor,timeline.frame,false).subtract(eye);
         // The photographer can stand inside their recorded self. Cull only the intersecting body.
         if (p.lengthSqr()>16384 || actor.getBoundingBox().inflate(.18).contains(eye)

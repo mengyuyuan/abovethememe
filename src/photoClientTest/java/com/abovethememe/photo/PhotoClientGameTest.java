@@ -21,6 +21,10 @@ import net.minecraftforge.fml.common.Mod;
 /** Isolated client verification only. Run with -PphotoClientTest -PvanillaOnly. */
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class PhotoClientGameTest {
+    @SubscribeEvent public static void filmFrame(net.minecraftforge.client.event.RenderLevelStageEvent e) {
+        if (e.getStage()==net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                && "1".equals(System.getenv("OOB_QA_FOLLOW"))) FollowTest.frame();
+    }
     @SubscribeEvent public static void weatherSound(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
         if ("1".equals(System.getenv("OOB_QA_SKY")) && e.getSound()!=null)
             SkyTest.sound(e.getSound().getLocation().toString());
@@ -45,6 +49,7 @@ public final class PhotoClientGameTest {
         var s=mc.getSingleplayerServer();
         if (mc.level==null || mc.player==null || s==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
+        if ("1".equals(System.getenv("OOB_QA_FOLLOW"))) { FollowTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CUES"))) { PhotoCueTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_PROPS"))) { PropTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_SKY"))) { SkyTest.tick(mc,t); return; }

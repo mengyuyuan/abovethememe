@@ -314,6 +314,15 @@ public final class PhotoActions {
         }
         if (f.flat() || f.suppressed>m.now()) return;
         switch (op) {
+            case "cast","focus","unfocus" -> {
+                if (inside==f) f.focus.request(m,f,p,op,n);
+            }
+            case "enterFocus" -> {
+                if (inside==null && n.hasUUID("Subject") && f.focus.cast(f).byId.containsKey(n.getUUID("Subject"))) {
+                    m.enter(p,f,null,false);
+                    if (m.inside(p)==f) f.focus.request(m,f,p,"focus",n);
+                }
+            }
             case "enter" -> { if (inside==null) m.enter(p,f,null,false); }
             case "leave" -> { if (inside==f) m.leave(p,f); }
             case "seek" -> { f.playing=false; f.seekSerial++; m.seek(f,n.getInt("Time")); }

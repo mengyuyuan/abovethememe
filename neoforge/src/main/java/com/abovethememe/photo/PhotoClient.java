@@ -54,10 +54,10 @@ public final class PhotoClient {
                 e.getSound().getSource()!=net.minecraft.sounds.SoundSource.MASTER) e.setSound(null);
     }
     @SubscribeEvent public static void lostAction(InputEvent.InteractionKeyMappingTriggered e) {
-        if (Viewer.lost()) { e.setSwingHand(false); e.setCanceled(true); }
+        if (Viewer.lost() || PhotoView.active()) { e.setSwingHand(false); e.setCanceled(true); }
     }
     @SubscribeEvent public static void lostHand(RenderHandEvent e) {
-        if (Viewer.lost()) e.setCanceled(true);
+        if (Viewer.lost() || PhotoView.active()) e.setCanceled(true);
     }
 
     @SubscribeEvent public static void frame(RenderItemInFrameEvent e) {

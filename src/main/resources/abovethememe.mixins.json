@@ -194,6 +194,12 @@
   "client": [
     "client.PhotoHandMixin",
     "client.PhotoSkyMixin",
+    "client.PhotoCameraMixin",
+    "client.PhotoInputMixin",
+    "client.PhotoViewAreaMixin",
+    "client.PhotoKeyMixin",
+    "client.PhotoHandsViewMixin",
+    "client.PhotoChunkViewMixin",
     "client.PhotoWeatherMixin",
     "client.PhotoSoundAccess",
     "client.PhotoChannels",

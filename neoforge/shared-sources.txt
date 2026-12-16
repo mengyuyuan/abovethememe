@@ -359,6 +359,16 @@ com/abovethememe/util/SutherlandHodgmanClipper.java
 com/abovethememe/photo/CameraItem.java
 com/abovethememe/photo/Album.java
 com/abovethememe/photo/Photo.java
+com/abovethememe/photo/PhotoCast.java
+com/abovethememe/photo/PhotoFocus.java
+com/abovethememe/photo/PhotoFinder.java
+com/abovethememe/photo/PhotoView.java
+com/abovethememe/photo/PhotoWindow.java
+com/abovethememe/mixin/client/PhotoCameraMixin.java
+com/abovethememe/mixin/client/PhotoInputMixin.java
+com/abovethememe/mixin/client/PhotoViewAreaMixin.java
+com/abovethememe/mixin/client/PhotoKeyMixin.java
+com/abovethememe/mixin/client/PhotoHandsViewMixin.java
 com/abovethememe/photo/FrameHistory.java
 com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/PhotoCues.java

@@ -99,6 +99,7 @@ public final class Photos {
     }
     void edit(BlockPos pos) {
         for (Photo f:album.active.values()) if (!f.writing && !f.loaded.isEmpty() && f.contains(pos)) {
+            f.focus.changed(pos);
             f.edited.add(f.toSource(pos).asLong());
             f.dirty=true;
         }
@@ -359,6 +360,7 @@ public final class Photos {
     // Crossing dimensions drops the last player ticket. Once it is gone even a
     // still-visible column can be absent from getChunkNow on the next tick.
     void departing(ServerPlayer p,Photo f) {
+        if (f!=null) f.focus.stop(f,p);
         if (f==null || f.loaded.isEmpty() || p.level()!=studio()) return;
         for (var other:studio().players()) if (other!=p && inside(other)==f) return;
         Scene.retire(f,studio(),Set.of());
@@ -386,6 +388,7 @@ public final class Photos {
         ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
     }
     private void clearVisit(ServerPlayer p,Photo f) {
+        if (f!=null) f.focus.stop(f,p);
         var data=p.getPersistentData();
         data.remove("OobStudioX"); data.remove("OobStudioZ"); data.remove("PhotoRimSent");
         horizons.remove(p); data.remove("OobRimCell");
@@ -561,15 +564,15 @@ public final class Photos {
         tag.putBoolean("Inside",inside);
         f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
+        var poses=inside?FrameHistory.poses(f):null;
+        var eye=inside?f.focus.aim(p,f,poses,tag):PhotoLens.from(f).eye();
         if (!tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
-            var eye=inside?p.getEyePosition():PhotoLens.from(f).eye();
             f.props.window(f,eye,tag);
             f.weather.window(f,eye,tag);
             var events=PhotoCues.window(f,eye);
             if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
         }
         if (inside) {
-            var poses=FrameHistory.poses(f);
             tag.put("Poses",poses);
             if (f.data.contains("AnimalTracks")) {
                 var past=new HashSet<UUID>();
@@ -583,7 +586,8 @@ public final class Photos {
                 }).mapToInt(Entity::getId).toArray());
             }
             tag.put("Lids",FrameHistory.lids(f));
-            int x=p.blockPosition().getX()>>4,z=p.blockPosition().getZ()>>4;
+            int x=BlockPos.containing(eye).getX()>>4,z=BlockPos.containing(eye).getZ()>>4;
+            tag.putLong("ViewCell",ChunkPos.asLong(x,z));
             var area=new ArrayList<Long>();
             for (int i=-5;i<=5;i++) for (int j=-5;j<=5;j++) {
                 if (f.loaded.contains(ChunkPos.asLong(x+i-(f.dx>>4),z+j-(f.dz>>4)))) area.add(ChunkPos.asLong(x+i,z+j));
@@ -666,6 +670,7 @@ public final class Photos {
                         for (int x=-3;x<=3;x++) for (int z=-3;z<=3;z++)
                             keep.add(ChunkPos.asLong(cp.x+x,cp.z+z));
                     }
+                    f.focus.keep(f,studio(),keep);
                     int was=f.loaded.size();
                     Scene.retire(f,studio(),keep);
                     if (was!=0 && f.loaded.isEmpty()) album.save(f);

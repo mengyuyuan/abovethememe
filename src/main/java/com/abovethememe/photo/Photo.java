@@ -16,6 +16,7 @@ final class Photo {
     final PhotoProps props=new PhotoProps();
     final PhotoWeather weather=new PhotoWeather();
     final PhotoMotion.Gait gait=new PhotoMotion.Gait();
+    final PhotoFocus focus=new PhotoFocus();
     final UUID id;
     final BlockPos center;
     final Map<Long, CompoundTag> terrain = new LinkedHashMap<>();

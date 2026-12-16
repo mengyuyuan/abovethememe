@@ -20,6 +20,82 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void followTheSamePig(GameTestHelper h) {
+        CompoundTag root=new CompoundTag();
+        root.putUUID("Id",UUID.randomUUID());
+        root.putInt("Before",16); root.putInt("End",18); root.putInt("After",18);
+        var f=new Photo(root,0);
+        for (int i:new int[]{-1,0,18}) {
+            var c=new CompoundTag(); c.putInt("X",i);
+            f.terrain.put(ChunkPos.asLong(i,0),c); f.list("Chunks").add(c);
+        }
+        var who=UUID.randomUUID();
+        for (int i=0;i<6;i++) {
+            var key=i==0?who:UUID.randomUUID();
+            var row=new CompoundTag();
+            row.putUUID("Key",key); row.putString("Mob","minecraft:pig");
+            row.putInt("Release",17);
+            row.putBoolean("Outside",true);
+            row.putIntArray("Points",new int[]{
+                -12,-64,64,32,0, -8,-48,64,32,0, -4,0,0,0,Integer.MIN_VALUE,
+                0,64+i*80,64,32,0, 4,128,64,32,0, 8,288*64,64,32,0, 12,289*64,64,32,0, 16,290*64,64,32,0
+            });
+            f.subject(key);
+            f.list("AnimalTracks").add(row);
+        }
+        var index=f.focus.cast(f);
+        var role=index.byId.get(who);
+        h.assertTrue(index.byId.size()==6 && role.place.getX()==1 && role.previous(-1)==-5 && role.next(-1)==0,
+                "Subjects with the same name or holes in visibility merged");
+        var page=index.page(f,99,who);
+        h.assertTrue(page.getList("Roles",10).getCompound((role.number-1)%4).getUUID("Subject").equals(who),
+                "Preferred subject did not appear on requested page");
+        var cut=new CompoundTag(); cut.putInt("In",3); cut.putInt("Out",7);
+        f.list("Cuts").add(cut);
+        f.commit();
+        var moved=new Photo(f.data.copy(),8);
+        for (var source:List.of(f,moved)) {
+            var target=source.focus.cast(source).byId.get(who);
+            h.assertTrue(target.number==role.number && target.previous(4)==2 && target.next(4)==8,"Cut leaked a pose or changed identity");
+            for (int tick=-16;tick<=18;tick++) {
+                source.time=tick;
+                boolean seen=FrameHistory.poses(source).stream().anyMatch(t->who.equals(((CompoundTag)t).getUUID("Key")));
+                h.assertTrue(seen==target.visible(tick),"Finder disagreed with rendered poses at "+tick);
+            }
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void followPlayerBreaks(GameTestHelper h) {
+        var root=new CompoundTag();
+        root.putUUID("Id",UUID.randomUUID()); root.putInt("End",32);
+        var f=new Photo(root,0);
+        f.terrain.put(0L,new CompoundTag());
+        UUID key=UUID.randomUUID();
+        var row=new CompoundTag();
+        row.putUUID("Key",key); row.putUUID("Skin",UUID.randomUUID()); row.putString("Name","Guest");
+        row.putFloat("Eye",1.62f);
+        f.append(true,0,row);
+        row.putFloat("Eye",1.27f);
+        f.append(true,2,row);
+        row.putBoolean("Absent",true); f.append(true,3,row);
+        row.remove("Absent"); f.append(true,24,row);
+        var role=f.focus.cast(f).byId.get(key);
+        h.assertTrue(role.visible(1) && role.previous(5)==2 && role.next(5)==24 && !role.visible(29),
+                "Borrowed skin, disappearance or stale pose moved the lens");
+        f.time=1;
+        var p=FrameHistory.poses(f).getCompound(0);
+        h.assertTrue(p.getFloat("Eye")==1.62f && p.getList("Ahead",10).getCompound(0).getFloat("Eye")==1.27f,
+                "Eye height missing from fractional samples");
+        var clip=new Photo(root.copy(),2);
+        clip.frames.clear();
+        PhotoMotion.edge(f,1,clip,0,new CompoundTag());
+        h.assertTrue(Math.abs(clip.frames.get(0).get(0).getFloat("Eye")-1.445)<.001,"Crouch jumped at cut");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void skyWindowsAndPrints(GameTestHelper h) {
         var root=new CompoundTag();
         root.putUUID("Id",UUID.randomUUID());

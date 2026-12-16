@@ -239,7 +239,7 @@ public final class PhotoMotion {
     // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
     private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
             "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
-            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft");
+            "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye");
     static CompoundTag step(Photo f,CompoundTag row) {
         var out=new CompoundTag();
         for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());
@@ -320,8 +320,8 @@ public final class PhotoMotion {
                 }
                 for (String k:List.of("Yaw","Body","Pitch","GateYaw","Tilt","Locked"))
                     if (row.contains(k)) pose.putFloat(k,net.minecraft.util.Mth.rotLerp(alpha,row.getFloat(k),next.getFloat(k)));
-                for (String k:List.of("Pace","Stride","Progress"))
-                    if (row.contains(k)) pose.putFloat(k,net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k)));
+                for (String k:List.of("Pace","Stride","Progress","Eye"))
+                    if (row.contains(k) && next.contains(k)) pose.putFloat(k,net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k)));
                 for (String k:List.of("ViewTick","Death","UseLeft"))
                     if (row.contains(k) && next.contains(k))
                         pose.putInt(k,Math.round(net.minecraft.util.Mth.lerp(alpha,row.getFloat(k),next.getFloat(k))));
