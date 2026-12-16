@@ -90,7 +90,9 @@ final class PhotoBodyTest {
             for (int x=7;x<=9;x++) for (int y=-60;y<=-58;y++)
                 sl.setBlock(new BlockPos(x,y,10),Blocks.AIR.defaultBlockState(),2);
             m.shoot(p,new ItemStack(ModItems.MEMORY_CAMERA.get()),true,null,null,lens);
-            film=m.inside(p);
+            check(m.inside(p)==null && p.level()==sl,"shutter changed dimensions");
+            film=m.album.active.values().stream().filter(f->f.subjects.contains(id) &&
+                    f.data.getLong("Taken")==m.now()).findFirst().orElseThrow();
             check(film!=null && film.subjects.contains(id) && LivingGate.visibleKind(p)==1,"capture");
             PhotoPortrait.print(film,m.studio());
             check(form(film.list("Portrait").getCompound(0))==1,"portrait");
@@ -100,6 +102,7 @@ final class PhotoBodyTest {
                 times.put(form(row),entry.getKey());
             }
             for (int kind:forms) check(times.containsKey(kind),"frames "+times);
+            m.enter(p,film,null,false);
             p.connection.teleport(film.dx+8.5,-60,film.dz+6.5,0,8);
             next("captured "+times);
         } else if (phase<=13) {

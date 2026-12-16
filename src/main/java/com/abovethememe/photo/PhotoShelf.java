@@ -46,7 +46,7 @@ public interface PhotoShelf {
         int tick=(c.getInt("DayTime")+6000)%24000;
         String moment=c.contains("DayTime")?String.format(Locale.ROOT,"  %02d:%02d",tick/1000,tick%1000*60/1000):"";
         String date=c.getString("Date")+moment;
-        String kind=c.contains("Waiting")?"待补齐":c.getBoolean("Imprint")?"定格合影":c.getBoolean("Ordinary")?"普通底片":"活动相片";
+        String kind=PhotoCatalog.kind(c);
         String time=c.getBoolean("Ordinary")?kind:PhotoScreen.stamp(-c.getInt("Before"))+" / "+PhotoScreen.stamp(c.getInt("End"));
         g.pose().pushPose();
         try {

@@ -26,6 +26,10 @@ final class Album {
     boolean known(UUID id) { return active.containsKey(id) || cards.containsKey(id) && !waiting.containsKey(id); }
 
     CompoundTag pending(UUID id) { return waiting.get(id); }
+    String renamed(UUID id) {
+        var card=cards.get(id);
+        return card!=null && card.getBoolean("Renamed")?card.getString("Title"):null;
+    }
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
         Thread t = new Thread(task,"OOB photo writer");
         t.setDaemon(true);
@@ -219,6 +223,7 @@ final class Album {
         copy.remove("Origin");
         copy.remove("StudioOrigin");
         copy.remove("Takes");
+        for (var raw:copy.getList("AnimalTracks",10)) ((CompoundTag)raw).remove("Take");
         copy.remove("Developing");
         for (Tag t:copy.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
         copy.putInt("Time",0);

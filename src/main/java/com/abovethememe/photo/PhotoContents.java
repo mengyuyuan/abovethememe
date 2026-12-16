@@ -21,6 +21,11 @@ final class PhotoContents {
             nested(body);
             actor(body.getString("id"),FilmObjects.identity((CompoundTag)row));
         }
+        for (Tag row:data.getList("AnimalTracks",10)) {
+            var track=(CompoundTag)row;
+            registry(track.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
+            if (track.hasUUID("Key")) actor(track.getString("Mob"),track.getUUID("Key"));
+        }
         for (Tag row:data.getList("Chunks",10)) {
             var base=((CompoundTag)row).getCompound(((CompoundTag)row).contains("Now")?"Now":"Base");
             for (Tag state:base.getList("Palette",10)) block((CompoundTag)state);

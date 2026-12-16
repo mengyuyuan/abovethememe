@@ -183,17 +183,24 @@ public final class FrameHistory {
         return pos;
     }
 
-    private void sample(ServerLevel sl,LivingEntity e,UUID skin,String name) {
-        var frame=describe(e,skin,name);
+    private CompoundTag sample(LivingEntity e,long tick) {
+        if (e instanceof ImpostorEntity imp) return PhotoFace.record(imp);
+        var frame=describe(e,e.getUUID(),e instanceof ServerPlayer p?p.getGameProfile().getName():e.getName().getString());
         if (e instanceof ServerPlayer player) {
-            if (Photos.current!=null) Photos.current.motion.record(player,now,frame);
+            if (Photos.current!=null) Photos.current.motion.record(player,tick,frame);
             var at=observe(player,player.containerMenu,false);
             if (at!=null) frame.putLong("Lid",at.asLong());
             else handles.remove(player);
             var gesture=hands.get(player);
-            if (gesture!=null && !gesture.write(frame,now)) hands.remove(player);
+            if (gesture!=null && !gesture.write(frame,tick)) hands.remove(player);
         }
-        pending.add(new Record(now,e.chunkPosition().toLong(),true,frame));
+        return frame;
+    }
+
+    void expose(PhotoTake shot,LivingEntity e) {
+        if (e instanceof ServerPlayer || e instanceof ImpostorEntity)
+            shot.film.append(true,0,sample(e,shot.taken),shot.index);
+        else animals.capture(shot,e,null);
     }
 
     void footstep(UUID id,long tick,long key) {
@@ -207,7 +214,7 @@ public final class FrameHistory {
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
         if (now%2==0) {
-            for (ServerPlayer p:sl.players()) sample(sl,p,p.getUUID(),p.getGameProfile().getName());
+            for (ServerPlayer p:sl.players()) pending.add(new Record(now,p.chunkPosition().toLong(),true,sample(p,now)));
             // Bound rolling memory independently of the number of creatures in loaded chunks.
             int remaining=now%4==0?12:0;
             for (Entity e:sl.getAllEntities()) {
@@ -239,12 +246,22 @@ public final class FrameHistory {
             f.end=Math.max(f.end,shot.end);
             for (UUID id:shot.subjects) {
                 var e=sl.getEntity(id);
-                if (e==null) continue;
+                var animal=shot.animals.get(id);
+                if (e==null) {
+                    if (animal!=null) animal.follow(shot.end,null,false);
+                    continue;
+                }
                 long key=e.chunkPosition().toLong();
-                if (!shot.add(sl,key,shot.end)) continue;
-                Scene.landscape(f,sl);
-                for (Record r:history) if (r.chunk==key && now-r.tick<=shot.before+shot.end)
-                    shot.record(r,(int)(r.tick-now+shot.end));
+                if (shot.add(sl,key,shot.end)) {
+                    Scene.landscape(f,sl);
+                    for (Record r:history) if (r.chunk==key && now-r.tick<=shot.before+shot.end)
+                        shot.record(r,(int)(r.tick-now+shot.end));
+                }
+                if (!shot.area.contains(key)) continue;
+                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after);
+                else if (shot.outside && shot.end==shot.after && now%2!=0 &&
+                        (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
+                    f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
             }
             for (Record r:pending) shot.record(r,shot.end);
             f.dirty=true;
@@ -349,13 +366,14 @@ public final class FrameHistory {
         int first=PhotoReel.contiguousFrom(f,f.time);
         if (first>f.time) return actors;
         var seen=new HashSet<UUID>();
+        AnimalHistory.project(f,actors,seen);
         for (var rows:f.frames.subMap(first,true,f.time,true).descendingMap().values()) {
             // If the same person appears in two takes at exactly this tick, prefer the later shutter.
             for (int i=rows.size()-1;i>=0;i--) {
                 var row=rows.get(i);
                 // An absent sample must also supersede the last visible pose.
                 if (!seen.add(row.getUUID("Key")) || row.getBoolean("Absent")) continue;
-                if (row.getBoolean("FilmTrack") && !FilmObjects.absent(row.getString("Mob"),
+                if (row.getBoolean("FilmTrack") && !row.getBoolean("Outside") && !FilmObjects.absent(row.getString("Mob"),
                         net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE)) continue;
                 CompoundTag pose=row.copy();
                 PhotoMotion.window(f,row,pose);
@@ -375,7 +393,6 @@ public final class FrameHistory {
                 actors.add(pose);
             }
         }
-        AnimalHistory.project(f,actors);
         FilmObjects.residents(f,actors,seen);
         return actors;
     }

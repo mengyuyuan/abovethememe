@@ -16,6 +16,16 @@ public final class PhotoCatalog {
         if (!(stack.getItem() instanceof PhotoPaper) || t.getBoolean(PhotoMounts.REMOVED)) return null;
         return t.hasUUID("Photo")?t.getUUID("Photo"):null;
     }
+    static String kind(CompoundTag card) {
+        if (card.contains("Waiting")) return "待补齐";
+        if (card.getBoolean("Ordinary")) return "普通底片";
+        return switch (card.getString("Mode")) {
+            case "record" -> "记录";
+            case "seal" -> "封印";
+            case "mixed" -> "混合曝光";
+            default -> card.getBoolean("Imprint")?"定格合影":"活动相片";
+        };
+    }
     static ItemStack paper(CompoundTag t) {
         ItemStack stack=new ItemStack(ModItems.LIVING_PHOTO.get());
         PhotoPort.edit(stack).putUUID("Photo",t.getUUID("Id"));

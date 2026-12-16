@@ -53,7 +53,7 @@ final class ShutterServerGameTest {
                 for (var e:java.util.List.of(pig,villager)) {
                     e.setNoAi(true); e.setPersistenceRequired(); sl.addFreshEntity(e);
                 }
-                var camera=new ItemStack(ModItems.MEMORY_CAMERA.get());
+                var camera=JourneyServerGameTest.sealingCamera();
                 PhotoPort.edit(camera).putLong("QuietUntil",sl.getGameTime()+1000);
                 a.getInventory().setItem(0,camera);
                 next("JOIN");

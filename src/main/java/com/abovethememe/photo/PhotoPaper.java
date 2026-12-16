@@ -11,6 +11,14 @@ import net.minecraft.world.phys.Vec3;
 public final class PhotoPaper extends Item {
     public PhotoPaper() { super(new Properties().stacksTo(1).rarity(Rarity.RARE)); }
 
+    // All copies refer to one negative. Refresh a copy taken from storage without waking the studio.
+    @Override public void inventoryTick(ItemStack stack,Level level,net.minecraft.world.entity.Entity owner,int slot,boolean selected) {
+        if (level.isClientSide || Photos.current==null) return;
+        var title=Photos.current.album.renamed(PhotoCatalog.id(stack));
+        if (title!=null && !title.equals(stack.getHoverName().getString()))
+            PhotoPort.name(stack,net.minecraft.network.chat.Component.literal(title));
+    }
+
     @Override public void onDestroyed(net.minecraft.world.entity.item.ItemEntity entity,net.minecraft.world.damagesource.DamageSource source) {
         if (Photos.current!=null) Photos.current.destroyed(entity);
     }

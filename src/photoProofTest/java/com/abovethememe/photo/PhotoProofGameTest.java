@@ -330,6 +330,7 @@ public final class PhotoProofGameTest {
         check(EggBond.place(p,sheep,new ItemStack(ModItems.QUANTUM_EGG.get())),"Sheep egg");
         p.getInventory().selected=0;
         p.getInventory().setItem(0,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+        PhotoPort.edit(p.getMainHandItem()).putBoolean("OobPhotoSeal",true);
         sl.setBlockAndUpdate(chest,Blocks.CHEST.defaultBlockState());
         var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)sl.getBlockEntity(chest);
         box.setItem(0,new ItemStack(Items.DIAMOND));

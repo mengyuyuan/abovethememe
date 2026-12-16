@@ -541,7 +541,8 @@ public final class Viewer {
                         "     左键  敲纸",w/2,h-62,0xfff1ecdc);
             }
         }
-        if (PhotoCuts.camera(mc.player.getMainHandItem()))
+        if (PhotoCuts.camera(mc.player.getMainHandItem())) {
+            String mode=PhotoActions.sealing(mc.player.getMainHandItem())?"封印":"记录";
             if (mc.player.getUseItem().getItem() instanceof CameraItem) {
                 boolean quiet=PhotoPort.tag(mc.player.getMainHandItem()).getLong("QuietUntil")>mc.level.getGameTime();
                 int ink=quiet?0xffe2b278:0xfff5efe1;
@@ -556,8 +557,9 @@ public final class Viewer {
                     g.fill(x,y,x-18*sx,y-sy,ink);
                     g.fill(x,y,x-sx,y-18*sy,ink);
                 }
-                g.drawCenteredString(mc.font,"松开快门    左键取消",w/2,h-63,0xfff3e8cb);
-            } else g.drawCenteredString(mc.font,"按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
+                g.drawCenteredString(mc.font,(quiet?"普通底片":mode)+"    松开快门    左键取消",w/2,h-63,0xfff3e8cb);
+            } else g.drawCenteredString(mc.font,mode+"    按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
+        }
         int holding=FingerGesture.progress();
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);
     }

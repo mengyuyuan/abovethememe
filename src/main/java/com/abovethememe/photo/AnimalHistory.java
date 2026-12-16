@@ -79,11 +79,49 @@ final class AnimalHistory {
             }
         }
     }
+    // Keep an expandable buffer only while developing. NBT, exports and reels
+    // receive the used prefix, never the reserve capacity or a live entity.
+    static final class Track {
+        final CompoundTag row;
+        final IntArrayList points;
+        Track(CompoundTag row) {
+            this.row=row;
+            points=new IntArrayList(row.getIntArray("Points"));
+        }
+        void follow(int tick,LivingEntity e,boolean last) {
+            row.putInt("Release",tick+1);
+            boolean absent=e==null || !e.isAlive() || e.isInvisible();
+            boolean hidden=!points.isEmpty() && points.getInt(points.size()-1)<0;
+            if (tick>0 && hidden==absent && (absent || !last && tick%PERIOD!=0)) return;
+            points.add(tick);
+            points.add(e==null?0:coord(e.getX()));
+            points.add(e==null?0:coord(e.getY()));
+            points.add(e==null?0:coord(e.getZ()));
+            points.add(absent?Integer.MIN_VALUE:flags(e));
+        }
+        void flush() {
+            if (points.size()!=row.getIntArray("Points").length) row.putIntArray("Points",points.toIntArray());
+        }
+    }
+    private static Track active(Photo f,CompoundTag row) {
+        int i=row.getInt("Take");
+        if (i<0 || i>=f.takes.size() || !row.hasUUID("Key")) return null;
+        var track=f.takes.get(i).animals.get(row.getUUID("Key"));
+        return track!=null && track.row==row?track:null;
+    }
     void capture(PhotoTake take,LivingEntity actor,CompoundTag resident) {
         var pages=trails.get(actor.getUUID());
-        if (pages==null || take.before==0) return;
-        var out=new IntArrayList();
-        for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
+        var row=new CompoundTag();
+        row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
+        row.putUUID("Key",resident==null?actor.getUUID():resident.getUUID("Role"));
+        if (resident==null) row.putBoolean("Outside",true);
+        row.putInt("Take",take.index);
+        row.putFloat("Eye",actor.getEyeHeight());
+        row.putFloat("Width",actor.getBbWidth());
+        row.putFloat("Height",actor.getBbHeight());
+        var track=new Track(row);
+        var out=track.points;
+        if (pages!=null && take.before>0) for (var page:pages) for (int i=0;i<page.size;i+=STRIDE) {
             var a=page.samples;
             int time=a[i]-(int)take.taken;
             if (time< -take.before || time>=0) continue;
@@ -92,19 +130,22 @@ final class AnimalHistory {
             out.add(time);
             out.addElements(out.size(),a,i+1,STRIDE-1);
         }
-        if (out.isEmpty()) return;
-        out.add(0);
-        out.add(coord(actor.getX())); out.add(coord(actor.getY())); out.add(coord(actor.getZ())); out.add(flags(actor));
-        var track=new CompoundTag();
-        track.putString("Mob",resident.getCompound("Body").getString("id"));
-        track.putUUID("Key",resident.getUUID("Role"));
-        track.putIntArray("Points",out.toIntArray());
-        take.film.list(TRACKS).add(track);
+        if (resident!=null && out.isEmpty()) return;
+        track.follow(0,actor,true);
+        take.film.list(TRACKS).add(row);
+        if (resident==null) take.animals.put(actor.getUUID(),track);
+        else {
+            // At zero the sealed creature itself takes the place of the last historical pose.
+            row.putInt("Release",0);
+            track.flush();
+        }
     }
     static void cut(Photo from,Photo to,int start,int end) {
         for (var raw:from.data.getList(TRACKS,10)) {
             var track=(CompoundTag)raw;
             if (track.getInt("Release")<=start) continue;
+            var live=active(from,track);
+            if (live!=null) live.flush();
             int[] a=track.getIntArray("Points");
             var out=new IntArrayList();
             for (int i=0;i+STRIDE<=a.length;i+=STRIDE) {
@@ -114,7 +155,8 @@ final class AnimalHistory {
             }
             if (out.isEmpty()) continue;
             var piece=track.copy();
-            piece.putInt("Release",track.getInt("Release")-start);
+            piece.remove("Take");
+            piece.putInt("Release",Math.min(end+1,track.getInt("Release"))-start);
             piece.putIntArray("Points",out.toIntArray());
             to.list(TRACKS).add(piece);
         }
@@ -126,6 +168,10 @@ final class AnimalHistory {
         row.putUUID("Key",track.getUUID("Key"));
         row.putString("Mob",track.getString("Mob"));
         row.putBoolean("PastAnimal",true);
+        if (track.getBoolean("Outside")) {
+            row.putBoolean("Outside",true);
+            for (String k:List.of("Eye","Width","Height")) row.putFloat(k,track.getFloat(k));
+        }
         row.putDouble("X",a[i+1]/64.); row.putDouble("Y",a[i+2]/64.); row.putDouble("Z",a[i+3]/64.);
         row.putFloat("Yaw",(byte)bits*(360f/256));
         row.putFloat("Body",(byte)(bits>>8)*(360f/256));
@@ -138,17 +184,21 @@ final class AnimalHistory {
         return row;
     }
 
-    static void project(Photo f,ListTag visible) {
-        for (var raw:f.data.getList(TRACKS,10)) {
-            var track=(CompoundTag)raw;
+    static void project(Photo f,ListTag visible,Set<UUID> seen) {
+        var tracks=f.data.getList(TRACKS,10);
+        for (int n=tracks.size()-1;n>=0;n--) {
+            var track=tracks.getCompound(n);
             if (f.time>=track.getInt("Release") || !track.hasUUID("Key")) continue;
-            var a=track.getIntArray("Points");
-            int lo=0,hi=a.length/STRIDE;
+            var live=active(f,track);
+            var a=live==null?track.getIntArray("Points"):live.points.elements();
+            int count=(live==null?a.length:live.points.size())/STRIDE;
+            int lo=0,hi=count;
             while (lo<hi) {
                 int mid=(lo+hi)>>>1;
                 if (a[mid*STRIDE]<=f.time) lo=mid+1; else hi=mid;
             }
             if (lo==0 || a[(lo-1)*STRIDE]<PhotoReel.contiguousFrom(f,f.time)) continue;
+            if (!seen.add(track.getUUID("Key"))) continue;
             var row=pose(track,a,lo-1);
             if (row.getBoolean("Absent")) continue;
             if (lo>=2) {
@@ -157,7 +207,7 @@ final class AnimalHistory {
             }
             var ahead=new ListTag();
             var previous=row;
-            for (int i=lo;i<a.length/STRIDE && a[i*STRIDE]<=Math.min(f.end,f.time+8);i++) {
+            for (int i=lo;i<count && a[i*STRIDE]<=Math.min(f.end,f.time+8);i++) {
                 var next=pose(track,a,i);
                 if (!PhotoMotion.connects(f,previous,next)) break;
                 ahead.add(PhotoMotion.step(f,next));

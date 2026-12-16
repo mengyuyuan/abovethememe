@@ -28,6 +28,11 @@ import com.abovethememe.network.ModNetwork;
 
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.DEDICATED_SERVER)
 public final class JourneyServerGameTest {
+    static ItemStack sealingCamera() {
+        var stack=new ItemStack(ModItems.MEMORY_CAMERA.get());
+        PhotoPort.edit(stack).putBoolean("OobPhotoSeal",true);
+        return stack;
+    }
     private static int age,phase,due;
     private static final boolean appendOnly="1".equals(System.getenv("OOB_JOURNEY_APPEND"));
     private static Photo film,group,original;
@@ -219,7 +224,7 @@ public final class JourneyServerGameTest {
                 sl.addFreshEntity(pig);
                 a.getPersistentData().putInt("OobBefore",0);
                 a.getPersistentData().putInt("OobAfter",0);
-                a.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+                a.setItemInHand(InteractionHand.MAIN_HAND,JourneyServerGameTest.sealingCamera());
                 next(48);
             } else if (phase==6) {
                 var paper=shoot(m,a,b);
@@ -293,7 +298,7 @@ public final class JourneyServerGameTest {
                 m.release(a,group,a.position(),false);
                 check(countPig(sl)==1 && countPig(nether)==0 && !captured(group),"Pig lost or duplicated");
                 System.out.println("JOURNEY-RELEASE remotePig=1");
-                a.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+                a.setItemInHand(InteractionHand.MAIN_HAND,JourneyServerGameTest.sealingCamera());
                 a.connection.teleport(40.5,100,35.5,0,0);
                 next(38);
             } else if (phase==15) {
@@ -376,7 +381,7 @@ public final class JourneyServerGameTest {
                 ModNetwork.safeTeleport(a,sl,40.5,100,35.5,0,0);
                 ModNetwork.safeTeleport(b,sl,38.5,100,42.5,180,0);
                 c.connection.teleport(39.5,100,33.5,0,0);
-                a.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.MEMORY_CAMERA.get()));
+                a.setItemInHand(InteractionHand.MAIN_HAND,JourneyServerGameTest.sealingCamera());
                 for (int y=0;y<4;y++) sl.setBlockAndUpdate(tree.above(y),Blocks.OAK_LOG.defaultBlockState());
                 var sheep=EntityType.SHEEP.create(sl);
                 sheep.moveTo(43.5,100,42.5,180,0);

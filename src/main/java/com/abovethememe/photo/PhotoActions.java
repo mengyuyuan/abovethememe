@@ -142,8 +142,12 @@ public final class PhotoActions {
                 || frame.distanceToSqr(p)>64 || !id.equals(PhotoCatalog.id(frame.getItem())) || !p.hasLineOfSight(frame)) return null;
         return frame;
     }
+    static boolean sealing(ItemStack camera) {
+        return PhotoPort.tag(camera).getBoolean("OobPhotoSeal");
+    }
     static void settings(ServerPlayer p) {
         var n=new CompoundTag();
+        n.putBoolean("Seal",sealing(p.getMainHandItem()));
         n.putInt("Before",Photos.minutes(p,true));
         n.putInt("After",Photos.minutes(p,false));
         n.putInt("Available",Photos.current.history.age);
@@ -190,6 +194,10 @@ public final class PhotoActions {
         if (PhotoCuts.camera(hand)) {
             switch (op) {
                 case "settings" -> { settings(p); return; }
+                case "mode" -> {
+                    if (n.contains("Seal")) PhotoPort.edit(hand).putBoolean("OobPhotoSeal",n.getBoolean("Seal"));
+                    return;
+                }
                 case "set" -> {
                     if (ServerConfig.PHOTO_SELECT.get()) {
                         p.getPersistentData().putInt("OobBefore",Math.max(0,Math.min(n.getInt("Before"),ServerConfig.PHOTO_MAX_BEFORE.get())));
@@ -274,6 +282,22 @@ public final class PhotoActions {
             var pos=frame!=null?frame.position().add(net.minecraft.world.phys.Vec3.atLowerCornerOf(frame.getDirection().getNormal())):
                     mounted?net.minecraft.world.phys.Vec3.atBottomCenterOf(net.minecraft.core.BlockPos.of(n.getLong("Mount")).above()):p.position();
             PhotoManuscript.use(m,p,f,op,n,inside==null?new PhotoExits.Point(p.serverLevel(),pos):null);
+            return;
+        }
+        if (op.equals("rename")) {
+            var title=n.getString("Title").strip();
+            if (title.isEmpty() || title.length()>256 || title.codePoints().anyMatch(c->Character.isISOControl(c) || c=='§') ||
+                    title.equals(f.data.getString("Title"))) return;
+            f.data.putString("Title",title);
+            f.data.putBoolean("Renamed",true);
+            f.dirty=true;
+            m.album.save(f);
+            if (frame!=null && frame.getItem().getItem() instanceof PhotoPaper) {
+                var paper=frame.getItem().copy();
+                PhotoPort.name(paper,net.minecraft.network.chat.Component.literal(title));
+                frame.setItem(paper,false);
+            }
+            for (var viewer:m.server.getPlayerList().getPlayers()) card(viewer,f);
             return;
         }
         if (op.equals("export")) {

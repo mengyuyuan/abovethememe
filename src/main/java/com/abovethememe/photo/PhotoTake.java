@@ -11,6 +11,8 @@ final class PhotoTake {
     final long taken;
     final int index, before, after;
     int end;
+    boolean outside;
+    final Map<UUID,AnimalHistory.Track> animals=new HashMap<>();
     final Set<Long> area=new HashSet<>();
     final Set<UUID> subjects=new HashSet<>();
 
@@ -22,6 +24,12 @@ final class PhotoTake {
         before=row.getInt("Before");
         after=row.getInt("After");
         end=row.getInt("End");
+        outside=row.getBoolean("Outside");
+        if (outside && end<after) for (var raw:film.data.getList("AnimalTracks",10)) {
+            var data=(CompoundTag)raw;
+            if (data.getBoolean("Outside") && data.getInt("Take")==index && data.hasUUID("Key"))
+                animals.put(data.getUUID("Key"),new AnimalHistory.Track(data));
+        }
         for (long key:row.getLongArray("Area")) area.add(key);
         for (Tag t:row.getList("Actors",10)) subjects.add(((CompoundTag)t).getUUID("Actor"));
         film.takes.add(this);
@@ -68,6 +76,10 @@ final class PhotoTake {
         if (!area.contains(r.chunk())) return;
         // Do not overlay the new village on an earlier landscape or duplicate its bystanders.
         if (!owns(r.chunk()) && !(r.actor() && subjects.contains(r.body().getUUID("Key")))) return;
+        // The shutter pose is exact, including between server samples. Compact tracks
+        // take over from the rolling foreign-model frames after the shutter.
+        if (outside && r.actor() && subjects.contains(r.body().getUUID("Key")) &&
+                (at==0 || at>0 && r.body().getBoolean("FilmTrack"))) return;
         film.append(r.actor(),at,r.body(),index);
     }
 
@@ -84,6 +96,9 @@ final class PhotoTake {
                     if (!pending.contains(ref)) pending.add(ref);
                 }
             }
+            if (shot.outside) t.putBoolean("Outside",true);
+            for (var animal:shot.animals.values()) animal.flush();
+            if (shot.end>=shot.after) shot.animals.clear();
             t.putLong("Taken",shot.taken);
             t.putInt("Before",shot.before);
             t.putInt("After",shot.after);
