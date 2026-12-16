@@ -33,6 +33,7 @@ final class PhotoMemory {
         h.now=now;
         if (elapsed<0 || elapsed>window) return;
         h.animals.load(root,now,window);
+        h.relief.restore(root,now,window);
         h.props.load(root,now,window);
         h.ink.load(root,now,window);
         h.weather.decode(root.getLongArray(PhotoWeather.KEY),now-window,now,null);
@@ -81,6 +82,7 @@ final class PhotoMemory {
         });
         root.put("Tracks",tracks);
         h.animals.save(root,h.now,h.age);
+        h.relief.save(root);
         h.props.save(root);
         h.ink.save(root);
         root.putLongArray(PhotoWeather.KEY,h.weather.encode(h.now-h.age,h.now));

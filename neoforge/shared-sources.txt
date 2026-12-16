@@ -461,6 +461,7 @@ com/abovethememe/photo/FilmOffset.java
 com/abovethememe/photo/FilmDust.java
 com/abovethememe/photo/SparkRecorder.java
 com/abovethememe/photo/TrailColumns.java
+com/abovethememe/photo/TrailRelief.java
 com/abovethememe/photo/SparkDisplay.java
 com/abovethememe/mixin/client/PhotoSpriteAccess.java
 com/abovethememe/mixin/client/PhotoSparkAccess.java

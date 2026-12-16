@@ -2651,6 +2651,82 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void rememberedHills(GameTestHelper h) {
+        var sl=h.getLevel();
+        var history=new FrameHistory();
+        history.now=410;
+        history.age=400;
+        var here=new ChunkPos(h.absolutePos(new BlockPos(2,2,2)));
+        var side=sl.getChunk(here.x-1,here.z+1);
+        long key=side.getPos().toLong();
+        var start=side.getPos().getWorldPosition().above(140);
+        sl.setBlock(start,Blocks.COBBLESTONE.defaultBlockState(),2);
+        history.relief.left(here.toLong());
+        for (int i=0;i<4;i++) history.relief.tick(sl,407+i,400);
+        var measured=history.relief.copy(key,68);
+        h.assertTrue(measured!=null && Arrays.equals(measured,PhotoRelief.outline(side,68)),"missed measured road");
+        var saved=PhotoMemory.snapshot(history);
+        var old=new FrameHistory();
+        PhotoMemory.restore(old,421,400,saved);
+        var held=old.relief.copy(key,68);
+        h.assertTrue(Arrays.equals(measured,held),"restart changed profile");
+        measured[0]=0;
+        h.assertTrue(history.relief.copy(key,68)[0]==held[0],"profile shared mutable array");
+        history.relief.changed(key);
+        h.assertTrue(history.relief.copy(key,68)==null,"exposed stale measurements");
+        sl.setBlock(start.above(),Blocks.WATER.defaultBlockState(),2);
+        history.relief.tick(sl,411,400);
+        int water=PhotoRelief.sample(history.relief.copy(key,68),0,0);
+        h.assertTrue(PhotoRelief.top(water)==start.getY()+2 && (water&7)==PhotoRelief.WATER,"missing new surface");
+        old.relief.tick(sl,811,400);
+        h.assertTrue(old.relief.copy(key,68)==null,"profile outlived history window");
+        history.relief.tick(sl,412,0);
+        h.assertTrue(!PhotoMemory.snapshot(history).contains("TrailRelief"),"zero history retained silhouettes");
+        sl.removeBlock(start.above(),false);
+        sl.removeBlock(start,false);
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void remoteHorizonWithoutTickets(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var history=m.history;
+        int x=-12147,z=16236;
+        long path=ChunkPos.asLong(x,z),bank=ChunkPos.asLong(x,z+1);
+        var source=new CompoundTag();
+        var data=new ListTag();
+        for (int i=0;i<4;i++) {
+            var entry=new CompoundTag();
+            entry.putLong("Tick",history.now-(i==1?500:0));
+            entry.putLong("Cell",bank+i);
+            var pixels=new int[i==2?7:128];
+            pixels[0]=(99-Scene.LOW)<<3 | PhotoRelief.WOOD;
+            entry.putIntArray("Surface",pixels);
+            data.add(entry);
+        }
+        source.put("TrailRelief",data);
+        history.relief.restore(source,history.now,400);
+        h.assertTrue(history.relief.copy(bank+1,69)==null && history.relief.copy(bank+2,69)==null,"expired/malformed outline");
+        int before=sl.getChunkSource().getLoadedChunksCount();
+        var shot=new CompoundTag();
+        shot.putUUID("Id",UUID.randomUUID());
+        shot.putLong("Center",new BlockPos(x*16,69,z*16).asLong());
+        var f=new Photo(shot,5);
+        f.terrain.put(path,new CompoundTag());
+        Scene.landscape(f,sl);
+        var rim=f.data.getCompound("Rim");
+        var shape=rim.getIntArray(Long.toString(bank));
+        h.assertTrue(shape.length==128 && rim.size()==1 && f.terrain.size()==1 && f.loaded.isEmpty(),"wrong border area");
+        h.assertTrue(PhotoRelief.top(PhotoRelief.sample(shape,0,0))==99 && PhotoRelief.top(PhotoRelief.sample(shape,1,0))==69,
+                "pre-shutter height or void fallback changed");
+        h.assertTrue(sl.getChunkSource().getLoadedChunksCount()==before && sl.getChunkSource().getChunkNow(x,z+1)==null,"loaded a real neighbour");
+        history.relief.changed(bank);
+        history.relief.changed(bank+3);
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void horizonDoesNotGrowThePrint(GameTestHelper h) {
         var sl=h.getLevel();
         var m=Photos.current;
