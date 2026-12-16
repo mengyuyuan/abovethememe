@@ -6,6 +6,7 @@
   "refmap": "abovethememe.refmap.json",
   "mixins": [
     "PhotoChunkMixin",
+    "PhotoGroundMixin",
     "PhotoSignalsMixin",
     "PhotoExplosionAccess",
     "PhotoSwingMixin",

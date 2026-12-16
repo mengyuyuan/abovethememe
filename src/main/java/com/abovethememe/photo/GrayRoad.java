@@ -18,6 +18,10 @@ final class GrayRoad {
 
     static void clear() { x=z=lastX=lastZ=stride=0; }
 
+    static void start(double u,double v) {
+        x=lastX=u; z=lastZ=v; stride=0;
+    }
+
     static void move(Input input) {
         var mc=Minecraft.getInstance();
         if (mc.player==null) return;
@@ -37,7 +41,9 @@ final class GrayRoad {
 
     static void render(PoseStack stack,float partial) {
         var mc=Minecraft.getInstance();
-        double a=Mth.lerp(partial,lastX,x),b=Mth.lerp(partial,lastZ,z);
+        Vec3 eye=mc.gameRenderer.getMainCamera().getPosition();
+        double a=Viewer.lost()?Mth.lerp(partial,lastX,x):eye.x;
+        double b=Viewer.lost()?Mth.lerp(partial,lastZ,z):eye.z;
         a-=Math.floor((a+12)/PERIOD)*PERIOD;
         b-=Math.floor((b+12)/PERIOD)*PERIOD;
         var buffers=mc.renderBuffers().bufferSource();

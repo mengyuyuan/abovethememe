@@ -8,6 +8,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.*;
 
 public final class PhotoActions {
+    private static final net.minecraft.server.level.TicketType<UUID> APPROACH=
+            net.minecraft.server.level.TicketType.create("abovethememe:photo_approach",java.util.Comparator.<UUID>naturalOrder(),30);
     private record Timer(long due,PhotoLens lens,net.minecraft.world.entity.item.ItemEntity stand,byte[] pixels) {}
     private static final Map<ServerPlayer,Timer> delayed=new WeakHashMap<>();
     private record Exposure(ItemStack camera,boolean timed,UUID append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
@@ -316,6 +318,10 @@ public final class PhotoActions {
         }
         if (f.flat() || f.suppressed>m.now()) return;
         switch (op) {
+            case "approach" -> {
+                if (inside==null && m.studio()!=null)
+                    m.studio().getChunkSource().addRegionTicket(APPROACH,new net.minecraft.world.level.ChunkPos(f.toWorld(f.center)),1,f.id);
+            }
             case "journal" -> send(p,"journal",PhotoJournal.page(f,n,PhotoBlade.visible(f,p)));
             case "unloop" -> { f.stopLoop(); f.seekSerial++; }
             case "loop" -> {

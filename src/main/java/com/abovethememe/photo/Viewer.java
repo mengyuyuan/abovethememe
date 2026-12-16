@@ -155,6 +155,8 @@ public final class Viewer {
         catch (java.io.IOException e) { com.abovethememe.AboveTheMemeMod.LOGGER.warn("Photo folder",e); }
     }
     static void clear() {
+        PhotoPass.clear();
+        clearPass();
         PhotoView.clear();
         Shutter.clear();
         FilmDisplay.clear();
@@ -252,10 +254,11 @@ public final class Viewer {
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> {
                 var screen=new PhotoScreen(n,op.equals("settings"));
-                if (n.getBoolean("Inside") && PhotoView.active()) screen.find();
-                else mc.setScreen(screen);
+                mc.setScreen(screen);
             }
             case "outside" -> {
+                PhotoPass.depart();
+                clearPass();
                 PhotoView.clear();
                 if (clock.getBoolean("Inside")) com.abovethememe.client.egg.EggHud.changeRoom();
                 GrayHorizon.clear(); lids.clear(); lidTracks.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
@@ -283,7 +286,11 @@ public final class Viewer {
                     ghosts.clear();
                     animals.clear();
                 }
-                if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) GrayRoad.clear();
+                PhotoMargin.update(n);
+                if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) {
+                    if (n.getBoolean("Lost")) GrayRoad.start(n.getDouble("DriftX"),n.getDouble("DriftZ"));
+                    else GrayRoad.clear();
+                }
                 replayLids(n);
                 PhotoPlayback.sound(clock,n);
                 sync(timeline,n);
@@ -332,7 +339,14 @@ public final class Viewer {
         for (int d=3;d<=5;d++) entity.getPersistentData().putLong("Nietzsche"+d,n.getLong("Until"+d));
         return true;
     }
+    private static void clearPass() {
+        PhotoMargin.update(null);
+        PhotoFade.clear();
+        GrayRoad.clear();
+    }
     static void tick() {
+        PhotoPass.tick();
+        PhotoFade.audio();
         PhotoWindow.flush();
         if (PhotoView.subject!=null && !PhotoView.active()) PhotoView.clear();
         PropDisplay.releaseOldLevel();
@@ -597,11 +611,7 @@ public final class Viewer {
         if (PhotoView.active()) { PhotoView.hud(g,w,h,key,timeline.frame); return; }
         Shutter.paper(g,w,h);
         if (flashing()) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
-        if (clock.getBoolean("Lost") && mc.level.dimension()==Photos.STUDIO) {
-            g.fill(0,0,w,h,0x18878989);
-            g.drawCenteredString(mc.font,"迷 失    /    "+key+"  拨回快门",w/2,h-63,0xfff5f1ea);
-        } else if (mc.level.dimension()==Photos.STUDIO) {
-            g.drawCenteredString(mc.font,key+"   "+PhotoScreen.precise(timeline.frame),w/2,2,0xffeae6d9);
+        if (!lost() && mc.level.dimension()==Photos.STUDIO) {
             if (facingEdge()) {
                 String forward=mc.options.keyUp.getTranslatedKeyMessage().getString();
                 g.drawCenteredString(mc.font,(clock.getBoolean("Open")?forward+"  跨出白边":"持续 "+forward+"  挤开纸角")+
@@ -856,6 +866,7 @@ public final class Viewer {
         g.drawString(mc.font,PhotoScreen.stamp(-card.getInt("Before"))+"   /   "+PhotoScreen.stamp(card.getInt("End")),x+12,y+77,0xff443b30,false);
     }
     private static void edge(PoseStack pose,Vec3 eye) {
+        if (PhotoPass.window(pose,eye) && clock.getInt("Dent")==0 && clock.getInt("Push")==0) return;
         if (!clock.contains("EdgeX") || clock.getBoolean("Lost")) return;
         var at=new Vec3(clock.getDouble("EdgeX"),clock.getDouble("EdgeY"),clock.getDouble("EdgeZ")).subtract(eye);
         if (at.lengthSqr()>1600) return;

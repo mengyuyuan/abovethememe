@@ -80,12 +80,6 @@ public final class PhotoEvents {
                 !(e.getEntity() instanceof net.minecraft.world.entity.player.Player)) e.setCanceled(true);
     }
     @SubscribeEvent public static void moved(net.neoforged.neoforge.event.entity.EntityEvent.EnteringSection e) {
-        if (Photos.current!=null && e.didChunkChange() && e.getEntity() instanceof ServerPlayer p &&
-                p.level().dimension()==Photos.STUDIO && p.getPersistentData().hasUUID(Photos.IN)) {
-            var film=Photos.current.album.active.get(p.getPersistentData().getUUID(Photos.IN));
-            if (film!=null && p.getPersistentData().getInt("OobStudioX")==film.dx && p.getPersistentData().getInt("OobStudioZ")==film.dz &&
-                    !film.contains(e.getNewPos().center())) Photos.lose(p,film);
-        }
         if (Photos.current!=null && e.didChunkChange() && e.getEntity() instanceof net.minecraft.world.entity.LivingEntity actor &&
                 actor.level() instanceof ServerLevel sl && sl==Photos.current.server.overworld()) {
             Photos.current.history.footstep(actor.getUUID(),sl.getGameTime(),e.getNewPos().chunk().toLong());
