@@ -110,6 +110,13 @@ final class AnimalHistory {
             this.row=row;
             points=new IntArrayList(row.getIntArray("Points"));
         }
+        ChunkPos lastChunk() {
+            if (!row.getBoolean("Fallen")) for (int i=points.size()-STRIDE;i>=0;i-=STRIDE) {
+                if (points.getInt(i)<0) break;
+                if (points.getInt(i+4)>=0) return new ChunkPos(points.getInt(i+1)>>10,points.getInt(i+3)>>10);
+            }
+            return null;
+        }
         void follow(int tick,LivingEntity e,boolean last) {
             row.putInt("Release",tick+1);
             // A dying body is still in the scene. A missing/unloaded entity has no death pose.
