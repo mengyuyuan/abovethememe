@@ -5,7 +5,6 @@ import com.abovethememe.network.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import java.io.IOException;
 import java.util.*;
 
 public final class PhotoActions {
@@ -59,6 +58,7 @@ public final class PhotoActions {
         Photos.message(p,"3  ·  跑进镜头");
     }
     static void tick(ServerPlayer p) {
+        FilmLink.tick(p);
         var exposure=pending.get(p);
         if (exposure!=null && exposure.expiry<=Photos.current.now()) finish(p,exposure,null);
         var t=delayed.get(p);
@@ -83,6 +83,7 @@ public final class PhotoActions {
         }
     }
     static void disconnect(ServerPlayer p) {
+        FilmLink.forget(p);
         var timer=delayed.remove(p);
         if (timer!=null) timer.stand.getPersistentData().remove("OobShutterStand");
         pending.remove(p);
@@ -91,6 +92,7 @@ public final class PhotoActions {
         for (var timer:delayed.values()) timer.stand.getPersistentData().remove("OobShutterStand");
         delayed.clear();
         pending.clear();
+        FilmLink.clear();
     }
     static void send(ServerPlayer p,String op,CompoundTag n) {
         ModNetwork.sendToPlayer(p,new PhotoPacket(op,n));
@@ -168,6 +170,7 @@ public final class PhotoActions {
     public static void request(ServerPlayer p,String op,CompoundTag n) {
         Photos m=Photos.current;
         if (m==null || m.server!=p.getServer() || !p.isAlive()) return;
+        if (op.equals("filmReply")) { FilmLink.reply(p,n); return; }
         if (op.equals("cover")) { expose(p,n); return; }
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {
@@ -241,6 +244,7 @@ public final class PhotoActions {
                     packet.putInt("Glass",glass);
                     if (glass>=0) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 } else if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
+                FilmLink.show(p,hanging);
                 send(p,"wall",packet);
             } else {
                 m.watch(p,hanging);
@@ -266,14 +270,7 @@ public final class PhotoActions {
             return;
         }
         if (op.equals("export")) {
-            try {
-                Scene.store(f,m.studio());
-                var file=m.album.export(f);
-                p.sendSystemMessage(net.minecraft.network.chat.Component.literal("已导出到 config/abovethememe/photos/exported/"+file.getFileName()));
-            } catch (IOException e) {
-                com.abovethememe.AboveTheMemeMod.LOGGER.warn("Unable to export photo {}",f.id,e);
-                Photos.message(p,"照片包写入失败，请查看日志");
-            }
+            FilmLink.ask(p,f,true);
             return;
         }
         if (f.flat() || f.suppressed>m.now()) return;

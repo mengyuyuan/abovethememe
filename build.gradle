@@ -85,7 +85,7 @@ minecraft {
                 property 'oob.photoRole', guest ? 'guest' : 'host'
                 args '--username', guest ? 'PhotoGuest' : 'PhotoHost', '--width', '960', '--height', '540'
             } else if (project.hasProperty('photoClientTest')) {
-                workingDirectory project.file('build/photoQA/client')
+                workingDirectory project.file(project.hasProperty('filmQA') ? 'build/photoQA/film-' + project.property('filmQA') : 'build/photoQA/client')
                 args '--width', '960', '--height', '540'
             }
             jvmArgs '-Xmx8G'
@@ -192,7 +192,10 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation files(sourceSets.main.compileClasspath)
 
-    if (loadCompatMods) {
+    if (loadCompatMods && project.findProperty('filmQA')=='source') {
+        localRuntime fg.deobf('compat:citadel:2.6.1')
+        localRuntime fg.deobf('compat:alexsmobs:1.22.9')
+    } else if (loadCompatMods) {
         localRuntime fg.deobf('compat:geckolib:4.8.6')
         localRuntime fg.deobf('compat:spore:2.2.0j')
         localRuntime fg.deobf('compat:sculkhorde:0.12.7')

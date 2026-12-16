@@ -17,6 +17,9 @@ public class ModBlocks {
     public static final DeferredHolder<Block, Block> ABYSSAL_SOIL =
             BLOCKS.register("abyssal_soil", AbyssalSoilBlock::new);
 
+    public static final DeferredHolder<Block, Block> FILM_BLOCK =
+            BLOCKS.register("film_block", com.abovethememe.photo.FilmBlock::new);
+
     public static void register(IEventBus modEventBus) {
         BLOCKS.register(modEventBus);
     }

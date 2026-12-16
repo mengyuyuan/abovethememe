@@ -25,6 +25,10 @@ public final class PhotoPort {
     static void write(CompoundTag root, Path file) throws IOException {
         NbtIo.writeCompressed(root, file.toFile());
     }
+    static boolean missingComponent(String key) {
+        return false;
+    }
+    static CompoundTag stack(ItemStack stack) { return stack.save(new CompoundTag()); }
     static CompoundTag tag(ItemStack stack) {
         CompoundTag data = stack.getTag();
         return data == null ? new CompoundTag() : data;

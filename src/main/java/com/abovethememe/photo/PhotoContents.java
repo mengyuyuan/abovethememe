@@ -11,18 +11,20 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Inspect registry keys without instantiating the items, entities or block entities in a package. */
 final class PhotoContents {
+    final Map<String,CompoundTag> models=new LinkedHashMap<>();
     final Set<String> mods=new TreeSet<>(), missing=new TreeSet<>();
 
     PhotoContents(CompoundTag data) {
-        for (Tag row:data.getList("Chunks",10)) {
-            var base=((CompoundTag)row).getCompound("Base");
-            for (Tag state:base.getList("Palette",10)) block((CompoundTag)state);
-            nested(base.getList("Blocks",10));
-        }
-        for (Tag row:data.getList("Creatures",10)) {
+        for (Tag row:data.getList(data.contains("Live")?"Live":"Creatures",10)) {
             var body=((CompoundTag)row).getCompound("Body");
             registry(body.getString("id"),BuiltInRegistries.ENTITY_TYPE);
             nested(body);
+            actor(body.getString("id"),FilmObjects.identity((CompoundTag)row));
+        }
+        for (Tag row:data.getList("Chunks",10)) {
+            var base=((CompoundTag)row).getCompound(((CompoundTag)row).contains("Now")?"Now":"Base");
+            for (Tag state:base.getList("Palette",10)) block((CompoundTag)state);
+            nested(base.getList("Blocks",10));
         }
         for (Tag row:data.getList("Changes",10)) {
             var event=(CompoundTag)row;
@@ -33,25 +35,42 @@ final class PhotoContents {
         }
         for (var source:List.of("Frames","Portrait")) for (Tag row:data.getList(source,10)) {
             var frame=(CompoundTag)row;
-            if (frame.contains("Mob")) registry(frame.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
+            if (frame.contains("Mob")) {
+                registry(frame.getString("Mob"),BuiltInRegistries.ENTITY_TYPE);
+                if (frame.hasUUID("Key")) actor(frame.getString("Mob"),frame.getUUID("Key"));
+            }
             for (String key:frame.getAllKeys()) if (key.equals("Hand") || key.equals("Exchange") || key.startsWith("Wear"))
                 registry(frame.getString(key),BuiltInRegistries.ITEM);
         }
     }
 
-    private void block(CompoundTag state) { registry(state.getString("Name"),BuiltInRegistries.BLOCK); }
+    private final Set<UUID> actors=new HashSet<>();
+    private void actor(String type,UUID id) {
+        if (models.size()>=FilmArt.COUNT || !actors.add(id) || !FilmObjects.foreign(ResourceLocation.tryParse(type))) return;
+        var spec=new CompoundTag();
+        spec.putString("Type",type);
+        spec.putUUID("Who",id);
+        models.put(FilmObjects.mobKey(type,id),spec);
+    }
+    private void block(CompoundTag state) {
+        registry(state.getString("Name"),BuiltInRegistries.BLOCK);
+        if (FilmObjects.foreign(ResourceLocation.tryParse(state.getString("Name"))) && models.size()<FilmArt.COUNT)
+            models.putIfAbsent(FilmObjects.blockKey(state),state);
+    }
     private void registry(String value,net.minecraft.core.Registry<?> registry) {
         if (value.isEmpty()) return;
         var id=ResourceLocation.tryParse(value);
         if (id==null) return;
         mods.add(id.getNamespace());
+        if (registry==BuiltInRegistries.ITEM && FilmObjects.foreign(id) && models.size()<FilmArt.COUNT)
+            models.computeIfAbsent("i/"+id,k->new CompoundTag());
         if (!registry.containsKey(id)) missing.add(id.toString());
     }
     private void nested(Tag tag) {
         if (tag instanceof ListTag list) {
             for (Tag value:list) nested(value);
         } else if (tag instanceof CompoundTag compound) {
-            if (compound.contains("Count") || compound.contains("count"))
+            if (compound.contains("Count") || compound.contains("count") || compound.contains("components",10))
                 registry(compound.getString("id"),BuiltInRegistries.ITEM);
             if (compound.contains("x") && compound.contains("y") && compound.contains("z") && compound.contains("id"))
                 registry(compound.getString("id"),BuiltInRegistries.BLOCK_ENTITY_TYPE);

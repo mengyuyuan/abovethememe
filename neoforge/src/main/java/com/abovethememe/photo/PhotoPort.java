@@ -22,6 +22,11 @@ public final class PhotoPort {
     static void write(CompoundTag root, Path file) throws IOException {
         NbtIo.writeCompressed(root, file);
     }
+    static boolean missingComponent(String key) {
+        var id=net.minecraft.resources.ResourceLocation.tryParse(key.startsWith("!")?key.substring(1):key);
+        return id==null || !net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE.containsKey(id);
+    }
+    static CompoundTag stack(ItemStack stack) { return StackData.serializeNBT(stack); }
     static CompoundTag tag(ItemStack stack) {
         CompoundTag data = StackData.getTag(stack);
         return data == null ? new CompoundTag() : data;

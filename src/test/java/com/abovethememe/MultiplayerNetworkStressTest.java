@@ -301,6 +301,11 @@ class MultiplayerNetworkStressTest {
         assertTrue(Files.isDirectory(classesRoot), "Compiled classes directory must exist: " + classesRoot);
 
         List<String> violations = new ArrayList<>();
+        // Rendering adapters share their package with the photo codecs. Check the boundary
+        // in both directions: shared photo classes may not link to these adapters either.
+        var photoViews = java.util.Set.of("Viewer","PhotoClient","PhotoScreen","PhotoRosterScreen",
+                "PhotoShelf","FingerGesture","FingerLayer","GrayRoad","GrayHorizon","Shutter",
+                "FilmCapture","FilmDisplay","FilmItemRenderer","FilmVertices");
         try (Stream<Path> walk = Files.walk(classesRoot)) {
             List<Path> classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
             assertFalse(classFiles.isEmpty(), "Expected compiled .class files under " + classesRoot);
@@ -318,7 +323,24 @@ class MultiplayerNetworkStressTest {
                 // BlockMechanicManager intentionally uses Class.forName("net.minecraft.client.renderer.chunk.RenderChunkRegion")
                 // guarded by FMLEnvironment.dist.isClient(). All other non-client classes must never reference client/AWT Robot.
                 String latin1 = new String(bytes, StandardCharsets.ISO_8859_1);
-                if (!rel.equals("core/conceptknife/BlockMechanicManager.class")
+                boolean photoView = rel.startsWith("photo/") &&
+                        photoViews.contains(rel.substring(6).split("[$.]",2)[0]);
+                boolean extension = rel.equals("photo/FilmItem$1.class");
+                if (rel.startsWith("photo/") && !photoView && !extension) {
+                    for (var view : photoViews) {
+                        if (latin1.contains("com/abovethememe/photo/" + view))
+                            violations.add(rel + " links to client view " + view);
+                    }
+                }
+                boolean flightView = rel.equals("network/FlightVisualPacket$Client.class")
+                        || rel.equals("network/FlightRhythmPacket$Trail$Client.class");
+                if (flightView) {
+                    var parent = classesRoot.resolve(rel.replace("$Client.class",".class"));
+                    assertTrue(new String(Files.readAllBytes(parent),StandardCharsets.ISO_8859_1)
+                            .contains("net/minecraftforge/fml/DistExecutor"),"Missing side guard on " + parent);
+                }
+                if (!photoView && !extension && !flightView
+                        && !rel.equals("core/conceptknife/BlockMechanicManager.class")
                         && latin1.contains("net/minecraft/client/")) {
                     violations.add(rel + " references net/minecraft/client/");
                 }
