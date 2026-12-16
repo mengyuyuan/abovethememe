@@ -252,6 +252,7 @@ public final class PhotoActions {
                 packet.putInt("Time",hanging.time);
                 packet.putInt("End",hanging.end);
                 packet.putBoolean("Playing",hanging.playing);
+                PhotoPlayhead.write(hanging,packet);
                 PhotoLens.from(hanging).save(packet);
                 if (PhotoReel.gap(hanging,hanging.time)) packet.putBoolean("Gap",true);
                 else if (hanging.data.getBoolean("FirstVisit")) {
@@ -275,7 +276,10 @@ public final class PhotoActions {
         Photo f=inside!=null?inside:m.album.get(id);
         if (f==null || !id.equals(f.id)) return;
         if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
-        if (op.equals("enter") || op.equals("seek") || op.equals("play") || op.equals("back") || op.equals("forward") || op.equals("view")) m.watch(p,f);
+        if (switch(op) {
+            case "enter","seek","play","back","forward","view","speed","prevCue","nextCue","prevTick","nextTick" -> true;
+            default -> false;
+        }) m.watch(p,f);
         if (op.equals("roster") || op.equals("returnGuest") || op.equals("keepGuest") ||
                 op.equals("bladeRoster") || op.equals("cutGuest")) {
             if (inside==null && ((n.contains("Mount") && !mounted) || (n.contains("Frame") && frame==null))) return;
@@ -308,16 +312,40 @@ public final class PhotoActions {
         switch (op) {
             case "enter" -> { if (inside==null) m.enter(p,f,null,false); }
             case "leave" -> { if (inside==f) m.leave(p,f); }
-            case "seek" -> { f.playing=false; m.seek(f,n.getInt("Time")); }
-            case "back", "forward" -> {
+            case "seek" -> { f.playing=false; f.seekSerial++; m.seek(f,n.getInt("Time")); }
+            case "prevCue","nextCue" -> {
+                Integer t=PhotoCues.nearby(f,op.equals("nextCue"));
+                if (t!=null) {
+                    f.playing=false;
+                    f.seekSerial++;
+                    m.seek(f,t);
+                }
+            }
+            case "back", "forward", "prevTick", "nextTick" -> {
                 // Relative to the server clock so quick taps survive a round trip.
                 f.playing=false;
-                m.seek(f,f.time+(op.equals("forward")?2:-2));
+                f.seekSerial++;
+                m.seek(f,f.time+switch(op) {
+                    case "forward" -> 2;
+                    case "back" -> -2;
+                    case "nextTick" -> 1;
+                    default -> -1;
+                });
             }
-            case "play" -> {
+            case "speed","play" -> {
                 // Two people pressing Pause must not accidentally restart the film.
-                boolean play=n.contains("Playing")?n.getBoolean("Playing"):!f.playing;
-                if (play && !f.playing && f.time==f.end && f.before()>0) m.seek(f,-f.before());
+                boolean speed=op.equals("speed");
+                boolean play=speed || (n.contains("Playing")?n.getBoolean("Playing"):!f.playing);
+                if (speed) {
+                    int value=n.getInt("Speed");
+                    if (!PhotoPlayhead.allowed(value)) return;
+                    if (value!=f.speed) { f.seekSerial++; f.fraction=0; f.speed=value; }
+                }
+                if (play && (!f.playing || speed)) {
+                    if (f.speed>0 && f.time==f.end) m.seek(f,-f.before());
+                    else if (f.speed<0 && f.time<=-f.before()) m.seek(f,f.end);
+                }
+                if (!play) f.fraction=0;
                 f.playing=play;
             }
             case "splice" -> {

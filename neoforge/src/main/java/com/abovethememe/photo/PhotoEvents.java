@@ -11,6 +11,21 @@ import net.neoforged.neoforge.event.entity.player.*;
 
 @net.neoforged.fml.common.EventBusSubscriber(modid="abovethememe")
 public final class PhotoEvents {
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void sound(net.neoforged.neoforge.event.PlayLevelSoundEvent e) {
+        if (!(e.getLevel() instanceof ServerLevel) || e.getSound()==null || !e.getSound().isBound()) return;
+        var point=e instanceof net.neoforged.neoforge.event.PlayLevelSoundEvent.AtEntity at?at.getEntity().position():
+                e instanceof net.neoforged.neoforge.event.PlayLevelSoundEvent.AtPosition pos?pos.getPosition():null;
+        if (point!=null) PhotoCues.sound(e.getLevel(),point,e.getSound().value(),e.getSource(),e.getNewVolume(),e.getNewPitch());
+    }
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void detonate(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate e) {
+        PhotoCues.effect(e.getLevel(),e.getExplosion().center(),"Burst");
+    }
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void impact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent e) {
+        PhotoCues.effect(e.getProjectile().level(),e.getRayTraceResult().getLocation(),"Impact");
+    }
     @SubscribeEvent public static void start(ServerStartedEvent e) { Photos.start(e.getServer()); }
     @SubscribeEvent public static void stop(ServerStoppingEvent e) { Photos.stop(); }
     @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) {

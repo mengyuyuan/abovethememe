@@ -134,6 +134,8 @@ final class AvatarPlayer {
         if (p==null) return actor.position();
         p.advance(frame);
         p.apply(actor,preview);
+        if (p.anchor.getBoolean("PastAnimal"))
+            PhotoPlayback.action(actor,p.anchor,p.anchor.getBoolean("Moving")?frame:p.anchor.getInt("Moment"));
         return actor.position();
     }
     static boolean draw(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
@@ -198,6 +200,13 @@ final class AvatarPlayer {
             if (t<anchor.getInt("T") && prior!=null) {
                 low=prior;prior=null;
                 if (!ahead.isEmpty()) following=ahead.getCompound(0);
+                for (var raw:anchor.getList("Reverse",10)) {
+                    var earlier=(CompoundTag)raw;
+                    if (t>=low.getInt("T")) { prior=earlier; break; }
+                    following=high;
+                    high=low;
+                    low=earlier;
+                }
             } else {
                 for (int i=0;i<ahead.size();i++) {
                     high=ahead.getCompound(i);

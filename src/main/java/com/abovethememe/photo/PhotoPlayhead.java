@@ -7,21 +7,44 @@ import java.util.UUID;
 final class PhotoPlayhead {
     private UUID photo;
     private long received;
-    private int last,end;
+    private int last,start,end,speed,seek;
     private double origin,rate;
     private boolean playing;
     double frame;
 
-    void accept(UUID id,int tick,int limit,boolean moving,long now) {
+    static boolean allowed(int speed) {
+        return switch(speed) {case -8,-4,-2,1,2,4,8,16 -> true; default -> false;};
+    }
+    static void write(Photo f,net.minecraft.nbt.CompoundTag packet) {
+        packet.putInt("Before",f.before());
+        packet.putInt("Seek",f.seekSerial);
+        packet.putInt("Speed",f.speed);
+        packet.putInt("Fraction",f.fraction);
+    }
+
+    void accept(net.minecraft.nbt.CompoundTag packet,long now) {
+        accept(packet.getUUID("Id"),packet.getInt("Time"),packet.getInt("End"),packet.getBoolean("Playing"),
+                now,-packet.getInt("Before"),packet.getInt("Speed"),packet.getInt("Fraction"),packet.getInt("Seek"));
+    }
+    void accept(UUID id,int tick,int end,boolean moving,long now) {
+        accept(id,tick,end,moving,now,Integer.MIN_VALUE,4,0,0);
+    }
+    void accept(UUID id,int tick,int end,boolean moving,long now,int start,int nextSpeed,int fraction,int serial) {
+        if (!allowed(nextSpeed)) nextSpeed=4;
+        double cursor=tick+(moving?fraction*.25:0);
         double predicted=time(now);
-        double error=tick-predicted;
-        boolean follow=moving && playing && id.equals(photo) && tick>last && tick-last<=8 && Math.abs(error)<1.25;
-        origin=follow?predicted:tick;
-        rate=follow?Math.max(.88,Math.min(1.12,1+error*.12)):1;
+        double error=cursor-predicted;
+        boolean follow=moving && playing && id.equals(photo) && speed==nextSpeed && seek==serial
+                && Math.abs(tick-last)<=8 && Math.abs(error)<1.25 && (long)(tick-last)*speed>=0;
+        origin=follow?predicted:cursor;
+        speed=nextSpeed;
+        seek=serial;
+        rate=speed*.25*(follow?Math.max(.88,Math.min(1.12,1+Math.signum(speed)*error*.12)):1);
         playing=moving;
         photo=id;
         last=tick;
-        end=limit;
+        this.start=start;
+        this.end=end;
         received=now;
         frame=origin;
     }
@@ -30,7 +53,7 @@ final class PhotoPlayhead {
 
     private double time(long now) {
         if (!playing) return origin;
-        return Math.min(Math.min(end,last+8),origin+Math.max(0,now-received)*2e-8*rate);
+        return Math.max(Math.max(start,last-8),Math.min(Math.min(end,last+8),origin+Math.max(0,now-received)*2e-8*rate));
     }
 
     double sample(long now,boolean frozen) {

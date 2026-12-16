@@ -85,6 +85,7 @@ public final class PhotoDurationGameTest {
         }
     }
     private static void testClock(Photos m) {
+        m.history.timing=new PhotoHistoryTiming();
         // Only the new disposable PhotoDurationQA world calls this. A Dayun
         // ambush can otherwise displace the tripod halfway through the recording.
         com.abovethememe.config.ServerConfig.ENABLE_DAYUN_ANOMALY.set(false);
@@ -213,6 +214,7 @@ public final class PhotoDurationGameTest {
                 if (replay!=null)
                     System.out.println("DURATION-REPLAY-END frames="+portable.frames.size()+" events="+recorded+" errors="+errors);
                 else System.out.println("DURATION-END ticks="+(t+18100)+" seconds="+(System.nanoTime()-wall)/1000000000+" errors="+errors);
+                if (m.history.timing instanceof PhotoHistoryTiming report) report.flush();
                 done=true;
             }
         } catch (Exception | AssertionError ex) { ex.printStackTrace(); System.out.println("DURATION-FAILED "+ex); done=true; }

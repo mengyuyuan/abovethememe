@@ -361,6 +361,11 @@ com/abovethememe/photo/Album.java
 com/abovethememe/photo/Photo.java
 com/abovethememe/photo/FrameHistory.java
 com/abovethememe/photo/AnimalHistory.java
+com/abovethememe/photo/PhotoCues.java
+com/abovethememe/photo/PhotoPlayback.java
+com/abovethememe/mixin/PhotoSignalsMixin.java
+com/abovethememe/mixin/PhotoSwingMixin.java
+com/abovethememe/mixin/PhotoSheepMixin.java
 com/abovethememe/photo/Scene.java
 com/abovethememe/photo/Photos.java
 com/abovethememe/photo/PhotoActions.java

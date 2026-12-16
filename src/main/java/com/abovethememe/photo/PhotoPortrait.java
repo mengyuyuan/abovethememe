@@ -154,7 +154,7 @@ final class PhotoPortrait {
         var actors=new PhotoPortrait(f,sl).capture(true);
         for (var t:actors) {
             var a=(CompoundTag)t;
-            for (String key:List.of("LiveTick","Moment","Moving","Ahead","Behind")) a.remove(key);
+            for (String key:List.of("LiveTick","Moment","Moving","Ahead","Behind","Reverse")) a.remove(key);
             if (a.contains(AvatarData.RIG)) PhotoMotion.attach(f,a,null);
             a.putDouble("X",a.getDouble("X")-f.dx);
             a.putDouble("Z",a.getDouble("Z")-f.dz);

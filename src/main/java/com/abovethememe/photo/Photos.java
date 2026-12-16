@@ -456,6 +456,7 @@ public final class Photos {
     }
 
     void seek(Photo f,int target) {
+        f.fraction=0;
         int next=Math.max(-f.before(),Math.min(f.end,target));
         if (studio()!=null) FrameHistory.seekBlocks(f,studio(),f.time,next,null);
         f.time=next;
@@ -549,6 +550,8 @@ public final class Photos {
         tag.putInt("After",f.after());
         tag.putInt("End",f.end);
         tag.putBoolean("Playing",f.playing);
+        PhotoPlayhead.write(f,tag);
+        PhotoCues.marker(f,tag);
         tag.putBoolean("Imprint",f.data.contains("Portrait"));
         tag.putInt("Quiet",(int)Math.max(0,f.suppressed-now()));
         tag.putBoolean("Gap",PhotoReel.gap(f,f.time));
@@ -556,6 +559,10 @@ public final class Photos {
         tag.putBoolean("Inside",inside);
         f.edge.write(this,f,p,tag);
         tag.putBoolean("Lost",inside && p.getPersistentData().getBoolean(LOST));
+        if (!f.cues.isEmpty() && !tag.getBoolean("Lost") && !f.flat() && f.suppressed<=now()) {
+            var events=PhotoCues.window(f,inside?p.getEyePosition():PhotoLens.from(f).eye());
+            if (!events.isEmpty()) tag.put(PhotoCues.KEY,events);
+        }
         if (inside) {
             var poses=FrameHistory.poses(f);
             tag.put("Poses",poses);
@@ -660,8 +667,14 @@ public final class Photos {
                 }
             }
             if (f.playing) {
-                if (f.time>=f.end || tick-f.lastUse>60) f.playing=false;
-                else seek(f,f.time+1);
+                if (tick-f.lastUse>60 || (f.speed>0?f.time>=f.end:f.time<=-f.before())) {
+                    f.playing=false;
+                    f.fraction=0;
+                } else {
+                    int ticks=f.fraction+f.speed;
+                    if (ticks/4!=0) seek(f,f.time+ticks/4);
+                    f.fraction=ticks%4;
+                }
             }
             boolean sleeping=tick-f.lastUse>60;
             if (!f.loaded.isEmpty() && (sleeping || tick%1200==0)) {
