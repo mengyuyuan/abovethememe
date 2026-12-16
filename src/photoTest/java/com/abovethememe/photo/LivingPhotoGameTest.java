@@ -1328,6 +1328,84 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
 
+    private static CompoundTag animalAt(Photo f,UUID id,int t) {
+        f.time=t;
+        for (var raw:FrameHistory.poses(f)) {
+            var pose=(CompoundTag)raw;
+            if (pose.getUUID("Key").equals(id)) return pose;
+        }
+        return null;
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void pastureHistory(GameTestHelper h) {
+        var sl=h.getLevel();
+        var history=Photos.current.history;
+        var pos=Vec3.atCenterOf(h.absolutePos(new BlockPos(4,2,4)));
+        var mother=EntityType.SHEEP.create(sl);
+        var mate=EntityType.SHEEP.create(sl);
+        for (var sheep:List.of(mother,mate)) {
+            sheep.moveTo(pos.x,pos.y,pos.z,0,0);
+            sheep.setNoAi(true);
+            sl.addFreshEntity(sheep);
+        }
+        var missing=EntityType.SHEEP.create(sl);
+        missing.setBaby(true);
+        missing.moveTo(pos.x,pos.y,pos.z,0,0);
+        history.newborns.add(missing); // A proposed spawn that never passed entity admission.
+        h.runAfterDelay(5,()->mother.setColor(DyeColor.BLUE));
+        h.runAfterDelay(6,()->mother.shear(net.minecraft.sounds.SoundSource.PLAYERS));
+        h.runAfterDelay(7,()->{
+            mother.setInLove(null);
+            mate.setInLove(null);
+            mother.spawnChildFromBreeding(sl,mate);
+        });
+        h.runAfterDelay(8,mother::ate);
+        h.runAfterDelay(11,()->{
+            var child=sl.getEntitiesOfClass(net.minecraft.world.entity.animal.Sheep.class,
+                    mother.getBoundingBox().inflate(2),LivingEntity::isBaby).get(0);
+            var memory=new FrameHistory();
+            PhotoMemory.restore(memory,sl.getGameTime(),400,PhotoMemory.snapshot(history));
+            var tag=new CompoundTag();
+            tag.putUUID("Id",UUID.randomUUID());
+            tag.putLong("Taken",sl.getGameTime());
+            tag.putInt("Before",16);
+            tag.putBoolean("Outside",true);
+            var f=new Photo(tag,0);
+            var take=PhotoTake.start(f,tag,false);
+            long key=mother.chunkPosition().toLong();
+            f.terrain.put(key,new CompoundTag());
+            take.area.add(key);
+            take.subject(mother.getUUID());
+            take.subject(child.getUUID());
+            memory.collect(take,sl);
+            memory.expose(take,mother);
+            memory.expose(take,child);
+            var stamps=new HashMap<String,Integer>();
+            f.cues.forEach((t,rows)->rows.forEach(c->{
+                if (!c.hasUUID("Actor")) return;
+                var id=c.getUUID("Actor");
+                h.assertTrue(!id.equals(missing.getUUID()),"Phantom birth");
+                if (id.equals(mother.getUUID()) || id.equals(child.getUUID())) stamps.put(c.getString("Cue"),t);
+            }));
+            h.assertTrue(stamps.keySet().containsAll(Set.of("Dye","Shear","Birth","Fleece")),"Missing cues "+stamps);
+            int b=stamps.get("Birth");
+            var id=mother.getUUID();
+            h.assertTrue(stamps.get("Dye")==b-2 && stamps.get("Shear")==b-1 && stamps.get("Fleece")==b+1,"Timing "+stamps);
+            h.assertTrue(animalAt(f,id,b-3).getInt("Color")==DyeColor.WHITE.getId() &&
+                    animalAt(f,id,b-2).getInt("Color")==DyeColor.BLUE.getId() &&
+                    !animalAt(f,id,b-2).getBoolean("Sheared") && animalAt(f,id,b-1).getBoolean("Sheared") &&
+                    !animalAt(f,id,b+1).getBoolean("Sheared"),"Missed a wool transition");
+            h.assertTrue(animalAt(f,child.getUUID(),b-1)==null && animalAt(f,child.getUUID(),b).getBoolean("Baby"),"Birth boundary");
+            var clip=inkFilm(0,2);
+            AnimalHistory.cut(f,clip,b-1,b+1);
+            PhotoCues.cut(f,clip,b-1,b+1);
+            h.assertTrue(animalAt(clip,child.getUUID(),0)==null && animalAt(clip,child.getUUID(),1).getBoolean("Baby") &&
+                    "幼崽出生".equals(clip.markers.get(1)),"Clip created child early or lost marker");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="arena",timeoutTicks=100)
     public static void liveWorldCues(GameTestHelper h) {
         var sl=h.getLevel();

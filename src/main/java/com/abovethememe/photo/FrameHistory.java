@@ -65,6 +65,7 @@ public final class FrameHistory {
     final AnimalHistory animals=new AnimalHistory();
     final PropHistory props=new PropHistory();
     final Set<UUID> changedLooks=new HashSet<>();
+    final Set<net.minecraft.world.entity.AgeableMob> newborns=new LinkedHashSet<>();
     final PhotoGesture gestures=new PhotoGesture();
     final PhotoInk.Memory ink=new PhotoInk.Memory();
     final PhotoWeather.Track weather=new PhotoWeather.Track();
@@ -271,6 +272,18 @@ public final class FrameHistory {
         age=Math.min(window,age+1);
         ink.start(sl,now,pending);
         props.tick(sl,now,window);
+        // The breeding event runs before placement. A later listener may veto or replace the child.
+        if (!newborns.isEmpty()) {
+            for (var child:newborns) {
+                var id=child.getUUID();
+                if (sl.getEntity(id)!=child || !child.isAlive() || !child.isBaby() || child.isInvisible()) continue;
+                changedLooks.add(id);
+                var row=PhotoCues.at("Birth",child.position());
+                row.putUUID("Actor",id);
+                cue(now,row);
+            }
+            newborns.clear();
+        }
         // Capture the exact hand-off once even if it falls between the regular 2/4 tick samples.
         props.changedSeats.addAll(changedLooks);
         changedLooks.clear();
@@ -340,7 +353,7 @@ public final class FrameHistory {
                         (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
                     f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
             }
-            if (!shot.reborn.isEmpty()) for (var id:shot.reborn) {
+            for (var id:shot.localActors) {
                 var e=sl.getEntity(id);
                 var animal=shot.animals.get(id);
                 if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l && shot.owns(e.chunkPosition().toLong())?l:null,
@@ -367,12 +380,14 @@ public final class FrameHistory {
     private void recordNow(PhotoTake shot,ServerLevel sl,Record r,int time) {
         shot.record(r,time);
         var row=r.body();
-        if (r.actor() || !shot.outside || !"Rise".equals(row.getString("Phase")) || !PhotoInk.is(row)
-                || time<0 || !shot.owns(r.chunk()) || !row.hasUUID("Actor")) return;
+        if (r.actor() || !shot.outside || time<0 || !row.hasUUID("Actor")) return;
+        boolean born="Birth".equals(row.getString("Cue"));
+        if (!born && !("Rise".equals(row.getString("Phase")) && PhotoInk.is(row))) return;
+        if (!shot.owns(r.chunk())) return;
         var id=row.getUUID("Actor");
-        // A revival has a new identity. Record its result only inside the existing footprint.
+        // Neither a birth nor a revival should extend the original subjects' footprint.
         if (!shot.animals.containsKey(id) && sl.getEntity(id) instanceof net.minecraft.world.entity.Mob mob)
-            animals.reborn(shot,mob,time);
+            animals.arrive(shot,mob,time,born);
     }
 
     void collect(PhotoTake shot,ServerLevel sl) {

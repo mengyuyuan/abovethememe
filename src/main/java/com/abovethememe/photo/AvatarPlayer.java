@@ -108,6 +108,15 @@ final class AvatarPlayer {
             }
         });
     }
+    static void appearance(net.minecraft.world.entity.Mob mob,int state) {
+        boolean baby=(state&32)!=0;
+        if (mob.isBaby()!=baby) mob.setBaby(baby);
+        if (mob instanceof net.minecraft.world.entity.animal.Sheep sheep) {
+            if (sheep.getColor().getId()!=(state&15)) sheep.setColor(net.minecraft.world.item.DyeColor.byId(state&15));
+            boolean bare=(state&16)!=0;
+            if (sheep.isSheared()!=bare) sheep.setSheared(bare);
+        }
+    }
     static void bind(UUID id,LivingEntity actor,CompoundTag row,RideDisplay.Link rides,ListTag ink) {
         RideDisplay.detach(actor);
         if (!row.contains("Moment") && !row.contains("LiveTick") && !row.contains(AvatarData.RIG)) {
@@ -208,6 +217,8 @@ final class AvatarPlayer {
         MobDisplay outfit;
         void dress(LivingEntity actor) {
             if (!(actor instanceof net.minecraft.world.entity.Mob mob) || !anchor.getBoolean("PastAnimal")) return;
+            // Discrete changes belong to the last reached sample, including during reverse playback.
+            appearance(mob,low.contains("Fur")?low.getByte("Fur"):PhotoMotion.animalState(anchor));
             if (outfit==null && !anchor.contains(PhotoMob.KEY)) return;
             if (outfit==null) outfit=new MobDisplay();
             outfit.sample(mob,photo,anchor,t);

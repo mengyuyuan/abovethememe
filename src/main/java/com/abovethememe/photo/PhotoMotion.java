@@ -246,10 +246,14 @@ public final class PhotoMotion {
     static CompoundTag step(Photo f,CompoundTag row) {
         var out=new CompoundTag();
         for (String key:CHANNELS) if (row.contains(key)) out.put(key,row.get(key).copy());
+        if (row.getBoolean("PastAnimal")) out.putByte("Fur",(byte)animalState(row));
         f.gait.project(f,row,out);
         out.putDouble("X",row.getDouble("X")+f.dx);
         out.putDouble("Z",row.getDouble("Z")+f.dz);
         return out;
+    }
+    static int animalState(CompoundTag row) {
+        return (row.getInt("Color")&15) | (row.getBoolean("Sheared")?16:0) | (row.getBoolean("Baby")?32:0);
     }
     static boolean connects(Photo f,CompoundTag a,CompoundTag b) {
         int dt=b.getInt("T")-a.getInt("T");

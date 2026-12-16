@@ -405,6 +405,7 @@ com/abovethememe/photo/PhotoPlayback.java
 com/abovethememe/mixin/PhotoSignalsMixin.java
 com/abovethememe/mixin/PhotoSwingMixin.java
 com/abovethememe/mixin/PhotoMobMixin.java
+com/abovethememe/mixin/PhotoWoolMixin.java
 com/abovethememe/mixin/PhotoVillagerMixin.java
 com/abovethememe/mixin/PhotoSheepMixin.java
 com/abovethememe/photo/Scene.java

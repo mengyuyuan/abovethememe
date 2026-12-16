@@ -21,6 +21,7 @@ public final class PhotoCues {
     static int duration(String kind) {
         return switch (kind) {
             case "Graze" -> 40;
+            case "Birth","Shear","Dye","Fleece" -> 1;
             case "Bite","Spit","Join","Unjoin","Touch","Recoil","RestoreFace" -> 1;
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
@@ -179,6 +180,10 @@ public final class PhotoCues {
             case "Hurt" -> "受伤";
             case "Death" -> "死亡";
             case "Love" -> "求偶";
+            case "Birth" -> "幼崽出生";
+            case "Shear" -> "剪毛";
+            case "Dye" -> "羊毛染色";
+            case "Fleece" -> "羊毛长回";
             case "Burst" -> "爆炸";
             case "Bolt" -> "闪电";
             case "Impact" -> "命中";
@@ -215,6 +220,10 @@ public final class PhotoCues {
         }
         if (!label.isEmpty()) f.markers.merge(time,label,(first,action)->switch (first) {
             case "开始降水","放晴","雷暴","雷暴消退","天色变化" -> action;
+            case "求偶","经验球","掉落","吃草" -> switch (row.getString("Cue")) {
+                case "Birth","Shear","Dye","Fleece" -> action;
+                default -> first;
+            };
             default -> first;
         });
     }
