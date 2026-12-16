@@ -13,6 +13,18 @@ import net.minecraft.world.level.block.state.BlockState;
 
 public final class PhotoPort {
     static final String VERSION = "1.20.1";
+    static int bottle(ItemStack stack) {
+        return net.minecraft.world.item.alchemy.PotionUtils.getColor(stack)&0xffffff;
+    }
+    static void tint(ItemStack stack,int rgb) {
+        stack.getOrCreateTag().putInt("CustomPotionColor",rgb&0xffffff);
+    }
+    static int mist(net.minecraft.world.entity.AreaEffectCloud cloud) {
+        return cloud.getColor()&0xffffff;
+    }
+    static int visibleColor(net.minecraft.world.entity.LivingEntity actor) {
+        return net.minecraft.world.item.alchemy.PotionUtils.getColor(actor.getActiveEffects())&0xffffff;
+    }
     static CompoundTag avatar(net.minecraft.server.level.ServerPlayer player) {
         if (!net.minecraftforge.fml.ModList.get().isLoaded("yes_steve_model")) return new CompoundTag();
         var data=player.saveWithoutId(new CompoundTag());

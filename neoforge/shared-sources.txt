@@ -374,6 +374,7 @@ com/abovethememe/mixin/client/PhotoHandsViewMixin.java
 com/abovethememe/photo/FrameHistory.java
 com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/PhotoCues.java
+com/abovethememe/photo/PhotoAlchemy.java
 com/abovethememe/photo/PhotoProps.java
 com/abovethememe/photo/PhotoDayun.java
 com/abovethememe/photo/PhotoFold.java

@@ -94,6 +94,7 @@ final class PropDisplay {
         if (drop || kind==PhotoProps.THROWN) {
             var stack=FilmDisplay.item(photo,row.getString("Item"));
             if (stack.isEmpty()) return;
+            if (row.contains("Tint") && PhotoAlchemy.bottle(stack)) PhotoPort.tint(stack,row.getInt("Tint"));
             double phase=(row.getUUID("Object").hashCode()&255)*Math.PI/128;
             if (drop) {
                 pose.translate(0,.22+.075*Math.sin(p.age()*.1+phase),0);
@@ -143,6 +144,7 @@ final class PropDisplay {
         var rows=clock.getList(PhotoProps.KEY,10);
         for (Tag raw:rows) {
             var row=(CompoundTag)raw;
+            if (row.getInt("Kind")==PhotoProps.MIST) continue;
             var p=PhotoProps.pose(rows,row,frame);
             if (p==null || p.at().distanceToSqr(eye)>96*96) continue;
             var d=p.at().subtract(eye);
@@ -177,6 +179,7 @@ final class PropDisplay {
         var up=right.cross(aim);
         for (Tag raw:rows) {
             var row=(CompoundTag)raw;
+            if (row.getInt("Kind")==PhotoProps.MIST) continue;
             var p=PhotoProps.pose(rows,row,frame);
             if (p==null) continue;
             var d=p.at().subtract(eye);

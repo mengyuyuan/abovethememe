@@ -8,7 +8,14 @@ import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
 
 @Mixin(ParticleEngine.class)
-abstract class PhotoSparkMixin {
+abstract class PhotoSparkMixin implements SparkRecorder.Atlas {
+    @org.spongepowered.asm.mixin.Shadow @org.spongepowered.asm.mixin.Final
+    private java.util.Map<net.minecraft.resources.ResourceLocation,? extends SpriteSet> spriteSets;
+
+    @Override public SpriteSet above$strip(net.minecraft.resources.ResourceLocation id) {
+        return spriteSets.get(id);
+    }
+
     // The factory identifies custom effects that reuse vanilla sprite sheets.
     @Inject(method="createParticle",at=@At("RETURN"))
     private void above$observeType(ParticleOptions options,double x,double y,double z,double dx,double dy,double dz,

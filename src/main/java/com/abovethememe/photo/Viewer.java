@@ -531,6 +531,7 @@ public final class Viewer {
             Vec3 eye=new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ"));
             float yaw=n.getFloat("Yaw");
             Vec3 aim=Vec3.directionFromRotation(n.getFloat("Pitch"),yaw),right=Vec3.directionFromRotation(0,yaw+90);
+            var motes=PhotoPlayback.wall(n,aim,right,pose,out);
             for (var e:wall.actors) {
                 Vec3 delta=AvatarPlayer.position(e,time,false).subtract(eye);
                 double distance=delta.dot(aim);
@@ -552,6 +553,7 @@ public final class Viewer {
                 if (!FilmDisplay.actor(e,pose,out,light))
                     mc.getEntityRenderDispatcher().getRenderer(e).render(e,e.getYRot(),AvatarPlayer.partial(e),pose,out,light);
                 pose.popPose();
+                AvatarPlayer.aura(e,delta,motes);
             }
             for (var transfer:wall.transfers) {
                 var prop=transfer.at(time);
@@ -573,7 +575,7 @@ public final class Viewer {
             }
             PistonDisplay.project(n,time,eye,aim,right,pose,out,light,true,0,0);
             PropDisplay.project(n,time,eye,aim,right,pose,out,light,null,0,0);
-            PhotoPlayback.wall(n,time,eye,aim,right,pose,out);
+            PhotoPlayback.sample(n,time,eye,motes);
             SparkDisplay.draw(n,time,eye,pose,out,aim,right,null,0,0);
             InkDisplay.project(n,time,eye,aim,right,pose,out,null,0,0);
             PhotoSky.wall(n,time,pose,out,light);
@@ -752,6 +754,7 @@ public final class Viewer {
             double sy=66/Math.max(.1,clock.getDouble("Tangent"));
             double sx=117/Math.max(.1,clock.getDouble("Tangent")*clock.getDouble("Aspect"));
             double time=timeline.sample(System.nanoTime(),mc.isPaused());
+            var motes=PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
             for (var actor:figures) {
                 Vec3 delta=AvatarPlayer.position(actor,time,true).subtract(camera);
                 double distance=delta.dot(ahead);
@@ -788,6 +791,7 @@ public final class Viewer {
                         if (!FilmDisplay.portrait(g,actor,px,py,scale,yaw,clock.getFloat("Pitch")))
                             PhotoClient.drawPlayer(g,actor,px,py,scale,yaw,clock.getFloat("Pitch"));
                     } finally { g.pose().popPose(); }
+                    AvatarPlayer.aura(actor,delta,motes);
                 }
             }
             for (var transfer:transfers) {
@@ -810,7 +814,8 @@ public final class Viewer {
             if (clock.contains(PhotoPistons.KEY)) g.flush();
             PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
                     net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,g,x,y);
-            PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
+            PhotoPlayback.sample(clock,time,camera,motes);
+            g.flush();
             SparkDisplay.draw(clock,time,camera,g.pose(),g.bufferSource(),ahead,right,g,x,y);
             InkDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),g,x,y);
             PhotoSky.preview(clock,time,g,x,y);
@@ -913,14 +918,15 @@ public final class Viewer {
         PhotoSky.update(clock,timeline.frame,false);
         GrayHorizon.render(stack,eye,clock);
         if (clock.getBoolean("Inside")) FilmDisplay.blocks(stack,eye,buffer,clock);
-        if (clock.getBoolean("Inside")) for (var actor:animals.values()) renderFigure(stack,eye,buffer,actor);
-        for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
+        var motes=clock.getBoolean("Inside")?PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer):null;
+        if (motes!=null) for (var actor:animals.values()) renderFigure(stack,eye,buffer,actor,motes);
+        for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor,motes);
         if (clock.getBoolean("Inside") || !ghosts.isEmpty() || !animals.isEmpty()) {
             exchanges(stack,eye,buffer);
             if (clock.getBoolean("Inside")) {
                 PistonDisplay.world(clock,timeline.frame,eye,stack,buffer);
                 PropDisplay.world(clock,timeline.frame,eye,stack,buffer);
-                PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
+                PhotoPlayback.sample(clock,timeline.frame,eye,motes);
                 SparkDisplay.draw(clock,timeline.frame,eye,stack,buffer,null,null,null,0,0);
                 PhotoSky.world(stack,eye,buffer);
             }
@@ -930,7 +936,7 @@ public final class Viewer {
     }
 
     private static void renderFigure(PoseStack stack,Vec3 eye,net.minecraft.client.renderer.MultiBufferSource buffer,
-                                     LivingEntity actor) {
+                                     LivingEntity actor,PhotoPlayback.Sprite motes) {
         if (!PhotoView.show(actor)) return;
         Vec3 p=AvatarPlayer.position(actor,timeline.frame,false).subtract(eye);
         // The photographer can stand inside their recorded self. Cull only the intersecting body.
@@ -940,6 +946,7 @@ public final class Viewer {
         stack.translate(p.x,p.y,p.z);
         boolean drawn=FilmDisplay.actor(actor,stack,buffer,net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,actor.blockPosition()));
         stack.popPose();
+        if (motes!=null) AvatarPlayer.aura(actor,p,motes);
         if (drawn) return;
         mc.getEntityRenderDispatcher().render(actor,p.x,p.y,p.z,actor.getYRot(),AvatarPlayer.partial(actor),stack,buffer,
                 mc.getEntityRenderDispatcher().getPackedLightCoords(actor,AvatarPlayer.partial(actor)));

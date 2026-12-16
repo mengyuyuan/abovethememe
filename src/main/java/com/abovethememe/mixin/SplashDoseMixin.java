@@ -12,6 +12,15 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ThrownPotion.class)
 public abstract class SplashDoseMixin {
+    // Only a completed throw makes the level sound and splash. An intercepted impact can still bounce.
+    @org.spongepowered.asm.mixin.injection.Inject(method="onHit",at=@At("TAIL"))
+    private void above$recordSplash(net.minecraft.world.phys.HitResult hit,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        var bottle=(ThrownPotion)(Object)this;
+        if (bottle.isRemoved() && bottle.getType()==net.minecraft.world.entity.EntityType.POTION)
+            com.abovethememe.photo.PhotoCues.splash(bottle,hit.getLocation());
+    }
+
     @WrapOperation(method="applySplash",at=@At(value="INVOKE",target="Lnet/minecraft/world/effect/MobEffect;applyInstantenousEffect(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/LivingEntity;ID)V"))
     private void above$instantDose(MobEffect effect,Entity source,Entity owner,LivingEntity target,int amplifier,
                                    double scale,Operation<Void> original) {

@@ -16,6 +16,10 @@ import net.minecraft.world.level.Level;
 
 /** Observe already-running sprite particles. Only a shutter request reads any sprite pixels. */
 public final class SparkRecorder {
+    // Read the loaded animation strip without creating particles or running client factories.
+    public interface Atlas {
+        SpriteSet above$strip(net.minecraft.resources.ResourceLocation id);
+    }
     private static final Minecraft mc=Minecraft.getInstance();
     // Engines may evict particles without marking them dead (e.g. layer capacity or a resource reload).
     private static final Map<TextureSheetParticle,Integer> live=new WeakHashMap<>();

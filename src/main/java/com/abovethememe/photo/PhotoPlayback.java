@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 final class PhotoPlayback {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<String,ResourceLocation> sprites=new HashMap<>();
+    private static final Map<ResourceLocation,ResourceLocation> images=new HashMap<>();
 
     static void action(LivingEntity actor,CompoundTag anchor,double frame) {
         int now=Mth.floor(frame);
@@ -48,14 +49,17 @@ final class PhotoPlayback {
         for (int i=rows.size()-1;i>=0;i--) {
             var r=rows.getCompound(i);
             String kind=r.getString("Cue");
-            boolean burst=kind.equals("Burst"),bolt=kind.equals("Bolt");
-            if ((!burst && !bolt && !kind.equals("Sound")) || r.getInt("Age")!=0) continue;
-            String name=burst?"minecraft:entity.generic.explode":bolt?"minecraft:entity.lightning_bolt.thunder":r.getString("Sound");
-            boolean accent=name.equals("minecraft:entity.generic.explode") || name.equals("minecraft:entity.lightning_bolt.thunder");
-            if (!PhotoCues.audible(last,clock,r.getInt("T"),accent) || ((burst || bolt) && explicit(rows,r,name))) continue;
+            boolean burst=kind.equals("Burst"),bolt=kind.equals("Bolt"),splash=PhotoCues.splash(kind);
+            boolean implied=burst || bolt || splash;
+            if ((!implied && !kind.equals("Sound")) || r.getInt("Age")!=0) continue;
+            String name=burst?"minecraft:entity.generic.explode":bolt?"minecraft:entity.lightning_bolt.thunder":
+                    splash?"minecraft:entity.splash_potion.break":r.getString("Sound");
+            boolean accent=name.equals("minecraft:entity.generic.explode") || name.equals("minecraft:entity.lightning_bolt.thunder")
+                    || name.equals("minecraft:entity.splash_potion.break");
+            if (!PhotoCues.audible(last,clock,r.getInt("T"),accent) || (implied && explicit(rows,r,name))) continue;
             var id=ResourceLocation.tryParse(name);
             SoundSource source;
-            try { source=burst?SoundSource.BLOCKS:bolt?SoundSource.WEATHER:SoundSource.valueOf(r.getString("Bus")); }
+            try { source=burst?SoundSource.BLOCKS:bolt?SoundSource.WEATHER:splash?SoundSource.NEUTRAL:SoundSource.valueOf(r.getString("Bus")); }
             catch (IllegalArgumentException ignored) { continue; }
             if (!PhotoCues.soundAllowed(id,source) || !BuiltInRegistries.SOUND_EVENT.containsKey(id)) continue;
             var pos=point(r);
@@ -64,7 +68,7 @@ final class PhotoPlayback {
                 var offset=pos.subtract(clock.getDouble("EyeX"),clock.getDouble("EyeY"),clock.getDouble("EyeZ"));
                 pos=mc.player.getEyePosition().add(offset.yRot((clock.getFloat("Yaw")-mc.player.getYRot())*Mth.DEG_TO_RAD));
             }
-            float volume=burst||bolt?2:r.getFloat("Volume"),pitch=burst?.86f:bolt?1:r.getFloat("Pitch");
+            float volume=burst||bolt?2:splash?1:r.getFloat("Volume"),pitch=burst?.86f:bolt||splash?1:r.getFloat("Pitch");
             if (volume>0 && pitch>0 && Float.isFinite(volume) && Float.isFinite(pitch))
                 mc.level.playLocalSound(pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.get(id),
                         source,Math.min(4,volume),Mth.clamp(pitch,.5f,2f),false);
@@ -74,6 +78,16 @@ final class PhotoPlayback {
     interface Sprite { void draw(ResourceLocation image,Vec3 delta,float radius,int color); }
     private static Vec3 point(CompoundTag r) {
         return new Vec3(r.getDouble("X"),r.getDouble("Y"),r.getDouble("Z"));
+    }
+    private static net.minecraft.client.particle.SpriteSet strip(String type) {
+        var id=ResourceLocation.tryParse("minecraft:"+type);
+        return id==null?null:((SparkRecorder.Atlas)mc.particleEngine).above$strip(id);
+    }
+    private static ResourceLocation frame(net.minecraft.client.particle.SpriteSet set,int phase) {
+        if (set==null) return null; // Logical emitters without a sprite are not pictures.
+        var name=set.get(phase,15).contents().name();
+        if (name.getPath().equals("missingno")) return null;
+        return images.computeIfAbsent(name,k->ResourceLocation.tryParse(k.getNamespace()+":textures/particle/"+k.getPath()+".png"));
     }
     private static ResourceLocation sprite(String type,int phase) {
         String key=switch (type) {
@@ -141,8 +155,51 @@ final class PhotoPlayback {
             }
         }
     }
+    // A single looping emitter for actor auras and world clouds. Age stays relative to
+    // the recorded body, so neither trimming the clip nor switching view restarts it.
+    private static void plume(Vec3 center,double age,int seed,double radius,double height,int rgb,
+                              int count,String type,Sprite draw) {
+        var frames=strip(type);
+        if (frames==null) return;
+        if (center.lengthSqr()>32*32) count=Math.min(count,5);
+        for (int i=0;i<count;i++) {
+            double cycle=age/18+i*.618033989;
+            double u=cycle-Math.floor(cycle);
+            int h=Integer.rotateLeft(seed+i*0x9e3779b9+(int)Math.floor(cycle)*0x6ac690c5,13);
+            double angle=(h&1023)*.006135923+u*.55;
+            double reach=radius*Math.sqrt((h>>>10&255)/255.)*(.9+u*.1);
+            double rise=height*((h>>>18&255)/512.+u*.6);
+            var pos=center.add(Math.cos(angle)*reach,rise,Math.sin(angle)*reach);
+            var image=frame(frames,(int)(u*16));
+            if (image==null) continue;
+            int alpha=(int)(220*Math.min(1,Math.min(u*6,(1-u)*4)));
+            draw.draw(image,pos,.09f+(h>>>26)*.0009f,alpha<<24|rgb&PhotoAlchemy.RGB);
+        }
+    }
+    static void aura(Vec3 center,float width,float height,int seed,int state,double age,Sprite draw) {
+        plume(center,age,seed,width*.72,height,state,(state&PhotoAlchemy.AMBIENT)!=0?2:6,"entity_effect",draw);
+    }
+    private static void mist(CompoundTag clock,double frame,Vec3 eye,Sprite draw) {
+        if (!clock.getBoolean("Mist")) return;
+        var rows=clock.getList(PhotoProps.KEY,10);
+        for (var raw:rows) {
+            var row=(CompoundTag)raw;
+            if (row.getInt("Kind")!=PhotoProps.MIST) continue;
+            var p=PhotoProps.pose(rows,row,frame);
+            if (p==null || p.at().distanceToSqr(eye)>96*96) continue;
+            boolean waiting=p.state()<0;
+            String type=row.getString("Emitter");
+            boolean dragon="dragon_breath".equals(type);
+            double radius=waiting?.2:p.state()/1024.;
+            int count=waiting?3:Math.min(72,(int)Math.ceil(radius*radius*6));
+            plume(p.at().subtract(eye),p.age(),row.getUUID("Object").hashCode(),radius,dragon?1.1:.55,
+                    dragon?0xb03be6:row.getInt("Tint"),count,type,draw);
+        }
+    }
     static void sample(CompoundTag clock,double frame,Vec3 eye,Sprite draw) {
         trail(clock,frame,eye,draw);
+        mist(clock,frame,eye,draw);
+        if (!clock.contains(PhotoCues.KEY)) return;
         for (Tag raw:clock.getList(PhotoCues.KEY,10)) {
             var r=(CompoundTag)raw;
             String kind=r.getString("Cue");
@@ -158,12 +215,20 @@ final class PhotoPlayback {
             String type=switch (kind) {
                 case "Love" -> "heart";
                 case "Impact" -> "crit";
+                case "Splash","Lingering" -> "effect";
                 default -> r.getString("Type");
             };
             boolean blast=type.startsWith("explosion");
+            boolean splash=PhotoCues.splash(kind),dust=kind.equals("Dust");
+            boolean directed=dust && r.getInt("Count")==0;
+            int tint=r.contains("Tint")?0xff000000|r.getInt("Tint"):-1;
+            if (r.contains("Until")) tint=FilmTint.mix(tint,r.getInt("Until"),(float)age/20);
+            var image=dust || splash?frame(strip(type),(int)(age*.8)):null;
+            if (dust && image==null && !blast) continue;
             int count=switch(kind) {
                 case "Love" -> 7;
                 case "Impact" -> 6;
+                case "Splash","Lingering" -> 28;
                 case "DayunSlam" -> 24;
                 case "DayunCrash" -> 11;
                 case "DayunBump" -> 5;
@@ -182,7 +247,13 @@ final class PhotoPlayback {
                 if (kind.startsWith("Dayun")) {
                     double radius=kind.equals("DayunSlam")?.44+phase*1.68:.28+phase*.74;
                     at=center.add(x*radius,.09+(.34+v*.22)*Math.sin(phase*Math.PI),z*radius);
-                } else if (kind.equals("Dust")) {
+                } else if (splash) {
+                    double radius=(.35+1.15*Math.sqrt(phase))*(1+v*.53);
+                    at=center.add(x*radius,.12+Math.sin(phase*Math.PI)*(.7+v*.38),z*radius);
+                } else if (directed) {
+                    double travel=age*r.getFloat("Speed");
+                    at=center.add(travel*r.getFloat("DX"),travel*r.getFloat("DY"),travel*r.getFloat("DZ"));
+                } else if (dust) {
                     double drift=age*Mth.clamp(r.getFloat("Speed"),-1,1);
                     at=center.add(x*(r.getFloat("DX")+drift),v*(r.getFloat("DY")+drift)+phase*.52,
                             z*(r.getFloat("DZ")+drift));
@@ -191,7 +262,8 @@ final class PhotoPlayback {
                 }
                 if (!Double.isFinite(at.lengthSqr())) continue;
                 float radius=(float)((blast?.95:type.equals("heart")?.15:.095)*Math.min(1,(1-phase)*4));
-                draw.draw(sprite(type,(int)(phase*16)),at,radius,0xffffffff);
+                if (r.contains("Size")) radius*=r.getFloat("Size");
+                draw.draw(image==null?sprite(type,(int)(phase*16)):image,at,radius,tint);
             }
         }
     }
@@ -202,12 +274,11 @@ final class PhotoPlayback {
         PhotoClient.weather(v,pose,r,-r,0,1,1,color,LightTexture.FULL_BRIGHT);
         PhotoClient.weather(v,pose,-r,-r,0,0,1,color,LightTexture.FULL_BRIGHT);
     }
-    static void wall(CompoundTag clock,double frame,Vec3 eye,Vec3 aim,Vec3 right,PoseStack pose,MultiBufferSource out) {
-        if (!clock.contains(PhotoCues.KEY) && !clock.getBoolean("FuseTrail")) return;
+    static Sprite wall(CompoundTag clock,Vec3 aim,Vec3 right,PoseStack pose,MultiBufferSource out) {
         double sy=.253125/Math.max(.1,clock.getDouble("Tangent"));
         double sx=.45/Math.max(.1,clock.getDouble("Tangent")*clock.getDouble("Aspect"));
         var up=right.cross(aim);
-        sample(clock,frame,eye,(image,d,r,color)->{
+        return (image,d,r,color)->{
             double depth=d.dot(aim);
             if (depth<.5) return;
             double x=d.dot(right)*sx/depth,y=d.dot(up)*sy/depth;
@@ -218,28 +289,26 @@ final class PhotoPlayback {
                 pose.translate(-x,y,-.057);
                 quad(pose,out,image,size,color);
             } finally { pose.popPose(); }
-        });
+        };
     }
-    static void world(CompoundTag clock,double frame,Vec3 eye,PoseStack pose,MultiBufferSource out) {
-        if (!clock.contains(PhotoCues.KEY) && !clock.getBoolean("FuseTrail")) return;
+    static Sprite world(CompoundTag clock,double frame,Vec3 eye,PoseStack pose,MultiBufferSource out) {
         for (Tag raw:clock.getList(PhotoCues.KEY,10)) {
             var row=(CompoundTag)raw;
             double age=frame-row.getInt("T")+row.getInt("Age");
             if (!"Bolt".equals(row.getString("Cue")) || age<0 || age>=3) continue;
             PropDisplay.lightning(row.getLong("Fork"),point(row).subtract(eye),pose,out);
         }
-        sample(clock,frame,eye,(image,d,r,color)->{
+        return (image,d,r,color)->{
             pose.pushPose();
             try {
                 pose.translate(d.x,d.y,d.z);
                 pose.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
                 quad(pose,out,image,r,color);
             } finally { pose.popPose(); }
-        });
+        };
     }
-    static void preview(CompoundTag clock,double frame,GuiGraphics g,int x,int y,
+    static Sprite preview(CompoundTag clock,double frame,GuiGraphics g,int x,int y,
                         Vec3 eye,Vec3 forward,Vec3 right,Vec3 up,double sx,double sy) {
-        if (!clock.contains(PhotoCues.KEY) && !clock.getBoolean("FuseTrail")) return;
         for (Tag raw:clock.getList(PhotoCues.KEY,10)) {
             var row=(CompoundTag)raw;
             double age=frame-row.getInt("T")+row.getInt("Age");
@@ -257,7 +326,7 @@ final class PhotoPlayback {
                 u+=random.nextDouble()*1.9-.95;
             }
         }
-        sample(clock,frame,eye,(image,d,r,color)->{
+        return (image,d,r,color)->{
             double depth=d.dot(forward);
             if (depth<.5) return;
             int size=Mth.clamp((int)Math.round(2*r*sy/depth),1,150);
@@ -269,7 +338,6 @@ final class PhotoPlayback {
                 g.pose().scale(1,-1,1);
                 quad(g.pose(),g.bufferSource(),image,size*.5f,color);
             } finally { g.pose().popPose(); }
-        });
-        g.flush();
+        };
     }
 }
