@@ -5,6 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "PhotoChunkMixin",
+    "PhotoSignalsMixin",
+    "PhotoSwingMixin",
     "AbstractContainerMenuMixin",
     "RelationOrbMixin",
     "ProjectileLoanMixin",
@@ -190,6 +192,7 @@
   "client": [
     "client.PhotoHandMixin",
     "client.PhotoLidMixin",
+    "PhotoSheepMixin",
     "client.PhotoAlbumMixin",
     "client.ChestMotionMixin",
     "client.HeadMotionMixin",

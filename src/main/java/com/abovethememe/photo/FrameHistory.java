@@ -21,7 +21,29 @@ import java.util.*;
 public final class FrameHistory {
     record Record(long tick,long chunk,boolean actor,CompoundTag body) {}
     record Step(long tick,long chunk) {}
+    // Global order for expiry and persistence, plus references grouped by source column.
     final Deque<Record> history=new ArrayDeque<>();
+    private final Map<Long,Deque<Record>> columns=new HashMap<>();
+    void rememberRecord(Record record) {
+        history.addLast(record);
+        columns.computeIfAbsent(record.chunk,k->new ArrayDeque<>()).addLast(record);
+    }
+    private void expireBefore(long cutoff) {
+        while (!history.isEmpty() && history.peekFirst().tick<cutoff) {
+            var old=history.removeFirst();
+            var rows=columns.get(old.chunk);
+            rows.removeFirst();
+            if (rows.isEmpty()) columns.remove(old.chunk);
+        }
+    }
+    private void copyColumn(PhotoTake shot,long key,long cursor,int elapsed) {
+        var rows=columns.get(key);
+        if (rows==null) return;
+        for (Record r:rows) {
+            long at=r.tick-cursor+elapsed;
+            if (at>=-shot.before && at<=elapsed) shot.record(r,(int)at);
+        }
+    }
     final Map<UUID,Deque<Step>> trails=new HashMap<>();
     // Do not retain chunks, or rescan every chest each tick. The vanilla dirty
     // notification also covers automation and the far half of a large chest.
@@ -30,7 +52,13 @@ public final class FrameHistory {
     private final Map<ServerPlayer,BlockPos> handles=new WeakHashMap<>();
     private final Map<ServerPlayer,PhotoHands> hands=new WeakHashMap<>();
     private final List<Record> pending=new ArrayList<>();
+    void cue(long tick,CompoundTag row) {
+        long key=ChunkPos.asLong(BlockPos.containing(row.getDouble("X"),0,row.getDouble("Z")));
+        if (!"Sound".equals(row.getString("Cue"))) row.putInt("Seed",Long.hashCode(tick*31+key)+pending.size());
+        pending.add(new Record(tick,key,false,row));
+    }
     final AnimalHistory animals=new AnimalHistory();
+    java.util.function.LongConsumer timing;
     int age;
     long now;
 
@@ -210,6 +238,7 @@ public final class FrameHistory {
     }
 
     void tick(ServerLevel sl,Collection<PhotoTake> developing) {
+        long began=timing==null?0:System.nanoTime();
         now=sl.getGameTime();
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
@@ -254,8 +283,7 @@ public final class FrameHistory {
                 long key=e.chunkPosition().toLong();
                 if (shot.add(sl,key,shot.end)) {
                     Scene.landscape(f,sl);
-                    for (Record r:history) if (r.chunk==key && now-r.tick<=shot.before+shot.end)
-                        shot.record(r,(int)(r.tick-now+shot.end));
+                    copyColumn(shot,key,now,shot.end);
                 }
                 if (!shot.area.contains(key)) continue;
                 if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after);
@@ -266,15 +294,16 @@ public final class FrameHistory {
             for (Record r:pending) shot.record(r,shot.end);
             f.dirty=true;
         }
-        history.addAll(pending);
+        for (var row:pending) rememberRecord(row);
         pending.clear();
         long expire=now-window;
-        while (!history.isEmpty() && history.peekFirst().tick<expire) history.removeFirst();
+        expireBefore(expire);
         if (now%100==0) animals.expire(now,window);
         if (now%100==0) trails.values().removeIf(q -> {
             while (!q.isEmpty() && q.getFirst().tick<expire) q.removeFirst();
             return q.isEmpty();
         });
+        if (timing!=null) timing.accept(System.nanoTime()-began);
     }
 
     void collect(PhotoTake shot,ServerLevel sl) {
@@ -367,6 +396,7 @@ public final class FrameHistory {
         if (first>f.time) return actors;
         var seen=new HashSet<UUID>();
         AnimalHistory.project(f,actors,seen);
+        PhotoCues.animate(f,actors);
         for (var rows:f.frames.subMap(first,true,f.time,true).descendingMap().values()) {
             // If the same person appears in two takes at exactly this tick, prefer the later shutter.
             for (int i=rows.size()-1;i>=0;i--) {

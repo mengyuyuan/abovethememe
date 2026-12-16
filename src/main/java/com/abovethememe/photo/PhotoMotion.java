@@ -271,12 +271,18 @@ public final class PhotoMotion {
         int t=pose.getInt("T");
         var key=pose.getUUID("Key");
         pose.remove("Behind");
-        for (var rows:f.frames.subMap(t-4,true,t,false).descendingMap().values()) {
+        var reverse=new ListTag();
+        var last=pose;
+        for (var rows:f.frames.subMap(t-(f.speed<0?10:4),true,t,false).descendingMap().values()) {
             var earlier=actor(rows,key);
             if (earlier==null) continue;
-            if (connects(f,earlier,pose)) pose.put("Behind",step(f,earlier));
-            break;
+            if (!connects(f,earlier,last)) break;
+            if (last==pose) pose.put("Behind",step(f,earlier));
+            else reverse.add(step(f,earlier));
+            if (f.speed>=0) break;
+            last=earlier;
         }
+        if (!reverse.isEmpty()) pose.put("Reverse",reverse);
         var next=new ListTag();
         int end=Math.min(f.end,moment+8);
         var previous=pose;
@@ -323,7 +329,7 @@ public final class PhotoMotion {
                 pose.putFloat("SwingProgress",PhotoPlayhead.swing(row.getFloat("SwingProgress"),next.getFloat("SwingProgress"),alpha));
                 for (String k:List.of("StepAge","FromAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
                 pose.remove("GroundGait");
-                pose.remove("Ahead");pose.remove("Behind");pose.remove("Moving");pose.remove("Moment");
+                pose.remove("Ahead");pose.remove("Behind");pose.remove("Reverse");pose.remove("Moving");pose.remove("Moment");
                 dest.append(true,at,pose,0,library);
             }
         }

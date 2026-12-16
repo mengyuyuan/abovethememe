@@ -15,7 +15,7 @@ final class PhotoSegments {
     static CompoundTag snapshot(CompoundTag data) {
         CompoundTag result=new CompoundTag();
         for (String key:data.getAllKeys()) {
-            if (key.equals("Frames") || key.equals("Changes")) {
+            if (key.equals("Frames") || key.equals("Changes") || key.equals(PhotoCues.KEY)) {
                 // Recorded rows are immutable. The writer owns the list and only edits its own copies.
                 var rows=new ListTag();
                 rows.addAll(data.getList(key,10));
@@ -62,7 +62,7 @@ final class PhotoSegments {
         var takes=data.getList("Takes",10);
         if (takes.isEmpty()) return;
         var refs=new ListTag();
-        for (String key:List.of("Frames","Changes")) {
+        for (String key:List.of("Frames","Changes",PhotoCues.KEY)) {
             var loose=new ListTag();
             var groups=new LinkedHashMap<Strip,ListTag>();
             for (Tag entry:data.getList(key,10)) {
@@ -132,7 +132,7 @@ final class PhotoSegments {
             if (!hash.matches("[0-9a-f]{64}")) throw new IOException("Invalid segment reference");
             var segment=PhotoPort.read(dir.resolve(hash+".nbt"));
             if (!hash.equals(PhotoContents.digest(segment))) throw new IOException("Photo segment damaged: "+hash);
-            for (String key:List.of("Frames","Changes")) for (Tag t:segment.getList(key,10)) {
+            for (String key:List.of("Frames","Changes",PhotoCues.KEY)) for (Tag t:segment.getList(key,10)) {
                 var row=(CompoundTag)t;
                 if (ref.getInt("Take")!=0) row.putInt("Take",ref.getInt("Take"));
                 row.putInt("T",row.getInt("T")+ref.getInt("Offset"));

@@ -13,6 +13,9 @@ final class PhotoScreen extends Screen {
     private final boolean setup,inside;
     private int before,after,time,end,age;
     private boolean playing,gap,naming;
+    private int speed=4;
+    private String prevCue="",nextCue="",atCue="";
+    private int prevTime,nextTime;
     private EditBox titleField;
     private Integer startMark;
     private int push,dent,quiet;
@@ -57,6 +60,12 @@ final class PhotoScreen extends Screen {
         end=n.getInt("End");
         playing=n.getBoolean("Playing");
         gap=n.getBoolean("Gap");
+        if (PhotoPlayhead.allowed(n.getInt("Speed"))) speed=n.getInt("Speed");
+        if (n.contains("Speed")) {
+            prevCue=n.getString("PrevCueName"); prevTime=n.getInt("PrevCue");
+            nextCue=n.getString("NextCueName"); nextTime=n.getInt("NextCue");
+            atCue=n.getString("AtCue");
+        }
         push=n.getInt("Push");
         dent=n.getInt("Dent");
         if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
@@ -115,6 +124,7 @@ final class PhotoScreen extends Screen {
         if (card.contains("Mount")) t.putLong("Mount",card.getLong("Mount"));
         if (card.contains("Frame")) t.putInt("Frame",card.getInt("Frame"));
         if (op.equals("play")) t.putBoolean("Playing",!playing);
+        if (op.equals("speed")) t.putInt("Speed",speed);
         if (op.equals("mode")) t.putBoolean("Seal",card.getBoolean("Seal"));
         if (op.equals("rename")) t.putString("Title",titleField.getValue().strip());
         t.putInt("Time",time);
@@ -265,6 +275,21 @@ final class PhotoScreen extends Screen {
             return true;
         }
         if (!setup && !card.contains("Waiting") && !card.getBoolean("Ordinary") && before+after>0) {
+            switch (key) {
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_COMMA -> { send("prevTick"); return true; }
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_PERIOD -> { send("nextTick"); return true; }
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_BRACKET -> { send("prevCue"); return true; }
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_BRACKET -> { send("nextCue"); return true; }
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_K -> { send("play"); return true; }
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_J -> {
+                    speed=!playing || speed>=0?-4:switch(speed) {case -4 -> -8; case -8 -> -2; default -> -4;};
+                    send("speed"); return true;
+                }
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_L -> {
+                    speed=!playing || speed<=0?4:switch(speed) {case 4 -> 8; case 8 -> 16; case 16 -> 1; case 1 -> 2; default -> 4;};
+                    send("speed"); return true;
+                }
+            }
             if (key==org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT || key==org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT) {
                 send(key==org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT?"back":"forward");
                 return true;
@@ -438,6 +463,8 @@ final class PhotoScreen extends Screen {
                 }
                 double displayTime=playing && card.hasUUID("Id")?Viewer.currentTime(card.getUUID("Id"),time):time;
                 int mid=coordinate(0);
+                if (!prevCue.isEmpty()) g.fill(coordinate(prevTime)-1,y+34,coordinate(prevTime)+1,y+39,0xffe6a049);
+                if (!nextCue.isEmpty()) g.fill(coordinate(nextTime)-1,y+34,coordinate(nextTime)+1,y+39,0xffe6a049);
                 double pin=mid+displayTime*(before>0 && after>0?118:236)/Math.max(1,displayTime<0?before:after);
                 g.fill(mid,y+33,mid+1,y+43,0xff252627);
                 g.pose().pushPose();
@@ -447,8 +474,19 @@ final class PhotoScreen extends Screen {
                 g.drawString(font,before%20==0?stamp(-before):precise(-before),start,y+46,0xff414446,false);
                 String right=end%20==0?stamp(end):precise(end);
                 g.drawString(font,right,x+118-font.width(right),y+46,0xff414446,false);
-                String current="<  "+precise(displayTime)+"  >";
+                String rate=speed==4?"":(speed<0?"◀ ":"")+switch(Math.abs(speed)) {
+                    case 1 -> "0.25"; case 2 -> "0.5"; default -> ""+Math.abs(speed/4);
+                }+"× ";
+                String current=rate+precise(displayTime);
                 g.drawString(font,current,x-font.width(current)/2,y+46,0xff9d412d,false);
+                if (Math.abs(mx-x)<=118 && Math.abs(my-y-38)<=7 && !naming) {
+                    g.fill(x-117,y-9,x+117,y+31,0xe21c2225);
+                    String label="[ "+(prevCue.isEmpty()?"上一事件":prevCue)+"     "+
+                            (atCue.isEmpty()?"事件":atCue)+"     "+(nextCue.isEmpty()?"下一事件":nextCue)+" ]";
+                    g.drawCenteredString(font,label,x,y-5,0xffffdf9b);
+                    g.drawCenteredString(font,"J 倒放   K 暂停/播放   L 正放",x,y+7,0xfff4efdd);
+                    g.drawCenteredString(font,"连按变速     , / . 单刻     ← / → 两刻",x,y+19,0xffe6ded0);
+                }
             }
         }
         super.render(g,mx,my,partial);

@@ -11,6 +11,21 @@ import net.minecraftforge.event.entity.player.*;
 
 @net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid="abovethememe")
 public final class PhotoEvents {
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void sound(net.minecraftforge.event.PlayLevelSoundEvent e) {
+        if (!(e.getLevel() instanceof ServerLevel) || e.getSound()==null || !e.getSound().isBound()) return;
+        var point=e instanceof net.minecraftforge.event.PlayLevelSoundEvent.AtEntity at?at.getEntity().position():
+                e instanceof net.minecraftforge.event.PlayLevelSoundEvent.AtPosition pos?pos.getPosition():null;
+        if (point!=null) PhotoCues.sound(e.getLevel(),point,e.getSound().value(),e.getSource(),e.getNewVolume(),e.getNewPitch());
+    }
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void detonate(net.minecraftforge.event.level.ExplosionEvent.Detonate e) {
+        PhotoCues.effect(e.getLevel(),e.getExplosion().getPosition(),"Burst");
+    }
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void impact(net.minecraftforge.event.entity.ProjectileImpactEvent e) {
+        PhotoCues.effect(e.getProjectile().level(),e.getRayTraceResult().getLocation(),"Impact");
+    }
     @SubscribeEvent public static void start(ServerStartedEvent e) { Photos.start(e.getServer()); }
     @SubscribeEvent public static void stop(ServerStoppingEvent e) { Photos.stop(); }
     @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ServerTickEvent e) {

@@ -74,6 +74,11 @@ final class PhotoTake {
 
     void record(FrameHistory.Record r,int at) {
         if (!area.contains(r.chunk())) return;
+        if (!r.actor() && r.body().contains("Cue")) {
+            boolean subject=r.body().hasUUID("Actor") && subjects.contains(r.body().getUUID("Actor"));
+            if (owns(r.chunk()) || subject) PhotoCues.append(film,at,r.body(),index);
+            return;
+        }
         // Do not overlay the new village on an earlier landscape or duplicate its bystanders.
         if (!owns(r.chunk()) && !(r.actor() && subjects.contains(r.body().getUUID("Key")))) return;
         // The shutter pose is exact, including between server samples. Compact tracks

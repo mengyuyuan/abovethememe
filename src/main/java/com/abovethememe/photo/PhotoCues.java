@@ -1,0 +1,227 @@
+package com.abovethememe.photo;
+
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.*;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.animal.*;
+import net.minecraft.world.level.*;
+import net.minecraft.world.phys.Vec3;
+
+/** Short lived, visual-only events on the same clock as the pose and block tracks. */
+public final class PhotoCues {
+    static final String KEY="Cues";
+    private static final int LOOKBACK=40;
+    private static final Set<String> PARTICLES=Set.of("smoke","large_smoke","flame","heart","crit","poof",
+            "cloud","splash","happy_villager","explosion","explosion_emitter","damage_indicator","electric_spark");
+    static int duration(String kind) {
+        return switch (kind) {
+            case "Graze" -> 40;
+            case "Swing" -> 6;
+            case "Hurt" -> 10;
+            case "Death","Love","Burst","Dust" -> 20;
+            case "Impact" -> 8;
+            case "Sound" -> 1;
+            default -> 0;
+        };
+    }
+    private static FrameHistory recording(Level level) {
+        Photos m=Photos.current;
+        return m!=null && level instanceof ServerLevel sl && m.server==sl.getServer() &&
+                sl.getServer().isSameThread() && sl==m.server.overworld()?m.history:null;
+    }
+    static CompoundTag at(String kind,Vec3 pos) {
+        var row=new CompoundTag();
+        row.putString("Cue",kind);
+        row.putDouble("X",pos.x); row.putDouble("Y",pos.y); row.putDouble("Z",pos.z);
+        return row;
+    }
+    public static void signal(Entity entity,byte signal) {
+        if (!(entity instanceof Mob)) return;
+        if (signal==10 && entity instanceof Sheep) action(entity,"Graze");
+        else if (signal==18 && entity instanceof Animal) action(entity,"Love");
+        else if (signal==3) action(entity,"Death");
+    }
+    public static void action(Entity entity,String kind) {
+        if (!(entity instanceof Mob) || entity.isInvisible()) return;
+        var history=recording(entity.level());
+        if (history==null) return;
+        var row=at(kind,entity.position().add(0,entity.getBbHeight()*.8,0));
+        row.putUUID("Actor",entity.getUUID());
+        history.cue(entity.level().getGameTime(),row);
+    }
+    static void effect(Level level,Vec3 pos,String kind) {
+        var history=recording(level);
+        if (history!=null) history.cue(level.getGameTime(),at(kind,pos));
+    }
+    public static void dust(ServerLevel level,net.minecraft.core.particles.ParticleOptions options,
+                            double x,double y,double z,int count,double dx,double dy,double dz,double speed) {
+        var history=recording(level);
+        if (history==null || count<=0) return;
+        var key=BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType());
+        if (key==null || !key.getNamespace().equals("minecraft") || !PARTICLES.contains(key.getPath())) return;
+        var row=at("Dust",new Vec3(x,y,z));
+        row.putString("Type",key.getPath());
+        row.putInt("Count",count);
+        row.putFloat("DX",(float)dx); row.putFloat("DY",(float)dy); row.putFloat("DZ",(float)dz);
+        row.putFloat("Speed",(float)speed);
+        history.cue(level.getGameTime(),row);
+    }
+
+    // Only short world effects. Private streams and music channels are never sampled.
+    static boolean soundAllowed(ResourceLocation id,SoundSource source) {
+        if (source==null || id==null || !id.getNamespace().equals("minecraft")) return false;
+        var path=id.getPath();
+        if (path.equals("block.chest.open") || path.equals("block.chest.close")) return false;
+        if (path.contains("music") || path.contains("note_block") || path.contains("jukebox")
+                || path.contains("goat_horn") || path.contains("instrument")) return false;
+        return switch (source) {
+            case BLOCKS,HOSTILE,NEUTRAL,PLAYERS,WEATHER -> path.startsWith("entity.")
+                    || path.startsWith("block.") || path.startsWith("item.") || path.startsWith("weather.");
+            default -> false;
+        };
+    }
+    static void sound(Level level,Vec3 pos,SoundEvent event,SoundSource source,float volume,float pitch) {
+        var history=recording(level);
+        if (history==null || !Float.isFinite(volume) || volume<=0 || !Float.isFinite(pitch) || pitch<=0) return;
+        var id=BuiltInRegistries.SOUND_EVENT.getKey(event);
+        if (!soundAllowed(id,source)) return;
+        var row=at("Sound",pos);
+        row.putString("Sound",id.toString()); row.putString("Bus",source.name());
+        row.putFloat("Volume",volume); row.putFloat("Pitch",pitch);
+        history.cue(level.getGameTime(),row);
+    }
+
+    static void append(Photo f,int time,CompoundTag source,int take) {
+        var row=source.copy();
+        row.putInt("T",time);
+        row.putInt("Take",take);
+        f.list(KEY).add(row);
+        f.cues.computeIfAbsent(time,t->new ArrayList<>()).add(row);
+        mark(f,time,row);
+        f.dirty=true;
+    }
+    static void mark(Photo f,int time,CompoundTag row) {
+        if (row.getInt("Age")!=0) return;
+        String label=switch (row.getString("Cue")) {
+            case "Graze" -> "吃草";
+            case "Hurt" -> "受伤";
+            case "Death" -> "死亡";
+            case "Love" -> "求偶";
+            case "Burst" -> "爆炸";
+            case "Impact" -> "命中";
+            case "Swing" -> "挥动";
+            default -> "";
+        };
+        if (!label.isEmpty()) f.markers.putIfAbsent(time,label);
+    }
+    static Integer nearby(Photo f,boolean next) {
+        Integer at=next?f.markers.higherKey(f.time):f.markers.lowerKey(f.time);
+        while (at!=null) {
+            Integer previous=at;
+            for (var raw:f.data.getList("Cuts",10)) {
+                var gap=(CompoundTag)raw;
+                if (at>=gap.getInt("In") && at<=gap.getInt("Out")) {
+                    at=next?f.markers.higherKey(gap.getInt("Out")):f.markers.lowerKey(gap.getInt("In"));
+                    break;
+                }
+            }
+            if (Objects.equals(previous,at)) break;
+        }
+        return at!=null && at>=-f.before() && at<=f.end?at:null;
+    }
+    static void marker(Photo f,CompoundTag tag) {
+        if (f.markers.isEmpty()) return;
+        for (boolean next:new boolean[]{false,true}) {
+            Integer t=nearby(f,next);
+            if (t==null) continue;
+            String key=next?"NextCue":"PrevCue";
+            tag.putInt(key,t);
+            tag.putString(key+"Name",f.markers.get(t));
+        }
+        if (f.markers.containsKey(f.time) && !PhotoReel.gap(f,f.time))
+            tag.putString("AtCue",f.markers.get(f.time));
+    }
+    static void cut(Photo from,Photo to,int start,int end) {
+        for (var rows:from.cues.subMap(start-LOOKBACK,true,end,true).values()) for (var row:rows) {
+            int tick=row.getInt("T");
+            if (tick<start && !PhotoReel.intact(from.data,tick,start)) continue;
+            int age=row.getInt("Age")+Math.max(0,start-tick);
+            if (age<0 || age>=duration(row.getString("Cue"))) continue;
+            var copy=row.copy();
+            if (age!=0) copy.putInt("Age",age);
+            append(to,Math.max(0,tick-start),copy,row.getInt("Take"));
+        }
+    }
+
+    // One scan of a short interval, independent of the length of the recording.
+    static void animate(Photo f,ListTag poses) {
+        if (f.cues.isEmpty() || poses.isEmpty()) return;
+        var actors=new HashMap<UUID,CompoundTag>();
+        for (var raw:poses) {
+            var p=(CompoundTag)raw;
+            if (p.getBoolean("PastAnimal")) actors.put(p.getUUID(p.hasUUID("CueActor")?"CueActor":"Key"),p);
+        }
+        if (actors.isEmpty()) return;
+        for (var rows:f.cues.subMap(f.time-LOOKBACK,true,f.time,true).values()) for (var row:rows) {
+            if (!row.hasUUID("Actor")) continue;
+            var p=actors.get(row.getUUID("Actor"));
+            if (p==null || p.getInt("CueTake")!=row.getInt("Take")) continue;
+            int tick=row.getInt("T"),age=row.getInt("Age");
+            String kind=row.getString("Cue");
+            if (age<0 || age>=duration(kind) || f.time-tick>=duration(kind)-age ||
+                    !PhotoReel.intact(f.data,tick,f.time)) continue;
+            if ("Graze".equals(kind) || "Death".equals(kind) || "Hurt".equals(kind) || "Swing".equals(kind))
+                p.putInt(kind+"At",tick-age);
+        }
+    }
+
+    static boolean crossed(CompoundTag last,CompoundTag next,int at) {
+        if (!last.hasUUID("Id") || !next.hasUUID("Id") || !last.getUUID("Id").equals(next.getUUID("Id"))
+                || !last.getBoolean("Playing") || last.getBoolean("Inside")!=next.getBoolean("Inside")
+                || last.getBoolean("Lost") || next.getBoolean("Lost") || last.getBoolean("Gap") || next.getBoolean("Gap")
+                || next.getInt("Speed")<0 || next.getInt("Seek")!=last.getInt("Seek")) return false;
+        int before=last.getInt("Time"),after=next.getInt("Time");
+        return at>before && at<=after && after-before<=8;
+    }
+    static ListTag window(Photo f,Vec3 eye) {
+        var list=new ListTag();
+        if (f.cues.isEmpty() || PhotoReel.gap(f,f.time)) return list;
+        for (var rows:f.cues.subMap(f.time-20,true,f.time,true).descendingMap().values()) for (var r:rows) {
+            String kind=r.getString("Cue");
+            if (!kind.equals("Dust") && !kind.equals("Burst") && !kind.equals("Impact") &&
+                    !kind.equals("Love") && !kind.equals("Sound")) continue;
+            int t=r.getInt("T"),age=r.getInt("Age");
+            int lifetime=kind.equals("Sound")?8:duration(kind);
+            if (age<0 || age>=lifetime || f.time-t>=lifetime-age || !PhotoReel.intact(f.data,t,f.time)) continue;
+            double x=r.getDouble("X")+f.dx,y=r.getDouble("Y"),z=r.getDouble("Z")+f.dz;
+            if (!(eye.distanceToSqr(x,y,z)<=96*96)) continue;
+            // A packet carries scalar rendering parameters only, never arbitrary imported NBT.
+            var row=new CompoundTag();
+            row.putString("Cue",kind);
+            row.putInt("T",t);
+            if (age!=0) row.putInt("Age",age);
+            row.putDouble("X",x); row.putDouble("Y",y); row.putDouble("Z",z);
+            if (kind.equals("Sound")) {
+                if (f.speed<0 || r.getString("Sound").length()>160 || r.getString("Bus").length()>16) continue;
+                row.putString("Sound",r.getString("Sound"));
+                row.putString("Bus",r.getString("Bus"));
+                row.putFloat("Volume",r.getFloat("Volume")); row.putFloat("Pitch",r.getFloat("Pitch"));
+            } else {
+                row.putInt("Seed",r.getInt("Seed"));
+                if (kind.equals("Dust")) {
+                    if (!PARTICLES.contains(r.getString("Type"))) continue;
+                    row.putString("Type",r.getString("Type"));
+                    row.putInt("Count",r.getInt("Count"));
+                    for (String k:List.of("DX","DY","DZ","Speed")) row.putFloat(k,r.getFloat(k));
+                }
+            }
+            list.add(row);
+        }
+        return list;
+    }
+}

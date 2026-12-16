@@ -6,6 +6,8 @@
   "refmap": "abovethememe.refmap.json",
   "mixins": [
     "PhotoChunkMixin",
+    "PhotoSignalsMixin",
+    "PhotoSwingMixin",
     "AbstractContainerMenuMixin",
     "RelationOrbMixin",
     "RelationItemMixin",
@@ -190,6 +192,7 @@
   "client": [
     "client.PhotoHandMixin",
     "client.PhotoLidMixin",
+    "PhotoSheepMixin",
     "client.PhotoAlbumMixin",
     "client.ChestMotionMixin",
     "client.HeadMotionMixin",

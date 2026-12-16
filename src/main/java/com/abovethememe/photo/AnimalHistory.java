@@ -90,7 +90,8 @@ final class AnimalHistory {
         }
         void follow(int tick,LivingEntity e,boolean last) {
             row.putInt("Release",tick+1);
-            boolean absent=e==null || !e.isAlive() || e.isInvisible();
+            // A dying body is still in the scene. A missing/unloaded entity has no death pose.
+            boolean absent=e==null || e.isRemoved() || e.isInvisible();
             boolean hidden=!points.isEmpty() && points.getInt(points.size()-1)<0;
             if (tick>0 && hidden==absent && (absent || !last && tick%PERIOD!=0)) return;
             points.add(tick);
@@ -114,6 +115,7 @@ final class AnimalHistory {
         var row=new CompoundTag();
         row.putString("Mob",BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString());
         row.putUUID("Key",resident==null?actor.getUUID():resident.getUUID("Role"));
+        if (resident!=null) row.putUUID("CueActor",actor.getUUID());
         if (resident==null) row.putBoolean("Outside",true);
         row.putInt("Take",take.index);
         row.putFloat("Eye",actor.getEyeHeight());
@@ -140,6 +142,28 @@ final class AnimalHistory {
             track.flush();
         }
     }
+    private static void edge(Photo from,CompoundTag track,int[] a,int t,int origin,IntArrayList out) {
+        int lo=0,hi=a.length/STRIDE;
+        while (lo<hi) {
+            int mid=(lo+hi)>>>1;
+            if (a[mid*STRIDE]<t) lo=mid+1; else hi=mid;
+        }
+        int b=lo*STRIDE, left=b-STRIDE;
+        if (left<0 || b+STRIDE>a.length || a[b]==t || t>=track.getInt("Release")) return;
+        if (!PhotoMotion.connects(from,pose(track,a,lo-1),pose(track,a,lo))) return;
+        double fraction=(double)(t-a[left])/(a[b]-a[left]);
+        out.add(t-origin);
+        for (int i=1;i<=3;i++)
+            out.add((int)Math.round(a[left+i]+fraction*((double)a[b+i]-a[left+i])));
+        // Keep discrete attributes until their actual change. Packed angles wrap every 256 units.
+        int flags=a[left+4]&0xff000000;
+        for (int shift=0;shift<=16;shift+=8) {
+            int first=a[left+4]>>>shift;
+            int delta=(byte)((a[b+4]>>>shift)-first);
+            flags|=((first+(int)Math.round(delta*fraction))&255)<<shift;
+        }
+        out.add(flags);
+    }
     static void cut(Photo from,Photo to,int start,int end) {
         for (var raw:from.data.getList(TRACKS,10)) {
             var track=(CompoundTag)raw;
@@ -148,13 +172,16 @@ final class AnimalHistory {
             if (live!=null) live.flush();
             int[] a=track.getIntArray("Points");
             var out=new IntArrayList();
+            edge(from,track,a,start,start,out);
             for (int i=0;i+STRIDE<=a.length;i+=STRIDE) {
                 if (a[i]<start || a[i]>end) continue;
                 out.add(a[i]-start);
                 out.addElements(out.size(),a,i+1,STRIDE-1);
             }
+            if (end>start) edge(from,track,a,end,start,out);
             if (out.isEmpty()) continue;
             var piece=track.copy();
+            piece.putInt("CueTake",track.getInt(track.contains("CueTake")?"CueTake":"Take"));
             piece.remove("Take");
             piece.putInt("Release",Math.min(end+1,track.getInt("Release"))-start);
             piece.putIntArray("Points",out.toIntArray());
@@ -168,6 +195,8 @@ final class AnimalHistory {
         row.putUUID("Key",track.getUUID("Key"));
         row.putString("Mob",track.getString("Mob"));
         row.putBoolean("PastAnimal",true);
+        row.putInt("CueTake",track.getInt(track.contains("CueTake")?"CueTake":"Take"));
+        if (track.hasUUID("CueActor")) row.putUUID("CueActor",track.getUUID("CueActor"));
         if (track.getBoolean("Outside")) {
             row.putBoolean("Outside",true);
             for (String k:List.of("Eye","Width","Height")) row.putFloat(k,track.getFloat(k));
@@ -203,7 +232,19 @@ final class AnimalHistory {
             if (row.getBoolean("Absent")) continue;
             if (lo>=2) {
                 var prior=pose(track,a,lo-2);
-                if (PhotoMotion.connects(f,prior,row)) row.put("Behind",PhotoMotion.step(f,prior));
+                if (PhotoMotion.connects(f,prior,row)) {
+                    row.put("Behind",PhotoMotion.step(f,prior));
+                    if (f.speed<0) {
+                        var reverse=new ListTag();
+                        for (int i=lo-3;i>=0 && prior.getInt("T")>f.time-8;i--) {
+                            var older=pose(track,a,i);
+                            if (!PhotoMotion.connects(f,older,prior)) break;
+                            reverse.add(PhotoMotion.step(f,older));
+                            prior=older;
+                        }
+                        if (!reverse.isEmpty()) row.put("Reverse",reverse);
+                    }
+                }
             }
             var ahead=new ListTag();
             var previous=row;

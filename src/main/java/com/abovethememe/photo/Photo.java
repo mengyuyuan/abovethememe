@@ -22,9 +22,12 @@ final class Photo {
     final Map<UUID,net.minecraft.world.entity.Entity> residents = new HashMap<>();
     final Set<Long> edited = new HashSet<>();
     final NavigableMap<Integer,List<CompoundTag>> frames = new TreeMap<>(), changes = new TreeMap<>();
+    final NavigableMap<Integer,List<CompoundTag>> cues=new TreeMap<>();
+    final NavigableMap<Integer,String> markers=new TreeMap<>();
     final Set<UUID> subjects = new HashSet<>();
     final int dx, dz;
-    int time, end;
+    int time, end, seekSerial;
+    int speed=4, fraction; // Quarter-ticks, shared within a viewing session.
     boolean playing, writing;
     volatile boolean dirty;
     final java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();
@@ -54,6 +57,8 @@ final class Photo {
         for (long key : tag.getLongArray("Edited")) edited.add(key);
         for (Tag t:tag.getList("Takes",10)) new PhotoTake(this,(CompoundTag)t);
         index("Frames",frames);
+        index(PhotoCues.KEY,cues);
+        cues.forEach((t,rows)->rows.forEach(row->PhotoCues.mark(this,t,row)));
         // Older local negatives predate the imprint filter. Leave Now and Live intact.
         for (var column:terrain.values()) PhotoContents.imprint(column.getCompound("Base").get("Blocks"));
         for (Tag entry:tag.getList("Creatures",10)) {

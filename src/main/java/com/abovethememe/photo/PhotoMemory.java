@@ -38,7 +38,7 @@ final class PhotoMemory {
             var entry=(CompoundTag)t;
             long tick=entry.getLong("Tick");
             if (tick>=now-window && tick<=now)
-                h.history.add(new FrameHistory.Record(tick,entry.getLong("Chunk"),entry.getBoolean("Actor"),entry.getCompound("Data")));
+                h.rememberRecord(new FrameHistory.Record(tick,entry.getLong("Chunk"),entry.getBoolean("Actor"),entry.getCompound("Data")));
         }
         for (Tag t:root.getList("Tracks",10)) {
             var entry=(CompoundTag)t;

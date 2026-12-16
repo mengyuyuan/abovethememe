@@ -56,8 +56,7 @@ public final class Viewer {
     private record Wall(CompoundTag optics,List<LivingEntity> actors,List<Transfer> transfers,int tick,
                         Map<UUID,PhotoDouble> players,Map<UUID,LivingEntity> creatures,PhotoPlayhead timeline) {}
     private static void sync(PhotoPlayhead playhead,CompoundTag packet) {
-        playhead.accept(packet.getUUID("Id"),packet.getInt("Time"),packet.getInt("End"),
-                packet.getBoolean("Playing"),System.nanoTime());
+        playhead.accept(packet,System.nanoTime());
     }
     // Live paper effects continue when the recording itself is stopped.
     private static long lastClock;
@@ -101,9 +100,7 @@ public final class Viewer {
             var row=(CompoundTag)data;
             if (row.contains("Lid")) opened.add(BlockPos.of(row.getLong("Lid")));
         }
-        boolean sound=clock.getBoolean("Inside") && clock.getBoolean("Playing") && at.getBoolean("Playing") &&
-                !clock.getBoolean("Lost") && at.getUUID("Id").equals(clock.getUUID("Id")) &&
-                at.getInt("Time")>clock.getInt("Time") && at.getInt("Time")-clock.getInt("Time")<=4;
+        boolean sound=PhotoCues.crossed(clock,at,at.getInt("Time"));
         for (var pos:lids) if (!opened.contains(pos)) lid(pos,false,sound);
         for (var pos:opened) lid(pos,true,sound && !lids.contains(pos));
         lids.clear();
@@ -245,6 +242,7 @@ public final class Viewer {
                 }
                 if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) GrayRoad.clear();
                 replayLids(n);
+                PhotoPlayback.sound(clock,n);
                 sync(timeline,n);
                 lastClock=System.nanoTime();
                 clock=n;
@@ -706,6 +704,7 @@ public final class Viewer {
                     g.renderItem(prop.item,-8,-8);
                 } finally { g.pose().popPose(); }
             }
+            PhotoPlayback.preview(clock,time,g,x,y,camera,ahead,right,up,sx,sy);
         } finally { g.disableScissor(); }
     }
     static void inventory(GuiGraphics g,CreativeModeInventoryScreen screen) {
@@ -807,6 +806,7 @@ public final class Viewer {
         for (var actor:ghosts.values()) renderFigure(stack,eye,buffer,actor);
         if (clock.getBoolean("Inside") || !ghosts.isEmpty() || !animals.isEmpty()) {
             exchanges(stack,eye,buffer);
+            if (clock.getBoolean("Inside")) PhotoPlayback.world(clock,timeline.frame,eye,stack,buffer);
             buffer.endBatch();
         }
         GrayHorizon.render(stack,eye,clock);

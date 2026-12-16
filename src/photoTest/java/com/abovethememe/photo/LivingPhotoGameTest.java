@@ -20,6 +20,116 @@ import java.nio.file.*;
 @PrefixGameTestTemplate(false)
 public final class LivingPhotoGameTest {
     @GameTest(template="arena",timeoutTicks=100)
+    public static void betweenAnimalSamples(GameTestHelper h) {
+        var data=new CompoundTag();
+        data.putUUID("Id",UUID.randomUUID());
+        data.putInt("End",8);
+        var f=new Photo(data,0);
+        var row=new CompoundTag();
+        row.putString("Mob","minecraft:sheep");
+        row.putUUID("Key",UUID.randomUUID());
+        row.putInt("Release",9);
+        int ground=1<<25;
+        row.putIntArray("Points",new int[]{0,0,64,0,ground|248,4,128,64,0,ground|8|(1<<30),8,128,64,0,ground});
+        f.list("AnimalTracks").add(row);
+        var graze=PhotoCues.at("Graze",Vec3.ZERO);
+        graze.putUUID("Actor",row.getUUID("Key"));
+        PhotoCues.append(f,0,graze,0);
+        PhotoCues.append(f,0,PhotoCues.at("Sound",Vec3.ZERO),0);
+        PhotoCues.append(f,2,PhotoCues.at("Burst",Vec3.ZERO),0);
+        var dest=new CompoundTag();
+        dest.putUUID("Id",UUID.randomUUID());
+        dest.putInt("End",2);
+        var piece=new Photo(dest,0);
+        AnimalHistory.cut(f,piece,1,3);
+        PhotoCues.cut(f,piece,1,3);
+        var poses=FrameHistory.poses(piece);
+        h.assertTrue(poses.size()==1,"Short cut lost animal");
+        var begin=poses.getCompound(0);
+        h.assertTrue(begin.getDouble("X")==.5 && begin.getFloat("Yaw")==-5.625f &&
+                begin.getInt("GrazeAt")==-1 && begin.contains("GrazeAt") && !begin.getBoolean("Sheared"),"Wrong first sample");
+        piece.time=2;
+        var end=FrameHistory.poses(piece).getCompound(0);
+        h.assertTrue(end.getDouble("X")==1.5 && end.getFloat("Yaw")==5.625f && !end.getBoolean("Sheared"),
+                "Wrong last sample or angle wrap");
+        h.assertTrue(piece.list("Cues").size()==2 && piece.cues.get(1).get(0).getString("Cue").equals("Burst"),
+                "One-shot before clip replayed or effect not rebased");
+        var cut=new CompoundTag();
+        cut.putInt("In",2); cut.putInt("Out",2); f.list("Cuts").add(cut);
+        var gap=new Photo(dest.copy(),0);
+        gap.data.remove("AnimalTracks");
+        AnimalHistory.cut(f,gap,1,3);
+        h.assertTrue(gap.list("AnimalTracks").isEmpty(),"Interpolated through a cut");
+        f.list("Cuts").clear();
+        row.getIntArray("Points")[6]=6400;
+        AnimalHistory.cut(f,gap,1,3);
+        h.assertTrue(gap.list("AnimalTracks").isEmpty(),"Interpolated through a teleport");
+        row.getIntArray("Points")[6]=128;
+        row.getIntArray("Points")[9]=Integer.MIN_VALUE;
+        AnimalHistory.cut(f,gap,1,3);
+        h.assertTrue(gap.list("AnimalTracks").isEmpty(),"Interpolated through an absence");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void liveWorldCues(GameTestHelper h) {
+        var sl=h.getLevel();
+        var m=Photos.current;
+        var sheep=EntityType.SHEEP.create(sl);
+        var pos=Vec3.atCenterOf(h.absolutePos(new BlockPos(4,2,4)));
+        sheep.moveTo(pos.x,pos.y,pos.z,0,0);
+        long tick=sl.getGameTime();
+        sl.broadcastEntityEvent(sheep,(byte)10);
+        sl.broadcastEntityEvent(sheep,(byte)18);
+        sheep.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        sl.sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME,pos.x,pos.y,pos.z,8,.1,.2,.1,.01);
+        sl.playSound(null,sheep.blockPosition(),net.minecraft.sounds.SoundEvents.SHEEP_AMBIENT,
+                net.minecraft.sounds.SoundSource.NEUTRAL,1,1);
+        h.runAfterDelay(3,()->{
+            var restored=new FrameHistory();
+            PhotoMemory.restore(restored,sl.getGameTime(),400,PhotoMemory.snapshot(m.history));
+            var root=new CompoundTag();
+            root.putUUID("Id",UUID.randomUUID());
+            root.putLong("Taken",tick+2);
+            root.putInt("Before",4);
+            var f=new Photo(root,0);
+            var take=PhotoTake.start(f,root,false);
+            long key=sheep.chunkPosition().toLong();
+            f.terrain.put(key,new CompoundTag());
+            take.area.add(key);
+            take.subject(sheep.getUUID());
+            restored.collect(take,sl);
+            var found=new HashSet<String>();
+            for (var raw:f.list("Cues")) {
+                var row=(CompoundTag)raw;
+                if (row.getInt("T")==-2 && row.getDouble("X")==pos.x && row.getDouble("Z")==pos.z)
+                    found.add(row.getString("Cue"));
+            }
+            h.assertTrue(found.containsAll(Set.of("Graze","Love","Swing","Sound","Dust")),"Missing live events "+found);
+            h.assertTrue(PhotoCues.window(f,pos).size()>=3 && PhotoCues.window(f,pos.add(200,0,0)).isEmpty(),"Spatial cue window");
+            h.assertTrue(f.changes.values().stream().flatMap(List::stream).noneMatch(e->e.contains("Cue")),"Visual rewrote a block");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void soundCrossing(GameTestHelper h) {
+        var a=new CompoundTag();
+        a.putUUID("Id",UUID.randomUUID()); a.putInt("Time",6); a.putBoolean("Playing",true);
+        var b=a.copy(); b.putInt("Time",8);
+        h.assertTrue(PhotoCues.crossed(a,b,7) && PhotoCues.crossed(a,b,8) && !PhotoCues.crossed(a,b,6)
+                && !PhotoCues.crossed(b,b,8) && !PhotoCues.crossed(b,a,7),"Audio interval repeated");
+        b.putInt("Seek",1);
+        h.assertTrue(!PhotoCues.crossed(a,b,7),"Seek replayed a one-shot");
+        b.putInt("Seek",0);
+        b.putBoolean("Gap",true);
+        h.assertTrue(!PhotoCues.crossed(a,b,7),"Cut leaked sound");
+        b.putBoolean("Gap",false);a.putBoolean("Playing",false);
+        h.assertTrue(!PhotoCues.crossed(a,b,7),"Pause replayed a one-shot");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void frozenWalkCounter(GameTestHelper h) {
         var data=new CompoundTag();
         data.putUUID("Id",UUID.randomUUID());
@@ -651,10 +761,11 @@ public final class LivingPhotoGameTest {
                 ids.add(f.id);
                 PhotoTake.start(f,settings,false);
                 for (int tick:new int[]{16000,16198}) f.append(true,tick-shutter,row);
+                PhotoCues.append(f,16000-shutter,PhotoCues.at("Burst",Vec3.ZERO),0);
             }
             lib.close();
             try (var files=Files.list(dir.resolve("segments"))) {
-                h.assertTrue(files.count()==1,"The same portion of the same chunk was written twice");
+                h.assertTrue(files.count()==2,"Expected one shared pose segment and one shared cue segment");
             }
             var next=new Album(dir);
             next.open();
@@ -663,7 +774,9 @@ public final class LivingPhotoGameTest {
                 var f=next.get(id);
                 int t=i++==0?-4000:-10000;
                 h.assertTrue(f!=null && f.frames.keySet().equals(Set.of(t,t+198)),"Local cursor offsets were lost");
+                h.assertTrue(f.cues.size()==1 && f.cues.containsKey(t),"Cues failed to expand from the shared segment");
                 var portable=PhotoPort.read(next.export(f));
+                h.assertTrue(portable.getList("Cues",10).size()==1,"Export dropped cues");
                 h.assertTrue(!portable.contains("Segments") && portable.getList("Frames",10).size()==2,
                         "A reference to the server library leaked into the package");
             }
@@ -742,8 +855,11 @@ public final class LivingPhotoGameTest {
         h.assertTrue("record".equals(f.card().getString("Mode")) && !PhotoActions.sealing(camera),"Record default");
         rename(h,actor,f,"猪探险");
         checkPig(h,f,id,0,x);
+        var expected=new HashSet<Long>();
+        expected.add(pig.chunkPosition().toLong());
         // Keep the pig away from the neighbouring arena's entity cleanup.
         pig.moveTo(x+16,base.getY(),base.getZ()-15.5,0,0);
+        expected.add(pig.chunkPosition().toLong());
         h.runAfterDelay(6,()->{
             h.assertTrue(f.terrain.containsKey(pig.chunkPosition().toLong()) && f.loaded.isEmpty(),
                     "Pig did not extend the sleeping photo: end="+f.end+" removed="+pig.isRemoved()+
@@ -752,6 +868,8 @@ public final class LivingPhotoGameTest {
             f.commit();
             var resumed=new Photo(f.data.copy(),15);
             pig.moveTo(x+17,base.getY(),base.getZ()-15.5,0,0);
+            // A randomly located arena can place the last step on a third column.
+            expected.add(pig.chunkPosition().toLong());
             var restored=resumed.takes.get(0);
             for (int i=0;i<4;i++) new FrameHistory().tick(sl,List.of(restored));
             checkPig(h,resumed,id,8,x+17);
@@ -760,7 +878,8 @@ public final class LivingPhotoGameTest {
                 h.assertTrue("猪探险".equals(imported.card().getString("Title")),"Lost recorded photo name");
                 checkPig(h,imported,id,8,x+17);
                 checkPig(h,imported,id,0,x);
-                h.assertTrue(imported.terrain.size()==2 && imported.takes.isEmpty(),"Incomplete portable footprint");
+                h.assertTrue(expected.size()>=2 && imported.terrain.keySet().equals(expected) && imported.takes.isEmpty(),
+                        "Incomplete portable footprint: expected "+expected+" got "+imported.terrain.keySet());
             } catch (Exception e) { throw new RuntimeException(e); }
             m.seek(f,0);
             m.release(actor,f,actor.position(),false);
