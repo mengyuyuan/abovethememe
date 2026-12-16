@@ -143,6 +143,7 @@ final class TrailTest {
         }
         var pig=(Pig)sl.getEntity(key);
         if (film!=null) {
+            ShutterTiming.checkWrite(film);
             check(film.loaded.isEmpty(),"sleeping photo loaded terrain");
             check(film.end==sl.getGameTime()-taken,"time drift "+film.end);
         }
@@ -191,9 +192,11 @@ final class TrailTest {
             taken=sl.getGameTime();
             int before=m.history.footprints.hits;
             var lens=valley?ValleyTest.timer(p,pig):new PhotoLens(new Vec3(pig.getX(),p.getEyeY(),pig.getZ()-4),0,14,.13,1);
+            var timer=new ShutterTiming(m.history);
             long start=System.nanoTime();
             m.shoot(p,new ItemStack(ModItems.MEMORY_CAMERA.get()),valley,null,null,lens);
             long elapsed=System.nanoTime()-start;
+            timer.finish(m.history);
             int hits=m.history.footprints.hits-before;
             film=m.album.active.values().stream().filter(f->f.subjects.contains(key)).findFirst().orElseThrow();
             id=film.id;
@@ -203,6 +206,12 @@ final class TrailTest {
             // copy. A full read on a miss is correct. Verify every block on both paths below.
             if (!valley && hits==0) error="no cold columns reused";
             check(cold>0 && film.subjects.size()==(valley?2:1) && (!valley || film.subjects.contains(p.getUUID())),"cold column test setup");
+            if ("1".equals(System.getenv("OOB_QA_TRAIL_PROFILE"))) {
+                check(film.terrain.keySet().equals(cells),"incomplete route");
+                System.out.println("TRAIL-PROFILE-PASS history="+stats(cost));
+                stage=9;
+                return;
+            }
             if ("1".equals(System.getenv("OOB_QA_TRAIL_SHUTTER_ONLY"))) {
                 // Force a separate full read only AFTER measuring the shutter, as a reference.
                 check(hits<cold,"edited start was never invalidated");
@@ -231,6 +240,7 @@ final class TrailTest {
             check(to>from && cells.size()>=33,"route did not span 33 chunks");
             pig.setNoAi(true);
             m.history.timing=null;
+            ShutterTiming.report();
             last=film.end;
             first=(int)(actual.firstKey()-taken);
             var file=m.album.export(film);

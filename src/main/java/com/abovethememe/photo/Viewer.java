@@ -571,13 +571,14 @@ public final class Viewer {
         } finally { pose.popPose(); }
     }
 
+    static boolean flashing() { return flash>0; }
     static void hud(GuiGraphics g) {
         if (mc.player==null || mc.level==null || mc.options.hideGui || mc.screen!=null) return;
         int w=g.guiWidth(),h=g.guiHeight();
         String key=ClientSetup.PHOTO_VIEW.getTranslatedKeyMessage().getString();
         if (PhotoView.active()) { PhotoView.hud(g,w,h,key,timeline.frame); return; }
         Shutter.paper(g,w,h);
-        if (flash>0) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
+        if (flashing()) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
         if (clock.getBoolean("Lost") && mc.level.dimension()==Photos.STUDIO) {
             g.fill(0,0,w,h,0x18878989);
             g.drawCenteredString(mc.font,"迷 失    /    "+key+"  拨回快门",w/2,h-63,0xfff5f1ea);
