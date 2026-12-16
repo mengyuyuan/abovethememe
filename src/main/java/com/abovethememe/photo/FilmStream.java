@@ -93,9 +93,10 @@ final class FilmStream {
         String form=packet.getString("Form");
         if (!form.isEmpty() && (form.length()!=66 || !form.startsWith("v/"))) return;
         var delta=packet.getByteArray(model?"Data":"XYZ");
+        var pixels=model?FilmPixels.NONE:packet.getByteArray("Pixels");
         uploads.begin(now);
-        if (delta.length==0 || delta.length>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
-                (uploads.bytes+=delta.length)>65536) return;
+        if (delta.length==0 || delta.length+pixels.length>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
+                (uploads.bytes+=delta.length+pixels.length)>65536) return;
         if (model) {
             var art=f.film.art();
             if (form.isEmpty() || !art.contains(key) || art.contains(form)) return;
@@ -119,7 +120,8 @@ final class FilmStream {
             if (points==null || (delta=FilmPose.pack(points,base.rest()))==null) return;
         }
         boolean first=!f.motion.animated(key);
-        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form)) return;
+        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form,pixels)) return;
+        if (packet.getBoolean("PixelLimit")) f.motion.limited=true;
         if (first) f.film.revision++;
         f.dirty=true;
     }
@@ -128,6 +130,7 @@ final class FilmStream {
     static final class Sent {
         final FilmDust.Sender dust=new FilmDust.Sender();
         private final Set<String> forms=new HashSet<>();
+        private final Set<Integer> pixels=new LinkedHashSet<>();
         private final Map<FilmWindow.Stamp,Integer> ends=new LinkedHashMap<>();
         private int budget;
         private long tick=Long.MIN_VALUE;
@@ -153,6 +156,15 @@ final class FilmStream {
             }
             packet.putInt("T",span.start);packet.putInt("Last",span.end);
             packet.putByteArray("XYZ",span.delta);
+            if (span.pixels.length>0) {
+                int id=f.motion.slot(span.pixels);
+                packet.putInt("Pixel",id);
+                if (pixels.add(id)) {
+                    packet.putByteArray("Pixels",span.pixels);
+                    budget-=span.pixels.length;
+                    if (pixels.size()>FilmWindow.COUNT) pixels.remove(pixels.iterator().next());
+                }
+            }
             PhotoActions.send(p,"filmPose",packet);
             budget-=span.delta.length+160;
             ends.put(stamp,span.end);

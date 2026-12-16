@@ -72,10 +72,11 @@ final class FilmPose {
         finally { zip.end(); }
     }
 
-    record Base(int layout,short[] rest,String form,byte[] tint) {
+    record Base(int layout,short[] rest,String form,byte[] tint,List<FilmArt.Ink> layers) {
         Base(FilmArt art) { this(art,""); }
-        Base(FilmArt art,String form) { this(base(art),form); }
-        Base(List<FilmArt.Quad> faces,String form) { this(FilmPose.layout(faces),xyz(faces),form,FilmTint.runs(faces)); }
+        Base(FilmArt art,String form) {
+            this(FilmPose.layout(base(art)),xyz(base(art)),form,FilmTint.runs(base(art)),art.ink());
+        }
         short[] decode(byte[] bytes) {
             int skip=FilmTint.offset(bytes,rest.length/12);
             if (skip<0) return null;
@@ -84,10 +85,10 @@ final class FilmPose {
     }
     static final class Span {
         final int start,end;
-        final byte[] delta;
+        final byte[] delta,pixels;
         final Base surface;
-        Span(int start,int end,byte[] delta,Base surface) {
-            this.start=start;this.end=end;this.delta=delta;this.surface=surface;
+        Span(int start,int end,byte[] delta,Base surface,byte[] pixels) {
+            this.start=start;this.end=end;this.delta=delta;this.surface=surface;this.pixels=pixels;
         }
     }
     static final class Track {
@@ -97,19 +98,23 @@ final class FilmPose {
 
         // Adjacent identical samples, including a completely still actor, share one interval.
         boolean add(int start,int end,byte[] delta,Base surface) {
-            if (end<start || delta==null || delta.length==0 || delta.length>MAX) return false;
+            return add(start,end,delta,surface,FilmPixels.NONE);
+        }
+        boolean add(int start,int end,byte[] delta,Base surface,byte[] pixels) {
+            if (end<start || delta==null || delta.length==0 || delta.length>MAX || pixels.length>MAX) return false;
             var left=entries.floorEntry(start);
             var right=entries.higherEntry(start);
             if (right!=null && end>=right.getKey()) return false;
             if (left!=null) {
                 var prior=left.getValue();
                 if (prior.end>=start) return false;
-                if (start-prior.end<=STEP && surface==prior.surface && Arrays.equals(prior.delta,delta)) {
-                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface));
+                if (start-prior.end<=STEP && surface==prior.surface && Arrays.equals(prior.delta,delta) &&
+                        Arrays.equals(prior.pixels,pixels)) {
+                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface,prior.pixels));
                     return true;
                 }
             }
-            entries.put(start,new Span(start,end,delta,surface));
+            entries.put(start,new Span(start,end,delta,surface,pixels));
             return true;
         }
         // Source time, even when the clip starts inside an interpolation interval.

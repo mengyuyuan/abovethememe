@@ -26,7 +26,7 @@ final class PhotoSegments {
                 var palette=new CompoundTag();
                 for (String name:source.getAllKeys()) palette.put(name,source.get(name));
                 result.put(key,palette);
-            } else if (key.equals(FilmMotion.KEY)) {
+            } else if (key.equals(FilmMotion.KEY) || key.equals(FilmPixels.KEY)) {
                 // FilmMotion publishes a new tree on commit, old snapshots stay immutable.
                 result.put(key,data.get(key));
             } else if (key.equals(AvatarData.KEY)) {

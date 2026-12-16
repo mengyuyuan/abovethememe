@@ -70,7 +70,7 @@ final class PhotoScreen extends Screen {
         imprint=n.getBoolean("Imprint");
         if (n.contains("TakeCount")) card.putInt("TakeCount",n.getInt("TakeCount"));
         for (var key:java.util.List.of("MotionActors","MotionStart","MotionEnd","MotionForms","PoseDamage","PoseLimit",
-                "SparkFrames","DustLimit","DustDamage"))
+                "SparkFrames","DustLimit","DustDamage","MotionPixels"))
             if (n.contains(key)) card.put(key,n.get(key));
         if (n.contains("Before") && !setup && (before!=n.getInt("Before") || after!=n.getInt("After"))) {
             before=n.getInt("Before");
@@ -481,9 +481,11 @@ final class PhotoScreen extends Screen {
                 if (motion) {
                     String status=card.getBoolean("PoseDamage")?"部分损坏":card.getBoolean("PoseLimit")?"已达上限":
                             card.contains("MotionForms")?"变体 "+card.getInt("MotionForms"):"可间断";
+                    if (card.contains("MotionPixels") && !card.getBoolean("PoseDamage") && !card.getBoolean("PoseLimit"))
+                        status=card.contains("MotionForms")?"变体 "+card.getInt("MotionForms")+" · 动态贴图":"动态贴图";
                     String span=card.contains("MotionActors")?card.getInt("MotionActors")+" 位  "+
                             precise(card.getInt("MotionStart"))+" 至 "+precise(card.getInt("MotionEnd")):"";
-                    g.drawCenteredString(font,"近景动作 "+span+" · "+status,x,top+3,0xffb2dfcc);
+                    g.drawCenteredString(font,font.plainSubstrByWidth("近景动作 "+span+" · "+status,230),x,top+3,0xffb2dfcc);
                 }
                 if (hasRig) {
                     String details="模型 "+card.getInt("Characters")+" · 基础步态 · 特殊动作 "+card.getInt("Expressions");

@@ -248,15 +248,36 @@ final class FilmCapture {
         if (q.isEmpty()) return null;
         var last=q.getLast();
         batch.shutter=last;
-        return actorArt(mob==null?"":mob.getType().getDescription().getString(),q);
+        return actorArt(mob==null?"":mob.getType().getDescription().getString(),q,List.of());
     }
-    static byte[] variant(Sample sample) {
-        return tryModel(()->actorArt("",new ArrayDeque<>(List.of(sample))),FilmArt.MAX);
+    // Only mutable CPU images can disappear or change under the same name before a shutter.
+    static List<FilmArt.Ink> live(Sample sample) {
+        List<FilmArt.Ink> layers=null;
+        for (int i=0;i<sample.textures.size();i++) {
+            var image=dynamic(sample.textures.get(i));
+            if (image==null) continue;
+            if (layers==null) layers=new ArrayList<>(Collections.nCopies(sample.textures.size(),null));
+            layers.set(i,ink(image,image.getWidth(),image.getHeight(),256));
+        }
+        if (layers==null) return List.of();
+        var images=new ArrayList<>(layers);
+        images.removeIf(Objects::isNull);
+        fit(images);
+        int j=0;
+        for (int i=0;i<layers.size();i++) if (layers.get(i)!=null) layers.set(i,images.get(j++));
+        return layers;
     }
-    private static FilmArt actorArt(String label,Deque<Sample> q) throws IOException {
+    static byte[] variant(Sample sample,List<FilmArt.Ink> original) {
+        return tryModel(()->actorArt("",new ArrayDeque<>(List.of(sample)),original),FilmArt.MAX);
+    }
+    private static FilmArt actorArt(String label,Deque<Sample> q,List<FilmArt.Ink> original) throws IOException {
         var last=q.getLast();
         var inks=new ArrayList<FilmArt.Ink>();
         for (var layer:last.textures) {
+            if (!original.isEmpty() && original.get(inks.size())!=null) {
+                inks.add(original.get(inks.size()));
+                continue;
+            }
             var live=dynamic(layer);
             FilmArt.Ink pixels;
             if (live!=null) {

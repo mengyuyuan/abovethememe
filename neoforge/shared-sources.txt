@@ -451,6 +451,7 @@ com/abovethememe/photo/FilmCapture.java
 com/abovethememe/photo/FilmMotion.java
 com/abovethememe/photo/FilmForm.java
 com/abovethememe/photo/FilmTint.java
+com/abovethememe/photo/FilmPixels.java
 com/abovethememe/photo/FilmDust.java
 com/abovethememe/photo/SparkRecorder.java
 com/abovethememe/photo/SparkDisplay.java

@@ -23,7 +23,8 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 /** Two separate game directories and two different registries. Only the exported negative is copied. */
 final class FilmClientTest {
     private static final boolean source="source".equals(System.getenv("OOB_QA_FILM"));
-    private static final boolean layers="1".equals(System.getenv("OOB_QA_LAYERS"));
+    private static final boolean animated="1".equals(System.getenv("OOB_QA_PIXELS"));
+    private static final boolean layers=animated || "1".equals(System.getenv("OOB_QA_LAYERS"));
     private static final boolean sparks=layers || "1".equals(System.getenv("OOB_QA_SPARKS"));
     private static final boolean variants=sparks || "1".equals(System.getenv("OOB_QA_FORMS"));
     private static final boolean motion=variants || "1".equals(System.getenv("OOB_QA_MOTION"));
@@ -68,6 +69,39 @@ final class FilmClientTest {
 
     private static boolean installed;
     private static final int BLUE=0xffef9a32;
+    private static long badgeStart;
+    private static volatile FilmPose.Span expectedImage;
+    private static int pattern(long tick,int x,int y) {
+        if (x==1 && y==0) return 0xff000000|(int)(tick&0xffffff);
+        if (x==0 && y==0) return BLUE;
+        int age=(int)(tick-badgeStart),dx=Math.abs(x-4),dy=Math.abs(y-4);
+        if (age<54) return dx+dy<=3?-1:0xff315ee9;
+        if (age<100) return dx<=1 || dy<=1?-1:0xff45a442;
+        if (age<141) return dx==dy?-1:0xffbe39de;
+        return dy<=1?-1:BLUE;
+    }
+    private static FilmArt.Ink image(FilmPose.Span span,byte[] pixels) {
+        var decoded=FilmPixels.decode(span.surface.layers(),pixels);
+        check(decoded!=null,"unreadable pixel patch");
+        return decoded.stream().filter(i->i.width()==9 && i.height()==9).findFirst().orElseThrow();
+    }
+    private static void checkPixels(Photo portable) {
+        var track=portable.motion.tracks.values().iterator().next();
+        int tested=0;
+        var colors=new java.util.HashSet<Integer>();
+        for (var frame:track.entries.values()) {
+            // The export contains relative time only. Compare it with the source shutter held by the server.
+            long time=film.takes.get(0).taken+frame.start;
+            var ink=image(frame,frame.pixels);
+            for (int y=0;y<9;y++) for (int x=0;x<9;x++)
+                check(ink.rgba()[y*9+x]==pattern(time,x,y),"texture differs at "+frame.start+" pixel "+x+","+y);
+            colors.add(ink.rgba()[2]);
+            tested++;
+        }
+        check(tested>25 && colors.size()==4 && portable.motion.pixelBytes>0,"incomplete texture history");
+        System.out.println("PIXELS-WRITE checked="+tested+" colors="+colors.size()+" payload="+portable.motion.pixelBytes+
+                " unique="+portable.card().getInt("MotionPixels"));
+    }
     // QA alone adds a two-material badge to a real renderer. The receiving client never creates it.
     private static <T extends LivingEntity,M extends EntityModel<T>> void badge(Minecraft mc,LivingEntityRenderer<T,M> renderer) {
         var icon=new FilmArt.Ink(16,16,new int[256]);
@@ -80,14 +114,22 @@ final class FilmClientTest {
         for (int y=0;y<9;y++) for (int x=0;x<9;x++)
             texture.getPixels().setPixelRGBA(x,y,Math.abs(x-4)+Math.abs(y-4)<=2?-1:BLUE);
         texture.upload();
+        badgeStart=mc.level.getGameTime();
         var id=mc.getTextureManager().register("photo_layer_test",texture);
         installed=renderer.addLayer(new RenderLayer<T,M>(renderer) {
+            long painted=Long.MIN_VALUE;
             @Override public void render(PoseStack pose,MultiBufferSource out,int light,T entity,float swing,
                                          float amount,float partial,float age,float yaw,float pitch) {
+                if (animated && entity.level().getGameTime()!=painted) {
+                    painted=entity.level().getGameTime();
+                    for (int y=0;y<9;y++) for (int x=0;x<9;x++)
+                        texture.getPixels().setPixelRGBA(x,y,pattern(painted,x,y));
+                    texture.upload();
+                }
                 pose.pushPose();
                 pose.translate(0,-1.15,0);
-                square(pose,out,light,key("minecraft:textures/block/gold_block.png"),.24f,0);
-                square(pose,out,light,id,.17f,-.012f);
+                square(pose,out,light,key("minecraft:textures/block/gold_block.png"),animated?.38f:.24f,0);
+                square(pose,out,light,id,animated?.31f:.17f,-.012f);
                 pose.popPose();
             }
             private void square(PoseStack pose,MultiBufferSource out,int light,ResourceLocation key,float r,float z) {
@@ -159,7 +201,7 @@ final class FilmClientTest {
                 java.util.Arrays.sort(costs,1,costs.length);
                 System.out.println("MOTION-LOCAL ticks=152 p95us="+costs[145]/1000+" p99us="+costs[151]/1000+
                         " ringEstimate="+FilmObserver.residentBytes()+" uploadedXYZ="+FilmObserver.uploaded+
-                        " uploadedForms="+FilmObserver.uploadedForms);
+                        " uploadedForms="+FilmObserver.uploadedForms+" uploadedPixels="+FilmObserver.uploadedPixels);
             }
         }
         if (motion && !source && (t==82 || t==124 || t==156 || variants && t==199)) {
@@ -185,6 +227,14 @@ final class FilmClientTest {
                 float time=AvatarPlayer.time(actor,-999);
                 var measured=FilmDisplay.poseAt(actor,time);
                 check(measured!=null && Math.abs(time-at)<.01,"no decoded pose at "+at+" got "+time);
+                if (animated) {
+                    var present=image(expectedImage,measured.pixels());
+                    var reference=image(expectedImage,expectedImage.pixels);
+                    check(java.util.Arrays.equals(present.rgba(),reference.rgba()),"wrong texture in pose window");
+                    check(java.util.Arrays.equals(FilmDisplay.poseAt(actor,time).pixels(),measured.pixels()),"paused texture drift");
+                    System.out.println("PIXELS-READ tick="+at+" sampled="+expectedImage.start+
+                            " color="+Integer.toHexString(present.rgba()[2])+" stamp="+(present.rgba()[1]&0xffffff));
+                }
                 if (variants) {
                     check(measured.form().equals(expectedForm) && measured.a().length==expected.length,"wrong form");
                     for (int i=0;i<expectedColors.length;i++) check(measured.color(i)==expectedColors[i],"lost tint "+i);
@@ -307,6 +357,7 @@ final class FilmClientTest {
             check(film.frames.values().stream().flatMap(java.util.Collection::stream).anyMatch(r->r.getBoolean("FilmTrack")),"motion");
             if (motion) {
                 var portable=new Photo(copy,0);
+                if (animated) checkPixels(portable);
                 var card=portable.card();
                 System.out.println("MOTION-WRITE "+type+" actors="+card.getInt("MotionActors")+" range="+card.getInt("MotionStart")+
                         ".."+card.getInt("MotionEnd")+" poses="+portable.motion.entries+" cost="+portable.motion.bytes+
@@ -334,7 +385,7 @@ final class FilmClientTest {
                     }
                     check(direct,"lost unregistered sprite with a vanilla texture");
                 }
-                Files.copy(file,Path.of(layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(file,Path.of(animated?"pixels.oobphoto":layers?"layers.oobphoto":sparks?"sparks.oobphoto":variants?"forms.oobphoto":"motion.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
             } else if (hull) {
                 check(samples!=null,"missing six-view sample");
                 // Force only the local test export down the fallback path, even when raw quads worked.
@@ -373,6 +424,7 @@ final class FilmClientTest {
             check(start!=null,"observation");
             at=track.at(start+1)!=null?start+1:start;
             expected=track.at(at);
+            if (animated) expectedImage=track.entries.floorEntry(at).getValue();
             expectedForm=track.entries.floorEntry(at).getValue().surface.form();
             expectedColors=track.colorsAt(at);
             if (sparks) {
@@ -409,6 +461,13 @@ final class FilmClientTest {
             var copy=PhotoPort.read(m.album.export(film));
             if (motion) check(checked==(variants?4:3) && new Photo(copy,1).motion.entries==film.motion.entries,"lost portable poses");
             if (variants) check(new Photo(copy,1).card().getInt("MotionForms")==film.card().getInt("MotionForms"),"lost forms");
+            if (animated) {
+                var reopened=new Photo(copy,1);
+                check(!reopened.motion.damaged && reopened.motion.pixelBytes==film.motion.pixelBytes,"lost pixel library");
+                for (var e:film.motion.tracks.entrySet()) for (var span:e.getValue().entries.values())
+                    check(java.util.Arrays.equals(span.pixels,reopened.motion.tracks.get(e.getKey()).entries.get(span.start).pixels),
+                            "re-export changed a patch");
+            }
             if (sparks) check(copy.getList(FilmDust.KEY,10).equals(film.list(FilmDust.KEY)) &&
                     copy.getCompound(FilmDust.ICONS).equals(film.data.getCompound(FilmDust.ICONS)),"lost particles");
             check(new PhotoContents(copy).missing.contains(type.toString()) && new PhotoContents(copy).missing.contains(block.toString()),"checkpoint");

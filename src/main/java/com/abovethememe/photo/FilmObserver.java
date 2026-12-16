@@ -14,19 +14,24 @@ import net.minecraft.world.level.Level;
 public final class FilmObserver {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final int LIMIT=12<<20;
-    private record Frame(UUID id,long tick,Style style,byte[] xyz,byte[] tint) {}
+    private record Frame(UUID id,long tick,Style style,byte[] xyz,byte[] tint,byte[] pixels) {}
     private static final Map<Style,Style> styles=new HashMap<>();
     private static final Deque<CompoundTag> chunks=new ArrayDeque<>();
-    // Keep a single example for each set of UVs and materials. No pixel reads until a shutter asks for it.
+    // Share one anchor for mutable layers. Static resources are still read only on request.
     private static final class Style {
         final FilmCapture.Sample sample;
         final int hash;
         int references;
+        List<FilmArt.Ink> anchor=List.of();
         Style(FilmCapture.Sample sample) {
             this.sample=sample;
             hash=31*FilmPose.layout(sample.mesh())+sample.textures().hashCode();
         }
-        int cost() { return 256+sample.mesh().size()*104+sample.textures().size()*160; }
+        int cost() {
+            int cost=256+sample.mesh().size()*104+sample.textures().size()*160;
+            for (var layer:anchor) if (layer!=null) cost+=layer.rgba().length*4+64;
+            return cost;
+        }
         @Override public int hashCode() { return hash; }
         @Override public boolean equals(Object other) {
             if (other==this) return true;
@@ -58,7 +63,7 @@ public final class FilmObserver {
 
     static void clear() {
         seen.clear();history.clear();order.clear();feeds.clear();styles.clear();chunks.clear();
-        used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=0;
+        used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=uploadedPixels=0;
     }
     public static void visible(Entity e) {
         if (mc.player==null || mc.level!=world || world==null || world.dimension()!=Level.OVERWORLD ||
@@ -98,12 +103,17 @@ public final class FilmObserver {
                     if (sample!=null) {
                         var points=FilmPose.pack(FilmPose.xyz(sample.mesh()),null);
                         if (points!=null) {
+                            var live=FilmCapture.live(sample);
                             var style=styles.computeIfAbsent(new Style(sample),s->s);
-                            if (style.references++==0) used+=style.cost();
-                            var frame=new Frame(id,now,style,points,FilmTint.runs(sample.mesh()));
+                            if (style.references++==0) {
+                                style.anchor=live;
+                                used+=style.cost();
+                            }
+                            var pixels=style.anchor==live?FilmPixels.NONE:FilmPixels.encode(style.anchor,live,FilmPixels.MAX+512);
+                            var frame=new Frame(id,now,style,points,FilmTint.runs(sample.mesh()),pixels);
                             history.computeIfAbsent(id,k->new TreeMap<>()).put(now,frame);
                             order.addLast(frame);
-                            used+=points.length+frame.tint.length+184;
+                            used+=points.length+frame.tint.length+(pixels==null?0:pixels.length)+208;
                             saved=true;
                         }
                     }
@@ -124,8 +134,9 @@ public final class FilmObserver {
                 if (--frame.style.references==0) {
                     styles.remove(frame.style);
                     used-=frame.style.cost();
+                    frame.style.anchor=List.of();
                 }
-                used-=frame.xyz.length+frame.tint.length+184;
+                used-=frame.xyz.length+frame.tint.length+(frame.pixels==null?0:frame.pixels.length)+208;
             }
         }
         if (!chunks.isEmpty()) {
@@ -136,7 +147,7 @@ public final class FilmObserver {
         workNanos+=System.nanoTime()-started;
     }
 
-    static long uploadedForms;
+    static long uploadedForms,uploadedPixels;
     static final class Book {
         private final Map<Style,FilmPose.Base> known=new HashMap<>();
         private int bytes;
@@ -144,14 +155,16 @@ public final class FilmObserver {
             var style=frame.style;
             if (known.containsKey(style)) return known.get(style);
             if (known.size()>=FilmArt.COUNT || bytes>=FilmArt.TOTAL) return null;
-            var raw=FilmCapture.variant(style.sample);
+            var raw=FilmCapture.variant(style.sample,style.anchor);
             if (raw==null || bytes+raw.length>FilmArt.TOTAL) {
                 known.put(style,null);
                 return null;
             }
             String form=FilmForm.key(raw);
             bytes+=raw.length;
-            var template=new FilmPose.Base(style.sample.mesh(),form);
+            var art=FilmArt.read(raw);
+            if (art==null) { known.put(style,null);return null; }
+            var template=new FilmPose.Base(art,form);
             known.put(style,template);
             FilmLink.split(feed.token,feed.key,FilmForm.pack(raw),part->{
                 part.putString("Form",form);
@@ -215,6 +228,20 @@ public final class FilmObserver {
             packet.putUUID("Id",feed.token);packet.putString("Key",feed.key);
             packet.putInt("T",(int)(frame.tick-feed.taken));
             packet.putInt("Layout",surface.layout());packet.putByteArray("XYZ",data);
+            if (!frame.style.anchor.isEmpty() || frame.pixels==null) {
+                // The local anchor predates the shutter. A variant may also have been scaled to fit.
+                var live=frame.pixels==null?null:FilmPixels.decode(frame.style.anchor,frame.pixels);
+                var pixels=live==null?null:FilmPixels.encode(surface.layers(),live,FilmPose.MAX-data.length);
+                if (pixels==null) {
+                    packet.putBoolean("PixelLimit",true);
+                    if (live!=null) pixels=FilmPixels.preview(surface.layers(),live,FilmPose.MAX-data.length);
+                }
+                if (pixels!=null && pixels.length>0) {
+                    packet.putByteArray("Pixels",pixels);
+                    uploadedPixels+=pixels.length;
+                    budget-=pixels.length;
+                }
+            }
             if (!surface.form().isEmpty()) packet.putString("Form",surface.form());
             Viewer.send("filmPose",packet);
             uploaded+=data.length;
