@@ -3,9 +3,15 @@ package com.abovethememe.photo;
 import java.util.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 
 /** Additional shutters share zero on the dial, but each develops in its own source world. */
 final class PhotoTake {
+    // Shared by chunk, including when several developing exposures follow the same flock.
+    private static final TicketType<ChunkPos> SUBJECT=TicketType.create("abovethememe:photo_subject",
+            Comparator.comparingLong(ChunkPos::toLong),20);
+    private boolean following;
     final Photo film;
     final UUID origin;
     final long taken;
@@ -62,6 +68,29 @@ final class PhotoTake {
         }
     }
     boolean running(UUID world) { return world.equals(origin) && end<after; }
+
+    // Entering the studio removes the last overworld player ticket in singleplayer.
+    // Keep only current subject positions ticking, never the whole recorded route.
+    void followOutside(ServerLevel sl,boolean visiting) {
+        if (!visiting || !outside) { following=false; return; }
+        if (following && sl.getGameTime()%4!=0) return;
+        Set<ChunkPos> cells=new HashSet<>();
+        for (UUID id:subjects) {
+            var entity=sl.getEntity(id);
+            if (entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive()) {
+                cells.add(mob.chunkPosition());
+            } else if (entity==null && !following) {
+                // Resume a visit after a world reload. Never chase a missing animal indefinitely.
+                var track=animals.get(id);
+                ChunkPos last=track==null?null:track.lastChunk();
+                if (last!=null && area.contains(last.toLong())) cells.add(last);
+            }
+        }
+        following=true;
+        if (cells.isEmpty()) return;
+        if (sl.players().isEmpty()) sl.resetEmptyTime();
+        for (var cell:cells) sl.getChunkSource().addRegionTicket(SUBJECT,cell,2,cell);
+    }
 
     void subject(UUID who) { subjects.add(who); film.subject(who); }
     boolean add(ServerLevel sl,long key,int cursor) {

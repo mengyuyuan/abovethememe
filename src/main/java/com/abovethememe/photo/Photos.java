@@ -326,6 +326,7 @@ public final class Photos {
         f.safe.put(p.getUUID(),at);
         p.stopRiding();
         p.fallDistance=0;
+        for (var shot:f.takes) if (shot.running(origin)) shot.followOutside(server.overworld(),true);
         ModNetwork.safeTeleport(p,stage,at.x,at.y,at.z,
                 captured?p.getYRot():f.data.getFloat("Yaw"),captured?p.getXRot():f.data.getFloat("Pitch"));
         if (p.level()!=stage) {
@@ -642,6 +643,15 @@ public final class Photos {
         exits.tick(tick);
         if (tick%5==0) sites.approach(server.overworld());
         var developing=album.active.values().stream().flatMap(f -> f.takes.stream()).filter(s -> s.running(origin)).toList();
+        if (!developing.isEmpty()) {
+            var visitors=new HashSet<UUID>();
+            var stage=studio();
+            if (stage!=null) for (var player:stage.players()) {
+                var data=player.getPersistentData();
+                if (data.hasUUID(IN)) visitors.add(data.getUUID(IN));
+            }
+            for (var shot:developing) shot.followOutside(server.overworld(),visitors.contains(shot.film.id));
+        }
         history.tick(server.overworld(),developing);
         for (var shot:developing) if (shot.end==shot.after || tick%1200==0) album.save(shot.film);
 

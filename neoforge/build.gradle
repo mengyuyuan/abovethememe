@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '0.22.15-beta.1'
+version = '0.22.16-beta.1'
 // Keep the 30-minute test independent of normal builds and their class loaders.
 if (project.hasProperty('photoLongTest')) {
     layout.buildDirectory.set(file('build/photoQA/timeline-classes'))

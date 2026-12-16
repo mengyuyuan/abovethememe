@@ -43,8 +43,9 @@ public final class PhotoClientGameTest {
     static boolean started;
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void trailServer(TickEvent.ServerTickEvent e) {
-        if (e.phase!=TickEvent.Phase.END || !TrailTest.enabled) return;
-        TrailTest.server();
+        if (e.phase!=TickEvent.Phase.END || !TrailTest.enabled && !SheepVisitTest.enabled) return;
+        if (SheepVisitTest.enabled) SheepVisitTest.server();
+        else TrailTest.server();
     }
     @SubscribeEvent public static void dayunServer(TickEvent.ServerTickEvent e) {
         if (e.phase!=TickEvent.Phase.END || !"1".equals(System.getenv("OOB_QA_DAYUN"))) return;
@@ -64,7 +65,7 @@ public final class PhotoClientGameTest {
             boolean village="1".equals(System.getenv("OOB_QA_VILLAGE"));
             if ((village || "1".equals(System.getenv("OOB_QA_CONTACT")) || "1".equals(System.getenv("OOB_QA_LAMB"))
                     || "1".equals(System.getenv("OOB_QA_ENCOUNTER")) || "1".equals(System.getenv("OOB_QA_PISTON"))
-                    || "1".equals(System.getenv("OOB_QA_GRAVITY")) || MistTest.enabled || JournalTest.enabled
+                    || "1".equals(System.getenv("OOB_QA_GRAVITY")) || MistTest.enabled || JournalTest.enabled || SheepVisitTest.enabled
                     || System.getenv("OOB_QA_FILM")!=null)
                     && "1".equals(System.getenv("OOB_QA_BACKGROUND")))
                 org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
@@ -78,6 +79,7 @@ public final class PhotoClientGameTest {
         int t=++frame;
         if (MistTest.enabled) { MistTest.tick(mc,t); return; }
         if (JournalTest.enabled) { JournalTest.tick(mc,t); return; }
+        if (SheepVisitTest.enabled) { SheepVisitTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_VILLAGE"))) { VillageTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_CONTACT"))) { ContactTest.tick(mc,t); return; }
         if ("1".equals(System.getenv("OOB_QA_DAYUN"))) { DayunTest.tick(mc,t); return; }
