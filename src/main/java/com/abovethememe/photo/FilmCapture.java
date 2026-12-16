@@ -113,7 +113,7 @@ final class FilmCapture {
                 if (layers.size()>=8) return discard;
                 layers.add(layer);
             }
-            stream.layer(layers.indexOf(layer),type.mode());
+            stream.layer(layers.indexOf(layer),type.mode(),type instanceof FilmOffset shift?shift.above$photoOffset():0);
             return stream;
         };
         renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);

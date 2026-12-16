@@ -72,10 +72,10 @@ final class FilmPose {
         finally { zip.end(); }
     }
 
-    record Base(int layout,short[] rest,String form,byte[] tint,List<FilmArt.Ink> layers) {
+    record Base(int layout,short[] rest,String form,byte[] tint,List<FilmArt.Ink> layers,FilmUv uv) {
         Base(FilmArt art) { this(art,""); }
         Base(FilmArt art,String form) {
-            this(FilmPose.layout(base(art)),xyz(base(art)),form,FilmTint.runs(base(art)),art.ink());
+            this(FilmPose.layout(base(art)),xyz(base(art)),form,FilmTint.runs(base(art)),art.ink(),new FilmUv(base(art)));
         }
         short[] decode(byte[] bytes) {
             int skip=FilmTint.offset(bytes,rest.length/12);
@@ -85,10 +85,11 @@ final class FilmPose {
     }
     static final class Span {
         final int start,end;
-        final byte[] delta,pixels;
+        final byte[] delta,pixels,uv;
         final Base surface;
-        Span(int start,int end,byte[] delta,Base surface,byte[] pixels) {
+        Span(int start,int end,byte[] delta,Base surface,byte[] pixels,byte[] uv) {
             this.start=start;this.end=end;this.delta=delta;this.surface=surface;this.pixels=pixels;
+            this.uv=uv;
         }
     }
     static final class Track {
@@ -101,6 +102,9 @@ final class FilmPose {
             return add(start,end,delta,surface,FilmPixels.NONE);
         }
         boolean add(int start,int end,byte[] delta,Base surface,byte[] pixels) {
+            return add(start,end,delta,surface,pixels,FilmUv.NONE);
+        }
+        boolean add(int start,int end,byte[] delta,Base surface,byte[] pixels,byte[] uv) {
             if (end<start || delta==null || delta.length==0 || delta.length>MAX || pixels.length>MAX) return false;
             var left=entries.floorEntry(start);
             var right=entries.higherEntry(start);
@@ -109,15 +113,28 @@ final class FilmPose {
                 var prior=left.getValue();
                 if (prior.end>=start) return false;
                 if (start-prior.end<=STEP && surface==prior.surface && Arrays.equals(prior.delta,delta) &&
-                        Arrays.equals(prior.pixels,pixels)) {
-                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface,prior.pixels));
+                        Arrays.equals(prior.pixels,pixels) && Arrays.equals(prior.uv,uv)) {
+                    entries.put(prior.start,new Span(prior.start,end,prior.delta,surface,prior.pixels,prior.uv));
                     return true;
                 }
             }
-            entries.put(start,new Span(start,end,delta,surface,pixels));
+            entries.put(start,new Span(start,end,delta,surface,pixels,uv));
             return true;
         }
         // Source time, even when the clip starts inside an interpolation interval.
+        short[] uvAt(int tick) {
+            var left=entries.floorEntry(tick);
+            if (left==null) return null;
+            var a=left.getValue();
+            var uv=a.surface.uv();
+            var current=uv.decode(a.uv);
+            if (tick<=a.end) return current;
+            var next=entries.higherEntry(tick);
+            if (next==null || next.getKey()-a.end>STEP) return null;
+            var b=next.getValue();
+            if (a.surface!=b.surface) return current;
+            return uv.between(current,uv.decode(b.uv),(tick-a.end)/(float)(b.start-a.end));
+        }
         int[] colorsAt(int tick) {
             var left=entries.floorEntry(tick);
             if (left==null) return null;

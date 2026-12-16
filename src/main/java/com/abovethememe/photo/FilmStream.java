@@ -94,9 +94,11 @@ final class FilmStream {
         if (!form.isEmpty() && (form.length()!=66 || !form.startsWith("v/"))) return;
         var delta=packet.getByteArray(model?"Data":"XYZ");
         var pixels=model?FilmPixels.NONE:packet.getByteArray("Pixels");
+        var uv=model?FilmUv.NONE:packet.getByteArray("UV");
         uploads.begin(now);
-        if (delta.length==0 || delta.length+pixels.length>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
-                (uploads.bytes+=delta.length+pixels.length)>65536) return;
+        int payload=delta.length+pixels.length+uv.length;
+        if (delta.length==0 || payload>(model?FilmArt.PART:FilmPose.MAX) || ++uploads.count>48 ||
+                (uploads.bytes+=payload)>65536) return;
         if (model) {
             var art=f.film.art();
             if (form.isEmpty() || !art.contains(key) || art.contains(form)) return;
@@ -120,8 +122,8 @@ final class FilmStream {
             if (points==null || (delta=FilmPose.pack(points,base.rest()))==null) return;
         }
         boolean first=!f.motion.animated(key);
-        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form,pixels)) return;
-        if (packet.getBoolean("PixelLimit")) f.motion.limited=true;
+        if (!f.motion.append(f,new FilmMotion.Ref(key,request.take),layout,t,t,delta,form,pixels,uv)) return;
+        if (packet.getBoolean("PixelLimit") || packet.getBoolean("UvLimit")) f.motion.limited=true;
         if (first) f.film.revision++;
         f.dirty=true;
     }
@@ -156,6 +158,10 @@ final class FilmStream {
             }
             packet.putInt("T",span.start);packet.putInt("Last",span.end);
             packet.putByteArray("XYZ",span.delta);
+            if (span.uv.length>0) {
+                packet.putByteArray("UV",span.uv);
+                budget-=span.uv.length;
+            }
             if (span.pixels.length>0) {
                 int id=f.motion.slot(span.pixels);
                 packet.putInt("Pixel",id);

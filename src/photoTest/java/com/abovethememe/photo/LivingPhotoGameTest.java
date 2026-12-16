@@ -78,6 +78,76 @@ public final class LivingPhotoGameTest {
         h.succeed();
     }
     @GameTest(template="arena",timeoutTicks=100)
+    public static void scrollingForeignTexture(GameTestHelper h) {
+        var f=inkFilm(8,12);
+        var ref=new FilmMotion.Ref(FilmObjects.mobKey("fixture:scroll",UUID.randomUUID()),0);
+        var full=new FilmArt.Quad(0,-1,new short[]{0,0,0,0,0, 1,0,0,16384,0, 1,1,0,16384,16384, 0,1,0,0,16384});
+        var cell=new FilmArt.Quad(0,-1,new short[]{0,0,0,0,0, 1,0,0,4096,0, 1,1,0,4096,4096, 0,1,0,0,4096});
+        var mesh=List.of(full,full,cell);
+        var art=new FilmArt("",1,List.of(new FilmArt.Ink(1,1,new int[]{-1})),List.of(new FilmArt.Frame(0,mesh)));
+        try { f.film.received(ref.key(),art.bytes()); }
+        catch (java.io.IOException exception) { throw new AssertionError(exception); }
+        var base=new FilmPose.Base(art);
+        var uv=base.uv();
+        var sheet=new FilmArt.Quad(0,-1,cell.points().clone());
+        for (int j=3;j<20;j+=5) sheet.points()[j]+=4096;
+        var alternate=List.of(full,full,sheet);
+        h.assertTrue(FilmUv.same(mesh,alternate) && FilmUv.shape(mesh)==FilmUv.shape(alternate) &&
+                FilmPose.layout(mesh)!=FilmPose.layout(alternate) && !FilmUv.same(mesh,List.of(cell,full,full)),
+                "topology must keep edges and order");
+        var origin=FilmUv.origins(alternate);
+        var anchor=FilmUv.capture(origin,mesh);
+        h.assertTrue(uv.rebase(origin,anchor).length==0 && uv.decode(uv.rebase(origin,FilmUv.NONE))[4]==4096,
+                "wrong shutter reference");
+        sheet.points()[3]+=1;
+        h.assertTrue(!FilmUv.same(mesh,alternate),"non-translation collapsed");
+        var a=FilmUv.pack(new short[]{15872,0,15872,0,12288,0});
+        var b=FilmUv.pack(new short[]{256,1536,256,1536,0,0});
+        var c=FilmUv.pack(new short[]{128,512,128,512,128,512});
+        var bad=b.clone();bad[7]=2;
+        h.assertTrue(a.length==12 && c.length==6 && !uv.valid(bad) && !uv.valid(Arrays.copyOf(a,6)) &&
+                !uv.valid(new byte[4]) && FilmOffset.unit(1.25f)==4096 && FilmOffset.unit(-1.25f)==-4096,"invalid run or period");
+        int layout=base.layout();
+        byte[] still={0};
+        h.assertTrue(f.motion.append(f,ref,layout,-6,-6,still) &&
+                f.motion.append(f,ref,layout,-3,-3,still,"",FilmPixels.NONE,a) &&
+                f.motion.append(f,ref,layout,0,0,still,"",FilmPixels.NONE,b) &&
+                f.motion.append(f,ref,layout,3,3,still,"",FilmPixels.NONE,b.clone()) &&
+                f.motion.append(f,ref,layout,6,6,still),"sampling");
+        f.commit();
+        var data=PhotoSegments.snapshot(f.data);
+        var motion=new Photo(data.copy(),1).motion;
+        var track=motion.tracks.get(ref);
+        h.assertTrue(motion.entries==4 && motion.uvBytes==24 && !motion.damaged && track.entries.get(0).end==3,
+                "lost UV-only motion or missed repeat");
+        var window=new FilmWindow();
+        for (var span:track.entries.descendingMap().values()) {
+            var row=new CompoundTag();
+            row.putString("Key",ref.key());row.putInt("Layout",layout);
+            row.putInt("T",span.start);row.putInt("Last",span.end);row.putByteArray("XYZ",span.delta);
+            if (span.uv.length>0) row.putByteArray("UV",span.uv);
+            window.accept(row,base);
+        }
+        var mid=window.sample(ref,-1.5f,-6,6);
+        h.assertTrue(mid.shift(0)==16256 && mid.shift(1)==768 && mid.shift(4)==12288 &&
+                window.sample(ref,0,-6,6).shift(4)==0 && window.sample(ref,-2,-6,6).shift(2)==16128 &&
+                window.sample(ref,6,-6,6).shift(1)==0 && window.sample(ref,-2,-1,6)==null,
+                "wrap, atlas hold, seek or legacy frame");
+        var clip=inkFilm(0,1);
+        clip.data.put(FilmArt.KEY,f.film.art().copy());
+        motion.cut(clip.motion,-2,-1);
+        clip.commit();
+        var trimmed=new Photo(clip.data.copy(),2).motion.tracks.get(ref);
+        h.assertTrue(trimmed.uvAt(0)[0]==16128 && trimmed.uvAt(1)[0]==16384 && trimmed.uvAt(0)[3]==512 &&
+                trimmed.uvAt(1)[4]==12288,"cut UV in wrap or atlas jump");
+        data.getList(FilmMotion.KEY,10).getCompound(0).getList("Poses",10).getCompound(1).getByteArray("UV")[2]^=1;
+        var repaired=new Photo(data,3).motion;
+        h.assertTrue(repaired.damaged && repaired.tracks.get(ref).entries.floorEntry(-3).getValue().uv.length==0 &&
+                repaired.tracks.get(ref).at(-3)!=null && Arrays.equals(repaired.tracks.get(ref).entries.get(0).uv,b),
+                "one corrupt UV affected motion or later frames");
+        h.succeed();
+    }
+    @GameTest(template="arena",timeoutTicks=100)
     public static void animatedForeignTexture(GameTestHelper h) {
         var f=inkFilm(8,12);
         String key=FilmObjects.mobKey("fixture:animated",UUID.randomUUID());

@@ -14,7 +14,7 @@ import net.minecraft.world.level.Level;
 public final class FilmObserver {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final int LIMIT=12<<20;
-    private record Frame(UUID id,long tick,Style style,byte[] xyz,byte[] tint,byte[] pixels) {}
+    private record Frame(UUID id,long tick,Style style,byte[] xyz,byte[] tint,byte[] pixels,byte[] uv) {}
     private static final Map<Style,Style> styles=new HashMap<>();
     private static final Deque<CompoundTag> chunks=new ArrayDeque<>();
     // Share one anchor for mutable layers. Static resources are still read only on request.
@@ -22,13 +22,14 @@ public final class FilmObserver {
         final FilmCapture.Sample sample;
         final int hash;
         int references;
+        short[] origins;
         List<FilmArt.Ink> anchor=List.of();
         Style(FilmCapture.Sample sample) {
             this.sample=sample;
-            hash=31*FilmPose.layout(sample.mesh())+sample.textures().hashCode();
+            hash=31*FilmUv.shape(sample.mesh())+sample.textures().hashCode();
         }
         int cost() {
-            int cost=256+sample.mesh().size()*104+sample.textures().size()*160;
+            int cost=280+sample.mesh().size()*108+sample.textures().size()*160;
             for (var layer:anchor) if (layer!=null) cost+=layer.rgba().length*4+64;
             return cost;
         }
@@ -37,14 +38,7 @@ public final class FilmObserver {
             if (other==this) return true;
             if (!(other instanceof Style b) || hash!=b.hash || sample.mesh().size()!=b.sample.mesh().size()
                     || !sample.textures().equals(b.sample.textures())) return false;
-            for (int i=0;i<sample.mesh().size();i++) {
-                var a=sample.mesh().get(i);
-                var face=b.sample.mesh().get(i);
-                if (a.material()!=face.material()) return false;
-                for (int j=3;j<20;j+=5)
-                    if (a.points()[j]!=face.points()[j] || a.points()[j+1]!=face.points()[j+1]) return false;
-            }
-            return true;
+            return FilmUv.same(sample.mesh(),b.sample.mesh());
         }
     }
     private static final Deque<Frame> order=new ArrayDeque<>();
@@ -58,12 +52,12 @@ public final class FilmObserver {
     private static Level world;
     private static long tick=Long.MIN_VALUE;
     private static int used;
-    static long workNanos,uploaded;
+    static long workNanos,uploaded,uploadedUv;
     static int residentBytes() { return used; }
 
     static void clear() {
         seen.clear();history.clear();order.clear();feeds.clear();styles.clear();chunks.clear();
-        used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=uploadedPixels=0;
+        used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=uploadedPixels=uploadedUv=0;
     }
     public static void visible(Entity e) {
         if (mc.player==null || mc.level!=world || world==null || world.dimension()!=Level.OVERWORLD ||
@@ -107,13 +101,15 @@ public final class FilmObserver {
                             var style=styles.computeIfAbsent(new Style(sample),s->s);
                             if (style.references++==0) {
                                 style.anchor=live;
+                                style.origins=FilmUv.origins(sample.mesh());
                                 used+=style.cost();
                             }
                             var pixels=style.anchor==live?FilmPixels.NONE:FilmPixels.encode(style.anchor,live,FilmPixels.MAX+512);
-                            var frame=new Frame(id,now,style,points,FilmTint.runs(sample.mesh()),pixels);
+                            var uv=style.sample==sample?FilmUv.NONE:FilmUv.capture(style.origins,sample.mesh());
+                            var frame=new Frame(id,now,style,points,FilmTint.runs(sample.mesh()),pixels,uv);
                             history.computeIfAbsent(id,k->new TreeMap<>()).put(now,frame);
                             order.addLast(frame);
-                            used+=points.length+frame.tint.length+(pixels==null?0:pixels.length)+208;
+                            used+=points.length+frame.tint.length+(pixels==null?0:pixels.length)+uv.length+232;
                             saved=true;
                         }
                     }
@@ -136,7 +132,7 @@ public final class FilmObserver {
                     used-=frame.style.cost();
                     frame.style.anchor=List.of();
                 }
-                used-=frame.xyz.length+frame.tint.length+(frame.pixels==null?0:frame.pixels.length)+208;
+                used-=frame.xyz.length+frame.tint.length+(frame.pixels==null?0:frame.pixels.length)+frame.uv.length+232;
             }
         }
         if (!chunks.isEmpty()) {
@@ -228,13 +224,20 @@ public final class FilmObserver {
             packet.putUUID("Id",feed.token);packet.putString("Key",feed.key);
             packet.putInt("T",(int)(frame.tick-feed.taken));
             packet.putInt("Layout",surface.layout());packet.putByteArray("XYZ",data);
+            var uv=surface.uv().rebase(frame.style.origins,frame.uv);
+            int remaining=FilmPose.MAX-data.length;
+            if (uv.length>remaining) packet.putBoolean("UvLimit",true);
+            else if (uv.length>0) {
+                packet.putByteArray("UV",uv);
+                remaining-=uv.length;uploadedUv+=uv.length;budget-=uv.length;
+            }
             if (!frame.style.anchor.isEmpty() || frame.pixels==null) {
                 // The local anchor predates the shutter. A variant may also have been scaled to fit.
                 var live=frame.pixels==null?null:FilmPixels.decode(frame.style.anchor,frame.pixels);
-                var pixels=live==null?null:FilmPixels.encode(surface.layers(),live,FilmPose.MAX-data.length);
+                var pixels=live==null?null:FilmPixels.encode(surface.layers(),live,remaining);
                 if (pixels==null) {
                     packet.putBoolean("PixelLimit",true);
-                    if (live!=null) pixels=FilmPixels.preview(surface.layers(),live,FilmPose.MAX-data.length);
+                    if (live!=null) pixels=FilmPixels.preview(surface.layers(),live,remaining);
                 }
                 if (pixels!=null && pixels.length>0) {
                     packet.putByteArray("Pixels",pixels);

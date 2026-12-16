@@ -202,6 +202,7 @@
     "client.PhotoSparkAccess",
     "client.PhotoSpriteAccess",
     "client.PhotoSparkMixin",
+    "client.PhotoOffsetMixin",
     "client.PhotoKeyMixin",
     "client.PhotoHandsViewMixin",
     "client.PhotoChunkViewMixin",
