@@ -305,7 +305,12 @@ class MultiplayerNetworkStressTest {
         // in both directions: shared photo classes may not link to these adapters either.
         var photoViews = java.util.Set.of("Viewer","PhotoClient","PhotoScreen","PhotoRosterScreen",
                 "PhotoShelf","FingerGesture","FingerLayer","GrayRoad","GrayHorizon","Shutter",
-                "FilmCapture","FilmDisplay","FilmItemRenderer","FilmVertices","AvatarPlayer");
+                "FilmCapture","FilmDisplay","FilmItemRenderer","FilmVertices","AvatarPlayer",
+                "FilmAtlas","FilmObserver","FilmStudio","MobDisplay","RideDisplay","InkDisplay",
+                "PistonDisplay","PropDisplay","BladeDisplay","SparkDisplay","SparkRecorder",
+                "PhotoBookmarks","PhotoJournalScreen","PhotoView","PhotoFinder","PhotoRain","PhotoSky",
+                "PhotoRenderColumns","PhotoWindow","PhotoFade","PhotoPlayback","PhotoPlate","PhotoPass",
+                "PhotoCrossing","SkinExposure");
         try (Stream<Path> walk = Files.walk(classesRoot)) {
             List<Path> classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
             assertFalse(classFiles.isEmpty(), "Expected compiled .class files under " + classesRoot);

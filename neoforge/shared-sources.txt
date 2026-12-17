@@ -498,3 +498,5 @@ com/abovethememe/photo/AvatarLink.java
 com/abovethememe/photo/AvatarPlayer.java
 com/abovethememe/photo/PhotoPlayhead.java
 com/abovethememe/mixin/client/PhotoLidMixin.java
+com/abovethememe/photo/PhotoCrossing.java
+com/abovethememe/photo/SkinExposure.java

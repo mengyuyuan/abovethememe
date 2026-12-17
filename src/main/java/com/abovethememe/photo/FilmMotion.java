@@ -27,7 +27,7 @@ final class FilmMotion {
 
     boolean animated(String key) { return active.contains(key); }
     static Ref ref(CompoundTag row) {
-        return new Ref(FilmObjects.mobKey(row.getString("Mob"),FilmObjects.actorId(row)),
+        return new Ref(FilmObjects.mobKey(row.contains("Mob")?row.getString("Mob"):"minecraft:player",FilmObjects.actorId(row)),
                 row.getInt(row.contains("CueTake")?"CueTake":"Take"));
     }
     FilmPose.Base base(Photo f,String key) {

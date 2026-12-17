@@ -79,6 +79,23 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
         } catch (IOException invalid) { return null; }
     }
 
+    static int skinSide(byte[] bytes) {
+        return switch (bytes.length) {
+            case 1+64*64*4 -> 64;
+            case 1+128*128*4 -> 128;
+            case 1+256*256*4 -> 256;
+            default -> 0;
+        };
+    }
+
+    static boolean valid(String key,byte[] bytes) {
+        if (key.startsWith("s/")) {
+            if (key.length()!=38 || skinSide(bytes)==0) return false;
+            try { return key.substring(2).equals(UUID.fromString(key.substring(2)).toString()); }
+            catch (IllegalArgumentException invalid) { return false; }
+        }
+        return (key.startsWith("v/")?FilmForm.read(key,bytes):read(bytes))!=null;
+    }
     static int used(CompoundTag art) {
         int sum=0;
         for (String key:art.getAllKeys()) sum+=art.getByteArray(key).length;
@@ -94,9 +111,9 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
         keys.sort(Comparator.comparing(k->k.startsWith("v/")));
         for (String key:keys) {
             byte[] bytes=art.getByteArray(key);
-            if (key.length()>320 || key.length()<3 || key.charAt(1)!='/' || "ebiv".indexOf(key.charAt(0))<0 ||
+            if (key.length()>320 || key.length()<3 || key.charAt(1)!='/' || "ebivs".indexOf(key.charAt(0))<0 ||
                     entries>=COUNT || used+bytes.length>TOTAL ||
-                    (key.startsWith("v/")?FilmForm.read(key,bytes):read(bytes))==null) art.remove(key);
+                    !valid(key,bytes)) art.remove(key);
             else { used+=bytes.length; entries++; }
         }
         if (art.isEmpty()) data.remove(KEY);

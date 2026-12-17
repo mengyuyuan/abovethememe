@@ -62,12 +62,29 @@ final class FilmLink {
         if (prev!=null && prev.photo==f) { prev.export|=export; return; }
         if (export) Scene.store(f,Photos.current.studio());
         f.props.save(f.data);
-        var keys=PhotoContents.models(f.data);
+        // Put people before scenery, even when the block palette alone fills the artwork limit.
+        var keys=new LinkedHashMap<String,CompoundTag>();
         var shot=export || f.takes.isEmpty()?null:f.takes.get(f.takes.size()-1);
+        if (shot!=null) {
+            // A bystander or the photographer may only have frames in an earlier segment.
+            for (var player:p.serverLevel().players()) {
+                var who=player.getUUID();
+                if (player!=p && !shot.subjects.contains(who) && !shot.owns(player.chunkPosition().toLong())) continue;
+                var spec=new CompoundTag();
+                spec.putUUID("Who",who);
+                spec.putString("Type","minecraft:player");
+                keys.put("s/"+who,spec);
+                keys.put(FilmObjects.mobKey("minecraft:player",who),spec);
+                if (keys.size()>=FilmArt.COUNT) break;
+            }
+        }
+        PhotoContents.models(f.data).forEach((key,spec)->{
+            if (keys.size()<FilmArt.COUNT) keys.putIfAbsent(key,spec);
+        });
         var watch=new HashSet<String>();
         if (shot!=null && (shot.before>0 || shot.outside && shot.after>0))
             keys.forEach((k,s)->{
-                if (k.startsWith("e/") && s.hasUUID("Who") && (shot.subjects.contains(s.getUUID("Who")) ||
+                if (k.startsWith("e/") && s.hasUUID("Who") && (s.getString("Type").equals("minecraft:player") || shot.subjects.contains(s.getUUID("Who")) ||
                         f.film.extras.contains(k) && f.frames.getOrDefault(0,List.of()).stream().anyMatch(row->
                                 row.getInt("Take")==shot.index && row.getBoolean("FilmObject") &&
                                 s.getUUID("Who").equals(FilmObjects.actorId(row))))) watch.add(k);
@@ -105,7 +122,7 @@ final class FilmLink {
         if (data==null) return;
         r.wanted.remove(key);
         if (FilmArt.used(r.photo.film.art())+data.length>FilmArt.TOTAL || r.photo.film.art().size()>=FilmArt.COUNT ||
-                FilmArt.read(data)==null || r.photo.film.art().contains(key)) return;
+                !FilmArt.valid(key,data) || r.photo.film.art().contains(key)) return;
         r.photo.film.received(key,data);
         r.photo.lastUse=Photos.current.now();
         r.photo.dirty=true;
@@ -170,7 +187,7 @@ final class FilmLink {
         for (String k:art.getAllKeys()) {
             if (k.startsWith("v/")) continue; // Delivered by the pose window at its first appearance.
             if (k.startsWith("i/") && !FilmObjects.absent(k.substring(2),BuiltInRegistries.ITEM)) continue;
-            if (k.startsWith("e/") && !f.film.extras.contains(k) && !f.motion.animated(k) &&
+            if (k.startsWith("e/") && !k.startsWith("e/minecraft:player#") && !f.film.extras.contains(k) && !f.motion.animated(k) &&
                     !FilmObjects.absent(k.substring(2).split("#",2)[0],BuiltInRegistries.ENTITY_TYPE)) continue;
             if (k.startsWith("b/") && !f.film.needsMesh(k)) continue;
             if (!sent.add(k)) continue;

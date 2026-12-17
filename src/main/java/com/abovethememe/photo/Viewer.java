@@ -155,6 +155,7 @@ public final class Viewer {
         catch (java.io.IOException e) { com.abovethememe.AboveTheMemeMod.LOGGER.warn("Photo folder",e); }
     }
     static void clear() {
+        PhotoCrossing.clear();
         PhotoPass.clear();
         clearPass();
         PhotoView.clear();
@@ -208,6 +209,7 @@ public final class Viewer {
                     if (old!=null) mc.getTextureManager().release(old);
                 }
             }
+            case "crossing" -> PhotoCrossing.receive(n);
             case "refresh" -> refresh();
             case "avatarPart","avatarDrop" -> AvatarPlayer.packet(op,n);
             case "filmAsk" -> FilmCapture.answer(n);
@@ -345,6 +347,7 @@ public final class Viewer {
         GrayRoad.clear();
     }
     static void tick() {
+        PhotoCrossing.tick();
         PhotoPass.tick();
         PhotoFade.audio();
         PhotoWindow.flush();
@@ -446,7 +449,7 @@ public final class Viewer {
         g.blit(texture(card,key,w,h),x,y,width,height,0,0,w,h,w,h);
     }
 
-    private static ResourceLocation texture(CompoundTag card,String key,int w,int h) {
+    static ResourceLocation texture(CompoundTag card,String key,int w,int h) {
         return images.computeIfAbsent(card.getUUID("Id")+key,id -> {
             byte[] data=card.getByteArray(key);
             NativeImage image=new NativeImage(w,h,false);
@@ -681,6 +684,7 @@ public final class Viewer {
                     ghosts.put(id,prior);
                 }
                 prior.show(row);
+                FilmDisplay.dress(photo,row,prior);
                 actor=prior;
             }
             if (actor instanceof RideDisplay.FilmHorse horse) horse.coat=row.getInt("Coat");
@@ -928,6 +932,7 @@ public final class Viewer {
     }
 
     static void render(PoseStack stack,Vec3 eye) {
+        PhotoCrossing.render(stack,eye);
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
         if (!PhotoView.active()) timeline.sample(System.nanoTime(),mc.isPaused());

@@ -27,11 +27,13 @@ final class FilmDisplay {
     private record Actor(UUID photo,FilmMotion.Ref ref,String role,int time,float width,float height,
                          int offset,int low,int high) {}
     private record Paint(Mesh mesh,byte[] pixels) {}
+    private record Skin(ResourceLocation id,int flags) {}
     private static final class Sheet {
         final FilmLink.Parts parts=new FilmLink.Parts();
         final FilmWindow poses=new FilmWindow();
         final SparkDisplay dust=new SparkDisplay();
         final Map<String,Mesh> meshes=new HashMap<>();
+        final Map<String,Skin> skins=new HashMap<>();
         final Map<String,ItemStack> items=new HashMap<>();
         final List<String> slots=new ArrayList<>();
         int bytes;
@@ -92,6 +94,8 @@ final class FilmDisplay {
             changed.values().forEach(Sheet::release);
             changed.clear();
             meshes.values().forEach(Mesh::close);
+            skins.values().forEach(s->mc.getTextureManager().release(s.id));
+            skins.clear();
             dust.close();
         }
     }
@@ -128,11 +132,22 @@ final class FilmDisplay {
             if (mesh!=null) sheet.poses.accept(packet,mesh.base());
             return;
         }
-        if (sheet==null || key.length()>320 || sheet.meshes.containsKey(key) || sheet.meshes.size()>=FilmArt.COUNT) return;
+        if (sheet==null || key.length()>320 || sheet.meshes.containsKey(key) || sheet.skins.containsKey(key) ||
+                sheet.meshes.size()+sheet.skins.size()>=FilmArt.COUNT) return;
         var bytes=sheet.parts.add(key,packet);
         boolean variant=key.startsWith("v/");
         if (variant && bytes!=null) bytes=FilmForm.unpack(bytes,FilmArt.TOTAL-sheet.bytes);
         if (bytes==null || sheet.bytes+bytes.length>FilmArt.TOTAL) return;
+        if (key.startsWith("s/")) {
+            int side=FilmArt.skinSide(bytes);
+            if (side==0) return;
+            int[] pixels=new int[side*side];
+            java.nio.ByteBuffer.wrap(bytes,1,bytes.length-1).asIntBuffer().get(pixels);
+            var texture=Mesh.upload(new FilmArt.Ink(side,side,pixels));
+            sheet.skins.put(key,new Skin(texture,bytes[0]&255));
+            sheet.bytes+=bytes.length;
+            return;
+        }
         var art=variant?FilmForm.read(key,bytes):FilmArt.read(bytes);
         if (art==null) return;
         sheet.bytes+=bytes.length;
@@ -166,6 +181,17 @@ final class FilmDisplay {
         return FilmObjects.imprint(name,new byte[0]);
     }
 
+    static void dress(UUID photo,CompoundTag row,com.abovethememe.client.slice.PhotoDouble player) {
+        var sheet=sheets.get(photo);
+        var skin=sheet==null || row.getBoolean("MissingSkin")?null:sheet.skins.get("s/"+row.getUUID("Skin"));
+        player.dress(skin==null?null:skin.id,skin==null?0:skin.flags);
+        actors.remove(player);
+        if (sheet==null || player.shaped() || row.contains(PhotoFold.KEY) || row.getBoolean("MissingSkin")) return;
+        var ref=FilmMotion.ref(row);
+        if (sheet.meshes.containsKey(ref.key())) actors.put(player,new Actor(photo,ref,ref.key(),row.getInt("T"),1,1,
+                row.getInt("ArtOffset"),row.contains("MotionMin")?row.getInt("MotionMin"):Integer.MIN_VALUE,
+                row.contains("MotionMax")?row.getInt("MotionMax"):Integer.MAX_VALUE));
+    }
     static LivingEntity stand(UUID photo,CompoundTag frame,LivingEntity previous) {
         var id=frame.getUUID("Key");
         var stand=previous!=null && actors.containsKey(previous)?previous:new ArmorStand(mc.level,0,0,0);
@@ -186,6 +212,7 @@ final class FilmDisplay {
         if (AvatarPlayer.draw(actor,pose,out,light)) return true;
         var info=actors.get(actor);
         if (info==null) return false;
+        boolean layersOnly=actor instanceof com.abovethememe.client.slice.PhotoDouble;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-actor.yBodyRot));
         // A paused picture can receive its last model packet after this actor was bound.
@@ -201,14 +228,15 @@ final class FilmDisplay {
                 if (alternate!=null) mesh=alternate; else motion=null;
             }
             var layers=motion==null?null:sheet.bind(mesh,motion);
-            mesh.draw(pose,out,light,time+info.offset,motion,layers);
+            if (!layersOnly || motion!=null || Math.abs(time+info.offset)<=FilmPose.STEP)
+                mesh.draw(pose,out,light,time+info.offset,motion,layers);
         }
-        else {
+        else if (!layersOnly) {
             pose.scale(info.width,info.height,info.width);
             silhouette(pose,out,light,1);
         }
         pose.popPose();
-        return true;
+        return !layersOnly;
     }
     static boolean portrait(GuiGraphics g,LivingEntity e,int x,int y,int scale,float yaw,float pitch) {
         if (!actors.containsKey(e) && !AvatarPlayer.ready(e)) return false;
@@ -222,10 +250,10 @@ final class FilmDisplay {
         pose.mulPose(Axis.XP.rotationDegrees(avatar?-pitch:pitch));
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         var buffers=mc.renderBuffers().bufferSource();
-        actor(e,pose,buffers,LightTexture.FULL_BRIGHT);
+        boolean full=actor(e,pose,buffers,LightTexture.FULL_BRIGHT);
         buffers.endBatch();
         pose.popPose();
-        return true;
+        return full;
     }
 
     static final class Mesh {
