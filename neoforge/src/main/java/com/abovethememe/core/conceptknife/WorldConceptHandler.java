@@ -109,9 +109,10 @@ public final class WorldConceptHandler {
     public static final String KEY_FORCE_DROP = "rule:force_drop";
 
     public static final String TAG_PORTAL_CD = "abovethememe:portal_cd";
-    static final String TAG_FROZEN_IMPOSTOR_CUT = "abovethememe:frozen_impostor_cut";
-    private static final String TAG_CUT_HP = TAG_FROZEN_IMPOSTOR_CUT + "_hp";
-    private static final String TAG_CUT_MAX = TAG_FROZEN_IMPOSTOR_CUT + "_max";
+    // Preserve the original key so pending cuts survive upgrades.
+    static final String TAG_FROZEN_EXECUTION = "abovethememe:frozen_impostor_cut";
+    private static final String TAG_CUT_HP = TAG_FROZEN_EXECUTION + "_hp";
+    private static final String TAG_CUT_MAX = TAG_FROZEN_EXECUTION + "_max";
     private static final String TAG_PROJECTILE_THAW = "abovethememe:projectile_thaw";
     public static final String TAG_TS_SUSPENDED = "abovethememe:ts_suspended";
     private static final String TAG_TS_ORIG_NOGRAV = "abovethememe:ts_orig_nograv";
@@ -1783,17 +1784,17 @@ public final class WorldConceptHandler {
                 () -> target.hurt(ds, amount), true);
     }
 
-    public static void clearFrozenImpostorCut(LivingEntity entity) {
+    public static void clearFrozenExecution(LivingEntity entity) {
         CompoundTag data = entity.getPersistentData();
-        data.remove(TAG_FROZEN_IMPOSTOR_CUT);
+        data.remove(TAG_FROZEN_EXECUTION);
         data.remove(TAG_CUT_HP);
         data.remove(TAG_CUT_MAX);
     }
 
-    static void rememberImpostorCut(LivingEntity target, ServerPlayer cutter) {
+    static void rememberExecution(LivingEntity target, ServerPlayer cutter) {
         CompoundTag data = target.getPersistentData();
-        if (data.hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) return;
-        data.putUUID(TAG_FROZEN_IMPOSTOR_CUT, cutter.getUUID());
+        if (data.hasUUID(TAG_FROZEN_EXECUTION)) return;
+        data.putUUID(TAG_FROZEN_EXECUTION, cutter.getUUID());
         data.putFloat(TAG_CUT_HP, target.getHealth());
         data.putFloat(TAG_CUT_MAX, target.getMaxHealth());
         target.setLastHurtByPlayer(cutter);
@@ -1805,19 +1806,19 @@ public final class WorldConceptHandler {
         float burst = cap.getDelayedBurstDamage();
         cap.setDelayedBurstDamage(0.0f);
         CompoundTag data = living.getPersistentData();
-        if (living instanceof com.abovethememe.entity.ImpostorEntity imp && data.hasUUID(TAG_FROZEN_IMPOSTOR_CUT)) {
-            UUID cutter = data.getUUID(TAG_FROZEN_IMPOSTOR_CUT);
+        if (data.hasUUID(TAG_FROZEN_EXECUTION)) {
+            UUID cutter = data.getUUID(TAG_FROZEN_EXECUTION);
             // 0.8.2 only recorded the UUID. Do not treat accumulated damage as a health bar.
             float hp = data.getFloat(TAG_CUT_HP);
             float max = data.getFloat(TAG_CUT_MAX);
-            clearFrozenImpostorCut(living);
-            if (burst <= 0.0f || !imp.isAlive() || imp.isMelting()) return;
-            ServerPlayer player = imp.getKillCredit() instanceof ServerPlayer sp && sp.getUUID().equals(cutter)
+            clearFrozenExecution(living);
+            if (burst <= 0.0f || !living.isAlive()) return;
+            ServerPlayer player = living.getKillCredit() instanceof ServerPlayer sp && sp.getUUID().equals(cutter)
                     ? sp : sl.getServer().getPlayerList().getPlayer(cutter);
             if (player != null && (player.level() != sl || player.isRemoved())) player = null;
-            ConceptKnifeDispatcher.executeImpostorCut(sl, imp, player,
-                    Float.isFinite(hp) && hp > 0 ? hp : imp.getHealth(),
-                    Float.isFinite(max) && max > 0 ? max : imp.getMaxHealth());
+            ConceptKnifeDispatcher.executeFullCut(sl, living, player,
+                    Float.isFinite(hp) && hp > 0 ? hp : living.getHealth(),
+                    Float.isFinite(max) && max > 0 ? max : living.getMaxHealth());
             return;
         }
         if (burst <= 0.0f || !living.isAlive()) {

@@ -32,6 +32,26 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 @GameTestHolder(AboveTheMemeMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KnifeRuleGameTest {
+    @GameTest(template="arena", batch="knife_boss")
+    public static void bossAndMinion(GameTestHelper h) {
+        CarrierArena.whenTracking(h, () -> KnifeBossGameTestCases.bossAndMinion(h));
+    }
+
+    @GameTest(template="arena", batch="knife_boss")
+    public static void bossPrecisionAndThaw(GameTestHelper h) {
+        CarrierArena.whenTracking(h, () -> KnifeBossGameTestCases.precisionAndThaw(h));
+    }
+
+    @GameTest(template="arena", batch="knife_storm")
+    public static void distantStormAndSegment(GameTestHelper h) {
+        CarrierArena.whenTracking(h, () -> KnifeBossGameTestCases.storm(h));
+    }
+
+    @GameTest(template="arena", batch="knife_storm")
+    public static void stormFightersAndCataclysm(GameTestHelper h) {
+        CarrierArena.whenTracking(h, () -> KnifeBossGameTestCases.fighters(h));
+    }
+
     static ServerPlayer actor(GameTestHelper h) {
         var sp=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"RuleCutter"));
         sp.setGameMode(GameType.SURVIVAL);

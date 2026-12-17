@@ -10,6 +10,7 @@ import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
 import com.abovethememe.client.dayun.DayunTireTrackRenderer;
 import com.abovethememe.client.desktop.ClientSharedDesktopState;
 import com.abovethememe.client.desktop.DesktopWalkController;
@@ -169,6 +170,12 @@ public final class ClientHooks {
     public static void syncSever(int entityId, CompoundTag data) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || data == null) {
+            return;
+        }
+        if (data.contains(ModMechanicSeverHandler.EXECUTED)) {
+            if (mc.player != null && entityId == mc.player.getId()) {
+                ModMechanicSeverHandler.clientExecution(mc.player, data.getBoolean(ModMechanicSeverHandler.EXECUTED));
+            }
             return;
         }
         if (mc.player != null && entityId == mc.player.getId()

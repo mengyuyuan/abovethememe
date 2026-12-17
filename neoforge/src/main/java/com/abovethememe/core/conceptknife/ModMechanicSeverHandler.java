@@ -5,6 +5,8 @@ import com.abovethememe.port.*;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.SeverSyncPacket;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -1042,11 +1044,16 @@ public class ModMechanicSeverHandler {
 
     @SubscribeEvent
     public static void onPlayerRespawnArcaneBridge(PlayerEvent.PlayerRespawnEvent event) {
-        UUID uid = event.getEntity().getUUID();
+        clearExecution(event.getEntity());
+    }
+
+    private static void clearExecution(LivingEntity entity) {
+        UUID uid = entity.getUUID();
         ARCANE_SUPPRESS_UNTIL.remove(uid);
         ARCANE_SUPPRESS_HP_CAP.remove(uid);
-        ARCANE_KILLED_PLAYERS.remove(uid);
-        event.getEntity().getPersistentData().remove("abovethememe:sever_killed");
+        boolean executed = ARCANE_KILLED_PLAYERS.remove(uid);
+        entity.getPersistentData().remove(EXECUTED);
+        if (executed && entity instanceof ServerPlayer sp) syncExecution(sp, false);
     }
 
     private static volatile boolean arcaneReflectionInit = false;
@@ -1157,6 +1164,32 @@ public class ModMechanicSeverHandler {
         return false;
     }
 
+    public static final String EXECUTED = "abovethememe:sever_killed";
+
+    private static void markExecution(LivingEntity target) {
+        if (target.getPersistentData().getBoolean(EXECUTED)) return;
+        target.getPersistentData().putBoolean(EXECUTED, true);
+        if (HAS_ARCANE_VORTEX && target instanceof ServerPlayer sp) syncExecution(sp, true);
+    }
+
+    // Send before vanilla's death packet on forced kills. The local protection cache otherwise hides
+    // the death screen and writes full HP directly into synced entity data every frame.
+    private static void syncExecution(ServerPlayer player, boolean active) {
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putBoolean(EXECUTED, active);
+        ModNetwork.sendToPlayer(player, new SeverSyncPacket(player.getId(), tag));
+    }
+
+    public static void clientExecution(Player player, boolean active) {
+        if (!player.level().isClientSide) return;
+        if (active) {
+            player.getPersistentData().putBoolean(EXECUTED, true);
+            if (HAS_ARCANE_VORTEX) clearArcaneVortexProtection(player);
+        } else {
+            player.getPersistentData().remove(EXECUTED);
+        }
+    }
+
     private static void clearArcaneVortexProtection(Player player) {
         ensureArcaneReflection();
         try {
@@ -1205,6 +1238,8 @@ public class ModMechanicSeverHandler {
         long until = player.level().getGameTime() + Math.max(20L, durationTicks);
         ARCANE_SUPPRESS_UNTIL.merge(uid, until, Math::max);
         if (killed) {
+            // A lethal bypass hit can finish inside hurt() without needing forceConceptKill.
+            markExecution(player);
             ARCANE_KILLED_PLAYERS.add(uid);
             ARCANE_SUPPRESS_HP_CAP.put(uid, 0.0f);
         } else {
@@ -1256,7 +1291,7 @@ public class ModMechanicSeverHandler {
         FORCING_ANOMALY_KILL.set(target.getUUID());
         try {
             runWithArcaneBypass(target, () -> {
-                target.getPersistentData().putBoolean("abovethememe:sever_killed", true);
+                markExecution(target);
                 if (target instanceof Player p) {
                     suppressArcaneProtection(p, 200L, 0.0f, true);
                 }
@@ -1277,7 +1312,7 @@ public class ModMechanicSeverHandler {
                     target.kill();
                 }
                 if (target.isAlive() && target.getHealth() > 0.0f) {
-                    target.getPersistentData().remove("abovethememe:sever_killed");
+                    clearExecution(target);
                 }
             });
         } finally {
@@ -1473,9 +1508,11 @@ public class ModMechanicSeverHandler {
                 if (remaining > 0.0f) {
                     float nextHp = Math.max(0.0f, target.getHealth() - remaining);
                     target.invulnerableTime = 0;
-                    target.setHealth(nextHp);
                     if (nextHp <= 0.0f && wasAlive && !target.isRemoved()) {
+                        // forceConceptKill must see a live target so it also calls die().
                         forceConceptKill(target, source);
+                    } else {
+                        target.setHealth(nextHp);
                     }
                 }
                 if (hadArcaneProt && target instanceof Player p && !p.isSpectator()) {
