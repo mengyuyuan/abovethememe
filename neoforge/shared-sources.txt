@@ -500,3 +500,15 @@ com/abovethememe/photo/PhotoPlayhead.java
 com/abovethememe/mixin/client/PhotoLidMixin.java
 com/abovethememe/photo/PhotoCrossing.java
 com/abovethememe/photo/SkinExposure.java
+com/abovethememe/core/longji/DragonSpine.java
+com/abovethememe/core/longji/SpineForm.java
+com/abovethememe/client/longji/Cuboids.java
+com/abovethememe/client/longji/DragonKind.java
+com/abovethememe/client/longji/DragonArms.java
+com/abovethememe/client/longji/DragonHead.java
+com/abovethememe/client/longji/DragonTail.java
+com/abovethememe/client/longji/DragonRig.java
+com/abovethememe/client/longji/SpineScene.java
+com/abovethememe/client/longji/Procession.java
+com/abovethememe/client/longji/GhostMesh.java
+com/abovethememe/client/longji/SpineRush.java

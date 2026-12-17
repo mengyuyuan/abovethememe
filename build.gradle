@@ -20,8 +20,9 @@ jarJar.enable()
 def bodyTest = project.hasProperty('bodyTest')
 def eggTest = project.hasProperty('eggTest')
 def photoTest = project.hasProperty('photoTest')
-def isolatedTest = eggTest || bodyTest || photoTest
-def gameTestDir = photoTest ? 'build/photoQA/gametest' : bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
+def spineTest = project.hasProperty('spineTest')
+def isolatedTest = eggTest || bodyTest || photoTest || spineTest
+def gameTestDir = spineTest ? 'build/spineQA/gametest' : photoTest ? 'build/photoQA/gametest' : bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
 def loadCompatMods = !isolatedTest && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
 
 repositories {
@@ -120,7 +121,10 @@ if (project.hasProperty('photoLongTest')) sourceSets.main.java.srcDir('src/photo
 if (project.hasProperty('photoPairTest')) sourceSets.main.java.srcDir('src/photoPairTest/java')
 if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/photoClientTest/java')
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')
-if (bodyTest) {
+if (spineTest) {
+    sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/longji')
+    sourceSets.main.resources.srcDir('src/compatTest/resources')
+} else if (bodyTest) {
     sourceSets.main.java.srcDir('src/compatTest/shared')
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/conceptknife')
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/gametest')

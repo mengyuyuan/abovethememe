@@ -193,6 +193,7 @@ public final class OobFrameConcept {
         return item instanceof com.abovethememe.photo.CameraItem
                 || item instanceof com.abovethememe.photo.PhotoPaper
                 || item instanceof com.abovethememe.photo.Finger
+                || item instanceof com.abovethememe.item.DragonSpineItem
                 || item instanceof ConceptKnifeItem
                 || item instanceof KindnessSwordItem
                 || item instanceof ContainmentBoxItem

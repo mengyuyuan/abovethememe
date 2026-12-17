@@ -6,6 +6,7 @@ import com.abovethememe.entity.DayunTruckEntity;
 import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.entity.KindnessSwordEntity;
 import com.abovethememe.entity.SpatialRiftEntity;
+import com.abovethememe.entity.SpineProjection;
 import com.abovethememe.entity.WirePulseEntity;
 import com.abovethememe.entity.slice.SlicedBlockEntity;
 import net.minecraft.world.entity.EntityType;
@@ -18,6 +19,11 @@ import net.minecraftforge.registries.RegistryObject;
 public class ModEntities {
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, AboveTheMemeMod.MOD_ID);
+
+    public static final RegistryObject<EntityType<SpineProjection>> SPINE_PROJECTION = ENTITIES.register("spine_projection",
+            () -> EntityType.Builder.<SpineProjection>of(SpineProjection::new, MobCategory.MISC)
+                    .sized(.18f,.18f).clientTrackingRange(8).updateInterval(20)
+                    .noSave().noSummon().fireImmune().build("spine_projection"));
 
     public static final RegistryObject<EntityType<WirePulseEntity>> WIRE_PULSE = ENTITIES.register("wire_pulse",
             () -> EntityType.Builder.<WirePulseEntity>of(WirePulseEntity::new, MobCategory.MISC)

@@ -175,6 +175,7 @@ public final class OobArchiveRepository {
         list.add(buildEggEntry());
         list.add(buildCameraEntry());
         list.add(buildFingerEntry());
+        list.add(buildDragonSpineEntry());
         list.add(buildAuthorBrushEntry());
         list.add(buildConceptSampleEntry());
         list.add(buildConceptGraftProtocolEntry());
@@ -596,6 +597,26 @@ public final class OobArchiveRepository {
                 ArchiveBlock.secretPara("客人说合影少洗了一张。我指给他看，一张在柜台，一张在墙上。他摇头说，第二张里的人刚刚跟着第一张走了。")));
         return new ArchiveEntry("memory_camera","OOB-留影相机","留影相机",
                 "待定",0x79B9C4,AnomalyDepth.MEMORY_CAMERA.label()+" 级","留影记录","可以走进的相片",map);
+    }
+
+    private static ArchiveEntry buildDragonSpineEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("仓库清点单 · 八副轭，九份口粮"),
+                ArchiveBlock.para("八条龙拖着一口青铜棺。锁链伸进棺缝，一根也没有钉死。每到饭点，守仓人总得多盛一碗。")));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("试举"),
+                ArchiveBlock.bullet("主手持龙脊，对空右键。棺落在前方十二格。数到背上第十三节金骨亮起，看哪一端先动。"),
+                ArchiveBlock.bullet("潜行时用主手右键，真龙沿视线突进。换到副手，空出主手再试一次。")));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("受力记录"),
+                ArchiveBlock.bullet("收链时，生物、掉落物和正在下落的方块被拉向棺身。放稳的墙和地基留在原处。"),
+                ArchiveBlock.bullet("将龙脊拿到鼠标上，右键空收容盒装入。手持收容盒对空右键，原件归还。")));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretNote("第九份口粮"),
+                ArchiveBlock.secretPara("我敲了敲棺盖，问里头那位还有多远。它说，还差三组。")));
+        return new ArchiveEntry("dragon_spine","OOB-CN-209","龙脊",
+                "神话级",0xE3AE5B,"5 级","训练记录","八龙拖棺，一龙划船",map);
     }
 
     private static ArchiveEntry buildFingerEntry() {

@@ -24,6 +24,7 @@ public class ModCreativeTabs {
                         output.accept(ModItems.AUTHOR_BRUSH.get());
                         output.accept(ModItems.MEMORY_CAMERA.get());
                         output.accept(ModItems.NIETZSCHE_FINGER.get());
+                        output.accept(ModItems.DRAGON_SPINE.get());
                         output.accept(ModItems.MANUSCRIPT_PAGE.get());
                         output.accept(ModItems.MADUBIAO_BADGE.get());
                         output.accept(ModItems.AIMU_TATTOO.get());
