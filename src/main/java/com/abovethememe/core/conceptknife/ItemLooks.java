@@ -23,6 +23,7 @@ public final class ItemLooks implements RuleLayer {
     static final String PREFIX="appearance:";
     static final String LIST="above$appearance", SKIN=LIST+"_surface", GESTURE=LIST+"_pose";
     private static final String BODY="held_appearance/", BARE="body_surface_cut/", COAT="coat";
+
     public static final String HIDE="abovethememe:body/";
     static final String EDIT=PREFIX+"wear/";
     private static final String BASE="surface", POSE="pose";
@@ -30,6 +31,10 @@ public final class ItemLooks implements RuleLayer {
     private static final String POSE_HINT="只改手部动作，不赋予格挡、进食或发射效果。非人形骨骼没有手臂挂点时保留原动作。";
     private static final String HOW="物品直接使用。贴给玩家或生物后作用于手里使用的物品。后贴优先，可逐张取回。";
     private static final ThreadLocal<ItemStack> STARTING=new ThreadLocal<>();
+
+    public static boolean isGraftedAppearance(String key) {
+        return key.startsWith(BODY);
+    }
 
     @Override public String prefix() { return PREFIX; }
 
@@ -150,7 +155,7 @@ public final class ItemLooks implements RuleLayer {
             if (entries!=null) for (int i=0;i<entries.size();i++) rows.add(entries.getString(i));
         } else if (f.target() instanceof LivingEntity living) {
             SeveredCapabilityProvider.get(living).ifPresent(cap->cap.getSeveredKeys().stream()
-                    .filter(k->k.startsWith(BODY)).sorted().forEach(k->rows.add(k.substring(k.indexOf('/',BODY.length())+1))));
+                    .filter(ItemLooks::isGraftedAppearance).sorted().forEach(k->rows.add(k.substring(k.indexOf('/',BODY.length())+1))));
         }
         return rows;
     }
@@ -164,7 +169,7 @@ public final class ItemLooks implements RuleLayer {
         }
         if (!(f.target() instanceof LivingEntity living)) return false;
         return SeveredCapabilityProvider.get(living).map(cap->{
-            cap.getSeveredKeys().removeIf(k->k.startsWith(BODY));
+            cap.getSeveredKeys().removeIf(ItemLooks::isGraftedAppearance);
             for (int i=0;i<rows.size();i++)
                 cap.addSeveredKey(BODY+String.format(java.util.Locale.ROOT,"%08x",i)+"/"+rows.get(i));
             SeveredCapabilityProvider.syncToPersistentData(living,cap);

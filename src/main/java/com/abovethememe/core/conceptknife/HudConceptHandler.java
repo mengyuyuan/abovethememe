@@ -67,7 +67,7 @@ public final class HudConceptHandler {
     public static final String TAG_MOB_GAMEMODE_UNTIL = "abovethememe:mob_gamemode_until";
     public static final String TAG_GAMEMODE_CORE_SPECTATOR = "abovethememe:gamemode_core_spectator";
 
-    private static final String CUT_CREATIVE = "abovethememe:cut_creative";
+    static final String CUT_CREATIVE = "abovethememe:cut_creative";
     private static final ThreadLocal<Boolean> INTERNAL_GAMEMODE_CHANGE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private HudConceptHandler() {
@@ -269,7 +269,8 @@ public final class HudConceptHandler {
             if (cap.hasSeveredKey(KEY_HUD_GAMEMODE)) return ItemStack.EMPTY;
             GameType original = sp.gameMode.getGameModeForPlayer();
             cap.addSeveredKey(KEY_HUD_GAMEMODE);
-            rememberModeCut(sp, original == GameType.CREATIVE);
+            rememberModeCut(sp, original == GameType.CREATIVE)
+                    .putString(PlayerTraitRespawn.CUT_MODE, original.getName());
             enforceModeCut(sp);
             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
             ConceptSight.tell(sp, Component.literal("✦ 「" + SeveredHudBarItem.formatGameModeChinese(original.getName())
@@ -408,15 +409,18 @@ public final class HudConceptHandler {
         sl.addFreshEntity(drop);
     }
 
-    private static void rememberModeCut(ServerPlayer sp, boolean creative) {
+    private static CompoundTag rememberModeCut(ServerPlayer sp, boolean creative) {
         var root = sp.getPersistentData();
         var saved = root.getCompound(Player.PERSISTED_NBT_TAG);
         saved.putBoolean(CUT_CREATIVE, creative);
         root.put(Player.PERSISTED_NBT_TAG, saved);
+        return saved;
     }
 
     public static void forgetModeCut(ServerPlayer sp) {
-        sp.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).remove(CUT_CREATIVE);
+        var saved = sp.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        saved.remove(CUT_CREATIVE);
+        saved.remove(PlayerTraitRespawn.CUT_MODE);
     }
 
     /** The card keeps the original mode. Only a cut from creative leaves normal survival gameplay. */
