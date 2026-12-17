@@ -6,6 +6,7 @@ import com.abovethememe.core.conceptknife.EntityConceptRulesHandler;
 import com.abovethememe.core.conceptknife.HudConceptHandler;
 import com.abovethememe.core.conceptknife.MiningGrants;
 import com.abovethememe.core.conceptknife.ModMechanicSeverHandler;
+import com.abovethememe.core.conceptknife.PlayerTraitRespawn;
 import com.abovethememe.core.conceptknife.SharedDesktopRoomManager;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import com.abovethememe.core.conceptknife.WorldConceptSavedData;
@@ -71,19 +72,7 @@ public class SeveredCapabilityEvents {
                         newCap.copyFrom(oldCap);
                         if (event.isWasDeath()) {
                             clearPreviousBodyDamage(newCap);
-                            newCap.setDesktopWalkTicks(0);
-                            newCap.setPhaseWalkTicks(0);
-                            newCap.setLiquidSolidifyTicks(0);
-                            newCap.setSeveredJsonMask(0);
-                            newCap.setEntityMineProgress(0.0f);
-                            newCap.setStarvationDrainTicks(0);
-                            newCap.setDrySuffocateTicks(0);
-                            newCap.getSeveredKeys().remove(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK);
-                            newCap.getSeveredKeys().remove(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID);
-                            newCap.getSeveredKeys().remove(com.abovethememe.core.conceptknife.PlayerBlockCaptivityManager.KEY_CAPTIVE_LOCKED);
-                            newCap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_ATTACK);
-                            newCap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_DEFENSE);
-                            newCap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_INVULN);
+                            PlayerTraitRespawn.restore(event.getOriginal(), event.getEntity(), newCap);
                         }
                         SeveredCapabilityProvider.syncToPersistentData(event.getEntity(), newCap);
                     })
@@ -174,6 +163,7 @@ public class SeveredCapabilityEvents {
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+            PlayerTraitRespawn.finishModeRestore(sp);
             WorldConceptHandler.clearTimeStopPlayerTags(sp.getPersistentData());
             WorldConceptSavedData.syncToPlayer(sp);
         }

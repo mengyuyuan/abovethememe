@@ -113,6 +113,7 @@ com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptDirectory.java
 com/abovethememe/core/conceptknife/ItemLooks.java
+com/abovethememe/core/conceptknife/PlayerTraitRespawn.java
 com/abovethememe/core/conceptknife/FollowRules.java
 com/abovethememe/core/conceptknife/FollowMotion.java
 com/abovethememe/core/conceptknife/FollowFields.java
