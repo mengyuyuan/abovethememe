@@ -3515,14 +3515,14 @@ public final class NativeMobMechanicEngine {
     }
 
     @Nullable
-    private static LivingEntity resolveReflectiveAttackOwner(Entity entity) {
+    static LivingEntity resolveReflectiveAttackOwner(Entity entity) {
         if (entity instanceof net.minecraft.world.entity.OwnableEntity ownable) {
             LivingEntity owner = ownable.getOwner();
             if (owner != null) {
                 return owner;
             }
         }
-        for (String methodName : List.of("getOwner", "getCaster", "getShooter", "getCreatorEntity", "m_19749_", "m_21826_")) {
+        for (String methodName : List.of("getOwner", "getCaster", "getShooter", "getCreatorEntity", "getSummoner", "getMaster", "m_19749_", "m_21826_")) {
             try {
                 java.lang.reflect.Method m = entity.getClass().getMethod(methodName);
                 if (m.getParameterCount() == 0) {
@@ -3535,7 +3535,7 @@ public final class NativeMobMechanicEngine {
             }
         }
         if (entity.level() instanceof ServerLevel sl) {
-            for (String uuidMethod : List.of("getOwnerUUID", "getCasterUUID", "getCreatorEntityUUID", "getCasterID")) {
+            for (String uuidMethod : List.of("getOwnerUUID", "getCasterUUID", "getCreatorEntityUUID", "getCasterID", "getSummonerUUID", "getMasterUUID")) {
                 try {
                     java.lang.reflect.Method m = entity.getClass().getMethod(uuidMethod);
                     if (m.getParameterCount() == 0) {

@@ -706,7 +706,7 @@ public final class AuthorElementalSpellManager {
         }
         if (target instanceof Player p) {
             if (!p.isSpectator()) {
-                killAuthoritatively(sl, p, source);
+                ModMechanicSeverHandler.forceConceptKill(p, source);
             }
             return;
         }
@@ -777,34 +777,6 @@ public final class AuthorElementalSpellManager {
         return st.getBlock() instanceof BushBlock
                 || st.getBlock() instanceof TallGrassBlock
                 || st.getBlock() instanceof SnowLayerBlock;
-    }
-
-    private static void killAuthoritatively(ServerLevel sl, LivingEntity target, net.minecraft.world.damagesource.DamageSource source) {
-        if (target == null || target.isRemoved()) {
-            return;
-        }
-        if (target instanceof Player p && p.isSpectator()) {
-            return;
-        }
-        if (target instanceof EnderDragon dragon && sl.getDragonFight() != null) {
-            dragon.setHealth(0.0f);
-            sl.getDragonFight().setDragonKilled(dragon);
-        }
-        float lethal = Math.max(500.0f, target.getMaxHealth() * 10.0f);
-        ModMechanicSeverHandler.executeConceptBypassHit(target, source, lethal, () -> target.hurt(source, lethal), true);
-        if (target.isAlive() && !target.isRemoved()) {
-            if (target instanceof ServerPlayer) {
-                ModMechanicSeverHandler.forceConceptKill(target, source);
-                if (target.isAlive() && !target.isRemoved()) {
-                    ModMechanicSeverHandler.runWithArcaneBypass(target, target::kill);
-                }
-            } else {
-                RealityLogRewriter.forceDiscardOrKillBoss(sl, target);
-                if (target.isAlive() && !target.isRemoved()) {
-                    target.kill();
-                }
-            }
-        }
     }
 
     @Nullable

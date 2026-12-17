@@ -887,18 +887,20 @@ public class ConceptKnifeDispatcher {
         // refill the disguise to 30 HP and change the value of the severed bar.
         if (WorldConceptHandler.isActionFrozen(player) || !canConceptKnifeCut(player, target)) return;
         boolean impostor = target instanceof ImpostorEntity;
-        boolean metaExecute = player.isShiftKeyDown()
+        boolean boss = !impostor && KnifeBossTargets.executes(target);
+        boolean metaExecute = boss || player.isShiftKeyDown()
                 || (impostor && AnomalyDepth.CONCEPT_KNIFE.outranks(AnomalyDepth.IMPOSTOR));
         target.invulnerableTime = 0;
         float cutFrac = metaExecute ? 1.0f : 0.5f;
-        float cutHp = cutEntityHealthBar(player, target, form, cutFrac, !impostor, !impostor);
-        if (cutHp > 0.0f && !(impostor && metaExecute)) showBisect(player, target, metaExecute);
+        boolean split = !impostor && !boss;
+        float cutHp = cutEntityHealthBar(player, target, form, cutFrac, split, split);
+        if (cutHp > 0.0f && (split || !metaExecute)) showBisect(player, target, metaExecute);
     }
 
     private static void showBisect(ServerPlayer player, LivingEntity target, boolean metaExecute) {
         Vec3 look = player.getLookAngle().normalize();
         float rad = Math.max(2.6f, target.getBbWidth() * 2.4f);
-        ModNetwork.sendToTracking(target, new ConceptSlashPacket(
+        ModNetwork.sendToTracking(target.isRemoved() ? player : target, new ConceptSlashPacket(
                 target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
                 (float) look.x, 0.0f, (float) look.z,
                 0.0f, 1.0f, 0.0f,
@@ -915,15 +917,16 @@ public class ConceptKnifeDispatcher {
     }
 
     /** Resolve the original cut once. No new aim/attack check or health sampling on thaw. */
-    static float executeImpostorCut(ServerLevel level, ImpostorEntity imp, @Nullable ServerPlayer cutter,
-                                     float hp, float max) {
-        if (!imp.isAlive() || imp.isMelting()) return 0;
-        imp.setLastHurtByPlayer(cutter);
-        ModMechanicSeverHandler.forceConceptKill(imp, cutter != null
+    static float executeFullCut(ServerLevel level, LivingEntity target, @Nullable ServerPlayer cutter,
+                                float hp, float max) {
+        if (target instanceof Player || !target.isAlive()
+                || (target instanceof ImpostorEntity imp && imp.isMelting())) return 0;
+        target.setLastHurtByPlayer(cutter);
+        ModMechanicSeverHandler.forceConceptKill(target, cutter != null
                 ? level.damageSources().playerAttack(cutter) : level.damageSources().generic());
-        if (imp.isAlive()) return 0;
-        dropHealthBar(level, imp, 1.0f, hp, max, 0);
-        if (cutter != null) showBisect(cutter, imp, true);
+        if (target.isAlive()) return 0;
+        dropHealthBar(level, target, 1.0f, hp, max, 0);
+        if (cutter != null) showBisect(cutter, target, true);
         return hp;
     }
 
@@ -940,22 +943,22 @@ public class ConceptKnifeDispatcher {
         float beforeHp = target.getHealth();
         float selected = SeveredHealthBarItem.previewCut(beforeHp, clampedFrac);
         if (selected <= 0) return 0;
-        boolean executeImpostor = target instanceof ImpostorEntity && selected >= beforeHp;
+        boolean execute = selected >= beforeHp
+                && (target instanceof ImpostorEntity || KnifeBossTargets.executes(target));
 
         // An execution reserves a single bar. Ordinary cuts accumulate damage until thaw.
         if (cap != null && (cap.getTimeFreezeTicks() > 0 || WorldConceptHandler.isInsideActiveTimeStop(level, target))) {
-            if (target instanceof ImpostorEntity
-                    && target.getPersistentData().hasUUID(WorldConceptHandler.TAG_FROZEN_IMPOSTOR_CUT)) return 0;
+            if (target.getPersistentData().hasUUID(WorldConceptHandler.TAG_FROZEN_EXECUTION)) return 0;
             float pending = allowSplit ? Math.max(4.0f, beforeHp * clampedFrac) : selected;
             cap.addDelayedBurstDamage(pending);
-            if (executeImpostor) WorldConceptHandler.rememberImpostorCut(target, player);
+            if (execute) WorldConceptHandler.rememberExecution(target, player);
             level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 10, 0.3, 0.3, 0.3, 0.05);
             level.playSound(null, target.blockPosition(), SoundEvents.TRIDENT_HIT, SoundSource.PLAYERS, 0.9f, 1.8f);
             return pending;
         }
 
-        if (executeImpostor && target instanceof ImpostorEntity imp) {
-            return executeImpostorCut(level, imp, player, beforeHp, beforeMax);
+        if (execute) {
+            return executeFullCut(level, target, player, beforeHp, beforeMax);
         }
 
         // Physical bisection halves both pools. A precision cut removes the selected
@@ -4099,7 +4102,9 @@ public class ConceptKnifeDispatcher {
     }
 
     private static java.util.Optional<Vec3> clipEntityOrParts(Entity e, LivingEntity liv, Vec3 eye, Vec3 end, double inflate) {
-        java.util.Optional<Vec3> direct = e.getBoundingBox().inflate(inflate).clip(eye, end);
+        var bounds = e.getBoundingBox().inflate(inflate);
+        if (bounds.contains(eye)) return java.util.Optional.of(eye);
+        java.util.Optional<Vec3> direct = bounds.clip(eye, end);
         if (direct.isPresent()) {
             return direct;
         }
@@ -4164,7 +4169,7 @@ public class ConceptKnifeDispatcher {
             }
             boolean isGiantOrBoss = liv.getBbWidth() >= 3.5f || liv.getBbHeight() >= 3.5f
                     || liv.getMaxHealth() >= 200.0f || liv.isMultipartEntity()
-                    || ModEntityDeepInspector.isWitherStorm(liv);
+                    || KnifeBossTargets.isBoss(liv);
             if (!isGiantOrBoss) {
                 continue;
             }

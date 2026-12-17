@@ -117,6 +117,7 @@
     "LavaFluidMixin",
     "LevelMixin",
     "LightEngineMixin",
+    "ArcaneExecutionMixin",
     "LivingEntityMixin",
     "MobMixin",
     "NativePillarProtectionMixin",

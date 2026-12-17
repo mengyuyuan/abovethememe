@@ -474,7 +474,7 @@ public final class CalligraphyDeathLedger {
         living.setUUID(UUID.randomUUID());
         living.getPersistentData().remove("abovethememe:sever_killed");
         // Clear both persisted and runtime state before the ordinary entity join hook runs.
-        WorldConceptHandler.clearFrozenImpostorCut(living);
+        WorldConceptHandler.clearFrozenExecution(living);
         SeveredCapabilityProvider.get(living).ifPresent(cap -> {
             SeveredCapabilityEvents.clearPreviousBodyDamage(cap);
             SeveredCapabilityProvider.syncToPersistentData(living, cap);
