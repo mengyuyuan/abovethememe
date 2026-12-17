@@ -51,6 +51,7 @@ public final class PhotoClient {
     }
     @SubscribeEvent public static void fade(RenderPlayerEvent.Pre e) {
         var player=(net.minecraft.client.player.AbstractClientPlayer)e.getEntity();
+        if (PhotoCrossing.replaces(player)) { e.setCanceled(true);return; }
         float alpha=PhotoFade.visibility(player);
         if (alpha>=1) return;
         e.setCanceled(true);

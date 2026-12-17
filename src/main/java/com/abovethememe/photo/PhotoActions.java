@@ -85,7 +85,27 @@ public final class PhotoActions {
             } finally { t.stand.getPersistentData().remove("OobShutterStand"); }
         }
     }
+    private record Walk(UUID photo,long start) {}
+    private static final Map<ServerPlayer,Walk> crossing=new WeakHashMap<>();
+    private static void announce(ServerPlayer p,Photo f,Boolean done) {
+        var n=new CompoundTag();
+        n.putUUID("Id",f.id);
+        n.putUUID("Visitor",p.getUUID());
+        if (done==null) {
+            var last=crossing.get(p);
+            if (last!=null && Photos.current.now()-last.start<20) return;
+            crossing.put(p,new Walk(f.id,Photos.current.now()));
+            n.putByteArray("Cover",f.data.getByteArray("Cover"));
+        } else {
+            var walk=crossing.get(p);
+            if (walk==null || !walk.photo.equals(f.id)) return;
+            crossing.remove(p);
+            n.putBoolean("Finish",done);
+        }
+        ModNetwork.sendToTracking(p,new PhotoPacket("crossing",n));
+    }
     static void disconnect(ServerPlayer p) {
+        crossing.remove(p);
         FilmLink.forget(p);
         AvatarLink.forget(p);
         if (Photos.current!=null) Photos.current.motion.disconnect(p.getUUID());
@@ -95,6 +115,7 @@ public final class PhotoActions {
     }
     static void clear() {
         for (var timer:delayed.values()) timer.stand.getPersistentData().remove("OobShutterStand");
+        crossing.clear();
         delayed.clear();
         pending.clear();
         FilmLink.clear();
@@ -320,11 +341,14 @@ public final class PhotoActions {
             FilmLink.ask(p,f,true);
             return;
         }
+        if (op.equals("fold") || op.equals("lower")) announce(p,f,false);
         if (f.flat() || f.suppressed>m.now()) return;
         switch (op) {
             case "approach" -> {
-                if (inside==null && m.studio()!=null)
-                    m.studio().getChunkSource().addRegionTicket(APPROACH,new net.minecraft.world.level.ChunkPos(f.toWorld(f.center)),1,f.id);
+                if (inside==null && m.studio()!=null) {
+                    announce(p,f,null);
+                    m.studio().getChunkSource().addRegionTicket(APPROACH,new net.minecraft.world.level.ChunkPos(f.toWorld(f.center)),2,f.id);
+                }
             }
             case "journal" -> send(p,"journal",PhotoJournal.page(f,n,PhotoBlade.visible(f,p)));
             case "unloop" -> { f.stopLoop(); f.seekSerial++; }
@@ -341,11 +365,12 @@ public final class PhotoActions {
             }
             case "enterFocus" -> {
                 if (inside==null && n.hasUUID("Subject") && f.focus.cast(f).byId.containsKey(n.getUUID("Subject"))) {
+                    announce(p,f,true);
                     m.enter(p,f,null,false);
                     if (m.inside(p)==f) f.focus.request(m,f,p,"focus",n);
                 }
             }
-            case "enter" -> { if (inside==null) m.enter(p,f,null,false); }
+            case "enter" -> { if (inside==null) { announce(p,f,true); m.enter(p,f,null,false); } }
             case "leave" -> { if (inside==f) m.leave(p,f); }
             case "seek" -> { f.playing=false; f.seekSerial++; m.seek(f,n.getInt("Time")); }
             case "prevCue","nextCue" -> {

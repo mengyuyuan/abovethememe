@@ -5,12 +5,11 @@ import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.nbt.CompoundTag;
 
 /** A local rendering stand-in. Its appearance has no server link or gameplay capability. */
-public final class PhotoDouble extends RemotePlayer {
+public final class PhotoDouble extends PaperPlayer {
     private int gate,fluid,tint;
     private float gateYaw,age;
 

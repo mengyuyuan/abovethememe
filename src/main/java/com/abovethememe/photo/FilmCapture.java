@@ -111,6 +111,10 @@ final class FilmCapture {
             // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
             var layer=material(type);
             if (layer==null) return discard;
+            // The body, item in hand and vanilla equipment already have native playback.
+            if (mob instanceof net.minecraft.client.player.AbstractClientPlayer player &&
+                    (!FilmObjects.foreign(layer) || layer.equals(com.abovethememe.client.slice.PaperPlayer.surface(player))))
+                return discard;
             int offset=type instanceof FilmOffset shift?shift.above$photoOffset():0;
             if (mc.getTextureManager().getTexture(layer,null) instanceof TextureAtlas sheet) {
                 stream.layer(-1,type.mode(),offset,atlas.pass(layer,sheet));
@@ -150,6 +154,7 @@ final class FilmCapture {
                 if (spec.hasUUID("Who")) wanted.add(spec.getUUID("Who"));
                 rows.add(row);
             }
+            if (mc.player!=null && wanted.contains(mc.player.getUUID())) nearby.put(mc.player.getUUID(),mc.player);
             if (!wanted.isEmpty()) for (var e:level.entitiesForRendering())
                 if (wanted.contains(e.getUUID()) && !e.isInvisible()) nearby.put(e.getUUID(),e);
         }
@@ -175,16 +180,27 @@ final class FilmCapture {
             if (key.length()>320) continue;
             try {
                 byte[] bytes=null;
-                if (key.startsWith("e/") && spec.hasUUID("Who")) {
+                if (key.startsWith("s/") && spec.hasUUID("Who")) {
+                    var who=spec.getUUID("Who");
+                    if (!batch.request.contains("Taken") || !key.equals("s/"+who) ||
+                            !(batch.nearby.get(who) instanceof net.minecraft.client.player.AbstractClientPlayer player)) continue;
+                    bytes=SkinExposure.capture(player);
+                    readback=true;
+                } else if (key.startsWith("e/") && spec.hasUUID("Who")) {
                     var who=spec.getUUID("Who");
                     var mob=batch.nearby.get(who);
                     var type=ResourceLocation.tryParse(spec.getString("Type"));
-                    if (!FilmObjects.foreign(type) || !key.equals(FilmObjects.mobKey(type.toString(),who))) continue;
+                    boolean gear=mob instanceof net.minecraft.client.player.AbstractClientPlayer &&
+                            "minecraft:player".equals(spec.getString("Type")) && batch.request.contains("Taken");
+                    if ((!gear && !FilmObjects.foreign(type)) || !key.equals(FilmObjects.mobKey(type.toString(),who))) continue;
                     if (mob!=null && !BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).equals(type)) continue;
                     if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type))
                         mob=BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level);
                     var subject=mob;
+                    batch.shutter=null;
                     bytes=tryModel(()->actor(who,subject,batch),FilmArt.MAX);
+                    // Allow a later change from no attachments to a visible player layer.
+                    if (gear && bytes==null && row.getBoolean("Observe")) bytes=emptyLayer();
                     if (bytes!=null && row.getBoolean("Observe") &&
                             (row.getBoolean("Reuse") || batch.used+bytes.length<=FilmArt.TOTAL))
                         FilmObserver.watch(batch.request,key,who,bytes,batch.shutter,row.getBoolean("Reuse"),batch.forms);
@@ -192,7 +208,7 @@ final class FilmCapture {
                         if (System.nanoTime()>=until) break;
                         continue;
                     }
-                    if (bytes==null && mob!=null) {
+                    if (bytes==null && mob!=null && !gear) {
                         readback=true;
                         bytes=encode(FilmStudio.actor(mob),FilmArt.MAX);
                     }
@@ -230,6 +246,12 @@ final class FilmCapture {
         done.putUUID("Id",batch.token);
         done.putBoolean("Done",true);
         Viewer.send("filmReply",done);
+    }
+
+    private static byte[] emptyLayer() throws IOException {
+        var clear=new FilmArt.Ink(1,1,new int[1]);
+        var quad=new FilmArt.Quad(0,0,new short[20]);
+        return new FilmArt("",0,List.of(clear),List.of(new FilmArt.Frame(0,List.of(quad)))).bytes();
     }
 
     private interface Bake { FilmArt get() throws IOException; }

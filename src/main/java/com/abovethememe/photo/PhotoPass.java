@@ -12,7 +12,9 @@ import net.minecraft.world.phys.Vec3;
 final class PhotoPass {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final PhotoPlate outside=new PhotoPlate(), print=new PhotoPlate();
+    private static final PhotoPlate travel=new PhotoPlate();
     private static CompoundTag request;
+    static net.minecraft.resources.ResourceLocation printImage() { return print.image; }
     private static long begin,sent,ready;
     private static int frames;
     private static boolean returning;
@@ -24,6 +26,7 @@ final class PhotoPass {
         clear();
         request=destination.copy();
         begin=System.nanoTime();
+        PhotoCrossing.start(mc.player,card,begin);
         Viewer.send("approach",request);
         return true;
     }
@@ -37,13 +40,20 @@ final class PhotoPass {
         sent=System.nanoTime();
         ready=frames=0;
     }
-    static float progress() { return PhotoFade.ease((System.nanoTime()-begin)/580000000.,0,1); }
-    static void cancel() { if (busy() && sent==0) clear(); }
+    static float progress() { return PhotoFade.ease((System.nanoTime()-begin)/(double)PhotoCrossing.NANOS,0,1); }
+    static void cancel() {
+        if (request!=null && sent==0) {
+            Viewer.send("fold",request);
+            clear();
+        }
+    }
     static void clear() {
         outside.close();
         finish();
     }
     private static void finish() {
+        PhotoCrossing.stopLocal();
+        travel.close();
         if (returning) outside.close();
         returning=false;
         print.close();
@@ -53,7 +63,7 @@ final class PhotoPass {
     }
     static void tick() {
         if (!busy()) return;
-        if (sent==0 && !(mc.screen instanceof PhotoScreen)) clear();
+        if (sent==0 && !(mc.screen instanceof PhotoScreen)) cancel();
         // A server may decline admission or a third party may veto a teleport.
         else if (sent!=0 && System.nanoTime()-sent>8000000000L && mc.screen==null &&
                 mc.level!=null && mc.level.dimension()!=Photos.STUDIO) clear();
@@ -62,6 +72,7 @@ final class PhotoPass {
         if (!busy() || mc.level==null || mc.player==null) return;
         if (sent==0) {
             if (outside.image==null && mc.level.dimension()!=Photos.STUDIO) outside.take(1280);
+            travel.take(1920);
             return;
         }
         var n=Viewer.clock();
@@ -81,14 +92,27 @@ final class PhotoPass {
         if (print.take(1920,(int)Math.round((x-117)*dpi),(int)Math.round((y-66)*dpi),
                 (int)Math.round(234*dpi),(int)Math.round(132*dpi))) {
             int w=g.guiWidth(),h=g.guiHeight();
-            if (outside.image!=null) draw(g,outside,0,0,w,h,1);
-            double scale=Math.pow(Math.max((w+4)/234.,(h+4)/132.),t);
-            int a=(int)Math.ceil(117*scale),b=(int)Math.ceil(66*scale);
-            int mid=y+Math.round(t*35);
-            g.fill(x-a-4,mid-b-4,x+a+4,mid+b+9,0xffeee9db);
-            draw(g,print,x-a,mid-b,2*a,2*b,1);
-            if (t<1) return true;
+            if (travel.image!=null) {
+                draw(g,travel,0,0,w,h,1);
+                float dissolve=PhotoFade.ease(t,.95,.999);
+                if (dissolve>0) {
+                    double cover=Math.max((w+4)/234.,(h+4)/132.);
+                    int a=(int)Math.ceil(117*cover),b=(int)Math.ceil(66*cover);
+                    draw(g,print,w/2-a,h/2-b,2*a,2*b,dissolve);
+                }
+                if (t<1) return true;
+            } else {
+                if (outside.image!=null) draw(g,outside,0,0,w,h,1);
+                double scale=Math.pow(Math.max((w+4)/234.,(h+4)/132.),t);
+                int a=(int)Math.ceil(117*scale),b=(int)Math.ceil(66*scale);
+                int mid=y+Math.round(t*35);
+                g.fill(x-a-4,mid-b-4,x+a+4,mid+b+9,0xffeee9db);
+                draw(g,print,x-a,mid-b,2*a,2*b,1);
+                if (t<1) return true;
+            }
         }
+        travel.close();
+        PhotoCrossing.stopLocal();
         sent=System.nanoTime();
         Viewer.send(request.hasUUID("Subject")?"enterFocus":"enter",request);
         mc.setScreen(null);

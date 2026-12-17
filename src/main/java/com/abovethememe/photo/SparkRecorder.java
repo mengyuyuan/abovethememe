@@ -23,6 +23,8 @@ public final class SparkRecorder {
     private static final Minecraft mc=Minecraft.getInstance();
     // Engines may evict particles without marking them dead (e.g. layer capacity or a resource reload).
     private static final Map<TextureSheetParticle,Integer> live=new WeakHashMap<>();
+    // Hold new sprites for just one sample. A one-tick flash may be gone by the next client tick.
+    private static final Map<TextureSheetParticle,Integer> fresh=new LinkedHashMap<>();
     private static final NavigableMap<Long,byte[]> history=new TreeMap<>();
     private static final Map<TextureAtlasSprite,Tile> tiles=new WeakHashMap<>();
     private static final Map<Long,Tile> lookup=new HashMap<>();
@@ -63,24 +65,24 @@ public final class SparkRecorder {
         }
     }
     static void clear() {
-        history.clear();live.clear();tiles.clear();lookup.clear();feeds.clear();
+        history.clear();live.clear();fresh.clear();tiles.clear();lookup.clear();feeds.clear();
         tick=Long.MIN_VALUE;sequence=used=0;nanos=uploaded=nextSlot=0;world=null;
     }
     public static void seen(Particle particle,ParticleOptions options) {
         if (!(particle instanceof TextureSheetParticle sprite) || !mc.isSameThread() || world==null ||
                 world!=mc.level || world.dimension()!=Level.OVERWORLD || mc.player==null ||
-                live.size()>=FilmDust.COUNT*3 || live.containsKey(sprite)) return;
+                live.containsKey(sprite) || fresh.containsKey(sprite) || fresh.size()>=FilmDust.COUNT) return;
         try {
             var access=(PhotoSparkAccess)particle;
             if (access.above$sparkWorld()!=world) return;
-            if (options==null) {
+            if (options==null || !FilmObjects.foreign(BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType()))) {
                 var tile=((PhotoSpriteAccess)sprite).above$photoSprite();
                 // A custom class can reuse a vanilla sprite and skip the registered factory altogether.
                 if (sprite.getClass().getPackageName().equals(Particle.class.getPackageName()) &&
                         (tile==null || tile.contents()==null || !FilmObjects.foreign(tile.contents().name()))) return;
-            } else if (!FilmObjects.foreign(BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType()))) return;
+            }
             if (mc.player.distanceToSqr(access.above$sparkX(),access.above$sparkY(),access.above$sparkZ())<=64*64)
-                live.put(sprite,++sequence);
+                fresh.put(sprite,++sequence);
         } catch (RuntimeException | LinkageError incompatible) { /* an optional observer must not break a factory */ }
     }
     private static int channel(float value) { return Mth.clamp(Math.round(value*255),0,255); }
@@ -112,10 +114,14 @@ public final class SparkRecorder {
         long now=world.getGameTime();
         if (now==tick) return;
         tick=now;
-        if (live.isEmpty() && feeds.isEmpty() && history.isEmpty()) return;
+        if (fresh.isEmpty() && live.isEmpty() && feeds.isEmpty() && history.isEmpty()) return;
         long start=System.nanoTime();
-        if (!live.isEmpty()) {
+        if (!fresh.isEmpty() || !live.isEmpty()) {
             scratch.clear();
+            for (var entry:fresh.entrySet()) {
+                try { observe(entry.getKey(),entry.getValue()); }
+                catch (RuntimeException | LinkageError incompatible) { /* optional sprite */ }
+            }
             var it=live.entrySet().iterator();
             while (it.hasNext()) {
                 var entry=it.next();
@@ -125,6 +131,11 @@ public final class SparkRecorder {
                 try { observe(particle,entry.getValue()); }
                 catch (RuntimeException | LinkageError incompatible) { it.remove(); }
             }
+            for (var entry:fresh.entrySet()) {
+                if (live.size()>=FilmDust.COUNT*3) break;
+                if (entry.getKey().isAlive()) live.put(entry.getKey(),entry.getValue());
+            }
+            fresh.clear();
             if (scratch.position()>0) {
                 history.put(tick,Arrays.copyOf(scratch.array(),scratch.position()));
                 used+=scratch.position()+96;
@@ -197,7 +208,7 @@ public final class SparkRecorder {
                 var tile=lookup.get(dot.icon());
                 if (tile==null || !tile.read()) continue;
                 if (!feed.sent.contains(tile.id)) {
-                    if (feed.sent.size()>=FilmDust.ICON_LIMIT || extra+tile.bytes.length>12000) continue;
+                    if (feed.sent.size()>=FilmDust.ICON_LIMIT || extra+tile.bytes.length>40000) continue;
                     feed.sent.add(tile.id);
                     icons.add(new ByteArrayTag(tile.bytes));
                     extra+=tile.bytes.length+5;

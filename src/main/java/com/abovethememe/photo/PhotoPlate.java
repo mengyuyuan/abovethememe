@@ -53,7 +53,12 @@ final class PhotoPlate implements AutoCloseable {
     int texture() { return texture; }
     public void close() {
         if (buffer!=0) glDeleteFramebuffers(buffer);
-        if (image!=null) mc.getTextureManager().release(image);
+        if (image!=null) {
+            // Escape can close the sheet while the GUI still has this plate selected for its next draw.
+            if (com.mojang.blaze3d.systems.RenderSystem.getShaderTexture(0)==texture)
+                com.mojang.blaze3d.systems.RenderSystem.setShaderTexture(0,0);
+            mc.getTextureManager().release(image);
+        }
         image=null;buffer=texture=width=height=0;
     }
 }

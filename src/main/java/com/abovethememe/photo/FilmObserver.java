@@ -79,7 +79,8 @@ public final class FilmObserver {
     }
     public static void visible(Entity e) {
         if (mc.player==null || mc.level!=world || world==null || world.dimension()!=Level.OVERWORLD ||
-                e.level()!=world || !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType())) ||
+                e.level()!=world || (!(e instanceof net.minecraft.client.player.AbstractClientPlayer) &&
+                !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) ||
                 e.isInvisible() || mc.player.distanceToSqr(e)>48*48 || world.getEntity(e.getId())!=e) return;
         if (!(e instanceof LivingEntity) && !FilmObjects.extra(e)) return;
         var entry=seen.computeIfAbsent(e.getUUID(),k->new Visible());
@@ -94,6 +95,8 @@ public final class FilmObserver {
         long now=world.getGameTime();
         if (now==tick) return;
         tick=now;
+        // First-person visitors never pass through the world renderer themselves.
+        visible(mc.player);
         if (seen.isEmpty() && order.isEmpty() && feeds.isEmpty()) return;
         long started=System.nanoTime();
         if (!seen.isEmpty()) {
@@ -133,7 +136,7 @@ public final class FilmObserver {
                         }
                     }
                 } catch (RuntimeException | LinkageError unsupported) { /* retry private renderers infrequently */ }
-                target.next=now+(saved?FilmPose.STEP:100);
+                target.next=now+(saved?FilmPose.STEP:mob instanceof net.minecraft.world.entity.player.Player?10:100);
                 rotate.add(id);
                 if (--budget==0 || System.nanoTime()>=until) break;
             }
@@ -212,8 +215,8 @@ public final class FilmObserver {
                 Math.abs(ask.getLong("Taken")-tick)>240 || ask.getInt("After")>ServerConfig.PHOTO_MAX_AFTER.get()*1200 ||
                 ask.getInt("Before")>ServerConfig.PHOTO_MAX_BEFORE.get()*1200) return;
         var art=FilmArt.read(bytes);
-        if (art!=null && sample!=null)
-            feeds.addLast(new Feed(ask,key,actor,new FilmPose.Base(art),reuse?null:new Style(sample),forms));
+        if (art!=null && (sample!=null || key.startsWith("e/minecraft:player#")))
+            feeds.addLast(new Feed(ask,key,actor,new FilmPose.Base(art),reuse || sample==null?null:new Style(sample),forms));
     }
     // Round robin across simultaneous exposures. A slow connection does not create another frame queue.
     private static void flush(long now) {

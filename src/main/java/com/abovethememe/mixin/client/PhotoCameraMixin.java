@@ -18,8 +18,17 @@ abstract class PhotoCameraMixin {
 
     @Inject(method="setup",at=@At("TAIL"))
     private void above$oldView(BlockGetter level,Entity entity,boolean third,boolean front,float partial,CallbackInfo ci) {
-        if (!PhotoView.active() || entity!=Minecraft.getInstance().player ||
-                (Object)this!=Minecraft.getInstance().gameRenderer.getMainCamera()) return;
+        var camera=Minecraft.getInstance().gameRenderer.getMainCamera();
+        if (entity!=Minecraft.getInstance().player || (Object)this!=camera) return;
+        if (!PhotoView.active()) {
+            var walk=com.abovethememe.photo.PhotoCrossing.camera(entity,third,front,camera.getPosition(),
+                    camera.getYRot(),camera.getXRot());
+            if (walk!=null) {
+                setPosition(walk.point());
+                setRotation(walk.yaw(),walk.pitch());
+            }
+            return;
+        }
         var shot=PhotoView.camera();
         if (shot!=null) {
             // At the shutter the visitor can occupy the recorded player's exact head position.

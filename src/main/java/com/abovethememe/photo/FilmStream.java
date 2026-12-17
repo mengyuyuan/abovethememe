@@ -201,7 +201,7 @@ final class FilmStream {
         var refs=new LinkedHashSet<FilmMotion.Ref>();
         for (var raw:message.getList("Poses",10)) {
             var row=(CompoundTag)raw;
-            if (!row.hasUUID("Key") || !row.contains("Mob")) continue;
+            if (!row.hasUUID("Key") || (!row.contains("Mob") && !row.hasUUID("Skin"))) continue;
             var ref=FilmMotion.ref(row);
             if (f.motion.offset!=0) row.putInt("ArtOffset",f.motion.offset);
             if (!f.motion.tracks.containsKey(ref)) continue;
