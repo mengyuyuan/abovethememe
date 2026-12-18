@@ -15,7 +15,8 @@ final class SpineGlow {
             case "skull","crown" -> 4.7f;
             case "golden_spine","seal_lock","implant","pulse" -> 5.9f;
             case "flame","rush_scale" -> 1.62f;
-            case "trigrams","inlay" -> 2.65f;
+            case "trigrams","inlay","pinion","hitch" -> 2.65f;
+            case "backbone" -> 3.43f;
             case "pillar" -> 0.52f;
             default -> name.startsWith("chain_") ? 2.68f : 0;
         };

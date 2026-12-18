@@ -22,6 +22,7 @@ import java.util.Locale;
 /** OOB_SPINE_INCH=1 with the isolated pair fixture. Local host drives via real key mappings. */
 final class InchPairTest {
     static final boolean ENABLED="1".equals(System.getenv("OOB_SPINE_INCH"));
+    static final boolean FLIGHT="1".equals(System.getenv("OOB_SPINE_FLIGHT"));
     private static int prepared=-1,begin=-1,clock=-1,frame=-1,mounts;
     private static boolean ridden,jumped,turned,giantDrove,keptForm;
     private static Cow cow;
@@ -32,6 +33,7 @@ final class InchPairTest {
     static boolean server(ServerLevel level,ServerPlayer driver,ServerPlayer viewer,int now) {
         if(prepared<0) {
             prepared=now;
+            if(FLIGHT) level.setDayTime(12820);
             level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOMOBLOOT).set(false,level.getServer());
             driver.setGameMode(GameType.SURVIVAL);
             driver.connection.teleport(.5,-60,.5,0,17);
@@ -55,7 +57,8 @@ final class InchPairTest {
             if(!ridden) {
                 mounts++;
                 if(firstCart==null) firstCart=cart;
-                viewer.connection.teleport(-14.4,-53.1,t>300?10.8:19.8,-124,18);
+                if(FLIGHT) viewer.connection.teleport(t>300?13.6:-11,-56.8,t>300?7.8:19.8,t>300?83:-128,9);
+                else viewer.connection.teleport(-14.4,-53.1,t>300?10.8:19.8,-124,18);
             }
             giantDrove|=SpineBody.giant(driver) && cart.getDeltaMovement().horizontalDistance()>.25;
             moved=Math.max(moved,cart.getZ()-.5);
@@ -70,7 +73,7 @@ final class InchPairTest {
             viewer.connection.teleport(-11.5,-55.4,9.4,-135,13);
         }
         if(giantDrove && !ridden && SpineBody.giant(driver)) keptForm=true;
-        if(t>=490) {
+        if(t>=(FLIGHT?611:490)) {
             boolean ok=mounts==2 && moved>10 && jumped && turned && !ridden && firstCart.isRemoved()
                     && !cow.isAlive() && SpineBody.active(driver) && keptForm && !SpineBody.giant(driver);
             System.out.println("INCH-SERVER "+(ok?"FINISHED":"FAILED")+" mounts="+mounts+" travel="+moved+
@@ -95,7 +98,21 @@ final class InchPairTest {
         }
         if(clock%15==0 && actor.getVehicle() instanceof DragonCarriage cart)
             System.out.println("INCH-CLIENT t="+clock+" "+cart.position()+" pace="+cart.pace(1));
+        if(FLIGHT && clock>=104) mc.options.hideGui=true;
         if(guest) return;
+        if(FLIGHT && clock>=416) {
+            if(clock==417) mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            if(clock==421 || clock==584) KeyMapping.click(ClientSetup.DRAGON_DRIVE.getKey());
+            if(clock==593) KeyMapping.click(ClientSetup.DRAGON_NINE.getKey());
+            if(clock==464) mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            if(clock==509) mc.options.setCameraType(CameraType.FIRST_PERSON);
+            if(clock==535) mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            if(clock==587) mc.options.setCameraType(CameraType.FIRST_PERSON);
+            mc.options.keyJump.setDown(clock==451 || clock==495 || clock==548);
+            mc.options.keyUp.setDown(clock>=432 && clock<567);
+            if(clock>=448 && clock<567) mc.player.setYRot((clock-447)*3.78f);
+            return;
+        }
         mc.options.keyJump.setDown(clock==54 || clock==131);
         if(clock==43 || clock==62 || clock==82) {
             for(var e:mc.level.entitiesForRendering()) if(e instanceof Cow target && target.distanceTo(mc.player)<3.2) {
@@ -120,11 +137,11 @@ final class InchPairTest {
     }
 
     static void proof(Minecraft mc,float partial,boolean reel) {
-        if(clock<38 || clock>195 && clock<416 || clock>475 || !reel) return;
+        if(clock<(FLIGHT?106:38) || clock>195 && clock<416 || clock>(FLIGHT?588:475) || !reel) return;
         int n=(int)Math.floor((clock+partial)*1.5);
         if(n<=frame) return;
         frame=n;
-        Screenshot.grab(mc.gameDirectory,String.format(Locale.ROOT,"inch-%04d.png",n),
+        Screenshot.grab(mc.gameDirectory,String.format(Locale.ROOT,FLIGHT?"flight-%04d.png":"inch-%04d.png",n),
                 mc.getMainRenderTarget(),m->{});
     }
 }

@@ -423,14 +423,16 @@ public final class SpinePairTest {
         level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,level.getServer());
         level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,level.getServer());
         level.setDayTime(12725);
-        for(int x=-22;x<=22;x++) for(int z=-20;z<=31;z++) {
+        int radius=InchPairTest.FLIGHT?52:22;
+        for(int x=-radius;x<=radius;x++) for(int z=-radius+2;z<=radius+9;z++) {
             double r=Math.hypot(x,z);
             var block=(x%6==0 || z%6==0)?Blocks.DEEPSLATE_TILES:Blocks.POLISHED_BLACKSTONE_BRICKS;
             if(Math.abs(r-7.5)<.4 || Math.abs(r-16.5)<.4) block=Blocks.WAXED_OXIDIZED_COPPER;
             if(Math.abs(r-8.5)<.41 && (x%4==0 || z%4==0)) block=Blocks.GILDED_BLACKSTONE;
             if(x%9==0 && z%9==0 && r>4) block=Blocks.OCHRE_FROGLIGHT;
             level.setBlock(new BlockPos(x,-61,z),block.defaultBlockState(),2);
-            if(Math.abs(x)==14 && z%7==0 || z==-14 && x%7==0) {
+            int edge=InchPairTest.FLIGHT?45:14;
+            if(Math.abs(x)==edge && z%7==0 || z==-edge && x%7==0) {
                 for(int h=0;h<8;h++) {
                     var column=switch(h) {
                         case 1,5 -> Blocks.CUT_COPPER;

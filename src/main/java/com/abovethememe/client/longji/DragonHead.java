@@ -30,9 +30,14 @@ final class DragonHead {
     }
 
     static void draw(Cuboids head, DragonKind k, double time, double effort, boolean fine) {
+        draw(head,k,time,effort,fine,null);
+    }
+
+    static void draw(Cuboids head,DragonKind k,double time,double effort,boolean fine,DragonRig.Gallop run) {
         int mane=k.mane, top=mix(k.scale,k.trim,k==KING?.04:.26);
         int dark=k.shadow, eye=k==TRICEPS ? 0xffba40 : k.fire;
         double open=k==PECTORAL ? 12+24*effort : 5+7*effort+1.3*Math.sin(time*.23);
+        if(run!=null) open+=run.roar()*(k==KING?31:14);
         // Flat crown, narrow nasal bridge and a squared nose.
         head.scale(0,0,0,8.7,6.8,8.35,k.scale);
         head.scale(0,2.28,-.42,7.5,3.2,7.6,top);
@@ -70,6 +75,22 @@ final class DragonHead {
             head.at(s*4.15,-1.29,1.8).pitch(18).yaw(-25*s)
                     .box(0,0,-1.63,1.92,1.79,5.6,k==FOREARMS?0xc5b5a8:top,HAIR);
             horn(head.at("antler_"+side,s*2.84,3.21,-1.05),k,s);
+            if(run!=null) {
+                // Paired feelers arc out from the nose, then stream behind the jaw.
+                var thread=head.at("whisker_"+side,s*2.6,-1.48,8.93);
+                var last=new org.joml.Vector3f();
+                int n=fine?10:6;
+                for(int j=1;j<=n;j++) {
+                    double q=j/(double)n, phi=run.phase()*1.45-5*q+s*.5;
+                    var next=new org.joml.Vector3f(
+                            (float)(s*(11*Math.sin(q*1.77)+q*2.5*Math.sin(phi))),
+                            (float)(-2.3*Math.sin(q*4.1)+q*3.5*Math.cos(phi)),
+                            (float)(-q*q*(11+13*run.speed())));
+                    thread.bar(last,next,.46-.29*q,q>.62?k.fire:IVORY,q>.62?LIGHT:PLATE);
+                    last=next;
+                }
+                continue;
+            }
             // Stiff sections flutter about the whisker root, preserving right angles.
             Cuboids whisker=head.at("whisker_"+side,s*2.6,-1.48,8.93)
                     .yaw(s*(22+3*Math.cos(.15*time))).roll(s*(2.7*Math.sin(.18*time)-4));
@@ -93,6 +114,11 @@ final class DragonHead {
                         .yaw(-s*(27+6*Math.sin(i*1.1)+5*Math.sin(time*.15-.45*i)))
                         .pitch(22-12*i+3*Math.cos(time*.14-i*.44));
                 double len=(8.7+(i%2)*2.35)*sweep;
+                if(run!=null) {
+                    lock.pitch(8*run.speed()+10*Math.cos(run.phase()*1.86-i*.76+s*.61))
+                            .yaw(s*(8*run.speed()+5*Math.sin(run.phase()+i)));
+                    len*=1.12+.21*run.speed();
+                }
                 if(fine) {
                     Cuboids inner=head.at("ruff",s*2.44,1.91-1.57*i,-3.18)
                             .yaw(-s*16).pitch(19-12*i);

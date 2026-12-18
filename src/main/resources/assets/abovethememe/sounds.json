@@ -17,6 +17,14 @@
       "abovethememe:inch_recall"
     ]
   },
+  "dragon_haul": {
+    "subtitle": "subtitles.abovethememe.dragon_haul",
+    "sounds": ["abovethememe:dragon_haul"]
+  },
+  "dragon_land": {
+    "subtitle": "subtitles.abovethememe.dragon_land",
+    "sounds": ["abovethememe:dragon_land"]
+  },
   "dayun_tires": {
     "subtitle": "subtitles.abovethememe.dayun_tires",
     "sounds": ["abovethememe:dayun_tires"]

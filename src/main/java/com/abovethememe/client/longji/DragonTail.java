@@ -44,6 +44,37 @@ final class DragonTail {
         }
     }
 
+    /** Follow the tangent of a travelling wave. Building along -Z keeps the belly down
+     * even when the chest is almost level or a front claw is driving into a turn. */
+    static void flight(Cuboids root,DragonKind k,DragonRig.Gallop run,boolean fine,boolean distant) {
+        int count=distant?9:fine?23:16;
+        Vector3f a=new Vector3f(0,11,0);
+        double reach=k==KING?86:68;
+        for(int i=1;i<=count;i++) {
+            double q=i/(double)count;
+            double omega=run.phase()-q*7.3;
+            double sway=(6+9*run.speed())*Math.sin(omega)+22*run.turn()*q;
+            double y=11-6.4*ease(q,0,.25)+q*(9.1*Math.sin(omega-1.2)+5-8*run.lift());
+            Vector3f b=new Vector3f((float)(sway*q),(float)y,(float)(-reach*q));
+            Cuboids link=root.span("wake_tail",b,a).roll(12*Math.cos(omega));
+            double width=(9.7-6.2*q)*(1-.82*ease(q,.65,1));
+            double length=a.distance(b)+.29*width;
+            link.scale(0,0,0,width,.89*width,length,mix(k.scale,k.shadow,(i&1)*.21));
+            if(!distant) {
+                link.box(0,-.43*width,0,.72*width,.23*width,length,BONE,PLATE);
+                double fin=width*(.59+.24*Math.sin(omega+.36));
+                link.at("fin",0,.37*width,0).pitch(-37)
+                        .box(0,fin*.36,0,.34*width,fin,length*.69,k==KING?GOLD:k.mane,HAIR);
+                if(fine && i%2==0) {
+                    for(int s=-1;s<=1;s+=2) link.at(s*.4*width,.22*width,0).roll(-s*31)
+                            .box(0,0,0,.26*width,.46*width,length*.7,k.trim,GLYPH);
+                }
+                if(k==KING || q>.67) link.light(0,.49*width,0,.19*width,.14*width,length,k.fire);
+            }
+            a=b;
+        }
+    }
+
     private static Vector3f node(double t,boolean flying,double time) {
         if(flying) {
             double wave=1.3*Math.PI*t*1.76-time*.15;

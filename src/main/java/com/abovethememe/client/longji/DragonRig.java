@@ -22,6 +22,11 @@ public final class DragonRig {
         }
     }
 
+    /** The travelling form pitches at the hips. The skull and tail have independent horizons. */
+    record Gallop(double phase,double pitch,double bank,double turn,double speed,double roar,double lift) {
+        double stroke(int side) { return Math.sin(phase+side*1.35); }
+    }
+
     public record Anchors(Vector3f left, Vector3f right, Vector3f buckle, Vector3f mouth) {
         Vector3f palm(int side) { return side>0 ? left : right; }
     }
@@ -31,13 +36,18 @@ public final class DragonRig {
     }
 
     static Anchors draw(Cuboids base, DragonKind k, Pose pose, boolean distant) {
+        return draw(base,k,pose,distant,null);
+    }
+
+    static Anchors draw(Cuboids base, DragonKind k, Pose pose, boolean distant, Gallop run) {
         double f=pose.effort, t=pose.time;
         boolean seated=pose.stance==Stance.SEATED;
-        if (!seated) DragonTail.draw(base,k,t,pose.stance==Stance.TOWING,pose.fine,distant);
-        double twist=k==OBLIQUES?54*f:0;
+        if(run!=null) DragonTail.flight(base,k,run,pose.fine,distant);
+        else if (!seated) DragonTail.draw(base,k,t,pose.stance==Stance.TOWING,pose.fine,distant);
+        double twist=run!=null?(k==OBLIQUES?21:8)*Math.sin(run.phase-.35)*(.32+.68*run.speed):k==OBLIQUES?54*f:0;
         double rise=k==QUADS?4*ease(f,.64,.99)-4*f*(1-ease(f,.58,.94)):0;
         Cuboids body=base.at("trunk",0,11,0).yaw(-twist*.29)
-                .pitch(seated?11-18*f:k==QUADS?4:1.18*Math.sin(t*.17));
+                .pitch(run!=null?run.pitch:seated?11-18*f:k==QUADS?4:1.18*Math.sin(t*.17));
         double shoulderY=(k==QUADS?20:25)+rise;
         double shoulderZ=k==QUADS?2.3:0;
         double dip=switch(k) {
@@ -55,10 +65,20 @@ public final class DragonRig {
             case PECTORAL -> 1.38-f;
             default -> 1.72;
         };
+        if(run!=null) {
+            // Extend the neck out of the shoulders on the downstroke and carry the snout high.
+            neckHeight+=1.8+2.2*run.speed+1.4*run.roar;
+            thrust-=Math.sin(Math.toRadians(run.pitch))*(k==DELTOID?5.8:3.1);
+        }
         int rows=distant?4:8;
         for(int i=0;i<rows;i++) {
             double q=(double)i/(rows-1), depth=Math.sin(q*5.14)*2.32+shoulderZ*q;
             double curve=(k==KING?0:k==OBLIQUES?1.52:k==QUADS?0:.52)*Math.sin(q*5.65);
+            if(run!=null) {
+                double arc=Math.sin(q*Math.PI);
+                curve+=arc*1.74*Math.sin(run.phase-1.3+q*2.4);
+                depth+=arc*1.94*Math.cos(run.phase+q*2.1);
+            }
             double swell=k==OBLIQUES?0:k==QUADS?.38:k==TRAPS?1.27:1;
             double w=8.65+4.18*Math.pow(q,1.7)*swell+1.21*ease(q,.31,.69);
             Cuboids row=body.at("abdomen",curve,q*shoulderY,depth).yaw(twist*q*q);
@@ -92,7 +112,12 @@ public final class DragonRig {
             if(k!=KING) vertebra.at(0,.1,-w*.51).pitch(27)
                     .box(0,0,-1.27,2.51,2.24,4.71,k.mane,HAIR);
         }
-        Cuboids skull=chest.at("skull",0,neckHeight,thrust).yaw(switch(k){
+        Cuboids skull=chest.at("skull",0,neckHeight,thrust);
+        if(run!=null) {
+            skull.yaw(-twist*.79-14*run.turn+6.1*Math.sin(run.phase+.8))
+                    .pitch(-run.pitch-6-12*run.roar-11*run.lift+4.6*Math.cos(run.phase+.74))
+                    .roll(-run.bank*.64+3*Math.sin(run.phase)).size(k==KING?1.4:1.23);
+        } else skull.yaw(switch(k){
             case BICEPS -> -34*f;
             case OBLIQUES -> -twist*.76;
             case KING -> 111*pose.glance;
@@ -105,14 +130,18 @@ public final class DragonRig {
             default -> 1.83*Math.sin(t*.11);
         });
         if(distant) DragonHead.silhouette(skull,k,f);
-        else DragonHead.draw(skull,k,t,f,pose.fine);
+        else DragonHead.draw(skull,k,t,f,pose.fine,run);
         for (int s=-1;s<=1;s+=2) {
             switch(k) {
                 case KING -> lats(chest,s,pose.spread,f);
                 case TRAPS -> shrug(chest,s,f);
                 case PECTORAL -> furnace(chest,s,f);
                 case OBLIQUES -> flank(body,s,twist,f);
-                case QUADS -> DragonTail.legs(base,s,f,pose.fine);
+                case QUADS -> {
+                    Cuboids hips=run==null?base:body.at(0,0,0)
+                            .pitch(-run.pitch*.33+run.stroke(s)*(4+23*run.speed)).at(0,-11,0);
+                    DragonTail.legs(hips,s,run==null?f:.47+.45*run.stroke(s),pose.fine);
+                }
                 default -> {
                     chest.at(s*5.22,-2.33,.06).roll(s*18)
                             .scale(0,0,0,5.46,8.77,8.38,k.scale);
@@ -148,9 +177,9 @@ public final class DragonRig {
             }
         }
         if(k==KING) goldenSpine(body,pose.ignite);
-        Vector3f left=DragonArms.draw(chest,k,1,f,pose.spread,t,pose.fine,seated,distant);
+        Vector3f left=DragonArms.draw(chest,k,1,f,pose.spread,t,pose.fine,seated,distant,run);
         Vector3f right=DragonArms.draw(chest,k,-1,k==BICEPS&&pose.stance==Stance.TOWING?.55*f:f,
-                pose.spread,t,pose.fine,seated,distant);
+                pose.spread,t,pose.fine,seated,distant,run);
         return new Anchors(left,right,buckle,skull.point(0,-3,10.9));
     }
 

@@ -35,15 +35,18 @@ public final class SpineLens {
     }
 
     public static Shot coach(Entity player,boolean front,float partial) {
-        // An elevated three-quarter front view keeps the leader from hiding the driver.
-        float yaw=player.getViewYRot(partial)+(front?234:0);
-        float pitch=net.minecraft.util.Mth.clamp((front?-1:1)*player.getViewXRot(partial)+(front?27:19),-76,82);
+        if(!(player.getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart)) return null;
+        var f=cart.motion().frame(partial);
+        // The boom trails the bend. The orbit remains relative to free look, never to locked input.
+        float yaw=player.getViewYRot(partial)+(front?219:0)-(float)(f.lean()*(front?11.1:14.6));
+        float pitch=net.minecraft.util.Mth.clamp((front?-1:1)*player.getViewXRot(partial)
+                +(front?29:16)-(float)(f.pace()*3.8+f.lift()*2.7),-76,82);
         Vec3 eye=player.getEyePosition(partial);
-        var cart=player.getVehicle();
-        if(cart==null) return null;
         float heading=net.minecraft.util.Mth.rotLerp(partial,cart.yRotO,cart.getYRot());
-        Vec3 focus=eye.add(Vec3.directionFromRotation(0,heading).scale(front?6.35:1.42));
-        Vec3 pos=focus.subtract(Vec3.directionFromRotation(pitch,yaw).scale(front?15.55:9.47));
+        Vec3 focus=eye.add(Vec3.directionFromRotation(0,heading).scale(front?8.08+1.07*f.pace():2.27))
+                .add(0,(front?.27:.54)-.24*f.lift(),0);
+        double distance=(front?17.66:10.87)+f.pace()*(front?2.34:1.38)+.91*f.surge();
+        Vec3 pos=focus.subtract(Vec3.directionFromRotation(pitch,yaw).scale(distance));
         var wall=player.level().clip(new ClipContext(eye,pos,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
         if(wall.getType()!=HitResult.Type.MISS) {
             Vec3 back=wall.getLocation().subtract(eye);

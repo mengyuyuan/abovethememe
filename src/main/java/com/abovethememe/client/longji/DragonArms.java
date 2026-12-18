@@ -10,7 +10,7 @@ final class DragonArms {
     private DragonArms() {}
 
     static Vector3f draw(Cuboids shoulders, DragonKind k, int s, double f, double spread,
-                         double time, boolean fine, boolean rowing, boolean distant) {
+                         double time, boolean fine, boolean rowing, boolean distant, DragonRig.Gallop run) {
         String side=s<0?"R":"L";
         double shoulderX=8, shoulderY=0, shoulderZ=0, upper=8, lower=8, radius=2, hand=1;
         // roll is lateral abduction, pitch is flexion. The axes point down from the shoulder.
@@ -57,6 +57,18 @@ final class DragonArms {
                 shoulderX=9.07; radius=2.41; upper=7.47; lower=10.38; hand=1.41;
                 lift=28; forward=7+9*f; bend=19+26*f; inward=31+13*f; twist=61*f;
             }
+        }
+        if(run!=null) {
+            // The outside claw reaches while the other folds behind the breastplate.
+            double stroke=run.stroke(s), drag=Math.cos(run.phase()+s*1.35);
+            double drive=.24+.76*run.speed();
+            shoulderZ+=1.86*drive*stroke;
+            shoulderY+=1.23*drive*drag;
+            lift=lift*.45+(k==KING?33:17)+drive*(8*drag+9*s*run.turn());
+            forward=run.pitch()*.61+5+forward*.22+drive*(38*stroke-8*drag);
+            bend=36+drive*(23*drag-13*stroke)+(k==BICEPS?22:0);
+            inward=13+inward*.44+10*stroke;
+            twist=-s*12-18*drag;
         }
         Cuboids b=shoulders.at("upper_"+side,s*shoulderX,shoulderY,shoulderZ)
                 .roll(s*lift).pitch(-forward+1.7*Math.sin(.14*time+s));
@@ -108,7 +120,7 @@ final class DragonArms {
                 b.scale(0,-upper*.54,.68,width*1.24,upper*.67,width*1.19,k.scale);
         }
         Cuboids fore=b.at("fore_"+side,0,-upper,0);
-        if(k==BICEPS) {
+        if(k==BICEPS && run==null) {
             // Curl in the plane of the silhouette, with a little real depth at the wrist.
             fore.pitch(forward).roll(-s*lift).roll(s*(9+168*f)).pitch(-17).yaw(s*twist);
         } else fore.pitch(-bend).roll(-s*inward).yaw(s*twist);
@@ -123,13 +135,14 @@ final class DragonArms {
             double cuff=(k==FOREARMS?7.42:width+.93);
             cuff(fore.at(0,-lower+.82,0),cuff,k==TRICEPS?0xac6a29:ENAMEL);
         }
-        Cuboids paw=fore.at("paw_"+side,0,-lower-.52,0).roll(k==BICEPS?s*69*f:0).size(hand);
+        Cuboids paw=fore.at("paw_"+side,0,-lower-.52,0).roll(run!=null?9*s*run.stroke(s):k==BICEPS?s*69*f:0).size(hand);
+        if(run!=null) paw.pitch(-17-20*run.stroke(s));
         if(distant) {
             paw.scale(0,-1,0,5,3.77,4.2,k.scale);
             paw.box(0,-2.94,.8,4.7,1.3,2.71,IVORY,PLATE);
             return paw.point(0,-1.92,.94);
         }
-        double curl=k==FOREARMS?f:rowing||k==BICEPS?.94:.19;
+        double curl=run!=null?.53-.42*run.stroke(s):k==FOREARMS?f:rowing||k==BICEPS?.94:.19;
         paw.scale(0,-.74,0,4.75,2.77,3.5,k.scale);
         for(int finger=-1;finger<=1;finger++) {
             double hold=ease(curl,0.1+.09*finger,.88+.1*finger);

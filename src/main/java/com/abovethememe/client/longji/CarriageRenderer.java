@@ -18,7 +18,7 @@ public final class CarriageRenderer extends EntityRenderer<SpineCarriage> {
     public CarriageRenderer(EntityRendererProvider.Context context) { super(context); }
     @Override public ResourceLocation getTextureLocation(SpineCarriage entity) { return SpineRenderer.ATLAS; }
     @Override public boolean shouldRender(SpineCarriage e,Frustum frustum,double x,double y,double z) {
-        return e.distanceToSqr(x,y,z)<112*112 && frustum.isVisible(e.getBoundingBox().inflate(18));
+        return e.distanceToSqr(x,y,z)<112*112 && frustum.isVisible(e.getBoundingBox().inflate(25));
     }
 
     @Override public void render(SpineCarriage cart,float yaw,float partial,PoseStack stack,
@@ -34,10 +34,14 @@ public final class CarriageRenderer extends EntityRenderer<SpineCarriage> {
             var vertices=SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.entityTranslucentCull(SpineRenderer.ATLAS)));
             var glow=detail==SpineScene.Detail.CLOSE?new SpineGlow():null;
             var mesh=new GhostMesh(vertices,eye,1,glow);
-            CarriageScene.draw(mesh,(cart.level().getGameTime()%72000)+partial,cart.pace(partial),
-                    cart.bank(partial),giant,detail);
-            if(glow!=null && glow.any())
-                glow.emit(SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.eyes(SpineVisual.FIRE))),eye);
+            var frame=cart.motion().frame(partial);
+            var wake=detail==SpineScene.Detail.FAR?null:new CarriageWake(eye,glow!=null);
+            CarriageScene.draw(mesh,cart.age(partial),frame,giant,detail,wake);
+            if(wake!=null) {
+                var fire=SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.eyes(SpineVisual.FIRE)));
+                if(glow!=null) glow.emit(fire,eye);
+                wake.emit(fire,cart.motion(),frame,partial,cart.age(partial),giant);
+            }
         } finally {
             stack.popPose();
         }

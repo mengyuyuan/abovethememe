@@ -5,7 +5,7 @@ import net.minecraft.world.level.Level;
 
 public final class SpineCarriage extends DragonCarriage {
     public SpineCarriage(EntityType<?> type,Level level) { super(type,level); }
-    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {}
+    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) { builder.define(START,0L); }
     @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps) {
         glideTo(x,y,z,yaw);
     }

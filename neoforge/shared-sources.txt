@@ -506,6 +506,7 @@ com/abovethememe/core/longji/SpineForm.java
 com/abovethememe/core/longji/SpineCombat.java
 com/abovethememe/core/longji/SpineDuel.java
 com/abovethememe/core/longji/InchStrike.java
+com/abovethememe/core/longji/CarriageMotion.java
 com/abovethememe/core/longji/SpineBody.java
 com/abovethememe/core/longji/SpineGraft.java
 com/abovethememe/client/longji/Cuboids.java
@@ -517,6 +518,8 @@ com/abovethememe/client/longji/DragonRig.java
 com/abovethememe/client/longji/SpineScene.java
 com/abovethememe/client/longji/Procession.java
 com/abovethememe/client/longji/CarriageScene.java
+com/abovethememe/client/longji/CarriageWake.java
+com/abovethememe/client/longji/CarriageHull.java
 com/abovethememe/client/longji/InchScene.java
 com/abovethememe/client/longji/InchVfx.java
 com/abovethememe/client/longji/InchRefraction.java

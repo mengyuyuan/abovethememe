@@ -1,7 +1,12 @@
 package com.abovethememe.entity;
 
 import com.abovethememe.core.longji.SpineBody;
+import com.abovethememe.core.longji.CarriageMotion;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import com.abovethememe.registry.ModEntities;
+import com.abovethememe.registry.ModSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -30,7 +35,9 @@ public abstract class DragonCarriage extends Entity {
     private int steps;
     private Vec3 destination=Vec3.ZERO;
     private float heading;
-    private float pace,bank,oldPace,oldBank;
+    protected static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(
+            DragonCarriage.class,EntityDataSerializers.LONG);
+    private final CarriageMotion motion=new CarriageMotion();
 
     protected DragonCarriage(EntityType<?> type,Level level) {
         super(type,level);
@@ -46,6 +53,7 @@ public abstract class DragonCarriage extends Entity {
         if(rider.getVehicle() instanceof SpineProjection seat) seat.dismiss();
         ServerLevel world=rider.serverLevel();
         DragonCarriage cart=new SpineCarriage(ModEntities.SPINE_CARRIAGE.get(),world);
+        cart.getEntityData().set(START,world.getGameTime());
         cart.moveTo(rider.getX(),rider.getY(),rider.getZ(),rider.getYRot(),0);
         // Recheck with the rider's actual height, including the 1.8x form and other scale mods.
         if(!world.noCollision(cart,cart.getBoundingBox().expandTowards(0,SEAT+rider.getBbHeight()-cart.getBbHeight(),0)))
@@ -57,7 +65,8 @@ public abstract class DragonCarriage extends Entity {
         }
         cart.refreshDimensions();
         cart.positionRider(rider);
-        cart.clink(.81f,.68f);
+        cart.clink(.63f,.68f);
+        cart.playSound(ModSounds.DRAGON_HAUL.get(),1.27f,.96f+cart.random.nextFloat()*.07f);
         return true;
     }
 
@@ -82,8 +91,10 @@ public abstract class DragonCarriage extends Entity {
         lastInput=level().getGameTime();
     }
 
-    public final float pace(float partial) { return Mth.lerp(partial,oldPace,pace); }
-    public final float bank(float partial) { return Mth.lerp(partial,oldBank,bank); }
+    public final CarriageMotion motion() { return motion; }
+    public final double age(float partial) { return Math.max(0,level().getGameTime()-getEntityData().get(START)+partial); }
+    public final float pace(float partial) { return (float)motion.frame(partial).pace(); }
+    public final float bank(float partial) { return (float)motion.frame(partial).lean(); }
 
     protected final void glideTo(double x,double y,double z,float yaw) {
         destination=new Vec3(x,y,z);
@@ -101,10 +112,8 @@ public abstract class DragonCarriage extends Entity {
             --steps;
         }
         double speed=position().subtract(previous).horizontalDistance();
-        oldPace=pace;
-        oldBank=bank;
-        pace+=.31f*((float)Math.min(1,speed/TOP_SPEED)-pace);
-        bank+=.23f*(Mth.clamp(Mth.wrapDegrees(getYRot()-before)/7f,-1,1)-bank);
+        motion.tick(getX(),getY(),getZ(),getYRot(),speed/TOP_SPEED,
+                Mth.wrapDegrees(getYRot()-before)/7f,getY()-previous.y);
     }
 
     @Override public void tick() {
@@ -157,6 +166,8 @@ public abstract class DragonCarriage extends Entity {
         move(MoverType.SELF,motion.add(0,rise,0));
         Vec3 moved=position().subtract(from);
         setDeltaMovement(moved.x,verticalCollision?0:rise,moved.z);
+        if(onGround() && v.y<-.29) playSound(ModSounds.DRAGON_LAND.get(),
+                (float)Math.min(1.24,-v.y*1.83),.92f+random.nextFloat()*.11f);
         if(onGround()) fallDistance=0;
         if(moved.horizontalDistanceSqr()>.09 && tickCount%16==0)
             clink(.19f,.74f+random.nextFloat()*.15f);

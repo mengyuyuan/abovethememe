@@ -17,6 +17,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> INCH = sound("inch");
     public static final DeferredHolder<SoundEvent, SoundEvent> INCH_FANG = sound("inch_fang");
     public static final DeferredHolder<SoundEvent, SoundEvent> INCH_RECALL = sound("inch_recall");
+    public static final DeferredHolder<SoundEvent, SoundEvent> DRAGON_HAUL = sound("dragon_haul");
+    public static final DeferredHolder<SoundEvent, SoundEvent> DRAGON_LAND = sound("dragon_land");
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(

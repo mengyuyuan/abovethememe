@@ -124,22 +124,28 @@ public final class SpineMuscle {
 
     /** Brace on the lid and pull the inside rein. Leave attacks, tools and shields alone. */
     public static void drive(AbstractClientPlayer p,PlayerModel<?> m,DragonCarriage cart,float partial) {
-        float pace=cart.pace(partial),turn=cart.bank(partial);
-        float pull=.075f+.18f*pace;
+        var f=cart.motion().frame(partial);
+        float pace=(float)f.pace(),turn=(float)f.lean();
+        float brace=(float)(.119*f.land()+.075*f.surge()-.064*f.lift());
+        float pull=.068f+.232f*pace+brace+(float)(.036*Math.sin(f.phase()-.54));
         m.body.xRot+=pull;
         m.body.z-=10*pull;
-        m.body.zRot-=turn*.13f;
+        m.body.zRot-=turn*.21f;
+        m.body.yRot+=turn*.12f;
+        m.body.x+=1.36f*turn;
+        m.head.zRot-=turn*.074f;
         m.head.z-=10*pull;
-        m.head.x+=1.56f*turn;
+        m.head.x+=3.31f*turn;
         m.hat.copyFrom(m.head);
         m.jacket.copyFrom(m.body);
         for(int s=-1;s<=1;s+=2) {
             if(!free(p,s>0)) continue;
             var arm=s>0?m.leftArm:m.rightArm;
             arm.z-=9*pull;
-            arm.xRot=-.95f-.34f*pace+.26f*s*turn;
-            arm.yRot=-s*.22f+.26f*turn;
-            arm.zRot=-s*.07f;
+            arm.x+=2.59f*turn;
+            arm.xRot=-1.04f-.29f*pace+.37f*s*turn-brace+(float)(.089*Math.sin(f.phase()+1.03*s));
+            arm.yRot=-s*.25f+.34f*turn;
+            arm.zRot=-s*(.07f+brace)-.14f*turn;
             (s>0?m.leftSleeve:m.rightSleeve).copyFrom(arm);
         }
     }
