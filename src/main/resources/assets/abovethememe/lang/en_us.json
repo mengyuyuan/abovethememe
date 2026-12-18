@@ -410,6 +410,18 @@
   "block.abovethememe.yulong_waymark": "Yulong Waymark",
   "block.abovethememe.yulong_spine": "Articulated Truss",
   "block.abovethememe.yulong_lens": "Suspended Lens",
+  "block.abovethememe.yulong_stair": "Yulong Ceramic Stairs",
+  "block.abovethememe.yulong_titanium_stair": "Gunmetal Stairs",
+  "block.abovethememe.yulong_alloy": "Gunmetal Plate",
+  "block.abovethememe.yulong_fascia": "Yulong Fascia",
+  "block.abovethememe.yulong_coffer": "Recessed Louver Light",
+  "block.abovethememe.yulong_sill": "Amber Cove Light",
+  "block.abovethememe.yulong_jade": "Jade Enamel",
+  "block.abovethememe.yulong_cabin": "Amber Cabin Window",
+  "block.abovethememe.yulong_brace": "Twin-Rib Pillar",
+  "block.abovethememe.yulong_planter": "Cultivation Bed",
+  "block.abovethememe.yulong_leaf": "Yulong Fir Leaves",
+  "block.abovethememe.yulong_inlay": "Guide Tile",
   "dimension.abovethememe.yulong": "Yulong",
   "biome.abovethememe.yulong": "Yulong City"
 }

@@ -238,27 +238,119 @@ public final class YulongAtlas {
         }
     }
 
+    // One texel is 1/16 m on the large panels. Etched seams and the window
+    // gasket use half texels, matching the station equipment atlas.
+    static void enamel(String id,int field,int shadow,int glint,int mottling) throws IOException {
+        tile(field);
+        var rnd=new Random(id.hashCode());
+        for(int i=0;i<53;i++) {
+            int x=rnd.nextInt(16),y=rnd.nextInt(16);
+            box(x*2,y*2,Math.min(16-x,1+rnd.nextInt(4))*2,2,
+                    dim(field,rnd.nextInt(2*mottling+1)-mottling));
+        }
+        box(0,0,32,1,glint);box(0,1,1,29,glint);
+        box(0,31,32,1,shadow);box(31,0,1,31,shadow);
+        box(30,30,1,1,shadow);
+        if(id.equals("alloy")||id.equals("jade")) {
+            box(3,2,12,1,dim(field,13));box(17,29,12,1,dim(field,-12));
+            for(int k:new int[]{3,26}) {
+                box(k,25,2,2,shadow);
+                box(k,27,2,1,glint);
+            }
+        }
+        save("block/yulong_"+id,0);
+    }
+
+    static void panes(String name,int light,int centre,int edge) throws IOException {
+        tile(0x142737);
+        box(2,1,29,29,edge);box(2,3,28,23,centre);
+        box(3,4,26,5,light);box(4,5,24,2,dim(light,17));
+        box(5,12,4,12,dim(centre,7));box(10,12,1,13,dim(centre,9));
+        box(17,9,2,18,dim(centre,-18));box(2,27,28,2,dim(centre,-31));
+        box(1,30,31,1,0x436075);box(1,1,1,28,0x304b62);
+        for(int i=0;i<5;i++)box(25-i*2,11+i*2,2,2,dim(centre,15));
+        save("block/yulong_"+name,1);
+    }
+
     static void city() throws IOException {
-        tile(0xe8eef1);save("block/yulong_pearl",1);
-        tile(0x9aadb8);save("block/yulong_fog",2);
-        tile(0x152334);save("block/yulong_jet",1);
-        tile(0xedf2f4);box(0,21,32,3,0xa0b7c5);box(0,23,32,2,0x5e8393);
-        box(0,24,32,1,0x486576);box(0,25,32,3,0xadf6ff);box(0,26,32,1,ICE);
+        enamel("pearl",0xe1e6e4,0xc3cdd0,0xf2f5ef,5);
+        enamel("fog",0x9aadba,0x798e9e,0xb4c5cd,6);
+        enamel("jet",0x172634,0x101b24,0x233748,4);
+        enamel("alloy",0x334556,0x182839,0x526574,8);
+        enamel("jade",0x237678,0x194950,0x459692,9);
+
+        tile(0xe4e8e5);
+        box(0,0,32,2,0xf3f2eb);box(0,12,32,1,0xced6d7);
+        box(0,13,32,2,0xadbcc2);box(0,15,32,2,0x879da9);
+        box(0,17,32,15,0x34495b);box(0,18,32,2,0x172836);
+        box(0,22,32,6,0x245867);box(0,23,32,4,0x38b7ba);
+        box(0,24,32,2,0xa5f3e7);box(0,30,32,2,0x192938);
+        save("block/yulong_fascia",1);
+
+        tile(0x263747);box(0,0,32,2,0x4a5d68);
+        box(0,3,32,7,0x1b2c39);box(0,10,32,3,0x946e46);
+        box(0,13,32,9,0xe9ac62);box(0,14,32,7,0xffd690);
+        box(0,16,32,4,0xfff1c0);box(0,22,32,2,0xbf8751);
+        box(0,24,32,3,0x655545);box(0,30,32,2,INK);
+        box(0,8,1,19,0x856641);
+        save("block/yulong_sill",1);
+
+        tile(0x374959);shade(0,0,32,32,0x344858,0x4c6275,0x152637);
+        box(4,0,2,32,0x1e3340);box(26,0,2,32,0x182734);
+        box(6,0,20,32,0x1c333c);
+        for(int k=0;k<2;k++) {
+            for(int i=0;i<5;i++) {
+                int c=i<2?0xd8f8ed:0x64d6cb;
+                box(14-i*2,16*k+i*2+2,2,4,c);
+                box(16+i*2,16*k+i*2+2,2,4,c);
+            }
+        }
+        save("block/yulong_inlay",1);
+
+        tile(0x243439);
+        var rng=new Random(3614);
+        for(int k=0;k<72;k++)box(rng.nextInt(16)*2,rng.nextInt(16)*2,2,2,dim(0x3b3c31,rng.nextInt(25)-14));
+        save("block/yulong_planter",0);
+        tile(0x153e39);
+        // A dark alpine spruce hedge. Chunky fans of pixels sit above the branches.
+        int[] greens={0x183e38,0x1c4a40,0x245948,0x307456,0x478963,0x64a871,0x9ac57d};
+        for(int y=0;y<16;y++)for(int x=0;x<16;x++) {
+            int r=rng.nextInt(4)+(y<4?1:0);
+            box(x*2,y*2,2,2,greens[r]);
+        }
+        for(int i=0;i<30;i++) {
+            int x=rng.nextInt(14)*2,y=rng.nextInt(14)*2;
+            int r=rng.nextInt(4)+1;
+            box(x,y+2,4,2,greens[r+1]);box(x+2,y,2,2,greens[r+2]);box(x+4,y+2,2,2,greens[r]);
+            box(x+2,y+4,2,2,greens[r-1]);
+        }
+        save("block/yulong_leaf",0);
+        tile(0xe3e8e7);box(0,0,32,1,0xf0f4f3);box(0,18,32,3,0xa0b7c5);
+        box(0,21,32,4,0x405365);box(0,25,32,3,0x20637b);
+        box(0,25,32,2,0xadf6ff);box(0,28,32,2,0x99adb9);box(0,31,32,1,0xb2c1c7);
         save("block/yulong_seam",1);
-        tile(0xe6f0f6);box(0,13,32,6,0x426075);box(0,14,32,4,0x54cbe7);box(0,15,32,2,ICE);
+        tile(0xdbe5e6);box(0,11,32,10,0x9aaeb7);box(0,12,32,8,0x426075);
+        box(0,14,32,4,0x45bfc9);box(0,15,32,2,ICE);
         save("block/yulong_line",1);
-        tile(0xf3ffff);save("block/yulong_frost",0);
-        tile(0x79defe);save("block/yulong_blue",1);
-        tile(0xffcf85);save("block/yulong_sun",1);
+
+        tile(0x90aeb6);shade(1,1,30,30,0xd4eee8,0xeaf8e9,0xb2d6d8);
+        box(3,3,26,26,0xf4ffef);box(7,7,18,18,0xfffefa);
+        save("block/yulong_frost",0);
+        tile(0x2a839e);shade(1,1,30,30,0x59cadb,0x78eafe,0x3399b5);
+        box(3,3,26,26,0x72d8e7);box(4,4,24,1,0xa3f3f4);
+        save("block/yulong_blue",1);
+        tile(0xcc9452);shade(1,1,30,30,0xffd486,0xffedbd,0xe9ac6b);
+        box(3,3,26,26,0xffe9af);save("block/yulong_sun",1);
         tile(0x13253a);box(0,9,32,14,0x386582);box(0,10,32,12,0x65b0d0);
         box(0,12,32,8,0x82dbfa);box(0,14,32,4,0xc6f9ff);save("block/yulong_rim",1);
-        tile(0x193650);
-        for(int y=0;y<32;y++)box(0,y,32,1,dim(0x193650,(int)(7*Math.cos(y*.19))));
-        box(0,0,32,1,0x112c42);box(0,1,1,31,0x122f47);
-        box(2,2,1,28,0x28516e);box(10,28,18,1,0x2a506a);save("block/yulong_window",1);
-        tile(0x294256);box(1,1,31,29,0x4f8da6);box(1,4,31,25,0x75b5c8);
-        box(1,4,31,3,0xbfe7ed);box(4,7,11,18,0x8ac7d2);
-        box(1,26,31,4,0x558aa1);box(17,0,1,32,0x193449);done("suite");
+        tile(0x112836);
+        box(1,1,30,29,0x214457);box(3,2,28,6,0x183649);
+        box(3,8,27,17,0x1d3b51);box(2,27,29,3,0x294b5e);
+        box(1,2,1,27,0x345870);box(0,30,32,1,0x0e2538);
+        for(int k=0;k<4;k++)box(21-k*2,9+k*2,2,2,0x28485b);
+        save("block/yulong_window",1);
+        panes("suite",0xc0eeed,0x5998af,0x325877);
+        panes("cabin",0xffedbd,0xbe8f58,0x71513d);
         tile(INK);box(0,1,32,30,0x374965);box(0,4,32,24,PEARL);box(0,6,32,5,SNOW);box(0,26,32,2,STEEL);done("spine");
         for(String id:new String[]{"stone","slate","ice"}){
             int base=id.equals("stone")?0x46566a:id.equals("slate")?0x334355:0xd5e3ed;
@@ -305,7 +397,7 @@ public final class YulongAtlas {
         for(int k=0;k<count;k++){
             double time=Math.PI*2*k/count;
             for(int x=0;x<n;x++)for(int y=0;y<n;y++){
-                double u=(x+.5)/n,v=(y+.5)/n;
+                double u=(lens?x+.5:x/4*4+2.)/n,v=(lens?y+.5:y/4*4+2.)/n;
                 double r=Math.hypot(x-31.5,y-31.5);
                 if(lens && r>31.6)continue;
                 double phase=lens?r*.75-time+Math.sin((x+y)*.15+time)*.24:
@@ -313,10 +405,10 @@ public final class YulongAtlas {
                 double wave=Math.cos(phase);
                 int glow=(int)(27*wave+16*Math.cos(phase*2)+52*Math.pow(Math.max(0,wave),12));
                 if(lens)glow+=(int)(.85*r);
-                if(!lens) glow=(int)(glow*.11+3*Math.sin(u*Math.PI*2)+4*Math.sin(4*Math.PI*v+time))-26;
+                if(!lens) glow=(int)(glow*.22+6*Math.sin(u*Math.PI*2)+6*Math.sin(4*Math.PI*v+time))-19;
                 int pixel=dim(color,glow);
                 if(lens&&r>=30.5)pixel=0xbefbff;
-                if(!lens && (x+67*y)%241==0 && k%15<6)pixel=0xc7fbff;
+                if(!lens && ((x/2+67*(y/2))%367==0) && ((k+x/2)%24)<7)pixel=0xc7fbff;
                 box(x,y+k*n,1,1,pixel);
             }
         }

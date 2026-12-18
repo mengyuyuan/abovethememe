@@ -77,7 +77,8 @@
           ],
           "cullface": "down"
         }
-      }
+      },
+      "shade": false
     }
   ],
   "display": {

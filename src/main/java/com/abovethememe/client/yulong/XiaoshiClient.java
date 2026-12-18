@@ -75,6 +75,7 @@ public final class XiaoshiClient {
 
     static void tick() {
         var mc=Minecraft.getInstance();
+        YulongOptics.tick(mc.level);
         if (mc.player==null) {
             if (!state.isEmpty()) state=new CompoundTag();
             world=null; glow=life=0; hologram=ItemStack.EMPTY;

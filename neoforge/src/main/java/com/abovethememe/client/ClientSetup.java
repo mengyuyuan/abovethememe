@@ -141,6 +141,12 @@ public class ClientSetup {
     public static void onRegisterShaders(RegisterShadersEvent event) throws IOException {
         event.registerShader(
                 new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "yulong_optics"),
+                        DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL),
+                shader -> ModShaders.yulongOptics = shader
+        );
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
                         ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "desktop_rift_portal"),
                         DefaultVertexFormat.POSITION_TEX),
                 shader -> ModShaders.desktopRiftPortal = shader

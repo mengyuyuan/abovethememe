@@ -8,7 +8,7 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 NS = "abovethememe:"
 ASSETS = ROOT / "src/main/resources/assets/abovethememe"
-NAMES = "shell deck strut plinth rib band caution light glass rack seal number mat gate seat bench receiver recorder scanner medic beacon capsule pearl fog jet slab fin seam frost blue sun rim window suite core stone slate ice hatch film return_gate city_gate hall_gate summit_gate lift waymark spine lens".split()
+NAMES = "shell deck strut plinth rib band caution light glass rack seal number mat gate seat bench receiver recorder scanner medic beacon capsule pearl fog jet slab fin seam frost blue sun rim window suite core stone slate ice hatch film return_gate city_gate hall_gate summit_gate lift waymark spine lens stair titanium_stair alloy fascia coffer sill jade cabin brace planter leaf inlay".split()
 DIRS = ("north", "east", "south", "west")
 PANELS = ("receiver", "recorder", "scanner", "medic")
 FACES = DIRS + ("up", "down")
@@ -81,7 +81,7 @@ def city(base):
           layers=[dict(block=NS+"yulong_stone",height=48)]))))
     write(base/"dimension_type/yulong.json",dict(ultrawarm=False,natural=False,piglin_safe=False,
           respawn_anchor_works=False,bed_works=True,has_raids=False,has_skylight=True,has_ceiling=False,
-          coordinate_scale=1.0,ambient_light=.51,fixed_time=12750,logical_height=256,
+          coordinate_scale=1.0,ambient_light=.22,fixed_time=12600,logical_height=256,
           effects="minecraft:overworld",infiniburn="#minecraft:infiniburn_overworld",
           min_y=0,height=256,monster_spawn_light_level=0,monster_spawn_block_light_limit=0))
     write(base/"worldgen/biome/yulong.json",dict(has_precipitation=False,temperature=.54,downfall=0,
@@ -167,6 +167,38 @@ def model(kind):
         box([0,0,0],[16,1,16],None,sides=dict(up="film",down="film"))
     elif kind.endswith("_gate"):
         box([0,0,7.85],[16,16,8.15],None,sides=dict(north=kind,south=kind))
+    elif kind in ("stair","stair_top","titanium_stair","titanium_stair_top"):
+        skin="alloy" if kind.startswith("titanium") else "pearl"
+        top=kind.endswith("_top")
+        box([0,8 if top else 0,0],[16,16 if top else 8,16],skin,full=False)
+        box([0,0 if top else 8,8],[16,8 if top else 16,16],skin,full=False,
+            sides={"up" if top else "down":None})
+    elif kind=="brace":
+        box([2,0,3],[14,16,13],"alloy",full=False)
+        for x in (0,11):
+            box([x,0,1],[x+5,16,15],"pearl",full=False)
+        for z in (2,13):
+            box([6,0,z],[10,16,z+1],"jade",full=False)
+    elif kind=="coffer":
+        box([0,8,0],[16,16,16],"alloy",sides=dict(down="frost"),full=False)
+        parts[-1]["shade"]=False
+        for x in (0,13):
+            box([x,3,0],[x+3,8,16],"pearl",full=False)
+        for z in (0,7,14):
+            box([3,6,z],[13,8,z+2],"alloy",full=False)
+    elif kind=="planter":
+        box([1,0,1],[15,3,15],"alloy",full=False)
+        box([0,3,0],[16,14,16],"pearl",sides=dict(up="planter"),full=False)
+        for z in (0,14):
+            box([0,14,z],[16,16,z+2],"jade",full=False)
+        for x in (0,14):
+            box([x,14,2],[x+2,16,14],"jade",full=False)
+    elif kind=="fascia":
+        box([0,0,0],[16,16,16],"fascia",sides=dict(up="pearl",down="alloy"),cull=True)
+    elif kind=="sill":
+        box([0,0,0],[16,16,16],"sill",sides=dict(up="alloy",down="sun"),cull=True)
+    elif kind=="inlay":
+        box([0,0,0],[16,16,16],"alloy",sides=dict(up="inlay"),cull=True)
     elif kind in ("slab","fin"):
         v=0 if kind=="slab" else 8
         box([0,v,0],[16,v+8,16],"pearl",full=False)
@@ -232,6 +264,9 @@ def model(kind):
         for hand in ("right","left"):
             display["firstperson_"+hand+"hand"]=dict(rotation=[-8,205,6],scale=[.55]*3)
     out = dict(textures=textures,elements=parts,display=display)
+    if kind in ("sun","frost","blue","rim","sill") or kind.endswith("_gate"):
+        for part in parts:
+            part["shade"]=False
     if kind in ("gate","gate_open","glass","hatch_open","film") or kind.endswith("_gate"):
         out.update(render_type="minecraft:cutout",ambientocclusion=False)
     return out
@@ -247,11 +282,14 @@ def assets():
             if part in ("gate","hatch"):
                 variants[state+",open=true"]=dict(model=name+"_open",y=i*90)
                 state+=",open=false"
+            if part in ("stair","titanium_stair"):
+                variants[state+",half=top"]=dict(model=name+"_top",y=i*90)
+                state+=",half=bottom"
             variants[state]=dict(model=name,y=i*90)
         write(ASSETS/"blockstates"/(id_+".json"),dict(variants=variants))
         write(ASSETS/"models/block"/(id_+".json"),model(part))
         write(ASSETS/"models/item"/(id_+".json"),dict(parent=name))
-    for part in ("gate_open","hatch_open"):
+    for part in ("gate_open","hatch_open","stair_top","titanium_stair_top"):
         write(ASSETS/"models/block"/("yulong_"+part+".json"),model(part))
     write(ASSETS/"models/item/xiaoshi_chip.json",model("chip"))
 

@@ -1,6 +1,11 @@
 package com.abovethememe.client.yulong;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
@@ -18,8 +23,32 @@ public final class StationDisplay {
         XiaoshiClient.hud(event.getGuiGraphics());
     }
     @SubscribeEvent public static void projection(RenderLevelStageEvent event) {
+        if (event.getStage()==RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
+            YulongOptics.show(new org.joml.Matrix4f(event.getModelViewMatrix()).mul(event.getPoseStack().last().pose()),
+                    event.getProjectionMatrix(),event.getCamera().getPosition(),event.getFrustum(),event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        }
         if (event.getStage()==RenderLevelStageEvent.Stage.AFTER_PARTICLES)
             XiaoshiClient.world(event.getPoseStack(),event.getCamera().getPosition(),event.getPartialTick().getGameTimeDeltaPartialTick(false));
+    }
+
+    static VertexBuffer upload() {
+        var format=DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL;
+        try(var storage=new ByteBufferBuilder(768*1024)) {
+            var b=new BufferBuilder(storage,VertexFormat.Mode.QUADS,format);
+            YulongOptics.emit((x,y,z,u,v,mat,ao,axis,nx,ny,nz)-> b.addVertex(x,y,z)
+                    .setUv(u,v).setColor(mat,ao,axis,255).setNormal(nx,ny,nz));
+            var vb=new VertexBuffer(VertexBuffer.Usage.STATIC);
+            try {
+                vb.bind();
+                vb.upload(b.buildOrThrow());
+                return vb;
+            } catch(RuntimeException e) {
+                vb.close();
+                throw e;
+            } finally {
+                VertexBuffer.unbind();
+            }
+        }
     }
 
     static void vertex(com.mojang.blaze3d.vertex.PoseStack stack, com.mojang.blaze3d.vertex.VertexConsumer vc,

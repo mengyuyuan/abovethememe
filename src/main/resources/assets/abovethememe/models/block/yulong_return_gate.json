@@ -34,7 +34,8 @@
             16
           ]
         }
-      }
+      },
+      "shade": false
     }
   ],
   "display": {

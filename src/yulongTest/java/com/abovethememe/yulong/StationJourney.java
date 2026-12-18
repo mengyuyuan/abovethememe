@@ -116,12 +116,29 @@ public final class StationJourney {
         piece.setNoPickUpDelay();
         p.level().addFreshEntity(piece);
     }
+    private static void step(Level world,BlockPos pos,ModuleType kind,Direction front,boolean top) {
+        var state=world.getBlockState(pos);
+        require(state.is(ModBlocks.station(kind)) && state.getValue(BlockStateProperties.HORIZONTAL_FACING)==front,
+                "placed "+kind+" facing "+front);
+        var boxes=state.getCollisionShape(world,pos).toAabbs();
+        double x=.5+.25*front.getStepX(),z=.5+.25*front.getStepZ();
+        double y=top?.75:.25;
+        require(boxes.stream().anyMatch(b->b.contains(x,y,z)) &&
+                boxes.stream().noneMatch(b->b.contains(x,1-y,z)) &&
+                boxes.stream().anyMatch(b->b.contains(1-x,1-y,1-z)),"solid tread, open half "+kind);
+    }
+
     private static void visit(ServerPlayer p) {
         var l=p.serverLevel();
         require(l.dimension()==Transit.YULONG,"portal to independent dimension");
         origin=new BlockPos(0,64,0);
         out=Direction.SOUTH;
         require(l.getBlockState(at(0,1,0)).is(ModBlocks.station(ModuleType.CORE)),"generated atrium");
+        step(l,at(0,1,4),ModuleType.TITANIUM_STAIR,Direction.SOUTH,false);
+        step(l,at(0,15,5),ModuleType.STAIR,Direction.NORTH,true);
+        require(l.getBlockState(at(0,0,12)).is(ModBlocks.station(ModuleType.INLAY)),"inlaid path");
+        require(l.getBlockState(at(9,1,14)).is(ModBlocks.station(ModuleType.PLANTER)),"planter");
+        for(int h=2;h<=14;h++)require(l.isEmptyBlock(at(0,h,0)),"free optical axis "+h);
         var area=new AABB(YulongCity.BED).inflate(10);
         var patients=l.getEntitiesOfClass(StationWitness.class,area,StationWitness::patient);
         require(patients.size()==1,"one D-017");
@@ -231,7 +248,9 @@ public final class StationJourney {
             }
             if(t==215)onServer(p->move(p,10,6,14,-37,-7));
             if(t==236)capture("gimbal");
-            if(t==239)onServer(p->move(p,-8,1,0,-90,-9));
+            if(t==237)onServer(p->move(p,2,1,9,-10,-62));
+            if(t==248)capture("vault");
+            if(t==249)onServer(p->move(p,-8,1,0,-90,-9));
             if(t==258){mc.options.hideGui=false;}
             if(t==262)capture("bays");
             if(t==263)onServer(p->move(p,0,1,10,0,4));
@@ -279,7 +298,9 @@ public final class StationJourney {
             if(t==574)capture("cityground");
             if(t==575)onServer(p->move(p,-11,23,45,193,1));
             if(t==599)capture("city");
-            if(t==600)onServer(p->move(p,6,4,59,-16,-12));
+            if(t==600)onServer(p->move(p,-12,44,38,168,16));
+            if(t==614)capture("panorama");
+            if(t==615)onServer(p->move(p,6,4,59,-16,-12));
             if(t==627)capture("ridge");
             if(t==629)onServer(p->move(p,4,2,78,193,-19));
             if(t==657)capture("plaza");

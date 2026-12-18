@@ -34,10 +34,17 @@ def check(path):
                     assert face["texture"][1:] in data["textures"], name
 
         texts = [load(ASSETS+"lang/"+lang+".json") for lang in ("zh_cn", "en_us")]
+        assert len(NAMES)==len(set(NAMES))
         for part in NAMES:
             block = "yulong_"+part
             states = load(ASSETS+"blockstates/"+block+".json")["variants"]
-            assert len(states) == (8 if part in ("gate", "hatch") else 4), block
+            assert len(states) == (8 if part in ("gate", "hatch","stair","titanium_stair") else 4), block
+            if part in ("stair","titanium_stair"):
+                for i,facing in enumerate(("north","east","south","west")):
+                    for half in ("top","bottom"):
+                        variant=states["facing="+facing+",half="+half]
+                        assert variant["y"]==i*90
+                        assert variant["model"]==NS+"block/"+block+("_top" if half=="top" else "")
             for m in {state["model"] for state in states.values()}:
                 assert m.startswith(NS), m
                 model(m[len(NS):])
@@ -46,6 +53,14 @@ def check(path):
             if not part.endswith("_gate") and part != "film":
                 load(DATA+("loot_table/" if modern else "loot_tables/")+"blocks/"+block+".json")
         model("item/xiaoshi_chip")
+        shader = ASSETS+"shaders/core/yulong_optics"
+        program = load(shader+".json")
+        assert program["attributes"] == ["Position", "UV0", "Color", "Normal"]
+        assert program["vertex"] == program["fragment"] == NS+"yulong_optics"
+        assert {entry["name"] for entry in program["uniforms"]} >= {"Eye","Clock","ModelViewMat","ProjMat"}
+        for ext in (".vsh", ".fsh"):
+            assert b"void main()" in jar.read(shader+ext)
+        assert b"yulong_optics" in jar.read(JAVA+"client/ClientSetup.class")
         for name in ("entity/yulong_d017", "entity/yulong_city", "entity/yulong_lab", "misc/yulong_beam"):
             assert ASSETS+"textures/"+name+".png" in files, name
         assert not any("/sounds/xiaoshi" in n for n in files)
@@ -62,8 +77,9 @@ def check(path):
         nbt = DATA+("structure/" if modern else "structures/")+"yulong_station.nbt"
         expected = gzip.decompress(structure(layout(), 3955 if modern else 3465))
         assert gzip.decompress(jar.read(nbt)) == expected and b"minecraft:" not in expected
-        for name in ("yulong/Transit", "yulong/YulongCity", "yulong/StationWitness", "yulong/StationEvents$Attributes",
+        for name in ("yulong/Transit", "yulong/YulongCity", "yulong/StationWitness", "yulong/StationEvents$Attributes", "yulong/StationBlock$Step",
                      "network/XiaoshiPacket$Call", "network/XiaoshiPacket$Reply", "client/yulong/YulongProjection",
+                     "client/yulong/YulongOptics",
                      "client/yulong/DispatchScreen", "client/yulong/StationDisplay"):
             assert JAVA+name+".class" in files, name
         if "Fabric-" in path.name:

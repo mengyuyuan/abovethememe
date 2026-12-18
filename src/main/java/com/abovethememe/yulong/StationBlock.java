@@ -20,12 +20,14 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import static net.minecraft.world.level.block.state.properties.BlockStateProperties.HALF;
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN;
 
@@ -44,6 +46,11 @@ public class StationBlock extends StationUse {
                 .sound(type == ModuleType.GLASS ? SoundType.GLASS : SoundType.METAL)
                 .lightLevel(s -> type.light());
         if (type.portal() || type==ModuleType.FILM) p.noCollission().noLootTable();
+        if (type==ModuleType.STAIR || type==ModuleType.TITANIUM_STAIR || type==ModuleType.BRACE
+                || type==ModuleType.PLANTER || type==ModuleType.COFFER) p.noOcclusion();
+        if (type==ModuleType.COFFER || type==ModuleType.SILL || type==ModuleType.FROST
+                || type==ModuleType.BLUE || type==ModuleType.SUN) p.emissiveRendering((s,l,pos)->true);
+        if (type==ModuleType.LEAF) p.sound(SoundType.GRASS).strength(.3f);
         if (type==ModuleType.FIN || type==ModuleType.SLAB || type==ModuleType.LENS
                 || type == ModuleType.GLASS || type == ModuleType.BEACON || type == ModuleType.CAPSULE
                 || type == ModuleType.BENCH || type == ModuleType.SEAT || type.interactive()) p.noOcclusion();
@@ -60,6 +67,7 @@ public class StationBlock extends StationUse {
         return switch (type) {
             case GATE -> new Gate();
             case HATCH -> new Hatch();
+            case STAIR, TITANIUM_STAIR -> new Step(type);
             default -> new StationBlock(type);
         };
     }
@@ -89,6 +97,10 @@ public class StationBlock extends StationUse {
             case RETURN_GATE, CITY_GATE, HALL_GATE, SUMMIT_GATE ->
                     s.getValue(HORIZONTAL_FACING).getAxis()==Direction.Axis.X ? PANEL_X : PANEL_Z;
             case SEAT, CAPSULE, SLAB -> PAD;
+            case BRACE -> s.getValue(HORIZONTAL_FACING).getAxis()==Direction.Axis.Z
+                    ? box(0,0,1,16,16,15) : box(1,0,0,15,16,16);
+            case PLANTER -> Shapes.block();
+            case COFFER -> box(0,3,0,16,16,16);
             case FIN -> box(0,8,0,16,16,16);
             case LENS -> box(1,4,1,15,12,15);
             case BENCH -> DESK;
@@ -135,6 +147,39 @@ public class StationBlock extends StationUse {
 
     @Override public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         if (type==ModuleType.FILM) level.removeBlock(pos,false);
+    }
+
+    /** Fixed straight treads also serve as inverted cornices. Facing denotes
+     * the lower edge. Use the same state for player placement and generation. */
+    private static final class Step extends StationBlock {
+        private static final VoxelShape[] TREADS=new VoxelShape[8];
+        static {
+            for(Direction d:Direction.Plane.HORIZONTAL) for(Half half:Half.values()) {
+                boolean upper=half==Half.TOP;
+                int x=d==Direction.WEST?8:0, z=d==Direction.NORTH?8:0;
+                int width=d.getAxis()==Direction.Axis.X?8:16;
+                int depth=d.getAxis()==Direction.Axis.Z?8:16;
+                TREADS[2*d.get2DDataValue()+half.ordinal()]=Shapes.or(
+                        upper?box(0,8,0,16,16,16):PAD,box(x,0,z,x+width,16,z+depth));
+            }
+        }
+        Step(ModuleType kind) {
+            super(kind);
+            registerDefaultState(defaultBlockState().setValue(HALF,Half.BOTTOM));
+        }
+        @Override public void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(HALF);
+        }
+        @Override public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+            Direction face=ctx.getClickedFace();
+            boolean upper=face==Direction.DOWN || (face!=Direction.UP &&
+                    ctx.getClickLocation().y-ctx.getClickedPos().getY()>.5);
+            return super.getStateForPlacement(ctx).setValue(HALF,upper?Half.TOP:Half.BOTTOM);
+        }
+        @Override public VoxelShape getShape(BlockState s,BlockGetter level,BlockPos pos,CollisionContext ctx) {
+            return TREADS[2*s.getValue(HORIZONTAL_FACING).get2DDataValue()+s.getValue(HALF).ordinal()];
+        }
     }
 
     private static final class Hatch extends StationBlock {

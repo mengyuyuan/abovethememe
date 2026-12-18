@@ -1,4 +1,4 @@
-# 模因之上 · Fabric 1.1.0-preview.6
+# 模因之上 · Fabric 1.1.0-preview.7
 
 用概念刀把斧头的去皮能力和锄头的耕地能力贴到同一颗苹果上。拿苹果点横放的原木，再点泥土。原木仍然横着，泥土变成耕地，斧头和锄头各自失去刚切走的能力。
 
@@ -8,8 +8,8 @@
 
 | Minecraft | Java | Fabric Loader | Fabric API | 模组文件 |
 | --- | --- | --- | --- | --- |
-| 1.20.1 | 17 | 0.18.6 | 0.92.6+1.20.1 | `abovethememe-MC1.20.1-Fabric-1.1.0-preview.6.jar` |
-| 1.21.1 | 21 | 0.18.6 | 0.116.6+1.21.1 | `abovethememe-MC1.21.1-Fabric-1.1.0-preview.6.jar` |
+| 1.20.1 | 17 | 0.18.6 | 0.92.6+1.20.1 | `abovethememe-MC1.20.1-Fabric-1.1.0-preview.7.jar` |
+| 1.21.1 | 21 | 0.18.6 | 0.116.6+1.21.1 | `abovethememe-MC1.21.1-Fabric-1.1.0-preview.7.jar` |
 
 - 同一实例只留一份模因之上，避免把 Forge、NeoForge 的 JAR 混进来。
 - 客户端选项在 `config/abovethememe-client.json`，服务端规则在 `config/abovethememe-server.json`。单人世界的服务端配置也在该实例的 `config` 下。

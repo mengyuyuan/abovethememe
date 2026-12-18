@@ -8,7 +8,8 @@ public enum ModuleType {
     MAT, GATE, SEAT, BENCH, RECEIVER, RECORDER, SCANNER, MEDIC, BEACON, CAPSULE,
     PEARL, FOG, JET, SLAB, FIN, SEAM, FROST, BLUE, SUN, RIM, WINDOW, SUITE, CORE,
     STONE, SLATE, ICE, HATCH, FILM, RETURN_GATE, CITY_GATE, HALL_GATE, SUMMIT_GATE,
-    LIFT, WAYMARK, SPINE, LENS;
+    LIFT, WAYMARK, SPINE, LENS,
+    STAIR, TITANIUM_STAIR, ALLOY, FASCIA, COFFER, SILL, JADE, CABIN, BRACE, PLANTER, LEAF, INLAY;
 
     public String id() { return "yulong_" + name().toLowerCase(Locale.ROOT); }
 
@@ -16,7 +17,11 @@ public enum ModuleType {
         return switch (this) {
             case LIGHT, BEACON, FROST, BLUE, SUN, CORE, LENS, RIM -> 15;
             case SEAM, WAYMARK, FILM, RETURN_GATE, CITY_GATE, HALL_GATE, SUMMIT_GATE, LIFT -> 12;
-            case SUITE -> 5;
+            case COFFER -> 15;
+            case SILL -> 13;
+            case CABIN -> 10;
+            case FASCIA, INLAY -> 8;
+            case SUITE -> 6;
             case MAT, BAND, RACK, SEAL, NUMBER -> 6;
             case RECEIVER, RECORDER, SCANNER, MEDIC, CAPSULE -> 11;
             default -> 0;
