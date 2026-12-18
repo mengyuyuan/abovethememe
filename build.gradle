@@ -23,7 +23,8 @@ def photoTest = project.hasProperty('photoTest')
 def spineTest = project.hasProperty('spineTest')
 def isolatedTest = eggTest || bodyTest || photoTest || spineTest
 def gameTestDir = spineTest ? 'build/spineQA/gametest' : photoTest ? 'build/photoQA/gametest' : bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
-def loadCompatMods = !isolatedTest && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
+def spineWithWeapons = project.findProperty('spineTest') == 'alexsmobs'
+def loadCompatMods = (!isolatedTest || spineWithWeapons) && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
 
 repositories {
     mavenCentral()
@@ -129,6 +130,7 @@ if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/pho
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')
 if (spineTest) {
     sourceSets.main.java.srcDir('src/compatTest/java/com/abovethememe/core/longji')
+    sourceSets.main.java.srcDir 'src/compatTest/shared/com/abovethememe/core/longji'
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (bodyTest) {
     sourceSets.main.java.srcDir('src/compatTest/shared')
@@ -205,7 +207,7 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation files(sourceSets.main.compileClasspath)
 
-    if (loadCompatMods && project.findProperty('filmQA')=='source') {
+    if (loadCompatMods && (spineWithWeapons || project.findProperty('filmQA')=='source')) {
         localRuntime fg.deobf('compat:citadel:2.6.1')
         localRuntime fg.deobf('compat:alexsmobs:1.22.9')
     } else if (loadCompatMods) {

@@ -1,0 +1,37 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "alexsmobs:hemolymph_blaster",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:chorus_cannon",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:sand_cannon",
+      "required": false
+    },
+    {
+      "id": "mutationcraft:flamethrower",
+      "required": false
+    },
+    {
+      "id": "phayriosisreborn:catalystgrenade",
+      "required": false
+    },
+    {
+      "id": "phayriosisreborn:sluggle_grenade",
+      "required": false
+    },
+    {
+      "id": "spore:syringe_gun",
+      "required": false
+    },
+    {
+      "id": "spore:bile_blaster",
+      "required": false
+    }
+  ]
+}

@@ -39,9 +39,13 @@ public final class SpineRenderer extends EntityRenderer<SpineProjection> {
     }
 
     static GhostMesh.Vertex vertices(PoseStack stack,VertexConsumer vc) {
+        return vertices(stack,vc,0xf000f0);
+    }
+
+    static GhostMesh.Vertex vertices(PoseStack stack,VertexConsumer vc,int light) {
         var pose=stack.last();
         return (x,y,z,r,g,b,a,u,v,nx,ny,nz)->vc.vertex(pose.pose(),x,y,z).color(r,g,b,a)
-                .uv(u,v).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0)
+                .uv(u,v).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light)
                 .normal(pose.normal(),nx,ny,nz).endVertex();
     }
 }

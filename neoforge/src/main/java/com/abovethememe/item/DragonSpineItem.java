@@ -40,5 +40,6 @@ public final class DragonSpineItem extends Item {
         lines.add(Component.translatable("tooltip.abovethememe.spine.nine",Component.keybind("key.abovethememe.dragon_nine")).withStyle(ChatFormatting.YELLOW));
         lines.add(Component.translatable("tooltip.abovethememe.spine.dragon",Component.keybind("key.abovethememe.dragon_rush")).withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("tooltip.abovethememe.spine.stomp").withStyle(ChatFormatting.DARK_AQUA));
+        lines.add(Component.translatable("tooltip.abovethememe.spine.duel").withStyle(ChatFormatting.AQUA));
     }
 }

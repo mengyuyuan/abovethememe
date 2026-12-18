@@ -18,7 +18,13 @@ public final class SpineBody {
     private static final UUID FIST=UUID.fromString("76549c71-5124-4802-9209-b01c575c1002");
     private static final UUID BONE=UUID.fromString("76549c71-5124-4802-9209-b01c575c1003");
     private static final UUID ROOT=UUID.fromString("76549c71-5124-4802-9209-b01c575c1004");
-    private static final String UNTIL="abovethememe:spine_until";
+    private static final UUID HIDE=UUID.fromString("76549c71-5124-4802-9209-b01c575c1005");
+    private static final UUID GIANT=UUID.fromString("76549c71-5124-4802-9209-b01c575c1006");
+    private static final UUID REACH=UUID.fromString("76549c71-5124-4802-9209-b01c575c1007");
+    private static final UUID STRIDE=UUID.fromString("76549c71-5124-4802-9209-b01c575c1008");
+    private static final String FORM="abovethememe:nine_form";
+    private static final String SIZE="abovethememe:nine_size";
+    private static final String FRENZY="abovethememe:nine_frenzy";
 
     private SpineBody() {}
 
@@ -65,51 +71,108 @@ public final class SpineBody {
         if(!(original.getItem() instanceof DragonSpineItem)) return ItemStack.EMPTY;
         data.remove(BOUND);
         data.remove(SEAL);
-        player.getPersistentData().remove(UNTIL);
-        if(player.getVehicle() instanceof SpineProjection seat) seat.dismiss();
-        update(player);
+        if(!cancel(player)) update(player);
         return original;
     }
 
     public static boolean charged(LivingEntity actor) {
-        return actor instanceof Player player && player.getPersistentData().getLong(UNTIL)>actor.level().getGameTime()
-                && active(player);
+        return actor instanceof Player p && p.getPersistentData().getBoolean(FORM) && active(p);
     }
 
-    public static void complete(LivingEntity actor) {
-        if(actor instanceof Player player && active(player)) {
-            player.getPersistentData().putLong(UNTIL,actor.level().getGameTime()+SpineForm.AFTERGLOW);
-            update(player);
+    // GIANT is a separate vanilla-synchronised modifier. The last dragon and a completed
+    // transformation have the same health but only the latter may change the hitbox.
+    public static boolean giant(Player p) {
+        return SpineEvents.present(p.getAttribute(Attributes.MAX_HEALTH),GIANT);
+    }
+
+    static void syncSize(Player p) {
+        boolean big=giant(p);
+        var tag=p.getPersistentData();
+        if(big==tag.getBoolean(SIZE)) return;
+        if(big) tag.putBoolean(SIZE,true);
+        else tag.remove(SIZE);
+        p.refreshDimensions();
+    }
+
+    static boolean enlarged(Player p) {
+        return p.getPersistentData().getBoolean(SIZE);
+    }
+
+    static void complete(Player p) {
+        if(active(p)) p.getPersistentData().putBoolean(FORM,true);
+        // SpineProjection.dismiss updates attributes after dismount, at the original position.
+    }
+
+    static boolean cancel(Player p) {
+        boolean mounted=p.getVehicle() instanceof SpineProjection;
+        if(!mounted && !p.getPersistentData().getBoolean(FORM)) return false;
+        p.getPersistentData().remove(FORM);
+        if(p.getVehicle() instanceof SpineProjection seat) seat.dismiss();
+        else update(p);
+        return true;
+    }
+
+    public static void update(Player p) {
+        if(p.level().isClientSide) return;
+        var tag=p.getPersistentData();
+        boolean on=active(p);
+        if(!on) tag.remove(FORM);
+        tag.remove("abovethememe:spine_until"); // preview.2 had a timed afterglow
+        SpineProjection seat=p.getVehicle() instanceof SpineProjection s ? s : null;
+        boolean giant=on && seat==null && tag.getBoolean(FORM);
+        int rank=giant ? SpineForm.COUNT : seat!=null ? SpineForm.ranks(seat.age()) : 0;
+        set(p,on,rank,giant);
+        if(on && (giant || seat!=null)) {
+            if(!SpineEvents.mindless(p)) {
+                SpineEvents.frenzy(p,true);
+                tag.putBoolean(FRENZY,true);
+            }
+            if(p.isUsingItem() && SpineCombat.ranged(p.getUseItem())) p.stopUsingItem();
+        } else if(tag.getBoolean(FRENZY)) {
+            tag.remove(FRENZY);
+            SpineEvents.frenzy(p,false);
         }
     }
 
-    public static void update(Player player) {
-        if(player.level().isClientSide) return;
-        var tag=player.getPersistentData();
-        boolean on=active(player);
-        boolean lingering=on && tag.getLong(UNTIL)>player.level().getGameTime();
-        if(!lingering && tag.contains(UNTIL)) tag.remove(UNTIL);
-        int rank=lingering ? SpineForm.COUNT : player.getVehicle() instanceof SpineProjection seat
-                && seat.form()==SpineForm.NINE ? SpineForm.ranks(seat.age()) : 0;
-        set(player,on,rank);
-    }
-
-    private static void set(Player p,boolean on,int rank) {
+    private static void set(Player p,boolean on,int rank,boolean giant) {
         float before=p.getMaxHealth(), hp=p.getHealth();
-        boolean changed=SpineEvents.amount(p.getAttribute(Attributes.MAX_HEALTH),HEART,on?10+rank*2:0);
-        SpineEvents.amount(p.getAttribute(Attributes.ATTACK_DAMAGE),FIST,on?3+rank:0);
-        SpineEvents.amount(p.getAttribute(Attributes.ARMOR),BONE,on?4+rank:0);
+        var max=p.getAttribute(Attributes.MAX_HEALTH);
+        boolean wasGiant=giant(p);
+        SpineEvents.amount(max,HEART,on ? 10+(giant?0:rank*2) : 0);
+        SpineEvents.amount(max,GIANT,giant ? 2*SpineForm.COUNT : 0);
+        SpineEvents.amount(p.getAttribute(Attributes.ATTACK_DAMAGE),FIST,on?3+4*rank:0);
+        SpineEvents.amount(p.getAttribute(Attributes.ARMOR),BONE,on?4+3*rank:0);
+        SpineEvents.amount(p.getAttribute(Attributes.ARMOR_TOUGHNESS),HIDE,on?2*rank:0);
         SpineEvents.amount(p.getAttribute(Attributes.KNOCKBACK_RESISTANCE),ROOT,on?.2+.08*rank:0);
-        // Keep the fraction of hearts filled. Repeated fusion and extraction cannot heal a wound.
-        if(changed && before>0 && hp>0 && before!=p.getMaxHealth())
+        SpineEvents.amount(SpineEvents.reach(p),REACH,giant?SpineForm.EXTRA_REACH:0);
+        SpineEvents.amount(p.getAttribute(Attributes.MOVEMENT_SPEED),STRIDE,giant?.06:0);
+        if(wasGiant && !giant && p instanceof ServerPlayer owner) SpineDuel.release(owner);
+        // Keep the fraction of hearts filled. Toggling cannot heal a wound.
+        if(before>0 && hp>0 && before!=p.getMaxHealth())
             p.setHealth(Math.min(p.getMaxHealth(),hp*(p.getMaxHealth()/before)));
+        syncSize(p);
     }
 
-    public static void tick(ServerPlayer player) {
-        var tag=player.getPersistentData();
+    // Vanilla writes health but does not save transient modifiers. Normalise before the
+    // logout save, so rejoining while injured does not round the player up to full health.
+    static void leave(ServerPlayer p) {
+        if(p.getVehicle() instanceof SpineProjection seat) seat.dismiss();
+        if(visible(p)) set(p,false,0,false);
+    }
+
+    static void clone(Player original,Player next,boolean died) {
+        if(died) return;
+        // Returning from the End creates a fresh player object, but preserves effects.
+        var from=original.getPersistentData();
+        var to=next.getPersistentData();
+        if(from.getBoolean(FORM)) to.putBoolean(FORM,true);
+        if(from.getBoolean(FRENZY)) to.putBoolean(FRENZY,true);
+    }
+
+    public static void tick(ServerPlayer p) {
+        var tag=p.getPersistentData();
         if(!tag.contains(Player.PERSISTED_NBT_TAG)) return;
-        if(player.tickCount%5==0 || tag.getLong(UNTIL)==player.level().getGameTime()) {
-            if(body(player).contains(BOUND) || visible(player)) update(player);
-        }
+        if(tag.getBoolean(FORM) && giant(p)) SpineDuel.sight(p);
+        if(p.tickCount%5==0 && (body(p).contains(BOUND) || visible(p) || tag.getBoolean(FRENZY))) update(p);
     }
 }

@@ -36,6 +36,11 @@ public final class PlayerAndLivingScaleHooks {
             EntitySliceRenderHandler.applyLiquidSquashTransform(living, liquidForm, partialTick, poseStack);
             return;
         }
+        if (living instanceof net.minecraft.world.entity.player.Player player
+                && com.abovethememe.core.longji.SpineBody.giant(player)) {
+            float giant = com.abovethememe.core.longji.SpineForm.BODY_SCALE;
+            poseStack.scale(giant, giant, giant);
+        }
         ISeveredCapability cap = SeveredCapabilityProvider.get(living).orElse(null);
         if (cap != null) {
             float raw = cap.getCustomScaleFactor();

@@ -23,7 +23,13 @@ public abstract class AimuPoseMixin {
                                     @Share("aimuPose") LocalRef<AimuPose.Snapshot> saved) {
         if (entity instanceof AbstractClientPlayer player
                 && ((LivingEntityRenderer<?, ?>)(Object)this).getModel() instanceof PlayerModel<?> model) {
-            saved.set(AimuPose.animate(player, model, stack, partial));
+            var pose = AimuPose.animate(player, model, stack, partial);
+            // Both transformations use the same vanilla skeleton. Save and restore it only once.
+            if (com.abovethememe.core.longji.SpineBody.giant(player)) {
+                if (pose == null) pose = new AimuPose.Snapshot(model);
+                com.abovethememe.client.longji.SpineMuscle.stance(player, model, partial);
+            }
+            saved.set(pose);
         }
     }
 

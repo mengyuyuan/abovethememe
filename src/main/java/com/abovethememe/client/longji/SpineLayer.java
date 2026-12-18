@@ -1,6 +1,7 @@
 package com.abovethememe.client.longji;
 
 import com.abovethememe.core.longji.SpineBody;
+import com.abovethememe.core.longji.SpineDuel;
 import com.abovethememe.core.longji.SpineForm;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.EntityModel;
@@ -23,8 +24,24 @@ public final class SpineLayer<T extends LivingEntity,M extends EntityModel<T>> e
 
     @Override public void render(PoseStack stack,MultiBufferSource buffers,int light,T host,float swing,float amount,
                                  float partial,float age,float headYaw,float pitch) {
-        if(!(host instanceof Player p) || !SpineBody.visible(p) || p.isInvisible() || p.isSpectator()
+        if(host.isInvisible() || host.isSpectator()) return;
+        if(SpineDuel.marked(host) && !(host instanceof Player fighter && SpineBody.giant(fighter))) {
+            var eye=new Matrix4f(stack.last().pose()).invert().transformPosition(new Vector3f());
+            if(eye.isFinite() && eye.lengthSquared()<80*80) {
+                var out=SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.entityTranslucentCull(SpineRenderer.ATLAS)));
+                // The native Wither renderer already scales the entire skeleton twofold.
+                boolean wither=host instanceof net.minecraft.world.entity.boss.wither.WitherBoss;
+                SpineScene.bracers(new GhostMesh(out,eye,1),wither?1.7:host.getBbHeight(),
+                        wither?1.22:host.getBbWidth(),age,host.getAttackAnim(partial),
+                        host.swingingArm==net.minecraft.world.InteractionHand.OFF_HAND);
+            }
+        }
+        if(!(host instanceof Player p) || !SpineBody.visible(p)
                 || !(getParentModel() instanceof HumanoidModel<?> model)) return;
+        if(SpineBody.giant(p) && p instanceof net.minecraft.client.player.AbstractClientPlayer client) {
+            SpineMuscle.draw(client,model,stack,buffers,light,age);
+            return;
+        }
         var cast=SpineLens.find(p);
         double t=cast==null?0:cast.age()+partial;
         boolean fuse=cast!=null && cast.form()==SpineForm.FUSE;

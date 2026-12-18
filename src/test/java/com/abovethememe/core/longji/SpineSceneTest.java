@@ -36,7 +36,7 @@ class SpineSceneTest {
             assertEquals((i+1)/9.0,mass(reveal(i)+10),1e-6);
         }
         assertEquals(0,ranks(NINE.duration));
-        assertEquals(0,mass(NINE.duration));
+        assertEquals(1,mass(NINE.duration));
         assertEquals(0,lift(NINE.duration));
         assertEquals(0,advance(PULL));
         assertTrue(advance(SLAM)>.94);
@@ -112,6 +112,7 @@ class SpineSceneTest {
                 double t=switch(form) {
                     case NINE -> PULL;
                     case STOMP -> 5;
+                    case PUNCH -> 3.75;
                     case FUSE -> 16;
                     case DRAGON -> RELEASE+3.25;
                 };

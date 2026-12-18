@@ -9,17 +9,18 @@ import static com.abovethememe.core.longji.SpineForm.*;
 /** A seated, two-layer player rig. The skin pass and the luminous pass evaluate identical joint transforms. */
 public final class RiderRig {
     private final SkinMesh skin;
-    private final double t, mass, clench, hit, release, breathe;
+    private final double t, mass, clench, hit, breathe;
+    private final boolean standing;
     private final double[] stage=new double[COUNT];
 
-    private RiderRig(SkinMesh skin,double t) {
+    RiderRig(SkinMesh skin,double t) {
         this.skin=skin;
         this.t=t;
         for(int i=0;i<COUNT;i++) stage[i]=growth(t,i);
         mass=mass(t);
         clench=ease(t,RISE+3,GRASP+4)*(1-ease(t,PULL,SLAM));
         hit=Math.sin(Math.PI*ease(t,PULL-1,SLAM+5));
-        release=ease(t,190,207);
+        standing=t>=NINE.duration;
         breathe=Math.sin(t*.214)*(.17+.26*mass);
     }
 
@@ -39,13 +40,29 @@ public final class RiderRig {
         double sit=ease(t,-.1,9)*(1-ease(t,195,207));
         double shock=0;
         for(int i=0;i<COUNT;i++) shock+=pulse(i);
-        double scale=.0625*(1+.28*mass);
-        Cuboids pelvis=p.at("rider",0,lift+hip(t),0).size(scale);
+        // The seated close-up expands into the same scale as the walking model on the last beat.
+        double stand=ease(t,185,207);
+        double scale=.0625*(1+.28*mass+stand*(BODY_SCALE-1.28));
+        Cuboids pelvis=p.at("rider",0,lift+hip(t)*(1-stand)+scale*12*stand,0).size(scale);
         Cuboids spine=pelvis.at("body",0,1.34*sit,-.23*sit)
                 .pitch(sit*(7.6+1.3*breathe-9*clench+13*hit-3.8*shock))
                 .roll(2.7*Math.sin(.16*t)*sit+1.2*shock);
         double shoulderY=10.08+breathe+1.05*stage[6]+.47*shock;
         double shoulderX=5.69+1.16*stage[0]+1.06*stage[1]+1.39*stage[8];
+        trunk(spine,sit);
+        for(int s=-1;s<=1;s+=2) {
+            leg(pelvis,s,sit);
+            torso(spine,s,shoulderY);
+            arm(spine,s,shoulderX,shoulderY,sit);
+        }
+        Cuboids head=spine.at("face",0,12.08+breathe*.53+.67*stage[6],.29*sit)
+                .yaw(sit*(5*Math.sin(.178*t)+shock*(ranks(t)%2==0?8:-8)))
+                .pitch(sit*(-5.4+5*mass-9*clench-6*shock+2.1*Math.sin(.29*t)))
+                .roll(sit*(3.18*Math.sin(.17*t)+5*mass));
+        face(head,shock);
+    }
+
+    void trunk(Cuboids spine,double sit) {
         if(skin!=null) {
             skin.box(spine,BODY,5,7,0,3.49,0,8+1.83*stage[3],7.12,4+1.79*stage[3],241);
             skin.box(spine,BODY,0,5,0,8.92+breathe*.4,0,8.03+2.66*stage[1]+2.31*stage[8],
@@ -61,19 +78,9 @@ public final class RiderRig {
                         1.09,.84,.65,mix(0x775035,GOLD,v),METAL);
             }
         }
-        for(int s=-1;s<=1;s+=2) {
-            leg(pelvis,s,sit);
-            torso(spine,s,shoulderY);
-            arm(spine,s,shoulderX,shoulderY,sit);
-        }
-        Cuboids head=spine.at("face",0,12.08+breathe*.53+.67*stage[6],.29*sit)
-                .yaw(sit*(5*Math.sin(.178*t)+shock*(ranks(t)%2==0?8:-8)))
-                .pitch(sit*(-5.4+5*mass-9*clench-6*shock+2.1*Math.sin(.29*t)))
-                .roll(sit*(3.18*Math.sin(.17*t)+5*mass));
-        face(head,shock);
     }
 
-    private void torso(Cuboids p,int s,double y) {
+    void torso(Cuboids p,int s,double y) {
         double chest=stage[1], abs=stage[3], trap=stage[6], wide=stage[8];
         double u=s>0?4:0;
         if(skin!=null) {
@@ -111,10 +118,15 @@ public final class RiderRig {
     }
 
     private void leg(Cuboids hip,int s,double sit) {
-        var part=s>0?LEFT_LEG:RIGHT_LEG;
         double quad=stage[4];
         Cuboids thigh=hip.at("thigh",s*(1.97+.88*quad),1.74*sit,0)
                 .yaw(s*(18+7*quad)*sit).pitch(-sit*(86.8+4*clench-5.4*hit));
+        thigh(thigh,s,sit);
+    }
+
+    void thigh(Cuboids thigh,int s,double sit) {
+        var part=s>0?LEFT_LEG:RIGHT_LEG;
+        double quad=stage[4];
         Cuboids knee=thigh.at("calf",0,-6.38,0).pitch((86+3.35*Math.sin(t*.173+s)+8*clench)*sit);
         if(skin!=null) {
             double width=4+2.62*quad;
@@ -127,14 +139,19 @@ public final class RiderRig {
     }
 
     private void arm(Cuboids p,int s,double x,double y,double sit) {
-        var part=s>0?LEFT_ARM:RIGHT_ARM;
-        double shoulder=stage[0], biceps=stage[2], tri=stage[5], wrist=stage[7];
+        double shoulder=stage[0];
         double flex=clench+.56*pulse(2)+.24*pulse(5)+.23*pulse(7);
         Cuboids arm=p.at("deltoid",s*x,y,0).roll(s*(
                 (16+5*Math.sin(.23*t+s)+9*shoulder)*sit+38*flex-13*hit))
                 .pitch(-12*sit+9*clench);
-        Cuboids elbow=arm.at("elbow",0,-5.69,0).roll(s*(4-87*flex)*sit)
-                .pitch(-39*sit-18*hit-21*flex+4*Math.sin(t*.174));
+        upper(arm,s,sit,flex);
+    }
+
+    void upper(Cuboids arm,int s,double sit,double flex) {
+        var part=s>0?LEFT_ARM:RIGHT_ARM;
+        double shoulder=stage[0], biceps=stage[2], tri=stage[5], wrist=stage[7];
+        Cuboids elbow=arm.at("elbow",0,standing?-4.58:-5.69,0).roll(s*(4-87*flex)*sit)
+                .pitch(-39*sit-18*hit-21*flex+(standing?0:4*Math.sin(t*.174)));
         if(skin!=null) {
             double cap=3.99+2.77*shoulder+.56*pulse(0);
             skin.box(arm,part,0,4,0,0,0,cap,4.04+1.96*shoulder,4.04+2.57*shoulder,253);
@@ -145,16 +162,16 @@ public final class RiderRig {
                     2.94+tri*1.05,3.92+tri,3.04+1.51*tri,225);
             skin.box(elbow,part,6,4,0,-1.68,0,4+2.18*wrist,4.59,4+1.91*wrist,252);
             skin.box(elbow,part,10,2,0,-4.85,0,4+1.02*wrist,2.76+1.11*mass,4+.71*mass,245);
-        } else if(sit>.02) {
+        } else if(sit>.02 || standing) {
             elbow.box(0,-3.19,0,4.39+2.07*wrist,.86+.49*wrist,4.38+1.9*wrist,GOLD,INLAY);
             elbow.light(0,-3.23,2.29+.96*wrist,.65,.48,.16,0xffec94);
         }
     }
 
-    private void face(Cuboids head,double shock) {
-        double onset=ease(t,3,17)*(1-release), point=onset*(.47+.53*mass);
+    void face(Cuboids head,double shock) {
+        double onset=ease(t,3,17), point=onset*(.47+.53*mass);
         if(skin!=null) {
-            skin.box(head,HEAD,0,8,0,4,0,8,8,8,255);
+            if(!standing) skin.box(head,HEAD,0,8,0,4,0,8,8,8,255);
             // Narrow the same hair texels towards a point. No separate hat or cone asset.
             if(point>.002) for(int j=0;j<7;j++) {
                 double width=7.5-j*1.135;

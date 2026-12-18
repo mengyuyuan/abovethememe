@@ -87,6 +87,54 @@ final class SpineRush {
         }
     }
 
+    /** The forearm becomes the dragon spine. The snout meets the crosshair at contact,
+     * then the wake unravels towards the fist. In first person the mane curls outside
+     * the sightline. Keep the point of impact identical for both cameras. */
+    static void fist(Cuboids root,double t,double horizontal,double vertical,SpineScene.Detail detail,
+                     boolean left,boolean first) {
+        int side=left?1:-1;
+        double distance=Math.hypot(horizontal,vertical);
+        Cuboids ray=root.at("fist",0,0,0).pitch(-Math.toDegrees(Math.atan2(vertical,horizontal)));
+        boolean close=detail==SpineScene.Detail.CLOSE;
+        double reach=ease(t,0,3.6), fade=ease(t,4.6,10), roar=ease(t,.3,2.7)*(1-ease(t,3.7,6));
+        double power=(.46+.54*ease(t,0,2.6))*(1-.48*fade);
+        double size=Math.min(1,Math.max(.48,distance/2.12))*(first?.56:1);
+        double travel=Math.max(.64,distance-.81*size);
+        double rim=first ? .28+Math.min(.73,.21*distance)*reach : 0;
+        Vector3f head=new Vector3f((float)(side*(1.02-.76*reach+.29*fade+rim)),
+                (float)(-.76+.61*reach+.24*fade-.24*rim),(float)(.46+(travel-.46)*reach));
+        var skull=ray.at("crown",head.x,head.y,head.z).yaw(-side*(43-27*reach+13*fade+32*rim))
+                .pitch(9-18*reach-17*fade).roll(side*(35-41*reach)).size(.087*power*size);
+        if(detail==SpineScene.Detail.FAR) DragonHead.silhouette(skull,DragonKind.KING,roar);
+        else DragonHead.draw(skull,DragonKind.KING,t*1.61,1.2+2.71*roar,close);
+        mane(skull,t*1.4,roar,false,true);
+        Vector3f prev=head;
+        int count=close?13:8;
+        for(int i=1;i<=count;i++) {
+            double u=i/(double)count, wave=Math.sin(Math.PI*u);
+            double phase=t*.61-u*5.1;
+            Vector3f next=new Vector3f((float)(head.x*(1-u)+side*(1.09*u+wave*(.27+.29*Math.cos(phase)))),
+                    (float)(head.y*(1-u)-.94*u+.37*wave*Math.sin(phase)),
+                    (float)(head.z*(1-u)-.46*u));
+            double w=(.65-.56*u)*power*size;
+            double len=prev.distance(next)+w*.26;
+            var ring=ray.span("rush_scale",next,prev).roll(21*Math.sin(phase));
+            ring.box(0,0,0,w,w*.86,len,i%2==0?0x372038:0x292439,SCALE);
+            ring.at(0,.46*w,0).pitch(-33).box(0,.16*w,0,.32*w,.6*w,len,AMBER,METAL);
+            for(int s=-1;s<=1;s+=2) {
+                ring.at(s*.43*w,.21*w,0).roll(-s*25).light(0,0,0,.17*w,.29*w,len,s==1?JADE:PEARL);
+                if(close) ring.at(s*.69*w,0,0).yaw(-s*15)
+                        .light(0,0,-.38*len,.048*w,.06*w,len*1.77,AMBER);
+            }
+            prev=next;
+        }
+        if(t>2.45 && (!first || distance>.74)) {
+            var impact=ray.at("knuckle",0,0,distance).size(.74*size);
+            SpineScene.pulse(impact.at(0,0,0).pitch(90),(t-2.45)/7.55,1.42,AMBER,detail);
+            DragonFlare.burst(impact.at(0,0,0).size(.59),1.94*(t-2.45),JADE,detail);
+        }
+    }
+
     private static Vector3f route(double q,double t,double length) {
         double charge=ease(t,0,RELEASE-4), release=ease(t,RELEASE-5,RELEASE+3+q*6);
         double bow=Math.sin(Math.PI*q);

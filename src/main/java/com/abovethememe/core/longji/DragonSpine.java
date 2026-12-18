@@ -25,6 +25,7 @@ import static com.abovethememe.core.longji.SpineForm.*;
 
 /** The server simulates one pull or a swept impact. All visual geometry stays on the client. */
 public final class DragonSpine {
+    private static final String PUNCH_TICK="abovethememe:last_dragon_fist";
     private static final String ACTIVE="abovethememe:longji_projection";
     private final LivingEntity actor;
     private final Set<UUID> struck=new HashSet<>();
@@ -32,8 +33,14 @@ public final class DragonSpine {
     private DragonSpine(LivingEntity actor) { this.actor=actor; }
 
     public static boolean cast(Player actor,SpineForm form,Vec3 aim) {
-        if(!(actor.level() instanceof ServerLevel level) || !SpineBody.active(actor)
-                || (form!=NINE && form!=DRAGON) || !(aim.lengthSqr()>1e-7)) return false;
+        if(!(actor.level() instanceof ServerLevel level)) return false;
+        // Test the toggle before the live projection lock, including the last frame on the lid.
+        if(form==NINE && SpineBody.cancel(actor)) {
+            sound(level,actor.position(),SoundEvents.CHAIN_BREAK,.84f,.78f);
+            return true;
+        }
+        if(!SpineBody.active(actor) || (form!=NINE && form!=DRAGON) || !(aim.lengthSqr()>1e-7)
+                || form==DRAGON && SpineCombat.meleeOnly(actor)) return false;
         var data=actor.getPersistentData();
         if(data.hasUUID(ACTIVE) && level.getEntity(data.getUUID(ACTIVE)) instanceof SpineProjection p
                 && !p.isRemoved() && p.age()<p.form().duration) return false;
@@ -75,6 +82,28 @@ public final class DragonSpine {
         sound(level,actor.position(),SoundEvents.BEACON_ACTIVATE,.89f,.61f);
     }
 
+    /** The real melee attack is authoritative. The jaw only follows the fist to its contact
+     * point. It never sweeps through bystanders, deals a second hit, or captures the camera. */
+    public static void punch(Player p,Entity target) {
+        if(!(p.level() instanceof ServerLevel level) || !p.getMainHandItem().isEmpty()
+                || !SpineBody.giant(p) || !SpineBody.charged(p)) return;
+        var data=p.getPersistentData();
+        long now=level.getGameTime();
+        if(data.contains(PUNCH_TICK) && data.getLong(PUNCH_TICK)==now) return;
+        Vec3 eye=p.getEyePosition();
+        double reach=SpineEvents.reach(p).getValue()+(p.isCreative()?.5:0);
+        Vec3 end=eye.add(p.getLookAngle().scale(Math.min(reach,4.5)));
+        if(target!=null) end=target.getBoundingBox().inflate(.08).clip(eye,end).orElse(end);
+        var wall=level.clip(new ClipContext(eye,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
+        if(wall.getType()==HitResult.Type.BLOCK) end=wall.getLocation();
+        var e=new SpineProjection(ModEntities.SPINE_PROJECTION.get(),level);
+        e.start(new DragonSpine(p),PUNCH,p,eye,end.subtract(eye));
+        if(!level.addFreshEntity(e)) return;
+        data.putLong(PUNCH_TICK,now);
+        sound(level,eye,SoundEvents.PLAYER_ATTACK_SWEEP,.66f,.57f);
+        if(target!=null) sound(level,end,SoundEvents.IRON_GOLEM_ATTACK,.68f,.64f);
+    }
+
     public static boolean stomp(Player actor,float fall) {
         if(!(actor.level() instanceof ServerLevel level) || !SpineBody.charged(actor)) return false;
         DragonSpine cast=new DragonSpine(actor);
@@ -85,7 +114,7 @@ public final class DragonSpine {
         for(var target:level.getEntitiesOfClass(LivingEntity.class,actor.getBoundingBox().inflate(4,2,4),cast::target)) {
             Vec3 away=target.position().subtract(actor.position());
             if(away.horizontalDistanceSqr()>16) continue;
-            if(target.hurt(level.damageSources().indirectMagic(actor,actor),Math.min(24,fall*2))) {
+            if(target.hurt(level.damageSources().indirectMagic(e,actor),Math.min(24,fall*2))) {
                 Vec3 impulse=new Vec3(away.x,0,away.z).normalize().scale(.77);
                 target.push(impulse.x,.74,impulse.z);
                 target.hurtMarked=true;
@@ -112,13 +141,17 @@ public final class DragonSpine {
                 if(age==29) sound(level,p.position(),SoundEvents.IRON_GOLEM_REPAIR,.79f,.69f);
             }
             case STOMP -> { /* The hit was resolved once on landing. */ }
+            case PUNCH -> { return SpineBody.giant(p); }
         }
         return true;
     }
 
     public void finish(UUID id) {
         var data=actor.getPersistentData();
-        if(data.hasUUID(ACTIVE) && data.getUUID(ACTIVE).equals(id)) data.remove(ACTIVE);
+        if(data.hasUUID(ACTIVE) && data.getUUID(ACTIVE).equals(id)) {
+            data.remove(ACTIVE);
+            if(actor instanceof Player p && !p.isRemoved()) SpineBody.update(p);
+        }
     }
 
     private boolean target(Entity entity) {
@@ -161,7 +194,7 @@ public final class DragonSpine {
             if(distance>reach+target.getBbWidth()*.5) continue;
             if(slam) {
                 if(target instanceof LivingEntity living)
-                    living.hurt(level.damageSources().indirectMagic(actor,actor),26f);
+                    living.hurt(level.damageSources().indirectMagic(e,actor),26f);
                 target.setDeltaMovement(target.getDeltaMovement().scale(.13).add(0,-.41,0));
             } else {
                 double strength=Math.min(1.51,distance*.29);

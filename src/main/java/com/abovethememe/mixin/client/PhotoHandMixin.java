@@ -14,6 +14,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class PhotoHandMixin {
     @Inject(method="renderRightHand",at=@At("TAIL"))
     private void above$attachedFinger(PoseStack pose,MultiBufferSource buffers,int light,AbstractClientPlayer player,CallbackInfo ci) {
-        FingerLayer.hand(pose,buffers,light,player,((PlayerRenderer)(Object)this).getModel().rightArm,0);
+        var arm=((PlayerRenderer)(Object)this).getModel().rightArm;
+        com.abovethememe.client.longji.SpineMuscle.hand(player,arm,-1,pose,buffers,light);
+        FingerLayer.hand(pose,buffers,light,player,arm,0);
+    }
+
+    @Inject(method="renderLeftHand",at=@At("TAIL"))
+    private void above$strongLeft(PoseStack pose,MultiBufferSource buffers,int light,AbstractClientPlayer player,CallbackInfo ci) {
+        var arm=((PlayerRenderer)(Object)this).getModel().leftArm;
+        com.abovethememe.client.longji.SpineMuscle.hand(player,arm,1,pose,buffers,light);
     }
 }

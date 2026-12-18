@@ -107,10 +107,8 @@ public final class SpineProjection extends Entity {
 
     public void dismiss() {
         if(isRemoved()) return;
-        var rider=getFirstPassenger();
         ejectPassengers();
         if(cast!=null) cast.finish(getUUID());
-        if(rider instanceof Player p) SpineBody.update(p);
         discard();
     }
 

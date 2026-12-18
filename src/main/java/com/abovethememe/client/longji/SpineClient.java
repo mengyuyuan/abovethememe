@@ -3,6 +3,8 @@ package com.abovethememe.client.longji;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.longji.SpineBody;
+import com.abovethememe.core.longji.SpineForm;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import com.abovethememe.entity.SpineProjection;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.SpineAction;
@@ -35,8 +37,14 @@ public final class SpineClient {
         if(event.phase!=TickEvent.Phase.END) return;
         var mc=Minecraft.getInstance();
         boolean ready=mc.screen==null && mc.player!=null && SpineBody.visible(mc.player);
-        while(ClientSetup.DRAGON_RUSH.consumeClick()) if(ready) ModNetwork.sendToServer(new SpineAction(false));
-        while(ClientSetup.DRAGON_NINE.consumeClick()) if(ready) ModNetwork.sendToServer(new SpineAction(true));
+        while(ClientSetup.DRAGON_RUSH.consumeClick()) if(ready && !SpineBody.giant(mc.player)) ModNetwork.sendToServer(new SpineAction(SpineForm.DRAGON));
+        while(ClientSetup.DRAGON_NINE.consumeClick()) if(ready) ModNetwork.sendToServer(new SpineAction(SpineForm.NINE));
+    }
+
+    @SubscribeEvent public static void miss(PlayerInteractEvent.LeftClickEmpty e) {
+        // Air swings are the only left clicks for which vanilla has no server attack event.
+        if(e.getEntity()==Minecraft.getInstance().player && e.getEntity().getMainHandItem().isEmpty()
+                && SpineBody.giant(e.getEntity())) ModNetwork.sendToServer(new SpineAction(SpineForm.PUNCH));
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)

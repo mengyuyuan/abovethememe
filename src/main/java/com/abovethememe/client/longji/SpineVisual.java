@@ -53,8 +53,16 @@ final class SpineVisual {
             var ghosts=SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.entityTranslucentCull(SpineRenderer.ATLAS)));
             SpineGlow glow=detail==SpineScene.Detail.CLOSE?new SpineGlow():null;
             var mesh=new GhostMesh(ghosts,eye,visibility,glow);
-            SpineScene.draw(mesh,form,t,direction.horizontalDistance()-shift,direction.y,detail,lift,e.charged());
-            if(rider!=null && !rider.isInvisibleTo(mc.player)) RiderRig.ornament(mesh,t,lift);
+            double forward=direction.horizontalDistance()-shift;
+            if(form==SpineForm.PUNCH) {
+                var bearer=e.level().getEntity(e.bearerId());
+                boolean left=bearer instanceof AbstractClientPlayer p
+                        && p.getMainArm()==net.minecraft.world.entity.HumanoidArm.LEFT;
+                boolean first=bearer==mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson();
+                SpineRush.fist(new Cuboids(mesh),t,forward,direction.y,detail,left,first);
+            } else SpineScene.draw(mesh,form,t,forward,direction.y,detail,lift,e.charged());
+            if(rider!=null && !rider.isInvisibleTo(mc.player))
+                RiderRig.ornament(new GhostMesh(ghosts,eye,1),t,lift);
             if(glow!=null && glow.any())
                 glow.emit(SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.eyes(FIRE))),eye);
             if(form==SpineForm.NINE && rider!=mc.player && view.lengthSqr()<64*64)

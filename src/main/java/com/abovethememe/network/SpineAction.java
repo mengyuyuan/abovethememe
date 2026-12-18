@@ -7,13 +7,16 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.function.Supplier;
 
 /** The server owns the bond, the aim, the timing and every hit. */
-public record SpineAction(boolean nine) {
-    public static void encode(SpineAction p,FriendlyByteBuf out) { out.writeBoolean(p.nine); }
-    public static SpineAction decode(FriendlyByteBuf in) { return new SpineAction(in.readBoolean()); }
+public record SpineAction(SpineForm form) {
+    public static void encode(SpineAction p,FriendlyByteBuf out) { out.writeEnum(p.form); }
+    public static SpineAction decode(FriendlyByteBuf in) { return new SpineAction(in.readEnum(SpineForm.class)); }
     public static void handle(SpineAction p,Supplier<NetworkEvent.Context> ctx) {
         var player=ctx.get().getSender();
-        if(player!=null) ctx.get().enqueueWork(()->DragonSpine.cast(player,
-                p.nine ? SpineForm.NINE : SpineForm.DRAGON,player.getLookAngle()));
+        if(player!=null) ctx.get().enqueueWork(()->{
+            if(p.form==SpineForm.PUNCH) DragonSpine.punch(player,null);
+            else if(p.form==SpineForm.NINE || p.form==SpineForm.DRAGON)
+                DragonSpine.cast(player,p.form,player.getLookAngle());
+        });
         ctx.get().setPacketHandled(true);
     }
 }

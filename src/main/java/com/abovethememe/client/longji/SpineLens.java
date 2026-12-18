@@ -27,7 +27,7 @@ public final class SpineLens {
         SpineProjection best=null;
         for(var e:CASTS) {
             if(e.level()!=player.level() || e.isRemoved() || e.bearerId()!=player.getId()
-                    || e.age()<0 || e.age()>=e.form().duration || e.form()==NINE || e.form()==STOMP) continue;
+                    || e.age()<0 || e.age()>=e.form().duration || e.form()==NINE || e.form()==STOMP || e.form()==PUNCH) continue;
             if(best==null || e.form()==DRAGON) best=e;
         }
         return best;

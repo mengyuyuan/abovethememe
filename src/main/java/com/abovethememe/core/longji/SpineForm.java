@@ -2,11 +2,12 @@ package com.abovethememe.core.longji;
 
 /** One clock for the server, the passenger seat, the cut-in and the nine manifestations. */
 public enum SpineForm {
-    NINE(208), DRAGON(46), FUSE(34), STOMP(15);
+    NINE(208), DRAGON(46), FUSE(34), STOMP(15), PUNCH(10);
 
     public static final int COUNT=9, FIRST=12, INTERVAL=14;
     public static final int ARRIVE=9, OPEN=119, RISE=FIRST+8*INTERVAL, GRASP=148, PULL=158, SLAM=173;
-    public static final int RELEASE=19, IMPACT=31, AFTERGLOW=600;
+    public static final int RELEASE=19, IMPACT=31;
+    public static final float BODY_SCALE=1.8f, EXTRA_REACH=1.5f;
     public static final double RANGE=26, RADIUS=12, AIM=12;
     public final int duration;
     SpineForm(int duration) { this.duration=duration; }
@@ -16,6 +17,7 @@ public enum SpineForm {
             case 1 -> DRAGON;
             case 2 -> FUSE;
             case 3 -> STOMP;
+            case 4 -> PUNCH;
             default -> NINE;
         };
     }
@@ -35,7 +37,7 @@ public enum SpineForm {
     /** The bulge spreads over a few frames, while an emerging dragon is still taking shape. */
     public static double growth(double t,int index) {
         int start=reveal(index);
-        return smooth(t,start,start+10)*(1-smooth(t,191,207));
+        return smooth(t,start,start+10);
     }
 
     public static double mass(double t) {

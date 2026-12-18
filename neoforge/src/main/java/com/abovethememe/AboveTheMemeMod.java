@@ -29,6 +29,7 @@ public class AboveTheMemeMod {
         ModBlocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);
         ModItems.register(modEventBus);
+        com.abovethememe.registry.ModEffects.EFFECTS.register(modEventBus);
         com.abovethememe.registry.ModSounds.SOUNDS.register(modEventBus);
         ModEntities.register(modEventBus);
         ModRecipes.register(modEventBus);
