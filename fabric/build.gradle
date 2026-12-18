@@ -1,0 +1,132 @@
+plugins {
+    id 'fabric-loom' version '1.10.5' apply false
+}
+
+def modProps = new Properties()
+file('../gradle.properties').withInputStream { modProps.load(it) }
+
+subprojects {
+    apply plugin: 'fabric-loom'
+    group = 'com.abovethememe'
+    version = modProps.mod_version
+    def mc = project.name
+    def suitesFile = layout.buildDirectory.file("generated/feature-tests.txt")
+    def features = providers.gradleProperty('featureTests').isPresent()
+    def tests = providers.gradleProperty('gameTests').isPresent() || features
+    def clientTest = providers.gradleProperty('clientTest').isPresent()
+    def modern = mc == '1.21.1'
+    def api = modern ? '0.116.6+1.21.1' : '0.92.6+1.20.1'
+    def javaVersion = modern ? 21 : 17
+    base { archivesName = "abovethememe-MC$mc-Fabric" }
+    repositories { mavenCentral() }
+    java { toolchain.languageVersion = JavaLanguageVersion.of(javaVersion) }
+    loom {
+        accessWidenerPath = file('src/main/resources/abovethememe.accesswidener')
+        mixin { useLegacyMixinAp = false }
+        runs {
+            server {
+                runDir 'build/qa/server'
+                if (tests) {
+                    vmArg '-Dfabric-api.gametest'
+                    vmArg '-Dfabric-api.gametest.report-file=reports/tests.xml'
+                }
+            }
+            client {
+                runDir 'build/qa/client'
+                if (clientTest) {
+                    programArgs '--username','PaperPilot','--width','1366','--height','768'
+                    vmArg '-Xmx3G'
+                }
+            }
+        }
+    }
+    dependencies {
+        minecraft "com.mojang:minecraft:$mc"
+        mappings loom.officialMojangMappings()
+        modImplementation 'net.fabricmc:fabric-loader:0.18.6'
+        modImplementation "net.fabricmc.fabric-api:fabric-api:$api"
+    }
+    def generate = tasks.register('prepareFabric',Exec) {
+        inputs.files(rootProject.fileTree('.') { include '*.py', 'mixins.json' })
+        inputs.property('gameTests',tests)
+        inputs.property('featureTests',features)
+        if (features) {
+            inputs.dir(rootProject.file((modern ? '../neoforge/':'../')+'src/compatTest/java'))
+            inputs.dir(rootProject.file('../src/photoTest/java'))
+            inputs.file(rootProject.file('../src/compatTest/shared/com/abovethememe/core/conceptknife/PlayerTraitRespawnGameTestCases.java'))
+            inputs.file(rootProject.file('../src/compatTest/java/com/abovethememe/gametest/CarrierArena.java'))
+            environment 'FABRIC_ABOVE_FEATURES','1'
+        }
+        inputs.property('clientTest',clientTest)
+        if (clientTest) {
+            inputs.dir(rootProject.file('clientTest'))
+            environment 'FABRIC_ABOVE_CLIENT','1'
+        }
+        if (tests) {
+            inputs.dir(rootProject.file('../src/compatTest/shared/com/abovethememe/core/longji'))
+            inputs.dir(rootProject.file((modern ? '../neoforge/':'../')+'src/compatTest/java/com/abovethememe/core/longji'))
+            inputs.dir(rootProject.file('tests'))
+            environment 'FABRIC_ABOVE_TESTS','1'
+        }
+        inputs.dir(rootProject.file('../src/main/java'))
+        if (modern) {
+            inputs.dir(rootProject.file('../neoforge/src/main/java'))
+            inputs.file(rootProject.file('../neoforge/shared-sources.txt'))
+        } else inputs.dir(rootProject.file('../neoforge/src/main/java/com/abovethememe/capability'))
+        inputs.file(rootProject.file((modern ? '../neoforge/' : '../') + 'src/main/resources/abovethememe.mixins.json'))
+        inputs.files(fileTree('src/main/java'),rootProject.fileTree('shared/java'))
+        if (features) outputs.file(suitesFile)
+        outputs.dir(layout.buildDirectory.dir('generated/source'))
+        outputs.dir(layout.buildDirectory.dir('generated/resources'))
+        workingDir(rootDir)
+        commandLine(providers.gradleProperty('python').getOrElse('python'), 'prepare.py', mc)
+    }
+    sourceSets.main.java {
+        srcDir(rootProject.file('shared/java'))
+        srcDir(layout.buildDirectory.dir('generated/source'))
+    }
+    tasks.named('compileJava') { dependsOn generate }
+    processResources {
+        dependsOn generate
+        if (features) inputs.file(suitesFile)
+        inputs.property('version',project.version)
+        inputs.property('featureTests',features)
+        inputs.property('clientTest',clientTest)
+        if (clientTest) {
+            filesMatching('fabric.mod.json') {
+                filter { line -> line.contains('"com.abovethememe.fabric.client.ClientInit"') ?
+                    line+', "com.abovethememe.fabric.FabricClientTest"' : line }
+            }
+        }
+        inputs.property('gameTests',tests)
+        if (tests) {
+            from(rootProject.file('../src/compatTest/resources/data/abovethememe/structures')) {
+                include 'arena.nbt'
+                into modern?'data/abovethememe/structure':'data/abovethememe/structures'
+            }
+            filesMatching('fabric.mod.json') {
+                filter { line ->
+                    def testClass=modern?'NineFormGameTest':'DragonSpineGameTest'
+                    def extra=features ? suitesFile.get().asFile.readLines().collect { ', "' + it + '"' }.join('') : ''
+                    line.contains('"entrypoints":') ? line+'\n    "fabric-gametest": ["com.abovethememe.core.longji.'+testClass+'","com.abovethememe.fabric.FabricGameTests"'+extra+'],' : line
+                }
+            }
+        }
+        filesMatching('fabric.mod.json') { filter { line -> line.replace('@VERSION@', project.version.toString()) } }
+        from(rootProject.file('../src/main/resources')) { include 'assets/**' }
+        from(rootProject.file((modern ? '../neoforge/' : '../')+'src/main/resources')) { include 'data/**', 'pack.mcmeta' }
+        from(rootProject.file('shared/resources'))
+        from(layout.buildDirectory.dir('generated/resources'))
+    }
+    if (tests || clientTest) {
+        // Keep QA code and the sandbox template out of distributable jars.
+        tasks.named('jar') { enabled=false }
+        tasks.named('remapJar') { enabled=false }
+    }
+    tasks.withType(JavaCompile).configureEach {
+        options.forkOptions.memoryMaximumSize = '3G'
+        options.encoding = 'UTF-8'
+        options.release = javaVersion
+        options.compilerArgs += ['-Xmaxerrs','3500','-Xmaxwarns','8', '-parameters']
+    }
+}
