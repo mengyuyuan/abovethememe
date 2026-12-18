@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "abovethememe:block/yulong_strut",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "abovethememe:block/yulong_strut",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "abovethememe:block/yulong_strut",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "abovethememe:block/yulong_strut",
+      "y": 270
+    }
+  }
+}

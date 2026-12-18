@@ -24,6 +24,15 @@ import org.joml.Matrix4f;
 public final class ClientInit implements ClientModInitializer {
     private static final Bus BUS=Platform.EVENT_BUS;
     @Override public void onInitializeClient() {
+        for (var module : com.abovethememe.yulong.ModuleType.values()) {
+            boolean cutout=switch (module) {
+                case GATE, GLASS, HATCH, FILM -> true;
+                default -> module.portal();
+            };
+            if (!cutout) continue;
+            net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
+                    com.abovethememe.registry.ModBlocks.station(module), net.minecraft.client.renderer.RenderType.cutout());
+        }
         ClientConfig.SPEC.load(Platform.Paths.CONFIGDIR.get().resolve("abovethememe-client.json"));
         BUS.install("client");
         ModNetwork.CHANNEL.initClient();

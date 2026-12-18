@@ -1,0 +1,18 @@
+{
+  "type": "abovethememe:yulong",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "abovethememe:yulong",
+      "lakes": false,
+      "features": true,
+      "structure_overrides": [],
+      "layers": [
+        {
+          "block": "abovethememe:yulong_stone",
+          "height": 48
+        }
+      ]
+    }
+  }
+}

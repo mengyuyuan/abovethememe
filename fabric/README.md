@@ -1,19 +1,23 @@
-# 模因之上 · Fabric 1.1.0-preview.5
+# 模因之上 · Fabric 1.1.0-preview.6
 
 用概念刀把斧头的去皮能力和锄头的耕地能力贴到同一颗苹果上。拿苹果点横放的原木，再点泥土。原木仍然横着，泥土变成耕地，斧头和锄头各自失去刚切走的能力。
 
 ## 安装
 
-下表列出本次实测组合。已有 Fabric 实例时，从同一行选取模组与 Fabric API，放进该实例的 `mods` 文件夹。联机时服务器和所有玩家用同一行。更换加载器或游戏版本前另存一份世界和相册。已安装同版 Fabric API 的实例只需添加模组。
+下表列出预览版对应的安装组合。已有 Fabric 实例时，从同一行选取模组与 Fabric API，放进该实例的 `mods` 文件夹。联机时服务器和所有玩家用同一行。更换加载器或游戏版本前另存一份世界和相册。已安装同版 Fabric API 的实例只需添加模组。
 
 | Minecraft | Java | Fabric Loader | Fabric API | 模组文件 |
 | --- | --- | --- | --- | --- |
-| 1.20.1 | 17 | 0.18.6 | 0.92.6+1.20.1 | `abovethememe-MC1.20.1-Fabric-1.1.0-preview.5.jar` |
-| 1.21.1 | 21 | 0.18.6 | 0.116.6+1.21.1 | `abovethememe-MC1.21.1-Fabric-1.1.0-preview.5.jar` |
+| 1.20.1 | 17 | 0.18.6 | 0.92.6+1.20.1 | `abovethememe-MC1.20.1-Fabric-1.1.0-preview.6.jar` |
+| 1.21.1 | 21 | 0.18.6 | 0.116.6+1.21.1 | `abovethememe-MC1.21.1-Fabric-1.1.0-preview.6.jar` |
 
 - 同一实例只留一份模因之上，避免把 Forge、NeoForge 的 JAR 混进来。
 - 客户端选项在 `config/abovethememe-client.json`，服务端规则在 `config/abovethememe-server.json`。单人世界的服务端配置也在该实例的 `config` 下。
 - 相册在 `config/abovethememe/photos`。相机默认保留快门前后各 15 分钟，实际长度受已有历史和后续录制时长影响。服务端可改 `photo_camera` 开头的选项。
+
+## 玉龙基地
+
+纸、铜锭、红石粉各一份合成小时接入片。拿在手里对空右键，再按 **I** 展开 3614 号门。也可以在主世界找井盖。详见[玉龙基地与小时](../docs/玉龙基地与小时.md)。
 
 ## 上手试试
 

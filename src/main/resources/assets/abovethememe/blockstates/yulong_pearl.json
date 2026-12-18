@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "abovethememe:block/yulong_pearl",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "abovethememe:block/yulong_pearl",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "abovethememe:block/yulong_pearl",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "abovethememe:block/yulong_pearl",
+      "y": 270
+    }
+  }
+}

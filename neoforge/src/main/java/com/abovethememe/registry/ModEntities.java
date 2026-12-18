@@ -1,5 +1,6 @@
 package com.abovethememe.registry;
 
+import com.abovethememe.yulong.StationWitness;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.entity.DayunTruckEntity;
@@ -19,6 +20,13 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 public class ModEntities {
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE, AboveTheMemeMod.MOD_ID);
+
+    public static final DeferredHolder<EntityType<?>, EntityType<StationWitness>> STATION_WITNESS = ENTITIES.register("station_witness",
+            () -> EntityType.Builder.<StationWitness>of(StationWitness::new, MobCategory.CREATURE)
+                    .sized(.60f,1.80f).clientTrackingRange(8).build("station_witness"));
+    public static final DeferredHolder<EntityType<?>, EntityType<StationWitness>> STATION_STAFF = ENTITIES.register("station_staff",
+            () -> EntityType.Builder.<StationWitness>of(StationWitness::new, MobCategory.CREATURE)
+                    .sized(.60f,1.80f).clientTrackingRange(8).build("station_staff"));
 
     public static final DeferredHolder<EntityType<?>, EntityType<SpineCarriage>> SPINE_CARRIAGE = ENTITIES.register("spine_carriage",
             () -> EntityType.Builder.<SpineCarriage>of(SpineCarriage::new, MobCategory.MISC)

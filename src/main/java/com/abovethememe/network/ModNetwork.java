@@ -17,7 +17,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "35";
+    private static final String PROTOCOL_VERSION = "36";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -234,6 +234,10 @@ public class ModNetwork {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(nextId(), SpineAction.class,
                 SpineAction::encode, SpineAction::decode, SpineAction::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), XiaoshiPacket.Call.class,
+                XiaoshiPacket.Call::write, XiaoshiPacket.Call::read, XiaoshiPacket::request, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), XiaoshiPacket.Reply.class,
+                XiaoshiPacket.Reply::write, XiaoshiPacket.Reply::read, XiaoshiPacket::receive, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(nextId(),DragonCarriage.Toggle.class,(toggle,buf)->{},buf->new DragonCarriage.Toggle(),
                 (toggle,ctx)->{
                     var rider=ctx.get().getSender();

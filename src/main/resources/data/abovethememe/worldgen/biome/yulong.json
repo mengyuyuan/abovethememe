@@ -1,0 +1,28 @@
+{
+  "has_precipitation": false,
+  "temperature": 0.54,
+  "downfall": 0,
+  "effects": {
+    "fog_color": 9940685,
+    "water_color": 4365229,
+    "water_fog_color": 2511992,
+    "sky_color": 3495817
+  },
+  "carvers": {},
+  "spawners": {},
+  "spawn_costs": {},
+  "features": [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      "abovethememe:yulong"
+    ]
+  ]
+}

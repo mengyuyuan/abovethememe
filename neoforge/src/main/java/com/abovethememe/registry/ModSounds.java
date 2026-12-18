@@ -20,6 +20,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> DRAGON_HAUL = sound("dragon_haul");
     public static final DeferredHolder<SoundEvent, SoundEvent> DRAGON_LAND = sound("dragon_land");
 
+    public static final DeferredHolder<SoundEvent, SoundEvent> YULONG_GATE = sound("yulong_gate");
+
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(
                 ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, name)));

@@ -40,5 +40,11 @@
     "sounds": [
       "abovethememe:aimu_peel"
     ]
+  },
+  "yulong_gate": {
+    "subtitle": "subtitles.abovethememe.yulong_gate",
+    "sounds": [
+      "abovethememe:yulong_gate"
+    ]
   }
 }

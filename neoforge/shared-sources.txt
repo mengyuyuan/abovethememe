@@ -535,3 +535,15 @@ com/abovethememe/client/longji/SpineGlow.java
 com/abovethememe/client/longji/SpineLayer.java
 com/abovethememe/client/longji/SpineMuscle.java
 com/abovethememe/client/longji/SpineNames.java
+com/abovethememe/client/yulong/WitnessRenderer.java
+com/abovethememe/yulong/Briefing.java
+com/abovethememe/yulong/ModuleType.java
+com/abovethememe/yulong/StationBlock.java
+com/abovethememe/yulong/StationWitness.java
+com/abovethememe/yulong/Xiaoshi.java
+com/abovethememe/yulong/XiaoshiChip.java
+com/abovethememe/client/yulong/DispatchScreen.java
+com/abovethememe/client/yulong/XiaoshiClient.java
+com/abovethememe/yulong/Transit.java
+com/abovethememe/yulong/YulongCity.java
+com/abovethememe/client/yulong/YulongProjection.java

@@ -49,6 +49,20 @@ public class OobArchiveScreen extends Screen {
     private int verifyBtnX, verifyBtnY, verifyBtnW, verifyBtnH;
     private int closeBtnX, closeBtnY, closeBtnW, closeBtnH;
 
+    private Screen parent;
+
+    public OobArchiveScreen(String firstEntry, Screen parent) {
+        this();
+        this.parent=parent;
+        for (int i=0; i<entries.size(); i++) {
+            if (entries.get(i).id().equals(firstEntry)) {
+                selectedIndex=i;
+                sidebarScrollPx=Math.max(0,(i-2)*31);
+                break;
+            }
+        }
+    }
+
     public OobArchiveScreen() {
         super(Component.translatable("gui.abovethememe.oob_archive.title"));
     }
@@ -56,6 +70,11 @@ public class OobArchiveScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    @Override
+    public void onClose() {
+        Minecraft.getInstance().setScreen(parent);
     }
 
     private void computeLayout() {
@@ -138,7 +157,7 @@ public class OobArchiveScreen extends Screen {
         boolean hoverClose = inRect(mouseX, mouseY, closeBtnX, closeBtnY, closeBtnW, closeBtnH);
         g.fill(closeBtnX, closeBtnY, closeBtnX + closeBtnW, closeBtnY + closeBtnH, hoverClose ? 0x44C06056 : COL_SURFACE);
         drawBorder(g, closeBtnX, closeBtnY, closeBtnX + closeBtnW, closeBtnY + closeBtnH, hoverClose ? COL_DANGER : COL_BORDER);
-        g.drawCenteredString(font, "关闭", closeBtnX + closeBtnW / 2, closeBtnY + 4, COL_TEXT);
+        g.drawCenteredString(font, parent==null ? "关闭" : "返回", closeBtnX + closeBtnW / 2, closeBtnY + 4, COL_TEXT);
 
         // Left Sidebar (Archive List)
         g.fill(sideL, sideT, sideR, sideB, COL_PANEL);
@@ -334,7 +353,7 @@ public class OobArchiveScreen extends Screen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (inRect(mouseX, mouseY, closeBtnX, closeBtnY, closeBtnW, closeBtnH)) {
-            Minecraft.getInstance().setScreen(null);
+            onClose();
             return true;
         }
         if (inRect(mouseX, mouseY, verifyBtnX, verifyBtnY, verifyBtnW, verifyBtnH)) {

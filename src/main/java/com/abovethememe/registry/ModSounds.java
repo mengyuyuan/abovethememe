@@ -20,6 +20,8 @@ public final class ModSounds {
     public static final RegistryObject<SoundEvent> DRAGON_HAUL = sound("dragon_haul");
     public static final RegistryObject<SoundEvent> DRAGON_LAND = sound("dragon_land");
 
+    public static final RegistryObject<SoundEvent> YULONG_GATE = sound("yulong_gate");
+
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(
                 ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, name)));
