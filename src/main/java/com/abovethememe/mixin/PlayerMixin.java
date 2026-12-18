@@ -144,8 +144,8 @@ public abstract class PlayerMixin {
     )
     private boolean abovethememe$bypassModDamageCapAndInvuln(Entity target, DamageSource source, float amount,
             Operation<Boolean> original, @Share("inchHit") LocalRef<InchStrike.Pending> hit) {
-        if (target == null || target.level() == null || target.level().isClientSide)
-            return original.call(target, source, amount);
+        if (target == null || target.level() == null) return false;
+        if (target.level().isClientSide) return original.call(target, source, amount);
         LivingEntity resolved = com.abovethememe.util.EntityUtils.unwrapLiving(target);
         var pending=InchStrike.begin((Player)(Object)this,target,resolved,source);
         boolean applied=resolved!=null && ModMechanicSeverHandler.shouldBypassSubclassDamageCap(resolved)
