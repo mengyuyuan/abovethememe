@@ -27,9 +27,20 @@ class SpineSceneTest {
     }
 
     @Test void timingAndControlsMatch() {
-        assertEquals(NINE,SpineForm.choose(false,false));
-        assertEquals(DRAGON,SpineForm.choose(false,true));
-        assertEquals(FROG,SpineForm.choose(true,false));
+        assertEquals(RISE,reveal(8));
+        for(int i=0;i<COUNT;i++) {
+            assertEquals(i,ranks(reveal(i)-.1));
+            assertEquals(i+1,ranks(reveal(i)));
+            assertEquals(0,growth(reveal(i),i));
+            assertEquals(1,growth(reveal(i)+10,i));
+            assertEquals((i+1)/9.0,mass(reveal(i)+10),1e-6);
+        }
+        assertEquals(0,ranks(NINE.duration));
+        assertEquals(0,mass(NINE.duration));
+        assertEquals(0,lift(NINE.duration));
+        assertEquals(0,advance(PULL));
+        assertTrue(advance(SLAM)>.94);
+        assertEquals(0,advance(NINE.duration));
         for(var mode:SpineForm.values()) {
             assertSame(mode,SpineForm.decode(mode.ordinal()));
             assertEquals(0,SpineScene.opacity(mode,mode.duration));
@@ -43,15 +54,38 @@ class SpineSceneTest {
 
     @Test void allChainsRemainAttachedThroughTheRow() {
         assertEquals(9,DragonKind.values().length);
-        for(double t:new double[]{ARRIVE,RISE+1.5,GRASP,PULL+.75,SLAM,SLAM+10}) {
+        for(double t:new double[]{FIRST+6,reveal(4)+8,RISE+1.5,GRASP,PULL+.75,SLAM,SLAM+10}) {
             int last=Integer.MAX_VALUE;
             for(var lod:SpineScene.Detail.values()) {
                 Check c=new Check();
-                SpineScene.draw(c,NINE,t,1,0,lod);
-                assertEquals(8,c.chains.size());
+                SpineScene.draw(c,NINE,t,AIM,0,lod);
+                assertEquals(Math.min(8,ranks(t)),c.chains.size());
                 if(t>=GRASP) assertEquals(13,c.spineLights);
                 assertTrue(c.boxes<last);
                 last=c.boxes;
+            }
+        }
+    }
+
+    @Test void skinLayersFollowTheRiderAndDoNotSampleAdjacentTexels() {
+        for(boolean slim:new boolean[]{false,true}) for(int mask:new int[]{0,127}) {
+            for(double t:new double[]{0,29.8,93,149,171,206.99}) {
+                int[] count={0};
+                var points=new Vector3f[]{new Vector3f(),new Vector3f(),new Vector3f(),new Vector3f()};
+                RiderRig.skin(new SkinMesh((x,y,z,r,g,b,a,u,v,nx,ny,nz)->{
+                    assertTrue(u>0 && v>0 && u<1 && v<1 && Float.isFinite(x+y+z));
+                    int i=count[0]++%4;
+                    points[i].set(x,y,z);
+                    if(i==3) {
+                        var ab=points[1].sub(points[0],new Vector3f());
+                        var ad=points[3].sub(points[0],new Vector3f());
+                        assertTrue(ab.cross(ad).dot(new Vector3f(nx,ny,nz))>0);
+                    }
+                },slim,mask),t,lift(t));
+                assertTrue(count[0]>0 && count[0]%24==0);
+                var c=new Check();
+                RiderRig.ornament(c,t,lift(t));
+                if(t>=20 && t<190) assertTrue(c.boxes>20);
             }
         }
     }
@@ -75,7 +109,13 @@ class SpineSceneTest {
                         assertTrue(eye.sub(points[0],new Vector3f()).dot(n)>-1e-5);
                     }
                 },eye,1);
-                SpineScene.draw(mesh,form,form==NINE?PULL:RELEASE+3.25,0,y,SpineScene.Detail.CLOSE);
+                double t=switch(form) {
+                    case NINE -> PULL;
+                    case STOMP -> 5;
+                    case FUSE -> 16;
+                    case DRAGON -> RELEASE+3.25;
+                };
+                SpineScene.draw(mesh,form,t,form==NINE?AIM:0,y,SpineScene.Detail.CLOSE);
                 assertTrue(count[0]>0 && count[0]%4==0);
             }
         }

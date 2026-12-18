@@ -8,6 +8,9 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import com.abovethememe.core.longji.SpineBody;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -21,6 +24,14 @@ public final class SpineProjection extends Entity {
     private static final EntityDataAccessor<Vector3f> VECTOR =
             SynchedEntityData.defineId(SpineProjection.class,EntityDataSerializers.VECTOR3);
 
+    private static final EntityDataAccessor<Float> LIMIT =
+            SynchedEntityData.defineId(SpineProjection.class,EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> RUN =
+            SynchedEntityData.defineId(SpineProjection.class,EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> BEARER =
+            SynchedEntityData.defineId(SpineProjection.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> CHARGED =
+            SynchedEntityData.defineId(SpineProjection.class,EntityDataSerializers.BOOLEAN);
     private DragonSpine cast;
 
     public SpineProjection(EntityType<?> type, Level level) {
@@ -33,9 +44,26 @@ public final class SpineProjection extends Entity {
         builder.define(FORM,(byte)0);
         builder.define(START,0L);
         builder.define(VECTOR,new Vector3f());
+        builder.define(LIMIT,1.2f);
+        builder.define(RUN,0f);
+        builder.define(BEARER,-1);
+        builder.define(CHARGED,false);
     }
 
-    public void start(DragonSpine cast,SpineForm form,Vec3 origin,Vec3 direction) {
+    public void start(DragonSpine cast,SpineForm form,LivingEntity actor,Vec3 origin,Vec3 direction) {
+        entityData.set(BEARER,actor.getId());
+        entityData.set(CHARGED,SpineBody.charged(actor));
+        if(form==SpineForm.NINE) {
+            // Respect a low ceiling without denying the ritual in a tunnel.
+            int steps=12;
+            while(steps>0 && !level().noCollision(actor,actor.getBoundingBox().expandTowards(0,steps*.1,0))) steps--;
+            entityData.set(LIMIT,steps*.1f);
+            Vec3 forward=new Vec3(direction.x,0,direction.z).normalize();
+            var envelope=actor.getBoundingBox().expandTowards(0,steps*.1,0);
+            int reach=13;
+            while(reach>0 && !level().noCollision(actor,envelope.expandTowards(forward.scale(reach*.25)))) reach--;
+            entityData.set(RUN,reach*.25f);
+        }
         this.cast=cast;
         setPos(origin.x,origin.y,origin.z);
         entityData.set(FORM,(byte)form.ordinal());
@@ -47,13 +75,51 @@ public final class SpineProjection extends Entity {
     public long age() { return level().getGameTime()-entityData.get(START); }
     public Vec3 vector() { return new Vec3(entityData.get(VECTOR)); }
 
+    public int bearerId() { return entityData.get(BEARER); }
+    public boolean charged() { return entityData.get(CHARGED); }
+    public double lift(double time) { return Math.min(entityData.get(LIMIT),SpineForm.lift(time)); }
+
+    public double advance(double time) { return entityData.get(RUN)*SpineForm.advance(time); }
+    private Vec3 seat() {
+        Vec3 v=vector();
+        long t=age();
+        return position().add(new Vec3(v.x,0,v.z).normalize().scale(advance(t))).add(0,lift(t),0);
+    }
+
+    @Override protected boolean canAddPassenger(Entity rider) {
+        return form()==SpineForm.NINE && rider.getId()==bearerId() && getPassengers().isEmpty();
+    }
+
+    @Override public Vec3 getPassengerRidingPosition(Entity passenger) { return seat(); }
+
+    @Override protected void positionRider(Entity rider,MoveFunction move) {
+        if(!hasPassenger(rider)) return;
+        Vec3 pos=seat();
+        move.accept(rider,pos.x,pos.y,pos.z);
+        rider.fallDistance=0;
+    }
+
+    @Override public Vec3 getDismountLocationForPassenger(LivingEntity rider) {
+        if(level().noCollision(rider,rider.getBoundingBox().move(position().subtract(rider.position()))))
+            return position();
+        return super.getDismountLocationForPassenger(rider);
+    }
+
+    public void dismiss() {
+        if(isRemoved()) return;
+        var rider=getFirstPassenger();
+        ejectPassengers();
+        if(cast!=null) cast.finish(getUUID());
+        if(rider instanceof Player p) SpineBody.update(p);
+        discard();
+    }
+
     @Override public void tick() {
         super.tick();
         if(level().isClientSide) return;
         long t=age();
         if(cast==null || t<0 || t>=form().duration || !cast.tick(this,(int)t)) {
-            if(cast!=null) cast.finish(getUUID());
-            discard();
+            dismiss();
         }
     }
 

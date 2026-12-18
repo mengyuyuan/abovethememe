@@ -34,7 +34,8 @@ public final class ConceptRules {
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
             new com.abovethememe.photo.PhotoCuts(), new com.abovethememe.core.aimu.AimuCuts(),
-            new com.abovethememe.core.egg.EggCord());
+            new com.abovethememe.core.egg.EggCord(),
+            new com.abovethememe.core.longji.SpineGraft());
 
     private ConceptRules() {}
 

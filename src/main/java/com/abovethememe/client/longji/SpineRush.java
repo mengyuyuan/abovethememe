@@ -5,115 +5,141 @@ import org.joml.Vector3f;
 import static com.abovethememe.client.longji.Cuboids.*;
 import static com.abovethememe.core.longji.SpineForm.*;
 
-/** Two apparitions share exactly the same sweep and impact. +Z lies along the sight line. */
+/** One continuous spine. The tail uncoils from the caster as the head enters the server's swept path. */
 final class SpineRush {
+    private static final int AMBER=0xffb832, PEARL=0xfff6c3, JADE=0x79fff3;
     private SpineRush() {}
 
-    static void draw(Cuboids root,double t,double horizontal,double vertical,
-                     boolean frog,SpineScene.Detail detail) {
-        double length=Math.hypot(horizontal,vertical);
-        double pitch=length>.001?-Math.toDegrees(Math.atan2(vertical,horizontal)):0;
-        Cuboids track=root.at("rush",0,0,0).pitch(pitch);
-        double travel=travel(t);
-        double z=length*travel;
-        double charge=ease(t,0,RELEASE);
-        double recoil=ease(t,IMPACT,IMPACT+8);
-        double show=1-ease(t,RELEASE-2,RELEASE+2);
-        // Materialise over one shoulder so the caster can still see the target.
-        double offset=(1.86-.33*charge)*show;
-        double arc=Math.sin(Math.PI*travel)*Math.min(length*.08,frog?.91:.36);
-        double y=(.14+.29*charge)*show+arc+.24*recoil;
-        Cuboids head=track.at(frog?"frog":"dragon",offset,y,z+show*2.21);
-        if(frog) frog(head,t,charge,travel,recoil,show);
-        else dragon(track,head,offset,y,z+show*2.21,t,charge,recoil,show,detail);
-        if(detail!=SpineScene.Detail.FAR) {
-            SpineScene.sparks(head,t,1.25,2,17,frog?0x93ffb3:0xffcd60,charge*(1-recoil));
-        }
-        if(t>IMPACT) {
-            Cuboids hit=track.at("impact",0,0,length).pitch(90);
-            SpineScene.pulse(hit,(t-IMPACT)/13,3.54,frog?0x9bffc2:0xffe478,detail);
-        }
-    }
-
-    private static void dragon(Cuboids track,Cuboids head,double offset,double y,double z,double t,
-                               double charge,double recoil,double show,SpineScene.Detail detail) {
-        double strength=.76+.24*charge-.32*recoil;
-        Cuboids crown=head.at("crown",0,0,0).yaw(-62*show).pitch(-13*charge+16*recoil)
-                .size(.154*strength);
-        DragonHead.draw(crown,DragonKind.KING,t,charge,detail==SpineScene.Detail.CLOSE);
-        Vector3f a=headPoint(offset,y,z);
-        int count=detail==SpineScene.Detail.FAR?10:23;
-        double wave=t*.33;
+    static void draw(Cuboids root,double t,double horizontal,double vertical,boolean charged,SpineScene.Detail detail) {
+        double len=Math.hypot(horizontal,vertical);
+        Cuboids ray=root.at("rush",0,0,0).pitch(-Math.toDegrees(Math.atan2(vertical,horizontal)));
+        double charge=ease(t,0,RELEASE), release=ease(t,RELEASE-5,RELEASE+4);
+        double crash=ease(t,IMPACT,IMPACT+9);
+        double size=(.29+.71*ease(t,0,12))*(1-.45*crash)*(charged?1.22:1);
+        int count=detail==SpineScene.Detail.CLOSE?36:detail==SpineScene.Detail.MEDIUM?23:13;
+        Vector3f head=route(0,t,len);
+        double cant=Math.sin(Math.PI*ease(t,2,RELEASE));
+        Cuboids crown=ray.at("crown",head.x,head.y,head.z)
+                .yaw(-52*cant+6*Math.sin(t*.54)*release)
+                .pitch(-14*cant+20*crash+3*Math.sin(t*.37))
+                .roll(-18*cant+Math.sin(t*.62)*7).size(.16*size);
+        boolean close=detail==SpineScene.Detail.CLOSE;
+        double roar=ease(t,RELEASE-7,RELEASE)*(1-ease(t,IMPACT-2,IMPACT+4));
+        if(detail==SpineScene.Detail.FAR) DragonHead.silhouette(crown,DragonKind.KING,roar);
+        else DragonHead.draw(crown,DragonKind.KING,t,charge+2.6*roar,close);
+        mane(crown,t,roar,close,charged);
+        Vector3f a=head;
         for(int i=1;i<=count;i++) {
             double q=(double)i/count;
-            double sway=Math.sin(9*q-wave)*Math.sin(q*Math.PI);
-            double neck=show*ease(q,0,.31);
-            Vector3f b=headPoint(offset+1.1*sway+neck*.83,
-                    y+.65*Math.sin(8*q-wave-1.8)*Math.sin(q*Math.PI)+neck*.34,
-                    z-q*(9.4-4.28*show));
-            Cuboids scale=track.span("rush_scale",a,b);
-            double w=(1.12-.84*Math.pow(q,1.48))*strength;
-            double l=a.distance(b)+.37*w;
-            scale.box(0,0,0,w,w*.88,l,mix(0x614033,0xffb83d,.31+.2*(i%2)),SCALE);
-            scale.box(0,-w*.37,0,w*.95,w*.32,l,IVORY,PLATE);
-            scale.at(0,w*.52,0).pitch(-27).box(0,0,0,w*.31,w*.49,l,GOLD,METAL);
+            Vector3f b=route(q,t,len);
+            // +Z points towards the snout at each joint.
+            Cuboids ring=ray.span("rush_scale",b,a).roll(11*Math.sin(q*15-t*.42));
+            double w=(1.31-1.15*Math.pow(q,1.63))*size;
+            double l=a.distance(b)+.29*w;
+            ring.box(0,0,0,w,w*.88,l,i%2==0?0x433142:0x262137,SCALE);
+            ring.box(0,-w*.36,0,w*.83,w*.32,l,BONE,PLATE);
+            ring.at(0,w*.5,0).pitch(-38).box(0,.076*w,0,.28*w,.58*w,l*.88,AMBER,METAL);
+            if(i%2==1) ring.at(0,w*.61,0).pitch(-54)
+                    .light(0,.34*w,0,.126*w,.96*w,.14*w,charged?JADE:PEARL);
             for(int s=-1;s<=1;s+=2) {
-                scale.light(s*.51*w,.11*w,0,.068*w,.132*w,l,0xffe479);
-                if(i==count/4 || i==count*2/3) {
-                    Cuboids limb=scale.at("rush_claw",s*w*.4,0,0).roll(54*s)
-                            .pitch(34+19*Math.sin(wave+i));
-                    limb.box(0,-.43,0,.39,.99,.41,0xbc7739,SCALE);
-                    limb=limb.at(0,-.92,0).roll(-40*s).pitch(-82);
-                    limb.box(0,-.37,0,.34,.93,.34,GOLD,PLATE);
-                    for(int j=-1;j<=1;j++) limb.at(j*.19,-.81,0).roll(13*j)
-                            .box(0,-.16,0,.13,.43,.17,IVORY,PLATE);
+                ring.light(s*.51*w,.04*w,0,.068*w,.127*w,l,AMBER);
+                if(detail!=SpineScene.Detail.FAR) {
+                    ring.at(s*.45*w,.25*w,0).roll(-s*32)
+                            .box(0,0,0,.35*w,.3*w,l*.91,i%3==1?0xf6a32a:0xbb6934,METAL);
+                    if(i%3==1) ring.at(s*.52*w,-.08*w,0).yaw(-s*28)
+                            .light(0,0,-.5*w,.064*w,.12*w,1.14*w,charged?JADE:GOLD);
                 }
+                if(i==count/5 || i==count*3/5) claw(ring,s,t,q,release,size);
             }
             a=b;
         }
-    }
-
-    private static Vector3f headPoint(double x,double y,double z) {
-        return new Vector3f((float)x,(float)y,(float)z);
-    }
-
-    private static void frog(Cuboids head,double t,double charge,double travel,double recoil,double show) {
-        int cream=0xffefc9, green=0x7ec48f, tea=0x376f5e, pupil=0x291f2d;
-        double crouch=ease(t,5,RELEASE)*(1-ease(t,RELEASE,RELEASE+2));
-        double leap=Math.sin(Math.PI*travel);
-        Cuboids p=head.at("milk",0,-.24*crouch,0)
-                .yaw(-123*show+21*recoil).pitch(-16*leap+12*recoil)
-                .size(.115*(.79+.21*charge-.16*recoil));
-        p.scale(0,0,0,14.1,6.2,11,green);
-        p.box(0,-1.84,.8,13.16,4.41,10.74,cream,PLATE);
-        p.box(0,-.21,4.87,14.6,1.8,3.1,cream,PLATE);
-        p.box(0,.35,6.46,9,.49,.2,pupil,PLATE);
-        Cuboids throat=p.at("throat",0,-1.83,5.52);
-        double inflate=1.1*Math.sin(Math.PI*ease(t,2,IMPACT));
-        throat.box(0,0,0,6.81+2*inflate,2.65+inflate,2.07+inflate,0xfff6df,PLATE);
-        for(int s=-1;s<=1;s+=2) {
-            Cuboids eye=p.at("eye",s*4.21,3.55,2.73);
-            eye.scale(0,0,0,5.23,5.28,5.86,green);
-            eye.box(0,.03,2.78,4.15,4.27,.82,cream,PLATE);
-            eye.box(-s*.43,.28,3.28,2.48,2.93-.84*crouch,.41,pupil,PLATE);
-            eye.light(-s*.87,.95,3.52,.85,.87,.23,0xffffdc);
-            eye.box(.86*s,2.25,-1.84,1.34,4.31,1.38,GOLD,METAL);
-            eye.box(1.89*s,3.63,-1.84,2.77,1.13,1.38,GOLD,METAL);
-            eye.box(2.76*s,4.54,-1.84,1.12,2.73,1.22,GOLD,METAL);
-            p.box(s*5.38,.17,6.57,1.72,.82,.24,0xf4957f,PLATE);
-            p.box(s*1.21,2.31,5.51,.59,.51,.22,tea,PLATE);
-            p.box(s*7.2,-.61,6.52,3.94,.31,.32,GOLD,METAL);
-            p.box(s*9.07,-.04,6.52,.29,1.55,.33,GOLD,METAL);
-            Cuboids thigh=p.at("frog_thigh",s*6.23,-1.4,-2.67).pitch(14-79*leap);
-            thigh.box(s*1.41,.36,0,4.86,5.59,7.79,green,SCALE);
-            thigh.box(s*1.68,-2.43,-.13,4.34,2.64,7.77,tea,PLATE);
-            Cuboids front=p.at("frog_paw",s*5,-2,3.46).pitch(-2-84*leap+26*crouch);
-            front.scale(0,-1.22,0,2.45,3.63,2.91,green);
-            for(int i=-1;i<=1;i++) {
-                thigh.box(1.7*s+i*1.53,-3.64,2.34,1.34,1.35,4.81,cream,PLATE);
-                front.box(1.14*i,-3.27,1.29,.96,1.07,3.36,cream,PLATE);
+        // Two long filaments wind between vertebrae. Their angular phase travels towards the muzzle.
+        if(detail!=SpineScene.Detail.FAR) {
+            for(int s=-1;s<=1;s+=2) {
+                Vector3f prev=head;
+                for(int i=1;i<=count;i++) {
+                    double q=i/(double)count, phase=15*q+t*.44;
+                    float r=(float)(s*size*(.35+1.05*Math.sin(q*Math.PI)));
+                    Vector3f node=route(q,t,len).add(r*(float)Math.cos(phase),r*(float)Math.sin(phase),0);
+                    ray.bar(prev,node,(.055-.028*q)*size,s>0?PEARL:charged?JADE:AMBER,LIGHT);
+                    prev=node;
+                }
+            }
+            SpineScene.sparks(ray.at(head.x,head.y-.8,head.z),t,1.65,2.53,close?39:15,PEARL,charge*(1-crash));
+        }
+        if(t<RELEASE+7) {
+            double wake=ease(t,1,13)*(1-ease(t,RELEASE+1,RELEASE+7));
+            if(wake>.002) DragonFlare.dial(ray.at("aperture",0,0,.3).pitch(90),t,
+                    .5+2.04*wake,charged?JADE:AMBER,wake,detail);
+        }
+        if(t>RELEASE) {
+            SpineScene.pulse(ray.at(0,0,Math.min(len,1.9)).pitch(90),(t-RELEASE)/9,2.58,PEARL,detail);
+            for(int i=0;i<3;i++) {
+                double u=(t-RELEASE-2.5*i)/8;
+                if(u>0 && u<1) SpineScene.pulse(ray.at(0,0,len*travel(RELEASE+2.5*i+2)).pitch(90),
+                        u,1.42+i*.38,i==1?JADE:AMBER,detail);
             }
         }
-        p.box(0,3.09,-1.46,3.54,.18,3.57,GOLD,GLYPH);
+        if(t>IMPACT) {
+            Cuboids hit=ray.at("impact",0,0,len);
+            SpineScene.pulse(hit.at(0,0,0).pitch(90),(t-IMPACT)/14,3.9,PEARL,detail);
+            DragonFlare.burst(hit,t-IMPACT,charged?JADE:AMBER,detail);
+        }
+    }
+
+    private static Vector3f route(double q,double t,double length) {
+        double charge=ease(t,0,RELEASE-4), release=ease(t,RELEASE-5,RELEASE+3+q*6);
+        double bow=Math.sin(Math.PI*q);
+        double twist=q*6.8+1.45-2.18*charge;
+        double radius=(.26+2.23*charge)*(1-.72*ease(q,.70,1));
+        double x=radius*Math.cos(twist);
+        double z=radius*Math.sin(-twist)-.94+.48*charge+.62*(1-q);
+        double y=-.59+(.71+2.56*charge)*(1-q)+.31*Math.sin(q*6.28);
+        double distance=length*travel(t);
+        double wave=q*9.2-t*.41;
+        double retreat=1-ease(t,IMPACT,IMPACT+13);
+        double tail=Math.min(12.4,3.1+distance*.87)*retreat;
+        return new Vector3f((float)(x*(1-release)+release*1.34*bow*Math.sin(wave)),
+                (float)(y*(1-release)+release*bow*(.8+.74*Math.cos(wave))),
+                (float)(z*(1-release)+release*(distance-q*tail)));
+    }
+
+    private static void claw(Cuboids link,int side,double t,double q,double lunge,double size) {
+        Cuboids arm=link.at("rush_claw",side*.52*size,-.08,0).roll(side*(64-17*lunge))
+                .pitch(33+12*Math.sin(t*.32+q*8)).size(size);
+        arm.box(0,-.49,0,.4,1.16,.45,0x573540,SCALE);
+        Cuboids wrist=arm.at(0,-1.04,0).roll(-side*49).pitch(-76-36*lunge);
+        wrist.box(0,-.39,0,.37,.98,.37,0xc0732e,PLATE);
+        wrist.box(0,-.69,0,.51,.21,.49,GOLD,GLYPH);
+        for(int j=-1;j<=1;j++) {
+            Cuboids digit=wrist.at(j*.18,-.85,0).roll(j*(19-7*lunge));
+            digit.box(0,-.19,0,.14,.54,.15,IVORY,PLATE);
+            digit.at(0,-.45,0).pitch(47).light(0,-.11,0,.085,.29,.088,PEARL);
+        }
+    }
+
+    private static void mane(Cuboids head,double t,double roar,boolean close,boolean charged) {
+        if(roar>.01) head.light(0,-3.36,6.41,3.34,roar*1.39,5.79,PEARL);
+        for(int side=-1;side<=1;side+=2) {
+            for(int j=-2;j<=2;j++) {
+                Cuboids plume=head.at("flame",side*4.2,1.7+j*1.58,-3)
+                        .yaw(-side*(21+5*Math.sin(.27*t+j)+roar*15)).pitch(j*14+6*Math.sin(t*.41+j));
+                double l=(13-1.2*Math.abs(j))*(.94+.16*Math.sin(t*.48+j*.91)+.37*roar);
+                plume.box(0,0,-.5*l,1.41,1.24,l,0xca702c,METAL);
+                plume.light(0,.38,-.67*l,.43,.47,l,charged&&j%2==0?JADE:AMBER);
+                plume.light(0,.38,-1.31*l,.19,.18,.54*l,PEARL);
+            }
+            Cuboids whisker=head.at("whisker",0,0,0);
+            Vector3f last=new Vector3f(side*2.6f,-1.81f,9.7f);
+            int n=close?19:9;
+            for(int j=1;j<=n;j++) {
+                double a=j/(double)n;
+                Vector3f p=new Vector3f((float)(side*(2.6+a*10+3.1*Math.sin(a*5.4))),
+                        (float)(-1.81+Math.sin(8*a-t*.34)*3*a-2.3*Math.sin(a*3.14)),
+                        (float)(9.7-28*a*a));
+                whisker.bar(last,p,.41-.32*a,j%4==1?AMBER:PEARL,LIGHT);
+                last=p;
+            }
+        }
     }
 }

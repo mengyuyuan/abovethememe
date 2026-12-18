@@ -5,9 +5,7 @@ import com.abovethememe.core.longji.SpineForm;
 import com.abovethememe.entity.SpineProjection;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -15,10 +13,9 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Vector3f;
 
 public final class SpineRenderer extends EntityRenderer<SpineProjection> {
-    private static final ResourceLocation ATLAS=ResourceLocation.fromNamespaceAndPath(
+    static final ResourceLocation ATLAS=ResourceLocation.fromNamespaceAndPath(
             AboveTheMemeMod.MOD_ID,"textures/entity/dragon_spine.png");
 
     public SpineRenderer(EntityRendererProvider.Context context) {
@@ -38,25 +35,12 @@ public final class SpineRenderer extends EntityRenderer<SpineProjection> {
 
     @Override public void render(SpineProjection e,float yaw,float partial,PoseStack stack,
                                  MultiBufferSource buffers,int light) {
-        SpineForm form=e.form();
-        double t=e.age()+partial;
-        double visibility=SpineScene.opacity(form,t);
-        if(visibility<.002) return;
-        Vec3 view=entityRenderDispatcher.camera.getPosition().subtract(e.position()),v=e.vector();
-        float angle=(float)Math.atan2(v.x,v.z);
-        Vector3f camera=view.toVector3f().rotateY(-angle);
-        stack.pushPose();
-        try {
-            stack.mulPose(Axis.YP.rotation(angle));
-            var pose=stack.last();
-            VertexConsumer vc=buffers.getBuffer(RenderType.entityTranslucentCull(ATLAS));
-            var mesh=new GhostMesh((x,y,z,r,g,b,a,u,w,nx,ny,nz)->
-                    vc.addVertex(pose.pose(),x,y,z).setColor(r,g,b,a).setUv(u,w)
-                            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0)
-                            .setNormal(pose,nx,ny,nz),camera,visibility);
-            SpineScene.draw(mesh,form,t,v.horizontalDistance(),v.y,SpineScene.Detail.at(view.length()));
-        } finally {
-            stack.popPose();
-        }
+        SpineVisual.draw(e,partial,stack,buffers,entityRenderDispatcher.camera.getPosition());
+    }
+
+    static GhostMesh.Vertex vertices(PoseStack stack,VertexConsumer vc) {
+        var pose=stack.last();
+        return (x,y,z,r,g,b,a,u,v,nx,ny,nz)->vc.addVertex(pose.pose(),x,y,z).setColor(r,g,b,a)
+                .setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(pose,nx,ny,nz);
     }
 }

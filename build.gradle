@@ -62,7 +62,12 @@ minecraft {
             }
         }
         client {
-            if (project.hasProperty('photoJourneyTest')) {
+            if (project.hasProperty('spineClientTest')) {
+                def guest = project.hasProperty('spineGuest')
+                workingDirectory project.file(guest ? 'build/spineQA/guest' : 'build/spineQA/host')
+                property 'oob.spineRole', guest ? 'guest' : 'host'
+                args '--username', guest ? 'SpineGuest' : 'SpineHost', '--width', '1600', '--height', '900'
+            } else if (project.hasProperty('photoJourneyTest')) {
                 def role=project.hasProperty('photoObserver') ? 'C' : project.hasProperty('photoGuest') ? 'B' : 'A'
                 workingDirectory project.file("build/photoQA/journey/reader${role}")
                 args '--username', "Reader${role}".toString(), '--width', '960', '--height', '540'
@@ -91,7 +96,7 @@ minecraft {
                 workingDirectory project.file(project.hasProperty('filmQA') ? 'build/photoQA/film-' + project.property('filmQA') : 'build/photoQA/client')
                 args '--width', '960', '--height', '540'
             }
-            jvmArgs '-Xmx8G'
+            jvmArgs(project.hasProperty('spineClientTest') ? '-Xmx3G' : '-Xmx8G')
         }
         server {
             if (project.hasProperty('photoJourneyTest')) workingDirectory project.file('build/photoQA/journey/' + [shared:'clock',dials:'dials',guests:'guests',echo:'echo',pressure:'pressure',shutter:'shutter'].get(project.findProperty('photoJourneyTest'),'server'))
@@ -118,6 +123,7 @@ if (project.hasProperty('photoJourneyTest')) sourceSets.main.java.srcDir('src/ph
 if (project.hasProperty('photoServerTest')) sourceSets.main.java.srcDir('src/photoServerTest/java')
 if (project.hasProperty('photoProofTest')) sourceSets.main.java.srcDir('src/photoProofTest/java')
 if (project.hasProperty('photoLongTest')) sourceSets.main.java.srcDir('src/photoLongTest/java')
+if (project.hasProperty('spineClientTest')) sourceSets.main.java.srcDir('src/spineClientTest/java')
 if (project.hasProperty('photoPairTest')) sourceSets.main.java.srcDir('src/photoPairTest/java')
 if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/photoClientTest/java')
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')

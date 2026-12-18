@@ -22,10 +22,19 @@ public final class SpineScene {
 
     public static void draw(Cuboids.Sink sink,SpineForm form,double t,
                             double horizontal,double vertical,Detail detail) {
+        draw(sink,form,t,horizontal,vertical,detail,SpineForm.lift(t),false);
+    }
+
+    public static void draw(Cuboids.Sink sink,SpineForm form,double t,double horizontal,double vertical,
+                            Detail detail,double lift,boolean charged) {
         if(t<0 || t>=form.duration) return;
         Cuboids root=new Cuboids(sink);
-        if(form==SpineForm.NINE) Procession.draw(root,t,detail);
-        else SpineRush.draw(root,t,horizontal,vertical,form==SpineForm.FROG,detail);
+        switch(form) {
+            case NINE -> Procession.draw(root,t,detail,lift,horizontal,vertical);
+            case DRAGON -> SpineRush.draw(root,t,horizontal,vertical,charged,detail);
+            case FUSE -> DragonFlare.fuse(root,t,detail);
+            case STOMP -> DragonFlare.stomp(root,t,detail);
+        }
     }
 
     /** A widening broken seal: alternating tall and short engraved ticks, no spawned particles. */

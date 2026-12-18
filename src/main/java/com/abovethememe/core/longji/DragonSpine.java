@@ -1,7 +1,6 @@
 package com.abovethememe.core.longji;
 
 import com.abovethememe.entity.SpineProjection;
-import com.abovethememe.photo.Finger;
 import com.abovethememe.registry.ModEntities;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
@@ -32,9 +31,9 @@ public final class DragonSpine {
 
     private DragonSpine(LivingEntity actor) { this.actor=actor; }
 
-    public static boolean cast(LivingEntity actor,SpineForm form,Vec3 aim) {
-        if(!(actor.level() instanceof ServerLevel level) || actor.isSpectator() || !actor.isAlive()
-                || Finger.quiet(actor,5) || !(aim.lengthSqr()>1e-7)) return false;
+    public static boolean cast(Player actor,SpineForm form,Vec3 aim) {
+        if(!(actor.level() instanceof ServerLevel level) || !SpineBody.active(actor)
+                || (form!=NINE && form!=DRAGON) || !(aim.lengthSqr()>1e-7)) return false;
         var data=actor.getPersistentData();
         if(data.hasUUID(ACTIVE) && level.getEntity(data.getUUID(ACTIVE)) instanceof SpineProjection p
                 && !p.isRemoved() && p.age()<p.form().duration) return false;
@@ -44,28 +43,76 @@ public final class DragonSpine {
         if(form==NINE) {
             Vec3 horizontal=new Vec3(aim.x,0,aim.z);
             vector=horizontal.lengthSqr()<1e-6 ? Vec3.directionFromRotation(0,actor.getYRot()) : horizontal.normalize();
-            // Keep the bronze coffin in view when aiming down at a nearby mob.
+            // The player is physically seated at the origin. The chains still strike twelve blocks ahead.
             double rise=Math.min(6,Math.max(0,aim.normalize().y*11));
-            origin=actor.position().add(vector.scale(12)).add(0,.22+rise,0);
+            origin=actor.position();
+            vector=vector.scale(AIM).add(0,rise,0);
         } else {
             var hit=level.clip(new ClipContext(eye,eye.add(vector),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,actor));
             if(hit.getType()==HitResult.Type.BLOCK) vector=hit.getLocation().subtract(eye);
         }
         var effect=new SpineProjection(ModEntities.SPINE_PROJECTION.get(),level);
-        effect.start(new DragonSpine(actor),form,origin,vector);
+        effect.start(new DragonSpine(actor),form,actor,origin,vector);
         if(!level.addFreshEntity(effect)) return false;
+        if(form==NINE) {
+            if(!actor.startRiding(effect,true)) {
+                effect.dismiss();
+                return false;
+            }
+            effect.positionRider(actor);
+            SpineBody.update(actor);
+        }
         data.putUUID(ACTIVE,effect.getUUID());
         sound(level,eye,SoundEvents.IRON_GOLEM_REPAIR,.75f,.61f);
         return true;
     }
 
+    static void awaken(Player actor) {
+        ServerLevel level=(ServerLevel)actor.level();
+        var e=new SpineProjection(ModEntities.SPINE_PROJECTION.get(),level);
+        e.start(new DragonSpine(actor),FUSE,actor,actor.position(),Vec3.directionFromRotation(0,actor.getYRot()));
+        level.addFreshEntity(e);
+        sound(level,actor.position(),SoundEvents.BEACON_ACTIVATE,.89f,.61f);
+    }
+
+    public static boolean stomp(Player actor,float fall) {
+        if(!(actor.level() instanceof ServerLevel level) || !SpineBody.charged(actor)) return false;
+        DragonSpine cast=new DragonSpine(actor);
+        var e=new SpineProjection(ModEntities.SPINE_PROJECTION.get(),level);
+        e.start(cast,STOMP,actor,actor.position(),new Vec3(0,0,1));
+        if(!level.addFreshEntity(e)) return false;
+        sound(level,actor.position(),SoundEvents.ANVIL_LAND,.76f,.58f);
+        for(var target:level.getEntitiesOfClass(LivingEntity.class,actor.getBoundingBox().inflate(4,2,4),cast::target)) {
+            Vec3 away=target.position().subtract(actor.position());
+            if(away.horizontalDistanceSqr()>16) continue;
+            if(target.hurt(level.damageSources().indirectMagic(actor,actor),Math.min(24,fall*2))) {
+                Vec3 impulse=new Vec3(away.x,0,away.z).normalize().scale(.77);
+                target.push(impulse.x,.74,impulse.z);
+                target.hurtMarked=true;
+            }
+        }
+        return true;
+    }
+
     public boolean tick(SpineProjection e,int age) {
         ServerLevel level=(ServerLevel)e.level();
-        SpineForm form=e.form();
-        if(actor.isRemoved() || !actor.isAlive() || actor.isSpectator() || actor.level()!=level
-                || age<(form==NINE?PULL:RELEASE) && Finger.quiet(actor,5)) return false;
-        if(form==NINE) procession(level,e.position(),age);
-        else surge(level,e,age,form==FROG);
+        if(!(actor instanceof Player p) || p.isRemoved() || p.level()!=level || !SpineBody.active(p)) return false;
+        switch(e.form()) {
+            case NINE -> {
+                if(p.getVehicle()!=e) return false;
+                procession(level,e,p,age);
+                if(age==NINE.duration-1) SpineBody.complete(p);
+            }
+            case DRAGON -> surge(level,e,age);
+            case FUSE -> {
+                if(p.getVehicle() instanceof SpineProjection) return false;
+                e.setPos(p.position());
+                if(age>=4 && age<=28 && (age-4)%3==0)
+                    sound(level,p.position(),SoundEvents.CHAIN_PLACE,.48f,.74f+.014f*age);
+                if(age==29) sound(level,p.position(),SoundEvents.IRON_GOLEM_REPAIR,.79f,.69f);
+            }
+            case STOMP -> { /* The hit was resolved once on landing. */ }
+        }
         return true;
     }
 
@@ -90,17 +137,22 @@ public final class DragonSpine {
         world.playSound(null,p.x,p.y,p.z,event,SoundSource.PLAYERS,volume,pitch);
     }
 
-    private void procession(ServerLevel level,Vec3 origin,int age) {
+    private void procession(ServerLevel level,SpineProjection e,Player player,int age) {
+        Vec3 origin=e.position(), center=origin.add(e.vector()).add(0,1.46,0);
+        if(age>=FIRST && age<=RISE && (age-FIRST)%INTERVAL==0) {
+            SpineBody.update(player);
+            sound(level,origin,SoundEvents.IRON_GOLEM_REPAIR,.68f,1.13f-.045f*ranks(age));
+            if(age<RISE) sound(level,origin,SoundEvents.CHAIN_PLACE,.86f,.79f);
+        }
         switch(age) {
             case ARRIVE -> sound(level,origin,SoundEvents.ANVIL_LAND,.94f,.51f);
             case OPEN -> sound(level,origin,SoundEvents.PISTON_EXTEND,1.24f,.62f);
             case RISE -> sound(level,origin,SoundEvents.ENDER_DRAGON_GROWL,1.36f,.71f);
             case GRASP -> sound(level,origin,SoundEvents.CHAIN_PLACE,1.62f,.71f);
             case PULL -> sound(level,origin,SoundEvents.CHAIN_BREAK,1.9f,.61f);
-            case SLAM -> sound(level,origin,unwrap(SoundEvents.GENERIC_EXPLODE),1.29f,.62f);
+            case SLAM -> sound(level,center,unwrap(SoundEvents.GENERIC_EXPLODE),1.29f,.62f);
         }
         if(age<PULL || age>SLAM) return;
-        Vec3 center=origin.add(0,1.24,0);
         boolean slam=age==SLAM;
         double reach=slam ? 4.85 : RADIUS;
         for(Entity target:level.getEntities(actor,new AABB(center,center).inflate(reach),this::target)) {
@@ -121,11 +173,10 @@ public final class DragonSpine {
         }
     }
 
-    private void surge(ServerLevel level,SpineProjection e,int age,boolean frog) {
+    private void surge(ServerLevel level,SpineProjection e,int age) {
         if(age<RELEASE || age>IMPACT) return;
         Vec3 start=e.position(), vector=e.vector();
-        if(age==RELEASE) sound(level,start,frog?SoundEvents.FROG_AMBIENT:SoundEvents.ENDER_DRAGON_GROWL,
-                frog?1.55f:.86f,frog?.81f:1.32f);
+        if(age==RELEASE) sound(level,start,SoundEvents.ENDER_DRAGON_GROWL,1f,e.charged()?.79f:1.09f);
         Vec3 a=start.add(vector.scale(travel(age-1))), b=start.add(vector.scale(travel(age)));
         double r=age==IMPACT?3.1:1.38;
         for(LivingEntity mob:level.getEntitiesOfClass(LivingEntity.class,new AABB(a,b).inflate(r),this::target)) {
@@ -136,12 +187,12 @@ public final class DragonSpine {
                     ClipContext.Fluid.NONE,actor));
             if(wall.getType()!=HitResult.Type.MISS) continue;
             struck.add(mob.getUUID());
-            if(mob.hurt(level.damageSources().indirectMagic(actor,actor),18f)) {
+            if(mob.hurt(level.damageSources().indirectMagic(actor,actor),e.charged()?36f:18f)) {
                 var dir=vector.normalize();
                 mob.push(dir.x*1.72,.52+Math.max(0,dir.y)*.62,dir.z*1.72);
                 mob.hurtMarked=true;
             }
         }
-        if(age==IMPACT) sound(level,b,frog?SoundEvents.SLIME_SQUISH:unwrap(SoundEvents.GENERIC_EXPLODE),1.2f,.68f);
+        if(age==IMPACT) sound(level,b,unwrap(SoundEvents.GENERIC_EXPLODE),1.2f,.68f);
     }
 }

@@ -606,12 +606,12 @@ public final class OobArchiveRepository {
                 ArchiveBlock.para("八条龙拖着一口青铜棺。锁链伸进棺缝，一根也没有钉死。每到饭点，守仓人总得多盛一碗。")));
         map.put(TruthLayer.COGNITION, List.of(
                 ArchiveBlock.heading("试举"),
-                ArchiveBlock.bullet("主手持龙脊，对空右键。棺落在前方十二格。数到背上第十三节金骨亮起，看哪一端先动。"),
-                ArchiveBlock.bullet("潜行时用主手右键，真龙沿视线突进。换到副手，空出主手再试一次。")));
+                ArchiveBlock.bullet("对空右键让龙脊从腰间长到后颈。也能对另一名玩家右键，长在他身上。入体的人按 R，真龙就会从肩后窜出去。"),
+                ArchiveBlock.bullet("按 Y 坐上青铜棺。每次药名浮现，看看自己的肩、胸和手臂。数到第九个，看看谁在拉谁。按键可在控制设置里改。")));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.heading("受力记录"),
-                ArchiveBlock.bullet("收链时，生物、掉落物和正在下落的方块被拉向棺身。放稳的墙和地基留在原处。"),
-                ArchiveBlock.bullet("将龙脊拿到鼠标上，右键空收容盒装入。手持收容盒对空右键，原件归还。")));
+                ArchiveBlock.bullet("锁链会把生物、掉落物和下落中的方块拉向前方十二格。落棺后半分钟内再放真龙，或从四格高处跳下去。"),
+                ArchiveBlock.bullet("用概念刀解构自己或另一名宿主，切下「龙脊」。在背包里拿起原件，右键空收容盒装入。")));
         map.put(TruthLayer.TRUTH, List.of(
                 ArchiveBlock.secretNote("第九份口粮"),
                 ArchiveBlock.secretPara("我敲了敲棺盖，问里头那位还有多远。它说，还差三组。")));

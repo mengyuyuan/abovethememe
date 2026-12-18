@@ -16,6 +16,7 @@ public final class GhostMesh implements Cuboids.Sink {
         void emit(float x,float y,float z,int r,int g,int b,int a,float u,float v,float nx,float ny,float nz);
     }
     private final Vertex out;
+    private final SpineGlow glow;
     private final float alpha;
     private final Vector3f eye;
     private final Vector3f center=new Vector3f(),delta=new Vector3f();
@@ -25,6 +26,11 @@ public final class GhostMesh implements Cuboids.Sink {
     private int red,green,blue,opacity;
 
     public GhostMesh(Vertex vertex,Vector3f eye,double opacity) {
+        this(vertex,eye,opacity,null);
+    }
+
+    GhostMesh(Vertex vertex,Vector3f eye,double opacity,SpineGlow glow) {
+        this.glow=glow;
         this.eye=eye;
         this.alpha=(float)opacity;
         out=vertex;
@@ -45,6 +51,8 @@ public final class GhostMesh implements Cuboids.Sink {
         axis[1].set(m.m10(),m.m11(),m.m12()).mul(inv);
         axis[2].set(m.m20(),m.m21(),m.m22()).mul(inv);
         radius[0]=.5f*w*s; radius[1]=.5f*h*s; radius[2]=.5f*d*s;
+        if(luminous && glow!=null && d2>1.1f)
+            glow.record(part,center,Math.max(w,Math.max(h,d))*s,color,alpha);
         invDistance=1/(float)Math.sqrt(d2);
         for(int a=0;a<3;a++) {
             float dot=delta.dot(axis[a]);
