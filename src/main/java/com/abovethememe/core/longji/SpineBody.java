@@ -69,6 +69,7 @@ public final class SpineBody {
         var data=body(player);
         ItemStack original=SpineEvents.unpack(data.getCompound(BOUND));
         if(!(original.getItem() instanceof DragonSpineItem)) return ItemStack.EMPTY;
+        if(player.getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart) cart.dismiss();
         data.remove(BOUND);
         data.remove(SEAL);
         if(!cancel(player)) update(player);
@@ -138,6 +139,7 @@ public final class SpineBody {
         float before=p.getMaxHealth(), hp=p.getHealth();
         var max=p.getAttribute(Attributes.MAX_HEALTH);
         boolean wasGiant=giant(p);
+        if(!on || giant || p.getVehicle() instanceof SpineProjection) InchStrike.reset(p);
         SpineEvents.amount(max,HEART,on ? 10+(giant?0:rank*2) : 0);
         SpineEvents.amount(max,GIANT,giant ? 2*SpineForm.COUNT : 0);
         SpineEvents.amount(p.getAttribute(Attributes.ATTACK_DAMAGE),FIST,on?3+4*rank:0);
@@ -156,6 +158,7 @@ public final class SpineBody {
     // Vanilla writes health but does not save transient modifiers. Normalise before the
     // logout save, so rejoining while injured does not round the player up to full health.
     static void leave(ServerPlayer p) {
+        if(p.getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart) cart.dismiss();
         if(p.getVehicle() instanceof SpineProjection seat) seat.dismiss();
         if(visible(p)) set(p,false,0,false);
     }

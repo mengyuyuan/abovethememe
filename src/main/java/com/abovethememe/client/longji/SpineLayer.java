@@ -38,9 +38,19 @@ public final class SpineLayer<T extends LivingEntity,M extends EntityModel<T>> e
         }
         if(!(host instanceof Player p) || !SpineBody.visible(p)
                 || !(getParentModel() instanceof HumanoidModel<?> model)) return;
+        if(p instanceof net.minecraft.client.player.AbstractClientPlayer driver)
+            SpineMuscle.grips(driver,model,stack,buffers,partial);
         if(SpineBody.giant(p) && p instanceof net.minecraft.client.player.AbstractClientPlayer client) {
             SpineMuscle.draw(client,model,stack,buffers,light,age);
             return;
+        }
+        var last=InchVfx.last(p);
+        double charge=last==null?0:last.charge((net.minecraft.client.multiplayer.ClientLevel)p.level(),partial);
+        int side=p.getMainArm()==net.minecraft.world.entity.HumanoidArm.LEFT?1:-1;
+        double jab=0;
+        if(p instanceof net.minecraft.client.player.AbstractClientPlayer client) {
+            jab=SpineMuscle.wind(client,partial);
+            if(jab>.01) SpineMuscle.scales(client,side==1?model.leftArm:model.rightArm,side,stack,buffers,partial,false);
         }
         var cast=SpineLens.find(p);
         double t=cast==null?0:cast.age()+partial;
@@ -54,10 +64,24 @@ public final class SpineLayer<T extends LivingEntity,M extends EntityModel<T>> e
             var out=SpineRenderer.vertices(stack,buffers.getBuffer(RenderType.entityTranslucentCull(SpineRenderer.ATLAS)));
             Cuboids back=new Cuboids(new GhostMesh(out,eye,1));
             double z=p.getItemBySlot(EquipmentSlot.CHEST).isEmpty()?.152:.209;
+            if(jab>.01) {
+                Vector3f a=new Vector3f(0,.165f,(float)z);
+                Vector3f b=new Vector3f(side*.224f,.072f,(float)z);
+                Vector3f c=new Vector3f(side*.338f,.097f,.037f);
+                var pulse=back.at("pulse",0,0,0);
+                pulse.bar(a,b,.027*jab,GOLD,LIGHT);
+                pulse.bar(b,c,.022*jab,IVORY,LIGHT);
+            }
             for(int i=0;i<9;i++) {
                 double q=fuse?ease(t,4+3*i,6+3*i):1;
                 if(q<.001) continue;
                 double flare=active?ease(t,1+i,5+i)*(1-ease(t,18+i,23+i)):.23+.16*Math.cos(age*.12-i*.62);
+                if(charge>0 && i<last.hit().rank()) {
+                    flare=Math.max(flare,charge);
+                    back.at("charged",0,.69-.078*i,z+.03)
+                            .light(0,0,0,.057*charge,.06*charge,.018,0xffdd73);
+                }
+                flare=Math.max(flare,jab*ease(i,2,8));
                 int amber=mix(0xa75c2d,0xffef8e,flare);
                 Cuboids bone=back.at("fused",0,.69-.078*i,z).size(.79+.21*q);
                 bone.box(0,0,0,.103,.065,.038,0x412d31,BRONZE);

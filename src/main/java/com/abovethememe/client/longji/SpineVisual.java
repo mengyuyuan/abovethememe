@@ -17,7 +17,7 @@ import org.joml.Vector3f;
 /** The server sends a projection, never a skin. Each client resolves the actual passenger through its own skin cache. */
 final class SpineVisual {
     private static final PlayerModelPart[] PARTS=PlayerModelPart.values();
-    private static final ResourceLocation FIRE=ResourceLocation.fromNamespaceAndPath("abovethememe",
+    static final ResourceLocation FIRE=ResourceLocation.fromNamespaceAndPath("abovethememe",
             "textures/entity/longji/fire.png");
     private SpineVisual() {}
 

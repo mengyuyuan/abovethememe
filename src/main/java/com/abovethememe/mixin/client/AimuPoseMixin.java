@@ -28,6 +28,16 @@ public abstract class AimuPoseMixin {
             if (com.abovethememe.core.longji.SpineBody.giant(player)) {
                 if (pose == null) pose = new AimuPose.Snapshot(model);
                 com.abovethememe.client.longji.SpineMuscle.stance(player, model, partial);
+            } else if (com.abovethememe.core.longji.SpineBody.visible(player)) {
+                double force=com.abovethememe.client.longji.SpineMuscle.wind(player,partial);
+                if(force>.001) {
+                    if(pose==null) pose=new AimuPose.Snapshot(model);
+                    com.abovethememe.client.longji.SpineMuscle.jab(player,model,force);
+                }
+            }
+            if(player.getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart) {
+                if(pose==null) pose=new AimuPose.Snapshot(model);
+                com.abovethememe.client.longji.SpineMuscle.drive(player,model,cart,partial);
             }
             saved.set(pose);
         }

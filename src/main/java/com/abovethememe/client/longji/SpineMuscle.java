@@ -2,6 +2,7 @@ package com.abovethememe.client.longji;
 
 import com.abovethememe.client.slice.PaperPlayer;
 import com.abovethememe.core.longji.SpineBody;
+import com.abovethememe.entity.DragonCarriage;
 import com.abovethememe.core.longji.SpineForm;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.HumanoidModel;
@@ -79,12 +80,107 @@ public final class SpineMuscle {
 
     /** Keep the real first-person arm and the new wrist cuff on the same hand transform. */
     public static void hand(AbstractClientPlayer p,ModelPart arm,int side,PoseStack pose,MultiBufferSource buffers,int light) {
-        if(!SpineBody.giant(p) || p.isInvisible()) return;
+        if(p.isInvisible()) return;
+        if(!SpineBody.giant(p)) {
+            if(SpineBody.visible(p)) scales(p,arm,side,pose,buffers,InchVfx.handPartial,true);
+            return;
+        }
         double t=SpineForm.NINE.duration+p.tickCount;
         var joint=joint(new Cuboids(null),arm);
         new RiderRig(skin(p,pose,buffers,light),t).upper(joint,side,0,0);
         var metal=joint(new Cuboids(gold(pose,buffers)),arm);
         new RiderRig(null,t).upper(metal,side,0,0);
+    }
+
+    /** Hold only the arm at extension on a confirmed hit. The game and the camera keep moving. */
+    public static float hold(AbstractClientPlayer p,float swing,float partial) {
+        InchVfx.handPartial=partial;
+        return (float)(swing+(.275-swing)*InchVfx.kick(p,partial));
+    }
+
+    public static double wind(AbstractClientPlayer p,float partial) {
+        if(!p.getMainHandItem().isEmpty() || p.swingingArm==net.minecraft.world.InteractionHand.OFF_HAND) return 0;
+        double t=p.getAttackAnim(partial);
+        return Math.max(Cuboids.ease(t,0,.29)*(1-Cuboids.ease(t,.4,.97)),InchVfx.kick(p,partial));
+    }
+
+    public static void jab(AbstractClientPlayer p,PlayerModel<?> model,double force) {
+        boolean left=p.getMainArm()==HumanoidArm.LEFT;
+        var arm=left?model.leftArm:model.rightArm;
+        int side=left?1:-1;
+        arm.xRot+=(-1.54f+model.head.xRot-arm.xRot)*force;
+        arm.yRot+=(side*.4f-arm.yRot)*force;
+        arm.zRot*=1-force;
+        arm.z-=2.15*force;
+        (left?model.leftSleeve:model.rightSleeve).copyFrom(arm);
+    }
+
+    private static boolean free(AbstractClientPlayer p,boolean left) {
+        boolean main=left==(p.getMainArm()==HumanoidArm.LEFT);
+        var hand=main?net.minecraft.world.InteractionHand.MAIN_HAND:net.minecraft.world.InteractionHand.OFF_HAND;
+        return p.getItemInHand(hand).isEmpty() && (!p.swinging || p.swingingArm!=hand)
+                && (!main || InchVfx.kick(p,0)<.01);
+    }
+
+    /** Brace on the lid and pull the inside rein. Leave attacks, tools and shields alone. */
+    public static void drive(AbstractClientPlayer p,PlayerModel<?> m,DragonCarriage cart,float partial) {
+        float pace=cart.pace(partial),turn=cart.bank(partial);
+        float pull=.075f+.18f*pace;
+        m.body.xRot+=pull;
+        m.body.z-=10*pull;
+        m.body.zRot-=turn*.13f;
+        m.head.z-=10*pull;
+        m.head.x+=1.56f*turn;
+        m.hat.copyFrom(m.head);
+        m.jacket.copyFrom(m.body);
+        for(int s=-1;s<=1;s+=2) {
+            if(!free(p,s>0)) continue;
+            var arm=s>0?m.leftArm:m.rightArm;
+            arm.z-=9*pull;
+            arm.xRot=-.95f-.34f*pace+.26f*s*turn;
+            arm.yRot=-s*.22f+.26f*turn;
+            arm.zRot=-s*.07f;
+            (s>0?m.leftSleeve:m.rightSleeve).copyFrom(arm);
+        }
+    }
+
+    static void grips(AbstractClientPlayer p,HumanoidModel<?> model,PoseStack stack,MultiBufferSource buffers,float partial) {
+        if(!(p.getVehicle() instanceof DragonCarriage cart)) return;
+        boolean giant=SpineBody.giant(p);
+        double k=giant?1.8:1;
+        var base=new Cuboids(gold(stack,buffers));
+        float delta=net.minecraft.util.Mth.rotLerp(partial,p.yBodyRotO,p.yBodyRot)
+                -net.minecraft.util.Mth.rotLerp(partial,cart.yRotO,cart.getYRot());
+        for(int side=-1;side<=1;side+=2) {
+            if(!free(p,side>0)) continue;
+            var arm=side==1?model.leftArm:model.rightArm;
+            var hand=joint(base,arm).at("grip",giant?0:side*(PaperPlayer.slim(p)?.5:1),giant?-9.2:-8.6,0);
+            hand.box(0,0,0,giant?7.84:5.67,.91,.93,Cuboids.GOLD,Cuboids.METAL);
+            hand.light(side*(giant?3.86:2.81),0,0,.81,1.24,1.24,0xffde7e);
+            var from=hand.point(side*(giant?3.8:2.74),0,0);
+            var to=base.at(0,0,0).yaw(delta).point(side*1.28/k,.94,-.52/k);
+            var mid=from.lerp(to,.5f,new Vector3f());
+            mid.y+=.12f-.095f*cart.pace(partial);
+            base.bar(from,mid,.034/k,Cuboids.GOLD,Cuboids.METAL);
+            base.bar(mid,to,.034/k,Cuboids.GOLD,Cuboids.METAL);
+        }
+    }
+
+    static void scales(AbstractClientPlayer p,ModelPart arm,int side,PoseStack pose,
+                       MultiBufferSource buffers,float partial,boolean first) {
+        if(!arm.visible || (side==1)!=(p.getMainArm()==HumanoidArm.LEFT)) return;
+        double force=wind(p,partial);
+        if(force<.015) return;
+        var eye=new Matrix4f(pose.last().pose()).invert().transformPosition(new Vector3f());
+        if(!eye.isFinite() || eye.lengthSquared()>32*32) return;
+        var mesh=new GhostMesh(SpineRenderer.vertices(pose,buffers.getBuffer(
+                RenderType.entityTranslucentCull(SpineRenderer.ATLAS))),eye,force,null,first);
+        var last=InchVfx.last(p);
+        double power=last==null?0:(last.hit().rank()/9.0)*last.charge((net.minecraft.client.multiplayer.ClientLevel)p.level(),partial);
+        double width=PaperPlayer.slim(p)?1.5:2;
+        double armor=!first && !p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty()?1.02:.29;
+        var root=joint(new Cuboids(mesh),arm).at("fist",side*(width-1),0,0);
+        InchScene.gauntlet(root,width,armor,force,power,side);
     }
 
     private static Cuboids joint(Cuboids root,ModelPart part) {

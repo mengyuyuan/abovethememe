@@ -154,7 +154,7 @@ final class Procession {
     }
 
     /** The seat stays fixed to the front slab. Only the two rear leaves open. */
-    private static void coffin(Cuboids p,double t,double open,double wake,boolean fine) {
+    static void coffin(Cuboids p,double t,double open,double wake,boolean fine) {
         int glow=mix(0x55a6a1,0xffe794,wake);
         p.box(0,-.73,0,3.54,1.11,2.96,DARK,BRONZE);
         for(int i=0;i<4;i++) {
@@ -205,7 +205,7 @@ final class Procession {
         }
     }
 
-    private static void chain(Cuboids root,String name,Vector3f a,Vector3f b,double sag,
+    static void chain(Cuboids root,String name,Vector3f a,Vector3f b,double sag,
                               double tension,double time,Detail detail) {
         float distance=a.distance(b);
         if(distance<.035f) return;

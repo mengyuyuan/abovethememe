@@ -14,6 +14,9 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> PULSE = sound("aimu_pulse");
     public static final DeferredHolder<SoundEvent, SoundEvent> PEEL = sound("aimu_peel");
     public static final DeferredHolder<SoundEvent, SoundEvent> DAYUN_TIRES = sound("dayun_tires");
+    public static final DeferredHolder<SoundEvent, SoundEvent> INCH = sound("inch");
+    public static final DeferredHolder<SoundEvent, SoundEvent> INCH_FANG = sound("inch_fang");
+    public static final DeferredHolder<SoundEvent, SoundEvent> INCH_RECALL = sound("inch_recall");
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(

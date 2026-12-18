@@ -37,6 +37,11 @@ import static com.abovethememe.core.longji.SpineForm.*;
 @PrefixGameTestTemplate(false)
 public final class DragonSpineGameTest {
     @GameTest(template="arena",batch="dragon_spine",timeoutTicks=120)
+    public static void driveAndPunch(GameTestHelper h) {
+        InchDriveTest.begin(h,new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"Driver")));
+    }
+
+    @GameTest(template="arena",batch="dragon_spine",timeoutTicks=120)
     public static void crosshairChallenge(GameTestHelper h) {
         CrosshairTest.begin(h,new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"Duelist")));
     }
@@ -81,9 +86,9 @@ public final class DragonSpineGameTest {
         var spare=new ItemStack(ModItems.DRAGON_SPINE.get());
         h.assertTrue(!SpineBody.fuse(actor,spare) && !spare.isEmpty(),"consumed a second spine");
         String seal=SpineBody.seal(actor).toString();
-        h.assertTrue(active(h,pos,FUSE),"missing implant");
+        h.assertTrue(active(h,actor,pos,FUSE),"missing implant");
         h.runAfterDelay(FUSE.duration+2,()->{
-            h.assertTrue(DragonSpine.cast(actor,NINE,aim) && active(h,pos,NINE),"missing seat");
+            h.assertTrue(DragonSpine.cast(actor,NINE,aim) && active(h,actor,pos,NINE),"missing seat");
             h.assertTrue(actor.getVehicle() instanceof SpineProjection,"player did not board");
             h.assertTrue(!DragonSpine.cast(actor,DRAGON,aim),"overlapping attacks");
             for(int i=0;i<COUNT;i++) {
@@ -101,7 +106,7 @@ public final class DragonSpineGameTest {
                 h.assertTrue(sl.getBlockState(wall).is(Blocks.BRICKS),"placed block changed");
             });
             h.runAfterDelay(NINE.duration+2,()->{
-                h.assertTrue(!active(h,pos,NINE) && !actor.isPassenger(),"expired seat remains");
+                h.assertTrue(!active(h,actor,pos,NINE) && !actor.isPassenger(),"expired seat remains");
                 h.assertTrue(SpineBody.charged(actor) && actor.getMaxHealth()==48,"missing giant form");
                 drop.discard();
                 sl.setBlockAndUpdate(wall,Blocks.AIR.defaultBlockState());
@@ -109,7 +114,7 @@ public final class DragonSpineGameTest {
                 h.runAfterDelay(606,()->{
                     SpineBody.update(actor);
                     h.assertTrue(SpineBody.charged(actor) && SpineBody.giant(actor) && SpineEvents.mindless(actor)
-                            && !active(h,pos,PUNCH),"form expired after 30s or punch did not expire");
+                            && !active(h,actor,pos,PUNCH),"form expired after 30s or punch did not expire");
                     var other=pig(h,pos.add(aim.scale(2)).add(0,1,0));
                     h.assertTrue(DragonSpine.stomp(actor,8) && !other.isAlive(),"missing landing wave");
                     actor.setHealth(24);
@@ -160,7 +165,7 @@ public final class DragonSpineGameTest {
                         h.runAfterDelay(2,()->{
                             SpineBody.update(friend);
                             h.assertTrue(friend.getMaxHealth()==30 && !SpineBody.charged(friend)
-                                    && !active(h,pos,NINE),"dismount must not grant full power");
+                                    && !active(h,friend,pos,NINE),"dismount must not grant full power");
                             restored(h,friend);
                             // The first ride tested the natural transition. Exercise the other exit here.
                             SpineBody.complete(friend);
@@ -170,9 +175,9 @@ public final class DragonSpineGameTest {
                                     && friend.getMaxHealth()==30 && Math.abs(friend.getHealth()-15)<.01,"toggle lost health ratio");
                             restored(h,friend);
                             var victim=pig(h,pos.add(aim.scale(5)).add(0,1,0));
-                            h.assertTrue(DragonSpine.cast(friend,DRAGON,aim) && active(h,pos,DRAGON),"rush not restored");
+                            h.assertTrue(DragonSpine.cast(friend,DRAGON,aim) && active(h,friend,pos,DRAGON),"rush not restored");
                             h.runAfterDelay(DRAGON.duration+2,()->{
-                                h.assertTrue(!victim.isAlive() && !active(h,pos,DRAGON),"dragon sweep or cleanup");
+                                h.assertTrue(!victim.isAlive() && !active(h,friend,pos,DRAGON),"dragon sweep or cleanup");
                                 h.succeed();
                             });
                         });
@@ -222,13 +227,13 @@ public final class DragonSpineGameTest {
         h.assertTrue(!far.hurt(sl.damageSources().playerAttack(actor),10) && far.getHealth()==10,
                 "raycast bypass");
         actor.attack(near);
-        h.assertTrue(near.getHealth()<90 && near.getHealth()>=50 && far.getHealth()==10 && active(h,pos,PUNCH),
+        h.assertTrue(near.getHealth()<90 && near.getHealth()>=50 && far.getHealth()==10 && active(h,actor,pos,PUNCH),
                 "punch visual or single melee hit");
         near.discard();
         far.discard();
         h.runAfterDelay(PUNCH.duration+1,()->{
             DragonSpine.punch(actor,null);
-            h.assertTrue(active(h,pos,PUNCH),"missing air punch");
+            h.assertTrue(active(h,actor,pos,PUNCH),"missing air punch");
         });
     }
 
@@ -242,8 +247,9 @@ public final class DragonSpineGameTest {
         actor.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
     }
 
-    private static boolean active(GameTestHelper h,Vec3 pos,SpineForm form) {
-        var live=h.getLevel().getEntitiesOfClass(SpineProjection.class,new AABB(pos,pos).inflate(15));
+    private static boolean active(GameTestHelper h,FakePlayer actor,Vec3 pos,SpineForm form) {
+        var live=h.getLevel().getEntitiesOfClass(SpineProjection.class,new AABB(pos,pos).inflate(15),
+                e->e.bearerId()==actor.getId());
         return live.size()==1 && live.get(0).form()==form;
     }
 

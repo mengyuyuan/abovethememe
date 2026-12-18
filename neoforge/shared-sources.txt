@@ -500,10 +500,12 @@ com/abovethememe/photo/PhotoPlayhead.java
 com/abovethememe/mixin/client/PhotoLidMixin.java
 com/abovethememe/photo/PhotoCrossing.java
 com/abovethememe/photo/SkinExposure.java
+com/abovethememe/entity/DragonCarriage.java
 com/abovethememe/core/longji/DragonSpine.java
 com/abovethememe/core/longji/SpineForm.java
 com/abovethememe/core/longji/SpineCombat.java
 com/abovethememe/core/longji/SpineDuel.java
+com/abovethememe/core/longji/InchStrike.java
 com/abovethememe/core/longji/SpineBody.java
 com/abovethememe/core/longji/SpineGraft.java
 com/abovethememe/client/longji/Cuboids.java
@@ -514,6 +516,11 @@ com/abovethememe/client/longji/DragonTail.java
 com/abovethememe/client/longji/DragonRig.java
 com/abovethememe/client/longji/SpineScene.java
 com/abovethememe/client/longji/Procession.java
+com/abovethememe/client/longji/CarriageScene.java
+com/abovethememe/client/longji/InchScene.java
+com/abovethememe/client/longji/InchVfx.java
+com/abovethememe/client/longji/InchRefraction.java
+com/abovethememe/client/longji/CarriageRenderer.java
 com/abovethememe/client/longji/GhostMesh.java
 com/abovethememe/client/longji/SpineRush.java
 com/abovethememe/client/longji/DragonFlare.java

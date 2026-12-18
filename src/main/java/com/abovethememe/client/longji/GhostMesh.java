@@ -23,6 +23,8 @@ public final class GhostMesh implements Cuboids.Sink {
     private final Vector3f[] axis={new Vector3f(),new Vector3f(),new Vector3f()};
     private final float[] radius=new float[3];
     private float invDistance;
+    private float tint;
+    private final boolean hand;
     private int red,green,blue,opacity;
 
     public GhostMesh(Vertex vertex,Vector3f eye,double opacity) {
@@ -30,6 +32,11 @@ public final class GhostMesh implements Cuboids.Sink {
     }
 
     GhostMesh(Vertex vertex,Vector3f eye,double opacity,SpineGlow glow) {
+        this(vertex,eye,opacity,glow,false);
+    }
+
+    GhostMesh(Vertex vertex,Vector3f eye,double opacity,SpineGlow glow,boolean hand) {
+        this.hand=hand;
         this.glow=glow;
         this.eye=eye;
         this.alpha=(float)opacity;
@@ -43,6 +50,11 @@ public final class GhostMesh implements Cuboids.Sink {
         float d2=delta.lengthSquared();
         if(d2<.0001f || alpha<=.001f) return;
         boolean luminous=tile==LIGHT;
+        tint=switch(part) {
+            case "pressure" -> .27f;
+            case "jet","ink" -> .68f;
+            default -> 1f;
+        };
         float s2=m.m00()*m.m00()+m.m01()*m.m01()+m.m02()*m.m02();
         // Projected area: discard details that would cover less than a pixel at long range.
         if(!luminous && (w*h+w*d+h*d)*s2<d2*4e-6f) return;
@@ -77,7 +89,7 @@ public final class GhostMesh implements Cuboids.Sink {
         blue=Math.min(255,(int)((color&255)*diffuse+glow*1.39f));
         float veil=light?248:tile==METAL||tile==INLAY||tile==GLYPH?211:149+rim*51;
         // Fade the part crossing the viewer, not the whole scene.
-        opacity=(int)(alpha*veil*(d2>1.44f?1:ease(d2,.05,1.44)));
+        opacity=(int)(alpha*tint*veil*(hand || d2>1.44f?1:ease(d2,.05,1.44)));
     }
 
     private void face(int a,int u,int v,float flip,int tile,float sign) {

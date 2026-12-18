@@ -1,6 +1,8 @@
 package com.abovethememe.network;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.longji.InchStrike;
+import com.abovethememe.entity.DragonCarriage;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -15,7 +17,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "34";
+    private static final String PROTOCOL_VERSION = "35";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -232,6 +234,18 @@ public class ModNetwork {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(nextId(), SpineAction.class,
                 SpineAction::encode, SpineAction::decode, SpineAction::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),DragonCarriage.Toggle.class,(toggle,buf)->{},buf->new DragonCarriage.Toggle(),
+                (toggle,ctx)->{
+                    var rider=ctx.get().getSender();
+                    if(rider!=null) ctx.get().enqueueWork(()->DragonCarriage.toggle(rider));
+                    ctx.get().setPacketHandled(true);
+                },Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),InchStrike.class,InchStrike::encode,InchStrike::decode,
+                (hit,ctx)->{
+                    ctx.get().enqueueWork(()->net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
+                            net.minecraftforge.api.distmarker.Dist.CLIENT,()->()->com.abovethememe.client.longji.InchVfx.accept(hit)));
+                    ctx.get().setPacketHandled(true);
+                },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     public static int nextId() {

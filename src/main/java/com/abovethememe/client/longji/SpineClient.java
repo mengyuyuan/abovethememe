@@ -9,6 +9,7 @@ import com.abovethememe.entity.SpineProjection;
 import com.abovethememe.network.ModNetwork;
 import com.abovethememe.network.SpineAction;
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.api.distmarker.Dist;
@@ -36,9 +37,17 @@ public final class SpineClient {
     @SubscribeEvent public static void keys(TickEvent.ClientTickEvent event) {
         if(event.phase!=TickEvent.Phase.END) return;
         var mc=Minecraft.getInstance();
+        InchVfx.tick(mc.level);
         boolean ready=mc.screen==null && mc.player!=null && SpineBody.visible(mc.player);
+        while(ClientSetup.DRAGON_DRIVE.consumeClick()) if(ready)
+            ModNetwork.sendToServer(new com.abovethememe.entity.DragonCarriage.Toggle());
         while(ClientSetup.DRAGON_RUSH.consumeClick()) if(ready && !SpineBody.giant(mc.player)) ModNetwork.sendToServer(new SpineAction(SpineForm.DRAGON));
         while(ClientSetup.DRAGON_NINE.consumeClick()) if(ready) ModNetwork.sendToServer(new SpineAction(SpineForm.NINE));
+    }
+
+    @SubscribeEvent public static void effects(RenderLevelStageEvent event) {
+        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_PARTICLES)
+            InchVfx.render(event.getPoseStack(),event.getCamera().getPosition(),event.getPartialTick());
     }
 
     @SubscribeEvent public static void miss(PlayerInteractEvent.LeftClickEmpty e) {

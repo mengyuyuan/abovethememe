@@ -28,6 +28,15 @@ import static com.abovethememe.core.longji.SpineForm.*;
 @PrefixGameTestTemplate(false)
 public final class NineFormGameTest {
     @GameTest(template="arena",batch="dragon_spine",timeoutTicks=120)
+    public static void driveAndPunch(GameTestHelper h) {
+        var stub=new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"Driver"));
+        var p=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),stub.getGameProfile(),
+                net.minecraft.server.level.ClientInformation.createDefault());
+        p.connection=stub.connection;
+        InchDriveTest.begin(h,p);
+    }
+
+    @GameTest(template="arena",batch="dragon_spine",timeoutTicks=120)
     public static void crosshairChallenge(GameTestHelper h) {
         CrosshairTest.begin(h,new FakePlayer(h.getLevel(),new GameProfile(UUID.randomUUID(),"Duelist")));
     }

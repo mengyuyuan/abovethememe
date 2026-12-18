@@ -1,4 +1,22 @@
 {
+  "inch": {
+    "subtitle": "subtitles.abovethememe.inch",
+    "sounds": [
+      "abovethememe:inch"
+    ]
+  },
+  "inch_fang": {
+    "subtitle": "subtitles.abovethememe.inch_fang",
+    "sounds": [
+      "abovethememe:inch_fang"
+    ]
+  },
+  "inch_recall": {
+    "subtitle": "subtitles.abovethememe.inch_recall",
+    "sounds": [
+      "abovethememe:inch_recall"
+    ]
+  },
   "dayun_tires": {
     "subtitle": "subtitles.abovethememe.dayun_tires",
     "sounds": ["abovethememe:dayun_tires"]

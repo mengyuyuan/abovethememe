@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SpineSceneTest {
     private static final class Check implements Cuboids.Sink {
         final Set<String> chains=new HashSet<>();
-        int boxes,spineLights;
+        int boxes,spineLights,jets,fang,returning;
         @Override public void box(String name,Matrix4f m,float x,float y,float z,
                                   float w,float h,float d,int color,int tile) {
             assertTrue(m.isFinite() && m.determinant3x3()>0 && Float.isFinite(x+y+z),name);
@@ -22,7 +22,54 @@ class SpineSceneTest {
             assertTrue(tile>=0 && tile<8);
             if(name.startsWith("chain_")) chains.add(name);
             if(name.equals("golden_spine") && tile==Cuboids.LIGHT) spineLights++;
+            if(name.startsWith("rein")) chains.add(name);
+            if(name.equals("jet")) jets++;
+            if(name.equals("skull")) fang++;
+            if(name.equals("rush_scale")) returning++;
             boxes++;
+        }
+    }
+
+    @Test void carriageKeepsAllNineHitchesThroughTurns() {
+        for(int turn=-1;turn<=1;turn++) {
+            int prev=Integer.MAX_VALUE;
+            for(var lod:SpineScene.Detail.values()) {
+                Check c=new Check();
+                CarriageScene.draw(c,239.41,turn==0?0:.96,turn,turn==1,lod);
+                assertEquals(9,c.chains.size());
+                assertTrue(c.boxes<prev);
+                prev=c.boxes;
+            }
+        }
+    }
+
+    @Test void bitePressureAndRecallAreSeparate() {
+        for(var through:new Vector3f[]{new Vector3f(0,0,1),new Vector3f(0,-1,0),new Vector3f(.2f,.5f,-.4f)}) {
+            var home=new Vector3f(-.7f,1.1f,-2.7f);
+            for(double t:new double[]{.4,2,3.5,5,8,10,16,19,22.6,24}) {
+                var c=new Check();
+                InchScene.impact(c,t,through,home,8,true,true,true);
+                assertEquals(t>3 && t<9,c.jets>0);
+                assertEquals(t<17,c.fang>0);
+                assertEquals(t>2 && t<22,c.returning>0);
+                if(t>=23) assertEquals(0,c.boxes);
+                var plain=new Check();
+                InchScene.impact(plain,t,through,home,1,false,false,false);
+                assertEquals(0,plain.fang+plain.returning);
+            }
+        }
+    }
+
+    @Test void recallCrossesTheFarSurfaceBeforeTurningHome() {
+        for(float distance:new float[]{1.5f,4,11}) {
+            var through=new Vector3f(.34f,-.11f,.88f);
+            var home=new Vector3f(0,.3f,-distance);
+            var head=new Vector3f();
+            InchScene.impact((name,m,x,y,z,w,h,d,color,tile)->{
+                if(name.equals("skull") && head.lengthSquared()==0) m.getTranslation(head);
+            },2+14.4*.20,through,home,1,false,true,true);
+            assertTrue(head.dot(through)>=through.lengthSquared(),"early turn at reach "+distance);
+            assertTrue(through.distance(head)<.07,"lost contact "+head);
         }
     }
 

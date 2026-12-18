@@ -23,6 +23,7 @@ public final class SpineLens {
     static void untrack(SpineProjection e) { CASTS.remove(e); }
 
     static SpineProjection find(Entity player) {
+        if(player.getVehicle() instanceof com.abovethememe.entity.DragonCarriage) return null;
         if(player.getVehicle() instanceof SpineProjection seat) return seat;
         SpineProjection best=null;
         for(var e:CASTS) {
@@ -31,6 +32,27 @@ public final class SpineLens {
             if(best==null || e.form()==DRAGON) best=e;
         }
         return best;
+    }
+
+    public static Shot coach(Entity player,boolean front,float partial) {
+        // An elevated three-quarter front view keeps the leader from hiding the driver.
+        float yaw=player.getViewYRot(partial)+(front?234:0);
+        float pitch=net.minecraft.util.Mth.clamp((front?-1:1)*player.getViewXRot(partial)+(front?27:19),-76,82);
+        Vec3 eye=player.getEyePosition(partial);
+        var cart=player.getVehicle();
+        if(cart==null) return null;
+        float heading=net.minecraft.util.Mth.rotLerp(partial,cart.yRotO,cart.getYRot());
+        Vec3 focus=eye.add(Vec3.directionFromRotation(0,heading).scale(front?6.35:1.42));
+        Vec3 pos=focus.subtract(Vec3.directionFromRotation(pitch,yaw).scale(front?15.55:9.47));
+        var wall=player.level().clip(new ClipContext(eye,pos,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
+        if(wall.getType()!=HitResult.Type.MISS) {
+            Vec3 back=wall.getLocation().subtract(eye);
+            if(back.lengthSqr()<.49) return null;
+            pos=eye.add(back.scale(1-.21/back.length()));
+            yaw=(float)Math.toDegrees(Math.atan2(back.x,-back.z));
+            pitch=(float)Math.toDegrees(Math.atan2(back.y,back.horizontalDistance()));
+        }
+        return new Shot(pos,yaw,pitch);
     }
 
     public static Shot shot(Entity player,boolean third,float partial) {

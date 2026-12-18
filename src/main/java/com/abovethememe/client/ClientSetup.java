@@ -47,6 +47,8 @@ public class ClientSetup {
 
     public static final KeyMapping DRAGON_RUSH = new KeyMapping("key.abovethememe.dragon_rush",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.abovethememe");
+    public static final KeyMapping DRAGON_DRIVE = new KeyMapping("key.abovethememe.dragon_drive",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, "key.categories.abovethememe");
     public static final KeyMapping DRAGON_NINE = new KeyMapping("key.abovethememe.dragon_nine",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Y, "key.categories.abovethememe");
     public static final KeyMapping PHOTO_VIEW = new KeyMapping("key.abovethememe.photo_view",
@@ -117,6 +119,7 @@ public class ClientSetup {
         event.register(PHOTO_VIEW);
         event.register(DRAGON_RUSH);
         event.register(DRAGON_NINE);
+        event.register(DRAGON_DRIVE);
         event.register(EGG_VIEW);
         event.register(EGG_ONE_WAY);
         event.register(EGG_TAP);
@@ -225,6 +228,7 @@ public class ClientSetup {
         event.registerEntityRenderer(ModEntities.KINDNESS_SWORD.get(), KindnessSwordEntityRenderer::new);
         event.registerEntityRenderer(ModEntities.SPATIAL_RIFT.get(), SpatialRiftRenderer::new);
         event.registerEntityRenderer(ModEntities.WIRE_PULSE.get(), WirePulseRenderer::new);
+        event.registerEntityRenderer(ModEntities.SPINE_CARRIAGE.get(), com.abovethememe.client.longji.CarriageRenderer::new);
         event.registerEntityRenderer(ModEntities.SPINE_PROJECTION.get(), com.abovethememe.client.longji.SpineRenderer::new);
         event.registerEntityRenderer(ModEntities.SLICED_BLOCK.get(), SlicedBlockRenderer::new);
         event.registerEntityRenderer(ModEntities.DAYUN_TRUCK.get(), DayunTruckRenderer::new);

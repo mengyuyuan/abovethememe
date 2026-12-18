@@ -34,6 +34,8 @@ public final class DragonSpine {
 
     public static boolean cast(Player actor,SpineForm form,Vec3 aim) {
         if(!(actor.level() instanceof ServerLevel level)) return false;
+        if(form==NINE && actor.getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart)
+            cart.dismiss();
         // Test the toggle before the live projection lock, including the last frame on the lid.
         if(form==NINE && SpineBody.cancel(actor)) {
             sound(level,actor.position(),SoundEvents.CHAIN_BREAK,.84f,.78f);

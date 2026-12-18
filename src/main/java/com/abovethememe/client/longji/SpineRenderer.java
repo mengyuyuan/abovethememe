@@ -4,6 +4,10 @@ import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.longji.SpineForm;
 import com.abovethememe.entity.SpineProjection;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -36,6 +40,19 @@ public final class SpineRenderer extends EntityRenderer<SpineProjection> {
     @Override public void render(SpineProjection e,float yaw,float partial,PoseStack stack,
                                  MultiBufferSource buffers,int light) {
         SpineVisual.draw(e,partial,stack,buffers,entityRenderDispatcher.camera.getPosition());
+    }
+
+    static void ripple(float[] v,int grid) {
+        var b=Tesselator.getInstance().getBuilder();
+        b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX);
+        for(int row=0;row<grid;row++) for(int col=0;col<grid;col++) {
+            int base=row*(grid+1)+col;
+            for(int i=0;i<4;i++) {
+                int k=5*(base+(i==1 || i==2?1:0)+(i>=2?grid+1:0));
+                b.vertex(v[k],v[k+1],v[k+2]).uv(v[k+3],v[k+4]).endVertex();
+            }
+        }
+        BufferUploader.drawWithShader(b.end());
     }
 
     static GhostMesh.Vertex vertices(PoseStack stack,VertexConsumer vc) {

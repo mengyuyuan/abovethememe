@@ -111,6 +111,10 @@ public final class SpinePairTest {
                 server.execute(()->host(server,host));
             }
         }
+        if(InchPairTest.ENABLED) {
+            InchPairTest.client(mc,guest);
+            return;
+        }
         if(!mc.player.isSpectator() && first<0 && mc.player.getMainHandItem().is(ModItems.DRAGON_SPINE.get())) {
             first=clientTicks;
             mc.gameMode.useItem(mc.player,InteractionHand.MAIN_HAND);
@@ -222,6 +226,10 @@ public final class SpinePairTest {
         }
         var b=server.getPlayerList().getPlayerByName("SpineGuest");
         if(b==null) return;
+        if(InchPairTest.ENABLED) {
+            done=InchPairTest.server(level,a,b,now);
+            return;
+        }
         if(part==1 || part==4) {
             var actor=part==1?a:b;
             var viewer=part==1?b:a;
@@ -440,6 +448,10 @@ public final class SpinePairTest {
         if(event.phase!=TickEvent.Phase.END || !entered || done) return;
         var mc=Minecraft.getInstance();
         if(mc.level==null || mc.player==null || mc.screen!=null) return;
+        if(InchPairTest.ENABLED) {
+            InchPairTest.proof(mc,event.renderTickTime,reel);
+            return;
+        }
         if(duel && ownStart>=0) {
             int frame=(int)Math.floor((clientTicks-ownStart+event.renderTickTime)*1.5);
             if(reel && frame>lastShot && frame<318) {

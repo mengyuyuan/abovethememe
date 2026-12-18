@@ -38,6 +38,8 @@ public final class DragonSpineItem extends Item {
     @Override public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> lines, TooltipFlag flag) {
         lines.add(Component.translatable("tooltip.abovethememe.spine.story").withStyle(ChatFormatting.GOLD));
         lines.add(Component.translatable("tooltip.abovethememe.spine.nine",Component.keybind("key.abovethememe.dragon_nine")).withStyle(ChatFormatting.YELLOW));
+        lines.add(Component.translatable("tooltip.abovethememe.spine.drive",Component.keybind("key.abovethememe.dragon_drive")).withStyle(ChatFormatting.GOLD));
+        lines.add(Component.translatable("tooltip.abovethememe.spine.inch").withStyle(ChatFormatting.YELLOW));
         lines.add(Component.translatable("tooltip.abovethememe.spine.dragon",Component.keybind("key.abovethememe.dragon_rush")).withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("tooltip.abovethememe.spine.stomp").withStyle(ChatFormatting.DARK_AQUA));
         lines.add(Component.translatable("tooltip.abovethememe.spine.duel").withStyle(ChatFormatting.AQUA));
