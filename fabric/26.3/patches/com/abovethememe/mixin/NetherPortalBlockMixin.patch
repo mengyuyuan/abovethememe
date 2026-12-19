@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/NetherPortalBlockMixin.java
++++ b/com/abovethememe/mixin/NetherPortalBlockMixin.java
+@@ -16,5 +16,5 @@
+ 
+     @Inject(method = "entityInside", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$severNetherPortalTeleport(BlockState state, Level level, BlockPos pos, Entity entity, CallbackInfo ci) {
++    private void abovethememe$severNetherPortalTeleport(BlockState state, Level level, BlockPos pos, Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean moved, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_PORTAL)) {
+             ci.cancel();

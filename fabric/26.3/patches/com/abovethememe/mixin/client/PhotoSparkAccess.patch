@@ -1,0 +1,13 @@
+--- a/com/abovethememe/mixin/client/PhotoSparkAccess.java
++++ b/com/abovethememe/mixin/client/PhotoSparkAccess.java
+@@ -12,9 +12,4 @@
+     @Accessor("y") double above$sparkY();
+     @Accessor("z") double above$sparkZ();
+-    @Accessor("rCol") float above$sparkR();
+-    @Accessor("gCol") float above$sparkG();
+-    @Accessor("bCol") float above$sparkB();
+-    @Accessor("alpha") float above$sparkAlpha();
+-    @Accessor("roll") float above$sparkRoll();
+-    @Invoker("getLightColor") int above$sparkLight(float partial);
++    @Invoker("getLightCoords") int above$sparkLight(float partial);
+ }

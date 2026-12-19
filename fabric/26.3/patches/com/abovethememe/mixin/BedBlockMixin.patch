@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/BedBlockMixin.java
++++ b/com/abovethememe/mixin/BedBlockMixin.java
+@@ -19,5 +19,5 @@
+ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+ 
+-@Mixin(BedBlock.class)
++@Mixin(net.minecraft.world.level.block.AbstractBedBlock.class)
+ public abstract class BedBlockMixin {
+ 
+@@ -29,5 +29,5 @@
+         if ((BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_EXPLOSIVE)
+                 || (partner != null && BlockMechanicManager.hasFlag(level, partner, BlockMechanicManager.BLOCK_EXPLOSIVE)))
+-                && !BedBlock.canSetSpawn(level)) {
++                && !level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.BED_RULE, pos).canSetSpawn(level)) {
+             if (!level.isClientSide()) {
+                 if (player instanceof ServerPlayer sp) {

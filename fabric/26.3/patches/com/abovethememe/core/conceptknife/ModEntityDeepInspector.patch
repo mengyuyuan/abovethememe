@@ -1,0 +1,52 @@
+--- a/com/abovethememe/core/conceptknife/ModEntityDeepInspector.java
++++ b/com/abovethememe/core/conceptknife/ModEntityDeepInspector.java
+@@ -715,13 +715,13 @@
+             if (rawVal instanceof NumericTag num) {
+                 if (current instanceof Boolean) {
+-                    target.getEntityData().set(rawAccessor, num.getAsByte() != 0);
++                    target.getEntityData().set(rawAccessor, num.byteValue() != 0);
+                     return true;
+                 }
+                 if (current instanceof Byte) {
+-                    target.getEntityData().set(rawAccessor, num.getAsByte());
++                    target.getEntityData().set(rawAccessor, num.byteValue());
+                     return true;
+                 }
+                 if (current instanceof Integer) {
+-                    target.getEntityData().set(rawAccessor, num.getAsInt());
++                    target.getEntityData().set(rawAccessor, num.intValue());
+                     return true;
+                 }
+@@ -745,5 +745,5 @@
+                     Object[] constants = e.getDeclaringClass().getEnumConstants();
+                     if (constants != null && constants.length > 0) {
+-                        int idx = Math.max(0, Math.min(constants.length - 1, num.getAsInt()));
++                        int idx = Math.max(0, Math.min(constants.length - 1, num.intValue()));
+                         target.getEntityData().set(rawAccessor, constants[idx]);
+                         return true;
+@@ -828,8 +828,8 @@
+                         if (rawTag instanceof NumericTag num) {
+                             if (ft == boolean.class) {
+-                                f.setBoolean(target, num.getAsByte() != 0);
++                                f.setBoolean(target, num.byteValue() != 0);
+                                 return true;
+                             } else if (ft == int.class) {
+-                                f.setInt(target, num.getAsInt());
++                                f.setInt(target, num.intValue());
+                                 return true;
+                             } else if (ft == float.class) {
+@@ -840,11 +840,11 @@
+                                 return true;
+                             } else if (ft == long.class) {
+-                                f.setLong(target, num.getAsLong());
++                                f.setLong(target, num.longValue());
+                                 return true;
+                             } else if (ft == byte.class) {
+-                                f.setByte(target, num.getAsByte());
++                                f.setByte(target, num.byteValue());
+                                 return true;
+                             } else if (ft == short.class) {
+-                                f.setShort(target, num.getAsShort());
++                                f.setShort(target, num.shortValue());
+                                 return true;
+                             }

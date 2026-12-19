@@ -1,0 +1,10 @@
+--- a/com/abovethememe/client/render/UsePose.java
++++ b/com/abovethememe/client/render/UsePose.java
+@@ -22,5 +22,6 @@
+             case BOW -> ArmPose.BOW_AND_ARROW;
+             case CROSSBOW -> ArmPose.CROSSBOW_CHARGE;
+-            case SPEAR -> ArmPose.THROW_SPEAR;
++            case TRIDENT -> ArmPose.THROW_TRIDENT;
++            case SPEAR -> ArmPose.SPEAR;
+             case BLOCK -> ArmPose.BLOCK;
+             case TOOT_HORN -> ArmPose.TOOT_HORN;

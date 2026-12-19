@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/FrameHistory.java
++++ b/com/abovethememe/photo/FrameHistory.java
+@@ -83,5 +83,5 @@
+         var prior=history.projecting;
+         history.projecting=pos;
+-        try { chunk.setBlockState(pos,state,false); }
++        try { chunk.setBlockState(pos,state,net.minecraft.world.level.block.Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS | net.minecraft.world.level.block.Block.UPDATE_SKIP_ON_PLACE); }
+         finally { history.projecting=prior; }
+         if (sync) level.sendBlockUpdated(pos,old,state,2);

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/fabric/mixin/client/MoveKeysMixin.java
++++ b/com/abovethememe/fabric/mixin/client/MoveKeysMixin.java
+@@ -11,5 +11,5 @@
+ @Mixin(LocalPlayer.class)
+ abstract class MoveKeysMixin {
+-    @Inject(method="aiStep",at=@At(value="INVOKE",target="Lnet/minecraft/client/player/ClientInput;tick(ZF)V",shift=At.Shift.AFTER))
++    @Inject(method="aiStep",at=@At(value="INVOKE",target="Lnet/minecraft/client/player/ClientInput;tick()V",shift=At.Shift.AFTER))
+     private void oob$move(CallbackInfo ci) {
+         var player=(LocalPlayer)(Object)this;

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoWeather.java
++++ b/com/abovethememe/photo/PhotoWeather.java
+@@ -197,5 +197,5 @@
+             var at=new BlockPos(bx,y,bz);
+             var biome=chunk.getNoiseBiome(bx>>2,y>>2,bz>>2).value();
+-            int type=switch (biome.getPrecipitationAt(at)) { case RAIN->1; case SNOW->2; default->0; };
++            int type=switch (biome.getPrecipitationAt(at,chunk.getLevel().getSeaLevel())) { case RAIN->1; case SNOW->2; default->0; };
+             bits|=type<<((z*4+x)*2);
+         }

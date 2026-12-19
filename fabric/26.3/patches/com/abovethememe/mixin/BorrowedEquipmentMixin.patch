@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/BorrowedEquipmentMixin.java
++++ b/com/abovethememe/mixin/BorrowedEquipmentMixin.java
+@@ -14,5 +14,5 @@
+ import net.minecraft.world.entity.decoration.ArmorStand;
+ 
+-@Mixin({Player.class, Mob.class, ArmorStand.class})
++@Mixin(LivingEntity.class)
+ public abstract class BorrowedEquipmentMixin {
+     @ModifyReturnValue(method="getItemBySlot",at=@At("RETURN"))

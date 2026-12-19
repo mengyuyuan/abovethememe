@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/kindness/KindnessDamageGuard.java
++++ b/com/abovethememe/core/kindness/KindnessDamageGuard.java
+@@ -269,5 +269,5 @@
+                 level.sendParticles(ParticleTypes.CHERRY_LEAVES, boat.getX(), boat.getY() + 0.3, boat.getZ(), 8, 0.3, 0.2, 0.3, 0.04);
+                 level.sendParticles(ParticleTypes.END_ROD, boat.getX(), boat.getY() + 0.3, boat.getZ(), 6, 0.2, 0.2, 0.2, 0.03);
+-                boat.spawnAtLocation(new ItemStack(boat.getDropItem()));
++                boat.spawnAtLocation(level,boat.getPickResult());
+                 boat.discard();
+                 slicedAny = true;

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/impostor/ImpostorRoute.java
++++ b/com/abovethememe/core/impostor/ImpostorRoute.java
+@@ -275,5 +275,5 @@
+     static boolean safe(ServerLevel level,Mob mob,BlockPos at) {
+         if (!level.hasChunksAt(at.offset(-1,-1,-1),at.offset(1,2,1)) || !level.getWorldBorder().isWithinBounds(at)
+-                || !mob.isWithinRestriction(at)) return false;
++                || !mob.isWithinHome(at)) return false;
+         var feet=level.getBlockState(at);
+         var floor=level.getBlockState(at.below());

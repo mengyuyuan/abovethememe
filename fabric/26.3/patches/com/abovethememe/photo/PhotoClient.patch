@@ -1,0 +1,42 @@
+--- a/com/abovethememe/photo/PhotoClient.java
++++ b/com/abovethememe/photo/PhotoClient.java
+@@ -37,5 +37,5 @@
+             q.rotateX((float)Math.toRadians(pitch));
+         q.rotateY((float)Math.toRadians(yaw));
+-        net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventory(g,x,y,scale,
++        com.abovethememe.fabric.client.render.GuiMeshes.entity(g,x,y,scale,
+                 new org.joml.Vector3f(),q,new org.joml.Quaternionf(),actor);
+     }
+@@ -47,5 +47,5 @@
+         if (!PhotoPass.busy()) return;
+         var screen=e.getScreen();
+-        if ((screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen ||
++        if ((screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen ||
+                 screen instanceof net.minecraft.client.gui.screens.ProgressScreen ||
+                 screen instanceof net.minecraft.client.gui.screens.GenericMessageScreen) &&
+@@ -68,10 +68,7 @@
+             pose.scale(-.9375f,-.9375f,.9375f);
+             pose.translate(0,-1.501,0);
+-            model.crouching=player.isCrouching();
+-            model.riding=player.isPassenger();
+-            model.attackTime=player.getSwingAnimation(t);
+-            float walk=player.walkAnimation.position(t),speed=player.walkAnimation.speed(t);
+-            model.prepareMobModel(player,walk,speed,t);
+-            model.setupAnim(player,walk,speed,player.tickCount+t,player.getYHeadRot()-body,player.getXRot());
++            var state=(net.minecraft.client.renderer.entity.state.AvatarRenderState)
++                    net.minecraft.client.Minecraft.getInstance().getEntityRenderDispatcher().extractEntity(player,t);
++            model.setupAnim(state);
+             var layer=net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucent(player.getSkin().body().texturePath());
+             model.renderToBuffer(pose,e.getMultiBufferSource().getBuffer(layer),e.getPackedLight(),
+@@ -87,6 +84,9 @@
+         }
+         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+-            PhotoFade.world(e.getPoseStack(),e.getPartialTick());
+-            if (!Viewer.lost()) Viewer.shutter();
++            var partial=e.getPartialTick();
++            com.abovethememe.fabric.client.render.Effects.submit(()->{
++                PhotoFade.world(new PoseStack(),partial);
++                if (!Viewer.lost()) Viewer.shutter();
++            });
+         }
+     }

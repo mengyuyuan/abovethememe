@@ -1,0 +1,45 @@
+--- a/com/abovethememe/client/gui/BossBarSplitOverlay.java
++++ b/com/abovethememe/client/gui/BossBarSplitOverlay.java
+@@ -104,5 +104,5 @@
+         float t = elapsed / 2200.0f;
+         GuiGraphicsExtractor g = event.getGuiGraphics();
+-        PoseStack pose = g.pose();
++        var pose = g.pose();
+         int x = event.getX();
+         int y = event.getY();
+@@ -116,10 +116,10 @@
+             float slashT = elapsed / 560.0f;
+             int sa = Math.max(0, Math.round((1.0f - slashT) * 248));
+-            pose.pushPose();
+-            pose.translate(cutX, y + 6.0f, 0.0f);
+-            pose.rotate(Axis.ZP.rotationDegrees(-34.0f));
++            pose.pushMatrix();
++            pose.translate((float)(cutX),(float)( y + 6.0f));
++            pose.rotate((float)Math.toRadians(-34.0f));
+             g.fill(-2, -26, 2, 26, (sa << 24) | 0x66EEFF);
+             g.fill(-1, -28, 1, 28, (sa << 24) | 0xFFFFFF);
+-            pose.popPose();
++            pose.popMatrix();
+         }
+ 
+@@ -129,10 +129,10 @@
+ 
+         // 3. Rotating gravity-falling severed BossBar chunk matching real cut width & color
+-        pose.pushPose();
++        pose.pushMatrix();
+         float ease = t * t;
+         float driftX = t * 38.0f;
+         float fallY = ease * 102.0f;
+-        pose.translate(cutX + driftX, y + fallY, 0.0f);
+-        pose.rotate(Axis.ZP.rotationDegrees(t * 42.0f));
++        pose.translate((float)(cutX + driftX),(float)( y + fallY));
++        pose.rotate((float)Math.toRadians(t * 42.0f));
+ 
+         int halfA = Math.max(0, Math.round((1.0f - t) * 240));
+@@ -143,5 +143,5 @@
+         g.fill(1, 1, Math.max(2, chunkW - 1), 5, fillCol);
+         g.fill(0, -1, 2, 7, shineCol);
+-        pose.popPose();
++        pose.popMatrix();
+ 
+         // 4. Floating exact severed HP tag

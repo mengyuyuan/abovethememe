@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/bitter/BitterRootRenderer.java
++++ b/com/abovethememe/client/bitter/BitterRootRenderer.java
+@@ -117,5 +117,5 @@
+             if (!mc.level.getBlockState(floor).isCollisionShapeFullBlock(mc.level,floor)) continue;
+             var toe=e.getPosition(event.getPartialTick());
+-            double angle=mc.level.getSunAngle(event.getPartialTick());
++            double angle=com.abovethememe.fabric.client.render.Scene.sunAngle(event.getPartialTick());
+             Vec3 front=new Vec3(Math.sin(angle),0,.32).normalize();
+             Vec3 side=new Vec3(-front.z,0,front.x);

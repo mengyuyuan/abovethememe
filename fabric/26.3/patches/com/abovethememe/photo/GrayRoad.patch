@@ -1,0 +1,24 @@
+--- a/com/abovethememe/photo/GrayRoad.java
++++ b/com/abovethememe/photo/GrayRoad.java
+@@ -30,12 +30,10 @@
+         Vec3 f=Vec3.directionFromRotation(0,mc.player.getYRot());
+         double rate=mc.options.keySprint.isDown()?.28:.195;
+-        Vec3 delta=f.scale(input.forwardImpulse).add(f.z*input.leftImpulse,0,-f.x*input.leftImpulse);
++        Vec3 delta=f.scale(input.getMoveVector().y).add(f.z*input.getMoveVector().x,0,-f.x*input.getMoveVector().x);
+         if (delta.lengthSqr()>1) delta=delta.normalize();
+         x+=delta.x*rate;
+         z+=delta.z*rate;
+         stride+=delta.length()*rate;
+-        input.forwardImpulse=input.leftImpulse=0;
+-        input.up=input.down=input.left=input.right=false;
+-        input.jumping=false;
++        com.abovethememe.fabric.client.Controls.stop(input,true);
+     }
+ 
+@@ -50,5 +48,5 @@
+         buffers.endBatch();
+         // The ordinary world has finished rendering. Draw only the grey apparition over it.
+-        RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT,false);
++        RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(mc.gameRenderer.mainRenderTarget().getDepthTexture(),0);
+         stack.pushPose();
+         stack.translate(-a,-1.62-Math.sin(stride*3.5)*.032,-b);

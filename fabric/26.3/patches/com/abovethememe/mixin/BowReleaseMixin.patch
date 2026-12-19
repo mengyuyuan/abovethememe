@@ -1,0 +1,19 @@
+--- a/com/abovethememe/mixin/BowReleaseMixin.java
++++ b/com/abovethememe/mixin/BowReleaseMixin.java
+@@ -16,9 +16,11 @@
+ public abstract class BowReleaseMixin {
+     @WrapOperation(method="releaseUsing",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/Item;releaseUsing(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;I)V"))
+-    private void above$release(Item item,ItemStack bow,Level level,LivingEntity entity,int remaining,Operation<Void> original) {
+-        if (item instanceof BowItem && entity instanceof Player player)
+-            BowCallbacks.release(player,bow,()->original.call(item,bow,level,entity,remaining));
+-        else original.call(item,bow,level,entity,remaining);
++            target="Lnet/minecraft/world/item/Item;releaseUsing(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;I)Z"))
++    private boolean above$release(Item item,ItemStack bow,Level level,LivingEntity entity,int remaining,Operation<Boolean> original) {
++        if (!(item instanceof BowItem) || !(entity instanceof Player player))
++            return original.call(item,bow,level,entity,remaining);
++        boolean[] used={false};
++        BowCallbacks.release(player,bow,()->used[0]=original.call(item,bow,level,entity,remaining));
++        return used[0];
+     }
+ }

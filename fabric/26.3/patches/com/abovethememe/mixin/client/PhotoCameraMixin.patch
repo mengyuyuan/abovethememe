@@ -1,0 +1,15 @@
+--- a/com/abovethememe/mixin/client/PhotoCameraMixin.java
++++ b/com/abovethememe/mixin/client/PhotoCameraMixin.java
+@@ -17,6 +17,10 @@
+     @Shadow private boolean detached;
+ 
+-    @Inject(method="setup",at=@At("TAIL"))
+-    private void above$oldView(BlockGetter level,Entity entity,boolean third,boolean front,float partial,CallbackInfo ci) {
++    @Inject(method="alignWithEntity",at=@At("TAIL"))
++    private void above$oldView(float partial,CallbackInfo ci) {
++        var entity=((Camera)(Object)this).entity();
++        if (entity==null) return;
++        var mode=Minecraft.getInstance().options.getCameraType();
++        boolean third=!mode.isFirstPerson(),front=mode.isMirrored();
+         var camera=Minecraft.getInstance().gameRenderer.mainCamera();
+         if (entity!=Minecraft.getInstance().player || (Object)this!=camera) return;

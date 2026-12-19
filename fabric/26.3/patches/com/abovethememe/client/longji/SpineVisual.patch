@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/longji/SpineVisual.java
++++ b/com/abovethememe/client/longji/SpineVisual.java
+@@ -65,5 +65,5 @@
+                 RiderRig.ornament(new GhostMesh(ghosts,eye,1),t,lift);
+             if(glow!=null && glow.any())
+-                glow.emit(SpineRenderer.vertices(stack,buffers.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.eyes(FIRE))),eye);
++                glow.emit(SpineRenderer.vertices(stack,buffers.getBuffer(com.abovethememe.fabric.client.render.SpineLight.layer())),eye);
+             if(form==SpineForm.NINE && rider!=mc.player && view.lengthSqr()<64*64)
+                 SpineNames.world(stack,buffers,eye,t);

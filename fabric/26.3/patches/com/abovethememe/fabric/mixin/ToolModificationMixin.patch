@@ -1,0 +1,13 @@
+--- a/com/abovethememe/fabric/mixin/ToolModificationMixin.java
++++ b/com/abovethememe/fabric/mixin/ToolModificationMixin.java
+@@ -33,3 +33,10 @@
+                 Tools.Action.get(action)))) cir.setReturnValue(InteractionResult.PASS);
+     }
++
++    // Vanilla consumes stackable transformer items. The graft lends only the tool action to an apple etc.
++    @com.llamalad7.mixinextras.injector.v2.WrapWithCondition(method="transformBlock",
++            at=@At(value="INVOKE",target="Lnet/minecraft/world/item/ItemStack;consume(ILnet/minecraft/world/entity/LivingEntity;)V"))
++    private boolean oob$consumeNativeOnly(ItemStack host,int count,net.minecraft.world.entity.LivingEntity player) {
++        return !com.abovethememe.core.conceptknife.ToolWork.borrowing(host);
++    }
+ }

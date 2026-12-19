@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/LavaFluidMixin.java
++++ b/com/abovethememe/mixin/LavaFluidMixin.java
+@@ -26,7 +26,7 @@
+     }
+ 
+-    @Inject(method = "randomTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/material/FluidState;Lnet/minecraft/util/RandomSource;)V",
++    @Inject(method = "randomTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/material/FluidState;Lnet/minecraft/util/RandomSource;)V",
+             at = @At("HEAD"), cancellable = true, require = 0)
+-    private void abovethememe$stopLavaFireIgnition(Level level, BlockPos pos, FluidState state, RandomSource random, CallbackInfo ci) {
++    private void abovethememe$stopLavaFireIgnition(net.minecraft.server.level.ServerLevel level, BlockPos pos, FluidState state, RandomSource random, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_BURN | BlockMechanicManager.BLOCK_FLOW)) {
+             ci.cancel();

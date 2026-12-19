@@ -1,0 +1,15 @@
+--- a/com/abovethememe/core/conceptknife/CarrierEffects.java
++++ b/com/abovethememe/core/conceptknife/CarrierEffects.java
+@@ -110,4 +110,5 @@
+                 String label = switch (slot) {
+                     case BODY -> "兽甲";
++                    case SADDLE -> "鞍具";
+                     case MAINHAND -> "主手";
+                     case OFFHAND -> "副手";
+@@ -164,5 +165,5 @@
+         try {
+             if (spec.getEffect().value().isInstantaneous()) {
+-                spec.getEffect().value().applyInstantaneousEffect(source, source, target, spec.getAmplifier(), 1.0);
++                spec.getEffect().value().applyInstantaneousEffect((net.minecraft.server.level.ServerLevel)target.level(),source, source, target, spec.getAmplifier(), 1.0);
+                 return true;
+             }

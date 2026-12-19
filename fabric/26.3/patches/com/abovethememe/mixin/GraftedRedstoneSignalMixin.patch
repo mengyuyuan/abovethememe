@@ -1,0 +1,14 @@
+--- a/com/abovethememe/mixin/GraftedRedstoneSignalMixin.java
++++ b/com/abovethememe/mixin/GraftedRedstoneSignalMixin.java
+@@ -32,7 +32,8 @@
+ 
+     @Inject(method = "updateShape", at = @At("HEAD"))
+-    private void abovethememe$observerInput(Direction side, BlockState neighborState, LevelAccessor world,
+-                                           BlockPos pos, BlockPos neighbor, CallbackInfoReturnable<BlockState> cir) {
+-        GraftedRedstone.observed(world, pos, side);
++    private void abovethememe$observerInput(net.minecraft.world.level.LevelReader world, net.minecraft.world.level.ScheduledTickAccess ticks,
++            BlockPos pos, Direction side, BlockPos neighbor, BlockState neighborState, net.minecraft.util.RandomSource random,
++            CallbackInfoReturnable<BlockState> cir) {
++        if (world instanceof LevelAccessor access) GraftedRedstone.observed(access,pos,side);
+     }
+ 

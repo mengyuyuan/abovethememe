@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/impostor/Counterfeit.java
++++ b/com/abovethememe/core/impostor/Counterfeit.java
+@@ -127,5 +127,5 @@
+             if (p.distanceToSqr(base)>36) continue;
+             player.level().sendParticles(player,i==0?ParticleTypes.END_ROD:ParticleTypes.SOUL,
+-                    false,p.x,p.y,p.z,1,0,0,0,0);
++                    false,false,p.x,p.y,p.z,1,0,0,0,0);
+         }
+     }

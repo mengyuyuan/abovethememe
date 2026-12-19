@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/client/EggInputMixin.java
++++ b/com/abovethememe/mixin/client/EggInputMixin.java
+@@ -11,5 +11,5 @@
+ @Mixin(EditBox.class)
+ public abstract class EggInputMixin {
+-    @Inject(method = "renderWidget", at = @At("HEAD"))
++    @Inject(method = "extractWidgetRenderState", at = @At("HEAD"))
+     private void above$maskSharedInput(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial, CallbackInfo ci) {
+         EggLens.input(g,(EditBox)(Object)this);

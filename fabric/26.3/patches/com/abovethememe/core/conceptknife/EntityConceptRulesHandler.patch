@@ -1,0 +1,24 @@
+--- a/com/abovethememe/core/conceptknife/EntityConceptRulesHandler.java
++++ b/com/abovethememe/core/conceptknife/EntityConceptRulesHandler.java
+@@ -837,6 +837,5 @@
+         }
+         CompoundTag pd = sp.oob$tag();
+-        ListTag items = new ListTag();
+-        sp.getInventory().save(items);
++        ListTag items = com.abovethememe.fabric.InventoryIO.save(sp.getInventory());
+         pd.put(TAG_KEPT_INV_TEMP, items);
+         pd.putInt(TAG_KEPT_XP_LEVEL, sp.experienceLevel);
+@@ -876,5 +875,5 @@
+                 sp.oob$tag().putBoolean(TAG_KEPT_INV_HAS_KNIFE, true);
+             }
+-            sp.getInventory().load(items);
++            com.abovethememe.fabric.InventoryIO.restore(sp.getInventory(),items);
+             if (!HudConceptHandler.isXpSevered(sp)) {
+                 sp.experienceLevel = lvl;
+@@ -1003,5 +1002,5 @@
+                 m.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, living);
+                 if (m instanceof NeutralMob neutral) {
+-                    neutral.setPersistentAngerTarget(living.getUUID());
++                    neutral.setPersistentAngerTarget(net.minecraft.world.entity.EntityReference.of(living));
+                     neutral.startPersistentAngerTimer();
+                 }

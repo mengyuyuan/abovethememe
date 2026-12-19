@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoFocus.java
++++ b/com/abovethememe/photo/PhotoFocus.java
+@@ -170,5 +170,5 @@
+             lens.extra.clear(); lens.extra.addAll(extra);
+             for (long k:added) {
+-                var cp=ChunkPos.containing(k);
++                var cp=ChunkPos.unpack(k);
+                 var c=sl.getChunk(cp.x(),cp.z());
+                 p.connection.send(new ClientboundLevelChunkWithLightPacket(c,source.getLightEngine(),null,null));

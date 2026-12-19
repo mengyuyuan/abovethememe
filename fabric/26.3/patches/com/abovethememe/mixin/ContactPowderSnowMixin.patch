@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/ContactPowderSnowMixin.java
++++ b/com/abovethememe/mixin/ContactPowderSnowMixin.java
+@@ -22,7 +22,7 @@
+     }
+ 
+-    @WrapOperation(method = "entityInside", at = @At(value = "INVOKE",
++    @WrapOperation(method = "lambda$entityInside$0", at = @At(value = "INVOKE",
+             target = "Lnet/minecraft/world/level/Level;destroyBlock(Lnet/minecraft/core/BlockPos;Z)Z"))
+-    private boolean abovethememe$keepCarrier(Level level, BlockPos pos, boolean drops, Operation<Boolean> original) {
++    private static boolean abovethememe$keepCarrier(Level level, BlockPos pos, boolean drops, Operation<Boolean> original) {
+         return !ContactBehavior.protectSnowCarrier(level,pos) && original.call(level,pos,drops);
+     }

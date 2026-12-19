@@ -1,0 +1,22 @@
+--- a/com/abovethememe/mixin/FlowingFluidMixin.java
++++ b/com/abovethememe/mixin/FlowingFluidMixin.java
+@@ -17,7 +17,7 @@
+ public abstract class FlowingFluidMixin {
+ 
+-    @Inject(method = "spread(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/material/FluidState;)V",
++    @Inject(method = "spread",
+             at = @At("HEAD"), cancellable = true, require = 0)
+-    private void abovethememe$freezeFluidSpread(Level level, BlockPos pos, FluidState state, CallbackInfo ci) {
++    private void abovethememe$freezeFluidSpread(net.minecraft.server.level.ServerLevel level, BlockPos pos, BlockState at, FluidState state, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_FLOW)) {
+             ci.cancel();
+@@ -33,7 +33,7 @@
+     }
+ 
+-    @Inject(method = "tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/material/FluidState;)V",
++    @Inject(method = "tick",
+             at = @At("HEAD"), cancellable = true, require = 0)
+-    private void abovethememe$freezeFluidTick(Level level, BlockPos pos, FluidState state, CallbackInfo ci) {
++    private void abovethememe$freezeFluidTick(net.minecraft.server.level.ServerLevel level, BlockPos pos, BlockState at, FluidState state, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_FLOW)) {
+             ci.cancel();

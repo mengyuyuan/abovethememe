@@ -1,0 +1,10 @@
+--- a/com/abovethememe/client/aimu/AimuPose.java
++++ b/com/abovethememe/client/aimu/AimuPose.java
+@@ -136,5 +136,6 @@
+         float angle = Mth.wrapDegrees(direction - yaw);
+         // After vanilla's mirrored model scale, positive local Y corresponds to a clockwise world turn.
+-        stack.rotate(Axis.YP.rotationDegrees(turn * angle));
++        if (stack!=null) stack.rotate(Axis.YP.rotationDegrees(turn * angle));
++        else model.root().yRot+=turn*angle*Mth.DEG_TO_RAD;
+         float side = (player.getUUID().getLeastSignificantBits() & 1) == 0 ? 1 : -1;
+         float step = cue.duration==0?Mth.sin(turn * Mth.TWO_PI) * Math.abs(angle) / 180f:0;

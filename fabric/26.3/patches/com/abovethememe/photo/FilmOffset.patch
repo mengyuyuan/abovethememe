@@ -1,0 +1,8 @@
+--- a/com/abovethememe/photo/FilmOffset.java
++++ b/com/abovethememe/photo/FilmOffset.java
+@@ -4,4 +4,5 @@
+ public interface FilmOffset {
+     int above$photoOffset();
++    void above$photoOffset(int offset);
+     static int unit(float value) {
+         return Math.floorMod(Math.round((value%1f)*FilmUv.UNIT)+FilmUv.UNIT/2,FilmUv.UNIT)-FilmUv.UNIT/2;

@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/PearlMixin.java
++++ b/com/abovethememe/fabric/mixin/PearlMixin.java
+@@ -29,9 +29,9 @@
+     }
+ 
+-    @WrapOperation(method="onHit",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/Entity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z"))
+-    private boolean oob$recoil(Entity owner,DamageSource source,float damage,Operation<Boolean> next,
++    @WrapOperation(method="onHit",at=@At(value="INVOKE",target="Lnet/minecraft/server/level/ServerPlayer;hurtServer(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/damagesource/DamageSource;F)Z"))
++    private boolean oob$recoil(net.minecraft.server.level.ServerPlayer owner,net.minecraft.server.level.ServerLevel level,DamageSource source,float damage,Operation<Boolean> next,
+             @Share("recoil") LocalRef<EntityTeleportEvent.EnderPearl> recoil) {
+         float amount=recoil.get()==null?damage:recoil.get().getAttackDamage();
+-        return amount>0 && next.call(owner,source,amount);
++        return amount>0 && next.call(owner,level,source,amount);
+     }
+ }

@@ -1,0 +1,122 @@
+--- a/com/abovethememe/mixin/ServerPlayerMixin.java
++++ b/com/abovethememe/mixin/ServerPlayerMixin.java
+@@ -31,6 +31,9 @@
+ 
+ 
+-    @Inject(method = "setPlayerInput", at = @At("TAIL"))
+-    private void abovethememe$wireControls(float strafe, float ahead, boolean jump, boolean sneak, CallbackInfo ci) {
++    @Inject(method = "setLastClientInput", at = @At("TAIL"))
++    private void abovethememe$wireControls(net.minecraft.world.entity.player.Input input, CallbackInfo ci) {
++        float strafe=(input.left()?1:0)-(input.right()?1:0);
++        float ahead=(input.forward()?1:0)-(input.backward()?1:0);
++        boolean jump=input.jump();
+         if (((ServerPlayer)(Object)this).getVehicle() instanceof com.abovethememe.entity.WirePulseEntity pulse)
+             pulse.drive(strafe,ahead,jump);
+@@ -40,5 +43,5 @@
+ 
+     @WrapOperation(
+-            method = "tick",
++            method = {"tick","doTick"},
+             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z")
+     )
+@@ -63,16 +66,4 @@
+     }
+ 
+-    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDFF)V", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$blockPrisonPlayerTeleportTo(net.minecraft.server.level.ServerLevel level,
+-                                                          double x, double y, double z,
+-                                                          float yaw, float pitch,
+-                                                          org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+-        ServerPlayer self = (ServerPlayer) (Object) this;
+-        if ((level != null || self.level() != null)
+-                && VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z, level != null ? level.dimension() : self.level().dimension())) {
+-            ci.cancel();
+-        }
+-    }
+-
+     @WrapMethod(method="teleportTo(DDD)V")
+     private void above$blink(double x,double y,double z,Operation<Void> original) {
+@@ -83,34 +74,21 @@
+     }
+ 
+-    @WrapMethod(method="teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z")
++    @WrapMethod(method="teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FFZ)Z")
+     private boolean above$blinkRelative(net.minecraft.server.level.ServerLevel level,double x,double y,double z,
+                                          java.util.Set<net.minecraft.world.entity.Relative> flags,
+-                                         float yaw,float pitch,Operation<Boolean> original) {
++                                         float yaw,float pitch,boolean resetCamera,Operation<Boolean> original) {
+         var self=(Entity)(Object)this;
+-        if (level!=self.level()) return original.call(level,x,y,z,flags,yaw,pitch);
+-        return BlinkTransfer.direct(self,x,y,z,()->original.call(level,x,y,z,flags,yaw,pitch));
++        if (level!=self.level()) return original.call(level,x,y,z,flags,yaw,pitch,resetCamera);
++        var endpoint=com.abovethememe.fabric.Gameplay.absolute(self,x,y,z,flags);
++        return BlinkTransfer.direct(self,endpoint.x,endpoint.y,endpoint.z,()->original.call(level,x,y,z,flags,yaw,pitch,resetCamera));
+     }
+ 
+-    @WrapMethod(method="teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDFF)V")
+-    private void above$blinkPlayer(net.minecraft.server.level.ServerLevel level,double x,double y,double z,
+-                                    float yaw,float pitch,Operation<Void> original) {
+-        var self=(Entity)(Object)this;
+-        if (level!=self.level()) {
+-            original.call(level,x,y,z,yaw,pitch);
+-            return;
+-        }
+-        BlinkTransfer.direct(self,x,y,z,()->{
+-            original.call(level,x,y,z,yaw,pitch);
+-            return true;
+-        });
+-    }
+-
+-    // 1.21 pearls also use a dimension transition for same-level arrivals.
+-    @WrapMethod(method="changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
+-    private Entity above$transitionBlink(net.minecraft.world.level.portal.TeleportTransition transition,Operation<Entity> original) {
++    @WrapMethod(method="teleport(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/server/level/ServerPlayer;")
++    private ServerPlayer above$transitionBlink(net.minecraft.world.level.portal.TeleportTransition transition,Operation<ServerPlayer> original) {
+         var self=(Entity)(Object)this;
+         if (transition.newLevel()!=self.level()) return original.call(transition);
+-        var pos=transition.position();
+-        Entity[] result={self};
++        var offset=transition.position();
++        var pos=com.abovethememe.fabric.Gameplay.absolute(self,offset.x,offset.y,offset.z,transition.relatives());
++        ServerPlayer[] result={(ServerPlayer)self};
+         BlinkTransfer.direct(self,pos.x,pos.y,pos.z,()->{
+             result[0]=original.call(transition);
+@@ -129,9 +107,9 @@
+     }
+ 
+-    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z", at = @At("HEAD"), cancellable = true)
++    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FFZ)Z", at = @At("HEAD"), cancellable = true)
+     private void abovethememe$blockPrisonPlayerTeleportRel(net.minecraft.server.level.ServerLevel level,
+                                                            double x, double y, double z,
+                                                            java.util.Set<Relative> rel,
+-                                                           float yRot, float xRot,
++                                                           float yRot, float xRot, boolean resetCamera,
+                                                            CallbackInfoReturnable<Boolean> cir) {
+         ServerPlayer self = (ServerPlayer) (Object) this;
+@@ -139,6 +117,6 @@
+             return;
+         }
+-        // In 1.20.1 these arguments are absolute. Relative flags only affect client packet encoding.
+-        if (VoidPrisonManager.shouldBlockDirectTeleport(self, x, y, z,
++        var endpoint=com.abovethememe.fabric.Gameplay.absolute(self,x,y,z,rel);
++        if (VoidPrisonManager.shouldBlockDirectTeleport(self, endpoint.x, endpoint.y, endpoint.z,
+                 level != null ? level.dimension() : self.level().dimension())) {
+             cir.setReturnValue(false);
+@@ -156,8 +134,8 @@
+     }
+ 
+-    @Inject(method = "changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;",
++    @Inject(method = "teleport(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/server/level/ServerPlayer;",
+             at = @At("HEAD"), cancellable = true, require = 0)
+     private void abovethememe$blockPrisonPlayerChangeDim(net.minecraft.world.level.portal.TeleportTransition transition,
+-                                                         CallbackInfoReturnable<net.minecraft.world.entity.Entity> cir) {
++                                                         CallbackInfoReturnable<ServerPlayer> cir) {
+         ServerPlayer self = (ServerPlayer) (Object) this;
+         if (self.level() != null && !self.level().isClientSide() && self.isAlive() && !VoidPrisonManager.isInternalClamp()
+@@ -168,5 +146,5 @@
+     @Inject(method="findRespawnPositionAndUseSpawnBlock",at=@At("HEAD"),cancellable=true)
+     private void abovethememe$forceInPlaceReviveSpot(boolean keep,
+-            net.minecraft.world.level.portal.TeleportTransition.PostDimensionTransition post,
++            net.minecraft.world.level.portal.TeleportTransition.PostTeleportTransition post,
+             CallbackInfoReturnable<net.minecraft.world.level.portal.TeleportTransition> cir) {
+         var pos=com.abovethememe.core.conceptknife.InPlaceReviveHelper.getPendingInPlacePos();

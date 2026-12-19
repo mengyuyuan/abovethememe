@@ -1,0 +1,21 @@
+--- a/com/abovethememe/photo/PhotoSky.java
++++ b/com/abovethememe/photo/PhotoSky.java
+@@ -69,5 +69,5 @@
+         if (!active() || rain()<=0 || cells.length!=11) return;
+         int centerX=Mth.floor(eye.x),centerZ=Mth.floor(eye.z);
+-        int radius=Minecraft.useFancyGraphics()?9:5;
++        int radius=Math.max(1,mc.options.weatherRadius().get());
+         int head=Mth.floor(eye.y);
+         if (lastTick!=mc.level.getGameTime() || centerX!=lastX || centerZ!=lastZ || head!=lastY) {
+@@ -140,10 +140,8 @@
+             boolean snow=kind==2;
+             com.abovethememe.fabric.client.render.Effects.enableBlend();
+-            g.setColor(.82f,.91f,1,.5f*sky.rain());
+             double movement=sky.phase()*(snow?.011:.054);
+             g.pose().translate((float)(0), (float)((movement%1)*64));
+             g.pose().scale((float)(64), (float)(64));
+-            g.blit(snow?SNOW:RAIN,-2,-3,4,5,0,0,4,5,1,1);
+-            g.setColor(1,1,1,1);
++            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,snow?SNOW:RAIN, -2, -3, 0, 0, 4, 5, 4, 5, 1, 1, net.minecraft.util.ARGB.colorFromFloat(.5f*sky.rain(),.82f,.91f,1f));
+             com.abovethememe.fabric.client.render.Effects.disableBlend();
+         } finally { g.pose().popMatrix(); }

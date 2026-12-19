@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/ReactionAction.java
++++ b/com/abovethememe/core/conceptknife/ReactionAction.java
+@@ -52,5 +52,5 @@
+         var type=kind(tag);
+         if (type==null) return "等待来源恢复";
+-        if (type==Kind.DYE) return ((DyeItem)ItemPowerActivation.source(tag)).getDescription().getString();
++        if (type==Kind.DYE) return ((DyeItem)ItemPowerActivation.source(tag)).getDefaultInstance().getHoverName().getString();
+         if (type==Kind.EFFECT) return CarrierEffects.effectLabel(tag);
+         return type.name;
+@@ -133,5 +133,5 @@
+             if (kind==Kind.DYE) {
+                 firstDye=!freeze;
+-                dye=((DyeItem)ItemPowerActivation.source(tag)).getDyeColor();
++                dye=((DyeItem)ItemPowerActivation.source(tag)).getDefaultInstance().get(net.minecraft.core.component.DataComponents.DYE);
+             }
+             if (kind==Kind.EFFECT || kind==Kind.DEATH || kind==Kind.BOLT) contact=true;

@@ -1,0 +1,22 @@
+--- a/com/abovethememe/mixin/EggClockMixin.java
++++ b/com/abovethememe/mixin/EggClockMixin.java
+@@ -19,13 +19,12 @@
+     }
+ 
+-    @ModifyExpressionValue(method="aiStep",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/entity/animal/chicken/Chicken;spawnAtLocation(Lnet/minecraft/world/level/ItemLike;)Lnet/minecraft/world/entity/item/ItemEntity;"))
+-    private ItemEntity above$eggCount(ItemEntity egg) {
+-        BatchPlan.laid((Chicken)(Object)this,egg);
+-        return egg;
++    @org.spongepowered.asm.mixin.injection.ModifyArg(method="aiStep", index=2, at=@At(value="INVOKE",
++        target="Lnet/minecraft/world/entity/animal/chicken/Chicken;dropFromGiftLootTable(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/resources/ResourceKey;Ljava/util/function/BiConsumer;)Z"))
++    private java.util.function.BiConsumer<net.minecraft.server.level.ServerLevel,net.minecraft.world.item.ItemStack> above$eggCount(
++            java.util.function.BiConsumer<net.minecraft.server.level.ServerLevel,net.minecraft.world.item.ItemStack> split) {
++        Chicken hen=(Chicken)(Object)this;
++        return (world,item) -> BatchPlan.laid(hen,hen.spawnAtLocation(world,item));
+     }
+ 
+-    // The first write decrements EggLayTime. Only change the second write after vanilla
+-    // has admitted an adult non-jockey and generated the actual egg, sound and game event.
+     @Inject(method="aiStep",at=@At(value="FIELD",target="Lnet/minecraft/world/entity/animal/chicken/Chicken;eggTime:I",
+             opcode=Opcodes.PUTFIELD,ordinal=1,shift=At.Shift.AFTER))

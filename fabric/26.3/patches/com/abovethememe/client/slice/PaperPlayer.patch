@@ -1,0 +1,18 @@
+--- a/com/abovethememe/client/slice/PaperPlayer.java
++++ b/com/abovethememe/client/slice/PaperPlayer.java
+@@ -17,5 +17,5 @@
+ 
+     public static Identifier surface(AbstractClientPlayer p) { return p.getSkin().body().texturePath(); }
+-    public static boolean slim(AbstractClientPlayer p) { return "slim".equals(p.getSkin().model().id()); }
++    public static boolean slim(AbstractClientPlayer p) { return "slim".equals(p.getSkin().model().getSerializedName()); }
+     public void dress(Identifier texture,int mask) {
+         print=texture;
+@@ -26,6 +26,6 @@
+     }
+     @Override public PlayerSkin getSkin() {
+-        return print==null?super.getSkin():new PlayerSkin(print,null,null,null,
+-                (flags&128)!=0?PlayerSkin.Model.SLIM:PlayerSkin.Model.WIDE,false);
++        return print==null?super.getSkin():new PlayerSkin(new net.minecraft.core.ClientAsset.ResourceTexture(print),null,null,
++                (flags&128)!=0?net.minecraft.world.entity.player.PlayerModelType.SLIM:net.minecraft.world.entity.player.PlayerModelType.WIDE,false);
+     }
+ }

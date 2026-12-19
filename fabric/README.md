@@ -1,4 +1,4 @@
-# 模因之上 · Fabric 1.1.0-preview.7
+# 模因之上 · Fabric 预览版
 
 用概念刀把斧头的去皮能力和锄头的耕地能力贴到同一颗苹果上。拿苹果点横放的原木，再点泥土。原木仍然横着，泥土变成耕地，斧头和锄头各自失去刚切走的能力。
 
@@ -10,6 +10,9 @@
 | --- | --- | --- | --- | --- |
 | 1.20.1 | 17 | 0.18.6 | 0.92.6+1.20.1 | `abovethememe-MC1.20.1-Fabric-1.1.0-preview.7.jar` |
 | 1.21.1 | 21 | 0.18.6 | 0.116.6+1.21.1 | `abovethememe-MC1.21.1-Fabric-1.1.0-preview.7.jar` |
+| 26.3 | 25 | 0.20.1 | 0.170.0+26.3 | `abovethememe-MC26.3-Fabric-1.1.0-preview.8.jar` |
+
+26.3 采用[独立的构建入口](26.3/README.md)，保留前两版的安装包和构建命令。新交互详见[概念刀的漂浮丝线](../docs/概念刀-漂浮丝线.md)。
 
 - 同一实例只留一份模因之上，避免把 Forge、NeoForge 的 JAR 混进来。
 - 客户端选项在 `config/abovethememe-client.json`，服务端规则在 `config/abovethememe-server.json`。单人世界的服务端配置也在该实例的 `config` 下。
@@ -33,11 +36,11 @@
 
 ## 移植范围
 
-两版从同一仓库各自对应的源代码构建，包含概念刀、作者之笔、留影相机、鸡蛋、伪人、大运、纹身贴、龙脊等现有内容。保留了原有 Forge 和 NeoForge 构建。Fabric 侧使用注册表、网络、实体跟踪、渲染和 Transfer API，并在游戏调用处衔接切割、嫁接、掉落、装备和持久化逻辑。
+各版从同一仓库各自对应的源代码构建，包含概念刀、作者之笔、留影相机、鸡蛋、伪人、大运、纹身贴、龙脊等现有内容。保留了原有 Forge 和 NeoForge 构建。Fabric 侧使用注册表、网络、实体跟踪、渲染和 Transfer API，并在游戏调用处衔接切割、嫁接、掉落、装备和持久化逻辑。
 
 仅在 Forge 或 NeoForge 提供的能力、事件、饰品槽和私有渲染接口不会自动出现在 Fabric 上。可选 Trinkets 读取和外部能源接口仍需在相应整合包里逐项检验。不同加载器混连、直接转换整套旧存档、第三方光影及所有模组的私有行为均未覆盖。
 
-## 从源码构建
+## 从源码构建 1.20.1 和 1.21.1
 
 在 `fabric` 目录运行。Gradle Wrapper 为 8.13，Loom 为 1.10.5。使用 JDK 21 启动 Gradle，双版本构建需要 Gradle 可找到 JDK 17 和 21。生成步骤只用 Python 3 标准库，可通过 `-Ppython=可执行文件路径` 指定解释器。
 
@@ -53,7 +56,7 @@
 - `vanilla.py` 和 `injections.py` 负责替换加载器扩展和调整注入位置。共有的适配代码在 `shared/java`，网络协议、属性等有差异的部分在各版本的 `src/main`。
 - 测试使用单独的 `build/qa`。测试参数会禁用发行 JAR 任务。生成可安装包请另行执行不带测试参数的 `build`。
 
-## 验证
+## 验证 1.20.1 和 1.21.1
 
 ```powershell
 .\gradlew.bat -PfeatureTests runServer --continue

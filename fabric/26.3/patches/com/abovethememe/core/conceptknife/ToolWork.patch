@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ToolWork.java
++++ b/com/abovethememe/core/conceptknife/ToolWork.java
+@@ -41,4 +41,6 @@
+         return false;
+     }
++
++    public static boolean borrowing(ItemStack host) { return ACTIVE.get()==host; }
+ 
+     public static boolean installed(ItemStack host) { return actions(MiningGrants.on(host)); }

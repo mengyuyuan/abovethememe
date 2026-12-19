@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/BorrowedMining.java
++++ b/com/abovethememe/core/conceptknife/BorrowedMining.java
+@@ -106,5 +106,5 @@
+         if (!stack.is(selected.getItem())) return false;
+         if (starting) return !UseEmissions.gesture(stack,player,UseEmissions.Gesture.CHECK,null,at,
+-                    ()->stack.getItem().canAttackBlock(player.level().getBlockState(at),player.level(),at,player));
++                    ()->stack.canDestroyBlock(player.level().getBlockState(at),player.level(),at,player));
+         invoked = true;
+         loot = EnchantmentInheritance.combine(stack.copy(),hand);

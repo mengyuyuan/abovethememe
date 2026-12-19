@@ -1,0 +1,19 @@
+--- a/com/abovethememe/core/conceptknife/ConceptSight.java
++++ b/com/abovethememe/core/conceptknife/ConceptSight.java
+@@ -25,5 +25,8 @@
+ 
+     public static void tell(@Nullable Player viewer, Component message, boolean overlay) {
+-        if (canSee(viewer)) viewer.displayClientMessage(message, overlay);
++        if (canSee(viewer)) {
++            if (overlay) viewer.sendOverlayMessage(message);
++            else viewer.sendSystemMessage(message);
++        }
+     }
+ 
+@@ -36,5 +39,5 @@
+         for (var viewer : sl.players()) {
+             if (viewer.distanceToSqr(x,y,z) <= 32 * 32 && canSee(viewer)) {
+-                sl.sendParticles(viewer, particle, false, x,y,z, count, dx,dy,dz, speed);
++                sl.sendParticles(viewer, particle, false,false, x,y,z, count, dx,dy,dz, speed);
+             }
+         }

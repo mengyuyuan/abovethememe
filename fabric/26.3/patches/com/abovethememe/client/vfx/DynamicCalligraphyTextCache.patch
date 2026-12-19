@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/vfx/DynamicCalligraphyTextCache.java
++++ b/com/abovethememe/client/vfx/DynamicCalligraphyTextCache.java
+@@ -236,5 +236,5 @@
+ 
+             DynamicTexture dyn = new DynamicTexture(() -> "abovethememe/DynamicCalligraphyTextCache", img);
+-            dyn.setFilter(true, false);
++            com.abovethememe.fabric.client.render.Frames.linear(dyn,false);
+             Identifier textureId = Identifier.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID,
+                     "vfx/dyn_text_" + (serialCounter++));

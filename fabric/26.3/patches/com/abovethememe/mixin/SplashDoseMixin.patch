@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/SplashDoseMixin.java
++++ b/com/abovethememe/mixin/SplashDoseMixin.java
+@@ -18,12 +18,6 @@
+             org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+         var bottle=(AbstractThrownPotion)(Object)this;
+-        if (bottle.isRemoved() && bottle.getType()==net.minecraft.world.entity.EntityTypes.POTION)
++        if (bottle.isRemoved() && bottle instanceof net.minecraft.world.entity.projectile.throwableitemprojectile.AbstractThrownPotion)
+             com.abovethememe.photo.PhotoCues.splash(bottle,hit.getLocation());
+     }
+-
+-    @WrapOperation(method="applySplash",at=@At(value="INVOKE",target="Lnet/minecraft/world/effect/MobEffect;applyInstantenousEffect(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/LivingEntity;ID)V"))
+-    private void above$instantDose(MobEffect effect,Entity source,Entity owner,LivingEntity target,int amplifier,
+-                                   double scale,Operation<Void> original) {
+-        FlightImpact.instant(source,target,()->original.call(effect,source,owner,target,amplifier,scale));
+-    }
+ }

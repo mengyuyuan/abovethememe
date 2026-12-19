@@ -1,0 +1,28 @@
+--- a/com/abovethememe/core/conceptknife/ItemGraftTick.java
++++ b/com/abovethememe/core/conceptknife/ItemGraftTick.java
+@@ -13,9 +13,17 @@
+     private ItemGraftTick() {}
+ 
++    private static EquipmentSlot equipped(int index,boolean selected) {
++        if (selected) return EquipmentSlot.MAINHAND;
++        if (index==40) return EquipmentSlot.OFFHAND;
++        if (index>=36 && index<40) for (EquipmentSlot part:EquipmentSlot.values())
++            if (part.getType()==EquipmentSlot.Type.HUMANOID_ARMOR && part.getIndex()==index-36) return part;
++        return null;
++    }
++
+     public static ItemStack run(Level level, LivingEntity user, ItemStack proxy, int slot, boolean selected) {
+         if (proxy.isEmpty()) return proxy;
+         if (!(user instanceof Player player)) {
+             try (var scope = BorrowedEquipment.open(user,slot,proxy)) {
+-                proxy.inventoryTick(level,user,slot,selected);
++                proxy.inventoryTick(level,user,equipped(slot,selected));
+                 return scope.result();
+             }
+@@ -36,5 +44,5 @@
+     private static ItemStack forgeTick(Level level, Player player, ItemStack proxy, int slot, int selectedSlot) {
+         try (var scope = BorrowedEquipment.open(player,slot,proxy)) {
+-            proxy.inventoryTick(level,player,slot,slot==selectedSlot);
++            proxy.inventoryTick(level,player,equipped(slot,slot==selectedSlot));
+             return scope.result();
+         }

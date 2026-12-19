@@ -1,0 +1,109 @@
+--- a/com/abovethememe/client/desktop/DesktopWalkController.java
++++ b/com/abovethememe/client/desktop/DesktopWalkController.java
+@@ -35,5 +35,4 @@
+ import com.abovethememe.fabric.client.ClientEvents.ViewportEvent;
+ import com.abovethememe.fabric.Bus.Listen;
+-import org.lwjgl.glfw.GLFW;
+ 
+ import java.util.Iterator;
+@@ -410,12 +409,5 @@
+     public static void onMovementInput(MovementInputUpdateEvent event) {
+         if (active) {
+-            event.getInput().forwardImpulse = 0.0f;
+-            event.getInput().leftImpulse = 0.0f;
+-            event.getInput().up = false;
+-            event.getInput().down = false;
+-            event.getInput().left = false;
+-            event.getInput().right = false;
+-            event.getInput().jumping = false;
+-            event.getInput().shiftKeyDown = false;
++        com.abovethememe.fabric.client.Controls.stop(event.getInput(),false);
+         }
+     }
+@@ -468,11 +460,7 @@
+         DesktopSandboxState.prevMouseGuiX = mouseGuiX;
+         DesktopSandboxState.prevMouseGuiY = mouseGuiY;
+-        double[] mx = new double[1];
+-        double[] my = new double[1];
+-        GLFW.glfwGetCursorPos(win.getWindow(), mx, my);
+-        int winW = Math.max(1, win.getScreenWidth());
+-        int winH = Math.max(1, win.getScreenHeight());
+-        mouseGuiX = (float) (mx[0] * win.getGuiScaledWidth() / winW);
+-        mouseGuiY = (float) (my[0] * win.getGuiScaledHeight() / winH);
++        var mouse = Minecraft.getInstance().mouseHandler;
++        mouseGuiX = (float)mouse.getScaledXPos(win);
++        mouseGuiY = (float)mouse.getScaledYPos(win);
+         DesktopSandboxState.CURSOR_TRAIL.add(new DesktopSandboxState.CursorTrailPoint(mouseGuiX, mouseGuiY, System.currentTimeMillis()));
+         if (DesktopSandboxState.CURSOR_TRAIL.size() > 14) {
+@@ -486,5 +474,5 @@
+         if (!active) {
+             if (mc.gui.screen() == null && DesktopTearPass.isInGameSplit() && mc.getWindow() != null
+-                    && GLFW.glfwGetKey(mc.getWindow().handle(), com.mojang.blaze3d.platform.InputConstants.KEY_SPACE) == com.mojang.blaze3d.platform.InputConstants.PRESS) {
++                    && com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE)) {
+                 int ticks = ServerConfig.SPEC.isLoaded()
+                         ? (ServerConfig.DESKTOP_WALK_MAX_SEC.get() <= 0 ? 0 : ServerConfig.DESKTOP_WALK_MAX_SEC.get() * 20)
+@@ -523,5 +511,5 @@
+ 
+         Window win = mc.getWindow();
+-        long handle = win.getWindow();
++        long handle = win.handle();
+         int guiW = win.getGuiScaledWidth();
+         int guiH = win.getGuiScaledHeight();
+@@ -655,12 +643,12 @@
+ 
+         // Player Movement, Creative Flight, Ladders, Slime Bounce, Ice Slide & Double-Jump Parkour
+-        boolean moveLeft = GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_A) == com.mojang.blaze3d.platform.InputConstants.PRESS
+-                || GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_LEFT) == com.mojang.blaze3d.platform.InputConstants.PRESS;
+-        boolean moveRight = GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_D) == com.mojang.blaze3d.platform.InputConstants.PRESS
+-                || GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT) == com.mojang.blaze3d.platform.InputConstants.PRESS;
+-        boolean upDown = GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_SPACE) == com.mojang.blaze3d.platform.InputConstants.PRESS
+-                || GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_W) == com.mojang.blaze3d.platform.InputConstants.PRESS;
+-        boolean downHeld = GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_S) == com.mojang.blaze3d.platform.InputConstants.PRESS
+-                || GLFW.glfwGetKey(handle, com.mojang.blaze3d.platform.InputConstants.KEY_DOWN) == com.mojang.blaze3d.platform.InputConstants.PRESS;
++        boolean moveLeft = com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_A)
++                || com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_LEFT);
++        boolean moveRight = com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_D)
++                || com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT);
++        boolean upDown = com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE)
++                || com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_W);
++        boolean downHeld = com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_S)
++                || com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_DOWN);
+ 
+         boolean onLadder = false;
+@@ -1103,5 +1091,5 @@
+                 && mouseGuiY >= floorY - 52.0f && mouseGuiY <= floorY;
+ 
+-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && event.getAction() == com.mojang.blaze3d.platform.InputConstants.PRESS) {
++        if (event.getButton() == 2 && event.getAction() == com.mojang.blaze3d.platform.InputConstants.PRESS) {
+             DesktopSandboxState.removeBlockAt(mouseGuiX, mouseGuiY);
+             event.setCanceled(true);
+@@ -1109,5 +1097,5 @@
+         }
+ 
+-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
++        if (event.getButton() == 0) {
+             if (event.getAction() == com.mojang.blaze3d.platform.InputConstants.PRESS) {
+                 DesktopSandboxState.lastActiveHudMs = System.currentTimeMillis();
+@@ -1175,5 +1163,5 @@
+             }
+             event.setCanceled(true);
+-        } else if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && event.getAction() == com.mojang.blaze3d.platform.InputConstants.PRESS) {
++        } else if (event.getButton() == 1 && event.getAction() == com.mojang.blaze3d.platform.InputConstants.PRESS) {
+             DesktopSandboxState.lastActiveHudMs = System.currentTimeMillis();
+             if (insideMini || insidePortal) {
+@@ -1354,10 +1342,10 @@
+             g.fill(b.gx + 2, b.gy + s - 1, b.gx + s + 3, b.gy + s + 2, 0x44040710);
+ 
+-            PoseStack bp = g.pose();
+-            bp.pushPose();
+-            bp.translate(b.gx + s * 0.5f, b.gy + s * 0.5f, 0.0f);
+-            bp.scale(drawScale, drawScale, 1.0f);
++            var bp = g.pose();
++            bp.pushMatrix();
++            bp.translate((float)(b.gx + s * 0.5f),(float)( b.gy + s * 0.5f));
++            bp.scale((float)(drawScale),(float)( drawScale));
+             g.item(b.renderStack, -8, -8);
+-            bp.popPose();
++            bp.popMatrix();
+ 
+             if (b.kind == DesktopSandboxState.BlockKind.TNT && b.fuseTicks >= 0 && (b.fuseTicks / 4) % 2 == 0) {

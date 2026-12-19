@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/ServerActionMediaMixin.java
++++ b/com/abovethememe/mixin/ServerActionMediaMixin.java
+@@ -57,7 +57,7 @@
+     }
+ 
+-    @Inject(method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/particles/ParticleOptions;ZDDDIDDDD)Z",
++    @Inject(method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/particles/ParticleOptions;ZZDDDIDDDD)Z",
+             at = @At("RETURN"), require = 0)
+-    private void abovethememe$observeVisibleParticle(ServerPlayer viewer, ParticleOptions options, boolean force,
++    private void abovethememe$observeVisibleParticle(ServerPlayer viewer, ParticleOptions options, boolean force, boolean alwaysVisible,
+                                                     double x, double y, double z, int count,
+                                                     double dx, double dy, double dz, double speed,

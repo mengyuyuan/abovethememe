@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/LiquidReactions.java
++++ b/com/abovethememe/core/conceptknife/LiquidReactions.java
+@@ -43,5 +43,5 @@
+             if (under.is(BlockTags.ICE) || under.is(Blocks.POWDER_SNOW)
+                     || level.getBlockState(pos).is(Blocks.POWDER_SNOW)) flags |= COLD;
+-            if (level.dimensionType().ultraWarm() || under.is(Blocks.MAGMA_BLOCK)
++            if (level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.WATER_EVAPORATES, pos) || under.is(Blocks.MAGMA_BLOCK)
+                     || level.getBrightness(LightLayer.BLOCK, pos) >= 12) flags |= HEAT;
+             if (old > 0 || Response.CRYSTALLISE.accepts(flags)) {

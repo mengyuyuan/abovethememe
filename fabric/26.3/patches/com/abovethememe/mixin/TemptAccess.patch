@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/TemptAccess.java
++++ b/com/abovethememe/mixin/TemptAccess.java
+@@ -2,5 +2,5 @@
+ 
+ import net.minecraft.world.entity.LivingEntity;
+-import net.minecraft.world.entity.PathfinderMob;
++import net.minecraft.world.entity.Mob;
+ import net.minecraft.world.entity.ai.goal.TemptGoal;
+ import net.minecraft.world.entity.player.Player;
+@@ -12,5 +12,5 @@
+ @Mixin(TemptGoal.class)
+ public interface TemptAccess {
+-    @Accessor("mob") PathfinderMob above$mob();
++    @Accessor("mob") Mob above$mob();
+     @Accessor("player") Player above$player();
+     @Accessor("speedModifier") double above$speed();

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/IngredientShapelessMixin.java
++++ b/com/abovethememe/mixin/IngredientShapelessMixin.java
+@@ -18,5 +18,5 @@
+     private void abovethememe$shapeless(CraftingInput grid, Level world, CallbackInfoReturnable<Boolean> cir) {
+         if (IngredientPower.changed(grid))
+-            cir.setReturnValue(IngredientPower.shapeless(grid,((ShapelessRecipe)(Object)this).getIngredients()));
++            cir.setReturnValue(IngredientPower.shapeless(grid,((ShapelessRecipe)(Object)this).placementInfo().ingredients()));
+     }
+ }

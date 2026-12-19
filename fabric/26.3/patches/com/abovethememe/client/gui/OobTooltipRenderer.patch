@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/gui/OobTooltipRenderer.java
++++ b/com/abovethememe/client/gui/OobTooltipRenderer.java
+@@ -278,5 +278,5 @@
+         int totalH = 12;
+         for (ClientTooltipComponent c : event.getComponents()) {
+-            totalH += c.getHeight();
++            totalH += c.getHeight(Minecraft.getInstance().font);
+         }
+         int availH = Math.max(40, event.getScreenHeight() - 24);

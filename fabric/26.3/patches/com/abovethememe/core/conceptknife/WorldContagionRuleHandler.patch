@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/WorldContagionRuleHandler.java
++++ b/com/abovethememe/core/conceptknife/WorldContagionRuleHandler.java
+@@ -649,5 +649,5 @@
+             return false;
+         }
+-        if (eff == MobEffects.POISON || eff == MobEffects.WITHER) {
++        if (eff == MobEffects.POISON.value() || eff == MobEffects.WITHER.value()) {
+             return true;
+         }
+@@ -821,5 +821,5 @@
+         }
+         EntitySpawnReason type = event.getSpawnType();
+-        if (type == EntitySpawnReason.COMMAND || type == EntitySpawnReason.SPAWN_EGG) {
++        if (type == EntitySpawnReason.COMMAND || type == EntitySpawnReason.SPAWN_ITEM_USE) {
+             return;
+         }

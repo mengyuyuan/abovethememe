@@ -1,0 +1,48 @@
+--- a/com/abovethememe/core/conceptknife/BlockMechanicManager.java
++++ b/com/abovethememe/core/conceptknife/BlockMechanicManager.java
+@@ -268,9 +268,9 @@
+         if (!Platform.dist.isClient()) {
+             return null;
+         }
+         try {
+-            return Class.forName("net.minecraft.client.renderer.chunk.RenderChunkRegion", false, BlockMechanicManager.class.getClassLoader());
++            return Class.forName("net.minecraft.client.renderer.chunk.RenderSectionRegion", false, BlockMechanicManager.class.getClassLoader());
+         } catch (Throwable ignored) {
+             return null;
+         }
+     }
+@@ -2856,9 +2856,9 @@
+     @Listen(priority = Priority.HIGHEST)
+     public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
+         if (!(event.getLevel() instanceof ServerLevel sl)
+                 || !hasServerData(sl.dimension())
+-                || !event.getExplosion().interactsWithBlocks()) {
++                || !event.getExplosion().shouldAffectBlocklikeEntities()) {
+             return;
+         }
+         var center = event.getExplosion().center();
+         BlockSeverSavedData data = BlockSeverSavedData.get(sl);
+@@ -2893,9 +2893,9 @@
+     @Listen(priority = Priority.LOWEST)
+     public static void onExplosionDetonatePostClaims(ExplosionEvent.Detonate event) {
+         if (!(event.getLevel() instanceof ServerLevel sl)
+                 || !hasServerData(sl.dimension())
+-                || !event.getExplosion().interactsWithBlocks()) {
++                || !event.getExplosion().shouldAffectBlocklikeEntities()) {
+             return;
+         }
+         BlockSeverSavedData data = BlockSeverSavedData.get(sl);
+         List<BlockPos> affected = event.getAffectedBlocks();
+@@ -3019,10 +3019,10 @@
+                 int boosted = 0;
+                 for (BlockPos tp : BlockPos.betweenClosed(pos.offset(-2, -1, -2), pos.offset(2, 2, 2))) {
+                     BlockState ts = sl.getBlockState(tp);
+                     if (ts.getBlock() instanceof BonemealableBlock bonemealable
+-                            && bonemealable.isValidBonemealTarget(sl, tp, ts)) {
+-                        bonemealable.performBonemeal(sl, sl.random, tp, ts);
++                            && bonemealable.isValidBonemealTarget(sl, tp, ts, net.minecraft.world.level.block.BonemealSource.INTERACTION)) {
++                        bonemealable.performBonemeal(sl, sl.random, tp, ts, net.minecraft.world.level.block.BonemealSource.INTERACTION);
+                         sl.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                                 tp.getX() + 0.5, tp.getY() + 0.5, tp.getZ() + 0.5,
+                                 4, 0.25, 0.25, 0.25, 0.02);
+                         boosted++;

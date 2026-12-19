@@ -1,0 +1,24 @@
+--- a/com/abovethememe/photo/PhotoWindow.java
++++ b/com/abovethememe/photo/PhotoWindow.java
+@@ -29,6 +29,5 @@
+         return owner==cache?extra.get(ChunkPos.pack(x,z)):null;
+     }
+-    public static LevelChunk accept(ClientChunkCache cache,int x,int z,FriendlyByteBuf buf,CompoundTag data,
+-            Consumer<ClientboundLevelChunkPacketData.BlockEntityTagOutput> blocks) {
++    public static LevelChunk accept(ClientChunkCache cache,int x,int z,ClientboundLevelChunkPacketData data) {
+         if (owner!=cache || !incoming.remove(ChunkPos.pack(x,z))) return null;
+         var level=Minecraft.getInstance().level;
+@@ -36,5 +35,5 @@
+         var pos=new ChunkPos(x,z);
+         var chunk=new LevelChunk(level,pos);
+-        chunk.replaceWithPacketData(buf,data,blocks);
++        chunk.replaceWithPacketData(x,z,data);
+         extra.put(pos.pack(),chunk);
+         level.onChunkLoaded(pos);
+@@ -88,5 +87,5 @@
+                 engine.queueSectionData(LightLayer.SKY,section,null);
+             }
+-            for (int i=level.getMinSection();i<level.getMaxSection();i++)
++            for (int i=level.getMinSectionY();i<=level.getMaxSectionY();i++)
+                 engine.updateSectionStatus(SectionPos.of(cp,i),true);
+         });

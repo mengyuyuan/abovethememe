@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/GroundAction.java
++++ b/com/abovethememe/core/conceptknife/GroundAction.java
+@@ -62,5 +62,5 @@
+             var caps=ConceptItemGrafting.extractProxyCaps(tool);
+             var held=user.getMainHandItem();
+-            var result=InteractionResult.PASS;
++            InteractionResult result=InteractionResult.PASS;
+             boolean failed=false;
+             var wear=sponsored ? new ActionPower.Wear(tool) : null;

@@ -1,0 +1,19 @@
+--- a/com/abovethememe/mixin/PlayerInventoryTickMixin.java
++++ b/com/abovethememe/mixin/PlayerInventoryTickMixin.java
+@@ -20,11 +20,12 @@
+ public abstract class PlayerInventoryTickMixin {
+     @WrapOperation(method = "tick", at = @At(value = "INVOKE",
+-            target = "Lnet/minecraft/world/item/ItemStack;inventoryTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;IZ)V"))
+-    private void abovethememe$sourceTick(ItemStack stack, Level level, net.minecraft.world.entity.Entity entity, int slot, boolean selected,
+-                                         Operation<Void> original) {
++            target = "Lnet/minecraft/world/item/ItemStack;inventoryTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/EquipmentSlot;)V"))
++    private void abovethememe$sourceTick(ItemStack stack, Level level, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot equipped,
++                                         Operation<Void> original, @com.llamalad7.mixinextras.sugar.Local(ordinal=0) int slot) {
++        boolean selected=equipped==net.minecraft.world.entity.EquipmentSlot.MAINHAND;
+         if (entity instanceof Player player && StackData.hasTag(stack) && StackData.getTag(stack).contains(ConceptItemGrafting.TAG_GRAFTED_TRAITS))
+             ConceptItemGrafting.executeGraftedInventoryTick(level,player,stack,slot,selected);
+         if (!ItemMechanicInspector.isSpecialSevered(stack)) {
+-            original.call(stack,level,entity,slot,selected);
++            original.call(stack,level,entity,equipped);
+         } else if (stack.getPopTime() > 0) {
+             stack.setPopTime(stack.getPopTime()-1);

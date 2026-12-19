@@ -1,0 +1,9 @@
+--- a/com/abovethememe/fabric/mixin/BreakItemMixin.java
++++ b/com/abovethememe/fabric/mixin/BreakItemMixin.java
+@@ -13,5 +13,5 @@
+ @Mixin(ItemStack.class)
+ abstract class BreakItemMixin {
+-    @Inject(method="hurtAndBreak(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V",at=@At(value="INVOKE",
++    @Inject(method="applyDamage",at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/item/ItemStack;shrink(I)V"))
+     private void oob$broken(CallbackInfo ci,@Local(argsOnly=true) net.minecraft.server.level.ServerPlayer owner) {

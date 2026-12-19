@@ -1,0 +1,16 @@
+--- a/com/abovethememe/photo/FilmItemRenderer.java
++++ b/com/abovethememe/photo/FilmItemRenderer.java
+@@ -9,10 +9,10 @@
+ import java.util.*;
+ 
+-public final class FilmItemRenderer extends BlockEntityWithoutLevelRenderer {
++public final class FilmItemRenderer extends com.abovethememe.fabric.client.render.ItemDisplays {
+     private static FilmItemRenderer instance;
+     private static final Map<ByteBuffer,FilmDisplay.Mesh> cache=new LinkedHashMap<>(32,.75f,true);
+-    private FilmItemRenderer(Minecraft mc) { super(mc.getBlockEntityRenderDispatcher(),mc.getEntityModels()); }
++    private FilmItemRenderer() {}
+     public static FilmItemRenderer instance() {
+-        if (instance==null) instance=new FilmItemRenderer(Minecraft.getInstance());
++        if (instance==null) instance=new FilmItemRenderer();
+         return instance;
+     }

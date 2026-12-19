@@ -1,0 +1,11 @@
+--- a/com/abovethememe/mixin/EnchantmentHelperMixin.java
++++ b/com/abovethememe/mixin/EnchantmentHelperMixin.java
+@@ -20,6 +20,6 @@
+ 
+     @ModifyReturnValue(method="getItemEnchantmentLevel",at=@At("RETURN"))
+-    private static int abovethememe$useLevel(int current, net.minecraft.core.Holder<Enchantment> enchantment, ItemStack stack) {
+-        return EnchantmentInheritance.onUse(current,enchantment.value(),stack);
++    private static int abovethememe$useLevel(int current, net.minecraft.core.Holder<Enchantment> enchantment, net.minecraft.world.item.ItemInstance item) {
++        return item instanceof ItemStack stack ? EnchantmentInheritance.onUse(current,enchantment.value(),stack) : current;
+     }
+ 

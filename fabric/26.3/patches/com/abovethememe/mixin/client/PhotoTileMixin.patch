@@ -1,0 +1,41 @@
+--- a/com/abovethememe/mixin/client/PhotoTileMixin.java
++++ b/com/abovethememe/mixin/client/PhotoTileMixin.java
+@@ -1,4 +1,6 @@
+ package com.abovethememe.mixin.client;
+ 
++import com.abovethememe.photo.FilmFrame;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+ import com.abovethememe.photo.FilmAtlas;
+ import com.mojang.blaze3d.platform.NativeImage;
+@@ -13,16 +15,19 @@
+ @Mixin(SpriteContents.class)
+ abstract class PhotoTileMixin implements FilmAtlas.Frame {
+-    @Unique private NativeImage above$frame;
+-    @Unique private int above$x,above$y;
+-
+-    @Inject(method="upload(IIII[Lcom/mojang/blaze3d/platform/NativeImage;)V",at=@At("TAIL"))
+-    private void above$frameUploaded(int x,int y,int sx,int sy,NativeImage[] images,CallbackInfo info) {
+-        if (images.length==0) return;
+-        above$frame=images[0];
+-        above$x=sx;
+-        above$y=sy;
++    @Unique private FilmFrame above$animation;
++    @Inject(method="createAnimationState",at=@At("RETURN"))
++    private void above$newAnimation(CallbackInfoReturnable<SpriteContents.AnimationState> ci) {
++        above$animation=(FilmFrame)(Object)ci.getReturnValue();
+     }
+-    @Override public NativeImage above$photoImage() { return above$frame; }
+-    @Override public int above$photoX() { return above$x; }
+-    @Override public int above$photoY() { return above$y; }
++    @Override public NativeImage above$photoImage() {
++        return ((SpriteContents)(Object)this).originalImage;
++    }
++    @Override public int above$photoX() {
++        int w=((SpriteContents)(Object)this).width();
++        return above$animation==null ? 0 : (above$animation.above$tileIndex()%Math.max(1,above$photoImage().getWidth()/w))*w;
++    }
++    @Override public int above$photoY() {
++        var sprite=(SpriteContents)(Object)this;
++        return above$animation==null ? 0 : (above$animation.above$tileIndex()/Math.max(1,above$photoImage().getWidth()/sprite.width()))*sprite.height();
++    }
+ }

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoRain.java
++++ b/com/abovethememe/photo/PhotoRain.java
+@@ -56,5 +56,5 @@
+             return;
+         }
+-        var at=PhotoView.active()?mc.gameRenderer.mainCamera().getBlockPosition():mc.player.blockPosition();
++        var at=PhotoView.active()?mc.gameRenderer.mainCamera().blockPosition():mc.player.blockPosition();
+         int x=at.getX(),z=at.getZ();
+         int type=studio?PhotoSky.type(packet.getIntArray(PhotoWeather.GRID).orElseGet(() -> new int[0]),x,z):packet.getIntOr(PhotoWeather.GRID, 0);

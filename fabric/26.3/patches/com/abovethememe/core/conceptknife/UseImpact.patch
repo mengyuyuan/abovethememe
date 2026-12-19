@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/UseImpact.java
++++ b/com/abovethememe/core/conceptknife/UseImpact.java
+@@ -328,5 +328,5 @@
+         double angle=direction+row.getDoubleOr("turn", 0d);
+         int sign=row.getBooleanOr("vertical", false) ? 0 : reverse ? -1 : 1;
+-        who.knockback(row.getDoubleOr("value", 0d),sign*Math.cos(angle),sign*Math.sin(angle));
++        who.knockback(row.getDoubleOr("value", 0d),sign*Math.cos(angle),sign*Math.sin(angle),who.damageSources().generic(),0f);
+     }
+ }

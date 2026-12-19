@@ -1,0 +1,11 @@
+--- a/com/abovethememe/client/yulong/YulongProjection.java
++++ b/com/abovethememe/client/yulong/YulongProjection.java
+@@ -138,6 +138,6 @@
+             ps.rotate(mc.gameRenderer.mainCamera().rotation());
+             ps.scale(-.044f,-.044f,.044f);
+-            font.drawInBatch(sign.text,-font.width(sign.text)*.5f,-4,sign.color,false,ps.last().pose(),buffers,
+-                    Font.DisplayMode.NORMAL,0xc20b2635,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
++            com.abovethememe.fabric.client.render.Scene.collector(buffers).submitText(ps,-font.width(sign.text)*.5f,-4,net.minecraft.network.chat.Component.literal(sign.text).getVisualOrderText(),
++                    false,Font.DisplayMode.NORMAL,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,sign.color,0xc20b2635,0);
+             ps.popPose();
+         }

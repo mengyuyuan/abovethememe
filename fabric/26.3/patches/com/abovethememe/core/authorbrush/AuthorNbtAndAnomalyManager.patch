@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/authorbrush/AuthorNbtAndAnomalyManager.java
++++ b/com/abovethememe/core/authorbrush/AuthorNbtAndAnomalyManager.java
+@@ -369,5 +369,5 @@
+     private static String formatTagValue(Tag t) {
+         if (t instanceof StringTag st) return st.asString().orElse("");
+-        return String.valueOf(((net.minecraft.nbt.NumericTag) t).getAsNumber());
++        return String.valueOf(((net.minecraft.nbt.NumericTag) t).box());
+     }
+ 

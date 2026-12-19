@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/BaseFireBlockMixin.java
++++ b/com/abovethememe/mixin/BaseFireBlockMixin.java
+@@ -15,7 +15,7 @@
+ public abstract class BaseFireBlockMixin {
+ 
+-    @Inject(method = "entityInside(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/Entity;)V",
++    @Inject(method = "entityInside",
+             at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$coldFireEntityInside(BlockState state, Level level, BlockPos pos, Entity entity, CallbackInfo ci) {
++    private void abovethememe$coldFireEntityInside(BlockState state, Level level, BlockPos pos, Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean moved, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_BURN)) {
+             ci.cancel();

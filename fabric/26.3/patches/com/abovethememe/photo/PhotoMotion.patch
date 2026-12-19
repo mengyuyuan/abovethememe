@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoMotion.java
++++ b/com/abovethememe/photo/PhotoMotion.java
+@@ -109,5 +109,5 @@
+         var src=parse.getContext().getSource();
+         String input=parse.getReader().getString();
+-        if (!src.getServer().isSameThread() || !src.hasPermission(2)) return;
++        if (!src.getServer().isSameThread() || !src.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
+         boolean play=nodes.get(1).getNode().getName().equals("play");
+         boolean model=nodes.get(1).getNode().getName().equals("model");

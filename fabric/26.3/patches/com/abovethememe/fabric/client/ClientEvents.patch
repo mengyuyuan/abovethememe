@@ -1,0 +1,32 @@
+--- a/com/abovethememe/fabric/client/ClientEvents.java
++++ b/com/abovethememe/fabric/client/ClientEvents.java
+@@ -46,5 +46,5 @@
+     }
+     public static final class RegisterKeyMappingsEvent extends Event {
+-        public void register(KeyMapping mapping) { KeyMappingHelper.registerKeyBinding(mapping); }
++        public void register(KeyMapping mapping) { KeyMappingHelper.registerKeyMapping(mapping); }
+     }
+     public static final class RegisterClientCommandsEvent extends Event {
+@@ -59,13 +59,11 @@
+     }
+     public static final class RegisterShadersEvent extends Event {
+-        private final CoreShaderRegistrationCallback.RegistrationContext context;
+-        public RegisterShadersEvent(CoreShaderRegistrationCallback.RegistrationContext c) { context=c; }
+         public void registerShader(Identifier key,VertexFormat format,Consumer<ShaderInstance> sink) throws IOException {
+-            context.register(key,format,sink);
++            sink.accept(ShaderInstance.load(key,format));
+         }
+     }
+     public static final class RegisterClientTooltipComponentFactoriesEvent extends Event {
+         public <T extends TooltipComponent> void register(Class<T> type,Function<T,ClientTooltipComponent> factory) {
+-            TooltipComponentCallback.EVENT.register(data->type.isInstance(data)?factory.apply(type.cast(data)):null);
++            ClientTooltipComponentCallback.EVENT.register(data->type.isInstance(data)?factory.apply(type.cast(data)):null);
+         }
+     }
+@@ -75,5 +73,5 @@
+                 EntityRendererRegistry.register(type,factory);
+             }
+-            public <T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,BlockEntityRendererProvider<T> factory) {
++            public <T extends BlockEntity,S extends net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState> void registerBlockEntityRenderer(BlockEntityType<T> type,BlockEntityRendererProvider<T,S> factory) {
+                 BlockEntityRendererRegistry.register(type,factory);
+             }

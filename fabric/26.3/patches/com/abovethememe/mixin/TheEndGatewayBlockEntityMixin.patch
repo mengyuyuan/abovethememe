@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/TheEndGatewayBlockEntityMixin.java
++++ b/com/abovethememe/mixin/TheEndGatewayBlockEntityMixin.java
+@@ -15,5 +15,5 @@
+ public abstract class TheEndGatewayBlockEntityMixin {
+     @Inject(method="entityInside",at=@At("HEAD"),cancellable=true)
+-    private void abovethememe$severEndGatewayPortal(BlockState state,Level level,BlockPos pos,Entity entity,CallbackInfo ci) {
++    private void abovethememe$severEndGatewayPortal(BlockState state,Level level,BlockPos pos,Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean moved, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_PORTAL)) {
+             ci.cancel();

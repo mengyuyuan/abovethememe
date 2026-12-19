@@ -1,0 +1,66 @@
+--- a/com/abovethememe/core/conceptknife/NativeMobMechanicEngine.java
++++ b/com/abovethememe/core/conceptknife/NativeMobMechanicEngine.java
+@@ -1122,5 +1122,5 @@
+                 }
+                 try {
+-                    hit = proxy.doHurtTarget(victim);
++                    hit = proxy.doHurtTarget(sl,victim);
+                 } catch (Throwable ignored) {
+                     hit = false;
+@@ -1582,5 +1582,5 @@
+         } else {
+             Vec3 safeLook = look.lengthSqr() > 1e-6 ? look.normalize() : new Vec3(0, 0, 1);
+-            ThrownEgg egg = new ThrownEgg(sl, caster);
++            ThrownEgg egg = new ThrownEgg(sl,caster,new ItemStack(Items.EGG));
+             egg.setPos(eye.x + safeLook.x * 0.8, eye.y + safeLook.y * 0.8, eye.z + safeLook.z * 0.8);
+             egg.shoot(safeLook.x, safeLook.y, safeLook.z, 1.6f, 0.0f);
+@@ -1788,4 +1788,5 @@
+ 
+     private static final class PortableConceptMerchant implements Merchant {
++        @Override public boolean stillValid(net.minecraft.world.entity.player.Player player) { return player.isAlive() && player == getTradingPlayer(); }
+         private Player tradingPlayer;
+         private final MerchantOffers offers;
+@@ -2340,5 +2341,5 @@
+         Potion[] volley = new Potion[]{primary, Potions.HARMING.value(), Potions.SLOWNESS.value()};
+         for (int i = -1; i <= 1; i++) {
+-            AbstractThrownPotion tp = new AbstractThrownPotion(sl, caster);
++            AbstractThrownPotion tp = new net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion(sl,caster,new ItemStack(Items.SPLASH_POTION));
+             tp.setItem(PotionUtils.setPotion(new ItemStack(Items.SPLASH_POTION), volley[i + 1]));
+             Vec3 offset = right.scale(i * 0.35);
+@@ -2379,5 +2380,5 @@
+         }
+         for (int i = -1; i <= 1; i++) {
+-            Snowball sb = new Snowball(sl, caster);
++            Snowball sb = new Snowball(sl,caster,new ItemStack(Items.SNOWBALL));
+             Vec3 sp = eye.add(safeLook.scale(0.8)).add(right.scale(i * 0.25));
+             sb.setPos(sp.x, sp.y, sp.z);
+@@ -2557,5 +2558,5 @@
+         if (proxy instanceof CrossbowAttackMob) {
+             ItemStack crossbow = new ItemStack(Items.CROSSBOW);
+-            crossbow.set(net.minecraft.core.component.DataComponents.CHARGED_PROJECTILES, net.minecraft.world.item.component.ChargedProjectiles.of(new ItemStack(Items.ARROW)));
++            crossbow.set(net.minecraft.core.component.DataComponents.CHARGED_PROJECTILES, net.minecraft.world.item.component.ChargedProjectiles.of(new net.minecraft.world.item.ItemStackTemplate(Items.ARROW)));
+             ListTag charged = new ListTag();
+             charged.add(StackData.save(new ItemStack(Items.ARROW), new CompoundTag()));
+@@ -3261,5 +3262,5 @@
+         Vec3 safeDest = Vec3.atBottomCenterOf(safePos);
+         sl.sendParticles(ParticleTypes.PORTAL, caster.getX(), caster.getY() + 1.0, caster.getZ(), 24, 0.4, 0.7, 0.4, 0.15);
+-        caster.teleportTo(sl, safeDest.x, safeDest.y, safeDest.z, java.util.Set.of(), caster.getYRot(), caster.getXRot());
++        caster.teleportTo(sl, safeDest.x, safeDest.y, safeDest.z, java.util.Set.of(), caster.getYRot(), caster.getXRot(),true);
+         caster.fallDistance = 0.0f;
+         sl.sendParticles(ParticleTypes.PORTAL, safeDest.x, safeDest.y + 1.0, safeDest.z, 24, 0.4, 0.7, 0.4, 0.15);
+@@ -4243,6 +4244,6 @@
+                 Block b = st.getBlock();
+                 if ((b instanceof CropBlock || b instanceof SaplingBlock || b instanceof SweetBerryBushBlock)
+-                        && b instanceof BonemealableBlock bm && bm.isValidBonemealTarget(sl, p, st)) {
+-                    bm.performBonemeal(sl, sl.random, p, st);
++                        && b instanceof BonemealableBlock bm && bm.isValidBonemealTarget(sl,p,st,net.minecraft.world.level.block.BonemealSource.MOB)) {
++                    bm.performBonemeal(sl,sl.random,p,st,net.minecraft.world.level.block.BonemealSource.MOB);
+                     sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5,
+                             8, 0.35, 0.35, 0.35, 0.04);
+@@ -4574,5 +4575,5 @@
+                 zv.setVillagerXp(villager.getVillagerXp());
+                 zv.setTradeOffers(villager.getOffers().copy());
+-                zv.setGossips(villager.getGossips().store(NbtOps.INSTANCE));
++                zv.setGossips(villager.getGossips().copy());
+                 if (killer instanceof Player own) {
+                     zv.oob$tag().store(TAG_ALLIED_OWNER, net.minecraft.core.UUIDUtil.CODEC, own.getUUID());

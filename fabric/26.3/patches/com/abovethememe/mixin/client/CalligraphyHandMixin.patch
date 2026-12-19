@@ -1,0 +1,37 @@
+--- a/com/abovethememe/mixin/client/CalligraphyHandMixin.java
++++ b/com/abovethememe/mixin/client/CalligraphyHandMixin.java
+@@ -1,4 +1,8 @@
+ package com.abovethememe.mixin.client;
+ 
++import com.abovethememe.fabric.client.render.Actors;
++import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
++import net.minecraft.client.renderer.item.ItemStackRenderState;
++import net.minecraft.client.renderer.SubmitNodeCollector;
+ import com.abovethememe.client.vfx.AuthorCalligraphyRenderer;
+ import com.abovethememe.item.AuthorBrushItem;
+@@ -19,16 +23,16 @@
+ @Mixin(ItemInHandLayer.class)
+ public abstract class CalligraphyHandMixin {
+-    @Inject(method = "renderArmWithItem", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$writingHand(LivingEntity entity, ItemStack stack, ItemDisplayContext display,
+-                                         HumanoidArm arm, PoseStack pose, MultiBufferSource buffers,
+-                                         int light, CallbackInfo ci) {
++    @Inject(method="submitArmWithItem", at=@At("HEAD"), cancellable=true)
++    private void abovethememe$writingHand(ArmedEntityRenderState state, ItemStackRenderState itemState,
++            ItemStack stack, HumanoidArm arm, PoseStack pose, SubmitNodeCollector out, int light, CallbackInfo ci) {
++        if (!(Actors.owner(state) instanceof LivingEntity entity)) return;
+         if (stack.getItem() instanceof com.abovethememe.photo.CameraItem &&
+-                ((ItemInHandLayer<?,?>)(Object)this).getParentModel() instanceof net.minecraft.client.model.HumanoidModel<?> model &&
+-                com.abovethememe.photo.Shutter.lens(model,entity,stack,arm,pose,buffers,light)) {
+-            ci.cancel();
+-            return;
++                ((ItemInHandLayer<?,?>)(Object)this).getParentModel() instanceof net.minecraft.client.model.HumanoidModel<?> model) {
++            try (var scope=MultiBufferSource.enter(out)) {
++                if (com.abovethememe.photo.Shutter.lens(model,entity,stack,arm,pose,scope.source(),light)) ci.cancel();
++            }
+         }
+         if (entity instanceof Player player && stack.getItem() instanceof AuthorBrushItem
+-                && AuthorCalligraphyRenderer.replacesHeldModel(player, arm)) ci.cancel();
++                && AuthorCalligraphyRenderer.replacesHeldModel(player,arm)) ci.cancel();
+     }
+ }

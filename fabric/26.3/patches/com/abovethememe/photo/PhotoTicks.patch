@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoTicks.java
++++ b/com/abovethememe/photo/PhotoTicks.java
+@@ -61,5 +61,5 @@
+             var pos=corner.offset(row.getIntOr("X", 0)&15,y,row.getIntOr("Z", 0)&15);
+             long at=sl.getGameTime()+Math.min(Integer.MAX_VALUE,Math.max(1,row.getLongOr("Remaining", 0L)));
+-            ticks.schedule(new ScheduledTick<>(ids.get(key),pos,at,TickPriority.byValue(row.getIntOr("Priority", 0)),sl.nextSubTickCount()));
++            ticks.schedule(new ScheduledTick<>(ids.getValue(key),pos,at,TickPriority.byValue(row.getIntOr("Priority", 0)),sl.nextSubTickCount()));
+         }
+     }

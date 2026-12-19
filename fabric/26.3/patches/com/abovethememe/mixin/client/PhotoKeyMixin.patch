@@ -1,0 +1,11 @@
+--- a/com/abovethememe/mixin/client/PhotoKeyMixin.java
++++ b/com/abovethememe/mixin/client/PhotoKeyMixin.java
+@@ -11,6 +11,6 @@
+ abstract class PhotoKeyMixin {
+     @Inject(method="keyPress",at=@At("HEAD"),cancellable=true)
+-    private void above$playback(long window,int key,int scan,int action,int mods,CallbackInfo ci) {
+-        if (window==Minecraft.getInstance().getWindow().handle() && PhotoView.key(key,action)) ci.cancel();
++    private void above$playback(long window,int action,net.minecraft.client.input.KeyEvent event,CallbackInfo ci) {
++        if (window==Minecraft.getInstance().getWindow().handle() && PhotoView.key(event.key(),action)) ci.cancel();
+     }
+ }

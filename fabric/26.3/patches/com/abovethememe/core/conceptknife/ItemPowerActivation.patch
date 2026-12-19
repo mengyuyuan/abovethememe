@@ -1,0 +1,30 @@
+--- a/com/abovethememe/core/conceptknife/ItemPowerActivation.java
++++ b/com/abovethememe/core/conceptknife/ItemPowerActivation.java
+@@ -282,7 +282,7 @@
+     static int cooldownTicks(Player user, Item item) {
+         ItemCooldowns cooldowns = user.getCooldowns();
+-        float now = cooldowns.getCooldownPercent(item, 0);
++        float now = cooldowns.getCooldownPercent(item.getDefaultInstance(), 0);
+         if (now <= 0) return 0;
+-        float next = cooldowns.getCooldownPercent(item, 1);
++        float next = cooldowns.getCooldownPercent(item.getDefaultInstance(), 1);
+         return now>next ? Math.max(1,Math.round(now/(now-next))) : 0;
+     }
+@@ -400,12 +400,12 @@
+ 
+         boolean eligible(LivingEntity target) {
+-            return !(target instanceof Player) && LivingSkillActivation.validTarget(serverLevel(), host, target);
+-        }
+-
+-        @Override protected int getPermissionLevel() { return 0; }
++            return !(target instanceof Player) && LivingSkillActivation.validTarget(level(), host, target);
++        }
++
++        @Override public net.minecraft.server.permissions.PermissionSet permissions() { return net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS; }
+ 
+         @Override protected ItemCooldowns createItemCooldowns() {
+             return new ItemCooldowns() {
+-                @Override protected void onCooldownStarted(Item item, int ticks) {
++                @Override protected void onCooldownStarted(net.minecraft.resources.Identifier item, int ticks) {
+                     cooldown = Math.max(cooldown, ticks);
+                 }

@@ -1,0 +1,59 @@
+--- a/com/abovethememe/mixin/client/ChestMotionMixin.java
++++ b/com/abovethememe/mixin/client/ChestMotionMixin.java
+@@ -1,4 +1,13 @@
+ package com.abovethememe.mixin.client;
+ 
++import net.minecraft.client.renderer.blockentity.state.ChestRenderState;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
++import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.client.renderer.texture.OverlayTexture;
++import net.minecraft.world.phys.Vec3;
++import org.spongepowered.asm.mixin.Unique;
+ import com.abovethememe.core.conceptknife.PistonMotion;
+ import com.mojang.blaze3d.vertex.PoseStack;
+@@ -17,16 +26,31 @@
+ @Mixin(ChestRenderer.class)
+ public abstract class ChestMotionMixin {
+-    @Inject(method="render(Lnet/minecraft/world/level/block/entity/BlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;II)V",at=@At("TAIL"))
+-    private void above$head(BlockEntity chest,float partial,PoseStack pose,MultiBufferSource buffer,
+-                            int light,int overlay,CallbackInfo ci) {
+-        float distance=PistonMotion.travel(chest,partial);
+-        if (distance<=0 || !chest.getBlockState().hasProperty(ChestBlock.FACING)) return;
+-        var facing=chest.getBlockState().getValue(ChestBlock.FACING);
+-        var head=Blocks.PISTON_HEAD.defaultBlockState().setValue(PistonHeadBlock.FACING,facing)
+-                .setValue(PistonHeadBlock.SHORT,distance<.5f);
++    @Unique private static final RenderStateDataKey<Float> above$travel=RenderStateDataKey.create(()->"abovethememe:chest_travel");
++    @Unique private static final RenderStateDataKey<BlockState> above$block=RenderStateDataKey.create(()->"abovethememe:ChestRenderState_block");
++
++    @Inject(method="extractRenderState(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/client/renderer/blockentity/state/ChestRenderState;FLnet/minecraft/world/phys/Vec3;Lnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;)V", at=@At("TAIL"))
++    private void above$extract(BlockEntity tile, ChestRenderState state, float partial, Vec3 camera,
++            ModelFeatureRenderer.CrumblingOverlay overlay, CallbackInfo ci) {
++        float distance=PistonMotion.travel(tile,partial);
++        if (distance<=0 || !tile.getBlockState().hasProperty(ChestBlock.FACING)) return;
++        var facing=tile.getBlockState().getValue(ChestBlock.FACING);
++        state.setData(above$travel,distance);
++        state.setData(above$block,Blocks.PISTON_HEAD.defaultBlockState().setValue(PistonHeadBlock.FACING,facing)
++                .setValue(PistonHeadBlock.SHORT,distance<.5f));
++    }
++
++    @Inject(method="submit(Lnet/minecraft/client/renderer/blockentity/state/ChestRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V", at=@At("TAIL"))
++    private void above$submit(ChestRenderState state, PoseStack pose, SubmitNodeCollector out, CameraRenderState camera, CallbackInfo ci) {
++        var block=state.getData(above$block);
++        if (block==null) return;
+         pose.pushPose();
+-        pose.translate(facing.getStepX()*distance,0,facing.getStepZ()*distance);
+-        com.abovethememe.fabric.client.render.Scene.block(head,pose,buffer,light,overlay);
+-        pose.popPose();
++        try (var scope=MultiBufferSource.enter(out)) {
++            var facing=block.getValue(PistonHeadBlock.FACING);
++            float distance=state.getData(above$travel);
++            pose.translate(facing.getStepX()*distance,0,facing.getStepZ()*distance);
++            com.abovethememe.fabric.client.render.Scene.block(block,pose,scope.source(),state.lightCoords,OverlayTexture.NO_OVERLAY);
++        } finally {
++            pose.popPose();
++        }
+     }
+ }

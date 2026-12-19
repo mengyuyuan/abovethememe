@@ -1,0 +1,18 @@
+--- a/com/abovethememe/fabric/mixin/EnderMaskMixin.java
++++ b/com/abovethememe/fabric/mixin/EnderMaskMixin.java
+@@ -14,9 +14,10 @@
+ @Mixin(Enderman.class)
+ abstract class EnderMaskMixin {
+-    @WrapOperation(method="isLookingAtMe", at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/world/item/Item;)Z"))
+-    private boolean oob$check(ItemStack stack, Item check, Operation<Boolean> next, Player wearer) {
+-        return next.call(stack,check) && !WearableRules.disabled(stack,WearableRules.Rule.MASK)
+-                || WearableRules.mask(wearer,(Enderman)(Object)this);
++    @WrapOperation(method="isBeingStaredBy", at=@At(value="INVOKE",
++        target="Ljava/util/function/Predicate;test(Ljava/lang/Object;)Z"))
++    private boolean oob$check(java.util.function.Predicate<?> predicate,Object subject,Operation<Boolean> next,Player wearer) {
++        var helmet=wearer.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD);
++        return (next.call(predicate,subject) || WearableRules.disabled(helmet,WearableRules.Rule.MASK))
++            && !WearableRules.mask(wearer,(Enderman)(Object)this);
+     }
+ }

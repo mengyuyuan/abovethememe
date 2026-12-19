@@ -1,0 +1,73 @@
+--- a/com/abovethememe/photo/RideDisplay.java
++++ b/com/abovethememe/photo/RideDisplay.java
+@@ -6,6 +6,6 @@
+ import net.minecraft.nbt.*;
+ import net.minecraft.world.entity.*;
+-import net.minecraft.world.entity.animal.horse.*;
+-import net.minecraft.world.entity.vehicle.*;
++import net.minecraft.world.entity.animal.equine.*;
++import net.minecraft.world.entity.vehicle.minecart.Minecart;
+ import net.minecraft.world.phys.Vec3;
+ 
+@@ -100,14 +100,4 @@
+         return ((state>>>(side*16))&65535)*(float)(2*Math.PI/65536);
+     }
+-    private static final class FilmBoat extends Boat {
+-        int state;
+-        FilmBoat() { super(net.minecraft.world.entity.EntityTypes.OAK_BOAT,mc.level); }
+-        @Override public float getRowingTime(int side,float partial) { return paddle(state,side); }
+-    }
+-    private static final class FilmChestBoat extends ChestBoat {
+-        int state;
+-        FilmChestBoat() { super(net.minecraft.world.entity.EntityTypes.OAK_CHEST_BOAT,mc.level); }
+-        @Override public float getRowingTime(int side,float partial) { return paddle(state,side); }
+-    }
+     static final class FilmHorse extends Horse {
+         int coat,style,state;
+@@ -119,23 +109,34 @@
+         @Override public float getEatAnim(float partial) { return (state>>8&255)/255f; }
+     }
+-    static Entity create(int key) {
++    static Entity create(int key, int style) {
+         return switch (key) {
+-            case PhotoRide.BOAT -> new FilmBoat();
+-            case PhotoRide.BOAT+10 -> new FilmChestBoat();
++            case PhotoRide.BOAT -> Playback26.boat(style).create(mc.level,EntitySpawnReason.LOAD);
+             case PhotoRide.HORSE -> new FilmHorse();
+-            // Rail lookups against a visitor's world would shift the replay away from the seat.
+-            case PhotoRide.CART -> new Minecart(net.minecraft.world.entity.EntityTypes.MINECART,mc.level) {
+-                @Override public Vec3 getPos(double x,double y,double z) { return null; }
+-            };
++            case PhotoRide.CART -> new Minecart(net.minecraft.world.entity.EntityTypes.MINECART,mc.level);
+             default -> throw new IllegalArgumentException("Unknown photo vehicle");
+         };
+     }
++
++    static void draw(Entity ride, PhotoProps.Pose pose, com.mojang.blaze3d.vertex.PoseStack matrices,
++                     com.abovethememe.fabric.client.render.MultiBufferSource out, int light) {
++        var dispatcher=mc.getEntityRenderDispatcher();
++        var state=dispatcher.extractEntity(ride,pose.age()-ride.tickCount);
++        state.lightCoords=light;
++        state.shadowPieces.clear();
++        if (state instanceof net.minecraft.client.renderer.entity.state.BoatRenderState boat) {
++            boat.rowingTimeLeft=paddle(pose.state(),0);
++            boat.rowingTimeRight=paddle(pose.state(),1);
++        } else if (state instanceof net.minecraft.client.renderer.entity.state.MinecartRenderState cart) {
++            // Rails at the playhead may have changed or may not exist in the viewing level.
++            cart.renderPos=cart.posOnRail=cart.frontPos=cart.backPos=null;
++            cart.xRot=pose.pitch();
++            cart.yRot=pose.yaw();
++        }
++        dispatcher.submit(state,com.abovethememe.fabric.client.render.Actors.camera(),0,0,0,matrices,
++                com.abovethememe.fabric.client.render.Scene.collector(out));
++    }
++
+     static void configure(Entity e,CompoundTag row,PhotoProps.Pose pose) {
+         int style=row.getIntOr("Style", 0);
+-        if (e instanceof Boat boat) {
+-            boat.setVariant(Boat.Type.byId(style&255));
+-            if (e instanceof FilmBoat b) b.state=pose.state();
+-            if (e instanceof FilmChestBoat b) b.state=pose.state();
+-        }
+         if (e instanceof FilmHorse horse) {
+             horse.style=style; horse.state=pose.state();

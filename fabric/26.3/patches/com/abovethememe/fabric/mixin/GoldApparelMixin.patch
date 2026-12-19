@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/GoldApparelMixin.java
++++ b/com/abovethememe/fabric/mixin/GoldApparelMixin.java
+@@ -14,8 +14,8 @@
+ @Mixin(PiglinAi.class)
+ abstract class GoldApparelMixin {
+-    @WrapOperation(method="isWearingGold", at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/ItemStack;getItem()Lnet/minecraft/world/item/Item;"))
+-    private static Item oob$metal(ItemStack stack, Operation<Item> next) {
+-        return WearableRules.disabled(stack,WearableRules.Rule.PIGLINS) ? Items.AIR : next.call(stack);
++    @WrapOperation(method="isWearingSafeArmor", at=@At(value="INVOKE",
++            target="Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/tags/TagKey;)Z"))
++    private static boolean oob$metal(ItemStack stack, net.minecraft.tags.TagKey<Item> tag, Operation<Boolean> next) {
++        return !WearableRules.disabled(stack,WearableRules.Rule.PIGLINS) && next.call(stack,tag);
+     }
+ }

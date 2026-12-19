@@ -1,0 +1,11 @@
+--- a/com/abovethememe/fabric/mixin/MountsMixin.java
++++ b/com/abovethememe/fabric/mixin/MountsMixin.java
+@@ -11,6 +11,6 @@
+ @Mixin(Entity.class)
+ abstract class MountsMixin {
+-    @Inject(method="startRiding(Lnet/minecraft/world/entity/Entity;Z)Z",at=@At("RETURN"))
+-    private void oob$mount(Entity vehicle,boolean force,CallbackInfoReturnable<Boolean> cir) {
++    @Inject(method="startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z",at=@At("RETURN"))
++    private void oob$mount(Entity vehicle,boolean force,boolean notify,CallbackInfoReturnable<Boolean> cir) {
+         if(cir.getReturnValueZ()) Platform.EVENT_BUS.post(new EntityMountEvent((Entity)(Object)this));
+     }

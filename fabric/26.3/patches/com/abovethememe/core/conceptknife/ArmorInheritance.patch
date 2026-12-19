@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ArmorInheritance.java
++++ b/com/abovethememe/core/conceptknife/ArmorInheritance.java
+@@ -252,5 +252,5 @@
+                 var bound=entry.getValue();
+                 var stack=bound.source;
+-                if (!stack.isDamageableItem() || source.is(DamageTypeTags.IS_FIRE) && stack.has(net.minecraft.core.component.DataComponents.FIRE_RESISTANT)) continue;
++                if (!stack.isDamageableItem() || stack.get(net.minecraft.core.component.DataComponents.DAMAGE_RESISTANT) instanceof net.minecraft.world.item.component.DamageResistant resistance && resistance.isResistantTo(source)) continue;
+                 var before=StackData.serializeNBT(stack);
+                 stack.hurtAndBreak(Math.max(1,(int)(amount/4)),owner, entry.getKey());

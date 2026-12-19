@@ -1,0 +1,22 @@
+--- a/com/abovethememe/core/impostor/ImpostorManager.java
++++ b/com/abovethememe/core/impostor/ImpostorManager.java
+@@ -1910,5 +1910,5 @@
+                         imp.hurtDuration = 10;
+                         sl.getChunkSource().sendToTrackingPlayers(imp, new ClientboundHurtAnimationPacket(imp));
+-                        imp.knockback(hit == 1 ? 0.45 : 0.35, sp.getX() - imp.getX(), sp.getZ() - imp.getZ());
++                        imp.knockback(hit == 1 ? 0.45 : 0.35, sp.getX() - imp.getX(), sp.getZ() - imp.getZ(), sl.damageSources().playerAttack(sp), 0f);
+                         imp.resetSilentHealDelay(100);
+                         playAuthenticDisguiseHurtSound(sl, imp);
+@@ -2090,5 +2090,5 @@
+         int stage = cap.getStage();
+         if (stage >= 1 && gameTick % 200 == 0 && sp.getRandom().nextFloat() < 0.35f) {
+-            sp.playNotifySound(SoundEvents.GRASS_STEP, SoundSource.HOSTILE, 0.35f, 0.6f);
++            sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.GRASS_STEP), SoundSource.HOSTILE,sp.getX(),sp.getY(),sp.getZ(),0.35f,0.6f,sp.getRandom().nextLong()));
+         }
+         if (stage >= 2) {
+@@ -2460,4 +2460,5 @@
+ 
+     private static final class ImpostorUncannyMerchant implements Merchant {
++        @Override public boolean stillValid(net.minecraft.world.entity.player.Player player) { return player.isAlive() && player == getTradingPlayer(); }
+ 
+         private final ImpostorEntity imp;

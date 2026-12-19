@@ -1,0 +1,30 @@
+--- a/com/abovethememe/core/dayun/Flat2dPhysicsHandler.java
++++ b/com/abovethememe/core/dayun/Flat2dPhysicsHandler.java
+@@ -905,5 +905,5 @@
+                             Vec3 flat = new Vec3(away.x, 0.0, away.z);
+                             flat = flat.lengthSqr() < 1.0e-4 ? new Vec3(1.0, 0.0, 0.0) : flat.normalize();
+-                            target.knockback(0.85, -flat.x, -flat.z);
++                            target.knockback(0.85, -flat.x, -flat.z, diveSrc, 3f);
+                             target.setDeltaMovement(target.getDeltaMovement().add(0.0, 0.32, 0.0));
+                             target.syncVelocity = true;
+@@ -1182,5 +1182,5 @@
+                 player.getCooldowns().addCooldown(com.abovethememe.fabric.Gameplay.stack(held.getItem()), 10);
+                 if (!player.getAbilities().instabuild) {
+-                    held.hurtAndBreak(1, player, LivingEntity.getSlotForHand(event.getHand()));
++                    held.hurtAndBreak(1, player, event.getHand().asEquipmentSlot());
+                 }
+             }
+@@ -1540,5 +1540,5 @@
+         bestMob.stopRiding();
+         if (bestMob instanceof Mob mobLeashed && mobLeashed.isLeashed()) {
+-            mobLeashed.dropLeash(true, true);
++            mobLeashed.dropLeash();
+         }
+         CompoundTag mobData = new CompoundTag();
+@@ -1594,5 +1594,5 @@
+                     return;
+                 }
+-                Entity spawned = EntityType.loadEntityRecursive(mobData, sl, entity -> {
++                Entity spawned = EntityType.loadEntityRecursive(mobData, sl, new net.minecraft.world.entity.EntitySpawnRequest(net.minecraft.world.entity.EntitySpawnReason.LOAD,true), entity -> {
+                     double ry = face == Direction.DOWN
+                             ? (placePos.getY() + 1.0 - Math.max(0.5, entity.getBbHeight()))

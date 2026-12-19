@@ -1,0 +1,16 @@
+--- a/com/abovethememe/client/yulong/XiaoshiClient.java
++++ b/com/abovethememe/client/yulong/XiaoshiClient.java
+@@ -197,9 +197,9 @@
+         buffers.endBatch(layer);
+         ps.translate(0,0,.25f);
+-        font.drawInBatch(title,-half+8,top+4,MINT,false,ps.last().pose(),buffers,
+-                Font.DisplayMode.NORMAL,0,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
++        com.abovethememe.fabric.client.render.Scene.collector(buffers).submitText(ps,-half+8,top+4,net.minecraft.network.chat.Component.literal(title).getVisualOrderText(),
++                    false,Font.DisplayMode.NORMAL,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,MINT,0,0);
+         for(int i=0;i<readout.size();i++) {
+-            font.drawInBatch(readout.get(i),-half+8,top+20+12*i,PAPER,false,ps.last().pose(),
+-                    buffers,Font.DisplayMode.NORMAL,0,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
++            com.abovethememe.fabric.client.render.Scene.collector(buffers).submitText(ps,-half+8,top+20+12*i,readout.get(i),
++                    false,Font.DisplayMode.NORMAL,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,PAPER,0,0);
+         }
+         buffers.endBatch();

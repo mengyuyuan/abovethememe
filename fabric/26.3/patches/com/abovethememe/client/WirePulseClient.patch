@@ -1,0 +1,29 @@
+--- a/com/abovethememe/client/WirePulseClient.java
++++ b/com/abovethememe/client/WirePulseClient.java
+@@ -104,19 +104,19 @@
+         int w = Math.max(185, font.width(hint) + 16);
+         float scale = Math.min(1, (net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledWidth() - 16f) / w);
+-        gui.pose().pushPose();
++        gui.pose().pushMatrix();
+         try {
+-            gui.pose().translate(8, 8, 0);
+-            gui.pose().scale(scale, scale, 1);
++            gui.pose().translate(8, 8);
++            gui.pose().scale(scale, scale);
+             gui.fillGradient(0, 0, w, 34, 0xe511141b, 0xcf0e1015);
+             gui.fill(0, 0, 2, 34, color);
+-            gui.drawString(font, caption, 8, 6, delay > 0 ? 0xffffd491 : 0xfff4ede6, false);
+-            gui.drawString(font, live ? "通电 15" : "断电 00", w - 42, 6, color, false);
++            gui.text(font, caption, 8, 6, delay > 0 ? 0xffffd491 : 0xfff4ede6, false);
++            gui.text(font, live ? "通电 15" : "断电 00", w - 42, 6, color, false);
+             for (int i = 0; i < 15; i++) {
+                 int x = w - 108 + 4 * i;
+                 gui.fill(x, 7, x + 3, 13, live ? color : 0xff40505a);
+             }
+-            gui.drawString(font, hint, 8, 20, 0xffd7dce4, false);
++            gui.text(font, hint, 8, 20, 0xffd7dce4, false);
+         } finally {
+-            gui.pose().popPose();
++            gui.pose().popMatrix();
+         }
+     }

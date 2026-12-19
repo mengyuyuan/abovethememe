@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/LoomSession.java
++++ b/com/abovethememe/core/conceptknife/LoomSession.java
+@@ -58,5 +58,5 @@
+         if (!owner.level().isClientSide()) return;
+         var patterns=new ArrayList<Holder<BannerPattern>>();
+-        for (var id:ids) com.abovethememe.port.Port.registries().lookupOrThrow(net.minecraft.core.registries.Registries.BANNER_PATTERN).getHolder(
++        for (var id:ids) com.abovethememe.port.Port.registries().lookupOrThrow(net.minecraft.core.registries.Registries.BANNER_PATTERN).get(
+                 net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BANNER_PATTERN,id))
+                 .ifPresent(patterns::add);

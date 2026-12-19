@@ -1,0 +1,29 @@
+--- a/com/abovethememe/core/conceptknife/IngredientPower.java
++++ b/com/abovethememe/core/conceptknife/IngredientPower.java
+@@ -77,10 +77,10 @@
+             var recipe=holder.value();
+             try {
+-                for (var input : recipe.getIngredients()) {
++                for (var input : recipe.placementInfo().ingredients()) {
+                     if (input==null || input.isEmpty()) continue;
+                     boolean first=seen.add(input);
+                     try {
+                         Set<Item> alternatives = Collections.newSetFromMap(new IdentityHashMap<>());
+-                        for (ItemStack candidate : input.getItems()) {
++                        for (ItemStack candidate : input.items().map(h -> new ItemStack(h)).toArray(ItemStack[]::new)) {
+                             if (candidate==null || candidate.isEmpty() || !alternatives.add(candidate.getItem())) continue;
+                             var use = entries.computeIfAbsent(candidate.getItem(),ignored -> new Usage());
+@@ -129,5 +129,5 @@
+                 if (use==null) continue;
+                 for (var recipe : use.crafts) {
+-                    if (recipe==vanilla || recipe.getIngredients().size()>grid.size()) continue;
++                    if (recipe==vanilla || recipe.placementInfo().ingredients().size()>grid.size()) continue;
+                     if (recipe.matches(grid,world) && RecipeProjection.project(recipe,grid)!=grid) return recipe;
+                 }
+@@ -316,5 +316,5 @@
+                 var item=net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(key).orElse(null);
+                 boolean listed=false;
+-                for (var value : test.getItems()) if (value.is(item)) { listed=true; break; }
++                for (var value : test.items().map(h -> new ItemStack(h)).toArray(ItemStack[]::new)) if (value.is(item)) { listed=true; break; }
+                 if (!listed) continue;
+             }

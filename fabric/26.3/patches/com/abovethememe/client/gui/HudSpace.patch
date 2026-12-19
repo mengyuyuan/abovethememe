@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/gui/HudSpace.java
++++ b/com/abovethememe/client/gui/HudSpace.java
+@@ -18,5 +18,5 @@
+             ++lines;
+         }
+-        return lines == 0 ? 0 : 44 + (int)Math.ceil(lines * access.above$lineHeight() * chat.getScale());
++        return lines == 0 ? 0 : 44 + (int)Math.ceil(lines * access.above$lineHeight() * mc.options.chatScale().get());
+     }
+ 

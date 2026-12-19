@@ -1,0 +1,68 @@
+--- a/com/abovethememe/client/render/BorrowedFlightLayers.java
++++ b/com/abovethememe/client/render/BorrowedFlightLayers.java
+@@ -14,7 +14,6 @@
+ import com.abovethememe.fabric.client.render.MultiBufferSource;
+ import net.minecraft.client.renderer.rendertype.RenderType;
+-import net.minecraft.client.renderer.entity.ItemRenderer;
+ import net.minecraft.client.renderer.entity.layers.CapeLayer;
+-import net.minecraft.client.renderer.entity.layers.ElytraLayer;
++import net.minecraft.client.renderer.entity.layers.WingsLayer;
+ import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
+ import net.minecraft.client.renderer.entity.layers.RenderLayer;
+@@ -35,10 +34,10 @@
+ /** Present the original source to the renderer that owns its animation and texture. */
+ public final class BorrowedFlightLayers {
+-    private static final Identifier ELYTRA = Identifier.fromNamespaceAndPath("minecraft", "textures/entity/elytra.png");
++    private static final Identifier ELYTRA = Identifier.fromNamespaceAndPath("minecraft", "textures/entity/equipment/wings/elytra.png");
+     private static final Identifier INFINITY_ITEM = Identifier.fromNamespaceAndPath("avaritia", "infinity_elytra");
+     private static final Identifier INFINITY_TEXTURE = Identifier.fromNamespaceAndPath("avaritia", "textures/entity/infinity_elytra.png");
+ 
+-    private final ElytraModel<LivingEntity> wings =
+-            new ElytraModel<>(Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.ELYTRA));
++    private final ElytraModel wings =
++            new ElytraModel(Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.ELYTRA));
+ 
+     @Nullable
+@@ -51,5 +50,5 @@
+         // vanilla's layers. Keep unrelated layers and real equipment untouched.
+         String name = layer.getClass().getSimpleName();
+-        boolean flightLayer = layer instanceof ElytraLayer<?, ?> || name.endsWith("ElytraLayer")
++        boolean flightLayer = layer instanceof WingsLayer<?, ?> || name.endsWith("ElytraLayer")
+                 || name.endsWith("WingLayer") || name.endsWith("WingsLayer") || name.endsWith("GliderLayer");
+         boolean armorLayer = com.abovethememe.fabric.Gear.armor(source)
+@@ -67,5 +66,5 @@
+         if (source.isEmpty()) return null;
+         if (source.is(Items.ELYTRA)) {
+-            for (var layer : layers) if (layer instanceof ElytraLayer<?, ?>) return null;
++            for (var layer : layers) if (layer instanceof WingsLayer<?, ?>) return null;
+             return ELYTRA;
+         }
+@@ -82,8 +81,7 @@
+                 humanoid.body.translateAndRotate(pose);
+                 pose.translate(0.0F, 0.0F, 0.125F);
+-                wings.young = parent.young;
+             } else {
+                 var size = owner.getDimensions(Pose.STANDING);
+-                boolean horizontal = parent instanceof QuadrupedModel<?> || parent instanceof HorseModel<?>
++                boolean horizontal = parent instanceof QuadrupedModel<?> || parent instanceof HorseModel
+                         || size.width() >= size.height() * 0.75F;
+                 if (horizontal) {
+@@ -95,9 +93,14 @@
+                 float scale = Mth.clamp(size.width() * 0.8F + size.height() * 0.24F, 0.35F, 2.5F);
+                 pose.scale(scale, scale, scale);
+-                wings.young = false;
+             }
+-            wings.setupAnim(owner, 0, 0, owner.tickCount + partial, 0, 0);
+-            var vertices = ItemRenderer.getArmorFoilBuffer(buffer, net.minecraft.client.renderer.rendertype.RenderTypes.armorCutoutNoCull(texture),
+-                    source.hasFoil());
++            var state=new net.minecraft.client.renderer.entity.state.HumanoidRenderState();
++            state.isCrouching=owner.isCrouching();
++            state.elytraRotX=owner.elytraAnimationState.getRotX(partial);
++            state.elytraRotY=owner.elytraAnimationState.getRotY(partial);
++            state.elytraRotZ=owner.elytraAnimationState.getRotZ(partial);
++            wings.setupAnim(state);
++            var vertices=buffer.getBuffer(source.hasFoil()
++                    ? net.minecraft.client.renderer.rendertype.RenderTypes.armorCutoutNoCullGlint(texture)
++                    : net.minecraft.client.renderer.rendertype.RenderTypes.armorCutoutNoCull(texture));
+             wings.renderToBuffer(pose, vertices, light, OverlayTexture.NO_OVERLAY, -1);
+         } finally {

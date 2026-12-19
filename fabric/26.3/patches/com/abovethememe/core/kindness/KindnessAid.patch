@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/kindness/KindnessAid.java
++++ b/com/abovethememe/core/kindness/KindnessAid.java
+@@ -103,5 +103,5 @@
+             if (!KindnessStageHandler.canOffer(s,universal)) continue;
+             if (food && StackData.isEdible(s) && !StackData.hasTag(s) && s.get(net.minecraft.core.component.DataComponents.FOOD)!=null
+-                    && s.get(net.minecraft.core.component.DataComponents.FOOD).effects().isEmpty()) return i;
++                    && com.abovethememe.fabric.Meals.doses(s).isEmpty()) return i;
+             if (!urgent && candidate<0) candidate=i;
+         }

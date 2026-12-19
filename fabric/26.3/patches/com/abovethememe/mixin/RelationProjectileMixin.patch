@@ -1,0 +1,10 @@
+--- a/com/abovethememe/mixin/RelationProjectileMixin.java
++++ b/com/abovethememe/mixin/RelationProjectileMixin.java
+@@ -11,6 +11,5 @@
+ @Mixin(Projectile.class)
+ public interface RelationProjectileMixin {
+-    @Accessor("ownerUUID") void abovethememe$relationOwner(UUID owner);
+-    @Accessor("cachedOwner") void abovethememe$relationCache(Entity owner);
++    @Accessor("owner") void abovethememe$relationOwner(net.minecraft.world.entity.EntityReference<Entity> owner);
+     @Accessor("leftOwner") void abovethememe$relationLeft(boolean left);
+ }

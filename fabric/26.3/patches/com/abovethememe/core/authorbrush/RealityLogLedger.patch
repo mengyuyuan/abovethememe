@@ -1,0 +1,11 @@
+--- a/com/abovethememe/core/authorbrush/RealityLogLedger.java
++++ b/com/abovethememe/core/authorbrush/RealityLogLedger.java
+@@ -123,6 +123,6 @@
+         long dayTime = level.getOverworldClockTime() % 24000L;
+         String weather = level.isThundering() ? "THUNDER" : (level.isRaining() ? "RAIN" : "CLEAR");
+-        boolean fire = level.getGameRules().getBooleanOr(net.minecraft.world.level.gamerules.GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, false);
+-        boolean mobSpawn = level.getGameRules().getBooleanOr(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS, false);
++        boolean fire = level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER) != 0;
++        boolean mobSpawn = level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS);
+         return String.format(Locale.ROOT,
+                 "[#0000] [ENV] time=%d weather=%s gravity=%.2f fire=%s mob_spawn=%s",

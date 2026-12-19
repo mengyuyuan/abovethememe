@@ -1,0 +1,37 @@
+--- a/com/abovethememe/photo/PhotoRide.java
++++ b/com/abovethememe/photo/PhotoRide.java
+@@ -6,5 +6,5 @@
+ import net.minecraft.world.entity.*;
+ import net.minecraft.world.entity.animal.equine.Horse;
+-import net.minecraft.world.entity.vehicle.boat.Boat;
++import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+ import net.minecraft.world.phys.Vec3;
+ 
+@@ -16,5 +16,5 @@
+     static int kind(Entity e) {
+         var type=e.getType();
+-        if (type==net.minecraft.world.entity.EntityTypes.OAK_BOAT || type==net.minecraft.world.entity.EntityTypes.OAK_CHEST_BOAT) return BOAT;
++        if (e instanceof AbstractBoat) return BOAT;
+         if (type==net.minecraft.world.entity.EntityTypes.MINECART) return CART;
+         return type==net.minecraft.world.entity.EntityTypes.HORSE?HORSE:0;
+@@ -25,5 +25,5 @@
+     }
+     static int drive(Entity e) {
+-        if (e instanceof Boat boat) return phase(boat,0) | phase(boat,1)<<16;
++        if (e instanceof AbstractBoat boat) return phase(boat,0) | phase(boat,1)<<16;
+         if (e instanceof Horse horse) return Math.round(horse.getStandAnim(1)*255)
+                 | Math.round(horse.getEatAnim(1)*255)<<8
+@@ -31,5 +31,5 @@
+         return 0;
+     }
+-    private static int phase(Boat boat,int side) {
++    private static int phase(AbstractBoat boat,int side) {
+         return Math.round(boat.getRowingTime(side,1)*(float)(65536/(2*Math.PI)))&65535;
+     }
+@@ -54,5 +54,5 @@
+     static PhotoRide capture(Entity e,PhotoRide prev) {
+         int style=0;
+-        if (e instanceof Boat boat) style=boat.getVariant().ordinal() | (e.getType()==net.minecraft.world.entity.EntityTypes.OAK_CHEST_BOAT?CHEST:0);
++        if (e instanceof AbstractBoat boat) style=Playback26.hull(boat);
+         if (e instanceof Horse horse) style=coat(horse) | (horse.isSaddled()?SADDLE:0);
+         if (!e.isVehicle() && prev!=null && prev.style==style && prev.seats.isEmpty()) return prev;

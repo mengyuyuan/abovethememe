@@ -1,0 +1,18 @@
+--- a/com/abovethememe/client/desktop/DesktopShareClientCommand.java
++++ b/com/abovethememe/client/desktop/DesktopShareClientCommand.java
+@@ -32,6 +32,6 @@
+                                             .withStyle(style -> style.withColor(ChatFormatting.RED)
+                                                     .withBold(true)
+-                                                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share off"))
+-                                                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
++                                                    .withClickEvent(new ClickEvent.RunCommand("/oobdesktop share off"))
++                                                    .withHoverEvent(new HoverEvent.ShowText(
+                                                             Component.literal("点击立即停止真实桌面画面传输"))));
+                                     sendClientMsg(Component.literal("✓ 已开启【本次访客】真实桌面共享（访客全部离开后自动关闭）。")
+@@ -44,5 +44,5 @@
+                                     MutableComponent stopBtn = Component.literal(" [关闭]")
+                                             .withStyle(style -> style.withColor(ChatFormatting.GRAY)
+-                                                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share off")));
++                                                    .withClickEvent(new ClickEvent.RunCommand("/oobdesktop share off")));
+                                     sendClientMsg(Component.literal("★ 已永久开启联机裂缝真实桌面共享（已写入客户端配置）。")
+                                             .withStyle(ChatFormatting.GOLD)

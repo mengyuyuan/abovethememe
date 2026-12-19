@@ -1,0 +1,45 @@
+--- a/com/abovethememe/photo/SparkRecorder.java
++++ b/com/abovethememe/photo/SparkRecorder.java
+@@ -23,7 +23,7 @@
+     private static final Minecraft mc=Minecraft.getInstance();
+     // Engines may evict particles without marking them dead (e.g. layer capacity or a resource reload).
+-    private static final Map<TextureSheetParticle,Integer> live=new WeakHashMap<>();
++    private static final Map<SingleQuadParticle,Integer> live=new WeakHashMap<>();
+     // Hold new sprites for just one sample. A one-tick flash may be gone by the next client tick.
+-    private static final Map<TextureSheetParticle,Integer> fresh=new LinkedHashMap<>();
++    private static final Map<SingleQuadParticle,Integer> fresh=new LinkedHashMap<>();
+     private static final NavigableMap<Long,byte[]> history=new TreeMap<>();
+     private static final Map<TextureAtlasSprite,Tile> tiles=new WeakHashMap<>();
+@@ -70,5 +70,5 @@
+     }
+     public static void seen(Particle particle,ParticleOptions options) {
+-        if (!(particle instanceof TextureSheetParticle sprite) || !mc.isSameThread() || world==null ||
++        if (!(particle instanceof SingleQuadParticle sprite) || !mc.isSameThread() || world==null ||
+                 world!=mc.level || world.dimension()!=Level.OVERWORLD || mc.player==null ||
+                 live.containsKey(sprite) || fresh.containsKey(sprite) || fresh.size()>=FilmDust.COUNT) return;
+@@ -87,11 +87,12 @@
+     }
+     private static int channel(float value) { return Mth.clamp(Math.round(value*255),0,255); }
+-    private static void observe(TextureSheetParticle particle,int id) {
++    private static void observe(SingleQuadParticle particle,int id) {
+         var a=(PhotoSparkAccess)particle;
+-        var sprite=((PhotoSpriteAccess)particle).above$photoSprite();
++        var quad=(PhotoSpriteAccess)particle;
++        var sprite=quad.above$photoSprite();
+         if (sprite==null || sprite.contents().name().getPath().equals("missingno") ||
+-                particle.getRenderType()==ParticleRenderType.NO_RENDER) return;
++                particle.getGroup()==ParticleRenderType.NO_RENDER) return;
+         double x=a.above$sparkX(),y=a.above$sparkY(),z=a.above$sparkZ();
+-        float size=particle.getQuadSize(1),roll=a.above$sparkRoll();
++        float size=particle.getQuadSize(1),roll=quad.above$sparkRoll();
+         if (!(mc.player.distanceToSqr(x,y,z)<=64*64) || y< -2048 || y>=2048 ||
+                 !(size>0 && size<16) || !Float.isFinite(roll)) return;
+@@ -103,6 +104,6 @@
+         }
+         tile.last=tick;
+-        int color=channel(a.above$sparkAlpha())<<24|channel(a.above$sparkR())<<16|
+-                channel(a.above$sparkG())<<8|channel(a.above$sparkB());
++        int color=channel(quad.above$sparkAlpha())<<24|channel(quad.above$sparkR())<<16|
++                channel(quad.above$sparkG())<<8|channel(quad.above$sparkB());
+         new FilmDust.Dot(id,tile.slot,x,y,z,size,roll,color,a.above$sparkLight(1)).put(scratch);
+     }

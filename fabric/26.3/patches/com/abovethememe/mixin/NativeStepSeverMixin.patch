@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/NativeStepSeverMixin.java
++++ b/com/abovethememe/mixin/NativeStepSeverMixin.java
+@@ -14,5 +14,5 @@
+ @Mixin(Entity.class)
+ public abstract class NativeStepSeverMixin {
+-    @WrapOperation(method = "move", at = @At(value = "INVOKE",
++    @WrapOperation(method = "applyEffectsFromBlocks(Ljava/util/List;)V", at = @At(value = "INVOKE",
+             target = "Lnet/minecraft/world/level/block/Block;stepOn(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/Entity;)V"))
+     private void abovethememe$cutStep(Block block, Level level, BlockPos pos, BlockState state, Entity entity, Operation<Void> original) {

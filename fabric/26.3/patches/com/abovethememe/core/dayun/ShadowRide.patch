@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/dayun/ShadowRide.java
++++ b/com/abovethememe/core/dayun/ShadowRide.java
+@@ -217,5 +217,5 @@
+         if (rider.position().distanceToSqr(next)>.0004) {
+             if (rider instanceof FakePlayer) rider.setPos(next);
+-            else rider.connection.teleport(next.x,next.y,next.z,rider.getYRot(),rider.getXRot(),KEEP_LOOK);
++            else rider.connection.teleport(new net.minecraft.world.entity.PositionMoveRotation(new net.minecraft.world.phys.Vec3(next.x,next.y,next.z),net.minecraft.world.phys.Vec3.ZERO,rider.getYRot(),rider.getXRot()),KEEP_LOOK);
+             if (rider.position().distanceToSqr(next)>.0004) return false;
+         }

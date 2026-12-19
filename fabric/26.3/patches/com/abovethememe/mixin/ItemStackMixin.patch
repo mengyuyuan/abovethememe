@@ -1,0 +1,98 @@
+--- a/com/abovethememe/mixin/ItemStackMixin.java
++++ b/com/abovethememe/mixin/ItemStackMixin.java
+@@ -75,8 +75,8 @@
+         if (data == null || data != above$ownedTag) {
+             above$ownedTag = net.minecraft.world.item.component.CustomData.of(
+-                    data == null ? new net.minecraft.nbt.CompoundTag() : data.getUnsafe());
++                    data == null ? new net.minecraft.nbt.CompoundTag() : data.tag);
+             self.set(type, above$ownedTag);
+         }
+-        return above$ownedTag.getUnsafe();
++        return above$ownedTag.tag;
+     }
+ 
+@@ -146,6 +146,6 @@
+     }
+ 
+-    @Inject(method = "getMaxStackSize()I", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$overrideMaxStackSize(CallbackInfoReturnable<Integer> cir) {
++    // ItemInstance now provides the default. Override it only on real stacks.
++    public int getMaxStackSize() {
+         ItemStack self = (ItemStack) (Object) this;
+         if (DeathMeal.has(self) || NativeMeal.has(self) || NativeMeal.cut(self)
+@@ -156,15 +156,10 @@
+                 || com.abovethememe.core.conceptknife.LoomPattern.has(self)
+                 || com.abovethememe.core.conceptknife.LoomPattern.cut(self)) {
+-            cir.setReturnValue(1);
+-            return;
+-        }
+-        int graftedMax = ConceptItemGrafting.getGraftedMaxStackSize(self);
+-        if (graftedMax > 0) {
+-            cir.setReturnValue(graftedMax);
+-            return;
+-        }
+-        if (ItemMechanicInspector.isMaxStackSevered(self)) {
+-            cir.setReturnValue(1);
+-        }
++            return 1;
++        }
++        int graftedMax=ConceptItemGrafting.getGraftedMaxStackSize(self);
++        if (graftedMax>0) return graftedMax;
++        return ItemMechanicInspector.isMaxStackSevered(self) ? 1 :
++            self.getOrDefault(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE, 1);
+     }
+ 
+@@ -322,5 +317,5 @@
+ 
+     @WrapMethod(method="postHurtEnemy")
+-    private void above$postHit(LivingEntity target,Player user,Operation<Void> original) {
++    private void above$postHit(LivingEntity target,LivingEntity user,Operation<Void> original) {
+         var stack=(ItemStack)(Object)this;
+         if (ItemMechanicInspector.isSpecialSevered(stack) || ToolRatings.hitMissing(stack)) return;
+@@ -345,13 +340,13 @@
+ 
+     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="hurtEnemy",
+-            at=@At(value="INVOKE",target="Lnet/minecraft/world/item/Item;hurtEnemy(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/LivingEntity;)Z"))
+-    private boolean above$observeHit(net.minecraft.world.item.Item item,ItemStack stack,LivingEntity target,
+-                                      LivingEntity user,com.llamalad7.mixinextras.injector.wrapoperation.Operation<Boolean> original) {
+-        return com.abovethememe.core.conceptknife.HitEffects.call(stack,user,target,true,
+-                ()->original.call(item,stack,target,user));
++            at=@At(value="INVOKE",target="Lnet/minecraft/world/item/Item;hurtEnemy(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/LivingEntity;)V"))
++    private void above$observeHit(net.minecraft.world.item.Item item,ItemStack stack,LivingEntity target,
++                                      LivingEntity user,com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original) {
++        com.abovethememe.core.conceptknife.HitEffects.call(stack,user,target,true,
++                ()->{ original.call(item,stack,target,user);return true; });
+     }
+ 
+     @Inject(method = "hurtEnemy", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$blockSeveredHurtEnemy(LivingEntity target, Player attacker, CallbackInfoReturnable<Boolean> ci) {
++    private void abovethememe$blockSeveredHurtEnemy(LivingEntity target, LivingEntity attacker, CallbackInfoReturnable<Boolean> ci) {
+         ItemStack self = (ItemStack) (Object) this;
+         if (!ConceptItemGrafting.isInItemPowerProxy()
+@@ -365,5 +360,8 @@
+ 
+     @Inject(method = "inventoryTick", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$blockSeveredInventoryTick(Level level, Entity entity, int slotId, boolean isSelected, CallbackInfo ci) {
++    private void abovethememe$blockSeveredInventoryTick(Level level, Entity entity, net.minecraft.world.entity.EquipmentSlot slot, CallbackInfo ci) {
++        int slotId=entity instanceof LivingEntity owner && slot!=null
++            ? com.abovethememe.core.conceptknife.BorrowedEquipment.index(owner,slot) : -1;
++        boolean isSelected=slot==net.minecraft.world.entity.EquipmentSlot.MAINHAND;
+         ItemStack self = (ItemStack) (Object) this;
+         if (StackData.hasTag(self) && StackData.getTag(self).contains(ConceptItemGrafting.TAG_GRAFTED_TRAITS)) {
+@@ -440,16 +438,4 @@
+             ci.cancel();
+         }
+-    }
+-
+-    @Inject(method = "getDrinkingSound", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$mealDrink(CallbackInfoReturnable<net.minecraft.sounds.SoundEvent> cir) {
+-        var meal=NativeMeal.preview((ItemStack)(Object)this);
+-        if (!meal.isEmpty()) cir.setReturnValue(meal.getDrinkingSound());
+-    }
+-
+-    @Inject(method = "getEatingSound", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$mealEat(CallbackInfoReturnable<net.minecraft.sounds.SoundEvent> cir) {
+-        var meal=NativeMeal.preview((ItemStack)(Object)this);
+-        if (!meal.isEmpty()) cir.setReturnValue(meal.getEatingSound());
+     }
+ 

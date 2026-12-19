@@ -1,0 +1,115 @@
+--- a/com/abovethememe/client/render/ItemSurface.java
++++ b/com/abovethememe/client/render/ItemSurface.java
+@@ -6,5 +6,9 @@
+ import com.abovethememe.fabric.client.render.MultiBufferSource;
+ import net.minecraft.client.resources.model.geometry.BakedQuad;
+-import net.minecraft.client.renderer.entity.ItemRenderer;
++import com.abovethememe.fabric.client.render.ModelFaces;
++import net.minecraft.client.model.geom.builders.UVPair;
++import net.minecraft.client.renderer.item.ItemStackRenderState;
++import net.minecraft.client.renderer.rendertype.RenderTypes;
++import net.minecraft.client.resources.model.geometry.ItemQuads;
+ import net.minecraft.client.renderer.texture.DynamicTexture;
+ import net.minecraft.client.renderer.texture.SpriteContents;
+@@ -22,20 +26,14 @@
+  * alpha, geometry, pose, lighting and enchantment pass. No resource files
+  * are extracted. Sprite identity changes with the active resource pack. */
+-public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteContents paint) {
++public record ItemSurface(SpriteContents paint) {
+     private record Pair(SpriteContents mask,SpriteContents ink) {}
+     private static final Map<Pair,Identifier> CACHE=new LinkedHashMap<>(32,.75f,true);
+     private static int index;
+-    public static ItemSurface of(ItemRenderer renderer,ItemStack stack,LivingEntity wearer,MultiBufferSource buffers) {
+-        return resolve(renderer,stack,ItemLooks.surface(stack,wearer),buffers);
+-    }
+     public static ItemSurface world(String source,MultiBufferSource buffers) {
+-        return resolve(Minecraft.getInstance().getItemRenderer(),ItemStack.EMPTY,source,buffers);
+-    }
+-    private static ItemSurface resolve(ItemRenderer renderer,ItemStack stack,String source,MultiBufferSource buffers) {
+         if (source==null) return null;
+-        if (source.isEmpty()) return new ItemSurface(stack,buffers,null);
++        if (source.isEmpty()) return new ItemSurface(null);
+         if (source.startsWith(ItemLooks.HIDE)) {
+             var sample=ActorSurface.skin(source);
+-            return sample==null ? null : new ItemSurface(stack,buffers,sample);
++            return sample==null ? null : new ItemSurface(sample);
+         }
+         var id=Identifier.tryParse(source);
+@@ -47,15 +45,16 @@
+             var block=BuiltInRegistries.BLOCK.getOptional(blockId).orElse(null);
+             if (block==null) return null;
+-            var model=Minecraft.getInstance().getBlockRenderer().getBlockModel(block.defaultBlockState());
+-            return new ItemSurface(stack,buffers,model.getParticleIcon().contents());
++            var particle=Minecraft.getInstance().getModelManager().getBlockStateModelSet()
++                    .getParticleMaterial(block.defaultBlockState());
++            return new ItemSurface(particle.sprite().contents());
+         }
+         var item=BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+         if (item==null) return null;
+         try {
+-            var model=renderer.getItemModelShaper().getItemModel(new ItemStack(item));
+-            if (model==null) return null;
+-            var sprite=model.getParticleIcon();
++            var material=ModelFaces.item(new ItemStack(item)).pickParticleMaterial(net.minecraft.util.RandomSource.create(42));
++            if (material==null) return null;
++            var sprite=material.sprite();
+             if (sprite==null || sprite.contents().name().getPath().equals("missingno")) return null;
+-            return new ItemSurface(stack,buffers,sprite.contents());
++            return new ItemSurface(sprite.contents());
+         } catch (RuntimeException | LinkageError unavailable) { return null; }
+     }
+@@ -146,20 +145,40 @@
+     }
+ 
+-    public static BakedQuad local(BakedQuad quad) { return remap(quad,null); }
+-    public static BakedQuad remap(BakedQuad quad,TextureAtlasSprite target) {
+-        var sprite=quad.getSprite();
+-        var data=quad.getVertices().clone();
+-        int stride=data.length/4;
+-        for (int v=0;v<4;v++) {
+-            int uv=v*stride+4;
+-            float u=unit(data[uv],sprite.getU0(),sprite.getU1());
+-            float w=unit(data[uv+1],sprite.getV0(),sprite.getV1());
+-            data[uv]=Float.floatToRawIntBits(target==null ? u : target.getU0()+u*(target.getU1()-target.getU0()));
+-            data[uv+1]=Float.floatToRawIntBits(target==null ? w : target.getV0()+w*(target.getV1()-target.getV0()));
++    /** A distinct model identity prevents the GUI item cache reusing a previous wearer's coat. */
++    public void apply(ItemStackRenderState state) {
++        state.appendModelIdentityElement(this);
++        for (int layer=0;layer<state.activeLayerCount;layer++) {
++            var portion=state.layers[layer];
++            if (portion.quads.isEmpty()) continue;
++            var faces=new java.util.ArrayList<BakedQuad>(portion.quads.all().size());
++            for (var face:portion.quads.all()) {
++                var mask=face.materialInfo().sprite();
++                var live=live(mask);
++                var texture=live==null ? material(mask) : null;
++                faces.add(live==null && texture==null ? face : remap(face,live,texture));
++            }
++            portion.setQuads(ItemQuads.split(faces));
+         }
+-        return new BakedQuad(data,-1,quad.getDirection(),target==null ? sprite : target,quad.isShade());
+     }
+-    private static float unit(int uv,float lo,float hi) {
+-        return (Float.intBitsToFloat(uv)-lo)/(hi-lo);
++
++    public static BakedQuad local(BakedQuad quad) { return remap(quad,null,null); }
++    public static BakedQuad remap(BakedQuad quad,TextureAtlasSprite target) { return remap(quad,target,null); }
++
++    private static BakedQuad remap(BakedQuad quad,TextureAtlasSprite target,Identifier texture) {
++        var old=quad.materialInfo();
++        var sprite=old.sprite();
++        var info=new BakedQuad.MaterialInfo(target==null ? sprite : target,old.layer(),
++                texture==null ? old.itemRenderType() : RenderTypes.itemTranslucent(texture),
++                texture==null ? old.itemGlintRenderType() : RenderTypes.itemTranslucentGlint(texture),
++                texture==null ? old.itemGlintSpecialRenderType() : RenderTypes.itemTranslucentGlintSpecial(texture),
++                -1,old.shadeDirectionOverride(),old.lightEmission());
++        return new BakedQuad(quad.position0(),quad.position1(),quad.position2(),quad.position3(),
++                uv(quad.packedUV0(),sprite,target),uv(quad.packedUV1(),sprite,target),
++                uv(quad.packedUV2(),sprite,target),uv(quad.packedUV3(),sprite,target),quad.direction(),info);
++    }
++    private static long uv(long pair,TextureAtlasSprite sprite,TextureAtlasSprite target) {
++        float u=(UVPair.unpackU(pair)-sprite.getU0())/(sprite.getU1()-sprite.getU0());
++        float v=(UVPair.unpackV(pair)-sprite.getV0())/(sprite.getV1()-sprite.getV0());
++        return target==null ? UVPair.pack(u,v) : UVPair.pack(target.getU(u),target.getV(v));
+     }
+ }

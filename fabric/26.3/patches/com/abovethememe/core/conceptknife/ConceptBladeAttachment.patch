@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ConceptBladeAttachment.java
++++ b/com/abovethememe/core/conceptknife/ConceptBladeAttachment.java
+@@ -52,5 +52,5 @@
+     /** Only these operations preserve the embedded knife. Respect disabled recipes and alternate data pack IDs. */
+     public static Optional<net.minecraft.world.item.crafting.RecipeHolder<CraftingRecipe>> attachedRecipe(RecipeManager manager, CraftingInput grid, Level level) {
+-        for (var holder : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
++        for (var holder : manager.recipes.byType(RecipeType.CRAFTING)) {
+             var recipe=holder.value();
+             if ((recipe instanceof ConceptBladeDetachRecipe || recipe instanceof ConceptTraitGraftRecipe)

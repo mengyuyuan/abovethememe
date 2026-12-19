@@ -1,0 +1,9 @@
+--- a/com/abovethememe/fabric/mixin/client/InventoryTooltipMixin.java
++++ b/com/abovethememe/fabric/mixin/client/InventoryTooltipMixin.java
+@@ -17,5 +17,5 @@
+     @Shadow protected Slot hoveredSlot;
+ 
+-    @WrapMethod(method="renderTooltip")
++    @WrapMethod(method="extractTooltip")
+     private void oob$inventory(GuiGraphicsExtractor gui,int x,int y,Operation<Void> render) {
+         if(hoveredSlot==null || !hoveredSlot.hasItem()) render.call(gui,x,y);

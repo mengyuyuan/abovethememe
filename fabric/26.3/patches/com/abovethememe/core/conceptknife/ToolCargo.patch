@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ToolCargo.java
++++ b/com/abovethememe/core/conceptknife/ToolCargo.java
+@@ -71,5 +71,5 @@
+         attach(owner,tool);
+         try {
+-            tool.inventoryTick(owner.level(),owner,owner.getInventory().getSelectedSlot(),true);
++            tool.inventoryTick(owner.level(),owner,net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+         } finally {
+             detach(owner,tool);

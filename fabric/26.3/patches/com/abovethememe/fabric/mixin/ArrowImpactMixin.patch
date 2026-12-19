@@ -1,0 +1,28 @@
+--- a/com/abovethememe/fabric/mixin/ArrowImpactMixin.java
++++ b/com/abovethememe/fabric/mixin/ArrowImpactMixin.java
+@@ -17,5 +17,5 @@
+ @Mixin(AbstractArrow.class)
+ abstract class ArrowImpactMixin {
+-    @WrapOperation(method="tick",at=@At(value="INVOKE",
++    @WrapOperation(method="stepMoveAndHit",at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/entity/projectile/arrow/AbstractArrow;hitTargetOrDeflectSelf(Lnet/minecraft/world/phys/HitResult;)Lnet/minecraft/world/entity/projectile/ProjectileDeflection;"))
+     private ProjectileDeflection oob$hit(AbstractArrow arrow,HitResult hit,Operation<ProjectileDeflection> next,
+@@ -27,5 +27,17 @@
+     // A skipped hit must not make the piercing loop repeatedly raycast the
+     // same target this tick. Do not change the stored level on the arrow.
+-    @ModifyExpressionValue(method="tick",at=@At(value="INVOKE",
++    @WrapOperation(method="stepMoveAndHit",at=@At(value="INVOKE",
++        target="Lnet/minecraft/world/entity/projectile/arrow/AbstractArrow;hitTargetsOrDeflectSelf(Ljava/util/Collection;)Lnet/minecraft/world/entity/projectile/ProjectileDeflection;"))
++    private ProjectileDeflection oob$entities(AbstractArrow arrow,java.util.Collection<net.minecraft.world.phys.EntityHitResult> hits,
++            Operation<ProjectileDeflection> next,@Share("skipped") LocalBooleanRef skipped) {
++        var accepted=new java.util.ArrayList<net.minecraft.world.phys.EntityHitResult>();
++        for (var hit:hits) {
++            if (Impacts.skip(arrow,hit)) skipped.set(true);
++            else accepted.add(hit);
++        }
++        return accepted.isEmpty() ? ProjectileDeflection.NONE : next.call(arrow,accepted);
++    }
++
++    @ModifyExpressionValue(method="stepMoveAndHit",at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/entity/projectile/arrow/AbstractArrow;getPierceLevel()B"))
+     private byte oob$continue(byte level,@Share("skipped") LocalBooleanRef skipped) {

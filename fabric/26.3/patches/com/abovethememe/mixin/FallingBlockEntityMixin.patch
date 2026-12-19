@@ -1,0 +1,32 @@
+--- a/com/abovethememe/mixin/FallingBlockEntityMixin.java
++++ b/com/abovethememe/mixin/FallingBlockEntityMixin.java
+@@ -31,9 +31,9 @@
+     @WrapOperation(
+             method = "tick",
+-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z")
++            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z")
+     )
+-    private boolean abovethememe$migrateGraftOnLand(Level level, BlockPos pos, BlockState state, int flags,
++    private boolean abovethememe$migrateGraftOnLand(Level level, BlockPos pos, BlockState state,
+                                                      Operation<Boolean> original) {
+-        boolean placed = original.call(level, pos, state, flags);
++        boolean placed = original.call(level, pos, state);
+         if (placed && !level.isClientSide() && level instanceof ServerLevel sl) {
+             BlockFallTransfer.landed(sl,(FallingBlockEntity) (Object) this,pos);
+@@ -44,12 +44,12 @@
+ 
+     @WrapOperation(method = "tick", at = @At(value = "INVOKE",
+-            target = "Lnet/minecraft/world/entity/item/FallingBlockEntity;spawnAtLocation(Lnet/minecraft/world/level/ItemLike;)Lnet/minecraft/world/entity/item/ItemEntity;"))
+-    private ItemEntity abovethememe$dropCargo(FallingBlockEntity falling, ItemLike item, Operation<ItemEntity> original) {
++            target = "Lnet/minecraft/world/entity/item/FallingBlockEntity;spawnAtLocation(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/ItemLike;)Lnet/minecraft/world/entity/item/ItemEntity;"))
++    private ItemEntity abovethememe$dropCargo(FallingBlockEntity falling, ServerLevel world, ItemLike item, Operation<ItemEntity> original) {
+         if (falling.level() instanceof ServerLevel level) {
+             var stack = new ItemStack(item);
+             BlockFallTransfer.drop(level,falling,falling.blockPosition(),stack);
+-            if (StackData.hasTag(stack)) return falling.spawnAtLocation(stack);
++            if (StackData.hasTag(stack)) return falling.spawnAtLocation(level,stack);
+         }
+-        return original.call(falling,item);
++        return original.call(falling,world,item);
+     }
+ }

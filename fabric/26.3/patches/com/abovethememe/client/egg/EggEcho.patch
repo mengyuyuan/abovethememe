@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/egg/EggEcho.java
++++ b/com/abovethememe/client/egg/EggEcho.java
+@@ -75,5 +75,5 @@
+             return label + "在" + place;
+         }
+-        var d = trail.pos().getCenter().subtract(mc.player.position());
++        var d = net.minecraft.world.phys.Vec3.atCenterOf(trail.pos()).subtract(mc.player.position());
+         double angle = Mth.wrapDegrees(Math.toDegrees(Math.atan2(-d.x,d.z)) - mc.player.getYRot());
+         String turn = d.horizontalDistanceSqr() < 4 ? "脚边" : Math.abs(angle) < 12 ? "正前方"

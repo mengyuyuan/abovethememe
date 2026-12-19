@@ -1,0 +1,14 @@
+--- a/com/abovethememe/core/conceptknife/RelationCuts.java
++++ b/com/abovethememe/core/conceptknife/RelationCuts.java
+@@ -245,9 +245,9 @@
+             pet.setOrderedToSit(false);
+             pet.setInSittingPose(false);
+-            pet.setOwnerUUID(null);
++            pet.setOwner(null);
+             pet.setTame(false,true);
+             pet.setHealth(Math.min(pet.getHealth(),pet.getMaxHealth()));
+         } else if (mob instanceof AbstractHorse horse) {
+-            horse.setOwnerUUID(null);
++            horse.setOwner(null);
+             horse.setTamed(false);
+         } else {

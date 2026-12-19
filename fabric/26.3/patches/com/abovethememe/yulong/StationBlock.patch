@@ -1,0 +1,16 @@
+--- a/com/abovethememe/yulong/StationBlock.java
++++ b/com/abovethememe/yulong/StationBlock.java
+@@ -50,5 +50,5 @@
+                 || type==ModuleType.PLANTER || type==ModuleType.COFFER) p.noOcclusion();
+         if (type==ModuleType.COFFER || type==ModuleType.SILL || type==ModuleType.FROST
+-                || type==ModuleType.BLUE || type==ModuleType.SUN) p.emissiveRendering((s,l,pos)->true);
++                || type==ModuleType.BLUE || type==ModuleType.SUN) p.emissiveRendering(s->true);
+         if (type==ModuleType.LEAF) p.sound(SoundType.GRASS).strength(.3f);
+         if (type==ModuleType.FIN || type==ModuleType.SLAB || type==ModuleType.LENS
+@@ -139,5 +139,5 @@
+     }
+ 
+-    @Override public void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
++    @Override public void entityInside(BlockState state, Level level, BlockPos pos, Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean precise) {
+         if (!(level instanceof ServerLevel) || level!=entity.level() || !entity.isAlive()) return;
+         if ((type.portal() || type==ModuleType.FILM || type==ModuleType.HATCH && state.getValue(OPEN))

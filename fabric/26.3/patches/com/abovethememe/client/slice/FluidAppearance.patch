@@ -1,0 +1,29 @@
+--- a/com/abovethememe/client/slice/FluidAppearance.java
++++ b/com/abovethememe/client/slice/FluidAppearance.java
+@@ -3,5 +3,4 @@
+ import com.abovethememe.core.conceptknife.FluidBody;
+ import com.abovethememe.core.conceptknife.LivingLiquefactionHandler;
+-import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry;
+ import net.minecraft.util.LightCoordsUtil;
+ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+@@ -17,16 +16,13 @@
+         var fluid=FluidBody.fluid(entity);
+         if (fluid==null) fluid=Fluids.WATER;
+-        var handler=FluidRenderingRegistry.INSTANCE.get(fluid);
+-        if (handler==null) return null;
++        if (!(entity.level() instanceof net.minecraft.client.multiplayer.ClientLevel level)) return null;
+         var state=fluid.defaultFluidState();
+-        var level=entity.level();
+         var pos=entity.blockPosition();
+         try {
+-            var sprites=handler.getFluidSprites(level,pos,state);
+-            if (sprites==null || sprites.length==0 || sprites[0]==null) return null;
+-            int tint=handler.getFluidColor(level,pos,state);
++            var model=net.minecraft.client.Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(state);
++            int tint=model.tintSource()==null ? -1 : model.tintSource().colorInWorld(state.createLegacyBlock(),level,pos);
+             int light=state.createLegacyBlock().getLightEmission();
+             float movement=Mth.clamp(Mth.sqrt(5.0F/Math.max(1,fluid.getTickDelay(level))),.24F,1.36F);
+-            return new FluidAppearance(sprites[0],sprites.length>1 && sprites[1]!=null?sprites[1]:sprites[0],
++            return new FluidAppearance(model.stillMaterial().sprite(),model.flowingMaterial().sprite(),
+                 tint,Mth.clamp(light,0,15),movement);
+         } catch (RuntimeException | LinkageError incompatible) { return null; }

@@ -1,0 +1,12 @@
+--- a/com/abovethememe/fabric/mixin/client/SoundPlayerMixin.java
++++ b/com/abovethememe/fabric/mixin/client/SoundPlayerMixin.java
+@@ -13,7 +13,7 @@
+ abstract class SoundPlayerMixin {
+     @WrapMethod(method="play")
+-    private void oob$sound(SoundInstance sound,Operation<Void> next) {
++    private SoundEngine.PlayResult oob$sound(SoundInstance sound,Operation<SoundEngine.PlayResult> next) {
+         var event=Platform.EVENT_BUS.fire(new PlaySoundEvent(sound));
+-        if(!event.isCanceled() && event.getSound()!=null) next.call(event.getSound());
++        return !event.isCanceled() && event.getSound()!=null ? next.call(event.getSound()) : SoundEngine.PlayResult.NOT_STARTED;
+     }
+ }

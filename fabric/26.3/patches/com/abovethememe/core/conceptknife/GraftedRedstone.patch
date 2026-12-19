@@ -1,0 +1,25 @@
+--- a/com/abovethememe/core/conceptknife/GraftedRedstone.java
++++ b/com/abovethememe/core/conceptknife/GraftedRedstone.java
+@@ -170,5 +170,5 @@
+             if ((connections && side.getAxis().isHorizontal() && block instanceof RedstoneWireBlock)
+                     || (powerChanged && block instanceof ObserverBlock)) {
+-                level.neighborShapeChanged(side.getOpposite(), host, next, pos, Block.UPDATE_CLIENTS, 64);
++                level.neighborShapeChanged(side.getOpposite(), next, pos, host, Block.UPDATE_CLIENTS, 64);
+             } else if (powerChanged) {
+                 observed(level, next, side.getOpposite());
+@@ -184,6 +184,6 @@
+             BlockPos output = pos.relative(facing.getOpposite());
+             if (level.isLoaded(output)) {
+-                level.neighborChanged(output, host, pos);
+-                level.updateNeighborsAtExceptFromFacing(output, host, facing);
++                level.neighborChanged(output, host, null);
++                level.updateNeighborsAtExceptFromFacing(output, host, facing, null);
+             }
+             return;
+@@ -307,5 +307,5 @@
+         if (data.getBooleanOr("inverted", false)) amount = 15 - amount;
+         else if (amount > 0) {
+-            float angle = level.getSunAngle(1);
++            float angle = level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SUN_ANGLE, pos) * Mth.DEG_TO_RAD;
+             float nearest = angle < Mth.PI ? 0 : Mth.TWO_PI;
+             amount = Math.round(amount * Mth.cos(angle + (nearest - angle) * .2f));

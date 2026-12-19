@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/egg/EggHud.java
++++ b/com/abovethememe/client/egg/EggHud.java
+@@ -229,5 +229,5 @@
+     static void besidePrint(GuiGraphicsExtractor g,boolean sharingScreen) {
+         var mc=Minecraft.getInstance();
+-        if (mc.player==null || mode!=OPEN || mc.gui.hud.isHidden() || mc.getOverlay()!=null) return;
++        if (mc.player==null || mode!=OPEN || mc.gui.hud.isHidden() || mc.gui.overlay()!=null) return;
+         int margin=g.guiWidth()/2-131;
+         int w=Math.min(158,margin-12)&~1;

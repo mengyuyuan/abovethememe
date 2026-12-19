@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/client/OrientationMixin.java
++++ b/com/abovethememe/fabric/mixin/client/OrientationMixin.java
+@@ -14,9 +14,9 @@
+     @Shadow protected abstract void setRotation(float yaw,float pitch);
+ 
+-    @Inject(method="setup",at=@At("TAIL"))
++    @Inject(method="alignWithEntity",at=@At("TAIL"))
+     private void oob$tilt(CallbackInfo ci) {
+         var view=(Camera)(Object)this;
+-        var angles=Platform.EVENT_BUS.fire(new ViewportEvent.ComputeCameraAngles(view.getYRot(),view.getXRot()));
+-        if(view.getYRot()!=angles.getYaw() || view.getXRot()!=angles.getPitch()) setRotation(angles.getYaw(),angles.getPitch());
++        var angles=Platform.EVENT_BUS.fire(new ViewportEvent.ComputeCameraAngles(view.yRot(),view.xRot()));
++        if(view.yRot()!=angles.getYaw() || view.xRot()!=angles.getPitch()) setRotation(angles.getYaw(),angles.getPitch());
+         if(angles.getRoll()!=0) view.rotation().rotateZ(-(float)Math.toRadians(angles.getRoll()));
+     }

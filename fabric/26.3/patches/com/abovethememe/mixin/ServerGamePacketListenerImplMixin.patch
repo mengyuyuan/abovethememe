@@ -1,0 +1,25 @@
+--- a/com/abovethememe/mixin/ServerGamePacketListenerImplMixin.java
++++ b/com/abovethememe/mixin/ServerGamePacketListenerImplMixin.java
+@@ -107,16 +107,14 @@
+ 
+     @org.spongepowered.asm.mixin.injection.Inject(
+-            method = "teleport(DDDFFLjava/util/Set;)V",
++            method = "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+             at = @At("HEAD"),
+             cancellable = true
+     )
+-    private void abovethememe$blockPrisonPacketTeleport(double x, double y, double z,
+-                                                        float yRot, float xRot,
+-                                                        java.util.Set<net.minecraft.world.entity.Relative> rel,
+-                                                        org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
++    private void abovethememe$blockPrisonPacketTeleport(net.minecraft.world.entity.PositionMoveRotation target,
++                                                   java.util.Set<net.minecraft.world.entity.Relative> rel, CallbackInfo ci) {
+         if (this.player != null) {
+-            // In 1.20.1 these arguments are absolute. Relative flags only affect client packet encoding.
+-            if (VoidPrisonManager.shouldBlockDirectTeleport(
+-                    this.player, x, y, z, this.player.level().dimension())) {
++            var pos=net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(
++                net.minecraft.world.entity.PositionMoveRotation.of(player), target, rel).position();
++            if (VoidPrisonManager.shouldBlockDirectTeleport(player,pos.x,pos.y,pos.z,player.level().dimension())) {
+                 ci.cancel();
+             }

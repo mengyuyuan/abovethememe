@@ -1,0 +1,20 @@
+--- a/com/abovethememe/photo/FilmDisplay.java
++++ b/com/abovethememe/photo/FilmDisplay.java
+@@ -243,5 +243,5 @@
+         if (!actors.containsKey(e) && !AvatarPlayer.ready(e)) return false;
+         g.nextStratum();
+-        var pose=g.pose();
++        var pose=new PoseStack();
+         pose.pushPose();
+         pose.translate(x,y,50);
+@@ -251,7 +251,8 @@
+         pose.rotate(Axis.XP.rotationDegrees(avatar?-pitch:pitch));
+         pose.rotate(Axis.YP.rotationDegrees(yaw));
+-        var buffers=com.abovethememe.fabric.client.render.MultiBufferSource.current();
++        var buffers=new com.abovethememe.fabric.client.render.GuiMeshes.Preview();
+         boolean full=actor(e,pose,buffers,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
+-        buffers.endBatch();
++        int extent=Math.max(8,Math.min(150,(int)Math.ceil(scale*Math.max(e.getBbWidth(),e.getBbHeight()))+4));
++        buffers.finish(g,x-extent,y-extent,2*extent,2*extent);
+         pose.popPose();
+         return full;

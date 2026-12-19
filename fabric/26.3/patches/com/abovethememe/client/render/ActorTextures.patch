@@ -1,0 +1,14 @@
+--- a/com/abovethememe/client/render/ActorTextures.java
++++ b/com/abovethememe/client/render/ActorTextures.java
+@@ -14,9 +14,8 @@
+     static Identifier player(UUID id,PlayerInfo info,Identifier previous) {
+         if (info!=null) return info.getSkin().body().texturePath();
+-        return previous!=null ? previous : DefaultPlayerSkin.get(id).texture();
++        return previous!=null ? previous : DefaultPlayerSkin.get(id).body().texturePath();
+     }
+     static SpriteContents sprite(Identifier id,NativeImage image) {
+-        return new SpriteContents(id,new FrameSize(image.getWidth(),image.getHeight()),image,
+-                net.minecraft.server.packs.resources.ResourceMetadata.EMPTY);
++        return new SpriteContents(id,new FrameSize(image.getWidth(),image.getHeight()),image);
+     }
+ }

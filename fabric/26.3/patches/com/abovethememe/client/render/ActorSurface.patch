@@ -1,0 +1,42 @@
+--- a/com/abovethememe/client/render/ActorSurface.java
++++ b/com/abovethememe/client/render/ActorSurface.java
+@@ -2,5 +2,4 @@
+ 
+ import com.abovethememe.core.conceptknife.ItemLooks;
+-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+ import com.mojang.blaze3d.platform.NativeImage;
+ import net.minecraft.client.Minecraft;
+@@ -10,5 +9,4 @@
+ import net.minecraft.resources.Identifier;
+ import net.minecraft.world.entity.LivingEntity;
+-import org.lwjgl.opengl.GL11;
+ 
+ import java.util.LinkedHashMap;
+@@ -69,5 +67,5 @@
+ 
+     // Online skins may exist only as a client texture. Read that texture once,
+-    // preserving the caller's binding. No pixel data is sent or saved.
++    // without accessing any desktop buffers. No pixel data is sent or saved.
+     private static NativeImage pixels(Identifier location) throws java.io.IOException {
+         var mc=Minecraft.getInstance();
+@@ -78,19 +76,5 @@
+         var texture=mc.getTextureManager().byPath.get(location);
+         if (texture==null || texture==mc.getTextureManager().byPath.get(net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())) return null;
+-        int old=GlStateManager._getInteger(GL11.GL_TEXTURE_BINDING_2D);
+-        try {
+-            texture.bind();
+-            int w=GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D,0,GL11.GL_TEXTURE_WIDTH);
+-            int h=GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D,0,GL11.GL_TEXTURE_HEIGHT);
+-            if (w<1 || h<1 || w>4096 || h>4096) return null;
+-            var image=new NativeImage(w,h,false);
+-            try {
+-                image.downloadTexture(0,false);
+-                return image;
+-            } catch (RuntimeException error) {
+-                image.close();
+-                throw error;
+-            }
+-        } finally { GlStateManager._bindTexture(old); }
++        return com.abovethememe.fabric.client.render.Frames.pixels(texture,4096);
+     }
+ 

@@ -1,0 +1,13 @@
+--- a/com/abovethememe/core/authorbrush/AuthorCalligraphySpell.java
++++ b/com/abovethememe/core/authorbrush/AuthorCalligraphySpell.java
+@@ -536,7 +536,7 @@
+                 case COARSE_DIRT -> Blocks.COARSE_DIRT.defaultBlockState();
+                 case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+-                case ORANGE_TERRACOTTA -> Blocks.TERRACOTTA.pick(net.minecraft.world.item.DyeColor.ORANGE).defaultBlockState();
+-                case RED_TERRACOTTA -> Blocks.TERRACOTTA.pick(net.minecraft.world.item.DyeColor.RED).defaultBlockState();
+-                case YELLOW_TERRACOTTA -> Blocks.TERRACOTTA.pick(net.minecraft.world.item.DyeColor.YELLOW).defaultBlockState();
++                case ORANGE_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.ORANGE).defaultBlockState();
++                case RED_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.RED).defaultBlockState();
++                case YELLOW_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.YELLOW).defaultBlockState();
+                 case PACKED_ICE -> Blocks.PACKED_ICE.defaultBlockState();
+                 case COAL_ORE -> Blocks.COAL_ORE.defaultBlockState();

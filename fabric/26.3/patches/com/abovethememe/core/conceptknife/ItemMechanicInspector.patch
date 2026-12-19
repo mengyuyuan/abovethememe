@@ -1,0 +1,58 @@
+--- a/com/abovethememe/core/conceptknife/ItemMechanicInspector.java
++++ b/com/abovethememe/core/conceptknife/ItemMechanicInspector.java
+@@ -394,5 +394,5 @@
+             if (!foodSevered) {
+                 Set<Integer> severedEffIndices = getSeveredFoodEffectIndices(stack);
+-                var foodEffs = food.effects();
++                var foodEffs = com.abovethememe.fabric.Meals.doses(stack);
+                 for (int idx = 0; idx < foodEffs.size(); idx++) {
+                     MobEffectInstance effInst = foodEffs.get(idx).effect();
+@@ -459,5 +459,5 @@
+                     int dur = eTag.contains("EffectDuration")
+                             ? Math.max(1, eTag.getIntOr("EffectDuration", 0))
+-                            : SuspiciousStewItem.DEFAULT_DURATION;
++                            : net.minecraft.world.item.component.SuspiciousStewEffects.DEFAULT_DURATION;
+                     String effTitle = stewEff.getDisplayName().getString()
+                             + (stewEff.isInstantaneous() ? "" : " (" + Math.max(1, dur / 20) + "s)");
+@@ -613,5 +613,5 @@
+             ));
+         }
+-        if (stack.has(net.minecraft.core.component.DataComponents.FIRE_RESISTANT)) {
++        if (stack.has(net.minecraft.core.component.DataComponents.DAMAGE_RESISTANT)) {
+             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                     OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
+@@ -1028,5 +1028,5 @@
+             Set<Integer> alreadySevered = getSeveredFoodEffectIndices(target);
+             ListTag effList = new ListTag();
+-            var pairs = food.effects();
++            var pairs = com.abovethememe.fabric.Meals.doses(target);
+             for (int idx = 0; idx < pairs.size(); idx++) {
+                 if (alreadySevered.contains(idx)) {
+@@ -1143,5 +1143,5 @@
+                 int dur = eTag.contains("EffectDuration")
+                         ? Math.max(1, eTag.getIntOr("EffectDuration", 0))
+-                        : SuspiciousStewItem.DEFAULT_DURATION;
++                        : net.minecraft.world.item.component.SuspiciousStewEffects.DEFAULT_DURATION;
+                 stewEffects.remove(idx);
+             StackData.stew(target,stewEffects);
+@@ -1160,5 +1160,5 @@
+                 FoodProperties food = target.get(net.minecraft.core.component.DataComponents.FOOD);
+                 if (food == null || idx < 0) return ItemStack.EMPTY;
+-                var possible = food.effects();
++                var possible = com.abovethememe.fabric.Meals.doses(target);
+                 if (idx >= possible.size()) return ItemStack.EMPTY;
+                 var picked = possible.get(idx);
+@@ -1199,5 +1199,5 @@
+             if ("item_prop:fire_resistant".equals(strParam)) {
+                 CompoundTag tag = StackData.getOrCreateTag(target);
+-                if (!target.has(net.minecraft.core.component.DataComponents.FIRE_RESISTANT) || tag.getBooleanOr(TAG_SEVERED_FIRE_RESIST, false)) {
++                if (!target.has(net.minecraft.core.component.DataComponents.DAMAGE_RESISTANT) || tag.getBooleanOr(TAG_SEVERED_FIRE_RESIST, false)) {
+                     return ItemStack.EMPTY;
+                 }
+@@ -1639,5 +1639,5 @@
+                     continue;
+                 }
+-                CompoundTag mTag = entry.getValue().save();
++                CompoundTag mTag = (CompoundTag)net.minecraft.world.entity.ai.attributes.AttributeModifier.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, entry.getValue()).getOrThrow();
+                 mTag.putString("AttributeName", attrId.toString());
+                 mTag.putString("Slot", slot.getName());

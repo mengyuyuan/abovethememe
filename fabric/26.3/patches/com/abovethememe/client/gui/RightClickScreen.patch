@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/gui/RightClickScreen.java
++++ b/com/abovethememe/client/gui/RightClickScreen.java
+@@ -29,5 +29,5 @@
+         next.parent=mc.gui.screen() instanceof RightClickScreen previous?previous.parent:mc.gui.screen();
+         // Keep the original inventory attached while this short decision is open.
+-        mc.gui.screen()=null;
++        mc.gui.screen=null;
+         mc.gui.setScreen(next);
+     }

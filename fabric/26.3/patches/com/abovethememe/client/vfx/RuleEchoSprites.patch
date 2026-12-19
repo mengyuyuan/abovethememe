@@ -1,0 +1,10 @@
+--- a/com/abovethememe/client/vfx/RuleEchoSprites.java
++++ b/com/abovethememe/client/vfx/RuleEchoSprites.java
+@@ -57,5 +57,6 @@
+             MobEffect effect = net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getValue(id);
+             if (effect != null) {
+-                var icon = mc.getMobEffectTextures().get(com.abovethememe.port.Port.effect(effect));
++                var icon = mc.getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.GUI)
++                        .getSprite(net.minecraft.client.gui.Hud.getMobEffectSprite(com.abovethememe.port.Port.effect(effect)));
+                 if (usable(icon)) return List.of(icon);
+             }

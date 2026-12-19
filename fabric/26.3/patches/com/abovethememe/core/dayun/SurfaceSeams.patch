@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/dayun/SurfaceSeams.java
++++ b/com/abovethememe/core/dayun/SurfaceSeams.java
+@@ -415,5 +415,5 @@
+                 for (int i=-2;i<=2;i++) {
+                     Vec3 p=edge.center().add(axis.scale(i*.19)).subtract(vec(edge.out).scale(i==0?.08:0));
+-                    level.sendParticles(sp,thread,false,p.x,p.y,p.z,1,0,0,0,0);
++                    level.sendParticles(sp,thread,false,false,p.x,p.y,p.z,1,0,0,0,0);
+                 }
+                 if (++shown>=12) break;

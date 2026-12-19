@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/ConceptKnifeDispatcher.java
++++ b/com/abovethememe/core/conceptknife/ConceptKnifeDispatcher.java
+@@ -2130,5 +2130,5 @@
+                 || cap.hasSeveredKey(msg.strParam())) return;
+         MobEffectInstance sample = DynamicModBehaviorSniffer.observedEffects(target).stream()
+-                .filter(it -> it.getEffect() == effect).findFirst().orElse(null);
++                .filter(it -> it.getEffect().value() == effect).findFirst().orElse(null);
+         if (sample == null) return;
+         cap.addSeveredKey(msg.strParam());
+@@ -3513,5 +3513,5 @@
+             ItemStack st = player.getInventory().getItem(i);
+             if (!st.isEmpty() && player.getCooldowns().isOnCooldown(com.abovethememe.fabric.Gameplay.stack(st.getItem()))) {
+-                player.getCooldowns().removeCooldown(st.getItem());
++                player.getCooldowns().removeCooldown(player.getCooldowns().getCooldownGroup(st));
+             }
+         }

@@ -1,0 +1,11 @@
+--- a/com/abovethememe/fabric/mixin/client/KeyCodesMixin.java
++++ b/com/abovethememe/fabric/mixin/client/KeyCodesMixin.java
+@@ -12,6 +12,6 @@
+ abstract class KeyCodesMixin {
+     @Inject(method="keyPress",at=@At("RETURN"))
+-    private void oob$key(long window,int key,int sc,int action,int mods,CallbackInfo ci) {
+-        Platform.EVENT_BUS.post(new InputEvent.Key(key,sc,action));
++    private void oob$key(long window,int action,net.minecraft.client.input.KeyEvent event,CallbackInfo ci) {
++        Platform.EVENT_BUS.post(new InputEvent.Key(event.key(),event.keycode(),action));
+     }
+ }

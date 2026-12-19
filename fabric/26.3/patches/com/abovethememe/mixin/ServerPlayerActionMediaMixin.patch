@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/ServerPlayerActionMediaMixin.java
++++ b/com/abovethememe/mixin/ServerPlayerActionMediaMixin.java
+@@ -45,5 +45,5 @@
+     }
+ 
+-    @WrapOperation(method = "tick", at = @At(value = "INVOKE",
++    @WrapOperation(method = "tickPlayer", at = @At(value = "INVOKE",
+             target = "Lnet/minecraft/server/level/ServerPlayer;doTick()V"), require = 0)
+     private void abovethememe$identifyPlayer(ServerPlayer player, Operation<Void> tick) {

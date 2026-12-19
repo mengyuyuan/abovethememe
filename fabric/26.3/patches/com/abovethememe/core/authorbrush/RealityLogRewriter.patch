@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/authorbrush/RealityLogRewriter.java
++++ b/com/abovethememe/core/authorbrush/RealityLogRewriter.java
+@@ -342,5 +342,5 @@
+         Matcher fm = Pattern.compile("fire=(true|false)").matcher(clean.toLowerCase(Locale.ROOT));
+         if (fm.find()) {
+-            sl.getGameRules().set(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, Boolean.parseBoolean(fm.group(1)), server);
++            sl.getGameRules().set(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, Boolean.parseBoolean(fm.group(1)) ? 128 : 0, server);
+         }
+         Matcher mm = Pattern.compile("mob_spawn=(true|false)").matcher(clean.toLowerCase(Locale.ROOT));

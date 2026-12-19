@@ -1,0 +1,22 @@
+--- a/com/abovethememe/mixin/GraftedRedstoneWireMixin.java
++++ b/com/abovethememe/mixin/GraftedRedstoneWireMixin.java
+@@ -21,5 +21,5 @@
+ @Mixin(RedstoneWireBlock.class)
+ public abstract class GraftedRedstoneWireMixin {
+-    @Inject(method = "calculateTargetStrength", at = @At("RETURN"), cancellable = true)
++    @Inject(method = "getBlockSignal", at = @At("RETURN"), cancellable = true)
+     private void abovethememe$pulsePower(Level world, BlockPos wire, CallbackInfoReturnable<Integer> cir) {
+         if (cir.getReturnValueI() < 15 && world instanceof ServerLevel level && WirePulsePower.supplies(level, wire))
+@@ -27,9 +27,7 @@
+     }
+ 
+-    @Inject(method = "onRemove", at = @At("HEAD"))
+-    private void abovethememe$forgetPulse(BlockState state, Level world, BlockPos pos, BlockState replacement,
+-                                         boolean moving, CallbackInfo ci) {
+-        if (world instanceof ServerLevel level && state.is(Blocks.REDSTONE_WIRE) && !replacement.is(Blocks.REDSTONE_WIRE))
+-            WirePulsePower.removed(level, pos);
++    @Inject(method = "affectNeighborsAfterRemoval", at = @At("HEAD"))
++    private void abovethememe$forgetPulse(BlockState state, ServerLevel level, BlockPos pos, boolean moving, CallbackInfo ci) {
++        if (!level.getBlockState(pos).is(Blocks.REDSTONE_WIRE)) WirePulsePower.removed(level,pos);
+     }
+ 

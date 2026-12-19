@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/ArmorReadMixin.java
++++ b/com/abovethememe/mixin/ArmorReadMixin.java
+@@ -13,5 +13,5 @@
+ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+ 
+-@Mixin({Player.class,Mob.class,ArmorStand.class})
++@Mixin(LivingEntity.class)
+ public abstract class ArmorReadMixin {
+     @Inject(method="getItemBySlot",at=@At("RETURN"),cancellable=true)

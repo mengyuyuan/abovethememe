@@ -1,0 +1,9 @@
+--- a/com/abovethememe/item/JsonTraitPaperItem.java
++++ b/com/abovethememe/item/JsonTraitPaperItem.java
+@@ -2297,5 +2297,5 @@
+         try {
+             Identifier id = Identifier.tryParse(lootStr);
+-            if (id == null || BuiltInLootTables.EMPTY.equals(id)) {
++            if (id == null || net.minecraft.resources.Identifier.withDefaultNamespace("empty").equals(id)) {
+                 return false;
+             }

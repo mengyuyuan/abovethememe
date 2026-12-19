@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/authorbrush/WorldCodexEngine.java
++++ b/com/abovethememe/core/authorbrush/WorldCodexEngine.java
+@@ -97,5 +97,5 @@
+             UNDO_STACK.removeFirst();
+         }
+-        UNDO_STACK.addLast(new CodexUndoSnapshot(real.save(new CompoundTag(),com.abovethememe.port.Port.registries()), man.save(new CompoundTag(),com.abovethememe.port.Port.registries()), grMap));
++        UNDO_STACK.addLast(new CodexUndoSnapshot(real.save(new CompoundTag()), man.save(new CompoundTag()), grMap));
+     }
+ 

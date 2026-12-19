@@ -1,0 +1,25 @@
+--- a/com/abovethememe/core/conceptknife/ToolWorkHooks.java
++++ b/com/abovethememe/core/conceptknife/ToolWorkHooks.java
+@@ -34,5 +34,5 @@
+     static boolean borrowedSwing(ItemStack item,LivingEntity user,net.minecraft.world.InteractionHand hand) {
+         return UseEmissions.gesture(item,user,UseEmissions.Gesture.SWING,null,null,
+-                ()->{ user.swing(hand,true); return true; });
++                ()->{ user.swing(hand,user.getItemInHand(hand).getAttackAnimation(),true); return true; });
+     }
+ 
+@@ -58,5 +58,5 @@
+         };
+         var food=stack.get(net.minecraft.core.component.DataComponents.FOOD);
+-        if (food!=null) for (var pair:food.effects()) add.accept(pair.effect());
++        if (food!=null) for (var pair:com.abovethememe.fabric.Meals.doses(stack)) add.accept(pair.effect());
+         com.abovethememe.port.PotionUtils.getMobEffects(stack).forEach(add);
+         return ids;
+@@ -104,6 +104,6 @@
+         var item=stack.getItem();
+         HitEffects.call(stack,attacker,target,false,()->{
+-            boolean hit=item.hurtEnemy(stack,target,attacker);
+-            if (hit && !stack.isEmpty() && stack.is(item)) item.postHurtEnemy(stack,target,attacker);
++            boolean hit=stack.hurtEnemy(target,attacker);
++            if (hit && !stack.isEmpty() && stack.is(item)) stack.postHurtEnemy(target,attacker);
+             return hit;
+         });

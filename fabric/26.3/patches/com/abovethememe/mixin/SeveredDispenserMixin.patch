@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/SeveredDispenserMixin.java
++++ b/com/abovethememe/mixin/SeveredDispenserMixin.java
+@@ -19,5 +19,5 @@
+     @Inject(method = "neighborChanged", at = @At("HEAD"), cancellable = true)
+     private void abovethememe$severTrigger(BlockState state, Level level, BlockPos pos, Block other,
+-                                          BlockPos changed, boolean moving, CallbackInfo ci) {
++                                          net.minecraft.world.level.redstone.Orientation changed, boolean moving, CallbackInfo ci) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_UI)
+                 || level instanceof ServerLevel server && MachineDispenser.inCallback(server, pos)) ci.cancel();

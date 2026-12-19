@@ -1,0 +1,85 @@
+--- a/com/abovethememe/mixin/client/WindowMixin.java
++++ b/com/abovethememe/mixin/client/WindowMixin.java
+@@ -1,70 +1,24 @@
+ package com.abovethememe.mixin.client;
+ 
++import com.abovethememe.config.ClientConfig;
+ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+ import com.mojang.blaze3d.platform.Window;
+-import com.abovethememe.fabric.Platform.Paths;
+-import org.lwjgl.glfw.GLFW;
++import com.mojang.renderpearl.api.device.GpuBackend;
++import org.lwjgl.sdl.SDLVideo;
+ import org.spongepowered.asm.mixin.Mixin;
+-import org.spongepowered.asm.mixin.Unique;
+ import org.spongepowered.asm.mixin.injection.At;
+ 
+-import java.nio.charset.StandardCharsets;
+-import java.nio.file.Files;
+-import java.nio.file.Path;
+-import java.util.Locale;
+-
+ @Mixin(Window.class)
+-public abstract class WindowMixin {
+-
+-    @Unique
+-    private static volatile Boolean abovethememe$cachedTransparentWindow;
+-
+-    @Unique
+-    private static boolean abovethememe$isTransparentWindowEnabled() {
+-        Boolean cached = abovethememe$cachedTransparentWindow;
+-        if (cached != null) {
+-            return cached;
++abstract class WindowMixin {
++    @WrapOperation(method="createWindow",at=@At(value="INVOKE",
++            target="Lcom/mojang/renderpearl/api/device/GpuBackend;createWindow(Ljava/lang/String;IIJ)J"))
++    private long oob$transparent(GpuBackend device,String title,int width,int height,long flags,Operation<Long> next) {
++        if (org.lwjgl.system.Platform.get()==org.lwjgl.system.Platform.WINDOWS
++                && ClientConfig.ENABLE_TRANSPARENT_WINDOW.get()) {
++            long handle=next.call(device,title,width,height,flags | SDLVideo.SDL_WINDOW_TRANSPARENT);
++            if (handle!=0) return handle;
+         }
+-        boolean enabled = true;
+-        try {
+-            Path cfg = Paths.CONFIGDIR.get().resolve("abovethememe-client.toml");
+-            if (Files.isRegularFile(cfg)) {
+-                for (String raw : Files.readAllLines(cfg, StandardCharsets.UTF_8)) {
+-                    int commentIdx = raw.indexOf('#');
+-                    String line = (commentIdx >= 0 ? raw.substring(0, commentIdx) : raw).trim();
+-                    if (line.isEmpty()) {
+-                        continue;
+-                    }
+-                    int eq = line.indexOf('=');
+-                    if (eq > 0 && "enableTransparentWindow".equals(line.substring(0, eq).trim())) {
+-                        String val = line.substring(eq + 1).trim();
+-                        if ("false".equalsIgnoreCase(val)) {
+-                            enabled = false;
+-                        }
+-                        break;
+-                    }
+-                }
+-            }
+-        } catch (Throwable ignored) {
+-        }
+-        abovethememe$cachedTransparentWindow = enabled;
+-        return enabled;
+-    }
+-
+-    @WrapOperation(
+-            method = "<init>",
+-            at = @At(
+-                    value = "INVOKE",
+-                    target = "Lorg/lwjgl/glfw/GLFW;glfwDefaultWindowHints()V",
+-                    remap = false
+-            )
+-    )
+-    private void abovethememe$enableTransparentFramebuffer(Operation<Void> original) {
+-        original.call();
+-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+-        if (os.contains("win") && abovethememe$isTransparentWindowEnabled()) {
+-            GLFW.glfwWindowHint(GLFW.GLFW_TRANSPARENT_FRAMEBUFFER, GLFW.GLFW_TRUE);
+-        }
++        return next.call(device,title,width,height,flags);
+     }
+ }

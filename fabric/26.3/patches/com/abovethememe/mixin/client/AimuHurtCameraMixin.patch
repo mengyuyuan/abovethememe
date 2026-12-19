@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/client/AimuHurtCameraMixin.java
++++ b/com/abovethememe/mixin/client/AimuHurtCameraMixin.java
+@@ -13,5 +13,5 @@
+ public abstract class AimuHurtCameraMixin {
+     @Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$calmImpact(PoseStack pose, float partial, CallbackInfo ci) {
++    private void abovethememe$calmImpact(CallbackInfo ci) {
+         if (AimuClient.invertedView()) ci.cancel();
+     }

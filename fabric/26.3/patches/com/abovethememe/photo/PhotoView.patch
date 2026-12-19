@@ -1,0 +1,53 @@
+--- a/com/abovethememe/photo/PhotoView.java
++++ b/com/abovethememe/photo/PhotoView.java
+@@ -14,5 +14,5 @@
+ import net.minecraft.world.level.ClipContext;
+ import net.minecraft.world.phys.*;
+-import static org.lwjgl.glfw.GLFW.*;
++import static com.mojang.blaze3d.platform.InputConstants.*;
+ 
+ /** A local camera transform. The visitor stays the actual camera entity for networking,
+@@ -98,6 +98,5 @@
+     }
+     static void freeze(ClientInput input) {
+-        input.forwardImpulse=input.leftImpulse=0;
+-        input.left=input.right=input.up=input.down=input.jumping=input.shiftKeyDown=false;
++        com.abovethememe.fabric.client.Controls.stop(input,false);
+     }
+     public static boolean turn(double x,double y) {
+@@ -115,18 +114,18 @@
+     }
+     public static boolean key(int key,int action) {
+-        if (!active() || mc.gui.screen()!=null || action==GLFW_RELEASE) return false;
++        if (!active() || mc.gui.screen()!=null || action==RELEASE) return false;
+         String command=switch (key) {
+-            case GLFW_KEY_G, GLFW_KEY_ESCAPE -> "unfocus";
+-            case GLFW_KEY_V -> "eyes";
+-            case GLFW_KEY_LEFT_BRACKET -> "prevCue";
+-            case GLFW_KEY_RIGHT_BRACKET -> "nextCue";
+-            case GLFW_KEY_PERIOD -> "nextTick";
+-            case GLFW_KEY_COMMA -> "prevTick";
+-            case GLFW_KEY_J,GLFW_KEY_L -> "speed";
+-            case GLFW_KEY_K -> "play";
++            case KEY_G, KEY_ESCAPE -> "unfocus";
++            case KEY_V -> "eyes";
++            case KEY_LBRACKET -> "prevCue";
++            case KEY_RBRACKET -> "nextCue";
++            case KEY_PERIOD -> "nextTick";
++            case KEY_COMMA -> "prevTick";
++            case KEY_J,KEY_L -> "speed";
++            case KEY_K -> "play";
+             default -> null;
+         };
+         if (command==null) return false;
+-        if (action==GLFW_REPEAT && key!=GLFW_KEY_PERIOD && key!=GLFW_KEY_COMMA) return true;
++        if (action==REPEAT && key!=KEY_PERIOD && key!=KEY_COMMA) return true;
+         if (command.equals("unfocus")) { end(); return true; }
+         if (command.equals("eyes")) { eyes=!eyes; return true; }
+@@ -136,5 +135,5 @@
+         if (command.equals("play")) data.putBoolean("Playing",!clock.getBooleanOr("Playing", false));
+         if (command.equals("speed")) data.putInt("Speed",PhotoPlayhead.cycle(clock.getBooleanOr("Playing", false),
+-                clock.getIntOr("Speed", 0),key==GLFW_KEY_J));
++                clock.getIntOr("Speed", 0),key==KEY_J));
+         Viewer.send(command,data);
+         return true;

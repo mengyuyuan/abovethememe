@@ -1,0 +1,51 @@
+--- a/com/abovethememe/core/conceptknife/ConceptItemGrafting.java
++++ b/com/abovethememe/core/conceptknife/ConceptItemGrafting.java
+@@ -2497,5 +2497,5 @@
+         try (hand) {
+             if (start) return !UseEmissions.gesture(proxy,player,UseEmissions.Gesture.CHECK,null,pos,
+-                    ()->proxy.getItem().canAttackBlock(player.level().getBlockState(pos),player.level(),pos,player));
++                    ()->proxy.canDestroyBlock(player.level().getBlockState(pos),player.level(),pos,player));
+             ToolCargo.mine(proxy,level,state,pos,player);
+         } catch (RuntimeException | LinkageError incompatible) {
+@@ -2595,5 +2595,5 @@
+                 }
+             } else if (owner instanceof LivingEntity user) result = ItemGraftTick.run(level,user,proxy,slot,selected);
+-            else proxy.inventoryTick(level,owner,slot,selected);
++            else proxy.inventoryTick(level,owner,selected ? net.minecraft.world.entity.EquipmentSlot.MAINHAND : null);
+         } catch (RuntimeException | LinkageError error) {
+             warnProxyErrorOnce(target == null ? "inventoryTick" : "hurtEnemy",proxy,error);
+@@ -2856,5 +2856,5 @@
+                 && !player.getCooldowns().isOnCooldown(com.abovethememe.fabric.Gameplay.stack(stack.getItem()))) {
+             if (!player.level().isClientSide()) {
+-                ThrownEnderpearl pearl = new ThrownEnderpearl(player.level(), player);
++                ThrownEnderpearl pearl = new ThrownEnderpearl(player.level(), player, new ItemStack(Items.ENDER_PEARL));
+                 pearl.setItem(new ItemStack(Items.ENDER_PEARL));
+                 pearl.oob$tag().putBoolean(PlayerUniversalTraitHandler.TAG_NO_PEARL_RECOIL, true);
+@@ -3279,5 +3279,5 @@
+                     0.55f + living.getRandom().nextFloat() * 0.25f, 0.9f + living.getRandom().nextFloat() * 0.2f);
+             Vec3 look = living.getLookAngle();
+-            sl.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, stack),
++            sl.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(stack)),
+                     living.getX() + look.x * 0.45,
+                     living.getEyeY() - 0.12 + look.y * 0.25,
+@@ -3304,5 +3304,5 @@
+             if (nativeFood != null) {
+                 var severedIdx = ItemMechanicInspector.getSeveredFoodEffectIndices(stack);
+-                var nativeEffs = nativeFood.effects();
++                var nativeEffs = com.abovethememe.fabric.Meals.doses(stack);
+                 for (int i = 0; i < nativeEffs.size(); i++) {
+                     if (severedIdx.contains(i)) {
+@@ -3322,5 +3322,5 @@
+             if (level instanceof ServerLevel sl) {
+                 Vec3 look = player.getLookAngle();
+-                sl.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, stack),
++                sl.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(stack)),
+                         player.getX() + look.x * 0.45,
+                         player.getEyeY() - 0.1 + look.y * 0.25,
+@@ -3403,5 +3403,5 @@
+         LivingEntity owner = proj.getOwner() instanceof LivingEntity le ? le : null;
+         for (int i = 0; i < effList.size(); i++) {
+-            MobEffectInstance inst = MobEffectInstance.load(effList.getCompoundOrEmpty(i));
++            MobEffectInstance inst = MobEffectInstance.CODEC.parse(com.abovethememe.port.Port.registries().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE),effList.getCompoundOrEmpty(i)).result().orElse(null);
+             if (inst != null) {
+                 applyGraftedEffectInstance(owner, target, inst);

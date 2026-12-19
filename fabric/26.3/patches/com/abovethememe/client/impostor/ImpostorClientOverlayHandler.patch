@@ -1,0 +1,31 @@
+--- a/com/abovethememe/client/impostor/ImpostorClientOverlayHandler.java
++++ b/com/abovethememe/client/impostor/ImpostorClientOverlayHandler.java
+@@ -63,5 +63,5 @@
+                 if (mc.gui != null) {
+                     String key = pkt.valueInt() == 1 ? "multiplayer.player.joined" : "multiplayer.player.left";
+-                    mc.gui.hud.getChat().addMessage(Component.translatable(key, pkt.actorName()).withStyle(ChatFormatting.YELLOW));
++                    mc.gui.hud.getChat().addClientSystemMessage(Component.translatable(key, pkt.actorName()).withStyle(ChatFormatting.YELLOW));
+                 }
+             }
+@@ -69,8 +69,8 @@
+                 if (mc.gui != null && !pkt.message().isEmpty()) {
+                     if (pkt.actorName().isEmpty()) {
+-                        mc.gui.hud.getChat().addMessage(Component.literal(pkt.message())
++                        mc.gui.hud.getChat().addClientSystemMessage(Component.literal(pkt.message())
+                                 .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+                     } else {
+-                        mc.gui.hud.getChat().addMessage(Component.literal("<" + pkt.actorName() + "> " + pkt.message()));
++                        mc.gui.hud.getChat().addClientSystemMessage(Component.literal("<" + pkt.actorName() + "> " + pkt.message()));
+                     }
+                 }
+@@ -159,8 +159,8 @@
+             if (screenPeekSide == 0) {
+                 int x = -drawW + slidePx;
+-                gg.blit(PEEK_TEX, x, topY, drawW, drawH, 0.0f, 0.0f, 64, 96, 64, 96);
++                gg.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,PEEK_TEX, x, topY, 0.0f, 0.0f, drawW, drawH, 64, 96, 64, 96);
+             } else {
+                 // Mirror UVs horizontally without negative scale so OpenGL backface culling does not hide it
+-                gg.blit(PEEK_TEX, w - slidePx, topY, drawW, drawH, 64.0f, 0.0f, -64, 96, 64, 96);
++                gg.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,PEEK_TEX, w - slidePx, topY, 64.0f, 0.0f, drawW, drawH, -64, 96, 64, 96);
+             }
+         } finally {

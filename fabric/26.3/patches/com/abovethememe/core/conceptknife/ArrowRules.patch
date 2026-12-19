@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ArrowRules.java
++++ b/com/abovethememe/core/conceptknife/ArrowRules.java
+@@ -75,5 +75,5 @@
+             var tag=ConceptRules.data(stack);
+             if (BowCallbacks.supported(stack.getItem()) && (tag==null || !tag.getBooleanOr(ItemMechanicInspector.TAG_SEVERED_SPECIAL, false))) {
+-                return new Host(read(tag,BOW),"bow-"+stack.getDescriptionId().hashCode(),v->{
++                return new Host(read(tag,BOW),"bow-"+stack.getItem().getDescriptionId().hashCode(),v->{
+                     if (v==BOW) ConceptRules.clear(stack,DELTA);
+                     else {

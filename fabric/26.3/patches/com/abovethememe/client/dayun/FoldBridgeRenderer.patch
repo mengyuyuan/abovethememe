@@ -1,0 +1,27 @@
+--- a/com/abovethememe/client/dayun/FoldBridgeRenderer.java
++++ b/com/abovethememe/client/dayun/FoldBridgeRenderer.java
+@@ -95,5 +95,5 @@
+             SIGHTS.values().removeIf(s -> s.end<=now);
+         }
+-        if (clicked && mc.gui.screen()==null && mc.getOverlay()==null && !mc.isPaused()
++        if (clicked && mc.gui.screen()==null && mc.gui.overlay()==null && !mc.isPaused()
+                 && mc.getCameraEntity()==mc.player && mc.player.isAlive() && !mc.player.isSpectator()
+                 && equipped(mc) && mc.player.isScoping())
+@@ -232,7 +232,7 @@
+             if (time!=null) {
+                 var pose = g.pose();
+-                pose.pushPose();
+-                pose.translate(12,10,0);
+-                pose.rotate(Axis.ZP.rotationDegrees(yaw));
++                pose.pushMatrix();
++                pose.translate((float)(12),(float)(10));
++                pose.rotate((float)Math.toRadians(yaw));
+                 for (int i=0;i<4;i++) {
+                     g.fill(-i,i-4,1-i,i-2,color);
+@@ -240,5 +240,5 @@
+                 }
+                 g.fill(0,-3,1,5,color);
+-                pose.popPose();
++                pose.popMatrix();
+                 left += 14;
+                 g.text(font, time, width-font.width(time)-8, 6, com.abovethememe.fabric.client.Ui26.ink(color), false);

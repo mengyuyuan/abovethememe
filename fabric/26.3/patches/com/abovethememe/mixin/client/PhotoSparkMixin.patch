@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/client/PhotoSparkMixin.java
++++ b/com/abovethememe/mixin/client/PhotoSparkMixin.java
+@@ -11,11 +11,8 @@
+ abstract class PhotoSparkMixin implements SparkRecorder.Atlas {
+     @org.spongepowered.asm.mixin.Shadow @org.spongepowered.asm.mixin.Final
+-    private java.util.Map<net.minecraft.resources.Identifier,? extends SpriteSet> spriteSets;
+-
++    private ParticleResources resourceManager;
+     @Override public SpriteSet above$strip(net.minecraft.resources.Identifier id) {
+-        return spriteSets.get(id);
++        return ((SparkRecorder.Atlas)(Object)resourceManager).above$strip(id);
+     }
+-
+-    // The factory identifies custom effects that reuse vanilla sprite sheets.
+     @Inject(method="createParticle",at=@At("RETURN"))
+     private void above$observeType(ParticleOptions options,double x,double y,double z,double dx,double dy,double dz,

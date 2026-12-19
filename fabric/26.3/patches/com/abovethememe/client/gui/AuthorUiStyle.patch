@@ -1,0 +1,40 @@
+--- a/com/abovethememe/client/gui/AuthorUiStyle.java
++++ b/com/abovethememe/client/gui/AuthorUiStyle.java
+@@ -214,5 +214,5 @@
+ 
+         @Override
+-        public void onPress() {
++        public void onPress(net.minecraft.client.input.InputWithModifiers input) {
+             if (onClick != null) {
+                 onClick.run();
+@@ -226,5 +226,5 @@
+ 
+         @Override
+-        protected void renderWidget(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
++        protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+             Palette p = palette();
+             Font font = Minecraft.getInstance().font;
+@@ -319,9 +319,9 @@
+ 
+         public CodexTextArea(Font font, int x, int y, int width, int height, Component placeholder, Component narrationTitle) {
+-            super(font, x, y, width, height, placeholder, narrationTitle);
++            super(font, x, y, width, height, placeholder, narrationTitle,0xffe0e0e0,true,0xffd0d0d0,true,true);
+         }
+ 
+         @Override
+-        protected void renderBorder(GuiGraphicsExtractor g, int x, int y, int w, int h) {
++        protected void extractBorder(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+             Palette p = palette();
+             int borderCol = this.isFocused() ? p.editorFocusBorder() : p.editorBorder();
+@@ -332,9 +332,9 @@
+         public void scrollToLine(int lineIndex, int lineHeight) {
+             double target = Math.max(0.0, lineIndex * (double) Math.max(1, lineHeight) - lineHeight);
+-            this.setScrollAmount(Math.min(this.getMaxScrollAmount(), target));
++            this.setScrollAmount(Math.min(this.maxScrollAmount(), target));
+         }
+ 
+         public void scrollToBottom() {
+-            this.setScrollAmount(this.getMaxScrollAmount());
++            this.setScrollAmount(this.maxScrollAmount());
+         }
+     }

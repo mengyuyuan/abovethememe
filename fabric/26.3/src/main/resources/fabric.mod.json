@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "abovethememe",
+  "version": "@VERSION@",
+  "name": "模因之上 / Above the Meme",
+  "license": "MIT",
+  "environment": "*",
+  "description": "切割、移植特性，走进留影，驾九龙巡游。",
+  "entrypoints": {
+    "main": [
+      "com.abovethememe.AboveTheMemeMod"
+    ],
+    "client": [
+      "com.abovethememe.fabric.client.ClientInit"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "mixins": [
+    "abovethememe.mixins.json",
+    "abovethememe.fabric.mixins.json"
+  ],
+  "custom": {
+    "loom:injected_interfaces": {
+      "net/minecraft/world/entity/Entity": [
+        "com/abovethememe/fabric/EntityMemory"
+      ],
+      "net/minecraft/world/level/block/entity/BlockEntity": [
+        "com/abovethememe/fabric/EntityMemory"
+      ],
+      "net/minecraft/nbt/CompoundTag": [
+        "com/abovethememe/fabric/TagTypes"
+      ]
+    }
+  },
+  "accessWidener": "abovethememe.accesswidener"
+}

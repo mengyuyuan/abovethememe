@@ -1,0 +1,32 @@
+--- a/com/abovethememe/mixin/client/HorseArmorLayerMixin.java
++++ b/com/abovethememe/mixin/client/HorseArmorLayerMixin.java
+@@ -13,22 +13,12 @@
+ import org.spongepowered.asm.mixin.Mixin;
+ 
+-@Mixin(LivingEntityRenderer.class)
++@Mixin(net.minecraft.client.renderer.entity.HorseRenderer.class)
+ public abstract class HorseArmorLayerMixin {
+-    // Vanilla's dyed layer calls Horse.getArmor(), while mod layers such as Spore
+-    // read CHEST directly. The same source must be visible to all layers for one draw.
+-    @WrapMethod(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;I)V")
+-    private void abovethememe$horseLayers(LivingEntity wearer,float yaw,float partial,PoseStack pose,
+-                                          MultiBufferSource buffers,int light,Operation<Void> original) {
+-        if (wearer instanceof Horse horse) {
+-            var host=horse.getBodyArmorItem();
+-            var armor=MountArmor.effective(host);
+-            if (armor!=host) {
+-                try (var view=BorrowedEquipment.open(horse,BorrowedEquipment.index(horse,EquipmentSlot.CHEST),armor)) {
+-                    original.call(wearer,yaw,partial,pose,buffers,light);
+-                }
+-                return;
+-            }
+-        }
+-        original.call(wearer,yaw,partial,pose,buffers,light);
++    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(
++        method="extractRenderState(Lnet/minecraft/world/entity/animal/equine/Horse;Lnet/minecraft/client/renderer/entity/state/HorseRenderState;F)V",
++        at=@org.spongepowered.asm.mixin.injection.At(value="INVOKE",
++        target="Lnet/minecraft/world/entity/animal/equine/Horse;getBodyArmorItem()Lnet/minecraft/world/item/ItemStack;"))
++    private net.minecraft.world.item.ItemStack above$horse(net.minecraft.world.item.ItemStack armor) {
++        return MountArmor.effective(armor);
+     }
+ }

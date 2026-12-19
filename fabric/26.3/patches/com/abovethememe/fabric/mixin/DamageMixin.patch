@@ -1,0 +1,32 @@
+--- a/com/abovethememe/fabric/mixin/DamageMixin.java
++++ b/com/abovethememe/fabric/mixin/DamageMixin.java
+@@ -17,12 +17,12 @@
+ abstract class DamageMixin {
+     @WrapMethod(method="actuallyHurt")
+-    private void oob$beforeArmor(DamageSource source,float amount,Operation<Void> next) {
++    private void oob$beforeArmor(net.minecraft.server.level.ServerLevel level,DamageSource source,float amount,Operation<Void> next) {
+         var victim=(LivingEntity)(Object)this;
+         if(!GameVersion.MODERN) {
+             var event=Platform.EVENT_BUS.fire(new LivingHurtEvent(victim,source,amount));
+-            if(!event.isCanceled() && event.getAmount()>0) next.call(source,event.getAmount());
++            if(!event.isCanceled() && event.getAmount()>0) next.call(level,source,event.getAmount());
+         } else {
+             float old=victim.getHealth();
+-            next.call(source,amount);
++            next.call(level,source,amount);
+             float dealt=old-victim.getHealth();
+             if(dealt>0) Platform.EVENT_BUS.post(new LivingDamageEvent.Post(victim,source,dealt));
+@@ -32,10 +32,8 @@
+     // The vanilla implementations both store absorbed damage in slot 4 just before
+     // awarding absorption stats. Alter only the amount applied to red hearts.
+-    @ModifyVariable(method="actuallyHurt",at=@At("STORE"),index=4)
+-    private float oob$afterArmor(float absorbed,DamageSource source,float amount,
+-            @Local(argsOnly=true) com.llamalad7.mixinextras.sugar.ref.LocalFloatRef remaining) {
++    @ModifyVariable(method="actuallyHurt",at=@At(value="STORE",ordinal=1),index=3,argsOnly=true)
++    private float oob$afterArmor(float amount,net.minecraft.server.level.ServerLevel level,DamageSource source,float incoming) {
+         var event=Platform.EVENT_BUS.fire(new LivingDamageEvent((LivingEntity)(Object)this,source,amount));
+-        remaining.set(event.isCanceled()?0:event.getAmount());
+-        return absorbed;
++        return event.isCanceled()?0:event.getAmount();
+     }
+ }

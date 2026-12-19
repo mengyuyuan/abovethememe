@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/CurioApiBridge.java
++++ b/com/abovethememe/core/conceptknife/CurioApiBridge.java
+@@ -123,5 +123,5 @@
+         Map<?,?> types = (Map<?,?>) call(a.slots,null,source,client);
+         Set<String> exact = new HashSet<>();
+-        source.getTags().map(tag->tag.identifier()).filter(id->"curios".equals(id.getNamespace()))
++        source.typeHolder().tags().map(tag->tag.location()).filter(id->"curios".equals(id.getNamespace()))
+                 .forEach(id->exact.add(id.getPath()));
+         // Prefer a declared concrete slot to Curios' generic "curio" wildcard.

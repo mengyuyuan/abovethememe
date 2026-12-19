@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/MachineNeighborMixin.java
++++ b/com/abovethememe/mixin/MachineNeighborMixin.java
+@@ -16,5 +16,5 @@
+     @Inject(method = "handleNeighborChanged", at = @At("HEAD"))
+     private void abovethememe$virtualDispenserEdge(Level level, BlockPos pos, Block other,
+-                                                  BlockPos changed, boolean moving, CallbackInfo ci) {
++                                                  net.minecraft.world.level.redstone.Orientation changed, boolean moving, CallbackInfo ci) {
+         if (level instanceof ServerLevel server) {
+             com.abovethememe.core.conceptknife.PistonSurfaces.changed(server,pos);

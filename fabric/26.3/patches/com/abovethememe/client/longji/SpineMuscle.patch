@@ -1,0 +1,34 @@
+--- a/com/abovethememe/client/longji/SpineMuscle.java
++++ b/com/abovethememe/client/longji/SpineMuscle.java
+@@ -24,4 +24,5 @@
+     private SpineMuscle() {}
+ 
++    // Sleeves, jacket, trousers and hat are now children of the corresponding bones.
+     public static void stance(AbstractClientPlayer p,PlayerModel m,float partial) {
+         float attack=p.getMainHandItem().isEmpty() ? p.getSwingAnimation(partial) : 0;
+@@ -41,6 +42,4 @@
+                 arm.z-=3.1f*reach;
+             }
+-            (left?m.leftPants:m.rightPants).copyFrom(leg);
+-            (left?m.leftSleeve:m.rightSleeve).copyFrom(arm);
+         }
+     }
+@@ -113,5 +112,4 @@
+         arm.zRot*=1-force;
+         arm.z-=2.15*force;
+-        (left?model.leftSleeve:model.rightSleeve).copyFrom(arm);
+     }
+ 
+@@ -137,6 +135,4 @@
+         m.head.z-=10*pull;
+         m.head.x+=3.31f*turn;
+-        m.hat.copyFrom(m.head);
+-        m.jacket.copyFrom(m.body);
+         for(int s=-1;s<=1;s+=2) {
+             if(!free(p,s>0)) continue;
+@@ -147,5 +143,4 @@
+             arm.yRot=-s*.25f+.34f*turn;
+             arm.zRot=-s*(.07f+brace)-.14f*turn;
+-            (s>0?m.leftSleeve:m.rightSleeve).copyFrom(arm);
+         }
+     }

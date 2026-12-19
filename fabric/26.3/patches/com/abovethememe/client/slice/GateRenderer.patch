@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/slice/GateRenderer.java
++++ b/com/abovethememe/client/slice/GateRenderer.java
+@@ -74,5 +74,5 @@
+ 
+     static boolean slim(AbstractClientPlayer p) {
+-        return "slim".equals(p.getSkin().model().id());
++        return "slim".equals(p.getSkin().model().getSerializedName());
+     }
+ 

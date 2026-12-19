@@ -1,0 +1,9 @@
+--- a/com/abovethememe/entity/KindnessSwordEntity.java
++++ b/com/abovethememe/entity/KindnessSwordEntity.java
+@@ -529,5 +529,5 @@
+ 
+     @Override
+-    public boolean isInvulnerableTo(DamageSource source) {
++    public boolean isInvulnerable() {
+         return true;
+     }

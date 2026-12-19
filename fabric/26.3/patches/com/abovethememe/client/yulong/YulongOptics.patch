@@ -1,0 +1,40 @@
+--- a/com/abovethememe/client/yulong/YulongOptics.java
++++ b/com/abovethememe/client/yulong/YulongOptics.java
+@@ -1,4 +1,5 @@
+ package com.abovethememe.client.yulong;
+ 
++import com.abovethememe.fabric.client.render.Effects.StaticMesh;
+ import com.abovethememe.client.shader.ModShaders;
+ import com.abovethememe.client.shader.ShaderCompatBridge;
+@@ -26,5 +27,5 @@
+     private static final AABB[] SIGHTS={new AABB(-4,66,-4,5,76,5),new AABB(-7,67,89,8,83,104)};
+     private static final boolean[] visible=new boolean[2];
+-    private static VertexBuffer instrument;
++    private static StaticMesh instrument;
+     private static ClientLevel owner;
+     private YulongOptics() {}
+@@ -106,23 +107,10 @@
+         if(instrument==null)instrument=StationDisplay.upload();
+         shader.safeGetUniform("Clock").set((level.getGameTime()%72000+partial)*.05f);
+-        boolean cull=GL11.glIsEnabled(GL11.GL_CULL_FACE),blend=GL11.glIsEnabled(GL11.GL_BLEND);
+-        boolean depth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST),write=GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+-        com.abovethememe.fabric.client.render.Effects.enableDepthTest();com.abovethememe.fabric.client.render.Effects.depthMask(true);
+-        com.abovethememe.fabric.client.render.Effects.disableBlend();
+-        try {
+-            instrument.bind();
+             for(int i=0;i<2;i++) if(visible[i]) {
+                 float scale=i==0?1:1.78f;
+                 float x=(float)(eye.x-.5),y=(float)(eye.y-66-4.9*scale),z=(float)(eye.z-CORES[i].getZ()-.5);
+                 shader.safeGetUniform("Eye").set(x/scale,y/scale,z/scale);
+-                instrument.drawWithShader(new Matrix4f(view).translate(-x,-y,-z).scale(scale),projection,shader);
++                instrument.drawOpaque(new Matrix4f(view).translate(-x,-y,-z).scale(scale),shader);
+             }
+-        } finally {
+-            VertexBuffer.unbind();
+-            if(cull)
+-            if(blend)com.abovethememe.fabric.client.render.Effects.enableBlend();
+-            if(!depth)com.abovethememe.fabric.client.render.Effects.disableDepthTest();
+-            if(!write)com.abovethememe.fabric.client.render.Effects.depthMask(false);
+-        }
+     }
+ }

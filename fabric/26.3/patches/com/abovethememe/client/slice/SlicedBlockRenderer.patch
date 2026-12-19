@@ -1,0 +1,66 @@
+--- a/com/abovethememe/client/slice/SlicedBlockRenderer.java
++++ b/com/abovethememe/client/slice/SlicedBlockRenderer.java
+@@ -18,5 +18,5 @@
+ import net.minecraft.client.renderer.entity.EntityRendererProvider;
+ import net.minecraft.client.renderer.texture.OverlayTexture;
+-import net.minecraft.client.resources.model.BakedModel;
++import com.abovethememe.fabric.client.render.ModelFaces;
+ import net.minecraft.core.Direction;
+ import net.minecraft.core.Vec3i;
+@@ -45,6 +45,5 @@
+             return;
+         }
+-        BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+-        RandomSource rand = RandomSource.create(42L);
++        var model = ModelFaces.block(state,RandomSource.create(42L));
+         VertexConsumer vc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS));
+ 
+@@ -65,7 +64,7 @@
+ 
+         List<ClipVertex> cutEdges = new ArrayList<>();
+-        renderQuads(model.getQuads(state, null, rand), poseMat, normMat, vc, packedLight, nx, ny, nz, sign, highlightFreeze, cutEdges);
++        renderQuads(model.quads(null), poseMat, normMat, vc, packedLight, nx, ny, nz, sign, highlightFreeze, cutEdges);
+         for (Direction dir : Direction.values()) {
+-            renderQuads(model.getQuads(state, dir, rand), poseMat, normMat, vc, packedLight, nx, ny, nz, sign, highlightFreeze, cutEdges);
++            renderQuads(model.quads(dir), poseMat, normMat, vc, packedLight, nx, ny, nz, sign, highlightFreeze, cutEdges);
+         }
+         renderCrossSectionCap(cutEdges, poseMat, normMat, vc, packedLight, nx, ny, nz, sign, highlightFreeze);
+@@ -76,30 +75,15 @@
+                                     int packedLight, float nx, float ny, float nz, int sign, boolean highlightFreeze,
+                                     List<ClipVertex> cutEdgesOut) {
+-        int stride = (DefaultVertexFormat.BLOCK.getVertexSize()/4);
+         for (BakedQuad quad : quads) {
+-            int[] data = quad.getVertices();
+-            if (data.length < stride * 4) {
+-                continue;
+-            }
+-            Vec3i faceN = quad.getDirection().getUnitVec3i();
++            Vec3i faceN = quad.direction().getUnitVec3i();
+             ClipVertex[] verts = new ClipVertex[4];
+             for (int i = 0; i < 4; i++) {
+-                int base = i * stride;
+-                float x = Float.intBitsToFloat(data[base]) - 0.5f;
+-                float y = Float.intBitsToFloat(data[base + 1]) - 0.5f;
+-                float z = Float.intBitsToFloat(data[base + 2]) - 0.5f;
+-                int col = data[base + 3];
+-                int r = col & 0xFF;
+-                int g = (col >> 8) & 0xFF;
+-                int b = (col >> 16) & 0xFF;
+-                int a = (col >> 24) & 0xFF;
+-                if (a == 0) {
+-                    r = g = b = a = 255;
+-                }
+-                float u = Float.intBitsToFloat(data[base + 4]);
+-                float v = Float.intBitsToFloat(data[base + 5]);
+-                verts[i] = new ClipVertex(x, y, z, u, v, r, g, b, a, packedLight, faceN.getX(), faceN.getY(), faceN.getZ(), false);
+-            }
+-
++                var pos = quad.position(i);
++                long uv = quad.packedUV(i);
++                float u = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv);
++                float v = net.minecraft.client.model.geom.builders.UVPair.unpackV(uv);
++                verts[i] = new ClipVertex(pos.x()-.5f,pos.y()-.5f,pos.z()-.5f,u,v,255,255,255,255,
++                        packedLight,faceN.getX(),faceN.getY(),faceN.getZ(),false);
++            }
+             List<ClipVertex[]> clipped = SutherlandHodgmanClipper.clipQuad(verts, nx, ny, nz, 0.0f, sign);
+             for (ClipVertex[] outQuad : clipped) {

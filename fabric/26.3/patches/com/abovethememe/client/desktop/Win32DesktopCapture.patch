@@ -1,0 +1,15 @@
+--- a/com/abovethememe/client/desktop/Win32DesktopCapture.java
++++ b/com/abovethememe/client/desktop/Win32DesktopCapture.java
+@@ -10,5 +10,4 @@
+ import com.sun.jna.platform.win32.WinNT;
+ import com.sun.jna.platform.win32.WinUser;
+-import org.lwjgl.glfw.GLFWNativeWin32;
+ 
+ import org.jetbrains.annotations.Nullable;
+@@ -53,5 +52,5 @@
+             try {
+                 if (glfwHandle != 0L) {
+-                    long hwndPtr = GLFWNativeWin32.glfwGetWin32Window(glfwHandle);
++                    long hwndPtr = com.abovethememe.fabric.client.Controls.hwnd(glfwHandle);
+                     if (hwndPtr != 0L) {
+                         WinDef.HWND hwnd = new WinDef.HWND(Pointer.createConstant(hwndPtr));

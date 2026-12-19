@@ -1,0 +1,16 @@
+--- a/com/abovethememe/entity/ImpostorEntity.java
++++ b/com/abovethememe/entity/ImpostorEntity.java
+@@ -225,5 +225,5 @@
+ 
+     @Override
+-    public boolean shouldDropLoot() {
++    public boolean shouldDropLoot(net.minecraft.server.level.ServerLevel level) {
+         return false;
+     }
+@@ -267,5 +267,5 @@
+         ImpostorManager.playAuthenticDisguiseHurtSound(sl, this);
+         if (source.getEntity() instanceof LivingEntity attacker) {
+-            this.knockback(0.35, attacker.getX() - this.getX(), attacker.getZ() - this.getZ());
++            this.knockback(0.35, attacker.getX() - this.getX(), attacker.getZ() - this.getZ(), source, amount);
+             this.triggerNaturalPanicFlee(attacker, 30);
+         }

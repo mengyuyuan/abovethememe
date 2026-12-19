@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/BoatMixin.java
++++ b/com/abovethememe/mixin/BoatMixin.java
+@@ -14,5 +14,5 @@
+ import org.jetbrains.annotations.Nullable;
+ 
+-@Mixin(Boat.class)
++@Mixin(net.minecraft.world.entity.vehicle.boat.AbstractBoat.class)
+ public abstract class BoatMixin {
+ 

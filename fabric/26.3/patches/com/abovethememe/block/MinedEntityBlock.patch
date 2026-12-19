@@ -1,0 +1,36 @@
+--- a/com/abovethememe/block/MinedEntityBlock.java
++++ b/com/abovethememe/block/MinedEntityBlock.java
+@@ -69,5 +69,5 @@
+     @Override
+     public RenderShape getRenderShape(BlockState state) {
+-        return RenderShape.ENTITYBLOCK_ANIMATED;
++        return RenderShape.INVISIBLE;
+     }
+ 
+@@ -128,5 +128,5 @@
+     @Override
+     public void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighbor,
+-                                BlockPos from, boolean piston) {
++                                net.minecraft.world.level.redstone.Orientation from, boolean piston) {
+         if (!level.isClientSide() && level.getBlockEntity(pos) instanceof MinedEntityBlockEntity body && body.isLoose())
+             level.scheduleTick(pos, this, 2);
+@@ -223,5 +223,5 @@
+     @Override
+     @SuppressWarnings("deprecation")
+-    public int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos) {
++    public int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos, Direction direction) {
+         if (level.getBlockEntity(pos) instanceof MinedEntityBlockEntity be) {
+             return 1 + ((Math.round(be.getFacingYaw() / 45.0f) % 8 + 8) % 8);
+@@ -365,5 +365,5 @@
+     @Override
+     @SuppressWarnings("deprecation")
+-    public ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader level, BlockPos pos, BlockState state) {
++    public ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader level, BlockPos pos, BlockState state, boolean includeData) {
+         ItemStack copy = new ItemStack(ModItems.MINED_ENTITY_BLOCK.get());
+         if (level.getBlockEntity(pos) instanceof MinedEntityBlockEntity me) {
+@@ -377,5 +377,3 @@
+         return copy;
+     }
+-    private static final com.mojang.serialization.MapCodec<MinedEntityBlock> CODEC = simpleCodec(properties -> new MinedEntityBlock());
+-    @Override protected com.mojang.serialization.MapCodec<MinedEntityBlock> codec() { return CODEC; }
+ }

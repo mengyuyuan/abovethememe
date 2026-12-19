@@ -1,0 +1,17 @@
+--- a/com/abovethememe/entity/SpineCarriage.java
++++ b/com/abovethememe/entity/SpineCarriage.java
+@@ -7,6 +7,12 @@
+     public SpineCarriage(EntityType<?> type,Level level) { super(type,level); }
+     @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) { builder.define(START,0L); }
+-    @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps) {
+-        glideTo(x,y,z,yaw);
++    @Override protected net.minecraft.world.entity.InterpolationHandler createInterpolationHandler() {
++        return new net.minecraft.world.entity.InterpolationHandler.NoOpInterpolationHandler() {
++            @Override public boolean interpolateTo(net.minecraft.world.entity.PositionPath path,float yaw,float pitch,boolean rotate) {
++                var target=path!=null ? path.endPosition() : position();
++                glideTo(target.x,target.y,target.z,rotate ? yaw : getYRot());
++                return true;
++            }
++        };
+     }
+     @Override public net.minecraft.world.phys.Vec3 getPassengerRidingPosition(net.minecraft.world.entity.Entity rider) {
