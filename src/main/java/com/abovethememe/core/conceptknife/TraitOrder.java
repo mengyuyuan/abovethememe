@@ -10,7 +10,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 public final class TraitOrder {
     private TraitOrder() {}
 
-    private static boolean attached(TraitEntry row) {
+    static boolean attached(TraitEntry row) {
         String key = row.keyId();
         if (row.severed() || key == null || key.isEmpty()) return false;
         return switch (row.kind()) {

@@ -64,7 +64,7 @@ public class TraitSeverScreen extends Screen {
         });
     }
 
-    private TraitGuide guide(TraitEntry entry) {
+    TraitGuide guide(TraitEntry entry) {
         return guides.computeIfAbsent(entry, row -> {
             Set<String> hooks = Set.of();
             if (!row.severed() && row.kind() == OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL
@@ -77,11 +77,11 @@ public class TraitSeverScreen extends Screen {
         });
     }
 
-    private String mappedKeys(String text) {
+    String mappedKeys(String text) {
         return TraitGuide.mappedKeys(text, castKey, cycleKey);
     }
 
-    private String entryTitle(OpenTraitSeverScreenPacket.TraitEntry entry) {
+    String entryTitle(OpenTraitSeverScreenPacket.TraitEntry entry) {
         String text=com.abovethememe.core.conceptknife.HitStatuses.localTitle(
                 entry.keyId(),entry.title()==null ? "" : entry.title());
         if (entry.keyId()!=null && text.startsWith("[流体化身]")) {
@@ -140,6 +140,38 @@ public class TraitSeverScreen extends Screen {
     }
 
     private OpenTraitSeverScreenPacket data;
+    private ConceptThreads threads;
+    private boolean weaving;
+    private boolean searchShortcut;
+
+    boolean focusedOn(int id) {
+        return weaving && data.targetMode()==OpenTraitSeverScreenPacket.MODE_ENTITY && data.entityId()==id;
+    }
+
+    void expandWaves(List<TraitEntry> rows) { wavePicker.expand(rows); }
+
+    void precision(boolean search) {
+        weaving = false;
+        searchBox.visible = true;
+        if (search) {
+            setFocused(searchBox);
+            searchBox.setFocused(true);
+        }
+    }
+
+    private void showThreads() {
+        if (threads == null) return;
+        draggingSlash = false;
+        slashHistory.clear();
+        directory.open = false;
+        tipEntry = null;
+        setFocused(null);
+        searchBox.setFocused(false);
+        searchBox.visible = false;
+        threads.resetPointer();
+        weaving = true;
+    }
+
     private Screen returnScreen;
     private int panelX, panelY, panelW, panelH;
     private int cardX, cardY, cardW, cardH;
@@ -170,6 +202,10 @@ public class TraitSeverScreen extends Screen {
         super(Component.translatable("gui.abovethememe.trait_sever.title", data.entityName()));
         this.data = data;
         directory = new DirectoryMenu(data.entries());
+        if (ConceptThreads.supports(data)) {
+            threads = new ConceptThreads(this,data);
+            weaving = true;
+        }
         this.returnScreen = returnScreen;
     }
 
@@ -196,6 +232,15 @@ public class TraitSeverScreen extends Screen {
             existing.guides.clear();
             existing.filteredEntries = null;
             existing.tipEntry = null;
+            if (!ConceptThreads.supports(packet)) {
+                existing.threads = null;
+                existing.precision(false);
+            } else if (existing.threads == null) {
+                existing.threads = new ConceptThreads(existing,packet);
+                existing.showThreads();
+            } else {
+                existing.threads.refresh(packet,sameTarget);
+            }
             existing.initLayout();
             if (!sameTarget) {
                 existing.scrollOffset = 0;
@@ -254,6 +299,7 @@ public class TraitSeverScreen extends Screen {
             this.scrollOffset = 0;
             this.clampScroll();
         });
+        searchBox.visible = !weaving;
         addRenderableWidget(searchBox);
         clampScroll();
     }
@@ -405,7 +451,13 @@ public class TraitSeverScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (!ConceptSight.canSee(Minecraft.getInstance().player)) return;
+        if (weaving) {
+            threads.draw(g,width,height,mouseX,mouseY);
+            return;
+        }
         g.fill(0, 0, width, height, 0x55080D18);
+        if (threads != null && panelY >= 11)
+            g.drawCenteredString(font,"Tab  返回丝线",width/2,panelY-10,0xFFC1EEFF);
 
         // Main Frosted Pixel-Glass Panel
         g.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xCC0E172A);
@@ -862,7 +914,14 @@ public class TraitSeverScreen extends Screen {
     }
 
     @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        if (weaving) threads.move(mouseX,mouseY);
+        else super.mouseMoved(mouseX,mouseY);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (weaving) return threads.click(mouseX,mouseY,button);
         if (button == 0 && directory.button(mouseX,mouseY)) {
             searchBox.setFocused(false);
             directory.open=!directory.open;
@@ -962,6 +1021,7 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (weaving) return true;
         if (draggingSlash && button == 0) {
             slashHistory.add(new float[]{(float) mouseX, (float) mouseY});
             return true;
@@ -971,6 +1031,7 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (weaving) return true;
         if (draggingSlash && button == 0) {
             draggingSlash = false;
             double len = Math.hypot(mouseX - slashStartX, mouseY - slashStartY);
@@ -1020,6 +1081,7 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double delta) {
+        if (weaving) return threads.scroll(delta);
         if (directory.open) {
             directory.scroll(delta);
             return true;
@@ -1039,6 +1101,20 @@ public class TraitSeverScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        searchShortcut=false;
+        if (threads != null && keyCode == GLFW.GLFW_KEY_TAB) {
+            if (weaving) precision(false);
+            else showThreads();
+            return true;
+        }
+        if (weaving) {
+            if (keyCode == GLFW.GLFW_KEY_F) {
+                searchShortcut=true;
+                precision(true);
+                return true;
+            }
+            return super.keyPressed(keyCode,scanCode,modifiers);
+        }
         if (directory.open && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             directory.open=false;
             return true;
@@ -1056,6 +1132,14 @@ public class TraitSeverScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    @Override
+    public boolean charTyped(char typed, int modifiers) {
+        boolean opening=searchShortcut;
+        searchShortcut=false;
+        if (opening && (typed=='f' || typed=='F')) return true;
+        return super.charTyped(typed,modifiers);
+    }
+
     private boolean hasPeelableSelfEntry() {
         return data.entries().stream().anyMatch(e -> !e.severed() && e.kind() == OpenTraitSeverScreenPacket.KIND_SELF_BORROWED);
     }
@@ -1069,7 +1153,7 @@ public class TraitSeverScreen extends Screen {
                 : font.plainSubstrByWidth(text, room) + "...";
     }
 
-    private void fireCutHealthBar(float cutFrac, float x0, float y0, float x1, float y1) {
+    void fireCutHealthBar(float cutFrac, float x0, float y0, float x1, float y1) {
         playSlashFeedback(x0, y0, x1, y1);
         ModNetwork.sendToServer(new SeverTraitRequestPacket(
                 data.targetMode(), data.entityId(), data.targetPos(),
@@ -1077,7 +1161,7 @@ public class TraitSeverScreen extends Screen {
         ));
     }
 
-    private void fireCutEntry(OpenTraitSeverScreenPacket.TraitEntry entry, float x0, float y0, float x1, float y1) {
+    void fireCutEntry(OpenTraitSeverScreenPacket.TraitEntry entry, float x0, float y0, float x1, float y1) {
         if (wavePicker.toggle(entry)) {
             filteredEntries=null;
             tipEntry=null;
@@ -1103,6 +1187,11 @@ public class TraitSeverScreen extends Screen {
         flashY1 = y1;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
+            if (weaving) {
+                mc.player.playSound(SoundEvents.PLAYER_ATTACK_SWEEP,.43f,1.62f);
+                mc.player.playSound(SoundEvents.AMETHYST_BLOCK_BREAK,.31f,1.58f);
+                return;
+            }
             mc.player.playSound(SoundEvents.GLASS_BREAK, 0.8f, 1.45f);
             mc.player.playSound(SoundEvents.PLAYER_ATTACK_SWEEP, 0.7f, 1.55f);
         }

@@ -256,6 +256,7 @@ public final class EntityHealthBarRenderer {
         boolean drewAny = false;
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e instanceof LivingEntity living && living.isAlive() && living != player) {
+                if (ThreadSight.anchored(living.getId())) continue;
                 double distSq = living.distanceToSqr(player);
                 if (distSq > 16.0 * 16.0) {
                     continue;

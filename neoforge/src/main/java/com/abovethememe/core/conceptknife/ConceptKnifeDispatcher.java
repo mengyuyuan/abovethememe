@@ -546,7 +546,7 @@ public class ConceptKnifeDispatcher {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.SUCCESS);
                 if (p instanceof ServerPlayer sp) {
-                    openBlockDissectionScreen(sp, aimedSource(sp,event.getPos()));
+                    openAimedDissection(sp,event.getPos());
                 }
             }
             return;
@@ -556,7 +556,7 @@ public class ConceptKnifeDispatcher {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.SUCCESS);
                 if (p instanceof ServerPlayer sp) {
-                    openBlockDissectionScreen(sp, aimedSource(sp,event.getPos()));
+                    openAimedDissection(sp,event.getPos());
                 }
             } else if (!p.getOffhandItem().isEmpty() && isDissectableItemStack(p.getOffhandItem())) {
                 event.setCanceled(true);
@@ -578,7 +578,7 @@ public class ConceptKnifeDispatcher {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
             if (p instanceof ServerPlayer sp) {
-                openBlockDissectionScreen(sp, aimedSource(sp,event.getPos()));
+                openAimedDissection(sp,event.getPos());
             }
         }
     }
@@ -1632,6 +1632,18 @@ public class ConceptKnifeDispatcher {
         var state=level.getBlockState(pos);
         return state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
                 && FluidBody.source(state.getFluidState().getType())!=null ? pos : fallback;
+    }
+
+    // Dropped items are not normally pickable. A click on the ground behind one must hit the
+    // same item that the threads are attached to. Explicit block refreshes still use their position.
+    private static void openAimedDissection(ServerPlayer player, BlockPos fallback) {
+        var focus = KnifeFocus.pick(player);
+        if (focus != null && focus.mode() == OpenTraitSeverScreenPacket.MODE_ITEM_ENTITY
+                && player.serverLevel().getEntity(focus.id()) instanceof ItemEntity drop) {
+            openItemDissectionScreen(player,drop.getItem(),focus.mode(),focus.id());
+            return;
+        }
+        openBlockDissectionScreen(player,aimedSource(player,fallback));
     }
 
     public static void openBlockDissectionScreen(ServerPlayer sp, BlockPos pos) {
