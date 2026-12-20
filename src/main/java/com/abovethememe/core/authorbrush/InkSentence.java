@@ -103,6 +103,98 @@ public final class InkSentence {
         return result;
     }
 
+    private static String bodyKey(String key) {
+        return switch(key) {
+            case "生命值","血量","血","hp","HP","当前生命","当前生命值","当前血量","Health","health" -> "生命";
+            case "大小","缩放","身高倍率","体型倍率","体型大小" -> "体型";
+            case "跳跃","跳跃强度","跳跃力度" -> "跳跃力";
+            case "方块距离","方块交互范围","方块触及距离" -> "方块交互距离";
+            case "实体距离","实体交互范围","实体触及距离" -> "实体交互距离";
+            case "触及距离","交互范围","手长" -> "交互距离";
+            case "血量上限","最大生命","最大生命值","生命值上限","血上限","最大血量" -> "生命上限";
+            case "移动速度","移速" -> "速度"; case "攻击","伤害" -> "攻击力";
+            case "防御","防御力" -> "护甲"; case "名称","称号" -> "名字";
+            case "坐标","传送" -> "位置"; case "目标","攻击目标" -> "追逐";
+            case "种类","生物","种族" -> "物种"; case "角色" -> "身份";
+            case "药水","状态效果" -> "效果"; case "ai","智能" -> "AI";
+            case "饱食度" -> "饥饿"; case "着火" -> "燃烧";
+            default -> key;
+        };
+    }
+
+    /** Resolve linked terms in writing order. A later edit can raise life or lower its ceiling. */
+    public static Map<String,String> bodyFields(Map<String,String> fields) {
+        var input=new LinkedHashMap<String,String>();
+        boolean lifeLast=false;
+        for (var pair:fields.entrySet()) {
+            String key=bodyKey(pair.getKey());
+            String value=pair.getValue();
+            if (key.equals("生命")) {
+                value=value.replace('／','/');
+                lifeLast=input.containsKey("生命上限");
+            }
+            if (input.putIfAbsent(key,value)!=null) throw error("「"+key+"」写了两遍");
+        }
+        String reach=input.remove("交互距离");
+        if (reach!=null) {
+            input.putIfAbsent("方块交互距离",reach);
+            input.putIfAbsent("实体交互距离",reach);
+        }
+        String hp=input.get("生命");
+        if (hp==null) return input;
+        int slash=hp.indexOf('/');
+        if (slash>=0) {
+            if (input.putIfAbsent("生命上限",hp.substring(slash+1).strip())!=null) throw error("「生命上限」写了两遍");
+            hp=hp.substring(0,slash).strip();
+            input.put("生命",hp);
+        }
+        String limit=input.get("生命上限");
+        if (limit!=null && !isFull(hp)) {
+            double cap=number(limit,0,Float.MAX_VALUE);
+            if (cap>0 && number(hp,0,Float.MAX_VALUE)>cap) {
+                if (lifeLast) input.put("生命上限",hp);
+                else input.put("生命",limit);
+            }
+        }
+        return input;
+    }
+
+    /** Reopen one number in a combined life term without losing the other or adding a duplicate key. */
+    public static List<String> lifeParts(String draft) {
+        List<String> parts=words(draft);
+        for (var cursor=parts.listIterator();cursor.hasNext();) {
+            String part=cursor.next();
+            var match=PAIR.matcher(part);
+            if (!match.matches()) continue;
+            String key=bodyKey(match.group(1));
+            if (!key.equals("生命") && !key.equals("生命上限")) continue;
+            String value=match.group(2).strip().replace('／','/');
+            int slash=value.indexOf('/');
+            if (key.equals("生命") && slash>=0) {
+                cursor.set("生命="+value.substring(0,slash).strip());
+                cursor.add("生命上限="+value.substring(slash+1).strip());
+            } else cursor.set(key+"="+value);
+        }
+        return parts;
+    }
+
+    static boolean isFull(String health) {
+        return "满".equals(health) || "回满".equals(health);
+    }
+
+    /** Fill in the other half of the life pair for display only. Never append implied edits to a packet. */
+    public static void previewLife(Map<String,String> edits,String current,String maximum) {
+        String hp=edits.get("生命"), limit=edits.get("生命上限");
+        if (hp==null && limit==null) return;
+        String ceiling=limit==null?maximum:limit;
+        double cap=number(ceiling,0,Float.MAX_VALUE);
+        if (isFull(hp) || (hp==null && (current.equals(maximum) || number(current,0,Float.MAX_VALUE)>cap))) {
+            edits.put("生命",ceiling);
+        } else if (hp!=null && number(hp,0,Float.MAX_VALUE)>cap) {
+            edits.put("生命上限",hp);
+        }
+    }
+
     /** The preview and the server use the same set of block columns, including hollow outlines. */
     public record Area(int radius,int height,String shape) {
         public static Area take(Map<String,String> remaining) {

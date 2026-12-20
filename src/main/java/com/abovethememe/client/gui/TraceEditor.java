@@ -82,8 +82,7 @@ final class TraceEditor extends Screen {
             else {
                 draft=s;
                 contour=InkContour.read(focus,s);
-                try { edits=InkSentence.read(s,""); }
-                catch (InkSentence.Mistake unfinished) { edits=Map.of(); }
+                preview();
             }
         });
         addRenderableWidget(input);
@@ -175,6 +174,7 @@ final class TraceEditor extends Screen {
                 if (!seen.add(k)) alternatives.add(k);
             }
             words=returned;
+            preview();
             filter(searching?input.getValue():"");
         } else if (reply.serial()==submission && pending>0) {
             pending=0;
@@ -194,12 +194,37 @@ final class TraceEditor extends Screen {
                 draft.strip():"";
     }
 
+    private boolean bodyPage() {
+        return focus!=null && (InkSentence.SELF.equals(focus.scope()) || InkSentence.BODY.equals(focus.scope())
+                || focus.trace()!=null && "ENTITY".equals(focus.trace().entry().categoryName()));
+    }
+
+    private void preview() {
+        try {
+            edits=InkSentence.read(draft,"");
+            if (!bodyPage()) return;
+            var changes=InkSentence.bodyFields(edits);
+            String hp=null,limit=null;
+            for (String word:words) {
+                if (word.startsWith("生命=")) hp=InkLexicon.value(word);
+                if (word.startsWith("生命上限=")) limit=InkLexicon.value(word);
+                if (hp!=null && limit!=null) break;
+            }
+            if (hp!=null && limit!=null) InkSentence.previewLife(changes,hp,limit);
+            edits.putAll(changes);
+        } catch (InkSentence.Mistake unfinished) {
+            edits=Map.of();
+        }
+    }
+
     private void insert(String word) {
         if (done || pending>0) return;
         search(false);
         if (!word.contains("=")) { input.setValue(word);setFocused(input);return; }
         String key=InkLexicon.key(word),v=InkLexicon.value(word);
-        List<String> pieces=new ArrayList<>(InkSentence.words(draft));
+        boolean life=bodyPage() && ("生命".equals(key) || "生命上限".equals(key));
+        List<String> pieces=life?InkSentence.lifeParts(draft):new ArrayList<>(InkSentence.words(draft));
+        if (life) v=edits.getOrDefault(key,v);
         pieces.removeIf(s->!s.contains("=") && (s.equals("复原") || s.equals("恢复三维")));
         String old=null;
         for (String part:pieces) if (part.startsWith(key+"=")) old=InkLexicon.value(part);
@@ -310,13 +335,14 @@ final class TraceEditor extends Screen {
         String shown=c.fit(lexicon.heading(key,raw),Math.max(45,max));
         String detail=c.fit(value,Math.max(45,max));
         int w=Math.max(font.width(shown),font.width(detail));
-        int a=(int)cx-w/2-8,b=(int)cy-12;
-        boolean hot=ink.hit(a,b,w+16,24,"",()->insert(word));
-        if (hot) ink.hint=chosen && !raw.equals(edit)
-                ?key+"   "+lexicon.display(key,raw)+"  →  "+value:tip(key,raw,word);
         float travel=AnomalyHud.reduced()?1:ease((ink.now-turned-23f*i)/370);
         float px=mix(ink.x(),cx,travel),py=mix(ink.y(),cy,travel)-sin(travel*3.14f)*(12+row*6);
         if (!AnomalyHud.reduced()) py+=sin(c.time*1.12f+row+side)*1.3f;
+        // Keep the click target on the moving word as it leaves the subject.
+        int a=Math.round(px)-w/2-8,b=Math.round(py)-12;
+        boolean hot=ink.hit(a,b,w+16,24,"",()->insert(word));
+        if (hot) ink.hint=chosen && !raw.equals(edit)
+                ?key+"   "+lexicon.display(key,raw)+"  →  "+value:tip(key,raw,word);
         float strength=ink.presence()*travel;
         int tint=hot?GOLDLIGHT:chosen?JADE:PALE;
         veil(c,px,py,w*.82f+34,25,INK,strength*(hot?.92f:.73f));
