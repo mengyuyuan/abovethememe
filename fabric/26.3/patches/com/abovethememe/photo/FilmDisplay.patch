@@ -1,5 +1,12 @@
 --- a/com/abovethememe/photo/FilmDisplay.java
 +++ b/com/abovethememe/photo/FilmDisplay.java
+@@ -196,5 +196,5 @@
+     static LivingEntity stand(UUID photo,CompoundTag frame,LivingEntity previous) {
+         var id=frame.read("Key", net.minecraft.core.UUIDUtil.CODEC).orElseThrow();
+-        var stand=previous!=null && actors.containsKey(previous)?previous:new ArmorStand(mc.level,0,0,0);
++        var stand=previous!=null && actors.containsKey(previous)?previous:Playback26.projection(new ArmorStand(mc.level,0,0,0));
+         String type=frame.getStringOr("Mob", "");
+         actors.put(stand,new Actor(photo,FilmMotion.ref(frame),FilmObjects.mobKey(type,id),
 @@ -243,5 +243,5 @@
          if (!actors.containsKey(e) && !AvatarPlayer.ready(e)) return false;
          g.nextStratum();

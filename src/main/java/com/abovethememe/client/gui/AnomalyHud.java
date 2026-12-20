@@ -191,6 +191,18 @@ public final class AnomalyHud {
         return Math.round(clamp(bend,-3,2));
     }
 
+    // The vanilla renderer allocates a heart for every two HP. Bound drawing, never the actual health.
+    public static float heartCapacity(float value) { return value>1024 ? 20 : value; }
+    public static float heartPoints(float value) {
+        if (Minecraft.getInstance().getCameraEntity() instanceof Player p && p.getMaxHealth()>1024)
+            return Math.min(20, value/p.getMaxHealth()*20);
+        return value;
+    }
+
+    private static String hpNumber(float value) {
+        return value>=1.0e7f ? Float.toString(value) : value==(int)value ? Integer.toString((int)value) : Float.toString(value);
+    }
+
     public static void draw(GuiGraphics g) {
         Minecraft mc=Minecraft.getInstance();
         if(!live(mc)) return;
@@ -200,6 +212,14 @@ public final class AnomalyHud {
         if(!mc.isPaused() && !reduced()) phase+=Math.min(100,now-lastFrame)*.001f;
         lastFrame=now;
         boolean phantom=uneasy && sample-phantomAt<24;
+        if (!missingBar && !p.isCreative() && !p.isSpectator() && p.getMaxHealth()>1024 && mc.getCameraEntity()==p) {
+            String label=hpNumber(p.getHealth())+" / "+hpNumber(p.getMaxHealth());
+            int left=g.guiWidth()/2-91, y=g.guiHeight()-52;
+            if (p.getArmorValue()>0) y-=10;
+            int extra=(int)Math.ceil(heartCapacity(p.getAbsorptionAmount())/20f);
+            y-=extra*Math.max(3,11-extra);
+            g.drawString(mc.font,label,left,y,0xffffd4cd,true);
+        }
         if(!paper && !pail && liquid==0 && !stone && mining<.01f && ranks==0 && sadness==0 && !phantom) return;
         int w=g.guiWidth(),h=g.guiHeight(),cx=w/2;
         ThreadCanvas t=new ThreadCanvas(g,mc.font,now);
@@ -339,7 +359,7 @@ public final class AnomalyHud {
         float strength=reduced()?ranks/9f:(float)SpineForm.mass(age);
         // Wrap the outside of the vanilla heart rows; leave the health and absorption icons untouched.
         if (!creative) {
-            int rows=Math.max(1,Math.min(12,(int)Math.ceil((p.getMaxHealth()+p.getAbsorptionAmount())/20f)));
+            int rows=Math.max(1,Math.min(12,(int)Math.ceil((heartCapacity(p.getMaxHealth())+heartCapacity(p.getAbsorptionAmount()))/20f)));
             int high=h-40-(rows-1)*Math.max(3,12-rows);
             int left=cx-92,right=cx-9;
             for(int side=-1;side<=1;side+=2) {

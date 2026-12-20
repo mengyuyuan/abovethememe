@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "abovethememe.refmap.json",
   "mixins": [
+    "AuthoredAttributeMixin",
     "PhotoChunkMixin",
     "PhotoGroundMixin",
     "PhotoSignalsMixin",
@@ -230,6 +231,8 @@
     "client.UseArmMixin",
     "client.WindowMixin",
     "client.HudMotionMixin",
+    "client.ForgeHealthRowsMixin",
+    "client.WrittenScaleMixin",
     "client.ClientToolMixin",
     "client.FlightInputMixin",
     "client.AimuHurtCameraMixin",

@@ -100,6 +100,7 @@ com/abovethememe/core/anomaly/CopperTrail.java
 com/abovethememe/core/anomaly/SealLab.java
 com/abovethememe/core/authorbrush/AnomalyLog.java
 com/abovethememe/core/authorbrush/AuthorInk.java
+com/abovethememe/core/authorbrush/AuthorRestock.java
 com/abovethememe/core/authorbrush/BrushTraces.java
 com/abovethememe/core/authorbrush/AuthoredLaws.java
 com/abovethememe/core/authorbrush/BrushRuleScript.java
@@ -349,6 +350,7 @@ com/abovethememe/mixin/RangedAttributeMixin.java
 com/abovethememe/mixin/ReactionPistonMixin.java
 com/abovethememe/mixin/AdhesionMixin.java
 com/abovethememe/mixin/CircuitMixins.java
+com/abovethememe/mixin/AuthoredAttributeMixin.java
 com/abovethememe/mixin/RedStoneWireBlockMixin.java
 com/abovethememe/mixin/RelationHookAccess.java
 com/abovethememe/mixin/RelationProjectileMixin.java

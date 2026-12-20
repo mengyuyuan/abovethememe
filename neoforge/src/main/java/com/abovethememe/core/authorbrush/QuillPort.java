@@ -14,6 +14,7 @@ import com.abovethememe.port.Port;
 import com.abovethememe.port.StackData;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -24,6 +25,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -104,8 +107,38 @@ public final class QuillPort {
         state.getBlock().setPlacedBy(level,be.getBlockPos(),state,writer,stack);
         be.setChanged();
     }
+    static CompoundTag saveStock(ItemStack stack) { return StackData.serializeNBT(stack); }
+    static ItemStack loadStock(CompoundTag entry) { return StackData.load(entry); }
+
+    static boolean restock(IItemHandler handler, int slot, ItemStack saved, int current) {
+        if (handler instanceof IItemHandlerModifiable modHandler) {
+            modHandler.setStackInSlot(slot, saved);
+            return true;
+        } else {
+            int deficit = saved.getCount() - current;
+            return handler.insertItem(slot, saved.copyWithCount(deficit), false).getCount() < deficit;
+        }
+    }
+
     static boolean identical(ItemStack a,ItemStack b) {
         return a.isEmpty() && b.isEmpty() || a.getCount()==b.getCount() && ItemStack.isSameItemSameComponents(a,b);
+    }
+
+    // The zero modifier travels in both entity saves and vanilla attribute update packets.
+    private static final AttributeModifier WRITTEN = new AttributeModifier(
+            ResourceLocation.fromNamespaceAndPath("abovethememe", "authored_value"), 0, AttributeModifier.Operation.ADD_VALUE);
+
+    public static boolean written(AttributeInstance instance) {
+        return instance.hasModifier(WRITTEN.id());
+    }
+
+    static void writeBase(AttributeInstance instance, double value) {
+        if (instance.getAttribute().value() instanceof RangedAttribute range && value > range.getMaxValue()) {
+            if (!written(instance)) instance.addPermanentModifier(WRITTEN);
+        } else if (written(instance)) {
+            instance.removeModifier(WRITTEN.id());
+        }
+        instance.setBaseValue(value);
     }
 
     static AttributeInstance attribute(LivingEntity body,Attribute value) {

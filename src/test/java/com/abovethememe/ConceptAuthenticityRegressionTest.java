@@ -1320,11 +1320,13 @@ class ConceptAuthenticityRegressionTest {
 
         // 5. WorldCodexEngine & AuthorSpeciesRuleManager remove 100_000 HP cap
         String codexSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/WorldCodexEngine.java"), StandardCharsets.UTF_8);
-        assertTrue(codexSrc.contains("1.0E30D"));
+        assertTrue(codexSrc.contains("Math.min(Float.MAX_VALUE, raw)"));
+        assertTrue(codexSrc.contains("SceneBody.makeRoom(entity, newHp)"));
         assertFalse(codexSrc.contains("100_000.0"));
 
         String speciesMgrSrc = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/AuthorSpeciesRuleManager.java"), StandardCharsets.UTF_8);
-        assertTrue(speciesMgrSrc.contains("1.0E30f"));
+        assertTrue(speciesMgrSrc.contains("QuillPort.writeBase(inst, maxHp)"));
+        assertTrue(speciesMgrSrc.contains("Float.isFinite(maxHp)"));
         assertFalse(speciesMgrSrc.contains("100_000"));
 
         // 6. Lang JSONs remain valid and contain updated permanent health bar copy (no stale 60s expiry claim)

@@ -44,6 +44,18 @@ import java.util.Optional;
 
 @Mixin(Player.class)
 public abstract class PlayerMixin {
+    @org.spongepowered.asm.mixin.Unique private float oob$lastWrittenScale = 1;
+
+    @Inject(method="tick", at=@At("HEAD"))
+    private void oob$resizeAfterSync(CallbackInfo ci) {
+        var player = (Player)(Object)this;
+        float scale = com.abovethememe.core.authorbrush.WrittenMotion.scale(player);
+        if (scale != oob$lastWrittenScale) {
+            oob$lastWrittenScale = scale;
+            player.refreshDimensions();
+        }
+    }
+
     @ModifyArg(method="attack", at=@At(value="INVOKE",
             target="Lnet/minecraft/world/item/enchantment/EnchantmentHelper;getDamageBonus(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/MobType;)F"),index=0)
     private ItemStack abovethememe$enchantedTool(ItemStack stack) {

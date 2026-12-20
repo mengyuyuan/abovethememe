@@ -136,6 +136,7 @@ def adapt(path,s):
                       "g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,layer.image,x,y,u*layer.width,v*layer.height,w,h,a,b,layer.width,layer.height,-1);")
     if name == "HudMotionMixin":
         s = s.replace("gui.Gui;", "gui.Hud;").replace("@Mixin(Gui.class)", "@Mixin(Hud.class)")
+        s = s.replace('"renderPlayerHealth"', '"extractPlayerHealth"')
         s = s.replace('"renderSlot"', '"extractSlot"').replace('"renderHeart"', '"extractHeart"')
     s = gameplay.translate(name,s,calls)
     s = persistence.translate(name,s,calls)

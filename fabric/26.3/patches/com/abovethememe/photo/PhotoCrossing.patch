@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoCrossing.java
++++ b/com/abovethememe/photo/PhotoCrossing.java
+@@ -45,5 +45,5 @@
+         begin=now;
+         paper=Viewer.texture(card,"Cover",128,72);
+-        walker=new PhotoDouble(mc.level,who.getGameProfile());
++        walker=Playback26.projection(new PhotoDouble(mc.level,who.getGameProfile()));
+         walker.dress(com.abovethememe.client.slice.PaperPlayer.surface(who),SkinExposure.flags(who));
+         for (var slot:EquipmentSlot.values()) walker.setItemSlot(slot,who.getItemBySlot(slot).copy());

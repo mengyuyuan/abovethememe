@@ -1,5 +1,6 @@
 package com.abovethememe;
 
+import com.abovethememe.core.authorbrush.WrittenMotion;
 import com.abovethememe.config.ClientConfig;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.conceptknife.ModEntityDeepInspector;
@@ -26,6 +27,14 @@ public class AboveTheMemeMod {
     public AboveTheMemeMod(FMLJavaModLoadingContext context) {
         IEventBus modEventBus = context.getModEventBus();
 
+        var motion = net.minecraftforge.registries.DeferredRegister.create(net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES, MOD_ID);
+        motion.register("scale", () -> WrittenMotion.SCALE);
+        motion.register("jump_strength", () -> WrittenMotion.JUMP);
+        motion.register(modEventBus);
+        modEventBus.addListener((net.minecraftforge.event.entity.EntityAttributeModificationEvent event) -> {
+            event.add(net.minecraft.world.entity.EntityType.PLAYER, WrittenMotion.SCALE);
+            event.add(net.minecraft.world.entity.EntityType.PLAYER, WrittenMotion.JUMP);
+        });
         ModBlocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);
         ModItems.register(modEventBus);

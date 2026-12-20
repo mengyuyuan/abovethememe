@@ -1,5 +1,12 @@
 --- a/com/abovethememe/photo/FilmCapture.java
 +++ b/com/abovethememe/photo/FilmCapture.java
+@@ -200,5 +200,5 @@
+                     if (mob!=null && !BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).equals(type)) continue;
+                     if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type))
+-                        mob=BuiltInRegistries.ENTITY_TYPE.getValue(type).create(mc.level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
++                        mob=Playback26.projection(BuiltInRegistries.ENTITY_TYPE.getValue(type).create(mc.level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED));
+                     var subject=mob;
+                     batch.shutter=null;
 @@ -390,13 +390,10 @@
      private static FilmArt baked(BlockState state,ItemStack item) {
          boolean block=state!=null;

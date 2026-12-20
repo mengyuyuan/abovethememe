@@ -379,14 +379,15 @@ public final class EntityConceptRulesHandler {
             return;
         }
         float s = cap.getCustomScaleFactor();
-        if (Math.abs(s - 1.0f) <= 0.01f) {
-            return;
-        }
+        float written = com.abovethememe.core.authorbrush.WrittenMotion.scale(living);
+        boolean graft = Math.abs(s - 1.0f) > 0.01f;
+        if (!graft && written == 1.0f) return;
         EntityDimensions cur = event.getNewSize();
-        float nw = Mth.clamp(cur.width * s, 0.15f, 10.0f);
-        float nh = Mth.clamp(cur.height * s, 0.20f, 12.0f);
-        event.setNewSize(EntityDimensions.scalable(nw, nh));
-        event.setNewEyeHeight(Mth.clamp(event.getNewEyeHeight() * s, 0.15f, nh * 0.92f));
+        float nw = graft ? Mth.clamp(cur.width * s, 0.15f, 10.0f) : cur.width;
+        float nh = graft ? Mth.clamp(cur.height * s, 0.20f, 12.0f) : cur.height;
+        float eye = graft ? Mth.clamp(event.getNewEyeHeight() * s, 0.15f, nh * 0.92f) : event.getNewEyeHeight();
+        event.setNewSize(EntityDimensions.scalable(nw * written, nh * written));
+        event.setNewEyeHeight(eye * written);
     }
 
     // ==================== #11 HOSTILITY & HATRED MAGNET ====================

@@ -7,6 +7,13 @@
 +        if (print.take(g,1920,(int)Math.round((x-117)*dpi),(int)Math.round((y-66)*dpi),
                  (int)Math.round(234*dpi),(int)Math.round(132*dpi))) {
              int w=g.guiWidth(),h=g.guiHeight();
+@@ -112,5 +112,5 @@
+             }
+         }
+-        travel.close();
++        // The extracted GUI still references travel this frame. finish() owns its release.
+         PhotoCrossing.stopLocal();
+         sent=System.nanoTime();
 @@ -132,13 +132,8 @@
      private static void draw(GuiGraphicsExtractor g,PhotoPlate layer,int x,int y,int w,int h,float alpha) {
          g.nextStratum();

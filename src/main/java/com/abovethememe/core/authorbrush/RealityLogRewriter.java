@@ -396,7 +396,7 @@ public final class RealityLogRewriter {
         String hp = fields.containsKey("status") ? "0" : fields.get("hp");
         float wantHp = Float.NaN;
         if (hp != null) {
-            wantHp = "FULL".equals(hp) ? target.getMaxHealth() : safeParseFloat(hp, Float.NaN, 0.0f, 100000.0f);
+            wantHp = "FULL".equals(hp) ? target.getMaxHealth() : safeParseFloat(hp, Float.NaN, 0.0f, Float.MAX_VALUE);
             if (!Float.isFinite(wantHp)) return false;
         }
         int cost = (target.getMaxHealth() >= 80.0f && wantHp == 0.0f) ? 50 : 25;
@@ -404,6 +404,7 @@ public final class RealityLogRewriter {
             return false;
         }
         if (Float.isFinite(wantHp)) {
+            SceneBody.makeRoom(target, wantHp);
             forceSetHealthOrKill(level, target, actor, wantHp);
         }
         Matcher pm = POS_PATTERN.matcher("pos=" + fields.getOrDefault("pos", ""));
