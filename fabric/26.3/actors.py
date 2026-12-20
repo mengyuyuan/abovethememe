@@ -40,6 +40,8 @@ def translate(name,s,calls):
         s=s.replace('.mode()', '.primitiveTopology()')
     if '.entityTranslucentEmissive(' in s:
         s=calls(s,re.compile(r'\.entityTranslucentEmissive\('),lambda _,a:'.entityTranslucentEmissive('+a[0]+')')
+    if name=='SpineMuscle':
+        s=s.replace('leg.getInitialPose().x+', 'leg.getInitialPose().x()+')
     if name=='AimuPose':
         s=re.sub(r'\bpose\.([xyz](?:Rot)?)\b(?!\()',r'pose.\1()',s)
     return s

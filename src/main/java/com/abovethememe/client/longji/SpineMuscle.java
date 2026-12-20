@@ -29,7 +29,7 @@ public final class SpineMuscle {
             boolean left=side>0;
             var leg=left?m.leftLeg:m.rightLeg;
             var arm=left?m.leftArm:m.rightArm;
-            leg.x+=side*.98f;
+            leg.x=leg.getInitialPose().x+side*.98f;
             arm.x*=1.76f;
             arm.z*=1.76f;
             arm.zRot-=side*.126f;

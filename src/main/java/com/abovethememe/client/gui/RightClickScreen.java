@@ -16,6 +16,7 @@ final class RightClickScreen extends Screen {
     private final OpenTraitSeverScreenPacket preview;
     private int x,y,w;
     private boolean sent;
+    private final long opened=ThreadCanvas.clock();
 
     private RightClickScreen(OpenTraitSeverScreenPacket preview) {
         super(Component.literal("两种用法共用右键"));
@@ -71,28 +72,38 @@ final class RightClickScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        g.fill(0,0,width,height,0xB406101B);
-        g.fill(x-1,y-1,x+w+1,y+203,0xFF445E70);
-        g.fill(x,y,x+w,y+202,0xFF0D1A27);
-        g.fill(x,y,x+w,y+2,0xFF60E5C8);
-        g.drawString(font,"概念刀   /   右键接法",x+13,y+12,0xFF73E7CE);
-        var name=font.plainSubstrByWidth(preview.entityName(),w-150);
-        g.drawString(font,name,x+w-13-font.width(name),y+12,0xFFBED2E2);
+        var c=new ThreadCanvas(g,font,ThreadCanvas.clock()-opened);
+        c.opacity=ThreadCanvas.ease(c.time*4.2f);
+        c.shadeWorld(width,height,c.opacity,.7f);
+        int mid=width/2,base=y+56;
+        c.tetherLight(mid,y+105,w+74,255);
         var row=preview.entries().get(0);
-        g.drawString(font,"两种用法共用对空右键",x+13,y+30,0xFFF8D392);
         String ui="打开 "+row.detail(),skill=row.title();
-        g.drawString(font,font.plainSubstrByWidth("当前    "+(row.traitBit()==1 ? skill : ui),w-26),x+13,y+46,0xFFAFC6DA);
-        g.drawString(font,font.plainSubstrByWidth("新增    "+(row.traitBit()==1 ? ui : skill),w-26),x+13,y+61,0xFFFFFFFF);
+        c.center("右键相遇",mid,y+10,ThreadCanvas.PEARL,1);
+        c.center(c.fit(preview.entityName(),w-30),mid,y+25,ThreadCanvas.SILVER,.8f);
+        for (int i=0;i<2;i++) {
+            int side=i==0 ? -1 : 1, ax=mid+side*w/4;
+            c.center(i==0?"原有":"接入",ax,base-12,i==0?ThreadCanvas.SILVER:ThreadCanvas.WARM,.86f);
+            String name=(row.traitBit()==1)==(i==0)?skill:ui;
+            c.center(c.fit(name,w/2-12),ax,base,ThreadCanvas.PEARL,1);
+            var line=new ThreadCanvas.Silk(ax,base+7,mid,base+17,side*6);
+            c.silk(line,0,1,i==0?ThreadCanvas.SILVER:ThreadCanvas.WARM,.72f,.63f,true,i);
+        }
+        c.glint(mid,base+17,4.6f,ThreadCanvas.WARM,1);
         int hover=hover(mx,my);
         for (int i=0;i<3;i++) {
+            int cy=y+91+31*i;
             boolean hot=hover==i+1;
-            int top=y+78+i*31;
-            g.fill(x+10,top,x+w-10,top+27,hot ? 0xFF1F4751 : 0xFF192D40);
-            g.fill(x+10,top,x+12,top+27,hot ? 0xFF63E8CA : 0xFF3D6078);
-            g.drawString(font,""+(i+1),x+19,top+9,0xFF77E0C9);
-            g.drawString(font,ACTIONS[i],x+35,top+9,hot ? 0xFFFFFFFF : 0xFFDBE7F2);
-            g.drawString(font,font.plainSubstrByWidth(NOTES[i],w-107),x+94,top+9,hot ? 0xFFDCFFF8 : 0xFFAFC6DA);
+            float sx=x+12,sy=cy+ThreadCanvas.sin(c.time*1.3f+i*1.2f);
+            float reveal=ThreadCanvas.ease((c.time-.05f*i)*3.5f);
+            var wire=new ThreadCanvas.Silk(mid,base+17,sx,sy,8+i*10);
+            int col=hot?ThreadCanvas.WARM:ThreadCanvas.SILVER;
+            c.silk(wire,0,reveal,col,hot?.94f:.38f,hot?.95f:.46f,hot,i*.31f);
+            c.splinter(sx,sy,-.85f,hot?5:3,1.15f,0,col,reveal);
+            c.word((i+1)+"  "+ACTIONS[i],x+55,cy,75,hot,hot);
+            c.text(c.fit(NOTES[i],w-114),x+101,cy-4,ThreadCanvas.PEARL,hot?1:.84f);
         }
-        g.drawCenteredString(font,"Esc   取消并保留特性纸",width/2,y+182,my>=y+173 && my<y+202 ? 0xFFFFFFFF : 0xFFAFC6DA);
+        c.word("Esc   取消并保留特性纸",mid,y+187,w-24,false,my>=y+173 && my<y+202);
+        c.submit();
     }
 }

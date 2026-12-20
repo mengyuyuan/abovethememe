@@ -252,6 +252,26 @@ public final class PaperThreads {
         return menu.getSlot(id);
     }
 
+    /** A single knot in the free corner remains visible after the transfer has settled. */
+    private static void knots(GuiGraphics g,AbstractContainerMenu menu,Player player,Slot hovered,int left,int top,long now) {
+        ThreadCanvas c=null;
+        for (Slot slot:menu.slots) {
+            if ((slot.container!=player.getInventory() && slot!=hovered) || !slot.isActive()
+                    || !com.abovethememe.core.conceptknife.ConceptItemGrafting.hasAnyGraft(slot.getItem())) continue;
+            if (c==null) c=new ThreadCanvas(g,Minecraft.getInstance().font,now%600000);
+            float x=left+slot.x+3,y=top+slot.y+3;
+            boolean near=hovered==slot;
+            int amber=near ? WARM : 0xFFD589;
+            c.glow(x,y,near?6:5,INK,.83f);
+            c.splinter(x,y,-.94f,3.4f,2.02f,.22f,INK,.91f);
+            c.fade(x-1,y+5,x,y,.94f,amber,.06f,.95f);
+            c.fade(x,y,x+5,y-1,.94f,amber,.95f,.06f);
+            c.splinter(x,y,-.94f,near?3.12f:2.68f,1.35f,.22f,amber,1);
+            if (near) c.glint(x,y,2.3f+.44f*sin(c.time*3),PEARL,.92f);
+        }
+        if (c!=null) c.submit();
+    }
+
     static void bag(GuiGraphics g,AbstractContainerMenu menu,Slot hovered,int left,int top,int mx,int my) {
         var mc=Minecraft.getInstance();
         long now=clock();
@@ -265,7 +285,8 @@ public final class PaperThreads {
         }
         boolean holdingPaper=GraftWeave.sheet(carried);
         boolean reverse=owned && GraftWeave.sheet(hovered.getItem()) && !carried.isEmpty();
-        if (!holdingPaper && !reverse && flights.isEmpty()) return;
+        boolean blade=owned && carried.getItem() instanceof com.abovethememe.item.ConceptKnifeItem
+                && hovered.hasItem() && com.abovethememe.core.conceptknife.ConceptBladeAttachment.canAttachTo(hovered.getItem());
         if (holdingPaper || reverse) {
             var origin=creative ? visibleSlot(menu,GraftSlot.pickupSlot()) : pickup.get();
             fromCell=origin!=null && origin.index>=0 && origin.index<menu.slots.size()
@@ -275,8 +296,17 @@ public final class PaperThreads {
         }
         g.pose().pushPose();
         try {
-            g.pose().translate(0,0,405);
+            g.pose().translate(0,0,345);
+            knots(g,menu,mc.player,owned?hovered:null,left,top,now);
+            if (!holdingPaper && !reverse && flights.isEmpty() && !blade) return;
+            g.pose().translate(0,0,60);
             var c=new ThreadCanvas(g,mc.font,now%600000);
+            if (blade) {
+                float cx=mc.getWindow().getGuiScaledWidth()*.5f,cy=mc.getWindow().getGuiScaledHeight()-13;
+                String tip=c.fit("右键 · 将刀附着到 "+hovered.getItem().getHoverName().getString(),mc.getWindow().getGuiScaledWidth()-32);
+                c.tetherLight(cx,cy,mc.font.width(tip)+28,28);
+                c.word(tip,cx,cy,mc.getWindow().getGuiScaledWidth()-20,true,true);
+            }
             if ((holdingPaper || reverse) && owned && hovered.hasItem() && hovered.isActive()
                     && flights.stream().noneMatch(f->f.msg.mode()==MODE_CONTAINER_SLOT && visibleSlot(menu,f.msg.target())==hovered)) {
                 int x=left+hovered.x+8,y=top+hovered.y+8;

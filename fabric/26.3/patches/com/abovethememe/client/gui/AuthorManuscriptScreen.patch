@@ -1,9 +1,5 @@
 --- a/com/abovethememe/client/gui/AuthorManuscriptScreen.java
 +++ b/com/abovethememe/client/gui/AuthorManuscriptScreen.java
-@@ -315,5 +315,5 @@
-                     Component.literal("桌面.txt"), AuthorUiStyle.Variant.SECONDARY, () -> {
-                         File f = new File(AuthorBrushClientCache.getCodexFilePath());
--                        if (f.exists()) Util.getPlatform().openFile(f);
-+                        if (f.exists()) com.mojang.blaze3d.Blaze3D.openPath(f.toPath());
-                     }));
-             btnOpenLocalCodex.setTooltipLines(List.of(
+@@ -1,1 +1,1 @@
+-        if (file!=null && file.isFile()) Util.getPlatform().openFile(file);
++        if (file!=null && file.isFile()) com.mojang.blaze3d.Blaze3D.openPath(file.toPath());

@@ -102,6 +102,27 @@ final class ThreadCanvas {
     }
 
     /** Keep the centre clear and let the light fall off gradually towards the edge. */
+    void tetherLight(float x, float y, float w, float h) {
+        for (int i=-1;i<=1;i++)
+            InkArt.veil(this,x+w*.27f*i,y,w*.62f,h*.95f,INK,.79f*opacity);
+    }
+
+    void word(String label, float cx, float cy, int width, boolean chosen, boolean hot) {
+        int tone=chosen ? WARM : hot ? PEARL : SILVER;
+        String shown=fit(label,width-3);
+        float span=Math.min(width*.47f,font.width(shown)*.56f+1);
+        if (hot || chosen) {
+            InkArt.veil(this,cx,cy,span+10,13,INK,.41f*opacity);
+            fade(cx-span,cy+6,cx,cy+6,.82f,tone,.04f,.89f);
+            fade(cx,cy+6,cx+span,cy+6,.82f,tone,.89f,.04f);
+            if (hot) {
+                float x=cx+sin(time*3)*span*.83f;
+                glint(x,cy+6,2.5f,tone,.86f);
+            }
+        }
+        center(shown,cx,cy-(hot?.65f:0),tone,chosen||hot?1:.81f);
+    }
+
     void shadeWorld(float w, float h, float alpha, float focus) {
         float cx = w*.5f, cy = h*.46f;
         float rx = w*.74f, ry = h*.78f;

@@ -11,7 +11,10 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,6 +28,7 @@ final class ConceptThreads {
     private final ThreadMatter matter = new ThreadMatter();
     private final TraitSeverScreen owner;
     private final Map<ConceptBranch,List<TraitEntry>> groups = new EnumMap<>(ConceptBranch.class);
+    private final Set<TraitEntry> graftedLaws = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Stroke> strokes = new ArrayList<>();
     private long opened = clock();
     private long unfolded, hoveredAt;
@@ -48,11 +52,21 @@ final class ConceptThreads {
         refresh(packet,false);
     }
 
-    static boolean supports(OpenTraitSeverScreenPacket data) {
-        return switch (data.targetMode()) {
-            case MODE_ENTITY, MODE_SELF, MODE_BLOCK, MODE_ITEM_ENTITY, MODE_OFFHAND_ITEM, MODE_CONTAINER_SLOT -> true;
-            default -> false;
-        };
+    TraitEntry hover() { return hovered; }
+
+    void filterChanged() {
+        resetPointer();
+        page=0;
+        refresh(data,true);
+        if (owner.searching()) pointFirst();
+    }
+
+    void pointFirst() {
+        if (groups.isEmpty()) return;
+        var requested=owner.searchBranch();
+        var next=requested!=null && groups.containsKey(requested) ? requested :
+                groups.containsKey(ConceptBranch.INFECTION) ? ConceptBranch.INFECTION : groups.keySet().iterator().next();
+        if (active!=next) select(next,clock());
     }
 
     void refresh(OpenTraitSeverScreenPacket packet, boolean same) {
@@ -73,12 +87,13 @@ final class ConceptThreads {
         data = packet;
         frame = 0;
         if (!same) layout = null;
-        List<TraitEntry> entries = new ArrayList<>(packet.entries());
-        owner.expandWaves(entries);
+        List<TraitEntry> entries = owner.strands();
         groups.clear();
+        graftedLaws.clear();
         mask = 0;
         for (var row : entries) {
             int bits = ConceptBranch.classify(row, packet.targetMode());
+            if (ConceptBranch.graftedLaw(bits)) graftedLaws.add(row);
             mask |= bits;
             for (var kind : BRANCHES) if ((kind.bit() & bits) != 0)
                 groups.computeIfAbsent(kind,k -> new ArrayList<>()).add(row);
@@ -88,7 +103,14 @@ final class ConceptThreads {
         }
         if (active != null && !groups.containsKey(active)) active = null;
         hovered = null;
-        if (same) for (var stroke : strokes) stroke.confirm(entries,packet);
+        if (!same && groups.containsKey(ConceptBranch.INFECTION)) {
+            active=ConceptBranch.INFECTION;
+            unfolded=opened+300;
+        } else if (!same && packet.targetMode()==MODE_WORLD && groups.containsKey(ConceptBranch.LAW)) {
+            active=ConceptBranch.LAW;
+            unfolded=opened+230;
+        }
+        if (same) for (var stroke : strokes) stroke.confirm(packet.entries(),packet);
     }
 
     // Keep the player's own bars together even when cutting creative mode removes
@@ -114,9 +136,10 @@ final class ConceptThreads {
         static {
             for (var kind : BRANCHES) PLACES[kind.ordinal()] = switch (kind) {
                 case SKILL    -> new Place(-.72f, -.94f, .84f);
-                case FORM     -> new Place(-.93f, -.42f, .19f);
-                case EFFECT   -> new Place(-.62f, -.02f, .73f);
-                case RELATION -> new Place(-.85f,  .55f, .39f);
+                case FORM     -> new Place(-.93f, -.52f, .19f);
+                case EFFECT   -> new Place(-.62f, -.14f, .73f);
+                case INFECTION -> new Place(-.92f, .24f, .91f);
+                case RELATION -> new Place(-.75f,  .59f, .39f);
                 case LAW      -> new Place(-.54f,  .92f, .10f);
                 case GRAFT    -> new Place( .50f, -.99f, .68f);
                 case TRAIT    -> new Place( .81f, -.61f, .96f);
@@ -262,7 +285,7 @@ final class ConceptThreads {
             var s=n.root;
             float phase=kind.ordinal()*2.57f;
             float pull=1-weight*.77f;
-            int tone=weight>.32f ? WARM : SILVER;
+            int tone=kind==ConceptBranch.INFECTION ? 0xFF9FAF : weight>.32f ? WARM : SILVER;
             if (!inspectingStack()) {
                 c.wisp(s,1,tone,.55f*a,phase,(7+2*cos(phase))*pull);
                 c.wisp(s,1,PEARL,.31f*a,-phase,-(5+sin(phase))*pull);
@@ -297,7 +320,7 @@ final class ConceptThreads {
             }
             // The two-character inscriptions float on the strand with a small optical gap.
             String first=kind.label.substring(0,1),last=kind.label.substring(1);
-            int ink=weight>.26f ? WARM : PEARL;
+            int ink=kind==ConceptBranch.INFECTION ? 0xFFB6C4 : weight>.26f ? WARM : PEARL;
             float tx=x+side*1.2f;
             float gap=.7f+weight;
             // A stable scale per depth plane keeps the glyphs from pulsating.
@@ -409,7 +432,7 @@ final class ConceptThreads {
         pointer=new Point(x,y,now);
         trail.addLast(pointer);
         while (trail.size()>40 || trail.getFirst().time<now-125) trail.removeFirst();
-        if (from==null || active==null || layout==null || !groups.containsKey(active)) return;
+        if (owner.pointing() || from==null || active==null || layout==null || !groups.containsKey(active)) return;
         // When a server response has just rearranged the list, use the next painted layout.
         if (frame==0 || frame<unfolded || page>=pages()) return;
         float dx=x-from.x,dy=y-from.y;
@@ -555,8 +578,26 @@ final class ConceptThreads {
             c.receipt(data.previewItem(),anchor.x(),anchor.y(),iconSize/16);
         }
         if (closing!=null && !closing.paint(c,now)) closing=null;
+        if (data.targetMode()==MODE_WORLD) {
+            // Latitude and orbit, drawn on the same focal plane as the strands.
+            float x=anchor.x(),y=anchor.y(),r=Math.min(h,w)*.081f;
+            c.glow(x,y,r*1.6f,INK,.63f*t);
+            for (int i=0;i<3;i++) {
+                float phi=.43f*i-.4f, b=i==0?1:.24f+.13f*sin(c.time*.45f+i);
+                float oldX=x+r*cos(phi),oldY=y+r*sin(phi);
+                for (int j=1;j<=48;j++) {
+                    float a=j*.1308997f;
+                    float px=x+r*(cos(a)*cos(phi)-b*sin(a)*sin(phi));
+                    float py=y+r*(cos(a)*sin(phi)+b*sin(a)*cos(phi));
+                    c.line(oldX,oldY,px,py,.56f,i==1?WARM:PEARL,t*(.52f+.42f*sin(c.time+i+a)));
+                    oldX=px; oldY=py;
+                }
+            }
+            c.glint(x,y,4.2f,WARM,t);
+        }
         branches(c);
         header(c,mx,my,t);
+        owner.margins(c,mx,my,t);
         if (active!=null) leaves(c,hot,now,t);
         footer(c,now,t);
         for (int i=strokes.size()-1;i>=0;i--) {
@@ -581,10 +622,11 @@ final class ConceptThreads {
         float cx=layout.cx();
         float nearTop=smooth(1-(my-22)/37f)*alpha;
         float skin=alpha*(1-focus*.2f)+.15f*nearTop;
-        c.center(c.fit(data.entityName(),layout.w-164),cx,16,PEARL,skin);
+        if (!owner.searching()) c.center(c.fit(data.entityName(),layout.w-164),cx,16,PEARL,skin);
+        if (owner.pointing()) nearTop=alpha;
         if (nearTop>.02f) {
-            c.center("F  搜索",32,14,mx<63 && my<=23 ? WARM : SILVER,nearTop);
-            c.center("Tab  精确解构",layout.w-43,14,mx>=layout.w-80 && my<=23 ? WARM : SILVER,nearTop);
+            c.center(owner.searching()?"收起搜索":"F  搜索",32,14,mx<63 && my<=23 ? WARM : SILVER,nearTop);
+            c.center(owner.pointing()?"Tab  恢复划切":"Tab  点选",layout.w-43,14,mx>=layout.w-80 && my<=23 ? WARM : SILVER,nearTop);
         }
         if (!livingTarget()) return;
         float length=layout.healthWidth();
@@ -610,6 +652,7 @@ final class ConceptThreads {
 
     private String shortName(TraitEntry row) {
         String s = owner.entryTitle(row);
+        if (s.startsWith("[已嫁接法则] ")) s=s.substring("[已嫁接法则] ".length());
         int end = s.startsWith("[") ? s.indexOf(']') : s.startsWith("【") ? s.indexOf('】') : -1;
         String label = end>0 && end<s.length()-1 ? s.substring(end+1).trim() : s;
         if (label.isEmpty()) label=s;
@@ -666,7 +709,8 @@ final class ConceptThreads {
                     break;
                 }
             }
-            if (!breaking && !row.severed()) {
+            boolean locked=ConceptBranch.infection(row) && row.severed();
+            if (!breaking && (!row.severed() || locked)) {
                 var material=matter.kind(row,active);
                 c.silk(s,0,t,selected?PEARL:material.ink,a*(.86f+.14f*lit),.57f+.35f*lit,selected,i*.353f);
                 if (t>.95f) matter.ornament(c,data,material,s,lit,a,now);
@@ -677,10 +721,12 @@ final class ConceptThreads {
             }
             float x=s.atX(t),y=s.atY(t);
             float ink=smooth((t-.58f)/.42f)*a;
-            String name=c.fit(shortName(row),lw-8);
+            String text=shortName(row);
+            if (active==ConceptBranch.INFECTION && c.font.width(text)>lw-8) text=text.replace(" · "," ");
+            String name=c.fit(text,lw-8);
             float width=c.font.width(name);
             float tx=side>0?x+7:x-7-width;
-            if (row.severed()) {
+            if (row.severed() && !locked) {
                 c.fade(tx,y,tx+width,y,.55f,SILVER,.84f*ink,ink);
             } else if (!breaking) {
                 c.splinter(x,y,-1.14f+lit*.25f,2.65f+lit*1.8f,1+lit*.32f,.6f,selected?WARM:PEARL,a);
@@ -689,7 +735,8 @@ final class ConceptThreads {
                     c.fade(x+side*5,y+6,x+side*(width+10)*lit,y+6,.5f,WARM,.92f*lit,0);
                 }
             }
-            c.text(name,tx,y-4-lit,selected?WARM:row.severed()?SILVER:PEARL,ink);
+            int tint=active==ConceptBranch.INFECTION?0xFFCCD4:graftedLaws.contains(row)?0xFFE2B5:row.severed()?SILVER:PEARL;
+            c.text(name,tx,y-4-lit,selected?WARM:tint,ink);
         }
         if (pages()>1) {
             float x=layout.pagerX(side),y=layout.pagerY();
@@ -714,16 +761,19 @@ final class ConceptThreads {
         if (hovered==null || !strokes.isEmpty()) return;
         float a=ease((now-hoveredAt-260)/180f)*alpha;
         if (a<=.01f) return;
-        String verb=hovered.severed() ? "已切断" : "world:open".equals(hovered.keyId()) ? "点击查看世界规则" :
+        boolean infection=ConceptBranch.infection(hovered);
+        String verb=hovered.severed() ? (infection?"完全异化":"已切断") : "world:open".equals(hovered.keyId()) ? "点击查看世界规则" :
                 WavePicker.page(hovered) ? "点击选波" :
-                ActionRouteScreen.editable(hovered) ? "点击调整" : ItemLooks.switchRow(hovered) ? "点击切换" : "划过丝线切下";
+                ActionRouteScreen.editable(hovered) ? "点击调整" : ItemLooks.switchRow(hovered) ? "点击切换" : owner.pointing() ? "点击切下" : "划过丝线切下";
+        if (graftedLaws.contains(hovered) && !ActionRouteScreen.editable(hovered) && !ItemLooks.switchRow(hovered))
+            verb=owner.pointing()?"已嫁接法则 · 点击取回":"已嫁接法则 · 划断取回";
         String title=shortName(hovered);
         String label=c.font.width(title)>layout.leafWidth()-8 ? c.fit(title,layout.w-124)+"   ·   "+verb : verb;
         var guide=owner.guide(hovered);
-        String use=!playerBar(hovered) && !guide.use().isEmpty()?guide.use():hovered.detail();
+        String use=!infection && !playerBar(hovered) && !guide.use().isEmpty()?guide.use():hovered.detail();
         if ("bio:voice".equals(hovered.keyId())) use="取走叫声，目标将不再发声";
         if ("bio:silent_footsteps".equals(hovered.keyId())) use="走动时不再发声，也不会触发幽匿感测体";
-        if (use==null || hovered.severed()) use="";
+        if (use==null || hovered.severed() && !infection) use="";
         if (hovered.severed() && "hud:gamemode".equals(hovered.keyId())) {
             int current=hovered.title().indexOf("当前");
             if (current>=0) use=hovered.title().substring(current);
@@ -751,13 +801,14 @@ final class ConceptThreads {
         if (layout==null || frame==0) return true;
         float x=(float)mouseX,y=(float)mouseY;
         if (button==1) {
+            if (owner.searching()) { owner.toggleSearch(); return true; }
             if (active==null) owner.onClose();
             else { fold(layout,clock()); collapsed=active; active=null; hovered=null; }
             return true;
         }
         if (button!=0) return true;
-        if (x<=63 && y<=23) { owner.precision(true); return true; }
-        if (x>=layout.w-80 && y<=23) { owner.precision(false); return true; }
+        if (x<=63 && y<=23) { owner.toggleSearch(); return true; }
+        if (x>=layout.w-80 && y<=23) { owner.togglePointing(); return true; }
         if (healthAt(x,y)) {
             float left=layout.cx()-layout.healthWidth()*.5f;
             var path=new Silk(left,28,left+layout.healthWidth(),28,0);
@@ -773,8 +824,14 @@ final class ConceptThreads {
             int i=leafAt(x,y);
             if (i>=0) {
                 var entry=row(i);
-                if (entry.severed() || !command(entry)) return true;
+                if (entry.severed() || pending(entry) || !command(entry) && !owner.pointing()) return true;
                 var wire=layout.wires[i];
+                if (!command(entry)) {
+                    var kind=matter.kind(entry,active);
+                    var stroke=new Stroke(entry,wire,wire.atX(.76f),kind.ink,0,0,-1);
+                    stroke.weightless=kind==ThreadMatter.Kind.WEIGHT;
+                    strokes.add(stroke);
+                }
                 boolean fold=WavePicker.page(entry);
                 owner.fireCutEntry(entry,wire.x(),wire.y(),wire.u(),wire.v());
                 if (fold) refresh(data,true);

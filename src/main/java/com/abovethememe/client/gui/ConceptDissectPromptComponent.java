@@ -7,7 +7,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
 /**
- * Create-mod ("机械动力") inspired inventory keycap prompts and hold-to-dissect progress bar
+ * Inventory shortcut hints and the thread that lifts a stack out of its slot
  * tooltip components for the Concept Knife system.
  */
 public final class ConceptDissectPromptComponent {
@@ -44,15 +44,6 @@ public final class ConceptDissectPromptComponent {
         return kw;
     }
 
-    private static int lerpRgb(int c0, int c1, float t) {
-        int r0 = (c0 >>> 16) & 0xFF, g0 = (c0 >>> 8) & 0xFF, b0 = c0 & 0xFF;
-        int r1 = (c1 >>> 16) & 0xFF, g1 = (c1 >>> 8) & 0xFF, b1 = c1 & 0xFF;
-        return 0xFF000000
-                | (Math.round(Mth.lerp(t, r0, r1)) << 16)
-                | (Math.round(Mth.lerp(t, g0, g1)) << 8)
-                | Math.round(Mth.lerp(t, b0, b1));
-    }
-
     public static final class Renderer implements ClientTooltipComponent {
         private static final String PREFIX = "按住 ";
         private static final String SUFFIX = " 解构概念";
@@ -78,47 +69,16 @@ public final class ConceptDissectPromptComponent {
         public void renderImage(Font font, int x, int y, GuiGraphics g) {
             int w = getWidth(font);
             boolean holding = data.holding();
-            float p = Mth.clamp(data.progress(), 0.0f, 1.0f);
-
-            int cx = x;
-            g.drawString(font, PREFIX, cx, y + 2, holding ? 0xFFFFFFFF : 0xFFA8A4B8, false);
-            cx += font.width(PREFIX);
-
-            cx += drawKeycap(
-                    font, g, cx, y + 1, data.keyLabel(),
-                    holding ? 0xDD2A6078 : 0xCC121622,
-                    holding ? 0xFFFFFFFF : 0xEE9BE8FF,
-                    holding ? 0xFFFFFFFF : 0xDD66EEFF,
-                    holding ? 0xFFFFFFFF : 0xFFE8FAFF
-            );
-
-            g.drawString(font, SUFFIX, cx, y + 2, holding ? 0xFFFFFFFF : 0xFF8BE4FF, false);
-
-            // Create-style sleek horizontal progress bar track + cyan-to-gold gradient fill
-            int barY = y + 12;
-            g.fill(x, barY, x + w, barY + 4, 0x77435B78);
-            g.fill(x + 1, barY + 1, x + w - 1, barY + 3, 0x99101520);
-
-            int innerW = Math.max(0, w - 2);
-            int fillW = Math.round(innerW * p);
-            if (fillW > 0) {
-                int segments = Math.min(fillW, 24);
-                for (int i = 0; i < segments; i++) {
-                    int sx0 = x + 1 + (i * fillW) / segments;
-                    int sx1 = x + 1 + ((i + 1) * fillW) / segments;
-                    if (sx1 <= sx0) {
-                        continue;
-                    }
-                    float t = ((i + 0.5f) / Math.max(1, segments)) * p;
-                    int segCol = lerpRgb(0x66EEFF, 0xC9A853, t);
-                    g.fill(sx0, barY + 1, sx1, barY + 3, segCol);
-                }
-                // Crisp top sheen along filled portion
-                g.fill(x + 1, barY + 1, x + 1 + fillW, barY + 2, 0xAAFFFFFF);
-                // Bright 2px leading-edge spark tip
-                int sparkX0 = Math.max(x + 1, x + 1 + fillW - 2);
-                g.fill(sparkX0, barY + 1, x + 1 + fillW, barY + 3, 0xFFFFFFFF);
-            }
+            float p = Mth.clamp(data.progress(),0,1);
+            var c=new ThreadCanvas(g,font,ThreadCanvas.clock()%600000,false);
+            int tone=holding?ThreadCanvas.WARM:ThreadCanvas.SILVER;
+            c.text(PREFIX+data.keyLabel()+SUFFIX,x+1,y+1,tone,holding?1:.86f);
+            var path=new ThreadCanvas.Silk(x+2,y+13,x+w-3,y+13,1.2f*ThreadCanvas.sin(c.time*1.5f));
+            c.silk(path,0,1,ThreadCanvas.SILVER,.41f,.65f,false,0);
+            c.silk(path,0,p,ThreadCanvas.WARM,1,1.2f,true,0);
+            c.splinter(path.atX(p),path.atY(p),-.96f,2.55f,1.08f,.22f,tone,.98f);
+            if (p>0) c.glint(path.atX(p),path.atY(p),4,ThreadCanvas.WARM,1);
+            c.submit();
         }
     }
 

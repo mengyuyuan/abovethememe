@@ -237,20 +237,6 @@ public final class ConceptBladeSlotOverlay {
             dissectHoldProgress = Math.max(0.0f, dissectHoldProgress - (dtMs / (float) DECAY_DURATION_MS));
         }
 
-        ItemStack carried = screen.getMenu().getCarried();
-        if (canSeeMods && !carried.isEmpty() && carried.getItem() instanceof ConceptKnifeItem
-                && hovered != null && hovered.hasItem() && ConceptBladeAttachment.canAttachTo(hovered.getItem())) {
-            String hint = "✦ 右键点击：将「刀」概念附着至 " + hovered.getItem().getHoverName().getString();
-            int hw = mc.font.width(hint) + 12;
-            int hx = (screen.width - hw) / 2;
-            int hy = screen.height - 18;
-            pose.pushPose();
-            pose.translate(0.0f, 0.0f, 280.0f);
-            g.fill(hx, hy, hx + hw, hy + 13, 0xAA0C1426);
-            g.fill(hx, hy, hx + hw, hy + 1, 0xCC7BE8FF);
-            g.drawCenteredString(mc.font, hint, screen.width / 2, hy + 3, 0xFFE6F7FF);
-            pose.popPose();
-        }
     }
 
     @SubscribeEvent

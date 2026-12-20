@@ -13,6 +13,17 @@ public class KindnessCapabilityEvents {
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
+        // The End return is also a clone. Only a new body after death loses its infection.
+        if (event.isWasDeath()) {
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+                com.abovethememe.core.kindness.KindnessManager.releaseOnDeath(player);
+            }
+            KindnessCapabilityProvider.get(event.getEntity()).ifPresent(fresh -> {
+                fresh.copyFrom(new KindnessCapabilityImpl());
+                KindnessCapabilityProvider.syncToPersistentData(event.getEntity(), fresh);
+            });
+            return;
+        }
         {
             KindnessCapabilityProvider.get(event.getOriginal()).ifPresent(oldCap ->
                     KindnessCapabilityProvider.get(event.getEntity()).ifPresent(newCap -> {

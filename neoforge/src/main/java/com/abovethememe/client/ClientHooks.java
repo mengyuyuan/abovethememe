@@ -92,7 +92,7 @@ public final class ClientHooks {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
+        if (mc.player != null && !com.abovethememe.client.gui.TraitSeverScreen.readingWorld()) {
             mc.player.displayClientMessage(
                     Component.translatable(translationKey).withStyle(ChatFormatting.WHITE, ChatFormatting.ITALIC),
                     true

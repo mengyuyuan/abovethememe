@@ -267,6 +267,25 @@ public final class ItemMechanicInspector {
     private ItemMechanicInspector() {
     }
 
+    private static void appendGrafts(ItemStack stack, List<OpenTraitSeverScreenPacket.TraitEntry> entries) {
+        ListTag grafts = ConceptItemGrafting.getGraftedTraitsTag(stack);
+        for (int i = 0; i < grafts.size(); i++) {
+            CompoundTag graft = grafts.getCompound(i);
+            CompoundTag paper = graft.getCompound("paperTag");
+            String key = graft.getString("keyId");
+            if (key.isEmpty()) key = paper.getString(JsonTraitPaperItem.TAG_KEY_ID);
+            String prefix = ConceptBranch.paperPrefix(key, "");
+            // Rule papers include a wrapper in the item name. Keep computed stats for food and effects.
+            String label = graft.getString("label");
+            String original = paper.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL);
+            if ((!prefix.isEmpty() || label.isBlank()) && !original.isBlank()) label = original;
+            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                    OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL, i, "ungraft:" + i,
+                    (prefix.isEmpty() ? "[已赋予概念] " : prefix) + (label.isBlank() ? "移植特性" : label),
+                    CarrierEffects.itemInstructions(stack, graft), false, paper.getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)));
+        }
+    }
+
     public static List<OpenTraitSeverScreenPacket.TraitEntry> collectItemEntries(ItemStack stack) {
         List<OpenTraitSeverScreenPacket.TraitEntry> entries = new ArrayList<>();
         if (stack == null || stack.isEmpty() || FluidBody.occupied(stack)) {
@@ -290,19 +309,7 @@ public final class ItemMechanicInspector {
                         false
                 ));
             }
-            ListTag graftedList = ConceptItemGrafting.getGraftedTraitsTag(stack);
-            for (int i = 0; i < graftedList.size(); i++) {
-                CompoundTag gTag = graftedList.getCompound(i);
-                String label = gTag.getString("label");
-                entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                        OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
-                        i,
-                        "ungraft:" + i,
-                        "[已赋予概念] " + (label.isEmpty() ? "移植特性" : label),
-                        CarrierEffects.itemInstructions(stack,gTag),
-                        false, gTag.getCompound("paperTag").getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)
-                ));
-            }
+            appendGrafts(stack, entries);
             return entries;
         }
 
@@ -800,19 +807,7 @@ public final class ItemMechanicInspector {
         }
 
         // 7. Existing Grafted Concepts on this ItemStack (allow peeling them back off cleanly!)
-        ListTag graftedList = ConceptItemGrafting.getGraftedTraitsTag(stack);
-        for (int i = 0; i < graftedList.size(); i++) {
-            CompoundTag gTag = graftedList.getCompound(i);
-            String label = gTag.getString("label");
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,
-                    i,
-                    "ungraft:" + i,
-                    "[已赋予概念] " + (label.isEmpty() ? "移植特性" : label),
-                    CarrierEffects.itemInstructions(stack,gTag),
-                    false, gTag.getCompound("paperTag").getString(JsonTraitPaperItem.TAG_SOURCE_ITEM_ID)
-            ));
-        }
+        appendGrafts(stack, entries);
 
         return entries;
     }

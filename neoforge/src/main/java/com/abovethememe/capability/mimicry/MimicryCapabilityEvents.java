@@ -17,9 +17,13 @@ public class MimicryCapabilityEvents {
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
-        if (event.isWasDeath() && event.getOriginal().getPersistentData().getBoolean(TAG_DIED_OF_ASSIMILATION)) {
+        // The End return is also a clone. Only a new body after death loses its infection.
+        if (event.isWasDeath()) {
             event.getEntity().getPersistentData().remove(TAG_DIED_OF_ASSIMILATION);
-            event.getEntity().getPersistentData().remove(MimicryCapabilityProvider.TAG_MIRROR);
+            MimicryCapabilityProvider.get(event.getEntity()).ifPresent(fresh -> {
+                fresh.copyFrom(new MimicryCapabilityImpl());
+                MimicryCapabilityProvider.syncToPersistentData(event.getEntity(), fresh);
+            });
             return;
         }
         {

@@ -254,9 +254,10 @@ public final class EntityHealthBarRenderer {
 
         // 1. 3D floating health bars above nearby mobs (only shown to Knife/Brush holders)
         boolean drewAny = false;
+        boolean reading=TraitSeverScreen.readingWorld();
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e instanceof LivingEntity living && living.isAlive() && living != player) {
-                if (ThreadSight.anchored(living.getId())) continue;
+                if (reading) continue;
                 double distSq = living.distanceToSqr(player);
                 if (distSq > 16.0 * 16.0) {
                     continue;

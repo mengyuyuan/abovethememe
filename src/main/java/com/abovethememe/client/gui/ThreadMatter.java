@@ -45,6 +45,7 @@ public final class ThreadMatter {
     }
 
     static Kind classify(TraitEntry row) {
+        if (ConceptBranch.infection(row)) return Kind.LIFE;
         String key=(row.keyId()+" "+row.title()).toLowerCase(Locale.ROOT);
         int block=row.kind()==KIND_BLOCK_TRAIT ? row.traitBit() : 0;
         if(block==BlockMechanicManager.BLOCK_GRAVITY || key.contains("gravity") || key.contains("重力")) return Kind.WEIGHT;

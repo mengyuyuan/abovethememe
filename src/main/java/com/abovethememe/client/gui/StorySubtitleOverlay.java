@@ -89,22 +89,17 @@ public final class StorySubtitleOverlay {
 
         long rem = expire - now;
         float alphaF = rem < 350L ? (rem / 350.0f) : Math.min(1.0f, elapsed / 180.0f);
-        int bgAlpha = Math.round(alphaF * 224) << 24;
-        int fgAlpha = Math.round(alphaF * 255) << 24;
-
-        int tw = mc.font.width(shown);
-        int pw = Math.min(sw - 32, Math.max(168, tw + 52));
-        int px = (sw - pw) / 2;
-        int py = 12;
-        int ph = 24;
-
-        g.fill(px, py, px + pw, py + ph, bgAlpha | 0x0F0E0D);
-        AuthorUiStyle.drawBorder(g, px, py, px + pw, py + ph, fgAlpha | 0xC9A853);
-        AuthorUiStyle.drawCornerAccents(g, px, py, px + pw, py + ph, 6, fgAlpha | 0xC83A30);
-
-        g.fill(px + 6, py + 5, px + 20, py + 19, fgAlpha | 0xC83A30);
-        g.drawString(mc.font, "墨", px + 9, py + 8, fgAlpha | 0xFFF6E6, false);
-        g.drawCenteredString(mc.font, shown, sw / 2 + 6, py + 8, fgAlpha | 0xEAE4D7);
+        var c=new ThreadCanvas(g,mc.font,elapsed);
+        c.opacity=alphaF;
+        String line=c.fit(shown,sw-42);
+        float mid=sw*.5f, y=22+(1-alphaF)*3;
+        float half=mc.font.width(line)*.5f;
+        c.tetherLight(mid,y,half*2+34,24);
+        c.fade(mid-half-4,y+8,mid,y+7,.74f,ThreadCanvas.WARM,0,.72f);
+        c.fade(mid,y+7,mid+half+5,y+8,.7f,ThreadCanvas.WARM,.72f,0);
+        c.center(line,mid,y,0xFFEED6,1);
+        if (visibleChars<sub.length()) c.glint(mid+half-3,y+5,3,ThreadCanvas.WARM,.85f);
+        c.submit();
     }
 
     private static void renderHeldBrushQuickHud(Minecraft mc, GuiGraphics g, int sw,

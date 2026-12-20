@@ -27,6 +27,7 @@ public class OobClientConfigScreen extends Screen {
 
     @Nullable
     private final Screen parent;
+    private final long opened=ThreadCanvas.clock();
     private int panelX, panelY, panelW, panelH;
     private final List<CfgBtn> buttons = new ArrayList<>();
 
@@ -66,7 +67,7 @@ public class OobClientConfigScreen extends Screen {
             case 3 -> "常显说明";
             default -> "沉浸";
         };
-        buttons.add(new CfgBtn(bx, y, bw, btnH, "界面  ·  " + style + "     按住 Alt 查看完整提示", 0xCBBDE9, () -> {
+        buttons.add(new CfgBtn(bx, y, bw, btnH, "界面提示（按住 Alt 展开）："+style, 0xCBBDE9, () -> {
             if (ClientConfig.SPEC.isLoaded()) {
                 ClientConfig.HUD_STYLE.set(ClientConfig.hudStyle() % 3 + 1);
                 ClientConfig.SPEC.save();
@@ -92,7 +93,7 @@ public class OobClientConfigScreen extends Screen {
 
         boolean formSkins = ClientConfig.useFormSkins();
         buttons.add(new CfgBtn(bx, y, bw, btnH,
-                "传送门与液体 · 皮肤兼容  " + (formSkins ? "开启" : "关闭"),
+                 "传送门与液体 · 皮肤兼容：" + (formSkins ? "开启" : "关闭"),
                 formSkins ? 0xB896FF : 0x8899AA,
                 () -> toggleBool(ClientConfig.ENABLE_FORM_SKINS)));
         y += step;
@@ -120,7 +121,7 @@ public class OobClientConfigScreen extends Screen {
 
         double intensity = loaded ? ClientConfig.OVERLOAD_GLITCH_INTENSITY.get() : 1.0;
         buttons.add(new CfgBtn(bx, y, bw, btnH,
-                String.format(Locale.ROOT, "破界故障视觉特效强度：%.1fx（点击切换）", intensity),
+                String.format(Locale.ROOT, "破界故障视觉特效强度：%.1fx", intensity),
                 0xC499FF,
                 this::cycleGlitchIntensity));
         y += step;
@@ -132,7 +133,7 @@ public class OobClientConfigScreen extends Screen {
             default -> "高（极致）";
         };
         buttons.add(new CfgBtn(bx, y, bw, btnH,
-                "概念刀、书道与分解特效精度：" + densityLabel + "（点击切换）",
+                "概念刀、书道与分解特效精度：" + densityLabel + "",
                 0x77EECC,
                 this::cycleVfxDensity));
         y += step;
@@ -220,26 +221,35 @@ public class OobClientConfigScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 0x66060B16);
-        g.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xDD0E172A);
-        g.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + panelH - 1, 0x2292D8FF);
-        g.fill(panelX, panelY, panelX + panelW, panelY + 1, 0xEEFFFFFF);
-        g.fill(panelX, panelY + 1, panelX + 1, panelY + panelH, 0xBB99E8FF);
-        g.fill(panelX + panelW - 1, panelY + 1, panelX + panelW, panelY + panelH, 0xBB99E8FF);
-        g.fill(panelX, panelY + panelH - 1, panelX + panelW, panelY + panelH, 0xDDC9A853);
-
-        g.drawCenteredString(font, "✦ OOB 客户端外观与体验设置", panelX + panelW / 2, panelY + 10, 0xFFFFE082);
-        g.drawCenteredString(font, "所有修改实时生效并自动保存至客户端配置", panelX + panelW / 2, panelY + 21, 0xFF8BE5FF);
-
+        var c=new ThreadCanvas(g,font,ThreadCanvas.clock()-opened);
+        c.opacity=ThreadCanvas.ease(c.time*4.8f);
+        c.shadeWorld(width,height,c.opacity,.76f);
+        int cx=panelX+panelW/2;
+        c.tetherLight(cx,height*.5f,panelW+55,panelH+44);
+        c.center("显  现   ·   界  面",cx,panelY+10,ThreadCanvas.WARM,1);
+        c.center("点击切换 · 即时保存",cx,panelY+23,ThreadCanvas.SILVER,.79f);
+        int index=0;
         for (CfgBtn btn : buttons) {
-            boolean hover = btn.hit(mouseX, mouseY);
-            g.fill(btn.x, btn.y, btn.x + btn.w, btn.y + btn.h, hover ? 0xCC1E385C : 0x99122038);
-            g.fill(btn.x, btn.y, btn.x + btn.w, btn.y + 1, 0xEE000000 | btn.accentRgb);
-            g.fill(btn.x, btn.y + btn.h - 1, btn.x + btn.w, btn.y + btn.h, 0x77000000 | btn.accentRgb);
-            g.drawCenteredString(font, btn.label, btn.x + btn.w / 2, btn.y + (btn.h - 8) / 2, 0xFFF5FAFF);
+            boolean hover=btn.hit(mouseX,mouseY);
+            int y=btn.y+btn.h/2, sep=btn.label.indexOf('：');
+            if (sep<0) {
+                c.word(btn.label,cx,y,btn.w,true,hover);
+                continue;
+            }
+            String value=btn.label.substring(sep+1);
+            int x=btn.x+5, end=btn.x+btn.w-5-font.width(value);
+            String name=c.fit(btn.label.substring(0,sep),end-x-22);
+            int start=x+font.width(name)+5;
+            float seed=index++*.27f;
+            int color=hover?ThreadCanvas.WARM:btn.accentRgb;
+            var path=new ThreadCanvas.Silk(start,y,end-5,y,ThreadCanvas.sin(seed*11+c.time)*1.8f);
+            c.silk(path,0,1,color,hover?.97f:.44f,hover?1.06f:.63f,hover,seed);
+            c.splinter(end-5,y,-.98f,hover?3.8f:2.4f,1.1f,seed,color,1);
+            if (hover) c.glow(end-5,y,8,color,.39f);
+            c.text(name,x,y-4,hover?ThreadCanvas.WARM:ThreadCanvas.PEARL,hover?1:.88f);
+            c.text(value,end,y-4,hover?ThreadCanvas.WARM:ThreadCanvas.PEARL,1);
         }
-
-        super.render(g, mouseX, mouseY, partialTick);
+        c.submit();
     }
 
     @Override

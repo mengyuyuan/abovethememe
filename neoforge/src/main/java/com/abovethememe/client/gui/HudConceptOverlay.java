@@ -82,6 +82,13 @@ public final class HudConceptOverlay {
         if (mc.player == null) {
             return;
         }
+        // Suspend drawing only. The chat history and action-bar timers stay intact.
+        if (TraitSeverScreen.readingWorld() && (VanillaGuiLayers.OVERLAY_MESSAGE.equals(event.getName())
+                || VanillaGuiLayers.CHAT.equals(event.getName())
+                || VanillaGuiLayers.CROSSHAIR.equals(event.getName()))) {
+            event.setCanceled(true);
+            return;
+        }
         ISeveredCapability cap = SeveredCapabilityProvider.get(mc.player).orElse(null);
         if (cap == null || cap.getSeveredKeys().isEmpty()) {
             return;

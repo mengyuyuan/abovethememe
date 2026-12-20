@@ -6,6 +6,7 @@ import com.abovethememe.core.authorbrush.WorldCodexEngine;
 import com.abovethememe.network.AuthorBrushActionPacket;
 import com.abovethememe.network.AuthorFeatureActionPacket;
 import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.WorldCodexActionPacket.Action;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -22,7 +23,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_BLOCK;
 
 /** The brush reads and edits the same records as the full editor. The spread has no rule engine of its own. */
 final class AuthorFolio {
-    static final int LOG=0, LAW=1, STORY=2, CODEX=3, STUDY=4, SUBJECT=5, BLOCK=6, SAVES=7;
+    static final int LOG=0, LAW=1, STORY=2, CODEX=3, STUDY=4, SUBJECT=5, BLOCK=6, SAVES=7, TOOLS=8;
     private static final String[] SECTIONS={"实录","法则","手稿","法典"};
     private static final String[] FILTERS={"全部","生物","死亡","爆炸","其他"};
     final InkPage page=new InkPage();
@@ -42,7 +43,8 @@ final class AuthorFolio {
     private long rewritten;
     private String chapterSource="",feedback="";
     private long received;
-    private boolean writingChapter;
+    private boolean writingChapter, clips, deleting;
+    private int previous, snippetOffset, clipOffset;
     private List<String> chapterLines=List.of();
     private int waiting=-1;
     private long deadline;
@@ -92,24 +94,33 @@ final class AuthorFolio {
 
     void open(int next) {
         if (next!=section) page.turn(next<section);
-        choosing=more=false;
+        choosing=more=deleting=false;
         section=next;
         owner.bindFolio();
     }
 
-    int precisionMode() { return section<=STORY?section:CODEX; }
-    int precisionChapter() { return switch(section) {
+    int currentChapter() { return switch(section) {
         case SUBJECT,STUDY -> 1;
         case BLOCK -> 2;
         default -> chapter;
     }; }
 
-    void backFromPrecision(int mode,int part) {
-        if (mode==CODEX && (section==SUBJECT || section==BLOCK || section==STUDY) && precisionChapter()==part)
-            return;
-        choosing=more=false;
-        section=mode;
+    void editChapter(int part) {
         chapter=part;
+        writingChapter=true;
+        open(CODEX);
+    }
+
+    void tools() {
+        if (section==TOOLS) {
+            open(previous);
+            return;
+        }
+        previous=section;
+        chapter=currentChapter();
+        snippetOffset=clipOffset=0;
+        clips=false;
+        open(TOOLS);
     }
 
     void bind(int width,int height) {
@@ -118,7 +129,8 @@ final class AuthorFolio {
         field=null;
         var b=page.book;
         if (section==CODEX && writingChapter) {
-            owner.chapterEditor(b.x(1),b.body(),b.width(),b.footer()-b.body()-19);
+            owner.chapterEditor(b.x(1),b.body(),b.width(),b.footer()-b.body()-20);
+            owner.searchLine(b.x(0)+2,b.body()+2,b.width()-4);
         } else if (section==STORY && !choosing) {
             owner.inkEditor(b.draftX(),b.body(),b.draftWidth(),b.draftHeight());
         } else if (section==SUBJECT) {
@@ -151,6 +163,12 @@ final class AuthorFolio {
     private boolean at(int x,int y,int z) { return block!=null && block.getX()==x && block.getY()==y && block.getZ()==z; }
 
     boolean dismiss() {
+        if (section==TOOLS) { tools(); return true; }
+        if (section==CODEX && writingChapter) {
+            writingChapter=false;
+            owner.bindFolio();
+            return true;
+        }
         if (more) {
             more=false;
             return true;
@@ -174,7 +192,7 @@ final class AuthorFolio {
     }
 
     private static final String[] MAIN={"实录","法则","手稿","更多"};
-    private static final String[] EXTRA={"返回","法典","摹本","书签","精修","批注"};
+    private static final String[] EXTRA={"返回","法典","摹本","书签","卷末","批注"};
 
     private void navigation(ThreadCanvas c) {
         var b=page.book;
@@ -187,7 +205,7 @@ final class AuthorFolio {
         for (int i=0;i<n;i++) {
             int k=i,x=b.nav(i,n);
             boolean selected=!more && i==section;
-            boolean hot=page.hit(x-step/2,y-11,step,22,more && k==4?"Tab  精修":"",()->{
+            boolean hot=page.hit(x-step/2,y-11,step,22,more && k==4?"Tab  卷末工具":"",()->{
                 if (!more) {
                     if(k==3) more=true;
                     else if (k==section) dismiss();
@@ -197,7 +215,7 @@ final class AuthorFolio {
                     case 1 -> open(CODEX);
                     case 2 -> open(STUDY);
                     case 3 -> open(SAVES);
-                    case 4 -> { more=false; owner.precision(); }
+                    case 4 -> tools();
                     case 5 -> open(subject>0?SUBJECT:BLOCK);
                 }
             });
@@ -261,7 +279,7 @@ final class AuthorFolio {
             }
             page.ribbon(c,0,true,"摹本",section==STUDY,"查看最近收录的招式与状态",()->open(STUDY));
             page.ribbon(c,1,true,"书签",section==SAVES,"保存或恢复附近的场景",()->open(SAVES));
-            page.ribbon(c,2,true,"精修",false,"Tab  进入完整编辑器",owner::precision);
+            page.ribbon(c,2,true,section==TOOLS?"返回":"卷末",section==TOOLS,"Tab  词条、校勘和导入导出",this::tools);
             if (subject>0 || block!=null) {
                 int part=subject>0?SUBJECT:BLOCK;
                 page.ribbon(c,3,true,"批注",section==part,"回到准心目标",()->open(part));
@@ -271,6 +289,7 @@ final class AuthorFolio {
             case LAW -> laws(c);
             case STORY -> script(c);
             case CODEX -> chapters(c);
+            case TOOLS -> toolsPage(c);
             case SUBJECT -> character(c,w,h);
             case BLOCK -> place(c,w,h);
             case STUDY -> study(c);
@@ -340,6 +359,10 @@ final class AuthorFolio {
         else if (section==STORY && choosing) templateOffset=Math.max(0,templateOffset+4*step);
         else if (section==STUDY) copyOffset=Math.max(0,copyOffset+step);
         else if (section==SAVES) selection=Math.max(0,selection+step);
+        else if (section==TOOLS) {
+            if (x<page.book.mid()) snippetOffset=Math.max(0,snippetOffset+step);
+            else if (clips) clipOffset=Math.max(0,clipOffset+step);
+        }
         else if (section==CODEX && (x<page.book.mid() || !writingChapter))
             selectPart(Math.floorMod(chapter+step,WorldCodexEngine.CHAPTER_COUNT));
         else return false;
@@ -682,7 +705,7 @@ final class AuthorFolio {
         int left=b.draftX(),mid=b.mid(),w=b.draftWidth(),foot=b.footer(),y=b.body();
         String draft=owner.draft();
         if(choosing) {
-            var templates=StoryScriptCompiler.TEMPLATES;
+            var templates=AuthorManuscriptScreen.sentences;
             int count=4;
             templateOffset=Math.min(templateOffset,Math.max(0,templates.size()-1));
             int first=templateOffset/count*count;
@@ -733,31 +756,88 @@ final class AuthorFolio {
         owner.bindFolio();
     }
 
+    private String toolsPage(ThreadCanvas c) {
+        var b=page.book;
+        int l=b.x(0),r=b.x(1),w=b.width(),y=b.body(),foot=b.footer();
+        page.header(c,0,"词条","卷 "+(chapter+1));
+        var snippets=WorldCodexEngine.getSnippetsForChapter(chapter);
+        int count=Math.max(1,(foot-y-10)/17);
+        snippetOffset=Math.min(snippetOffset,Math.max(0,snippets.size()-count));
+        for (int i=0; i<count && i+snippetOffset<snippets.size(); i++) {
+            var s=snippets.get(i+snippetOffset);
+            page.row(c,s.label(),"",0,y+9+i*17,false,s.tooltip()+"  ·  "+s.line(),()->owner.appendLine(s.line()));
+        }
+        if (snippets.isEmpty()) page.wrap(c,"这一卷还没有例句。",l,y+7,w,3,FAINT);
+        page.word(c,"查原文",l,foot,w/2,false,"本卷内查找  ·  Ctrl + F",()->{
+            editChapter(chapter);
+            owner.seek();
+        });
+        page.word(c,"修订",l+w/2,foot,w/2,true,"展开本卷原文",()->editChapter(chapter));
+        page.header(c,1,clips?"副本":"校勘",clips?"卷外":"卷内");
+        if (clips) {
+            var list=getClipboardFiles();
+            int n=Math.max(1,(foot-y-29)/17);
+            clipOffset=Math.min(clipOffset,Math.max(0,list.size()-n));
+            for (int i=0; i<n && i+clipOffset<list.size(); i++) {
+                String file=list.get(i+clipOffset);
+                page.row(c,file,"载入",1,y+9+i*17,false,"载入 "+file,()->owner.send(Action.IMPORT_CLIPBOARD,file,""));
+            }
+            if (list.isEmpty()) page.wrap(c,"还没有副本。可抄下副手物品或本世界的规则。",r,y+6,w,Math.max(1,n),FAINT);
+            page.word(c,"抄副手",r,foot-20,w/2,false,"导出副手物品",()->owner.send(Action.EXPORT_CLIPBOARD,"OFFHAND_ITEM","offhand_export"));
+            page.word(c,"抄规则",r+w/2,foot-20,w/2,false,"导出规则与经济",()->owner.send(Action.EXPORT_CLIPBOARD,"RULES_AND_ECONOMY","codex_bundle"));
+        } else {
+            int dy=Math.max(16,Math.min(29,(foot-y-9)/5));
+            page.row(c,"重读法典","",1,y+8,false,"载入服务器原文，保留未提交的修改",()->owner.send(Action.REFRESH_CODEX,"",""));
+            page.row(c,"照见目标","",1,y+8+dy,false,"重新读取准心下的生物或方块",()->owner.send(Action.REQUEST_INSPECT_AIMED,"",""));
+            page.row(c,"撤回地形","",1,y+8+2*dy,false,"撤销上一次地形改写",()->owner.send(Action.UNDO_TERRAIN,"",""));
+            page.row(c,"本地法典","",1,y+8+3*dy,false,"打开法典文本文件",owner::localCopy);
+            page.row(c,"重读实录","",1,y+8+4*dy,false,"重读世界事件",()->
+                    ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.OPEN_TERMINAL,-1,"","")));
+        }
+        page.word(c,clips?"校勘":"副本与导出",r,foot,w,true,clips?"回到卷内工具":"切换到副本页",()->{
+            clips=!clips;
+            page.turn(!clips);
+        });
+        if (page.now-received<3200 && !feedback.isBlank()) page.hint=feedback;
+        return "滚轮翻阅   ·   选词条加入本卷草稿   ·   Tab 返回";
+    }
+
     private String chapters(ThreadCanvas c) {
         var b=page.book;
         int r=b.x(1),w=b.width(),y=b.body(),foot=b.footer();
         page.header(c,0,"宇宙法典","六卷");
         page.header(c,1,writingChapter?"修订":"目录",owner.isChapterDirty(chapter)?"待落笔":"原文");
-        int stride=Math.min(28,(foot-y)/6);
+        int first=writingChapter?y+35:y;
+        int stride=Math.min(28,Math.max(13,(foot-first-5)/6));
         for(int i=0;i<WorldCodexEngine.CHAPTER_COUNT;i++) {
             int k=i;
             String title=WorldCodexEngine.CHAPTER_TITLES[i];
             String shortTitle=title.replace("第","").replace("章 · ","  ").replace(" GameRules ","规则");
-            page.row(c,shortTitle,owner.isChapterDirty(k)?"稿":"",0,y+8+i*stride,chapter==i,title,()->selectPart(k));
+            if (writingChapter && stride<16) {
+                int col=i%2, row=i/2;
+                page.word(c,shortTitle,b.x(0)+col*w/2,first+8+row*18,w/2,chapter==i,title,()->selectPart(k));
+            } else page.row(c,shortTitle,owner.isChapterDirty(k)?"稿":"",0,first+8+i*stride,chapter==i,title,()->selectPart(k));
         }
         if (page.now-received<3200 && !feedback.isBlank()) page.hint=feedback;
         if (writingChapter) {
+            int l=b.x(0);
+            c.fade(l,y+14,l+w,y+14,.76f,JADE,.91f,.13f);
+            page.word(c,"‹",l,y+25,18,false,"上一处",()->owner.stepSearchMatch(-1));
+            page.word(c,owner.matchStatus(),l+19,y+25,w-38,false,"Ctrl + F  查找本卷",owner::seek);
+            page.word(c,"›",l+w-18,y+25,18,false,"下一处",()->owner.stepSearchMatch(1));
             var check=owner.validation();
             String state=check.unknownLines()==0?"规则就绪  "+check.validRules():"存疑 "+check.unknownLines()+" 行";
             int ink=check.unknownLines()==0?JADE:RED;
-            c.text(c.fit(state,w),b.x(0),foot-5,ink,1);
+            c.text(c.fit(state,w-34),b.x(0),foot-5,ink,1);
+            if (owner.isChapterDirty(chapter))
+                page.word(c,"还原",l+w-33,foot,33,false,"撤销本卷草稿，恢复服务器原文",owner::revert);
             if (page.over(b.x(0),foot-10,w,18) && !check.hints().isEmpty()) page.hint=check.hints().get(0);
             page.word(c,"收笔",r,foot,w/2,false,"保留草稿，回到目录",()->{
                 writingChapter=false;
                 owner.bindFolio();
             });
             page.word(c,"落笔",r+w/2,foot,w/2,true,"Ctrl + S  写入此卷",owner::applyCurrentChapter);
-            return "左页切卷   ·   右页滚动   ·   Ctrl + S 落笔   ·   Tab 精修";
+            return "Ctrl + F 查找   ·   Ctrl + S 落笔   ·   Tab 词条";
         }
         page.word(c,"撤回上一版",b.x(0),foot,w,false,"还原上一次法典改写",owner::undoEdition);
         int lineY=y;
@@ -776,12 +856,12 @@ final class AuthorFolio {
             if(page.over(r,lineY,w,12)) page.hint=text;
             lineY+=13;
         }
-        if(lineY==y) page.wrap(c,"此卷暂无原文。打开精修可载入最新法典。",r,y+8,w,4,FAINT);
+        if(lineY==y) page.wrap(c,"这一卷尚空。可在卷末重读法典。",r,y+8,w,4,FAINT);
         page.word(c,"修订本卷",r,foot,w,true,"在右页直接修改原文",()->{
             writingChapter=true;
             owner.bindFolio();
         });
-        return "滚轮选卷   ·   点修订本卷编辑   ·   Tab 精修与搜索";
+        return "滚轮选卷   ·   Ctrl + F 查找   ·   Tab 卷末";
     }
 
     private String study(ThreadCanvas c) {
@@ -827,7 +907,7 @@ final class AuthorFolio {
             if (skill) page.word(c,"复写招式",r,foot-36,w,false,"写入手稿进行校对",()->insert("复写招式"));
             if (samples.size()>off) page.word(c,"复写状态",r,foot-18,w,false,"写入手稿进行校对",()->insert("给我复写增益，给周围敌人复写减益"));
         }
-        page.word(c,"原文",r,foot,w,true,"查看第贰章",owner::precision);
+        page.word(c,"原文",r,foot,w,true,"查看第二卷",()->editChapter(1));
         return "左键收录生物   ·   副手普通纸，主手持笔右键复写";
     }
 
@@ -890,7 +970,7 @@ final class AuthorFolio {
                     ()->feature(AuthorFeatureActionPacket.Action.CAPTURE_ENTITY_PAGE,subject,"",""));
         blank(c,bottom-34,FIELDS[fieldKind],EXAMPLES[fieldKind]);
         page.word(c,"落笔",r,bottom,size,true,"把拟好的词句写入目标  ·  张力 14",this::writeCharacter);
-        return "拖动阵营到目标身上   ·   点选文字修改   ·   Tab 精修";
+        return "拖动阵营到目标身上   ·   点选文字修改   ·   Tab 卷末";
     }
 
     private void writeCharacter() {
@@ -960,11 +1040,16 @@ final class AuthorFolio {
         selection=Math.min(selection,Math.max(0,list.size()-count));
         for(int i=0;i<count && i+selection<list.size();i++) {
             var bm=list.get(i+selection);
-            page.row(c,bm.name(),"复原",0,t+9+18*i,false,"复原 "+bm.x()+", "+bm.y()+", "+bm.z()+" · "+bm.blockCount()+" 个方块",
-                    ()->feature(AuthorFeatureActionPacket.Action.RESTORE_BOOKMARK,0,bm.id(),""));
+            page.row(c,bm.name(),deleting?"删除":"复原",0,t+9+18*i,false,
+                    (deleting?"删除书签 · ":"复原 ")+bm.x()+", "+bm.y()+", "+bm.z()+" · "+bm.blockCount()+" 个方块",()->{
+                feature(deleting?AuthorFeatureActionPacket.Action.DELETE_BOOKMARK:AuthorFeatureActionPacket.Action.RESTORE_BOOKMARK,
+                        0,bm.id(),"");
+                deleting=false;
+            });
         }
         if (list.isEmpty()) page.wrap(c,"在右页给此处起个名字，留下方圆八格的底稿。",l,t+5,w,4,FAINT);
-        page.word(c,"局部撤回",l,foot,w,false,"撤回周围的地形和死亡记录  ·  沿用 Shift + Z",
+        page.word(c,deleting?"取消":"删书签",l+w/2,foot,w/2,deleting,"点选要删除的书签",()->deleting=!deleting);
+        page.word(c,"局部撤回",l,foot,w/2,false,"撤回周围的地形和死亡记录  ·  沿用 Shift + Z",
                 ()->feature(AuthorFeatureActionPacket.Action.QUICK_UNDO_REGION,56,"",""));
         blank(c,t+23,"给此处题名","新书签");
         page.word(c,"留作书签",r,t+51,w,true,"记录附近的方块  ·  张力 14",
@@ -978,6 +1063,6 @@ final class AuthorFolio {
                     ()->ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REMOVE_ZONE,0,zone.id(),"")));
             tail+=17;
         }
-        return "滚轮翻书签   ·   Tab 精修及管理   ·   Esc 收笔";
+        return "滚轮翻书签   ·   Tab 卷末   ·   Esc 收笔";
     }
 }

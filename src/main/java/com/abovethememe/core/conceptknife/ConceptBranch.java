@@ -6,7 +6,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 public enum ConceptBranch {
     GRAFT("嫁接"), SKILL("技能"), TRAIT("特性"),
     FORM("材质"), ACT("行为"), EFFECT("特效"),
-    SOUND("声音"), RELATION("关系"), DATA("属性"), LAW("规则");
+    SOUND("声音"), INFECTION("感染"), RELATION("关系"), DATA("属性"), LAW("法则");
 
     public final String label;
 
@@ -16,9 +16,51 @@ public enum ConceptBranch {
 
     public int bit() { return 1 << ordinal(); }
 
+    public static boolean infection(TraitEntry row) {
+        if (row.keyId()==null) return false;
+        // A harvested or grafted bio power and an active infection can exist together.
+        return switch (row.keyId()) {
+            case "kindness_meme:self", "madubiao_meme:self", "bitter_melancholy:self", "impostor_meme:self" ->
+                    row.kind()==KIND_SELF_BORROWED;
+            case "bio:kindness_meme", "bio:madubiao_meme", "bio:bitter_melancholy", "bio:impostor_mimicry" ->
+                    row.kind()==KIND_BIO_PASSIVE;
+            case "locked:kindness_irreversible", "locked:madubiao_irreversible",
+                 "locked:bitter_potato_irreversible", "locked:impostor_irreversible" -> true;
+            default -> false;
+        };
+    }
+
     /** A row can be reached by more than one strand, e.g. a borrowed skill under both grafts and skills. */
+    /** A rule may live on a carrier as a passive, a physical change or a paper slot.
+     *  Use the same row for both branches, so it still has a single server-side identity. */
+    private static boolean law(TraitEntry row, String key) {
+        if (row.kind()==KIND_WORLD_TRAIT || key.startsWith("rule:") || key.startsWith("combat_law:")) return true;
+        if (row.kind()==KIND_SELF_BORROWED) {
+            return key.startsWith("bit:") || key.startsWith("block_sp:") || key.startsWith("self:")
+                    || key.startsWith("bio:rule:") || key.startsWith("bio:bio:rule_")
+                    || key.startsWith("bio:bio:climate_") || key.startsWith("bio:bio:concept_")
+                    || key.equals("bio:bio:heavy_gravity") || key.equals("bio:bio:silent_footsteps")
+                    || key.equals("bio:bio:explosive_body") || key.startsWith("active_skill:time_stop_dome|");
+        }
+        if (row.kind()==KIND_BLOCK_TRAIT && key.startsWith("physical:")) return true;
+        return (row.kind()==KIND_BLOCK_TRAIT || row.kind()==KIND_ITEM_SPECIAL)
+                && row.title()!=null && row.title().startsWith("[已嫁接法则]");
+    }
+
+    static String paperPrefix(String key,String fallback) {
+        return key.startsWith("rule:") || key.startsWith("world:") || key.startsWith("combat_law:")
+                || key.startsWith("bio:rule_") ? "[已嫁接法则] " : fallback;
+    }
+
+    /** Use the same mode-aware branches as the visible threads, including borrowed machine rules. */
+    public static boolean graftedLaw(int branches) {
+        return (branches & GRAFT.bit()) != 0 && (branches & LAW.bit()) != 0;
+    }
+
     public static int classify(TraitEntry row, int mode) {
         String key = row.keyId() == null ? "" : row.keyId();
+        if ((mode==MODE_ENTITY || mode==MODE_SELF) && infection(row)) return INFECTION.bit();
+        if (mode==MODE_WORLD && row.kind()==KIND_WORLD_TRAIT) return LAW.bit();
         var tags = ConceptDirectory.classify(row);
         int mask = 0;
         for (var tag : tags) {
@@ -62,7 +104,8 @@ public enum ConceptBranch {
             // PistonParts uses the same key for a native head and an installed one.
             graft = graft && row.title() != null && row.title().startsWith("[已嫁接]");
         }
-        if (graft || key.startsWith("ungraft:")) mask |= GRAFT.bit();
+        if (graft) mask |= GRAFT.bit();
+        if (law(row,key)) mask |= LAW.bit();
         return mask;
     }
 }

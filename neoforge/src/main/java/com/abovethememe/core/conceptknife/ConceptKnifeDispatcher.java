@@ -4,14 +4,11 @@ import com.abovethememe.port.*;
 
 import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.AboveTheMemeMod;
-import com.abovethememe.capability.kindness.IKindnessCapability;
-import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.kindness.KindnessManager;
-import com.abovethememe.core.kindness.KindnessStageHandler;
 import com.abovethememe.world.KindnessWorldData;
 import com.abovethememe.core.impostor.ImpostorManager;
 import com.abovethememe.entity.ImpostorEntity;
@@ -1722,82 +1719,7 @@ public class ConceptKnifeDispatcher {
         entries.addAll(LivingEnchantments.entries(sp));
         entries.addAll(DynamicModBehaviorSniffer.collectObservedEntries(sp, cap));
         PlayerMeleeSkill.appendEntries(entries, sp, cap);
-        IKindnessCapability kCap = KindnessCapabilityProvider.get(sp).orElse(null);
-        boolean kAscInterruptible = kCap != null && KindnessStageHandler.isAscensionInterruptible(sp);
-        if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) || kAscInterruptible)) {
-            String kTitle = kAscInterruptible
-                    ? "[模因污染·MEME-001] 善良过载飞升倒计时 (Stage 3)"
-                    : "[模因污染·MEME-001] 善良模因" + (kCap.isSwordHost() ? "宿主绑定" : "感染")
-                    + " (Stage " + kCap.getStage() + ")";
-            String kDetail = kAscInterruptible
-                    ? "过载飞升倒计时中 · 可切下强行打断飞升并使异化进度回落"
-                    : "进度 " + Math.round(kCap.getKindnessProgress())
-                    + "%（完全异化前可切下剥离并消除）";
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "kindness_meme:self",
-                    kTitle, kDetail, false
-            ));
-        } else if (kCap != null && kCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:kindness_irreversible",
-                    "[模因污染·MEME-001] 善良模因彻底感化 (完全异化)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
-        var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(sp).orElse(null);
-        if (mCap != null && !mCap.isFullyTransformed() && (mCap.hasBadge() || mCap.getProgress() > 0.0f)) {
-            String mTitle = "[模因融合·MEME-003] OOB-马騳骉 (Stage " + mCap.getStage() + ")";
-            String mDetail = "异化进度 " + Math.round(mCap.getProgress())
-                    + "%（完全异化前可切下剥离并消除）";
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "madubiao_meme:self",
-                    mTitle, mDetail, false
-            ));
-        } else if (mCap != null && mCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:madubiao_irreversible",
-                    "[模因融合·MEME-003] OOB-马騳骉彻底化马 (Stage 3)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
-        var bCap = com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(sp).orElse(null);
-        if (bCap != null && !bCap.isFullyTransformed() && (bCap.isAfflicted() || bCap.getProgress() > 0.0f)) {
-            String bTitle = "[模因侵蚀·MEME-004] OOB-苦闷马铃薯 (Stage " + bCap.getStage() + ")";
-            String bDetail = "抑郁异化 " + Math.round(bCap.getProgress())
-                    + "%（完全异化前可切下剥离并消除）";
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "bitter_melancholy:self",
-                    bTitle, bDetail, false
-            ));
-        } else if (bCap != null && bCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:bitter_potato_irreversible",
-                    "[模因侵蚀·MEME-004] OOB-苦闷马铃薯彻底抑郁 (完全异化)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
-        var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(sp).orElse(null);
-        if (flatCap != null && flatCap.is2d()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "flat2d_meme:self",
-                    "[物理降维·MEME-006] 二维纸片态",
-                    "可随时切下恢复三维肉体（贴纸可让其他实体进入二维）", false
-            ));
-        }
-        var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(sp).orElse(null);
-        if (impCap != null && !impCap.isFullyTransformed() && (impCap.isAfflicted() || impCap.getProgress() > 0.0f)) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "impostor_meme:self",
-                    "[认知同化·MEME-007] OOB-伪人 (Stage " + impCap.getStage() + ")",
-                    "认知同化 " + Math.round(impCap.getProgress()) + "%（100% 前可切下剥离救回）", false
-            ));
-        } else if (impCap != null && impCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:impostor_irreversible",
-                    "[认知同化·MEME-007] OOB-伪人身份替代 (Stage 4)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
+        MemeInfections.append(entries, sp, true);
         if (cap != null) {
             appendBorrowedTraitEntries(sp,cap, entries);
             String curModeName = sp.gameMode.getGameModeForPlayer().getName();
@@ -2223,26 +2145,10 @@ public class ConceptKnifeDispatcher {
             for (OpenTraitSeverScreenPacket.TraitEntry e : selfEntries) {
                 severBorrowedTrait(level, sp, sp, e.keyId());
             }
-            IKindnessCapability kCap = KindnessCapabilityProvider.get(sp).orElse(null);
-            if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost()))
-                    || KindnessStageHandler.isAscensionInterruptible(sp))) {
-                severBorrowedTrait(level, sp, sp, "kindness_meme:self");
-            }
-            var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(sp).orElse(null);
-            if (mCap != null && !mCap.isFullyTransformed() && (mCap.hasBadge() || mCap.getProgress() > 0.0f)) {
-                severBorrowedTrait(level, sp, sp, "madubiao_meme:self");
-            }
-            var bCap = com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(sp).orElse(null);
-            if (bCap != null && !bCap.isFullyTransformed() && (bCap.isAfflicted() || bCap.getProgress() > 0.0f)) {
-                severBorrowedTrait(level, sp, sp, "bitter_melancholy:self");
-            }
-            var fCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(sp).orElse(null);
-            if (fCap != null && fCap.is2d()) {
-                severBorrowedTrait(level, sp, sp, "flat2d_meme:self");
-            }
-            var iCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(sp).orElse(null);
-            if (iCap != null && !iCap.isFullyTransformed() && (iCap.isAfflicted() || iCap.getProgress() > 0.0f)) {
-                severBorrowedTrait(level, sp, sp, "impostor_meme:self");
+            var infections = new ArrayList<OpenTraitSeverScreenPacket.TraitEntry>();
+            MemeInfections.append(infections, sp, true);
+            for (var row : infections) {
+                if (!row.severed()) severBorrowedTrait(level, sp, sp, row.keyId());
             }
             openSelfDissectionScreen(sp);
             return;
@@ -2766,18 +2672,8 @@ public class ConceptKnifeDispatcher {
         String srcName = target.getDisplayName().getString();
         ItemStack backPaper = ItemStack.EMPTY;
         if ("kindness_meme:self".equals(keySpec)) {
-            IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
-            if (kCap != null && KindnessStageHandler.isAscensionInterruptible(target)) {
-                KindnessStageHandler.interruptAscension(level, target, kCap);
-            } else if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
-                if (KindnessManager.cureKindness(level, target)) {
-                    backPaper = JsonTraitPaperItem.createBioPassivePaper(
-                            NativeMobMechanicEngine.BIO_KINDNESS_MEME, srcName);
-                }
-            } else if (kCap != null && kCap.isFullyTransformed() && receiver != null) {
-                receiver.displayClientMessage(Component.translatable(
-                        "message." + AboveTheMemeMod.MOD_ID + ".kindness.irreversible")
-                        .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
+            if (KindnessManager.severInfection(level, target)) {
+                backPaper = JsonTraitPaperItem.createBioPassivePaper(NativeMobMechanicEngine.BIO_KINDNESS_MEME, srcName);
             }
         } else if ("madubiao_meme:self".equals(keySpec)) {
             var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(target).orElse(null);

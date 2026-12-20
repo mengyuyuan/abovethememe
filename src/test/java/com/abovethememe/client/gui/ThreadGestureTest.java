@@ -153,6 +153,50 @@ class ThreadGestureTest {
     }
 
     @Test
+    void infectionIsFoundByKeyEvenInTranslationAndIsDistinctFromAnInfectiousGraft() {
+        for (var key : new String[]{"kindness_meme","madubiao_meme","bitter_melancholy","impostor_meme"}) {
+            var self = new TraitEntry(KIND_SELF_BORROWED,0,key+":self","100%","",false);
+            String passive=key.equals("impostor_meme")?"bio:impostor_mimicry":"bio:"+key;
+            var other = new TraitEntry(KIND_BIO_PASSIVE,0,passive,"100%","",false);
+            assertEquals(INFECTION.bit(),classify(self,MODE_SELF));
+            assertEquals(INFECTION.bit(),classify(other,MODE_ENTITY));
+            var graft = new TraitEntry(KIND_SELF_BORROWED,0,"bio:"+passive,"MEME-001","",false);
+            assertEquals(0,classify(graft,MODE_SELF)&INFECTION.bit());
+            assertEquals(0,classify(other,MODE_OFFHAND_ITEM)&INFECTION.bit());
+        }
+        var full = new TraitEntry(KIND_BIO_PASSIVE,0,"locked:impostor_irreversible","100%","",true);
+        assertEquals(INFECTION.bit(),classify(full,MODE_ENTITY));
+        var law = new TraitEntry(KIND_WORLD_TRAIT,0,"time","昼夜","",false);
+        assertEquals(LAW.bit(),classify(law,MODE_WORLD));
+    }
+
+    @Test
+    void lawAndGraftLookUpTheSamePaperOnDifferentCarriers() {
+        for (var key : new String[]{"bio:bio:rule_natural_regen","bio:rule:keep_inventory","bit:4","self:cloud",
+                "bio:bio:rule_contagion:rule:meme_contagion","block_sp:fire_burn"}) {
+            var entry = new TraitEntry(KIND_SELF_BORROWED,0,key,"","",false);
+            for (var mode : new int[]{MODE_SELF,MODE_ENTITY}) {
+                assertTrue(graftedLaw(classify(entry,mode)));
+                assertEquals(GRAFT.bit()|LAW.bit(),classify(entry,mode)&(GRAFT.bit()|LAW.bit()));
+                assertEquals(0,classify(entry,mode)&INFECTION.bit());
+            }
+        }
+        var law = new TraitEntry(KIND_ITEM_SPECIAL,3,"ungraft:3","[已嫁接法则] 防火","",false);
+        var food = new TraitEntry(KIND_ITEM_SPECIAL,2,"ungraft:2","食性","",false);
+        var physical = new TraitEntry(KIND_BLOCK_TRAIT,0,"physical:8:8fe2","重力","",false);
+        var nativeRule = new TraitEntry(KIND_WORLD_TRAIT,0,"world:open","天穹","",false);
+        for (int mode : new int[]{MODE_ITEM_ENTITY,MODE_OFFHAND_ITEM,MODE_CONTAINER_SLOT}) {
+            assertTrue(graftedLaw(classify(law,mode)));
+            assertEquals(GRAFT.bit()|LAW.bit(),classify(law,mode)&(GRAFT.bit()|LAW.bit()));
+            assertNotEquals(0,classify(food,mode)&GRAFT.bit());
+            assertFalse(graftedLaw(classify(food,mode)));
+        }
+        assertEquals(GRAFT.bit()|LAW.bit(),classify(physical,MODE_BLOCK)&(GRAFT.bit()|LAW.bit()));
+        assertEquals(0,classify(nativeRule,MODE_SELF)&GRAFT.bit());
+        assertNotEquals(0,classify(nativeRule,MODE_SELF)&LAW.bit());
+    }
+
+    @Test
     void nativePartsStayDiscoverableWithoutClaimingTheyWereGrafted() {
         var furnace = new TraitEntry(KIND_RULE, 0, "part:time", "[熔炼] 时间", "", false);
         assertNotEquals(0, classify(furnace, MODE_BLOCK) & TRAIT.bit());
@@ -164,5 +208,9 @@ class ThreadGestureTest {
         assertEquals(0, classify(piston, MODE_BLOCK) & GRAFT.bit());
         assertNotEquals(0, classify(borrowed, MODE_BLOCK) & GRAFT.bit());
         assertNotEquals(0, classify(borrowed, MODE_BLOCK) & LAW.bit());
+        assertTrue(graftedLaw(classify(borrowed, MODE_BLOCK)));
+        assertFalse(graftedLaw(classify(piston, MODE_BLOCK)));
+        assertFalse(graftedLaw(classify(furnace, MODE_BLOCK)));
+        assertTrue(graftedLaw(classify(furnace, MODE_ENTITY)));
     }
 }

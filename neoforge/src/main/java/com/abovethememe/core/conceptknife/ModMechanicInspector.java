@@ -3,11 +3,8 @@ package com.abovethememe.core.conceptknife;
 import com.abovethememe.port.*;
 
 import com.abovethememe.AboveTheMemeMod;
-import com.abovethememe.capability.kindness.IKindnessCapability;
-import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.core.kindness.KindnessManager;
-import com.abovethememe.core.kindness.KindnessStageHandler;
 import com.abovethememe.core.sin.SinScoreTracker;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
@@ -191,88 +188,7 @@ public final class ModMechanicInspector {
                 || target.getPersistentData().contains("srp_colony")
                 || target.getPersistentData().contains("Colony");
 
-        // -1. MEME-001 Sword of Kindness Meme Infection / Sword Host Binding
-        IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
-        boolean kAscInterruptible = kCap != null && KindnessStageHandler.isAscensionInterruptible(target);
-        if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) || kAscInterruptible)) {
-            String kTitle = kAscInterruptible
-                    ? "[模因污染·MEME-001] 善良过载飞升倒计时 (Stage 3)"
-                    : (kCap.isSwordHost() ? "[模因绑定·MEME-001] 善良之剑宿主感染" : "[模因污染·MEME-001] 善良模因感染")
-                    + " (Stage " + kCap.getStage() + ")";
-            String kDetail = kAscInterruptible
-                    ? "过载飞升倒计时中 · 可切下强行打断飞升并使异化进度回落"
-                    : "感化进度 " + Math.round(kCap.getKindnessProgress())
-                    + "% · 完全异化前可切下剥离并消除，贴给他人或武器可主动传播善良模因";
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    NativeMobMechanicEngine.BIO_KINDNESS_MEME, kTitle, kDetail, false));
-        } else if (kCap != null && kCap.isFullyTransformed()) {
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    "locked:kindness_irreversible",
-                    "[模因污染·MEME-001] 善良模因彻底感化 (完全异化)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true));
-        }
-
-        // -0.5. MEME-003 OOB-Madubiao Horse-Sigil Badge / Equine Metamorphosis
-        var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(target).orElse(null);
-        if (mCap != null && !mCap.isFullyTransformed() && (mCap.hasBadge() || mCap.getProgress() > 0.0f)) {
-            String mTitle = "[模因融合·MEME-003] 马騳骉皮肉徽章 (Stage " + mCap.getStage() + ")";
-            String mDetail = "化马异化 " + Math.round(mCap.getProgress())
-                    + "% · 完全异化前可切下剥离并消除";
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    NativeMobMechanicEngine.BIO_MADUBIAO_MEME, mTitle, mDetail, false));
-        } else if (mCap != null && mCap.isFullyTransformed()) {
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    "locked:madubiao_irreversible",
-                    "[模因融合·MEME-003] 马騳骉彻底化马 (Stage 3)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true));
-        }
-
-        // -0.25. MEME-004 OOB-Bitter Potato Melancholy Affliction
-        var bCap = com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(target).orElse(null);
-        if (bCap != null && !bCap.isFullyTransformed() && (bCap.isAfflicted() || bCap.getProgress() > 0.0f)) {
-            String bTitle = "[模因侵蚀·MEME-004] 苦闷马铃薯抑郁 (Stage " + bCap.getStage() + ")";
-            String bDetail = "抑郁异化 " + Math.round(bCap.getProgress())
-                    + "% · 完全异化前可切下剥离并消除，贴用可传递苦闷侵蚀";
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    NativeMobMechanicEngine.BIO_BITTER_MELANCHOLY, bTitle, bDetail, false));
-        } else if (bCap != null && bCap.isFullyTransformed()) {
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    "locked:bitter_potato_irreversible",
-                    "[模因侵蚀·MEME-004] 苦闷马铃薯彻底抑郁 (完全异化)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true));
-        }
-
-        // -0.30. MEME-006 OOB-Dayun Flat 2D Morphology
-        var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(target).orElse(null);
-        if (flatCap != null && flatCap.is2d()) {
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    NativeMobMechanicEngine.BIO_FLAT_2D,
-                    "[物理降维·MEME-006] 二维纸片态 (" + flatCap.getSurfaceMode().name() + ")",
-                    "被大运拍入二次元纸片态 · 可随时切下恢复三维肉体，样本可令他人降维", false));
-        }
-
-        // -0.35. MEME-007 OOB-Impostor Cognitive Assimilation
-        var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(target).orElse(null);
-        if (impCap != null && !impCap.isFullyTransformed() && (impCap.isAfflicted() || impCap.getProgress() > 0.0f)) {
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    NativeMobMechanicEngine.BIO_IMPOSTOR_MIMICRY,
-                    "[认知同化·MEME-007] 伪人身份错位 (Stage " + impCap.getStage() + ")",
-                    "认知同化 " + Math.round(impCap.getProgress()) + "% · 满 100% 前可切下剥离救回", false));
-        } else if (impCap != null && impCap.isFullyTransformed()) {
-            out.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_BIO_PASSIVE, 0,
-                    "locked:impostor_irreversible",
-                    "[认知同化·MEME-007] 伪人身份替代 (Stage 4)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true));
-        }
+        MemeInfections.append(out, target, false);
 
         // 0. True Native On-Hit Mechanics (only for combat-capable mobs, never passive cows/pigs), Active Skills [G] & Biological Passives!
         String typeStr = typeId != null ? typeId.toString() : "minecraft:zombie";
@@ -1334,25 +1250,7 @@ public final class ModMechanicInspector {
             return false;
         }
         if (NativeMobMechanicEngine.BIO_KINDNESS_MEME.equals(passiveSpec)) {
-            IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
-            if (kCap != null && KindnessStageHandler.isAscensionInterruptible(target)) {
-                if (!KindnessStageHandler.interruptAscension(level, target, kCap)) {
-                    return false;
-                }
-                emitSeverParticles(level, target);
-                return true;
-            }
-            if (kCap == null || kCap.isFullyTransformed() || (!kCap.isInfected() && !kCap.isSwordHost())) {
-                if (kCap != null && kCap.isFullyTransformed() && receiver != null) {
-                    receiver.displayClientMessage(Component.translatable(
-                            "message." + AboveTheMemeMod.MOD_ID + ".kindness.irreversible")
-                            .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
-                }
-                return false;
-            }
-            if (!KindnessManager.cureKindness(level, target)) {
-                return false;
-            }
+            if (!KindnessManager.severInfection(level, target)) return false;
             ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(
                     NativeMobMechanicEngine.BIO_KINDNESS_MEME, target.getDisplayName().getString());
             giveOrDrop(level, target, receiver, paper);

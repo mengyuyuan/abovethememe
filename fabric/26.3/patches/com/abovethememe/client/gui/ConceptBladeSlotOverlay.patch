@@ -52,17 +52,3 @@
 +                pose.popMatrix();
              }
          }
-@@ -236,10 +236,10 @@
-             int hx = (screen.width - hw) / 2;
-             int hy = screen.height - 18;
--            pose.pushPose();
--            pose.translate(0.0f, 0.0f, 280.0f);
-+            pose.pushMatrix();
-+            pose.translate((float)(0.0f),(float)( 0.0f));
-             g.fill(hx, hy, hx + hw, hy + 13, 0xAA0C1426);
-             g.fill(hx, hy, hx + hw, hy + 1, 0xCC7BE8FF);
-             g.centeredText(mc.font, hint, screen.width / 2, hy + 3, 0xFFE6F7FF);
--            pose.popPose();
-+            pose.popMatrix();
-         }
-     }
