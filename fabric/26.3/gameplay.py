@@ -111,6 +111,8 @@ def translate(name,s,calls):
     s = re.sub(r'\b(sp|p|actor|player|deadPlayer|frame|newSp|recipient|target|host)\.getServer\(\)',r'\1.level().getServer()',s)
     s = re.sub(r'\b(g\.above\$pet\(\)|\w+)\.getOwnerUUID\(\)',GAME+r'owner(\1)',s)
     s = re.sub(r'\b(n|num)\.getAsDouble\(\)',r'\1.doubleValue()',s)
+    if name == 'InkData':
+        s = s.replace('.getAsNumber()', '.box()')
     s = re.sub(r'\b(ticks|back|shape\.damage|frozenF|curField)\.get(Int|Float|Boolean)Or\((\w+), (?:0f?|false)\)',r'\1.get\2(\3)',s)
     s = re.sub(r'\b(mc|Minecraft\.getInstance\(\)|minecraft)\.screen\b',r'\1.gui.screen()',s)
     s = re.sub(r'\b(mc|Minecraft\.getInstance\(\)|minecraft)\.setScreen\(',r'\1.gui.setScreen(',s)

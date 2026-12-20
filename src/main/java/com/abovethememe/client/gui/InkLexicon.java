@@ -7,7 +7,7 @@ import com.abovethememe.core.authorbrush.QuillPort;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -15,7 +15,10 @@ import java.util.regex.Pattern;
 
 /** Resolve the local language on the client. The server only accepts exact aliases and registered IDs. */
 final class InkLexicon {
-    private final Map<String,Map<String,String>> dictionaries=new HashMap<>();
+    private final Map<String,InkCatalog> dictionaries=new HashMap<>();
+    private final Map<String,String> aliases=new HashMap<>();
+    void bind(List<String> words) { InkNames.bind(words,aliases); }
+    String original(String key) { return aliases.getOrDefault(key,key); }
     static String key(String phrase) {
         int end=phrase.indexOf('=');
         return end<0?phrase:phrase.substring(0,end);
@@ -25,6 +28,10 @@ final class InkLexicon {
         return end<0?"":phrase.substring(end+1);
     }
     private static String domain(String key) {
+        if (key.matches("储罐[0-9]+")) return "流体";
+        if (key.matches("槽位[0-9]+")) return "物品";
+        if (key.endsWith(".附魔")) return "附魔";
+        if (key.endsWith(".物品")) return "物品";
         return switch(key) {
             case "物品","掉落","主手","副手","头盔","胸甲","护腿","靴子" -> "物品";
             case "附魔" -> "附魔";
@@ -34,41 +41,55 @@ final class InkLexicon {
             default -> "";
         };
     }
-    private static void add(Map<String,String> dict,String label,ResourceLocation id) {
-        if (id!=null && !label.isBlank()) dict.merge(label,id.toString(),(a,b)->a.equals(b)?a:"");
+    private static void add(InkCatalog dict,String label,ResourceLocation id) {
+        if (id!=null) dict.add(label,id.toString());
     }
-    private static Map<String,String> load(String domain) {
-        Map<String,String> map=new LinkedHashMap<>();
+    private static InkCatalog load(String domain) {
+        var map=new InkCatalog();
         switch(domain) {
             case "物品" -> BuiltInRegistries.ITEM.forEach(i->add(map,Component.translatable(i.getDescriptionId()).getString(),BuiltInRegistries.ITEM.getKey(i)));
             case "方块" -> BuiltInRegistries.BLOCK.forEach(b->add(map,b.getName().getString(),BuiltInRegistries.BLOCK.getKey(b)));
             case "生物" -> BuiltInRegistries.ENTITY_TYPE.forEach(t->add(map,t.getDescription().getString(),BuiltInRegistries.ENTITY_TYPE.getKey(t)));
+            case "流体" -> BuiltInRegistries.FLUID.forEach(f->{
+                if (f!=net.minecraft.world.level.material.Fluids.EMPTY && f.defaultFluidState().isSource())
+                    add(map,fluidName(f),BuiltInRegistries.FLUID.getKey(f));
+            });
             case "附魔" -> QuillPort.eachEnchantment((label,id)->add(map,label,id));
             case "效果" -> BuiltInRegistries.MOB_EFFECT.forEach(e->add(map,e.getDisplayName().getString(),BuiltInRegistries.MOB_EFFECT.getKey(e)));
         }
         return map;
     }
 
-    private String resolve(String domain,String name) {
-        if (name.indexOf(':')>=0 || name.isBlank() || List.of("无","清除","清空","去掉","原身").contains(name)) return name;
-        String id=dictionaries.computeIfAbsent(domain,InkLexicon::load).get(name);
-        if (id==null) return name;
-        if (id.isEmpty()) throw InkSentence.error("有多个「"+name+"」，请写完整的模组ID");
-        return id;
+    private static String fluidName(net.minecraft.world.level.material.Fluid f) {
+        if (f==net.minecraft.world.level.material.Fluids.WATER) return "水";
+        if (f==net.minecraft.world.level.material.Fluids.LAVA) return "熔岩";
+        var bucket=f.getBucket();
+        return bucket==null || bucket==net.minecraft.world.item.Items.AIR?BuiltInRegistries.FLUID.getKey(f).toString():
+                Component.translatable(bucket.getDescriptionId()).getString().replaceFirst("桶$","");
     }
 
+    private String resolve(String domain,String name) {
+        if (name.indexOf(':')>=0 || name.isBlank() || List.of("无","清除","清空","去掉","原身").contains(name)) return name;
+        return dictionaries.computeIfAbsent(domain,InkLexicon::load).resolve(name);
+    }
+
+    private static final Pattern LEVEL=Pattern.compile("^(.+?)(?:[\\s,]+(\\d+级?)(?:[\\s,]+(\\d+秒?|永久))?)?$");
     private static final Pattern COUNT=Pattern.compile("^(.*?)((?:\\s*[x×*X]\\s*\\d+)?)$");
     private String resolvePart(String domain,String value) {
         if (domain.equals("效果") || domain.equals("附魔")) {
             String[] values=value.split("[+、]");
             for (int i=0;i<values.length;i++) {
-                String[] parts=values[i].strip().split("[\\s,]+",2);
-                values[i]=resolve(domain,parts[0])+(parts.length>1?" "+parts[1]:"");
+                String text=values[i].strip();
+                var dict=dictionaries.computeIfAbsent(domain,InkLexicon::load);
+                var m=LEVEL.matcher(text);
+                if (dict.contains(text)) values[i]=resolve(domain,text);
+                else if (m.matches()) values[i]=resolve(domain,m.group(1))
+                        +(m.group(2)==null?"":" "+m.group(2))+(m.group(3)==null?"":" "+m.group(3));
             }
             return String.join("+",values);
         }
         var dict=dictionaries.computeIfAbsent(domain,InkLexicon::load);
-        if (dict.containsKey(value)) return resolve(domain,value);
+        if (dict.contains(value)) return resolve(domain,value);
         var match=COUNT.matcher(value);
         if (!match.matches()) return value;
         String suffix=match.group(2);
@@ -96,6 +117,11 @@ final class InkLexicon {
             fields[i]=s;
             if (s.isEmpty()) continue;
             var field=InkSentence.read(s,bare.isEmpty()?"_":bare).entrySet().iterator().next();
+            String canonical=original(field.getKey());
+            if (!canonical.equals(field.getKey())) {
+                fields[i]=canonical+"="+field.getValue();
+                continue;
+            }
             String domain=domain(field.getKey());
             if (List.of("追逐","归属","转给","目标").contains(field.getKey()) && field.getValue().startsWith("最近的")) {
                 fields[i]=field.getKey()+"=最近的"+resolve("生物",field.getValue().substring(3));
@@ -115,26 +141,39 @@ final class InkLexicon {
         if (raw.isBlank()) return words;
         String search=raw.strip().toLowerCase(Locale.ROOT);
         // Enter takes the first result, so an exact name must beat e.g. diamond ore.
-        var exact=new java.util.LinkedHashSet<String>();
-        var out=new java.util.ArrayList<String>();
+        var exact=new LinkedHashSet<String>();
+        var out=new LinkedHashSet<String>();
+        var available=new LinkedHashSet<String>();
         for (String word:words) {
-            if (key(word).equalsIgnoreCase(search) || value(word).equalsIgnoreCase(search)) exact.add(word);
-            else if (word.toLowerCase(Locale.ROOT).contains(search)) out.add(word);
+            String field=key(word);
+            available.add(field);
+            String full=original(field);
+            if (field.equalsIgnoreCase(search) || full.equalsIgnoreCase(search) || value(word).equalsIgnoreCase(search)) exact.add(word);
+            else if (word.toLowerCase(Locale.ROOT).contains(search) || full.toLowerCase(Locale.ROOT).contains(search)) out.add(word);
         }
         var existing=InkSentence.words(draft);
         String selected=existing.isEmpty()?"":key(existing.get(existing.size()-1));
         List<String> sources=domain(selected).isEmpty()?List.of("物品","方块","物种","填成","复活成","效果","附魔"):List.of(selected);
         for (String field:sources) {
-            if (words.stream().noneMatch(w->key(w).equals(field))) continue;
-            var choices=dictionaries.computeIfAbsent(domain(field),InkLexicon::load);
-            choices.forEach((label,id)->{
-                if (id.isEmpty()) return;
-                if (id.equals(search) || label.equalsIgnoreCase(search)) exact.add(field+"="+label);
-                else if (label.toLowerCase(Locale.ROOT).contains(search) || id.contains(search)) out.add(field+"="+label);
-            });
+            if (!available.contains(field) && !field.equals(selected)) continue;
+            dictionaries.computeIfAbsent(domain(field),InkLexicon::load).suggest(field,search,exact,out);
         }
         exact.addAll(out);
         return List.copyOf(exact);
+    }
+
+    String heading(String field,String raw) {
+        String full=original(field);
+        if (full.contains("数据.")) {
+            if (!field.equals(full)) return field;
+            String prefix=field.substring(0,field.indexOf("数据."));
+            return prefix+field.substring(Math.max(field.lastIndexOf('.'),field.lastIndexOf(':'))+1);
+        }
+        String id=full.indexOf(':')>0?full:domain(field).isEmpty()?"":raw;
+        int colon=id.indexOf(':');
+        if (colon<=0 || id.startsWith("minecraft:")) return field;
+        if (field.equals(full) && full.indexOf(':')>0) return full.substring(colon+1);
+        return field+" · "+id.substring(0,colon);
     }
 
     private final Map<String,String> enchantmentLabels=new HashMap<>();
@@ -149,6 +188,7 @@ final class InkLexicon {
         var id=ResourceLocation.tryParse(space<0?raw:raw.substring(0,space));
         if (id==null) return raw;
         return switch(domain(field)) {
+            case "流体" -> BuiltInRegistries.FLUID.getOptional(id).map(f->fluidName(f)+rest).orElse(raw);
             case "物品" -> BuiltInRegistries.ITEM.getOptional(id).map(i->Component.translatable(i.getDescriptionId()).getString()+rest).orElse(raw);
             case "附魔" -> {
                 if (enchantmentLabels.isEmpty()) QuillPort.eachEnchantment((label,key)->enchantmentLabels.put(key.toString(),label));

@@ -35,9 +35,11 @@ com/abovethememe/client/gui/AuthorUiStyle.java
 com/abovethememe/client/gui/ConceptDissectPromptComponent.java
 com/abovethememe/client/gui/ConceptThreads.java
 com/abovethememe/client/gui/InkArt.java
+com/abovethememe/client/gui/InkCatalog.java
 com/abovethememe/client/gui/InkContour.java
 com/abovethememe/client/gui/InkEcho.java
 com/abovethememe/client/gui/InkLexicon.java
+com/abovethememe/client/gui/InkNames.java
 com/abovethememe/client/gui/SceneFocus.java
 com/abovethememe/client/gui/WorldWriting.java
 com/abovethememe/client/gui/TraceStory.java
@@ -105,6 +107,7 @@ com/abovethememe/core/authorbrush/CodexSnapshot.java
 com/abovethememe/core/authorbrush/DawnBook.java
 com/abovethememe/core/authorbrush/DawnClause.java
 com/abovethememe/core/authorbrush/FireContact.java
+com/abovethememe/core/authorbrush/InkData.java
 com/abovethememe/core/authorbrush/InkReply.java
 com/abovethememe/core/authorbrush/InkSentence.java
 com/abovethememe/core/authorbrush/MountainSite.java
@@ -112,10 +115,13 @@ com/abovethememe/core/authorbrush/OceanPassage.java
 com/abovethememe/core/authorbrush/PrisonBounds.java
 com/abovethememe/core/authorbrush/RealityLogEntry.java
 com/abovethememe/core/authorbrush/SceneBody.java
+com/abovethememe/core/authorbrush/SceneCompat.java
 com/abovethememe/core/authorbrush/SceneHistory.java
 com/abovethememe/core/authorbrush/SceneLaws.java
+com/abovethememe/core/authorbrush/SceneMachine.java
 com/abovethememe/core/authorbrush/SceneMatter.java
 com/abovethememe/core/authorbrush/SceneObjects.java
+com/abovethememe/core/authorbrush/SceneTanks.java
 com/abovethememe/core/authorbrush/SceneWriting.java
 com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java

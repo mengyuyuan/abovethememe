@@ -1,5 +1,15 @@
 package com.abovethememe.core.authorbrush;
 
+import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.entity.BlockEntity;
+
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.energy.IEnergyStorage;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -15,6 +25,59 @@ import net.minecraft.world.phys.Vec3;
 
 public final class QuillPort {
     private QuillPort() {}
+    static CompoundTag stackData(ItemStack st) {
+        return st.save(new CompoundTag());
+    }
+    static ItemStack stackFrom(ItemStack copy,CompoundTag tag) {
+        return ItemStack.of(tag);
+    }
+    static CompoundTag machineData(BlockEntity be) {
+        return be.saveWithFullMetadata();
+    }
+    static void loadMachine(BlockEntity be,CompoundTag tag) {
+        be.load(tag);
+    }
+    static IEnergyStorage battery(ItemStack st) {
+        return st.getCapability(ForgeCapabilities.ENERGY).orElse(null);
+    }
+    static IEnergyStorage battery(BlockEntity be,Direction side) {
+        return be.getCapability(ForgeCapabilities.ENERGY,side).orElse(null);
+    }
+    static IItemHandler slots(BlockEntity be,Direction side) {
+        return be.getCapability(ForgeCapabilities.ITEM_HANDLER,side).orElse(null);
+    }
+    static IFluidHandler tanks(BlockEntity be,Direction side) {
+        return be.getCapability(ForgeCapabilities.FLUID_HANDLER,side).orElse(null);
+    }
+    static FluidStack portion(FluidStack sample,Fluid type,int amount) {
+        if (!sample.isEmpty() && sample.getFluid()==type) return new FluidStack(sample,amount);
+        return new FluidStack(type,amount);
+    }
+    static boolean sameFluid(FluidStack a,FluidStack b) {
+        return a.isFluidStackIdentical(b);
+    }
+    static boolean transfer(BlockEntity be,int count,FluidStack portion,boolean fill) {
+        for (Direction side:SceneCompat.SIDES) {
+            var handler=tanks(be,side);
+            if (handler==null || handler.getTanks()!=count) continue;
+            if (fill) {
+                if (handler.fill(portion.copy(),IFluidHandler.FluidAction.SIMULATE)!=portion.getAmount()) continue;
+                return handler.fill(portion.copy(),IFluidHandler.FluidAction.EXECUTE)==portion.getAmount();
+            }
+            if (!sameFluid(portion,handler.drain(portion.copy(),IFluidHandler.FluidAction.SIMULATE))) continue;
+            return sameFluid(portion,handler.drain(portion.copy(),IFluidHandler.FluidAction.EXECUTE));
+        }
+        return false;
+    }
+    static void placed(ServerLevel level,BlockEntity be,net.minecraft.server.level.ServerPlayer writer,ItemStack stack) {
+        var state=be.getBlockState();
+        state.getBlock().setPlacedBy(level,be.getBlockPos(),state,writer,stack);
+        be.setChanged();
+    }
+    static boolean identical(ItemStack a,ItemStack b) {
+        return a.isEmpty() && b.isEmpty() || a.getCount()==b.getCount() && ItemStack.isSameItemSameTags(a,b);
+    }
+
     static AttributeInstance attribute(LivingEntity body,Attribute value) {
         return body.getAttribute(value);
     }

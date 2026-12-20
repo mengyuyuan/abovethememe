@@ -19,6 +19,14 @@ public final class IFluidHandler {
         var view=views.get(i);
         return new FluidStack(view.getResource(),view.getAmount());
     }
+    public int fill(FluidStack amount,FluidAction action) {
+        if (amount.isEmpty()) return 0;
+        try (var tx=Transaction.openNested(Transaction.getCurrentUnsafe())) {
+            long n=storage.insert(amount.variant(),amount.droplets(),tx);
+            if (action==FluidAction.EXECUTE && n==amount.droplets()) tx.commit();
+            return new FluidStack(amount.variant(),n).getAmount();
+        }
+    }
     public FluidStack drain(FluidStack amount,FluidAction action) {
         if (amount.isEmpty()) return amount;
         try (var tx=Transaction.openNested(Transaction.getCurrentUnsafe())) {

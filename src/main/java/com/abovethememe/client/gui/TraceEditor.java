@@ -98,6 +98,7 @@ final class TraceEditor extends Screen {
         searching=false;
         words=visible=List.of();
         choices.clear();
+        lexicon.bind(new ArrayList<>());
         alternatives.clear();
         edits=Map.of();
         choices.put("身份",List.of("原样","友军","旁观"));
@@ -167,6 +168,7 @@ final class TraceEditor extends Screen {
                 }
                 returned.add(line);
             }
+            lexicon.bind(returned);
             var seen=new java.util.HashSet<String>();
             for (var word:returned) {
                 String k=InkLexicon.key(word);
@@ -211,7 +213,7 @@ final class TraceEditor extends Screen {
             case "撤回" -> List.<String>of();
             default -> List.of(key);
         }) pieces.removeIf(s->s.startsWith(k+"="));
-        if (old!=null && (key.equals("附魔") || key.equals("效果")) && !old.equals("清除") && !v.equals("清除")) {
+        if (old!=null && (key.equals("附魔") || key.endsWith(".附魔") || key.equals("效果")) && !old.equals("清除") && !v.equals("清除")) {
             String name=v.split(" ",2)[0];
             var combined=new ArrayList<String>();
             for (var token:old.split("[+、]")) if (!token.strip().split(" ",2)[0].equals(name)) combined.add(token);
@@ -238,7 +240,7 @@ final class TraceEditor extends Screen {
         if (next!=page) {page=next;turned=clock();}
     }
     private String example() {
-        if (searching) return "搜索属性、方块、物品或生物的名称";
+        if (searching) return "搜索名称或 ID，输入 @模组名 可单独查看";
         if (focus.trace()!=null) return switch(focus.trace().entry().categoryName()) {
             case "SPAWN" -> "物种=羊；数量=3；生命=5";
             case "EXPLOSION" -> "填成=玻璃";
@@ -260,6 +262,12 @@ final class TraceEditor extends Screen {
         };
     }
     private String tip(String key,String value,String word) {
+        String original=lexicon.original(key);
+        if (original.contains("数据.") || original.contains(":")) return original+"  ·  "+value+"  ·  点选改写";
+        if (key.equals("储能") || key.endsWith(".储能")) return "输入能量值、百分比、满或清空";
+        if (key.matches("储罐[0-9]+")) return "流体 × 毫桶  ·  1000 为一桶  ·  也可写满或清空";
+        if (key.matches("槽位[0-9]+")) return "写物品和数量，写无清空  ·  "+value;
+        if (value.contains(":")) return value+"  ·  点选取词";
         if (choices.containsKey(key)) return "点选切换  ·  "+String.join(" / ",choices.get(key));
         if ("开".equals(value) || "关".equals(value)) return key+"  ·  点选改为"+("开".equals(value)?"关":"开");
         return switch(key) {
@@ -294,7 +302,7 @@ final class TraceEditor extends Screen {
         float cy=(up+down)*.5f+f*Math.min(130,down-up)+side*along*(row==1?4:-4);
         float cx=mid+side*(unit+Math.min(40,unit*.24f)*cos(2.68f*f)+Math.min(22,width*.024f)*sin(row*3.3f+side*.8f));
         int max=Math.round(Math.min(unit*1.55f,2*Math.min(cx-11,width-11-cx)));
-        String shown=c.fit(key,Math.max(45,max));
+        String shown=c.fit(lexicon.heading(key,raw),Math.max(45,max));
         String detail=c.fit(value,Math.max(45,max));
         int w=Math.max(font.width(shown),font.width(detail));
         int a=(int)cx-w/2-8,b=(int)cy-12;

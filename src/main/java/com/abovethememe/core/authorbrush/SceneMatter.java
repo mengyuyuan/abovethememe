@@ -41,6 +41,7 @@ final class SceneMatter {
         words.add("数量="+stack.getCount());
         words.add("名称="+stack.getHoverName().getString());
         if (stack.isDamageableItem()) words.add("耐久="+(stack.getMaxDamage()-stack.getDamageValue()));
+        SceneCompat.stackWords(stack,words);
         QuillPort.enchantmentWords(stack,words);
         if (words.stream().noneMatch(w->w.startsWith("附魔="))) words.add("附魔=锋利 5");
         words.add("附魔=耐久 3");
@@ -52,6 +53,35 @@ final class SceneMatter {
         return words;
     }
 
+    static void nestedWords(List<String> words,String slot,ItemStack stack) {
+        if (stack.isEmpty()) return;
+        var sub=new ArrayList<String>();
+        SceneCompat.stackWords(stack,sub);
+        if (stack.isDamageableItem()) sub.add("耐久="+(stack.getMaxDamage()-stack.getDamageValue()));
+        QuillPort.enchantmentWords(stack,sub);
+        for (String word:sub) words.add(slot+"."+word);
+    }
+    static Map<String,String> takeNested(Map<String,String> fields,String slot) {
+        var result=new LinkedHashMap<String,String>();
+        String prefix=slot+".";
+        fields.entrySet().removeIf(e->{
+            if (!e.getKey().startsWith(prefix)) return false;
+            result.put(e.getKey().substring(prefix.length()),e.getValue());
+            return true;
+        });
+        return result;
+    }
+    static ItemStack contents(ServerPlayer writer,ItemStack current,String type,Map<String,String> details) {
+        if (type!=null && clear(type)) {
+            if (!details.isEmpty()) throw error("清空时无法同时修改物品");
+            return ItemStack.EMPTY;
+        }
+        if (type!=null && details.putIfAbsent("物品",type)!=null) throw error("物品写了两遍");
+        if (current.isEmpty() && !details.containsKey("物品")) throw error("这个位置没有物品");
+        var base=current.isEmpty()?new ItemStack(Items.STICK):type==null?current:current.copyWithCount(1);
+        return item(writer,base,details);
+    }
+
     static ItemStack item(ServerPlayer author,ItemStack source,Map<String,String> fields) {
         if (source.getItem() instanceof AuthorBrushItem) throw error("请把要改写的物品放在另一只手");
         var remaining=new LinkedHashMap<>(fields);
@@ -59,7 +89,7 @@ final class SceneMatter {
         String type=remaining.remove("物品");
         int n=source.getCount();
         if (type!=null) {
-            Amount amount=amount(type,n,64);
+            Amount amount=amount(type,n,Integer.MAX_VALUE);
             var key=ResourceLocation.tryParse(StoryDictionary.exactId("物品",amount.name()));
             var item=key==null?null:BuiltInRegistries.ITEM.getOptional(key).orElse(null);
             if (item==null || item==Items.AIR) throw error("找不到物品「"+amount.name()+"」，可以写模组ID");
@@ -69,6 +99,7 @@ final class SceneMatter {
         if (remaining.containsKey("数量")) n=integer(remaining.remove("数量"),1,next.getMaxStackSize());
         if (n>next.getMaxStackSize()) throw error("这件物品最多堆叠 "+next.getMaxStackSize()+"，请同时写数量");
         next.setCount(n);
+        next=SceneCompat.revise(next,remaining);
         for (var pair:remaining.entrySet()) {
             String value=pair.getValue();
             switch (pair.getKey()) {
@@ -86,10 +117,11 @@ final class SceneMatter {
         return next;
     }
 
-    static List<String> blockWords(BlockState state) {
+    static List<String> blockWords(ServerLevel level,BlockPos site,BlockState state) {
         List<String> words=new ArrayList<>();
         words.add("方块="+BuiltInRegistries.BLOCK.getKey(state.getBlock()));
         for (var prop:state.getProperties()) addProperty(words,state,prop);
+        SceneMachine.words(level.getBlockEntity(site),words);
         words.add("范围=2");
         words.add("填充=玻璃");
         words.add("高度=1");
@@ -145,10 +177,11 @@ final class SceneMatter {
         return base;
     }
 
-    static int blocks(ServerLevel level,BlockPos center,BlockState source,Map<String,String> fields) {
+    static int blocks(ServerPlayer author,ServerLevel level,BlockPos center,BlockState source,Map<String,String> fields) {
         var remaining=new LinkedHashMap<>(fields);
         String type=remaining.remove("方块"), fill=remaining.remove("填充");
         if (type!=null && fill!=null) throw error("「方块」替换同材质，「填充」覆盖整片，请选一种");
+        var specific=SceneMachine.take(remaining);
         Area area=Area.take(remaining);
         int r=area.radius(),h=area.height();
         Block target=type!=null?block(type):fill!=null?block(fill):source.getBlock();
@@ -172,14 +205,15 @@ final class SceneMatter {
                 result=original;
                 for (var pair:props.entrySet()) result=set(result,pair.getKey(),pair.getValue());
             }
-            if (!result.equals(original)) next.put(pos,result);
+            if (!result.equals(original) || !specific.isEmpty()) next.put(pos,result);
         }
         if (next.isEmpty()) throw error("这一笔没有改变任何方块，请换一个值");
-        return replace(level,center,next);
+        if (!specific.isEmpty()) return SceneMachine.apply(author,level,center,next,specific);
+        return replace(author,level,center,next);
     }
 
     /** Snapshot before neighbour updates can disturb the next cell (doors, plants, containers). */
-    static int replace(ServerLevel level,BlockPos center,Map<BlockPos,BlockState> next) {
+    static int replace(ServerPlayer author,ServerLevel level,BlockPos center,Map<BlockPos,BlockState> next) {
         Map<BlockPos,AuthorRollbackManager.BlockChangeRecord> previous=new LinkedHashMap<>();
         Map<BlockPos,BlockState> original=new LinkedHashMap<>();
         next.forEach((pos,state)->{
@@ -187,7 +221,17 @@ final class SceneMatter {
             original.put(pos,before);
             previous.put(pos,AuthorRollbackManager.createSnapshotRecord(level,pos,before,"执笔"));
         });
-        AuthorRollbackManager.withSuppressedHistory(()->next.forEach((pos,state)->level.setBlock(pos,state,3)));
+        AuthorRollbackManager.withSuppressedHistory(()->next.forEach((pos,state)->{
+            if (!level.setBlock(pos,state,3) || author==null || original.get(pos).is(state.getBlock()) || !state.hasBlockEntity()) return;
+            // A bare setBlock leaves some modded machines without their default side configuration.
+            // Only initialize a newly placed machine. Never replace an existing player's settings.
+            var block=state.getBlock();
+            if (!SceneCompat.external(BuiltInRegistries.BLOCK.getKey(block).getNamespace())) return;
+            var be=level.getBlockEntity(pos);
+            if (be==null || !be.getBlockState().is(block)) return;
+            if (block.asItem() instanceof net.minecraft.world.item.BlockItem item && item.getBlock()==block)
+                QuillPort.placed(level,be,author,item.getDefaultInstance());
+        }));
         previous.entrySet().removeIf(e->level.getBlockState(e.getKey()).equals(original.get(e.getKey())));
         if (previous.isEmpty()) throw error("没有方块能保持这个状态，请检查支撑和红石信号");
         AuthorRollbackManager.recordBatchBlockChanges(level,center,"执笔",previous);

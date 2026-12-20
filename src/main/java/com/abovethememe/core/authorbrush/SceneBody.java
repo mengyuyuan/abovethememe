@@ -80,6 +80,13 @@ final class SceneBody {
             (percent>0?words:dormant).add(label+"="+percent+"%");
         }
         words.add("生命="+decimal(entity.getHealth()));
+        var specific=new ArrayList<String>();
+        var attached=new ArrayList<String>();
+        SceneCompat.entityWords(entity,specific);
+        for (String field:specific) {
+            boolean shared=field.startsWith("数据.ForgeCaps.") || field.startsWith("数据.ForgeData.");
+            (shared?attached:words).add(field);
+        }
         for (String key:List.of("生命上限","速度","攻击力","护甲","体型"))
             if (stats.containsKey(key)) words.add(key+"="+decimal(stats.remove(key).instance().getBaseValue()));
         var profile=AuthorEntityProfileManager.readProfile(entity);
@@ -120,9 +127,11 @@ final class SceneBody {
                 if (stack.getItem() instanceof com.abovethememe.item.AuthorBrushItem) continue;
                 words.add(slot+"="+(stack.isEmpty()?"无":BuiltInRegistries.ITEM.getKey(stack.getItem())+
                         (stack.getCount()>1?" ×"+stack.getCount():"")));
+                SceneMatter.nestedWords(words,slot,stack);
             }
         }
         stats.forEach((key,stat)->words.add(key+"="+decimal(stat.instance().getBaseValue())));
+        words.addAll(attached);
         return words;
     }
 
@@ -212,6 +221,23 @@ final class SceneBody {
         LivingEntity body=type==original.getType()?original:fresh(level,type,original.position(),original.getYRot(),original.getXRot());
         List<Runnable> changes=new ArrayList<>();
         var stats=stats(body);
+        var specific=SceneCompat.entityEdit(body,input);
+        for (var gear:GEAR.entrySet()) {
+            String key=gear.getKey();
+            var slot=gear.getValue();
+            var sub=SceneMatter.takeNested(input,key);
+            if (sub.isEmpty() && !input.containsKey(key)) continue;
+            String replacement=input.remove(key);
+            var current=body.getItemBySlot(slot);
+            var next=SceneMatter.contents(writer,current,replacement,sub);
+            changes.add(()->{
+                body.setItemSlot(slot,next);
+                if (body instanceof ServerPlayer player) {
+                    player.getInventory().setChanged();
+                    player.containerMenu.broadcastChanges();
+                }
+            });
+        }
         String hp=input.remove("生命");
         var profile=AuthorEntityProfileManager.readProfile(body);
         String role=input.remove("身份"),label=input.remove("名字"),drops=input.remove("掉落"),shot=input.remove("投射物");
@@ -318,20 +344,6 @@ final class SceneBody {
                         else if (!mob.isNoAi()) mob.getNavigation().moveTo(target,1.1);
                     });
                 }
-                case "主手","副手","头盔","胸甲","护腿","靴子" -> {
-                    var slot=GEAR.get(key);
-                    var current=body.getItemBySlot(slot);
-                    ItemStack next=clear(value)?ItemStack.EMPTY:SceneMatter.item(writer,
-                            current.isEmpty()?new ItemStack(net.minecraft.world.item.Items.STICK):current.copyWithCount(1),
-                            Map.of("物品",value));
-                    changes.add(()->{
-                        body.setItemSlot(slot,next);
-                        if (body instanceof ServerPlayer player) {
-                            player.getInventory().setChanged();
-                            player.containerMenu.broadcastChanges();
-                        }
-                    });
-                }
                 case "效果" -> {
                     if (clear(value)) changes.add(body::removeAllEffects);
                     else {
@@ -364,6 +376,7 @@ final class SceneBody {
         }
         boolean full="满".equals(hp) || "回满".equals(hp);
         float health=hp==null || full?0:(float)number(hp,0,Float.MAX_VALUE);
+        specific.run();
         if (body!=original) introduce(level,List.of(body));
         changes.forEach(Runnable::run);
         if (body!=original) original.discard();

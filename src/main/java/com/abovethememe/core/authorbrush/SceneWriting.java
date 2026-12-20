@@ -120,8 +120,8 @@ public final class SceneWriting {
                     throw error("原处太远，走近再写");
                 var source=level.getBlockState(site);
                 if (!expected.equals(BuiltInRegistries.BLOCK.getKey(source.getBlock()).toString())) throw error("这里的方块已经换了");
-                if (line.isEmpty()) return words(serial,SceneMatter.blockWords(source));
-                count=SceneMatter.blocks(level,site,source,read(line,"方块"));
+                if (line.isEmpty()) return words(serial,SceneMatter.blockWords(level,site,source));
+                count=SceneMatter.blocks(writer,level,site,source,read(line,"方块"));
                 kind=AuthorInk.Kind.BLOCK;
                 note="改写了 "+count+" 格";
             }

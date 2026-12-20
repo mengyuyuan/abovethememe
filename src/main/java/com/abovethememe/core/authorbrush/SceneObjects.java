@@ -49,6 +49,7 @@ final class SceneObjects {
             }
         }
         if (!(e instanceof ItemFrame)) words.add("名字="+(e.hasCustomName()?e.getName().getString():"无"));
+        if (!(e instanceof ItemFrame)) SceneCompat.entityWords(e,words);
         physicalWords(words,e);
         return words;
     }
@@ -67,10 +68,11 @@ final class SceneObjects {
             int rotation=integer(fields.remove("旋转"),0,7);
             changes.add(()->frame.setRotation(rotation));
         }
+        if (!(e instanceof ItemFrame)) changes.add(0,SceneCompat.entityEdit(e,fields));
         var item=new LinkedHashMap<String,String>();
         for (var pair:fields.entrySet()) {
             String key=pair.getKey(),value=pair.getValue();
-            if (e instanceof ItemFrame && List.of("物品","名字","名称","耐久","批注","附魔").contains(key)) item.put(key,value);
+            if (e instanceof ItemFrame && (List.of("物品","名字","名称","耐久","批注","附魔","储能").contains(key) || key.startsWith("数据."))) item.put(key,value);
             else if ("名字".equals(key) || "名称".equals(key)) changes.add(()->{
                 e.setCustomName(clear(value)?null:Component.literal(value));
                 e.setCustomNameVisible(!clear(value));

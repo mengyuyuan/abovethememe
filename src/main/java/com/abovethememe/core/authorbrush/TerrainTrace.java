@@ -89,7 +89,7 @@ public final class TerrainTrace {
             if (restore && cell.contains("be",Tag.TAG_COMPOUND)) contents.put(p,cell.getCompound("be"));
         }
         if (states.isEmpty()) return false;
-        SceneMatter.replace(level,e.originPos(),states);
+        SceneMatter.replace(restore?null:writer,level,e.originPos(),states);
         contents.forEach((p,tag)->QuillPort.restoreContents(level,p,states.get(p),tag));
         if (restore) e.setRedacted(true);
         else {

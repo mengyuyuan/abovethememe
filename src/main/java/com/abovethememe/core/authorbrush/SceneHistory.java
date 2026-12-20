@@ -161,7 +161,7 @@ public final class SceneHistory {
                         if (level.getBlockState(p).isAir() || level.getBlockState(p).canBeReplaced()) cells.put(p,state);
                     }
                     if (cells.isEmpty() || state.isAir()) throw error("这里没有能填补的空缺");
-                    int changed=SceneMatter.replace(level,e.originPos(),cells);
+                    int changed=SceneMatter.replace(writer,level,e.originPos(),cells);
                     e.setText("爆炸留下的 "+changed+" 格缺口被填成了"+material);
                     e.setRedacted(true);
                     cost=20;
