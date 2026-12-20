@@ -139,6 +139,10 @@ com/abovethememe/core/conceptknife/KnifeBossTargets.java
 com/abovethememe/core/conceptknife/PaperDrop.java
 com/abovethememe/mixin/ArcaneExecutionMixin.java
 com/abovethememe/core/conceptknife/KnifeFocus.java
+com/abovethememe/core/conceptknife/CutOrigin.java
+com/abovethememe/core/conceptknife/EntityReturn.java
+com/abovethememe/core/conceptknife/BlockReturn.java
+com/abovethememe/core/conceptknife/ItemReturn.java
 com/abovethememe/core/conceptknife/PlayerTraitRespawn.java
 com/abovethememe/core/conceptknife/FollowRules.java
 com/abovethememe/core/conceptknife/FollowMotion.java

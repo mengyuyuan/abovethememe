@@ -35,6 +35,7 @@ public final class BlockHarvest {
     private boolean removed;
     private boolean claimed;
     private boolean forceDrop;
+    private final net.minecraft.nbt.CompoundTag cuts = new net.minecraft.nbt.CompoundTag();
     private int severed;
     private int materialCuts;
     private final java.util.Deque<net.minecraft.nbt.CompoundTag> surfaces=new java.util.ArrayDeque<>();
@@ -126,6 +127,7 @@ public final class BlockHarvest {
     }
 
     private void snapshot(BlockPos at) {
+        if (at.equals(pos)) BlockSeverSavedData.get(level).returns.save(at.asLong(), cuts);
         BlockSurfaces.snapshot(level,at,surfaces);
         materialCuts += BlockSkillGrafts.harvestIngredients(level,at,papers);
         int creative = BlockSeverSavedData.get(level).creative(at);
@@ -212,6 +214,9 @@ public final class BlockHarvest {
         boolean harvesting=survival(level,pos) && h.pos.equals(pos) && state.is(h.state.getBlock());
         if (!harvesting && !stack.isEmpty()) {
             // Direct and creative cuts refund installed papers at removal. Only retain missing parts.
+            var cuts = new net.minecraft.nbt.CompoundTag();
+            BlockSeverSavedData.get(level).returns.save(pos.asLong(), cuts);
+            ItemReturn.carry(stack, cuts);
             int mask=getMask(level,pos) & ALL_DROPPABLE_SEVER_BITS;
             if (mask!=0) writeSevered(ConceptRules.write(stack),mask);
             if (BlockSkillGrafts.ingredientCut(level,pos)) ConceptRules.write(stack).putBoolean(IngredientPower.CUT,true);
@@ -232,6 +237,7 @@ public final class BlockHarvest {
             --materialCuts;
         }
         if (severed != 0) writeSevered(StackData.getOrCreateTag(target),severed);
+        ItemReturn.carry(target, cuts);
         papers.removeIf(p -> ConceptItemGrafting.graftTraitOntoItem(target,p));
         return target;
     }

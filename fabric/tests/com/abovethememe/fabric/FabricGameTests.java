@@ -1,6 +1,10 @@
 package com.abovethememe.fabric;
 
 import com.abovethememe.registry.ModItems;
+import com.abovethememe.core.conceptknife.BlockMechanicManager;
+import com.abovethememe.core.conceptknife.BlockSurfaces;
+import com.abovethememe.core.conceptknife.ItemLooks;
+import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.core.conceptknife.ToolRatings;
 import net.minecraft.core.BlockPos;
@@ -56,6 +60,32 @@ public final class FabricGameTests implements FabricGameTest {
         var paper=layer.cut(src,key);
         h.assertTrue(!paper.isEmpty() && layer.cut(src,key).isEmpty(),"Empty/duplicated "+part);
         h.assertTrue(ConceptRules.apply(ConceptRules.item(p,MODE_OFFHAND_ITEM,to),paper) && paper.isEmpty(),"Did not move "+part);
+    }
+
+    @GameTest(template="abovethememe:arena",batch="fabric_tools")
+    public void glassAndSkinReturn(GameTestHelper h) {
+        var p = actor(h);
+        var level = h.getLevel();
+        var pos = p.blockPosition().south(2);
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false);
+        level.setBlockAndUpdate(pos, Blocks.GLASS.defaultBlockState());
+        var texture = new ItemLooks().cut(ConceptRules.block(p, pos), "block/surface/minecraft:glass");
+        h.assertTrue(!texture.isEmpty() && BlockSurfaces.view(level, pos) != null, "No missing surface");
+        int flag = BlockMechanicManager.BLOCK_TRANSPARENCY;
+        h.assertTrue(BlockMechanicManager.severBlockTrait(level, pos, flag, "block_transparency", p), "No glass cut");
+        var sheet = p.getInventory().getItem(0);
+        h.assertTrue(sheet.getItem() instanceof JsonTraitPaperItem && BlockMechanicManager.hasFlag(level, pos, flag), "No light sheet");
+        p.gameMode.useItemOn(p, level, sheet, MAIN_HAND, hit);
+        h.assertTrue(sheet.isEmpty() && BlockMechanicManager.getMask(level, pos) == 0
+                && BlockMechanicManager.getGraftMask(level, pos) == 0 && BlockSurfaces.view(level, pos) != null,
+                "Light became a graft or changed the independent surface");
+        p.setItemInHand(MAIN_HAND, texture);
+        p.gameMode.useItemOn(p, level, texture, MAIN_HAND, hit);
+        h.assertTrue(texture.isEmpty() && BlockSurfaces.view(level, pos) == null, "Residual surface");
+        var coat = new ItemLooks().cut(ConceptRules.self(p), "living/" + p.getUUID());
+        h.assertTrue("".equals(ItemLooks.body(p)), "Missing self cut");
+        h.assertTrue(ConceptRules.apply(ConceptRules.self(p), coat) && ItemLooks.body(p) == null, "Residual body layer");
+        h.succeed();
     }
 
     @GameTest(template="abovethememe:arena",batch="fabric_tools")

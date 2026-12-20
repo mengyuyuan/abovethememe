@@ -829,6 +829,13 @@ public final class ItemMechanicInspector {
     }
 
     public static ItemStack severItemTrait(ItemStack target, int actionKind, int intParam, String strParam) {
+        if (target == null || target.isEmpty()) return ItemStack.EMPTY;
+        var previous = ItemReturn.before(target);
+        var paper = cutItem(target, actionKind, intParam, strParam);
+        return ItemReturn.finish(target, paper, previous, strParam);
+    }
+
+    private static ItemStack cutItem(ItemStack target, int actionKind, int intParam, String strParam) {
         if (target == null || target.isEmpty() || FluidBody.occupied(target)) {
             return ItemStack.EMPTY;
         }

@@ -4,6 +4,8 @@ import com.abovethememe.port.*;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.ConceptSight;
+import com.abovethememe.core.conceptknife.EntityReturn;
+import com.abovethememe.core.conceptknife.BlockReturn;
 import com.abovethememe.core.conceptknife.GraftWeave;
 import com.abovethememe.core.conceptknife.GraftSlot;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
@@ -757,6 +759,8 @@ public class JsonTraitPaperItem extends Item {
         if (player == null || tag == null) {
             return InteractionResult.PASS;
         }
+        var returned = BlockReturn.apply(context.getLevel(), context.getClickedPos(), player, stack, true);
+        if (returned != InteractionResult.PASS) return returned;
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyId = tag.getString(TAG_KEY_ID);
         boolean allowPlainBlockUse = keyId != null && keyId.startsWith("sound:");
@@ -904,6 +908,8 @@ public class JsonTraitPaperItem extends Item {
     private static InteractionResult applyBlockGraftInternal(ServerLevel sl, @Nullable Player player, BlockPos pos,
                                                              ItemStack stack, int traitBit, String keyId, CompoundTag tag,
                                                              boolean interactive, @Nullable net.minecraft.core.Direction face) {
+        var returned = BlockReturn.apply(sl, pos, player, stack, interactive);
+        if (returned != InteractionResult.PASS) return returned;
         var reaction = com.abovethememe.core.conceptknife.TraitReactions.onBlockPaper(sl, player, pos, stack, keyId, interactive);
         if (reaction != InteractionResult.PASS) {
             if (interactive && reaction==InteractionResult.SUCCESS) GraftWeave.block(player,pos,stack);
@@ -1052,7 +1058,7 @@ public class JsonTraitPaperItem extends Item {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_REDSTONE, 1.5f, 0);
         }
         com.abovethememe.core.conceptknife.BlockPhysicalTraits.installed(sl,pos,before,
-                player != null && player.getAbilities().instabuild);
+                player != null && player.getAbilities().instabuild, stack);
         if (interactive) GraftWeave.block(player,pos,stack);
         if (interactive && keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
             BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl,pos);
@@ -1102,6 +1108,16 @@ public class JsonTraitPaperItem extends Item {
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyId = tag.getString(TAG_KEY_ID);
 
+        if (isFluidRaycastPaperKey(keyId) || KIND_BIO_PASSIVE.equals(kind)
+                || BlockEssence.isPaper(tag) || tag.contains("abovethememe:cut")) {
+            var hit = getPlayerPOVHitResult(level, player, net.minecraft.world.level.ClipContext.Fluid.ANY);
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    && !level.getFluidState(hit.getBlockPos()).isEmpty()) {
+                var result = BlockReturn.apply(level, hit.getBlockPos(), player, stack, true);
+                if (result != InteractionResult.PASS) return result.consumesAction()
+                        ? InteractionResultHolder.sidedSuccess(stack, level.isClientSide) : InteractionResultHolder.fail(stack);
+            }
+        }
         if (player.isShiftKeyDown() && (isFluidRaycastPaperKey(keyId) || KIND_EFFECT.equals(kind) || BlockEssence.isPaper(tag) || EquipmentLoans.kind(kind))
                 && isBlockGraftableTrait(kind, traitBit, keyId)) {
             var fluidHit = getPlayerPOVHitResult(level, player, net.minecraft.world.level.ClipContext.Fluid.ANY);
@@ -1115,6 +1131,11 @@ public class JsonTraitPaperItem extends Item {
                 return graftRes.consumesAction() ? InteractionResultHolder.success(stack) : InteractionResultHolder.fail(stack);
             }
         }
+
+        if (level instanceof ServerLevel home && player instanceof ServerPlayer owner
+                && !(player.isShiftKeyDown() && traitBit == ISeveredCapability.TRAIT_LOOT_TABLE && KIND_CORE.equals(kind))
+                && returnToSource(home, owner, owner, stack, tag))
+            return InteractionResultHolder.success(stack);
 
         if (isItemOnlyPaper(kind, keyId)) {
             if (level.isClientSide || !(level instanceof ServerLevel sl) || !(player instanceof ServerPlayer sp)) {
@@ -1414,10 +1435,8 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResult.sidedSuccess(player.level().isClientSide);
         }
         boolean stealthToPlayer = player.isShiftKeyDown() && target instanceof ServerPlayer tp && tp != player;
-        boolean returningCoreTrait = stealthToPlayer && (KIND_CORE.equals(kind) || kind.isEmpty())
-                && tag != null
-                && SeveredCapabilityProvider.get(target).map(cap -> cap.hasSeveredTrait(tag.getInt(TAG_TRAIT_BIT))).orElse(false);
-        if (!returningCoreTrait && !isBeneficialOrCooperativePaper(stack)
+        if (returnToSource(sl, player, target, stack, tag)) return InteractionResult.SUCCESS;
+        if (!isBeneficialOrCooperativePaper(stack)
                 && player instanceof ServerPlayer sp && target instanceof Player tp && tp != sp
                 && !ConceptKnifeDispatcher.canPlayerConceptAttack(sp, tp)) {
             sp.displayClientMessage(Component.literal("✦ 当前目标处于不可攻击/关PvP/保护状态！").withStyle(ChatFormatting.RED), true);
@@ -1448,6 +1467,15 @@ public class JsonTraitPaperItem extends Item {
         return InteractionResult.SUCCESS;
     }
 
+    private static boolean returnToSource(ServerLevel level, Player player, LivingEntity target,
+                                          ItemStack paper, CompoundTag tag) {
+        if (!EntityReturn.restore(target, tag)) return false;
+        GraftWeave.graft(player, target, paper);
+        ConceptSight.sound(level, target.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.25f);
+        if (!player.getAbilities().instabuild) paper.shrink(1);
+        return true;
+    }
+
     /**
      * Applies ANY trait paper (Entity JSON, Mod Law, Mod Attr, Mod AI Goal, Mod NBT, Block Trait,
      * Food, Potion Effect, Enchantment, or Special Skill) PERMANENTLY onto a living entity!
@@ -1464,6 +1492,7 @@ public class JsonTraitPaperItem extends Item {
         CompoundTag tag = StackData.getOrCreateTag(paper);
         String kind = tag.getString(TAG_PAPER_KIND);
         String keyCheck = tag.getString(TAG_KEY_ID);
+        if (EntityReturn.restore(target, tag)) return paper.getHoverName();
         if (!SkillAssessment.available(tag)) return null;
         if (FluidBody.matches(keyCheck)) return FluidBody.learn(target,paper);
         if (("fluid_flow_water".equals(keyCheck) || "fluid_flow_lava".equals(keyCheck) || "fluid_flow_fire".equals(keyCheck))
@@ -1625,7 +1654,8 @@ public class JsonTraitPaperItem extends Item {
                     if (NativeMobMechanicEngine.BIO_FLIGHT.equals(passive)) {
                         target.getPersistentData().remove("abovethememe:severed_flight");
                     }
-                    cap.addBorrowedBioPassive(passive);
+                    EntityReturn.lend(cap, "bio:" + passive, tag);
+                cap.addBorrowedBioPassive(passive);
                     if (EntityConceptRulesHandler.BIO_CONCEPT_ATTACK_SURGE.equals(passive)) {
                         cap.getSeveredKeys().remove(EntityConceptRulesHandler.KEY_SEVERED_ATTACK);
                     } else if (EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS.equals(passive)) {
@@ -1782,6 +1812,7 @@ public class JsonTraitPaperItem extends Item {
             String mappedBio = mapConceptRuleToBioPassive(ruleKey);
             if (!mappedBio.isEmpty()) {
                 SeveredCapabilityProvider.get(target).ifPresent(cap -> {
+                    EntityReturn.lend(cap, "bio:" + mappedBio, tag);
                     cap.addBorrowedBioPassive(mappedBio);
                     SeveredCapabilityProvider.syncToPersistentData(target, cap);
                     ConceptKnifeDispatcher.syncSever(target);
@@ -1952,7 +1983,7 @@ public class JsonTraitPaperItem extends Item {
         String keyId = tag.getString(TAG_KEY_ID);
 
         SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-            com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.restoreSeveredCoreTrait(target, cap, traitBit);
+            EntityReturn.lend(cap, "bit:" + traitBit, tag);
             if (traitBit == ISeveredCapability.TRAIT_MODEL_TEXTURE) {
                 ResourceLocation selfKey = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
                 boolean revertSelf;

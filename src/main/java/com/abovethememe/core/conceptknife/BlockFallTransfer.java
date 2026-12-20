@@ -69,6 +69,8 @@ public final class BlockFallTransfer {
         int flags = ge == null ? 0 : ge.graftMask() & ~(GRAFT_PORTAL_LINK | GRAFT_ABILITY);
         if (mask == 0 && flags == 0) return null;
         var tag = new CompoundTag();
+        BlockSeverSavedData.get(level).returns.save(pos.asLong(), tag);
+        BlockSeverSavedData.get(level).returns.saveLoans(pos.asLong(), tag);
         tag.putInt("lost",mask);
         if (flags != 0) {
             tag.putInt("flags",flags);
@@ -107,6 +109,9 @@ public final class BlockFallTransfer {
             if (tag.contains("food")) setBlockEdibleData(level,pos,tag.getCompound("food").copy());
             setBlockMaskAndGraft(level,pos,tag.getInt("lost"),tag.getInt("flags"),tag.getFloat("hardness"),
                     tag.getInt("light"),tag.getString("crop"),tag.getInt("flow"));
+            var sources = BlockSeverSavedData.get(level).returns;
+            sources.load(pos.asLong(), tag.getInt("lost"), tag);
+            sources.loadLoans(pos.asLong(), tag);
             if (tag.getInt("creative") != 0) BlockSeverSavedData.get(level).creative(pos,tag.getInt("creative"));
         } else if (falling.getPersistentData().getBoolean(BlockPhysicsTraitHandler.TAG_GRAFTED_GRAVITY)) {
             BlockPhysicsTraitHandler.onGraftedFallingBlockPlaced(level,falling,pos);
@@ -120,6 +125,7 @@ public final class BlockFallTransfer {
     public static void drop(ServerLevel level, FallingBlockEntity falling, BlockPos pos, ItemStack item) {
         CompoundTag tag = take(level,falling);
         if (tag != null) {
+            ItemReturn.carry(item, tag);
             int lost = tag.getInt("lost") & ALL_DROPPABLE_SEVER_BITS;
             if (!item.isEmpty() && lost != 0) writeSevered(item.getOrCreateTag(),lost);
             var ge = new GraftEntry(tag.getInt("flags"),tag.getFloat("hardness"),tag.getInt("light"),
@@ -127,6 +133,9 @@ public final class BlockFallTransfer {
             var papers = new LinkedHashMap<Integer,ItemStack>();
             collectPhysicalPapers(papers,ge,tag.getString("gravity"),tag.getString("sound"),
                     tag.contains("food") ? tag.getCompound("food") : null,falling.getBlockState().getBlock().getName().getString());
+            var sources = new BlockReturn.Book();
+            sources.loadLoans(pos.asLong(), tag);
+            sources.reissue(pos.asLong(), papers);
             for (var entry : papers.entrySet()) {
                 if ((entry.getKey() & tag.getInt("creative")) != 0) continue;
                 ItemStack paper = entry.getValue();

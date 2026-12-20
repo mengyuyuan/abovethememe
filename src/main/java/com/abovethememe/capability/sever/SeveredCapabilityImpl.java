@@ -27,6 +27,32 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     private String borrowedDisguiseEntityId = "";
     private CompoundTag borrowedDisguiseNbt = new CompoundTag();
     private final Set<String> severedKeys = new HashSet<>();
+    // Goals hold references to the mob/world. Keep them on this instance only.
+    // On reload the mob constructs new goals and enforcement detaches them again.
+    private CompoundTag cutSources = new CompoundTag();
+
+    public void trackSource(String slot, CompoundTag source) {
+        if (source == null) cutSources.remove(slot);
+        else cutSources.put(slot, source.copy());
+    }
+
+    public CompoundTag takeSource(String slot) {
+        var source = cutSources.getCompound(slot);
+        cutSources.remove(slot);
+        return source;
+    }
+
+    private final Map<String, java.util.List<Runnable>> cutGoals = new HashMap<>();
+
+    public void rememberCutGoal(String key, Runnable undo) {
+        cutGoals.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(undo);
+    }
+
+    public void restoreCutGoals(String key) {
+        var actions = cutGoals.remove(key);
+        if (actions != null) actions.forEach(Runnable::run);
+    }
+
     private String borrowedInfectionEffectId = "";
     private final Map<String, String> borrowedBlockSpecials = new LinkedHashMap<>();
     private CompoundTag borrowedContainerTag = new CompoundTag();
@@ -575,6 +601,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     @Override
     public CompoundTag serializeNBT() {
         CompoundTag tag = new CompoundTag();
+        if (!cutSources.isEmpty()) tag.put("cutSources", cutSources.copy());
         tag.putInt("severedJsonMask", severedJsonMask);
         tag.putDouble("maxHealthCutFactor", maxHealthCutFactor);
         tag.putInt("timeFreezeTicks", timeFreezeTicks);
@@ -925,6 +952,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
 
     @Override
     public void deserializeNBT(CompoundTag tag) {
+        cutSources = tag.getCompound("cutSources").copy();
         severedJsonMask = tag.getInt("severedJsonMask");
         double rawCut = tag.contains("maxHealthCutFactor") ? tag.getDouble("maxHealthCutFactor") : 1.0;
         setMaxHealthCutFactor(Double.isFinite(rawCut) ? rawCut : 1.0);
@@ -985,6 +1013,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
                 severedKeys.add(list.getString(i));
             }
         }
+        cutGoals.keySet().retainAll(severedKeys);
         borrowedInfectionEffectId = tag.getString("borrowedInfectionEffectId");
         borrowedBlockSpecials.clear();
         borrowedBlockId = tag.getString("borrowedBlockId");

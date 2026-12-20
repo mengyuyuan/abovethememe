@@ -237,7 +237,9 @@ public final class BlockEssence {
                 && BlockInstrumentPower.muted(level, pos, state)) return false;
         ItemStack result = paper(state,bit,track(level,pos,state,bit));
         if (result.isEmpty() || !result.getOrCreateTag().getString(TAG_KEY_ID).equals(key)) return false;
-        BlockMechanicManager.setBlockFlag(level, pos, bit);
+        var cut = new BlockReturn.Cut();
+        cut.apply(level, pos, bit);
+        cut.stamp(level, pos, state, bit, result);
         if (bit == SWITCH) GraftedRedstone.sever(level, pos);
         if (bit == MUSIC && state.getBlock() instanceof net.minecraft.world.level.block.JukeboxBlock)
             BlockJukeboxPower.sever(level,pos);

@@ -125,7 +125,8 @@ public final class PaperThreads {
         if (mc.hitResult instanceof EntityHitResult entity && entity.getEntity().isAlive())
             return new KnifeFocus(MODE_ENTITY,entity.getEntity().getId(),net.minecraft.core.BlockPos.ZERO);
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK
-                && GraftWeave.aimsAtBlock(paper,player.isShiftKeyDown()))
+                && (GraftWeave.aimsAtBlock(paper,player.isShiftKeyDown())
+                    || com.abovethememe.core.conceptknife.BlockReturn.matches(player.level(),hit.getBlockPos(),paper)))
             return new KnifeFocus(MODE_BLOCK,-1,hit.getBlockPos());
         return null;
     }

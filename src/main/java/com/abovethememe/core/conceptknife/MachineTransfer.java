@@ -51,6 +51,66 @@ final class MachineTransfer {
 
     // Some Forge furnaces implement Container without extending the vanilla furnace.
     // Recognize the complete cooking schema, never a lone custom timer or tag name.
+    static boolean restoreSpawner(ServerLevel level, BlockPos pos, CompoundTag tag) {
+        if (!(level.getChunkAt(pos).getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity spawner))
+            return false;
+        String[] skill = tag.getString(JsonTraitPaperItem.TAG_KEY_ID).split("\\|", 3);
+        if (skill.length < 2 || !"summon_ally".equals(skill[0])) return false;
+        var id = net.minecraft.resources.ResourceLocation.tryParse(skill[1]);
+        var type = id == null ? null : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+        if (type == null) return false;
+        spawner.setEntityId(type, level.random);
+        spawner.setChanged();
+        return true;
+    }
+
+    /** Return the current payload to the physical machine. Never write over newly inserted contents. */
+    static boolean putBack(ServerLevel level, BlockPos pos, CompoundTag tag) {
+        var state = level.getBlockState(pos);
+        if (!String.valueOf(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()))
+                .equals(tag.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID))) return false;
+        if (!tag.getBoolean(JsonTraitPaperItem.TAG_UI_HAS_BE)) return !state.hasBlockEntity();
+        var be = level.getChunkAt(pos).getBlockEntity(pos);
+        if (be == null) return false;
+        CompoundTag before = null;
+        try {
+            if (be instanceof Container inventory && !inventory.isEmpty()
+                    || be instanceof LecternBlockEntity lectern && lectern.hasBook()) return false;
+            for (Direction side : PORTS) {
+                var items = be.getCapability(ForgeCapabilities.ITEM_HANDLER,side).resolve().orElse(null);
+                if (items != null) for (int i = 0; i < items.getSlots(); i++)
+                    if (!items.getStackInSlot(i).isEmpty()) return false;
+                var energy = be.getCapability(ForgeCapabilities.ENERGY,side).resolve().orElse(null);
+                if (energy != null && energy.getEnergyStored() > 0) return false;
+                var fluid = be.getCapability(ForgeCapabilities.FLUID_HANDLER,side).resolve().orElse(null);
+                if (fluid != null) for (int i = 0; i < fluid.getTanks(); i++)
+                    if (!fluid.getFluidInTank(i).isEmpty()) return false;
+            }
+            CompoundTag payload = tag.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT).copy();
+            if (payload.isEmpty()) return true;
+            var current = be.saveWithFullMetadata();
+            if (!current.getString("id").equals(payload.getString("id"))) return false;
+            payload.putInt("x", pos.getX());
+            payload.putInt("y", pos.getY());
+            payload.putInt("z", pos.getZ());
+            before = current;
+            be.load(payload);
+            PortableMachineTicker.restore(be, payload);
+            be.setChanged();
+            if (cooking(be, payload) && state.hasProperty(BlockStateProperties.LIT))
+                level.setBlock(pos, state.setValue(BlockStateProperties.LIT, payload.getInt("BurnTime") > 0), 3);
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            AboveTheMemeMod.LOGGER.warn("Unable to return {} at {}", state, pos, failure);
+            if (before != null) {
+                be.load(before);
+                PortableMachineTicker.restore(be, before);
+                be.setChanged();
+            }
+            return false;
+        }
+    }
+
     private static boolean cooking(BlockEntity be, CompoundTag state) {
         return be instanceof AbstractFurnaceBlockEntity || be instanceof Container
                 && state.contains("BurnTime",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)

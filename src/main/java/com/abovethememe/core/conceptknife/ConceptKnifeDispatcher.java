@@ -245,6 +245,7 @@ public class ConceptKnifeDispatcher {
         if (!entity.level().isClientSide) {
             SeveredCapabilityProvider.get(entity).ifPresent(cap -> {
                 net.minecraft.nbt.CompoundTag tag = cap.serializeNBT();
+                tag.remove("cutSources");
                 tag.remove("borrowedContainerTag");
                 ModNetwork.sendToTracking(entity, new SeverSyncPacket(entity.getId(), tag));
             });
@@ -529,6 +530,14 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (GraftWeave.sheet(event.getItemStack())) {
+            var result = BlockReturn.apply(event.getLevel(), event.getPos(), event.getEntity(), event.getItemStack(), true);
+            if (result != InteractionResult.PASS) {
+                event.setCanceled(true);
+                event.setCancellationResult(result);
+                return;
+            }
+        }
         if (ConceptRules.special(event.getItemStack())
                 || !event.getEntity().isShiftKeyDown() && MagneticBlocks.supports(event.getItemStack())) {
             // Bypass the creative-mode stack restoration in useItemOn. The cut is unique.
@@ -1101,6 +1110,7 @@ public class ConceptKnifeDispatcher {
         if (chosen == 0 || cap.hasSeveredTrait(chosen)) {
             return false;
         }
+        if (chosen == ISeveredCapability.TRAIT_PHYSICS) EntityReturn.rememberBody(target, "core:" + chosen);
         cap.addSeveredTrait(chosen);
 
         ItemStack paper;
@@ -1197,7 +1207,7 @@ public class ConceptKnifeDispatcher {
                 paper = JsonTraitPaperItem.createTraitPaper(chosen, target.getDisplayName().getString(), lootId);
             }
         }
-        giveOrDrop(level, target, receiver, paper);
+        giveOrDrop(level, target, receiver, EntityReturn.core(paper, target, chosen));
         ConceptSight.particles(level, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 14, 0.4, 0.4, 0.4, 0.1);
         return true;
     }
@@ -2148,7 +2158,7 @@ public class ConceptKnifeDispatcher {
         SeveredCapabilityProvider.syncToPersistentData(target, cap);
         syncSever(target);
         ItemStack paper = JsonTraitPaperItem.createEffectTraitPaper(id, sample, target.getDisplayName().getString());
-        giveOrDrop(level, target, sp, paper);
+        giveOrDrop(level, target, sp, EntityReturn.mark(paper, target, msg.strParam()));
     }
 
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
@@ -2488,7 +2498,7 @@ public class ConceptKnifeDispatcher {
                             ItemStack fp = JsonTraitPaperItem.createSoundConceptPaper(
                                     "minecraft:block.stone.step", sp.getDisplayName().getString());
                             fp.getOrCreateTag().putString(JsonTraitPaperItem.TAG_DISPLAY_LABEL, "脚步震动声源 (Footstep Vibration)");
-                            giveOrDrop(level, sp, sp, fp);
+                            giveOrDrop(level, sp, sp, EntityReturn.mark(fp, sp, fk));
                             ConceptSight.sound(level, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                         }
                     } else {
@@ -2632,7 +2642,7 @@ public class ConceptKnifeDispatcher {
                     MobEffectInstance inst = target.getEffect(effect);
                     if (inst == null || DoseMemory.renewal(target,id.toString(),inst) || !target.removeEffect(effect)) return;
                     ItemStack paper = JsonTraitPaperItem.createEffectTraitPaper(id, inst, target.getDisplayName().getString());
-                    giveOrDrop(level, target, sp, paper);
+                    giveOrDrop(level, target, sp, EntityReturn.mark(paper, target, "effect:" + id));
                 } else {
                     return;
                 }
@@ -3070,6 +3080,7 @@ public class ConceptKnifeDispatcher {
         if (!backPaper.isEmpty()) {
             ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(target);
             target.refreshDimensions();
+            EntityReturn.reissue(cap, keySpec, backPaper);
             SeveredCapabilityProvider.syncToPersistentData(target, cap);
             syncSever(target);
             giveOrDrop(level, target, receiver, backPaper);
@@ -4212,6 +4223,8 @@ public class ConceptKnifeDispatcher {
                 key = EntityConceptRulesHandler.KEY_SEVERED_DEFENSE;
                 bioId = EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS;
                 title = "防御概念已被抹除 · 概念护壁纸";
+                if (cap.hasSeveredKey(key)) return false;
+                EntityReturn.remember(target, key).putFloat("absorption", target.getAbsorptionAmount());
                 target.setAbsorptionAmount(0.0f);
                 target.removeEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
             }
@@ -4219,6 +4232,8 @@ public class ConceptKnifeDispatcher {
                 key = EntityConceptRulesHandler.KEY_SEVERED_INVULN;
                 bioId = EntityConceptRulesHandler.BIO_CONCEPT_INVULN_FRAME;
                 title = "无敌帧概念已被抹除 · 无敌帧延长纸";
+                if (cap.hasSeveredKey(key)) return false;
+                EntityReturn.remember(target, key).putBoolean("invulnerable", target.isInvulnerable());
                 target.invulnerableTime = 0;
                 target.setInvulnerable(false);
             }
@@ -4232,7 +4247,7 @@ public class ConceptKnifeDispatcher {
         cap.addSeveredKey(key);
         ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(bioId, target.getDisplayName().getString());
         paper.getOrCreateTag().putString(JsonTraitPaperItem.TAG_DISPLAY_LABEL, title);
-        giveOrDrop(level, target, receiver, paper);
+        giveOrDrop(level, target, receiver, EntityReturn.mark(paper, target, key));
         return true;
     }
 
