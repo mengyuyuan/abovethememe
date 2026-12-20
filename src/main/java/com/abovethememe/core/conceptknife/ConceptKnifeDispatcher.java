@@ -2836,6 +2836,7 @@ public class ConceptKnifeDispatcher {
                     String powerLabel = !savedPower.getString("label").isEmpty()
                             ? savedPower.getString("label") : itemIdStr;
                     backPaper = JsonTraitPaperItem.createItemSpecialPaper(skillKey, powerLabel, srcName, srcRl, srcNbt);
+                    ActionCustody.reissue(savedPower,backPaper);
                     if (skillKey.startsWith(PlacementPower.KEY)) PlacementPower.copyLosses(savedPower,backPaper.getOrCreateTag());
                     if (savedPower.contains("source_item_caps", Tag.TAG_COMPOUND)) {
                         backPaper.getOrCreateTag().put("source_item_caps", savedPower.getCompound("source_item_caps").copy());

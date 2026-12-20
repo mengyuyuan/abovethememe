@@ -4,7 +4,32 @@ import re
 FAB = "com.abovethememe.fabric."
 VAN = FAB+"Vanilla."
 
+# A .class resource on a player's 1.20/1.21 client or server uses intermediary
+# names. Loom remaps the method descriptors, but not the string literals that
+# the knife's ASM visitor compares. Keep named hooks as well for dev worlds.
+def item_hooks(t, modern):
+    names = {
+        "use": 7836, "useOn": 7884, "interactLivingEntity": 7847,
+        "releaseUsing": 7840, "onUseTick": 7852, "finishUsingItem": 7861,
+        "hurtEnemy": 7873, "inventoryTick": 7888, "canAttackBlock": 7885,
+        "mineBlock": 7879, "getDestroySpeed": 58404 if modern else 7865,
+    }
+    if not modern:
+        t = t.replace('"onBlockStartBreak", null, boolean.class, ItemStack.class, BlockPos.class, Player.class',
+                      '"canAttackBlock", null, boolean.class, BlockState.class, Level.class, BlockPos.class, Player.class')
+    else:
+        t = t.replace('"isCorrectToolForDrops", "m_8096_", boolean.class, BlockState.class',
+                      '"isCorrectToolForDrops", "m_8096_", boolean.class, ItemStack.class, BlockState.class')
+        names["postHurtEnemy"] = 59978
+    names["isCorrectToolForDrops"] = 58405 if modern else 7856
+    for method, ident in names.items():
+        t, count = re.subn(r'"'+method+r'", (?:"m_\d+_"|null),', '"'+method+'", "method_'+str(ident)+'",', t, count=1)
+        if not count:
+            raise ValueError("Missing item hook " + method)
+    return t
+
 def adapt(name, t, modern):
+    if name == "ItemCallbacks": t=item_hooks(t,modern)
     t=re.sub(r"(?:net\.minecraft\.world\.entity\.player\.)?Player\.PERSISTED_NBT_TAG",'"PlayerPersisted"',t)
     t=t.replace("event.getOrb().value","event.getOrb().getValue()")
     t=t.replace("import "+FAB+"FakePlayers;\n","")

@@ -61,6 +61,7 @@ final class ItemReturn {
         for (String flag : FLAGS) if (!saved.getBoolean(flag) && tag.getBoolean(flag)) {
             var record = register(item, paper, bits);
             record.putString("field", flag);
+            if (TAG_SEVERED_SPECIAL.equals(flag)) rememberPower(record,ConceptRules.data(paper));
             if (TAG_SEVERED_DURABILITY.equals(flag)) record.putBoolean("unbreakable", saved.getBoolean("unbreakable"));
             return paper;
         }
@@ -88,6 +89,26 @@ final class ItemReturn {
             ConceptRules.write(target).put(CUTS, saved.get("cuts").copy());
     }
 
+    // The portable payload is rebuilt for each host. Keep the precise cut, never
+    // an arbitrary nested tag supplied by another paper or a different skill.
+    static void copyPowerOrigin(CompoundTag paper, CompoundTag clean) {
+        var mark = CutOrigin.read(paper);
+        if (mark == null || !mark.contains("cut", Tag.TAG_LONG) || mark.getInt("bit") != 0) return;
+        String item = paper.getString(TAG_SOURCE_ITEM_ID);
+        String id = paper.getString(TAG_KEY_ID);
+        if (item.isEmpty() || !item.equals(mark.getString("item"))
+                || !KIND_ITEM_SPECIAL.equals(paper.getString(TAG_PAPER_KIND))
+                || !(id.equals("item_power:" + item) || id.equals(PlacementPower.KEY + item))) return;
+        var copy = new CompoundTag();
+        copy.putString("kind", KIND_ITEM_SPECIAL);
+        copy.putString("id", id);
+        copy.putInt("bit", 0);
+        copy.putString("item", item);
+        copy.putInt("flag", mark.getInt("flag"));
+        copy.putLong("cut", mark.getLong("cut"));
+        clean.put(CutOrigin.ROOT, copy);
+    }
+
     private static CompoundTag match(ItemStack target, CompoundTag paper) {
         var tag = ConceptRules.data(target);
         if (tag == null || paper == null || target.isEmpty()) return null;
@@ -103,6 +124,13 @@ final class ItemReturn {
                         || (mask & entry.getInt("bits")) != 0
                         || entry.contains("effect") && getSeveredFoodEffectIndices(target).contains(entry.getInt("effect")))
                     return entry;
+            }
+        } else if (!paper.contains(CutOrigin.ROOT) && tag.getBoolean(TAG_SEVERED_SPECIAL)
+                && ActionCustody.legacyMatch(target, paper)) {
+            // Earlier use-on-block powers kept the per-stack UUID but lost the cut stamp.
+            for (int i = 0; i < cuts.size(); i++) {
+                var row = cuts.getCompound(i);
+                if (TAG_SEVERED_SPECIAL.equals(row.getString("field"))) return row;
             }
         } else if (!paper.contains(CutOrigin.ROOT) && mask != 0 && cuts.isEmpty()
                 && target.getHoverName().getString().equals(paper.getString(TAG_SOURCE_NAME))) {
@@ -120,9 +148,42 @@ final class ItemReturn {
         return match(target, paper) != null;
     }
 
+    // Track just the keys owned by this cut. If a configuration was cleared by
+    // the borrower it must not silently come back from the disabled original.
+    private static void rememberPower(CompoundTag row, CompoundTag paper) {
+        if (paper==null || !ItemPowerActivation.isPower(paper)) return;
+        var data=paper.getCompound(TAG_SOURCE_ITEM_NBT);
+        var keys=new CompoundTag();
+        for (String key:data.getAllKeys()) if (powerField(key)) keys.putBoolean(key,true);
+        if (!keys.isEmpty()) row.put("powerKeys",keys);
+        ItemPowerActivation.rememberComponents(row,data);
+    }
+
+    private static boolean powerField(String key) {
+        if (key.startsWith("abovethememe:") || key.startsWith("above$")) return false;
+        return switch (key) {
+            case "AttributeModifiers","Damage","display","Enchantments","StoredEnchantments",
+                    "Unbreakable","RepairCost","HideFlags","CustomModelData","CanDestroy","CanPlaceOn" -> false;
+            default -> true;
+        };
+    }
+
+    private static boolean rejoinPower(ItemStack target,CompoundTag row,CompoundTag paper) {
+        if (!ItemPowerActivation.isPower(paper)) return true;
+        var state=paper.getCompound(TAG_SOURCE_ITEM_NBT);
+        if (ItemPowerActivation.source(paper)!=target.getItem() || !ItemPowerActivation.portable(state)
+                || !ItemPowerActivation.rejoinComponents(target,row,state)) return false;
+        var tag=ConceptRules.write(target);
+        for (String key:row.getCompound("powerKeys").getAllKeys())
+            if (!state.contains(key) && powerField(key)) tag.remove(key);
+        for (String key:state.getAllKeys()) if (powerField(key)) tag.put(key,state.get(key).copy());
+        return true;
+    }
+
     static boolean restore(ItemStack target, CompoundTag paper) {
         var row = match(target, paper);
         if (row == null) return false;
+        if (TAG_SEVERED_SPECIAL.equals(row.getString("field")) && !rejoinPower(target,row,paper)) return false;
         var tag = ConceptRules.write(target);
         int bits = row.getInt("bits");
         if ((bits & BLOCK_UI) != 0 && paper.contains(TAG_UI_BE_NBT)) {
@@ -145,6 +206,7 @@ final class ItemReturn {
         }
         String field = row.getString("field");
         if (FLAGS.contains(field)) tag.remove(field);
+        if (TAG_SEVERED_SPECIAL.equals(field)) ActionCustody.restored(tag);
         if (TAG_SEVERED_DURABILITY.equals(field)) {
             if (row.getBoolean("unbreakable")) tag.putBoolean("Unbreakable", true);
             else tag.remove("Unbreakable");

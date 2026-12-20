@@ -200,6 +200,69 @@ public final class OrdinaryShotGameTest {
         ready(h,()->impacts(h,true));
     }
 
+    // A cast may keep a typed owner in synced entity data, or use several
+    // delayed entities to form one attack. Exercise the native mod items.
+    private static java.util.List<String> volley(GameTestHelper h,ServerPlayer actor,
+            ItemStack stack,String type,int hold,int count) {
+        var level=h.getLevel();
+        var around=actor.getBoundingBox().inflate(24);
+        var before=new java.util.HashSet<java.util.UUID>();
+        for (var e:level.getEntities((Entity)null,around)) before.add(e.getUUID());
+        actor.setOnGround(true);
+        use(actor,stack);
+        if (hold>0) {
+            h.assertTrue(actor.isUsingItem(),"Could not charge "+stack);
+            stack.releaseUsing(level,actor,stack.getUseDuration()-hold);
+            actor.stopUsingItem();
+        }
+        var times=new java.util.ArrayList<String>();
+        for (var e:level.getEntities((Entity)null,around)) {
+            if (before.contains(e.getUUID())) continue;
+            if (!type.equals(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString())) continue;
+            h.assertTrue(ShotOwner.castBy(e,actor),"Wrong caster for "+type);
+            var tag=e.saveWithoutId(new CompoundTag());
+            times.add(tag.getInt("Warmup")+"/"+tag.getInt("Delay")+"/"+tag.getInt("WaitTime"));
+            e.discard();
+        }
+        h.assertTrue(times.size()==count,"Wrong "+type+" count: "+times);
+        times.sort(String::compareTo);
+        return times;
+    }
+
+    private static void transfer(GameTestHelper h,String id,String shot,int hold,int count) {
+        if (ItemPowerActivation.resolve(id)==null) return;
+        var start=h.absolutePos(new BlockPos(5,4,2));
+        var p=player(h,start);
+        var q=player(h,start.east(2));
+        for (var at:java.util.List.of(start,start.east(2))) {
+            for (int i=0;i<=16;i++) h.getLevel().setBlockAndUpdate(at.south(i).below(),
+                    net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        }
+        var original=tool(id);
+        var timing=volley(h,p,original,shot,hold,count);
+        if (count>1) h.assertTrue(new java.util.HashSet<>(timing).size()>1,"No native delays recorded");
+        var action=hold>0 ? "release_shot" : "use_shot";
+        var paper=take(h,held(p,original),action+"/item",shot);
+        volley(h,p,original,shot,hold,0);
+        var stick=new ItemStack(Items.STICK);
+        give(h,held(p,stick),paper);
+        stick=reload(stick);
+        h.assertTrue(timing.equals(volley(h,q,stick,shot,0,count)),"Borrowed timing changed");
+        give(h,held(p,original),take(h,held(q,stick),"take/"+action,""));
+        volley(h,q,stick,shot,0,0);
+        h.assertTrue(timing.equals(volley(h,p,original,shot,hold,count)),"Return changed the original");
+    }
+
+    @GameTest(template="arena",batch="ordinary_shot",timeoutTicks=160)
+    public static void syncedOwnersAndDelayedSpells(GameTestHelper h) {
+        ready(h,()->{
+            transfer(h,"alexsmobs:squid_grapple","alexsmobs:squid_grapple",70,1);
+            transfer(h,"cataclysm:void_core","cataclysm:void_rune",0,10);
+            transfer(h,"cataclysm:the_incinerator","cataclysm:flame_strike",70,10);
+            h.succeed();
+        });
+    }
+
     @GameTest(template="arena",batch="ordinary_shot",timeoutTicks=160)
     public static void pocketSandMovesWithoutThePocket(GameTestHelper h) {
         ready(h,()->{

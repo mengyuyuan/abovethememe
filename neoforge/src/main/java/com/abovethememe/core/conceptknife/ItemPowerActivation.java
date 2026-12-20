@@ -141,7 +141,8 @@ public final class ItemPowerActivation {
         if (active(item,false)) hints.add("主动施放");
         if (item != null) {
             ItemStack preview = new ItemStack(item);
-            if (!state.isEmpty()) PowerComponents.restore(preview, state);
+            if (!state.isEmpty() && !PowerComponents.restore(preview, state))
+                return "来源组件暂不可用，保留原纸";
             if (preview.isDamageableItem() && preview.getMaxDamage() > 0)
                 hints.add("耐久 " + Math.max(0,preview.getMaxDamage()-preview.getDamageValue()) + "/" + preview.getMaxDamage());
         }
@@ -185,6 +186,21 @@ public final class ItemPowerActivation {
             for (Tag child : list) if (!safe(child, depth + 1)) return false;
         }
         return true;
+    }
+
+    static void rememberComponents(CompoundTag row,CompoundTag state) {
+        if (!state.contains(PowerComponents.EXTRA,Tag.TAG_COMPOUND)) return;
+        var keys=new CompoundTag();
+        for (String key:state.getCompound(PowerComponents.EXTRA).getAllKeys()) keys.putBoolean(key,true);
+        row.put("componentKeys",keys);
+    }
+
+    static boolean rejoinComponents(ItemStack target,CompoundTag row,CompoundTag state) {
+        try {
+            return PowerComponents.rejoin(target,row.getCompound("componentKeys"),state);
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
     }
 
     /** Return a self-contained canonical paper, also readable when the source mod is absent. */

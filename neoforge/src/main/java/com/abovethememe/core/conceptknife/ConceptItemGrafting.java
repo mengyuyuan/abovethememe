@@ -1708,9 +1708,7 @@ public final class ConceptItemGrafting {
             pTag.remove("source_item_caps");
         }
         ItemStack proxy = new ItemStack(proxyItem);
-        if (!clean.isEmpty()) {
-            PowerComponents.restore(proxy, clean);
-        }
+        if (!clean.isEmpty() && !PowerComponents.restore(proxy, clean)) return ItemStack.EMPTY;
         return proxy;
     }
 

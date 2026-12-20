@@ -127,7 +127,9 @@ public final class CustodyRouteGameTest {
             friend.getInventory().setItem(6,reloaded);
             ActionCustody.collect(saved,friend);
             ActionCustody.collect(saved,friend);
-            h.assertTrue(ConceptItemGrafting.getGraftedTraitsTag(reloaded).size()==1 && !saved.waiting(),"Lost original or duplicate");
+            h.assertTrue(ConceptItemGrafting.getGraftedTraitsTag(reloaded).isEmpty()
+                    && !ItemMechanicInspector.isSpecialSevered(reloaded) && ActionCustody.watch(reloaded)==null
+                    && !saved.waiting(),"Lost original or duplicate");
             // Settle the live ledger too, so no test leaves pending records behind.
             var original=ActionCustody.watch(hammer).original();
             destroy(h,hammer);

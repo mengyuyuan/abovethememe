@@ -263,7 +263,7 @@ public final class PlayerUniversalTraitHandler {
                 CompoundTag srcCaps = tag.contains("source_item_caps", Tag.TAG_COMPOUND)
                         ? tag.getCompound("source_item_caps") : null;
                 if (!storePlayerItemPower(target, itemId, tag.getCompound(JsonTraitPaperItem.TAG_SOURCE_ITEM_NBT),
-                        srcCaps, cleanLabel, tag.getLong(ItemPowerActivation.READY),placement ? tag : null)) return null;
+                        srcCaps, cleanLabel, tag.getLong(ItemPowerActivation.READY),tag)) return null;
                 final String finalItemId = itemId;
                 final String finalKey = keyId.isEmpty() ? ("item_power:" + finalItemId) : keyId;
                 SeveredCapabilityProvider.get(target).ifPresent(cap -> {
@@ -1350,7 +1350,7 @@ public final class PlayerUniversalTraitHandler {
 
     private static boolean storePlayerItemPower(LivingEntity target, String itemId, @Nullable CompoundTag itemNbt,
                                                 @Nullable CompoundTag itemCaps, String label, long ready,
-                                                @Nullable CompoundTag placement) {
+                                                CompoundTag paper) {
         CompoundTag pd = target.getPersistentData();
         ListTag list = pd.contains(TAG_PLAYER_ITEM_POWERS, Tag.TAG_LIST)
                 ? pd.getList(TAG_PLAYER_ITEM_POWERS, Tag.TAG_COMPOUND)
@@ -1362,9 +1362,10 @@ public final class PlayerUniversalTraitHandler {
         }
         CompoundTag entry = new CompoundTag();
         entry.putString("itemId", itemId);
-        if (placement!=null) {
+        ActionCustody.copyOrigin(paper,entry);
+        if (PlacementPower.paper(paper)) {
             entry.putString(JsonTraitPaperItem.TAG_KEY_ID,PlacementPower.KEY+itemId);
-            PlacementPower.copyLosses(placement,entry);
+            PlacementPower.copyLosses(paper,entry);
         }
         if (itemNbt != null && !itemNbt.isEmpty()) {
             entry.put("itemNbt", itemNbt.copy());

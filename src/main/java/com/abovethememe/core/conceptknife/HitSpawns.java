@@ -36,6 +36,16 @@ public final class HitSpawns {
     private CompoundTag groups;
 
     static final int MAX_FORMATION_BYTES=65536;
+    // Delays below are local to one cast. A world tick or an entity's age
+    // must not follow it into a later encounter.
+    static boolean timing(String name) {
+        return switch (name.replace("_","").toLowerCase(java.util.Locale.ROOT)) {
+            case "warmup", "warmupticks", "warmupdelay", "warmupdelayticks", "delay", "delayticks",
+                 "waittime", "waitticks", "activationdelay", "lifespan", "lifetime", "maxticks" -> true;
+            default -> false;
+        };
+    }
+
     static final String MEAL="abovethememe:meal_cloud";
 
     CompoundTag groups() { return groups; }
@@ -95,8 +105,6 @@ public final class HitSpawns {
     }
 
     private boolean owned(Entity e) {
-        if (cast && !(e instanceof Projectile || e instanceof AreaEffectCloud || e instanceof EvokerFangs))
-            return !KnifeCombatMemory.isReplay(e) && ShotOwner.castBy(e,user) && ReturningCast.matches(e,user,hand);
         if (e instanceof LightningBolt bolt) {
             if (bolt.getCause()!=null && bolt.getCause()!=user) return false;
             boolean tagged=false;
@@ -105,11 +113,13 @@ public final class HitSpawns {
                 if (!user.getStringUUID().equals(tag)) return false;
                 tagged=true;
             }
-            return tagged || bolt.getCause()==user || e.distanceToSqr(target)<1e-6 || e.distanceToSqr(user)<1e-6;
+            return tagged || bolt.getCause()==user
+                    || !cast && (e.distanceToSqr(target)<1e-6 || e.distanceToSqr(user)<1e-6);
         }
         if (e instanceof EvokerFangs fangs) return fangs.getOwner()==user;
         if (e instanceof AreaEffectCloud cloud) return cloud.getOwner()==user && !VanillaAndForgeCloud.isReplay(cloud);
-        return e instanceof Projectile shot && shot.getOwner()==user && !KnifeCombatMemory.isReplay(shot);
+        if (e instanceof Projectile shot) return shot.getOwner()==user && !KnifeCombatMemory.isReplay(shot);
+        return cast && !KnifeCombatMemory.isReplay(e) && ShotOwner.castBy(e,user) && ReturningCast.matches(e,user,hand);
     }
 
     private static boolean uuid(String tag) {
@@ -156,6 +166,7 @@ public final class HitSpawns {
     private void record(Entity e,ResourceLocation id) {
         var row=new CompoundTag();
         if (e instanceof LightningBolt bolt) {
+            if (cast) row.putBoolean("effect",true);
             row.putBoolean("visual",((HitBoltAccess)bolt).above$visualOnly());
             row.putFloat("damage",bolt.getDamage());
             row.putBoolean("cause",bolt.getCause()!=null);
@@ -234,11 +245,21 @@ public final class HitSpawns {
     }
 
     static String title(String slot) {
-        return switch(slot) {
-            case "minecraft:lightning_bolt" -> "召唤 · 落雷";
-            case "minecraft:evoker_fangs" -> "召唤 · 唤魔者尖牙";
-            case "minecraft:area_effect_cloud" -> "召唤 · 区域效果云";
-            default -> "召唤 · "+slot.substring(slot.indexOf(':')+1);
+        return "召唤 · "+name(slot);
+    }
+
+    static String name(String slot) {
+        return switch (slot) {
+            case "minecraft:lightning_bolt" -> "落雷";
+            case "minecraft:evoker_fangs" -> "唤魔者尖牙";
+            case "minecraft:area_effect_cloud" -> "区域效果云";
+            default -> {
+                var id=ResourceLocation.tryParse(slot);
+                if (id==null) yield slot;
+                var type=BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+                String text=type==null ? "" : type.getDescription().getString();
+                yield text.isBlank() || text.startsWith("entity.") ? id.getPath() : text;
+            }
         };
     }
 

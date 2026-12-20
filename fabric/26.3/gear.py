@@ -25,6 +25,15 @@ def translate(name,s,calls):
             s=s.replace('origProxyItem instanceof ArmorItem piece',G+'armor(pe.proxy)').replace('piece.getEquipmentSlot()',G+'slot(pe.proxy)')
         elif name == "ItemCallbacks":
             s=s.replace('type == ArmorItem.class', 'type == Item.class')
+            # The serialized method descriptors used for inspection must match
+            # the 26.3 item methods too, independently of adapting call sites.
+            s=re.sub(r'"method_\d+"', 'null', s)
+            s=s.replace('"hurtEnemy", null, boolean.class', '"hurtEnemy", null, void.class')
+            s=s.replace('"releaseUsing", null, void.class', '"releaseUsing", null, boolean.class')
+            s=re.sub(r'("inventoryTick", null, void.class, ItemStack.class, )Level.class, Entity.class,\s+int.class, boolean.class',
+                     r'\1net.minecraft.server.level.ServerLevel.class, Entity.class, net.minecraft.world.entity.EquipmentSlot.class',s)
+            s=s.replace('"canAttackBlock", null, boolean.class, net.minecraft.world.level.block.state.BlockState.class, Level.class, BlockPos.class, Player.class',
+                        '"canDestroyBlock", null, boolean.class, ItemStack.class, BlockState.class, Level.class, BlockPos.class, LivingEntity.class')
         elif name == "MountProfile":
             s=s.replace('item instanceof AnimalArmorItem',G+'slot(item)==net.minecraft.world.entity.EquipmentSlot.BODY')
             s=s.replace('stack.getItem() instanceof AnimalArmorItem armor',G+'slot(stack)==net.minecraft.world.entity.EquipmentSlot.BODY')

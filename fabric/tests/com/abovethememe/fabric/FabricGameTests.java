@@ -7,6 +7,9 @@ import com.abovethememe.core.conceptknife.ItemLooks;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.core.conceptknife.ToolRatings;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.ItemCallbacks;
+import com.abovethememe.core.conceptknife.ItemMechanicInspector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -28,6 +31,26 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.EntityType;
 
 public final class FabricGameTests implements FabricGameTest {
+    @GameTest(template=EMPTY_STRUCTURE)
+    public void knifeToolHooksAndReturn(GameTestHelper h) {
+        h.assertTrue(ItemCallbacks.hookNames(Items.BOW).containsAll(java.util.List.of("USE","RELEASE")),
+                "Missing use/release in runtime namespace");
+        h.assertTrue(ItemCallbacks.hookNames(Items.SHEARS).containsAll(java.util.List.of("MINE","USE_ON")),
+                "Missing break/block interaction");
+        var source=new ItemStack(Items.SNOWBALL);
+        var row=ItemMechanicInspector.collectItemEntries(source).stream()
+                .filter(r->r.keyId().equals("item_power:minecraft:snowball") && !r.severed()).findFirst().orElseThrow();
+        var paper=ItemMechanicInspector.severItemTrait(source,row.kind(),row.traitBit(),row.keyId());
+        var host=new ItemStack(Items.STICK);
+        h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(host,paper),"Power not transferable");
+        var back=ItemMechanicInspector.severItemTrait(host,row.kind(),0,"ungraft:0");
+        h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(source,back)
+                && !ItemMechanicInspector.isSpecialSevered(source)
+                && !ConceptItemGrafting.hasGraftedItemPower(source)
+                && !ConceptItemGrafting.hasGraftedItemPower(host),"Original became a graft");
+        h.succeed();
+    }
+
     @GameTest(template=EMPTY_STRUCTURE)
     public void storedTraits(GameTestHelper h) {
         var level=h.getLevel();
