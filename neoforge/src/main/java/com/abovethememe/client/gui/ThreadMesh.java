@@ -6,7 +6,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** One GUI batch for the filaments, their soft edges and the knife stroke. */
@@ -33,10 +32,17 @@ final class ThreadMesh {
         var mc = Minecraft.getInstance();
         var camera = mc.gameRenderer.getMainCamera();
         var delta = world.subtract(camera.getPosition());
-        var point = new Vector3f((float)delta.x,(float)delta.y,(float)delta.z)
-                .rotate(camera.rotation().conjugate(new Quaternionf()));
-        if (point.z >= -.045f) return null;
-        float focal = (float)(.5 * height / Math.tan(Math.toRadians(mc.options.fov().get() * .5)));
-        return point.set(width * .5f - point.x * focal / point.z, height * .5f + point.y * focal / point.z, -point.z);
+        return project(new Vector3f((float)delta.x,(float)delta.y,(float)delta.z),
+                camera.getLookVector(),camera.getUpVector(),mc.options.fov().get(),width,height);
+    }
+
+    // The camera quaternion uses different local forward axes on 1.20 and 1.21.
+    // Its world-space view and up vectors give the same projection on both versions.
+    static Vector3f project(Vector3f delta, Vector3f forward, Vector3f up, float fov, int width, int height) {
+        float depth=delta.dot(forward);
+        if (depth<=.045f) return null;
+        float scale=(float)(.5*height/(Math.tan(Math.toRadians(fov*.5))*depth));
+        var right=forward.cross(up,new Vector3f());
+        return new Vector3f(width*.5f+delta.dot(right)*scale,height*.5f-delta.dot(up)*scale,depth);
     }
 }

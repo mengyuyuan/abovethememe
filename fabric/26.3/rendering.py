@@ -16,6 +16,9 @@ TEXTURE_IDS={
 
 
 def translate(name,s,calls):
+    if name == "ThreadSight":
+        # 26.3 ItemEntityRenderState animates bobbing from ageInTicks, not pickup age.
+        s=s.replace("drop.getAge()+partial", "drop.tickCount+partial")
     if not ('net.minecraft.client' in s or 'blaze3d' in s or 'RenderSystem' in s or 'ShaderInstance' in s): return s
     imports=set()
     for cl in CUSTOM:

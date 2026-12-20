@@ -43,6 +43,14 @@ import java.util.Map;
 public class ConceptKnifeHudOverlay {
 
     @SubscribeEvent
+    public static void hideFixedReticle(RenderGuiLayerEvent.Pre event) {
+        if (event.getName().equals(VanillaGuiLayers.CROSSHAIR)
+                && Minecraft.getInstance().screen instanceof TraitSeverScreen view && view.weaving()) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onRenderOverlayPost(RenderGuiLayerEvent.Post event) {
         if (com.abovethememe.photo.Viewer.lost()) return;
         if (!event.getName().equals(VanillaGuiLayers.CROSSHAIR)

@@ -67,6 +67,8 @@ public final class RuleEchoRenderer {
         var mc = Minecraft.getInstance();
         if (mc.level == null || !enabled() || mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(msg.center()) > 80*80) return;
         if (diagnostic(msg) && !ConceptSight.canSee(mc.player)) return;
+        if (msg.mode() == RuleEchoPacket.EXTRACT && com.abovethememe.client.gui.TraitSeverScreen
+                .showsCutAt(msg.center().x, msg.center().y, msg.center().z)) return;
         long now = mc.level.getGameTime();
         for (var pulse : ACTIVE) {
             if (now - pulse.tick < 3 && pulse.msg.mode() == msg.mode() && pulse.msg.source().equals(msg.source())

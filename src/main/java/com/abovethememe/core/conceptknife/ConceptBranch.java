@@ -4,16 +4,14 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 
 /** The short, spatial view of the catalogue. Keep the original row identity and ordering. */
 public enum ConceptBranch {
-    GRAFT("嫁接", 0xFFD795), SKILL("技能", 0x8AEBFF), TRAIT("特性", 0xBCACFF),
-    FORM("材质", 0xFFB8DA), ACT("行为", 0xAEF5D7), EFFECT("特效", 0xF5BCFF),
-    SOUND("声音", 0x9FCFFF), RELATION("关系", 0xFFD4A2), DATA("属性", 0xC7E8FF), LAW("规则", 0xAEC2FE);
+    GRAFT("嫁接"), SKILL("技能"), TRAIT("特性"),
+    FORM("材质"), ACT("行为"), EFFECT("特效"),
+    SOUND("声音"), RELATION("关系"), DATA("属性"), LAW("规则");
 
     public final String label;
-    public final int tint;
 
-    ConceptBranch(String label, int tint) {
+    ConceptBranch(String label) {
         this.label = label;
-        this.tint = tint;
     }
 
     public int bit() { return 1 << ordinal(); }

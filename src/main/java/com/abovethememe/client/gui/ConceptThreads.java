@@ -28,6 +28,7 @@ final class ConceptThreads {
     private long opened = clock();
     private long unfolded, hoveredAt;
     private int page, mask;
+    private float focus;
     private OpenTraitSeverScreenPacket data;
     private ConceptBranch active;
     private TraitEntry hovered;
@@ -49,6 +50,7 @@ final class ConceptThreads {
     void refresh(OpenTraitSeverScreenPacket packet, boolean same) {
         if (!same) {
             active = null;
+            focus = 0;
             page = 0;
             strokes.clear();
             closing = null;
@@ -76,21 +78,38 @@ final class ConceptThreads {
 
     /** A single geometry snapshot for drawing and picking. Only the player can move the cutting edge. */
     static final class Layout {
-        final int w,h,mask;
+        final int w,h;
+        // Fixed locations in a shallow volume around the subject. The left and right
+        // fans are deliberately asymmetric. Hidden branches leave their space vacant.
+        private record Place(float x, float y, float depth) {}
+        private static final Place[] PLACES = new Place[BRANCHES.length];
+        static {
+            for (var kind : BRANCHES) PLACES[kind.ordinal()] = switch (kind) {
+                case SKILL    -> new Place(-.72f, -.94f, .84f);
+                case FORM     -> new Place(-.93f, -.42f, .19f);
+                case EFFECT   -> new Place(-.62f, -.02f, .73f);
+                case RELATION -> new Place(-.85f,  .55f, .39f);
+                case LAW      -> new Place(-.54f,  .92f, .10f);
+                case GRAFT    -> new Place( .50f, -.99f, .68f);
+                case TRAIT    -> new Place( .81f, -.61f, .96f);
+                case ACT      -> new Place( .62f, -.14f, .12f);
+                case SOUND    -> new Place( .88f,  .28f, .79f);
+                case DATA     -> new Place( .60f,  .83f, .42f);
+            };
+        }
         final ThreadSight.Anchor anchor;
+        Silk stem;
         final Node[] nodes=new Node[BRANCHES.length];
-        final float dx,dy,time,enter;
+        final float dx,dy,time;
         final Silk[] wires;
         final float[] release;
 
         Layout(int w,int h,int mask,ThreadSight.Anchor p,Layout previous,
-               float time,float age,float dt,float mx,float my) {
+               float time,float age,float dt,float mx,float my,ConceptBranch selected) {
             this.w=w;
             this.h=h;
-            this.mask=mask;
             this.anchor=p;
             this.time=time;
-            enter=unit(age/530f);
             wires=new Silk[rows()];
             release=new float[rows()];
             float follow=1-(float)Math.exp(-dt*7);
@@ -104,143 +123,159 @@ final class ConceptThreads {
                 dy=offsetY;
             }
             float pointerX=clamp(mx/cx()-1,-1,1),pointerY=clamp(my/cy()-1,-1,1);
-            float size=clamp(Math.min(w/530f,h/300f),.54f,1.45f);
+            float size=clamp(Math.min(w/534f,h/300f),.55f,1.45f);
+            float reach=cx()-leafWidth()-37-24*clamp(w/534f,.52f,1.2f);
+            float radius=Math.min(reach,clamp(w*.189f,44,190));
+            float spread=clamp((h-115)*.5f,46,159);
             for (var kind:BRANCHES) {
                 if ((mask & kind.bit())==0) continue;
                 int i=kind.ordinal();
-                int index=Integer.bitCount(mask & (kind.bit()-1));
-                int side=(index & 1)==0 ? -1 : 1;
-                int count=(Integer.bitCount(mask)+(side<0?1:0))/2;
-                float gap=clamp((h-130f)/Math.max(2,count-1),22,60);
-                float slot=index/2-(count-1)*.5f;
-                float angle=slot/Math.max(1,(count-1)*.5f);
-                float phase=i*2.39996f+side;
-                float drift=time*(1.23f+.25f*cos(phase))+phase;
-                float depth=.5f+.5f*sin(drift*.72f+phase);
-                float scale=clamp((gap-19)/22,.22f,1)*size;
-                float radius=clamp(w*.161f,45,172);
-                float radial=radius*(1-angle*angle*.23f)+size*(8*cos(drift)+4*sin(phase));
-                float ox=dx+(depth-.4f)*pointerX*12*size;
-                float oy=dy+(depth-.4f)*pointerY*8*size;
-                float x=cx()+side*radial+ox;
-                float y=cy()+slot*gap+oy+scale*(6.6f*sin(drift)+2.2f*cos(drift*1.73f));
-                float near=unit(1-(float)Math.hypot(mx-x,my-y)/38f);
-                x+=(mx-x)*near*.32f;
-                y+=(my-y)*near*.27f;
-                float reach=(w*.5f-leafWidth()-72);
-                x=cx()+side*clamp((x-cx())*side,38,reach);
-                y=clamp(y,52,h-78);
-                float startX=p.x()+side*(4+Math.min(14,p.span()*.36f))*(.9f-angle*angle*.29f);
-                float startY=p.y()+angle*p.span()+1.7f*sin(drift);
-                float t=unit((age-index*20)/350f);
-                float bloom=ease(t)+.12f*sin(t*3.14159f)*t;
+                Place place=PLACES[i];
+                int side=place.x<0 ? -1 : 1;
+                float angle=place.y;
+                float depth=place.depth;
+                float phase=i*2.39996f+side*.68f;
+                float drift=time*(.82f+.16f*cos(phase))+phase;
+                Node old=previous==null ? null : previous.node(kind);
+                float weight=old==null ? 0 : old.weight;
+                weight=mix(weight,kind==selected?1:0,1-(float)Math.exp(-dt*12));
+                // Depth controls both parallax and the amplitude of the slow idle motion.
+                // Avoid moving the whole group when a label is expanded or removed.
+                float z=depth-.46f;
+                float sway=size*(.54f+.58f*depth)*(1-.79f*weight);
+                float x=cx()+dx+place.x*radius+pointerX*z*24*size
+                        +sway*(5.2f*cos(drift)+1.6f*sin(drift*1.61f));
+                float y=cy()+dy+angle*spread+pointerY*z*13*size
+                        +sway*(4.4f*sin(drift)+1.1f*cos(drift*1.73f));
+                float near=smooth(1-(float)Math.hypot(mx-x,my-y)/36f);
+                x+=(mx-x)*near*.18f;
+                y+=(my-y)*near*.16f;
+                x=cx()+side*clamp((x-cx())*side,35,reach);
+                y=clamp(y,43,h-64);
+                // Keep the attachment on the projected body. Let the lettering settle as
+                // the cursor approaches it, without moving the cut line under a still hand.
+                float sx=p.x()+side*Math.min(p.radius(),radius*.42f)*(.98f-.32f*angle*angle);
+                float sy=p.y()+angle*p.span()+1.2f*sin(drift+.85f);
+                float t=unit((age-i*17)/385f);
+                float bloom=ease(t)+.077f*sin(t*3.14159f)*t;
                 float swing=sin(t*3.14159f)*side;
-                x=mix(startX,x,bloom)+swing*9*angle;
-                y=mix(startY,y,bloom)-swing*size*17;
-                float bow=size*(sin(drift*1.53f)*5+side*6*cos(phase)+angle*4);
-                var root=new Silk(startX,startY,x-side*(20*bloom),y,bow*bloom);
-                nodes[i]=new Node(x,y,side,depth,ease(t),root);
+                x=mix(sx,x,bloom)+swing*6*angle;
+                y=mix(sy,y,bloom)-swing*size*13;
+                if (old!=null && t>=1 && old.alpha>=1) {
+                    float settle=1-(float)Math.exp(-dt*(17-10*near));
+                    x=mix(old.x,x,settle);
+                    y=mix(old.y,y,settle);
+                }
+                float bow=size*(sin(drift*1.23f)*4.8f+side*5*cos(phase)+angle*4+4.5f)*(1-.84f*weight);
+                var root=new Silk(sx,sy,x-side*(17*bloom),y,bow*bloom);
+                nodes[i]=new Node(x,y,side,depth,ease(t),weight,root);
             }
         }
 
-        int mask() { return mask; }
         float cx() { return w*.5f; }
-        float cy() { return h*.5f-13; }
-        int leafWidth() { return Math.round(clamp(w*.227f-12,48,190)); }
+        float cy() { return h*.5f-10; }
+        int leafWidth() { return Math.round(clamp(w*.18f-4,54,180)); }
         int rows() { return Math.max(3,Math.min(12,(h-119)/19)); }
         float pitch() { return clamp((h-115f)/rows(),16,31); }
-        float healthWidth() { return clamp(w*.235f,78,152); }
+        float healthWidth() { return clamp(w*.176f,72,130); }
         Node node(ConceptBranch kind) { return nodes[kind.ordinal()]; }
         float pagerX(int side) {return cx()+side*(cx()-leafWidth()*.5f-12);}
-        float pagerY() {return 31;}
+        float pagerY() {return 32;}
 
         void unfold(Node node,int count,long elapsed,float mx,float my) {
             float size=clamp(w/534f,.52f,1.2f);
+            // Start splitting past the outermost label. A single gently bowed stem
+            // reaches this point, so hovering does not shuffle the rest of the fan.
+            float neck=node.x+node.side*16;
+            float sx=neck;
+            for (var other:nodes) {
+                if (other==null || other.side!=node.side) continue;
+                float edge=other.x+node.side*16;
+                if ((edge-sx)*node.side>0) sx=edge;
+            }
+            stem=Math.abs(neck-sx)<1 ? null : new Silk(neck,node.y,sx,node.y,
+                    Math.min(3,Math.abs(neck-sx)*.09f)*sin(time*1.42f+node.side));
+            float spread=(count-1)*pitch()*.5f;
+            float center=clamp(node.y,53+spread,h-74-spread);
             for (int i=0;i<count;i++) {
                 float k=i-(count-1)*.5f;
                 float angle=k/Math.max(1,count*.5f);
                 float phase=i*1.71f+node.side;
-                float clock=time*(1.47f+.27f*cos(phase))+phase;
-                float outside=6+size*(4+3.8f*sin(clock)+angle*angle*8);
+                float drift=time*(1.18f+.27f*cos(phase))+phase;
+                float outside=6+size*(4+13*angle*angle+3*sin(angle*4+node.side)+1.8f*sin(drift));
                 float x=cx()+node.side*(cx()-leafWidth()-outside);
-                float spread=(count-1)*pitch()*.5f;
-                float center=clamp(node.y,53+spread,h-74-spread);
-                float y=center+k*pitch()+size*(2.1f*sin(clock)+1.3f*cos(clock*.8f+1.4f));
-                float sx=node.x+node.side*20;
-                float sy=node.y+angle*4;
-                // Lift the entire wave slightly, so neighbouring filaments keep their order.
-                float bow=size*(3.5f*sin(time*1.72f+node.side)+angle*4);
-                var wire=new Silk(sx,sy,x,y,bow,.75f);
+                float y=center+k*pitch()+size*(1.65f*sin(drift)+1.15f*cos(drift*.8f+1.4f));
+                float sy=node.y+angle*(stem==null ? Math.min(6,2+count*.46f) : .7f);
+                // A shared wave maintains separation between adjacent strands.
+                float bow=size*(3.3f*sin(time*1.56f+node.side)+angle*4+2);
+                // End all vertical bends at the same horizontal position. Unequal label
+                // lengths or bobbing endpoints must not make the longer strands cross.
+                float lane=cx()-leafWidth()-6-22*size-Math.abs(sx-cx());
+                float turn=clamp(lane*.9f/Math.max(1,Math.abs(x-sx)),.35f,.78f);
+                var wire=new Silk(sx,sy,x,y,bow,turn);
                 float d=wire.distance(mx,my);
                 float t=wire.at(mx);
                 float attraction=unit(1-d/16f)*4*t*(1-t);
                 bow+=clamp((my-wire.atY(t))*.36f*attraction,-3,3);
-                wires[i]=new Silk(sx,sy,x,y,bow,.75f);
-                release[i]=ease((elapsed-i*12)/230f);
+                wires[i]=new Silk(sx,sy,x,y,bow,turn);
+                release[i]=ease((elapsed-i*15-(stem==null ? 0 : 72))/262f);
             }
         }
     }
 
-    record Node(float x,float y,int side,float depth,float alpha,Silk root) {}
+    record Node(float x,float y,int side,float depth,float alpha,float weight,Silk root) {}
 
-    private void branches(ThreadCanvas c,float reveal) {
-        var p=layout.anchor;
-        float x=p.x(),y=p.y();
-        float r=(12+Math.min(p.span()*.90f,32))*reveal;
-        float spin=c.time*1.43f;
-        float opacity=.56f*reveal;
-        c.orbit(x,y,r,r*.36f,.36f+.18f*cos(c.time),spin,3.47f,ICE,opacity);
-        c.orbit(x,y,r*1.13f,r*.40f,-.67f+.12f*sin(c.time),-spin,2.76f,0xDEC6FF,opacity);
-        if (layout.enter<1) {
-            float a=1-layout.enter;
-            c.spark(x,y,19*a,GOLD,reveal);
-            c.arc(x,y,r*(1.4f+layout.enter),spin,6.28f,.8f,PEARL,a*reveal);
+    private void branches(ThreadCanvas c) {
+        for (var kind:BRANCHES) {
+            Node n=layout.node(kind);
+            if (n==null || n.alpha<=0) continue;
+            float weight=n.weight;
+            float a=n.alpha*(1-focus*.37f*(1-weight))*(.67f+.33f*Math.max(n.depth,weight));
+            var s=n.root;
+            float phase=kind.ordinal()*2.57f;
+            float pull=1-weight*.77f;
+            int tone=weight>.32f ? WARM : SILVER;
+            c.wisp(s,1,tone,.55f*a,phase,(7+2*cos(phase))*pull);
+            c.wisp(s,1,PEARL,.31f*a,-phase,-(5+sin(phase))*pull);
+            c.silk(s,0,1,tone,a*(.72f+.16f*n.depth+.2f*weight),.34f+.27f*n.depth+.32f*weight,true,phase*.13f);
+            c.glow(s.x(),s.y(),2.25f+weight*1.4f,tone,.55f*a);
+            // The initial contact travels from the selected node back into its subject.
+            if (kind==active) {
+                float t=unit((frame-unfolded)/368f);
+                if (t<1) c.glint(s.atX(1-t),s.atY(1-t),4.6f,WARM,sin(t*3.14159f));
+            }
         }
         for (var kind:BRANCHES) {
-            Node node=layout.node(kind);
-            if (node==null || node.alpha<=0) continue;
-            boolean selected=kind==active;
-            float a=node.alpha*(active==null || selected ? 1 : .65f);
-            int rgb=kind.tint;
-            Silk s=node.root;
-            float bend=5.4f*sin(c.time*1.86f+kind.ordinal()*2.4f);
-            for (int j=-1;j<=1;j+=2) {
-                var strand=new Silk(s.x()-node.side*3,s.y()+j*3,s.u(),s.v(),s.bow()+bend+j*5);
-                c.silk(strand,0,1,rgb,a*(selected?.51f:.30f),.44f,false,0);
+            var n=layout.node(kind);
+            if (n==null || n.alpha<=0) continue;
+            float weight=n.weight;
+            int side=n.side;
+            float t=smooth((n.alpha-.44f)/.56f);
+            float a=t*(1-focus*.25f*(1-weight))*(.76f+.24f*Math.max(n.depth,weight));
+            float x=n.x,y=n.y;
+            float phase=kind.ordinal()*2.39996f+c.time*.96f;
+            float turn=sin(phase);
+            float gx=n.root.u(),gy=n.root.v();
+            float slant=side*(.23f+.17f*turn+.34f*weight)-1.57f;
+            float r=3.45f+3.2f*n.depth+weight*1.5f;
+            c.glow(gx,gy,r*1.3f,weight>.35f?WARM:SILVER,(.18f+.29f*weight)*a);
+            c.splinter(gx,gy,slant,r,(1.4f+.65f*turn)+.6f*weight,turn,weight>.35f?WARM:SILVER,a);
+            if (weight>.01f) {
+                c.splinter(gx-3.6f*side,gy+1.8f,slant+.32f*side,3.1f*weight,.7f,-turn,WARM,a*weight);
+                c.glint(gx,gy,3.7f,WARM,a*weight);
+                c.fade(x-11*side,y+6,x+14*side,y+6,.47f,WARM,a*weight,0);
             }
-            c.silk(s,0,1,rgb,a*(.74f+node.depth*.26f),selected?1.58f:.82f,true,kind.ordinal()*.193f);
-            c.spark(s.x(),s.y(),(selected?4.2f:2.5f)+.55f*sin(c.time*3+kind.ordinal()),rgb,a);
-        }
-        for (var kind:BRANCHES) {
-            Node node=layout.node(kind);
-            if (node==null || node.alpha<=0) continue;
-            int rgb=kind.tint;
-            boolean selected=kind==active;
-            float t=unit(node.alpha*1.75f-.75f);
-            float a=t*(active==null || selected?1:.85f);
-            float h=node.y,v=node.x,glyph=v-13*node.side;
-            float angle=kind.ordinal()*2.4f+c.time*(selected?1.63f:.68f);
-            float size=selected?9.7f:7+node.depth*1.55f;
-            float halo=size*(2.25f+.15f*sin(c.time*2+angle));
-            c.mist(v,h,41,15,NIGHT,(selected?.81f:.68f)*t);
-            c.glow(glyph,h,halo,rgb,(selected?.46f:.20f)*a);
-            c.glow(glyph,h,size*1.16f,NIGHT,.86f*t);
-            c.arc(glyph,h,size,angle,1.92f,.64f,rgb,a);
-            c.arc(glyph,h,size,angle+3.14f,1.92f,.64f,rgb,a);
-            c.gem(glyph+size*cos(angle),h+size*sin(angle),1.2f,PEARL,a);
-            c.sigil(kind,glyph,h,selected?4.7f:4,rgb,a);
-            float tx=v+6*node.side;
-            if (selected) {
-                c.orbit(glyph,h,size*1.45f,size*.74f,-.57f,-angle,3.85f,GOLD,a);
-                c.diamond(glyph,h,size*1.35f,rgb,.47f*a);
-                c.spark(v+node.side*20,h,4.6f,rgb,a);
-                c.shade(tx-12,h+7,12,.72f,color(rgb,0),color(rgb,a));
-                c.shade(tx,h+7,12,.72f,color(rgb,a),color(rgb,0));
-            }
-            c.center(kind.label,tx,h,selected?PEARL:rgb,a);
+            // The two-character inscriptions float on the strand with a small optical gap.
+            String first=kind.label.substring(0,1),last=kind.label.substring(1);
+            int ink=weight>.26f ? WARM : PEARL;
+            float tx=x+side*1.2f;
+            float gap=.7f+weight;
+            // A stable scale per depth plane keeps the glyphs from pulsating.
+            float scale=c.pixel>.55f ? 1 : n.depth>.7f ? 1.12f : n.depth<.26f ? .91f : 1;
+            c.text(first,tx-gap-c.font.width(first)*scale,y-4*scale-weight,ink,a,scale);
+            c.text(last,tx+gap,y-4*scale-weight,ink,a,scale);
         }
     }
-
 
     private List<TraitEntry> rows() { return groups.getOrDefault(active,List.of()); }
     private int pages() { return Math.max(1,(rows().size()+layout.rows()-1)/layout.rows()); }
@@ -284,7 +319,7 @@ final class ConceptThreads {
         unfolded=now;
         hovered=null;
         var player=Minecraft.getInstance().player;
-        if (player!=null) player.playSound(SoundEvents.AMETHYST_BLOCK_HIT,.105f,1.24f+kind.ordinal()*.055f);
+        if (player!=null) player.playSound(SoundEvents.AMETHYST_BLOCK_HIT,.06f,1.5f);
     }
 
     private record Fold(Silk[] wires,float[] release,long start,int rgb) {
@@ -296,14 +331,14 @@ final class ConceptThreads {
                 if (path==null || release[i]==0) continue;
                 float k=release[i]*(1-ease(t));
                 c.silk(path,0,k,rgb,(1-t)*.63f,.67f,false,0);
-                c.spark(path.atX(k),path.atY(k),2.5f,rgb,(1-t)*.7f);
+                c.glint(path.atX(k),path.atY(k),2.5f,rgb,(1-t)*.7f);
             }
             return true;
         }
     }
 
     private void fold(Layout old,long now) {
-        if (old!=null && active!=null) closing=new Fold(old.wires,old.release,now,active.tint);
+        if (old!=null && active!=null) closing=new Fold(old.wires,old.release,now,WARM);
     }
 
     private record Point(float x,float y,long time) {}
@@ -346,9 +381,18 @@ final class ConceptThreads {
         if (cut<0) return;
         var row=row(cut);
         Silk path=layout.wires[cut];
-        var stroke=new Stroke(row,path,from.x+dx*first,active.tint,0,dx,dy);
+        var stroke=new Stroke(row,path,from.x+dx*first,WARM,0,dx,dy);
         strokes.add(stroke);
         owner.fireCutEntry(row,from.x,from.y,x,y);
+    }
+
+    boolean hasLocalCutAt(double x, double y, double z) {
+        if (data.targetMode()!=MODE_ENTITY || strokes.isEmpty()) return false;
+        var level = Minecraft.getInstance().level;
+        var target = level == null ? null : level.getEntity(data.entityId());
+        if (target == null || !target.getBoundingBox().inflate(.45).contains(x,y,z)) return false;
+        for (var stroke : strokes) if (stroke.confirmed==0) return true;
+        return false;
     }
 
     private boolean pending(TraitEntry entry) {
@@ -362,22 +406,23 @@ final class ConceptThreads {
         for (Point pt:trail) {
             if (prev!=null) {
                 float t=unit(1-(now-pt.time)/125f);
-                c.line(prev.x,prev.y,pt.x,pt.y,4.2f*t,ICE,.16f*t);
-                c.line(prev.x,prev.y,pt.x,pt.y,1.1f*t,PEARL,.85f*t);
+                c.fade(prev.x,prev.y,pt.x,pt.y,.83f*t,PEARL,.42f*t,.84f*t);
             }
             prev=pt;
         }
         if (pointer==null) return;
         float x=pointer.x,y=pointer.y;
-        float a=reveal*(hovered!=null && !command(hovered) && !hovered.severed()?1:.62f);
-        c.glow(x,y,8,ICE,.34f*a);
-        c.spark(x,y,4,PEARL,a);
-        c.line(x+2,y-2,x+8,y-9,.72f,PEARL,a);
+        boolean live=hovered!=null && !command(hovered) && !hovered.severed();
+        int rgb=live ? WARM : PEARL;
+        float a=reveal*(live ? 1 : .88f);
+        c.fade(x,y+.7f,x+7.1f,y-7.1f,1.4f,INK,a,.15f*a);
+        c.splinter(x+3.9f,y-4.2f,2.30f,5.8f,1.1f,.49f,rgb,a);
+        if (live) c.glint(x,y,3.6f,rgb,.85f*a);
     }
 
     void draw(GuiGraphics gui,int w,int h,int mx,int my) {
         long now=clock();
-        var c=new ThreadCanvas(gui,Minecraft.getInstance().font,now);
+        var c=new ThreadCanvas(gui,Minecraft.getInstance().font,now-opened);
         var anchor=ThreadSight.project(data.targetMode(),data.entityId(),data.targetPos(),w,h);
         if (layout==null || layout.w!=w || layout.h!=h) {
             resetPointer();
@@ -387,7 +432,7 @@ final class ConceptThreads {
         float dt=clamp((now-frame)*.001f,0,.16f);
         frame=now;
         var previous=layout;
-        layout=new Layout(w,h,mask,anchor,previous,c.time,now-opened,dt,mx,my);
+        layout=new Layout(w,h,mask,anchor,previous,c.time,now-opened,dt,mx,my,active);
         var touched=branchAt(mx,my);
         if (collapsed!=touched) {
             collapsed=null;
@@ -400,15 +445,13 @@ final class ConceptThreads {
         TraitEntry current=hot<0 ? null : row(hot);
         if (current!=hovered) { hovered=current; hoveredAt=now; }
         float t=ease((now-opened)/320f);
-        // Retain the moving world. Only the periphery falls into shadow.
-        float edge=w*.39f;
-        c.shade(0,0,edge,h,color(NIGHT,.44f*t),color(NIGHT,0));
-        c.shade(w-edge,0,edge,h,color(NIGHT,0),color(NIGHT,.44f*t));
+        focus=mix(focus,active==null ? 0 : 1,1-(float)Math.exp(-dt*10));
+        c.shadeWorld(w,h,t,focus);
         if (closing!=null && !closing.paint(c,now)) closing=null;
-        branches(c,t);
+        branches(c);
         header(c,mx,my,t);
         if (active!=null) leaves(c,hot,now,t);
-        footer(c,mx,my,now,t);
+        footer(c,now,t);
         for (int i=strokes.size()-1;i>=0;i--) {
             if (!strokes.get(i).paint(c,layout,now)) strokes.remove(i);
         }
@@ -423,125 +466,145 @@ final class ConceptThreads {
 
     private float cutFraction(float x) { return clamp(.5f+(layout.cx()-x)/layout.healthWidth(),.05f,1); }
 
-    private void header(ThreadCanvas c, int mx, int my, float alpha) {
-        int w=layout.w;
+    private void header(ThreadCanvas c,int mx,int my,float alpha) {
         float cx=layout.cx();
-        String subject = c.fit(data.entityName(),w-160);
-        float r=c.font.width(subject)*.5f;
-        c.wash(cx-r-24,6,2*r+48,17,.72f*alpha);
-        c.center(subject,cx,14,PEARL,alpha);
-        for (int i : new int[]{-1,1}) {
-            float u=cx+i*(r+8);
-            c.gem(u,14,1.7f,GOLD,alpha);
-            c.line(u+4*i,14,u+14*i,14,.6f,GOLD,alpha*.62f);
+        float nearTop=smooth(1-(my-22)/37f)*alpha;
+        float skin=alpha*(1-focus*.2f)+.15f*nearTop;
+        c.center(c.fit(data.entityName(),layout.w-164),cx,16,PEARL,skin);
+        if (nearTop>.02f) {
+            c.center("F  搜索",32,14,mx<63 && my<=23 ? WARM : SILVER,nearTop);
+            c.center("Tab  精确解构",layout.w-43,14,mx>=layout.w-80 && my<=23 ? WARM : SILVER,nearTop);
         }
-        c.wash(3,5,60,17,.66f*alpha);
-        c.center("F  搜索",33,13,mx<63 && my<=23 ? GOLD : ICE,alpha);
-        c.wash(w-81,5,79,17,.72f*alpha);
-        c.center("Tab  精确解构",w-41,13,mx>=w-80 && my<=23 ? GOLD:ICE,alpha);
         if (data.targetMode()!=MODE_ENTITY) return;
         float length=layout.healthWidth();
-        float x=cx-length*.5f;
+        float x=cx-length*.5f, right=x+length;
         float end=x+length*unit(data.currentHp()/Math.max(1,data.maxHp()));
-        int rgb = data.barColor() | 0x604050;
-        c.line(x,28,x+length,28,4,NIGHT,.76f*alpha);
-        c.line(x,28,end,28,2.4f,rgb,alpha);
-        c.line(x,27,end,27,.65f,PEARL,.72f*alpha);
-        c.gem(x,28,2.3f,PEARL,alpha);
-        c.gem(x+length,28,2.3f,PEARL,alpha);
+        float rise=smooth(1-Math.abs(my-28)/20f)*smooth(1-Math.max(0,Math.abs(cx-mx)-length*.5f)/20f);
+        float width=.95f+rise*1.2f;
+        c.line(x,28,right,28,width+1.2f,INK,.54f*skin);
+        c.line(x,28,end,28,width,0xEE9996,skin);
+        c.fade(x,28-width*.35f,end,28-width*.35f,.36f,PEARL,.62f*skin,.09f*skin);
+        c.line(end,26.7f,end,29.3f,.5f,PEARL,skin);
         if (healthAt(mx,my)) {
             float hp = com.abovethememe.item.SeveredHealthBarItem.previewCut(data.currentHp(),cutFraction(mx));
-            c.line(mx,22,mx,34,1,PEARL,alpha);
-            c.line(mx,28,x+length,28,2.2f,GOLD,.73f*alpha);
-            c.wash(cx-52,33,104,14,.82f*alpha);
-            c.center(String.format(java.util.Locale.ROOT,"切下 %.1f HP",hp),cx,40,GOLD,alpha);
+            c.line(mx,24,mx,32,.65f,PEARL,alpha);
+            c.line(mx,28,right,28,width,WARM,.85f*alpha);
+            c.center(String.format(java.util.Locale.ROOT,"切下 %.1f HP",hp),cx,40,WARM,alpha);
         }
     }
 
-    private static final java.util.regex.Pattern GLOSS = java.util.regex.Pattern.compile(" +\\([A-Za-z][A-Za-z\\s-]+\\)$");
+    private static final java.util.regex.Pattern STAGE = java.util.regex.Pattern.compile(" +\\(Stage (\\d+)\\)$");
+    private static final java.util.regex.Pattern GLOSS = java.util.regex.Pattern.compile(" +\\([A-Za-z][A-Za-z/\\s-]+\\)$");
 
     private String shortName(TraitEntry row) {
         String s = owner.entryTitle(row);
         int end = s.startsWith("[") ? s.indexOf(']') : s.startsWith("【") ? s.indexOf('】') : -1;
         String label = end>0 && end<s.length()-1 ? s.substring(end+1).trim() : s;
         if (label.isEmpty()) label=s;
-        if (label.chars().anyMatch(ch -> ch>=0x4e00 && ch<=0x9fff)) label=GLOSS.matcher(label).replaceFirst("");
+        if (row.kind()==KIND_BIO_PASSIVE) {
+            if ("bio:voice".equals(row.keyId())) return "生物叫声";
+            if ("bio:silent_footsteps".equals(row.keyId())) return "脚步与振动";
+        }
+        if (label.chars().anyMatch(ch -> ch>=0x4e00 && ch<=0x9fff)) {
+            label=GLOSS.matcher(label).replaceFirst("");
+            label=STAGE.matcher(label).replaceFirst(" · $1 阶");
+        }
+        // Native tool titles repeat the inspected item's registry key. Retain the source
+        // on grafts so two different tools with the same action can still be distinguished.
+        if (row.keyId()!=null && row.keyId().startsWith("tool_rating:") && !row.keyId().startsWith("tool_rating:take/")
+                && !row.sourceItem().isEmpty() && label.endsWith(" · "+row.sourceItem())) {
+            label=label.substring(0,label.length()-row.sourceItem().length()-3);
+        }
         if (ActionRouteScreen.editable(row)) label="调整 · "+label;
         return label;
     }
 
     private void leaves(ThreadCanvas c,int hot,long now,float alpha) {
         Node node=layout.node(active);
-        int side=node.side, rgb=active.tint, count=count();
+        int side=node.side, count=count();
         int lw=layout.leafWidth();
+        if (layout.stem!=null && count>0) {
+            c.silk(layout.stem,0,ease((now-unfolded)/105f),WARM,alpha*.81f,.68f,true,.24f);
+        }
         for (int i=0;i<count;i++) {
             var row=row(i);
-            boolean selected=hot==i;
-            Silk s=layout.wires[i];
             float t=layout.release[i];
-            float a=alpha*t*(row.severed()?.52f:selected?1:.93f);
             if (t<=0) continue;
+            boolean selected=hot==i;
+            float lit=selected ? ease((now-hoveredAt)/135f) : 0;
+            Silk s=layout.wires[i];
+            float a=alpha*t*(row.severed()?.53f:selected||hot<0?1:.77f);
             boolean breaking=false;
-            for (var cut:strokes) if (cut.matches(row) && (cut.confirmed==0 || now-cut.start<440)) { breaking=true; break; }
+            for (var cut:strokes) {
+                if (cut.matches(row) && (cut.confirmed==0 || now-cut.start<440)) {
+                    breaking=true;
+                    break;
+                }
+            }
             if (!breaking && !row.severed()) {
-                c.silk(s,0,t,rgb,a*(hot<0 || selected?1:.61f),selected?1.23f:.74f,selected || hot<0,i*.353f);
+                c.silk(s,0,t,selected?WARM:SILVER,a*(.86f+.14f*lit),.57f+.35f*lit,selected,i*.353f);
                 if (selected) {
-                    c.silk(new Silk(s.x(),s.y(),s.u(),s.v(),s.bow()+3.8f,s.turn()),0,t,rgb,.48f*a,.61f,false,0);
-                    c.spark(s.atX(.71f),s.atY(.71f),3.65f,rgb,a);
+                    c.wisp(s,t,WARM,a*.66f*lit,i,3.2f);
+                    c.glint(s.atX(.8f),s.atY(.8f),2.2f,WARM,a*lit);
                 }
             }
             float x=s.atX(t),y=s.atY(t);
-            float ink=unit((t-.61f)/.39f)*a;
+            float ink=smooth((t-.58f)/.42f)*a;
             String name=c.fit(shortName(row),lw-8);
             float width=c.font.width(name);
             float tx=side>0?x+7:x-7-width;
-            c.mist(tx+width*.5f,y,width*.82f+13,14,NIGHT,ink*(selected?.9f:.76f));
-            if (selected) {
-                float from=side>0?tx-5:tx-10;
-                c.shade(from,y+6.9f,width+15,.75f,color(rgb,side>0?a:0),color(rgb,side>0?0:a));
-                c.glow(x,y,11,rgb,a*.67f);
-                c.diamond(x,y,4.6f,rgb,a);
+            if (row.severed()) {
+                c.fade(tx,y,tx+width,y,.55f,SILVER,.84f*ink,ink);
+            } else if (!breaking) {
+                c.splinter(x,y,-1.14f+lit*.25f,2.65f+lit*1.8f,1+lit*.32f,.6f,selected?WARM:PEARL,a);
+                if (selected) {
+                    c.glow(x,y,6.8f,WARM,.38f*lit);
+                    c.fade(x+side*5,y+6,x+side*(width+10)*lit,y+6,.5f,WARM,.92f*lit,0);
+                }
             }
-            c.gem(x,y,selected?2.2f:1.68f,row.severed()?0xBBBDCC:selected?PEARL:rgb,a);
-            c.text(name,tx,y-4,selected?PEARL:row.severed()?0xC3BDD4:0xE4F3FF,ink);
-            if (row.severed()) c.line(tx,y,tx+width,y,.8f,0xCEB4C9,a);
-            if (selected && !row.severed()) c.spark(x,y,3.4f+sin(c.time*5),rgb,a);
+            c.text(name,tx,y-4-lit,selected?WARM:row.severed()?SILVER:PEARL,ink);
         }
         if (pages()>1) {
             float x=layout.pagerX(side),y=layout.pagerY();
-            c.wash(x-37,y-7,74,14,.75f*alpha);
-            c.center("<  "+(page+1)+" / "+pages()+"  >",x,y,rgb,alpha);
+            boolean near=pointer!=null && Math.abs(pointer.x-x)<31 && Math.abs(pointer.y-y)<9;
+            c.center((page+1)+" / "+pages(),x,y,near?WARM:SILVER,alpha*.92f);
+            for (int sign : new int[]{-1,1}) {
+                float a=alpha*(near?.94f:.65f);
+                c.line(x+21*sign,y-2,x+23*sign,y,.72f,PEARL,a);
+                c.line(x+21*sign,y+2,x+23*sign,y,.72f,PEARL,a);
+            }
         }
     }
 
-
-    private void footer(ThreadCanvas c,int mx,int my,long now,float alpha) {
-        int w=layout.w, h=layout.h;
-        float x=layout.cx();
-        int foot = h - (Minecraft.getInstance().player.isCreative() ? 27 : 47);
-        if (hovered!=null) {
-            float t=ease((now-hoveredAt)/112f)*alpha;
-            String verb=hovered.severed()?"已切断":WavePicker.page(hovered)?"点击选波":
-                    ActionRouteScreen.editable(hovered)?"点击调整":ItemLooks.switchRow(hovered)?"点击切换":"划过丝线切下";
-            String s=shortName(hovered);
-            var guide=owner.guide(hovered);
-            String use = !guide.use().isEmpty()?guide.use():hovered.detail();
-            if (use==null) use="";
-            use=owner.mappedKeys(use.replace('\n',' '));
-            String detail=c.fit(use,Math.min(w-36,(int)(w*.77)));
-            String label=c.fit(s,w-108)+"  ·  "+verb;
-            float half=Math.max(c.font.width(label),c.font.width(detail))*.5f+18;
-            c.wash(x-half,foot-28,half*2,29,.86f*t);
-            c.center(label,x,foot-20,hovered.severed()?0xB9BDCE:GOLD,t);
-            c.center(detail,x,foot-7,PEARL,t);
+    /** Only a deliberate pause reveals the description. The precise view retains all the text. */
+    private void footer(ThreadCanvas c,long now,float alpha) {
+        int h=layout.h;
+        int foot=h-(Minecraft.getInstance().player.isCreative() ? 28 : 49);
+        if (groups.isEmpty()) {
+            c.center("没有可展开的特性",layout.cx(),foot-8,SILVER,alpha);
             return;
         }
-        String caption=active==null ? "触碰丝线，展开概念" :
-                active.label+"  "+rows().size()+"  ·  "+(pages()>1?"滚轮翻页  ·  ":"")+"划过丝线切下  ·  右键收束";
-        if (groups.isEmpty()) caption="没有可展开的特性";
-        float r=c.font.width(caption)*.5f+18;
-        c.wash(x-r,foot-17,r*2,15,.69f*alpha);
-        c.center(caption,x,foot-10,active==null?ICE:active.tint,alpha);
+        if (hovered==null || !strokes.isEmpty()) return;
+        float a=ease((now-hoveredAt-260)/180f)*alpha;
+        if (a<=.01f) return;
+        String verb=hovered.severed() ? "已切断" : WavePicker.page(hovered) ? "点击选波" :
+                ActionRouteScreen.editable(hovered) ? "点击调整" : ItemLooks.switchRow(hovered) ? "点击切换" : "划过丝线切下";
+        String title=shortName(hovered);
+        String label=c.font.width(title)>layout.leafWidth()-8 ? c.fit(title,layout.w-124)+"   ·   "+verb : verb;
+        var guide=owner.guide(hovered);
+        String use=!guide.use().isEmpty()?guide.use():hovered.detail();
+        if ("bio:voice".equals(hovered.keyId())) use="取走叫声，目标将不再发声";
+        if ("bio:silent_footsteps".equals(hovered.keyId())) use="走动时不再发声，也不会触发幽匿感测体";
+        if (use==null || hovered.severed()) use="";
+        int end=use.length();
+        for (char ch : new char[]{'\n','。','！','；'}) {
+            int stop=use.indexOf(ch);
+            if (stop>0) end=Math.min(end,stop);
+        }
+        String detail=c.fit(owner.mappedKeys(use.substring(0,end).strip()),Math.min(layout.w-36,(int)(layout.w*.63f)));
+        float y=foot-6+(1-a)*3;
+        c.center(label,layout.cx(),detail.isBlank()?y:y-12,WARM,a);
+        if (!detail.isBlank()) c.center(detail,layout.cx(),y,PEARL,a);
     }
 
     boolean scroll(double delta) {
@@ -649,67 +712,84 @@ final class ConceptThreads {
             if (changed) confirmed=Math.max(start+118,clock());
         }
 
+        // Start each strand at its real knot and peel it back along the original curve.
+        // Opposite sides of the incision carry opposite impulses from the player's hand.
+        private void unwind(ThreadCanvas c, float end, float t) {
+            float span=(split-end)*(1-ease(t));
+            float sign=end==0 ? -1 : 1;
+            float strength=sin(t*10.5f)*13*(1-t)*(1-t)*sign;
+            float x=wire.atX(end), y=wire.atY(end);
+            int steps=Math.max(4,(int)(wire.steps(1)*Math.abs(span)));
+            float fade=1-smooth(t);
+            for (int i=1;i<=steps;i++) {
+                float f=(float)i/steps;
+                float k=end+span*f;
+                float wave=strength*f*sin(4.7f*f-t*7);
+                float px=wire.atX(k)-dirY*wave+dirX*strength*f*.62f;
+                float py=wire.atY(k)+dirX*wave+dirY*strength*f*.62f;
+                c.line(x,y,px,py,.56f+.36f*f,rgb,fade);
+                x=px; y=py;
+            }
+            c.glint(x,y,4.8f,rgb,fade);
+        }
+
+        private void incision(ThreadCanvas c, float x, float y, long age) {
+            float t=unit(age/325f);
+            unwind(c,0,t);
+            unwind(c,1,t);
+            float strike=ease(age/113f);
+            float fade=1-smooth((age-48)/178f);
+            float cx=x+dirX*(strike*22-12),cy=y+dirY*(strike*22-12);
+            float length=30*strike+7;
+            float angle=(float)Math.atan2(dirY,dirX);
+            c.splinter(cx,cy,angle,length,1.67f*fade,.64f,PEARL,fade);
+            c.splinter(cx-dirY*2.4f,cy+dirX*2.4f,angle+.055f,length*.74f,.72f,.32f,rgb,fade*.84f);
+            c.glint(x,y,10.5f,rgb,fade);
+            for (int i=0;i<6;i++) {
+                float d=(i%2==0?1:-1)*(8+i*2.1f)*ease(t);
+                float turn=angle+.45f*(i-2.5f);
+                float px=x+cos(turn)*d,py=y+sin(turn)*d+t*t*6;
+                c.splinter(px,py,turn,2.65f*(1-t),.56f,.7f,i%2==0?PEARL:rgb,1-t);
+            }
+        }
+
         boolean paint(ThreadCanvas c,Layout layout,long now) {
             long age=now-start;
-
-            float retreat=unit((age-22)/401f);
-            float x=wire.atX(split), y=wire.atY(split);
-            if (retreat<1) {
-                float spring=ease(retreat);
-                float a=split*(1-spring),b=mix(split,1,spring);
-                float whip=sin(retreat*12.2f)*14*(1-retreat);
-                float opacity=1-retreat;
-                float sx=wire.atX(a)-dirY*whip,sy=wire.atY(a)+dirX*whip;
-                float ex=wire.atX(b)+dirY*whip,ey=wire.atY(b)-dirX*whip;
-                var left=new Silk(wire.x(),wire.y(),sx,sy,-whip*.65f);
-                var right=new Silk(ex,ey,wire.u(),wire.v(),whip*.65f);
-                c.silk(left,0,1,rgb,opacity,1.34f,false,0);
-                c.silk(right,0,1,rgb,opacity,1.34f,false,0);
-                c.spark(sx,sy,6,rgb,opacity);
-                c.spark(ex,ey,6,rgb,opacity);
-                float strike=ease(age/104f);
-                float fade=1-unit((age-76)/171f);
-                float u=x+dirX*(strike*54-24),v=y+dirY*(strike*54-24);
-                float fx=x-dirX*24*fade,fy=y-dirY*24*fade;
-                c.line(fx,fy,u,v,6.1f,rgb,.25f*fade);
-                c.line(fx,fy,u,v,1.53f,PEARL,fade);
-                c.spark(x,y,13*strike,rgb,fade);
-                c.arc(x,y,4+spring*19,-retreat*2,6.28f,.83f,rgb,fade*.6f);
-                for(int i=0;i<12;i++) {
-                    float angle=i*2.4f;
-                    float r=(10+(i*7)%19)*spring;
-                    float px=x+r*cos(angle),py=y+r*sin(angle)+10*retreat*retreat;
-                    c.line(px,py,px+cos(angle)*3,py+sin(angle)*3,.94f,(i&1)==0?PEARL:rgb,opacity);
-                }
-            }
+            float x=wire.atX(split),y=wire.atY(split);
+            if (age<325) incision(c,x,y,age);
             if (confirmed==0) return age<2400;
             if (now<confirmed) return true;
             findReward();
-            float t=unit((now-confirmed)/600f);
+            float t=unit((now-confirmed)/623f);
             if (t>=1) return false;
-            float k=t*t*(3-2*t);
             boolean hotbar=destination>=0 && destination<9;
             float goal=layout.cx()+(hotbar?(destination-4)*20:0);
-            float px=mix(x,goal,k),py=mix(y,layout.h-(hotbar?11:-12),k)-sin(t*3.14159f)*35;
-            float tail=unit(t-.045f),j=tail*tail*(3-2*tail);
-            float tx=mix(x,goal,j),ty=mix(y,layout.h-(hotbar?11:-12),j)-sin(tail*3.14159f)*35;
-            c.line(tx,ty,px,py,3.7f,rgb,.25f*(1-t));
-            c.line(tx,ty,px,py,1.12f,PEARL,.86f*(1-t));
-            float a=unit((1-t)*5);
+            float ground=layout.h-(hotbar?11:-12);
+            // Return along the filament before the sheet catches the air and falls into its slot.
+            float slip=1-ease(t/.32f);
+            float k=smooth((t-.12f)/.88f);
+            float px=mix(wire.atX(split*slip),goal,k);
+            float py=mix(wire.atY(split*slip),ground,k)-sin(k*3.14159f)*28;
+            float tail=unit(t-.085f),q=1-ease(tail/.32f),j=smooth((tail-.12f)/.88f);
+            float tx=mix(wire.atX(split*q),goal,j);
+            float ty=mix(wire.atY(split*q),ground,j)-sin(j*3.14159f)*28;
+            c.fade(tx,ty,px,py,.9f,SILVER,0,.89f*(1-t));
             if (t>.72f && !gathered) {
                 gathered=true;
                 var player=Minecraft.getInstance().player;
                 if (player!=null) player.playSound(SoundEvents.BOOK_PAGE_TURN,.18f,1.53f);
             }
-            float r=(.45f+.62f*ease(t*5))*(1-.13f*k);
-            c.glow(px,py,18*r,rgb,.64f*a);
+            float r=(.33f+.78f*ease(t/.4f))*(1-.13f*k);
+            float a=unit((1-t)*6);
+            c.glow(px,py,13*r,rgb,.46f*a);
             if (!reward.isEmpty()) c.receipt(reward,px,py,r);
-            else c.spark(px,py,6*r,rgb,a);
-            if (hotbar && t>.73f) {
-                float pulse=(t-.73f)/.27f;
-                c.arc(goal,layout.h-11,6+pulse*9,pulse*2,6.28f,.96f,GOLD,1-pulse);
+            else c.glint(px,py,5*r,rgb,a);
+            if (hotbar && t>.76f) {
+                float pulse=(t-.76f)/.24f;
+                c.glow(goal,layout.h-11,13+6*pulse,WARM,.56f*(1-pulse));
+                c.fade(goal-9,layout.h-20,goal,layout.h-20,.75f,WARM,0,1-pulse);
+                c.fade(goal,layout.h-20,goal+9,layout.h-20,.75f,WARM,1-pulse,0);
             }
-            c.spark(px+4*r,py-6*r,4.3f,rgb,a);
             return true;
         }
     }

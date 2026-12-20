@@ -1,36 +1,38 @@
 package com.abovethememe.client.gui;
 
-import com.abovethememe.core.conceptknife.ConceptBranch;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 
-/** All coordinates are in GUI pixels. Submit the glass and the silk together, then draw the lettering. */
+/** One batch for the floating threads, then real game glyphs and any returned paper. */
 final class ThreadCanvas {
-    static final int PEARL = 0xF3FAFF, ICE = 0x96F3FF, GOLD = 0xFFDB9C, NIGHT = 0x070D1F;
+    static final int PEARL = 0xFBFCFF, SILVER = 0xD8E5F2, WARM = 0xFFE4B4, INK = 0x0D1524;
     private static final float PI = (float)Math.PI;
     private final GuiGraphics gui;
     private final ThreadMesh mesh;
     private final List<Label> labels = new ArrayList<>();
     private final List<Prize> prizes = new ArrayList<>();
-    private record Prize(ItemStack item,float x,float y,float scale) {}
+    private record Prize(ItemStack item, float x, float y, float scale) {}
+    private record Label(String value, float x, float y, int color, float scale) {}
     final Font font;
-    final float time;
-    private record Label(String value, float x, float y, int color) {}
+    final float time, pixel;
 
-    ThreadCanvas(GuiGraphics gui, Font font, long now) {
+    ThreadCanvas(GuiGraphics gui, Font font, long elapsed) {
         this.gui = gui;
         this.mesh = new ThreadMesh(gui);
         this.font = font;
-        time = Math.floorMod(now,600000L) * .001f;
+        this.time = elapsed * .001f;
+        pixel = 1f / Math.max(1f,(float)Minecraft.getInstance().getWindow().getGuiScale());
     }
 
     static long clock() { return System.nanoTime()/1_000_000; }
     static float clamp(float v, float min, float max) { return Math.max(min, Math.min(max,v)); }
     static float unit(float v) { return clamp(v,0,1); }
     static float ease(float t) { float x = 1-unit(t); return 1-x*x*x; }
+    static float smooth(float t) { t=unit(t); return t*t*(3-2*t); }
     static float sin(float t) { return (float)Math.sin(t); }
     static float cos(float t) { return (float)Math.cos(t); }
     static float mix(float a, float b, float t) { return a + (b-a)*t; }
@@ -41,6 +43,7 @@ final class ThreadCanvas {
         for (Label l : labels) {
             gui.pose().pushPose();
             gui.pose().translate(l.x,l.y,0);
+            if (l.scale!=1) gui.pose().scale(l.scale,l.scale,1);
             gui.drawString(font,l.value,0,0,l.color,true);
             gui.pose().popPose();
         }
@@ -58,7 +61,13 @@ final class ThreadCanvas {
     }
 
     void text(String value, float x, float y, int rgb, float opacity) {
-        if (opacity > .025f && !value.isEmpty()) labels.add(new Label(value,x,y,color(rgb,opacity)));
+        text(value,x,y,rgb,opacity,1);
+    }
+
+    void text(String value, float x, float y, int rgb, float opacity, float scale) {
+        if (opacity <= .025f || value.isEmpty()) return;
+        // Round to physical pixels, not to the coarser GUI grid, to keep moving type stable.
+        labels.add(new Label(value,Math.round(x/pixel)*pixel,Math.round(y/pixel)*pixel,color(rgb,opacity),scale));
     }
 
     void center(String value, float x, float y, int rgb, float opacity) {
@@ -77,22 +86,36 @@ final class ThreadCanvas {
         mesh.vertex(x3,y3,c3);
     }
 
-    void shade(float x, float y, float w, float h, int left, int right) {
-        quad(x,y, x,y+h, x+w,y+h, x+w,y,left,left,right,right);
+    /** Keep the centre clear and let the light fall off gradually towards the edge. */
+    void shadeWorld(float w, float h, float alpha, float focus) {
+        float cx = w*.5f, cy = h*.46f;
+        float rx = w*.74f, ry = h*.78f;
+        float px = 1, py = 0;
+        int clear = color(INK, .025f*alpha);
+        int mid = color(INK, (.31f+.055f*focus)*alpha);
+        int outer = color(INK, (.70f+.035f*focus)*alpha);
+        for (int i=1;i<=36;i++) {
+            float t = PI*i/18, ux=cos(t), uy=sin(t);
+            float lastX = rx*px, lastY = ry*py, x = rx*ux, y = ry*uy;
+            float ax = cx+lastX*.52f, ay = cy+lastY*.52f, bx = cx+x*.52f, by = cy+y*.52f;
+            quad(cx,cy,bx,by,ax,ay,cx,cy,clear,mid,mid,clear);
+            quad(ax,ay,bx,by,cx+x,cy+y,cx+lastX,cy+lastY,mid,mid,outer,outer);
+            px=ux;
+            py=uy;
+        }
     }
 
-    void line(float x,float y,float u,float v,float weight,int rgb,float alpha) {
-        if (alpha <= .006f || weight <= 0) return;
-        float dx = u-x, dy = v-y;
-        float s = weight*.5f / (float)Math.sqrt(.00001f+dx*dx+dy*dy);
-        float nx = -dy*s, ny = dx*s;
-        int c = color(rgb,alpha);
-        quad(x-nx,y-ny, x+nx,y+ny, u+nx,v+ny, u-nx,v-ny,c,c,c,c);
+    void fade(float x,float y,float u,float v,float weight,int rgb,float a,float b) {
+        if (weight<=0 || a<=.005f && b<=.005f) return;
+        float dx=u-x,dy=v-y;
+        float half=Math.max(pixel,weight)*.5f/(float)Math.sqrt(.00001f+dx*dx+dy*dy);
+        float nx=-dy*half,ny=dx*half;
+        int start=color(rgb,a),end=color(rgb,b);
+        quad(x-nx,y-ny,x+nx,y+ny,u+nx,v+ny,u-nx,v-ny,start,start,end,end);
     }
 
-    void gem(float x, float y, float r, int rgb, float alpha) {
-        int c = color(rgb,alpha);
-        quad(x,y-r, x-r,y, x,y+r, x+r,y, c,c,c,c);
+    void line(float x,float y,float u,float v,float weight,int rgb,float a) {
+        fade(x,y,u,v,weight,rgb,a,a);
     }
 
     void glow(float x, float y, float r, int rgb, float alpha) {
@@ -106,21 +129,26 @@ final class ThreadCanvas {
         }
     }
 
-    void spark(float x,float y,float r,int rgb,float alpha) {
-        glow(x,y,r*2.1f,rgb,.38f*alpha);
-        int c = color(PEARL,alpha), edge = color(rgb,0);
-        quad(x-r,y, x,y+.85f, x+r,y, x,y-.85f,edge,c,edge,c);
-        quad(x,y-r*1.4f, x-.75f,y, x,y+r*1.4f, x+.75f,y,edge,c,edge,c);
+    /** A small irregular sliver, folded along its axis. The two facets exchange light as it turns. */
+    void splinter(float x, float y, float angle, float radius, float halfWidth, float roll, int rgb, float alpha) {
+        if (alpha <= .01f || radius <= .02f) return;
+        float u=cos(angle), v=sin(angle);
+        float tx=x+u*radius, ty=y+v*radius, bx=x-u*radius, by=y-v*radius;
+        float px=x-u*radius*.23f, py=y-v*radius*.23f;
+        float dx=-v*halfWidth,dy=u*halfWidth;
+        int tip=color(PEARL,alpha), base=color(rgb,alpha*.6f);
+        int cold=color(0x7C91AA,alpha*(.56f-roll*.26f)), hot=color(rgb,alpha*(.82f+roll*.18f));
+        quad(tx,ty,bx,by,px+dx,py+dy,tx,ty,tip,base,cold,tip);
+        quad(tx,ty,px-dx,py-dy,bx,by,tx,ty,tip,hot,base,tip);
     }
 
-    void arc(float cx,float cy,float r,float start,float length,float thickness,int rgb,float alpha) {
-        int n = Math.max(2,(int)(Math.abs(length)*r/3));
-        float x=cx+r*cos(start),y=cy+r*sin(start);
-        for (int i=1; i<=n; i++) {
-            float a=start+length*i/n, u=cx+r*cos(a), v=cy+r*sin(a);
-            line(x,y,u,v,thickness,rgb,alpha);
-            x=u; y=v;
-        }
+    void glint(float x, float y, float size, int rgb, float a) {
+        if (a<.01f || size<=0) return;
+        glow(x,y,size*1.35f,rgb,a*.38f);
+        int mid=color(PEARL,a), end=color(rgb,0);
+        float half=Math.max(pixel,.14f*size);
+        quad(x-size,y,x,y+half,x+size,y,x,y-half,end,mid,end,mid);
+        quad(x,y-size*.72f,x-half,y,x,y+size*.72f,x+half,y,end,mid,end,mid);
     }
 
     /** Fine silk with a travelling bead. All hit tests use this same curve. */
@@ -158,125 +186,72 @@ final class ThreadCanvas {
             return miss;
         }
 
+        float slope(float t) {
+            float r=unit(t/turn);
+            return (v-y)*6*r*(1-r)/turn+4*(1-2*t)*bow;
+        }
+
         float distance(float mx,float my) {
             if (mx<Math.min(x,u)-3 || mx>Math.max(x,u)+3 || Math.abs(u-x)<4) return Float.MAX_VALUE;
-            float t=at(mx);
-            float r=unit(t/turn);
-            float dy=(v-y)*6*r*(1-r)/turn+4*(1-2*t)*bow;
+            float t=at(mx), dy=slope(t);
             return Math.abs(atY(t)-my)/(float)Math.sqrt(1+dy*dy/((u-x)*(u-x)));
         }
     }
 
+    // Share each cross-section between neighbouring segments. The feather is one physical
+    // pixel wide at any GUI scale, even through the steep part of a hanging thread.
     void silk(Silk path, float begin, float end, int rgb, float alpha, float width, boolean pulse, float seed) {
-        if (alpha <= .01f || begin>=end) return;
-        int n = path.steps(end-begin);
-        float x = path.atX(begin), y = path.atY(begin);
-        for (int i=1; i<=n; i++) {
-            float t = mix(begin,end,i/(float)n);
-            float u = path.atX(t), v = path.atY(t);
-            float a = alpha*(.74f+.26f*sin(PI*t));
-            line(x,y,u,v,width+3.8f,rgb,a*.135f);
-            line(x,y,u,v,width,rgb,a);
+        if (alpha<=.01f || begin>=end) return;
+        int n=path.steps(end-begin);
+        float x=0,y=0,px=0,py=0,ex=0,ey=0;
+        float clock=time*(.31f+.047f*cos(seed*11))+seed;
+        float head=clock-(float)Math.floor(clock);
+        int edge=color(rgb,0),last=0;
+        float core=Math.max(pixel*.24f,width*.5f-pixel*.26f);
+        float soft=core+pixel*.89f;
+        for (int i=0;i<=n;i++) {
+            float t=mix(begin,end,i/(float)n);
+            float u=path.atX(t), v=path.atY(t);
+            float dx=path.u-path.x,dy=path.slope(t);
+            float inv=1f/(float)Math.sqrt(.000001f+dx*dx+dy*dy);
+            float nx=-dy*inv,ny=dx*inv;
+            float light=pulse?smooth(1-Math.abs(t-head)/.14f):0;
+            float scale=.77f+.23f*sin(t*PI)+light*.4f;
+            float qx=nx*core*scale,qy=ny*core*scale,fx=nx*soft*scale,fy=ny*soft*scale;
+            float a=alpha*(.63f+.37f*smooth(t*4)+light*.29f);
+            int next=color(light>.52f ? PEARL : rgb,a);
+            if (i>0) {
+                quad(x-ex,y-ey,x-px,y-py,u-qx,v-qy,u-fx,v-fy,edge,last,next,edge);
+                quad(x-px,y-py,x+px,y+py,u+qx,v+qy,u-qx,v-qy,last,last,next,next);
+                quad(x+px,y+py,x+ex,y+ey,u+fx,v+fy,u+qx,v+qy,last,edge,edge,next);
+            }
+            last=next;
             x=u; y=v;
+            px=qx; py=qy;
+            ex=fx; ey=fy;
         }
-        if (pulse) {
-            float t=(time*(.35f+.07f*cos(seed*13))+seed)%1;
-            if (t>begin && t<end) {
-                float k = Math.max(begin,t-.09f);
-                line(path.atX(k),path.atY(k),path.atX(t),path.atY(t),width+.3f,PEARL,alpha*.87f);
-                spark(path.atX(t),path.atY(t),3.2f,rgb,alpha);
-            }
+        if (pulse && head>begin && head<end) {
+            float fade=smooth((head-begin)*9)*smooth((end-head)*9);
+            glow(path.atX(head),path.atY(head),2.75f,rgb,.65f*alpha*fade);
         }
     }
 
-    /** A feathered elliptical shadow. The outer rim is transparent even above bright snow or sky. */
-    void mist(float x,float y,float rx,float ry,int rgb,float intensity) {
-        if (intensity<.009f) return;
-        float px=rx, py=0;
-        int clear=color(rgb,0), inside=color(rgb,intensity), mid=color(rgb,intensity*.42f);
-        for (int i=1;i<=16;i++) {
-            float angle=-i*PI/8;
-            float u=rx*cos(angle), v=ry*sin(angle);
-            float ax=x+px*.47f,ay=y+py*.34f,bx=x+u*.47f,by=y+v*.34f;
-            float cx=x+px*.72f,cy=y+py*.62f,dx=x+u*.72f,dy=y+v*.62f;
-            quad(x,y,ax,ay,bx,by,x,y,inside,inside,inside,inside);
-            quad(ax,ay,cx,cy,dx,dy,bx,by,inside,mid,mid,inside);
-            quad(cx,cy,x+px,y+py,x+u,y+v,dx,dy,mid,clear,clear,mid);
-            px=u; py=v;
-        }
-    }
-
-    void wash(float x,float y,float w,float h,float opacity) {
-        mist(x+w*.5f,y+h*.5f,w*.82f,h*.99f,NIGHT,opacity);
-    }
-
-    void orbit(float x,float y,float rx,float ry,float tilt,float start,float angle,int rgb,float a) {
-        float ct=cos(tilt),st=sin(tilt),u=0,v=0;
-        for (int i=0;i<=20;i++) {
-            float t=i*.05f;
-            float dx=rx*cos(start+angle*t),dy=ry*sin(start+angle*t);
-            float px=x+dx*ct-dy*st,py=y+dx*st+dy*ct;
-            if (i>0) line(u,v,px,py,.35f+t*.48f,rgb,a*t);
-            u=px; v=py;
-        }
-        spark(u,v,2.4f,rgb,a);
-    }
-
-    void diamond(float x,float y,float r,int rgb,float alpha) {
-        for(int i=0;i<4;i++) {
-            float t=PI*i*.5f;
-            line(x+cos(t)*r,y+sin(t)*r,x-sin(t)*r,y+cos(t)*r,.82f,rgb,alpha);
-        }
-    }
-
-    void sigil(ConceptBranch kind,float x,float y,float r,int rgb,float alpha) {
-        float q = r*.56f;
-        switch (kind) {
-            case SKILL -> {
-                line(x-r,y+r,x+q,y-q,1.6f,rgb,alpha);
-                line(x-q,y,x,y+q,1,rgb,alpha);
-                line(x+q,y-q,x+r,y-r,.8f,PEARL,alpha);
-            }
-            case TRAIT -> {
-                diamond(x,y,r,rgb,alpha);
-                gem(x,y,r*.38f,PEARL,alpha);
-            }
-            case SOUND -> {
-                for(int i=-2;i<=2;i++) {
-                    float a=i==0?r:Math.abs(i)==1?q:q*.51f;
-                    line(x+i*q,y-a,x+i*q,y+a,1.1f,rgb,alpha);
-                }
-            }
-            case ACT -> {
-                line(x-q,y-r,x+q,y,1.14f,rgb,alpha);
-                line(x+q,y,x-q,y+r,1.14f,rgb,alpha);
-                gem(x-q,y,1.1f,PEARL,alpha);
-            }
-            case EFFECT -> {
-                spark(x,y,r,rgb,alpha);
-                gem(x+q,y-q,1.1f,PEARL,alpha);
-            }
-            case FORM -> {
-                diamond(x,y-q*.6f,r*.79f,rgb,alpha);
-                line(x-r*.8f,y,x,y+r,1,rgb,alpha);
-                line(x,y+r,x+r*.8f,y,1,rgb,alpha);
-            }
-            case RELATION, GRAFT -> {
-                diamond(x-q*.75f,y,q*1.15f,rgb,alpha);
-                diamond(x+q*.75f,y,q*1.15f,rgb,alpha);
-                if (kind==ConceptBranch.GRAFT) line(x,y-r,x,y+r,1.1f,PEARL,alpha);
-            }
-            case LAW -> {
-                arc(x,y,r,-2.7f,5.38f,.85f,rgb,alpha);
-                line(x-r,y,x+q,y,1.1f,rgb,alpha);
-                gem(x,y,1.3f,PEARL,alpha);
-            }
-            case DATA -> {
-                for (int i=-1;i<=1;i++) {
-                    float k = (i+1)*q*.7f;
-                    line(x+i*q,y+q,x+i*q,y-k,1.2f,rgb,alpha);
-                }
-            }
+    /** A second much finer fibre slips out of the main strand and rejoins it. */
+    void wisp(Silk path, float reach, int rgb, float a, float seed, float lift) {
+        if (a<.01f || reach<.01f) return;
+        int n=path.steps(reach);
+        float x=path.x,y=path.y,opacity=0;
+        float drift=time*1.54f+seed;
+        for (int i=1;i<=n;i++) {
+            float t=reach*i/n;
+            float f=sin(t*PI);
+            float bend=f*lift*(.58f+.42f*sin(t*6.28f+drift));
+            float dx=path.u-path.x,dy=path.slope(t);
+            float k=bend/(float)Math.sqrt(.01f+dx*dx+dy*dy);
+            float u=path.atX(t)-dy*k,v=path.atY(t)+dx*k;
+            float b=a*f*(.72f+.28f*sin(t*7-drift));
+            fade(x,y,u,v,.30f,rgb,opacity,b);
+            x=u; y=v; opacity=b;
         }
     }
 }

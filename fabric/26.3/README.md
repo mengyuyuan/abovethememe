@@ -10,7 +10,7 @@
 | Java | 25 |
 | Fabric Loader | 0.20.1 |
 | Fabric API | 0.170.0+26.3 |
-| 模因之上 | `abovethememe-MC26.3-Fabric-1.1.0-preview.8.jar` |
+| 模因之上 | `abovethememe-MC26.3-Fabric-1.1.0-preview.9.jar` |
 
 将该模组和对应的 Fabric API 放进这个实例的 `mods` 目录。多人游戏在服务端与客户端都安装同一版本。已有其他版本世界时，建议另建实例，先备份存档和相册。不同加载器之间的整档迁移、混连、第三方光影和其他模组的私有行为仍需在实际整合包里验证。
 

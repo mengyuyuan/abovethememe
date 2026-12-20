@@ -23,6 +23,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -235,6 +236,7 @@ public final class ThreadJourney {
                     if(age<26 || !(mc.screen instanceof TraitSeverScreen)) return;
                     initial=(OpenTraitSeverScreenPacket)field(mc.screen,"data");
                     check(initial.entityId()==target,"wrong target");
+                    check(layout().anchor.span()>19, "expected a projected body, not the fallback centre");
                     capture("roots");
                     next();
                 }
@@ -317,6 +319,9 @@ public final class ThreadJourney {
                     if(age<16 || !(mc.screen instanceof TraitSeverScreen)) return;
                     var packet=(OpenTraitSeverScreenPacket)field(mc.screen,"data");
                     check(packet.targetMode()==MODE_BLOCK && (boolean)field(mc.screen,"weaving"),"block view");
+                    var lid=ThreadMesh.project(Vec3.atCenterOf(packet.targetPos()).add(0,.5,0),layout().w,layout().h);
+                    check(lid!=null && Math.abs(layout().anchor.y()-lid.y)<1, "anchor must stay on the exposed furnace lid");
+                    check(layout().anchor.span()<layout().anchor.radius(), "shallow view should compress the roots");
                     capture("block");
                     System.out.println("WEAVE PASS");
                     done=true;

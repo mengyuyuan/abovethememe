@@ -246,7 +246,8 @@ public final class ClientHooks {
                                          float nx, float ny, float nz,
                                          float radius, int colorArgb, int style) {
         if (style == com.abovethememe.network.ConceptSlashPacket.STYLE_RULE_SEVER
-                && !ConceptSight.canSee(Minecraft.getInstance().player)) return;
+                && (!ConceptSight.canSee(Minecraft.getInstance().player)
+                || com.abovethememe.client.gui.TraitSeverScreen.showsCutAt(x, y, z))) return;
         com.abovethememe.client.vfx.ConceptSlashVfxRenderer.spawn(
                 x, y, z, dirX, dirY, dirZ, nx, ny, nz, radius, colorArgb, style);
     }

@@ -141,6 +141,14 @@ public class TraitSeverScreen extends Screen {
     private boolean weaving;
     private boolean searchShortcut;
 
+    boolean weaving() { return weaving; }
+
+    /** Only replace the local echo for a pending swipe on this target. */
+    public static boolean showsCutAt(double x, double y, double z) {
+        return Minecraft.getInstance().screen instanceof TraitSeverScreen view && view.weaving
+                && view.threads.hasLocalCutAt(x, y, z);
+    }
+
     boolean focusedOn(int id) {
         return weaving && data.targetMode()==OpenTraitSeverScreenPacket.MODE_ENTITY && data.entityId()==id;
     }
