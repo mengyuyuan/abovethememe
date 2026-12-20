@@ -69,6 +69,7 @@ public class ConceptKnifeHudOverlay {
         int sh = event.getWindow().getGuiScaledHeight();
         int nextRightY = 10;
         boolean canInspect = ConceptSight.canSee(player);
+        PaperThreads.world(g,sw,sh,canInspect);
 
         // 0. First-person self-mining block crack vignette when player is being mined into a block
         ISeveredCapability selfMineCap = SeveredCapabilityProvider.get(player).orElse(null);

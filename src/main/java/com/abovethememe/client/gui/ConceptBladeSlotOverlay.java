@@ -148,6 +148,7 @@ public final class ConceptBladeSlotOverlay {
         Player player = mc.player;
         int left = screen.getGuiLeft();
         int top = screen.getGuiTop();
+        PaperThreads.bag(g,screen.getMenu(),screen.getSlotUnderMouse(),left,top,event.getMouseX(),event.getMouseY());
         boolean canSeeMods = OobTooltipRenderer.canClientSeeItemModifications();
         for (Slot slot : screen.getMenu().slots) {
             if (!slot.isActive()) {
@@ -208,6 +209,13 @@ public final class ConceptBladeSlotOverlay {
                         player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.45f, 1.55f);
                         boolean isPlayerInv = hovered.container == player.getInventory();
                         int slotIdx = isPlayerInv ? hovered.getSlotIndex() : hovered.index;
+                        if (isPlayerInv && screen instanceof CreativeModeInventoryScreen) {
+                            int raw=com.abovethememe.core.conceptknife.GraftSlot.slotOf(player,hovered.getItem());
+                            if (raw<0) return;
+                            slotIdx=player.inventoryMenu.getSlot(raw).getContainerSlot();
+                        }
+                        ConceptThreads.liftFromSlot(isPlayerInv ? 100000+slotIdx : slotIdx,
+                                (left+hovered.x+8f)/screen.width,(top+hovered.y+8f)/screen.height);
                         ModNetwork.sendToServer(new SeverTraitRequestPacket(
                                 OpenTraitSeverScreenPacket.MODE_CONTAINER_SLOT,
                                 slotIdx,

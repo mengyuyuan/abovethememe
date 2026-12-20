@@ -226,7 +226,7 @@ public final class ConceptRules {
             boolean print=!field && focus.block() && user.getAbilities().instabuild;
             boolean installed=field ? MagneticBlocks.install(focus,paper) : EffectRoutes.install(focus,data(paper),!print);
             if (!installed) return false;
-            com.abovethememe.photo.PhotoBlade.graft(focus,paper);
+            GraftWeave.graft(focus,paper);
             if (!print) paper.shrink(1);
             user.getInventory().setChanged();
             return true;
@@ -235,7 +235,7 @@ public final class ConceptRules {
         for (RuleLayer layer : LAYERS) {
             if (!key.startsWith(layer.prefix())) continue;
             if (!layer.apply(focus,paper,key.substring(layer.prefix().length()))) return false;
-            com.abovethememe.photo.PhotoBlade.graft(focus,paper);
+            GraftWeave.graft(focus,paper);
             paper.shrink(1);
             user.getInventory().setChanged();
             ConceptSight.sound(user.serverLevel(), user.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,
@@ -275,36 +275,34 @@ public final class ConceptRules {
             boolean toItem = hand == InteractionHand.MAIN_HAND && sp.isShiftKeyDown() && !offhand.isEmpty();
             if (toItem && RightClickChoices.preview(sp,null,offhand,stack,false))
                 return InteractionResultHolder.sidedSuccess(stack,false);
+            int ink=toItem ? GraftWeave.ink(stack) : 0;
             boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(paperTarget(sp,stack,null),stack);
             if (used && stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
-            if (used && toItem) sp.containerMenu.broadcastChanges();
+            if (used && toItem) {
+                GraftWeave.inventory(sp,-1,ink);
+                sp.containerMenu.broadcastChanges();
+            }
         }
         return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand),player.level().isClientSide);
     }
 
     private static boolean attachToItem(ServerPlayer player, int mode, ItemStack target, ItemStack paper) {
-        if (target.getCount()>1 && (EffectRoutes.prepared(paper) || ActionRoutes.routed(paper) || key(paper).startsWith(BatchRules.PREFIX)
-                || key(paper).startsWith(ToolRatings.PREFIX) || key(paper).startsWith(ItemLooks.PREFIX) || key(paper).startsWith(FollowRules.PREFIX)
-                || key(paper).equals(OrbRelations.KEY) || key(paper).startsWith(Adhesion.PREFIX) || key(paper).startsWith(CircuitParts.PREFIX))) {
-            var unit=target.copyWithCount(1);
-            if (!apply(item(player,mode,unit),paper)) return false;
-            target.shrink(1);
-            if (!player.getInventory().add(unit)) player.drop(unit,false);
+        if (target.isEmpty()) return false;
+        var unit=target.getCount()>1 ? target.copyWithCount(1) : target;
+        if (apply(item(player,mode,unit),paper)) {
+            if (unit!=target) {
+                target.shrink(1);
+                if (!player.getInventory().add(unit)) player.drop(unit,false);
+            }
             return true;
         }
-        if (target.getCount()!=1) {
-            player.displayClientMessage(Component.literal("请先把目标分成单个物品，特性纸已保留。")
-                    .withStyle(ChatFormatting.YELLOW),true);
-            return false;
-        }
-        if (apply(item(player,mode,target),paper)) return true;
         // Relation cuts already report the specific ownership or endpoint error.
         if ("process:death".equals(key(paper))) {
-            player.displayClientMessage(Component.literal("请先截住死亡，再在原生物 12 格内用有效的纸嫁接单份食物、饲料或已放下的蛋糕。纸已保留。")
+            player.displayClientMessage(Component.literal("请先截住死亡，再在原生物 12 格内用有效的纸嫁接食物、饲料或已放下的蛋糕。纸已保留。")
                     .withStyle(ChatFormatting.YELLOW),true);
         } else if (!key(paper).startsWith("relation:")) {
             player.displayClientMessage(Component.literal("无法嫁接到「" + target.getHoverName().getString()
-                    + "」，特性纸已保留。潜行自用时请清空副手。").withStyle(ChatFormatting.YELLOW),true);
+                    + "」，特性纸已保留。" + (mode==MODE_OFFHAND_ITEM ? "潜行自用时请清空副手。" : "")).withStyle(ChatFormatting.YELLOW),true);
         }
         return false;
     }
@@ -313,13 +311,27 @@ public final class ConceptRules {
         if (action != ClickAction.SECONDARY || !slot.hasItem() || !slot.allowModification(player)) return false;
         if (player instanceof ServerPlayer sp) {
             if (RightClickChoices.preview(sp,slot,slot.getItem(),paper,false)) return true;
+            int ink=GraftWeave.ink(paper);
             if (attachToItem(sp,MODE_CONTAINER_SLOT,slot.getItem(),paper)) {
+                GraftWeave.inventory(sp,slot.index,ink);
                 slot.setChanged();
                 sp.containerMenu.broadcastChanges();
             }
-        } else if (player.isCreative() && player.containerMenu.containerId==0) {
-            player.displayClientMessage(Component.literal("创造背包内请主手持纸，副手放单个目标，潜行对空右键。")
-                    .withStyle(ChatFormatting.AQUA),true);
+        }
+        return true;
+    }
+
+    public static boolean attachReverse(ItemStack paper,ItemStack held,Slot slot,Player player) {
+        if (held.isEmpty() || held.getItem() instanceof JsonTraitPaperItem) return false;
+        if (player instanceof ServerPlayer sp) {
+            if (RightClickChoices.preview(sp,slot,held,paper,true)) return true;
+            int ink=GraftWeave.ink(paper);
+            if (attachToItem(sp,MODE_CONTAINER_SLOT,held,paper)) {
+                if (paper.isEmpty()) slot.set(ItemStack.EMPTY);
+                GraftWeave.inventory(sp,slot.index,ink);
+                slot.setChanged();
+                sp.containerMenu.broadcastChanges();
+            }
         }
         return true;
     }

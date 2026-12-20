@@ -369,6 +369,9 @@ public final class ConceptBladeClientHandler {
                 com.abovethememe.client.gui.StoryProofScreen.pick(event.isUseItem())) {
             event.setCanceled(true);
             event.setSwingHand(false);
+        } else if (event.isUseItem() && com.abovethememe.core.conceptknife.PaperDrop.aim(Minecraft.getInstance().player)) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
         }
     }
 

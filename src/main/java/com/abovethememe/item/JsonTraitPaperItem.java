@@ -2,6 +2,8 @@ package com.abovethememe.item;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.ConceptSight;
+import com.abovethememe.core.conceptknife.GraftWeave;
+import com.abovethememe.core.conceptknife.GraftSlot;
 import com.abovethememe.core.conceptknife.ConceptBladeAttachment;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
@@ -775,10 +777,8 @@ public class JsonTraitPaperItem extends Item {
             if (!BlockUiGraftManager.graftUiPaperOntoBlock(sl, sp, pos, stack)) {
                 return InteractionResult.FAIL;
             }
-            ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                    20, 0.4, 0.4, 0.4, 0.12);
             ConceptSight.sound(sl, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0f, 1.2f);
-            com.abovethememe.photo.PhotoBlade.block(sp,pos,stack);
+            GraftWeave.block(sp,pos,stack);
             ConceptSight.tell(sp, Component.literal("✦ 已将「" + tag.getString(TAG_DISPLAY_LABEL)
                             + "」安装到「" + sl.getBlockState(pos).getBlock().getName().getString() + "」。原有交互的方块请空手潜行右键顶面。")
                     .withStyle(ChatFormatting.AQUA), true);
@@ -905,12 +905,12 @@ public class JsonTraitPaperItem extends Item {
                                                              boolean interactive, @Nullable net.minecraft.core.Direction face) {
         var reaction = com.abovethememe.core.conceptknife.TraitReactions.onBlockPaper(sl, player, pos, stack, keyId, interactive);
         if (reaction != InteractionResult.PASS) {
-            if (interactive && reaction==InteractionResult.SUCCESS) com.abovethememe.photo.PhotoBlade.block(player,pos,stack);
+            if (interactive && reaction==InteractionResult.SUCCESS) GraftWeave.block(player,pos,stack);
             return reaction;
         }
         if (com.abovethememe.core.conceptknife.BlockSkillGrafts.isAbility(tag.getString(TAG_PAPER_KIND), keyId)) {
             var installed=com.abovethememe.core.conceptknife.BlockSkillGrafts.install(sl, player, pos, stack, interactive,face);
-            if (interactive && installed==InteractionResult.SUCCESS) com.abovethememe.photo.PhotoBlade.block(player,pos,stack);
+            if (interactive && installed==InteractionResult.SUCCESS) GraftWeave.block(player,pos,stack);
             return installed;
         }
         if (("portal_pair".equals(keyId) || "portal".equals(keyId))) {
@@ -921,7 +921,6 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResult.PASS;
         }
         int before = BlockMechanicManager.getGraftMask(sl,pos);
-        String graftLabel;
         if (keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
             if (!BlockPhysicsTraitHandler.canAcceptGravityGraft(sl, pos, sl.getBlockState(pos))) {
                 if (interactive && player instanceof ServerPlayer sp) {
@@ -933,54 +932,40 @@ public class JsonTraitPaperItem extends Item {
             String gKind = keyId.startsWith("gravity:") ? keyId.substring("gravity:".length()) : "sand";
             BlockMechanicManager.setBlockGravityKind(sl, pos, gKind);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_GRAVITY, 1.5f, 0);
-            graftLabel = "anvil".equals(gKind) ? "重压铁砧重力下落" : "物理重力下落";
         } else if ("block_solid_collision".equals(keyId)) {
             BlockMechanicManager.clearSpecificBlockFlag(sl, pos, BlockMechanicManager.BLOCK_COLLISION);
             BlockMechanicManager.clearSpecificGraftFlag(sl, pos, BlockMechanicManager.GRAFT_NO_COLLISION);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_SOLID_COLLISION, 1.5f, 0);
-            graftLabel = "实体碰撞体（固化实心）";
         } else if ("bounce_slime".equals(keyId) || "slime".equals(keyId)
                 || com.abovethememe.core.conceptknife.NativeMobMechanicEngine.BIO_SLIME_BOUNCE.equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_BOUNCE, 1.5f, 0);
-            graftLabel = "史莱姆弹性回弹";
         } else if ("slippery_ice".equals(keyId) || "ice".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_SLIPPERY, 1.5f, 0);
-            graftLabel = "极低摩擦超滑表面";
         } else if ("sticky_honey".equals(keyId) || "honey".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_STICKY_HONEY, 1.5f, 0);
-            graftLabel = "蜂蜜粘滞贴壁减速";
         } else if ("sticky_cobweb".equals(keyId) || "cobweb".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_STICKY_COBWEB, 1.5f, 0);
-            graftLabel = "蛛网缠绕束缚";
         } else if ("block_transparent".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_TRANSPARENT, 1.5f, 0);
-            graftLabel = "透明透光性（透明透视窗）";
         } else if ("block_opaque".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_OPAQUE, 1.5f, 0);
-            graftLabel = "不透明遮光性（实体不透明化）";
         } else if ("block_explosive".equals(keyId) || "tnt".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_EXPLOSIVE, 1.5f, 0);
-            graftLabel = "触碰/红石即时引爆";
         } else if ("climate_nether".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_CLIMATE_NETHER, 1.5f, 0);
-            graftLabel = "下界炽热蒸发气候";
         } else if ("climate_cold".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_CLIMATE_COLD, 1.5f, 0);
-            graftLabel = "极寒冻水降雪气候";
         } else if ("weather:rain".equals(keyId) || "weather:thunder".equals(keyId)) {
             boolean thunder = "weather:thunder".equals(keyId);
             WorldConceptSavedData.get(sl.getServer()).addBlockStormCloud(sl.getServer(), sl.dimension().location().toString(), pos, thunder);
-            graftLabel = thunder ? "定点雷暴乌云" : "定点降雨乌云";
         } else if ("world:time_stop".equals(keyId)) {
             UUID ownerId = player != null ? player.getUUID() : new UUID(0L, 0L);
             WorldConceptHandler.createTimeStopZone(sl, net.minecraft.world.phys.Vec3.atCenterOf(pos), 7.5f, 400, ownerId, pos);
-            graftLabel = "局部时停结界 (7.5格)";
         } else if (keyId != null && keyId.startsWith("sound:")) {
             String soundId = keyId.substring("sound:".length());
             BlockMechanicManager.setBlockSoundTrap(sl, pos, soundId);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_SOUND_TRAP, 1.5f, 0);
             EntityConceptRulesHandler.playGraftedSoundAt(sl, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, soundId, true);
-            graftLabel = "触发式声音印记";
         } else if (KIND_ITEM_UNBREAKABLE.equals(tag.getString(TAG_PAPER_KIND))) {
             if (sl.getBlockState(pos).getDestroySpeed(sl, pos) < 0.0f) {
                 if (interactive && player instanceof ServerPlayer sp) {
@@ -991,27 +976,21 @@ public class JsonTraitPaperItem extends Item {
             }
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_HARDNESS, -1.0f, 0);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_BLAST, 1.5f, 0);
-            graftLabel = "永不损坏特性（不可破坏硬度）";
         } else if (traitBit == ISeveredCapability.TRAIT_BLOCK_HARDNESS) {
             float h = tag.contains(TAG_BLOCK_HARDNESS) ? tag.getFloat(TAG_BLOCK_HARDNESS) : 1.5f;
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_HARDNESS, h, 0);
-            graftLabel = h < 0 ? "基岩不可破坏硬度" : String.format(Locale.ROOT, "硬度 %.1f", h);
         } else if (traitBit == ISeveredCapability.TRAIT_BLOCK_LIGHT) {
             int lightLvl = tag.contains(TAG_BLOCK_LIGHT) ? net.minecraft.util.Mth.clamp(tag.getInt(TAG_BLOCK_LIGHT), 1, 15) : 15;
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_LIGHT, 1.5f, lightLvl);
-            graftLabel = "永久光照 " + lightLvl;
         } else if (traitBit == ISeveredCapability.TRAIT_BLOCK_BLAST) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_BLAST, 1.5f, 0);
-            graftLabel = "防爆免疫";
         } else if (traitBit == ISeveredCapability.TRAIT_BLOCK_PHASE) {
             BlockMechanicManager.clearSpecificBlockFlag(sl, pos, BlockMechanicManager.BLOCK_NO_COLLISION);
             BlockMechanicManager.clearSpecificGraftFlag(sl, pos, BlockMechanicManager.GRAFT_SOLID_COLLISION);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_NO_COLLISION, 1.5f, 0);
-            graftLabel = "无碰撞穿透性（虚化暗门）";
         } else if ("plant_growth".equals(keyId)) {
             String srcCropId = tag.getString(TAG_BLOCK_SOURCE_ID);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_PLANT_GROWTH, 1.5f, 0, srcCropId);
-            graftLabel = "作物生长与催化核心";
         } else if ("fluid_flow_water".equals(keyId)) {
             if (!BlockMechanicManager.canCloneFlowBlock(sl, pos, sl.getBlockState(pos))) {
                 if (interactive && player instanceof ServerPlayer sp) {
@@ -1023,7 +1002,6 @@ public class JsonTraitPaperItem extends Item {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_NO_COLLISION, 1.5f, 0, "", 8);
             BlockMechanicManager.seedFlowSteps(sl, pos, 8);
             ConceptSight.sound(sl, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.9f, 1.1f);
-            graftLabel = "水的可流动性（方块液化流淌）";
         } else if ("fluid_flow_lava".equals(keyId)) {
             if (!BlockMechanicManager.canCloneFlowBlock(sl, pos, sl.getBlockState(pos))) {
                 if (interactive && player instanceof ServerPlayer sp) {
@@ -1035,19 +1013,14 @@ public class JsonTraitPaperItem extends Item {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_LIGHT | BlockMechanicManager.GRAFT_NO_COLLISION, 1.5f, 12, "", 8);
             BlockMechanicManager.seedFlowSteps(sl, pos, 8);
             ConceptSight.sound(sl, pos, SoundEvents.BUCKET_EMPTY_LAVA, SoundSource.BLOCKS, 0.9f, 1.0f);
-            graftLabel = "岩浆的可流动性（熔岩流淌）";
         } else if ("fluid_flow_fire".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_FLOW_FIRE | BlockMechanicManager.GRAFT_LIGHT, 1.5f, 14);
-            graftLabel = "火的可流动性与蔓延";
         } else if ("water_cushion".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_WATER_CUSHION, 1.5f, 0);
-            graftLabel = "落水免摔缓冲";
         } else if ("water_extinguish".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_WATER_EXTINGUISH, 1.5f, 0);
-            graftLabel = "自动灭火特性";
         } else if ("lava_burn".equals(keyId) || "fire_burn".equals(keyId)) {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_BURN, 1.5f, 0);
-            graftLabel = "炽热灼伤特性";
         } else if (KIND_ITEM_FOOD.equals(tag.getString(TAG_PAPER_KIND)) || tag.contains(TAG_ITEM_FOOD_NUTRITION) || "edible_block".equals(keyId)) {
             CompoundTag foodData = new CompoundTag();
             if (KIND_ITEM_FOOD.equals(tag.getString(TAG_PAPER_KIND)) || tag.contains(TAG_ITEM_FOOD_NUTRITION)) {
@@ -1074,19 +1047,15 @@ public class JsonTraitPaperItem extends Item {
             }
             BlockMechanicManager.setBlockEdibleData(sl, pos, foodData);
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_EDIBLE, 1.5f, 0);
-            graftLabel = "可啃食食物特性 (右键直接开吃)";
         } else {
             BlockMechanicManager.applyBlockGraft(sl, pos, BlockMechanicManager.GRAFT_REDSTONE, 1.5f, 0);
-            graftLabel = "永久红石 15 级供电";
         }
         com.abovethememe.core.conceptknife.BlockPhysicalTraits.installed(sl,pos,before,
                 player != null && player.getAbilities().instabuild);
-        if (interactive) com.abovethememe.photo.PhotoBlade.block(player,pos,stack);
+        if (interactive) GraftWeave.block(player,pos,stack);
         if (interactive && keyId != null && (keyId.startsWith("gravity:") || "physics_gravity".equals(keyId))) {
             BlockPhysicsTraitHandler.tryTriggerGraftedGravityAt(sl,pos);
         }
-        ConceptSight.particles(sl, ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                18, 0.4, 0.4, 0.4, 0.1);
         if ("fluid_flow_lava".equals(keyId) || "fluid_flow_fire".equals(keyId)
                 || "lava_burn".equals(keyId) || "fire_burn".equals(keyId)) {
             ConceptSight.particles(sl, ParticleTypes.LAVA, pos.getX() + 0.5, pos.getY() + 0.65, pos.getZ() + 0.5,
@@ -1100,10 +1069,6 @@ public class JsonTraitPaperItem extends Item {
             ConceptSight.sound(sl, pos, SoundEvents.GENERIC_SPLASH, SoundSource.BLOCKS, 0.9f, 1.15f);
         }
         ConceptSight.sound(sl, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 1.0f, 1.25f);
-        if (interactive && player instanceof ServerPlayer sp) {
-            ConceptSight.tell(sp, Component.literal("✦ 已将「" + graftLabel + "」嫁接到方块「"
-                    + sl.getBlockState(pos).getBlock().getName().getString() + "」！").withStyle(ChatFormatting.AQUA), true);
-        }
         if (interactive && player != null && !player.getAbilities().instabuild) {
             stack.shrink(1);
         }
@@ -1312,16 +1277,8 @@ public class JsonTraitPaperItem extends Item {
             if (keyId.startsWith("sound:")) {
                 String sndId = keyId.substring("sound:".length());
                 EntityConceptRulesHandler.playGraftedSoundAt(sl, sp.getX(), sp.getY() + sp.getEyeHeight() * 0.85, sp.getZ(), sndId, true);
-                ConceptSight.tell(sp, Component.literal("✦ 已装备声音印记「" + appliedLabel.getString() + "」（按 [G] 随时发声，受击/攻击亦会发声）")
+                ConceptSight.tell(sp, Component.literal("[G] 发声  ·  攻击或受击时自动触发")
                         .withStyle(ChatFormatting.AQUA), true);
-            } else if (traitBit == ISeveredCapability.TRAIT_MODEL_TEXTURE) {
-                String srcName = tag.contains(TAG_SOURCE_NAME) && !tag.getString(TAG_SOURCE_NAME).isEmpty()
-                        ? tag.getString(TAG_SOURCE_NAME) : tag.getString(TAG_ENTITY_TYPE);
-                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.skin_applied_perm",
-                        srcName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
-            } else {
-                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.applied_perm",
-                        appliedLabel).withStyle(ChatFormatting.AQUA), true);
             }
             finishUse(sl, sp, stack);
             return InteractionResultHolder.success(stack);
@@ -1444,7 +1401,7 @@ public class JsonTraitPaperItem extends Item {
             });
             ConceptSight.particles(sl, ParticleTypes.PORTAL, target.getX(), target.getY() + 0.6, target.getZ(), 24, 0.35, 0.4, 0.35, 0.12);
             ConceptSight.sound(sl, target.blockPosition(), SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, SoundSource.PLAYERS, 1.0f, 1.3f);
-            com.abovethememe.photo.PhotoBlade.graft(sp,target,stack);
+            GraftWeave.graft(sp,target,stack);
             ConceptSight.tell(sp, Component.literal("✦ 已将你的重生点绑定到移动目标「" + target.getDisplayName().getString() + "」！")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), true);
             if (!player.getAbilities().instabuild) {
@@ -1475,26 +1432,14 @@ public class JsonTraitPaperItem extends Item {
             return InteractionResult.CONSUME;
         }
 
-        com.abovethememe.photo.PhotoBlade.graft(player,target,stack);
-        if (stealthToPlayer) {
-            if (player instanceof ServerPlayer sp) {
-                ConceptSight.tell(sp, Component.literal("✦ 已悄悄将「" + graftedLabel.getString() + "」贴还给「"
-                                + target.getDisplayName().getString() + "」！（对方无察觉）")
-                        .withStyle(ChatFormatting.AQUA), true);
-            }
-        } else {
+        GraftWeave.graft(player,target,stack);
+        if (!stealthToPlayer) {
             if (keyId.startsWith("sound:")) {
                 EntityConceptRulesHandler.playGraftedSoundAt(sl, target.getX(), target.getY() + target.getBbHeight() * 0.65, target.getZ(),
                         keyId.substring("sound:".length()), true);
             }
             com.abovethememe.core.resonance.RuleEcho.graft(sl, target, stack);
-            ConceptSight.particles(sl, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
-                    18, 0.4, 0.4, 0.4, 0.1);
             ConceptSight.sound(sl, target.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.25f);
-            if (player instanceof ServerPlayer sp) {
-                ConceptSight.tell(sp, Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".json_paper.trait_pasted",
-                        target.getDisplayName(), graftedLabel).withStyle(ChatFormatting.LIGHT_PURPLE), true);
-            }
         }
         if (!player.getAbilities().instabuild) {
             stack.shrink(1);
@@ -2185,6 +2130,7 @@ public class JsonTraitPaperItem extends Item {
     @Override
     public boolean overrideStackedOnOther(ItemStack paperStack, Slot slot, ClickAction action, Player player) {
         if (ConceptBladeAttachment.isAttached(paperStack)) return false;
+        if (GraftSlot.stage(player,slot,action,paperStack,slot.getItem(),false)) return true;
         if (PaperAssembly.inSlot(paperStack,slot,action,player)) return true;
         if (ConceptRules.special(paperStack)) return ConceptRules.attach(paperStack,slot,action,player);
         if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
@@ -2195,6 +2141,7 @@ public class JsonTraitPaperItem extends Item {
             return false;
         }
         if (RightClickChoices.preview(player,slot,target,paperStack,false)) return true;
+        int ink=GraftWeave.ink(paperStack);
         ItemStack grafted;
         if (target.getCount() == 1) {
             if (!ConceptItemGrafting.graftTraitOntoItem(target, paperStack)) {
@@ -2214,17 +2161,13 @@ public class JsonTraitPaperItem extends Item {
                 player.drop(grafted, false);
             }
         }
-        Component paperName = paperStack.getHoverName().copy();
         com.abovethememe.photo.PhotoBlade.item(player,paperStack);
+        GraftWeave.inventory(player,slot.index,ink);
         if (!player.getAbilities().instabuild) {
             paperStack.shrink(1);
         }
         if (player.level().isClientSide) {
             if (ConceptSight.canSee(player)) player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
-        } else if (player instanceof ServerPlayer sp) {
-            ConceptSight.tell(sp, Component.translatable(
-                    "message." + AboveTheMemeMod.MOD_ID + ".json_paper.grafted_item",
-                    grafted.getHoverName(), paperName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
         }
         return true;
     }
@@ -2232,14 +2175,18 @@ public class JsonTraitPaperItem extends Item {
     @Override
     public boolean overrideOtherStackedOnMe(ItemStack paperStack, ItemStack other, Slot slot,
                                             ClickAction action, Player player, SlotAccess access) {
+        if (ConceptBladeAttachment.isAttached(paperStack)) return false;
+        if (action==ClickAction.PRIMARY && other.isEmpty()) GraftSlot.rememberPickup(player,slot);
         if (action != ClickAction.SECONDARY || !slot.allowModification(player)) {
             return false;
         }
-        if (ConceptRules.special(paperStack) && RightClickChoices.preview(player,slot,other,paperStack,true)) return true;
+        if (GraftSlot.stage(player,slot,action,paperStack,other,true)) return true;
+        if (ConceptRules.special(paperStack)) return ConceptRules.attachReverse(paperStack,other,slot,player);
         if (!ConceptItemGrafting.canGraft(other, paperStack)) {
             return false;
         }
         if (RightClickChoices.preview(player,slot,other,paperStack,true)) return true;
+        int ink=GraftWeave.ink(paperStack);
         ItemStack grafted = other.copyWithCount(1);
         if (!ConceptItemGrafting.graftTraitOntoItem(grafted, paperStack)) {
             return false;
@@ -2262,14 +2209,10 @@ public class JsonTraitPaperItem extends Item {
                 player.drop(grafted, false);
             }
         }
-        Component paperName = paperStack.getHoverName().copy();
         com.abovethememe.photo.PhotoBlade.item(player,paperStack);
+        GraftWeave.inventory(player,slot.index,ink);
         if (player.level().isClientSide) {
             if (ConceptSight.canSee(player)) player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.8f, 1.5f);
-        } else if (player instanceof ServerPlayer sp) {
-            ConceptSight.tell(sp, Component.translatable(
-                    "message." + AboveTheMemeMod.MOD_ID + ".json_paper.grafted_item",
-                    grafted.getHoverName(), paperName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
         }
         return true;
     }
@@ -2415,9 +2358,8 @@ public class JsonTraitPaperItem extends Item {
     }
 
     private static void finishUse(ServerLevel sl, ServerPlayer sp, ItemStack stack) {
-        com.abovethememe.photo.PhotoBlade.graft(sp,sp,stack);
+        GraftWeave.graft(sp,sp,stack);
         com.abovethememe.core.resonance.RuleEcho.graft(sl, sp, stack);
-        ConceptSight.particles(sl, ParticleTypes.ENCHANT, sp.getX(), sp.getY() + 1.0, sp.getZ(), 18, 0.4, 0.5, 0.4, 0.1);
         ConceptSight.sound(sl, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.2f);
         if (!sp.isCreative()) {
             stack.shrink(1);
@@ -2646,7 +2588,7 @@ public class JsonTraitPaperItem extends Item {
                 tooltip.add(Component.literal("背包中持纸右键物品，或潜行右键方块，挖回原方块后生效")
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if (isItemOnlyPaper(kind, kId)) {
-                tooltip.add(Component.literal("物品嫁接：在工作台/合成格或背包持纸右键点击目标物品永久赋予！")
+                tooltip.add(Component.literal("背包里左键拿起纸，右键要赋予的物品。")
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if (isBlockOnlyRuleKey(kId)) {
                 tooltip.add(Component.literal("方块限定：潜行右键世界任意方块生效（时停纸可直接右键展开结界）")

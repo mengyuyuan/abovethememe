@@ -2,6 +2,9 @@ package com.abovethememe.network;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.longji.InchStrike;
+import com.abovethememe.core.conceptknife.GraftWeave;
+import com.abovethememe.core.conceptknife.GraftSlot;
+import com.abovethememe.core.conceptknife.PaperDrop;
 import com.abovethememe.entity.DragonCarriage;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -17,7 +20,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "36";
+    private static final String PROTOCOL_VERSION = "37";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -248,6 +251,24 @@ public class ModNetwork {
                 (hit,ctx)->{
                     ctx.get().enqueueWork(()->net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
                             net.minecraftforge.api.distmarker.Dist.CLIENT,()->()->com.abovethememe.client.longji.InchVfx.accept(hit)));
+                    ctx.get().setPacketHandled(true);
+                },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),PaperDrop.class,PaperDrop::encode,PaperDrop::decode,
+                (request,ctx)->{
+                    var player=ctx.get().getSender();
+                    if(player!=null) ctx.get().enqueueWork(()->request.apply(player));
+                    ctx.get().setPacketHandled(true);
+                },Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),GraftSlot.class,GraftSlot::encode,GraftSlot::decode,
+                (request,ctx)->{
+                    var player=ctx.get().getSender();
+                    if(player!=null) ctx.get().enqueueWork(()->request.apply(player));
+                    ctx.get().setPacketHandled(true);
+                },Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),GraftWeave.class,GraftWeave::encode,GraftWeave::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
+                            net.minecraftforge.api.distmarker.Dist.CLIENT,()->()->com.abovethememe.client.gui.PaperThreads.accept(receipt)));
                     ctx.get().setPacketHandled(true);
                 },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }

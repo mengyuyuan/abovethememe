@@ -1,7 +1,7 @@
 // Run from the repository root through tools/photo_desktop.py. Isolate both outputs and saves.
 gradle.beforeProject { pr ->
     if (pr == pr.rootProject && gradle.startParameter.taskNames.contains('runClient')) {
-        def dir = pr.file(pr.hasProperty('weaveSelf') ? 'build/knife/self' : 'build/knife/qa')
+        def dir = pr.file(pr.hasProperty('weaveInventory') ? 'build/knife/creative' : pr.hasProperty('weaveGraft') ? 'build/knife/graft' : pr.hasProperty('weaveSelf') ? 'build/knife/self' : 'build/knife/qa')
         pr.layout.buildDirectory.set(pr.file('build/knife/classes'))
         pr.plugins.withId('java') {
             pr.sourceSets.main.java.srcDir(pr.file('src/knifeClientTest/java'))
@@ -33,6 +33,8 @@ enableVsync:false
                     workingDir dir
                     args '--width','1600','--height','900','--username','ThreadQA'
                     systemProperty 'weave.movie', pr.hasProperty('weaveMovie')
+                    systemProperty 'weave.inventory', pr.hasProperty('weaveInventory')
+                    systemProperty 'weave.graft', pr.hasProperty('weaveGraft')
                     systemProperty 'weave.self', pr.hasProperty('weaveSelf')
                     maxHeapSize='4g'
                     jvmArgs '-XX:ActiveProcessorCount=6'

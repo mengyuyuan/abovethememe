@@ -2,6 +2,13 @@ package com.abovethememe.client.gui;
 
 import com.abovethememe.core.conceptknife.ConceptBranch;
 import com.abovethememe.core.conceptknife.KnifeFocus;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.ConceptSight;
+import com.abovethememe.item.JsonTraitPaperItem;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import com.abovethememe.registry.ModItems;
 import net.minecraft.client.Minecraft;
@@ -38,6 +45,8 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** Opt-in, isolated desktop only. Drive actual right-click, hover, cut and refresh. */
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class ThreadJourney {
+    private static final boolean creative=Boolean.getBoolean("weave.inventory");
+    private static final boolean graft=Boolean.getBoolean("weave.graft");
     private static final boolean self=Boolean.getBoolean("weave.self");
     private static final String voice=self ? "bio:silent_footsteps" : "bio:voice";
     private static boolean started, done;
@@ -57,6 +66,32 @@ public final class ThreadJourney {
             else level.setBlockAndUpdate(spot,Blocks.AIR.defaultBlockState());
         }
         level.setDayTime(10200);
+        if (creative) {
+            p.setGameMode(GameType.CREATIVE);
+            p.getInventory().setItem(18,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            p.getInventory().setItem(12,new ItemStack(Items.BOW));
+            p.getInventory().setItem(13,ConceptRules.paper("arrow_rule:create","生成普通箭","试样"));
+            p.getInventory().setItem(14,new ItemStack(Items.DIAMOND,3));
+            p.getInventory().setItem(15,JsonTraitPaperItem.createItemFoodPaper(4,.3f,null,"苹果"));
+            target=p.getId();
+            return;
+        }
+        if (graft) {
+            level.getGameRules().getRule(GameRules.RULE_ANNOUNCE_ADVANCEMENTS).set(false,p.getServer());
+            p.setGameMode(GameType.SURVIVAL);
+            p.setItemInHand(InteractionHand.MAIN_HAND,JsonTraitPaperItem.createScaleConceptPaper(.56f,"牛"));
+            p.getInventory().setItem(12,new ItemStack(Items.DIAMOND_SWORD));
+            p.getInventory().setItem(13,JsonTraitPaperItem.createItemUnbreakablePaper("试样"));
+            var cow=EntityType.COW.create(level);
+            cow.setNoAi(true);
+            cow.setPersistenceRequired();
+            cow.moveTo(origin.getX()+.5,origin.getY(),origin.getZ()+3.25,171,0);
+            cow.setYHeadRot(171); cow.yBodyRot=171;
+            level.addFreshEntity(cow);
+            target=cow.getId();
+            p.connection.teleport(origin.getX()+.5,origin.getY(),origin.getZ()+.5,0,13);
+            return;
+        }
         level.setWeatherParameters(6000,0,false,false);
         if (self) {
             p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
@@ -129,6 +164,20 @@ public final class ThreadJourney {
         var l=layout();
         if(l==null) return;
         float ms=(float)(ThreadCanvas.clock()-phaseStart);
+        if (graft) {
+            if (phase==8) {
+                var node=l.node(ConceptBranch.GRAFT);
+                move(screen,node.x(),node.y(),ms/410);
+            } else if ((phase==9 || phase==10) && !swiped && l.wires[0]!=null) {
+                var line=l.wires[0];
+                if (phase==9) move(screen,line.atX(.82f),line.atY(.82f)-14,ms/260);
+                else {
+                    move(screen,line.atX(.82f),line.atY(.82f)+12,ms/128);
+                    if (ms>=128) swiped=true;
+                }
+            }
+            return;
+        }
         switch(phase) {
             case 3,4,5,12 -> {
                 var kind=phase==3 ? (self ? ConceptBranch.FORM : ConceptBranch.SKILL)
@@ -174,9 +223,9 @@ public final class ThreadJourney {
 
     @SubscribeEvent public static void record(TickEvent.RenderTickEvent e) throws Exception {
         if (!Boolean.getBoolean("weave.movie") || e.phase!=TickEvent.Phase.END || done ||
-                phase==0 || phase==1 && age<45 || phase>8) return;
+                phase==0 || phase==1 && age<45 || phase>(graft?11:8)) return;
         long now=ThreadCanvas.clock();
-        if(now-previous<28 || pending.size()>=385) return;
+        if(now-previous<28 || pending.size()>=(graft?435:385)) return;
         previous=now;
         var target=mc.getMainRenderTarget();
         if(frames==null) {
@@ -205,6 +254,209 @@ public final class ThreadJourney {
     }
 
 
+    private static int flights() throws Exception {
+        var field=PaperThreads.class.getDeclaredField("flights");
+        field.setAccessible(true);
+        return ((java.util.List<?>)field.get(null)).size();
+    }
+
+    private static void clickCreative(int id,int button) throws Exception {
+        var view=(CreativeModeInventoryScreen)mc.screen;
+        var method=CreativeModeInventoryScreen.class.getDeclaredMethod("slotClicked",net.minecraft.world.inventory.Slot.class,
+                int.class,int.class,ClickType.class);
+        method.setAccessible(true);
+        method.invoke(view,view.getMenu().getSlot(id),id,button,ClickType.PICKUP);
+    }
+
+    private static boolean arrowGrafted(ItemStack stack) {
+        return stack.is(Items.BOW) && stack.hasTag() && stack.getTag().getInt("MemeArrowRules")==8;
+    }
+
+    private static void inventoryJourney(net.minecraft.client.server.IntegratedServer server,java.util.UUID id) throws Exception {
+        var p=mc.player;
+        switch (phase) {
+            case 1 -> {
+                if (age<55 || target==0 || mc.screen!=null || !p.isCreative()) return;
+                var view=new CreativeModeInventoryScreen(p,p.connection.enabledFeatures(),false);
+                mc.setScreen(view);
+                var method=CreativeModeInventoryScreen.class.getDeclaredMethod("selectTab",net.minecraft.world.item.CreativeModeTab.class);
+                method.setAccessible(true);
+                method.invoke(view,net.minecraft.world.item.CreativeModeTabs.allTabs().stream()
+                        .filter(t->t.getType()==net.minecraft.world.item.CreativeModeTab.Type.INVENTORY).findFirst().orElseThrow());
+                next();
+            }
+            case 2 -> {
+                if (age==12) clickCreative(13,0);
+                if (age==22) clickCreative(12,1);
+                if (age==30) {
+                    var bow=p.getInventory().getItem(12);
+                    check(arrowGrafted(bow) && p.containerMenu.getCarried().isEmpty(),"creative bow "+bow+" "+bow.getTag());
+                    check(flights()==1,"absent creative receipt");
+                    capture("creative-bow");
+                }
+                if (age==46) clickCreative(15,0);
+                if (age==55) clickCreative(14,1);
+                if (age<63) return;
+                check(p.containerMenu.getCarried().isEmpty() && flights()==1,"creative stack cursor/receipt");
+                for (var inv:java.util.List.of(p.getInventory(),server.getPlayerList().getPlayer(id).getInventory())) {
+                    check(arrowGrafted(inv.getItem(12)),"server bow");
+                    check(inv.getItem(15).getItem() instanceof JsonTraitPaperItem,"lost original paper slot");
+                    check(inv.getItem(14).is(Items.DIAMOND) && inv.getItem(14).getCount()==2
+                            && !ConceptItemGrafting.hasGraftedFood(inv.getItem(14)),"split failed");
+                    check(inv.items.stream().filter(i->i.is(Items.DIAMOND) && i.getCount()==1
+                            && ConceptItemGrafting.hasGraftedFood(i)).count()==1,"missing grafted diamond");
+                }
+                capture("creative-stack");
+                mc.screen.onClose();
+                server.execute(()->{
+                    var user=server.getPlayerList().getPlayer(id);
+                    user.setGameMode(GameType.SURVIVAL);
+                    user.getInventory().setItem(12,new ItemStack(Items.BOW));
+                    user.getInventory().setItem(13,ConceptRules.paper("arrow_rule:create","生成普通箭","试样"));
+                });
+                next();
+            }
+            case 3 -> {
+                if (age<15 || p.isCreative() || mc.screen!=null) return;
+                mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(p));
+                mc.gameMode.handleInventoryMouseClick(0,12,0,ClickType.PICKUP,p);
+                next();
+            }
+            case 4 -> {
+                if (age==10) mc.gameMode.handleInventoryMouseClick(0,13,1,ClickType.PICKUP,p);
+                if (age<18) return;
+                check(arrowGrafted(p.containerMenu.getCarried()) && p.getInventory().getItem(13).isEmpty(),"reverse bow");
+                check(arrowGrafted(server.getPlayerList().getPlayer(id).containerMenu.getCarried()),"server reverse bow");
+                done=true;
+                System.out.println("WEAVE INVENTORY PASS");
+                mc.stop();
+            }
+        }
+    }
+
+    private static void grafting(net.minecraft.client.server.IntegratedServer server,java.util.UUID id) throws Exception {
+        var p=mc.player;
+        if (phase<=1 && age<43) { mc.gui.getChat().clearMessages(false); mc.getToasts().clear(); }
+        switch (phase) {
+            case 1 -> {
+                if (age<50 || target==0 || mc.screen!=null) return;
+                check(!ConceptSight.canSee(p) && !PaperThreads.showPage(p.getMainHandItem()),"visible without knife");
+                capture("plain");
+                server.execute(()->server.getPlayerList().getPlayer(id).getInventory().setItem(18,new ItemStack(ModItems.CONCEPT_KNIFE.get())));
+                next();
+            }
+            case 2 -> {
+                if (!ConceptSight.canSee(p) || age<32) return;
+                check(PaperThreads.showPage(p.getMainHandItem()),"inventory knife hidden");
+                check(mc.hitResult instanceof EntityHitResult hit && hit.getEntity().getId()==target,"missed cow");
+                capture("link");
+                KeyMapping.click(mc.options.keyUse.getKey());
+                next();
+            }
+            case 3 -> {
+                if (age==5) capture("release");
+                if (age==10) {
+                    capture("join");
+                    check(flights()==1 && p.getMainHandItem().isEmpty(),"cow graft failed");
+                }
+                if (age<36) return;
+                server.execute(()->{
+                    var user=server.getPlayerList().getPlayer(id);
+                    var level=user.serverLevel();
+                    var item=new ItemEntity(level,origin.getX()+.5,origin.getY()+.05,origin.getZ()+2.95,new ItemStack(Items.DIAMOND,3));
+                    item.setDeltaMovement(0,0,0);
+                    item.setNeverPickUp();
+                    level.addFreshEntity(item);
+                    target=item.getId();
+                    user.setItemInHand(InteractionHand.MAIN_HAND,JsonTraitPaperItem.createItemFoodPaper(4,.3f,null,"苹果"));
+                    user.connection.teleport(origin.getX()+.5,origin.getY(),origin.getZ()+.5,0,31);
+                });
+                next();
+            }
+            case 4 -> {
+                if (age<31) return;
+                var pick=KnifeFocus.pick(p);
+                check(pick!=null && pick.mode()==MODE_ITEM_ENTITY && pick.id()==target,"missed floor "+pick);
+                capture("floor");
+                KeyMapping.click(mc.options.keyUse.getKey());
+                next();
+            }
+            case 5 -> {
+                if (age==9) {
+                    capture("floor-applied");
+                    check(flights()==1 && p.getMainHandItem().isEmpty(),"no floor graft");
+                }
+                if (age<27) return;
+                ItemEntity old=(ItemEntity)mc.level.getEntity(target);
+                check(old!=null && old.getItem().getCount()==2 && !ConceptItemGrafting.hasAnyGraft(old.getItem()),"remainder changed");
+                var items=mc.level.getEntitiesOfClass(ItemEntity.class,old.getBoundingBox().inflate(1.5));
+                check(items.stream().filter(i->i.getItem().is(Items.DIAMOND) && i.getItem().getCount()==1
+                        && ConceptItemGrafting.hasGraftedFood(i.getItem())).count()==1,"missing single graft");
+                mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(p) {
+                    @Override public void render(net.minecraft.client.gui.GuiGraphics g,int x,int y,float dt) {
+                        var slot=getMenu().getSlot(phase==6 && age<15 ? 13 : 12);
+                        super.render(g,getGuiLeft()+slot.x+8,getGuiTop()+slot.y+8,dt);
+                    }
+                });
+                next();
+            }
+            case 6 -> {
+                if (age==9) mc.gameMode.handleInventoryMouseClick(0,13,0,ClickType.PICKUP,p);
+                if (age==19) mc.gameMode.handleInventoryMouseClick(0,12,1,ClickType.PICKUP,p);
+                if (age==24) {
+                    capture("bag");
+                    check(flights()==1 && p.containerMenu.getCarried().isEmpty(),"missing bag receipt");
+                }
+                if (age<37) return;
+                check(ConceptItemGrafting.hasAnyGraft(p.getInventory().getItem(12)),"missing sword graft");
+                check(mc.screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen inv
+                        && inv.getSlotUnderMouse()!=null && inv.getSlotUnderMouse().index==12,"cursor off sword");
+                ConceptBladeSlotOverlay.onContainerKeyPressed(new ScreenEvent.KeyPressed.Pre(mc.screen,
+                        org.lwjgl.glfw.GLFW.GLFW_KEY_X,0,0));
+                mx=mc.screen.width/2;
+                my=mc.screen.height/2;
+                next();
+            }
+            case 7 -> {
+                if (age<24 || !(mc.screen instanceof TraitSeverScreen screen)) return;
+                check(screen.weaving(),"precision instead of slot threads");
+                var data=(OpenTraitSeverScreenPacket)field(screen,"data");
+                check(data.entityId()==100012 && data.previewItem().is(Items.DIAMOND_SWORD),"bad preview");
+                var l=layout();
+                check(l!=null && l.node(ConceptBranch.GRAFT)!=null,"missing graft in sword");
+                capture("inventory");
+                next();
+            }
+            case 8 -> {
+                if (age<25) return;
+                check(field(field(mc.screen,"threads"),"active")==ConceptBranch.GRAFT,"no graft rows");
+                capture("inventory-graft");
+                next();
+            }
+            case 9 -> {
+                if (age>=7) next();
+            }
+            case 10 -> {
+                if (age==6) capture("inventory-sever");
+                if (age<22) return;
+                check(!ConceptItemGrafting.hasAnyGraft(p.getInventory().getItem(12)),"graft not severed");
+                check(p.getInventory().items.stream().anyMatch(stack->stack.getItem() instanceof JsonTraitPaperItem),
+                        "missing recovered paper");
+                mc.screen.onClose();
+                check(mc.screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen,"lost bag");
+                next();
+            }
+            case 11 -> {
+                if (age<10) return;
+                capture("inventory-return");
+                endRecording();
+                done=true;
+                System.out.println("WEAVE GRAFT PASS");
+                mc.stop();
+            }
+        }
+    }
+
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if(event.phase!=TickEvent.Phase.END || done) return;
         mc=Minecraft.getInstance();
@@ -227,6 +479,8 @@ public final class ThreadJourney {
             if(mc.player==null || mc.level==null || server==null) return;
             var id=mc.player.getUUID();
             ++age;
+            if (creative && phase>0) { inventoryJourney(server,id); return; }
+            if (graft && phase>0) { grafting(server,id); return; }
             switch(phase) {
                 case 0 -> {
                     if(mc.screen!=null) return;

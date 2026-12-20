@@ -16,6 +16,14 @@ TEXTURE_IDS={
 
 
 def translate(name,s,calls):
+    if name == "PaperHandMixin":
+        s=s.replace("ItemInHandRenderer", "FirstPersonHandsAndItemsRenderer").replace("renderArmWithItem", "submitArmWithItem")
+    if name == "PaperTitle":
+        s=s.replace("Axis.ZP.rotation(-sheet.roll())","-sheet.roll()")
+        s=s.replace("texture.setFilter(true,false)",R+"Frames.linear(texture,false)")
+        s=s.replace("g.setColor(1,1,1,opacity);","").replace("g.setColor(1,1,1,1);","")
+        s=s.replace("g.blit(ID,-W/2,-H/2,W,H,0f,0f,W,H,W,H);",
+                    "g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,ID,-W/2,-H/2,0f,0f,W,H,W,H,W,H,net.minecraft.util.ARGB.white(opacity));")
     if name == "ThreadSight":
         # 26.3 ItemEntityRenderState animates bobbing from ageInTicks, not pickup age.
         s=s.replace("drop.getAge()+partial", "drop.tickCount+partial")

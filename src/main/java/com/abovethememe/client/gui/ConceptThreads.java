@@ -34,6 +34,13 @@ final class ConceptThreads {
     private TraitEntry hovered;
     private Layout layout;
     private Fold closing;
+    private record Origin(int id,float x,float y,long time) {}
+    private static Origin pendingSlot;
+    private Origin origin;
+
+    static void liftFromSlot(int id,float x,float y) {
+        pendingSlot=new Origin(id,x,y,clock());
+    }
 
     ConceptThreads(TraitSeverScreen screen, OpenTraitSeverScreenPacket packet) {
         owner = screen;
@@ -42,7 +49,7 @@ final class ConceptThreads {
 
     static boolean supports(OpenTraitSeverScreenPacket data) {
         return switch (data.targetMode()) {
-            case MODE_ENTITY, MODE_SELF, MODE_BLOCK, MODE_ITEM_ENTITY, MODE_OFFHAND_ITEM -> true;
+            case MODE_ENTITY, MODE_SELF, MODE_BLOCK, MODE_ITEM_ENTITY, MODE_OFFHAND_ITEM, MODE_CONTAINER_SLOT -> true;
             default -> false;
         };
     }
@@ -56,6 +63,9 @@ final class ConceptThreads {
             closing = null;
             collapsed = null;
             opened = clock();
+            origin=packet.targetMode()==MODE_CONTAINER_SLOT && pendingSlot!=null
+                    && pendingSlot.id==packet.entityId() && opened-pendingSlot.time<2000 ? pendingSlot : null;
+            pendingSlot=null;
             resetPointer();
         }
         data = packet;
@@ -251,8 +261,10 @@ final class ConceptThreads {
             float phase=kind.ordinal()*2.57f;
             float pull=1-weight*.77f;
             int tone=weight>.32f ? WARM : SILVER;
-            c.wisp(s,1,tone,.55f*a,phase,(7+2*cos(phase))*pull);
-            c.wisp(s,1,PEARL,.31f*a,-phase,-(5+sin(phase))*pull);
+            if (!inspectingStack()) {
+                c.wisp(s,1,tone,.55f*a,phase,(7+2*cos(phase))*pull);
+                c.wisp(s,1,PEARL,.31f*a,-phase,-(5+sin(phase))*pull);
+            }
             c.silk(s,0,1,tone,a*(.72f+.16f*n.depth+.2f*weight),.34f+.27f*n.depth+.32f*weight,true,phase*.13f);
             c.glow(s.x(),s.y(),2.25f+weight*1.4f,tone,.55f*a);
             // The initial contact travels from the selected node back into its subject.
@@ -455,8 +467,22 @@ final class ConceptThreads {
     }
 
     private float glanceX,glanceY;
+    private float iconSize;
+
+    private boolean inspectingStack() {
+        return data.targetMode()==MODE_CONTAINER_SLOT || data.targetMode()==MODE_OFFHAND_ITEM;
+    }
 
     private ThreadSight.Anchor subject(GuiGraphics gui,int w,int h,int mx,int my,long now) {
+        if (inspectingStack()) {
+            float age=(now-opened)*.001f, lift=smooth(age/.36f);
+            iconSize=mix(16,Math.min(92,Math.min(h*.225f,w*.124f)),lift);
+            float x=mix(origin==null ? w*.5f : origin.x*w,w*.5f+clamp((mx-w*.5f)*.035f,-4,4),lift);
+            float y=mix(origin==null ? h*.72f : origin.y*h,h*.468f+sin(age*1.66f)*3, lift)
+                    -sin(lift*3.141593f)*9;
+            // Attach inside the icon. A diagonal tool is mostly transparent at the edge of its square.
+            return new ThreadSight.Anchor(x,y,iconSize*.073f,iconSize*.04f);
+        }
         if (data.targetMode()!=MODE_SELF)
             return ThreadSight.project(data.targetMode(),data.entityId(),data.targetPos(),w,h);
         var mc=Minecraft.getInstance();
@@ -508,6 +534,12 @@ final class ConceptThreads {
         float t=ease((now-opened)/320f);
         focus=mix(focus,active==null ? 0 : 1,1-(float)Math.exp(-dt*10));
         c.shadeWorld(w,h,t,focus);
+        if (inspectingStack() && !data.previewItem().isEmpty()) {
+            c.glow(anchor.x(),anchor.y(),iconSize*2.15f,INK,.89f*t);
+            c.glow(anchor.x(),anchor.y(),iconSize*.8f,INK,.86f*t);
+            c.glow(anchor.x(),anchor.y(),iconSize*.65f,0x86BDFF,.31f*t);
+            c.receipt(data.previewItem(),anchor.x(),anchor.y(),iconSize/16);
+        }
         if (closing!=null && !closing.paint(c,now)) closing=null;
         branches(c);
         header(c,mx,my,t);

@@ -1,13 +1,23 @@
 package com.abovethememe.client.gui;
 
 import com.abovethememe.client.ClientSetup;
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
+import com.abovethememe.core.conceptknife.ConceptSight;
+import com.abovethememe.core.conceptknife.KnifeFocus;
+import com.abovethememe.item.JsonTraitPaperItem;
+import net.minecraft.world.entity.item.ItemEntity;
 import com.abovethememe.core.conceptknife.ConceptBranch;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.SeverTraitRequestPacket;
 import net.minecraft.client.CameraType;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -51,6 +61,18 @@ public final class ThreadJourney {
         return total;
     }
 
+    private static void creativeClick(Minecraft mc, int index, int button) {
+        var screen=(CreativeModeInventoryScreen)mc.gui.screen();
+        var bag=mc.player.getInventory();
+        Slot slot=screen.getMenu().slots.stream().filter(s->s.container==bag && s.getItem()==bag.getItem(index))
+                .findFirst().orElseThrow();
+        try {
+            var method=CreativeModeInventoryScreen.class.getDeclaredMethod("slotClicked",Slot.class,int.class,int.class,ContainerInput.class);
+            method.setAccessible(true);
+            method.invoke(screen,slot,slot.index,button,ContainerInput.PICKUP);
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
     public static boolean tick(Minecraft mc,java.util.function.Consumer<String> screenshot) {
         var p=mc.player;
         if (step==0) {
@@ -84,7 +106,78 @@ public final class ThreadJourney {
             advance("right click");
             return false;
         }
+        if (step>=9) {
+            mc.gui.toastManager().clear();
+            if (step==9 && elapsed>950) {
+                var focus=KnifeFocus.pick(p);
+                if (!ConceptSight.canSee(p) || !PaperThreads.showPage(p.getMainHandItem())
+                        || focus==null || focus.id()!=target)
+                    throw new AssertionError("no paper aim "+focus+" "+target+" "+p.getMainHandItem());
+                screenshot.accept("paper");
+                KeyMapping.click(mc.options.keyUse.key);
+                advance("aimed loose paper at diamond");
+            } else if (step==10 && elapsed>400 && mc.level.getEntity(target) instanceof ItemEntity item
+                    && ConceptItemGrafting.hasGraftedFood(item.getItem())) {
+                screenshot.accept("graft");
+                try {
+                    var experiences=PaperThreads.class.getDeclaredField("flights");
+                    experiences.setAccessible(true);
+                    if (((java.util.List<?>)experiences.get(null)).size()!=1)
+                        throw new AssertionError("missing floor response");
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                advance("food attached");
+            } else if (step==11 && elapsed>620) {
+                ConceptThreads.liftFromSlot(100012,.42f,.60f);
+                ModNetwork.sendToServer(new SeverTraitRequestPacket(OpenTraitSeverScreenPacket.MODE_CONTAINER_SLOT,
+                        12,net.minecraft.core.BlockPos.ZERO,SeverTraitRequestPacket.ACTION_OPEN_CONTAINER_SLOT,1,"",0));
+                advance("inventory sword");
+            } else if (step==12 && elapsed>930 && mc.gui.screen() instanceof TraitSeverScreen view) {
+                var packet=(OpenTraitSeverScreenPacket)field(view,"data");
+                if (!view.weaving() || !packet.previewItem().is(Items.DIAMOND_SWORD) || packet.entries().isEmpty())
+                    throw new AssertionError("missing slot preview");
+                screenshot.accept("inventory-threads");
+                view.onClose();
+                var server=mc.getSingleplayerServer();
+                var id=p.getUUID();
+                server.execute(()->{
+                    var pilot=server.getPlayerList().getPlayer(id);
+                    pilot.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                    pilot.getInventory().setItem(6,JsonTraitPaperItem.createItemFoodPaper(4,.3f,null,"苹果"));
+                    pilot.getInventory().setItem(7,new ItemStack(Items.DIAMOND,3));
+                });
+                advance("ready creative hotbar");
+            } else if (step==13 && elapsed>500 && p.isCreative() && p.getInventory().getItem(7).getCount()==3) {
+                mc.gui.setScreen(new CreativeModeInventoryScreen(p,p.connection.enabledFeatures(),false));
+                advance("open creative hotbar");
+            } else if (step==14 && elapsed>350) {
+                creativeClick(mc,6,0);
+                advance("pick paper");
+            } else if (step==15 && elapsed>350) {
+                creativeClick(mc,7,1);
+                advance("place on stack");
+            } else if (step==16 && elapsed>395) {
+                for (var inv:java.util.List.of(p.getInventory(),
+                        mc.getSingleplayerServer().getPlayerList().getPlayer(p.getUUID()).getInventory())) {
+                    if (!inv.getItem(7).is(Items.DIAMOND) || inv.getItem(7).getCount()!=2
+                            || ConceptItemGrafting.hasGraftedFood(inv.getItem(7))
+                            || !(inv.getItem(6).getItem() instanceof JsonTraitPaperItem))
+                        throw new AssertionError("invalid hotbar stacks "+inv.getItem(6)+" "+inv.getItem(7));
+                    int changed=0;
+                    for (int i=0;i<36;i++) {
+                        var item=inv.getItem(i);
+                        if (item.is(Items.DIAMOND) && ConceptItemGrafting.hasGraftedFood(item)) changed+=item.getCount();
+                    }
+                    if (changed!=1) throw new AssertionError("bad result count "+changed);
+                }
+                if (!p.containerMenu.getCarried().isEmpty()) throw new AssertionError("leftover cursor");
+                screenshot.accept("creative-stack");
+                advance("PASS");
+                return true;
+            }
+            return false;
+        }
         if (!(mc.gui.screen() instanceof TraitSeverScreen screen)) return false;
+        mc.gui.toastManager().clear();
         var threads=(ConceptThreads)field(screen,"threads");
         if (threads==null) throw new AssertionError("no immersive view");
         var layout=(ConceptThreads.Layout)field(threads,"layout");
@@ -148,8 +241,23 @@ public final class ThreadJourney {
                 throw new AssertionError("wrong self strand");
             screenshot.accept("self-cut");
             screen.onClose();
-            advance("PASS");
-            return true;
+            var server=mc.getSingleplayerServer();
+            var id=p.getUUID();
+            server.execute(()->{
+                var pilot=server.getPlayerList().getPlayer(id);
+                pilot.getInventory().setItem(20,pilot.getMainHandItem().copy());
+                pilot.getInventory().setItem(12,new ItemStack(Items.DIAMOND_SWORD));
+                pilot.setItemInHand(InteractionHand.MAIN_HAND,JsonTraitPaperItem.createItemFoodPaper(4,.3f,null,"苹果"));
+                pilot.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
+                var pos=pilot.getEyePosition().add(pilot.getLookAngle().scale(2.7)).add(0,-.19,0);
+                var item=new ItemEntity(pilot.level(),pos.x,pos.y,pos.z,new ItemStack(Items.DIAMOND));
+                item.setDeltaMovement(0,0,0);
+                item.setNeverPickUp();
+                item.setNoGravity(true);
+                pilot.level().addFreshEntity(item);
+                target=item.getId();
+            });
+            advance("equipped food paper");
         }
         return false;
     }

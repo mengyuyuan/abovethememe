@@ -383,7 +383,7 @@ public final class OobTooltipRenderer {
             return new OobTooltipHeaderComponent.Data("OOB-实体方块", "物理固化", "实体形态标本", 0x9B8ABF, false);
         }
         if (item instanceof JsonTraitPaperItem) {
-            return new OobTooltipHeaderComponent.Data("OOB-特性样本纸", "解构切片", "可贴人/跨物嫁接", 0x9B8ABF, false);
+            return new OobTooltipHeaderComponent.Data("OOB-特性样本纸", "解构切片", "拿纸右键物品", 0x9B8ABF, false);
         }
         return new OobTooltipHeaderComponent.Data("OOB-概念嫁接体", "异变载体", "已铭刻概念", 0x9B8ABF, false);
     }
@@ -513,7 +513,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 右键空气/自己：将该特性、生物被动、主动绝技或 Mod 法则【永久】铭刻到自己身上（死亡重进保留，按 X 随时剥回）。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 直接右键生物或其他玩家，把这张特性纸贴到目标身上。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 方块特性纸与 [方块UI] 纸：潜行右键世界任意方块，即可把硬度/光照/防爆/红石/完整功能UI与HUD嫁接上去；[方块UI] 纸对空气普通右键可装备到自身，潜行+右键空气切换远程链接模式。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 跨载体嫁接：在工作台/2×2合成格与任意物品合成、或在背包中持纸右键点击目标物品、或在铁砧合并，即可把能力永久赋予该物品！", OOB_CONCEPT);
+            addWrapped(elements, font, wrapW, "• 背包里左键拿起纸，右键目标物品。一张纸只贴一件。也可以直接右键地上的物品。", OOB_CONCEPT);
         }
 
         if (item instanceof MinedEntityBlockItem) {

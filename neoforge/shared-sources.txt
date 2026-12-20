@@ -38,6 +38,9 @@ com/abovethememe/client/gui/LoomPatternSync.java
 com/abovethememe/client/gui/MinedEntityConfigScreen.java
 com/abovethememe/client/gui/OobArchiveRepository.java
 com/abovethememe/client/gui/OobTooltipHeaderComponent.java
+com/abovethememe/client/gui/PaperArt.java
+com/abovethememe/client/gui/PaperThreads.java
+com/abovethememe/client/gui/PaperTitle.java
 com/abovethememe/client/gui/RightClickScreen.java
 com/abovethememe/client/gui/RouteLibrary.java
 com/abovethememe/client/gui/StoryProofScreen.java
@@ -116,8 +119,11 @@ com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptBranch.java
 com/abovethememe/core/conceptknife/ConceptDirectory.java
+com/abovethememe/core/conceptknife/GraftSlot.java
+com/abovethememe/core/conceptknife/GraftWeave.java
 com/abovethememe/core/conceptknife/ItemLooks.java
 com/abovethememe/core/conceptknife/KnifeBossTargets.java
+com/abovethememe/core/conceptknife/PaperDrop.java
 com/abovethememe/mixin/ArcaneExecutionMixin.java
 com/abovethememe/core/conceptknife/KnifeFocus.java
 com/abovethememe/core/conceptknife/PlayerTraitRespawn.java
@@ -437,6 +443,7 @@ com/abovethememe/mixin/PhotoChunkMixin.java
 com/abovethememe/photo/PhotoCuts.java
 com/abovethememe/photo/FingerLayer.java
 com/abovethememe/photo/FingerGesture.java
+com/abovethememe/mixin/client/PaperHandMixin.java
 com/abovethememe/mixin/client/PhotoHandMixin.java
 com/abovethememe/photo/PhotoTicks.java
 com/abovethememe/photo/PhotoMemory.java

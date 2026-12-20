@@ -37,6 +37,9 @@ def encode(folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--self", action="store_true", help="encode the -PweaveSelf recording")
-    mode = "self" if parser.parse_args().self else "qa"
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--self", action="store_true", help="encode the -PweaveSelf recording")
+    mode_group.add_argument("--graft", action="store_true", help="encode the -PweaveGraft recording")
+    args = parser.parse_args()
+    mode = "graft" if args.graft else "self" if args.self else "qa"
     encode(Path(__file__).resolve().parents[1] / "build/knife" / mode)

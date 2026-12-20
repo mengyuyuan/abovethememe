@@ -10,7 +10,7 @@
 | Java | 25 |
 | Fabric Loader | 0.20.1 |
 | Fabric API | 0.170.0+26.3 |
-| 模因之上 | `abovethememe-MC26.3-Fabric-1.1.0-preview.10.jar` |
+| 模因之上 | `abovethememe-MC26.3-Fabric-1.1.0-preview.11.jar` |
 
 将该模组和对应的 Fabric API 放进这个实例的 `mods` 目录。多人游戏在服务端与客户端都安装同一版本。已有其他版本世界时，建议另建实例，先备份存档和相册。不同加载器之间的整档迁移、混连、第三方光影和其他模组的私有行为仍需在实际整合包里验证。
 
@@ -29,7 +29,7 @@
 python ..\..\tools\photo_desktop.py -PclientTest runClient
 ```
 
-第一条运行服务端 GameTest，报告位于 `build/qa/server/reports/tests.xml`。第二条仅用于 Windows，在隔离桌面运行客户端流程，检查角色、龙脊和概念刀等实际交互。概念刀流程会右键生物取走叫声，再按 X 解构自己，检查穿戴装备、切下脚步与收到特性纸。测试目录为 `build/qa/client`。客户端和服务端测试请分开执行。
+第一条运行服务端 GameTest，报告位于 `build/qa/server/reports/tests.xml`。第二条仅用于 Windows，在隔离桌面运行客户端流程，检查角色、龙脊和概念刀等实际交互。背包流程会打开剑的丝线，再在创造物品栏拿起食物特性纸，右键一叠钻石，核对纸的位置及服务端和客户端各自的产物数量。概念刀流程会右键生物取走叫声，再按 X 解构自己，检查穿戴装备、切下脚步与收到特性纸。随后把刀移入普通背包格，主手持纸给掉落的钻石附加食性，再解构背包中的钻石剑。测试目录为 `build/qa/client`。客户端和服务端测试请分开执行。
 
 ## 维护
 

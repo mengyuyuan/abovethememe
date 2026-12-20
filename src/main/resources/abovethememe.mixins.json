@@ -211,6 +211,7 @@
     "client.PhotoAtlasAccess",
     "client.PhotoTileMixin",
     "client.PhotoKeyMixin",
+    "client.PaperHandMixin",
     "client.PhotoHandsViewMixin",
     "client.PhotoChunkViewMixin",
     "client.PhotoWeatherMixin",
