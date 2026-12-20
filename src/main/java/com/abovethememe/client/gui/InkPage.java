@@ -45,6 +45,14 @@ final class InkPage {
         catchY=clamp(ry,20,sh*.37f);
     }
 
+    void leaves(ThreadCanvas c,boolean spread,boolean index) {
+        // The scene stays open between the two columns while annotating an entity or a block.
+        if(floating) return;
+        WorldWriting.gather(c,sw,sh,index?book.columnX()-11:book.mid(),sh*.44f,now-born);
+        InkLeaf.show(c,book,spread,index,smooth((now-born)/370f),fold,
+                emerging==born?1:(now-emerging)/365f,backwards);
+    }
+
     float x() { return anchorX; }
     float y() { return anchorY; }
     float presence() { return open*(1-fold); }
@@ -123,7 +131,8 @@ final class InkPage {
     void letters(ThreadCanvas c,String value,float x,float y,float size,int rgb,float a,int seed,boolean gather) {
         if(value.isEmpty() || a<=.015f) return;
         float delay=hash(seed)*.18f;
-        float age=(now-emerging)/570f;
+        boolean low=AnomalyHud.reduced();
+        float age=low?3:(now-emerging)/570f;
         float fade=closing()?(now-ending)/610f:0;
         for(int index=0;index<value.length();index++) {
             float lag=delay+index*.033f;
@@ -131,8 +140,8 @@ final class InkPage {
             float back=closing()?smooth((fade-lag*.58f)*1.29f):0;
             float reach=ease(t)*(1-back);
             float px=x+(index-(value.length()-1)*.5f)*size;
-            float py=y+.59f*sin(c.time*.95f+index*.83f+seed);
-            if (gather) {
+            float py=y+(low?0:.59f*sin(c.time*.95f+index*.83f+seed));
+            if (gather && !low) {
                 float arch=sin(reach*3.141593f);
                 px=mix(anchorX,px,reach)+arch*13*cos(seed+index);
                 py=mix(anchorY,py,reach)+arch*(20*sin(index*1.85f+seed)-12);
@@ -201,7 +210,7 @@ final class InkPage {
         if(t<1) c.glow(markX,markY,5+11*t,GOLDLIGHT,.55f*(1-t));
         int mid=book.mid(),y=Math.min(sh-30,book.bottom()+13);
         String text=c.fit(hint.isEmpty()?instructions:hint,Math.min(sw-36,book.half()*2+44));
-        if(!text.isBlank()) {
+        if(!text.isBlank() && (!hint.isEmpty() || now-emerging<4000 || AnomalyHud.full())) {
             veil(c,mid,y,Math.max(82,c.font.width(text)*.9f),18,INK,presence()*.88f);
             c.center(text,mid,y,hint.isEmpty()?FAINT:GOLDLIGHT,hint.isEmpty()?.89f:1);
         }

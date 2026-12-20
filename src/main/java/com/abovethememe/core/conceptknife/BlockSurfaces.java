@@ -180,6 +180,14 @@ public final class BlockSurfaces {
         }
         return false;
     }
+    static boolean hasCut(Focus f,UUID token,boolean surface) {
+        var site=at(f,false);
+        if (site==null) return false;
+        String field=surface ? ItemLooks.SKIN : ItemLooks.GESTURE;
+        for (var unit:site.units) if (unit.hasUUID(field) && token.equals(unit.getUUID(field))) return true;
+        return false;
+    }
+
     static boolean give(Focus f,String key,UUID token,boolean surface) {
         var site=at(f,true);
         if (site==null) return false;

@@ -66,6 +66,7 @@ public final class ThreadJourney {
             else level.setBlockAndUpdate(spot,Blocks.AIR.defaultBlockState());
         }
         level.setDayTime(10200);
+        if (FieldJourney.active) { FieldJourney.place(p,origin); return; }
         if (AuthorJourney.active) { AuthorJourney.place(p,origin); return; }
         if (creative) {
             p.setGameMode(GameType.CREATIVE);
@@ -483,7 +484,7 @@ public final class ThreadJourney {
         if(event.phase!=TickEvent.Phase.END || done) return;
         mc=Minecraft.getInstance();
         try {
-            check(++ticks<3300 && (AuthorJourney.active || age<420),"timeout in "+phase+" "+mc.screen);
+            check(++ticks<3300 && (AuthorJourney.active || age<(FieldJourney.active?670:420)),"timeout in "+phase+" "+mc.screen);
             if(mc.getOverlay()!=null) return;
             if(!started) {
                 if(mc.screen instanceof AccessibilityOnboardingScreen)mc.setScreen(new TitleScreen());
@@ -501,6 +502,10 @@ public final class ThreadJourney {
             if(mc.player==null || mc.level==null || server==null) return;
             var id=mc.player.getUUID();
             ++age;
+            if (FieldJourney.active && phase>0) {
+                if (FieldJourney.run(mc,server,id)) { done=true; mc.stop(); }
+                return;
+            }
             if (AuthorJourney.active && phase>0) {
                 if (AuthorJourney.run(mc,server,id)) { endRecording(); done=true; mc.stop(); }
                 return;

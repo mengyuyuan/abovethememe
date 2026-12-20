@@ -101,9 +101,9 @@ public final class PaperThreads {
             if (msg.actor()!=viewer) return;
             if (msg.mode()==MODE_CONTAINER_SLOT && msg.menu()!=mc.player.containerMenu.containerId) return;
         }
-        String chars=msg.actor()==viewer && now-lastRead<260 && !words.isEmpty() && msg.ink()==inscription
+        String chars=msg.actor()==viewer && now-lastRead<260 && !words.isEmpty() && msg.tone()==inscription
                 && msg.mode()!=MODE_CONTAINER_SLOT && !msg.offhand()
-                ? words : GraftWeave.seal(msg.ink());
+                ? words : GraftWeave.seal(msg.tone());
         // Rapid use replaces the previous thread from that hand. Never double up on one paper.
         flights.removeIf(f->f.msg.actor()==msg.actor() && f.msg.offhand()==msg.offhand()
                 && (msg.mode()==MODE_CONTAINER_SLOT)==(f.msg.mode()==MODE_CONTAINER_SLOT));
@@ -228,7 +228,8 @@ public final class PaperThreads {
             Pin end=target(msg.mode(),msg.target(),msg.point(),w,h);
             if (start==null || end==null) continue;
             float t=(now-f.start)/(float)LIFE;
-            PaperArt.sew(c,start.x,start.y,end.x,end.y,t,
+            if (msg.restored()) PaperArt.closeSeam(c,start.x,start.y,end.x,end.y,t,s);
+            else PaperArt.sew(c,start.x,start.y,end.x,end.y,t,
                     1-smooth((t-.81f)/.19f),s,false,false);
         }
         c.submit();
@@ -299,7 +300,8 @@ public final class PaperThreads {
                     var page=new PaperArt.Sheet(sx+side*7,sy,.2f,.15f*side,side);
                     PaperArt.sheet(c,page,1-begin,begin);
                 }
-                PaperArt.sew(c,sx,sy,x,y,t,1-smooth((t-.78f)/.22f),.85f,false,true);
+                if (msg.restored()) PaperArt.closeSeam(c,sx,sy,x,y,t,.65f);
+                else PaperArt.sew(c,sx,sy,x,y,t,1-smooth((t-.78f)/.22f),.85f,false,true);
             }
             c.submit();
         } finally {

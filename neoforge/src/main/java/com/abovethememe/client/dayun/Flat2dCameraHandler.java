@@ -1,5 +1,6 @@
 package com.abovethememe.client.dayun;
 
+import com.abovethememe.client.gui.AnomalyHud;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
 import com.abovethememe.capability.flat2d.IFlat2dCapability;
@@ -428,6 +429,15 @@ public class Flat2dCameraHandler {
 
         if (mc.player.getVehicle() instanceof DayunFlatEntity flat) {
             if (hasTool || holdingBox) {
+                if (!AnomalyHud.full()) {
+                    boolean alert = flat.getBuckTelegraph() > 0;
+                    if (alert || !flat.isTamed() || AnomalyHud.Hint.RIDE.show(holdingBox ? 1 : 2)) {
+                        String jump = mc.options.keyJump.getTranslatedKeyMessage().getString();
+                        AnomalyHud.hint(gg, alert ? jump + "  稳住" : !flat.isTamed() ? "驯服  " + flat.getTameProgress() + "%"
+                                : holdingBox ? "右键  封存大运" : jump + "  漂移    Alt  更多", h - 56, alert ? 0xffaf60 : 0xc8e8de);
+                    }
+                    return;
+                }
                 String msg = flat.isTamed()
                         ? "✦ [已驯服二维大运] 骑着直接持空异常收容盒右键即可封存！(WASD 贴墙驰骋 | Space 涡轮漂移 | Shift 下车)"
                         : "✦ [大运驯服: " + flat.getTameProgress() + "%] "
@@ -440,6 +450,22 @@ public class Flat2dCameraHandler {
 
         IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
         if (cap == null || !cap.is2d()) {
+            return;
+        }
+        if (!AnomalyHud.full()) {
+            if (!hasTool) return;
+            boolean boat = Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player);
+            boolean flying = Flat2dPaperAirplaneRenderer.isPaperAirplaneActive(mc.player);
+            boolean wet = cap.getWetTicks() > 0;
+            int mode = (boat ? 20 : flying ? 21 : cap.getSurfaceMode().ordinal()) + (wet ? 30 : 0);
+            if (AnomalyHud.Hint.FLAT.show(mode)) {
+                String jump = mc.options.keyJump.getTranslatedKeyMessage().getString();
+                String sneak = mc.options.keyShift.getTranslatedKeyMessage().getString();
+                String text = boat ? "靠岸后  " + jump + "  滑翔" : wet ? "纸面湿透了  ·  靠火烘干"
+                        : flying ? sneak + "  俯冲    热气流上升" : cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING ?
+                          jump + "  弹起    " + sneak + "  穿缝" : "长按 " + jump + "  滑翔";
+                AnomalyHud.hint(gg, text + "    Alt  更多", h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
+            }
             return;
         }
         gg.fill(0, 0, w, 2, 0x88151518);

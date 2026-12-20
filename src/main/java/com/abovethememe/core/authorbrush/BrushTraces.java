@@ -23,7 +23,8 @@ public record BrushTraces(String dimension,List<Mark> marks) {
     private static final int LIMIT=36;
     private static final Map<ServerPlayer,BrushTraces> SENT=new WeakHashMap<>();
 
-    public record Mark(RealityLogEntry.ClientView entry, BlockPos pos) {
+    public record Mark(RealityLogEntry.ClientView entry, BlockPos pos, int body) {
+        public Mark(RealityLogEntry.ClientView entry,BlockPos pos) { this(entry,pos,-1); }
         public int id() { return entry.id(); }
         public int saved() { return entry.saved(); }
         public int count() { return entry.count(); }
@@ -100,6 +101,21 @@ public record BrushTraces(String dimension,List<Mark> marks) {
                 who,what,detail,amount,saved);
     }
 
+    // Living events can trail their actual subject while it is still at the scene.
+    // Never attach a historical death to a respawned player, or a group to a single lookalike.
+    private static int body(ServerPlayer p,RealityLogEntry e) {
+        if(e.entityUuids().isEmpty()) return -1;
+        switch(e.category()) {
+            case DAMAGE, ANOMALY, TARGET, ENTITY -> { }
+            case SPAWN -> { if(e.entityUuids().size()!=1) return -1; }
+            default -> { return -1; }
+        }
+        var entity=p.serverLevel().getEntity(e.entityUuids().get(0));
+        return entity instanceof net.minecraft.world.entity.LivingEntity target && target!=p && target.isAlive()
+                && target.blockPosition().distSqr(e.originPos())<=64 && !target.isInvisibleTo(p)
+                && p.hasLineOfSight(target) ? target.getId() : -1;
+    }
+
     public static void update(ServerPlayer p) {
         if(p.connection==null) return;
         if(!held(p)) {
@@ -116,7 +132,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
                 for(int i=history.size()-1;i>=0 && visible.size()<LIMIT;i--) {
                     var e=history.get(i);
                     if(e.redacted() || priority(e)!=rank || !dim.equals(e.dimensionId())) continue;
-                    if(e.originPos().distSqr(at)<=RANGE*RANGE) visible.add(new Mark(e.toClientView(),e.originPos().immutable()));
+                    if(e.originPos().distSqr(at)<=RANGE*RANGE) visible.add(new Mark(e.toClientView(),e.originPos().immutable(),body(p,e)));
                 }
             }
         }
@@ -136,6 +152,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         for(Mark mark:snapshot.marks) {
             mark.entry.write(out);
             out.writeLong(mark.pos.asLong());
+            out.writeInt(mark.body);
         }
     }
 
@@ -144,7 +161,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         int n=in.readUnsignedByte();
         if(n>LIMIT) throw new IllegalArgumentException("Too many records");
         var list=new ArrayList<Mark>(n);
-        for(int i=0;i<n;i++) list.add(new Mark(RealityLogEntry.ClientView.read(in),BlockPos.of(in.readLong())));
+        for(int i=0;i<n;i++) list.add(new Mark(RealityLogEntry.ClientView.read(in),BlockPos.of(in.readLong()),in.readInt()));
         return new BrushTraces(dimension,List.copyOf(list));
     }
 }

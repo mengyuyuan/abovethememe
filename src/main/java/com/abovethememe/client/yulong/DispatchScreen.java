@@ -17,6 +17,8 @@ public final class DispatchScreen extends Screen {
     private static final int W=344,H=210, LOW=0xff204049, BRIGHT=0xff11493f;
     private static final String[] NAMES={"善良","马化","苦闷","认知同化"};
     private boolean review;
+    private Briefing projected;
+    private net.minecraft.world.item.ItemStack sample;
     private float zoom;
     private int lx,ly;
 
@@ -50,6 +52,15 @@ public final class DispatchScreen extends Screen {
         g.fillGradient(0,0,W,H,0xfa0d202b,0xfc091923);
         g.fill(0,0,64,2,MINT);
         for (int i=0;i<3;i++) g.fill(68+6*i,0,71+6*i,2,0xff328479);
+        if (job!=projected) {
+            projected=job;
+            sample=XiaoshiClient.sample(job);
+        }
+        float wave=com.abovethememe.client.gui.AnomalyHud.reduced()?0:
+                (float)Math.sin((minecraft.player.tickCount+partial)*.1f);
+        g.fillGradient(137,2,182,26,0x052ebf9e,0x3810daba);
+        g.fill(146,25,173,26,MINT);
+        g.renderItem(sample,152,6+Math.round(wave));
         g.drawString(font,"小时",12,11,MINT,false);
         g.drawString(font,"/  玉龙基地",41,11,PAPER,false);
         button(g,202,6,113,state.getBoolean("InYulong")?"返回原处":"展开 3614 号门",inside(mx,my,202,6,113,17));
@@ -109,6 +120,10 @@ public final class DispatchScreen extends Screen {
     @Override public boolean mouseClicked(double rawX,double rawY,int button) {
         int x=x(rawX),y=y(rawY);
         if (button!=0) return false;
+        if (inside(x,y,137,2,45,25)) {
+            XiaoshiClient.exhibit(current().archive,current().title,XiaoshiClient.sample(current()));
+            return true;
+        }
         if (inside(x,y,202,6,113,17)) { request(TRANSIT); return true; }
         if (inside(x,y,W-24,0,24,26)) { onClose(); return true; }
         for (var b:Briefing.values()) if (inside(x,y,8,37+b.ordinal()*31,103,28)) {

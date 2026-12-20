@@ -229,6 +229,7 @@
     "client.WieldPoseMixin",
     "client.UseArmMixin",
     "client.WindowMixin",
+    "client.HudMotionMixin",
     "client.ClientToolMixin",
     "client.FlightInputMixin",
     "client.AimuHurtCameraMixin",

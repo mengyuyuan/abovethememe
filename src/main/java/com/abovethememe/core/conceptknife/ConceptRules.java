@@ -234,8 +234,9 @@ public final class ConceptRules {
         String key = key(paper);
         for (RuleLayer layer : LAYERS) {
             if (!key.startsWith(layer.prefix())) continue;
+            boolean restore=ItemLooks.restores(focus,focus.stack(),key);
             if (!layer.apply(focus,paper,key.substring(layer.prefix().length()))) return false;
-            GraftWeave.graft(focus,paper);
+            GraftWeave.graft(focus,paper,restore);
             paper.shrink(1);
             user.getInventory().setChanged();
             ConceptSight.sound(user.serverLevel(), user.blockPosition(),SoundEvents.AMETHYST_BLOCK_CHIME,
@@ -275,7 +276,7 @@ public final class ConceptRules {
             boolean toItem = hand == InteractionHand.MAIN_HAND && sp.isShiftKeyDown() && !offhand.isEmpty();
             if (toItem && RightClickChoices.preview(sp,null,offhand,stack,false))
                 return InteractionResultHolder.sidedSuccess(stack,false);
-            int ink=toItem ? GraftWeave.ink(stack) : 0;
+            int ink=toItem ? GraftWeave.itemInk(stack,offhand) : 0;
             boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(paperTarget(sp,stack,null),stack);
             if (used && stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
             if (used && toItem) {
@@ -311,7 +312,7 @@ public final class ConceptRules {
         if (action != ClickAction.SECONDARY || !slot.hasItem() || !slot.allowModification(player)) return false;
         if (player instanceof ServerPlayer sp) {
             if (RightClickChoices.preview(sp,slot,slot.getItem(),paper,false)) return true;
-            int ink=GraftWeave.ink(paper);
+            int ink=GraftWeave.itemInk(paper,slot.getItem());
             if (attachToItem(sp,MODE_CONTAINER_SLOT,slot.getItem(),paper)) {
                 GraftWeave.inventory(sp,slot.index,ink);
                 slot.setChanged();
@@ -325,7 +326,7 @@ public final class ConceptRules {
         if (held.isEmpty() || held.getItem() instanceof JsonTraitPaperItem) return false;
         if (player instanceof ServerPlayer sp) {
             if (RightClickChoices.preview(sp,slot,held,paper,true)) return true;
-            int ink=GraftWeave.ink(paper);
+            int ink=GraftWeave.itemInk(paper,held);
             if (attachToItem(sp,MODE_CONTAINER_SLOT,held,paper)) {
                 if (paper.isEmpty()) slot.set(ItemStack.EMPTY);
                 GraftWeave.inventory(sp,slot.index,ink);

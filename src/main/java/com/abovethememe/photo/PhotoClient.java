@@ -89,7 +89,11 @@ public final class PhotoClient {
         }
     }
     @SubscribeEvent public static void silence(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
-        if (PhotoFade.mute(e.getSound())) e.setSound(null);
+        var source=e.getSound();
+        if (PhotoFade.mute(source)) e.setSound(null);
+        else if (source!=null && !source.isRelative()) {
+            com.abovethememe.client.gui.ThreadMatter.sound(source.getX(),source.getY(),source.getZ());
+        }
     }
     @SubscribeEvent public static void lostAction(InputEvent.InteractionKeyMappingTriggered e) {
         if (Viewer.lost() || PhotoView.active()) { e.setSwingHand(false); e.setCanceled(true); }

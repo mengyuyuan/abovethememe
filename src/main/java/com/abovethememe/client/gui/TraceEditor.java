@@ -139,6 +139,11 @@ final class TraceEditor extends Screen {
         ModNetwork.sendToServer(new AuthorBrushActionPacket(action,mark.id(),redact?"":revised,""));
     }
 
+    String revision(AuthorInk stroke) {
+        return pending>0 && mark.id()==stroke.count() && stroke.kind()==AuthorInk.Kind.EDIT ?
+                value.strip() : "";
+    }
+
     void confirm(AuthorInk stroke) {
         if (stroke.count()!=mark.id()) return;
         if(stroke.kind()==AuthorInk.Kind.EDIT || stroke.kind()==AuthorInk.Kind.REDACT) onClose();

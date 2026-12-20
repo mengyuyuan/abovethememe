@@ -21,10 +21,11 @@ public final class InkEcho {
     public static void accept(AuthorInk receipt) {
         var mc=Minecraft.getInstance();
         if(mc.player==null || mc.level==null) return;
+        String revision=mc.screen instanceof TraceEditor active ? active.revision(receipt) : "";
         if(mc.screen instanceof TraceEditor editor) editor.confirm(receipt);
         if(mc.screen instanceof AuthorManuscriptScreen manuscript) manuscript.confirmStroke(receipt);
         if(receipt.kind()==Kind.ITEM && mc.screen instanceof AuthorItemAnnotationScreen editor) editor.received();
-        if (receipt.kind()==Kind.REDACT || receipt.kind()==Kind.EDIT) WorldWriting.absorb(receipt);
+        if (receipt.kind()==Kind.REDACT || receipt.kind()==Kind.EDIT) WorldWriting.absorb(receipt,revision);
         if (receipt.kind()==Kind.FAILED) return;
         stroke=receipt;
         born=clock();

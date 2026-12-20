@@ -258,6 +258,9 @@ public final class RealityLogLedger {
                         && existing.entityUuids().contains(victim.getUUID())
                         && memeName.equals(existing.meta().getString("memeName"))) {
                     existing.setText(text);
+                    if (locked && existing.meta().getInt("progress")<100
+                            && victim instanceof net.minecraft.server.level.ServerPlayer observed)
+                        com.abovethememe.yulong.FieldLog.incident(observed,"overview","同化读数已达上限。");
                     existing.setLocked(locked);
                     existing.meta().putInt("stage", stage);
                     existing.meta().putInt("progress", pct);
@@ -267,6 +270,8 @@ public final class RealityLogLedger {
                 }
             }
         }
+        if (locked && victim instanceof net.minecraft.server.level.ServerPlayer observed)
+            com.abovethememe.yulong.FieldLog.incident(observed,"overview","同化读数已达上限。");
         appendEntry(
                 RealityLogEntry.Category.ANOMALY,
                 text,
@@ -442,6 +447,11 @@ public final class RealityLogLedger {
         meta.putString("entityType", typeId != null ? typeId.toString() : "minecraft:player");
         meta.putBoolean("isPlayer", victim instanceof Player);
         meta.putFloat("maxHp", victim.getMaxHealth());
+        if (victim instanceof net.minecraft.server.level.ServerPlayer observer) {
+            String line=event.getSource().getLocalizedDeathMessage(observer).getString();
+            com.abovethememe.yulong.FieldLog.incident(observer,"overview",
+                    com.abovethememe.yulong.StationNotes.clean(line));
+        }
         String cause = event.getSource().getMsgId();
         BrushTraces.describe(meta, event.getSource().getEntity(), victim, BrushTraces.cause(event.getSource()));
         String text = String.format(Locale.ROOT, "%s died by %s at (%d,%d,%d)",

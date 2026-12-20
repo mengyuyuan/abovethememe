@@ -43,7 +43,7 @@ public record PaperDrop(int id) {
     static void attach(ServerPlayer player,ItemEntity drop,ItemStack paper,String binding,int mode,String label) {
         var stack=drop.getItem();
         var unit=stack.copyWithCount(1);
-        int ink=GraftWeave.ink(paper);
+        int ink=GraftWeave.itemInk(paper,unit);
         var focus=new RuleLayer.Focus(player,MODE_ITEM_ENTITY,drop,BlockPos.ZERO,unit);
         if (ConceptRules.special(paper)) {
             if (!ConceptRules.apply(focus,paper)) return;

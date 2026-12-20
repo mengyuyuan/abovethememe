@@ -87,6 +87,13 @@ final class ThreadCanvas {
         return font.plainSubstrByWidth(value,Math.max(0,width-font.width("…"))) + "…";
     }
 
+    /** Mirrored props still need clockwise vertices in clip space on culling GUI layers. */
+    void face(float x0,float y0,float x1,float y1,float x2,float y2,float x3,float y3,int c0,int c1,int c2,int c3) {
+        if ((x2-x0)*(y3-y1)-(y2-y0)*(x3-x1)>0)
+            quad(x0,y0,x3,y3,x2,y2,x1,y1,c0,c3,c2,c1);
+        else quad(x0,y0,x1,y1,x2,y2,x3,y3,c0,c1,c2,c3);
+    }
+
     void quad(float x0,float y0,float x1,float y1,float x2,float y2,float x3,float y3,int c0,int c1,int c2,int c3) {
         mesh.vertex(x0,y0,c0);
         mesh.vertex(x1,y1,c1);

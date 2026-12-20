@@ -240,6 +240,7 @@ public final class BlockEssence {
         var cut = new BlockReturn.Cut();
         cut.apply(level, pos, bit);
         cut.stamp(level, pos, state, bit, result);
+        if (receiver != null) com.abovethememe.yulong.FieldLog.cut(receiver);
         if (bit == SWITCH) GraftedRedstone.sever(level, pos);
         if (bit == MUSIC && state.getBlock() instanceof net.minecraft.world.level.block.JukeboxBlock)
             BlockJukeboxPower.sever(level,pos);

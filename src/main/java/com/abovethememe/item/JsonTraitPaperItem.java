@@ -1469,7 +1469,7 @@ public class JsonTraitPaperItem extends Item {
     private static boolean returnToSource(ServerLevel level, Player player, LivingEntity target,
                                           ItemStack paper, CompoundTag tag) {
         if (!EntityReturn.restore(target, tag)) return false;
-        GraftWeave.graft(player, target, paper);
+        GraftWeave.graft(player, target, paper,true);
         ConceptSight.sound(level, target.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 1.25f);
         if (!player.getAbilities().instabuild) paper.shrink(1);
         return true;
@@ -2172,7 +2172,7 @@ public class JsonTraitPaperItem extends Item {
             return false;
         }
         if (RightClickChoices.preview(player,slot,target,paperStack,false)) return true;
-        int ink=GraftWeave.ink(paperStack);
+        int ink=GraftWeave.itemInk(paperStack,target);
         ItemStack grafted;
         if (target.getCount() == 1) {
             if (!ConceptItemGrafting.graftTraitOntoItem(target, paperStack)) {
@@ -2217,7 +2217,7 @@ public class JsonTraitPaperItem extends Item {
             return false;
         }
         if (RightClickChoices.preview(player,slot,other,paperStack,true)) return true;
-        int ink=GraftWeave.ink(paperStack);
+        int ink=GraftWeave.itemInk(paperStack,other);
         ItemStack grafted = other.copyWithCount(1);
         if (!ConceptItemGrafting.graftTraitOntoItem(grafted, paperStack)) {
             return false;

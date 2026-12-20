@@ -22,6 +22,16 @@ import static com.abovethememe.item.JsonTraitPaperItem.*;
 
 /** A one-shot visual receipt after a successful graft. No paper NBT, names or inventory contents. */
 public record GraftWeave(int actor, int mode, int target, int menu, Vec3 point, int ink, boolean offhand) {
+    // One unused bit in the existing receipt. Clients only see a seam close after a successful return.
+    private static final int RETURNED = 0x40;
+    public boolean restored() { return (ink & RETURNED) != 0; }
+    public int tone() { return ink & ~RETURNED; }
+
+    public static int itemInk(ItemStack paper,ItemStack host) {
+        return ink(paper) | ((ItemReturn.matches(host,ConceptRules.data(paper))
+                || ItemLooks.restores(null,host,ConceptRules.key(paper))) ? RETURNED : 0);
+    }
+
     private static final String[] SEALS = {"本质","声律","术式","材质","机巧","药性","形体","食性","规则","属性","附魔","意志"};
 
     public static String seal(int ink) {
@@ -47,7 +57,7 @@ public record GraftWeave(int actor, int mode, int target, int menu, Vec3 point, 
         String key=tag.getString(TAG_KEY_ID);
         if (key.startsWith("sound:") || key.equals("bio:voice") || key.equals("bio:silent_footsteps")) return 1;
         if (key.startsWith("skill:") || key.startsWith("item_power:")) return 2;
-        if (key.startsWith("texture:") || key.startsWith("looks:")) return 3;
+        if (key.startsWith("appearance:") || key.startsWith("texture:") || key.startsWith("looks:")) return 3;
         if (key.startsWith("piston:") || key.startsWith("wiring:")) return 4;
         if (key.startsWith("gate:") || key.contains("liquid")) return 6;
         return switch(tag.getString(TAG_PAPER_KIND)) {
@@ -87,27 +97,40 @@ public record GraftWeave(int actor, int mode, int target, int menu, Vec3 point, 
     }
 
     public static void block(Player user, BlockPos at, ItemStack paper) {
+        block(user,at,paper,false);
+    }
+
+    static void block(Player user, BlockPos at, ItemStack paper,boolean restore) {
         PhotoBlade.block(user,at,paper);
-        if (user instanceof ServerPlayer p) emit(p,MODE_BLOCK,null,Vec3.atCenterOf(at),ink(paper),paper==p.getOffhandItem());
+        if (user instanceof ServerPlayer p) emit(p,MODE_BLOCK,null,Vec3.atCenterOf(at),ink(paper) | (restore?RETURNED:0),paper==p.getOffhandItem());
     }
 
     public static void graft(Player user, LivingEntity target, ItemStack paper) {
+        graft(user,target,paper,false);
+    }
+
+    public static void graft(Player user, LivingEntity target, ItemStack paper,boolean restore) {
         PhotoBlade.graft(user,target,paper);
         if (user instanceof ServerPlayer p)
-            emit(p,target==p ? MODE_SELF : MODE_ENTITY,target,target.getBoundingBox().getCenter(),ink(paper),paper==p.getOffhandItem());
+            emit(p,target==p ? MODE_SELF : MODE_ENTITY,target,target.getBoundingBox().getCenter(),ink(paper) | (restore?RETURNED:0),paper==p.getOffhandItem());
     }
 
     static void graft(RuleLayer.Focus f,ItemStack paper) {
+        graft(f,paper,false);
+    }
+
+    static void graft(RuleLayer.Focus f,ItemStack paper,boolean restore) {
         PhotoBlade.graft(f,paper);
         // The slot/drop is known only at the point of insertion, after an optional split.
         if (f.item()) return;
         var p=f.actor();
         var at=f.block() ? Vec3.atCenterOf(f.pos()) : f.target()!=null ? f.target().getBoundingBox().getCenter()
                 : p.getEyePosition().add(p.getLookAngle().scale(3));
-        emit(p,f.mode(),f.target(),at,ink(paper),paper==p.getOffhandItem());
+        emit(p,f.mode(),f.target(),at,ink(paper) | (restore?RETURNED:0),paper==p.getOffhandItem());
     }
 
     static void emit(ServerPlayer p,int mode,Entity target,Vec3 point,int ink,boolean offhand) {
+        com.abovethememe.yulong.FieldLog.seam(p,(ink & RETURNED)!=0);
         var msg=new GraftWeave(p.getId(),mode,target==null ? -1 : target.getId(),-1,point,ink,offhand);
         boolean silent=target instanceof Player && target!=p && p.isShiftKeyDown();
         for (ServerPlayer viewer:p.serverLevel().players()) {
@@ -118,7 +141,9 @@ public record GraftWeave(int actor, int mode, int target, int menu, Vec3 point, 
     }
 
     public static void inventory(Player user,int slot,int ink) {
-        if (!(user instanceof ServerPlayer p) || !ConceptSight.canSee(p)) return;
+        if (!(user instanceof ServerPlayer p)) return;
+        com.abovethememe.yulong.FieldLog.seam(p,(ink & RETURNED)!=0);
+        if (!ConceptSight.canSee(p)) return;
         ModNetwork.sendToPlayer(p,new GraftWeave(p.getId(),slot<0 ? MODE_OFFHAND_ITEM : MODE_CONTAINER_SLOT,
                 slot,slot<0 ? -1 : p.containerMenu.containerId,Vec3.ZERO,ink,false));
     }

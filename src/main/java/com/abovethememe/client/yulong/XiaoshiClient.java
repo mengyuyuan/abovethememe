@@ -31,6 +31,8 @@ public final class XiaoshiClient {
     private static String message="";
     private static int life, glow;
     private static BlockPos source;
+    private static Vec3 preview;
+    private static int scan=PatientScan.ITEM;
     private static Object world;
     private static ItemStack hologram=ItemStack.EMPTY;
     private static String panel="";
@@ -38,9 +40,46 @@ public final class XiaoshiClient {
 
     static void request(int action) { ModNetwork.sendToServer(new XiaoshiPacket.Call(action)); }
 
+    static ItemStack sample(Briefing job) {
+        return new ItemStack(switch(job) {
+            case SHIFT -> ModItems.MADUBIAO_BADGE.get();
+            case ECHO -> ModItems.CONCEPT_KNIFE.get();
+            case PHOTO -> ModItems.MEMORY_CAMERA.get();
+            case BOX -> ModItems.CONTAINMENT_BOX.get();
+        });
+    }
+
+    /** Cast a file into the reader's world, independently of bases, entities and progression. */
+    public static void exhibit(String key,String title,ItemStack example) {
+        var mc=Minecraft.getInstance();
+        if (mc.level==null || mc.player==null) return;
+        var eye=mc.player.getEyePosition();
+        var direction=mc.player.getLookAngle();
+        double range=mc.hitResult==null?2.9:Math.min(2.9,Math.max(.85,mc.hitResult.getLocation().distanceTo(eye)-.65));
+        preview=eye.add(direction.scale(range)).add(0,-.49,0);
+        source=null;
+        world=mc.level;
+        glow=158;
+        panel=title;
+        life=0;
+        readout=java.util.List.of();
+        scan=switch (key) {
+            case "impostor" -> PatientScan.DOUBLE;
+            case "madubiao" -> 0;
+            case "dayun_truck" -> PatientScan.LORRY;
+            default -> PatientScan.ITEM;
+        };
+        hologram=example.copy();
+        mc.setScreen(null);
+    }
+
     public static void receive(CompoundTag next) {
         var mc=Minecraft.getInstance();
         if (mc.player==null || mc.level==null) return;
+        if (next.contains("Archive")) {
+            com.abovethememe.client.gui.OobArchiveScreen.deliver(next);
+            return;
+        }
         state=next;
         String type=next.getString("Panel");
         if (!next.getString("Text").isEmpty() && !next.getBoolean("Open")) {
@@ -49,7 +88,9 @@ public final class XiaoshiClient {
             life=next.contains("Projector")?0:122;
         }
         if (next.contains("Projector")) {
+            preview=null;
             source=BlockPos.of(next.getLong("Projector"));
+            scan="scan".equals(type)?Mth.clamp(next.getInt("ScanPct"),0,100):"saved".equals(type)?0:PatientScan.ITEM;
             world=mc.level;
             glow=158;
             panel=switch(type) {
@@ -59,11 +100,7 @@ public final class XiaoshiClient {
                 default -> "玉龙  /  已接入";
             };
             readout=mc.font.split(Component.literal(message),168);
-            hologram=new ItemStack(switch (type) {
-                case "read","scan" -> ModItems.MADUBIAO_BADGE.get();
-                case "saved" -> ModItems.OOB_ARCHIVE_BOOK.get();
-                default -> ModItems.XIAOSHI_CHIP.get();
-            });
+            hologram=sample(Briefing.of(next.getInt("Job")));
         }
         if (next.getBoolean("Open") && mc.screen==null) {
             life=0;
@@ -78,11 +115,11 @@ public final class XiaoshiClient {
         YulongOptics.tick(mc.level);
         if (mc.player==null) {
             if (!state.isEmpty()) state=new CompoundTag();
-            world=null; glow=life=0; hologram=ItemStack.EMPTY;
+            world=null; preview=null; source=null; glow=life=0; hologram=ItemStack.EMPTY;
             return;
         }
         if (world!=null && (world!=mc.level || --glow<=0)) {
-            world=null; source=null; glow=0; hologram=ItemStack.EMPTY;
+            world=null; preview=null; source=null; glow=0; hologram=ItemStack.EMPTY;
         }
         if (life>0 && mc.screen==null) life--;
         while (ClientSetup.XIAOSHI.consumeClick()) if (mc.screen==null) request(Briefing.OPEN);
@@ -139,27 +176,33 @@ public final class XiaoshiClient {
     static void world(PoseStack ps,Vec3 eye,float fraction) {
         var mc=Minecraft.getInstance();
         YulongProjection.render(ps,eye,fraction,BEAM);
-        if (glow<=0 || world!=mc.level || world==null || mc.options.hideGui || source==null) return;
-        Vec3 offset=Vec3.atBottomCenterOf(source.above()).subtract(eye);
-        if (offset.lengthSqr()>32*32 || !(mc.level.getBlockState(source).getBlock() instanceof com.abovethememe.yulong.StationBlock)) return;
+        if (glow<=0 || world!=mc.level || world==null || mc.options.hideGui) return;
+        if (preview==null && source==null) return;
+        Vec3 offset=(preview!=null ? preview : Vec3.atBottomCenterOf(source.above())).subtract(eye);
+        if (offset.lengthSqr()>32*32 || (preview==null &&
+                !(mc.level.getBlockState(source).getBlock() instanceof com.abovethememe.yulong.StationBlock))) return;
         float t=158-glow+fraction;
         float size=Math.min(1,Math.min((t+.5f)*.12f,(glow-fraction)*.09f));
+        if (com.abovethememe.client.gui.AnomalyHud.reduced()) t=0;
         float y=.55f+.042f*Mth.sin(t*.096f);
         var buffers=mc.renderBuffers().bufferSource();
         ps.pushPose();
         ps.translate(offset.x,offset.y,offset.z);
         ps.scale(size,size,size);
-        ps.pushPose();
-        ps.translate(0,y,0);
-        ps.mulPose(mc.gameRenderer.getMainCamera().rotation());
-        ps.mulPose(Axis.YP.rotationDegrees(180+Mth.sin(t*.06f)*27));
-        ps.scale(.68f,.68f,.68f);
-        mc.getItemRenderer().renderStatic(hologram,ItemDisplayContext.FIXED,LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY,ps,buffers,mc.level,0);
-        ps.popPose();
-        buffers.endBatch();
+        if (scan==PatientScan.ITEM) {
+            ps.pushPose();
+            ps.translate(0,y,0);
+            ps.mulPose(mc.gameRenderer.getMainCamera().rotation());
+            ps.mulPose(Axis.YP.rotationDegrees(180+Mth.sin(t*.06f)*27));
+            ps.scale(.68f,.68f,.68f);
+            mc.getItemRenderer().renderStatic(hologram,ItemDisplayContext.FIXED,LightTexture.FULL_BRIGHT,
+                    OverlayTexture.NO_OVERLAY,ps,buffers,mc.level,0);
+            ps.popPose();
+            buffers.endBatch();
+        }
         var layer=RenderType.entityTranslucentEmissive(BEAM,false);
         var vertices=buffers.getBuffer(layer);
+        if (scan!=PatientScan.ITEM) PatientScan.draw(ps,vertices,scan,t);
         for (int i=0;i<48;i++) {
             float a=i*Mth.TWO_PI/48,b=(i+1)*Mth.TWO_PI/48;
             float x=Mth.cos(a),z=Mth.sin(a),u=Mth.cos(b),v=Mth.sin(b);
@@ -178,14 +221,14 @@ public final class XiaoshiClient {
         buffers.endBatch(layer);
         // Billboard the same server reply in the world. Normal depth testing keeps
         // the private projection behind walls and turns it with the observer.
-        ps.translate(0,.96f,0);
+        ps.translate(0,preview==null?.96f:1.03f,0);
         ps.mulPose(mc.gameRenderer.getMainCamera().rotation());
         float em=Mth.clamp((float)offset.length()*.0046f,.008f,.021f);
         ps.scale(-em,-em,em);
         var font=mc.font;
         String title="小时  /  "+panel;
-        int half=Math.max(72,Math.max(font.width(title)+18,readout.stream().mapToInt(font::width).max().orElse(0))/2+9);
-        int top=-26-12*readout.size();
+        int half=Math.max(preview==null?72:46,Math.max(font.width(title)+18,readout.stream().mapToInt(font::width).max().orElse(0))/2+9);
+        int top=(preview==null?-26:-19)-12*readout.size();
         var glass=buffers.getBuffer(layer);
         plate(ps,glass,-half,top,half,0,0x031819,222);
         buffers.endBatch(layer);

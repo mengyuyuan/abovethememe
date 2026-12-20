@@ -611,6 +611,8 @@ public final class Viewer {
         if (mc.player==null || mc.level==null || mc.options.hideGui || mc.screen!=null) return;
         int w=g.guiWidth(),h=g.guiHeight();
         String key=ClientSetup.PHOTO_VIEW.getTranslatedKeyMessage().getString();
+        if (!lost() && mc.level.dimension()==Photos.STUDIO)
+            com.abovethememe.client.gui.AnomalyHud.film(g);
         if (PhotoView.active()) { PhotoView.hud(g,w,h,key,timeline.frame); return; }
         Shutter.paper(g,w,h);
         if (flashing()) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
@@ -638,7 +640,7 @@ public final class Viewer {
                     g.fill(x,y,x-sx,y-18*sy,ink);
                 }
                 g.drawCenteredString(mc.font,(quiet?"普通底片":mode)+"    松开快门    左键取消",w/2,h-63,0xfff3e8cb);
-            } else g.drawCenteredString(mc.font,mode+"    按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
+            } else if (com.abovethememe.client.gui.AnomalyHud.Hint.CAMERA.show(mode.hashCode())) g.drawCenteredString(mc.font,mode+"    按住右键取景     "+key+"  机背",w/2,h-63,0xffe9ddc3);
         }
         int holding=FingerGesture.progress();
         if (holding>0 && holding<=10) g.fill(w/2-10,h/2+10,w/2-10+holding*2,h/2+11,0xffe5d5c1);

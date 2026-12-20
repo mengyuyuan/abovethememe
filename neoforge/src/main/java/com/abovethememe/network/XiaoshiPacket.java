@@ -1,6 +1,7 @@
 package com.abovethememe.network;
 
 import com.abovethememe.yulong.Xiaoshi;
+import com.abovethememe.yulong.FieldLog;
 import com.abovethememe.client.yulong.XiaoshiClient;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.nbt.CompoundTag;
@@ -10,10 +11,27 @@ import com.abovethememe.port.Channel;
 public final class XiaoshiPacket {
     private XiaoshiPacket() {}
 
-    // Clients can page the briefing, request a fix or hide guidance. Mission evidence is server-only.
-    public record Call(int action) {
-        public static void write(Call p, FriendlyByteBuf b) { b.writeByte(p.action); }
-        public static Call read(FriendlyByteBuf b) { return new Call(b.readUnsignedByte()); }
+    // Dispatch remains one byte. Archive reads/writes have an explicit bounded payload.
+    public record Call(int action,String topic,String note) {
+        public Call(int action) { this(action,"",""); }
+
+        public static void write(Call p,FriendlyByteBuf b) {
+            b.writeByte(p.action);
+            if (FieldLog.archive(p.action))
+                b.writeUtf(p.topic,40);
+            if (p.action==FieldLog.WRITE || p.action==FieldLog.PIN)
+                b.writeUtf(p.note,FieldLog.NOTE_LENGTH);
+        }
+
+        public static Call read(FriendlyByteBuf b) {
+            int action=b.readUnsignedByte();
+            if (FieldLog.archive(action)) {
+                String id=b.readUtf(40);
+                return new Call(action,id,action!=FieldLog.READ ?
+                        b.readUtf(FieldLog.NOTE_LENGTH) : "");
+            }
+            return new Call(action);
+        }
     }
 
     public record Reply(CompoundTag data) {
@@ -27,12 +45,22 @@ public final class XiaoshiPacket {
     public static void request(Call call, Supplier<Channel.Context> ctx) {
         var c = ctx.get();
         var player = c.getSender();
-        if (player != null) c.enqueueWork(() -> Xiaoshi.call(player, call.action()));
+        if (player != null) c.enqueueWork(() -> {
+            if (FieldLog.archive(call.action()))
+                FieldLog.request(player,call);
+            else Xiaoshi.call(player,call.action());
+        });
     }
 
     public static void receive(Reply reply, Supplier<Channel.Context> ctx) {
         var c = ctx.get();
         if (c.getDirection() == Channel.PLAY_TO_CLIENT)
-            c.enqueueWork(() -> XiaoshiClient.receive(reply.data()));
+            c.enqueueWork(() -> ClientHandler.receive(reply));
+    }
+
+    private static final class ClientHandler {
+        static void receive(Reply reply) {
+            XiaoshiClient.receive(reply.data());
+        }
     }
 }

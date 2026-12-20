@@ -160,6 +160,7 @@ public class TraitSeverScreen extends Screen {
     void expandWaves(List<TraitEntry> rows) { wavePicker.expand(rows); }
 
     void precision(boolean search) {
+        if (threads!=null) threads.release();
         weaving = false;
         searchBox.visible = true;
         if (search) {
@@ -242,6 +243,7 @@ public class TraitSeverScreen extends Screen {
             existing.filteredEntries = null;
             existing.tipEntry = null;
             if (!ConceptThreads.supports(packet)) {
+                if (existing.threads != null) existing.threads.release();
                 existing.threads = null;
                 existing.precision(false);
             } else if (existing.threads == null) {
@@ -266,6 +268,11 @@ public class TraitSeverScreen extends Screen {
                 && (mc.screen instanceof InventoryScreen || mc.screen instanceof CreativeModeInventoryScreen))
                 ? mc.screen : null;
         mc.setScreen(new TraitSeverScreen(packet, ret));
+    }
+
+    @Override public void removed() {
+        if (threads != null) threads.release();
+        super.removed();
     }
 
     @Override

@@ -19,8 +19,8 @@ import static com.abovethememe.client.gui.ThreadCanvas.*;
 /** A record is put back into the scene at the time of reading. No invisible entities or chunk tickets. */
 public final class WorldWriting {
     private WorldWriting() {}
-    private record Line(Mark mark,String sentence,long born) {}
-    private record View(Line line,float x,float y,float base,float depth,float score) {}
+    private record Line(Mark mark,String sentence,long born,InkGround.Site site) {}
+    private record View(Line line,float x,float y,float base,float depth,float score,Vec3 at) {}
     private record Bounds(float x,float y,float w,float h) {
         boolean touches(Bounds b) { return Math.abs(b.x-x)<w+b.w+6 && Math.abs(b.y-y)<h+b.h+7; }
     }
@@ -30,6 +30,7 @@ public final class WorldWriting {
     private static long aimed,opened,erased;
     private static int worldId;
     private static boolean erasing;
+    private static String revision="";
 
     public static void accept(BrushTraces update) {
         var mc=Minecraft.getInstance();
@@ -41,7 +42,7 @@ public final class WorldWriting {
         for(var m:update.marks()) {
             Line keep=null;
             if(same) for(var prev:lines) if(prev.mark.equals(m)) { keep=prev; break; }
-            incoming.add(keep==null?new Line(m,TraceStory.tell(m),now):keep);
+            incoming.add(keep==null?new Line(m,TraceStory.tell(m),now,InkGround.locate(m)):keep);
         }
         if(!same || !incoming.contains(focus)) focus=null;
         if(!same) returning=null;
@@ -67,9 +68,10 @@ public final class WorldWriting {
         return true;
     }
 
-    static void absorb(AuthorInk receipt) {
+    static void absorb(AuthorInk receipt,String correction) {
         for(var line:lines) if(line.mark.id()==receipt.count()) {
             returning=line;
+            revision=correction;
             erasing=receipt.kind()==AuthorInk.Kind.REDACT;
             erased=clock();
             if(focus==line) focus=null;
@@ -88,17 +90,50 @@ public final class WorldWriting {
     }
 
     private static View project(Line line,int w,int h,long now) {
-        var pos=Vec3.atCenterOf(line.mark.pos());
-        var base=ThreadMesh.project(pos,w,h);
+        var level=Minecraft.getInstance().level;
+        var actor=line.mark.body()<0 || level==null ? null : level.getEntity(line.mark.body());
+        Vec3 at=line.site.at();
+        boolean onBody=actor!=null && actor.isAlive() && !actor.isInvisibleTo(Minecraft.getInstance().player)
+                && actor.blockPosition().distSqr(line.mark.pos())<=64;
+        if(onBody) at=actor.getPosition(ThreadMesh.partial()).add(0,actor.getBbHeight()*.57,0);
+        else if(line.site.water() && !AnomalyHud.reduced()) at=at.add(0,.025*sin(now%600000*.0028f+line.mark.id()),0);
+        var base=ThreadMesh.project(at,w,h);
+        // TNT can remove the block under the crosshair. Keep the original focus column and
+        // extend it down to the new floor so aiming at the crater rim also selects the sentence.
+        var event=onBody?base:ThreadMesh.project(Vec3.atCenterOf(line.mark.pos()),w,h);
         if(base==null || base.z<.55f || base.z>BrushTraces.RANGE+1) return null;
         float x=base.x;
         float offset=clamp(h*.51f/base.z,10,h*.18f);
-        float y=base.y-offset+1.45f*sin((now%600000)*.0012f+line.mark.id()*.81f);
+        float root=event==null || event.z<.55f ? base.y : Math.min(base.y,event.y);
+        float y=root-offset+(AnomalyHud.reduced()?0:.55f*sin((now%600000)*.0012f+line.mark.id()*.81f));
         if(x<11 || x>w-11 || y<10 || y>h-18) return null;
-        float dy=clamp(h*.5f,y-5,base.y+6)-h*.5f;
+        float dy=clamp(h*.5f,y-5,Math.max(base.y,event==null?base.y:event.y)+6)-h*.5f;
         float dx=Math.max(0,Math.abs(x-w*.5f)-14);
         float score=(float)Math.hypot(dx,dy);
-        return new View(line,x,y,base.y,base.z,score);
+        return new View(line,x,y,base.y,base.z,score,at);
+    }
+
+    /** Pull the actual visible words into the opening spine, never make up a nearby event. */
+    static void gather(ThreadCanvas c,int w,int h,float spine,float middle,long elapsed) {
+        if(elapsed<0 || elapsed>595 || lines.isEmpty() || AnomalyHud.reduced() || !valid(Minecraft.getInstance())) return;
+        int n=0;
+        for(var line:lines) {
+            var v=project(line,w,h,clock());
+            if(v==null) continue;
+            int i=0,glyph=0;
+            while(i<line.sentence.length() && glyph<6) {
+                int code=line.sentence.codePointAt(i);
+                i+=Character.charCount(code);
+                if(Character.isWhitespace(code)) continue;
+                float u=smooth((elapsed-glyph*22f-n*50f)/365f);
+                float q=sin(u*3.1415927f);
+                float x=mix(v.x+(glyph-2.5f)*7,spine,u)+q*12*sin(line.mark.id()+glyph*.44f);
+                float y=mix(v.y,middle+n*9-18,u)-q*(14+glyph*1.57f);
+                c.text(new String(Character.toChars(code)),x,y,GOLDLIGHT,.74f*(1-u),.80f-.30f*u);
+                glyph++;
+            }
+            if(++n>=3) break;
+        }
     }
 
     static void draw(GuiGraphics g,int w,int h) {
@@ -108,7 +143,7 @@ public final class WorldWriting {
         var c=new ThreadCanvas(g,mc.font,now%600000);
         var views=new ArrayList<View>();
         for(Line line:lines) {
-            if(returning!=null && line.mark.id()==returning.mark.id() && now-erased<455) continue;
+            if(returning!=null && line.mark.id()==returning.mark.id() && now-erased<810) continue;
             var p=project(line,w,h,now);
             if(p!=null) views.add(p);
         }
@@ -118,7 +153,7 @@ public final class WorldWriting {
         var occupied=new ArrayList<Bounds>(6);
         Line chosen=null;
         for(var v:views) {
-            if(occupied.size()>=6) break;
+            if(occupied.size()>=(AnomalyHud.full()?6:3)) break;
             boolean inspect=mc.crosshairPickEntity!=null && rank(v.line.mark)>=2;
             boolean selected=chosen==null && v.score<9 && !v.line.mark.entry().locked()
                     && (!inspect || Math.abs(v.y-h*.5f)<9);
@@ -146,12 +181,17 @@ public final class WorldWriting {
             }
             float a=ease((now-v.line.born)/600f)*(selected?1:clamp(1-v.depth/54,.35f,.86f));
             float stem=selected?1:.5f;
+            InkGround.mark(c,v.line.mark,v.line.site,v.at,v.x,v.base,w,h,v.depth,a,(now-v.line.born)*.001f);
             if(Math.abs(v.base-y)<h*.56f) {
                 trace(c,v.x,v.base,x,y+7,6,1,selected?GOLDLIGHT:PALE,.43f*stem*a);
                 c.glint(v.x,v.base,selected?3:1.7f,PALE,a*.78f);
             }
             veil(c,x,y,width*1.52f+32,second.isEmpty()?21:31,INK,a*.76f);
-            int ink=selected?PALE:WORD;
+            int ink=selected?PALE:switch(v.line.mark.entry().categoryName()) {
+                case "EXPLOSION" -> 0xf3d4b1;
+                case "DEATH" -> now-v.line.born<1900 ? 0xf2c9bc : 0xe0caca;
+                default -> WORD;
+            };
             c.text(first,x-c.font.width(first)*scale*.5f,y-(second.isEmpty()?4:10)*scale,ink,a,scale);
             if(!second.isEmpty()) c.text(second,x-c.font.width(second)*scale*.5f,y+scale,ink,a,scale);
             if(selected) {
@@ -160,6 +200,7 @@ public final class WorldWriting {
                 brush(c,x-width,y+bottom,x-width+2*width*t,y+bottom-1,1.1f,GOLDLIGHT,.84f*t);
                 String key=ClientSetup.KEY_OPEN_DISSECT_PANEL.getTranslatedKeyMessage().getString();
                 String help=v.line.mark.entry().timestamp()+"   "+key+" 改写    Shift+"+key+" 涂掉";
+                if(!AnomalyHud.full() && now-opened>3800) continue;
                 veil(c,x,y+bottom+8,102,13,INK,.65f*t);
                 c.center(c.fit(help,w-16),clamp(x,74,w-74),y+bottom+9,GOLDLIGHT,t);
             }
@@ -175,27 +216,40 @@ public final class WorldWriting {
                 String first=c.font.plainSubstrByWidth(returning.sentence,limit);
                 String rest=c.fit(returning.sentence.substring(first.length()),limit);
                 float y=clamp(Math.min(v.y,h*.5f-28),25,h-45);
-                dissolve(c,v,first,w,y-(rest.isEmpty()?0:6),t);
-                if(!rest.isEmpty()) dissolve(c,v,rest,w,y+5,t);
-                c.glow(v.x,v.base,23,JADE,sin(t*3.14f)*.66f);
+                var player=mc.player;
+                int side=(player.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT)
+                        == (player.getMainHandItem().getItem() instanceof com.abovethememe.item.AuthorBrushItem)?1:-1;
+                float penX=w*(.5f+side*.233f),penY=h*.735f;
+                dissolve(c,v,first,w,y-(rest.isEmpty()?0:6),t,penX,penY);
+                if(!rest.isEmpty()) dissolve(c,v,rest,w,y+5,t,penX,penY);
+                float u=smooth((t-.37f)/.59f);
+                if(!erasing && !revision.isBlank()) {
+                    String word=c.fit(revision,112);
+                    float light=sin(3.14159f*u);
+                    float px=mix(penX,v.x,u),py=mix(penY,v.base,u)-light*42;
+                    trace(c,penX,penY,v.x,v.base,-42,u,GOLDLIGHT,.6f*light);
+                    c.center(word,px,py,GOLDLIGHT,light);
+                    c.glow(px,py,12,GOLDLIGHT,.52f*light);
+                }
+                c.glow(erasing?penX:v.x,erasing?penY:v.base,23,erasing?GOLDLIGHT:JADE,sin(t*3.14f)*.66f);
             }
         }
         c.submit();
     }
 
-    private static void dissolve(ThreadCanvas c,View v,String text,int width,float y,float t) {
+    private static void dissolve(ThreadCanvas c,View v,String text,int width,float y,float t,float penX,float penY) {
         float len=c.font.width(text),cursor=clamp(v.x-len*.5f,7,width-len-7);
-        if(erasing && t<.65f) {
+        if(t<.65f) {
             float tip=cursor+len*ease(t/.32f),a=1-smooth((t-.31f)/.34f);
             brush(c,cursor-2,y+1,tip,y-1,3.25f,INK,a);
             brush(c,cursor-1,y+1,tip,y-2,.8f,GOLDLIGHT,a);
             c.glint(tip,y-2,3.3f,GOLDLIGHT,a);
         }
         for(int i=0;i<text.length();) {
-            float k=smooth((t-.28f*i/text.length()-(erasing?.12f:0))*1.66f);
+            float k=smooth((t-.28f*i/text.length()-.1f)*(erasing?1.66f:2.45f));
             String letter=text.substring(i,i+Character.charCount(text.codePointAt(i)));
-            float x=mix(cursor,v.x,k);
-            float yy=mix(y-5,v.base,k)-sin(k*3.14f)*(13+8*sin(i*1.4f));
+            float x=mix(cursor,penX,k);
+            float yy=mix(y-5,penY,k)-sin(k*3.14f)*(13+8*sin(i*1.4f));
             c.text(letter,x,yy,GOLDLIGHT,1-k,1-k*.52f);
             cursor+=c.font.width(letter);
             i+=letter.length();

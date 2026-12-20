@@ -20,12 +20,17 @@ public record AuthorInk(Kind kind, int target, int count, int revived, List<Bloc
 
     public static void mark(ServerPlayer actor, Kind kind, int target, int count, BlockPos pos) {
         if (actor == null || actor.connection == null) return;
+        if (kind==Kind.EDIT || kind==Kind.REDACT)
+            com.abovethememe.yulong.FieldLog.incident(actor,"author_brush",kind==Kind.EDIT ?
+                    "现场的一行经过被重新写入。" : "一段曾经发生的事被划掉了。");
         ModNetwork.sendToPlayer(actor, new AuthorInk(kind, target, count, 0,
                 pos == null ? List.of() : List.of(pos.immutable())));
     }
 
     public static void undo(ServerPlayer actor, int blocks, int revived, List<BlockPos> sites) {
         if (actor == null || actor.connection == null || (blocks == 0 && revived == 0)) return;
+        com.abovethememe.yulong.FieldLog.incident(actor,"author_brush",
+                "复原了 "+blocks+" 格方块，带回 "+revived+" 个生命。");
         ModNetwork.sendToPlayer(actor, new AuthorInk(Kind.UNDO, -1, blocks, revived, sites));
     }
 

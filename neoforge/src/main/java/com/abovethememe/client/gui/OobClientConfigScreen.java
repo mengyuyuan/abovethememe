@@ -48,18 +48,33 @@ public class OobClientConfigScreen extends Screen {
     private void rebuild() {
         buttons.clear();
         panelW = Math.min(312, width - 16);
-        panelH = Math.min(306, height - 12);
+        panelH = Math.min(326, height - 12);
         panelX = (width - panelW) / 2;
         panelY = (height - panelH) / 2;
 
         int bx = panelX + 14;
         int bw = panelW - 28;
         int avail = Math.max(110, panelH - 40);
-        int step = Math.min(22, avail / 12);
+        int step = Math.min(22, avail / 13);
         int btnH = Math.max(12, Math.min(18, step - 3));
         int lastGap = Math.min(24, step + 2);
         int y = panelY + 34;
         boolean loaded = ClientConfig.SPEC.isLoaded();
+
+        String style = switch (ClientConfig.hudStyle()) {
+            case 2 -> "低动效";
+            case 3 -> "常显说明";
+            default -> "沉浸";
+        };
+        buttons.add(new CfgBtn(bx, y, bw, btnH, "界面  ·  " + style + "     按住 Alt 查看完整提示", 0xCBBDE9, () -> {
+            if (ClientConfig.SPEC.isLoaded()) {
+                ClientConfig.HUD_STYLE.set(ClientConfig.hudStyle() % 3 + 1);
+                ClientConfig.SPEC.save();
+            }
+            playClick();
+            rebuild();
+        }));
+        y += step;
 
         boolean winTrans = loaded && ClientConfig.ENABLE_TRANSPARENT_WINDOW.get();
         buttons.add(new CfgBtn(bx, y, bw, btnH,

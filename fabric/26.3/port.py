@@ -130,6 +130,13 @@ def adapt(path,s):
         s = s.replace(".getCompound(", ".getCompoundOrEmpty(").replace(".getAllKeys()",".keySet()")
         s = s.replace("net.minecraft.nbt.Tag.TAG_ANY_NUMERIC", "99").replace("Tag.TAG_ANY_NUMERIC", "99")
     s = re.sub(r"\.isClientSide\b(?!\s*\()", ".isClientSide()", s)
+    if name == "ThreadGlass":
+        s = s.replace("dst.take(limit,", "dst.take(g,limit,")
+        s = s.replace("g.blit(layer.image,x,y,w,h,u*layer.width,v*layer.height,a,b,layer.width,layer.height);",
+                      "g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,layer.image,x,y,u*layer.width,v*layer.height,w,h,a,b,layer.width,layer.height,-1);")
+    if name == "HudMotionMixin":
+        s = s.replace("gui.Gui;", "gui.Hud;").replace("@Mixin(Gui.class)", "@Mixin(Hud.class)")
+        s = s.replace('"renderSlot"', '"extractSlot"').replace('"renderHeart"', '"extractHeart"')
     s = gameplay.translate(name,s,calls)
     s = persistence.translate(name,s,calls)
     s = bindings.translate(name,s)

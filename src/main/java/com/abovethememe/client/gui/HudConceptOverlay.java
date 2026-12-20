@@ -130,7 +130,8 @@ public final class HudConceptOverlay {
     @SubscribeEvent
     public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui || mc.player.isSpectator() || !ConceptSight.canSee(mc.player)) {
+        AnomalyHud.draw(event.getGuiGraphics());
+        if (mc.player == null || mc.options.hideGui || mc.screen != null || mc.player.isSpectator() || !ConceptSight.canSee(mc.player)) {
             return;
         }
         com.abovethememe.client.slice.SteamMist.inspect(mc,event.getGuiGraphics());
@@ -144,7 +145,15 @@ public final class HudConceptOverlay {
         int cy = sh - 19;
         GuiGraphics g = event.getGuiGraphics();
 
-        if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID)) {
+        if (!AnomalyHud.full()) {
+            boolean bucket = cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID);
+            boolean block = cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_MINED_AS_BLOCK);
+            boolean locked = cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_CAPTIVE_LOCKED);
+            if ((bucket || block) && AnomalyHud.Hint.CAPTIVE.show(bucket ? 1 : locked ? 2 : 3)) {
+                AnomalyHud.hint(g, bucket ? "桶沿在晃  ·  等待被倒出" : locked ? "你正被人携带" :
+                        "按住 " + mc.options.keyShift.getTranslatedKeyMessage().getString() + "  震碎外壳", 13, 0xd8ebef, AnomalyHud.Hint.CAPTIVE.opacity());
+            }
+        } else if (cap.hasSeveredKey(PlayerBlockCaptivityManager.KEY_BUCKETED_LIQUID)) {
             boolean isLava = LivingLiquefactionHandler.getLiquidForm(cap) == LivingLiquefactionHandler.LIQUID_LAVA;
             int t = 6;
             int borderColor = isLava ? 0xAA6A2508 : 0xAA0C4B68;
@@ -190,14 +199,18 @@ public final class HudConceptOverlay {
             g.drawCenteredString(mc.font, blockBadge, cx, 11, locked ? 0xFFFFE599 : 0xFFD0F4FF);
         }
 
-        if (cap.hasSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE)) {
-            String badge = "✦ 游戏模式已切下 · 贴回核心可恢复";
-            int bw = mc.font.width(badge) + 18;
-            int bx = cx - bw / 2;
-            g.fill(bx, 24, bx + bw, 38, 0xCC160820);
-            g.fill(bx, 24, bx + bw, 25, 0xEEFF55BB);
-            g.fill(bx, 37, bx + bw, 38, 0xEE66EEFF);
-            g.drawCenteredString(mc.font, badge, cx, 27, 0xFFFF99DD);
+        if (cap.hasSeveredKey(HudConceptHandler.KEY_HUD_GAMEMODE) && AnomalyHud.Hint.MODE.show(1)) {
+            if (!AnomalyHud.full()) {
+                AnomalyHud.hint(g,"游戏模式已切下   ·   贴回核心恢复",29,0xe6d9f4,AnomalyHud.Hint.MODE.opacity());
+            } else {
+                String badge = "✦ 游戏模式已切下 · 贴回核心可恢复";
+                int bw = mc.font.width(badge) + 18;
+                int bx = cx - bw / 2;
+                g.fill(bx, 24, bx + bw, 38, 0xCC160820);
+                g.fill(bx, 24, bx + bw, 25, 0xEEFF55BB);
+                g.fill(bx, 37, bx + bw, 38, 0xEE66EEFF);
+                g.drawCenteredString(mc.font, badge, cx, 27, 0xFFFF99DD);
+            }
         }
 
         if (cap.hasSeveredKey(HudConceptHandler.KEY_HUD_HOTBAR_ALL)) {
@@ -205,7 +218,8 @@ public final class HudConceptOverlay {
             g.fill(x0, y0, x1, y1, 0xD00B0512);
             g.fill(x0, y0, x1, y0 + 1, 0xEEBB55FF);
             g.fill(x0, y1 - 1, x1, y1, 0xEE66EEFF);
-            g.drawCenteredString(mc.font, "✦ [整条快捷物品栏已切离 · 副手右键缝回]", cx, sh - 15, 0xFFCC99FF);
+            if (AnomalyHud.Hint.HOTBAR.show(1))
+                g.drawCenteredString(mc.font, "快捷栏已切离   ·   副手右键缝回", cx, sh - 15, 0xFFCC99FF);
             return;
         }
 

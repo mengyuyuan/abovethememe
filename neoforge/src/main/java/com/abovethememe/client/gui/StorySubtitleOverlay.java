@@ -134,12 +134,13 @@ public final class StorySubtitleOverlay {
             keys = "右键" + action + "   " + undo + " 撤地形   " + aim + " 涂掉";
         }
         var c = new ThreadCanvas(g, mc.font, ThreadCanvas.clock() % 600000);
-        int len = Math.min(sw-22, Math.max(mc.font.width(keys), mc.font.width(title)+mc.font.width(status)+16));
-        InkArt.veil(c,12+len*.38f,20,len*.93f,29,InkArt.BLACK,.68f);
-        InkArt.brush(c,8,10,7,32,1.6f,InkArt.GOLDLIGHT,.9f);
+        float guide=AnomalyHud.Hint.BRUSH.strength(31*title.hashCode()+keys.hashCode());
+        int len = Math.min(sw-22, Math.max(Math.round(mc.font.width(keys)*guide), mc.font.width(title)+mc.font.width(status)+16));
+        InkArt.veil(c,12+len*.38f,14+6*guide,len*.93f,18+11*guide,InkArt.BLACK,.68f);
+        InkArt.brush(c,8,10,7,18+14*guide,1.6f,InkArt.GOLDLIGHT,.9f);
         c.text(title,14,10,InkArt.PALE,1);
         c.text(status,mc.font.width(title)+30,10,tension>74 ? InkArt.RED : InkArt.GOLDLIGHT,.94f);
-        c.text(c.fit(keys,sw-23),14,24,InkArt.WORD,.9f);
+        if(guide>0) c.text(c.fit(keys,sw-23),14,24,InkArt.WORD,.9f*guide);
         c.submit();
     }
 }

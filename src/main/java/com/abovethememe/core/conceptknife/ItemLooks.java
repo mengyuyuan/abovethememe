@@ -63,7 +63,7 @@ public final class ItemLooks implements RuleLayer {
 
     private static boolean surface(String channel) { return BASE.equals(channel) || COAT.equals(channel); }
 
-    private static String donor(LivingEntity living) {
+    public static String donor(LivingEntity living) {
         var type=BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
         return HIDE+type.getNamespace()+"/"+living.getUUID()+"/"+living.getId()+"/"+type.getPath();
     }
@@ -279,6 +279,18 @@ public final class ItemLooks implements RuleLayer {
         ConceptRules.write(one).putUUID(hole(part.channel),part.id);
         if (one!=f.stack()) ConceptKnifeDispatcher.giveOrDrop(f.level(),f.actor(),f.actor(),one);
         return part.paper();
+    }
+
+    static boolean restores(Focus f,ItemStack stack,String key) {
+        if (!key.startsWith(PREFIX)) return false;
+        var part=read(key.substring(PREFIX.length()));
+        if (part==null) return false;
+        if (f!=null && f.block()) return BlockSurfaces.hasCut(f,part.id,surface(part.channel));
+        if (f!=null && f.target() instanceof LivingEntity living)
+            return surface(part.channel) && part.item.startsWith(HIDE) && (BARE+part.id).equals(removed(living));
+        String channel=surface(part.channel) ? BASE : part.channel;
+        return stack!=null && !stack.isEmpty() && cut(stack,channel)
+                && part.id.equals(ConceptRules.data(stack).getUUID(hole(channel)));
     }
 
     @Override public boolean apply(Focus f,ItemStack paper,String key) {

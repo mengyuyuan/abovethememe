@@ -190,6 +190,7 @@ public final class PhotoView {
         g.drawCenteredString(mc.font,title,width/2,5,0xfff8edd5);
         String hint=!visible?key+" 上一段 / 下一段    G 返回现场":
                 key+" 找人    V "+(eyes?"跟随":"当时视角")+(eyes?"":"    滚轮拉近")+"    G 返回";
-        g.drawCenteredString(mc.font,hint,width/2,height-62,0xffeee5cf);
+        if(!visible || com.abovethememe.client.gui.AnomalyHud.Hint.FOLLOW.show(31*label.hashCode()+(eyes?1:0)))
+            g.drawCenteredString(mc.font,hint,width/2,height-62,0xffeee5cf);
     }
 }

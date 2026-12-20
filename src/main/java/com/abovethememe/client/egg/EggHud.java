@@ -21,6 +21,8 @@ import java.util.List;
 import net.minecraft.world.phys.EntityHitResult;
 import org.lwjgl.glfw.GLFW;
 
+import com.abovethememe.client.gui.AnomalyHud;
+
 import static com.abovethememe.network.EggSignal.*;
 
 /** Displays a second world view only. No camera or input takeover, including on first link. */
@@ -301,6 +303,11 @@ public final class EggHud {
                         ? "心跳停了 · 潜行+" + key + " 查看收容" : "另一端暂时离开",right,23,0xFFB9C9D4);
                 return;
             }
+            if ((mode==ALONE || mode==WAITING || mode==PENDING) &&
+                    !AnomalyHud.Hint.EGG.show(mode*2+(watchOnly()?1:0))) {
+                AnomalyHud.shell(g,clock,watchOnly());
+                return;
+            }
             String line = switch (mode) {
                 case ALONE -> watchOnly() ? "已预设单向 · 等待另一枚蛋。" : "只听见自己的呼吸。";
                 case ASK -> "[" + key + "] 结契 · " + (human ? "与 " + partner + " 双向共享" : "听它心声，看它所见");
@@ -359,16 +366,20 @@ public final class EggHud {
             g.fill(side,y-2,side+9,y-1,edge);
             g.fill(side,y+h+1,side+9,y+h+2,edge);
         }
+        com.abovethememe.client.gui.AnomalyHud.iris(g,x,y,w,h,age,pulse);
         if (human && (granted || watchOnly())) {
             String status = !sharing() ? (granted ? "等待对方同意共享界面" : "世界视野") :
                     (live ? (menu ? "实时界面" : "实时画面") : "世界视野") + "  ·  " + key + " 缩放";
             if (watchOnly()) status = "只看 " + partner + (live ? " · 实时" : " · 世界视野") + "  ·  " + toggle + " 恢复双向";
-            else if (age < 6 && sharing() && !menu) status = key + " 缩放   " + toggle + " 单向   " + tap + " 轻叩";
+            else if ((age<6 || AnomalyHud.full()) && sharing() && !menu)
+                status = "双向  ·  " + key + " 缩放   " + toggle + " 单向   " + tap + " 轻叩";
+            if (age>=6 && !AnomalyHud.full() && sharing())
+                status = (watchOnly() ? "只看 "+partner : "双向") + (live ? (menu ? " · 实时界面" : " · 实时画面") : " · 世界视野");
             int right = x+w;
             g.fill(right-mc.font.width(status)-7,y-14,right+3,y-3,0xCD121923);
             g.drawString(mc.font,status,right-mc.font.width(status)-2,y-12,0xFFE5D6B3);
         }
-        if (memory == null && age < 6 && !human)
+        if (memory == null && (age < 6 || AnomalyHud.full()) && !human)
             caption(g,key+" 缩放   "+tap+" 轻叩   潜行+"+tap+" 寻迹",x+w+2,y-14,0xFFE5D6B3);
         messages(g,sw,x+w,y+h+5,w,tap,direction,age);
     }

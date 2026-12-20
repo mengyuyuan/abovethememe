@@ -94,11 +94,11 @@ final class InkArt {
     }
 
     static void air(ThreadCanvas c,float w,float h,float x,float y,float a,boolean around) {
-        c.shadeWorld(w,h,a*.89f,0);
+        c.shadeWorld(w,h,a*(around?.89f:.68f),0);
         // Keep the subject and its silhouette exposed to actual world light.
         float spread=around?.29f:.32f;
-        veil(c,w*.16f,h*.46f,w*spread,h*.8f,INK,a*(around?.64f:.82f));
-        veil(c,w*.84f,h*.49f,w*spread,h*.8f,INK,a*(around?.67f:.82f));
+        veil(c,w*.16f,h*.46f,w*spread,h*.8f,INK,a*(around?.64f:.54f));
+        veil(c,w*.84f,h*.49f,w*spread,h*.8f,INK,a*(around?.67f:.54f));
         veil(c,w*.5f,h*.01f,w*.71f,h*.20f,INK,.63f*a);
         veil(c,w*.5f,h*.94f,w*.7f,h*.22f,INK,.7f*a);
         for (int i=0;i<27;i++) {

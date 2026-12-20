@@ -201,7 +201,7 @@ public final class BlockReturn {
             sl.updateNeighborsAt(cell, state.getBlock());
         }
         if (interactive) {
-            GraftWeave.block(player, pos, paper);
+            GraftWeave.block(player, pos, paper,true);
             ConceptSight.sound(sl, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 1.0f, 1.25f);
             if (!player.getAbilities().instabuild) paper.shrink(1);
         }

@@ -22,6 +22,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** A live view of the same authoritative rows as TraitSeverScreen, with no separate cut protocol. */
 final class ConceptThreads {
     private static final ConceptBranch[] BRANCHES = ConceptBranch.values();
+    private final ThreadMatter matter = new ThreadMatter();
     private final TraitSeverScreen owner;
     private final Map<ConceptBranch,List<TraitEntry>> groups = new EnumMap<>(ConceptBranch.class);
     private final List<Stroke> strokes = new ArrayList<>();
@@ -68,6 +69,7 @@ final class ConceptThreads {
             pendingSlot=null;
             resetPointer();
         }
+        matter.reset();
         data = packet;
         frame = 0;
         if (!same) layout = null;
@@ -427,7 +429,9 @@ final class ConceptThreads {
         if (cut<0) return;
         var row=row(cut);
         Silk path=layout.wires[cut];
-        var stroke=new Stroke(row,path,from.x+dx*first,WARM,0,dx,dy);
+        var kind=matter.kind(row,active);
+        var stroke=new Stroke(row,path,from.x+dx*first,kind.ink,0,dx,dy);
+        stroke.weightless=kind==ThreadMatter.Kind.WEIGHT;
         strokes.add(stroke);
         owner.fireCutEntry(row,from.x,from.y,x,y);
     }
@@ -507,9 +511,12 @@ final class ConceptThreads {
         return new ThreadSight.Anchor(cx,cy,height*scale*.345f,width*scale*.48f);
     }
 
+    void release() { matter.reset(); }
+
     void draw(GuiGraphics gui,int w,int h,int mx,int my) {
         long now=clock();
         var anchor=subject(gui,w,h,mx,my,now);
+        matter.glass.before(gui,anchor.x(),anchor.y(),now);
         var c=new ThreadCanvas(gui,Minecraft.getInstance().font,now-opened);
         if (layout==null || layout.w!=w || layout.h!=h) {
             resetPointer();
@@ -527,7 +534,14 @@ final class ConceptThreads {
             select(touched,now);
         }
         page=Math.min(page,pages()-1);
-        if (active!=null) layout.unfold(layout.node(active),count(),now-unfolded,mx,my);
+        matter.frame(data,c.time);
+        if (active!=null) {
+            layout.unfold(layout.node(active),count(),now-unfolded,mx,my);
+            for (int i=0;i<count();i++) {
+                var line=layout.wires[i];
+                if (line!=null) layout.wires[i]=matter.tension(line,matter.kind(row(i),active),mx,my,layout.release[i]);
+            }
+        }
         int hot=leafAt(mx,my);
         TraitEntry current=hot<0 ? null : row(hot);
         if (current!=hovered) { hovered=current; hoveredAt=now; }
@@ -582,6 +596,7 @@ final class ConceptThreads {
         c.line(x,28,end,28,width,0xEE9996,skin);
         c.fade(x,28-width*.35f,end,28-width*.35f,.36f,PEARL,.62f*skin,.09f*skin);
         c.line(end,26.7f,end,29.3f,.5f,PEARL,skin);
+        matter.pulse(c,x,end,skin);
         if (healthAt(mx,my)) {
             float hp = com.abovethememe.item.SeveredHealthBarItem.previewCut(data.currentHp(),cutFraction(mx));
             c.line(mx,24,mx,32,.65f,PEARL,alpha);
@@ -652,7 +667,9 @@ final class ConceptThreads {
                 }
             }
             if (!breaking && !row.severed()) {
-                c.silk(s,0,t,selected?WARM:SILVER,a*(.86f+.14f*lit),.57f+.35f*lit,selected,i*.353f);
+                var material=matter.kind(row,active);
+                c.silk(s,0,t,selected?PEARL:material.ink,a*(.86f+.14f*lit),.57f+.35f*lit,selected,i*.353f);
+                if (t>.95f) matter.ornament(c,data,material,s,lit,a,now);
                 if (selected) {
                     c.wisp(s,t,WARM,a*.66f*lit,i,3.2f);
                     c.glint(s.atX(.8f),s.atY(.8f),2.2f,WARM,a*lit);
@@ -780,7 +797,7 @@ final class ConceptThreads {
         private int destination=-1;
         private ItemStack reward=ItemStack.EMPTY;
         long confirmed;
-        boolean gathered;
+        boolean gathered,weightless;
 
         Stroke(TraitEntry entry,Silk wire,float x,int rgb,float oldHp,float dx,float dy) {
             float length=(float)Math.hypot(dx,dy);
@@ -843,6 +860,7 @@ final class ConceptThreads {
                 float wave=strength*f*sin(4.7f*f-t*7);
                 float px=wire.atX(k)-dirY*wave+dirX*strength*f*.62f;
                 float py=wire.atY(k)+dirX*wave+dirY*strength*f*.62f;
+                if (weightless) py-=f*32*ease(t);
                 c.line(x,y,px,py,.56f+.36f*f,rgb,fade);
                 x=px; y=py;
             }
@@ -898,7 +916,12 @@ final class ConceptThreads {
             float r=(.33f+.78f*ease(t/.4f))*(1-.13f*k);
             float a=unit((1-t)*6);
             c.glow(px,py,13*r,rgb,.46f*a);
-            if (!reward.isEmpty()) c.receipt(reward,px,py,r);
+            if (!reward.isEmpty() && t<.44f && !AnomalyHud.reduced()) {
+                float unfold=ease(t/.31f);
+                var sheet=new PaperArt.Sheet(px,py,.235f*r,-.44f*(1-unfold),1);
+                PaperArt.sheet(c,sheet,1-unfold,1-smooth((t-.33f)/.11f));
+            }
+            if (!reward.isEmpty() && (t>=.32f || AnomalyHud.reduced())) c.receipt(reward,px,py,r);
             else c.glint(px,py,5*r,rgb,a);
             if (hotbar && t>.76f) {
                 float pulse=(t-.76f)/.24f;

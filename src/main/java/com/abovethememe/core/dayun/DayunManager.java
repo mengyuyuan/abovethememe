@@ -258,6 +258,9 @@ public final class DayunManager {
         Flat2dCapabilityProvider.get(target).ifPresent(cap -> {
             boolean was2d = cap.is2d();
             cap.set2d(true);
+            if (!was2d && target instanceof ServerPlayer player)
+                com.abovethememe.yulong.FieldLog.incident(player,"dayun_truck",fromMech?
+                        "大运一掌落下，地面接住了一张人形的纸。":"轮胎碾过，你失去了厚度。");
             cap.setFlattenedByMech(fromMech);
             if (splatFace != null) {
                 cap.setSurfaceMode(IFlat2dCapability.SurfaceMode.WALL_SPLAT);

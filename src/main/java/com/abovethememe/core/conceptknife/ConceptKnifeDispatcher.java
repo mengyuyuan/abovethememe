@@ -1330,6 +1330,8 @@ public class ConceptKnifeDispatcher {
         }
         ItemStack remaining = item.copy();
         if (receiver != null) {
+            if (GraftWeave.sheet(item) && CutOrigin.read(ConceptRules.data(item))!=null)
+                com.abovethememe.yulong.FieldLog.cut(receiver);
             // Skip any severed inventory slots so items never vanish into Void-locked slots
             var inv = receiver.getInventory();
             for (int s = 0; s < 36 && !remaining.isEmpty(); s++) {

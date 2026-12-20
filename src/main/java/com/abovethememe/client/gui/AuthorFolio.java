@@ -202,7 +202,7 @@ final class AuthorFolio {
                 }
             });
             page.letters(c,labels[i],x,y,selected?15:12,selected?GOLDLIGHT:hot?JADE:PALE,
-                    hot || selected?1:.85f,11+i,false);
+                    hot || selected?1:.85f,11+i,true);
             if (selected) brush(c,x-12,y+10,x+14,y+9,1.3f,GOLDLIGHT,.84f);
         }
         int end=mid+b.half();
@@ -237,7 +237,7 @@ final class AuthorFolio {
     private void quiet(ThreadCanvas c) {
         var b=page.book;
         float vis=page.presence(),cy=(b.body()+b.footer())/2f;
-        veil(c,b.mid(),cy,b.half()*1.5f,b.height()*.84f,INK,.55f*vis);
+        veil(c,b.mid(),cy,b.half()*1.5f,b.height()*.84f,INK,.38f*vis);
         if(section!=STORY) {
             veil(c,b.x(0)+b.indexWidth()*.5f,cy,b.indexWidth()+22,b.height()*.63f,INK,.75f*vis);
             veil(c,b.columnX()+b.columnWidth()*.5f,cy,b.columnWidth()*.88f,b.height()*.63f,INK,.78f*vis);
@@ -250,6 +250,7 @@ final class AuthorFolio {
             page.target(anchor.x(),anchor.y(),anchor.radius()*1.3f,anchor.span()*1.72f);
         }
         var c=page.begin(g,w,h,mx,my);
+        page.leaves(c,section<=STORY,section==LAW || section==LOG && entries.size()>1);
         if(section<=STORY) {
             quiet(c);
             navigation(c);

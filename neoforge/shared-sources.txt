@@ -577,3 +577,14 @@ com/abovethememe/yulong/Transit.java
 com/abovethememe/yulong/YulongCity.java
 com/abovethememe/client/yulong/YulongProjection.java
 com/abovethememe/client/yulong/YulongOptics.java
+com/abovethememe/client/gui/AnomalyHud.java
+com/abovethememe/mixin/client/HudMotionMixin.java
+com/abovethememe/client/gui/ThreadMatter.java
+com/abovethememe/client/gui/InkLeaf.java
+com/abovethememe/client/gui/InkGround.java
+com/abovethememe/yulong/FieldLog.java
+com/abovethememe/photo/ArchivePrints.java
+com/abovethememe/client/gui/FieldDesk.java
+com/abovethememe/client/gui/HandoverScreen.java
+com/abovethememe/client/yulong/PatientScan.java
+com/abovethememe/photo/ThreadGlass.java

@@ -2510,6 +2510,7 @@ public final class BlockMechanicManager {
             }
         }
         cut.stamp(level, pos, state, blockFlag, paper);
+        if (receiver != null) com.abovethememe.yulong.FieldLog.cut(receiver);
         if (receiver != null) {
             if (!receiver.getInventory().add(paper.copy())) {
                 level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, paper));

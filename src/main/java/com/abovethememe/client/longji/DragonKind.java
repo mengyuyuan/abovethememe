@@ -14,6 +14,9 @@ public enum DragonKind {
 
     final int scale, shadow, trim, mane, horn, fire;
 
+    /** Follow the order used by the carriage, where the black dragon appears last. */
+    public static int trimAt(int index) { return Procession.kind(index).trim; }
+
     DragonKind(int scale, int shadow, int trim, int mane, int horn, int fire) {
         this.scale = scale;
         this.shadow = shadow;

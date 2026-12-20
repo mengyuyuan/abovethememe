@@ -76,6 +76,25 @@ final class PaperArt {
         return new Silk(x,y,u,v,slack*(.93f+.093f*sin(time*1.92f))*(1-tension));
     }
 
+    /** A silver edge closes from the tips inward. Only a fresh graft leaves a gold knot. */
+    static void closeSeam(ThreadCanvas c,float x,float y,float u,float v,float t,float s) {
+        float z=smooth((t-.14f)/.46f),a=1-smooth((t-.68f)/.32f);
+        var wire=path(x,y,u,v,s,c.time,z);
+        c.silk(wire,smooth(t/.64f),1,0xded6ff,.83f*a,.86f*s,false,0);
+        float cx=wire.atX(z),cy=wire.atY(z);
+        c.glint(cx,cy,5*s,0xe7ecff,a);
+        float open=1-smooth((t-.38f)/.46f);
+        for(int side=-1;side<=1;side+=2) {
+            float tip=12*s*open;
+            float dx=3.4f*side*s*open;
+            c.fade(u-tip*.46f,v+tip,u+dx,v,.94f*s,0xd2c5ff,0,a);
+            c.fade(u+dx,v,u+tip*.46f,v-tip,.94f*s,0xe7ebff,a,0);
+        }
+        float shut=smooth((t-.52f)/.4f);
+        c.glow(u,v,(5+8*shut)*s,0xc8bdff,.72f*a*shut);
+        c.glint(u,v,(2+7*shut)*s,PEARL,a);
+    }
+
     static void sew(ThreadCanvas c,float x,float y,float u,float v,float t,float a,
                     float scale,boolean preview,boolean compact) {
         if (a<.015f) return;

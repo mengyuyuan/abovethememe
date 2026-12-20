@@ -69,7 +69,7 @@ public final class Xiaoshi {
         return x*x+z*z<4 && Math.abs(dest.getY()+1-p.getY())<2.5;
     }
 
-    private static CompoundTag record(Player p) {
+    static CompoundTag record(Player p) {
         return p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
     }
 
@@ -79,6 +79,7 @@ public final class Xiaoshi {
     }
 
     static void copy(Player old, ServerPlayer next) {
+        FieldLog.copy(old,next);
         var journal=data(old);
         if (journal==null) return;
         var file=record(next);
@@ -230,11 +231,11 @@ public final class Xiaoshi {
         var pct=Math.round(state.getProgress());
         String result=(state.hasBadge()?"仍佩章":"未佩章")+"  ·  马化 "+pct+"%";
         if (stage(j)<2) {
-            send(p,j,"scan",result+"。去琥珀色读卡器调取交班单。",pos,false);
+            send(p,j,"scan",result+"。去琥珀色读卡器调取交班单。",pos,false,pct);
             return;
         }
         if (state.isFullyTransformed() || state.hasBadge()) {
-            send(p,j,"scan",result+(state.isFullyTransformed()?"。完全异化，普通复原无效。":"。请先取下徽章。"),pos,false);
+            send(p,j,"scan",result+(state.isFullyTransformed()?"。完全异化，普通复原无效。":"。请先取下徽章。"),pos,false,pct);
             return;
         }
         if (state.getProgress()>0) {
@@ -245,12 +246,12 @@ public final class Xiaoshi {
                     j.putInt("Stage",3);
                     j.putInt("Reading",pct);
                 }
-                send(p,j,"scan",result+(type==ModuleType.SCANNER?"\n请到白十字复原台。":"\n先在青色扫描仪复核本人。"),pos,false);
+                send(p,j,"scan",result+(type==ModuleType.SCANNER?"\n请到白十字复原台。":"\n先在青色扫描仪复核本人。"),pos,false,pct);
                 return;
             }
             MadubiaoManager.cureAndReverse(p.serverLevel(),patient);
             if (state.getProgress()>0) {
-                send(p,j,"scan","复原未生效，请重新扫描。",pos,false);
+                send(p,j,"scan","复原未生效，请重新扫描。",pos,false,pct);
                 return;
             }
             result="复原成功。马化从 "+pct+"% 降至 0%。";
@@ -282,6 +283,7 @@ public final class Xiaoshi {
     static void tick(ServerPlayer p) {
         Transit.tick(p);
         if (p.tickCount%20!=0 || p.isSpectator() || !p.isAlive()) return;
+        FieldLog.observe(p);
         var j=data(p);
         if (j==null) return;
         check(p,j,true);
@@ -323,8 +325,14 @@ public final class Xiaoshi {
     private static int progress(IAlienationCapability cap) { return cap==null ? 0 : Math.round(cap.getAlienationProgress()); }
 
     private static void send(ServerPlayer p,CompoundTag journal,String panel,String text,BlockPos projector,boolean open) {
+        send(p,journal,panel,text,projector,open,-1);
+    }
+
+    private static void send(ServerPlayer p,CompoundTag journal,String panel,String text,BlockPos projector,boolean open,int scan) {
         if (!text.isEmpty() && !open && data(p)!=null) journal.putString("Last",text.replace('\n',' '));
+        if ("saved".equals(panel)) FieldLog.incident(p,"madubiao","复原台确认，D-017 的马化读数已经回落。");
         var n=journal.copy();
+        if (scan>=0) n.putInt("ScanPct",scan);
         n.remove("Patient");
         n.remove("ReturnDimension");
         n.remove("ReturnCell");
