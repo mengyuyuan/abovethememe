@@ -65,7 +65,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         return switch(e.category()) {
             case EXPLOSION, DEATH -> 0;
             case DAMAGE, ITEM, TARGET, ANOMALY -> 1;
-            case SPAWN, ENTITY -> 2;
+            case SPAWN, ENTITY, TERRAIN -> 2;
             default -> -1;
         };
     }
@@ -87,6 +87,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
                 if ("healed".equals(meta.getString("inkResult"))) detail="healed";
             }
             case ANOMALY -> amount=meta.getInt("progress");
+            case TERRAIN -> amount=meta.getList("terrain",Tag.TAG_COMPOUND).size();
             case ITEM -> {
                 amount=meta.getInt("itemCount");
                 what=meta.getString("itemId");

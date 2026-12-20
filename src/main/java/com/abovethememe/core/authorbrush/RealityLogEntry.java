@@ -26,7 +26,8 @@ public class RealityLogEntry {
         EXPLOSION,
         ANOMALY,
         LAW_OVERRIDE,
-        STORY
+        STORY,
+        TERRAIN
     }
 
     private final int id;

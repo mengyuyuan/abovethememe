@@ -73,7 +73,8 @@ public record AuthorFeatureActionPacket(
         ANNOTATE_OFFHAND_EXTENDED,
         QUICK_UNDO_REGION,
         QUICK_CAPTURE_ENTITY,
-        QUICK_INSPECT_TARGET
+        QUICK_INSPECT_TARGET,
+        WRITE_SCENE
     }
 
     public AuthorFeatureActionPacket(Action action, int intParam, String strA, String strB) {
@@ -105,6 +106,10 @@ public record AuthorFeatureActionPacket(
     public static void handle(AuthorFeatureActionPacket msg, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer sp = ctx.get().getSender();
+            if (sp != null && msg.action == Action.WRITE_SCENE) {
+                com.abovethememe.core.authorbrush.SceneWriting.handle(sp, msg);
+                return;
+            }
             if (sp == null || !ServerConfig.AUTHOR_BRUSH_ENABLED.get() || !AuthorBrushItem.hasAuthorBrushInInventory(sp)) {
                 return;
             }
@@ -276,7 +281,7 @@ public record AuthorFeatureActionPacket(
                     inspectedEntity = findTargetEntity(sl, sp, msg.intParam);
                     inspectedBlock = resolveTargetBlock(sp, "");
                     if (msg.action == Action.QUICK_INSPECT_TARGET) {
-                        WorldCodexNetworkHelper.openCodex(sp, 1, inspectedEntity, inspectedBlock);
+                        WorldCodexNetworkHelper.openCodex(sp, inspectedEntity != null ? 1 : inspectedBlock != null ? 2 : 0, inspectedEntity, inspectedBlock);
                         return;
                     }
                 }

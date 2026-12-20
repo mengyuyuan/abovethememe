@@ -1,212 +1,411 @@
 package com.abovethememe.client.gui;
 
 import com.abovethememe.core.authorbrush.AuthorInk;
-import com.abovethememe.core.authorbrush.BrushTraces.Mark;
-import com.abovethememe.network.AuthorBrushActionPacket;
+import com.abovethememe.core.authorbrush.BrushTraces;
+import com.abovethememe.core.authorbrush.InkReply;
+import com.abovethememe.core.authorbrush.InkSentence;
+import com.abovethememe.network.AuthorFeatureActionPacket;
 import com.abovethememe.network.ModNetwork;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static com.abovethememe.client.gui.InkArt.*;
 import static com.abovethememe.client.gui.ThreadCanvas.*;
 
-/** The sentence stays at its world location. Only its editable consequence receives keyboard focus. */
+/** Ink floats around the original subject. An edit never retargets a moving entity. */
 final class TraceEditor extends Screen {
-    private final Mark mark;
-    private final String original;
+    private static int sequence;
+    private static final int PAGE=6;
+    private final Screen parent;
+    private final List<SceneFocus> pages;
+    private final Map<String,String> drafts=new HashMap<>();
     private final InkPage ink=new InkPage();
-    private final String[] suggestions;
+    private final InkLexicon lexicon=new InkLexicon();
+    private final Map<String,List<String>> choices=new HashMap<>();
+    private final String dimension;
+    private SceneFocus focus;
+    private InkContour contour;
+    private Map<String,String> edits=Map.of();
+    private final java.util.Set<String> alternatives=new java.util.HashSet<>();
+    private int page,query,submission;
+    private List<String> words=List.of(),visible=List.of();
     private EditBox input;
-    private int x,y,span;
-    private long pending;
-    private String error="";
-    private String value;
-    private final String category;
-    private final String beforeNumber;
-    private static final String AFTER_NUMBER=" 格缺口。";
-    private static final int NUMBER_WIDTH=29;
-    private int numberX;
+    private int x,y,span,nav,foot;
+    private String draft="",problem="";
+    private boolean searching,done;
+    private long pending,turned;
 
-    TraceEditor(Mark mark) {
-        super(Component.literal("改写经过"));
-        this.mark=mark;
-        category=mark.entry().categoryName();
-        original=TraceStory.tell(mark);
-        beforeNumber=mark.count()>mark.saved()?"记下的 "+mark.saved()+" 格中，留下 ":"尘埃落定，地上还剩 ";
-        suggestions=switch(category) {
-            case "EXPLOSION" -> new String[]{"一格不留","留下一半","只留一格"};
-            case "DEATH" -> new String[]{"活了下来"};
-            case "DAMAGE" -> new String[]{"毫发无伤","减半","反而痊愈"};
-            case "SPAWN" -> new String[]{"绵羊","蜜蜂","猫"};
-            case "TARGET" -> new String[]{"放弃追赶","成为友军"};
-            case "ENTITY" -> new String[]{"满血","定身","友军"};
-            case "ITEM" -> new String[]{"钻石","金苹果","羽毛"};
-            case "ANOMALY" -> new String[]{"恢复原样"};
-            default -> new String[0];
-        };
-        value=switch(category) {
-            case "EXPLOSION" -> Integer.toString(mark.saved()/2);
-            case "DAMAGE" -> "0";
-            case "DEATH" -> "活了下来";
-            case "TARGET" -> "放弃追赶";
-            case "SPAWN" -> "minecraft:sheep x1";
-            case "ENTITY" -> "hp=FULL";
-            case "ITEM" -> "minecraft:diamond x1";
-            case "ANOMALY" -> "恢复原样";
-            default -> "";
-        };
+    TraceEditor(Screen parent,List<SceneFocus> targets) {
+        super(Component.literal("执笔"));
+        this.parent=parent;
+        pages=List.copyOf(targets);
+        dimension=Minecraft.getInstance().level.dimension().location().toString();
     }
-
+    static void open(SceneFocus first) {
+        var mc=Minecraft.getInstance();
+        if (first==null || mc.level==null || mc.player==null) return;
+        var other=SceneFocus.scan(null);
+        other.removeIf(t->t.scope().equals(first.scope()));
+        other.add(0,first);
+        mc.setScreen(new TraceEditor(mc.screen,other));
+    }
     @Override public boolean isPauseScreen() { return false; }
-
+    @Override public void onClose() {
+        if (minecraft.player==null || minecraft.level==null || !dimension.equals(minecraft.level.dimension().location().toString())) {
+            super.onClose();
+        } else minecraft.setScreen(parent);
+    }
     @Override protected void init() {
-        ink.fit(width,height,false);
-        span=Math.min(284,width-66);
+        ink.fit(width,height,true);
+        span=Math.min(350,width-48);
         x=(width-span)/2;
-        y=height*58/100;
-        boolean blast="EXPLOSION".equals(category);
-        numberX=(width+font.width(beforeNumber)-font.width(AFTER_NUMBER)-NUMBER_WIDTH)/2;
-        input=new EditBox(font,blast?numberX:x+4,y+1,blast?NUMBER_WIDTH:span-8,13,title);
+        nav=Math.max(14,ink.book.top()+5);
+        foot=Math.min(height-53,ink.book.bottom()-9);
+        y=foot-32;
+        String previous=input==null?"":input.getValue();
+        input=new EditBox(font,x+6,y+1,span-12,13,title);
         input.setBordered(false);
-        input.setTextColor(0xFFFBF7EA);
-        input.setMaxLength(blast?4:512);
-        input.setValue(value);
-        input.setResponder(s->{ value=s; error=""; });
+        input.setTextColor(0xFFFFF3DE);
+        input.setMaxLength(1024);
+        input.setResponder(s->{
+            problem="";
+            if (searching) filter(s);
+            else {
+                draft=s;
+                contour=InkContour.read(focus,s);
+                try { edits=InkSentence.read(s,""); }
+                catch (InkSentence.Mistake unfinished) { edits=Map.of(); }
+            }
+        });
         addRenderableWidget(input);
         setInitialFocus(input);
-        if(blast) input.setHighlightPos(0);
+        if (focus==null) choose(pages.get(0));
+        else input.setValue(previous);
     }
-
-    private String command(String s) {
-        s=s.strip();
-        if("EXPLOSION".equals(category)) return switch(s) {
-            case "一格不留" -> "0";
-            case "留下一半" -> Integer.toString(mark.saved()/2);
-            case "只留一格" -> "1";
-            default -> s;
-        };
-        if("DAMAGE".equals(category)) return switch(s) {
-            case "毫发无伤" -> "dealt 0";
-            case "减半" -> "dealt "+TraceStory.hearts(mark.count()/2);
-            case "反而痊愈" -> "healed 10000";
-            default -> s.matches("[0-9]+(?:\\.[0-9]+)?")?"dealt "+s:s;
-        };
-        return switch(s) {
-            case "活了下来","存活","复活" -> "survived";
-            case "满血" -> "hp=FULL";
-            case "定身" -> "frozen=true";
-            case "友军" -> "faction=ALLY";
-            case "放弃追赶" -> "clear";
-            case "成为友军" -> "allied";
-            case "绵羊" -> "minecraft:sheep x1";
-            case "蜜蜂" -> "minecraft:bee x1";
-            case "猫" -> "minecraft:cat x1";
-            case "钻石" -> "minecraft:diamond x1";
-            case "金苹果" -> "minecraft:golden_apple x1";
-            case "羽毛" -> "minecraft:feather x1";
-            default -> s;
-        };
+    private void choose(SceneFocus next) {
+        if (pending>0 || done || next==focus) return;
+        if (focus!=null) drafts.put(focus.scope(),draft);
+        focus=next;
+        searching=false;
+        words=visible=List.of();
+        choices.clear();
+        alternatives.clear();
+        edits=Map.of();
+        choices.put("身份",List.of("原样","友军","旁观"));
+        choices.put("天气",List.of("晴","雨","雷暴"));
+        choices.put("锁定天气",List.of("无","晴","雨","雷暴"));
+        choices.put("锁定时间",List.of("无","白天","夜晚"));
+        choices.put("敌意",List.of("正常","和平","混乱"));
+        choices.put("轮廓",List.of("方形","圆盘","圆环","方框"));
+        choices.put("羊毛",List.of("白","橙","品红","淡蓝","黄","黄绿","粉","灰","淡灰","青","紫","蓝","棕","绿","红","黑"));
+        page=0;
+        ink.turn(false);
+        turned=clock();
+        contour=null;
+        String start="";
+        if (focus.trace()!=null && "EXPLOSION".equals(focus.trace().entry().categoryName())) start="保留="+focus.trace().saved()/2;
+        draft=drafts.getOrDefault(focus.scope(),start);
+        input.setValue(draft);
+        input.setHighlightPos(0);
+        setFocused(input);
+        problem="";
+        query=++sequence;
+        send(query,"");
     }
-
-    private String question() {
-        return switch(category) {
-            case "DAMAGE" -> "这一次，实际受了多少伤？";
-            case "ITEM" -> "换成哪件物品？";
-            case "SPAWN" -> "从这里现身的，究竟是谁？";
-            case "DEATH" -> "改写这段命数";
-            case "TARGET" -> "改写这场追逐";
-            default -> "写下新的结果";
-        };
+    private void filter(String s) {
+        visible=lexicon.filter(words,s,draft);
+        page=0;
     }
-
-    private void send(boolean erase) {
-        if (pending>0) return;
-        if (!WorldWriting.current(mark)) { error="这段经过已改变，请重新瞄准。"; return; }
-        String revised=command(value);
-        boolean redact=erase || ("ANOMALY".equals(category) && "恢复原样".equals(revised))
-                || ("DEATH".equals(category) && "survived".equals(revised));
-        if (!redact && revised.isBlank()) return;
-        if (!redact && "EXPLOSION".equals(category) && (!revised.matches("[0-9]{1,4}") || Integer.parseInt(revised)>=mark.saved())) {
-            error="可留下 0 至 "+Math.max(0,mark.saved()-1)+" 格缺口";
+    private void search(boolean enabled) {
+        if (pending>0 || done || searching==enabled) return;
+        searching=enabled;
+        input.setValue(searching?"":draft);
+        filter("");
+        setFocused(input);
+    }
+    private void send(int serial,String text) {
+        ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.WRITE_SCENE,
+                serial,focus.scope(),focus.address(),focus.expect(),dimension,text));
+    }
+    private void submit(boolean erase) {
+        if (pending>0 || done) return;
+        if (searching) {
+            if (!visible.isEmpty()) insert(visible.get(page*PAGE));
             return;
         }
-        pending=clock();
-        var action=redact?AuthorBrushActionPacket.Action.REDACT_LOG:AuthorBrushActionPacket.Action.EDIT_LOG;
-        ModNetwork.sendToServer(new AuthorBrushActionPacket(action,mark.id(),redact?"":revised,""));
+        if (!erase && draft.isBlank()) { problem="点选一个词，或直接写下新的值"; return; }
+        try {
+            String line=erase?"涂掉":lexicon.resolveLine(focus,draft);
+            if (line.isBlank()) throw InkSentence.error("先写下要改的词");
+            submission=++sequence;
+            pending=clock();
+            problem="";
+            send(submission,line);
+        } catch (InkSentence.Mistake e) {
+            problem=e.getMessage();
+        }
     }
-
+    void answer(InkReply reply) {
+        if (reply.serial()==query) {
+            if (!reply.accepted()) {problem=reply.message();return;}
+            var returned=new ArrayList<String>();
+            for (String line:reply.words().split("\n")) {
+                if (line.isBlank()) continue;
+                int split=line.indexOf('\t');
+                if (split>=0) {
+                    choices.put(InkLexicon.key(line),List.of(line.substring(split+1).split("\\|")));
+                    line=line.substring(0,split);
+                }
+                returned.add(line);
+            }
+            var seen=new java.util.HashSet<String>();
+            for (var word:returned) {
+                String k=InkLexicon.key(word);
+                if (!seen.add(k)) alternatives.add(k);
+            }
+            words=returned;
+            filter(searching?input.getValue():"");
+        } else if (reply.serial()==submission && pending>0) {
+            pending=0;
+            if (reply.accepted()) {
+                done=true;
+                input.visible=false;
+                problem="";
+                ink.absorb();
+            } else {
+                problem=reply.message();
+                setFocused(input);
+            }
+        }
+    }
     String revision(AuthorInk stroke) {
-        return pending>0 && mark.id()==stroke.count() && stroke.kind()==AuthorInk.Kind.EDIT ?
-                value.strip() : "";
+        return pending>0 && focus.trace()!=null && focus.trace().id()==stroke.count() && stroke.kind()==AuthorInk.Kind.EDIT ?
+                draft.strip():"";
     }
 
-    void confirm(AuthorInk stroke) {
-        if (stroke.count()!=mark.id()) return;
-        if(stroke.kind()==AuthorInk.Kind.EDIT || stroke.kind()==AuthorInk.Kind.REDACT) onClose();
-        else if(stroke.kind()==AuthorInk.Kind.FAILED) { pending=0; error="未能写入，原来的经过仍在。"; }
+    private void insert(String word) {
+        if (done || pending>0) return;
+        search(false);
+        if (!word.contains("=")) { input.setValue(word);setFocused(input);return; }
+        String key=InkLexicon.key(word),v=InkLexicon.value(word);
+        List<String> pieces=new ArrayList<>(InkSentence.words(draft));
+        pieces.removeIf(s->!s.contains("=") && (s.equals("复原") || s.equals("恢复三维")));
+        String old=null;
+        for (String part:pieces) if (part.startsWith(key+"=")) old=InkLexicon.value(part);
+        // Moving the chosen field to the end makes its value immediately replaceable by typing.
+        for (String k:switch(key) {
+            case "治疗","伤害" -> List.of("伤害","治疗");
+            case "填成","保留" -> List.of("填成","保留");
+            case "填充","方块" -> List.of("填充","方块");
+            case "身份","追逐" -> List.of("身份","追逐");
+            case "复活","复活成" -> List.of("复活","复活成");
+            case "撤回" -> List.<String>of();
+            default -> List.of(key);
+        }) pieces.removeIf(s->s.startsWith(k+"="));
+        if (old!=null && (key.equals("附魔") || key.equals("效果")) && !old.equals("清除") && !v.equals("清除")) {
+            String name=v.split(" ",2)[0];
+            var combined=new ArrayList<String>();
+            for (var token:old.split("[+、]")) if (!token.strip().split(" ",2)[0].equals(name)) combined.add(token);
+            combined.add(v);
+            v=String.join("+",combined);
+        }
+        if (key.equals("撤回")) pieces.clear();
+        else pieces.removeIf(s->s.startsWith("撤回="));
+        if (v.equals("开") || v.equals("关")) v="开".equals(old==null?v:old)?"关":"开";
+        else if (choices.containsKey(key)) {
+            var options=choices.get(key);
+            int current=options.indexOf(old==null?v:old);
+            if (current>=0 && (old!=null || !key.equals("轮廓"))) v=options.get((current+1)%options.size());
+        }
+        String revised=String.join("；",pieces)+(pieces.isEmpty()?"":"；")+key+(v.isEmpty()?"":"="+v);
+        if (revised.length()>1024) {problem="这一行太长，分两次写入";return;}
+        input.setValue(revised);
+        setFocused(input);
+        input.setHighlightPos(revised.length()-v.length());
     }
 
-    // The 1.21+ screen pipeline normally blurs the terrain beneath the editable sentence.
+    private void turn(int step) {
+        int next=Math.floorMod(page+step,Math.max(1,(visible.size()+PAGE-1)/PAGE));
+        if (next!=page) {page=next;turned=clock();}
+    }
+    private String example() {
+        if (searching) return "搜索属性、方块、物品或生物的名称";
+        if (focus.trace()!=null) return switch(focus.trace().entry().categoryName()) {
+            case "SPAWN" -> "物种=羊；数量=3；生命=5";
+            case "EXPLOSION" -> "填成=玻璃";
+            case "TERRAIN" -> "方块=玻璃";
+            case "TARGET" -> "追逐=最近的牛";
+            case "DAMAGE" -> "转给=攻击者；伤害=5";
+            case "DEATH" -> "复活=原身";
+            case "ITEM" -> "物品=钻石；数量=3";
+            case "ANOMALY" -> "进度=0%";
+            case "ENTITY" -> "生命=满；发光=开";
+            default -> "时间=黄昏；天气=雨";
+        };
+        return switch(focus.scope()) {
+            case "实体" -> "发光=开；重力=关";
+            case "天地" -> "时间=黄昏；天气=雷暴；重力=0.4";
+            case "方块" -> "方块=玻璃；范围=2";
+            case "掉落物","副手" -> "物品=苹果；数量=3；批注=引雷";
+            default -> "生命上限=60；生命=45；发光=开";
+        };
+    }
+    private String tip(String key,String value,String word) {
+        if (choices.containsKey(key)) return "点选切换  ·  "+String.join(" / ",choices.get(key));
+        if ("开".equals(value) || "关".equals(value)) return key+"  ·  点选改为"+("开".equals(value)?"关":"开");
+        return switch(key) {
+            case "效果" -> "效果 等级 秒数  ·  等级 0 移除这一项  ·  时长可写永久";
+            case "头盔","胸甲","护腿","靴子","主手","副手" -> "写物品名以替换，写无清空  ·  选中后可用寻词";
+            case "附魔" -> "名称 等级  ·  锋利 5+耐久 3  ·  写 0 移除";
+            case "范围" -> "以准星为中心的水平半径  ·  2 对应 5 × 5 格";
+            case "高度" -> "向上填正数，向下填负数";
+            case "填充" -> "填满范围，包括空处  ·  用「方块」只换同类";
+            case "位置" -> "三轴坐标  ·  ~ 表示原位  ·  ~ ~3 ~ 表示升高三格";
+            case "物种","方块","物品" -> value+"  ·  寻词可查中文名称";
+            case "动量" -> "每刻沿 X、Y、Z 的运动量";
+            case "引信","年龄" -> "以刻为单位  ·  20 刻约一秒";
+            case "燃烧" -> "以秒为单位  ·  0 熄灭";
+            case "时间" -> "日出、正午、黄昏、午夜或时刻，如 17:30";
+            case "马騳骉","善良模因","伪人","苦闷马铃薯","进度" -> "改写进度  ·  0% 消除  ·  100% 完全异化";
+            default -> word+"   ·   点选后直接输入";
+        };
+    }
+    private void leaf(ThreadCanvas c,int i,int n,String word) {
+        String key=InkLexicon.key(word),raw=InkLexicon.value(word);
+        String edit=searching?null:edits.get(key);
+        boolean chosen=edit!=null && (!alternatives.contains(key) || raw.equals(edit));
+        String value=lexicon.display(key,chosen?edit:raw);
+        int side=(i&1)==0?-1:1;
+        int row=i/2,rows=(n+1)/2;
+        float f=rows<2?0:row/(float)(rows-1)-.5f;
+        int mid=width/2;
+        float up=nav+(height<230?45:53),down=y-(height<230?17:27);
+        float unit=clamp((width-48)*.218f,66,151);
+        float along=Math.min(1,(down-up)/112f);
+        float cy=(up+down)*.5f+f*Math.min(130,down-up)+side*along*(row==1?4:-4);
+        float cx=mid+side*(unit+Math.min(40,unit*.24f)*cos(2.68f*f)+Math.min(22,width*.024f)*sin(row*3.3f+side*.8f));
+        int max=Math.round(Math.min(unit*1.55f,2*Math.min(cx-11,width-11-cx)));
+        String shown=c.fit(key,Math.max(45,max));
+        String detail=c.fit(value,Math.max(45,max));
+        int w=Math.max(font.width(shown),font.width(detail));
+        int a=(int)cx-w/2-8,b=(int)cy-12;
+        boolean hot=ink.hit(a,b,w+16,24,"",()->insert(word));
+        if (hot) ink.hint=chosen && !raw.equals(edit)
+                ?key+"   "+lexicon.display(key,raw)+"  →  "+value:tip(key,raw,word);
+        float travel=AnomalyHud.reduced()?1:ease((ink.now-turned-23f*i)/370);
+        float px=mix(ink.x(),cx,travel),py=mix(ink.y(),cy,travel)-sin(travel*3.14f)*(12+row*6);
+        if (!AnomalyHud.reduced()) py+=sin(c.time*1.12f+row+side)*1.3f;
+        float strength=ink.presence()*travel;
+        int tint=hot?GOLDLIGHT:chosen?JADE:PALE;
+        veil(c,px,py,w*.82f+34,25,INK,strength*(hot?.92f:.73f));
+        if (hot || chosen || travel<1 || ink.closing()) {
+            trace(c,ink.x(),ink.y(),px-side*(w*.5f+6),py,side*(9+row*4),travel,tint,strength*(hot?.83f:.42f));
+            c.glint(px-side*(w*.5f+6),py,hot?3.1f:2.1f,tint,strength);
+        }
+        c.center(shown,px,py-(detail.isEmpty()?0:5),tint,strength);
+        if (!detail.isEmpty()) c.center(detail,px,py+6,hot?PALE:chosen?GOLDLIGHT:JADE,.87f*strength);
+    }
+
     public void renderBackground(GuiGraphics g,int mx,int my,float dt) {}
     @Override public void render(GuiGraphics g,int mx,int my,float dt) {
-        var p=ThreadMesh.project(Vec3.atCenterOf(mark.pos()),width,height);
-        float focusX=p==null?width*.5f:clamp(p.x,5,width-5);
-        float focusY=p==null?height*.5f:clamp(p.y,5,height-5);
-        ink.target(focusX,focusY,25,25);
-        var c=ink.begin(g,width,height,mx,my);
+        var world=focus.at();
+        var p=world==null?null:ThreadMesh.project(world,width,height);
         float mid=width*.5f;
-        int top=height/4;
-        trace(c,focusX,focusY,mid,top+21,24,ink.presence(),PALE,.58f);
-        veil(c,mid,top,span*.85f,55,INK,.86f);
-        String first=font.plainSubstrByWidth(original,span);
-        c.center(first,mid,top,PALE,1);
-        if (first.length()!=original.length()) c.center(c.fit(original.substring(first.length()),span),mid,top+13,PALE,1);
-        c.text(mark.entry().timestamp(),x,top-21,FAINT,.83f);
-        veil(c,mid,y+12,span*.85f,68,INK,.95f);
-        if ("EXPLOSION".equals(category)) {
-            String previous=Integer.toString(mark.count());
-            int offset=first.lastIndexOf(previous+" 格");
-            if(offset>=0) {
-                float start=mid-font.width(first)*.5f+font.width(first.substring(0,offset));
-                brush(c,start-2,top+2,start+font.width(previous)+2,top-2,1.25f,RED,.95f);
-            }
-            c.text(beforeNumber,numberX-font.width(beforeNumber),y+1,PALE,1);
-            c.text(AFTER_NUMBER,numberX+NUMBER_WIDTH,y+1,PALE,1);
-            brush(c,numberX-2,y+13,numberX+NUMBER_WIDTH,y+12,1.45f,JADE,1);
+        float ax=p==null?mid:clamp(p.x,14,width-14),ay=p==null?height*.45f:clamp(p.y,16,height-18);
+        ink.target(ax,ay,26,31);
+        var c=ink.begin(g,width,height,mx,my);
+        if (contour!=null) contour.draw(c,width,height,ink.presence());
+        int step=Math.min(54,(width-26)/pages.size());
+        for (int i=0;i<pages.size();i++) {
+            var t=pages.get(i);
+            ink.word(c,t.label(),(width-step*pages.size())/2+i*step,nav,step,t==focus,
+                    "改写「"+t.title()+"」",()->choose(t));
+        }
+        String title=focus.title();
+        if (contour!=null) title+="    "+contour.description;
+        int top=nav+(height<230?17:24);
+        String first=font.plainSubstrByWidth(title,span);
+        boolean more=first.length()<title.length();
+        veil(c,mid,top,more?span*.8f:font.width(first)*.9f+33,more?24:17,INK,.75f*ink.presence());
+        if (focus.trace()==null && title.length()<11) {
+            ink.letters(c,title,mid,top,clamp(height/22f,12,18),GOLDLIGHT,.99f,5,true);
         } else {
-            brush(c,mid-font.width(first)*.46f,top+8,mid+font.width(first)*.46f,top+7,1.15f,GOLDLIGHT,.76f);
-            c.text(question(),x,y-18,JADE,1);
-            c.fade(x,y+13,x+span,y+13,.8f,GOLDLIGHT,1,.25f);
+            c.center(first,mid,top-(more?5:0),PALE,1);
+            if (more) c.center(c.fit(title.substring(first.length()),span),mid,top+7,PALE,.95f);
         }
-        for(int i=0;i<suggestions.length;i++) {
-            String word=suggestions[i];
-            int w=span/suggestions.length;
-            ink.word(c,word,x+w*i,y+26,w,false,"改作「"+word+"」",()->{
-                String next=command(word);
-                input.setValue("EXPLOSION".equals(category)?next:word);
-            setFocused(input);
-            input.setHighlightPos(0);
-            });
+        int start=page*PAGE,count=Math.min(PAGE,visible.size()-start);
+        for (int i=0;i<count;i++) leaf(c,i,count,visible.get(start+i));
+        if (count==0 && searching) c.center("没找到相应的词",mid,y-28,FAINT,1);
+        if (pending>0 && clock()-pending>6500) {pending=0;problem="尚未收到落笔回音，请检查连接";}
+        veil(c,mid,y+6,span*.81f,26,INK,.94f*ink.presence());
+        brush(c,x,y+13,x+span,y+12,1.16f,searching?JADE:GOLDLIGHT,.84f*ink.presence());
+        if (input.getValue().isBlank() && !done) c.text(c.fit(example(),span-20),x+9,y+1,FAINT,.78f);
+        int total=Math.max(1,(visible.size()+PAGE-1)/PAGE);
+        int w=Math.min(56,(width-12)/6),l=(width-w*6)/2;
+        if (total>1) {
+            ink.word(c,"上页",l,foot,w,false,"滚轮翻页",()->turn(-1));
+            veil(c,l+w*1.5f,foot,24,12,INK,.56f);
+            c.center((page+1)+" / "+total,l+w*1.5f,foot,WORD,.93f);
+            ink.word(c,"下页",l+w*2,foot,w,false,"滚轮翻页",()->turn(1));
         }
-        ink.word(c,"涂掉",x,y+48,span/3,false,"撤销这件事",()->send(true));
-        ink.word(c,"落笔",x+span*2/3,y+48,span/3,true,"Enter  写入改动",()->send(false));
-        if(pending>0 && clock()-pending>4000) { pending=0; error="没有收到落笔回音"; }
-        if(pending>0) ink.hint="墨迹未干";
-        if(!error.isBlank()) ink.hint=error;
-        ink.finish(g,c,"Enter 落笔   ·   Esc 收笔");
+        ink.word(c,searching?"返回":"寻词",l+w*3,foot,w,searching,"查找可写的词和目标  ·  Ctrl+F",()->search(!searching));
+        if (focus.trace()!=null && !searching)
+            ink.word(c,"涂掉",l+w*4,foot,w,false,"抹去这段经过",()->submit(true));
+        else ink.word(c,"清空",l+w*4,foot,w,false,"清空本行",()->{input.setValue("");setFocused(input);});
+        ink.word(c,searching?"取词":"落笔",l+w*5,foot,w,true,"Enter  确认",()->submit(false));
+        if (pending>0) ink.hint="墨迹未干";
+        if (!problem.isEmpty()) ink.hint=problem;
+        if (done) {
+            c.opacity=1;
+            float t=1-ink.presence();
+            trace(c,mid,y,ax,ay,-36,t,GOLDLIGHT,.87f);
+            String text=c.fit(draft,150);
+            float left=mid-font.width(text)*.5f;
+            for (int i=0;i<text.length();) {
+                String glyph=new String(Character.toChars(text.codePointAt(i)));
+                float f=ease((t*1.28f-i*.27f/text.length()));
+                float px=mix(left+font.width(glyph)*.5f,ax,f),py=mix(y,ay,f)-sin(f*3.14f)*(30+6*sin(i));
+                c.center(glyph,px,py,i%4==0?GOLDLIGHT:JADE,1-unit((f-.81f)/.19f));
+                left+=font.width(glyph);
+                i+=glyph.length();
+            }
+        }
+        ink.finish(g,c,searching?"点选词条   ·   Enter 取本页首词   ·   Esc 返回"
+                :"点词改值   ·   分号连写   ·   Enter 落笔   ·   Esc 收笔");
         super.render(g,mx,my,dt);
         ink.nib(g,width,false);
     }
+    @Override public void tick() {
+        if (ink.finished() || minecraft.player==null || minecraft.level==null ||
+                !dimension.equals(minecraft.level.dimension().location().toString()) || !BrushTraces.held(minecraft.player)) onClose();
+    }
     @Override public boolean mouseClicked(double x,double y,int button) {
-        if(button==0 && ink.press(x,y)) return true;
+        if (button==0 && ink.press(x,y)) return true;
         return super.mouseClicked(x,y,button);
     }
+    // The 1.20 client sends one scroll axis, newer clients send two.
+    public boolean mouseScrolled(double x,double y,double delta) { return scroll(delta); }
+    public boolean mouseScrolled(double x,double y,double horizontal,double delta) { return scroll(delta); }
+    private boolean scroll(double delta) {
+        if (delta==0) return false;
+        turn(delta>0?-1:1);
+        return true;
+    }
     @Override public boolean keyPressed(int key,int scancode,int modifiers) {
-        if(key==GLFW.GLFW_KEY_ENTER || key==GLFW.GLFW_KEY_KP_ENTER) { send(false); return true; }
+        if (key==GLFW.GLFW_KEY_ESCAPE && searching) { search(false);return true; }
+        if (key==GLFW.GLFW_KEY_ENTER || key==GLFW.GLFW_KEY_KP_ENTER) { submit(false); return true; }
+        if (key==GLFW.GLFW_KEY_TAB) {choose(pages.get(Math.floorMod(pages.indexOf(focus)+(hasShiftDown()?-1:1),pages.size())));return true;}
+        if (key==GLFW.GLFW_KEY_F && hasControlDown()) {search(!searching);return true;}
+        if (key==GLFW.GLFW_KEY_PAGE_UP || key==GLFW.GLFW_KEY_PAGE_DOWN) {turn(key==GLFW.GLFW_KEY_PAGE_UP?-1:1);return true;}
         return super.keyPressed(key,scancode,modifiers);
     }
 }

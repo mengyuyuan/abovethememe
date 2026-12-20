@@ -1,0 +1,95 @@
+package com.abovethememe;
+
+import com.abovethememe.core.authorbrush.InkReply;
+import com.abovethememe.core.authorbrush.InkSentence;
+import com.abovethememe.core.authorbrush.RealityLogEntry;
+import com.abovethememe.core.authorbrush.SceneHistory;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static com.abovethememe.core.authorbrush.InkSentence.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class InkSentenceTest {
+    @Test void readsOneStrokeWithoutEatingCoordinatesOrRegistryIds() {
+        var fields=read("生命上限＝60；生命改成45，发光=开；位置=~，~5，~；other:fire_resistance=2.5。","名字");
+        assertEquals(List.of("生命上限","生命","发光","位置","other:fire_resistance"),List.copyOf(fields.keySet()));
+        assertEquals("45",fields.get("生命"));
+        assertTrue(flag(fields.get("发光")));
+        assertArrayEquals(new String[]{"~","~5","~"},coords(fields.get("位置")));
+        assertEquals(48.5,offset("~5",43.5));
+        assertEquals(2.5,number(fields.get("other:fire_resistance"),0,5));
+    }
+    @Test void registryNamesAreNotCounts() {
+        assertEquals(new Amount("example:fox2",1),amount("example:fox2",1,8));
+        assertEquals(new Amount("minecraft:cow",3),amount("minecraft:cow x3",1,8));
+        assertEquals(new Amount("羊",3),amount(read("羊 ×3","物种").get("物种"),1,8));
+        assertEquals("玻璃",read("变成玻璃","方块").get("方块"));
+        assertEquals("stone",read("方块 stone","").get("方块"));
+        assertEquals("锋利 5+耐久 3",read("附魔=锋利 5+耐久 3","物品").get("附魔"));
+    }
+    @Test void shortPhrasesUseThePointedSubject() {
+        assertEquals("物种=牛",phrase(BODY,"把它变成牛",0,0));
+        assertEquals("名字=变成牛",phrase(BODY,"名字=变成牛",0,0));
+        assertEquals("伤害=1.75",phrase("DAMAGE","减半",35,0));
+        assertEquals("保留=2",phrase("EXPLOSION","留下一半",0,5));
+        assertEquals("复活=原身",phrase("DEATH","活了下来",0,0));
+        assertEquals("身份=友军",phrase("TARGET","成为友军",0,0));
+        assertEquals("天气=雨",phrase(WORLD,"下雨",0,0));
+        assertEquals("下雨",phrase(HAND,"下雨",0,0));
+        assertEquals("位置=~ ~2 ~",phrase(BODY,"位置=~ ~2 ~",0,0));
+        assertEquals("雷暴",read("时间=17:30，天气改成雷暴","时间").get("天气"));
+        assertEquals("此处为家",read("名字=此处为家","").get("名字"));
+        assertEquals(2,words("位置=~，~5，~，名字=小明").size());
+    }
+    @Test void noBadNumericFallbacksOrSilentDuplicates() {
+        for (String value:List.of("NaN","-Infinity","两只","3.5","999999999999999999999"))
+            assertThrows(InkSentence.Mistake.class,()->integer(value,0,100));
+        assertThrows(InkSentence.Mistake.class,()->read("生命=10；生命=8","名字"));
+        assertThrows(InkSentence.Mistake.class,()->read("生命=20；速度=","名字"));
+        assertThrows(InkSentence.Mistake.class,()->read("；；","方块"));
+        assertThrows(InkSentence.Mistake.class,()->flag("也许"));
+        assertThrows(InkSentence.Mistake.class,()->amount("绵羊 ×0",1,8));
+        assertThrows(InkSentence.Mistake.class,()->coords("5 9"));
+    }
+    @Test void previewAndPlacementShareHollowAndDownwardBounds() {
+        var fields=read("填充=玻璃；范围=2；高度=-2；轮廓=圆环","方块");
+        Area ring=Area.take(fields);
+        assertFalse(ring.contains(0,0));
+        assertFalse(ring.contains(2,2));
+        assertTrue(ring.contains(2,1));
+        assertEquals(24,ring.volume());
+        assertEquals(-2,ring.height());
+        assertEquals(List.of("填充"),List.copyOf(fields.keySet()));
+        assertEquals(25,Area.take(read("范围=2","")).volume());
+        assertEquals(4096,Area.take(read("范围=16；轮廓=方框；高度=32","")).volume());
+        assertThrows(InkSentence.Mistake.class,()->Area.take(read("范围=16；高度=32","")));
+        assertThrows(InkSentence.Mistake.class,()->Area.take(read("高度=0","")));
+    }
+    @Test void realClocksAndTicks() {
+        assertEquals(0,time("06:00"));
+        assertEquals(18000,time("00：00"));
+        assertEquals(11500,time("17:30"));
+        assertEquals(12000,time("黄昏"));
+        assertEquals(3999,time("3999"));
+        assertThrows(InkSentence.Mistake.class,()->time("24:00"));
+        assertThrows(InkSentence.Mistake.class,()->time("12:60"));
+    }
+    @Test void replyIsPrivateAndCorrelated() {
+        var reply=new InkReply(18,true,"已改写","生命=8\nAI=开\n朝向=north\tnorth|east|west|south");
+        var buffer=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            InkReply.encode(reply,buffer);
+            assertEquals(reply,InkReply.decode(buffer));
+            assertFalse(buffer.isReadable());
+        } finally {buffer.release();}
+    }
+    @Test void mergedEventsInvalidateOpenDrafts() {
+        var first=new RealityLogEntry.ClientView(7,"SPAWN","12:30:00","cow x1",false,false);
+        var later=new RealityLogEntry.ClientView(7,"SPAWN","12:30:00","cow x3",false,false);
+        assertNotEquals(SceneHistory.stamp(first),SceneHistory.stamp(later));
+    }
+}

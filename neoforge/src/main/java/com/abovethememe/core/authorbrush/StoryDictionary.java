@@ -799,4 +799,41 @@ public final class StoryDictionary {
         }
         return total + cur;
     }
+
+    /** Explicit edits use exact aliases only. In prose, "石头" can occur inside a sentence. */
+    static String exactId(String kind,String name) {
+        Map<String,String> aliases=switch(kind) {
+            case "物品" -> ITEM_ALIASES;
+            case "方块" -> BLOCK_ALIASES;
+            case "效果" -> EFFECT_ALIASES;
+            case "附魔" -> ENCHANT_ALIASES;
+            default -> ENTITY_ALIASES;
+        };
+        String key=name.strip();
+        if (aliases.containsKey(key)) return aliases.get(key);
+        if ("生灵".equals(kind)) return switch(key) {
+            case "箭","箭矢" -> "minecraft:arrow"; case "火球" -> "minecraft:fireball";
+            case "小火球" -> "minecraft:small_fireball";case "三叉戟" -> "minecraft:trident";
+            case "闪电" -> "minecraft:lightning_bolt";case "凋灵之首" -> "minecraft:wither_skull";
+            case "绵羊" -> "minecraft:sheep";
+            default -> key.toLowerCase(java.util.Locale.ROOT);
+        };
+        if ("物品".equals(kind) && BLOCK_ALIASES.containsKey(key)) return BLOCK_ALIASES.get(key);
+        if ("方块".equals(kind) && ITEM_ALIASES.containsKey(key)) return ITEM_ALIASES.get(key);
+        return switch (key) {
+            case "红石灯" -> "minecraft:redstone_lamp";
+            case "橡木门" -> "minecraft:oak_door";
+            case "拉杆" -> "minecraft:lever";
+            case "小麦" -> "minecraft:wheat";
+            case "羊","绵羊" -> "minecraft:sheep";
+            case "发光" -> "minecraft:glowing";
+            case "隐身" -> "minecraft:invisibility";
+            case "夜视" -> "minecraft:night_vision";
+            case "速度","迅捷" -> "minecraft:speed";
+            case "缓降" -> "minecraft:slow_falling";
+            case "生命恢复" -> "minecraft:regeneration";
+            case "中毒" -> "minecraft:poison";
+            default -> key.toLowerCase(java.util.Locale.ROOT);
+        };
+    }
 }

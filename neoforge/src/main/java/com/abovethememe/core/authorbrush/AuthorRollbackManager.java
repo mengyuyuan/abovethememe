@@ -99,6 +99,7 @@ public final class AuthorRollbackManager {
         public final CompoundTag entityTag;
         @Nullable
         public final UUID playerUuid;
+        UUID formerId;
         public final String cause;
         public final long gameTime;
         public boolean redacted;
@@ -276,7 +277,7 @@ public final class AuthorRollbackManager {
         }
         BlockEntity be = sl.getBlockEntity(bp);
         CompoundTag beTag = be != null ? Port.saveWithFullMetadata(be) : null;
-        pushBlockRecord(new BlockChangeRecord(
+        BlockChangeRecord cell=new BlockChangeRecord(
                 sl.dimension().location().toString(),
                 bp.immutable(),
                 NbtUtils.writeBlockState(oldState),
@@ -284,7 +285,9 @@ public final class AuthorRollbackManager {
                 sl.getGameTime(),
                 "break",
                 0
-        ));
+        );
+        pushBlockRecord(cell);
+        if (event.getPlayer() instanceof ServerPlayer player) TerrainTrace.capture(player,oldState,cell);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -294,7 +297,7 @@ public final class AuthorRollbackManager {
         }
         BlockPos bp = event.getPos();
         BlockState replaced = event.getBlockSnapshot().getState();
-        pushBlockRecord(new BlockChangeRecord(
+        BlockChangeRecord cell=new BlockChangeRecord(
                 sl.dimension().location().toString(),
                 bp.immutable(),
                 NbtUtils.writeBlockState(replaced),
@@ -302,7 +305,9 @@ public final class AuthorRollbackManager {
                 sl.getGameTime(),
                 "place",
                 0
-        ));
+        );
+        pushBlockRecord(cell);
+        if (event.getEntity() instanceof ServerPlayer player) TerrainTrace.capture(player,event.getPlacedBlock(),cell);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -339,6 +344,7 @@ public final class AuthorRollbackManager {
                 eventId, dim, typeId, victim.getName().getString(),
                 victim.position(), snap, playerUuid, cause, sl.getGameTime()
         );
+        rec.formerId=victim.getUUID();
         synchronized (DEATH_HISTORY) {
             while (DEATH_HISTORY.size() >= MAX_DEATH_HISTORY) {
                 DEATH_HISTORY.removeFirst();

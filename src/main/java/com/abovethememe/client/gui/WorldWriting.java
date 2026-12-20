@@ -56,16 +56,23 @@ public final class WorldWriting {
 
     public static boolean act(boolean erase) {
         var mc=Minecraft.getInstance();
-        if(!valid(mc) || mc.screen!=null || focus==null || clock()-aimed>300 || mc.options.hideGui) return false;
-        Mark m=focus.mark;
-        if(m.entry().locked()) return false;
+        if(mc.screen!=null || mc.player==null || mc.level==null || !BrushTraces.held(mc.player)) return false;
+        Mark m=valid(mc) && focus!=null && clock()-aimed<=300 && !mc.options.hideGui ? focus.mark:null;
         if(erase) {
+            if(m==null || m.entry().locked()) return false;
             ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REDACT_LOG,m.id(),"",""));
-        } else {
-            mc.setScreen(new TraceEditor(m));
-        }
+        } else mc.setScreen(new TraceEditor(null,SceneFocus.scan(m)));
         focus=null;
         return true;
+    }
+
+    public static void answer(com.abovethememe.core.authorbrush.InkReply reply) {
+        if (Minecraft.getInstance().screen instanceof TraceEditor editor) editor.answer(reply);
+    }
+
+    static Mark mark(int id) {
+        if (valid(Minecraft.getInstance())) for (Line line:lines) if (line.mark.id()==id) return line.mark;
+        return null;
     }
 
     static void absorb(AuthorInk receipt,String correction) {

@@ -92,6 +92,15 @@ final class TraceStory {
         String a=localized(m.subject()),b=localized(m.object()),d=m.detail();
         return switch(m.categoryName()) {
             case "EXPLOSION" -> explosion(m.object(),a,localized(d),m.count());
+            case "TERRAIN" -> {
+                String material=name("block",m.object());
+                String n=m.count()==1?"一":String.valueOf(m.count());
+                yield switch(d) {
+                    case "break" -> a+"从这里挖走了"+n+"格"+material+"。";
+                    case "place" -> a+"在这里放下了"+n+"格"+material+"。";
+                    default -> "沿着"+a+"留下的痕迹，出现了"+n+"格"+material+"。";
+                };
+            }
             case "DEATH" -> injury(a,b,d,true)+"。";
             case "DAMAGE" -> "healed".equals(d)?b+"的伤口已然愈合。":m.count()==0
                 ? b+"躲过一劫，毫发无伤。":injury(a,b,d,false)+"，损失了 "+hearts(m.count())+" 点生命。";

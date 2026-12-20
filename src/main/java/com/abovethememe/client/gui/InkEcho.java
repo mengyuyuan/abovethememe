@@ -22,7 +22,6 @@ public final class InkEcho {
         var mc=Minecraft.getInstance();
         if(mc.player==null || mc.level==null) return;
         String revision=mc.screen instanceof TraceEditor active ? active.revision(receipt) : "";
-        if(mc.screen instanceof TraceEditor editor) editor.confirm(receipt);
         if(mc.screen instanceof AuthorManuscriptScreen manuscript) manuscript.confirmStroke(receipt);
         if(receipt.kind()==Kind.ITEM && mc.screen instanceof AuthorItemAnnotationScreen editor) editor.received();
         if (receipt.kind()==Kind.REDACT || receipt.kind()==Kind.EDIT) WorldWriting.absorb(receipt,revision);
@@ -60,13 +59,13 @@ public final class InkEcho {
             case EDIT -> "新的一行已写回现实";
             case REDACT -> "旧事已抹去";
             case FAILED -> "";
-            case SUBJECT -> "人设已改写";
+            case SUBJECT -> "新的一行已写回现实";
             case BLOCK -> "方块已落印";
             case CAPTURE -> "已收为人物手稿";
             case ERASE -> "批注已抹去";
             case UNDO -> "底稿已复原   方块 "+stroke.count()+"   生灵 "+stroke.revived();
             case ITEM -> "朱批已落印";
-            case ZONE -> "已立界";
+            case ZONE -> "天地已改写";
             case STUDY -> "摹本已入卷";
             case REPLAY -> "复写已落笔";
         };
@@ -119,7 +118,7 @@ public final class InkEcho {
                 var p=ThreadMesh.project(anchor,w,h);
                 if(p!=null) { x=clamp(p.x,10,w-10); y=clamp(p.y,14,h-14); }
             }
-            if(kind==Kind.ITEM) { x=w-penX; y=h*.73f; }
+            if(kind==Kind.ITEM && entity==null) { x=w-penX; y=h*.73f; }
             boolean inward=kind==Kind.STUDY || kind==Kind.CAPTURE || kind==Kind.ERASE;
             float end=unit(t*1.43f);
             float lastX=0,lastY=0;

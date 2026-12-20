@@ -141,6 +141,21 @@ public final class RealityLogLedger {
     }
 
     @Nullable
+    static synchronized RealityLogEntry recentTerrain(AuthorRollbackManager.BlockChangeRecord cell,UUID player,String material) {
+        var tail=ENTRIES.descendingIterator();
+        for (int seen=0;tail.hasNext() && seen<16;seen++) {
+            RealityLogEntry e=tail.next();
+            if (e.category()!=RealityLogEntry.Category.TERRAIN || e.redacted() || !e.entityUuids().contains(player)) continue;
+            if (!e.dimensionId().equals(cell.dimId()) || e.originPos().distSqr(cell.pos())>16*16
+                    || cell.gameTime()-e.meta().getLong("lastTick")>60
+                    || !e.meta().getString("inkObject").equals(material) || !e.meta().getString("inkDetail").equals(cell.cause())
+                    || e.meta().getList("terrain",net.minecraft.nbt.Tag.TAG_COMPOUND).size()>=48) return null;
+            return e;
+        }
+        return null;
+    }
+
+    @Nullable
     public static synchronized RealityLogEntry findById(int id) {
         for (RealityLogEntry e : ENTRIES) {
             if (e.id() == id) {
@@ -343,6 +358,7 @@ public final class RealityLogLedger {
             if (!ENTRIES.isEmpty()) {
                 RealityLogEntry tail = ENTRIES.peekLast();
                 if (tail != null && tail.category() == RealityLogEntry.Category.SPAWN && !tail.redacted()
+                    && tail.dimensionId().equals(sl.dimension().location().toString()) && tail.originPos().distSqr(pos)<=256
                         && reg.equals(tail.meta().getString("entityType"))
                         && (System.currentTimeMillis() - tail.meta().getLong("createdMs")) <= 1000L
                         && tail.entityUuids().size() < 8) {
@@ -394,6 +410,7 @@ public final class RealityLogLedger {
         synchronized (RealityLogLedger.class) {
             RealityLogEntry tail = ENTRIES.peekLast();
             if (tail != null && tail.category() == RealityLogEntry.Category.DAMAGE && !tail.redacted()
+                    && !tail.meta().contains("inkHealed")
                     && !tail.entityUuids().isEmpty() && tail.entityUuids().get(0).equals(victim.getUUID())
                     && tail.meta().getString("inkSubject").equals(BrushTraces.name(attacker))
                     && tail.meta().getString("inkDetail").equals(detail)
@@ -446,6 +463,7 @@ public final class RealityLogLedger {
         meta.putString("entityType", typeId != null ? typeId.toString() : "minecraft:player");
         meta.putBoolean("isPlayer", victim instanceof Player);
         meta.putFloat("maxHp", victim.getMaxHealth());
+        meta.putLong("deathTick",sl.getGameTime());
         if (victim instanceof net.minecraft.server.level.ServerPlayer observer) {
             String line=event.getSource().getLocalizedDeathMessage(observer).getString();
             com.abovethememe.yulong.FieldLog.incident(observer,"overview",

@@ -4,7 +4,7 @@ UI = 'com.abovethememe.fabric.client.Ui26.'
 MC = 'net.minecraft.client.Minecraft.getInstance().'
 IC = 'com.mojang.blaze3d.platform.InputConstants.'
 KEYS = dict(LEFT_SHIFT='LSHIFT',LEFT_BRACKET='LBRACKET',RIGHT_BRACKET='RBRACKET',
-            ENTER='RETURN',KP_ENTER='NUMPADENTER')
+            ENTER='RETURN',KP_ENTER='NUMPADENTER',PAGE_UP='PAGEUP',PAGE_DOWN='PAGEDOWN')
 KEY = re.compile(r'(?:org.lwjgl.glfw.)?GLFW\.GLFW_KEY_(\w+)')
 TEXT = re.compile(r'\.(drawString|drawCenteredString)\(')
 INPUT = re.compile(r'public boolean (mouseClicked|mouseDragged|mouseReleased|keyPressed|keyReleased)\(([^)]+)\)\s*\{')
@@ -69,7 +69,7 @@ def translate(name,s,calls):
             s = re.sub(r'super\.mouseDragged\(\s*\w+,\s*\w+,\s*\w+,\s*',r'super.mouseDragged(oob$mouse,',s)
             s = re.sub(r'(\b(?:super|searchBox)\.key(?:Pressed|Released))\([^()]*\)',r'\1(oob$key)',s)
             s = re.sub(r'\.matches\(key,\s*scan\)', '.matches(oob$key)',s)
-            if name != "PhotoScreen":
+            if name not in ("PhotoScreen","TraceEditor"):
                 s = re.sub(r'public boolean mouseScrolled\(double (\w+),\s*double (\w+),\s*double (\w+)\)',r'public boolean mouseScrolled(double \1,double \2,double oob$horizontal,double \3)',s)
     if 'hasShiftDown' in s or 'hasControlDown' in s or 'hasAltDown' in s:
         s = re.sub(r'(?<![\w.])(?:Screen\.)?(has(?:Shift|Control|Alt)Down)\(\)',MC+r'\1()',s)

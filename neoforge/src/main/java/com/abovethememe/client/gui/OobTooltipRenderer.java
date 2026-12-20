@@ -494,7 +494,8 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 左键挥毫「收录入志」：将生物/Boss/掉落物写入实时实录，并浓墨涂销 ████ 前方敌方弹幕（聊天栏死亡/爆炸可点击涂黑直接回溯）。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• [G] 或潜行+右键展开【OOB-宇宙法典终端】（右键挥毫施法）：将物理重力、全服生物族群规则、合成/掉落/物品方块、全Mod规则、因果律与事件实录全部转为可编辑中文法典，支持实时差分改写与一键撤回。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 电脑文件热同步：单人模式下自动把法典同步至桌面 OOB_宇宙法典.txt 与游戏目录 oob_world_codex.txt，用记事本/VSCode Ctrl+S 即可热修改整个游戏规则。", OOB_CONCEPT);
-            addWrapped(elements, font, wrapW, "• 快捷手势：[G] 直达宇宙法典 ｜ [Shift+Z] 局部撤回 ｜ [C] 收录进手稿页 ｜ [X] 直达生物NBT ｜ 潜行+右键生物/方块直达对应章节，副手持物写朱批。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 对准人、物、地形或一行往事，按 [X] 就地改写。[Tab] 换目标，[Ctrl+F] 寻词，[Enter] 落笔。对着天空能写天气和时间。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• [G] 实录与法则 ｜ [Shift+Z] 局部撤回 ｜ [C] 收录手稿 ｜ [Shift+X] 涂掉眼前的经过。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 作者之笔默认可改回已完成的异化。若世界设置禁用此能力，终局记录会显示已锁定。普通【异常收容盒】无法封存本笔。", OOB_DANGER);
         }
 

@@ -209,7 +209,7 @@ public class AuthorManuscriptScreen extends Screen {
             boolean match = switch (filter) {
                 case 1 -> "ENTITY".equals(cat) || "SPAWN".equals(cat);
                 case 2 -> "DEATH".equals(cat);
-                case 3 -> "EXPLOSION".equals(cat);
+                case 3 -> "EXPLOSION".equals(cat) || "TERRAIN".equals(cat);
                 case 4 -> "DAMAGE".equals(cat) || "ITEM".equals(cat) || "ANOMALY".equals(cat) || "TARGET".equals(cat);
                 default -> true;
             };
@@ -310,6 +310,7 @@ public class AuthorManuscriptScreen extends Screen {
             case "ENTITY" -> "生物";
             case "DEATH" -> "死亡";
             case "EXPLOSION" -> "爆炸";
+            case "TERRAIN" -> "地形";
             case "DAMAGE" -> "伤害";
             case "SPAWN" -> "生成";
             case "ITEM" -> "物品";

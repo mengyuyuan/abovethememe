@@ -25,7 +25,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_BLOCK;
 final class AuthorFolio {
     static final int LOG=0, LAW=1, STORY=2, CODEX=3, STUDY=4, SUBJECT=5, BLOCK=6, SAVES=7, TOOLS=8;
     private static final String[] SECTIONS={"实录","法则","手稿","法典"};
-    private static final String[] FILTERS={"全部","生物","死亡","爆炸","其他"};
+    private static final String[] FILTERS={"全部","生物","死亡","地形","其他"};
     final InkPage page=new InkPage();
     private final AuthorManuscriptScreen owner;
     int section;
@@ -401,7 +401,7 @@ final class AuthorFolio {
         if (e.locked() || e.redacted()) return null;
         return switch(e.categoryName()) {
             case "DEATH" -> "改写为存活";
-            case "EXPLOSION" -> "复原地形";
+            case "EXPLOSION","TERRAIN" -> "复原地形";
             case "DAMAGE" -> "撤销伤害";
             case "SPAWN","ENTITY" -> "抹去实体";
             case "ITEM","TARGET" -> "抹去此事";
@@ -442,6 +442,7 @@ final class AuthorFolio {
             case "ITEM" -> "craft".equals(e.detail())?"合成":"拾取";
             case "SPAWN" -> "现身";
             case "ENTITY" -> "收录";
+            case "TERRAIN" -> "break".equals(e.detail())?"挖掘":"筑造";
             default -> AuthorManuscriptScreen.categoryLabelZh(e.categoryName());
         };
         return kind+"  "+(subject.isBlank()?e.timestamp():subject);
@@ -505,7 +506,7 @@ final class AuthorFolio {
                         String change=switch(e.categoryName()) {
                             case "DEATH" -> "存活";
                             case "DAMAGE" -> "未曾受伤";
-                            case "EXPLOSION" -> "地貌如初";
+                            case "EXPLOSION" -> e.text().contains("被填成了")?e.text():"地貌如初";
                             default -> "此事已从实录中抹去";
                         };
                         c.text(c.fit(change,w-9),r+9,last+10,JADE,t);
@@ -516,6 +517,8 @@ final class AuthorFolio {
                 seal(c,r+9,bottom-15,"改",RED,t);
             }
             c.text(e.redacted()?"已修订":e.locked()?"此条已封缄":"已载入史册",r+(e.redacted()?23:1),bottom-18,FAINT,1);
+            if (!e.redacted() && !e.locked() && !"ANOMALY".equals(e.categoryName()))
+                page.word(c,"改写原句",r,bottom,w,true,"在原处落笔",()->TraceEditor.open(SceneFocus.log(e)));
         } else {
             line=new InkLayout.Strike(e.id(),r-2,start-5,textWidth+4,Math.max(17,last-start+4));
             if (dragging!=null && !line.equals(dragging)) dragging=null;
@@ -537,7 +540,9 @@ final class AuthorFolio {
                 page.word(c,"改作绵羊",r,bottom-23,w,false,"将这一批改为绵羊",()->edit(e,"minecraft:sheep x1"));
             }
             int center=single?b.mid():r+w/2;
-            page.word(c,waiting==entry?"落笔中":strokeLabel,center-42,bottom,84,true,
+            int choice=Math.min(78,(single?b.draftWidth():w)/2);
+            page.word(c,"改写原句",center-choice,bottom,choice,true,"逐词改写这段经过",()->TraceEditor.open(SceneFocus.log(e)));
+            page.word(c,waiting==entry?"落笔中":strokeLabel,center,bottom,choice,false,
                     "也可以按住左键划掉原句",()->strike(e.id()));
         }
         return "";
@@ -591,6 +596,7 @@ final class AuthorFolio {
         int left=b.x(0),r=b.columnX(),t=b.body(),w=b.columnWidth(),foot=b.footer();
         if(causal) return causes(c);
         mode(c,false);
+        page.word(c,"自由改写",r,foot,w,true,"任意时刻、天气、倍率、服务器规则",()->TraceEditor.open(SceneFocus.world()));
         int count=4,begin=law/count*count;
         for (int i=begin;i<Math.min(Rule.VALUES.size(),begin+count);i++) {
             Rule rule=Rule.VALUES.get(i);
@@ -966,10 +972,11 @@ final class AuthorFolio {
             },profile[i].isBlank()?null:this::writeCharacter);
         }
         if (!(target instanceof net.minecraft.world.entity.player.Player))
-            page.word(c,"收为手稿",l,bottom,size,false,"将眼前的生物收进手稿页",
+            page.word(c,"收为手稿",l,bottom,Math.min(size,b.mid()-l-36),false,"将眼前的生物收进手稿页",
                     ()->feature(AuthorFeatureActionPacket.Action.CAPTURE_ENTITY_PAGE,subject,"",""));
+        page.word(c,"自由改写",b.mid()-34,bottom,68,true,"改写属性、状态和行动",()->TraceEditor.open(SceneFocus.entity(target)));
         blank(c,bottom-34,FIELDS[fieldKind],EXAMPLES[fieldKind]);
-        page.word(c,"落笔",r,bottom,size,true,"把拟好的词句写入目标  ·  张力 14",this::writeCharacter);
+        page.word(c,"落笔",Math.max(r,b.mid()+36),bottom,Math.min(size,b.mid()-l-36),true,"把拟好的词句写入目标  ·  张力 14",this::writeCharacter);
         return "拖动阵营到目标身上   ·   点选文字修改   ·   Tab 卷末";
     }
 
@@ -988,7 +995,7 @@ final class AuthorFolio {
         var state=Minecraft.getInstance().level.getBlockState(block);
         nameAt(c,state.getBlock().getName().getString(),pos);
         for (var item:getBlockAnnotations()) if (at(item.x(),item.y(),item.z())) {
-            page.word(c,"抹去批注",l,bottom,size,false,item.label(),
+            page.word(c,"抹去批注",l,bottom,Math.min(size,b.mid()-l-36),false,item.label(),
                     ()->feature(AuthorFeatureActionPacket.Action.REMOVE_BLOCK_ANNOTATION,0,pos,""));
             break;
         }
@@ -1003,9 +1010,10 @@ final class AuthorFolio {
                     i==2?"取此容器当前内容作为补货底本":i==1?"点选后输入触发剧本":"拖回方块，写入不可破坏",
                     select,requiresText?null:()->{ select.run(); writeBlock(pos); });
         }
+        page.word(c,"自由改写",b.mid()-34,bottom,68,true,"改写材质、状态与范围",()->TraceEditor.open(SceneFocus.block(block)));
         boolean script="SCRIPT_TRIGGER".equals(blockMode);
         blank(c,bottom-34,script?"触发时执行":"题记",script?"写下执行的剧本":"可留空");
-        page.word(c,"落笔",r,bottom,size,true,"把设定写进此处  ·  张力 12",()->writeBlock(pos));
+        page.word(c,"落笔",Math.max(r,b.mid()+36),bottom,Math.min(size,b.mid()-l-36),true,"把设定写进此处  ·  张力 12",()->writeBlock(pos));
         return "拖回方块直接落笔   ·   选中「触发剧本」可以写入故事";
     }
 

@@ -150,6 +150,10 @@ public final class EntityHealthBarRenderer {
         int boxH = 34;
         int x = (sw - boxW) / 2;
         int y = 12;
+        if (x < 184 && mc.player != null && com.abovethememe.core.authorbrush.BrushTraces.held(mc.player)) {
+            if (sw >= 184 + boxW + 10) x = 184;
+            else y = 42;
+        }
 
         // Pixel-glass panel
         g.fill(x, y, x + boxW, y + boxH, 0x7A10192D);
