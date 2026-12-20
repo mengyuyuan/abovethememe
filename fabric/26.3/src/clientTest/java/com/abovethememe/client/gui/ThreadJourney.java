@@ -1,6 +1,11 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.conceptknife.ConceptBranch;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -55,6 +60,9 @@ public final class ThreadJourney {
             var server=mc.getSingleplayerServer();
             server.execute(()->{
                 var pilot=server.getPlayerList().getPlayer(id);
+                pilot.setItemSlot(EquipmentSlot.CHEST,new ItemStack(Items.DIAMOND_CHESTPLATE));
+                pilot.setItemSlot(EquipmentSlot.FEET,new ItemStack(Items.IRON_BOOTS));
+                pilot.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.AMETHYST_SHARD));
                 var animal=EntityTypes.COW.create(pilot.level(),EntitySpawnReason.COMMAND);
                 var pos=pilot.position().add(pilot.getLookAngle().multiply(1,0,1).normalize().scale(3.4));
                 animal.setNoAi(true);
@@ -82,7 +90,9 @@ public final class ThreadJourney {
         var layout=(ConceptThreads.Layout)field(threads,"layout");
         if (layout==null) return false;
         var data=(OpenTraitSeverScreenPacket)field(screen,"data");
-        if (data.entityId()!=target) throw new AssertionError("wrong subject");
+        if (step<6 ? data.entityId()!=target :
+                data.targetMode()!=OpenTraitSeverScreenPacket.MODE_SELF || data.entityId()!=p.getId())
+            throw new AssertionError("wrong subject");
         if (step==2 && elapsed>980) {
             screenshot.accept("threads");
             var node=layout.node(ConceptBranch.SOUND);
@@ -105,6 +115,38 @@ public final class ThreadJourney {
             screenshot.accept("severed");
             advance("received cut and paper");
         } else if (step==5 && elapsed>=750) {
+            screen.onClose();
+            var server=mc.getSingleplayerServer();
+            server.execute(()->{
+                var animal=server.overworld().getEntity(target);
+                if (animal!=null) animal.discard();
+            });
+            papers=count(mc);
+            KeyMapping.click(ClientSetup.KEY_OPEN_DISSECT_PANEL.key);
+            advance("X self portrait");
+        } else if (step==6 && elapsed>900) {
+            screenshot.accept("self");
+            if (!p.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE))
+                throw new AssertionError("missing equipment");
+            var node=layout.node(ConceptBranch.SOUND);
+            if (node==null) throw new AssertionError("no footsteps");
+            initial=data;
+            move(mc,node.x(),node.y());
+            advance("self sound");
+        } else if (step==7 && elapsed>680 && field(threads,"active")==ConceptBranch.SOUND) {
+            screenshot.accept("self-sound");
+            if (data!=initial) throw new AssertionError("passive self cut");
+            var strand=layout.wires[0];
+            float x=strand.atX(.84f),y=strand.atY(.84f);
+            move(mc,strand.u()+16,strand.v());
+            move(mc,strand.u()+16,strand.v()-15);
+            move(mc,x,y-12);
+            move(mc,x,y+8);
+            advance("cut footsteps");
+        } else if (step==8 && elapsed>650 && data!=initial && count(mc)>papers) {
+            if (data.entries().stream().noneMatch(e->e.severed() && "bio:silent_footsteps".equals(e.keyId())))
+                throw new AssertionError("wrong self strand");
+            screenshot.accept("self-cut");
             screen.onClose();
             advance("PASS");
             return true;

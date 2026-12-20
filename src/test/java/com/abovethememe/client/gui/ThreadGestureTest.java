@@ -118,6 +118,41 @@ class ThreadGestureTest {
     }
 
     @Test
+    void browsingOutwardAcrossTheFanIsDistinctFromCuttingAThread() {
+        for (int side : new int[]{-1,1}) {
+            var wire = new ThreadCanvas.Silk(100,80,100+side*82,69,8);
+            var knot = new ConceptThreads.Node(100,80,side,.4f,1,0,wire);
+            float x=wire.atX(.68f), y=wire.atY(.68f);
+            assertTrue(ConceptThreads.towardNames(knot,x,y,side*6,0));
+            assertTrue(ConceptThreads.towardNames(knot,x,y,x-knot.x(),y-knot.y()));
+            assertFalse(ConceptThreads.towardNames(knot,x,y+8,0,16));
+            assertTrue(Float.isFinite(wire.crossing(x,y-8,0,16)));
+            assertFalse(ConceptThreads.towardNames(knot,x,y,-side*6,0));
+        }
+    }
+
+    @Test
+    void playerBarsStayTogetherAfterGraftsWhenCreativeImmunityDisappears() {
+        var attached = new TraitEntry(KIND_SELF_BORROWED,1,"bit:1","嫁接","",false);
+        var immunity = new TraitEntry(KIND_BIO_PASSIVE,0,"bio:immunity","免疫","",false);
+        var mode = new TraitEntry(KIND_HUD_TRAIT,0,"hud:gamemode","创造模式","",false);
+        var bag = new TraitEntry(KIND_HUD_TRAIT,0,"hud:backpack","主背包","",false);
+        var rows = new java.util.ArrayList<>(java.util.List.of(immunity,mode,bag,attached));
+        ConceptThreads.prioritizePlayerRows(rows,java.util.List.of(attached));
+        assertEquals(java.util.List.of(attached,mode,bag,immunity),rows);
+        rows.remove(immunity);
+        ConceptThreads.prioritizePlayerRows(rows,java.util.List.of(attached));
+        assertEquals(java.util.List.of(attached,mode,bag),rows);
+    }
+
+    @Test
+    void playerFootstepsUseTheSoundBranchInBothViews() {
+        var steps = new TraitEntry(KIND_HUD_TRAIT,0,"bio:silent_footsteps","脚步与振动","",false);
+        assertEquals(SOUND.bit(),classify(steps,MODE_SELF));
+        assertEquals(SOUND.bit(),classify(steps,MODE_ENTITY));
+    }
+
+    @Test
     void nativePartsStayDiscoverableWithoutClaimingTheyWereGrafted() {
         var furnace = new TraitEntry(KIND_RULE, 0, "part:time", "[熔炼] 时间", "", false);
         assertNotEquals(0, classify(furnace, MODE_BLOCK) & TRAIT.bit());

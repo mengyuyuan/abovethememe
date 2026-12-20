@@ -38,6 +38,8 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 /** Opt-in, isolated desktop only. Drive actual right-click, hover, cut and refresh. */
 @Mod.EventBusSubscriber(modid="abovethememe",value=Dist.CLIENT)
 public final class ThreadJourney {
+    private static final boolean self=Boolean.getBoolean("weave.self");
+    private static final String voice=self ? "bio:silent_footsteps" : "bio:voice";
     private static boolean started, done;
     private static int ticks, phase, age, mx, my;
     private static volatile int target;
@@ -56,6 +58,15 @@ public final class ThreadJourney {
         }
         level.setDayTime(10200);
         level.setWeatherParameters(6000,0,false,false);
+        if (self) {
+            p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
+            p.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.AMETHYST_SHARD));
+            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,new ItemStack(Items.DIAMOND_CHESTPLATE));
+            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET,new ItemStack(Items.IRON_BOOTS));
+            p.connection.teleport(origin.getX()+.5,origin.getY(),origin.getZ()+.5,0,6);
+            target=p.getId();
+            return;
+        }
         var subject=EntityType.CREEPER.create(level);
         subject.setNoAi(true);
         subject.setPersistenceRequired();
@@ -120,7 +131,8 @@ public final class ThreadJourney {
         float ms=(float)(ThreadCanvas.clock()-phaseStart);
         switch(phase) {
             case 3,4,5,12 -> {
-                var kind=phase==3 ? ConceptBranch.SKILL : phase==5 ? ConceptBranch.SOUND : ConceptBranch.TRAIT;
+                var kind=phase==3 ? (self ? ConceptBranch.FORM : ConceptBranch.SKILL)
+                        : phase==5 ? ConceptBranch.SOUND : ConceptBranch.TRAIT;
                 var n=l.node(kind);
                 check(n!=null,"missing "+kind);
                 move(screen,n.x(),n.y(),ms/470);
@@ -222,7 +234,15 @@ public final class ThreadJourney {
                     next();
                 }
                 case 1 -> {
+                    if(self && age<44) { mc.getToasts().clear(); mc.gui.getChat().clearMessages(false); }
                     if(age<64 || target==0 || mc.screen!=null) return;
+                    if(self) {
+                        mx=mc.getWindow().getGuiScaledWidth()/2;
+                        my=mc.getWindow().getGuiScaledHeight()/2;
+                        net.minecraft.client.KeyMapping.click(com.abovethememe.client.ClientSetup.KEY_OPEN_DISSECT_PANEL.getKey());
+                        next();
+                        return;
+                    }
                     var focus=KnifeFocus.pick(mc.player);
                     check(focus!=null && focus.id()==target,"aim "+focus);
                     capture("aim");
@@ -235,21 +255,25 @@ public final class ThreadJourney {
                 case 2 -> {
                     if(age<26 || !(mc.screen instanceof TraitSeverScreen)) return;
                     initial=(OpenTraitSeverScreenPacket)field(mc.screen,"data");
-                    check(initial.entityId()==target,"wrong target");
+                    check(initial.entityId()==target && initial.targetMode()==(self?MODE_SELF:MODE_ENTITY),"wrong target");
+                    if(self) {
+                        check(layout().node(ConceptBranch.SOUND)!=null,"no footstep branch");
+                        check(Math.abs(mc.player.getYRot())<.1f && Math.abs(mc.player.getXRot()-6)<.1f,"preview moved camera");
+                    }
                     check(layout().anchor.span()>19, "expected a projected body, not the fallback centre");
                     capture("roots");
                     next();
                 }
                 case 3,4,5 -> {
                     if(age<29) return;
-                    capture(phase==3?"skills":phase==4?"traits":"sounds");
+                    capture(phase==3?(self?"form":"skills"):phase==4?"traits":"sounds");
                     next();
                 }
                 case 6 -> {
                     if(age<21) return;
                     capture("hover");
                     var hovered=(TraitEntry)field(field(mc.screen,"threads"),"hovered");
-                    check(hovered!=null && "bio:voice".equals(hovered.keyId()),"voice not reached");
+                    check(hovered!=null && voice.equals(hovered.keyId()),"voice not reached");
                     next();
                 }
                 case 7 -> {
@@ -264,7 +288,7 @@ public final class ThreadJourney {
                     endRecording();
                     check(field(mc.screen,"data")!=initial,"no server response");
                     var response=(OpenTraitSeverScreenPacket)field(mc.screen,"data");
-                    check(response.entries().stream().anyMatch(e -> "bio:voice".equals(e.keyId()) && e.severed()),"no severed voice");
+                    check(response.entries().stream().anyMatch(e -> voice.equals(e.keyId()) && e.severed()),"no severed voice");
                     check(mc.player.getInventory().items.stream().anyMatch(s->s.is(ModItems.JSON_TRAIT_PAPER.get())),"no paper");
                     capture("after");
                     mc.screen.keyPressed(258,0,0);
@@ -280,6 +304,12 @@ public final class ThreadJourney {
                     check(!((boolean)field(mc.screen,"weaving")) &&
                             ((net.minecraft.client.gui.components.EditBox)field(mc.screen,"searchBox")).getValue().isEmpty(),"F typed into search");
                     mc.screen.onClose();
+                    if(self) {
+                        System.out.println("WEAVE SELF PASS");
+                        done=true;
+                        mc.stop();
+                        return;
+                    }
                     server.execute(()->drop(server.getPlayerList().getPlayer(id)));
                     next();
                 }

@@ -1,5 +1,6 @@
 """Encode the timestamped, silent Forge client test recording. Requires ffmpeg on PATH."""
 from pathlib import Path
+import argparse
 import subprocess
 
 
@@ -35,4 +36,7 @@ def encode(folder):
 
 
 if __name__ == "__main__":
-    encode(Path(__file__).resolve().parents[1] / "build/knife/qa")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self", action="store_true", help="encode the -PweaveSelf recording")
+    mode = "self" if parser.parse_args().self else "qa"
+    encode(Path(__file__).resolve().parents[1] / "build/knife" / mode)

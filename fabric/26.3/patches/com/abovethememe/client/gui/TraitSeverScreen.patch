@@ -1,28 +1,25 @@
 --- a/com/abovethememe/client/gui/TraitSeverScreen.java
 +++ b/com/abovethememe/client/gui/TraitSeverScreen.java
-@@ -717,7 +717,4 @@
-                 float prevHeadO = previewEntity.yHeadRotO;
-                 g.nextStratum();
--                GuiGraphicsExtractor isolatedG = new GuiGraphicsExtractor(mc, g.bufferSource());
--                isolatedG.pose().last().pose().set(g.pose().last().pose());
--                isolatedG.pose().last().normal().set(g.pose().last().normal());
-                 try {
-                     renderingEntityPreview = true;
-@@ -727,5 +724,5 @@
-                             (cardW - 20f) / Math.max(.75f, previewEntity.getBbWidth())), 1f, 62f);
-                     com.abovethememe.port.Meshes.preview(
--                            isolatedG, cardX + cardW / 2, previewBottom, Math.round(scale),
-+                            g, cardX + cardW / 2, previewBottom, Math.round(scale),
-                             (cardX + cardW / 2.0f) - mouseX,
-                             (cardY + cardH * 0.42f) - mouseY,
-@@ -735,10 +732,4 @@
-                 } finally {
-                     renderingEntityPreview = false;
--                    try {
--                        isolatedG.flush();
--                    } catch (Throwable ignoredFlush) {
--                    }
--                    mc.getEntityRenderDispatcher().setRenderShadow(true);
--                    Lighting.setupFor3DItems();
-                     previewEntity.yBodyRot = prevBody;
-                     previewEntity.yBodyRotO = prevBodyO;
+@@ -769,21 +769,12 @@
+         float prevHeadO = previewEntity.yHeadRotO;
+         g.nextStratum();
+-        GuiGraphicsExtractor isolatedG = new GuiGraphicsExtractor(mc, g.bufferSource());
+-        isolatedG.pose().last().pose().set(g.pose().last().pose());
+-        isolatedG.pose().last().normal().set(g.pose().last().normal());
+         try {
+             renderingEntityPreview = true;
+             com.abovethememe.port.Meshes.preview(
+-                    isolatedG, center, bottom, scale, turn, tilt, previewEntity);
++                    g, center, bottom, scale, turn, tilt, previewEntity);
+         } catch (Throwable ignored) {
+         } finally {
+             renderingEntityPreview = false;
+-            try {
+-                isolatedG.flush();
+-            } catch (Throwable ignoredFlush) {
+-            }
+-            mc.getEntityRenderDispatcher().setRenderShadow(true);
+-            Lighting.setupFor3DItems();
+             previewEntity.yBodyRot = prevBody;
+             previewEntity.yBodyRotO = prevBodyO;
+     

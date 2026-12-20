@@ -47,6 +47,7 @@ public enum ConceptBranch {
                 default -> TRAIT.bit();
             };
         }
+        if (row.kind() == KIND_HUD_TRAIT && key.equals("bio:silent_footsteps")) mask = SOUND.bit();
         if (row.kind() == KIND_BLOCK_TRAIT || row.kind() == KIND_ITEM_FOOD
                 || row.kind() == KIND_CORE_JSON || key.startsWith("item_prop:")) {
             mask |= TRAIT.bit();

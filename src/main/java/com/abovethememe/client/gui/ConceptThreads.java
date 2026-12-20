@@ -42,7 +42,7 @@ final class ConceptThreads {
 
     static boolean supports(OpenTraitSeverScreenPacket data) {
         return switch (data.targetMode()) {
-            case MODE_ENTITY, MODE_BLOCK, MODE_ITEM_ENTITY, MODE_OFFHAND_ITEM -> true;
+            case MODE_ENTITY, MODE_SELF, MODE_BLOCK, MODE_ITEM_ENTITY, MODE_OFFHAND_ITEM -> true;
             default -> false;
         };
     }
@@ -71,9 +71,25 @@ final class ConceptThreads {
             for (var kind : BRANCHES) if ((kind.bit() & bits) != 0)
                 groups.computeIfAbsent(kind,k -> new ArrayList<>()).add(row);
         }
+        if (packet.targetMode()==MODE_SELF || packet.targetMode()==MODE_ENTITY) {
+            prioritizePlayerRows(groups.get(ConceptBranch.TRAIT),groups.get(ConceptBranch.GRAFT));
+        }
         if (active != null && !groups.containsKey(active)) active = null;
         hovered = null;
         if (same) for (var stroke : strokes) stroke.confirm(entries,packet);
+    }
+
+    // Keep the player's own bars together even when cutting creative mode removes
+    // unrelated rows (e.g. the immunity entry). Preserve order within each group.
+    static void prioritizePlayerRows(List<TraitEntry> traits,List<TraitEntry> grafts) {
+        if (traits==null || traits.stream().noneMatch(ConceptThreads::playerBar)) return;
+        var attached=grafts==null ? java.util.Set.of() : java.util.Set.copyOf(grafts);
+        traits.sort(java.util.Comparator.comparingInt(row ->
+                attached.contains(row) ? 0 : playerBar(row) ? 1 : 2));
+    }
+
+    private static boolean playerBar(TraitEntry row) {
+        return row.kind()==KIND_HUD_TRAIT && row.keyId()!=null && row.keyId().startsWith("hud:");
     }
 
     /** A single geometry snapshot for drawing and picking. Only the player can move the cutting edge. */
@@ -314,6 +330,7 @@ final class ConceptThreads {
 
     private void select(ConceptBranch kind,long now) {
         if (kind==null || active==kind) return;
+        leavingKnot=false;
         active=kind;
         page=0;
         unfolded=now;
@@ -347,13 +364,26 @@ final class ConceptThreads {
     private long frame;
     private ConceptBranch collapsed;
 
+    private boolean leavingKnot;
+
     void resetPointer() {
+        leavingKnot=false;
         pointer=null;
         trail.clear();
     }
 
     private static boolean command(TraitEntry row) {
-        return WavePicker.page(row) || ActionRouteScreen.editable(row) || ItemLooks.switchRow(row);
+        return WavePicker.page(row) || ActionRouteScreen.editable(row) || ItemLooks.switchRow(row)
+                || row.kind()==KIND_WORLD_TRAIT && "world:open".equals(row.keyId());
+    }
+
+    // Moving out from the category to read a label can intersect several other
+    // curved strands. A transverse stroke or a return from the labels cuts as usual.
+    static boolean towardNames(Node knot,float x,float y,float dx,float dy) {
+        if (dx*knot.side<=0) return false;
+        float rx=x-knot.x, ry=y-knot.y;
+        float cross=rx*dy-ry*dx;
+        return rx*dx+ry*dy>0 && cross*cross<=(64+.12f*(rx*rx+ry*ry))*(dx*dx+dy*dy);
     }
 
     /** Mouse events, never animation ticks, perform the intersection. A fast flick may skip the wire entirely between frames. */
@@ -369,6 +399,10 @@ final class ConceptThreads {
         // When a server response has just rearranged the list, use the next painted layout.
         if (frame==0 || frame<unfolded || page>=pages()) return;
         float dx=x-from.x,dy=y-from.y;
+        Node knot=layout.node(active);
+        if ((from.x-knot.x)*knot.side<=16) leavingKnot=true;
+        leavingKnot=leavingKnot && towardNames(knot,x,y,dx,dy);
+        if (leavingKnot) return;
         float first=Float.POSITIVE_INFINITY;
         int cut=-1;
         for (int i=0;i<count();i++) {
@@ -387,7 +421,7 @@ final class ConceptThreads {
     }
 
     boolean hasLocalCutAt(double x, double y, double z) {
-        if (data.targetMode()!=MODE_ENTITY || strokes.isEmpty()) return false;
+        if (!livingTarget() || strokes.isEmpty()) return false;
         var level = Minecraft.getInstance().level;
         var target = level == null ? null : level.getEntity(data.entityId());
         if (target == null || !target.getBoundingBox().inflate(.45).contains(x,y,z)) return false;
@@ -420,10 +454,37 @@ final class ConceptThreads {
         if (live) c.glint(x,y,3.6f,rgb,.85f*a);
     }
 
+    private float glanceX,glanceY;
+
+    private ThreadSight.Anchor subject(GuiGraphics gui,int w,int h,int mx,int my,long now) {
+        if (data.targetMode()!=MODE_SELF)
+            return ThreadSight.project(data.targetMode(),data.entityId(),data.targetPos(),w,h);
+        var mc=Minecraft.getInstance();
+        if (mc.player==null || !mc.options.getCameraType().isFirstPerson())
+            return ThreadSight.project(MODE_ENTITY,data.entityId(),data.targetPos(),w,h);
+        // Project a local reflection in first person. Use the equipped player directly,
+        // with the same pose isolation as the precision inspector. Never switch cameras.
+        var player=mc.player;
+        float seconds=(now-opened)*.001f;
+        float reveal=ease(seconds/.4f);
+        int cx=w/2;
+        float height=Math.max(.85f,player.getBbHeight());
+        float width=Math.max(.6f,player.getBbWidth());
+        int scale=Math.max(1,Math.round(Math.min(Math.min(h*.425f,191)/height,w*.111f/width)));
+        float cy=h*.465f+3.1f*sin(seconds*1.52f)+(1-reveal)*14;
+        int feet=Math.round(cy+height*scale*.5f);
+        float follow=frame==0 ? 1 : 1-(float)Math.exp(-.009f*(now-frame));
+        glanceX=mix(glanceX,clamp((cx-mx)*.16f,-22,22),follow);
+        glanceY=mix(glanceY,clamp((cy-my)*.10f,-10,10),follow);
+        TraitSeverScreen.drawPortrait(gui,player,cx,feet,scale,
+                glanceX+2.7f*sin(seconds*.92f)+(1-reveal)*24,glanceY);
+        return new ThreadSight.Anchor(cx,cy,height*scale*.345f,width*scale*.48f);
+    }
+
     void draw(GuiGraphics gui,int w,int h,int mx,int my) {
         long now=clock();
+        var anchor=subject(gui,w,h,mx,my,now);
         var c=new ThreadCanvas(gui,Minecraft.getInstance().font,now-opened);
-        var anchor=ThreadSight.project(data.targetMode(),data.entityId(),data.targetPos(),w,h);
         if (layout==null || layout.w!=w || layout.h!=h) {
             resetPointer();
             closing=null;
@@ -460,8 +521,12 @@ final class ConceptThreads {
     }
 
 
+    private boolean livingTarget() {
+        return data.targetMode()==MODE_ENTITY || data.targetMode()==MODE_SELF;
+    }
+
     private boolean healthAt(float x,float y) {
-        return data.targetMode()==MODE_ENTITY && Math.abs(x-layout.cx())<=layout.healthWidth()*.5f && Math.abs(y-28)<=6;
+        return livingTarget() && Math.abs(x-layout.cx())<=layout.healthWidth()*.5f && Math.abs(y-28)<=6;
     }
 
     private float cutFraction(float x) { return clamp(.5f+(layout.cx()-x)/layout.healthWidth(),.05f,1); }
@@ -475,7 +540,7 @@ final class ConceptThreads {
             c.center("F  搜索",32,14,mx<63 && my<=23 ? WARM : SILVER,nearTop);
             c.center("Tab  精确解构",layout.w-43,14,mx>=layout.w-80 && my<=23 ? WARM : SILVER,nearTop);
         }
-        if (data.targetMode()!=MODE_ENTITY) return;
+        if (!livingTarget()) return;
         float length=layout.healthWidth();
         float x=cx-length*.5f, right=x+length;
         float end=x+length*unit(data.currentHp()/Math.max(1,data.maxHp()));
@@ -501,7 +566,20 @@ final class ConceptThreads {
         int end = s.startsWith("[") ? s.indexOf(']') : s.startsWith("【") ? s.indexOf('】') : -1;
         String label = end>0 && end<s.length()-1 ? s.substring(end+1).trim() : s;
         if (label.isEmpty()) label=s;
-        if (row.kind()==KIND_BIO_PASSIVE) {
+        if (playerBar(row)) {
+            return switch (row.keyId()) {
+                case "hud:backpack" -> "主背包 · 27 格";
+                case "hud:hotbar_all" -> "快捷栏 · 9 格";
+                case "hud:hotbar_slot" -> "快捷栏单格" + (s.contains("#") ? " "+s.substring(s.indexOf('#')).replace(")","") : "");
+                case "hud:hunger" -> "饥饿条";
+                case "hud:air" -> "氧气条";
+                case "hud:xp" -> "经验条";
+                case "hud:gamemode" -> row.severed() ? "模式核心" : label.replace("游戏模式：","");
+                default -> label;
+            };
+        }
+        if ("world:open".equals(row.keyId())) return "世界与时空";
+        if (row.kind()==KIND_BIO_PASSIVE || row.kind()==KIND_HUD_TRAIT) {
             if ("bio:voice".equals(row.keyId())) return "生物叫声";
             if ("bio:silent_footsteps".equals(row.keyId())) return "脚步与振动";
         }
@@ -587,15 +665,20 @@ final class ConceptThreads {
         if (hovered==null || !strokes.isEmpty()) return;
         float a=ease((now-hoveredAt-260)/180f)*alpha;
         if (a<=.01f) return;
-        String verb=hovered.severed() ? "已切断" : WavePicker.page(hovered) ? "点击选波" :
+        String verb=hovered.severed() ? "已切断" : "world:open".equals(hovered.keyId()) ? "点击查看世界规则" :
+                WavePicker.page(hovered) ? "点击选波" :
                 ActionRouteScreen.editable(hovered) ? "点击调整" : ItemLooks.switchRow(hovered) ? "点击切换" : "划过丝线切下";
         String title=shortName(hovered);
         String label=c.font.width(title)>layout.leafWidth()-8 ? c.fit(title,layout.w-124)+"   ·   "+verb : verb;
         var guide=owner.guide(hovered);
-        String use=!guide.use().isEmpty()?guide.use():hovered.detail();
+        String use=!playerBar(hovered) && !guide.use().isEmpty()?guide.use():hovered.detail();
         if ("bio:voice".equals(hovered.keyId())) use="取走叫声，目标将不再发声";
         if ("bio:silent_footsteps".equals(hovered.keyId())) use="走动时不再发声，也不会触发幽匿感测体";
         if (use==null || hovered.severed()) use="";
+        if (hovered.severed() && "hud:gamemode".equals(hovered.keyId())) {
+            int current=hovered.title().indexOf("当前");
+            if (current>=0) use=hovered.title().substring(current);
+        }
         int end=use.length();
         for (char ch : new char[]{'\n','。','！','；'}) {
             int stop=use.indexOf(ch);
@@ -683,7 +766,8 @@ final class ConceptThreads {
 
         private static int countReward(ItemStack stack) {
             if (stack.getItem() instanceof com.abovethememe.item.JsonTraitPaperItem ||
-                    stack.getItem() instanceof com.abovethememe.item.SeveredHealthBarItem) return stack.getCount();
+                    stack.getItem() instanceof com.abovethememe.item.SeveredHealthBarItem ||
+                    stack.getItem() instanceof com.abovethememe.item.SeveredHudBarItem) return stack.getCount();
             return 0;
         }
 

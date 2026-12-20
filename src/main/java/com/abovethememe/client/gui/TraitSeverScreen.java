@@ -150,7 +150,8 @@ public class TraitSeverScreen extends Screen {
     }
 
     boolean focusedOn(int id) {
-        return weaving && data.targetMode()==OpenTraitSeverScreenPacket.MODE_ENTITY && data.entityId()==id;
+        return weaving && (data.targetMode()==OpenTraitSeverScreenPacket.MODE_ENTITY
+                || data.targetMode()==OpenTraitSeverScreenPacket.MODE_SELF) && data.entityId()==id;
     }
 
     void expandWaves(List<TraitEntry> rows) { wavePicker.expand(rows); }
@@ -749,6 +750,47 @@ public class TraitSeverScreen extends Screen {
         }
     }
 
+    // The inspector and the floating self view use the same live model, equipment and
+    // render hooks. Restore the actual player orientation even if a custom layer fails.
+    static void drawPortrait(GuiGraphics g, LivingEntity previewEntity, int center, int bottom,
+                             int scale, float turn, float tilt) {
+        Minecraft mc = Minecraft.getInstance();
+        float prevBody = previewEntity.yBodyRot;
+        float prevBodyO = previewEntity.yBodyRotO;
+        float prevYaw = previewEntity.getYRot();
+        float prevYawO = previewEntity.yRotO;
+        float prevPitch = previewEntity.getXRot();
+        float prevPitchO = previewEntity.xRotO;
+        float prevHead = previewEntity.yHeadRot;
+        float prevHeadO = previewEntity.yHeadRotO;
+        g.flush();
+        GuiGraphics isolatedG = new GuiGraphics(mc, g.bufferSource());
+        isolatedG.pose().last().pose().set(g.pose().last().pose());
+        isolatedG.pose().last().normal().set(g.pose().last().normal());
+        try {
+            renderingEntityPreview = true;
+            InventoryScreen.renderEntityInInventoryFollowsMouse(
+                    isolatedG, center, bottom, scale, turn, tilt, previewEntity);
+        } catch (Throwable ignored) {
+        } finally {
+            renderingEntityPreview = false;
+            try {
+                isolatedG.flush();
+            } catch (Throwable ignoredFlush) {
+            }
+            mc.getEntityRenderDispatcher().setRenderShadow(true);
+            Lighting.setupFor3DItems();
+            previewEntity.yBodyRot = prevBody;
+            previewEntity.yBodyRotO = prevBodyO;
+            previewEntity.setYRot(prevYaw);
+            previewEntity.yRotO = prevYawO;
+            previewEntity.setXRot(prevPitch);
+            previewEntity.xRotO = prevPitchO;
+            previewEntity.yHeadRot = prevHead;
+            previewEntity.yHeadRotO = prevHeadO;
+        }
+    }
+
     private void renderLeftPreviewCard(GuiGraphics g, int mouseX, int mouseY) {
         Minecraft mc = Minecraft.getInstance();
         int mode = data.targetMode();
@@ -763,48 +805,12 @@ public class TraitSeverScreen extends Screen {
                 }
             }
             if (previewEntity != null) {
-                float prevBody = previewEntity.yBodyRot;
-                float prevBodyO = previewEntity.yBodyRotO;
-                float prevYaw = previewEntity.getYRot();
-                float prevYawO = previewEntity.yRotO;
-                float prevPitch = previewEntity.getXRot();
-                float prevPitchO = previewEntity.xRotO;
-                float prevHead = previewEntity.yHeadRot;
-                float prevHeadO = previewEntity.yHeadRotO;
-                g.flush();
-                GuiGraphics isolatedG = new GuiGraphics(mc, g.bufferSource());
-                isolatedG.pose().last().pose().set(g.pose().last().pose());
-                isolatedG.pose().last().normal().set(g.pose().last().normal());
-                try {
-                    renderingEntityPreview = true;
-                    int previewBottom = Math.min(cardY + Math.round(cardH * .62f), cfgBtnY - 26);
-                    float previewHeight = Math.min(Mth.clamp(cardH * .42f, 32f, 94f), previewBottom - cardY - 5f);
-                    float scale = Mth.clamp(Math.min(previewHeight / Math.max(.85f, previewEntity.getBbHeight()),
-                            (cardW - 20f) / Math.max(.75f, previewEntity.getBbWidth())), 1f, 62f);
-                    InventoryScreen.renderEntityInInventoryFollowsMouse(
-                            isolatedG, cardX + cardW / 2, previewBottom, Math.round(scale),
-                            (cardX + cardW / 2.0f) - mouseX,
-                            (cardY + cardH * 0.42f) - mouseY,
-                            previewEntity
-                    );
-                } catch (Throwable ignored) {
-                } finally {
-                    renderingEntityPreview = false;
-                    try {
-                        isolatedG.flush();
-                    } catch (Throwable ignoredFlush) {
-                    }
-                    mc.getEntityRenderDispatcher().setRenderShadow(true);
-                    Lighting.setupFor3DItems();
-                    previewEntity.yBodyRot = prevBody;
-                    previewEntity.yBodyRotO = prevBodyO;
-                    previewEntity.setYRot(prevYaw);
-                    previewEntity.yRotO = prevYawO;
-                    previewEntity.setXRot(prevPitch);
-                    previewEntity.xRotO = prevPitchO;
-                    previewEntity.yHeadRot = prevHead;
-                    previewEntity.yHeadRotO = prevHeadO;
-                }
+                int previewBottom = Math.min(cardY + Math.round(cardH * .62f), cfgBtnY - 26);
+                float previewHeight = Math.min(Mth.clamp(cardH * .42f, 32f, 94f), previewBottom - cardY - 5f);
+                float scale = Mth.clamp(Math.min(previewHeight / Math.max(.85f, previewEntity.getBbHeight()),
+                        (cardW - 20f) / Math.max(.75f, previewEntity.getBbWidth())), 1f, 62f);
+                drawPortrait(g,previewEntity,cardX+cardW/2,previewBottom,Math.round(scale),
+                        cardX+cardW/2f-mouseX,cardY+cardH*.42f-mouseY);
             }
             if (mode == OpenTraitSeverScreenPacket.MODE_ENTITY || mode == OpenTraitSeverScreenPacket.MODE_SELF) {
                 String hpLine = String.format(Locale.ROOT, "%.1f / %.1f HP", data.currentHp(), data.maxHp());
