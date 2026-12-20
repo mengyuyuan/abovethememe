@@ -27,7 +27,7 @@ final class InkHeadings {
             "引雷烈焰吸血甲沉重轻盈朽食用消耗归位防毁注写还清除存在活命数已尽此刻更替重现听从意愿干涉改易复原撤回",
             "感知钟身院角乙甲真名场域留痕时光万象故事情节招式增益减速状态取舍尘封墨迹聚散空升雨夜昼雪日月引力",
             "伤害和平混战低高重力如常流转长晴空暴止允许开启生成保留品摔火蔓延模组感染扩散意志双倍半水木石金",
-            "天地人牛羊狼猫猪鸡马龙玩家村民蜘蛛僵尸苦怕母末影骷髅凋零你我他它受降临消失下一节转写余音真相附着解开就绪");
+            "天地人牛羊狼猫猪鸡马龙玩家村民蜘蛛僵尸苦怕母末影骷髅凋零你我他它受降临消失下一节转写余音真相附着解开就绪多返选句读禁止减雷");
     private static final ResourceLocation ID=ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID,"dynamic/ink_letters");
     private static final int TILE=60,COLS=20,SIDE=TILE*COLS;
     private static CompletableFuture<BufferedImage> pending;

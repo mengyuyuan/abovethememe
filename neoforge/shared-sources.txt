@@ -71,6 +71,8 @@ com/abovethememe/client/vfx/BanishSurface.java
 com/abovethememe/client/vfx/BrushCosmicImpacts.java
 com/abovethememe/client/vfx/BrushElementImpacts.java
 com/abovethememe/client/vfx/BrushFrame.java
+com/abovethememe/client/vfx/BrushProfile.java
+com/abovethememe/client/vfx/BrushSilhouette.java
 com/abovethememe/client/vfx/BrushSoulImpacts.java
 com/abovethememe/client/vfx/CalligraphyRenderTypes.java
 com/abovethememe/client/vfx/CalligraphyScript.java

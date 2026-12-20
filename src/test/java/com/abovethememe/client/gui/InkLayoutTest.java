@@ -26,8 +26,15 @@ class InkLayoutTest {
     }
 
     private BrushTraces.Mark trace(String kind,String who,String what,String why,int count) {
-        var entry=new RealityLogEntry.ClientView(39,kind,"20:18:19","",false,false);
-        return new BrushTraces.Mark(entry,new BlockPos(-128,80,92),who,what,why,count,count);
+        var entry=new RealityLogEntry.ClientView(39,kind,"20:18:19","",false,false,who,what,why,count,count);
+        return new BrushTraces.Mark(entry,new BlockPos(-128,80,92));
+    }
+
+    @Test void journalAndSceneAgreeOnWhoLitTheTnt() {
+        var mark=trace("DEATH","末者","猪","blast.tnt",0);
+        assertEquals("末者引爆的 TNT 炸死了猪。",TraceStory.tell(mark.entry()));
+        assertEquals(TraceStory.tell(mark),TraceStory.tell(mark.entry()));
+        assertEquals("羊在水下咽下了最后一口气。",TraceStory.tell(trace("DEATH","","羊","drown",0)));
     }
 
     @Test void revisingTheResultDoesNotRepeatThePreviousInjuryOrHostility() {
@@ -73,6 +80,25 @@ class InkLayoutTest {
                 if (split && size[0] >= 427) assertTrue(b.gap() > 0);
                 if (!split) assertEquals(0,b.gap());
             }
+        }
+    }
+
+    @Test void chaptersIndexAndManuscriptHaveDisjointHitAreasAtCommonScales() {
+        for (int[] size : new int[][]{{320,240},{427,240},{480,270},{640,360},{1280,720}}) {
+            var b=InkLayout.fit(size[0],size[1],false);
+            assertTrue(b.navY()-11>=0 && b.navY()+11<b.body()-13);
+            for(int n=4;n<=6;n++) {
+                assertTrue(b.nav(0,n)-15>b.mid()-b.half());
+                assertTrue(b.nav(n-1,n)+15<b.mid()+b.half()-17);
+                assertTrue(b.nav(1,n)-b.nav(0,n)>30);
+            }
+            assertTrue(b.filterX(4)-b.filterX(3)>36);
+            assertTrue(b.body()+3<b.indexY(0)-10);
+            assertTrue(b.indexY(3)+10<b.footer()-8);
+            assertTrue(b.columnX()>b.x(0)+b.indexWidth());
+            assertTrue(b.columnWidth()>=4*32); // Four damage choices, including their hit areas.
+            assertTrue(b.draftX()+b.draftWidth()<=size[0]-12);
+            assertTrue(b.body()+b.draftHeight()+23<b.footer()-8);
         }
     }
 

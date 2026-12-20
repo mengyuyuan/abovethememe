@@ -58,7 +58,7 @@ final class AuthorFolio {
     private List<StoryScriptCompiler.StoryBeat> beats=List.of();
     private long typed;
     private int templateOffset;
-    private boolean causal;
+    private boolean causal,more,choosing;
     private int preset,activeOffset;
     private long causeTime;
 
@@ -92,6 +92,7 @@ final class AuthorFolio {
 
     void open(int next) {
         if (next!=section) page.turn(next<section);
+        choosing=more=false;
         section=next;
         owner.bindFolio();
     }
@@ -106,6 +107,7 @@ final class AuthorFolio {
     void backFromPrecision(int mode,int part) {
         if (mode==CODEX && (section==SUBJECT || section==BLOCK || section==STUDY) && precisionChapter()==part)
             return;
+        choosing=more=false;
         section=mode;
         chapter=part;
     }
@@ -117,8 +119,8 @@ final class AuthorFolio {
         var b=page.book;
         if (section==CODEX && writingChapter) {
             owner.chapterEditor(b.x(1),b.body(),b.width(),b.footer()-b.body()-19);
-        } else if (section==STORY) {
-            owner.inkEditor(b.x(0),b.body()+1,b.width(),editorHeight(b));
+        } else if (section==STORY && !choosing) {
+            owner.inkEditor(b.draftX(),b.body(),b.draftWidth(),b.draftHeight());
         } else if (section==SUBJECT) {
             if (!hasProfile) {
                 var p=getInspectedProfile();
@@ -146,8 +148,101 @@ final class AuthorFolio {
         }
     }
 
-    private static int editorHeight(InkLayout b) { return Math.max(48,b.height()/3); }
     private boolean at(int x,int y,int z) { return block!=null && block.getX()==x && block.getY()==y && block.getZ()==z; }
+
+    boolean dismiss() {
+        if (more) {
+            more=false;
+            return true;
+        }
+        if (choosing) {
+            choose(false);
+            return true;
+        }
+        if (section==LAW && causal) {
+            causal=false;
+            page.turn(true);
+            return true;
+        }
+        return false;
+    }
+
+    private void choose(boolean value) {
+        page.turn(!value);
+        choosing=value;
+        owner.bindFolio();
+    }
+
+    private static final String[] MAIN={"实录","法则","手稿","更多"};
+    private static final String[] EXTRA={"返回","法典","摹本","书签","精修","批注"};
+
+    private void navigation(ThreadCanvas c) {
+        var b=page.book;
+        int mid=b.mid(),y=b.navY();
+        // A single line of chapter titles. The extended tools replace the line while open.
+        String[] labels=more?EXTRA:MAIN;
+        int n=labels.length-(more && subject<=0 && block==null?1:0);
+        int step=b.nav(1,n)-b.nav(0,n);
+        veil(c,mid,y+3,b.half()+22,37,INK,.88f*page.presence());
+        for (int i=0;i<n;i++) {
+            int k=i,x=b.nav(i,n);
+            boolean selected=!more && i==section;
+            boolean hot=page.hit(x-step/2,y-11,step,22,more && k==4?"Tab  精修":"",()->{
+                if (!more) {
+                    if(k==3) more=true;
+                    else if (k==section) dismiss();
+                    else open(k);
+                } else switch(k) {
+                    case 0 -> more=false;
+                    case 1 -> open(CODEX);
+                    case 2 -> open(STUDY);
+                    case 3 -> open(SAVES);
+                    case 4 -> { more=false; owner.precision(); }
+                    case 5 -> open(subject>0?SUBJECT:BLOCK);
+                }
+            });
+            page.letters(c,labels[i],x,y,selected?15:12,selected?GOLDLIGHT:hot?JADE:PALE,
+                    hot || selected?1:.85f,11+i,false);
+            if (selected) brush(c,x-12,y+10,x+14,y+9,1.3f,GOLDLIGHT,.84f);
+        }
+        int end=mid+b.half();
+        page.word(c,"收笔",end-17,y,29,false,"Esc  收笔",owner::onClose);
+        if (getCooldownSeconds()>0 || getTension()>0) {
+            String value=getCooldownSeconds()>0?getCooldownSeconds()+"s":Integer.toString(getTension());
+            int x=mid-b.half()-8;
+            c.text(value,x,y-4,getTension()>=75?0xFFD0AD:FAINT,1);
+            if (page.over(x-6,y-9,30,19)) page.hint=getCooldownSeconds()>0?"停笔 "+value:"张力 "+value+" / 100";
+        }
+    }
+
+    private void index(ThreadCanvas c,int row,String text,boolean selected,String hint,Runnable action) {
+        var b=page.book;
+        int x=b.x(0)+5,w=b.indexWidth(),y=b.indexY(row);
+        boolean hot=page.hit(x-6,y-10,w+8,20,hint,action);
+        if (selected || hot) {
+            c.glow(x,y,8,hot?GOLDLIGHT:JADE,.33f);
+            dot(c,x,y,1.45f,hot?GOLDLIGHT:JADE,1);
+        }
+        c.text(c.fit(text,w-10),x+8,y-4,hot?GOLDLIGHT:selected?JADE:WORD,selected || hot?1:.88f);
+    }
+
+    private void pages(ThreadCanvas c,int x,int y,int w,int first,int count,int total,
+                       java.util.function.IntConsumer change) {
+        if (total<=count) return;
+        if (first>0) page.word(c,"<",x,y,18,false,"上一页",()->change.accept(Math.max(0,first-count)));
+        if (first+count<total) page.word(c,">",x+w-18,y,18,false,"下一页",()->change.accept(first+count));
+        c.center((first/count+1)+"/"+((total+count-1)/count),x+w*.5f,y,FAINT,.85f);
+    }
+
+    private void quiet(ThreadCanvas c) {
+        var b=page.book;
+        float vis=page.presence(),cy=(b.body()+b.footer())/2f;
+        veil(c,b.mid(),cy,b.half()*1.5f,b.height()*.84f,INK,.55f*vis);
+        if(section!=STORY) {
+            veil(c,b.x(0)+b.indexWidth()*.5f,cy,b.indexWidth()+22,b.height()*.63f,INK,.75f*vis);
+            veil(c,b.columnX()+b.columnWidth()*.5f,cy,b.columnWidth()*.88f,b.height()*.63f,INK,.78f*vis);
+        }
+    }
 
     void draw(GuiGraphics g,int w,int h,int mx,int my) {
         if (section==SUBJECT || section==BLOCK) {
@@ -155,16 +250,21 @@ final class AuthorFolio {
             page.target(anchor.x(),anchor.y(),anchor.radius()*1.3f,anchor.span()*1.72f);
         }
         var c=page.begin(g,w,h,mx,my);
-        for (int i=0;i<SECTIONS.length;i++) {
-            int part=i;
-            page.ribbon(c,i,false,SECTIONS[i],section==i,"查看"+SECTIONS[i],()->open(part));
-        }
-        page.ribbon(c,0,true,"摹本",section==STUDY,"查看最近收录的招式与状态",()->open(STUDY));
-        page.ribbon(c,1,true,"书签",section==SAVES,"保存或恢复附近的场景",()->open(SAVES));
-        page.ribbon(c,2,true,"精修",false,"Tab  进入完整编辑器",owner::precision);
-        if (subject>0 || block!=null) {
-            int part=subject>0?SUBJECT:BLOCK;
-            page.ribbon(c,3,true,"批注",section==part,"回到准心目标",()->open(part));
+        if(section<=STORY) {
+            quiet(c);
+            navigation(c);
+        } else {
+            for (int i=0;i<SECTIONS.length;i++) {
+                int part=i;
+                page.ribbon(c,i,false,SECTIONS[i],section==i,"查看"+SECTIONS[i],()->open(part));
+            }
+            page.ribbon(c,0,true,"摹本",section==STUDY,"查看最近收录的招式与状态",()->open(STUDY));
+            page.ribbon(c,1,true,"书签",section==SAVES,"保存或恢复附近的场景",()->open(SAVES));
+            page.ribbon(c,2,true,"精修",false,"Tab  进入完整编辑器",owner::precision);
+            if (subject>0 || block!=null) {
+                int part=subject>0?SUBJECT:BLOCK;
+                page.ribbon(c,3,true,"批注",section==part,"回到准心目标",()->open(part));
+            }
         }
         String instructions=switch(section) {
             case LAW -> laws(c);
@@ -176,6 +276,10 @@ final class AuthorFolio {
             case SAVES -> saves(c);
             default -> history(c);
         };
+        if(section<=STORY) {
+            page.finish(g,c,instructions);
+            return;
+        }
         var b=page.book;
         String tension=getCooldownSeconds()>0?"停笔 "+getCooldownSeconds()+"s":"张力 "+getTension();
         int y=b.top()-11;
@@ -224,15 +328,15 @@ final class AuthorFolio {
         int step=delta>0?-1:1;
         if (page.closing() || page.holding()) return true;
         if (dragging!=null || delta==0) return false;
-        if (section==LOG) scroll=Math.max(0,scroll+step);
+        if (section==LOG) selectEntry(find()+step);
         else if (section==LAW && causal) {
-            if (x<page.book.mid()) {
+            if (x<page.book.columnX()) {
                 preset=Math.floorMod(preset+step,AuthorManuscriptScreen.LAW_PRESETS.size());
                 causeTime=clock();
             } else activeOffset=Math.max(0,activeOffset+step);
         }
         else if (section==LAW) law=Math.floorMod(law+step,Rule.VALUES.size());
-        else if (section==STORY && x>page.book.mid()) templateOffset=Math.max(0,templateOffset+step);
+        else if (section==STORY && choosing) templateOffset=Math.max(0,templateOffset+4*step);
         else if (section==STUDY) copyOffset=Math.max(0,copyOffset+step);
         else if (section==SAVES) selection=Math.max(0,selection+step);
         else if (section==CODEX && (x<page.book.mid() || !writingChapter))
@@ -252,14 +356,22 @@ final class AuthorFolio {
             for (int i=0;i<entries.size();i++) if (strikeText(entries.get(i))!=null) { idx=i; break; }
             entry=entries.get(idx).id();
         }
-        if (idx>=0 && (idx<scroll || idx>=scroll+logCount())) scroll=idx;
+        if (idx>=0) scroll=idx/logCount()*logCount();
     }
 
     private int find() {
         for(int i=0;i<entries.size();i++) if (entries.get(i).id()==entry) return i;
         return -1;
     }
-    private int logCount() { return Math.max(1,(page.book.footer()-page.book.body()-17)/17); }
+    private int logCount() { return 4; }
+
+    private void selectEntry(int index) {
+        if (entries.isEmpty()) return;
+        int i=Math.max(0,Math.min(entries.size()-1,index));
+        entry=entries.get(i).id();
+        scroll=i/logCount()*logCount();
+        dragging=line=null;
+    }
 
     private static String strikeText(RealityLogEntry.ClientView e) {
         if (e.locked() || e.redacted()) return null;
@@ -290,8 +402,25 @@ final class AuthorFolio {
     }
 
     private String narrative(RealityLogEntry.ClientView e) {
-        String sentence=WorldWriting.sentence(e.id());
-        return sentence==null?AuthorManuscriptScreen.formatFriendlyLogTitle(e):sentence;
+        return TraceStory.tell(e);
+    }
+
+    private static String caption(RealityLogEntry.ClientView e) {
+        if (e.redacted()) return "已修订  "+e.timestamp();
+        String subject=switch(e.categoryName()) {
+            case "DEATH","DAMAGE","EXPLOSION" -> TraceStory.localized(e.object());
+            case "SPAWN" -> TraceStory.name("entity",e.subject());
+            case "ITEM" -> TraceStory.name("item",e.object());
+            default -> TraceStory.localized(e.subject());
+        };
+        String kind=switch (e.categoryName()) {
+            case "TARGET" -> "追逐";
+            case "ITEM" -> "craft".equals(e.detail())?"合成":"拾取";
+            case "SPAWN" -> "现身";
+            case "ENTITY" -> "收录";
+            default -> AuthorManuscriptScreen.categoryLabelZh(e.categoryName());
+        };
+        return kind+"  "+(subject.isBlank()?e.timestamp():subject);
     }
 
     private String history(ThreadCanvas c) {
@@ -299,45 +428,44 @@ final class AuthorFolio {
         if (page.now>deadline) waiting=-1;
         line=null;
         var b=page.book;
-        int l=b.x(0),r=b.x(1),w=b.width(),top=b.body(),bottom=b.footer();
-        page.header(c,0,"世间实录",entries.size()+" 条");
-        page.header(c,1,"删改","执笔人");
+        int l=b.x(0),top=b.body(),bottom=b.footer();
         for(int i=0;i<FILTERS.length;i++) {
-            int k=i,dx=l+w*i/5;
-            page.word(c,FILTERS[i],dx,top+3,l+w*(i+1)/5-dx,filter==i,"只读这一类实录",()->{
-                filter=k;source=null;scroll=0;entry=-1;dragging=null;
+            int k=i;
+            page.word(c,FILTERS[i],b.filterX(i)-18,top-5,36,filter==i,"",()->{
+                filter=k;source=null;scroll=0;entry=-1;dragging=line=null;
             });
         }
+        if(entries.isEmpty()) {
+            c.center(filter==0?"墨迹未落，世间尚无实录。":"这一页尚无墨迹。",b.mid(),(top+bottom)*.5f,PALE,1);
+            return "";
+        }
         int count=logCount();
-        scroll=Math.max(0,Math.min(scroll,entries.size()-count));
-        for(int i=0;i<count && scroll+i<entries.size();i++) {
-            var e=entries.get(scroll+i);
-            int cy=top+23+i*17;
-            String title=e.redacted()?originals.get(e.id()):null;
-            if (title==null) title=narrative(e);
-            String kind=e.redacted()?"已改":e.locked()?"封缄":AuthorManuscriptScreen.categoryLabelZh(e.categoryName());
-            page.row(c,title,kind,0,cy,entry==e.id(),title,()->{entry=e.id();dragging=null;});
-            if(e.redacted()) brush(c,l+6,cy,l+w*.62f,cy-1,.9f,RED,.74f);
+        boolean single=entries.size()==1;
+        if(!single) {
+            for(int i=scroll;i<entries.size() && i<scroll+count;i++) {
+                var item=entries.get(i);
+                int index=i;
+                index(c,i-scroll,caption(item),entry==item.id(),item.timestamp(),()->selectEntry(index));
+            }
+            pages(c,l,bottom,b.indexWidth(),scroll,count,entries.size(),this::selectEntry);
         }
-        if (entries.isEmpty()) {
-            page.wrap(c,"此页尚空。\n手持笔，左键收录一个生物。",l,top+29,w,4,FAINT);
-            seal(c,r+9,top+22,"阅",RED,1);
-            page.wrap(c,"此时，作者正在阅读这个世界。",r,top+45,w,4,WORD);
-            return "左侧翻卷   ·   Tab 精修   ·   Esc 收笔";
-        }
-        page.word(c,"上页",l,bottom,34,false,"往前翻",()->scroll=Math.max(0,scroll-count));
-        c.center((scroll+1)+" / "+entries.size(),l+w*.5f,bottom,FAINT,1);
-        page.word(c,"下页",l+w-34,bottom,34,false,"往后翻",()->scroll+=count);
         int idx=find();
-        if (idx<0) return "从左边选中一段实录";
+        if (idx<0) return "";
         var e=entries.get(idx);
         String name=e.redacted()?originals.get(e.id()):null;
         if (name==null) name=narrative(e);
-        String category=AuthorManuscriptScreen.categoryLabelZh(e.categoryName());
-        c.text(c.fit(category+"   "+e.timestamp(),w),r,top,FAINT,1);
-        int start=top+21,end=Math.min(bottom-41,start+45);
-        int last=page.wrap(c,name,r,start,w,Math.max(1,(end-start)/12),WORD);
+        int w=single?Math.min(b.draftWidth(),Math.max(136,c.font.width(name)+12)):b.columnWidth();
+        int r=single?b.mid()-w/2:b.columnX();
+        int stamp=top+23;
+        if(single) {
+            veil(c,b.mid(),(top+bottom)*.5f,b.half(),(bottom-top)*.74f,INK,.72f*page.presence());
+            c.center(e.timestamp(),b.mid(),stamp,FAINT,.95f);
+        } else c.text(e.timestamp(),r,stamp-4,FAINT,.95f);
+        boolean entity="ENTITY".equals(e.categoryName());
+        int start=stamp+15,end=bottom-(entity?49:35);
         int textWidth=Math.min(w,Math.max(39,c.font.width(name)));
+        if(single && !entity && !"SPAWN".equals(e.categoryName())) { w=textWidth; r=b.mid()-textWidth/2; }
+        int last=page.wrap(c,name,r,start,w,Math.max(1,(end-start)/12),WORD);
         strokeLabel=strikeText(e);
         if (waiting==e.id() && e.redacted()) {
             waiting=-1;
@@ -384,10 +512,11 @@ final class AuthorFolio {
             } else if ("SPAWN".equals(e.categoryName())) {
                 page.word(c,"改作绵羊",r,bottom-23,w,false,"将这一批改为绵羊",()->edit(e,"minecraft:sheep x1"));
             }
-            seal(c,r+9,bottom,"改",RED,1);
-            page.word(c,waiting==entry?"落笔中":strokeLabel,r+19,bottom,w-20,true,"点击落笔  ·  "+strokeLabel,()->strike(e.id()));
+            int center=single?b.mid():r+w/2;
+            page.word(c,waiting==entry?"落笔中":strokeLabel,center-42,bottom,84,true,
+                    "也可以按住左键划掉原句",()->strike(e.id()));
         }
-        return strokeLabel!=null?"按住左键划掉原句   ·   "+strokeLabel+"   ·   Tab 精修":"滚轮翻页   ·   Tab 精修";
+        return "";
     }
 
     /** Exact server keys. The hovering index only changes the miniature. */
@@ -435,33 +564,23 @@ final class AuthorFolio {
 
     private String laws(ThreadCanvas c) {
         var b=page.book;
-        int left=b.x(0),r=b.x(1),t=b.body(),w=b.width(),foot=b.footer();
+        int left=b.x(0),r=b.columnX(),t=b.body(),w=b.columnWidth(),foot=b.footer();
         if(causal) return causes(c);
-        page.header(c,0,"天地法则","");
-        page.word(c,"因果",left+w-36,b.top()+22,36,true,"查看奇观、因果、掉落与配方",()->{
-            causal=true;
-            causeTime=clock();
-            page.turn(false);
-        });
-        page.header(c,1,"预演",Rule.VALUES.get(law).name);
-        int count=b.rows(17),begin=Math.min(law/count*count,Rule.VALUES.size()-1);
+        mode(c,false);
+        int count=4,begin=law/count*count;
         for (int i=begin;i<Math.min(Rule.VALUES.size(),begin+count);i++) {
             Rule rule=Rule.VALUES.get(i);
             int row=i;
-            page.row(c,rule.name,rule.label(),0,t+8+(i-begin)*17,i==law,"查看"+rule.name,()->law=row);
+            index(c,i-begin,rule.name,i==law,"",()->law=row);
         }
-        if (count<Rule.VALUES.size()) {
-            page.word(c,"上页",left,foot,37,false,"上一页",()->law=Math.max(0,begin-count));
-            c.center((begin/count+1)+" / "+((Rule.VALUES.size()+count-1)/count),left+w*.5f,foot,FAINT,1);
-            page.word(c,"下页",left+w-37,foot,37,false,"下一页",()->law=begin+count>=Rule.VALUES.size()?0:begin+count);
-        } else c.center("全卷修改即时生效",left+w*.5f,foot,FAINT,1);
+        pages(c,left,foot,b.indexWidth(),begin,count,Rule.VALUES.size(),i->law=i);
         Rule current=Rule.VALUES.get(law);
         int actual=current.selected(current.current()),selected=-1;
         int n=current.words.length;
         for (int i=0;i<n;i++) {
-            int a=r+i*w/n,d=r+(i+1)*w/n,k=i;
-            if (page.word(c,current.words[i],a,foot-21,d-a,actual==i,
-                    "点选后改写全服"+current.name+" · "+current.words[i],()->current.apply(k))) selected=i;
+            int space=Math.min(62,w/n),a=r+(w-n*space)/2+i*space,d=a+space,k=i;
+            if (page.word(c,current.words[i],a,foot-18,d-a,actual==i,
+                    "点击改写全服的"+current.name,()->current.apply(k))) selected=i;
         }
         String gravity=Rule.VALUES.get(0).current();
         String time=Rule.VALUES.get(1).current(),weather=Rule.VALUES.get(2).current();
@@ -479,39 +598,52 @@ final class AuthorFolio {
         int height=b.height()+2*b.top()+10;
         sky(c,b.mid()*2,height,clamp(scale,.1f,4),night,rain,page.presence());
         String glyph=selected<0?current.label():current.words[selected];
-        float x=r+w*.5f,y=(t+foot-39)*.5f;
-        page.letters(c,glyph,x,y,Math.min(26,w*.21f),selected<0?PALE:GOLDLIGHT,1,3,true);
-        veil(c,x,y,w*.63f,38,INK,.53f*page.presence());
-        c.center(c.fit((selected>=0?"预演  "+current.words[selected]:"现行  "+current.label()),w),r+w*.5f,foot,
-                selected>=0?RED:JADE,1);
-        return "滚轮换法则   ·   悬停预演，点选改写   ·   左上角查看因果";
+        float x=r+w*.5f,y=(t+foot-11)*.5f;
+        veil(c,x,y,w*.63f,45,INK,.53f*page.presence());
+        page.letters(c,glyph,x,y,Math.min(26,w*.68f/Math.max(1,glyph.length())),
+                selected<0?PALE:GOLDLIGHT,1,3,true);
+        if (selected>=0 && selected!=actual) c.center("预演",x,y+25,JADE,.9f);
+        return "";
+    }
+
+    private void mode(ThreadCanvas c,boolean cause) {
+        var b=page.book;
+        int x=b.x(0),y=b.body()-5;
+        page.word(c,"天地",x,y,34,!cause,"调整世界法则",()->{
+            if(causal) { causal=false; page.turn(true); }
+        });
+        page.word(c,"因果",x+38,y,34,cause,"改写事件、掉落与配方",()->{
+            if(!causal) {
+                causal=true;
+                causeTime=clock();
+                page.turn(false);
+            }
+        });
     }
 
     private String causes(ThreadCanvas c) {
         var b=page.book;
-        int l=b.x(0),r=b.x(1),w=b.width(),y=b.body(),foot=b.footer();
-        page.header(c,0,"因果","");
-        page.word(c,"法则",l+w-36,b.top()+22,36,true,"回到天地法则",()->{
-            causal=false;
-            page.turn(true);
-        });
+        int l=b.x(0),r=b.columnX(),w=b.columnWidth(),y=b.body(),foot=b.footer();
+        mode(c,true);
         var presets=AuthorManuscriptScreen.LAW_PRESETS;
-        int count=b.rows(17),first=preset/count*count;
+        int count=4,first=preset/count*count;
         for(int i=first;i<Math.min(first+count,presets.size());i++) {
             var lp=presets.get(i);
-            int index=i;
-            page.row(c,lp.label(),"",0,y+8+(i-first)*17,i==preset,lp.hint(),()->{
-                preset=index;
+            int row=i;
+            String label=lp.label();
+            int arrow=label.indexOf(" → ");
+            if(arrow>0) {
+                String consequence=label.substring(arrow+3);
+                label=consequence.length()<=9?consequence:label.substring(0,arrow);
+            }
+            index(c,i-first,label,i==preset,lp.hint(),()->{
+                preset=row;
                 causeTime=clock();
             });
         }
-        if(count<presets.size()) {
-            page.word(c,"上页",l,foot,34,false,"上一页",()->preset=Math.max(0,first-count));
-            page.word(c,"下页",l+w-34,foot,34,false,"下一页",()->preset=first+count>=presets.size()?0:first+count);
-        } else c.center("选取起因与结果",l+w*.5f,foot,FAINT,1);
+        pages(c,l,foot,b.indexWidth(),first,count,presets.size(),i->{preset=i;causeTime=clock();});
         var lp=presets.get(preset);
         var active=AuthorManuscriptScreen.activeEntries();
-        page.header(c,1,"落笔","现行 "+active.size());
         float t=ease((page.now-causeTime)/540f);
         seal(c,r+9,y+8,"因",JADE,1);
         float start=r+20,finish=r+w-20,tip=mix(start,finish,t);
@@ -521,8 +653,8 @@ final class AuthorFolio {
         page.wrap(c,lp.label(),r,y+22,w,2,WORD);
         if(page.over(r,y,w,45)) page.hint=lp.hint();
         page.word(c,lp.isCausality()?"写入因果":"先校对手稿",r,y+54,w,true,lp.hint(),()->owner.enact(lp));
-        int top=y+72,visible=Math.max(1,(foot-top-6)/17);
-        c.fade(r,top-4,r+w,top-4,.8f,GOLD,.9f,.15f);
+        int top=y+74,visible=Math.max(1,Math.min(2,(foot-top-8)/20));
+        if (!active.isEmpty()) c.fade(r,top-4,r+w,top-4,.8f,GOLD,.9f,.15f);
         activeOffset=Math.min(activeOffset,Math.max(0,active.size()-visible));
         for(int i=0;i<visible && i+activeOffset<active.size();i++) {
             var item=active.get(i+activeOffset);
@@ -537,55 +669,60 @@ final class AuthorFolio {
             c.text(c.fit(item.title(),before-2),r,cy-4,item.isEnabled()?JADE:FAINT,1);
             if(page.over(r,cy-8,before,16)) page.hint=hint;
         }
-        if(active.isEmpty()) c.center("尚未写入",r+w*.5f,top+14,FAINT,1);
-        else if(active.size()>visible) {
+        if(active.size()>visible) {
             page.word(c,"上页",r,foot,34,false,"上一页",()->activeOffset=Math.max(0,activeOffset-visible));
             page.word(c,"下页",r+w-34,foot,34,false,"下一页",()->activeOffset+=visible);
         }
-        return "左页选取因果   ·   右页写入、停用或抹去";
+        return "";
     }
 
     private String script(ThreadCanvas c) {
         var b=page.book;
-        int left=b.x(0),r=b.x(1),w=b.width(),foot=b.footer(),y=b.body();
-        page.header(c,0,"手稿","可直接书写");
-        page.header(c,1,"言出法随","选句");
+        int left=b.draftX(),mid=b.mid(),w=b.draftWidth(),foot=b.footer(),y=b.body();
         String draft=owner.draft();
+        if(choosing) {
+            var templates=StoryScriptCompiler.TEMPLATES;
+            int count=4;
+            templateOffset=Math.min(templateOffset,Math.max(0,templates.size()-1));
+            int first=templateOffset/count*count;
+            for(int i=first;i<first+count && i<templates.size();i++) {
+                var template=templates.get(i);
+                int row=i-first;
+                int cy=y+8+row*Math.min(29,(foot-y-33)/3);
+                String sentence=template.script();
+                boolean hot=page.word(c,template.title(),left,cy,w,draft.contains(sentence),sentence,()->{
+                    owner.keepDraft(draft.isBlank()?sentence:draft+"\n"+sentence);
+                    choose(false);
+                });
+                if(hot) c.glow(left+8,cy,5,JADE,.6f);
+            }
+            pages(c,mid-44,foot,88,first,count,templates.size(),i->templateOffset=i);
+            page.word(c,"返回",left-5,foot,38,false,"Esc  继续写作",()->choose(false));
+            return "";
+        }
         if (!draft.equals(manuscript)) {
             manuscript=draft;
             typed=clock();
             beats=StoryScriptCompiler.compile(draft);
         }
-        int baseline=y+editorHeight(b)+7;
-        float progress=ease((page.now-typed)/335f);
-        float inkTip=left+Math.min(w,c.font.width(draft))*progress;
-        brush(c,left,baseline,inkTip,baseline-1,1.4f,JADE,.78f);
-        if (progress<1) InkArt.tip(c,inkTip,baseline,progress,1-progress*.66f,1);
-        int lineY=baseline+7;
-        if (draft.isBlank()) page.wrap(c,"在右页选取一段故事，或从左边写下第一句话。",left,lineY,w,Math.max(1,(foot-lineY-4)/12),FAINT);
-        else for (var beat:beats) {
-            if (lineY+10>foot-9) break;
-            int col=beat.understood()?JADE:FAINT;
-            dot(c,left+3,lineY+5,1.15f,col,1);
-            c.text(c.fit(beat.previewSummary(),w-10),left+9,lineY,col,1);
-            lineY+=12;
+        int baseline=y+b.draftHeight()+4;
+        float center=y+b.draftHeight()*.5f;
+        for(int i=-1;i<=1;i++) veil(c,mid+w*.32f*i,center,w*.48f,b.draftHeight()*1.04f,INK,.92f*page.presence());
+        c.fade(left,baseline,left+w,baseline,.9f,PALE,.48f,.11f);
+        if(!draft.isBlank()) {
+            float progress=ease((page.now-typed)/335f);
+            float inkTip=left+Math.min(w,c.font.width(draft))*progress;
+            brush(c,left,baseline,inkTip,baseline-1,1.25f,JADE,.8f);
+            if(progress<1) InkArt.tip(c,inkTip,baseline,progress,1-progress*.66f,1);
+            if(!beats.isEmpty()) {
+                var beat=beats.get(beats.size()-1);
+                String value=beat.understood()?beat.previewSummary():"旁白";
+                c.text(c.fit(value,w-65),left+2,baseline+9,beat.understood()?JADE:FAINT,.95f);
+            }
         }
-        page.word(c,"校对落笔",left,foot,w,true,"Ctrl + Enter   先校对，再落笔",owner::castStory);
-        List<StoryScriptCompiler.StoryTemplate> templates=StoryScriptCompiler.TEMPLATES;
-        int count=b.rows(17);
-        templateOffset=Math.min(templateOffset,Math.max(0,templates.size()-count));
-        for (int i=0;i<count && i+templateOffset<templates.size();i++) {
-            int idx=i+templateOffset;
-            String str=templates.get(idx).script();
-            String label=templates.get(idx).title();
-            page.row(c,label,"",1,y+8+17*i,draft.contains(str),str,()->{
-                owner.keepDraft(draft.isBlank()?str:draft+"\n"+str);
-            });
-        }
-        page.word(c,"上页",r,foot,34,false,"上一页",()->templateOffset=Math.max(0,templateOffset-count));
-        page.word(c,"下页",r+w-34,foot,34,false,"下一页",()->templateOffset+=count);
-        c.center((templateOffset+1)+" / "+templates.size(),r+w*.5f,foot,FAINT,1);
-        return "墨绿为已识别语义   ·   淡墨为旁白   ·   Ctrl + Enter 校对";
+        page.word(c,"选句",mid-86,foot,65,false,"选一句接在稿末",()->choose(true));
+        page.word(c,"校对落笔",mid+7,foot,82,true,"Ctrl + Enter  校对手稿",owner::castStory);
+        return "";
     }
 
     private void selectPart(int next) {

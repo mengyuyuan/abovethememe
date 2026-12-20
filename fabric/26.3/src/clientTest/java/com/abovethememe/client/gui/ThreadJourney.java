@@ -220,41 +220,60 @@ public final class ThreadJourney {
                     var writer=server.getPlayerList().getPlayer(id);
                     writer.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.AUTHOR_BRUSH.get()));
                     writer.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.DIAMOND_SWORD));
+                    var pig=EntityTypes.PIG.create(writer.level(),EntitySpawnReason.COMMAND);
+                    pig.snapTo(writer.getX()+4,writer.getY(),writer.getZ()+3,0,0);
+                    writer.level().addFreshEntity(pig);
+                    pig.hurtServer(writer.level(),writer.damageSources().playerAttack(writer),40f);
                 });
                 advance("brush equipped");
             } else if (step==18 && elapsed>350 && p.getMainHandItem().is(ModItems.AUTHOR_BRUSH.get())) {
+                screenshot.accept("author-grip");
                 ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.OPEN_CODEX_TERMINAL,0,"",""));
                 advance("request codex");
             } else if (step==19 && elapsed>720 && mc.gui.screen() instanceof AuthorManuscriptScreen view) {
                 if(!view.inFolio()) throw new AssertionError("missing brush folio");
                 var folio=(AuthorFolio)field(view,"folio");
                 InkLayout book=folio.page.book;
-                if (!folio.page.press(book.mid()-book.half()-12,book.top()+63) || folio.section!=AuthorFolio.LAW)
+                var death=AuthorBrushClientCache.getLogEntries().stream().filter(e->"DEATH".equals(e.categoryName())
+                        && "entity.minecraft.pig".equals(e.object())).findFirst().orElseThrow();
+                if(!TraceStory.tell(death).contains(p.getName().getString()) || !TraceStory.tell(death).contains("猪"))
+                    throw new AssertionError("incorrect cause "+TraceStory.tell(death));
+                if(elapsed<1300) {
+                    if((int)field(folio,"filter")!=2) folio.page.press(book.filterX(2),book.body()-5);
+                    return false;
+                }
+                screenshot.accept("author-log");
+                if (!folio.page.press(book.nav(1,4),book.navY()) || folio.section!=AuthorFolio.LAW)
                     throw new AssertionError("unresponsive law ribbon");
                 advance("opened laws");
             } else if (step==20 && elapsed>550 && mc.gui.screen() instanceof AuthorManuscriptScreen view) {
                 var folio=(AuthorFolio)field(view,"folio");
                 InkLayout book=folio.page.book;
-                move(mc,book.x(1)+book.width()/6,book.footer()-21);
+                move(mc,book.columnX()+book.columnWidth()/2-Math.min(62,book.columnWidth()/3),book.footer()-18);
                 advance("preview gravity");
             } else if (step==21 && elapsed>480 && mc.gui.screen() instanceof AuthorManuscriptScreen view) {
                 screenshot.accept("author-law");
                 var folio=(AuthorFolio)field(view,"folio");
                 InkLayout book=folio.page.book;
-                if(!folio.page.press(book.x(1)+book.width()/6,book.footer()-21))
+                if(!folio.page.press(book.columnX()+book.columnWidth()/2-Math.min(62,book.columnWidth()/3),book.footer()-18))
                     throw new AssertionError("no gravity control");
                 advance("change gravity");
             } else if (step==22 && elapsed>600 && mc.gui.screen() instanceof AuthorManuscriptScreen view
                     && "0.25".equals(AuthorBrushClientCache.getWorldLaws().get("global_gravity_scale"))) {
                 var folio=(AuthorFolio)field(view,"folio");
                 InkLayout book=folio.page.book;
-                folio.page.press(book.x(1)+book.width()/2,book.footer()-21);
+                folio.page.press(book.columnX()+book.columnWidth()/2,book.footer()-18);
                 folio.open(AuthorFolio.STORY);
                 advance("draft");
             } else if (step==23 && elapsed>600 && mc.gui.screen() instanceof AuthorManuscriptScreen view) {
                 var folio=(AuthorFolio)field(view,"folio");
                 InkLayout book=folio.page.book;
-                if(!folio.page.press(book.x(1)+20,book.body()+8) || view.draft().isBlank())
+                if(!(boolean)field(folio,"choosing")) {
+                    if(!folio.page.press(book.mid()-54,book.footer())) throw new AssertionError("no template chooser");
+                    return false;
+                }
+                if(elapsed<1100)return false;
+                if(!folio.page.press(book.mid(),book.body()+8) || view.draft().isBlank())
                     throw new AssertionError("failed to insert a sentence");
                 advance("story sample");
             } else if (step==24 && elapsed>600) {

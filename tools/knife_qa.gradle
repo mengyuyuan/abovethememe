@@ -33,6 +33,8 @@ enableVsync:false
                     workingDir dir
                     def author = pr.hasProperty('weaveAuthor')
                     args '--width',author ? '1440':'1600','--height',author ? '810':'900','--username','ThreadQA'
+                    systemProperty 'weave.grip', pr.hasProperty('weaveGrip')
+                    systemProperty 'weave.reading', pr.hasProperty('weaveReading')
                     systemProperty 'weave.author', pr.hasProperty('weaveAuthor')
                     systemProperty 'weave.blastOnly', pr.hasProperty('weaveBlastOnly')
                     systemProperty 'weave.movie', pr.hasProperty('weaveMovie')

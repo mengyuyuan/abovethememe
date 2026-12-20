@@ -23,9 +23,10 @@ public record BrushTraces(String dimension,List<Mark> marks) {
     private static final int LIMIT=36;
     private static final Map<ServerPlayer,BrushTraces> SENT=new WeakHashMap<>();
 
-    public record Mark(RealityLogEntry.ClientView entry,BlockPos pos,String subject,String object,
-                       String detail,int count,int saved) {
+    public record Mark(RealityLogEntry.ClientView entry, BlockPos pos) {
         public int id() { return entry.id(); }
+        public int saved() { return entry.saved(); }
+        public int count() { return entry.count(); }
     }
 
     public static String name(Entity e) {
@@ -33,6 +34,19 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         if(e instanceof Player || e.hasCustomName()) return e.getName().getString();
         var type=BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
         return type==null ? e.getName().getString() : "entity."+type.toString().replace(':','.');
+    }
+
+    static String cause(net.minecraft.world.damagesource.DamageSource source) {
+        String kind=source.getMsgId();
+        Entity direct=source.getDirectEntity();
+        if(direct==null || !("explosion".equals(kind) || "explosion.player".equals(kind))) return kind;
+        var id=BuiltInRegistries.ENTITY_TYPE.getKey(direct.getType());
+        if(id==null) return kind;
+        return switch(id.toString()) {
+            case "minecraft:tnt","minecraft:tnt_minecart","minecraft:creeper","minecraft:end_crystal",
+                    "minecraft:fireball","minecraft:wither_skull" -> "blast."+id.getPath();
+            default -> kind;
+        };
     }
 
     static void describe(CompoundTag data,Entity subject,Entity object,String detail) {
@@ -55,7 +69,10 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         };
     }
 
-    private static Mark mark(RealityLogEntry e) {
+    // The journal and the words at the scene must tell the same story, even from another dimension.
+    static RealityLogEntry.ClientView view(RealityLogEntry e) {
+        if(e.redacted()) return new RealityLogEntry.ClientView(e.id(),e.category().name(),e.timestamp(),
+                e.text(),e.locked(),true);
         CompoundTag meta=e.meta();
         String who=meta.getString("inkSubject"),what=meta.getString("inkObject"),detail=meta.getString("inkDetail");
         int amount=0,saved=0;
@@ -79,7 +96,8 @@ public record BrushTraces(String dimension,List<Mark> marks) {
             }
             default -> {}
         }
-        return new Mark(e.toClientView(),e.originPos().immutable(),who,what,detail,amount,saved);
+        return new RealityLogEntry.ClientView(e.id(),e.category().name(),e.timestamp(),e.text(),e.locked(),false,
+                who,what,detail,amount,saved);
     }
 
     public static void update(ServerPlayer p) {
@@ -98,7 +116,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
                 for(int i=history.size()-1;i>=0 && visible.size()<LIMIT;i--) {
                     var e=history.get(i);
                     if(e.redacted() || priority(e)!=rank || !dim.equals(e.dimensionId())) continue;
-                    if(e.originPos().distSqr(at)<=RANGE*RANGE) visible.add(mark(e));
+                    if(e.originPos().distSqr(at)<=RANGE*RANGE) visible.add(new Mark(e.toClientView(),e.originPos().immutable()));
                 }
             }
         }
@@ -118,11 +136,6 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         for(Mark mark:snapshot.marks) {
             mark.entry.write(out);
             out.writeLong(mark.pos.asLong());
-            out.writeUtf(PacketWireUtil.clampUtf(mark.subject,128),128);
-            out.writeUtf(PacketWireUtil.clampUtf(mark.object,128),128);
-            out.writeUtf(PacketWireUtil.clampUtf(mark.detail,128),128);
-            out.writeVarInt(mark.count);
-            out.writeVarInt(mark.saved);
         }
     }
 
@@ -131,8 +144,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         int n=in.readUnsignedByte();
         if(n>LIMIT) throw new IllegalArgumentException("Too many records");
         var list=new ArrayList<Mark>(n);
-        for(int i=0;i<n;i++) list.add(new Mark(RealityLogEntry.ClientView.read(in),BlockPos.of(in.readLong()),
-                in.readUtf(128),in.readUtf(128),in.readUtf(128),in.readVarInt(),in.readVarInt()));
+        for(int i=0;i<n;i++) list.add(new Mark(RealityLogEntry.ClientView.read(in),BlockPos.of(in.readLong())));
         return new BrushTraces(dimension,List.copyOf(list));
     }
 }

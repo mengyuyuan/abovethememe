@@ -382,6 +382,7 @@ public final class RealityLogLedger {
         }
         DamageSource src = event.getSource();
         Entity attacker = src.getEntity();
+        String detail = BrushTraces.cause(src);
         String attackerName = attacker != null ? attacker.getName().getString() : src.getMsgId();
         float afterHp = Math.max(0.0f, victim.getHealth() - dmg);
 
@@ -390,7 +391,7 @@ public final class RealityLogLedger {
             if (tail != null && tail.category() == RealityLogEntry.Category.DAMAGE && !tail.redacted()
                     && !tail.entityUuids().isEmpty() && tail.entityUuids().get(0).equals(victim.getUUID())
                     && tail.meta().getString("inkSubject").equals(BrushTraces.name(attacker))
-                    && tail.meta().getString("inkDetail").equals(src.getMsgId())
+                    && tail.meta().getString("inkDetail").equals(detail)
                     && tail.dimensionId().equals(sl.dimension().location().toString())
                     && tail.originPos().distSqr(victim.blockPosition()) <= 4
                     && (System.currentTimeMillis() - tail.meta().getLong("createdMs")) <= 1000L) {
@@ -405,7 +406,7 @@ public final class RealityLogLedger {
         }
 
         CompoundTag meta = new CompoundTag();
-        BrushTraces.describe(meta, attacker, victim, src.getMsgId());
+        BrushTraces.describe(meta, attacker, victim, detail);
         meta.putFloat("damageAmount", dmg);
         meta.putFloat("prevHp", victim.getHealth());
         meta.putLong("createdMs", System.currentTimeMillis());
@@ -434,11 +435,6 @@ public final class RealityLogLedger {
             return;
         }
         LivingEntity victim = event.getEntity();
-        boolean important = victim instanceof Player || victim instanceof EnderDragon || victim instanceof WitherBoss
-                || victim.getMaxHealth() >= 40.0f || victim.hasCustomName() || CATALOGED_ENTITIES.contains(victim.getUUID());
-        if (!important) {
-            return;
-        }
         BlockPos bp = victim.blockPosition();
         ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(victim.getType());
         CompoundTag meta = new CompoundTag();
@@ -446,7 +442,7 @@ public final class RealityLogLedger {
         meta.putBoolean("isPlayer", victim instanceof Player);
         meta.putFloat("maxHp", victim.getMaxHealth());
         String cause = event.getSource().getMsgId();
-        BrushTraces.describe(meta, event.getSource().getEntity(), victim, cause);
+        BrushTraces.describe(meta, event.getSource().getEntity(), victim, BrushTraces.cause(event.getSource()));
         String text = String.format(Locale.ROOT, "%s died by %s at (%d,%d,%d)",
                 victim.getName().getString(), cause, bp.getX(), bp.getY(), bp.getZ());
         appendEntry(

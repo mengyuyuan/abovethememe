@@ -317,6 +317,12 @@ public final class AuthorUiStyle {
 
     public static class CodexTextArea extends MultiLineEditBox {
         private boolean ink;
+        private boolean draft;
+
+        CodexTextArea draft() {
+            draft=true;
+            return ink();
+        }
 
         CodexTextArea ink() {
             ink=true;
@@ -331,6 +337,7 @@ public final class AuthorUiStyle {
         protected void renderBorder(GuiGraphics g, int x, int y, int w, int h) {
             Palette p = palette();
             if (ink) {
+                if (draft) return;
                 g.fill(x, y, x+w, y+h, 0xFF253D38);
                 g.fill(x, y, x+w, y+2, 0x55201E18);
                 g.fill(x, y+h-1, x+w, y+h, isFocused()?0xFFA44930:0x99775235);

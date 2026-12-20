@@ -1,6 +1,7 @@
 package com.abovethememe.client.gui;
 
 import com.abovethememe.core.authorbrush.BrushTraces.Mark;
+import com.abovethememe.core.authorbrush.RealityLogEntry;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
@@ -61,6 +62,12 @@ final class TraceStory {
             case "lightningBolt" -> "一道雷击中了"+victim+(death?"，命数就此断绝":"");
             case "arrow","trident" -> victim+(death?"死于":"被")+from+("arrow".equals(cause)?"箭":"三叉戟")+(death?"":"击中");
             case "starve" -> victim+(death?"活活饿死了":"饥肠辘辘");
+            case "blast.tnt" -> (actor.isBlank()?"一块":actor+"引爆的 ")+"TNT "+(death?"炸死了":"炸伤了")+victim;
+            case "blast.tnt_minecart" -> "一辆 TNT 矿车炸开，"+victim+(death?"没能逃过这一劫":"被碎片击伤");
+            case "blast.creeper" -> (actor.isBlank()?"苦力怕":actor)+"引爆了自己，"+victim+(death?"没能逃过这一劫":"被爆风所伤");
+            case "blast.end_crystal" -> "末地水晶炸裂，"+victim+"在爆炸中"+end;
+            case "blast.fireball","blast.wither_skull" -> (actor.isBlank()?"":actor+"射出的")
+                    +("blast.fireball".equals(cause)?"火球":"凋灵之首")+(death?"炸死了":"炸伤了")+victim;
             case "explosion","explosion.player" -> victim+"在"+(actor.isBlank()?"":actor+"引发的")+"爆炸中"+end;
             case "inWall" -> victim+"被困在方块里"+(death?"，窒息而亡":"");
             case "fireball","unattributedFireball" -> victim+"被"+(actor.isBlank()?"一团":actor+"射出的")+"火球"+(death?"夺去了性命":"击中");
@@ -76,9 +83,14 @@ final class TraceStory {
     }
 
     static String tell(Mark m) {
-        var e=m.entry();
+        return tell(m.entry());
+    }
+
+    static String tell(RealityLogEntry.ClientView m) {
+        if(m.redacted() || (m.subject().isBlank() && m.object().isBlank() && m.detail().isBlank()
+                && !"EXPLOSION".equals(m.categoryName()))) return AuthorManuscriptScreen.formatFriendlyLogTitle(m);
         String a=localized(m.subject()),b=localized(m.object()),d=m.detail();
-        return switch(e.categoryName()) {
+        return switch(m.categoryName()) {
             case "EXPLOSION" -> explosion(m.object(),a,localized(d),m.count());
             case "DEATH" -> injury(a,b,d,true)+"。";
             case "DAMAGE" -> "healed".equals(d)?b+"的伤口已然愈合。":m.count()==0
@@ -95,7 +107,7 @@ final class TraceStory {
             };
             case "ENTITY" -> "笔尖曾在这里记下"+a+"的模样。";
             case "ANOMALY" -> anomaly(a,d,m.count());
-            default -> AuthorManuscriptScreen.formatFriendlyLogTitle(e);
+            default -> AuthorManuscriptScreen.formatFriendlyLogTitle(m);
         };
     }
 

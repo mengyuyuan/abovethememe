@@ -37,8 +37,16 @@ final class AuthorJourney {
         var world=actor.serverLevel();
         world.setDayTime(10990);
         actor.setGameMode(GameType.CREATIVE);
+        // Keep the Sword of Kindness from seizing the camera after the test TNT kills the pig.
+        com.abovethememe.core.sin.SinScoreTracker.addRedemption(actor,10000);
         actor.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.AUTHOR_BRUSH.get()));
-        actor.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.DIAMOND_SWORD));
+        actor.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
+        if(Boolean.getBoolean("weave.grip")) {
+            // The regular close-up cow stands exactly where the front-facing camera goes.
+            actor.connection.teleport(at.getX()+.5,at.getY(),at.getZ()+.5,0,-5);
+            cow=actor.getId();
+            return;
+        }
         var animal=EntityType.COW.create(world);
         animal.moveTo(at.getX()+.5,at.getY(),at.getZ()+4.3,175,0);
         animal.setNoAi(true);
@@ -50,10 +58,10 @@ final class AuthorJourney {
         actor.connection.teleport(at.getX()+.5,at.getY(),at.getZ()+.5,0,13);
         RealityLogLedger.catalogEntity(world,animal,actor);
         var pig=EntityType.PIG.create(world);
-        pig.setCustomName(net.minecraft.network.chat.Component.literal("小满"));
-        pig.moveTo(at.getX()-1.5,at.getY(),at.getZ()+3,159,0);
+        pig.moveTo(at.getX()-4.5,at.getY(),at.getZ()+5.5,159,0);
         world.addFreshEntity(pig);
-        pig.hurt(world.damageSources().genericKill(),Float.MAX_VALUE);
+        var charge=new net.minecraft.world.entity.item.PrimedTnt(world,pig.getX(),pig.getY(),pig.getZ(),actor);
+        world.explode(charge,pig.getX(),pig.getY()+.04,pig.getZ(),1.8f,net.minecraft.world.level.Level.ExplosionInteraction.TNT);
         cow=animal.getId();
     }
 
@@ -66,12 +74,34 @@ final class AuthorJourney {
         }
     }
 
-    static boolean filming() { return stage>=16; }
+    static boolean filming() {
+        if (Boolean.getBoolean("weave.reading")) return stage==0 && time>38 || stage>0 && stage<13 || stage>=33;
+        return stage>=16;
+    }
     private static void step() {
         System.out.println("FOLIO "+stage+" ok");
         stage++;time=0;
         mx=my=-1;
     }
+    /** Inspect the actual baked inventory model, enlarged without changing its transforms. */
+    private static final class ModelCheck extends net.minecraft.client.gui.screens.Screen {
+        private final ItemStack pen=new ItemStack(ModItems.AUTHOR_BRUSH.get());
+        ModelCheck() { super(net.minecraft.network.chat.Component.empty()); }
+
+        @Override public void render(net.minecraft.client.gui.GuiGraphics g,int x,int y,float partial) {
+            g.fillGradient(0,0,width,height,0xff253840,0xff10131e);
+            var pose=g.pose();
+            pose.pushPose();
+            pose.translate(width*.5f,height*.5f,0);
+            pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(16));
+            float zoom=Math.min(width*.037f,height*.066f);
+            pose.scale(zoom,zoom,1);
+            g.renderItem(pen,-8,-8);
+            pose.popPose();
+        }
+        @Override public boolean isPauseScreen() { return false; }
+    }
+
     private static volatile BlockPos pit;
     private static volatile int blast,missing,kept;
     private static int grabX,grabY;
@@ -115,6 +145,7 @@ final class AuthorJourney {
 
     private static void detonate(ServerPlayer user) {
         var level=user.serverLevel();
+        user.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
         pit=altar.offset(11,-1,4);
         var surface=level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,pit);
         pit=new BlockPos(pit.getX(),surface.getY()-1,pit.getZ());
@@ -154,25 +185,37 @@ final class AuthorJourney {
                 if (cow==0 || time<63 || screen!=null || !mc.player.getMainHandItem().is(ModItems.AUTHOR_BRUSH.get())) return false;
                 mc.getToasts().clear();
                 mc.gui.getChat().clearMessages(false);
+                if(Boolean.getBoolean("weave.grip")) {
+                    stage=33;
+                    time=0;
+                    return false;
+                }
                 if(Boolean.getBoolean("weave.blastOnly")) {
                     server.execute(()->detonate(user));
                     stage=27;
                     time=0;
                     return false;
                 }
+                capture("author-brush");
                 ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.OPEN_CODEX_TERMINAL,0,"",""));
                 step();
             }
             case 1 -> {
                 if (book==null || time<17) return false;
                 check(book.inFolio(),"book hidden");
-                tap(f.x(0)+f.width()/2,f.body()+3);
+                capture("author-index");
+                tap(f.filterX(2),f.body()-5);
                 step();
             }
             case 2 -> {
                 if (time<14) return false;
                 var l=(InkLayout.Strike)field(folio,"line");
                 check(l!=null,"no death");
+                var death=AuthorBrushClientCache.getLogEntries().stream().filter(e->e.id()==l.entry()).findFirst().orElseThrow();
+                String sentence=TraceStory.tell(death);
+                System.out.println("FOLIO death "+sentence);
+                check("DEATH".equals(death.categoryName()) && sentence.contains("猪") && sentence.contains("TNT")
+                        && sentence.contains(mc.player.getName().getString()),"wrong death: "+sentence);
                 capture("author-log");
                 entry=l.entry();
                 x0=l.x()+3;x1=l.x()+l.w()-3;y=l.y()+10;
@@ -194,13 +237,13 @@ final class AuthorJourney {
                 if (time<14) return false;
                 if (AuthorBrushClientCache.getLogEntries().stream().noneMatch(e->e.id()==entry && e.redacted())) return false;
                 capture("author-done");
-                tap(f.mid()-f.half()-12,f.top()+63);
+                tap(f.nav(1,4),f.navY());
                 step();
             }
             case 5 -> {
                 if(time<11)return false;
                 check(folio.section==AuthorFolio.LAW,"law tab");
-                mx=f.x(1)+f.width()/6;my=f.footer()-21;
+                mx=f.columnX()+f.columnWidth()/2-Math.min(62,f.columnWidth()/3);my=f.footer()-18;
                 if(time<22)return false;
                 capture("author-law");
                 tap(mx,my);
@@ -208,21 +251,21 @@ final class AuthorJourney {
             }
             case 6 -> {
                 if (time<12 || !AuthorBrushClientCache.getWorldLaws().getOrDefault("global_gravity_scale","").equals("0.25")) return false;
-                tap(f.x(1)+f.width()/2,f.footer()-21);
-                mx=f.x(0)+f.width()-21;
-                my=f.top()+22;
+                tap(f.columnX()+f.columnWidth()/2,f.footer()-18);
+                mx=f.x(0)+55;
+                my=f.body()-5;
                 step();
             }
             case 7 -> {
                 if(time<8)return false;
-                tap(f.x(0)+f.width()-21,f.top()+22);
+                tap(f.x(0)+55,f.body()-5);
                 step();
             }
             case 8 -> {
                 if(time<17)return false;
                 check((boolean)field(folio,"causal"),"causality entry");
                 capture("author-cause");
-                tap(f.x(1)+f.width()/2,f.body()+54);
+                tap(f.columnX()+f.columnWidth()/2,f.body()+54);
                 step();
             }
             case 9 -> {
@@ -233,14 +276,20 @@ final class AuthorJourney {
             }
             case 10 -> {
                 if(time<12)return false;
-                tap(f.x(1)+20,f.body()+8);
+                if (time==12) {
+                    capture("author-empty");
+                    tap(f.mid()-54,f.footer());
+                }
+                if(time<26)return false;
+                capture("author-choose");
+                tap(f.mid(),f.body()+8);
                 step();
             }
             case 11 -> {
                 if(time<16)return false;
                 capture("author-story");
                 check(book.draft().contains("这座钟"),"did not insert dawn clause");
-                tap(f.x(0)+f.width()/2,f.footer());
+                tap(f.mid()+46,f.footer());
                 step();
             }
             case 12 -> {
@@ -252,11 +301,15 @@ final class AuthorJourney {
             case 13 -> {
                 if (book==null || time<5) return false;
                 check(book.draft().contains("这座钟"),"lost draft");
-                folio.open(AuthorFolio.CODEX);
+                if(time==5) tap(f.nav(3,4),f.navY());
+                if(time<12)return false;
+                int tabCount=(int)field(folio,"subject")>0 || field(folio,"block")!=null?6:5;
+                tap(f.nav(1,tabCount),f.navY());
                 step();
             }
             case 14 -> {
                 if(time<14)return false;
+                server.execute(()->user.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.DIAMOND_SWORD)));
                 capture("author-codex");
                 tap(f.x(1)+f.width()/2,f.footer());
                 check(field(book,"codexBox")!=null,"no inline codex");
@@ -396,7 +449,50 @@ final class AuthorJourney {
             case 32 -> {
                 if(time<21 || kept!=0) return false;
                 capture("author-restored");
-                System.out.println("FOLIO TEST PASS · "+missing+" → "+(missing/2)+" → 0");
+                server.execute(()->{
+                    user.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
+                    user.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.AUTHOR_BRUSH.get()));
+                });
+                step();
+            }
+            case 33 -> {
+                if(time<12) return false;
+                capture("author-grip");
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+                step();
+            }
+            case 34 -> {
+                if(time<18)return false;
+                if(time==18) {
+                    capture("author-third");
+                    server.execute(()-> {
+                        user.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+                        user.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(ModItems.AUTHOR_BRUSH.get()));
+                    });
+                }
+                if(time<37)return false;
+                capture("author-left");
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                step();
+            }
+            case 35 -> {
+                if(time<20 || !mc.player.getOffhandItem().is(ModItems.AUTHOR_BRUSH.get()))return false;
+                capture("author-offhand");
+                server.execute(()->check(com.abovethememe.core.authorbrush.AuthorCalligraphyManager.startCalligraphyCast(
+                        user,InteractionHand.OFF_HAND,com.abovethememe.core.authorbrush.AuthorCalligraphySpell.LIFE),"no brush cast"));
+                step();
+            }
+            case 36 -> {
+                if(time==10) capture("author-writing");
+                if(time<40)return false;
+                if(Boolean.getBoolean("weave.reading")) mc.setScreen(new ModelCheck());
+                step();
+            }
+            case 37 -> {
+                if (time<24 && screen instanceof ModelCheck) return false;
+                if (screen instanceof ModelCheck) capture("author-model");
+                System.out.println(Boolean.getBoolean("weave.grip")?"FOLIO GRIP PASS":
+                        "FOLIO TEST PASS · "+missing+" → "+(missing/2)+" → 0");
                 return true;
             }
         }

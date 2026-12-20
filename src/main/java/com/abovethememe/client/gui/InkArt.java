@@ -1,5 +1,7 @@
 package com.abovethememe.client.gui;
 
+import com.abovethememe.client.vfx.BrushProfile;
+
 import static com.abovethememe.client.gui.ThreadCanvas.*;
 
 /** Moving brush strokes, atmospheric falloff and the displaced ink in the author’s view. */
@@ -58,18 +60,24 @@ final class InkArt {
     }
 
     static void tip(ThreadCanvas c,float x,float y,float amount,float a,int side) {
-        float lift=1-amount;
-        float tx=x+side*(16+lift*3),ty=y-24-lift*9;
-        c.fade(x+side*2,y+2,tx+side*3,ty+2,3.2f,BLACK,.18f*a,.02f);
-        c.fade(mix(x,tx,.2f),mix(y,ty,.2f),tx,ty,3,0x2B1D1A,a,a*.36f);
-        c.fade(mix(x,tx,.3f),mix(y,ty,.3f),tx,ty,.65f,GOLDLIGHT,a*.7f,0);
-        c.fade(mix(x,tx,.2f),mix(y,ty,.2f),mix(x,tx,.32f),mix(y,ty,.32f),3.7f,GOLD,a,a);
-        for (int i=0;i<6;i++) {
-            float k=i/5f;
-            c.line(mix(x,tx,k*.21f),mix(y,ty,k*.21f),mix(x,tx,(k+.2f)*.21f),mix(y,ty,(k+.2f)*.21f),
-                    .65f+2.55f*k,k<.45f?RED:0xE4D8BB,a);
+        // Orthographic silhouette of the held brush, small enough to leave the words legible.
+        float lean=.55f*side, lift=.835f;
+        float unit=(39-5*amount)/22.86f;
+        float nx=lift*unit*1.46f,ny=lean*unit*1.46f;
+        c.fade(x+1,y+2,x+lean*36+2,y-lift*36+2,3.5f,BLACK,.26f*a,.03f);
+        for(int i=1;i<BrushProfile.size();i++) {
+            var start=BrushProfile.get(i-1);
+            var end=BrushProfile.get(i);
+            if(start.y()==end.y() || start.y()==18.53f) continue;
+            float s0=(19.08f-start.y())*unit,s1=(19.08f-end.y())*unit;
+            float x0=x+lean*s0,y0=y-lift*s0,x1=x+lean*s1,y1=y-lift*s1;
+            float w0=start.radius(),w1=end.radius();
+            int first=color(start.color(),a),last=color(end.color(),a);
+            c.quad(x0-nx*w0,y0-ny*w0,x0+nx*w0,y0+ny*w0,x1+nx*w1,y1+ny*w1,x1-nx*w1,y1-ny*w1,
+                    first,first,last,last);
         }
-        if (amount>0) dot(c,x,y,1+amount,RED,a*amount);
+        c.fade(x+lean*7-.7f,y-lift*7,x+lean*24-.7f,y-lift*24,.55f,GOLDLIGHT,.82f*a,.21f*a);
+        dot(c,x,y,.8f+amount,RED,a*(.6f+amount*.4f));
     }
 
     /** Soft light only behind the word. Never fills a rectangular menu over the world. */

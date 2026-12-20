@@ -631,6 +631,10 @@ public final class AuthorCalligraphyRenderer {
     public static void onRenderHand(RenderHandEvent event) {
         if (!(event.getItemStack().getItem() instanceof AuthorBrushItem) || DesktopWalkController.isActive()) return;
         Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof com.abovethememe.client.gui.AuthorManuscriptScreen book && book.inFolio()) {
+            event.setCanceled(true);
+            return;
+        }
         Player player = mc.player;
         if (player != null && firstPerson(mc, player)
                 && BRUSHES.replaces(player.getUUID(), brushHand(player), event.getHand())) {
@@ -1423,7 +1427,7 @@ public final class AuthorCalligraphyRenderer {
                         RenderSystem.defaultBlendFunc();
                         RenderSystem.setShader(GameRenderer::getPositionColorShader);
                         bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                        emitCalligraphyBrush(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB, s, alpha);
+                        emitCalligraphyBrush(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB, s, alpha, lean == 0 ? 0 : sample.dx());
                         com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(
                                 Meshes.end(bb), com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.SEE_THROUGH);
                         BRUSHES.drawn(w.casterUuid, renderCenter.add(activeTipPos));
@@ -1717,20 +1721,16 @@ public final class AuthorCalligraphyRenderer {
     }
 
     private static void emitCalligraphyBrush(BufferBuilder bb, Matrix4f mat, Vec3 activeTipPos,
-                                               Vec3 brushAxis, Vec3 brushPerpA, Vec3 brushPerpB, float s, float alpha) {
-        // Sculpted 3D 10-sided revolved Calligraphy Brush: ink bristle cone -> carved brass ferrule -> lacquered shaft + finial
-        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                0.0f, 0.21f * s, 0.004f * s, 0.032f * s, 10,
-                14, 14, 18, Math.round(235 * alpha), 192, 180, 152, Math.round(220 * alpha));
-        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                0.21f * s, 0.28f * s, 0.033f * s, 0.034f * s, 10,
-                158, 128, 72, Math.round(235 * alpha), 132, 106, 56, Math.round(235 * alpha));
-        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                0.28f * s, 0.94f * s, 0.027f * s, 0.016f * s, 10,
-                28, 22, 24, Math.round(225 * alpha), 18, 16, 20, Math.round(135 * alpha));
-        emitBrushCylinder3D(bb, mat, activeTipPos, brushAxis, brushPerpA, brushPerpB,
-                0.94f * s, 1.02f * s, 0.022f * s, 0.005f * s, 10,
-                146, 120, 68, Math.round(180 * alpha), 90, 74, 42, Math.round(90 * alpha));
+                                               Vec3 brushAxis, Vec3 brushPerpA, Vec3 brushPerpB,
+                                               float s, float alpha, float pressure) {
+        int opacity = Math.round(248 * Mth.clamp(alpha, 0f, 1f));
+        for (var p : BrushSilhouette.QUADS) {
+            float u = p.u() + p.flex() * pressure;
+            float x = (float)(activeTipPos.x + s * (brushAxis.x*p.d() + brushPerpA.x*u + brushPerpB.x*p.v()));
+            float y = (float)(activeTipPos.y + s * (brushAxis.y*p.d() + brushPerpA.y*u + brushPerpB.y*p.v()));
+            float z = (float)(activeTipPos.z + s * (brushAxis.z*p.d() + brushPerpA.z*u + brushPerpB.z*p.v()));
+            Meshes.vertex(bb, mat, x, y, z).setColor(p.r(), p.g(), p.b(), opacity);
+        }
     }
 
     /** The writing brush turns back to receive the residue. The same anchor drives all ash paths. */
@@ -1771,45 +1771,10 @@ public final class AuthorCalligraphyRenderer {
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         bb = Meshes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        emitCalligraphyBrush(bb,pose.last().pose(),origin,axis,u,v,scale,alpha);
+        emitCalligraphyBrush(bb,pose.last().pose(),origin,axis,u,v,scale,alpha,0);
         com.abovethememe.client.shader.ShaderCompatBridge.drawVfxBuffer(Meshes.end(bb),
                 com.abovethememe.client.shader.ShaderCompatBridge.VfxRenderMode.TRANSLUCENT);
         BRUSHES.drawn(caster, camera.add(origin));
-    }
-
-    private static void emitBrushCylinder3D(BufferBuilder bb, Matrix4f mat, Vec3 origin,
-                                            Vec3 axis, Vec3 perpA, Vec3 perpB,
-                                            float d0, float d1, float r0, float r1, int sides,
-                                            int cr0, int cg0, int cb0, int a0,
-                                            int cr1, int cg1, int cb1, int a1) {
-        Vec3 c0 = origin.add(axis.scale(d0));
-        Vec3 c1 = origin.add(axis.scale(d1));
-        Vec3 lightDir = new Vec3(0.35, 0.85, 0.42).normalize();
-        for (int k = 0; k < sides; k++) {
-            float th0 = (k / (float) sides) * Mth.TWO_PI;
-            float th1 = ((k + 1) / (float) sides) * Mth.TWO_PI;
-            Vec3 n0 = perpA.scale(Mth.cos(th0)).add(perpB.scale(Mth.sin(th0))).normalize();
-            Vec3 n1 = perpA.scale(Mth.cos(th1)).add(perpB.scale(Mth.sin(th1))).normalize();
-            Vec3 midN = n0.add(n1).normalize();
-            float shade = 0.62f + 0.38f * Mth.clamp((float) midN.dot(lightDir) * 0.5f + 0.5f, 0.0f, 1.0f);
-
-            int rr0 = Math.min(255, Math.round(cr0 * shade));
-            int gg0 = Math.min(255, Math.round(cg0 * shade));
-            int bb0 = Math.min(255, Math.round(cb0 * shade));
-            int rr1 = Math.min(255, Math.round(cr1 * shade));
-            int gg1 = Math.min(255, Math.round(cg1 * shade));
-            int bb1 = Math.min(255, Math.round(cb1 * shade));
-
-            Vec3 p0a = c0.add(n0.scale(r0));
-            Vec3 p0b = c0.add(n1.scale(r0));
-            Vec3 p1b = c1.add(n1.scale(r1));
-            Vec3 p1a = c1.add(n0.scale(r1));
-
-            Meshes.vertex(bb, mat, (float) p0a.x, (float) p0a.y, (float) p0a.z).setColor(rr0, gg0, bb0, a0);
-            Meshes.vertex(bb, mat, (float) p0b.x, (float) p0b.y, (float) p0b.z).setColor(rr0, gg0, bb0, a0);
-            Meshes.vertex(bb, mat, (float) p1b.x, (float) p1b.y, (float) p1b.z).setColor(rr1, gg1, bb1, a1);
-            Meshes.vertex(bb, mat, (float) p1a.x, (float) p1a.y, (float) p1a.z).setColor(rr1, gg1, bb1, a1);
-        }
     }
 
     private static void emitDynamicTextBanner(BufferBuilder bb, Matrix4f mat,

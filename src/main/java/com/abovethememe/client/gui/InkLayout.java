@@ -14,6 +14,16 @@ record InkLayout(int mid,int top,int height,int half,int gap) {
     int bottom() { return top+height; }
     int body() { return top+42; }
     int footer() { return bottom()-24; }
+    int navY() { return top+7; }
+    int nav(int i,int n) { return mid+(2*i+1-n)*Math.min(56,(half*2-50)/n)/2; }
+    int filterX(int i) { return mid+(i-2)*Math.min(48,(half*2-20)/5); }
+    int indexWidth() { return Math.max(74,Math.min(124,half*3/5)); }
+    int columnX() { return x(0)+indexWidth()+22; }
+    int columnWidth() { return mid+half-12-columnX(); }
+    int indexY(int i) { return body()+23+i*Math.min(27,(footer()-body()-43)/3); }
+    int draftWidth() { return Math.min(316,half*2-40); }
+    int draftX() { return mid-draftWidth()/2; }
+    int draftHeight() { return Math.max(48,Math.min(96,height/3)); }
     int rows(int spacing) { return Math.max(1,(footer()-body()-3)/spacing); }
 
     /** A strike must stay on its original entry and pass most of its text, in either direction. */

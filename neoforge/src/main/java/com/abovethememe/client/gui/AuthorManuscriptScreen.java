@@ -196,7 +196,7 @@ public class AuthorManuscriptScreen extends Screen {
     private final AuthorFolio folio=new AuthorFolio(this);
     private final String[] submittedChapters=new String[WorldCodexEngine.CHAPTER_COUNT];
     private boolean reading=true;
-    boolean inFolio() { return reading; }
+    public boolean inFolio() { return reading; }
     void confirmStroke(com.abovethememe.core.authorbrush.AuthorInk stroke) {
         if(reading) folio.confirm(stroke);
     }
@@ -238,7 +238,7 @@ public class AuthorManuscriptScreen extends Screen {
 
     void inkEditor(int x,int y,int w,int h) {
         storyBox=new AuthorUiStyle.CodexTextArea(font,x,y,w,h,
-                Component.literal("在这里落笔"),Component.literal("手稿")).ink();
+                Component.literal("在这里落笔"),Component.literal("手稿")).draft();
         storyBox.setCharacterLimit(1000);
         storyBox.setValue(storyDraft);
         storyBox.setValueListener(text->storyDraft=text);
@@ -1852,12 +1852,13 @@ public class AuthorManuscriptScreen extends Screen {
             return true;
         }
         if (reading) {
+            if (keyCode==GLFW.GLFW_KEY_ESCAPE && folio.dismiss()) return true;
             if (ctrl && keyCode==GLFW.GLFW_KEY_S && codexBox!=null) {
                 applyCurrentChapter();
                 return true;
             }
             if (ctrl && (keyCode==GLFW.GLFW_KEY_ENTER || keyCode==GLFW.GLFW_KEY_KP_ENTER)
-                    && folio.section==AuthorFolio.STORY) {
+                    && folio.section==AuthorFolio.STORY && storyBox!=null) {
                 castStory();
                 return true;
             }
