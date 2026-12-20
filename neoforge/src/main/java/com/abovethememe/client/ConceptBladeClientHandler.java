@@ -214,6 +214,7 @@ public final class ConceptBladeClientHandler {
     private static void handleOpenDissectKey(Player player, boolean shift) {
         ActiveAnomaly active = resolveActiveAnomaly(player);
         if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+            if (com.abovethememe.client.gui.WorldWriting.act(shift)) return;
             ModNetwork.sendToServer(new AuthorFeatureActionPacket(
                     AuthorFeatureActionPacket.Action.QUICK_INSPECT_TARGET, 0, "", ""));
             return;

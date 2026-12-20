@@ -4,6 +4,8 @@ import com.abovethememe.port.*;
 
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.longji.InchStrike;
+import com.abovethememe.core.authorbrush.AuthorInk;
+import com.abovethememe.core.authorbrush.BrushTraces;
 import com.abovethememe.core.conceptknife.GraftWeave;
 import com.abovethememe.core.conceptknife.GraftSlot;
 import com.abovethememe.core.conceptknife.PaperDrop;
@@ -19,7 +21,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "37";
+    private static final String PROTOCOL_VERSION = "38";
     public static final Channel CHANNEL = new Channel();
 
     private static int nextId = 0;
@@ -261,6 +263,16 @@ public class ModNetwork {
                 (receipt,ctx)->{
                     ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
                             ()->()->com.abovethememe.client.gui.PaperThreads.accept(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),AuthorInk.class,AuthorInk::encode,AuthorInk::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.gui.InkEcho.accept(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),BrushTraces.class,BrushTraces::encode,BrushTraces::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.gui.WorldWriting.accept(receipt)));
                 },Optional.of(Channel.PLAY_TO_CLIENT));
     }
 

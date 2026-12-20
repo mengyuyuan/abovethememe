@@ -66,6 +66,7 @@ public final class ThreadJourney {
             else level.setBlockAndUpdate(spot,Blocks.AIR.defaultBlockState());
         }
         level.setDayTime(10200);
+        if (AuthorJourney.active) { AuthorJourney.place(p,origin); return; }
         if (creative) {
             p.setGameMode(GameType.CREATIVE);
             p.getInventory().setItem(18,new ItemStack(ModItems.CONCEPT_KNIFE.get()));
@@ -126,12 +127,12 @@ public final class ThreadJourney {
         p.connection.teleport(origin.getX()+.5,origin.getY(),origin.getZ()+.5,0,25);
     }
 
-    private static Object field(Object obj,String name) throws Exception {
+    static Object field(Object obj,String name) throws Exception {
         var f=obj.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(obj);
     }
-    private static void capture(String name) throws Exception {
+    static void capture(String name) throws Exception {
         try(var img=Screenshot.takeScreenshot(mc.getMainRenderTarget())) { img.writeToFile(Path.of("weave-"+name+".png")); }
         System.out.println("WEAVE "+name);
     }
@@ -145,7 +146,7 @@ public final class ThreadJourney {
         startY=my;
     }
 
-    private static void check(boolean ok,String what) { if (!ok) throw new AssertionError(what); }
+    static void check(boolean ok,String what) { if (!ok) throw new AssertionError(what); }
 
     private static ConceptThreads.Layout layout() throws Exception {
         return (ConceptThreads.Layout)field(field(mc.screen,"threads"),"layout");
@@ -206,6 +207,7 @@ public final class ThreadJourney {
     }
 
     @SubscribeEvent public static void render(ScreenEvent.Render.Pre e) {
+        if (AuthorJourney.active) AuthorJourney.aim(e);
         if(e.getScreen() instanceof TraitSeverScreen screen) {
             try {
                 e.setCanceled(true);
@@ -220,12 +222,21 @@ public final class ThreadJourney {
     private static final java.util.List<java.nio.ByteBuffer> pending=new java.util.ArrayList<>();
     private static boolean swiped;
     private static long previous;
+    // Only the longer brush tour streams to disk. Bound native buffers and never wait on IO in render().
+    private static final java.util.ArrayDeque<java.nio.ByteBuffer> freeFrames=new java.util.ArrayDeque<>();
+    private static final java.util.ArrayDeque<java.util.concurrent.CompletableFuture<java.nio.ByteBuffer>> writes=new java.util.ArrayDeque<>();
+    private static final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
+        var thread=new Thread(r,"brush-qa-recording"); thread.setDaemon(true); return thread;
+    });
 
     @SubscribeEvent public static void record(TickEvent.RenderTickEvent e) throws Exception {
         if (!Boolean.getBoolean("weave.movie") || e.phase!=TickEvent.Phase.END || done ||
                 phase==0 || phase==1 && age<45 || phase>(graft?11:8)) return;
         long now=ThreadCanvas.clock();
-        if(now-previous<28 || pending.size()>=(graft?435:385)) return;
+        if(AuthorJourney.active && !AuthorJourney.filming()) return;
+        if(now-previous<(AuthorJourney.active?31:28) || pending.size()>=(graft?435:385)) return;
+        while (!writes.isEmpty() && writes.element().isDone()) freeFrames.add(writes.remove().join());
+        if (writes.size()>=12) return;
         previous=now;
         var target=mc.getMainRenderTarget();
         if(frames==null) {
@@ -233,18 +244,29 @@ public final class ThreadJourney {
             times=new java.io.PrintWriter("knife.frames");
             times.println(target.width+" "+target.height);
         }
-        var pixels=org.lwjgl.BufferUtils.createByteBuffer(target.width*target.height*4);
+        int bytes=target.width*target.height*4;
+        var pixels=freeFrames.isEmpty()?org.lwjgl.BufferUtils.createByteBuffer(bytes):freeFrames.remove();
         int old=org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
         target.bindRead();
         org.lwjgl.opengl.GL11.glGetTexImage(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,0,
                 org.lwjgl.opengl.GL12.GL_BGRA,org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE,pixels.clear());
         com.mojang.blaze3d.platform.GlStateManager._bindTexture(old);
-        pending.add(pixels);
+        if (AuthorJourney.active) {
+            writes.add(java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                try {
+                    while(pixels.hasRemaining()) frames.write(pixels);
+                    return pixels;
+                } catch (java.io.IOException ex) { throw new java.io.UncheckedIOException(ex); }
+            },writer));
+        } else pending.add(pixels);
         times.println(now);
     }
 
     private static void endRecording() throws Exception {
         if (frames!=null) {
+            while (!writes.isEmpty()) writes.remove().join();
+            freeFrames.clear();
+            writer.shutdown();
             for (var pixels:pending) while(pixels.hasRemaining()) frames.write(pixels);
             pending.clear();
             frames.close();
@@ -461,7 +483,7 @@ public final class ThreadJourney {
         if(event.phase!=TickEvent.Phase.END || done) return;
         mc=Minecraft.getInstance();
         try {
-            check(++ticks<3300 && age<420,"timeout in "+phase+" "+mc.screen);
+            check(++ticks<3300 && (AuthorJourney.active || age<420),"timeout in "+phase+" "+mc.screen);
             if(mc.getOverlay()!=null) return;
             if(!started) {
                 if(mc.screen instanceof AccessibilityOnboardingScreen)mc.setScreen(new TitleScreen());
@@ -479,6 +501,10 @@ public final class ThreadJourney {
             if(mc.player==null || mc.level==null || server==null) return;
             var id=mc.player.getUUID();
             ++age;
+            if (AuthorJourney.active && phase>0) {
+                if (AuthorJourney.run(mc,server,id)) { endRecording(); done=true; mc.stop(); }
+                return;
+            }
             if (creative && phase>0) { inventoryJourney(server,id); return; }
             if (graft && phase>0) { grafting(server,id); return; }
             switch(phase) {

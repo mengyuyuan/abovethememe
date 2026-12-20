@@ -51,10 +51,54 @@ public class AuthorManuscriptScreen extends Screen {
             new PhraseChip("+改写村民交易", "把面前的村民交易改为1个泥土换64个钻石")
     );
 
-    private record LawPreset(String label, String hint, boolean isCausality, int causalityIdx,
+    record ActiveEntry(String title, String sub, Runnable toggleAct, Runnable delAct, boolean isEnabled) {}
+
+    static List<ActiveEntry> activeEntries() {
+        List<ActiveEntry> actives = new ArrayList<>();
+        for (var cr : AuthorBrushClientCache.getCausalityRules()) {
+            actives.add(new ActiveEntry("因果·" + cr.name(), cr.triggerType() + " -> " + cr.actionType(),
+                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.TOGGLE_CAUSALITY, 0, cr.id(), "")),
+                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_CAUSALITY, 0, cr.id(), "")),
+                    cr.enabled()));
+        }
+        for (var rec : AuthorBrushClientCache.getCustomRecipes()) {
+            actives.add(new ActiveEntry("配方·" + rec.name(), String.join("+", rec.ingredients()),
+                    null,
+                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_CUSTOM_RECIPE, 0, rec.id(), "")),
+                    true));
+        }
+        for (var dr : AuthorBrushClientCache.getDropRules()) {
+            actives.add(new ActiveEntry("掉落·" + dr.targetId() + " -> " + dr.dropDisplay(), dr.targetType(),
+                    null,
+                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_DROP_OVERRIDE, 0, dr.id(), "")),
+                    true));
+        }
+        for (var z : AuthorBrushClientCache.getZones()) {
+            actives.add(new ActiveEntry("法域·" + z.label(),
+                    z.ruleType() + " (" + z.x() + "," + z.y() + "," + z.z() + ")",
+                    null,
+                    () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REMOVE_ZONE, 0, z.id(), "")),
+                    true));
+        }
+        return actives;
+    }
+
+    void enact(LawPreset lp) {
+        if (lp.isCausality()) {
+            var preset = resolveCausalityPreset(lp);
+            ModNetwork.sendToServer(new AuthorFeatureActionPacket(
+                    AuthorFeatureActionPacket.Action.ADD_CAUSALITY, 0,
+                    preset.name(), preset.triggerType(), preset.targetFilter(),
+                    preset.actionType(), preset.actionParam()));
+        } else {
+            minecraft.setScreen(new StoryProofScreen(this, lp.storyScript()));
+        }
+    }
+
+    record LawPreset(String label, String hint, boolean isCausality, int causalityIdx,
                              String triggerType, String actionType, String storyScript) {}
 
-    private static final List<LawPreset> LAW_PRESETS = List.of(
+    static final List<LawPreset> LAW_PRESETS = List.of(
             new LawPreset("苦力怕自爆 → 放烟花掉钻石", "取消爆炸破坏，改为烟花与钻石掉落", true, 0,
                     AuthorCausalityEngine.TRIG_EXPLOSION, AuthorCausalityEngine.ACT_CANCEL_FIREWORK_LOOT, ""),
             new LawPreset("怪物打我 → 变成回血", "敌怪攻击玩家时反向治疗玩家", true, 1,
@@ -147,10 +191,114 @@ public class AuthorManuscriptScreen extends Screen {
     private int headerRightEdge;
     private List<Component> pendingTooltip = null;
 
+
+    // Normal interaction lives on the leaves. Tab always leads back to the complete precision editor.
+    private final AuthorFolio folio=new AuthorFolio(this);
+    private final String[] submittedChapters=new String[WorldCodexEngine.CHAPTER_COUNT];
+    private boolean reading=true;
+    boolean inFolio() { return reading; }
+    void confirmStroke(com.abovethememe.core.authorbrush.AuthorInk stroke) {
+        if(reading) folio.confirm(stroke);
+    }
+
+    void bindFolio() {
+        saveCurrentBoxToWorking();
+        clearWidgets();
+        setFocused(null);
+        styledButtons.clear();
+        storyBox=null;
+        codexBox=null;
+        searchBox=null;
+        activeMode=folio.precisionMode();
+        activeChapter=folio.precisionChapter();
+        folio.bind(width,height);
+    }
+
+    void chapterEditor(int x,int y,int w,int h) {
+        int part=activeChapter;
+        codexBox=new AuthorUiStyle.CodexTextArea(font,x,y,w,h,Component.literal("起草本卷"),
+                Component.literal(WorldCodexEngine.CHAPTER_TITLES[part])).ink();
+        codexBox.setCharacterLimit(28000);
+        codexBox.setValue(chapterText(part));
+        codexBox.setValueListener(value->{
+            workingChapters[part]=value;
+            liveValidation=WorldCodexEngine.validateChapterText(part,value);
+        });
+        liveValidation=WorldCodexEngine.validateChapterText(part,chapterText(part));
+        addRenderableWidget(codexBox);
+        setInitialFocus(codexBox);
+    }
+
+    WorldCodexEngine.ValidationResult validation() { return liveValidation; }
+
+    void undoEdition() {
+        ModNetwork.sendToServer(new WorldCodexActionPacket(
+                Action.UNDO_CODEX, activeChapter, AuthorBrushClientCache.getInspectedEntityId(), "", ""));
+    }
+
+    void inkEditor(int x,int y,int w,int h) {
+        storyBox=new AuthorUiStyle.CodexTextArea(font,x,y,w,h,
+                Component.literal("在这里落笔"),Component.literal("手稿")).ink();
+        storyBox.setCharacterLimit(1000);
+        storyBox.setValue(storyDraft);
+        storyBox.setValueListener(text->storyDraft=text);
+        addRenderableWidget(storyBox);
+        setInitialFocus(storyBox);
+    }
+
+    EditBox inkField(int x,int y,int w,String value,int limit,java.util.function.Consumer<String> listener) {
+        EditBox field=new EditBox(font,x,y,w,12,Component.literal("批注"));
+        field.setBordered(false);
+        field.setMaxLength(limit);
+        field.setTextColor(0xFFFFF7DB);
+        field.setValue(value);
+        field.setResponder(listener);
+        return addRenderableWidget(field);
+    }
+
+    void focusInk(EditBox field) {
+        setFocused(field);
+        field.setFocused(true);
+    }
+
+    String draft() { return storyBox==null?storyDraft:storyBox.getValue(); }
+
+    String chapterText(int chapter) {
+        String text=workingChapters[chapter];
+        return text==null?"":text;
+    }
+
+    List<RealityLogEntry.ClientView> folioLogs(int filter) {
+        logFilter=filter;
+        return getFilteredLogsReversed();
+    }
+
+    void precision() {
+        saveCurrentBoxToWorking();
+        reading=false;
+        activeMode=folio.precisionMode();
+        activeChapter=folio.precisionChapter();
+        setFocused(null);
+        rebuildWidgetsForMode();
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (reading && button==0 && folio.drag(mouseX,mouseY)) return true;
+        return super.mouseDragged(mouseX,mouseY,button,dragX,dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (reading && folio.release(mouseX,mouseY,button)) return true;
+        return super.mouseReleased(mouseX,mouseY,button);
+    }
+
     public AuthorManuscriptScreen(int focusChapter, boolean codexMode) {
         super(Component.translatable("gui.abovethememe.author_brush.title"));
         int ch = Math.max(0, Math.min(WorldCodexEngine.CHAPTER_COUNT - 1, focusChapter));
         this.activeChapter = ch;
+        folio.focus(ch);
         // Normal right-click (ch == 0) opens player-friendly 实录修订; explicit mob/block scan (ch == 1 or 2) opens Source Chapter directly
         if (ch == 1 || ch == 2) {
             this.activeMode = 3;
@@ -162,6 +310,7 @@ public class AuthorManuscriptScreen extends Screen {
 
     public AuthorManuscriptScreen(int focusEntryId) {
         this(0, true);
+        folio.selectRecord(focusEntryId);
         if (focusEntryId > 0) {
             this.activeMode = 0;
         }
@@ -173,6 +322,21 @@ public class AuthorManuscriptScreen extends Screen {
     }
 
     public void reloadCodexFromCache(int focusChapter) {
+        if (reading) {
+            // A late response must not write a chapter into the page the writer has since turned to.
+            for (int part=0;part<WorldCodexEngine.CHAPTER_COUNT;part++) {
+                boolean accept=!isChapterDirty(part) || (part==focusChapter
+                        && Objects.equals(workingChapters[part],submittedChapters[part])
+                        && !AuthorBrushClientCache.getCodexStatusFeedback().startsWith("⚠"));
+                baselineChapters[part]=AuthorBrushClientCache.getCodexChapter(part);
+                if (accept) workingChapters[part]=baselineChapters[part];
+            }
+            if (focusChapter>=0 && focusChapter<submittedChapters.length) submittedChapters[focusChapter]=null;
+            if (codexBox!=null && !Objects.equals(codexBox.getValue(),chapterText(activeChapter)))
+                codexBox.setValue(chapterText(activeChapter));
+            folio.receive(AuthorBrushClientCache.getCodexStatusFeedback());
+            return;
+        }
         if (focusChapter >= 0 && focusChapter < WorldCodexEngine.CHAPTER_COUNT) {
             this.activeChapter = focusChapter;
             syncChaptersFromCache(true);
@@ -203,6 +367,7 @@ public class AuthorManuscriptScreen extends Screen {
     }
 
     public void focusTabFromServer(int focus) {
+        if (reading) { folio.focus(focus); bindFolio(); return; }
         if (focus == 1 || focus == 2) {
             this.activeMode = 3;
             this.activeChapter = focus;
@@ -211,6 +376,7 @@ public class AuthorManuscriptScreen extends Screen {
     }
 
     public void refreshFromCache(int focusEntryId) {
+        folio.selectRecord(focusEntryId);
         syncChaptersFromCache(false);
     }
 
@@ -228,7 +394,7 @@ public class AuthorManuscriptScreen extends Screen {
         }
     }
 
-    private boolean isChapterDirty(int ch) {
+    boolean isChapterDirty(int ch) {
         String a = baselineChapters[ch] != null ? baselineChapters[ch] : "";
         String b = workingChapters[ch] != null ? workingChapters[ch] : "";
         return !Objects.equals(a, b);
@@ -244,12 +410,14 @@ public class AuthorManuscriptScreen extends Screen {
         fb = Math.min(height - 4, Math.max(ft + 190, height - padY));
         bodyT = ft + 46;
         bodyB = fb - 18;
-        rebuildWidgetsForMode();
+        if (reading) bindFolio();
+        else rebuildWidgetsForMode();
     }
 
     @Override
     public void tick() {
         super.tick();
+        if (reading && folio.page.finished()) { onClose(); return; }
 
 
 
@@ -683,17 +851,7 @@ public class AuthorManuscriptScreen extends Screen {
             boolean hov = mouseX >= presetL + 5 && mouseX <= rightEdge && mouseY >= py && mouseY < py + 17;
             g.fill(presetL + 5, py, rightEdge, py + 17, hov ? p.surfaceHover() : p.surfaceBg());
             AuthorUiStyle.drawBorder(g, presetL + 5, py, rightEdge, py + 17, hov ? p.accent() : p.borderSubtle());
-            int btnEnd = addCardBtn(g, mouseX, mouseY, visualLawHits, rightEdge - 2, py + 2, 34, 13, "+启用", p.jade(), false, () -> {
-                if (lp.isCausality()) {
-                    var preset = resolveCausalityPreset(lp);
-                    ModNetwork.sendToServer(new AuthorFeatureActionPacket(
-                            AuthorFeatureActionPacket.Action.ADD_CAUSALITY, 0,
-                            preset.name(), preset.triggerType(), preset.targetFilter(),
-                            preset.actionType(), preset.actionParam()));
-                } else {
-                    minecraft.setScreen(new StoryProofScreen(this, lp.storyScript()));
-                }
-            }, List.of(
+            int btnEnd = addCardBtn(g, mouseX, mouseY, visualLawHits, rightEdge - 2, py + 2, 34, 13, "+启用", p.jade(), false, () -> enact(lp), List.of(
                     Component.literal(lp.label()).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
                     Component.literal(lp.hint()).withStyle(ChatFormatting.GRAY)
             ), p);
@@ -710,33 +868,7 @@ public class AuthorManuscriptScreen extends Screen {
         g.fill(activeL, botT, activeR, botB, p.panelBg());
         AuthorUiStyle.drawBorder(g, activeL, botT, activeR, botB, p.border());
 
-        record ActiveEntry(String title, String sub, Runnable toggleAct, Runnable delAct, boolean isEnabled) {}
-        List<ActiveEntry> actives = new ArrayList<>();
-        for (var cr : AuthorBrushClientCache.getCausalityRules()) {
-            actives.add(new ActiveEntry("因果·" + cr.name(), cr.triggerType() + " -> " + cr.actionType(),
-                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.TOGGLE_CAUSALITY, 0, cr.id(), "")),
-                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_CAUSALITY, 0, cr.id(), "")),
-                    cr.enabled()));
-        }
-        for (var rec : AuthorBrushClientCache.getCustomRecipes()) {
-            actives.add(new ActiveEntry("配方·" + rec.name(), String.join("+", rec.ingredients()),
-                    null,
-                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_CUSTOM_RECIPE, 0, rec.id(), "")),
-                    true));
-        }
-        for (var dr : AuthorBrushClientCache.getDropRules()) {
-            actives.add(new ActiveEntry("掉落·" + dr.targetId() + " -> " + dr.dropDisplay(), dr.targetType(),
-                    null,
-                    () -> ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.DELETE_DROP_OVERRIDE, 0, dr.id(), "")),
-                    true));
-        }
-        for (var z : AuthorBrushClientCache.getZones()) {
-            actives.add(new ActiveEntry("法域·" + z.label(),
-                    z.ruleType() + " (" + z.x() + "," + z.y() + "," + z.z() + ")",
-                    null,
-                    () -> ModNetwork.sendToServer(new AuthorBrushActionPacket(AuthorBrushActionPacket.Action.REMOVE_ZONE, 0, z.id(), "")),
-                    true));
-        }
+        var actives = activeEntries();
 
         g.drawString(font, "已生效法则（" + actives.size() + " 条）", activeL + 6, botT + 4, p.accent(), false);
         if (actives.isEmpty()) {
@@ -858,7 +990,7 @@ public class AuthorManuscriptScreen extends Screen {
         return x0;
     }
 
-    private static String categoryLabelZh(String cat) {
+    static String categoryLabelZh(String cat) {
         return switch (cat) {
             case "ENTITY" -> "生物";
             case "DEATH" -> "死亡";
@@ -885,7 +1017,7 @@ public class AuthorManuscriptScreen extends Screen {
         };
     }
 
-    private static String formatFriendlyLogTitle(RealityLogEntry.ClientView e) {
+    static String formatFriendlyLogTitle(RealityLogEntry.ClientView e) {
         String t = e.text();
         if ("ENTITY".equals(e.categoryName())) {
             t = t.replace("hp=", "生命=").replace("pos=", "坐标=")
@@ -902,9 +1034,20 @@ public class AuthorManuscriptScreen extends Screen {
         } else if ("EXPLOSION".equals(e.categoryName())) {
             t = t.replace("destroyed ", "炸毁了 ").replace(" blocks at ", " 个方块 @ ");
         } else if ("DEATH".equals(e.categoryName())) {
-            t = t.replace(" died by ", " 死于 ").replace(" survived (revised)", " → 已复活存活");
+            if ("survived".equals(t)) return "此段命数已改为存活";
+            t = t.replace(" died by ", " 死于 ").replace(" survived (revised)", "  已存活")
+                    .replace(" survived (rewritten by Author's Brush)", "  已存活")
+                    .replace("死于 genericKill", "命数已尽").replace("死于 fall ", "坠落身亡 ")
+                    .replace("死于 drown ", "溺亡 ").replace("死于 lava ", "葬身熔岩 ")
+                    .replace("死于 onFire ", "葬身火海 ").replace(" at (", "  于 (");
+        } else if ("SPAWN".equals(e.categoryName())) {
+            t = t.replace("minecraft:", "").replace(" at (", "  现身于 (").replace(" hp=", "  生命 ");
+        } else if ("TARGET".equals(e.categoryName())) {
+            t = t.replace(" targeted ", " 将目标转向 ");
+        } else if ("ITEM".equals(e.categoryName())) {
+            t = t.replace(" obtained ", " 获得了 ");
         } else if ("DAMAGE".equals(e.categoryName())) {
-            t = t.replace(" dealt ", " 攻击 ").replace(" dmg to ", " 造成伤害 → ");
+            t = t.replace(" dealt ", " 造成 ").replace(" dmg to ", " 点伤害于 ").replace(" (hp=", " (生命 ");
         }
         return t.trim();
     }
@@ -975,7 +1118,7 @@ public class AuthorManuscriptScreen extends Screen {
         storyTplBot = bodyB - 4;
     }
 
-    private void castStory() {
+    void castStory() {
         if (storyBox == null) return;
         String txt = storyBox.getValue().trim();
         minecraft.setScreen(new StoryProofScreen(this, txt));
@@ -1368,10 +1511,11 @@ public class AuthorManuscriptScreen extends Screen {
         }
     }
 
-    private void applyCurrentChapter() {
+    void applyCurrentChapter() {
         saveCurrentBoxToWorking();
         String prev = baselineChapters[activeChapter] != null ? baselineChapters[activeChapter] : "";
         String cur = workingChapters[activeChapter] != null ? workingChapters[activeChapter] : "";
+        if (reading) submittedChapters[activeChapter]=cur;
         ModNetwork.sendToServer(new WorldCodexActionPacket(
                 Action.APPLY_CHAPTER, activeChapter, AuthorBrushClientCache.getInspectedEntityId(), prev, cur));
     }
@@ -1445,6 +1589,12 @@ public class AuthorManuscriptScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (reading) {
+            folio.draw(g,width,height,mouseX,mouseY);
+            if(!folio.page.closing()) super.render(g,mouseX,mouseY,partialTick);
+            folio.finish(g,width);
+            return;
+        }
         super.renderBackground(g, mouseX, mouseY, partialTick);
         pendingTooltip = null;
         AuthorUiStyle.Palette p = AuthorUiStyle.palette();
@@ -1460,7 +1610,7 @@ public class AuthorManuscriptScreen extends Screen {
         AuthorUiStyle.drawSeal(g, font, fl + 8, ft + 5, "笔", p);
 
         int W = fr - fl;
-        String title = W >= 430 ? "OOB-作者之笔 · 现实修订终端" : "作者之笔";
+        String title = W >= 430 ? "作者之笔  ·  Tab 返回书页" : "Tab 返回";
         g.drawString(font, title, fl + 26, ft + 8, p.accent(), false);
         int cursorX = fl + 30 + font.width(title);
 
@@ -1528,6 +1678,10 @@ public class AuthorManuscriptScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (reading) {
+            if (folio.press(mouseX,mouseY,button)) return true;
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (button != 0) return false;
 
@@ -1650,6 +1804,10 @@ public class AuthorManuscriptScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double delta) {
+        if (reading) {
+            if (folio.wheel(mouseX,mouseY,delta)) return true;
+            return super.mouseScrolled(mouseX, mouseY, horizontal, delta);
+        }
         int step = delta > 0 ? -1 : 1;
         if (activeMode == 0 && mouseY >= logListT && mouseY <= logListB) {
             logScroll = Math.max(0, logScroll + step);
@@ -1683,6 +1841,28 @@ public class AuthorManuscriptScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         boolean ctrl = Screen.hasControlDown();
+        if (keyCode==GLFW.GLFW_KEY_TAB && !Screen.hasShiftDown() && !ctrl) {
+            if (reading) precision();
+            else {
+                saveCurrentBoxToWorking();
+                folio.backFromPrecision(activeMode,activeChapter);
+                reading=true;
+                bindFolio();
+            }
+            return true;
+        }
+        if (reading) {
+            if (ctrl && keyCode==GLFW.GLFW_KEY_S && codexBox!=null) {
+                applyCurrentChapter();
+                return true;
+            }
+            if (ctrl && (keyCode==GLFW.GLFW_KEY_ENTER || keyCode==GLFW.GLFW_KEY_KP_ENTER)
+                    && folio.section==AuthorFolio.STORY) {
+                castStory();
+                return true;
+            }
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
         if (ctrl && keyCode == GLFW.GLFW_KEY_S && activeMode == 3) {
             applyCurrentChapter();
             return true;

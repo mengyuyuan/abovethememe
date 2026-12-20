@@ -78,6 +78,10 @@ public final class RealityLogRewriter {
     }
 
     public static boolean hasPermission(MinecraftServer server, @Nullable ServerPlayer actor) {
+        return canObserve(server, actor, true);
+    }
+
+    static boolean canObserve(MinecraftServer server, @Nullable ServerPlayer actor, boolean feedback) {
         if (!ServerConfig.AUTHOR_BRUSH_ENABLED.get()) {
             return false;
         }
@@ -88,7 +92,7 @@ public final class RealityLogRewriter {
                 || (server.isPublished() && !server.isSingleplayerOwner(actor.getGameProfile())));
         if (multiplayerRestricted && ServerConfig.AUTHOR_BRUSH_REQUIRE_OP_IN_MULTIPLAYER.get()) {
             if (!actor.hasPermissions(2)) {
-                if (!(actor instanceof FakePlayer)) {
+                if (feedback && !(actor instanceof FakePlayer)) {
                     actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.no_permission")
                             .withStyle(ChatFormatting.RED), true);
                 }
@@ -299,7 +303,9 @@ public final class RealityLogRewriter {
             entry.setTimestamp(RealityLogLedger.nowTimestamp());
             ExternalRealityLogWatcher.markDirty();
             if (actor != null) {
-                level.sendParticles(ParticleTypes.SQUID_INK, actor.getX(), actor.getY() + 1.0, actor.getZ(), 12, 0.35, 0.35, 0.35, 0.04);
+                // The held brush already crosses out the text at its origin. Keep ink out of the writer's eyes.
+                if (!BrushTraces.held(actor))
+                    level.sendParticles(ParticleTypes.SQUID_INK, actor.getX(), actor.getY() + 1.0, actor.getZ(), 12, 0.35, 0.35, 0.35, 0.04);
                 level.playSound(null, actor.blockPosition(), SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundSource.PLAYERS, 0.85f, 0.85f);
             }
         }
@@ -611,6 +617,8 @@ public final class RealityLogRewriter {
         if (hm.find()) {
             float h = safeParseFloat(hm.group(1), 0.0f, 0.0f, 10000.0f);
             victim.heal(recordedDmg + h);
+            entry.meta().putFloat("damageAmount", 0.0F);
+            entry.meta().putString("inkResult", "healed");
             entry.setText(clean);
             return true;
         }
@@ -624,6 +632,7 @@ public final class RealityLogRewriter {
                 forceSetHealthOrKill(level, victim, actor, victim.getHealth() - delta);
             }
             entry.meta().putFloat("damageAmount", newDmg);
+            entry.meta().remove("inkResult");
             entry.setText(clean);
             return true;
         }
@@ -688,10 +697,12 @@ public final class RealityLogRewriter {
         if (clean.toLowerCase(Locale.ROOT).contains("allied") && actor != null) {
             mob.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, actor.getUUID());
             mob.setTarget(null);
+            entry.meta().putString("inkDetail", "allied");
             entry.setText(clean);
             return true;
         }
         mob.setTarget(null);
+        entry.meta().putString("inkDetail", "clear");
         entry.setText(clean);
         return true;
     }
@@ -806,27 +817,35 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editExplosionEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        String low = clean.toLowerCase(Locale.ROOT);
-        if (low.contains("cancel") || low.contains("0 blocks") || low.contains("撤销")) {
-            if (restoreExplosionBlocks(level, actor, entry)) {
-                entry.setText(clean);
-                return true;
-            }
+        String low = clean.toLowerCase(Locale.ROOT).trim();
+        int keep=0;
+        if (!low.contains("cancel") && !low.contains("撤销") && !low.contains("复原")) {
+            Matcher n=Pattern.compile("^(?:保留|剩下|炸毁|留下|掀走)?\\s*([0-9]{1,4})(?:\\s*(?:格|个方块|blocks?))?$").matcher(low);
+            if (!n.matches() && !low.matches(".*\\b0 blocks?\\b.*")) return false;
+            if (n.matches()) keep=Integer.parseInt(n.group(1));
         }
-        return false;
+        if (!restoreExplosionBlocks(level, actor, entry, keep)) return false;
+        entry.setText(keep==0?"地貌已复原":"爆炸遗留 "+entry.meta().getInt("blockCount")+" 格缺口");
+        if (keep==0) entry.setRedacted(true);
+        return true;
     }
 
     private static boolean restoreExplosionBlocks(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry) {
-        if (!entry.meta().contains("explosionBlocks", Tag.TAG_LIST)) {
-            return false;
-        }
-        if (!consumeTension(actor, 20)) {
-            return false;
-        }
-        ListTag list = entry.meta().getList("explosionBlocks", Tag.TAG_COMPOUND);
+        return restoreExplosionBlocks(level, actor, entry, 0);
+    }
+
+    private static boolean restoreExplosionBlocks(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, int keep) {
+        if (!entry.meta().contains("explosionBlocks", Tag.TAG_LIST)) return false;
+        ListTag list=entry.meta().getList("explosionBlocks", Tag.TAG_COMPOUND);
+        if (keep<0 || keep>=list.size() || !consumeTension(actor, 20)) return false;
+        // Restore the rim first. Keep the still-missing states for the next edit or a final erasure.
+        var blocks=new java.util.ArrayList<CompoundTag>();
+        for (int i=0;i<list.size();i++) blocks.add(list.getCompound(i));
+        if (keep>0) blocks.sort(java.util.Comparator.comparingDouble(bt ->
+                entry.originPos().distSqr(new BlockPos(bt.getInt("x"),bt.getInt("y"),bt.getInt("z")))));
         var holderGetter = level.holderLookup(Registries.BLOCK);
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag bt = list.getCompound(i);
+        for (int i=keep;i<blocks.size();i++) {
+            CompoundTag bt = blocks.get(i);
             BlockPos bp = new BlockPos(bt.getInt("x"), bt.getInt("y"), bt.getInt("z"));
             BlockState st = NbtUtils.readBlockState(holderGetter, bt.getCompound("state"));
             level.setBlock(bp, st, 3);
@@ -837,8 +856,13 @@ public final class RealityLogRewriter {
                 }
             }
         }
+        ListTag remaining=new ListTag();
+        for (int i=0;i<keep;i++) remaining.add(blocks.get(i));
+        entry.meta().put("explosionBlocks",remaining);
+        entry.meta().putInt("blockCount",Math.max(0,entry.meta().getInt("blockCount")-(blocks.size()-keep)));
         BlockPos c = entry.originPos();
-        level.sendParticles(ParticleTypes.SQUID_INK, c.getX() + 0.5, c.getY() + 1.0, c.getZ() + 0.5, 28, 2.0, 1.0, 2.0, 0.05);
+        if (actor == null || !BrushTraces.held(actor))
+            level.sendParticles(ParticleTypes.SQUID_INK, c.getX() + 0.5, c.getY() + 1.0, c.getZ() + 0.5, 28, 2.0, 1.0, 2.0, 0.05);
         return true;
     }
 

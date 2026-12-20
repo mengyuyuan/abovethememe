@@ -6,6 +6,7 @@ import com.abovethememe.core.authorbrush.AuthorAnnotationManager;
 import com.abovethememe.core.authorbrush.AuthorBrushEvents;
 import com.abovethememe.core.authorbrush.AuthorCalligraphySpell;
 import com.abovethememe.core.authorbrush.ExternalRealityLogWatcher;
+import com.abovethememe.core.authorbrush.AuthorInk;
 import com.abovethememe.core.authorbrush.RealityLogRewriter;
 import com.abovethememe.core.authorbrush.WorldCodexFileSync;
 import com.abovethememe.item.AuthorBrushItem;
@@ -90,11 +91,21 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
                     }
                 }
                 case EDIT_LOG -> {
-                    RealityLogRewriter.applyEdit(server, sp, msg.intParam, msg.strA);
+                    boolean applied = RealityLogRewriter.applyEdit(server, sp, msg.intParam, msg.strA);
+                    var record = com.abovethememe.core.authorbrush.RealityLogLedger.findById(msg.intParam);
+                    if (record != null && record.dimensionId().equals(sp.serverLevel().dimension().location().toString())) {
+                        AuthorInk.mark(sp, applied ? AuthorInk.Kind.EDIT : AuthorInk.Kind.FAILED, -1, msg.intParam, record.originPos());
+                    }
+                    com.abovethememe.core.authorbrush.BrushTraces.invalidate(sp);
                     AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
                 }
                 case REDACT_LOG -> {
-                    RealityLogRewriter.applyRedact(server, sp, msg.intParam);
+                    boolean applied = RealityLogRewriter.applyRedact(server, sp, msg.intParam);
+                    var record = com.abovethememe.core.authorbrush.RealityLogLedger.findById(msg.intParam);
+                    if (record != null && record.dimensionId().equals(sp.serverLevel().dimension().location().toString())) {
+                        AuthorInk.mark(sp, applied ? AuthorInk.Kind.REDACT : AuthorInk.Kind.FAILED, -1, msg.intParam, record.originPos());
+                    }
+                    com.abovethememe.core.authorbrush.BrushTraces.invalidate(sp);
                     AuthorBrushNetworkHelper.sendSync(sp, 0, -1);
                 }
                 case EDIT_WORLD_LAW -> {
@@ -125,11 +136,12 @@ public record AuthorBrushActionPacket(Action action, int intParam, String strA, 
                             ItemStack target = sp.getItemInHand(noteHand);
                             if (!target.isEmpty() && !(target.getItem() instanceof AuthorBrushItem)) {
                                 int flags = AuthorAnnotationManager.applyAnnotation(target, msg.strA);
+                                AuthorInk.mark(sp, AuthorInk.Kind.ITEM, -1, flags, null);
                                 List<String> labels = AuthorAnnotationManager.describeFlags(flags);
                                 sp.serverLevel().playSound(null, sp.blockPosition(), SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT,
                                         SoundSource.PLAYERS, 0.9f, 1.15f);
                                 String summary = labels.isEmpty() ? "纯叙事批注" : String.join(" / ", labels);
-                                sp.displayClientMessage(Component.literal("✦ [朱批落印] " + target.getHoverName().getString() + " -> " + summary)
+                                if (!com.abovethememe.core.authorbrush.BrushTraces.held(sp)) sp.displayClientMessage(Component.literal("✦ [朱批落印] " + target.getHoverName().getString() + " -> " + summary)
                                         .withStyle(ChatFormatting.RED), true);
                             }
                         }

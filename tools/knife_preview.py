@@ -14,8 +14,14 @@ def encode(folder):
         raise ValueError("Incomplete capture. Finish the -PweaveMovie client test first.")
     if any(t <= prev for prev, t in zip(stamps, stamps[1:])):
         raise ValueError("Non-increasing capture timestamps.")
+    # Skip pauses between brush scenes where the recording queue produced no frames.
+    if folder.name == "author":
+        times = stamps
+        stamps = [times[0]]
+        for a, b in zip(times, times[1:]):
+            stamps.append(stamps[-1] + (b-a if b-a < 1500 else 33))
     fps = 30
-    video = folder / "floating-threads.mp4"
+    video = folder / ("author.mp4" if folder.name == "author" else "floating-threads.mp4")
     args = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
             "-s", f"{width}x{height}", "-r", str(fps), "-i", "-", "-an", "-vf", "vflip",
             "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-preset", "veryfast",
@@ -40,6 +46,7 @@ if __name__ == "__main__":
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument("--self", action="store_true", help="encode the -PweaveSelf recording")
     mode_group.add_argument("--graft", action="store_true", help="encode the -PweaveGraft recording")
+    mode_group.add_argument("--author", action="store_true", help="encode the -PweaveAuthor recording")
     args = parser.parse_args()
-    mode = "graft" if args.graft else "self" if args.self else "qa"
+    mode = "author" if args.author else "graft" if args.graft else "self" if args.self else "qa"
     encode(Path(__file__).resolve().parents[1] / "build/knife" / mode)

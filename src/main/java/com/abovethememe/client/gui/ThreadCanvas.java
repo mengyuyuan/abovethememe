@@ -12,15 +12,22 @@ final class ThreadCanvas {
     static final int PEARL = 0xFBFCFF, SILVER = 0xD8E5F2, WARM = 0xFFE4B4, INK = 0x0D1524;
     private static final float PI = (float)Math.PI;
     private final GuiGraphics gui;
+    private final boolean shadows;
     private final ThreadMesh mesh;
     private final List<Label> labels = new ArrayList<>();
     private final List<Prize> prizes = new ArrayList<>();
     private record Prize(ItemStack item, float x, float y, float scale) {}
     private record Label(String value, float x, float y, int color, float scale) {}
+    float opacity=1;
     final Font font;
     final float time, pixel;
 
     ThreadCanvas(GuiGraphics gui, Font font, long elapsed) {
+        this(gui,font,elapsed,true);
+    }
+
+    ThreadCanvas(GuiGraphics gui, Font font, long elapsed, boolean shadows) {
+        this.shadows=shadows;
         this.gui = gui;
         this.mesh = new ThreadMesh(gui);
         this.font = font;
@@ -44,7 +51,7 @@ final class ThreadCanvas {
             gui.pose().pushPose();
             gui.pose().translate(l.x,l.y,0);
             if (l.scale!=1) gui.pose().scale(l.scale,l.scale,1);
-            gui.drawString(font,l.value,0,0,l.color,true);
+            gui.drawString(font,l.value,0,0,l.color,shadows);
             gui.pose().popPose();
         }
         for (Prize p:prizes) {
@@ -65,6 +72,7 @@ final class ThreadCanvas {
     }
 
     void text(String value, float x, float y, int rgb, float opacity, float scale) {
+        opacity*=this.opacity;
         if (opacity <= .025f || value.isEmpty()) return;
         // Round to physical pixels, not to the coarser GUI grid, to keep moving type stable.
         labels.add(new Label(value,Math.round(x/pixel)*pixel,Math.round(y/pixel)*pixel,color(rgb,opacity),scale));

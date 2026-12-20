@@ -25,7 +25,7 @@
 -        protected void renderBorder(GuiGraphicsExtractor g, int x, int y, int w, int h) {
 +        protected void extractBorder(GuiGraphicsExtractor g, int x, int y, int w, int h) {
              Palette p = palette();
-             int borderCol = this.isFocused() ? p.editorFocusBorder() : p.editorBorder();
+             if (ink) {
 @@ -332,9 +332,9 @@
          public void scrollToLine(int lineIndex, int lineHeight) {
              double target = Math.max(0.0, lineIndex * (double) Math.max(1, lineHeight) - lineHeight);

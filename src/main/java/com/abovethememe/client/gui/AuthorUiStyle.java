@@ -316,6 +316,12 @@ public final class AuthorUiStyle {
     }
 
     public static class CodexTextArea extends MultiLineEditBox {
+        private boolean ink;
+
+        CodexTextArea ink() {
+            ink=true;
+            return this;
+        }
 
         public CodexTextArea(Font font, int x, int y, int width, int height, Component placeholder, Component narrationTitle) {
             super(font, x, y, width, height, placeholder, narrationTitle);
@@ -324,6 +330,18 @@ public final class AuthorUiStyle {
         @Override
         protected void renderBorder(GuiGraphics g, int x, int y, int w, int h) {
             Palette p = palette();
+            if (ink) {
+                g.fill(x, y, x+w, y+h, 0xFF253D38);
+                g.fill(x, y, x+w, y+2, 0x55201E18);
+                g.fill(x, y+h-1, x+w, y+h, isFocused()?0xFFA44930:0x99775235);
+                for (int line=12;line<h-2;line+=9) g.fill(x+1,y+line,x+w-1,y+line+1,0x0BCBDBA6);
+                for (int edge=0;edge<h;edge+=3) {
+                    int d=1+((edge*5)%7)/2;
+                    g.fill(x-d,y+edge,x,y+Math.min(h,edge+3),0xB2253D38);
+                    g.fill(x+w,y+edge,x+w+4-d,y+Math.min(h,edge+3),0x90253D38);
+                }
+                return;
+            }
             int borderCol = this.isFocused() ? p.editorFocusBorder() : p.editorBorder();
             g.fill(x, y, x + w, y + h, borderCol);
             g.fill(x + 1, y + 1, x + w - 1, y + h - 1, p.editorBg());
