@@ -782,15 +782,15 @@ public final class WorldCodexEngine {
             switch (k) {
                 case "生命上限", "生命" -> {
                     double raw = parseDouble(v, -1);
-                    if (Double.isFinite(raw) && raw > 0.0) maxHp = (float) Math.min(1.0E30D, raw);
+                    if (Double.isFinite(raw) && raw > 0.0) maxHp = (float) Math.min(Float.MAX_VALUE, raw);
                 }
                 case "移速", "速度" -> {
                     double raw = parseDouble(v, -1);
-                    if (Double.isFinite(raw) && raw > 0.0) speed = Math.min(4.0, raw);
+                    if (Double.isFinite(raw) && raw > 0.0) speed = raw;
                 }
                 case "攻击", "伤害" -> {
                     double raw = parseDouble(v, -1);
-                    if (Double.isFinite(raw) && raw >= 0.0) atk = Math.min(10_000.0, raw);
+                    if (Double.isFinite(raw) && raw >= 0.0) atk = raw;
                 }
                 case "阵营" -> {
                     if (v.contains("盟友") || "ALLY".equalsIgnoreCase(v)) role = "ALLY";
@@ -823,14 +823,15 @@ public final class WorldCodexEngine {
                     String[] hpParts = kv[1].split("/");
                     if (hpParts.length == 0) break;
                     double rawHp = parseDouble(hpParts[0], -1);
-                    float newHp = Double.isFinite(rawHp) ? (float) Math.min(1.0E30D, rawHp) : -1.0f;
+                    float newHp = Double.isFinite(rawHp) ? (float) Math.min(Float.MAX_VALUE, rawHp) : -1.0f;
                     if (hpParts.length >= 2 && entity.getAttribute(Attributes.MAX_HEALTH) != null) {
                         double max = parseDouble(hpParts[1], -1);
                         if (Double.isFinite(max) && max > 0.0) {
-                            entity.getAttribute(Attributes.MAX_HEALTH).setBaseValue(Math.min(1.0E30D, max));
+                            QuillPort.writeBase(entity.getAttribute(Attributes.MAX_HEALTH), Math.min(Float.MAX_VALUE, max));
                         }
                     }
                     if (Float.isFinite(newHp) && newHp > 0.0f) {
+                        if (hpParts.length == 1) SceneBody.makeRoom(entity, newHp);
                         entity.setHealth(Math.min(entity.getMaxHealth(), newHp));
                     }
                 }

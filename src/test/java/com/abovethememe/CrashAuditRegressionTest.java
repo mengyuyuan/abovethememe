@@ -259,8 +259,8 @@ class CrashAuditRegressionTest {
 
         // Worker D: AuthorSpeciesRuleManager, AuthorWorldLawManager, AuthorAnnotationManager, AuthorEntityProfileManager, VoidPrisonManager, ExternalRealityLogWatcher
         String speciesMgr = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/AuthorSpeciesRuleManager.java"), StandardCharsets.UTF_8);
-        assertTrue(speciesMgr.contains("Float.isFinite(maxHp)"));
-        assertTrue(speciesMgr.contains("1.0E30f"));
+        assertTrue(speciesMgr.contains("Float.isFinite(maxHp) && maxHp > 0.0f"));
+        assertTrue(speciesMgr.contains("QuillPort.writeBase(inst, maxHp)"));
         String worldLawMgr = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/AuthorWorldLawManager.java"), StandardCharsets.UTF_8);
         assertTrue(worldLawMgr.contains("Float.MAX_VALUE"));
         String annMgr = Files.readString(Path.of("src/main/java/com/abovethememe/core/authorbrush/AuthorAnnotationManager.java"), StandardCharsets.UTF_8);

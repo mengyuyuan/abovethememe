@@ -28,7 +28,7 @@ INDEX = {True: set(), False: set()}
 # Only integrations whose target is an FML class or a Forge-added method. Their vanilla
 # counterparts are handled at the callsite in the Fabric mixin set.
 FOREIGN = {
-    "ArmorEventMixin","CaptiveBucketMixin","ItemToolActionMixin","MachineForgeHopperMixin",
+    "ForgeHealthRowsMixin","ArmorEventMixin","CaptiveBucketMixin","ItemToolActionMixin","MachineForgeHopperMixin",
     "MachineInventoryMixin","PlacementSurfaceMixin","RuleMaskMixin","RuleStackMixin",
     "CurioProviderMixin","CurioEventsMixin","CurioHooksMixin","CurioItemProviderMixin",
     "CuriosToolExperienceMixin","CurioQueriesMixin","CurioUtilityMixin",

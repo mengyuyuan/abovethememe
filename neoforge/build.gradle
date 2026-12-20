@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '1.1.0-preview.19'
+version = '1.1.0-preview.20'
 // Keep the 30-minute test independent of normal builds and their class loaders.
 if (project.hasProperty('photoLongTest')) {
     layout.buildDirectory.set(file('build/photoQA/timeline-classes'))
@@ -65,7 +65,13 @@ tasks.withType(JavaCompile).configureEach {
 def sharedFiles = file('shared-sources.txt').readLines('UTF-8').findAll { it }
 def shared = tasks.register('syncSharedSources', Sync) {
     inputs.file('shared-sources.txt')
-    from('../src/main/java') { include sharedFiles }
+    from('../src/main/java') {
+        include sharedFiles
+        // NeoForge moves the actual heart calculations to a dedicated HUD layer.
+        filesMatching('com/abovethememe/mixin/client/HudMotionMixin.java') {
+            filter { line -> line.replace('"renderPlayerHealth"', '"renderHealthLevel"') }
+        }
+    }
     into(layout.buildDirectory.dir('generated/shared'))
     doFirst {
         sharedFiles.each { path ->

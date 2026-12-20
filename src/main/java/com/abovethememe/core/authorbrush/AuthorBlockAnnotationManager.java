@@ -7,15 +7,13 @@ import com.abovethememe.world.AuthorManuscriptWorldData.BlockAnnotation;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.Container;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,8 +21,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -35,8 +31,6 @@ import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.IItemHandlerModifiable;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -48,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * System 3 (Blocks):
  * - INDESTRUCTIBLE: setting-level protection against explosions, mobs, bosses, and non-Author breaking
  * - SCRIPT_TRIGGER: executes a Chinese story script when stepped on or right-clicked
- * - INFINITE_CONTAINER: snapshots container contents and automatically replenishes depleted slots
+ * - INFINITE_CONTAINER: regrows the original block and replenishes missing stock
  */
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class AuthorBlockAnnotationManager {
@@ -115,36 +109,8 @@ public final class AuthorBlockAnnotationManager {
                                                 String scriptOrLabel, @Nullable ServerPlayer actor) {
         String dim = level.dimension().location().toString();
         String normMode = mode == null ? MODE_INDESTRUCTIBLE : mode.trim().toUpperCase();
-        ListTag template = null;
-        if (MODE_INFINITE_CONTAINER.equals(normMode)) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof Container cont) {
-                template = new ListTag();
-                for (int i = 0; i < cont.getContainerSize(); i++) {
-                    ItemStack st = cont.getItem(i);
-                    if (!st.isEmpty()) {
-                        CompoundTag entry = new CompoundTag();
-                        entry.putInt("Slot", i);
-                        st.save(entry);
-                        template.add(entry);
-                    }
-                }
-            } else if (be != null) {
-                IItemHandler handler = be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
-                if (handler != null) {
-                    template = new ListTag();
-                    for (int i = 0; i < handler.getSlots(); i++) {
-                        ItemStack st = handler.getStackInSlot(i);
-                        if (!st.isEmpty()) {
-                            CompoundTag entry = new CompoundTag();
-                            entry.putInt("Slot", i);
-                            st.save(entry);
-                            template.add(entry);
-                        }
-                    }
-                }
-            }
-        }
+        boolean refill = MODE_INFINITE_CONTAINER.equals(normMode);
+        ListTag template = refill ? AuthorRestock.snapshot(level, pos) : null;
         String cleanLabel = (scriptOrLabel == null || scriptOrLabel.isBlank())
                 ? defaultLabelForMode(normMode)
                 : scriptOrLabel.trim();
@@ -154,7 +120,8 @@ public final class AuthorBlockAnnotationManager {
                 normMode,
                 cleanLabel,
                 actor != null ? actor.getUUID() : null,
-                template
+                template,
+                refill ? NbtUtils.writeBlockState(level.getBlockState(pos)) : null
         );
         AuthorManuscriptWorldData.get(level.getServer()).putBlockAnnotation(ann);
         level.sendParticles(ParticleTypes.SQUID_INK, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
@@ -165,7 +132,7 @@ public final class AuthorBlockAnnotationManager {
 
     private static String defaultLabelForMode(String mode) {
         return switch (mode) {
-            case MODE_INFINITE_CONTAINER -> "永续补货容器";
+            case MODE_INFINITE_CONTAINER -> "永续补货";
             case MODE_SCRIPT_TRIGGER -> "我身上的伤势完全痊愈";
             default -> "设定级不可破坏";
         };
@@ -258,9 +225,11 @@ public final class AuthorBlockAnnotationManager {
             }
             return;
         }
-        if (authorOverride || !MODE_INDESTRUCTIBLE.equals(ann.mode())) {
-            data.removeBlockAnnotation(dim, event.getPos());
+        if (MODE_INFINITE_CONTAINER.equals(ann.mode())) {
+            if (ann.refillState() == null) AuthorRestock.remember(sl, data, ann);
+            return;
         }
+        data.removeBlockAnnotation(dim, event.getPos());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -314,7 +283,7 @@ public final class AuthorBlockAnnotationManager {
         if (event.phase != TickEvent.Phase.END || event.level.isClientSide || !(event.level instanceof ServerLevel sl)) {
             return;
         }
-        if (sl.getGameTime() % 40L != 0L) {
+        if (!maybeHasAnnotations || sl.getGameTime() % 5L != 0L) {
             return;
         }
         AuthorManuscriptWorldData data = AuthorManuscriptWorldData.get(sl.getServer());
@@ -323,55 +292,8 @@ public final class AuthorBlockAnnotationManager {
         }
         String dim = sl.dimension().location().toString();
         for (BlockAnnotation ann : new ArrayList<>(data.getBlockAnnotations().values())) {
-            if (!dim.equals(ann.dim()) || !MODE_INFINITE_CONTAINER.equals(ann.mode())
-                    || ann.containerTemplate() == null || !sl.isLoaded(ann.pos())) {
-                continue;
-            }
-            BlockEntity be = sl.getBlockEntity(ann.pos());
-            if (be instanceof Container cont) {
-                ListTag tpl = ann.containerTemplate();
-                boolean changed = false;
-                for (int i = 0; i < tpl.size(); i++) {
-                    CompoundTag entry = tpl.getCompound(i);
-                    int slot = entry.getInt("Slot");
-                    if (slot >= 0 && slot < cont.getContainerSize() && cont.getItem(slot).isEmpty()) {
-                        ItemStack restored = ItemStack.of(entry);
-                        if (!restored.isEmpty()) {
-                            cont.setItem(slot, restored);
-                            changed = true;
-                        }
-                    }
-                }
-                if (changed) {
-                    cont.setChanged();
-                }
-            } else if (be != null) {
-                IItemHandler handler = be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
-                if (handler != null) {
-                    ListTag tpl = ann.containerTemplate();
-                    boolean changed = false;
-                    for (int i = 0; i < tpl.size(); i++) {
-                        CompoundTag entry = tpl.getCompound(i);
-                        int slot = entry.getInt("Slot");
-                        if (slot >= 0 && slot < handler.getSlots() && handler.getStackInSlot(slot).isEmpty()) {
-                            ItemStack restored = ItemStack.of(entry);
-                            if (!restored.isEmpty()) {
-                                if (handler instanceof IItemHandlerModifiable modHandler) {
-                                    modHandler.setStackInSlot(slot, restored);
-                                    changed = true;
-                                } else {
-                                    ItemStack rem = handler.insertItem(slot, restored, false);
-                                    if (rem.getCount() < restored.getCount()) {
-                                        changed = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (changed) {
-                        be.setChanged();
-                    }
-                }
+            if (dim.equals(ann.dim()) && MODE_INFINITE_CONTAINER.equals(ann.mode()) && sl.isLoaded(ann.pos())) {
+                AuthorRestock.tick(sl, data, ann);
             }
         }
     }

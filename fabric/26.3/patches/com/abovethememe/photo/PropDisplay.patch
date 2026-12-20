@@ -7,7 +7,20 @@
 +import net.minecraft.world.entity.projectile.arrow.*;
  import net.minecraft.world.item.ItemDisplayContext;
  import net.minecraft.world.phys.Vec3;
-@@ -58,7 +58,8 @@
+@@ -25,5 +25,5 @@
+     static void clear() { models.clear(); }
+     static void lightning(long seed,Vec3 offset,PoseStack pose,MultiBufferSource out) {
+-        var bolt=(LightningBolt)models.computeIfAbsent(100,k->new LightningBolt(net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT,mc.level));
++        var bolt=(LightningBolt)models.computeIfAbsent(100,k->Playback26.projection(new LightningBolt(net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT,mc.level)));
+         bolt.seed=seed;
+         pose.pushPose();
+@@ -53,12 +53,13 @@
+             default -> new Arrow(net.minecraft.world.entity.EntityTypes.ARROW,mc.level);
+         };
+-        models.put(key,e);
++        models.put(key,Playback26.projection(e));
+         return e;
+     }
  
      static Entity vehicle(CompoundTag row,PhotoProps.Pose p) {
 -        int key=row.getIntOr("Kind", 0);
@@ -16,7 +29,7 @@
 +        releaseOldLevel();
 +        int kind=row.getIntOr("Kind", 0), style=row.getIntOr("Style", 0);
 +        int key=kind==PhotoRide.BOAT ? 1024+(style&511) : kind;
-+        var model=models.computeIfAbsent(key,k->RideDisplay.create(kind,style));
++        var model=models.computeIfAbsent(key,k->Playback26.projection(RideDisplay.create(kind,style)));
          model.setPos(p.at());
          model.setYRot(model.yRotO=p.yaw()); model.setXRot(model.xRotO=p.pitch());
 @@ -127,5 +128,5 @@

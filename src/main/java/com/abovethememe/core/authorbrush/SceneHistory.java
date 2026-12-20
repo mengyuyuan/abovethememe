@@ -261,7 +261,8 @@ public final class SceneHistory {
         int n=fields.containsKey("数量")?integer(fields.remove("数量"),1,8):request.count();
         String hp=fields.remove("生命");
         if (hp==null) hp=fields.remove("血量");
-        float health=hp==null?-1:"满".equals(hp)?Float.MAX_VALUE:(float)number(hp,.5,100000);
+        boolean full="满".equals(hp) || "回满".equals(hp);
+        float health=hp==null || full?-1:(float)number(hp,Float.MIN_VALUE,Float.MAX_VALUE);
         Vec3 origin=Vec3.atBottomCenterOf(e.originPos());
         Vec3 point=fields.containsKey("位置")?SceneBody.position(level,origin,fields.remove("位置")):null;
         if (point!=null && point.distanceToSqr(origin)>128*128) throw error("生成位置应在原处 128 格内");
@@ -283,7 +284,10 @@ public final class SceneHistory {
         e.entityUuids().clear();
         for (var living:result) {
             if (point!=null) living.teleportTo(point.x,point.y,point.z);
-            if (health>0) RealityLogRewriter.forceSetHealthOrKill(level,living,actor,health);
+            if (hp!=null) {
+                if (!full) SceneBody.makeRoom(living,health);
+                RealityLogRewriter.forceSetHealthOrKill(level,living,actor,full?living.getMaxHealth():health);
+            }
             e.entityUuids().add(living.getUUID());
         }
         String reg=BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
@@ -300,7 +304,8 @@ public final class SceneHistory {
         if (who==null || List.of("是","开","原身","原样","幸存","survived").contains(who)) who=e.meta().getString("entityType");
         String hp=fields.remove("生命");
         if (!fields.isEmpty()) throw error("死亡可写「复活=原身」或「复活成=狼；生命=5」");
-        float health=hp==null || hp.equals("满")?Float.MAX_VALUE:(float)number(hp,.5,100000);
+        boolean full=hp==null || hp.equals("满") || hp.equals("回满");
+        float health=full?0:(float)number(hp,Float.MIN_VALUE,Float.MAX_VALUE);
         AuthorRollbackManager.EntityDeathRecord snap=null;
         for (var rec:AuthorRollbackManager.getRecentDeathsSnapshot()) {
             if (rec.formerId!=null && e.entityUuids().contains(rec.formerId) && rec.dimId.equals(e.dimensionId())
@@ -314,6 +319,14 @@ public final class SceneHistory {
             if (player.isDeadOrDying()) {
                 if (!RealityLogRewriter.tryRewritePlayerDeathAndRevive(actor,player)) return false;
             } else if (snap==null || actor==null || !AuthorRollbackManager.redactChatEvent(actor,snap.eventId)) return false;
+            if (hp!=null) {
+                // Respawning replaces the ServerPlayer. The record's UUID now points at the live body.
+                var revived=level.getServer().getPlayerList().getPlayer(player.getUUID());
+                if (revived==null || !revived.isAlive()) return false;
+                if (!full) SceneBody.makeRoom(revived,health);
+                RealityLogRewriter.forceSetHealthOrKill((ServerLevel)revived.level(),revived,actor,
+                        full?revived.getMaxHealth():health);
+            }
         } else {
             var type=SceneBody.species(who);
             Vec3 at=snap!=null?snap.pos:Vec3.atBottomCenterOf(e.originPos());
@@ -324,7 +337,8 @@ public final class SceneHistory {
                 living.load(nbt);
                 living.refreshDimensions();
             }
-            living.setHealth(Math.min(health,living.getMaxHealth()));
+            if (!full) SceneBody.makeRoom(living,health);
+            living.setHealth(full?living.getMaxHealth():health);
             living.clearFire();
             SceneBody.introduce(level,List.of(living));
             RealityLogRewriter.consumeTension(actor,24);

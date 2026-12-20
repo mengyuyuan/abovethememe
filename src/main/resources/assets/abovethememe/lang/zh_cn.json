@@ -1,4 +1,6 @@
 {
+  "attribute.abovethememe.scale": "体型",
+  "attribute.abovethememe.jump_strength": "跳跃力",
   "item.abovethememe.film_item": "显影物",
   "block.abovethememe.film_block": "显影方块",
   "key.abovethememe.photo_view": "留影相机 · 机背与照片时间轴",

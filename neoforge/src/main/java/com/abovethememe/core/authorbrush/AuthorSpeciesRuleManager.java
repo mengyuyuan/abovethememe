@@ -66,15 +66,14 @@ public final class AuthorSpeciesRuleManager {
     public static void applyAttributesToLiving(LivingEntity le, SpeciesRule rule) {
         float maxHp = rule.maxHpOverride();
         if (Float.isFinite(maxHp) && maxHp > 0.0f) {
-            float clampedHp = Math.min(1.0E30f, maxHp);
             AttributeInstance inst = le.getAttribute(Attributes.MAX_HEALTH);
             if (inst != null) {
                 double prevMax = inst.getBaseValue();
-                inst.setBaseValue(clampedHp);
-                if (clampedHp > prevMax && le.isAlive()) {
-                    le.setHealth(clampedHp);
-                } else if (le.getHealth() > clampedHp) {
-                    le.setHealth(clampedHp);
+                QuillPort.writeBase(inst, maxHp);
+                if (maxHp > prevMax && le.isAlive()) {
+                    le.setHealth(maxHp);
+                } else if (le.getHealth() > maxHp) {
+                    le.setHealth(maxHp);
                 }
             }
         }
@@ -82,14 +81,14 @@ public final class AuthorSpeciesRuleManager {
         if (Double.isFinite(speed) && speed > 0.0) {
             AttributeInstance inst = le.getAttribute(Attributes.MOVEMENT_SPEED);
             if (inst != null) {
-                inst.setBaseValue(Math.min(4.0, speed));
+                QuillPort.writeBase(inst, speed);
             }
         }
         double atk = rule.attackOverride();
         if (Double.isFinite(atk) && atk >= 0.0) {
             AttributeInstance inst = le.getAttribute(Attributes.ATTACK_DAMAGE);
             if (inst != null) {
-                inst.setBaseValue(Math.min(10_000.0, atk));
+                QuillPort.writeBase(inst, atk);
             }
         }
         if (le instanceof Mob mob && ("ALLY".equals(rule.role()) || "BACKGROUND".equals(rule.role()))) {

@@ -49,6 +49,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+    @org.spongepowered.asm.mixin.injection.ModifyConstant(method="getJumpPower",
+            constant=@org.spongepowered.asm.mixin.injection.Constant(floatValue=.42f))
+    private float oob$jumpStrength(float vanilla) {
+        if ((Object)this instanceof net.minecraft.world.entity.player.Player player) {
+            var jump = player.getAttribute(com.abovethememe.core.authorbrush.WrittenMotion.JUMP);
+            if (jump != null) return (float)jump.getValue();
+        }
+        return vanilla;
+    }
+
     @WrapMethod(method="randomTeleport(DDDZ)Z")
     private boolean above$randomBlink(double x,double y,double z,boolean particles,Operation<Boolean> original) {
         return BlinkTransfer.random((LivingEntity)(Object)this,x,y,z,particles,()->original.call(x,y,z,particles));

@@ -712,6 +712,7 @@ public final class StoryDirectorScheduler {
                     float hp = Float.parseFloat(action.paramA());
                     for (LivingEntity le : targets) {
                         if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        SceneBody.makeRoom(le, hp);
                         RealityLogRewriter.forceSetHealthOrKill(level, le, actor, hp);
                     }
                 }

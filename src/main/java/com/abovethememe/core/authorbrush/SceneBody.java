@@ -18,6 +18,7 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.entity.player.Player;
@@ -57,6 +58,15 @@ final class SceneBody {
                 case "step_height" -> "跨步高度"; case "safe_fall_distance" -> "安全落差";
                 default -> key.toString();
             }:key.toString();
+            if (key.getNamespace().equals("forge") || key.getNamespace().equals("abovethememe")) {
+                label=switch (key.getPath()) {
+                    case "scale" -> "体型";
+                    case "jump_strength" -> "跳跃力";
+                    case "block_reach" -> "方块交互距离";
+                    case "entity_reach" -> "实体交互距离";
+                    default -> label;
+                };
+            }
             out.put(label,new Stat(type,instance));
         }
         return out;
@@ -87,7 +97,7 @@ final class SceneBody {
             boolean shared=field.startsWith("数据.ForgeCaps.") || field.startsWith("数据.ForgeData.");
             (shared?attached:words).add(field);
         }
-        for (String key:List.of("生命上限","速度","攻击力","护甲","体型"))
+        for (String key:List.of("生命上限","体型","跳跃力","方块交互距离","实体交互距离","速度","攻击力","护甲"))
             if (stats.containsKey(key)) words.add(key+"="+decimal(stats.remove(key).instance().getBaseValue()));
         var profile=AuthorEntityProfileManager.readProfile(entity);
         if (entity instanceof Player) words.add("称号="+(profile.customTitle().isEmpty()?"无":profile.customTitle()));
@@ -194,6 +204,13 @@ final class SceneBody {
         throw error("附近找不到「"+name+"」，可写我、玩家名或最近的羊");
     }
 
+    // Only an explicit life edit can enlarge the maximum. Ordinary healing and damage keep their rules.
+    static void makeRoom(LivingEntity body, float health) {
+        if (!Float.isFinite(health) || health<=body.getMaxHealth()) return;
+        var max=body.getAttribute(Attributes.MAX_HEALTH);
+        if (max!=null) QuillPort.writeBase(max,health);
+    }
+
     static String write(ServerPlayer writer,LivingEntity original,Map<String,String> fields) {
         var body=revise(writer,original,fields);
         return body.getName().getString()+" · "+(body.isAlive()?decimal(body.getHealth())+" / "+decimal(body.getMaxHealth()):"寿尽");
@@ -203,7 +220,12 @@ final class SceneBody {
         var input=new LinkedHashMap<String,String>();
         for (var pair:fields.entrySet()) {
             String key=switch(pair.getKey()) {
-                case "生命值","血量","血","hp","HP" -> "生命";
+                case "生命值","血量","血","hp","HP","当前生命","当前生命值","当前血量" -> "生命";
+                case "大小","缩放","体型倍率","体型大小" -> "体型";
+                case "跳跃","跳跃强度","跳跃力度" -> "跳跃力";
+                case "方块距离","方块交互范围","方块触及距离" -> "方块交互距离";
+                case "实体距离","实体交互范围","实体触及距离" -> "实体交互距离";
+                case "触及距离","交互范围","手长" -> "交互距离";
                 case "血量上限","最大生命","最大生命值","生命值上限" -> "生命上限";
                 case "移动速度","移速" -> "速度"; case "攻击","伤害" -> "攻击力";
                 case "防御","防御力" -> "护甲"; case "名称","称号" -> "名字";
@@ -215,12 +237,25 @@ final class SceneBody {
             };
             if (input.putIfAbsent(key,pair.getValue())!=null) throw error("「"+key+"」写了两遍");
         }
+        String reach=input.remove("交互距离");
+        if (reach!=null) {
+            input.putIfAbsent("方块交互距离",reach);
+            input.putIfAbsent("实体交互距离",reach);
+        }
+        String hp=input.remove("生命");
+        if (hp!=null && hp.contains("/")) {
+            int slash=hp.indexOf('/');
+            if (input.putIfAbsent("生命上限",hp.substring(slash+1).strip())!=null) throw error("「生命上限」写了两遍");
+            hp=hp.substring(0,slash).strip();
+        }
         var type=input.containsKey("物种")?species(input.remove("物种")):original.getType();
         if (type!=original.getType() && original instanceof Player)
             throw error("玩家的物种由概念刀改变，笔可以改写玩家的属性和称号");
         LivingEntity body=type==original.getType()?original:fresh(level,type,original.position(),original.getYRot(),original.getXRot());
         List<Runnable> changes=new ArrayList<>();
         var stats=stats(body);
+        boolean wasFull=body.getHealth()>=body.getMaxHealth();
+        boolean writingMax=false;
         var specific=SceneCompat.entityEdit(body,input);
         for (var gear:GEAR.entrySet()) {
             String key=gear.getKey();
@@ -238,7 +273,6 @@ final class SceneBody {
                 }
             });
         }
-        String hp=input.remove("生命");
         var profile=AuthorEntityProfileManager.readProfile(body);
         String role=input.remove("身份"),label=input.remove("名字"),drops=input.remove("掉落"),shot=input.remove("投射物");
         if (role!=null || drops!=null || shot!=null || label!=null && (body instanceof Player || !profile.customTitle().isEmpty())) {
@@ -368,9 +402,10 @@ final class SceneBody {
                         if (BuiltInRegistries.ATTRIBUTE.getKey(entry.kind()).toString().equals(key)) {stat=entry;break;}
                     if (stat==null) throw error("这一位没有「"+key+"」，滚轮可翻阅实际属性");
                     var attr=stat.instance();
-                    double next=stat.kind() instanceof RangedAttribute r?number(value,r.getMinValue(),r.getMaxValue())
-                            :number(value,-Double.MAX_VALUE,Double.MAX_VALUE);
-                    changes.add(()->attr.setBaseValue(next));
+                    if (attr==body.getAttribute(Attributes.MAX_HEALTH)) writingMax=true;
+                    double lower=stat.kind() instanceof RangedAttribute r?r.getMinValue():-Double.MAX_VALUE;
+                    double next=number(value,lower,Float.MAX_VALUE);
+                    changes.add(()->QuillPort.writeBase(attr,next));
                 }
             }
         }
@@ -380,8 +415,12 @@ final class SceneBody {
         if (body!=original) introduce(level,List.of(body));
         changes.forEach(Runnable::run);
         if (body!=original) original.discard();
-        if (hp!=null) RealityLogRewriter.forceSetHealthOrKill(level,body,writer,full?body.getMaxHealth():health);
-        else if (body.getHealth()>body.getMaxHealth()) body.setHealth(body.getMaxHealth());
+        if (hp!=null) {
+            if (!writingMax && !full) makeRoom(body,health);
+            RealityLogRewriter.forceSetHealthOrKill(level,body,writer,full?body.getMaxHealth():health);
+        } else if ((writingMax && wasFull) || body.getHealth()>body.getMaxHealth()) {
+            body.setHealth(body.getMaxHealth());
+        }
         return body;
     }
 }

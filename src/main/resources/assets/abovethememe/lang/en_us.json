@@ -1,4 +1,6 @@
 {
+  "attribute.abovethememe.scale": "Scale",
+  "attribute.abovethememe.jump_strength": "Jump Strength",
   "item.abovethememe.film_item": "Developed Object",
   "block.abovethememe.film_block": "Developed Block",
   "key.abovethememe.photo_view": "Camera settings and photo timeline",

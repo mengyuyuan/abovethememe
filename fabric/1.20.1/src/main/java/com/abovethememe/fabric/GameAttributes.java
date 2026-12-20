@@ -20,6 +20,10 @@ public final class GameAttributes {
         return ()->attr;
     }
     public static void init() {
+        Registry.register(BuiltInRegistries.ATTRIBUTE, new ResourceLocation("abovethememe","scale"),
+                com.abovethememe.core.authorbrush.WrittenMotion.SCALE);
+        Registry.register(BuiltInRegistries.ATTRIBUTE, new ResourceLocation("abovethememe","jump_strength"),
+                com.abovethememe.core.authorbrush.WrittenMotion.JUMP);
         for (var entry:all()) {
             var attribute=entry.get();
             String id=attribute.getDescriptionId();

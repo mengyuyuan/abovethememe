@@ -170,6 +170,7 @@ public final class AuthorNbtAndAnomalyManager {
         if ("Health".equals(key) && parsed instanceof NumericTag nt) {
             float hp = nt.getAsFloat();
             if (Float.isFinite(hp)) {
+                SceneBody.makeRoom(entity, hp);
                 entity.setHealth(Math.max(0.0f, hp));
             }
         }
@@ -213,6 +214,7 @@ public final class AuthorNbtAndAnomalyManager {
                     float hp = Float.parseFloat(trimmedVal);
                     if (!Float.isFinite(hp)) return false;
                     if (actor != null && !RealityLogRewriter.consumeTension(actor, 14)) return false;
+                    SceneBody.makeRoom(target, hp);
                     float clampedHp = Math.max(0.0f, Math.min(target.getMaxHealth(), hp));
                     if (clampedHp <= 0.0f) {
                         ModMechanicSeverHandler.forceConceptKill(target, level.damageSources().genericKill());

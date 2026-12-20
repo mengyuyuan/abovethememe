@@ -271,6 +271,11 @@ final class TraceEditor extends Screen {
         if (choices.containsKey(key)) return "点选切换  ·  "+String.join(" / ",choices.get(key));
         if ("开".equals(value) || "关".equals(value)) return key+"  ·  点选改为"+("开".equals(value)?"关":"开");
         return switch(key) {
+            case "生命" -> "写得更高会抬升上限  ·  写 75/120 可同时改当前值和上限";
+            case "生命上限" -> "满血时随上限一起变  ·  写「生命=满」回满";
+            case "体型" -> "按倍数缩放  ·  1 恢复原大小，0.5 缩小一半";
+            case "跳跃力" -> "起跳力度  ·  玩家通常为 0.42，试试 0.8";
+            case "方块交互距离","实体交互距离" -> "按格数填写  ·  写「交互距离=24」同时改两项";
             case "效果" -> "效果 等级 秒数  ·  等级 0 移除这一项  ·  时长可写永久";
             case "头盔","胸甲","护腿","靴子","主手","副手" -> "写物品名以替换，写无清空  ·  选中后可用寻词";
             case "附魔" -> "名称 等级  ·  锋利 5+耐久 3  ·  写 0 移除";

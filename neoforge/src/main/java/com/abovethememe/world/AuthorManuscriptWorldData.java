@@ -152,8 +152,13 @@ public class AuthorManuscriptWorldData extends SavedData {
             String mode,
             String scriptOrLabel,
             @Nullable UUID ownerUuid,
-            @Nullable ListTag containerTemplate
+            @Nullable ListTag containerTemplate,
+            @Nullable CompoundTag refillState
     ) {
+        public BlockAnnotation(String dim, BlockPos pos, String mode, String label, @Nullable UUID owner, @Nullable ListTag stock) {
+            this(dim, pos, mode, label, owner, stock, null);
+        }
+
         public CompoundTag toTag() {
             CompoundTag t = new CompoundTag();
             t.putString("dim", dim);
@@ -163,6 +168,7 @@ public class AuthorManuscriptWorldData extends SavedData {
             if (ownerUuid != null) {
                 t.putUUID("owner", ownerUuid);
             }
+            if (refillState != null) t.put("refillState", refillState.copy());
             if (containerTemplate != null) {
                 t.put("tpl", containerTemplate.copy());
             }
@@ -176,7 +182,8 @@ public class AuthorManuscriptWorldData extends SavedData {
                     t.getString("mode"),
                     t.getString("label"),
                     t.hasUUID("owner") ? t.getUUID("owner") : null,
-                    t.contains("tpl", Tag.TAG_LIST) ? t.getList("tpl", Tag.TAG_COMPOUND).copy() : null
+                    t.contains("tpl", Tag.TAG_LIST) ? t.getList("tpl", Tag.TAG_COMPOUND).copy() : null,
+                    t.contains("refillState", Tag.TAG_COMPOUND) ? t.getCompound("refillState").copy() : null
             );
         }
     }

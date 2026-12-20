@@ -10,6 +10,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -20,6 +21,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -74,8 +77,38 @@ public final class QuillPort {
         state.getBlock().setPlacedBy(level,be.getBlockPos(),state,writer,stack);
         be.setChanged();
     }
+    static CompoundTag saveStock(ItemStack stack) { return stack.save(new CompoundTag()); }
+    static ItemStack loadStock(CompoundTag entry) { return ItemStack.of(entry); }
+
+    static boolean restock(IItemHandler handler, int slot, ItemStack saved, int current) {
+        if (handler instanceof IItemHandlerModifiable modHandler) {
+            modHandler.setStackInSlot(slot, saved);
+            return true;
+        } else {
+            int deficit = saved.getCount() - current;
+            return handler.insertItem(slot, saved.copyWithCount(deficit), false).getCount() < deficit;
+        }
+    }
+
     static boolean identical(ItemStack a,ItemStack b) {
         return a.isEmpty() && b.isEmpty() || a.getCount()==b.getCount() && ItemStack.isSameItemSameTags(a,b);
+    }
+
+    // The zero modifier travels in both entity saves and vanilla attribute update packets.
+    private static final AttributeModifier WRITTEN = new AttributeModifier(
+            java.util.UUID.fromString("0b77a361-dedb-467d-9e24-c41ec0ad80c6"), "Author brush", 0, AttributeModifier.Operation.ADDITION);
+
+    public static boolean written(AttributeInstance instance) {
+        return instance.getModifier(WRITTEN.getId()) != null;
+    }
+
+    static void writeBase(AttributeInstance instance, double value) {
+        if (instance.getAttribute() instanceof RangedAttribute range && value > range.getMaxValue()) {
+            if (!written(instance)) instance.addPermanentModifier(WRITTEN);
+        } else if (written(instance)) {
+            instance.removeModifier(WRITTEN.getId());
+        }
+        instance.setBaseValue(value);
     }
 
     static AttributeInstance attribute(LivingEntity body,Attribute value) {
