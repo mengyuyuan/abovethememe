@@ -1,0 +1,27 @@
+--- a/com/abovethememe/core/authorbrush/AuthorAnnotationManager.java
++++ b/com/abovethememe/core/authorbrush/AuthorAnnotationManager.java
+@@ -331,5 +331,5 @@
+                 || item instanceof net.minecraft.world.item.FireworkRocketItem
+                 || item instanceof net.minecraft.world.item.ArrowItem
+-                || item instanceof net.minecraft.world.item.MilkBucketItem
++                || item == net.minecraft.world.item.Items.MILK_BUCKET
+                 || stack.get(net.minecraft.core.component.DataComponents.FOOD) != null
+                 || (item instanceof net.minecraft.world.item.BucketItem bucket
+@@ -345,8 +345,8 @@
+             if (ItemStack.isSameItemSameComponents(st, template)) total += st.getCount();
+         }
+-        for (ItemStack st : sp.getInventory().offhand) {
++        for (ItemStack st : java.util.List.of(sp.getOffhandItem())) {
+             if (ItemStack.isSameItemSameComponents(st, template)) total += st.getCount();
+         }
+-        for (ItemStack st : sp.getInventory().armor) {
++        for (ItemStack st : com.abovethememe.fabric.Gameplay.armor(sp)) {
+             if (ItemStack.isSameItemSameComponents(st, template)) total += st.getCount();
+         }
+@@ -503,5 +503,5 @@
+                         || cur.is(net.minecraft.world.item.Items.BOWL)
+                         || (cur.is(net.minecraft.world.item.Items.BUCKET)
+-                                && (cons.stack().getItem() instanceof net.minecraft.world.item.MilkBucketItem
++                                && (cons.stack().is(net.minecraft.world.item.Items.MILK_BUCKET)
+                                         || cons.stack().getItem() instanceof net.minecraft.world.item.BucketItem))) {
+                     ItemStack restored = cons.stack().copy();

@@ -493,6 +493,7 @@ public final class BlockMechanicManager {
         private final Map<Long, String> gravityKinds = new ConcurrentHashMap<>();
         private final Map<Long, String> soundTraps = new ConcurrentHashMap<>();
         private final Map<Long, CompoundTag> edibleData = new ConcurrentHashMap<>();
+        final BlockReturn.Book returns = new BlockReturn.Book();
         final PistonParts.Book pistons=new PistonParts.Book();
         final BlockSkillGrafts abilities = new BlockSkillGrafts(this);
         private final Map<Long,Integer> creativeTraits = new ConcurrentHashMap<>();
@@ -503,11 +504,13 @@ public final class BlockMechanicManager {
             var graft=getGraft(from);
             if (mask==0 && graft==null) return;
             if (mask!=0) {
+                returns.move(from.asLong(), to.asLong());
                 setMask(from,0);
                 setMask(to,mask);
             }
             if (graft!=null) {
                 abilities.shift(from,to);
+                PistonTransit.shift(returns.loans,from,to);
                 PistonTransit.shift(creativeTraits,from,to);
                 setGraft(from,null);
                 setGraft(to,graft);
@@ -566,6 +569,7 @@ public final class BlockMechanicManager {
                 long p = e.getLong("p");
                 int m = e.getInt("m");
                 if (m != 0) {
+                    data.returns.load(p, m, e);
                     data.masks.put(p, m);
                     maskCache.put(p, m);
                     if ((m & BLOCK_SILENCE) != 0) {
@@ -602,6 +606,7 @@ public final class BlockMechanicManager {
                 if (gm != 0) {
                     GraftEntry ge = new GraftEntry(gm, h, l, cropId, fl);
                     data.grafts.put(p, ge);
+                    data.returns.loadLoans(p, e);
                     int creative = e.getInt("creativeTraits") & gm;
                     if (creative != 0) data.creativeTraits.put(p,creative);
                     graftCache.put(p, ge);
@@ -715,6 +720,7 @@ public final class BlockMechanicManager {
                 if (entry.getValue() != 0) {
                     CompoundTag e = new CompoundTag();
                     e.putLong("p", entry.getKey());
+                    returns.save(entry.getKey(), e);
                     e.putInt("m", entry.getValue());
                     list.add(e);
                 }
@@ -728,6 +734,7 @@ public final class BlockMechanicManager {
                     CompoundTag e = new CompoundTag();
                     e.putLong("p", entry.getKey());
                     e.putInt("gm", ge.graftMask());
+                    returns.saveLoans(entry.getKey(), e);
                     int creative = creativeTraits.getOrDefault(entry.getKey(),0) & ge.graftMask();
                     if (creative != 0) e.putInt("creativeTraits",creative);
                     if ((ge.graftMask() & GRAFT_ABILITY) != 0) {
@@ -864,6 +871,7 @@ public final class BlockMechanicManager {
         public void setMask(BlockPos pos, int mask) {
             long key = pos.asLong();
             int prevMask = masks.getOrDefault(key, 0);
+            if ((prevMask & ~mask) != 0) returns.retain(key, mask);
             if (((prevMask ^ mask) & BLOCK_SILENCE) != 0) {
                 AtomicInteger counter = SERVER_SILENCE_COUNTS.computeIfAbsent(dimension, d -> new AtomicInteger(0));
                 if ((mask & BLOCK_SILENCE) != 0) {
@@ -901,6 +909,7 @@ public final class BlockMechanicManager {
             int oldMask = prev != null ? prev.graftMask() : 0;
             int newMask = entry != null ? entry.graftMask() : 0;
             if ((oldMask & ~newMask) != 0) {
+                returns.prune(key, newMask);
                 creativeTraits.computeIfPresent(key,(k,mask) -> (mask & newMask) == 0 ? null : mask & newMask);
             }
             if ((oldMask & GRAFT_ABILITY) != 0 && (newMask & GRAFT_ABILITY) == 0) {
@@ -2318,14 +2327,15 @@ public final class BlockMechanicManager {
         if ((existing & blockFlag) != 0) {
             return false;
         }
+        BlockReturn.Cut cut = new BlockReturn.Cut();
         int affectedCount = 1;
         if ((blockFlag & (BLOCK_FLOW | BLOCK_BURN | BLOCK_WATER_CUSHION | BLOCK_WATER_EXTINGUISH | BLOCK_LAVA_DESTROY_ITEMS | BLOCK_FLUID)) != 0
                 && (!level.getFluidState(pos).isEmpty() || state.getBlock() instanceof BaseFireBlock)) {
-            affectedCount = propagateConnectedFluidFlag(level, pos, state, blockFlag);
+            affectedCount = propagateConnectedFluidFlag(level, pos, state, cut, blockFlag);
         } else if (blockFlag == BLOCK_PORTAL && (state.getBlock() instanceof NetherPortalBlock
                 || state.getBlock() instanceof EndPortalBlock
                 || state.getBlock() instanceof EndGatewayBlock)) {
-            affectedCount = propagateConnectedPortalFlag(level, pos, state, blockFlag);
+            affectedCount = propagateConnectedPortalFlag(level, pos, state, cut, blockFlag);
         } else {
             int extraFlags = 0;
             String spCheck = (blockFlag == BLOCK_SPECIAL)
@@ -2342,12 +2352,12 @@ public final class BlockMechanicManager {
             }
             if ("portal".equals(spCheck) && (state.getBlock() instanceof NetherPortalBlock
                     || state.getBlock() instanceof EndPortalBlock || state.getBlock() instanceof EndGatewayBlock)) {
-                affectedCount = propagateConnectedPortalFlag(level, pos, state, blockFlag | BLOCK_PORTAL);
+                affectedCount = propagateConnectedPortalFlag(level, pos, state, cut, blockFlag | BLOCK_PORTAL);
             } else {
-                if (blockFlag != BLOCK_UI) setBlockFlag(level, pos, blockFlag | extraFlags);
+                if (blockFlag != BLOCK_UI) cut.apply(level, pos, blockFlag | extraFlags);
                 BlockPos partner = getBedPartnerPos(state, pos);
                 if (partner != null && !partner.equals(pos) && level.getBlockState(partner).getBlock() instanceof BedBlock) {
-                    setBlockFlag(level, partner, blockFlag | extraFlags);
+                    cut.apply(level, partner, blockFlag | extraFlags);
                     affectedCount = 2;
                 }
             }
@@ -2443,6 +2453,7 @@ public final class BlockMechanicManager {
                         "无法完整转移机器数据，请检查内部库存、能量和流体接口。"),true);
                 return false;
             }
+            BlockSeverSavedData.get(level).returns.add(pos.asLong(), cut.id, BLOCK_UI);
         } else {
             BlockState effectiveState = state;
             if (blockFlag == BLOCK_HARDNESS && state.getBlock() instanceof MinedEntityBlock
@@ -2498,6 +2509,8 @@ public final class BlockMechanicManager {
                 StackData.getOrCreateTag(paper).putInt(JsonTraitPaperItem.TAG_BLOCK_LIGHT, realLight);
             }
         }
+        cut.stamp(level, pos, state, blockFlag, paper);
+        if (receiver != null) com.abovethememe.yulong.FieldLog.cut(receiver);
         if (receiver != null) {
             if (!receiver.getInventory().add(paper.copy())) {
                 level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, paper));
@@ -2804,6 +2817,7 @@ public final class BlockMechanicManager {
         if (!merging) clearBlockMask(sl, pos);
         if (transferMask != 0) {
             setBlockFlag(sl, pos, transferMask);
+            ItemReturn.placed(sl, pos, sourceStack, transferMask);
         }
         if (!sourceStack.isEmpty() && StackData.hasTag(sourceStack)) {
             if (IngredientPower.cut(sourceStack)) BlockSkillGrafts.markIngredientCut(sl,pos);
@@ -3376,7 +3390,7 @@ public final class BlockMechanicManager {
                 && srcState.canSurvive(sl, target);
     }
 
-    private static int propagateConnectedPortalFlag(ServerLevel level, BlockPos origin, BlockState originState, int blockFlag) {
+    private static int propagateConnectedPortalFlag(ServerLevel level, BlockPos origin, BlockState originState, BlockReturn.Cut cut, int blockFlag) {
         Block targetBlock = originState.getBlock();
         java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
         java.util.HashSet<Long> visited = new java.util.HashSet<>();
@@ -3385,7 +3399,7 @@ public final class BlockMechanicManager {
         int count = 0;
         while (!queue.isEmpty() && count < 128) {
             BlockPos cur = queue.poll();
-            setBlockFlag(level, cur, blockFlag);
+            cut.apply(level, cur, blockFlag);
             count++;
             for (Direction d : Direction.values()) {
                 BlockPos nb = cur.relative(d);
@@ -3404,7 +3418,7 @@ public final class BlockMechanicManager {
         return Math.max(1, count);
     }
 
-    private static int propagateConnectedFluidFlag(ServerLevel level, BlockPos origin, BlockState originState, int blockFlag) {
+    private static int propagateConnectedFluidFlag(ServerLevel level, BlockPos origin, BlockState originState, BlockReturn.Cut cut, int blockFlag) {
         boolean isLava = level.getFluidState(origin).is(FluidTags.LAVA);
         boolean isWater = !isLava && !level.getFluidState(origin).isEmpty();
         boolean isFire = !isLava && !isWater && originState.getBlock() instanceof BaseFireBlock;
@@ -3420,7 +3434,7 @@ public final class BlockMechanicManager {
             if (!level.isLoaded(cur)) {
                 continue;
             }
-            setBlockFlag(level, cur, blockFlag);
+            cut.apply(level, cur, blockFlag);
             emitFluidFlagBurst(level, cur, blockFlag);
             count++;
 

@@ -1,0 +1,14 @@
+--- a/com/abovethememe/mixin/IngredientCraftMixin.java
++++ b/com/abovethememe/mixin/IngredientCraftMixin.java
+@@ -16,8 +16,8 @@
+ public abstract class IngredientCraftMixin {
+     @WrapOperation(method="slotChangedCraftingGrid",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/crafting/CraftingRecipe;assemble(Lnet/minecraft/world/item/crafting/RecipeInput;Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/world/item/ItemStack;"))
+-    private static ItemStack abovethememe$assemble(CraftingRecipe recipe, RecipeInput inputs, net.minecraft.core.HolderLookup.Provider access,
++            target="Lnet/minecraft/world/item/crafting/CraftingRecipe;assemble(Lnet/minecraft/world/item/crafting/RecipeInput;)Lnet/minecraft/world/item/ItemStack;"))
++    private static ItemStack abovethememe$assemble(CraftingRecipe recipe, RecipeInput inputs,
+                                                   Operation<ItemStack> original) {
+-        return original.call(recipe,inputs instanceof CraftingInput grid ? RecipeProjection.project(recipe,grid) : inputs,access);
++        return original.call(recipe,inputs instanceof CraftingInput grid ? RecipeProjection.project(recipe,grid) : inputs);
+     }
+ }

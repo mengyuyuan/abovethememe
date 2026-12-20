@@ -44,6 +44,7 @@ public final class ItemCallbacks {
         FINISH("完成使用", "finishUsingItem", "m_5922_", ItemStack.class, ItemStack.class, Level.class, LivingEntity.class),
         LEFT_CLICK("左键", "onLeftClickEntity", null, boolean.class, ItemStack.class, Player.class, Entity.class),
         HIT("命中", "hurtEnemy", "m_7579_", boolean.class, ItemStack.class, LivingEntity.class, LivingEntity.class),
+        POST_HIT("命中", "postHurtEnemy", null, void.class, ItemStack.class, LivingEntity.class, LivingEntity.class),
         SWING("挥动", "onEntitySwing", null, boolean.class, ItemStack.class, LivingEntity.class),
         INVENTORY("背包被动", "inventoryTick", "m_6883_", void.class, ItemStack.class, Level.class, Entity.class,
                 int.class, boolean.class),
@@ -182,7 +183,10 @@ public final class ItemCallbacks {
         return profile(item).hooks.contains(Hook.INTERACT) || ObservedItemUse.confirmed(item,ObservedItemUse.Trigger.ENTITY);
     }
     public static boolean leftClick(Item item) { return profile(item).hooks.contains(Hook.LEFT_CLICK); }
-    public static boolean hit(Item item) { return profile(item).hooks.contains(Hook.HIT); }
+    public static boolean hit(Item item) {
+        var hooks=profile(item).hooks;
+        return hooks.contains(Hook.HIT) || hooks.contains(Hook.POST_HIT);
+    }
     public static boolean swing(Item item) { return profile(item).hooks.contains(Hook.SWING); }
     public static boolean vanillaInventory(Item item) { return profile(item).hooks.contains(Hook.INVENTORY); }
     public static boolean forgeInventory(Item item) { return profile(item).hooks.contains(Hook.FORGE_INVENTORY); }

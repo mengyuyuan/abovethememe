@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/PlacementPower.java
++++ b/com/abovethememe/core/conceptknife/PlacementPower.java
+@@ -205,5 +205,5 @@
+                 }
+             }
+-            if (!remainder.isEmpty()) user.getInventory().placeItemBackInInventory(remainder);
++            if (!remainder.isEmpty()) user.getInventory().placeItemBackInInventory(remainder,net.minecraft.util.Prediction.SERVER_ONLY);
+             return action.consumesAction() ? action : InteractionResult.SUCCESS;
+         } catch (RuntimeException | LinkageError unsupported) {

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/photo/PhotoCues.java
++++ b/com/abovethememe/photo/PhotoCues.java
+@@ -142,5 +142,5 @@
+     }
+     static void object(Entity e,String kind,Vec3 pos) {
+-        if (e.getType()==net.minecraft.world.entity.EntityTypes.POTION && "Impact".equals(kind)) return;
++        if (e instanceof net.minecraft.world.entity.projectile.throwableitemprojectile.AbstractThrownPotion && "Impact".equals(kind)) return;
+         var history=recording(e.level());
+         if (history==null || e.isInvisible()) return;

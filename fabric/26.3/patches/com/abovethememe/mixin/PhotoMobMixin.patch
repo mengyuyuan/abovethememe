@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/PhotoMobMixin.java
++++ b/com/abovethememe/mixin/PhotoMobMixin.java
+@@ -11,9 +11,4 @@
+ @Mixin(Mob.class)
+ abstract class PhotoMobMixin {
+-    @Inject(method="setItemSlot",at=@At("RETURN"))
+-    private void above$photoEquip(EquipmentSlot slot,ItemStack stack,CallbackInfo ci) {
+-        var mob=(Mob)(Object)this;
+-        if (PhotoCues.watching(mob)) PhotoFold.changed(mob);
+-    }
+     @Inject(method="setAggressive",at=@At("HEAD"))
+     private void above$photoRaise(boolean raised,CallbackInfo ci) {

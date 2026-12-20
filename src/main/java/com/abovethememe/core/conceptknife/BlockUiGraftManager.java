@@ -657,6 +657,8 @@ public final class BlockUiGraftManager {
     // =========================================================================
 
     public static boolean graftUiPaperOntoBlock(ServerLevel sl, ServerPlayer sp, BlockPos pos, ItemStack paper) {
+        var returned = BlockReturn.apply(sl, pos, sp, paper, false);
+        if (returned != net.minecraft.world.InteractionResult.PASS) return returned.consumesAction();
         BlockState hostState = sl.getBlockState(pos);
         if (hostState.isAir() || paper.getTag() == null || !JsonTraitPaperItem.KIND_BLOCK_UI.equals(
                 paper.getTag().getString(JsonTraitPaperItem.TAG_PAPER_KIND))) return false;

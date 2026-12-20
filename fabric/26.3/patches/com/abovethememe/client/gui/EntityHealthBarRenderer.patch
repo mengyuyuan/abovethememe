@@ -1,0 +1,19 @@
+--- a/com/abovethememe/client/gui/EntityHealthBarRenderer.java
++++ b/com/abovethememe/client/gui/EntityHealthBarRenderer.java
+@@ -337,5 +337,6 @@
+             String txt = String.format(Locale.ROOT, "%.0f / %.0f", hp, maxHp);
+             float tx = -mc.font.width(txt) * 0.5f;
+-            mc.font.drawInBatch(txt, tx, -11.5f, 0xFFF2FBFF, true, mat, buf, Font.DisplayMode.NORMAL, 0x550A1220, net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
++            com.abovethememe.fabric.client.render.Scene.collector(buf).submitText(pose,tx,-11.5f,net.minecraft.network.chat.Component.literal(txt).getVisualOrderText(),
++                    true,Font.DisplayMode.NORMAL,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,0xFFF2FBFF,0x550A1220,0);
+         } finally {
+             pose.popPose();
+@@ -386,6 +387,6 @@
+ 
+             String label = String.format(Locale.ROOT, "%.1f HP", severedHp);
+-            mc.font.drawInBatch(label, -mc.font.width(label) * 0.5f, -11.0f, 0xFFFFD8EC, true, mat, buf,
+-                    Font.DisplayMode.NORMAL, 0x66120618, net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
++            com.abovethememe.fabric.client.render.Scene.collector(buf).submitText(pose,-mc.font.width(label) * 0.5f,-11.0f,net.minecraft.network.chat.Component.literal(label).getVisualOrderText(),
++                    true,Font.DisplayMode.NORMAL,net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,0xFFFFD8EC,0x66120618,0);
+         } finally {
+             pose.popPose();

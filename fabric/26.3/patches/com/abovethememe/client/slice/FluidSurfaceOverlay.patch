@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/slice/FluidSurfaceOverlay.java
++++ b/com/abovethememe/client/slice/FluidSurfaceOverlay.java
+@@ -122,5 +122,5 @@
+         Minecraft mc = Minecraft.getInstance();
+         Vec3 eye = mc.gameRenderer.mainCamera().position().subtract(entity.getPosition(pt));
+-        float sun = entity.level().getSunAngle(pt);
++        float sun = com.abovethememe.fabric.client.render.Scene.sunAngle(pt);
+         float dir = Mth.cos(sun) < 0 ? -1 : 1;
+         float sky = net.minecraft.util.LightCoordsUtil.sky(light) / 15.0f;

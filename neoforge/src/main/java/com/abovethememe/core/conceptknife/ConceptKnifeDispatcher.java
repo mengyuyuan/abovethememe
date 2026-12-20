@@ -4,14 +4,11 @@ import com.abovethememe.port.*;
 
 import com.abovethememe.core.anomaly.AnomalyDepth;
 import com.abovethememe.AboveTheMemeMod;
-import com.abovethememe.capability.kindness.IKindnessCapability;
-import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.config.ServerConfig;
 import com.abovethememe.core.kindness.KindnessManager;
-import com.abovethememe.core.kindness.KindnessStageHandler;
 import com.abovethememe.world.KindnessWorldData;
 import com.abovethememe.core.impostor.ImpostorManager;
 import com.abovethememe.entity.ImpostorEntity;
@@ -245,6 +242,7 @@ public class ConceptKnifeDispatcher {
         if (!entity.level().isClientSide) {
             SeveredCapabilityProvider.get(entity).ifPresent(cap -> {
                 net.minecraft.nbt.CompoundTag tag = cap.serializeNBT();
+                tag.remove("cutSources");
                 tag.remove("borrowedContainerTag");
                 ModNetwork.sendToTracking(entity, new SeverSyncPacket(entity.getId(), tag));
             });
@@ -529,6 +527,14 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (GraftWeave.sheet(event.getItemStack())) {
+            var result = BlockReturn.apply(event.getLevel(), event.getPos(), event.getEntity(), event.getItemStack(), true);
+            if (result != InteractionResult.PASS) {
+                event.setCanceled(true);
+                event.setCancellationResult(result);
+                return;
+            }
+        }
         if (ConceptRules.special(event.getItemStack())
                 || !event.getEntity().isShiftKeyDown() && MagneticBlocks.supports(event.getItemStack())) {
             // Bypass the creative-mode stack restoration in useItemOn. The cut is unique.
@@ -546,7 +552,7 @@ public class ConceptKnifeDispatcher {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.SUCCESS);
                 if (p instanceof ServerPlayer sp) {
-                    openBlockDissectionScreen(sp, aimedSource(sp,event.getPos()));
+                    openAimedDissection(sp,event.getPos());
                 }
             }
             return;
@@ -556,7 +562,7 @@ public class ConceptKnifeDispatcher {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.SUCCESS);
                 if (p instanceof ServerPlayer sp) {
-                    openBlockDissectionScreen(sp, aimedSource(sp,event.getPos()));
+                    openAimedDissection(sp,event.getPos());
                 }
             } else if (!p.getOffhandItem().isEmpty() && isDissectableItemStack(p.getOffhandItem())) {
                 event.setCanceled(true);
@@ -578,7 +584,7 @@ public class ConceptKnifeDispatcher {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
             if (p instanceof ServerPlayer sp) {
-                openBlockDissectionScreen(sp, aimedSource(sp,event.getPos()));
+                openAimedDissection(sp,event.getPos());
             }
         }
     }
@@ -1101,6 +1107,7 @@ public class ConceptKnifeDispatcher {
         if (chosen == 0 || cap.hasSeveredTrait(chosen)) {
             return false;
         }
+        if (chosen == ISeveredCapability.TRAIT_PHYSICS) EntityReturn.rememberBody(target, "core:" + chosen);
         cap.addSeveredTrait(chosen);
 
         ItemStack paper;
@@ -1197,7 +1204,7 @@ public class ConceptKnifeDispatcher {
                 paper = JsonTraitPaperItem.createTraitPaper(chosen, target.getDisplayName().getString(), lootId);
             }
         }
-        giveOrDrop(level, target, receiver, paper);
+        giveOrDrop(level, target, receiver, EntityReturn.core(paper, target, chosen));
         ConceptSight.particles(level, ParticleTypes.ENCHANT, target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(), 14, 0.4, 0.4, 0.4, 0.1);
         return true;
     }
@@ -1320,6 +1327,8 @@ public class ConceptKnifeDispatcher {
         }
         ItemStack remaining = item.copy();
         if (receiver != null) {
+            if (GraftWeave.sheet(item) && CutOrigin.read(ConceptRules.data(item))!=null)
+                com.abovethememe.yulong.FieldLog.cut(receiver);
             // Skip any severed inventory slots so items never vanish into Void-locked slots
             var inv = receiver.getInventory();
             for (int s = 0; s < 36 && !remaining.isEmpty(); s++) {
@@ -1634,6 +1643,18 @@ public class ConceptKnifeDispatcher {
                 && FluidBody.source(state.getFluidState().getType())!=null ? pos : fallback;
     }
 
+    // Dropped items are not normally pickable. A click on the ground behind one must hit the
+    // same item that the threads are attached to. Explicit block refreshes still use their position.
+    private static void openAimedDissection(ServerPlayer player, BlockPos fallback) {
+        var focus = KnifeFocus.pick(player);
+        if (focus != null && focus.mode() == OpenTraitSeverScreenPacket.MODE_ITEM_ENTITY
+                && player.serverLevel().getEntity(focus.id()) instanceof ItemEntity drop) {
+            openItemDissectionScreen(player,drop.getItem(),focus.mode(),focus.id());
+            return;
+        }
+        openBlockDissectionScreen(player,aimedSource(player,fallback));
+    }
+
     public static void openBlockDissectionScreen(ServerPlayer sp, BlockPos pos) {
         if (BladeRules.blind(sp)) return;
         if (BladeRules.inward(sp)) { openSelfDissectionScreen(sp); return; }
@@ -1698,82 +1719,7 @@ public class ConceptKnifeDispatcher {
         entries.addAll(LivingEnchantments.entries(sp));
         entries.addAll(DynamicModBehaviorSniffer.collectObservedEntries(sp, cap));
         PlayerMeleeSkill.appendEntries(entries, sp, cap);
-        IKindnessCapability kCap = KindnessCapabilityProvider.get(sp).orElse(null);
-        boolean kAscInterruptible = kCap != null && KindnessStageHandler.isAscensionInterruptible(sp);
-        if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) || kAscInterruptible)) {
-            String kTitle = kAscInterruptible
-                    ? "[模因污染·MEME-001] 善良过载飞升倒计时 (Stage 3)"
-                    : "[模因污染·MEME-001] 善良模因" + (kCap.isSwordHost() ? "宿主绑定" : "感染")
-                    + " (Stage " + kCap.getStage() + ")";
-            String kDetail = kAscInterruptible
-                    ? "过载飞升倒计时中 · 可切下强行打断飞升并使异化进度回落"
-                    : "进度 " + Math.round(kCap.getKindnessProgress())
-                    + "%（完全异化前可切下剥离并消除）";
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "kindness_meme:self",
-                    kTitle, kDetail, false
-            ));
-        } else if (kCap != null && kCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:kindness_irreversible",
-                    "[模因污染·MEME-001] 善良模因彻底感化 (完全异化)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
-        var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(sp).orElse(null);
-        if (mCap != null && !mCap.isFullyTransformed() && (mCap.hasBadge() || mCap.getProgress() > 0.0f)) {
-            String mTitle = "[模因融合·MEME-003] OOB-马騳骉 (Stage " + mCap.getStage() + ")";
-            String mDetail = "异化进度 " + Math.round(mCap.getProgress())
-                    + "%（完全异化前可切下剥离并消除）";
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "madubiao_meme:self",
-                    mTitle, mDetail, false
-            ));
-        } else if (mCap != null && mCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:madubiao_irreversible",
-                    "[模因融合·MEME-003] OOB-马騳骉彻底化马 (Stage 3)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
-        var bCap = com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(sp).orElse(null);
-        if (bCap != null && !bCap.isFullyTransformed() && (bCap.isAfflicted() || bCap.getProgress() > 0.0f)) {
-            String bTitle = "[模因侵蚀·MEME-004] OOB-苦闷马铃薯 (Stage " + bCap.getStage() + ")";
-            String bDetail = "抑郁异化 " + Math.round(bCap.getProgress())
-                    + "%（完全异化前可切下剥离并消除）";
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "bitter_melancholy:self",
-                    bTitle, bDetail, false
-            ));
-        } else if (bCap != null && bCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:bitter_potato_irreversible",
-                    "[模因侵蚀·MEME-004] OOB-苦闷马铃薯彻底抑郁 (完全异化)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
-        var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(sp).orElse(null);
-        if (flatCap != null && flatCap.is2d()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "flat2d_meme:self",
-                    "[物理降维·MEME-006] 二维纸片态",
-                    "可随时切下恢复三维肉体（贴纸可让其他实体进入二维）", false
-            ));
-        }
-        var impCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(sp).orElse(null);
-        if (impCap != null && !impCap.isFullyTransformed() && (impCap.isAfflicted() || impCap.getProgress() > 0.0f)) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "impostor_meme:self",
-                    "[认知同化·MEME-007] OOB-伪人 (Stage " + impCap.getStage() + ")",
-                    "认知同化 " + Math.round(impCap.getProgress()) + "%（100% 前可切下剥离救回）", false
-            ));
-        } else if (impCap != null && impCap.isFullyTransformed()) {
-            entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
-                    OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, "locked:impostor_irreversible",
-                    "[认知同化·MEME-007] OOB-伪人身份替代 (Stage 4)",
-                    "已完全异化（100%），可尝试用作者之笔改写", true
-            ));
-        }
+        MemeInfections.append(entries, sp, true);
         if (cap != null) {
             appendBorrowedTraitEntries(sp,cap, entries);
             String curModeName = sp.gameMode.getGameModeForPlayer().getName();
@@ -2136,7 +2082,7 @@ public class ConceptKnifeDispatcher {
         SeveredCapabilityProvider.syncToPersistentData(target, cap);
         syncSever(target);
         ItemStack paper = JsonTraitPaperItem.createEffectTraitPaper(id, sample, target.getDisplayName().getString());
-        giveOrDrop(level, target, sp, paper);
+        giveOrDrop(level, target, sp, EntityReturn.mark(paper, target, msg.strParam()));
     }
 
     public static void handleTraitSeverRequest(ServerPlayer sp, SeverTraitRequestPacket msg) {
@@ -2199,26 +2145,10 @@ public class ConceptKnifeDispatcher {
             for (OpenTraitSeverScreenPacket.TraitEntry e : selfEntries) {
                 severBorrowedTrait(level, sp, sp, e.keyId());
             }
-            IKindnessCapability kCap = KindnessCapabilityProvider.get(sp).orElse(null);
-            if (kCap != null && ((!kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost()))
-                    || KindnessStageHandler.isAscensionInterruptible(sp))) {
-                severBorrowedTrait(level, sp, sp, "kindness_meme:self");
-            }
-            var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(sp).orElse(null);
-            if (mCap != null && !mCap.isFullyTransformed() && (mCap.hasBadge() || mCap.getProgress() > 0.0f)) {
-                severBorrowedTrait(level, sp, sp, "madubiao_meme:self");
-            }
-            var bCap = com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider.get(sp).orElse(null);
-            if (bCap != null && !bCap.isFullyTransformed() && (bCap.isAfflicted() || bCap.getProgress() > 0.0f)) {
-                severBorrowedTrait(level, sp, sp, "bitter_melancholy:self");
-            }
-            var fCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(sp).orElse(null);
-            if (fCap != null && fCap.is2d()) {
-                severBorrowedTrait(level, sp, sp, "flat2d_meme:self");
-            }
-            var iCap = com.abovethememe.capability.mimicry.MimicryCapabilityProvider.get(sp).orElse(null);
-            if (iCap != null && !iCap.isFullyTransformed() && (iCap.isAfflicted() || iCap.getProgress() > 0.0f)) {
-                severBorrowedTrait(level, sp, sp, "impostor_meme:self");
+            var infections = new ArrayList<OpenTraitSeverScreenPacket.TraitEntry>();
+            MemeInfections.append(infections, sp, true);
+            for (var row : infections) {
+                if (!row.severed()) severBorrowedTrait(level, sp, sp, row.keyId());
             }
             openSelfDissectionScreen(sp);
             return;
@@ -2476,7 +2406,7 @@ public class ConceptKnifeDispatcher {
                             ItemStack fp = JsonTraitPaperItem.createSoundConceptPaper(
                                     "minecraft:block.stone.step", sp.getDisplayName().getString());
                             StackData.getOrCreateTag(fp).putString(JsonTraitPaperItem.TAG_DISPLAY_LABEL, "脚步震动声源 (Footstep Vibration)");
-                            giveOrDrop(level, sp, sp, fp);
+                            giveOrDrop(level, sp, sp, EntityReturn.mark(fp, sp, fk));
                             ConceptSight.sound(level, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.85f, 1.5f);
                         }
                     } else {
@@ -2620,7 +2550,7 @@ public class ConceptKnifeDispatcher {
                     MobEffectInstance inst = target.getEffect(com.abovethememe.port.Port.effect(effect));
                     if (inst == null || DoseMemory.renewal(target,id.toString(),inst) || !target.removeEffect(com.abovethememe.port.Port.effect(effect))) return;
                     ItemStack paper = JsonTraitPaperItem.createEffectTraitPaper(id, inst, target.getDisplayName().getString());
-                    giveOrDrop(level, target, sp, paper);
+                    giveOrDrop(level, target, sp, EntityReturn.mark(paper, target, "effect:" + id));
                 } else {
                     return;
                 }
@@ -2742,18 +2672,8 @@ public class ConceptKnifeDispatcher {
         String srcName = target.getDisplayName().getString();
         ItemStack backPaper = ItemStack.EMPTY;
         if ("kindness_meme:self".equals(keySpec)) {
-            IKindnessCapability kCap = KindnessCapabilityProvider.get(target).orElse(null);
-            if (kCap != null && KindnessStageHandler.isAscensionInterruptible(target)) {
-                KindnessStageHandler.interruptAscension(level, target, kCap);
-            } else if (kCap != null && !kCap.isFullyTransformed() && (kCap.isInfected() || kCap.isSwordHost())) {
-                if (KindnessManager.cureKindness(level, target)) {
-                    backPaper = JsonTraitPaperItem.createBioPassivePaper(
-                            NativeMobMechanicEngine.BIO_KINDNESS_MEME, srcName);
-                }
-            } else if (kCap != null && kCap.isFullyTransformed() && receiver != null) {
-                receiver.displayClientMessage(Component.translatable(
-                        "message." + AboveTheMemeMod.MOD_ID + ".kindness.irreversible")
-                        .withStyle(ChatFormatting.RED, ChatFormatting.BOLD), true);
+            if (KindnessManager.severInfection(level, target)) {
+                backPaper = JsonTraitPaperItem.createBioPassivePaper(NativeMobMechanicEngine.BIO_KINDNESS_MEME, srcName);
             }
         } else if ("madubiao_meme:self".equals(keySpec)) {
             var mCap = com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider.get(target).orElse(null);
@@ -2916,6 +2836,7 @@ public class ConceptKnifeDispatcher {
                     String powerLabel = !savedPower.getString("label").isEmpty()
                             ? savedPower.getString("label") : itemIdStr;
                     backPaper = JsonTraitPaperItem.createItemSpecialPaper(skillKey, powerLabel, srcName, srcRl, srcNbt);
+                    ActionCustody.reissue(savedPower,backPaper);
                     if (skillKey.startsWith(PlacementPower.KEY)) PlacementPower.copyLosses(savedPower,StackData.getOrCreateTag(backPaper));
                     if (savedPower.contains("source_item_caps", Tag.TAG_COMPOUND)) {
                         StackData.getOrCreateTag(backPaper).put("source_item_caps", savedPower.getCompound("source_item_caps").copy());
@@ -3058,6 +2979,7 @@ public class ConceptKnifeDispatcher {
         if (!backPaper.isEmpty()) {
             ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(target);
             target.refreshDimensions();
+            EntityReturn.reissue(cap, keySpec, backPaper);
             SeveredCapabilityProvider.syncToPersistentData(target, cap);
             syncSever(target);
             giveOrDrop(level, target, receiver, backPaper);
@@ -4200,6 +4122,8 @@ public class ConceptKnifeDispatcher {
                 key = EntityConceptRulesHandler.KEY_SEVERED_DEFENSE;
                 bioId = EntityConceptRulesHandler.BIO_CONCEPT_DEFENSE_AEGIS;
                 title = "防御概念已被抹除 · 概念护壁纸";
+                if (cap.hasSeveredKey(key)) return false;
+                EntityReturn.remember(target, key).putFloat("absorption", target.getAbsorptionAmount());
                 target.setAbsorptionAmount(0.0f);
                 target.removeEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
             }
@@ -4207,6 +4131,8 @@ public class ConceptKnifeDispatcher {
                 key = EntityConceptRulesHandler.KEY_SEVERED_INVULN;
                 bioId = EntityConceptRulesHandler.BIO_CONCEPT_INVULN_FRAME;
                 title = "无敌帧概念已被抹除 · 无敌帧延长纸";
+                if (cap.hasSeveredKey(key)) return false;
+                EntityReturn.remember(target, key).putBoolean("invulnerable", target.isInvulnerable());
                 target.invulnerableTime = 0;
                 target.setInvulnerable(false);
             }
@@ -4220,7 +4146,7 @@ public class ConceptKnifeDispatcher {
         cap.addSeveredKey(key);
         ItemStack paper = JsonTraitPaperItem.createBioPassivePaper(bioId, target.getDisplayName().getString());
         StackData.getOrCreateTag(paper).putString(JsonTraitPaperItem.TAG_DISPLAY_LABEL, title);
-        giveOrDrop(level, target, receiver, paper);
+        giveOrDrop(level, target, receiver, EntityReturn.mark(paper, target, key));
         return true;
     }
 

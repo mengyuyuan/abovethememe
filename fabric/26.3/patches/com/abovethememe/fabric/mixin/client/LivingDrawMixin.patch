@@ -1,0 +1,48 @@
+--- a/com/abovethememe/fabric/mixin/client/LivingDrawMixin.java
++++ b/com/abovethememe/fabric/mixin/client/LivingDrawMixin.java
+@@ -1,4 +1,12 @@
+ package com.abovethememe.fabric.mixin.client;
+ 
++import com.abovethememe.fabric.client.render.Actors;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
++import net.minecraft.client.renderer.entity.player.AvatarRenderer;
++import net.minecraft.client.player.AbstractClientPlayer;
++import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
++import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+ import com.abovethememe.fabric.Platform;
+ import com.abovethememe.fabric.client.ClientEvents.*;
+@@ -14,14 +22,22 @@
+ @Mixin(LivingEntityRenderer.class)
+ abstract class LivingDrawMixin {
+-    @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;I)V",
+-            at=@At("HEAD"),cancellable=true)
+-    private void oob$before(LivingEntity actor,float yaw,float time,PoseStack pose,MultiBufferSource out,int light,CallbackInfo ci) {
+-        if(Platform.EVENT_BUS.post(new RenderLivingEvent.Pre(actor,(LivingEntityRenderer<?,?,?>)(Object)this,time,pose,out,light))) ci.cancel();
+-    }
+-
+-    @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;I)V",
+-            at=@At("RETURN"))
+-    private void oob$after(LivingEntity actor,float yaw,float time,PoseStack pose,MultiBufferSource out,int light,CallbackInfo ci) {
+-        Platform.EVENT_BUS.post(new RenderLivingEvent.Post(actor,(LivingEntityRenderer<?,?,?>)(Object)this,time,pose,out,light));
++    // AvatarRenderer inherits the living submission path in 26.3.
++    @WrapMethod(method="submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V")
++    private void oob$draw(LivingEntityRenderState state,PoseStack pose,SubmitNodeCollector collector,
++            CameraRenderState camera,Operation<Void> draw) {
++        if (!(Actors.owner(state) instanceof LivingEntity actor)) {
++            draw.call(state,pose,collector,camera);
++            return;
++        }
++        var renderer=(LivingEntityRenderer<?,?,?>)(Object)this;
++        float tick=Actors.partial(state);
++        try (var scope=MultiBufferSource.enter(collector)) {
++            var out=scope.source();
++            if (actor instanceof AbstractClientPlayer player && renderer instanceof AvatarRenderer avatar
++                    && Platform.EVENT_BUS.post(new RenderPlayerEvent.Pre(player,avatar,tick,pose,out,state.lightCoords))) return;
++            if (Platform.EVENT_BUS.post(new RenderLivingEvent.Pre(actor,renderer,tick,pose,out,state.lightCoords))) return;
++            draw.call(state,pose,collector,camera);
++            Platform.EVENT_BUS.post(new RenderLivingEvent.Post(actor,renderer,tick,pose,out,state.lightCoords));
++        }
+     }
+ }

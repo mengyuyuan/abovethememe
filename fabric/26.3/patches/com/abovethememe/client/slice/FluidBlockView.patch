@@ -1,0 +1,34 @@
+--- a/com/abovethememe/client/slice/FluidBlockView.java
++++ b/com/abovethememe/client/slice/FluidBlockView.java
+@@ -26,5 +26,5 @@
+ 
+ /** Render a moving, isolated source through the game's fluid renderer. Never place a source or send fluid ticks. */
+-record FluidBlockView(Level level, BlockPos origin, FluidState fluid) implements BlockAndTintGetter {
++record FluidBlockView(net.minecraft.client.multiplayer.ClientLevel level, BlockPos origin, FluidState fluid) implements BlockAndTintGetter {
+     static void draw(AbstractClientPlayer p, ISeveredCapability cap, int form, float pt, float melt,
+                      PoseStack stack, MultiBufferSource buffers, int light) {
+@@ -36,5 +36,5 @@
+         FluidState state=(lava ? Fluids.LAVA : Fluids.WATER).defaultFluidState();
+         BlockPos pos=p.blockPosition();
+-        var view=new FluidBlockView(p.level(),pos,state);
++        var view=new FluidBlockView((net.minecraft.client.multiplayer.ClientLevel)p.level(),pos,state);
+         stack.pushPose();
+         try {
+@@ -43,5 +43,6 @@
+             var layer=net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucent(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS,false);
+             var vertices=new FluidVertices(buffers.getBuffer(layer),stack.last(),pos,tint,lava);
+-            Minecraft.getInstance().getBlockRenderer().renderLiquid(pos,view,vertices,state.createLegacyBlock(),state);
++            new net.minecraft.client.renderer.block.FluidRenderer(Minecraft.getInstance().getModelManager().getFluidStateModelSet())
++                    .tesselate(view,pos,ignored->vertices,state.createLegacyBlock(),state);
+             if (!ClientConfig.useFormSkins()) return;
+             if (buffers instanceof MultiBufferSource.BufferSource source) source.endBatch(layer);
+@@ -63,7 +64,7 @@
+     @Override public BlockEntity getBlockEntity(BlockPos pos) { return null; }
+     @Override public int getBlockTint(BlockPos pos, ColorResolver resolver) { return level.getBlockTint(pos,resolver); }
+-    @Override public float getShade(Direction dir, boolean shade) { return level.getShade(dir,shade); }
++    @Override public net.minecraft.world.level.CardinalLighting cardinalLighting() { return level.cardinalLighting(); }
+     @Override public LevelLightEngine getLightEngine() { return level.getLightEngine(); }
+     @Override public int getHeight() { return level.getHeight(); }
+-    @Override public int getMinBuildHeight() { return level.getMinY(); }
++    @Override public int getMinY() { return level.getMinY(); }
+ }

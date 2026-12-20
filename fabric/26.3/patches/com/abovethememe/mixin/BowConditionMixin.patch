@@ -1,0 +1,11 @@
+--- a/com/abovethememe/mixin/BowConditionMixin.java
++++ b/com/abovethememe/mixin/BowConditionMixin.java
+@@ -23,6 +23,6 @@
+ 
+     @Inject(method="releaseUsing",at=@At("HEAD"),cancellable=true)
+-    private void above$requireSource(ItemStack bow,Level level,LivingEntity user,int remaining,CallbackInfo ci) {
+-        if (ArrowRules.disconnected(bow)) ci.cancel();
++    private void above$requireSource(ItemStack bow,Level level,LivingEntity user,int remaining,org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> ci) {
++        if (ArrowRules.disconnected(bow)) ci.setReturnValue(false);
+     }
+ 

@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/client/ScreenDrawMixin.java
++++ b/com/abovethememe/fabric/mixin/client/ScreenDrawMixin.java
+@@ -12,10 +12,10 @@
+ @Mixin(Screen.class)
+ abstract class ScreenDrawMixin {
+-    @Inject(method="renderWithTooltip",at=@At("HEAD"),cancellable=true)
++    @Inject(method="extractRenderStateWithTooltipAndSubtitles",at=@At("HEAD"),cancellable=true)
+     private void oob$pre(GuiGraphicsExtractor gui,int x,int y,float tick,CallbackInfo ci) {
+         if(Platform.EVENT_BUS.post(new ScreenEvent.Render.Pre((Screen)(Object)this,gui,x,y,tick))) ci.cancel();
+     }
+ 
+-    @Inject(method="renderWithTooltip",at=@At("RETURN"))
++    @Inject(method="extractRenderStateWithTooltipAndSubtitles",at=@At("RETURN"))
+     private void oob$post(GuiGraphicsExtractor gui,int x,int y,float tick,CallbackInfo ci) {
+         Platform.EVENT_BUS.post(new ScreenEvent.Render.Post((Screen)(Object)this,gui,x,y,tick));

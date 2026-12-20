@@ -1,0 +1,21 @@
+--- a/com/abovethememe/client/dayun/Flat2dCameraHandler.java
++++ b/com/abovethememe/client/dayun/Flat2dCameraHandler.java
+@@ -106,8 +106,8 @@
+         if (!(event.getScreen() instanceof LecternScreen book) || !bound(mc) || mc.gameMode == null) return;
+         int key = event.getKeyCode(), scan = event.getScanCode();
+-        if (mc.options.keyShift.matches(key, scan)) book.onClose();
+-        else if (mc.options.keyLeft.matches(key, scan))
++        if (mc.options.keyShift.matches(new net.minecraft.client.input.KeyEvent(key,scan,0))) book.onClose();
++        else if (mc.options.keyLeft.matches(new net.minecraft.client.input.KeyEvent(key,scan,0)))
+             mc.gameMode.handleInventoryButtonClick(book.getMenu().containerId, LecternMenu.BUTTON_PREV_PAGE);
+-        else if (mc.options.keyRight.matches(key, scan))
++        else if (mc.options.keyRight.matches(new net.minecraft.client.input.KeyEvent(key,scan,0)))
+             mc.gameMode.handleInventoryButtonClick(book.getMenu().containerId, LecternMenu.BUTTON_NEXT_PAGE);
+         else return;
+@@ -136,5 +136,5 @@
+         // Suppress vanilla swimming's upward impulse, without releasing the actual
+         // binding. Space held across the shore can glide on the very first air tick.
+-        event.getInput().jumping = false;
++        com.abovethememe.fabric.client.Controls.noJump(event.getInput(),1f);
+         paperAirplaneGraceTicks = 0;
+     }

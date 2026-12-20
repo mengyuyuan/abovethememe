@@ -1,0 +1,24 @@
+--- a/com/abovethememe/core/conceptknife/LivingLiquefactionHandler.java
++++ b/com/abovethememe/core/conceptknife/LivingLiquefactionHandler.java
+@@ -404,5 +404,5 @@
+             ISeveredCapability cCap = SeveredCapabilityProvider.get(entity).orElse(null);
+             if (cCap != null && getLiquidForm(cCap) != LIQUID_NONE) {
+-                if (entity.isControlledByLocalInstance()) SteamPhase.move(entity,cCap);
++                if (entity.isLocalInstanceAuthoritative()) SteamPhase.move(entity,cCap);
+                 boolean active = isActivelyLiquefied(entity);
+                 boolean isFlatNow = Math.abs(entity.getBbHeight() - LIQUID_HITBOX_HEIGHT) <= 0.02f;
+@@ -790,5 +790,5 @@
+                 BlockMechanicManager.clearBlockMask(sl, p);
+                 sl.removeBlock(p, false);
+-                TntBlock.explode(sl, p);
++                TntBlock.prime(sl,p);
+             } else if (p.getX() == center.getX() && p.getZ() == center.getZ() && p.getY() == center.getY() - 1
+                     && st.is(Blocks.GRASS_BLOCK) && sl.random.nextFloat() < 0.25f) {
+@@ -889,5 +889,6 @@
+         mob.stopRiding();
+         if (mob.isLeashed()) {
+-            mob.dropLeash(true, player == null || !player.getAbilities().instabuild);
++            if (player==null || !player.getAbilities().instabuild) mob.dropLeash();
++            else mob.removeLeash();
+         }
+ 

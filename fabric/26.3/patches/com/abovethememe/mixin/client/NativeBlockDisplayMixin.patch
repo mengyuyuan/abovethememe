@@ -1,0 +1,29 @@
+--- a/com/abovethememe/mixin/client/NativeBlockDisplayMixin.java
++++ b/com/abovethememe/mixin/client/NativeBlockDisplayMixin.java
+@@ -56,17 +56,6 @@
+     }
+ 
+-    @WrapOperation(method="addParticle",at=@At(value="INVOKE", target="Lnet/minecraft/client/renderer/LevelRenderer;addParticle(Lnet/minecraft/core/particles/ParticleOptions;ZDDDDDD)V"))
+-    private void abovethememe$placeParticle(LevelRenderer renderer, ParticleOptions options, boolean forced,
+-                                             double x,double y,double z,double dx,double dy,double dz,Operation<Void> original) {
+-        var media=HitEffects.media();
+-        if (media!=null && media.level()==(Object)this && media.particles(options,x,y,z,0,dx,dy,dz,1)) return;
+-        if (FlightVisuals.particle(options,x,y,z,dx,dy,dz)) return;
+-        Vec3 p = NativeBlockDisplay.relocate(x,y,z);
+-        if (p == Vec3.ZERO) return;
+-        original.call(renderer,options,forced,p==null?x:p.x,p==null?y:p.y,p==null?z:p.z,dx,dy,dz);
+-    }
+-
+-    @WrapOperation(method="addAlwaysVisibleParticle",at=@At(value="INVOKE", target="Lnet/minecraft/client/renderer/LevelRenderer;addParticle(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDDDD)V"))
+-    private void abovethememe$placeAlwaysVisible(LevelRenderer renderer, ParticleOptions options, boolean forced, boolean visible,
++    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="doAddParticle")
++    private void abovethememe$placeParticle(ParticleOptions options, boolean forced, boolean visible,
+                                                  double x,double y,double z,double dx,double dy,double dz,Operation<Void> original) {
+         var media=HitEffects.media();
+@@ -75,5 +64,5 @@
+         Vec3 p = NativeBlockDisplay.relocate(x,y,z);
+         if (p == Vec3.ZERO) return;
+-        original.call(renderer,options,forced,visible,p==null?x:p.x,p==null?y:p.y,p==null?z:p.z,dx,dy,dz);
++        original.call(options,forced,visible,p==null?x:p.x,p==null?y:p.y,p==null?z:p.z,dx,dy,dz);
+     }
+ }

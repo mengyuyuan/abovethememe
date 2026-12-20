@@ -1,0 +1,26 @@
+--- a/com/abovethememe/photo/PhotoPass.java
++++ b/com/abovethememe/photo/PhotoPass.java
+@@ -90,5 +90,5 @@
+         double dpi=mc.getWindow().getGuiScale();
+         float t=progress();
+-        if (print.take(1920,(int)Math.round((x-117)*dpi),(int)Math.round((y-66)*dpi),
++        if (print.take(g,1920,(int)Math.round((x-117)*dpi),(int)Math.round((y-66)*dpi),
+                 (int)Math.round(234*dpi),(int)Math.round(132*dpi))) {
+             int w=g.guiWidth(),h=g.guiHeight();
+@@ -132,13 +132,8 @@
+     private static void draw(GuiGraphicsExtractor g,PhotoPlate layer,int x,int y,int w,int h,float alpha) {
+         g.nextStratum();
+-        com.abovethememe.fabric.client.render.Effects.disableDepthTest();
+-        com.abovethememe.fabric.client.render.Effects.enableBlend();
+-        com.abovethememe.fabric.client.render.Effects.defaultBlendFunc();
+-        com.abovethememe.fabric.client.render.Effects.setShaderColor(1,1,1,alpha);
+-        g.blit(layer.image,x,y,w,h,0,0,layer.width,layer.height,layer.width,layer.height);
++        int color=(Math.round(alpha*255)<<24)|0xffffff;
++        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,layer.image,x,y,0,0,w,h,
++                layer.width,layer.height,layer.width,layer.height,color);
+         g.nextStratum();
+-        com.abovethememe.fabric.client.render.Effects.setShaderColor(1,1,1,1);
+-        com.abovethememe.fabric.client.render.Effects.disableBlend();
+-        com.abovethememe.fabric.client.render.Effects.enableDepthTest();
+     }
+ 

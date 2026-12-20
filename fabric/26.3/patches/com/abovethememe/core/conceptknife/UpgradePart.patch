@@ -1,0 +1,19 @@
+--- a/com/abovethememe/core/conceptknife/UpgradePart.java
++++ b/com/abovethememe/core/conceptknife/UpgradePart.java
+@@ -52,7 +52,7 @@
+         if (server==null || !server.isSameThread()) return false;
+         // Honor the current datapacks, including tag-based templates and plain items.
+-        for (var recipe:server.getRecipeManager().getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.SMITHING)) {
++        for (var recipe:server.getRecipeManager().recipes.byType(net.minecraft.world.item.crafting.RecipeType.SMITHING)) {
+             try {
+-                if (recipe.value().isTemplateIngredient(stack)) return true;
++                if (recipe.value().templateIngredient().map(ingredient -> ingredient.test(stack)).orElse(false)) return true;
+             } catch (RuntimeException | LinkageError ignored) { /* unsupported recipe */ }
+         }
+@@ -108,5 +108,5 @@
+         try {
+             var lines=new java.util.ArrayList<Component>();
+-            part.getItem().appendHoverText(part,null,lines,net.minecraft.world.item.TooltipFlag.Default.NORMAL);
++            part.getItem().appendHoverText(part,net.minecraft.world.item.Item.TooltipContext.EMPTY,net.minecraft.world.item.component.TooltipDisplay.DEFAULT,lines::add,net.minecraft.world.item.TooltipFlag.Default.NORMAL);
+             if (!lines.isEmpty()) {
+                 String title=lines.get(0).getString().strip();

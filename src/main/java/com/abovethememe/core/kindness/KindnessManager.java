@@ -358,15 +358,42 @@ public class KindnessManager {
         }
     }
 
+    /** Detach only this player's binding. Do not disturb a different host's unique sword. */
+    public static void releaseOnDeath(ServerPlayer player) {
+        KindnessStageHandler.clearAscensionState(player);
+        KindnessStageHandler.removeSpeedBoost(player);
+        KindnessWorldData world = KindnessWorldData.get(player.serverLevel().getServer());
+        if (player.getUUID().equals(world.getHostEntityUuid())) {
+            world.setDormant();
+            removeSwordFromPlayerInventory(player);
+        }
+    }
+
+    public static boolean hasInfection(IKindnessCapability cap) {
+        return cap != null && (cap.isInfected() || cap.isSwordHost()
+                || cap.isFullyTransformed() || cap.getKindnessProgress() > 0);
+    }
+
+    /** Only the knife can cut through the final stage. Normal remedies keep their own rules. */
+    public static boolean severInfection(ServerLevel level, LivingEntity entity) {
+        return clearKindness(level, entity, true);
+    }
+
     public static boolean cureKindness(ServerLevel level, LivingEntity entity) {
+        return clearKindness(level, entity, false);
+    }
+
+    private static boolean clearKindness(ServerLevel level, LivingEntity entity, boolean sever) {
         if (level == null || entity == null) {
             return false;
         }
         IKindnessCapability cap = KindnessCapabilityProvider.get(entity).orElse(null);
-        if (cap == null || cap.isFullyTransformed()
-                || (!cap.isInfected() && !cap.isSwordHost() && cap.getKindnessProgress() <= 0.0f)) {
-            return false;
-        }
+        if (!hasInfection(cap) || (!sever && cap.isFullyTransformed())) return false;
+        // While latched, even writing zero sets progression straight back to 100.
+        cap.setFullyTransformed(false);
+        cap.setAscendedOnce(false);
+        cap.setNextDropCooldownTicks(0);
+        cap.setProtectHurtUntilTick(0);
         KindnessStageHandler.clearAscensionState(entity);
         KindnessStageHandler.removeSpeedBoost(entity);
         if (entity instanceof Player p) {

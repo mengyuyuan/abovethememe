@@ -103,6 +103,21 @@ public record ItemSurface(ItemStack stack,MultiBufferSource buffers,SpriteConten
         return location;
     }
 
+    /** Reuse the surface resolver and cache. Keep just an 8x8 colour swatch during dissection. */
+    public static int[] swatch(String id) {
+        try {
+            var resolved=world(id,null);
+            if (resolved==null || resolved.paint()==null) return null;
+            int[] swatch=pigments(resolved.paint(),8,8);
+            if (swatch==null) return null;
+            for (int i=0;i<swatch.length;i++) {
+                int abgr=swatch[i];
+                swatch[i]=(abgr&0xff00ff00) | ((abgr&255)<<16) | ((abgr>>>16)&255);
+            }
+            return swatch;
+        } catch (RuntimeException | LinkageError unsupported) { return null; }
+    }
+
     // Transparent pixels in the donor describe its shape, not holes to punch
     // into a new object. Extend the nearest opaque edge into those pixels.
     static int[] pigments(SpriteContents ink,int w,int h) {

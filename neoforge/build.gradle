@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '1.0.3'
+version = '1.1.0-preview.19'
 // Keep the 30-minute test independent of normal builds and their class loaders.
 if (project.hasProperty('photoLongTest')) {
     layout.buildDirectory.set(file('build/photoQA/timeline-classes'))
@@ -50,7 +50,8 @@ neoForge {
         }
         gameTestServer {
             type = 'gameTestServer'
-            gameDirectory = file(project.hasProperty('photoTest') ? 'build/photoQA/gametest' : 'run/gametest')
+            gameDirectory = file(project.hasProperty('spineTest') ? 'build/spineQA/gametest' :
+                    project.hasProperty('photoTest') ? 'build/photoQA/gametest' : 'run/gametest')
             systemProperty 'neoforge.enabledGameTestNamespaces', 'abovethememe'
         }
     }
@@ -114,7 +115,11 @@ if (photoClientFixture != null) {
     }
     sourceSets.main.java.srcDir(clientFixtures)
 }
-if (providers.gradleProperty('photoTest').isPresent()) {
+if (providers.gradleProperty('spineTest').isPresent()) {
+    sourceSets.main.java.srcDir 'src/compatTest/java/com/abovethememe/core/longji'
+    sourceSets.main.java.srcDir '../src/compatTest/shared/com/abovethememe/core/longji'
+    sourceSets.main.resources.srcDir 'src/compatTest/resources'
+} else if (providers.gradleProperty('photoTest').isPresent()) {
     def photoFixtures = tasks.register('syncPhotoTests', Sync) {
         from('../src/photoTest/java') {
             filter { line -> line.replace('net.minecraftforge.', 'net.neoforged.neoforge.') }

@@ -1,0 +1,19 @@
+--- a/com/abovethememe/fabric/mixin/client/ClientActionsMixin.java
++++ b/com/abovethememe/fabric/mixin/client/ClientActionsMixin.java
+@@ -16,16 +16,4 @@
+ @Mixin(Minecraft.class)
+ abstract class ClientActionsMixin {
+-    @Shadow public Screen screen;
+-
+-    @Inject(method="setScreen",at=@At("HEAD"),cancellable=true)
+-    private void oob$change(Screen next,CallbackInfo ci) {
+-        if(screen==next) return;
+-        if(next!=null && Platform.EVENT_BUS.post(new ScreenEvent.Opening(next))) {
+-            ci.cancel();
+-            return;
+-        }
+-        if(screen!=null) Platform.EVENT_BUS.post(new ScreenEvent.Closing(screen));
+-    }
+-
+     @Inject(method="startAttack",at=@At("HEAD"),cancellable=true)
+     private void oob$attack(CallbackInfoReturnable<Boolean> cir) {

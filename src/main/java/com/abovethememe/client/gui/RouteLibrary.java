@@ -2,7 +2,6 @@ package com.abovethememe.client.gui;
 
 import com.abovethememe.core.conceptknife.RoutePattern;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.Util;
 import org.lwjgl.glfw.GLFW;
 
@@ -43,12 +42,11 @@ final class RouteLibrary {
             if (mx>=x+X[i] && mx<x+X[i+1]-2) return i;
         return -1;
     }
-    void draw(GuiGraphics g,int mx,int my,int x,int y) {
+    void draw(ThreadCanvas c,int mx,int my,int x,int y) {
         var hover=hit(mx,my,x,y);
         String[] labels={"存图","读图 "+saved.size(),"复制","粘贴"};
         for (int i=0;i<4;i++) {
-            g.fill(x+X[i],y,x+X[i+1]-2,y+16,i==hover ? 0xFF28615F : 0xFF1F3644);
-            g.drawCenteredString(mc.font,labels[i],x+(X[i]+X[i+1])/2-1,y+4,i==hover ? 0xFFFFFFFF : 0xFFAEE7D9);
+            c.word(labels[i],x+(X[i]+X[i+1])/2f-1,y+8,X[i+1]-X[i]-2,false,i==hover);
         }
     }
     boolean click(double mx,double my,int x,int y,int bits,IntConsumer load) {

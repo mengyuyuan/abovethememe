@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/BrewRecipe.java
++++ b/com/abovethememe/core/conceptknife/BrewRecipe.java
+@@ -12,5 +12,5 @@
+         if (ingredient.isEmpty()) return false;
+         for (int i=0;i<3;i++) if (!be.getItem(i).isEmpty()
+-                && be.getLevel().potionBrewing().hasMix(be.getItem(i),ingredient)) return true;
++                && be.getLevel() instanceof net.minecraft.server.level.ServerLevel level && level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.BREWING,new net.minecraft.world.item.crafting.BrewingInput(be.getItem(i),ingredient),level).isPresent()) return true;
+         return false;
+     }

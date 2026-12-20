@@ -1,0 +1,11 @@
+--- a/com/abovethememe/core/conceptknife/ProcessCuts.java
++++ b/com/abovethememe/core/conceptknife/ProcessCuts.java
+@@ -104,6 +104,6 @@
+                 if (!f.world() || !WorldConceptHandler.canModifyWorldGameRule(f.level(),f.actor())) return ItemStack.EMPTY;
+                 var world=f.level().getServer().overworld();
+-                if (!world.isRaining() || !(world.getLevelData() instanceof ServerLevelData data)) return ItemStack.EMPTY;
+-                ticks=Math.max(1,data.getRainTime());
++                if (!world.isRaining()) return ItemStack.EMPTY;
++                ticks=Math.max(1,world.getWeatherData().getRainTime());
+                 thunder=world.isThundering();
+                 world.getServer().setWeatherParameters(12000,0,false,false);

@@ -3,6 +3,7 @@ package com.abovethememe.core.conceptknife;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
@@ -62,7 +63,7 @@ public final class ItemLooks implements RuleLayer {
 
     private static boolean surface(String channel) { return BASE.equals(channel) || COAT.equals(channel); }
 
-    private static String donor(LivingEntity living) {
+    public static String donor(LivingEntity living) {
         var type=BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
         return HIDE+type.getNamespace()+"/"+living.getUUID()+"/"+living.getId()+"/"+type.getPath();
     }
@@ -82,7 +83,11 @@ public final class ItemLooks implements RuleLayer {
         if (cut) {
             if (removed(living)!=null) return false;
             cap.addSeveredKey(BARE+token);
-        } else if (!cap.getSeveredKeys().remove(BARE+token)) return false;
+        } else {
+            if (!cap.getSeveredKeys().remove(BARE+token)) return false;
+            cap.getSeveredKeys().removeIf(k -> k.startsWith(BODY) && k.length() > BODY.length()+9
+                    && samePiece(k.substring(BODY.length()+9), token));
+        }
         SeveredCapabilityProvider.syncToPersistentData(living,cap);
         ConceptKnifeDispatcher.syncSever(living);
         return true;
@@ -138,6 +143,18 @@ public final class ItemLooks implements RuleLayer {
         var root=ConceptRules.data(stack);
         return root==null || !root.contains(LIST,Tag.TAG_LIST) ? null : root.getList(LIST,Tag.TAG_STRING);
     }
+    private static boolean samePiece(String key, String token) {
+        var piece = read(key);
+        return piece != null && piece.id.toString().equals(token);
+    }
+
+    static void clearDuplicate(CompoundTag tag, UUID token) {
+        var layers = tag.getList(LIST, Tag.TAG_STRING);
+        for (int i = layers.size() - 1; i >= 0; --i)
+            if (samePiece(layers.getString(i), token.toString())) layers.remove(i);
+        if (layers.isEmpty()) tag.remove(LIST);
+    }
+
     static String paint(String row) {
         var p=read(row);
         return p!=null && surface(p.channel) ? p.item : null;
@@ -264,15 +281,28 @@ public final class ItemLooks implements RuleLayer {
         return part.paper();
     }
 
+    static boolean restores(Focus f,ItemStack stack,String key) {
+        if (!key.startsWith(PREFIX)) return false;
+        var part=read(key.substring(PREFIX.length()));
+        if (part==null) return false;
+        if (f!=null && f.block()) return BlockSurfaces.hasCut(f,part.id,surface(part.channel));
+        if (f!=null && f.target() instanceof LivingEntity living)
+            return surface(part.channel) && part.item.startsWith(HIDE) && (BARE+part.id).equals(removed(living));
+        String channel=surface(part.channel) ? BASE : part.channel;
+        return stack!=null && !stack.isEmpty() && cut(stack,channel)
+                && part.id.equals(ConceptRules.data(stack).getUUID(hole(channel)));
+    }
+
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
         var part=read(key);
         if (part==null) return false;
-        if (f.block()) return BlockSurfaces.give(f,key,part.id,part.item,surface(part.channel));
+        if (f.block()) return BlockSurfaces.give(f,key,part.id,surface(part.channel));
         if (surface(part.channel) && f.target() instanceof LivingEntity living && part.item.startsWith(HIDE)
                 && change(living,part.id.toString(),false)) return true;
         String channel=surface(part.channel) ? BASE : part.channel;
-        if (f.item() && cut(f.stack(),channel) && source(f.stack()).equals(part.item)
+        if (f.item() && cut(f.stack(),channel)
                 && part.id.equals(ConceptRules.data(f.stack()).getUUID(hole(channel)))) {
+            clearDuplicate(ConceptRules.write(f.stack()), part.id);
             ConceptRules.clear(f.stack(),hole(channel));
             return true;
         }

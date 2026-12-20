@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ReleaseSamples.java
++++ b/com/abovethememe/core/conceptknife/ReleaseSamples.java
+@@ -105,5 +105,5 @@
+             // A whole cut excludes every child and vice versa, even for an
+             // old screen's request. A missing child can still be restored.
+-            if (times.size()>1 || !choices.contains(id) || flipped!=null && times.stream().anyMatch(flipped::getBoolean))
++            if (times.size()>1 || !choices.contains(id) || flipped!=null && times.stream().anyMatch(t -> flipped.getBooleanOr(t,false)))
+                 choices.addAll(times);
+         });

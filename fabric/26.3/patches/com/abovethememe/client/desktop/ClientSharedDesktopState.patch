@@ -1,0 +1,33 @@
+--- a/com/abovethememe/client/desktop/ClientSharedDesktopState.java
++++ b/com/abovethememe/client/desktop/ClientSharedDesktopState.java
+@@ -377,17 +377,17 @@
+                 .withStyle(style -> style.withColor(ChatFormatting.GREEN)
+                         .withBold(true)
+-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share session"))
+-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
++                        .withClickEvent(new ClickEvent.RunCommand("/oobdesktop share session"))
++                        .withHoverEvent(new HoverEvent.ShowText(
+                                 Component.literal("仅本次访客期间向进入你裂缝的玩家实时传输真实桌面画面；访客全部离开后自动关闭。"))));
+         MutableComponent btnPermanent = Component.literal("[★ 永久开启共享]")
+                 .withStyle(style -> style.withColor(ChatFormatting.GOLD)
+                         .withBold(true)
+-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share on"))
+-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
++                        .withClickEvent(new ClickEvent.RunCommand("/oobdesktop share on"))
++                        .withHoverEvent(new HoverEvent.ShowText(
+                                 Component.literal("写入客户端配置，后续访客进入你裂缝时自动看到你的真实桌面（可随时用 /oobdesktop share off 关闭）。"))));
+         MutableComponent btnDeny = Component.literal("[✕ 保持脱敏]")
+                 .withStyle(style -> style.withColor(ChatFormatting.GRAY)
+-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oobdesktop share off"))
+-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
++                        .withClickEvent(new ClickEvent.RunCommand("/oobdesktop share off"))
++                        .withHoverEvent(new HoverEvent.ShowText(
+                                 Component.literal("不共享真实屏幕，仅让对方看到脱敏窗口轮廓。"))));
+         mc.player.sendSystemMessage(Component.literal("  ")
+@@ -616,5 +616,5 @@
+                 }
+                 remoteDesktopTexture = new DynamicTexture(() -> "abovethememe/ClientSharedDesktopState", pending.image());
+-                remoteDesktopTexture.setFilter(true, false);
++                com.abovethememe.fabric.client.render.Frames.linear(remoteDesktopTexture,false);
+             }
+         }

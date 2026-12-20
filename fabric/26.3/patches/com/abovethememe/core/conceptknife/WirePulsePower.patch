@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/WirePulsePower.java
++++ b/com/abovethememe/core/conceptknife/WirePulsePower.java
+@@ -81,5 +81,5 @@
+         if (refresh.remove(pos)) setDirty();
+         if (level.getBlockState(pos).is(Blocks.REDSTONE_WIRE))
+-            level.neighborChanged(pos, Blocks.REDSTONE_WIRE, pos.below());
++            level.neighborChanged(pos, Blocks.REDSTONE_WIRE, null);
+     }
+ 

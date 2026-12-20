@@ -1,0 +1,21 @@
+--- a/com/abovethememe/fabric/mixin/SoundWorldMixin.java
++++ b/com/abovethememe/fabric/mixin/SoundWorldMixin.java
+@@ -18,14 +18,14 @@
+ @Mixin(net.minecraft.server.level.ServerLevel.class)
+ abstract class SoundWorldMixin {
+-    @Inject(method="playSeededSound(Lnet/minecraft/world/entity/player/Player;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
++    @Inject(method="playSeededSound(Lnet/minecraft/world/entity/Entity;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+             at=@At("HEAD"),cancellable=true)
+-    private void oob$placed(Player except,double x,double y,double z,Holder<SoundEvent> sound,SoundSource category,
++    private void oob$placed(Entity except,double x,double y,double z,Holder<SoundEvent> sound,SoundSource category,
+             float volume,float pitch,long seed,CallbackInfo ci) {
+         if(Platform.EVENT_BUS.post(new PlayLevelSoundEvent.AtPosition((Level)(Object)this,sound,category,volume,pitch,new Vec3(x,y,z)))) ci.cancel();
+     }
+ 
+-    @Inject(method="playSeededSound(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
++    @Inject(method="playSeededSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+             at=@At("HEAD"),cancellable=true)
+-    private void oob$actor(Player except,Entity actor,Holder<SoundEvent> sound,SoundSource category,
++    private void oob$actor(Entity except,Entity actor,Holder<SoundEvent> sound,SoundSource category,
+             float volume,float pitch,long seed,CallbackInfo ci) {
+         if(Platform.EVENT_BUS.post(new PlayLevelSoundEvent.AtEntity((Level)(Object)this,sound,category,volume,pitch,actor))) ci.cancel();

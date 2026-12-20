@@ -26,7 +26,8 @@ public class RealityLogEntry {
         EXPLOSION,
         ANOMALY,
         LAW_OVERRIDE,
-        STORY
+        STORY,
+        TERRAIN
     }
 
     private final int id;
@@ -126,7 +127,12 @@ public class RealityLogEntry {
         return "[" + formattedId() + "] [" + category.name() + "] " + body + lockSuffix;
     }
 
-    public record ClientView(int id, String categoryName, String timestamp, String text, boolean locked, boolean redacted) {
+    public record ClientView(int id, String categoryName, String timestamp, String text, boolean locked, boolean redacted,
+                             String subject, String object, String detail, int count, int saved) {
+        public ClientView(int id, String categoryName, String timestamp, String text, boolean locked, boolean redacted) {
+            this(id, categoryName, timestamp, text, locked, redacted, "", "", "", 0, 0);
+        }
+
         public String formattedLine() {
             String body = redacted ? "████████ [REDACTED BY AUTHOR]" : text;
             return String.format(Locale.ROOT, "[#%04d] [%s] %s", id, categoryName, body);
@@ -139,6 +145,11 @@ public class RealityLogEntry {
             buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(text, 512), 512);
             buf.writeBoolean(locked);
             buf.writeBoolean(redacted);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(subject, 128), 128);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(object, 128), 128);
+            buf.writeUtf(com.abovethememe.network.PacketWireUtil.clampUtf(detail, 128), 128);
+            buf.writeVarInt(count);
+            buf.writeVarInt(saved);
         }
 
         public static ClientView read(FriendlyByteBuf buf) {
@@ -148,12 +159,14 @@ public class RealityLogEntry {
                     buf.readUtf(24),
                     buf.readUtf(512),
                     buf.readBoolean(),
-                    buf.readBoolean()
+                    buf.readBoolean(),
+                    buf.readUtf(128), buf.readUtf(128), buf.readUtf(128),
+                    buf.readVarInt(), buf.readVarInt()
             );
         }
     }
 
     public ClientView toClientView() {
-        return new ClientView(id, category.name(), timestamp, text, locked(), redacted);
+        return BrushTraces.view(this);
     }
 }

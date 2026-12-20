@@ -433,7 +433,7 @@ public final class BlockSkillGrafts {
                 }
             }
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT,
-                    BLOCK_RECOVER_ABILITY, p.key(), title, detail + "\n" + action, false,
+                    BLOCK_RECOVER_ABILITY, p.key(), ConceptBranch.paperPrefix(p.tag.getString(TAG_KEY_ID), "")+title, detail + "\n" + action, false,
                     (UpgradePart.paper(p.tag) || MountArmor.paper(p.tag) || LoomPattern.paper(p.tag) || NativeMeal.paper(p.tag) || ArmorShell.paper(p.tag) || IngredientPower.paper(p.tag) || ItemPowerActivation.isPower(p.tag)) ? p.tag.getString(TAG_SOURCE_ITEM_ID) : ""));
         }
     }

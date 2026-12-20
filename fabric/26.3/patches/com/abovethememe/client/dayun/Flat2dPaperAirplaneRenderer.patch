@@ -1,0 +1,24 @@
+--- a/com/abovethememe/client/dayun/Flat2dPaperAirplaneRenderer.java
++++ b/com/abovethememe/client/dayun/Flat2dPaperAirplaneRenderer.java
+@@ -98,9 +98,9 @@
+             poseStack.rotate(Axis.ZP.rotationDegrees(bankRoll + flutter));
+ 
+             Identifier skinTex = (player instanceof AbstractClientPlayer acp)
+                     ? acp.getSkin().body().texturePath()
+-                    : DefaultPlayerSkin.get(player.getUUID()).texture();
++                    : DefaultPlayerSkin.get(player.getUUID()).body().texturePath();
+             VertexConsumer vc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entitySolid(skinTex));
+             PoseStack.Pose p = poseStack.last();
+ 
+             // Shared origami vertices (nose along -Z, tail along +Z)
+@@ -204,9 +204,9 @@
+             poseStack.rotate(Axis.ZP.rotationDegrees(roll));
+ 
+             Identifier skinTex = (player instanceof AbstractClientPlayer acp)
+                     ? acp.getSkin().body().texturePath()
+-                    : DefaultPlayerSkin.get(player.getUUID()).texture();
++                    : DefaultPlayerSkin.get(player.getUUID()).body().texturePath();
+             VertexConsumer vc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entitySolid(skinTex));
+             PoseStack.Pose p = poseStack.last();
+ 
+             // Tapered origami paper-boat hull (bow at -Z, stern at +Z, peak sail at y=0.58)

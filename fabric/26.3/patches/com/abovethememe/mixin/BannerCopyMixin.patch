@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/BannerCopyMixin.java
++++ b/com/abovethememe/mixin/BannerCopyMixin.java
+@@ -11,5 +11,5 @@
+ @Mixin(BannerDuplicateRecipe.class)
+ public abstract class BannerCopyMixin {
+-    @ModifyReturnValue(method="assemble(Lnet/minecraft/world/item/crafting/CraftingInput;Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/world/item/ItemStack;",at=@At("RETURN"))
++    @ModifyReturnValue(method="assemble(Lnet/minecraft/world/item/crafting/CraftingInput;)Lnet/minecraft/world/item/ItemStack;",at=@At("RETURN"))
+     private ItemStack abovethememe$print(ItemStack result,CraftingInput grid) {
+         return GraftCopies.print(grid,result);

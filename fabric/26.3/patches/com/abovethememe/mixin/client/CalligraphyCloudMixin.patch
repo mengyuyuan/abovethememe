@@ -1,0 +1,25 @@
+--- a/com/abovethememe/mixin/client/CalligraphyCloudMixin.java
++++ b/com/abovethememe/mixin/client/CalligraphyCloudMixin.java
+@@ -1,4 +1,7 @@
+ package com.abovethememe.mixin.client;
+ 
++import net.minecraft.client.renderer.GameRenderer;
++import net.minecraft.client.CloudStatus;
++import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+ import com.abovethememe.client.vfx.CalligraphyElementalVfxRenderer;
+ import net.minecraft.client.renderer.LevelRenderer;
+@@ -9,9 +12,10 @@
+ 
+ /** Clouds normally draw after the sky pass. Do not put a second ceiling in front of the spell. */
+-@Mixin(LevelRenderer.class)
++@Mixin(GameRenderer.class)
+ public abstract class CalligraphyCloudMixin {
+-    @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true, require = 0)
+-    private void abovethememe$replaceCloudLayer(CallbackInfo ci) {
+-        if (CalligraphyElementalVfxRenderer.hasCustomCeiling()) ci.cancel();
++    @ModifyExpressionValue(method="extractOptions", at=@At(value="INVOKE",
++            target="Lnet/minecraft/client/Options;getCloudStatus()Lnet/minecraft/client/CloudStatus;"))
++    private CloudStatus abovethememe$replaceCloudLayer(CloudStatus normal) {
++        return CalligraphyElementalVfxRenderer.hasCustomCeiling() ? CloudStatus.OFF : normal;
+     }
+ }

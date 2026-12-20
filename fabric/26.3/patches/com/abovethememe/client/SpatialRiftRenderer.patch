@@ -1,0 +1,23 @@
+--- a/com/abovethememe/client/SpatialRiftRenderer.java
++++ b/com/abovethememe/client/SpatialRiftRenderer.java
+@@ -153,13 +153,12 @@
+ 
+     @Override
+-    protected void renderNameTag(SpatialRiftEntity entity, Component displayName, PoseStack poseStack,
+-                                 MultiBufferSource buffer, int packedLight, float partialTick) {
+-        poseStack.pushPose();
++    protected void submitNameDisplay(State<SpatialRiftEntity> state,PoseStack poses,
++                                     net.minecraft.client.renderer.SubmitNodeCollector submits,
++                                     net.minecraft.client.renderer.state.level.CameraRenderState camera) {
++        poses.pushPose();
+         try {
+-            poseStack.translate(0.0, entity.getRiftType() == SpatialRiftEntity.TYPE_DEFLECT_SHIELD ? 0.35 : 1.15, 0.0);
+-            super.renderNameTag(entity, displayName, poseStack, buffer, packedLight, partialTick);
+-        } finally {
+-            poseStack.popPose();
+-        }
++            poses.translate(0.0, state.actor.getRiftType()==SpatialRiftEntity.TYPE_DEFLECT_SHIELD?0.35:1.15, 0.0);
++            super.submitNameDisplay(state,poses,submits,camera);
++        } finally { poses.popPose(); }
+     }
+ 

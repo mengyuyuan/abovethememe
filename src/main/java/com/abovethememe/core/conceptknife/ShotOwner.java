@@ -8,6 +8,10 @@ import net.minecraft.world.entity.projectile.Projectile;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.util.List;
+import java.util.Optional;
+import net.minecraft.network.syncher.EntityDataAccessor;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -16,36 +20,69 @@ import java.util.UUID;
  * owner identifier. Never infer an owner from distance or run mod methods. */
 final class ShotOwner {
     private ShotOwner() {}
-    private static final Set<String> FIELDS=Set.of("owneruuid","shooteruuid","casteruuid","throweruuid");
+    // Some launchers only publish their shooter through SynchedEntityData. Use the
+    // actual UUID type, never an arbitrary Optional or a nearby entity's position.
+    private record Identity(String role,Field field,EntityDataAccessor<?> channel,boolean optional) {
+        static Identity inspect(Field f) throws IllegalAccessException {
+            String role=f.getName().replace("_","").toLowerCase(Locale.ROOT);
+            if (role.endsWith("uuid")) role=role.substring(0,role.length()-4);
+            if (!ROLES.contains(role)) return null;
+            if (!Modifier.isStatic(f.getModifiers()))
+                return f.getType()==UUID.class && f.trySetAccessible() ? new Identity(role,f,null,false) : null;
+            if (f.getType()!=EntityDataAccessor.class || !(f.getGenericType() instanceof ParameterizedType data)) return null;
+            var value=data.getActualTypeArguments()[0];
+            boolean optional=value instanceof ParameterizedType box && box.getRawType()==Optional.class
+                    && box.getActualTypeArguments()[0]==UUID.class;
+            if ((!optional && value!=UUID.class) || !f.trySetAccessible()) return null;
+            return f.get(null) instanceof EntityDataAccessor<?> channel ? new Identity(role,null,channel,optional) : null;
+        }
 
-    private static final ClassValue<java.util.List<Field>> SOURCES=new ClassValue<>() {
-        @Override protected java.util.List<Field> computeValue(Class<?> type) {
-            var result=new java.util.ArrayList<Field>();
-            for (Class<?> c=type;c!=null && c!=Entity.class;c=c.getSuperclass()) {
-                for (var f:c.getDeclaredFields()) {
-                    if (Modifier.isStatic(f.getModifiers()) || f.getType()!=UUID.class) continue;
-                    String name=f.getName().replace("_","").toLowerCase(Locale.ROOT);
-                    if (FIELDS.contains(name) && f.trySetAccessible()) result.add(f);
+        UUID get(Entity shot) throws IllegalAccessException {
+            if (field!=null) return (UUID)field.get(shot);
+            Object value=shot.getEntityData().get(channel);
+            return (UUID)(optional ? ((Optional<?>)value).orElse(null) : value);
+        }
+
+        @SuppressWarnings("unchecked")
+        void set(Entity shot,UUID id) throws IllegalAccessException {
+            if (field!=null) field.set(shot,id);
+            else shot.getEntityData().set((EntityDataAccessor<Object>)channel,optional ? Optional.of(id) : id);
+        }
+    }
+
+    private static final Set<String> ROLES=Set.of("owner","shooter","caster","thrower");
+    private static final ClassValue<List<Identity>> SOURCES=new ClassValue<>() {
+        @Override protected List<Identity> computeValue(Class<?> type) {
+            var result=new java.util.ArrayList<Identity>();
+            try {
+                for (Class<?> c=type;c!=null && c!=Entity.class;c=c.getSuperclass()) {
+                    for (var field:c.getDeclaredFields()) {
+                        var source=Identity.inspect(field);
+                        if (source!=null) result.add(source);
+                    }
                 }
+            } catch (IllegalAccessException | RuntimeException | LinkageError unavailable) {
+                return List.of();
             }
-            return java.util.List.copyOf(result);
+            return List.copyOf(result);
         }
     };
 
     // Some mods implement the same shooting contract on plain entities.
     // Resolve its shape once. Inspecting an item never fires a probe shot.
-    private record Binding(Field owner,Field network,Field actor,boolean effect) {}
-    private static final ClassValue<java.util.Optional<Binding>> PLAIN=new ClassValue<>() {
-        @Override protected java.util.Optional<Binding> computeValue(Class<?> type) {
+    private record Binding(List<Identity> owners,Field network,Field actor,boolean effect) {}
+    private static final ClassValue<Optional<Binding>> PLAIN=new ClassValue<>() {
+        @Override protected Optional<Binding> computeValue(Class<?> type) {
             try {
                 var fields=SOURCES.get(type);
-                if (fields.size()!=1) return java.util.Optional.empty();
-                Field owner=fields.get(0);
-                if (Modifier.isFinal(owner.getModifiers())) return java.util.Optional.empty();
+                if (fields.isEmpty()) return Optional.empty();
+                String prefix=fields.get(0).role;
+                for (var id:fields) {
+                    if (!id.role.equals(prefix) || id.field!=null && Modifier.isFinal(id.field.getModifiers()))
+                        return Optional.empty();
+                }
                 boolean launch=false;
                 Field network=null,actor=null;
-                String prefix=owner.getName().replace("_","").toLowerCase(Locale.ROOT);
-                prefix=prefix.substring(0,prefix.length()-4);
                 for (Class<?> c=type;c!=null && c!=Entity.class;c=c.getSuperclass()) {
                     for (var method:c.getDeclaredMethods()) {
                         if (Modifier.isStatic(method.getModifiers()) || method.getReturnType()!=void.class) continue;
@@ -63,22 +100,22 @@ final class ShotOwner {
                         // caster and the matching UUID must travel as a single pair.
                         if (name.equals(prefix) && LivingEntity.class.isAssignableFrom(f.getType())) {
                             if (actor!=null || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible())
-                                return java.util.Optional.empty();
+                                return Optional.empty();
                             actor=f;
                         }
                         if (f.getType()!=int.class || !name.equals(prefix+"networkid") && !name.equals(prefix+"id")) continue;
                         if (network!=null || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible())
-                            return java.util.Optional.empty();
+                            return Optional.empty();
                         network=f;
                     }
                 }
                 if (!launch && actor==null && ReturningCast.supported(type)) launch=true;
                 if (launch || actor!=null && ProjectileInheritance.hasEffectState(type))
-                    return java.util.Optional.of(new Binding(owner,network,actor,!launch));
+                    return Optional.of(new Binding(fields,network,actor,!launch));
             } catch (RuntimeException | LinkageError unavailable) {
                 // Leave an unsupported callback on its original item.
             }
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
     };
 
@@ -101,7 +138,7 @@ final class ShotOwner {
         if (!(shot.level() instanceof net.minecraft.server.level.ServerLevel level) || !plain(shot)) return null;
         try {
             var binding=PLAIN.get(shot.getClass()).orElseThrow();
-            var id=(UUID)binding.owner.get(shot);
+            var id=identity(binding.owners,shot);
             if (binding.actor!=null && binding.actor.get(shot) instanceof LivingEntity caster)
                 return caster.level()==level && caster.getUUID().equals(id) ? caster : null;
             return id!=null && level.getEntity(id) instanceof LivingEntity living ? living : null;
@@ -117,12 +154,23 @@ final class ShotOwner {
         if (binding==null) return false;
         try {
             if (binding.actor!=null) binding.actor.set(shot,owner);
-            binding.owner.set(shot,owner.getUUID());
+            for (var source:binding.owners) source.set(shot,owner.getUUID());
             if (binding.network!=null) binding.network.setInt(shot,owner.getId());
             return castBy(shot,owner);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return false;
         }
+    }
+
+    private static UUID identity(List<Identity> sources,Entity entity) throws IllegalAccessException {
+        UUID id=null;
+        for (var source:sources) {
+            var value=source.get(entity);
+            if (value==null) continue;
+            if (id!=null && !id.equals(value)) return null;
+            id=value;
+        }
+        return id;
     }
 
     static boolean belongs(Entity entity,UUID id) {
@@ -133,14 +181,7 @@ final class ShotOwner {
         if (entity instanceof LivingEntity || entity instanceof ItemEntity || entity instanceof ExperienceOrb)
             return false;
         try {
-            boolean matched=false;
-            for (var source:SOURCES.get(entity.getClass())) {
-                var candidate=source.get(entity);
-                if (candidate==null) continue;
-                if (!id.equals(candidate)) return false;
-                matched=true;
-            }
-            return matched;
+            return id!=null && id.equals(identity(SOURCES.get(entity.getClass()),entity));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError missing) {
             return false;
         }

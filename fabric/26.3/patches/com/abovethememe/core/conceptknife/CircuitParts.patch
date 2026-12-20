@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/CircuitParts.java
++++ b/com/abovethememe/core/conceptknife/CircuitParts.java
+@@ -148,5 +148,5 @@
+             level.scheduleTick(pos,state.getBlock(),2);
+         else if (state.is(Blocks.REPEATER))
+-            level.neighborChanged(pos,state.getBlock(),pos);
++            level.neighborChanged(pos,state.getBlock(),null);
+     }
+ }

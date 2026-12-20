@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/PlayerBlockCaptivityManager.java
++++ b/com/abovethememe/core/conceptknife/PlayerBlockCaptivityManager.java
+@@ -1056,5 +1056,5 @@
+         sp.setPos(x, y, z);
+         if (sp.connection != null && !(sp instanceof FakePlayer) && (forceClientSync || distSq > 0.0025)) {
+-            sp.connection.teleport(x, y, z, 0.0f, 0.0f, KEEP_ROTATION);
++            sp.connection.teleport(new net.minecraft.world.entity.PositionMoveRotation(new net.minecraft.world.phys.Vec3(x,y,z),net.minecraft.world.phys.Vec3.ZERO,0.0f,0.0f),KEEP_ROTATION);
+         }
+     }

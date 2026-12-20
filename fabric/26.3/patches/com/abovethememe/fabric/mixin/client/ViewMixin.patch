@@ -1,0 +1,12 @@
+--- a/com/abovethememe/fabric/mixin/client/ViewMixin.java
++++ b/com/abovethememe/fabric/mixin/client/ViewMixin.java
+@@ -14,9 +14,4 @@
+ @Mixin(GameRenderer.class)
+ abstract class ViewMixin {
+-    @ModifyReturnValue(method="getFov",at=@At("RETURN"))
+-    private double oob$view(double fov) {
+-        return Platform.EVENT_BUS.fire(new ViewportEvent.ComputeFov(fov)).getFOV();
+-    }
+-
+     @Inject(method="render",at=@At("HEAD"))
+     private void oob$begin(CallbackInfo ci) {

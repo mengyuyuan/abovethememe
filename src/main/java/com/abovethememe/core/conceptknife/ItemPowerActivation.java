@@ -200,6 +200,16 @@ public final class ItemPowerActivation {
         return true;
     }
 
+    static void rememberComponents(CompoundTag row,CompoundTag state) {
+        // 1.20.1 stores the original mod's item fields directly in NBT.
+    }
+
+    static boolean rejoinComponents(ItemStack target,CompoundTag row,CompoundTag state) {
+        if (target.isDamageableItem() && state.contains("Damage",Tag.TAG_INT))
+            target.setDamageValue(Math.max(target.getDamageValue(),state.getInt("Damage")));
+        return true;
+    }
+
     /** Return a self-contained canonical paper, also readable when the source mod is absent. */
     public static CompoundTag sanitize(CompoundTag paper) {
         ResourceLocation id = id(paper);

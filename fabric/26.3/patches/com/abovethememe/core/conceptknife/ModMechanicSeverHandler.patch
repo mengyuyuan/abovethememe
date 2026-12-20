@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/ModMechanicSeverHandler.java
++++ b/com/abovethememe/core/conceptknife/ModMechanicSeverHandler.java
+@@ -598,5 +598,5 @@
+     private static boolean isInfectionAuraMatched(LivingEntity source, String effNs, MobEffect eff) {
+         if ("minecraft".equals(effNs)) {
+-            return eff == MobEffects.WITHER
++            return eff == MobEffects.WITHER.value()
+                     && (source instanceof net.minecraft.world.entity.boss.wither.WitherBoss
+                     || source instanceof net.minecraft.world.entity.monster.skeleton.WitherSkeleton);
+@@ -1310,5 +1310,5 @@
+                     } catch (Throwable ignored) {
+                     }
+-                    target.kill();
++                    target.kill((net.minecraft.server.level.ServerLevel)target.level());
+                 }
+                 if (target.isAlive() && target.getHealth() > 0.0f) {

@@ -76,11 +76,11 @@ final class ProjectileInheritance extends SavedData {
                 && ResourceLocation.tryParse(tag.getAsString()) != null;
     }
 
-    // Extra timed and visual settings stay on the synchronized fields of
-    // temporary casts. Never broaden the saved-NBT filter or copy a world yaw.
+    // Some temporary spell entities keep their wind-up on synchronized
+    // data, others only write it when saved. Never copy a world yaw.
     private static boolean effectField(String name) {
-        return switch (name.replace("_","").toLowerCase(Locale.ROOT)) {
-            case "lifespan","lifetime","maxticks","duration","offset","phase","state" -> true;
+        return HitSpawns.timing(name) || switch (name.replace("_","").toLowerCase(Locale.ROOT)) {
+            case "duration","offset","phase","state" -> true;
             default -> false;
         };
     }
@@ -141,9 +141,12 @@ final class ProjectileInheritance extends SavedData {
         try {
             CompoundTag raw = shot.saveWithoutId(new CompoundTag());
             CompoundTag fields = new CompoundTag();
+            boolean effect = ShotOwner.effect(shot);
             for (String name : raw.getAllKeys()) {
                 if (fields.size() == 48) break;
-                if (field(name) && scalar(raw.get(name))) fields.put(name, raw.get(name).copy());
+                Tag value = raw.get(name);
+                if ((field(name) || effect && HitSpawns.timing(name) && value instanceof NumericTag) && scalar(value))
+                    fields.put(name, value.copy());
             }
             fields.merge(ShotSignature.discriminators(raw));
             // A scalar, serialized flight mode may be the only difference

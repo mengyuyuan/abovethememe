@@ -175,6 +175,7 @@ public final class OobArchiveRepository {
         list.add(buildEggEntry());
         list.add(buildCameraEntry());
         list.add(buildFingerEntry());
+        list.add(buildDragonSpineEntry());
         list.add(buildAuthorBrushEntry());
         list.add(buildConceptSampleEntry());
         list.add(buildConceptGraftProtocolEntry());
@@ -493,8 +494,11 @@ public final class OobArchiveRepository {
                 ArchiveBlock.bullet("主手执笔，左键收录非玩家生物。副手放普通白纸，右键复写最近一次成功的摹本。取下白纸就能恢复原来的书道术式。"),
                 ArchiveBlock.bullet("招式优先复现，只有状态时会把增益给自己、减益给准星目标。也可在「言出法随」写下「复写招式」「给我复写增益」或「给周围敌人复写减益」。"),
                 ArchiveBlock.bullet("在法典查看收录的状态 ID。例如写「给我施加状态 minecraft:speed 2级 30秒」，再写「清除我的状态 minecraft:speed」即可撤去。替换为已加载模组的状态 ID 同样有效。"),
-                ArchiveBlock.heading("认知层 · 实录篡改、故事续写与世界法则总账"),
-                ArchiveBlock.bullet("【改过去（日志篡改）】：支持修改/涂黑 9 类实时世界日志（环境、实体、生成、伤害、死亡、仇恨、物品、爆炸与异常感染），并在服务端硬盘维护无锁文件 logs/oob_reality.log，可用系统记事本随时 Ctrl+S 热同步改写现实。"),
+                ArchiveBlock.heading("认知层 · 世界为稿"),
+                ArchiveBlock.bullet("拿笔瞄准人、掉落物、方块或空中的一句话，按 X。点选散出的词，改完按 Enter。Tab 可转向自己、另一只手或天地，Ctrl+F 寻词。"),
+                ArchiveBlock.bullet("对羊写「羊毛=粉，名字=一朵云」。对地面写「填充=玻璃，范围=3，轮廓=圆环」。对伤痕写「转给=攻击者」。"),
+                ArchiveBlock.bullet("连续挖走或摆下同一种方块会留下一句实录。写「复原」就能还原原处，写「方块=冰」就让冰出现在同一排位置。"),
+                ArchiveBlock.bullet("【改过去（日志篡改）】：记录环境、实体、生成、伤害、死亡、仇恨、物品、爆炸、地形与异常感染，并在服务端硬盘维护无锁文件 logs/oob_reality.log，可用系统记事本随时 Ctrl+S 热同步改写现实。"),
                 ArchiveBlock.bullet("【写未来（中文故事分幕）】：支持包含先后时序与代词指代（“它/随后/三秒后”）的连贯中文剧本，自动分幕演化天象、生物变形与忠诚召唤、时空冻结、地形筑墙与局部现实法则区；亦可潜行右键对任意普通道具写下朱批注脚赋予真实战斗权能。"),
                 ArchiveBlock.bullet("在「写未来」中写下「马騳骉只迁往伤过马的生物」「苦闷马铃薯只能在无人注视的农田里重生」或「善良之剑的最后一次奉献由世界承担」。"),
                 ArchiveBlock.bullet("世界法则持续保存。分别写「撤销马騳骉迁徙律」「撤销苦闷寻根律」「撤销善良代偿律」可恢复常规。"),
@@ -596,6 +600,26 @@ public final class OobArchiveRepository {
                 ArchiveBlock.secretPara("客人说合影少洗了一张。我指给他看，一张在柜台，一张在墙上。他摇头说，第二张里的人刚刚跟着第一张走了。")));
         return new ArchiveEntry("memory_camera","OOB-留影相机","留影相机",
                 "待定",0x79B9C4,AnomalyDepth.MEMORY_CAMERA.label()+" 级","留影记录","可以走进的相片",map);
+    }
+
+    private static ArchiveEntry buildDragonSpineEntry() {
+        Map<TruthLayer, List<ArchiveBlock>> map = new EnumMap<>(TruthLayer.class);
+        map.put(TruthLayer.SURFACE, List.of(
+                ArchiveBlock.heading("仓库清点单 · 八副轭，九份口粮"),
+                ArchiveBlock.para("八条龙拖着一口青铜棺。锁链伸进棺缝，一根也没有钉死。每到饭点，守仓人总得多盛一碗。")));
+        map.put(TruthLayer.COGNITION, List.of(
+                ArchiveBlock.heading("试举"),
+                ArchiveBlock.bullet("对空右键让龙脊从腰间长到后颈。也能对另一名玩家右键，长在他身上。入体的人按 R，真龙就会从肩后窜出去。"),
+                ArchiveBlock.bullet("按 Y 坐上青铜棺。每次药名浮现，看看自己的肩、胸和手臂。数到第九个，看看谁在拉谁。按键可在控制设置里改。")));
+        map.put(TruthLayer.DECONSTRUCTION, List.of(
+                ArchiveBlock.heading("受力记录"),
+                ArchiveBlock.bullet("锁链会把生物、掉落物和下落中的方块拉向前方十二格。落棺后半分钟内再放真龙，或从四格高处跳下去。"),
+                ArchiveBlock.bullet("用概念刀解构自己或另一名宿主，切下「龙脊」。在背包里拿起原件，右键空收容盒装入。")));
+        map.put(TruthLayer.TRUTH, List.of(
+                ArchiveBlock.secretNote("第九份口粮"),
+                ArchiveBlock.secretPara("我敲了敲棺盖，问里头那位还有多远。它说，还差三组。")));
+        return new ArchiveEntry("dragon_spine","OOB-CN-209","龙脊",
+                "神话级",0xE3AE5B,"5 级","训练记录","八龙拖棺，一龙划船",map);
     }
 
     private static ArchiveEntry buildFingerEntry() {

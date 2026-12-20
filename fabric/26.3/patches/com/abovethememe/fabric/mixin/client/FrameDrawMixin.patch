@@ -1,0 +1,32 @@
+--- a/com/abovethememe/fabric/mixin/client/FrameDrawMixin.java
++++ b/com/abovethememe/fabric/mixin/client/FrameDrawMixin.java
+@@ -1,4 +1,8 @@
+ package com.abovethememe.fabric.mixin.client;
+ 
++import com.abovethememe.fabric.client.render.Actors;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import net.minecraft.client.renderer.entity.state.ItemFrameRenderState;
+ import com.abovethememe.fabric.Platform;
+ import com.abovethememe.fabric.client.ClientEvents.*;
+@@ -14,12 +18,13 @@
+ @Mixin(ItemFrameRenderer.class)
+ abstract class FrameDrawMixin {
+-    // The inner pose for the wooden frame is popped, the stack still contains
+-    // the pose for the actual item. A film draws relative to the full frame.
+-    @Inject(method="render(Lnet/minecraft/world/entity/decoration/ItemFrame;FFLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;I)V",
++    @Inject(method="submit(Lnet/minecraft/client/renderer/entity/state/ItemFrameRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
+             at=@At(value="INVOKE",target="Lcom/mojang/blaze3d/vertex/PoseStack;scale(FFF)V",ordinal=1),cancellable=true)
+-    private void oob$frame(ItemFrame frame,float yaw,float tick,PoseStack pose,MultiBufferSource out,int light,CallbackInfo ci) {
+-        if(Platform.EVENT_BUS.post(new RenderItemInFrameEvent(pose,out,light,frame))) {
+-            pose.popPose();
+-            ci.cancel();
++    private void oob$frame(ItemFrameRenderState state,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera,CallbackInfo ci) {
++        if (!(Actors.owner(state) instanceof ItemFrame frame)) return;
++        try(var scope=MultiBufferSource.enter(out)) {
++            if (Platform.EVENT_BUS.post(new RenderItemInFrameEvent(pose,scope.source(),state.lightCoords,frame))) {
++                pose.popPose();
++                ci.cancel();
++            }
+         }
+     }

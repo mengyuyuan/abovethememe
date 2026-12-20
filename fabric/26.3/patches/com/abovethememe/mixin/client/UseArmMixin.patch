@@ -1,0 +1,43 @@
+--- a/com/abovethememe/mixin/client/UseArmMixin.java
++++ b/com/abovethememe/mixin/client/UseArmMixin.java
+@@ -11,10 +11,15 @@
+ @Mixin(HumanoidModel.class)
+ public abstract class UseArmMixin {
+-    @WrapMethod(method="setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V")
+-    private void above$arm(LivingEntity actor,float gait,float amount,float age,float yaw,float pitch,Operation<Void> next) {
++    @WrapMethod(method="setupAnim(Lnet/minecraft/client/renderer/entity/state/HumanoidRenderState;)V")
++    private void above$arm(net.minecraft.client.renderer.entity.state.HumanoidRenderState state,Operation<Void> next) {
++        if (!(com.abovethememe.fabric.client.render.Actors.owner(state) instanceof LivingEntity actor)) {
++            next.call(state);
++            return;
++        }
++        float age=actor.tickCount+com.abovethememe.fabric.client.render.Actors.partial(state);
+         var kind=actor.isUsingItem() ? ItemLooks.pose(actor.getUseItem(),actor) : null;
+         var model=(HumanoidModel<?>)(Object)this;
+         if (kind==null) {
+-            next.call(actor,gait,amount,age,yaw,pitch);
++            next.call(state);
+             if (age>0 && actor instanceof net.minecraft.world.entity.player.Player player)
+                 com.abovethememe.photo.FingerLayer.arm(model,player,age-actor.tickCount);
+@@ -23,14 +28,14 @@
+             return;
+         }
+-        var left=model.leftArmPose;
+-        var right=model.rightArmPose;
++        var left=state.leftArmPose;
++        var right=state.rightArmPose;
+         try {
+-            if (UsePose.right(actor)) model.rightArmPose=UsePose.arm(kind);
+-            else model.leftArmPose=UsePose.arm(kind);
+-            next.call(actor,gait,amount,age,yaw,pitch);
++            if (UsePose.right(actor)) state.rightArmPose=UsePose.arm(kind);
++            else state.leftArmPose=UsePose.arm(kind);
++            next.call(state);
+             UsePose.finish(model,actor,kind,age-actor.tickCount);
+         } finally {
+-            model.leftArmPose=left;
+-            model.rightArmPose=right;
++            state.leftArmPose=left;
++            state.rightArmPose=right;
+         }
+     }

@@ -1,0 +1,14 @@
+--- a/com/abovethememe/core/longji/SpineEvents.java
++++ b/com/abovethememe/core/longji/SpineEvents.java
+@@ -34,9 +34,9 @@
+ 
+     static CompoundTag pack(ItemStack item) {
+-        return (CompoundTag)item.save(Port.registries());
++        return com.abovethememe.port.StackData.serializeNBT(item);
+     }
+ 
+     static ItemStack unpack(CompoundTag tag) {
+-        return ItemStack.parseOptional(Port.registries(),tag);
++        return com.abovethememe.port.StackData.load(tag);
+     }
+ 

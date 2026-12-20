@@ -1,0 +1,24 @@
+--- a/com/abovethememe/fabric/mixin/client/PointerMixin.java
++++ b/com/abovethememe/fabric/mixin/client/PointerMixin.java
+@@ -15,7 +15,7 @@
+ @Mixin(MouseHandler.class)
+ abstract class PointerMixin {
+-    @Inject(method="onPress",at=@At("HEAD"),cancellable=true)
+-    private void oob$press(long window,int button,int action,int mods,CallbackInfo ci) {
+-        if(Platform.EVENT_BUS.post(new InputEvent.MouseButton.Pre(button,action))) ci.cancel();
++    @Inject(method="onButton",at=@At("HEAD"),cancellable=true)
++    private void oob$press(long window,net.minecraft.client.input.MouseButtonInfo button,int action,CallbackInfo ci) {
++        if(Platform.EVENT_BUS.post(new InputEvent.MouseButton.Pre(com.abovethememe.fabric.client.Ui26.button(button.button()),action))) ci.cancel();
+     }
+ 
+@@ -25,7 +25,7 @@
+     }
+ 
+-    @WrapOperation(method=com.abovethememe.fabric.GameVersion.DRAG_CALLBACK,at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;mouseDragged(DDIDD)Z"))
+-    private boolean oob$drag(Screen screen,double x,double y,int button,double dx,double dy,Operation<Boolean> next) {
+-        return Platform.EVENT_BUS.post(new ScreenEvent.MouseDragged.Pre(screen,x,y,button)) || next.call(screen,x,y,button,dx,dy);
++    @WrapOperation(method="handleAccumulatedMovement",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;mouseDragged(Lnet/minecraft/client/input/MouseButtonEvent;DD)Z"))
++    private boolean oob$drag(Screen screen,net.minecraft.client.input.MouseButtonEvent click,double dx,double dy,Operation<Boolean> next) {
++        return Platform.EVENT_BUS.post(new ScreenEvent.MouseDragged.Pre(screen,click.x(),click.y(),com.abovethememe.fabric.client.Ui26.button(click.button()))) || next.call(screen,click,dx,dy);
+     }
+ }

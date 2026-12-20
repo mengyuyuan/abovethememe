@@ -1,0 +1,62 @@
+--- a/com/abovethememe/client/aimu/AimuLayer.java
++++ b/com/abovethememe/client/aimu/AimuLayer.java
+@@ -10,5 +10,4 @@
+ import net.minecraft.client.model.HeadedModel;
+ import net.minecraft.client.model.player.PlayerModel;
+-import net.minecraft.client.model.HierarchicalModel;
+ import net.minecraft.client.model.geom.ModelPart;
+ import net.minecraft.util.LightCoordsUtil;
+@@ -34,23 +33,6 @@
+         pose.pushPose();
+         try {
+-            ModelPart head = null;
+-            if (model instanceof AgeableHeadParts group) {
+-                if (model.young) {
+-                    if (group.abovethememe$scaleHead()) {
+-                        float scale = 1.5f / group.abovethememe$babyHeadScale();
+-                        pose.scale(scale,scale,scale);
+-                    }
+-                    pose.translate(0,group.abovethememe$babyHeadY()/16f,group.abovethememe$babyHeadZ()/16f);
+-                }
+-                for (var part : group.abovethememe$heads()) {
+-                    head = part;
+-                    break;
+-                }
+-            } else if (model instanceof HierarchicalModel<?> tree && tree.root().hasChild("head")) {
+-                tree.root().translateAndRotate(pose);
+-                head = tree.root().getChild("head");
+-            } else if (model instanceof HeadedModel headed) {
+-                head = headed.getHead();
+-            }
++            var desired = model instanceof HeadedModel headed ? headed.getHead() : null;
++            ModelPart head = head(pose,model.root(),desired);
+             if (head == null || !head.visible) return;
+             // Wolves have a separate roll joint and horses a neck joint.
+@@ -78,4 +60,27 @@
+             pose.popPose();
+         }
++    }
++
++    private static ModelPart head(PoseStack pose,ModelPart part,ModelPart desired) {
++        if (part==desired) return part;
++        if (!part.visible) return null;
++        var children=((AgeableHeadParts)(Object)part).abovethememe$children();
++        if (children.isEmpty()) return null;
++        if (desired==null && children.containsKey("head")) {
++            part.translateAndRotate(pose);
++            return children.get("head");
++        }
++        for (var child:children.values()) {
++            pose.pushPose();
++            part.translateAndRotate(pose);
++            var result=head(pose,child,desired);
++            var local=pose.last().copy();
++            pose.popPose();
++            if (result!=null) {
++                pose.last().set(local);
++                return result;
++            }
++        }
++        return null;
+     }
+ 

@@ -19,6 +19,13 @@ import javax.annotation.Nullable;
 @Mixin(WitherBoss.class)
 public abstract class WitherBossMixin extends Monster {
 
+    // All three heads, including idle blue skulls, use this final launch method.
+    @Inject(method="performRangedAttack(IDDDZ)V",at=@At("HEAD"),cancellable=true)
+    private void above$closeQuarters(int head,double x,double y,double z,boolean blue,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if(com.abovethememe.core.longji.SpineDuel.engaged(this)) ci.cancel();
+    }
+
     protected WitherBossMixin(EntityType<? extends Monster> type, Level level) {
         super(type, level);
     }

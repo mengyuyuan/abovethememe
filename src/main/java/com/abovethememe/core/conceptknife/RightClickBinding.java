@@ -49,6 +49,7 @@ final class RightClickBinding {
     static String conflict(ItemStack host,ItemStack paper) {
         if (host.getCount()!=1 || paper.isEmpty() || host.getItem() instanceof JsonTraitPaperItem) return "";
         var data=ConceptRules.data(paper);
+        if (ItemReturn.matches(host, data)) return "";
         if (data==null) return "";
         if (menuPaper(data)) {
             if (!DeathMeal.canEat(host)) {

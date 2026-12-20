@@ -1,0 +1,41 @@
+--- a/com/abovethememe/photo/FilmCapture.java
++++ b/com/abovethememe/photo/FilmCapture.java
+@@ -390,13 +390,10 @@
+     private static FilmArt baked(BlockState state,ItemStack item) {
+         boolean block=state!=null;
+-        var model=block?mc.getBlockRenderer().getBlockModel(state):mc.getItemRenderer().getModel(item,mc.level,null,0);
+-        if (model==null || model.isCustomRenderer()) return null;
+         var ink=new ArrayList<FilmArt.Ink>();
+         var indices=new IdentityHashMap<TextureAtlasSprite,Integer>();
+         var faces=new ArrayList<FilmArt.Quad>();
+-        var dirs=new ArrayList<>(Arrays.asList(Direction.values()));
+-        dirs.add(null);
+-        for (var face:dirs) for (var q:model.getQuads(state,face,RandomSource.create(42))) {
+-            var sprite=q.getSprite();
++        for (var sample:com.abovethememe.fabric.client.render.ModelFaces.capture(state,item)) {
++            var q=sample.quad();
++            var sprite=q.materialInfo().sprite();
+             if (faces.size()>=FilmArt.QUADS) return null;
+             if (sprite.contents().name().getPath().equals("missingno")) continue;
+@@ -407,14 +404,13 @@
+                 ink.add(FilmAtlas.image(s,block?64:32));
+             }
+-            int tint=-1;
+-            if (q.isTinted()) tint=0xff000000 | (block?
+-                    mc.getBlockColors().getColor(state,null,null,q.getTintIndex()):
+-                    mc.itemColors.getColor(item,q.getTintIndex()));
+-            var coords=ItemSurface.local(q).getVertices();
+-            int stride=coords.length/4;
++            int tint=0xff000000 | sample.tint();
++            var coords=ItemSurface.local(q);
+             short[] points=new short[20];
+             for (int i=0;i<4;i++) {
+-                for (int j=0;j<3;j++) points[i*5+j]=FilmArt.fixed(Float.intBitsToFloat(coords[i*stride+j]),512);
+-                for (int j=0;j<2;j++) points[i*5+3+j]=FilmArt.fixed(Float.intBitsToFloat(coords[i*stride+4+j]),16384);
++                var xyz=coords.position(i);
++                for (int j=0;j<3;j++) points[i*5+j]=FilmArt.fixed(xyz.get(j),512);
++                long uv=coords.packedUV(i);
++                points[i*5+3]=FilmArt.fixed(net.minecraft.client.model.geom.builders.UVPair.unpackU(uv),16384);
++                points[i*5+4]=FilmArt.fixed(net.minecraft.client.model.geom.builders.UVPair.unpackV(uv),16384);
+             }
+             faces.add(new FilmArt.Quad(indices.get(sprite),tint,points));

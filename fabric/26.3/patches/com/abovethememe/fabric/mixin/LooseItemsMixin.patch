@@ -1,0 +1,12 @@
+--- a/com/abovethememe/fabric/mixin/LooseItemsMixin.java
++++ b/com/abovethememe/fabric/mixin/LooseItemsMixin.java
+@@ -37,7 +37,7 @@
+     }
+ 
+-    @WrapOperation(method="hurt",at=@At(value="INVOKE",
++    @WrapOperation(method="hurtServer",at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/item/ItemStack;onDestroyed(Lnet/minecraft/world/entity/item/ItemEntity;)V"))
+-    private void oob$destroyed(ItemStack stack,ItemEntity entity,Operation<Void> original,DamageSource source,float damage) {
++    private void oob$destroyed(ItemStack stack,ItemEntity entity,Operation<Void> original,net.minecraft.server.level.ServerLevel level,DamageSource source,float damage) {
+         if(stack.getItem() instanceof ItemActions actions) actions.onDestroyed(entity,source);
+         else original.call(stack,entity);

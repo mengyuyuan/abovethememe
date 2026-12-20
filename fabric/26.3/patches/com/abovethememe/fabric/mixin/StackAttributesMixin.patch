@@ -1,0 +1,11 @@
+--- a/com/abovethememe/fabric/mixin/StackAttributesMixin.java
++++ b/com/abovethememe/fabric/mixin/StackAttributesMixin.java
+@@ -24,6 +24,6 @@
+     }
+ 
+-    @WrapOperation(method="forEachModifier(Lnet/minecraft/world/entity/EquipmentSlotGroup;Ljava/util/function/BiConsumer;)V",at=@At(value="INVOKE",target="Lnet/minecraft/world/item/component/ItemAttributeModifiers;forEach(Lnet/minecraft/world/entity/EquipmentSlotGroup;Ljava/util/function/BiConsumer;)V"))
+-    private void oob$applyEquipmentSlotGroup(ItemAttributeModifiers base,net.minecraft.world.entity.EquipmentSlotGroup slot,BiConsumer<?,?> cb,Operation<Void> call) {
++    @WrapOperation(method="forEachModifier(Lnet/minecraft/world/entity/EquipmentSlotGroup;Lorg/apache/commons/lang3/function/TriConsumer;)V",at=@At(value="INVOKE",target="Lnet/minecraft/world/item/component/ItemAttributeModifiers;forEach(Lnet/minecraft/world/entity/EquipmentSlotGroup;Lorg/apache/commons/lang3/function/TriConsumer;)V"))
++    private void oob$applyEquipmentSlotGroup(ItemAttributeModifiers base,net.minecraft.world.entity.EquipmentSlotGroup slot,org.apache.commons.lang3.function.TriConsumer<?,?,?> cb,Operation<Void> call) {
+         call.call(oob$grafts(base),slot,cb);
+     }

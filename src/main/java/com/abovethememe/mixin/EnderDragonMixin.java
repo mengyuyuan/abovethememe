@@ -19,6 +19,11 @@ import javax.annotation.Nullable;
 @Mixin(EnderDragon.class)
 public abstract class EnderDragonMixin extends Mob {
 
+    @Inject(method="aiStep",at=@At("HEAD"))
+    private void above$dive(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if(!level().isClientSide) com.abovethememe.core.longji.SpineDuel.dive((EnderDragon)(Object)this);
+    }
+
     protected EnderDragonMixin(EntityType<? extends Mob> type, Level level) {
         super(type, level);
     }

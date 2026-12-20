@@ -17,6 +17,10 @@ import com.abovethememe.core.conceptknife.PlayerMeleeSkill;
 import com.abovethememe.core.kindness.KindnessDamageGuard;
 import com.abovethememe.registry.ModDamageTypes;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import com.abovethememe.core.longji.InchStrike;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
@@ -138,15 +142,30 @@ public abstract class PlayerMixin {
             method = "attack",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
     )
-    private boolean abovethememe$bypassModDamageCapAndInvuln(Entity target, DamageSource source, float amount, Operation<Boolean> original) {
-        if (target != null && target.level() != null && !target.level().isClientSide) {
-            LivingEntity resolved = com.abovethememe.util.EntityUtils.unwrapLiving(target);
-            if (resolved != null && ModMechanicSeverHandler.shouldBypassSubclassDamageCap(resolved)) {
-                return ModMechanicSeverHandler.executeDamageCapBypassHit(
-                        resolved, source, amount, () -> original.call(target, source, amount));
-            }
-        }
-        return original.call(target, source, amount);
+    private boolean abovethememe$bypassModDamageCapAndInvuln(Entity target, DamageSource source, float amount,
+            Operation<Boolean> original, @Share("inchHit") LocalRef<InchStrike.Pending> hit) {
+        if (target == null || target.level() == null) return false;
+        if (target.level().isClientSide) return original.call(target, source, amount);
+        LivingEntity resolved = com.abovethememe.util.EntityUtils.unwrapLiving(target);
+        var pending=InchStrike.begin((Player)(Object)this,target,resolved,source);
+        boolean applied=resolved!=null && ModMechanicSeverHandler.shouldBypassSubclassDamageCap(resolved)
+                ? ModMechanicSeverHandler.executeDamageCapBypassHit(
+                        resolved,source,amount,()->original.call(target,source,amount))
+                : original.call(target,source,amount);
+        if(applied && pending!=null) hit.set(pending);
+        return applied;
+    }
+
+    @Inject(method="attack",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/entity/player/Player;crit(Lnet/minecraft/world/entity/Entity;)V"))
+    private void above$inchCritical(Entity target,CallbackInfo ci,@Share("inchCrit") LocalBooleanRef critical) {
+        critical.set(true);
+    }
+
+    @Inject(method="attack",at=@At("RETURN"))
+    private void above$inchImpact(Entity target,CallbackInfo ci,
+            @Share("inchHit") LocalRef<InchStrike.Pending> hit,@Share("inchCrit") LocalBooleanRef critical) {
+        if(hit.get()!=null) hit.get().confirm(critical.get());
     }
 
     @Inject(method = "findRespawnPositionAndUseSpawnBlock", at = @At("HEAD"), cancellable = true)

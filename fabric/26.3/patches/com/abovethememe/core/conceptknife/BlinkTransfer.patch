@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/BlinkTransfer.java
++++ b/com/abovethememe/core/conceptknife/BlinkTransfer.java
+@@ -166,5 +166,5 @@
+             }
+             var dest=who.position().add(offset(row).yRot(-user.getYRot()*Mth.DEG_TO_RAD));
+-            moved|=id.endsWith("/random") ? who.randomTeleport(dest.x,dest.y,dest.z,row.getBooleanOr("particles", false))
++            moved|=id.endsWith("/random") ? who.randomTeleport(dest.x,dest.y,dest.z,row.getBooleanOr("particles", false),state -> false)
+                     : land(who,dest,false);
+         }
+@@ -191,5 +191,5 @@
+             double y=Mth.clamp(who.getY()+random.nextInt(16)-8,level.getMinY(),(level.getMaxY() + 1)-1);
+             double z=who.getZ()+(random.nextDouble()-.5)*16;
+-            if (who.randomTeleport(x,y,z,particles)) return true;
++            if (who.randomTeleport(x,y,z,particles,state -> false)) return true;
+         }
+         return false;

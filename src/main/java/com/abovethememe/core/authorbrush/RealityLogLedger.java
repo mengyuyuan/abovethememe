@@ -141,6 +141,21 @@ public final class RealityLogLedger {
     }
 
     @Nullable
+    static synchronized RealityLogEntry recentTerrain(AuthorRollbackManager.BlockChangeRecord cell,UUID player,String material) {
+        var tail=ENTRIES.descendingIterator();
+        for (int seen=0;tail.hasNext() && seen<16;seen++) {
+            RealityLogEntry e=tail.next();
+            if (e.category()!=RealityLogEntry.Category.TERRAIN || e.redacted() || !e.entityUuids().contains(player)) continue;
+            if (!e.dimensionId().equals(cell.dimId()) || e.originPos().distSqr(cell.pos())>16*16
+                    || cell.gameTime()-e.meta().getLong("lastTick")>60
+                    || !e.meta().getString("inkObject").equals(material) || !e.meta().getString("inkDetail").equals(cell.cause())
+                    || e.meta().getList("terrain",net.minecraft.nbt.Tag.TAG_COMPOUND).size()>=48) return null;
+            return e;
+        }
+        return null;
+    }
+
+    @Nullable
     public static synchronized RealityLogEntry findById(int id) {
         for (RealityLogEntry e : ENTRIES) {
             if (e.id() == id) {
@@ -190,6 +205,7 @@ public final class RealityLogLedger {
         String reg = typeId != null ? typeId.toString() : "unknown";
         CompoundTag meta = new CompoundTag();
         meta.putString("entityType", reg);
+        BrushTraces.describe(meta, living, null, "");
         meta.putFloat("prevHp", living.getHealth());
         return appendEntry(RealityLogEntry.Category.ENTITY, describeEntity(living, actor, reg), false,
                 level.dimension().location().toString(), living.blockPosition(), List.of(living.getUUID()), meta);
@@ -229,6 +245,7 @@ public final class RealityLogLedger {
         }
         var meta = new CompoundTag();
         meta.putString("memeName", "MEME-006 OOB-Dayun");
+        BrushTraces.describe(meta, victim, null, "flatten");
         appendEntry(RealityLogEntry.Category.ANOMALY,
                 "[DAYUN_2D_FLATTEN] " + victim.getName().getString() + " 被降维为二维纸片态",
                 false, level.dimension().location().toString(), victim.blockPosition(), List.of(victim.getUUID()), meta);
@@ -244,6 +261,7 @@ public final class RealityLogLedger {
                 victim.getName().getString(), memeName, stage, pct);
         CompoundTag meta = new CompoundTag();
         meta.putString("memeName", memeName);
+        BrushTraces.describe(meta, victim, null, memeName);
         meta.putInt("stage", stage);
         meta.putInt("progress", pct);
 
@@ -254,6 +272,9 @@ public final class RealityLogLedger {
                         && existing.entityUuids().contains(victim.getUUID())
                         && memeName.equals(existing.meta().getString("memeName"))) {
                     existing.setText(text);
+                    if (locked && existing.meta().getInt("progress")<100
+                            && victim instanceof net.minecraft.server.level.ServerPlayer observed)
+                        com.abovethememe.yulong.FieldLog.incident(observed,"overview","同化读数已达上限。");
                     existing.setLocked(locked);
                     existing.meta().putInt("stage", stage);
                     existing.meta().putInt("progress", pct);
@@ -263,6 +284,8 @@ public final class RealityLogLedger {
                 }
             }
         }
+        if (locked && victim instanceof net.minecraft.server.level.ServerPlayer observed)
+            com.abovethememe.yulong.FieldLog.incident(observed,"overview","同化读数已达上限。");
         appendEntry(
                 RealityLogEntry.Category.ANOMALY,
                 text,
@@ -335,6 +358,7 @@ public final class RealityLogLedger {
             if (!ENTRIES.isEmpty()) {
                 RealityLogEntry tail = ENTRIES.peekLast();
                 if (tail != null && tail.category() == RealityLogEntry.Category.SPAWN && !tail.redacted()
+                    && tail.dimensionId().equals(sl.dimension().location().toString()) && tail.originPos().distSqr(pos)<=256
                         && reg.equals(tail.meta().getString("entityType"))
                         && (System.currentTimeMillis() - tail.meta().getLong("createdMs")) <= 1000L
                         && tail.entityUuids().size() < 8) {
@@ -379,13 +403,19 @@ public final class RealityLogLedger {
         }
         DamageSource src = event.getSource();
         Entity attacker = src.getEntity();
+        String detail = BrushTraces.cause(src);
         String attackerName = attacker != null ? attacker.getName().getString() : src.getMsgId();
         float afterHp = Math.max(0.0f, victim.getHealth() - dmg);
 
         synchronized (RealityLogLedger.class) {
             RealityLogEntry tail = ENTRIES.peekLast();
             if (tail != null && tail.category() == RealityLogEntry.Category.DAMAGE && !tail.redacted()
+                    && !tail.meta().contains("inkHealed")
                     && !tail.entityUuids().isEmpty() && tail.entityUuids().get(0).equals(victim.getUUID())
+                    && tail.meta().getString("inkSubject").equals(BrushTraces.name(attacker))
+                    && tail.meta().getString("inkDetail").equals(detail)
+                    && tail.dimensionId().equals(sl.dimension().location().toString())
+                    && tail.originPos().distSqr(victim.blockPosition()) <= 4
                     && (System.currentTimeMillis() - tail.meta().getLong("createdMs")) <= 1000L) {
                 float totalDmg = tail.meta().getFloat("damageAmount") + dmg;
                 tail.meta().putFloat("damageAmount", totalDmg);
@@ -398,6 +428,7 @@ public final class RealityLogLedger {
         }
 
         CompoundTag meta = new CompoundTag();
+        BrushTraces.describe(meta, attacker, victim, detail);
         meta.putFloat("damageAmount", dmg);
         meta.putFloat("prevHp", victim.getHealth());
         meta.putLong("createdMs", System.currentTimeMillis());
@@ -426,18 +457,20 @@ public final class RealityLogLedger {
             return;
         }
         LivingEntity victim = event.getEntity();
-        boolean important = victim instanceof Player || victim instanceof EnderDragon || victim instanceof WitherBoss
-                || victim.getMaxHealth() >= 40.0f || victim.hasCustomName() || CATALOGED_ENTITIES.contains(victim.getUUID());
-        if (!important) {
-            return;
-        }
         BlockPos bp = victim.blockPosition();
         ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(victim.getType());
         CompoundTag meta = new CompoundTag();
         meta.putString("entityType", typeId != null ? typeId.toString() : "minecraft:player");
         meta.putBoolean("isPlayer", victim instanceof Player);
         meta.putFloat("maxHp", victim.getMaxHealth());
+        meta.putLong("deathTick",sl.getGameTime());
+        if (victim instanceof net.minecraft.server.level.ServerPlayer observer) {
+            String line=event.getSource().getLocalizedDeathMessage(observer).getString();
+            com.abovethememe.yulong.FieldLog.incident(observer,"overview",
+                    com.abovethememe.yulong.StationNotes.clean(line));
+        }
         String cause = event.getSource().getMsgId();
+        BrushTraces.describe(meta, event.getSource().getEntity(), victim, BrushTraces.cause(event.getSource()));
         String text = String.format(Locale.ROOT, "%s died by %s at (%d,%d,%d)",
                 victim.getName().getString(), cause, bp.getX(), bp.getY(), bp.getZ());
         appendEntry(
@@ -472,6 +505,7 @@ public final class RealityLogLedger {
         String mobName = id != null ? id.toString() : mob.getName().getString();
         CompoundTag meta = new CompoundTag();
         meta.putString("entityType", mobName);
+        BrushTraces.describe(meta, mob, target, "");
         String text = String.format(Locale.ROOT, "%s targeted %s", mobName, target.getName().getString());
         appendEntry(
                 RealityLogEntry.Category.TARGET,
@@ -495,7 +529,7 @@ public final class RealityLogLedger {
         if (SUPPRESS_RECORDING.get()) {
             return;
         }
-        recordItemEvent(event.getEntity(), event.getCrafting());
+        recordItemEvent(event.getEntity(), event.getCrafting(), true);
     }
 
     public static void catalogGroundItem(ServerPlayer player, net.minecraft.world.entity.item.ItemEntity drop) {
@@ -513,6 +547,10 @@ public final class RealityLogLedger {
     }
 
     public static void recordItemEvent(Player player, ItemStack stack) {
+        recordItemEvent(player, stack, false);
+    }
+
+    private static void recordItemEvent(Player player, ItemStack stack, boolean crafted) {
         if (player == null || player.level().isClientSide || stack.isEmpty() || !(player.level() instanceof ServerLevel sl)) {
             return;
         }
@@ -528,6 +566,9 @@ public final class RealityLogLedger {
             if (tail != null && tail.category() == RealityLogEntry.Category.ITEM && !tail.redacted()
                     && !tail.entityUuids().isEmpty() && tail.entityUuids().get(0).equals(player.getUUID())
                     && reg.equals(tail.meta().getString("itemId"))
+                    && (crafted ? "craft" : "obtain").equals(tail.meta().getString("inkDetail"))
+                    && tail.dimensionId().equals(player.level().dimension().location().toString())
+                    && tail.originPos().distSqr(player.blockPosition()) <= 4
                     && !tail.meta().hasUUID("groundItem")
                     && sample.equals(tail.meta().getCompound("sample"))
                     && tail.meta().getInt("itemCount") + count <= 64
@@ -542,6 +583,7 @@ public final class RealityLogLedger {
             }
         }
         CompoundTag meta = new CompoundTag();
+        BrushTraces.describe(meta, player, null, crafted ? "craft" : "obtain");
         meta.putString("itemId", reg);
         meta.put("sample", sample);
         meta.putInt("itemCount", count);
@@ -604,6 +646,13 @@ public final class RealityLogLedger {
         Entity srcEnt = exp.getDirectSourceEntity() != null ? exp.getDirectSourceEntity() : exp.getIndirectSourceEntity();
         String srcName = srcEnt != null ? srcEnt.getName().getString() : "Explosion";
         CompoundTag meta = new CompoundTag();
+        var direct = exp.getDirectSourceEntity();
+        var owner = exp.getIndirectSourceEntity();
+        String material = "";
+        var first = sl.getBlockState(snapshotCandidates.get(0)).getBlock();
+        if (snapshotCandidates.stream().allMatch(bp -> sl.getBlockState(bp).is(first)))
+            material = first.getDescriptionId();
+        BrushTraces.describe(meta, owner != direct ? owner : null, direct, material);
         meta.put("explosionBlocks", snapList);
         meta.putInt("blockCount", snapshotCandidates.size());
         List<UUID> uuids = srcEnt != null ? List.of(srcEnt.getUUID()) : List.of();

@@ -1,0 +1,27 @@
+--- a/com/abovethememe/core/conceptknife/ConceptRecipeSplitter.java
++++ b/com/abovethememe/core/conceptknife/ConceptRecipeSplitter.java
+@@ -35,19 +35,19 @@
+         // 2. Try splitting crafting recipe back into ingredients (undamaged items only)
+         if (!stack.isDamaged()) {
+-            for (var holder : level.getRecipeManager().getRecipes()) {
++            for (var holder : level.recipeAccess().getRecipes()) {
+                 var recipe=holder.value();
+                 if (recipe.getType() != RecipeType.CRAFTING) {
+                     continue;
+                 }
+-                ItemStack result = recipe.getResultItem(level.registryAccess());
++                ItemStack result = recipe.display().stream().findFirst().map(view -> view.result().resolveForFirstStack(net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(level))).orElse(ItemStack.EMPTY);
+                 if (!result.isEmpty() && result.getItem() == stack.getItem() && stack.getCount() >= result.getCount()) {
+                     List<ItemStack> ingredients = new ArrayList<>();
+                     boolean hasRemaining = false;
+-                    for (Ingredient ing : recipe.getIngredients()) {
++                    for (Ingredient ing : recipe.placementInfo().ingredients()) {
+                         if (!ing.isEmpty()) {
+-                            ItemStack[] variants = ing.getItems();
++                            ItemStack[] variants = ing.items().map(h -> new ItemStack(h)).toArray(ItemStack[]::new);
+                             if (variants.length > 0 && !variants[0].isEmpty()) {
+                                 for (ItemStack v : variants) {
+-                                    if (v.getItem().hasCraftingRemainingItem()) {
++                                    if (v.getItem().getCraftingRemainder() != null) {
+                                         hasRemaining = true;
+                                         break;

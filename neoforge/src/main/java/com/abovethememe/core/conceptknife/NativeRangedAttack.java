@@ -160,13 +160,14 @@ final class NativeRangedAttack {
         }
     }
 
-    static void removeDedicatedGoals(Mob mob) {
+    static void removeDedicatedGoals(Mob mob, String key) {
         // Class names such as ParasiticShooterEntity$Foo contain "Shoot" even on idle goals.
         // Exact vanilla attack tasks can be removed. Shared/custom tasks are gated on emission.
         for (var wrapped : new ArrayList<>(mob.goalSelector.getAvailableGoals())) {
             var type = wrapped.getGoal().getClass();
             if (type == RangedAttackGoal.class || type == RangedBowAttackGoal.class || type == RangedCrossbowAttackGoal.class) {
                 mob.goalSelector.removeGoal(wrapped.getGoal());
+                ModMechanicInspector.rememberGoal(mob, key, mob.goalSelector, wrapped);
             }
         }
     }

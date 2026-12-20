@@ -1,0 +1,30 @@
+--- a/com/abovethememe/core/conceptknife/HitSpawns.java
++++ b/com/abovethememe/core/conceptknife/HitSpawns.java
+@@ -56,5 +56,5 @@
+             // A standalone packet writes its marker after our spawn hook returns.
+             var server=level.getServer();
+-            server.tell(new net.minecraft.server.TickTask(server.getTickCount(),()->ReturningCast.clear(hand,blocked)));
++            server.schedule(new net.minecraft.server.TickTask(server.getTickCount(),()->ReturningCast.clear(hand,blocked)));
+         } else ReturningCast.clear(hand,blocked);
+     }
+@@ -101,5 +101,5 @@
+             if (bolt.getCause()!=null && bolt.getCause()!=user) return false;
+             boolean tagged=false;
+-            for (String tag:e.getTags()) {
++            for (String tag:e.entityTags()) {
+                 if (!uuid(tag)) continue;
+                 if (!user.getStringUUID().equals(tag)) return false;
+@@ -161,5 +161,5 @@
+             row.putBoolean("cause",bolt.getCause()!=null);
+             var tags=new ListTag();
+-            for (String tag:bolt.getTags()) {
++            for (String tag:bolt.entityTags()) {
+                 if (tag.equals(user.getStringUUID())) row.putBoolean("tagUser",true);
+                 else if (!uuid(tag)) tags.add(StringTag.valueOf(tag));
+@@ -345,5 +345,5 @@
+             var data=com.abovethememe.fabric.StorageIO.save(fangs, new CompoundTag());
+             data.putInt("Warmup",row.getIntOr("warmup", 0));
+-            fangs.load(data);
++            com.abovethememe.fabric.StorageIO.load(fangs,data);
+             // Fangs never bite their owner. A self-targeted meal has no attacker.
+             if (user!=target || row.getBooleanOr("cast", false)) fangs.setOwner(user);

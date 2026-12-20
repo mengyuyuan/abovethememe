@@ -21,6 +21,15 @@ abstract class PhotoCameraMixin {
         var camera=Minecraft.getInstance().gameRenderer.getMainCamera();
         if (entity!=Minecraft.getInstance().player || (Object)this!=camera) return;
         if (!PhotoView.active()) {
+            var ritual=third && entity.getVehicle() instanceof com.abovethememe.entity.DragonCarriage
+                    ? com.abovethememe.client.longji.SpineLens.coach(entity,front,partial)
+                    : com.abovethememe.client.longji.SpineLens.shot(entity,third,partial);
+            if (ritual!=null) {
+                detached=true;
+                setPosition(ritual.point());
+                setRotation(ritual.yaw(),ritual.pitch());
+                return;
+            }
             var walk=com.abovethememe.photo.PhotoCrossing.camera(entity,third,front,camera.getPosition(),
                     camera.getYRot(),camera.getXRot());
             if (walk!=null) {

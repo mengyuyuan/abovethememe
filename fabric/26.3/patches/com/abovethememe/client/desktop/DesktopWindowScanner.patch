@@ -1,0 +1,15 @@
+--- a/com/abovethememe/client/desktop/DesktopWindowScanner.java
++++ b/com/abovethememe/client/desktop/DesktopWindowScanner.java
+@@ -5,5 +5,4 @@
+ import com.sun.jna.platform.win32.User32;
+ import com.sun.jna.platform.win32.WinDef;
+-import org.lwjgl.glfw.GLFWNativeWin32;
+ 
+ import java.util.ArrayList;
+@@ -46,5 +45,5 @@
+ 
+         try {
+-            long selfHwndPtr = GLFWNativeWin32.glfwGetWin32Window(glfwHandle);
++            long selfHwndPtr = com.abovethememe.fabric.client.Controls.hwnd(glfwHandle);
+             float scaleX = guiW / (float) screenW;
+             float scaleY = guiH / (float) screenH;

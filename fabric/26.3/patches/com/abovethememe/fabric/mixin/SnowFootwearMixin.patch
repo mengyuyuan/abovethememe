@@ -1,0 +1,11 @@
+--- a/com/abovethememe/fabric/mixin/SnowFootwearMixin.java
++++ b/com/abovethememe/fabric/mixin/SnowFootwearMixin.java
+@@ -15,6 +15,6 @@
+ abstract class SnowFootwearMixin {
+     @WrapOperation(method="canEntityWalkOnPowderSnow", at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/world/item/Item;)Z"))
+-    private static boolean oob$check(ItemStack stack, Item check, Operation<Boolean> next) {
++            target="Lnet/minecraft/world/item/ItemStack;is(Ljava/lang/Object;)Z"))
++    private static boolean oob$check(ItemStack stack, Object check, Operation<Boolean> next) {
+         return next.call(stack,check) && !WearableRules.disabled(stack,WearableRules.Rule.SNOW);
+     }

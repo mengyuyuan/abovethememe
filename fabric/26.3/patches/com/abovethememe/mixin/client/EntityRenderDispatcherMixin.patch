@@ -1,0 +1,167 @@
+--- a/com/abovethememe/mixin/client/EntityRenderDispatcherMixin.java
++++ b/com/abovethememe/mixin/client/EntityRenderDispatcherMixin.java
+@@ -1,4 +1,8 @@
+ package com.abovethememe.mixin.client;
+ 
++import com.abovethememe.fabric.client.render.Actors;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.entity.state.EntityRenderState;
+ import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+ import com.abovethememe.capability.flat2d.IFlat2dCapability;
+@@ -34,10 +38,9 @@
+ @Mixin(EntityRenderDispatcher.class)
+ public abstract class EntityRenderDispatcherMixin {
+-
+-    // Hide a moving subject before the dispatcher draws its shadow, flames or
+-    // custom renderer. An ordinary photograph retains the whole original frame.
+-    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$exposeScenery(Entity entity, double x, double y, double z,
+-            float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
++    @Inject(method="submit",at=@At("HEAD"),cancellable=true)
++    private void abovethememe$exposeScenery(EntityRenderState state,CameraRenderState camera,
++            double x,double y,double z,PoseStack pose,SubmitNodeCollector collector,CallbackInfo ci) {
++        var entity=Actors.owner(state);
++        if (entity==null) return;
+         if (com.abovethememe.photo.Viewer.backdrop() && (entity instanceof LivingEntity ||
+                 com.abovethememe.photo.Viewer.movingSubject(entity))
+@@ -45,44 +48,49 @@
+     }
+ 
+-    @WrapOperation(
+-            method = "render",
+-            at = @At(
+-                    value = "INVOKE",
+-                    target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;I)V"
+-            )
+-    )
+-    private <E extends Entity> void abovethememe$interceptCustomEntityRenderer(
+-            EntityRenderer<E,?> instance, E entity, float entityYaw, float partialTicks,
+-            PoseStack poseStack, MultiBufferSource bufferSource, int packedLight, Operation<Void> original) {
+-        if (entity instanceof net.minecraft.world.entity.item.ItemEntity dropped
+-                && com.abovethememe.client.BorrowedItemView.draw(dropped,partialTicks,poseStack,bufferSource,packedLight)) return;
+-        if (EntitySliceRenderHandler.tryInterceptNonLivingRenderer(
+-                instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight)) {
++    @WrapOperation(method="submit",at=@At(value="INVOKE",
++        target="Lnet/minecraft/client/renderer/entity/EntityRenderer;submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V"))
++    private void above$entity(EntityRenderer<?,?> instance,EntityRenderState state,PoseStack poseStack,SubmitNodeCollector collector,
++            CameraRenderState camera,Operation<Void> original) {
++        var entity=Actors.owner(state);
++        if (entity==null) {
++            original.call(instance,state,poseStack,collector,camera);
+             return;
+         }
+-        if (entity instanceof LivingEntity living) {
+-            boolean custom = !(instance instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?,?>);
+-            if (custom || AuthorCalligraphyRenderer.hasBanishRifts()) {
+-                poseStack.pushPose();
+-                try {
+-                    AuthorCalligraphyRenderer.applyBanishPull(living, poseStack, partialTicks);
+-                    if (custom) PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTicks, true);
+-                    original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
+-                } finally {
+-                    poseStack.popPose();
+-                }
++        float partialTicks=Actors.partial(state), entityYaw=entity.getYRot(partialTicks);
++        int packedLight=state.lightCoords;
++        try (var scope=MultiBufferSource.enter(collector)) {
++            var bufferSource=scope.source();
++            if (entity instanceof net.minecraft.world.entity.item.ItemEntity dropped
++                    && com.abovethememe.client.BorrowedItemView.draw(dropped,partialTicks,poseStack,bufferSource,packedLight)) return;
++            if (EntitySliceRenderHandler.tryInterceptNonLivingRenderer(
++                    instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight)) {
+                 return;
+             }
++            if (entity instanceof LivingEntity living) {
++                boolean custom = !(instance instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?,?>);
++                if (custom || AuthorCalligraphyRenderer.hasBanishRifts()) {
++                    poseStack.pushPose();
++                    try {
++                        AuthorCalligraphyRenderer.applyBanishPull(living, poseStack, partialTicks);
++                        if (custom) PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTicks, true);
++                        original.call(instance,state,poseStack,collector,camera);
++                    } finally {
++                        poseStack.popPose();
++                    }
++                    return;
++                }
++            }
++            original.call(instance,state,poseStack,collector,camera);
+         }
+-        original.call(instance, entity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
+     }
+ 
+-    @WrapOperation(method="render",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"))
+-    private void abovethememe$bendShadow(PoseStack stack, MultiBufferSource out, Entity entity, float weight,
+-            float partial, LevelReader level, float radius, Operation<Void> original) {
+-        var offset=com.abovethememe.photo.Shutter.shadow(entity,partial);
++    @WrapOperation(method="submit",at=@At(value="INVOKE",
++            target="Lnet/minecraft/client/renderer/SubmitNodeCollector;submitShadow(Lcom/mojang/blaze3d/vertex/PoseStack;FLjava/util/List;)V"))
++    private void above$bendShadow(SubmitNodeCollector sink,PoseStack stack,float radius,
++            java.util.List<EntityRenderState.ShadowPiece> parts,Operation<Void> original,EntityRenderState state) {
++        var entity=Actors.owner(state);
++        var offset=entity==null ? null : com.abovethememe.photo.Shutter.shadow(entity,Actors.partial(state));
+         if (offset==null) {
+-            original.call(stack,out,entity,weight,partial,level,radius);
++            original.call(sink,stack,radius,parts);
+             return;
+         }
+@@ -90,56 +98,6 @@
+         try {
+             stack.translate(offset.x,0,offset.z);
+-            original.call(stack,out,entity,weight,partial,level,radius);
++            original.call(sink,stack,radius,parts);
+         } finally { stack.popPose(); }
+     }
+-
+-    @ModifyVariable(method = "renderShadow", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+-    private static float abovethememe$scaleShadowRadius(float radius, PoseStack poseStack, MultiBufferSource bufferSource,
+-                                                        Entity entity, float weight, float partialTicks, LevelReader level) {
+-        if (entity instanceof ImpostorEntity imp && !imp.isExposed() && !imp.isPlayerDisguise()) {
+-            String k = imp.getDisguiseKind();
+-            if (k.contains("sheep") || k.contains("cow") || k.contains("iron_golem")) {
+-                return 0.7f;
+-            }
+-            if (k.contains("wolf") || k.contains("cat") || k.contains("pig")) {
+-                return 0.4f;
+-            }
+-            return 0.5f;
+-        }
+-        if (entity instanceof LivingEntity living) {
+-            if (Flat2dCapabilityProvider.get(living).map(IFlat2dCapability::is2d).orElse(false)) {
+-                return Math.min(radius, 0.08f);
+-            }
+-            float raw = SeveredCapabilityProvider.get(living)
+-                    .map(ISeveredCapability::getCustomScaleFactor)
+-                    .orElse(1.0f);
+-            if (raw > 0.0f && Float.isFinite(raw) && Math.abs(raw - 1.0f) > 0.01f) {
+-                float s = Mth.clamp(raw, EntityConceptRulesHandler.MIN_SCALE, EntityConceptRulesHandler.MAX_SCALE);
+-                return Mth.clamp(radius * s, 0.05f, 12.0f);
+-            }
+-        }
+-        return radius;
+-    }
+-
+-    @Inject(method = "renderShadow", at = @At("HEAD"), cancellable = true)
+-    private static void abovethememe$hideLiquidShadow(PoseStack poseStack, MultiBufferSource bufferSource,
+-                                                       Entity entity, float weight, float partialTicks,
+-                                                       LevelReader level, float radius, CallbackInfo ci) {
+-        if (entity instanceof DayunFlatEntity) {
+-            ci.cancel();
+-            return;
+-        }
+-        if (entity instanceof ImpostorEntity imp) {
+-            if (imp.isExposed() || imp.getMutationProgress() > 0.35f) {
+-                ci.cancel();
+-            }
+-            return;
+-        }
+-        if (entity instanceof LivingEntity living) {
+-            if (EntitySliceRenderHandler.shouldHideShadowForLiquid(living)
+-                    || MimicryCapabilityProvider.get(living).map(c -> c.isExposed() || c.isFullyTransformed()).orElse(false)) {
+-                ci.cancel();
+-            }
+-        }
+-    }
+ }

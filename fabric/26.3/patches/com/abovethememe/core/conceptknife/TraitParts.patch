@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/TraitParts.java
++++ b/com/abovethememe/core/conceptknife/TraitParts.java
+@@ -108,5 +108,5 @@
+                 if (missing == 0) {
+                     var props = tag.getCompoundOrEmpty(TAG_UI_STATE_NBT).getCompoundOrEmpty("Properties");
+-                    if (props.contains("lit")) props.putString("lit",Boolean.toString(saved.getIntOr("BurnTime", 0) > 0));
++                    if (props.contains("lit")) props.putString("lit",Boolean.toString(saved.getIntOr("lit_time_remaining",saved.getIntOr("BurnTime",0)) > 0));
+                 }
+                 return;
+@@ -163,5 +163,5 @@
+             boolean input = saved.oob$list("Items", Tag.TAG_COMPOUND).stream()
+                     .anyMatch(entry -> entry instanceof CompoundTag item && item.getByteOr("Slot", (byte)0) == 0);
+-            int ticks = cycle(input ? saved.getIntOr("CookTimeTotal", 0) : 0, id.equals("minecraft:furnace"));
++            int ticks = cycle(input ? saved.getIntOr("cooking_total_time",saved.getIntOr("CookTimeTotal",0)) : 0, id.equals("minecraft:furnace"));
+             return new Source(null, saved, ticks, null, tag.getBooleanOr(BlockUiGraftManager.MUTED, false));
+         }

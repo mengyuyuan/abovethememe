@@ -1,0 +1,13 @@
+--- a/com/abovethememe/mixin/HarvestLootMixin.java
++++ b/com/abovethememe/mixin/HarvestLootMixin.java
+@@ -18,8 +18,8 @@
+ @Mixin(Block.class)
+ public abstract class HarvestLootMixin {
+-    @ModifyReturnValue(method = "getDrops(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;",
++    @ModifyReturnValue(method = "getDrops(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/item/ItemInstance;)Ljava/util/List;",
+             at = @At("RETURN"))
+     private static List<ItemStack> abovethememe$inherit(List<ItemStack> drops, BlockState state, ServerLevel level,
+-                                                      BlockPos pos, BlockEntity blockEntity, Entity miner, ItemStack tool) {
++                                                      BlockPos pos, BlockEntity blockEntity, Entity miner, net.minecraft.world.item.ItemInstance tool) {
+         return TraitParts.carryMissing(BlockHarvest.loot(drops,state,level,pos,miner),state,blockEntity);
+     }

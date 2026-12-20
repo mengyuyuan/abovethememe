@@ -1,11 +1,14 @@
 package com.abovethememe.registry;
 
+import com.abovethememe.yulong.StationWitness;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.entity.DayunTruckEntity;
 import com.abovethememe.entity.ImpostorEntity;
 import com.abovethememe.entity.KindnessSwordEntity;
 import com.abovethememe.entity.SpatialRiftEntity;
+import com.abovethememe.entity.SpineProjection;
+import com.abovethememe.entity.SpineCarriage;
 import com.abovethememe.entity.WirePulseEntity;
 import com.abovethememe.entity.slice.SlicedBlockEntity;
 import net.minecraft.world.entity.EntityType;
@@ -18,6 +21,23 @@ import net.minecraftforge.registries.RegistryObject;
 public class ModEntities {
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, AboveTheMemeMod.MOD_ID);
+
+    public static final RegistryObject<EntityType<StationWitness>> STATION_WITNESS = ENTITIES.register("station_witness",
+            () -> EntityType.Builder.<StationWitness>of(StationWitness::new, MobCategory.CREATURE)
+                    .sized(.60f,1.80f).clientTrackingRange(8).build("station_witness"));
+    public static final RegistryObject<EntityType<StationWitness>> STATION_STAFF = ENTITIES.register("station_staff",
+            () -> EntityType.Builder.<StationWitness>of(StationWitness::new, MobCategory.CREATURE)
+                    .sized(.60f,1.80f).clientTrackingRange(8).build("station_staff"));
+
+    public static final RegistryObject<EntityType<SpineCarriage>> SPINE_CARRIAGE = ENTITIES.register("spine_carriage",
+            () -> EntityType.Builder.<SpineCarriage>of(SpineCarriage::new, MobCategory.MISC)
+                    .sized(1.66f,1.46f).clientTrackingRange(8).updateInterval(1)
+                    .noSave().noSummon().fireImmune().build("spine_carriage"));
+
+    public static final RegistryObject<EntityType<SpineProjection>> SPINE_PROJECTION = ENTITIES.register("spine_projection",
+            () -> EntityType.Builder.<SpineProjection>of(SpineProjection::new, MobCategory.MISC)
+                    .sized(.18f,.18f).clientTrackingRange(8).updateInterval(20)
+                    .noSave().noSummon().fireImmune().build("spine_projection"));
 
     public static final RegistryObject<EntityType<WirePulseEntity>> WIRE_PULSE = ENTITIES.register("wire_pulse",
             () -> EntityType.Builder.<WirePulseEntity>of(WirePulseEntity::new, MobCategory.MISC)

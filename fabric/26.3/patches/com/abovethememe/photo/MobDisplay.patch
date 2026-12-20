@@ -1,0 +1,11 @@
+--- a/com/abovethememe/photo/MobDisplay.java
++++ b/com/abovethememe/photo/MobDisplay.java
+@@ -47,6 +47,6 @@
+                 var profession=job!=null?BuiltInRegistries.VILLAGER_PROFESSION.getValue(job):null;
+                 var region=biome!=null?BuiltInRegistries.VILLAGER_TYPE.getValue(biome):null;
+-                holder.setVillagerData(new VillagerData(region==null?VillagerType.PLAINS:region,
+-                        profession==null?VillagerProfession.NONE:profession,Mth.clamp(state.getIntOr("Rank", 0),1,5)));
++                holder.setVillagerData(new VillagerData(region==null?BuiltInRegistries.VILLAGER_TYPE.getOrThrow(VillagerType.PLAINS):BuiltInRegistries.VILLAGER_TYPE.wrapAsHolder(region),
++                        profession==null?BuiltInRegistries.VILLAGER_PROFESSION.getOrThrow(VillagerProfession.NONE):BuiltInRegistries.VILLAGER_PROFESSION.wrapAsHolder(profession),Mth.clamp(state.getIntOr("Rank", 0),1,5)));
+             }
+         }

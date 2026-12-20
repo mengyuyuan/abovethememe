@@ -1,0 +1,11 @@
+--- a/com/abovethememe/client/longji/SpineNames.java
++++ b/com/abovethememe/client/longji/SpineNames.java
+@@ -36,7 +36,5 @@
+             int y=(int)(h*(i==8?.13:.105)+h*.021*(1-a));
+             com.abovethememe.fabric.client.render.Effects.enableBlend();
+-            g.setColor(1,1,1,(float)a);
+-            g.blit(NAMES[i],x,y,size,(int)(size*.275),0f,0f,640,176,640,176);
+-            g.setColor(1,1,1,1);
++            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,NAMES[i], x, y, 0f, 0f, size, (int)(size*.275), 640, 176, 640, 176, net.minecraft.util.ARGB.white((float)a));
+             com.abovethememe.fabric.client.render.Effects.disableBlend();
+         }

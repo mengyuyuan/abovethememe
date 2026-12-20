@@ -1,0 +1,11 @@
+--- a/com/abovethememe/fabric/mixin/DrawBowMixin.java
++++ b/com/abovethememe/fabric/mixin/DrawBowMixin.java
+@@ -16,6 +16,6 @@
+ abstract class DrawBowMixin {
+     @Inject(method="releaseUsing",at=@At("HEAD"),cancellable=true)
+-    private void oob$release(ItemStack stack,Level level,LivingEntity user,int ticksLeft,CallbackInfo ci) {
+-        if(user instanceof Player p && Platform.EVENT_BUS.post(new ArrowLooseEvent(p,stack))) ci.cancel();
++    private void oob$release(ItemStack stack,Level level,LivingEntity user,int ticksLeft,org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> ci) {
++        if(user instanceof Player p && Platform.EVENT_BUS.post(new ArrowLooseEvent(p,stack))) ci.setReturnValue(false);
+     }
+ }

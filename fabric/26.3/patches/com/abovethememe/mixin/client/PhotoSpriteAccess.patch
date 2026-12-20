@@ -1,0 +1,21 @@
+--- a/com/abovethememe/mixin/client/PhotoSpriteAccess.java
++++ b/com/abovethememe/mixin/client/PhotoSpriteAccess.java
+@@ -1,11 +1,16 @@
+ package com.abovethememe.mixin.client;
+ 
+-import net.minecraft.client.particle.TextureSheetParticle;
++import net.minecraft.client.particle.SingleQuadParticle;
+ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.gen.Accessor;
+ 
+-@Mixin(TextureSheetParticle.class)
++@Mixin(SingleQuadParticle.class)
+ public interface PhotoSpriteAccess {
+     @Accessor("sprite") TextureAtlasSprite above$photoSprite();
++    @Accessor("rCol") float above$sparkR();
++    @Accessor("gCol") float above$sparkG();
++    @Accessor("bCol") float above$sparkB();
++    @Accessor("alpha") float above$sparkAlpha();
++    @Accessor("roll") float above$sparkRoll();
+ }

@@ -1,0 +1,60 @@
+--- a/com/abovethememe/client/render/WorldSurface.java
++++ b/com/abovethememe/client/render/WorldSurface.java
+@@ -25,12 +25,11 @@
+     private static final Direction[] SIDES={null,Direction.NORTH,Direction.SOUTH,Direction.WEST,
+             Direction.EAST,Direction.UP,Direction.DOWN};
+-    private static final float[] WHITE={1,1,1,1};
+     public static void render(Minecraft mc,PoseStack poses,MultiBufferSource.BufferSource buffers,Frustum frustum) {
+         var world=mc.level;
+         if (world==null || BlockSurfaces.CLIENT.isEmpty()) return;
+-        var models=mc.getBlockRenderer();
++        var instance=new com.mojang.blaze3d.vertex.QuadInstance();
++        instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
+         var used=new HashSet<RenderType>();
+         var random=RandomSource.create(42L);
+-        int[] lights=new int[4];
+         for (var entry:BlockSurfaces.CLIENT.entrySet()) {
+             var pos=BlockPos.of(entry.getKey());
+@@ -43,16 +42,14 @@
+                     |BlockMechanicManager.GRAFT_OPAQUE)) continue;
+             var ink=ItemSurface.world(entry.getValue().paint(),buffers);
+-            var model=models.getBlockModel(state);
+-            var offset=state.getOffset(world,pos);
++            random.setSeed(state.getSeed(pos));
++            var model=com.abovethememe.fabric.client.render.ModelFaces.block(state,random);
++            var offset=state.getOffset(pos);
+             poses.pushPose();
+             try {
+                 poses.translate(pos.getX()+offset.x,pos.getY()+offset.y,pos.getZ()+offset.z);
+-                
+-                long seed=state.getSeed(pos);
+                 for (var side:SIDES) {
+-                    if (side!=null && !Block.shouldRenderFace(state,world,pos,side,pos.relative(side))) continue;
+-                    random.setSeed(seed);
+-                    for (var face:model.getQuads(state,side,random)) {
+-                        var tile=face.getSprite();
++                    if (side!=null && !Block.shouldRenderFace(state,world.getBlockState(pos.relative(side)),side)) continue;
++                    for (var face:model.quads(side)) {
++                        var tile=face.materialInfo().sprite();
+                         var live=ink==null ? null : ink.live(tile);
+                         var texture=live!=null || ink==null ? null : ink.material(tile);
+@@ -61,13 +58,14 @@
+                                 : texture!=null ? ItemSurface.local(face) : face;
+                         int light=net.minecraft.util.LightCoordsUtil.getLightCoords(net.minecraft.util.LightCoordsUtil.BrightnessGetter.DEFAULT, world, state, side==null ? pos : pos.relative(side));
+-                        java.util.Arrays.fill(lights,light);
+-                        float shade=world.getShade(face.getDirection(),face.isShade());
++                        var direction=face.materialInfo().shadeDirectionOverride();
++                        float shade=world.cardinalLighting().byFace(direction==null ? face.direction() : direction);
+                         used.add(type);
+-                        buffers.getBuffer(type).putBulkData(poses.last(),quad,WHITE,shade,shade,shade,
+-                                1f,lights,OverlayTexture.NO_OVERLAY,false);
++                        instance.setColor(net.minecraft.util.ARGB.colorFromFloat(1f,shade,shade,shade));
++                        instance.setLightCoords(light);
++                        buffers.getBuffer(type).putBakedQuad(poses.last(),quad,instance);
+                     }
+                 }
+             } catch (RuntimeException | LinkageError incompatible) {
+-                models.renderSingleBlock(state,poses,buffers,net.minecraft.util.LightCoordsUtil.getLightCoords(world, pos),OverlayTexture.NO_OVERLAY);
++                com.abovethememe.fabric.client.render.Scene.block(state,poses,buffers,net.minecraft.util.LightCoordsUtil.getLightCoords(world, pos),OverlayTexture.NO_OVERLAY);
+             } finally {
+                 poses.popPose();

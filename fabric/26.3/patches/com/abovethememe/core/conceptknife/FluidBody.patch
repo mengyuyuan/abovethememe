@@ -1,0 +1,19 @@
+--- a/com/abovethememe/core/conceptknife/FluidBody.java
++++ b/com/abovethememe/core/conceptknife/FluidBody.java
+@@ -100,5 +100,5 @@
+             // Many packs only ship the bucket translation, even for placeable fluids.
+             var bucket=f.getBucket();
+-            String label=bucket.getDescription().getString();
++            String label=bucket.getDefaultInstance().getHoverName().getString();
+             if (!label.isBlank() && !label.equals(bucket.getDescriptionId())) {
+                 String name=label.replaceFirst("(?i)^(bucket of |桶装)","")
+@@ -206,5 +206,8 @@
+         try {
+             try {
+-                state.createLegacyBlock().entityInside(level,pos,target);
++                var effects = new net.minecraft.world.entity.InsideBlockEffectApplier.StepBasedCollector();
++            effects.advanceStep(0);
++            state.createLegacyBlock().entityInside(level,pos,target,effects,true);
++            effects.applyAndClear(target);
+             } catch (RuntimeException | LinkageError e) { failed(key(source)+"/block",e); }
+             if (target.isAlive() && target.level()==level) {

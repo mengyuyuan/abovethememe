@@ -1,0 +1,54 @@
+--- a/com/abovethememe/client/egg/EggScene.java
++++ b/com/abovethememe/client/egg/EggScene.java
+@@ -1,3 +1,5 @@
+ package com.abovethememe.client.egg;
++import com.abovethememe.fabric.client.render.Frames;
++import com.abovethememe.fabric.client.render.GuiMeshes;
+ import com.abovethememe.fabric.client.render.MultiBufferSource;
+ 
+@@ -42,11 +44,15 @@
+         if (frame != previous) {
+             gui.nextStratum();
+-            if (image == null) image = new TextureTarget(768, 432, true, Minecraft.ON_OSX);
+-            int color = frame.sky();
+-            image.setClearColor(((color >> 16) & 255)/255f, ((color >> 8) & 255)/255f, (color & 255)/255f, 1);
+-            image.clear(Minecraft.ON_OSX);
+-            image.bindWrite(true);
+-            var projection = new Matrix4f().perspective((float)Math.toRadians(EggFrame.FOV),16/9f,.045f,40);
+-            EggSurface.world(projection, () -> paint(mc,frame));
++            if (image==null) image=Frames.target("OOB animal vision",768,432,true);
++            var dest=image;
++            GuiMeshes.after(gui,()-> {
++                if (image!=dest) return;
++                Frames.clear(dest,frame.sky()|0xff000000);
++                var projection=new net.minecraft.client.renderer.Projection();
++                projection.setupPerspective(.045f,40,EggFrame.FOV,16,9);
++                Frames.project(dest,projection.getMatrix(new Matrix4f()),()->{
++                    try (var isolated=MultiBufferSource.enter(null)) { paint(mc,frame); }
++                });
++            });
+             previous = frame;
+         }
+@@ -59,5 +65,4 @@
+         pose.rotate(Axis.YP.rotationDegrees(f.yaw()+180));
+         var buffers = com.abovethememe.fabric.client.render.MultiBufferSource.current();
+-        var blocks = mc.getBlockRenderer();
+         var faces = buffers.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(TextureAtlas.LOCATION_BLOCKS));
+         try {
+@@ -76,8 +81,5 @@
+                         EggWater.draw(mc, faces, pose, state, packed);
+                     } else {
+-                        int tint = mc.getBlockColors().getColor(state, null, null, 0);
+-                        blocks.getModelRenderer().renderModel(pose.last(), faces, state, blocks.getBlockModel(state),
+-                                ((tint>>16)&255)/255f, ((tint>>8)&255)/255f, (tint&255)/255f,
+-                                packed,OverlayTexture.NO_OVERLAY);
++                        com.abovethememe.fabric.client.render.Scene.block(state,pose,buffers,packed,OverlayTexture.NO_OVERLAY);
+                     }
+                 } catch (RuntimeException | LinkageError ex) {
+@@ -119,5 +121,5 @@
+             actor.yHeadRot = actor.yHeadRotO = f.head();
+             actor.tickCount = mc.player.tickCount;
+-            actor.hurtTime = f.hurtOrSimulate() ? 5 : 0;
++            actor.hurtTime = f.hurt() ? 5 : 0;
+             actor.setPose(f.crouch() ? Pose.CROUCHING : Pose.STANDING);
+             if (actor instanceof Mob mob && mob.isBaby()!=f.baby()) mob.setBaby(f.baby());

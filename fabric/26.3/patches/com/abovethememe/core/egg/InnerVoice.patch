@@ -1,0 +1,13 @@
+--- a/com/abovethememe/core/egg/InnerVoice.java
++++ b/com/abovethememe/core/egg/InnerVoice.java
+@@ -2,4 +2,10 @@
+ import net.minecraft.world.entity.animal.sheep.Sheep;
+ import net.minecraft.world.entity.animal.cow.Cow;
++import net.minecraft.world.entity.animal.chicken.Chicken;
++import net.minecraft.world.entity.animal.feline.Cat;
++import net.minecraft.world.entity.animal.golem.IronGolem;
++import net.minecraft.world.entity.animal.fish.WaterAnimal;
++import net.minecraft.world.entity.monster.zombie.Zombie;
++import net.minecraft.world.entity.animal.wolf.Wolf;
+ 
+ import com.abovethememe.entity.ImpostorEntity;

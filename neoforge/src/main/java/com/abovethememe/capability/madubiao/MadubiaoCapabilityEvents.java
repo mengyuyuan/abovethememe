@@ -13,6 +13,14 @@ public class MadubiaoCapabilityEvents {
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
+        // The End return is also a clone. Only a new body after death loses its infection.
+        if (event.isWasDeath()) {
+            MadubiaoCapabilityProvider.get(event.getEntity()).ifPresent(fresh -> {
+                fresh.copyFrom(new MadubiaoCapabilityImpl());
+                MadubiaoCapabilityProvider.syncToPersistentData(event.getEntity(), fresh);
+            });
+            return;
+        }
         {
             MadubiaoCapabilityProvider.get(event.getOriginal()).ifPresent(oldCap ->
                     MadubiaoCapabilityProvider.get(event.getEntity()).ifPresent(newCap -> {

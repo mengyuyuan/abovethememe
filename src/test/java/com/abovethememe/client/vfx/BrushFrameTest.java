@@ -12,6 +12,28 @@ import static net.minecraft.world.entity.HumanoidArm.RIGHT;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BrushFrameTest {
+    @Test void silhouetteFitsTheWritingAxisAndLeavesTheDropSuspended() {
+        var quads=BrushSilhouette.QUADS;
+        assertEquals(0,quads.length%4);
+        assertTrue(quads.length>0);
+        float min=1, max=0, thickness=0;
+        for(int i=0;i<quads.length;i+=4) {
+            float near=quads[i].d(),far=quads[i+2].d();
+            assertTrue(near<=far);
+            assertFalse(near<.029f && far>.029f,"the bristles must not cover the gap above the drop");
+            min=Math.min(near,min);
+            max=Math.max(far,max);
+            for(int k=i;k<i+4;k++) {
+                var point=quads[k];
+                thickness=Math.max(thickness,(float)Math.hypot(point.u(),point.v()));
+                if(point.d()==0) assertEquals(0,point.flex());
+            }
+        }
+        assertEquals(0,min,1e-5);
+        assertEquals(1.02f,max,1e-5);
+        assertTrue(thickness>.03f && thickness<.055f);
+    }
+
     private final BrushFrame frame = new BrushFrame();
     private final UUID local = new UUID(1, 1);
     private final UUID other = new UUID(2, 2);

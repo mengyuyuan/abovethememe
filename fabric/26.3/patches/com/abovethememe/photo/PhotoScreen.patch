@@ -1,0 +1,44 @@
+--- a/com/abovethememe/photo/PhotoScreen.java
++++ b/com/abovethememe/photo/PhotoScreen.java
+@@ -3,5 +3,5 @@
+ import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.Button;
+-import net.minecraft.client.gui.components.EditBox;
++import com.abovethememe.fabric.client.PhotoEditBox;
+ import net.minecraft.client.gui.screens.Screen;
+ import net.minecraft.nbt.CompoundTag;
+@@ -18,5 +18,5 @@
+     private String skyTime="";
+     private int prevTime,nextTime;
+-    private EditBox titleField;
++    private PhotoEditBox titleField;
+     private Integer startMark;
+     Integer loopStart;
+@@ -37,5 +37,5 @@
+     private boolean imprint,panning;
+     private Button playback,splice;
+-    private final EditBox[] fields=new EditBox[2];
++    private final PhotoEditBox[] fields=new PhotoEditBox[2];
+     PhotoScreen(CompoundTag card,boolean setup) {
+         super(Component.literal(setup?"留影相机":"留影相册"));
+@@ -199,5 +199,5 @@
+         boolean canSet=card.getBooleanOr("CanSet", false);
+         for (int d:new int[]{-1,1}) button(x+42*d-10,y-9,20,d<0?"−":"+",()->adjust(row,d)).active=canSet;
+-        var field=new EditBox(font,x-16,y-5,32,12,Component.literal(row==0?"快门前分钟数":"快门后分钟数"));
++        var field=new PhotoEditBox(font,x-16,y-5,32,12,Component.literal(row==0?"快门前分钟数":"快门后分钟数"));
+         field.setBordered(false);
+         field.setMaxLength(4);
+@@ -294,5 +294,5 @@
+         if (naming) {
+             String draft=titleField==null?card.getStringOr("Title", ""):titleField.getValue();
+-            titleField=addRenderableWidget(new EditBox(font,x-110,y-11,220,18,Component.literal("照片名字")));
++            titleField=addRenderableWidget(new PhotoEditBox(font,x-110,y-11,220,18,Component.literal("照片名字")));
+             titleField.setMaxLength(256);
+             titleField.setFilter(s->s.codePoints().noneMatch(c->Character.isISOControl(c) || c=='§'));
+@@ -549,5 +549,5 @@
+                 if (card.contains("Waiting")) {
+                     g.fill(x-117,y-5,x+117,y+31,0xd11a1815);
+-                    g.drawWordWrap(font,Component.literal(card.getStringOr("Waiting", "")),x-112,y,220,0xffffe0bd);
++                    g.textWithWordWrap(font,Component.literal(card.getStringOr("Waiting", "")),x-112,y,220,0xffffe0bd);
+                     g.centeredText(font, "原包已保留，补齐内容后重启游戏", x, y+41, 0xff4a3a2e);
+                 }

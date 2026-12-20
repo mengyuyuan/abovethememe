@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/render/BorrowedCurioLayers.java
++++ b/com/abovethememe/client/render/BorrowedCurioLayers.java
+@@ -98,5 +98,5 @@
+         var slots = new ArrayList<>();
+         for (var entry : packet.entries()) {
+-            var result = CurioApiBridge.create(owner, entry.location(), entry.index(), entry.stack());
++            var result = CurioApiBridge.create(owner, entry.identifier(), entry.index(), entry.stack());
+             if (result != null) slots.add(result);
+         }

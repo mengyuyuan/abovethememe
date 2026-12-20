@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/SeatTransferMixin.java
++++ b/com/abovethememe/mixin/SeatTransferMixin.java
+@@ -12,7 +12,7 @@
+     // Both loaders allow stopRiding to be vetoed independently. Do not let
+     // startRiding append the same passenger to a second vehicle in this case.
+-    @Inject(method="startRiding(Lnet/minecraft/world/entity/Entity;Z)Z",cancellable=true,
++    @Inject(method="startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z",cancellable=true,
+             at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/Entity;stopRiding()V",shift=At.Shift.AFTER))
+-    private void above$checkDeparture(Entity next,boolean force,CallbackInfoReturnable<Boolean> cir) {
++    private void above$checkDeparture(Entity next,boolean force,boolean notify,CallbackInfoReturnable<Boolean> cir) {
+         Entity rider=(Entity)(Object)this;
+         if (rider.isPassenger() && SeatTransfer.switching(rider)) cir.setReturnValue(false);

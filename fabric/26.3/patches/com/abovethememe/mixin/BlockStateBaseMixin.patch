@@ -1,0 +1,87 @@
+--- a/com/abovethememe/mixin/BlockStateBaseMixin.java
++++ b/com/abovethememe/mixin/BlockStateBaseMixin.java
+@@ -38,6 +38,8 @@
+     }
+ 
+-    @Inject(method="onRemove",at=@At("HEAD"))
+-    private void above$removePistonParts(Level level,BlockPos pos,BlockState next,boolean moving,CallbackInfo ci) {
++    @Inject(method="affectNeighborsAfterRemoval",at=@At("HEAD"))
++    private void above$removePistonParts(ServerLevel serverLevel,BlockPos pos,boolean moving,CallbackInfo ci) {
++        Level level=serverLevel;
++        BlockState next=level.getBlockState(pos);
+         BlockState state=(BlockState)(Object)this;
+         if (level instanceof ServerLevel server && server.getServer().isSameThread()
+@@ -146,44 +148,4 @@
+     }
+ 
+-    @Inject(method = "isSolidRender(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Z",
+-            at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$flowingNotSolidRender(BlockGetter level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_OPACITY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos,
+-                BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_TRANSPARENT)) {
+-            cir.setReturnValue(false);
+-        } else if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_TRANSPARENCY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_OPAQUE)) {
+-            cir.setReturnValue(true);
+-        }
+-    }
+-
+-    @Inject(method = "getOcclusionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
+-            at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$flowingEmptyOcclusion(BlockGetter level, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
+-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_OPACITY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos,
+-                BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_TRANSPARENT)) {
+-            cir.setReturnValue(Shapes.empty());
+-        } else if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_TRANSPARENCY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_OPAQUE)) {
+-            cir.setReturnValue(Shapes.block());
+-        }
+-    }
+-
+-    @Inject(method = "getFaceOcclusionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
+-            at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$flowingEmptyFaceOcclusion(BlockGetter level, BlockPos pos, Direction direction,
+-                                                        CallbackInfoReturnable<VoxelShape> cir) {
+-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_OPACITY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos,
+-                BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_TRANSPARENT)) {
+-            cir.setReturnValue(Shapes.empty());
+-        } else if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_TRANSPARENCY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_OPAQUE)) {
+-            cir.setReturnValue(Shapes.block());
+-        }
+-    }
+-
+     @Inject(method = "getShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
+             at = @At("HEAD"), cancellable = true)
+@@ -215,28 +177,3 @@
+     }
+ 
+-    @Inject(method = "getLightBlock(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)I",
+-            at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$flowingZeroLightBlock(BlockGetter level, BlockPos pos, CallbackInfoReturnable<Integer> cir) {
+-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_OPACITY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos,
+-                BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_TRANSPARENT)) {
+-            cir.setReturnValue(0);
+-        } else if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_TRANSPARENCY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_OPAQUE)) {
+-            cir.setReturnValue(15);
+-        }
+-    }
+-
+-    @Inject(method = "propagatesSkylightDown(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Z",
+-            at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$flowingSkylightDown(BlockGetter level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+-        if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_OPACITY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos,
+-                BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA | BlockMechanicManager.GRAFT_TRANSPARENT)) {
+-            cir.setReturnValue(true);
+-        } else if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_TRANSPARENCY)
+-                || BlockMechanicManager.hasGraftFlag(level, pos, BlockMechanicManager.GRAFT_OPAQUE)) {
+-            cir.setReturnValue(false);
+-        }
+-    }
+ }

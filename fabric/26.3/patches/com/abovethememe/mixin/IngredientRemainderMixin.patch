@@ -1,0 +1,44 @@
+--- a/com/abovethememe/mixin/IngredientRemainderMixin.java
++++ b/com/abovethememe/mixin/IngredientRemainderMixin.java
+@@ -38,20 +38,11 @@
+     }
+ 
+-    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/item/crafting/RecipeInput;Lnet/minecraft/world/level/Level;Lnet/minecraft/resources/Identifier;)Ljava/util/Optional;",
++    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/item/crafting/RecipeInput;Lnet/minecraft/world/level/Level;Lnet/minecraft/resources/ResourceKey;)Ljava/util/Optional;",
+             at=@At("HEAD"),cancellable=true)
+-    private void abovethememe$reserveCachedBlade(RecipeType<?> type, RecipeInput inputs, Level level, Identifier lastRecipe,
++    private void abovethememe$reserveCachedBlade(RecipeType<?> type, RecipeInput inputs, Level level, net.minecraft.resources.ResourceKey<Recipe<?>> lastRecipe,
+                                                   CallbackInfoReturnable<Optional<?>> cir) {
+         if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid)) {
+             var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
+             cir.setReturnValue(recipe);
+-        }
+-    }
+-
+-    @Inject(method="getRecipesFor",at=@At("HEAD"),cancellable=true)
+-    private void abovethememe$reserveAllBlades(RecipeType<?> type, RecipeInput inputs, Level level,
+-                                                CallbackInfoReturnable<List<?>> cir) {
+-        if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid)) {
+-            var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
+-            cir.setReturnValue(recipe.stream().toList());
+         }
+     }
+@@ -64,16 +55,8 @@
+                 || !(cir.getReturnValue().orElse(null) instanceof net.minecraft.world.item.crafting.RecipeHolder<?> holder) || !(holder.value() instanceof CraftingRecipe nativeRecipe)) return;
+         var winner=IngredientPower.preferMaterial(nativeRecipe,grid,world);
+-        if (winner!=nativeRecipe) cir.setReturnValue(((RecipeManager)(Object)this).getAllRecipesFor(RecipeType.CRAFTING).stream().filter(r->r.value()==winner).findFirst());
++        if (winner!=nativeRecipe) cir.setReturnValue(((RecipeManager)(Object)this).recipes.byType(RecipeType.CRAFTING).stream().filter(r->r.value()==winner).findFirst());
+     }
+ 
+-    @WrapOperation(method="getRemainingItemsFor",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/crafting/Recipe;getRemainingItems(Lnet/minecraft/world/item/crafting/RecipeInput;)Lnet/minecraft/core/NonNullList;"))
+-    private NonNullList<ItemStack> abovethememe$remainders(Recipe<?> recipe, RecipeInput inputs,
+-                                                         Operation<NonNullList<ItemStack>> original) {
+-        return original.call(recipe,recipe instanceof CraftingRecipe crafting && inputs instanceof CraftingInput grid
+-                ? RecipeProjection.project(crafting,grid) : inputs);
+-    }
+-
+-    @Inject(method={"replaceRecipes","apply(Ljava/util/Map;Lnet/minecraft/server/packs/resources/ResourceManager;Lnet/minecraft/util/profiling/ProfilerFiller;)V"},at=@At("RETURN"))
++    @Inject(method="finalizeRecipeLoading",at=@At("RETURN"))
+     private void abovethememe$invalidate(CallbackInfo ci) {
+         IngredientPower.invalidate();

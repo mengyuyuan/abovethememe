@@ -34,6 +34,20 @@ public final class ActionCustody {
     }
     static void copyOrigin(CompoundTag paper,CompoundTag clean) {
         if (paper.hasUUID(SOURCE)) clean.putUUID(SOURCE,paper.getUUID(SOURCE));
+        ItemReturn.copyPowerOrigin(paper,clean);
+    }
+    static void reissue(CompoundTag entry,ItemStack sheet) {
+        if (entry.hasUUID(SOURCE)) ConceptRules.write(sheet).putUUID(SOURCE,entry.getUUID(SOURCE));
+        CutOrigin.passOn(sheet,entry.getCompound(CutOrigin.ROOT));
+    }
+    static boolean legacyMatch(ItemStack stack,CompoundTag paper) {
+        var id=anchor(stack);
+        return id!=null && paper.hasUUID(SOURCE) && id.equals(paper.getUUID(SOURCE))
+                && paper.getString(com.abovethememe.item.JsonTraitPaperItem.TAG_KEY_ID).startsWith("item_power:")
+                && stack.getItem()==ItemPowerActivation.source(paper);
+    }
+    static void restored(CompoundTag stack) {
+        stack.remove(ANCHOR);
     }
     static UUID origin(Action a) { return a.source.hasUUID(SOURCE) ? a.source.getUUID(SOURCE) : null; }
     private static UUID anchor(ItemStack stack) {
@@ -47,6 +61,7 @@ public final class ActionCustody {
 
     static void clearOrigin(Action a) {
         a.source.remove(SOURCE);
+        a.source.remove(CutOrigin.ROOT);
         if (a.settings.custody()==BOUND) a.settings=a.settings.with(CUSTODY,PERMANENT);
     }
 

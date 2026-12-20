@@ -1,0 +1,26 @@
+--- a/com/abovethememe/core/conceptknife/ContactBehavior.java
++++ b/com/abovethememe/core/conceptknife/ContactBehavior.java
+@@ -206,5 +206,10 @@
+         try {
+             if (h.step > 0) state.getBlock().stepOn(level, pos, state, visitor);
+-            else state.entityInside( level, pos, visitor);
++            else {
++                var effects = new net.minecraft.world.entity.InsideBlockEffectApplier.StepBasedCollector();
++                effects.advanceStep(0);
++                state.entityInside(level, pos, visitor, effects, true);
++                effects.applyAndClear(visitor);
++            }
+             if (visitor instanceof ServerPlayer player && (contact.stuck != null || h == SNOW
+                     || (h.step | h.inside) == MOTION)) {
+@@ -237,5 +242,10 @@
+             if (traits == MOTION) {
+                 if (h.step > 0) state.getBlock().stepOn(level,pos,state,player);
+-                else state.entityInside(level,pos,player);
++                else {
++                var effects = new net.minecraft.world.entity.InsideBlockEffectApplier.StepBasedCollector();
++                effects.advanceStep(0);
++                state.entityInside(level, pos, player, effects, true);
++                effects.applyAndClear(player);
++            }
+             }
+         } catch (RuntimeException | LinkageError incompatible) {

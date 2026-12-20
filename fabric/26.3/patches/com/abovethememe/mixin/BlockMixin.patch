@@ -1,0 +1,104 @@
+--- a/com/abovethememe/mixin/BlockMixin.java
++++ b/com/abovethememe/mixin/BlockMixin.java
+@@ -18,84 +18,23 @@
+ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+ 
+-/**
+- * Bypasses Block.OCCLUSION_CACHE whenever either the block or its neighbor has severed/grafted opacity,
+- * transparency, or flowing-liquid flags so X-ray void holes and chunk overdraw never leak globally.
+- */
+-@Mixin(Block.class)
++/** Preserve horizontal collision results while applying severed or borrowed bounce at the actual contact. */
++@Mixin(Entity.class)
+ public abstract class BlockMixin {
+-
+-    private static final int VIS_TRANSPARENT_MASK = BlockMechanicManager.BLOCK_OPACITY;
+-    private static final int VIS_TRANSPARENT_GRAFT = BlockMechanicManager.GRAFT_TRANSPARENT
+-            | BlockMechanicManager.GRAFT_FLOW_WATER | BlockMechanicManager.GRAFT_FLOW_LAVA;
+-    private static final int VIS_OPAQUE_MASK = BlockMechanicManager.BLOCK_TRANSPARENCY;
+-    private static final int VIS_OPAQUE_GRAFT = BlockMechanicManager.GRAFT_OPAQUE;
+-
+-    @Inject(
+-            method = "shouldRenderFace(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;Lnet/minecraft/core/BlockPos;)Z",
+-            at = @At("HEAD"),
+-            cancellable = true
+-    )
+-    private static void abovethememe$bypassOcclusionCacheForModifiedBlocks(BlockState state, BlockGetter level,
+-                                                                           BlockPos pos, Direction face, BlockPos adjPos,
+-                                                                           CallbackInfoReturnable<Boolean> cir) {
+-        int posMask = BlockMechanicManager.getMask(level, pos);
+-        int posGraft = BlockMechanicManager.getGraftMask(level, pos);
+-        int adjMask = BlockMechanicManager.getMask(level, adjPos);
+-        int adjGraft = BlockMechanicManager.getGraftMask(level, adjPos);
+-        boolean posVis = (posMask & (VIS_TRANSPARENT_MASK | VIS_OPAQUE_MASK)) != 0
+-                || (posGraft & (VIS_TRANSPARENT_GRAFT | VIS_OPAQUE_GRAFT)) != 0;
+-        boolean adjVis = (adjMask & (VIS_TRANSPARENT_MASK | VIS_OPAQUE_MASK)) != 0
+-                || (adjGraft & (VIS_TRANSPARENT_GRAFT | VIS_OPAQUE_GRAFT)) != 0;
+-        if (!posVis && !adjVis) {
+-            return;
++    @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="restituteMovementAfterCollisions",
++            at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/Entity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"))
++    private void above$bounce(Entity entity,net.minecraft.world.phys.Vec3 motion,
++            com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> next,
++            BlockState state,boolean xCollision,boolean zCollision,net.minecraft.world.phys.Vec3 movement) {
++        if (entity.verticalCollisionBelow) {
++            var level=entity.level();
++            boolean slime=state.getBlock() instanceof net.minecraft.world.level.block.SlimeBlock;
++            boolean cut=slime && (BlockMechanicManager.hasFlag(level,entity.getOnPosLegacy(),BlockMechanicManager.BLOCK_BOUNCE)
++                || BlockMechanicManager.hasFlag(level,entity.getOnPos(),BlockMechanicManager.BLOCK_BOUNCE)
++                || BlockMechanicManager.hasFlag(level,entity.blockPosition().below(),BlockMechanicManager.BLOCK_BOUNCE));
++            if ((!slime || cut) && BlockPhysicsTraitHandler.handleCustomEntityBounceAfterFallOn(level,entity)) {
++                motion=motion.with(Direction.Axis.Y,entity.getDeltaMovement().y);
++            } else if (cut) motion=motion.with(Direction.Axis.Y,0);
+         }
+-        boolean adjTransparent = (adjMask & VIS_TRANSPARENT_MASK) != 0
+-                || (adjGraft & VIS_TRANSPARENT_GRAFT) != 0;
+-        if (adjTransparent) {
+-            cir.setReturnValue(true);
+-            return;
+-        }
+-        BlockState adjState = level.getBlockState(adjPos);
+-        boolean adjOpaque = (adjMask & VIS_OPAQUE_MASK) != 0
+-                || (adjGraft & VIS_OPAQUE_GRAFT) != 0;
+-        if (adjOpaque) {
+-            VoxelShape selfShape = state.getFaceOcclusionShape(level, pos, face);
+-            if (selfShape.isEmpty()) {
+-                cir.setReturnValue(true);
+-                return;
+-            }
+-            boolean render = Shapes.joinIsNotEmpty(selfShape, Shapes.block(), BooleanOp.ONLY_FIRST);
+-            cir.setReturnValue(render);
+-            return;
+-        }
+-        if (state.skipRendering(adjState, face)) {
+-            cir.setReturnValue(false);
+-            return;
+-        }
+-        if (adjState.canOcclude()) {
+-            VoxelShape s0 = state.getFaceOcclusionShape(level, pos, face);
+-            if (s0.isEmpty()) {
+-                cir.setReturnValue(true);
+-                return;
+-            }
+-            VoxelShape s1 = adjState.getFaceOcclusionShape(level, adjPos, face.getOpposite());
+-            cir.setReturnValue(Shapes.joinIsNotEmpty(s0, s1, BooleanOp.ONLY_FIRST));
+-            return;
+-        }
+-        cir.setReturnValue(true);
+-    }
+-
+-    @Inject(
+-            method = "updateEntityAfterFallOn(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/world/entity/Entity;)V",
+-            at = @At("HEAD"),
+-            cancellable = true
+-    )
+-    private void abovethememe$customSlimeBounceAfterFallOn(BlockGetter level, Entity entity, CallbackInfo ci) {
+-        if ((Object) this instanceof net.minecraft.world.level.block.SlimeBlock) {
+-            return;
+-        }
+-        if (BlockPhysicsTraitHandler.handleCustomEntityBounceAfterFallOn(level, entity)) {
+-            ci.cancel();
+-        }
++        next.call(entity,motion);
+     }
+ }

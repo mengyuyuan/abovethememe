@@ -1,0 +1,80 @@
+--- a/com/abovethememe/client/render/MinedEntityBlockRenderer.java
++++ b/com/abovethememe/client/render/MinedEntityBlockRenderer.java
+@@ -43,5 +43,5 @@
+ import java.util.UUID;
+ 
+-public class MinedEntityBlockRenderer implements BlockEntityRenderer<MinedEntityBlockEntity> {
++public class MinedEntityBlockRenderer implements BlockEntityRenderer<MinedEntityBlockEntity,MinedEntityBlockRenderer.State> {
+ 
+     private static final int MAX_CACHED_ENTITIES = 64;
+@@ -59,6 +59,7 @@
+ 
+     @Override
+-    public boolean shouldRenderOffScreen(MinedEntityBlockEntity be) {
+-        return be.getModelScale() > 1.05f;
++    public boolean shouldRenderOffScreen() {
++        // 26.3 asks this per renderer. Oversized figures may extend beyond their blocks.
++        return true;
+     }
+ 
+@@ -68,21 +69,43 @@
+     }
+ 
+-    @Override
+-    public void render(MinedEntityBlockEntity be, float partialTick, PoseStack poseStack,
+-                       MultiBufferSource buffer, int packedLight, int packedOverlay) {
+-        poseStack.pushPose();
+-        try {
+-            var offset = be.slideOffset(partialTick);
+-            poseStack.translate(offset.x, offset.y, offset.z);
+-            renderEntityBlockModel(
+-                    poseStack, buffer, packedLight, packedOverlay,
+-                    be.getEntityType(), be.getPlayerName(), be.getPlayerUuid(),
+-                    be.getMimicBlockId(), be.getAppearanceNbt(), be.getFacingYaw(),
+-                    be.getPoseIndex(), be.getPlayerArmorNbt(),
+-                    be.isShowBase(), be.getModelScale(), be.getYOffset(), be.getPlayerMainHandNbt()
+-            );
+-        } finally {
+-            poseStack.popPose();
+-        }
++    public static final class State extends net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState {
++        net.minecraft.world.phys.Vec3 offset;
++        UUID playerId;
++        String type,playerName,block;
++        CompoundTag appearance,hand;
++        ListTag armor;
++        float facing,size,height;
++        int pose;
++        boolean base;
++    }
++    @Override public State createRenderState() { return new State(); }
++    @Override public void extractRenderState(MinedEntityBlockEntity be,State state,float partial,
++                       net.minecraft.world.phys.Vec3 camera,
++                       net.minecraft.client.renderer.feature.ModelFeatureRenderer.CrumblingOverlay cracks) {
++        BlockEntityRenderer.super.extractRenderState(be,state,partial,camera,cracks);
++        state.offset=be.slideOffset(partial);
++        state.type=be.getEntityType();
++        state.playerName=be.getPlayerName();
++        state.playerId=be.getPlayerUuid();
++        state.block=be.getMimicBlockId();
++        state.appearance=be.getAppearanceNbt();
++        state.facing=be.getFacingYaw();
++        state.pose=be.getPoseIndex();
++        state.armor=be.getPlayerArmorNbt();
++        state.base=be.isShowBase();
++        state.size=be.getModelScale();
++        state.height=be.getYOffset();
++        state.hand=be.getPlayerMainHandNbt();
++    }
++    @Override public void submit(State state,PoseStack poses,net.minecraft.client.renderer.SubmitNodeCollector submits,
++                                 net.minecraft.client.renderer.state.level.CameraRenderState camera) {
++        poses.pushPose();
++        try (var scope=MultiBufferSource.enter(submits)) {
++            poses.translate(state.offset.x,state.offset.y,state.offset.z);
++            renderEntityBlockModel(poses,scope.source(),state.lightCoords,
++                    net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,state.type,state.playerName,
++                    state.playerId,state.block,state.appearance,state.facing,state.pose,state.armor,
++                    state.base,state.size,state.height,state.hand);
++        } finally { poses.popPose(); }
+     }
+ 

@@ -1,0 +1,18 @@
+--- a/com/abovethememe/core/kindness/KindnessManager.java
++++ b/com/abovethememe/core/kindness/KindnessManager.java
+@@ -355,5 +355,5 @@
+             ItemStack sword = player.getOffhandItem().copy();
+             player.getInventory().getNonEquipmentItems().set(selected, sword);
+-            player.getInventory().offhand.set(0, oldMain);
++            player.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,oldMain);
+             player.inventoryMenu.broadcastChanges();
+         }
+@@ -570,6 +570,6 @@
+                 return;
+             }
+-            if (server.getPlayerList().getPlayer(hostUuid) == null && server.getProfileCache() != null
+-                    && server.getProfileCache().get(hostUuid).isPresent()) {
++            if (server.getPlayerList().getPlayer(hostUuid) == null && server.services().nameToIdCache() != null
++                    && server.services().nameToIdCache().get(hostUuid).isPresent()) {
+                 return;
+             }

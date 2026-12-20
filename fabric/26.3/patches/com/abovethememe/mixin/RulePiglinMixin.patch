@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/RulePiglinMixin.java
++++ b/com/abovethememe/mixin/RulePiglinMixin.java
+@@ -10,5 +10,5 @@
+ @Mixin(PiglinAi.class)
+ public abstract class RulePiglinMixin {
+-    @ModifyReturnValue(method = "isWearingGold", at = @At("RETURN"))
++    @ModifyReturnValue(method = "isWearingSafeArmor", at = @At("RETURN"))
+     private static boolean abovethememe$piglinRule(boolean actual, LivingEntity wearer) {
+         return actual || WearableRules.piglins(wearer);

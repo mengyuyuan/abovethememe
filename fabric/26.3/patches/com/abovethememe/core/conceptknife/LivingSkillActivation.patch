@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/LivingSkillActivation.java
++++ b/com/abovethememe/core/conceptknife/LivingSkillActivation.java
+@@ -137,5 +137,5 @@
+                 level.playSound(null, caster.blockPosition(), SoundEvents.CREEPER_PRIMED, SoundSource.HOSTILE, 1f, .5f);
+             }
+-            level.sendParticles(ParticleTypes.FLASH, caster.getX(), caster.getY() + caster.getBbHeight() * .5,
++            level.sendParticles(net.minecraft.core.particles.ColorParticleOption.create(ParticleTypes.FLASH,0xFFFFFFFF), caster.getX(), caster.getY() + caster.getBbHeight() * .5,
+                     caster.getZ(), 1, .1, .1, .1, 0);
+             if (fuse < 29) {

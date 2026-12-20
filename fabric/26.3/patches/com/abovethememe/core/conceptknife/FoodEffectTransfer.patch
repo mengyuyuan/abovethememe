@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/FoodEffectTransfer.java
++++ b/com/abovethememe/core/conceptknife/FoodEffectTransfer.java
+@@ -109,5 +109,5 @@
+             var tag = ingredients.getCompoundOrEmpty(i);
+             if (!roll(eater,tag.contains("prob") ? clamp(tag.getFloatOr("prob", 0f)) : 1f)) continue;
+-            var effect = MobEffectInstance.load(tag);
++            var effect = MobEffectInstance.CODEC.parse(com.abovethememe.port.Port.registries().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE),tag).result().orElse(null);
+             if (effect != null) CarrierEffects.apply(eater,eater,effect);
+         }

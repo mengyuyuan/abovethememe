@@ -1,0 +1,9 @@
+--- a/com/abovethememe/fabric/mixin/TravelMixin.java
++++ b/com/abovethememe/fabric/mixin/TravelMixin.java
+@@ -12,5 +12,5 @@
+ @Mixin({Entity.class,ServerPlayer.class})
+ abstract class TravelMixin {
+-    @Inject(method="changeDimension",at=@At("HEAD"),cancellable=true)
++    @Inject(method="teleport",at=@At("HEAD"),cancellable=true)
+     private void oob$travel(net.minecraft.world.level.portal.TeleportTransition transition,CallbackInfoReturnable<Entity> cir) {
+         var actor=(Entity)(Object)this;

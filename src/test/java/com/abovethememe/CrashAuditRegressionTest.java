@@ -238,7 +238,11 @@ class CrashAuditRegressionTest {
         assertTrue(livingMixin.contains("self.level() == null"));
         String playerMixin = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/PlayerMixin.java"), StandardCharsets.UTF_8);
         assertTrue(playerMixin.contains("self.level() == null"));
-        assertTrue(playerMixin.contains("target != null && target.level() != null"));
+        // A missing target must never be passed to the wrapped Entity.hurt invocation.
+        int attack = playerMixin.indexOf("abovethememe$bypassModDamageCapAndInvuln(");
+        int reject = playerMixin.indexOf("if (target == null || target.level() == null) return false;", attack);
+        int invoke = playerMixin.indexOf("original.call(target, source, amount)", attack);
+        assertTrue(attack >= 0 && reject > attack && invoke > reject);
         String spMixin = Files.readString(Path.of("src/main/java/com/abovethememe/mixin/ServerPlayerMixin.java"), StandardCharsets.UTF_8);
         assertTrue(spMixin.contains("level == null && self.level() == null"));
 

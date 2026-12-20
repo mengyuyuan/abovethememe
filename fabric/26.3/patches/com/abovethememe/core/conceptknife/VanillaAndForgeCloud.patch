@@ -1,0 +1,13 @@
+--- a/com/abovethememe/core/conceptknife/VanillaAndForgeCloud.java
++++ b/com/abovethememe/core/conceptknife/VanillaAndForgeCloud.java
+@@ -260,8 +260,8 @@
+             if (!valid(id) || !net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.containsKey(id)) return;
+             var type = net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getValue(id);
+-            if (type instanceof SimpleParticleType simple) cloud.setParticle(simple);
++            if (type instanceof SimpleParticleType simple) cloud.setCustomParticle(simple);
+             else if (type != null && r.contains("params") && safeParticle(r.get("params"), 0)) {
+                 type.codec().codec().parse(NbtOps.INSTANCE, r.get("params").copy()).result()
+-                        .filter(p -> p.getType() == type).ifPresent(cloud::setParticle);
++                        .filter(p -> p.getType() == type).ifPresent(cloud::setCustomParticle);
+             }
+         } catch (RuntimeException | LinkageError ignored) {

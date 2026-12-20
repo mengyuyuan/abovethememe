@@ -21,6 +21,13 @@ public abstract class WieldPoseMixin {
     private void above$reach(AbstractClientPlayer player,float partial,float pitch,InteractionHand hand,
                              float swing,ItemStack stack,float equip,PoseStack pose,MultiBufferSource buffers,
                              int light,com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> next) {
+        if(hand==InteractionHand.MAIN_HAND && stack.isEmpty() &&
+                com.abovethememe.core.longji.SpineBody.visible(player) &&
+                !com.abovethememe.core.longji.SpineBody.giant(player)) {
+            swing=com.abovethememe.client.longji.SpineMuscle.hold(player,swing,partial);
+            // Keep the recovery visible even as vanilla lowers the empty hand to re-equip it.
+            equip*=1-.94f*com.abovethememe.client.longji.SpineMuscle.wind(player,partial);
+        }
         boolean lifted=hand==InteractionHand.MAIN_HAND && stack.isEmpty() &&
                 com.abovethememe.photo.FingerLayer.lift(pose,player,partial);
         try {

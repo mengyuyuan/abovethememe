@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/MobLifeMixin.java
++++ b/com/abovethememe/fabric/mixin/MobLifeMixin.java
+@@ -35,9 +35,9 @@
+     }
+ 
+-    @WrapMethod(method="convertTo")
+-    private Mob oob$convert(EntityType<?> type,boolean keep,Operation<Mob> original) {
++    @WrapMethod(method="convertTo(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/entity/ConversionParams;Lnet/minecraft/world/entity/EntitySpawnReason;Lnet/minecraft/world/entity/ConversionParams$AfterConversion;)Lnet/minecraft/world/entity/Mob;")
++    private Mob oob$convert(EntityType<?> type,ConversionParams params,EntitySpawnReason reason,ConversionParams.AfterConversion<?> after,Operation<Mob> original) {
+         var source=(Mob)(Object)this;
+         if(Platform.EVENT_BUS.post(new LivingConversionEvent.Pre(source,type))) return null;
+-        Mob result=original.call(type,keep);
++        Mob result=original.call(type,params,reason,after);
+         if(result!=null) Platform.EVENT_BUS.post(new LivingConversionEvent.Post(source,result));
+         return result;

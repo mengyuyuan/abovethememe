@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/PlayerUniversalTraitHandler.java
++++ b/com/abovethememe/core/conceptknife/PlayerUniversalTraitHandler.java
+@@ -690,5 +690,5 @@
+ 
+     private static boolean castPearlTeleport(ServerLevel sl, ServerPlayer player) {
+-        ThrownEnderpearl pearl = new ThrownEnderpearl(sl, player);
++        ThrownEnderpearl pearl = new ThrownEnderpearl(sl,player,new ItemStack(Items.ENDER_PEARL));
+         pearl.setItem(new ItemStack(Items.ENDER_PEARL));
+         pearl.oob$tag().putBoolean(TAG_NO_PEARL_RECOIL, true);
+@@ -1472,5 +1472,5 @@
+             return;
+         }
+-        ItemStack result = rec.get().getResultItem(sl.registryAccess()).copy();
++        ItemStack result = rec.get().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(inv.getItem(0)));
+         if (result.isEmpty()) {
+             return;

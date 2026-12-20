@@ -1,0 +1,16 @@
+--- a/com/abovethememe/fabric/mixin/SessionMixin.java
++++ b/com/abovethememe/fabric/mixin/SessionMixin.java
+@@ -31,10 +31,10 @@
+ 
+     @Inject(method="setRespawnPosition",at=@At("HEAD"),cancellable=true)
+-    private void oob$bed(ResourceKey<Level> dimension,BlockPos pos,float yaw,boolean force,boolean notify,CallbackInfo ci) {
+-        if(Platform.EVENT_BUS.post(new PlayerSetSpawnEvent((ServerPlayer)(Object)this,pos))) ci.cancel();
++    private void oob$bed(ServerPlayer.RespawnConfig config,boolean notify,CallbackInfo ci) {
++        if(Platform.EVENT_BUS.post(new PlayerSetSpawnEvent((ServerPlayer)(Object)this,config==null?null:config.respawnData().pos()))) ci.cancel();
+     }
+ 
+     @Inject(method="startSleepInBed",at=@At("HEAD"),cancellable=true)
+-    private void oob$sleep(BlockPos pos,CallbackInfoReturnable<Either<Player.BedSleepingProblem,Unit>> cir) {
++    private void oob$sleep(CallbackInfoReturnable<Either<Player.BedSleepingProblem,Unit>> cir) {
+         var event=Platform.EVENT_BUS.fire(new PlayerSleepInBedEvent((ServerPlayer)(Object)this));
+         if(event.getProblem()!=null) cir.setReturnValue(Either.left(event.getProblem()));

@@ -1,0 +1,10 @@
+--- a/com/abovethememe/client/vfx/NativeBlockDisplay.java
++++ b/com/abovethememe/client/vfx/NativeBlockDisplay.java
+@@ -111,5 +111,6 @@
+                     || entity.distanceToSqr(mc.player)>24*24) continue;
+             if (entity instanceof LivingEntity living) {
+-                for (ItemStack stack : living.getAllSlots()) {
++                for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) {
++            ItemStack stack = living.getItemBySlot(slot);
+                     remaining -= equipped(entity,stack,remaining);
+                     if (remaining <= 0) return;

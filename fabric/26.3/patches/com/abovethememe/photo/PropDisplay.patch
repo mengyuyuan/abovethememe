@@ -1,0 +1,49 @@
+--- a/com/abovethememe/photo/PropDisplay.java
++++ b/com/abovethememe/photo/PropDisplay.java
+@@ -12,5 +12,5 @@
+ import net.minecraft.nbt.*;
+ import net.minecraft.world.entity.*;
+-import net.minecraft.world.entity.projectile.*;
++import net.minecraft.world.entity.projectile.arrow.*;
+ import net.minecraft.world.item.ItemDisplayContext;
+ import net.minecraft.world.phys.Vec3;
+@@ -58,7 +58,8 @@
+ 
+     static Entity vehicle(CompoundTag row,PhotoProps.Pose p) {
+-        int key=row.getIntOr("Kind", 0);
+-        if (key==PhotoRide.BOAT && (row.getIntOr("Style", 0) & PhotoRide.CHEST)!=0) key+=10;
+-        var model=models.computeIfAbsent(key,k->RideDisplay.create(k));
++        releaseOldLevel();
++        int kind=row.getIntOr("Kind", 0), style=row.getIntOr("Style", 0);
++        int key=kind==PhotoRide.BOAT ? 1024+(style&511) : kind;
++        var model=models.computeIfAbsent(key,k->RideDisplay.create(kind,style));
+         model.setPos(p.at());
+         model.setYRot(model.yRotO=p.yaw()); model.setXRot(model.xRotO=p.pitch());
+@@ -127,5 +128,5 @@
+             if (kind==PhotoRide.HORSE && !row.getBooleanOr("DrawMount", false)) return;
+             var ride=vehicle(row,p);
+-            com.abovethememe.fabric.client.render.Scene.actor(mc.getEntityRenderDispatcher().getRenderer(ride),ride,p.yaw(),p.age()-ride.tickCount,pose,buffer,light);
++            RideDisplay.draw(ride,p,pose,buffer,light);
+             return;
+         }
+@@ -164,7 +165,6 @@
+         gui.pose().translate((float)(0), (float)(-.17*scale));
+         gui.pose().scale((float)(size), (float)(size));
+-        gui.setColor(.54f+.43f*(float)Math.sin(age/2),1,.15f+.12f*(float)Math.cos(age/2),1);
+-        try { gui.blit(ORBS,-8,-8,(icon%4)*16f,(icon/4)*16f,16,16,64,64); }
+-        finally { gui.setColor(1,1,1,1); }
++        int color=net.minecraft.util.ARGB.colorFromFloat(1,.54f+.43f*(float)Math.sin(age/2),1,.15f+.12f*(float)Math.cos(age/2));
++        gui.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,ORBS,-8,-8,(icon%4)*16f,(icon/4)*16f,16,16,64,64,color);
+     }
+ 
+@@ -200,5 +200,9 @@
+                     pose.translate(cx+x,cy-y,210);
+                     if (kind==PhotoProps.XP) {
+-                        orb(gui,row.getIntOr("N", 0),p.age(),scale);
++                        gui.pose().pushMatrix();
++                        try {
++                            gui.pose().translate((float)(cx+x),(float)(cy-y));
++                            orb(gui,row.getIntOr("N", 0),p.age(),scale);
++                        } finally {gui.pose().popMatrix();}
+                         continue;
+                     }

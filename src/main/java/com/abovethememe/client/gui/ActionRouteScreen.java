@@ -195,39 +195,48 @@ final class ActionRouteScreen extends Screen {
     private boolean inside(double mx,double my,int left,int top,int width) {
         return mx>=left && mx<left+width && my>=top && my<top+18;
     }
-    private void chip(GuiGraphics g,int mx,int my,int left,int top,int width,String text,boolean selected) {
-        boolean hover=inside(mx,my,left,top,width);
-        g.fill(left,top,left+width,top+18,selected ? 0xFF185752 : hover ? 0xFF2B4755 : 0xFF1A3040);
-        if (selected || hover) g.fill(left,top+17,left+width,top+18,selected ? 0xFF60E5C8 : 0xFF95ABBF);
-        g.drawCenteredString(font,font.plainSubstrByWidth(text,width-4),left+width/2,top+5,
-                selected ? 0xFFCCFFF3 : hover ? 0xFFFFFFFF : 0xFFABC2D4);
+    private final long opened=ThreadCanvas.clock();
+
+    private void option(ThreadCanvas c,int mx,int my,int left,int top,int width,String text,boolean selected) {
+        c.word(text,left+width*.5f,top+9,width,selected,inside(mx,my,left,top,width));
     }
+
     private int choices(int r) { return (w-88)/options(r).length; }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        g.fill(0,0,width,height,0xA606101B);
-        g.fill(x-1,y-1,x+w+1,y+h+1,0xFF415968);
-        g.fill(x,y,x+w,y+h,0xFF0D1A27);
-        g.fill(x,y,x+w,y+2,0xFF60E5C8);
-        library.draw(g,mx,my,x+w-184,y+5);
+        var c=new ThreadCanvas(g,font,ThreadCanvas.clock()-opened);
+        c.opacity=ThreadCanvas.ease(c.time*4.3f);
+        c.shadeWorld(width,height,c.opacity,.8f);
+        c.tetherLight(width*.5f,height*.5f,w+78,h+42);
+        library.draw(c,mx,my,x+w-184,y+5);
         String tag=chance() ? "概率" : recipient() ? "作用对象" : event() ? "触发时机" : axis() ? "方向反转" : switch(host) {
             case "machine" -> "供能连接"; case "wire" -> "连接纸"; case "new" -> "新接法"; case "paper" -> "特性纸"; case "block" -> "方块";
             case "item" -> "物品"; default -> "生物";
         };
-        g.drawString(font,"接法  /  "+tag,x+12,y+10,0xFF73E7CE);
-        g.drawString(font,font.plainSubstrByWidth(row.title().replace("[接法] ",""),w-24),x+12,y+26,0xFFF8D392);
-        g.fill(x+12,y+41,x+w-12,y+42,0xFF253A4C);
+        c.text(c.fit("接法  ·  "+tag,w-202),x+12,y+9,ThreadCanvas.WARM,1);
+        c.text(c.fit(row.title().replace("[接法] ",""),w-24),x+12,y+26,ThreadCanvas.PEARL,1);
         int hover=focus;
+        float anchorX=x+71, anchorY=y+41;
         for (int i=0;i<count();i++) {
-            int top=y+48+stride*i;
-            if (inside(mx,my,x,top,w)) hover=i;
-            g.drawString(font,chance() ? (i==0 ? "命中率" : "抽取时机") : recipient() ? "给谁" : event() ? "发动" : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)],x+12,top+5,focus==i ? 0xFFF8D392 : 0xFFB5C6D7);
+            int top=y+48+stride*i,cy=top+9;
+            boolean hot=inside(mx,my,x,top,w);
+            if (hot) hover=i;
+            String label=chance() ? (i==0 ? "命中率" : "抽取时机") : recipient() ? "给谁" : event() ? "发动" : axis() ? "方向" : power() ? PowerOptions.LABELS[i] : link() ? LINK_LABELS[i] : LABELS[field(i)];
+            c.text(c.fit(label,56),x+10,cy-4,hot||i==focus?ThreadCanvas.WARM:ThreadCanvas.SILVER,.93f);
+            int span=choices(i);
+            float ax=x+76+(selected(i)+.5f)*span;
+            var line=new ThreadCanvas.Silk(anchorX,anchorY,ax,cy+6,ThreadCanvas.sin(c.time*.95f+i)*2.3f);
+            float drawn=ThreadCanvas.ease((c.time-i*.04f)*3);
+            c.silk(line,0,drawn,ThreadCanvas.WARM,hot?.83f:.48f,.66f,hot||i==focus,i);
+            c.splinter(ax,cy+6,-1,3.15f,1.02f,0,ThreadCanvas.WARM,drawn);
+            anchorX=ax;
+            anchorY=cy+6;
             for (int j=0;j<options(i).length;j++)
-                chip(g,mx,my,x+77+j*choices(i),top,choices(i)-2,options(i)[j],selected(i)==j);
+                option(c,mx,my,x+77+j*span,top,span-2,options(i)[j],selected(i)==j);
         }
         int t=y+h-82;
-        g.fill(x+12,t,x+w-12,t+46,0xFF112838);
-        g.drawString(font,font.plainSubstrByWidth(direction(),w-36),x+18,t+5,0xFF8FE5D4);
-        g.drawString(font,font.plainSubstrByWidth(hint(hover),w-36),x+18,t+19,0xFFDFEAF3);
+        c.fade(x+11,t,x+w-12,t,.6f,ThreadCanvas.WARM,.73f,.04f);
+        c.text(c.fit(direction(),w-32),x+15,t+5,ThreadCanvas.WARM,1);
+        c.text(c.fit(hint(hover),w-32),x+15,t+19,ThreadCanvas.PEARL,.97f);
         String note=chance() ? row.detail() : recipient() && row.keyId().contains("/resume/")
                 ? "余波只放一次。转交保留所选角色，视线和最近逐波寻找。"
                 : recipient() ? "找不到对象跳过这一波。吃完找不到对象会退回纸。"
@@ -237,11 +246,12 @@ final class ActionRouteScreen extends Screen {
                 : custody() && field(hover)>=CUSTODY ? "仅管物品损毁。吃完按进食接法，主动切下仍退纸。"
                 : host.equals("block") ? "开门和开箱照常。只切触发可让生物代为发动。"
                 : "普通物品优先开界面，右键未被占用时才发动。";
-        g.drawString(font,font.plainSubstrByWidth(library.messageOr(note),w-36),x+18,t+33,0xFFA0BACE);
+        c.text(c.fit(library.messageOr(note),w-32),x+15,t+33,ThreadCanvas.SILVER,.85f);
         int bottom=y+h-27;
-        if (host.equals("paper")) chip(g,mx,my,x+12,bottom,86,kind.equals("mix") ? "拆回原纸" : "还原普通纸",false);
-        chip(g,mx,my,x+w-150,bottom,58,"取消",false);
-        chip(g,mx,my,x+w-88,bottom,76,"保存接法",true);
+        if (host.equals("paper")) option(c,mx,my,x+12,bottom,86,kind.equals("mix") ? "拆回原纸" : "还原普通纸",false);
+        option(c,mx,my,x+w-150,bottom,58,"取消",false);
+        option(c,mx,my,x+w-88,bottom,76,"保存接法",true);
+        c.submit();
     }
 
     private void send(int value) {

@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/client/HandSurfaceMixin.java
++++ b/com/abovethememe/mixin/client/HandSurfaceMixin.java
+@@ -13,9 +13,8 @@
+ @Mixin(AvatarRenderer.class)
+ public abstract class HandSurfaceMixin {
+-    @ModifyExpressionValue(method="renderHand",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/entity/player/PlayerSkin;texture()Lnet/minecraft/resources/Identifier;"))
+-    private Identifier above$armSurface(Identifier original,PoseStack pose,
+-                                             MultiBufferSource buffers,int light,AbstractClientPlayer player) {
+-        return ActorSurface.texture(player,original);
++    @org.spongepowered.asm.mixin.injection.ModifyVariable(method="renderHand",at=@At("HEAD"),argsOnly=true)
++    private Identifier above$armSurface(Identifier original) {
++        var player=net.minecraft.client.Minecraft.getInstance().player;
++        return player==null ? original : ActorSurface.texture(player,original);
+     }
+ }

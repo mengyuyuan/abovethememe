@@ -79,6 +79,7 @@ public class ContainmentBoxItem extends Item {
     public static final String SEALED_BITTER_POTATO = "bitter_potato";
     public static final String SEALED_DAYUN = "dayun_truck";
     public static final String SEALED_AIMU = "aimu_tattoo";
+    private static final String SEALED_SPINE = "dragon_spine", SPINE_STACK = "abovethememe:sealed_spine";
     public static final String SEALED_IMPOSTOR = "impostor";
 
     public ContainmentBoxItem() {
@@ -99,6 +100,25 @@ public class ContainmentBoxItem extends Item {
 
     public static boolean isSealed(ItemStack stack) {
         return !getSealedType(stack).isEmpty();
+    }
+
+    // Preserve the entire item including the name and any traits attached by the knife.
+    private static boolean sealSpine(ItemStack box,ItemStack item) {
+        if (box.getCount()!=1 || isSealed(box) || item.getCount()!=1
+                || !(item.getItem() instanceof DragonSpineItem)) return false;
+        var tag=StackData.getOrCreateTag(box);
+        tag.put(SPINE_STACK,StackData.serializeNBT(item));
+        tag.putString(TAG_SEALED_ANOMALY,SEALED_SPINE);
+        item.shrink(1);
+        return true;
+    }
+
+    private static ItemStack openSpine(ItemStack box) {
+        if (!SEALED_SPINE.equals(getSealedType(box))) return ItemStack.EMPTY;
+        var item=StackData.load(StackData.getTag(box).getCompound(SPINE_STACK));
+        if (item.getCount()!=1 || !(item.getItem() instanceof DragonSpineItem)) return ItemStack.EMPTY;
+        clearSeal(box);
+        return item;
     }
 
     public static void sealKindnessSword(ItemStack stack) {
@@ -155,6 +175,7 @@ public class ContainmentBoxItem extends Item {
         CompoundTag tag = StackData.getOrCreateTag(stack);
         tag.putBoolean(TAG_HAS_SWORD, false);
         tag.remove(TAG_SEALED_ANOMALY);
+        tag.remove(SPINE_STACK);
         tag.remove(TAG_BITTER_COOK_STAGE);
         tag.remove(TAG_SEALED_IMPOSTOR_COUNT);
         tag.remove("abovethememe:casebook");
@@ -231,6 +252,12 @@ public class ContainmentBoxItem extends Item {
                     ? InteractionResultHolder.success(stack) : InteractionResultHolder.fail(stack);
         }
         if (Loan.intercept(sp,stack)) return InteractionResultHolder.success(stack);
+        if (SEALED_SPINE.equals(sealedType)) {
+            ItemStack spine=openSpine(stack);
+            if (spine.isEmpty()) return InteractionResultHolder.fail(stack);
+            if (sp.getInventory().getFreeSlot()<0 || !sp.getInventory().add(spine)) sp.drop(spine,false);
+            return InteractionResultHolder.success(stack);
+        }
         if (sealedType.isEmpty()) {
             if (sp.isShiftKeyDown() && AimuTattoo.contain(sp,sp,stack)) return InteractionResultHolder.success(stack);
             if (sp.getVehicle() instanceof DayunFlatEntity ridingFlat) {
@@ -251,11 +278,13 @@ public class ContainmentBoxItem extends Item {
             for (ItemEntity ie : serverLevel.getEntitiesOfClass(ItemEntity.class, box)) {
                 Item groundItem = ie.getItem().getItem();
                 if (ie.isAlive() && (groundItem instanceof BitterPotatoItem
+                        || groundItem instanceof DragonSpineItem
                         || groundItem instanceof AimuTattooItem || groundItem instanceof MadubiaoBadgeItem
                         || groundItem instanceof KindnessSwordItem
                         || groundItem instanceof AbyssalSoilItem)
                         && ie.getBoundingBox().inflate(0.55).clip(eye, eye.add(look.scale(5.5))).isPresent()) {
-                    if (groundItem instanceof AimuTattooItem && !AimuTattoo.canCollect(sp,ie)) continue;
+                    if ((groundItem instanceof AimuTattooItem || groundItem instanceof DragonSpineItem)
+                            && !AimuTattoo.canCollect(sp,ie)) continue;
                     double d = ie.distanceToSqr(sp);
                     if (d < bestGroundDist) {
                         bestGroundDist = d;
@@ -269,6 +298,11 @@ public class ContainmentBoxItem extends Item {
                 if (groundItem instanceof AbyssalSoilItem) {
                     sealEnt.discard();
                     ImpostorManager.containViaAbyssalSoil(serverLevel, sp, stack);
+                    return InteractionResultHolder.success(stack);
+                }
+                if (groundItem instanceof DragonSpineItem) {
+                    if (!sealSpine(stack,sealEnt.getItem())) return InteractionResultHolder.fail(stack);
+                    sealEnt.discard();
                     return InteractionResultHolder.success(stack);
                 }
                 String msgKey;
@@ -664,6 +698,11 @@ public class ContainmentBoxItem extends Item {
     @Override
     public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
         if (action == ClickAction.SECONDARY && !isSealed(stack)) {
+            if (other.getItem() instanceof DragonSpineItem) {
+                if (!slot.allowModification(player)) return false;
+                if (!player.level().isClientSide || player.getAbilities().instabuild) return sealSpine(stack,other);
+                return true;
+            }
             if (other.getItem() instanceof AimuTattooItem) {
                 if (!slot.allowModification(player)) return false;
                 if (!player.level().isClientSide || player.getAbilities().instabuild) return AimuTattoo.seal(stack,other);
@@ -793,6 +832,7 @@ public class ContainmentBoxItem extends Item {
         String key = switch (sealedType) {
             case SEALED_KINDNESS -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed";
             case "nietzsche_finger" -> "item.abovethememe.nietzsche_finger";
+            case SEALED_SPINE -> "item.abovethememe.dragon_spine";
             case com.abovethememe.core.egg.EggBond.SEALED -> "tooltip.abovethememe.containment_box.sealed_eggs";
             case SEALED_AIMU -> "tooltip.abovethememe.containment_box.sealed_aimu";
             case SEALED_MADUBIAO -> "tooltip." + AboveTheMemeMod.MOD_ID + ".containment_box.sealed_madubiao";
@@ -836,6 +876,11 @@ public class ContainmentBoxItem extends Item {
             return;
         }
         Loan.recall(sl,stack);
+        if (SEALED_SPINE.equals(sealedType)) {
+            ItemStack spine=openSpine(stack);
+            if (!spine.isEmpty()) net.minecraft.world.Containers.dropItemStack(sl,pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5,spine);
+            return;
+        }
         clearSeal(stack);
         if (SEALED_KINDNESS.equals(sealedType)) {
             KindnessWorldData kw = KindnessWorldData.get(sl.getServer());

@@ -25,11 +25,19 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 public final class RightClickChoices {
     private RightClickChoices() {}
 
-    private record Offer(String token,WeakReference<AbstractContainerMenu> menu,int index,boolean reverse,
+    private record Offer(String token,WeakReference<AbstractContainerMenu> menu,int index,boolean reverse,int drop,int stored,
                          ItemStack host,ItemStack paper,String key,String label) {}
     private static final WeakHashMap<ServerPlayer,Offer> offers=new WeakHashMap<>();
 
     public static boolean preview(Player player,Slot slot,ItemStack host,ItemStack paper,boolean reverse) {
+        return preview(player,slot,host,paper,reverse,-1);
+    }
+
+    static boolean previewDrop(ServerPlayer player,net.minecraft.world.entity.item.ItemEntity drop,ItemStack paper) {
+        return preview(player,null,drop.getItem(),paper,false,drop.getId());
+    }
+
+    private static boolean preview(Player player,Slot slot,ItemStack host,ItemStack paper,boolean reverse,int drop) {
         String key=RightClickBinding.conflict(host,paper);
         if (key.isEmpty()) return false;
         if (!(player instanceof ServerPlayer sp)) return true;
@@ -50,7 +58,9 @@ public final class RightClickChoices {
         var ui=addingMenu ? ConceptRules.data(paper) : ConceptItemGrafting.getGraftedBlockUiPaperTag(host);
         String title=ui==null ? "" : ui.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL);
         int index=slot==null ? -1 : slot.index;
-        offers.put(sp,new Offer(token,new WeakReference<>(menu),index,reverse,host.copy(),paper.copy(),key,label));
+        int stored=sp.isCreative() && slot!=null && !reverse && menu==sp.inventoryMenu && menu.getCarried()!=paper
+                ? GraftSlot.slotOf(sp,paper) : -1;
+        offers.put(sp,new Offer(token,new WeakReference<>(menu),index,reverse,drop,stored,host.copy(),paper.copy(),key,label));
         var entry=new TraitEntry(KIND_RULE,addingMenu ? 1 : 0,token,label,title.isBlank() ? "随身界面" : title,false);
         ModNetwork.sendToPlayer(sp,new OpenTraitSeverScreenPacket(MODE_CLICK_CHOICE,menu.containerId,BlockPos.ZERO,
                 ItemStack.EMPTY,host.getHoverName().getString(),"abovethememe",0,0,0,0,List.of(entry)));
@@ -71,10 +81,21 @@ public final class RightClickChoices {
         var menu=who.containerMenu;
         if (menu!=offer.menu.get() || menu.containerId!=request.entityId() || !menu.stillValid(who)
                 || !who.isAlive() || who.isSpectator() || offer.index>=menu.slots.size()) return;
+        if (offer.drop>=0) {
+            var drop=PaperDrop.target(who,offer.drop);
+            var paper=who.getMainHandItem();
+            if (drop!=null && ItemStack.matches(drop.getItem(),offer.host) && ItemStack.matches(paper,offer.paper)
+                    && offer.key.equals(RightClickBinding.conflict(drop.getItem(),paper)))
+                PaperDrop.attach(who,drop,paper,offer.key,mode,offer.label);
+            return;
+        }
         var slot=offer.index<0 ? null : menu.getSlot(offer.index);
         if (slot!=null && !slot.allowModification(who)) return;
+        var stored=offer.stored<0 ? null : menu.getSlot(offer.stored);
+        if (stored!=null && (!who.isCreative() || !stored.allowModification(who))) return;
         var host=slot==null ? who.getOffhandItem() : offer.reverse ? menu.getCarried() : slot.getItem();
-        var paper=slot==null ? who.getMainHandItem() : offer.reverse ? slot.getItem() : menu.getCarried();
+        var paper=stored!=null ? stored.getItem() : slot==null ? who.getMainHandItem() : offer.reverse ? slot.getItem() : menu.getCarried();
+        int ink=GraftWeave.ink(paper);
         boolean valid=ItemStack.matches(host,offer.host) && ItemStack.matches(paper,offer.paper)
                 && !BlockUiGraftManager.isPortableOpen(host) && offer.key.equals(RightClickBinding.conflict(host,paper));
         if (!valid || !commit(who,host,paper,slot==null ? MODE_OFFHAND_ITEM : MODE_CONTAINER_SLOT)) {
@@ -82,8 +103,10 @@ public final class RightClickChoices {
             return;
         }
         RightClickBinding.bind(host,offer.key,mode,offer.label);
+        GraftWeave.inventory(who,offer.index,ink);
         if (paper.isEmpty()) {
-            if (slot==null) who.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+            if (stored!=null) stored.set(ItemStack.EMPTY);
+            else if (slot==null) who.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
             else if (offer.reverse) slot.set(ItemStack.EMPTY);
             else menu.setCarried(ItemStack.EMPTY);
         }

@@ -1,0 +1,14 @@
+--- a/com/abovethememe/mixin/AnimalFeedMixin.java
++++ b/com/abovethememe/mixin/AnimalFeedMixin.java
+@@ -13,9 +13,9 @@
+ import org.spongepowered.asm.mixin.Mixin;
+ 
+-@Mixin(Animal.class)
++@Mixin(net.minecraft.world.entity.Mob.class)
+ public abstract class AnimalFeedMixin {
+     @WrapMethod(method = "usePlayerItem")
+     private void abovethememe$accepted(Player feeder, InteractionHand hand, ItemStack stack, Operation<Void> original) {
+-        if (feeder.level().isClientSide() || !StackData.hasTag(stack)) {
++        if (!((Object)this instanceof Animal) || feeder.level().isClientSide() || !StackData.hasTag(stack)) {
+             original.call(feeder,hand,stack);
+             return;

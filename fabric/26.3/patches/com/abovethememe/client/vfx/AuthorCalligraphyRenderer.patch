@@ -1,0 +1,197 @@
+--- a/com/abovethememe/client/vfx/AuthorCalligraphyRenderer.java
++++ b/com/abovethememe/client/vfx/AuthorCalligraphyRenderer.java
+@@ -1,6 +1,7 @@
+ package com.abovethememe.client.vfx;
+ 
++import com.abovethememe.fabric.client.render.Effects.StaticMesh;
+ import com.abovethememe.port.Meshes;
+ 
+ import com.abovethememe.AboveTheMemeMod;
+ import com.abovethememe.client.desktop.DesktopWalkController;
+@@ -30,9 +31,9 @@
+ import com.mojang.blaze3d.vertex.VertexConsumer;
+ import net.minecraft.client.resources.model.geometry.BakedQuad;
+ import net.minecraft.client.renderer.texture.OverlayTexture;
+ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+-import net.minecraft.client.resources.model.BakedModel;
++import com.abovethememe.fabric.client.render.ModelFaces;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Direction;
+ import net.minecraft.util.Mth;
+ import net.minecraft.util.RandomSource;
+@@ -71,9 +72,9 @@
+ 
+ /**
+  * Photorealistic cinema VFX & first-person brush choreographer for Author's Brush spells:
+  * - One active brush per caster, shared by the inscription and returning ash
+- * - Natural 46x42x46 asymmetric Minecraft mountain baked into a single static GPU VertexBuffer (1 draw call)
++ * - Natural 46x42x46 asymmetric Minecraft mountain baked into a single static GPU StaticMesh (1 draw call)
+  * - Theme-matched randomized rock/mineral/crystal debris & rolling pyroclastic dust walls
+  * - Seeded, layered void fracture with an inward dust current around the target
+  */
+ 
+@@ -156,9 +157,9 @@
+         final UUID caster;
+         final MountainImprint imprint;
+         final long seed;
+         final int biomeStyle;
+-        VertexBuffer vbo;
++        StaticMesh vbo;
+         boolean vboAttempted = false;
+         List<CachedShaderQuad> cachedShaderQuads;
+         boolean shaderCacheBuilt = false;
+ 
+@@ -719,9 +720,9 @@
+     private static void renderSolidMountain(Minecraft mc, RenderLevelStageEvent event, long now) {
+         Vec3 cam = event.getCamera().position();
+         PoseStack pose = event.getPoseStack();
+ 
+-        // 1. 46x42x46 Natural Falling Mountain drawn in 1 static GPU VertexBuffer draw call per mountain
++        // 1. 46x42x46 Natural Falling Mountain drawn in 1 static GPU StaticMesh draw call per mountain
+         // (or via MultiBufferSource entitySolid under shader packs so Iris/Oculus lighting & G-Buffers work cleanly)
+         if (!MOUNTAINS.isEmpty()) {
+             boolean shaderPack = com.abovethememe.client.shader.ShaderCompatBridge.isShaderPackActive();
+             if (shaderPack) {
+@@ -761,13 +762,11 @@
+ 
+                     pose.pushPose();
+                     try {
+                         pose.translate((m.impactX - 0.5) - cam.x, curBaseY - cam.y, (m.impactZ - 0.5) - cam.z);
+-                        m.vbo.bind();
+                         // Use the frame camera explicitly for the direct VBO draw.
+                         Matrix4f view = new Matrix4f(event.getModelViewMatrix()).mul(pose.last().pose());
+-                        m.vbo.drawWithShader(view, event.getProjectionMatrix(), com.abovethememe.fabric.client.render.Effects.getPositionTexColorShader());
+-                        VertexBuffer.unbind();
++                        m.vbo.draw(view, com.abovethememe.fabric.client.render.Effects.getPositionTexColorShader());
+                     } finally {
+                         pose.popPose();
+                     }
+                 }
+@@ -781,12 +780,12 @@
+      * Reusable off-heap BufferBuilder for static mountain VBO baking to avoid leaking 6 MiB native memory per cast.
+      */
+ 
+     /**
+-     * Bakes all exterior faces of the 46x42x46 mountain into a static GPU VertexBuffer
++     * Bakes all exterior faces of the 46x42x46 mountain into a static GPU StaticMesh
+      * using Minecraft's live BLOCK_ATLAS sprites, directional face shading, and biome tint.
+      */
+-    private static VertexBuffer buildMountainVbo(Minecraft mc, ActiveFallingMountainVfx m) {
++    private static StaticMesh buildMountainVbo(Minecraft mc, ActiveFallingMountainVfx m) {
+         List<AuthorCalligraphySpell.MountainBlockSpec> specs =
+                 AuthorCalligraphySpell.buildMountainLayout(m.seed, m.biomeStyle);
+         if (specs.isEmpty()) {
+             return null;
+@@ -808,9 +807,9 @@
+ 
+         // Resolve biome tint once for GRASS_BLOCK top & horizontal grass overlays
+         BlockPos impactBp = BlockPos.containing(m.impactX, m.impactY, m.impactZ);
+         int grassTint = mc.level != null
+-                ? mc.getBlockColors().getColor(Blocks.GRASS_BLOCK.defaultBlockState(), mc.level, impactBp, 0)
++                ? ModelFaces.tint(Blocks.GRASS_BLOCK.defaultBlockState(), mc.level, impactBp, 0)
+                 : -1;
+         if (grassTint == -1 || grassTint == 0) {
+             grassTint = 0x79C05A;
+         }
+@@ -825,26 +824,26 @@
+         RandomSource rand = RandomSource.create(42L);
+ 
+         for (AuthorCalligraphySpell.MountainMaterial mat : mats) {
+             BlockState state = mat.toBlockState();
+-            BakedModel model = mc.getBlockRenderer().getBlockModel(state);
++            var model = ModelFaces.block(state,rand);
+             for (Direction d : dirs) {
+-                List<BakedQuad> quads = model.getQuads(state, d, rand);
++                List<BakedQuad> quads = model.quads(d);
+                 if (quads.isEmpty()) {
+-                    quads = model.getQuads(state, null, rand);
++                    quads = model.quads(null);
+                 }
+                 if (!quads.isEmpty()) {
+                     BakedQuad q = quads.get(0);
+-                    spriteCache[mat.ordinal()][d.ordinal()] = q.getSprite();
++                    spriteCache[mat.ordinal()][d.ordinal()] = q.materialInfo().sprite();
+                     tintCache[mat.ordinal()][d.ordinal()] =
+-                            (q.isTinted() && mat == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP) ? grassTint : -1;
++                            (q.materialInfo().isTinted() && mat == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP) ? grassTint : -1;
+                     if (quads.size() > 1 && mat == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP && d.getAxis().isHorizontal()) {
+                         BakedQuad ov = quads.get(1);
+-                        overlaySpriteCache[mat.ordinal()][d.ordinal()] = ov.getSprite();
+-                        overlayTintCache[mat.ordinal()][d.ordinal()] = ov.isTinted() ? grassTint : -1;
++                        overlaySpriteCache[mat.ordinal()][d.ordinal()] = ov.materialInfo().sprite();
++                        overlayTintCache[mat.ordinal()][d.ordinal()] = ov.materialInfo().isTinted() ? grassTint : -1;
+                     }
+                 } else {
+-                    spriteCache[mat.ordinal()][d.ordinal()] = model.getParticleIcon();
++                    spriteCache[mat.ordinal()][d.ordinal()] = model.particle();
+                     tintCache[mat.ordinal()][d.ordinal()] = -1;
+                 }
+             }
+         }
+@@ -895,19 +894,9 @@
+             }
+ 
+             rendered = MOUNTAIN_VBO_BUILDER.build();
+             if (rendered == null) return null;
+-            VertexBuffer vb = new VertexBuffer(VertexBuffer.Usage.STATIC);
+-            try {
+-                vb.bind();
+-                vb.upload(rendered);
+-            } catch (Throwable t) {
+-                vb.close();
+-                throw t;
+-            } finally {
+-                VertexBuffer.unbind();
+-            }
+-            return vb;
++            return new StaticMesh(rendered);
+         }
+     }
+ 
+     private static void abortBufferBuilder(@org.jetbrains.annotations.Nullable BufferBuilder bb) {
+@@ -1038,9 +1027,9 @@
+             }
+         }
+         BlockPos impactBp = BlockPos.containing(m.impactX, m.impactY, m.impactZ);
+         int grassTint = mc.level != null
+-                ? mc.getBlockColors().getColor(Blocks.GRASS_BLOCK.defaultBlockState(), mc.level, impactBp, 0)
++                ? ModelFaces.tint(Blocks.GRASS_BLOCK.defaultBlockState(), mc.level, impactBp, 0)
+                 : -1;
+         if (grassTint == -1 || grassTint == 0) {
+             grassTint = 0x79C05A;
+         }
+@@ -1052,26 +1041,26 @@
+         int[][] overlayTintCache = new int[mats.length][dirs.length];
+         RandomSource rand = RandomSource.create(42L);
+         for (AuthorCalligraphySpell.MountainMaterial matSpec : mats) {
+             BlockState state = matSpec.toBlockState();
+-            BakedModel model = mc.getBlockRenderer().getBlockModel(state);
++            var model = ModelFaces.block(state,rand);
+             for (Direction d : dirs) {
+-                List<BakedQuad> quads = model.getQuads(state, d, rand);
++                List<BakedQuad> quads = model.quads(d);
+                 if (quads.isEmpty()) {
+-                    quads = model.getQuads(state, null, rand);
++                    quads = model.quads(null);
+                 }
+                 if (!quads.isEmpty()) {
+                     BakedQuad q = quads.get(0);
+-                    spriteCache[matSpec.ordinal()][d.ordinal()] = q.getSprite();
++                    spriteCache[matSpec.ordinal()][d.ordinal()] = q.materialInfo().sprite();
+                     tintCache[matSpec.ordinal()][d.ordinal()] =
+-                            (q.isTinted() && matSpec == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP) ? grassTint : -1;
++                            (q.materialInfo().isTinted() && matSpec == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP) ? grassTint : -1;
+                     if (quads.size() > 1 && matSpec == AuthorCalligraphySpell.MountainMaterial.GRASS_TOP && d.getAxis().isHorizontal()) {
+                         BakedQuad ov = quads.get(1);
+-                        overlaySpriteCache[matSpec.ordinal()][d.ordinal()] = ov.getSprite();
+-                        overlayTintCache[matSpec.ordinal()][d.ordinal()] = ov.isTinted() ? grassTint : -1;
++                        overlaySpriteCache[matSpec.ordinal()][d.ordinal()] = ov.materialInfo().sprite();
++                        overlayTintCache[matSpec.ordinal()][d.ordinal()] = ov.materialInfo().isTinted() ? grassTint : -1;
+                     }
+                 } else {
+-                    spriteCache[matSpec.ordinal()][d.ordinal()] = model.getParticleIcon();
++                    spriteCache[matSpec.ordinal()][d.ordinal()] = model.particle();
+                     tintCache[matSpec.ordinal()][d.ordinal()] = -1;
+                 }
+             }
+         }

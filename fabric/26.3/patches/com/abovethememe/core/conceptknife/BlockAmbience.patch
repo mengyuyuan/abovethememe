@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/BlockAmbience.java
++++ b/com/abovethememe/core/conceptknife/BlockAmbience.java
+@@ -98,5 +98,5 @@
+                 : b instanceof EnchantingTableBlock ? "书架符文"
+                 : b instanceof EnderChestBlock ? "末影微粒"
+-                : b instanceof CherryLeavesBlock ? "飘落花瓣"
++                : b == net.minecraft.world.level.block.Blocks.CHERRY_LEAVES ? "飘落花瓣"
+                 : b instanceof SporeBlossomBlock ? "孢子飘散" : "环境特效";
+         return effect + " · " + name.substring(0,Math.min(name.length(),68));

@@ -9,7 +9,7 @@ import net.minecraft.world.item.*;
 public final class PhotoCatalog {
     static final int WIDTH=128, HEIGHT=72, BYTES=WIDTH*HEIGHT*2;
     static final Map<UUID,CompoundTag> cards=new LinkedHashMap<>();
-    static UUID id(ItemStack stack) {
+    public static UUID id(ItemStack stack) {
         if (stack==null || stack.isEmpty()) return null;
         var t=PhotoPort.tag(stack);
         if (t.hasUUID(PhotoMounts.WINDOW)) return t.getUUID(PhotoMounts.WINDOW);

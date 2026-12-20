@@ -1,0 +1,16 @@
+--- a/com/abovethememe/photo/AvatarPlayer.java
++++ b/com/abovethememe/photo/AvatarPlayer.java
+@@ -340,5 +340,5 @@
+             actor.yBodyRotO=actor.yBodyRot=angle("Body");
+             actor.setXRot(actor.xRotO=angle("Pitch"));
+-            actor.oAttackAnim=actor.attackAnim=swing();
++            Playback26.swing(actor,swing());
+             if (actor instanceof com.abovethememe.client.slice.PhotoDouble past) {
+                 if (past.shaped()) past.animate((float)between("ViewTick"),angle("GateYaw"));
+@@ -371,5 +371,5 @@
+             if (anchor.getBooleanOr("Riding", false)) speed=0;
+             actor.walkAnimation.setSpeed(speed);
+-            actor.walkAnimation.update(stride+speed*(1-partial)-actor.walkAnimation.position(), 1, 1.0F);
++            actor.walkAnimation.update(stride+speed*(1-partial)-actor.walkAnimation.position(),1,1);
+             actor.walkAnimation.setSpeed(speed);
+         }

@@ -84,7 +84,7 @@ public final class AimuPose {
         private final ModelPart[] parts;
         private final PartPose[] poses;
 
-        private Snapshot(PlayerModel<?> m) {
+        public Snapshot(PlayerModel<?> m) {
             parts = new ModelPart[]{m.head, m.body, m.leftArm, m.rightArm, m.leftLeg, m.rightLeg,
                     m.hat, m.jacket, m.leftSleeve, m.rightSleeve, m.leftPants, m.rightPants};
             poses = new PartPose[parts.length];

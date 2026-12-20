@@ -14,9 +14,13 @@ public class BitterMelancholyCapabilityEvents {
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
-        if (event.isWasDeath() && event.getOriginal().getPersistentData().getBoolean(TAG_DIED_OF_MELANCHOLY)) {
+        // The End return is also a clone. Only a new body after death loses its infection.
+        if (event.isWasDeath()) {
             event.getEntity().getPersistentData().remove(TAG_DIED_OF_MELANCHOLY);
-            event.getEntity().getPersistentData().remove(BitterMelancholyCapabilityProvider.TAG_MIRROR);
+            BitterMelancholyCapabilityProvider.get(event.getEntity()).ifPresent(fresh -> {
+                fresh.copyFrom(new BitterMelancholyCapabilityImpl());
+                BitterMelancholyCapabilityProvider.syncToPersistentData(event.getEntity(), fresh);
+            });
             return;
         }
         {

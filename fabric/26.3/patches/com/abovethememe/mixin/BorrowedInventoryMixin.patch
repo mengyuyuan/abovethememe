@@ -1,0 +1,32 @@
+--- a/com/abovethememe/mixin/BorrowedInventoryMixin.java
++++ b/com/abovethememe/mixin/BorrowedInventoryMixin.java
+@@ -17,15 +17,7 @@
+ public abstract class BorrowedInventoryMixin {
+     @Shadow @Final public Player player;
+-    @Shadow public int selected;
++    @Shadow private int selected;
+ 
+     // Inventory.getDestroySpeed reads items[selected] directly, bypassing getSelected.
+-    @Inject(method="getDestroySpeed",at=@At("HEAD"),cancellable=true)
+-    private void abovethememe$dig(net.minecraft.world.level.block.state.BlockState state,
+-                                  CallbackInfoReturnable<Float> cir) {
+-        var scope = BorrowedEquipment.current(player,selected);
+-        if (scope != null) cir.setReturnValue(scope.result().getDestroySpeed(state));
+-    }
+-
+-    // Vanilla mutates the index to a compartment-relative offset, e.g. 39 -> 3.
+     @Inject(method="getItem",at=@At("HEAD"),cancellable=true)
+     private void abovethememe$read(int index, CallbackInfoReturnable<ItemStack> cir) {
+@@ -34,11 +26,5 @@
+     }
+ 
+-    @ModifyReturnValue(method="getArmor",at=@At("RETURN"))
+-    private ItemStack abovethememe$armor(ItemStack actual, int index) {
+-        var scope = BorrowedEquipment.current(player,36+index);
+-        return scope == null ? actual : scope.result();
+-    }
+-
+-    @ModifyReturnValue(method="getSelected",at=@At("RETURN"))
++    @ModifyReturnValue(method="getSelectedItem",at=@At("RETURN"))
+     private ItemStack abovethememe$held(ItemStack actual) {
+         var scope = BorrowedEquipment.current(player,selected);

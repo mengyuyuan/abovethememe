@@ -149,6 +149,10 @@ public final class EntityHealthBarRenderer {
         int boxH = 34;
         int x = (sw - boxW) / 2;
         int y = 12;
+        if (x < 184 && mc.player != null && com.abovethememe.core.authorbrush.BrushTraces.held(mc.player)) {
+            if (sw >= 184 + boxW + 10) x = 184;
+            else y = 42;
+        }
 
         // Pixel-glass panel
         g.fill(x, y, x + boxW, y + boxH, 0x7A10192D);
@@ -254,8 +258,10 @@ public final class EntityHealthBarRenderer {
 
         // 1. 3D floating health bars above nearby mobs (only shown to Knife/Brush holders)
         boolean drewAny = false;
+        boolean reading=TraitSeverScreen.readingWorld();
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e instanceof LivingEntity living && living.isAlive() && living != player) {
+                if (reading) continue;
                 double distSq = living.distanceToSqr(player);
                 if (distSq > 16.0 * 16.0) {
                     continue;

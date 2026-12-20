@@ -1,0 +1,51 @@
+// Run from the repository root through tools/photo_desktop.py. Isolate both outputs and saves.
+gradle.beforeProject { pr ->
+    if (pr == pr.rootProject && gradle.startParameter.taskNames.contains('runClient')) {
+        def dir = pr.file(pr.hasProperty('weaveField') ? 'build/knife/field' : pr.hasProperty('weaveAuthor') ? 'build/knife/author' : pr.hasProperty('weaveInventory') ? 'build/knife/creative' : pr.hasProperty('weaveGraft') ? 'build/knife/graft' : pr.hasProperty('weaveSelf') ? 'build/knife/self' : 'build/knife/qa')
+        pr.layout.buildDirectory.set(pr.file('build/knife/classes'))
+        pr.plugins.withId('java') {
+            pr.sourceSets.main.java.srcDir(pr.file('src/knifeClientTest/java'))
+            pr.sourceSets.main.java.destinationDirectory.set(pr.layout.buildDirectory.dir('classes/java/main'))
+        }
+        pr.afterEvaluate { pr.minecraft.runs.getByName('client').workingDirectory(dir) }
+        pr.tasks.withType(JavaExec).configureEach {
+            if (name=='runClient') {
+                doFirst {
+                    if (System.getenv('OOB_QA_BACKGROUND') != '1') throw new GradleException('Use the private desktop runner')
+                    dir.mkdirs()
+                    new File(dir,'options.txt').text='''lang:zh_cn
+renderDistance:10
+simulationDistance:5
+ao:true
+guiScale:3
+maxFps:60
+gamma:0.8
+fov:0.0
+pauseOnLostFocus:false
+soundCategory_master:0.0
+soundCategory_music:0.0
+soundCategory_record:0.0
+onboardAccessibility:false
+tutorialStep:none
+fullscreen:false
+enableVsync:false
+'''.replace('renderDistance:10', pr.hasProperty('weaveAuthor') ? 'renderDistance:6' : 'renderDistance:10')
+                    workingDir dir
+                    def author = pr.hasProperty('weaveAuthor')
+                    args '--width',author ? '1440':'1600','--height',author ? '810':'900','--username','ThreadQA'
+                    systemProperty 'weave.grip', pr.hasProperty('weaveGrip')
+                    systemProperty 'weave.reading', pr.hasProperty('weaveReading')
+                    systemProperty 'weave.field', pr.hasProperty('weaveField')
+                    systemProperty 'weave.author', pr.hasProperty('weaveAuthor')
+                    systemProperty 'weave.blastOnly', pr.hasProperty('weaveBlastOnly')
+                    systemProperty 'weave.movie', pr.hasProperty('weaveMovie')
+                    systemProperty 'weave.inventory', pr.hasProperty('weaveInventory')
+                    systemProperty 'weave.graft', pr.hasProperty('weaveGraft')
+                    systemProperty 'weave.self', pr.hasProperty('weaveSelf')
+                    maxHeapSize='4g'
+                    jvmArgs '-XX:ActiveProcessorCount=6'
+                }
+            }
+        }
+    }
+}

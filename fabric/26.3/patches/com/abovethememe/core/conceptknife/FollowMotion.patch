@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/FollowMotion.java
++++ b/com/abovethememe/core/conceptknife/FollowMotion.java
+@@ -174,5 +174,5 @@
+             } else if (actor.tickCount%6==0) {
+                 if (actor instanceof ServerPlayer viewer)
+-                    level.sendParticles(viewer,ParticleTypes.END_ROD,true,target.getX(),target.getEyeY()+.4,target.getZ(),2,.12,.1,.12,0);
++                    level.sendParticles(viewer,ParticleTypes.END_ROD,true,false,target.getX(),target.getEyeY()+.4,target.getZ(),2,.12,.1,.12,0);
+                 else {
+                     Vec3 ray=target.getEyePosition().subtract(actor.position()).normalize();

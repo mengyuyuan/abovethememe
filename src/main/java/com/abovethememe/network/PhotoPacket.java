@@ -22,7 +22,13 @@ public record PhotoPacket(String op, CompoundTag data) {
         var sender = c.getSender();
         if (sender != null) c.enqueueWork(() -> PhotoActions.request(sender, p.op, p.data));
         else if (c.getDirection() == net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
-            c.enqueueWork(() -> Viewer.receive(p.op, p.data));
+            c.enqueueWork(() -> ClientHandler.receive(p));
         c.setPacketHandled(true);
+    }
+
+    private static final class ClientHandler {
+        static void receive(PhotoPacket p) {
+            Viewer.receive(p.op, p.data);
+        }
     }
 }

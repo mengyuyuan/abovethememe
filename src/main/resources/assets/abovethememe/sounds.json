@@ -1,4 +1,30 @@
 {
+  "inch": {
+    "subtitle": "subtitles.abovethememe.inch",
+    "sounds": [
+      "abovethememe:inch"
+    ]
+  },
+  "inch_fang": {
+    "subtitle": "subtitles.abovethememe.inch_fang",
+    "sounds": [
+      "abovethememe:inch_fang"
+    ]
+  },
+  "inch_recall": {
+    "subtitle": "subtitles.abovethememe.inch_recall",
+    "sounds": [
+      "abovethememe:inch_recall"
+    ]
+  },
+  "dragon_haul": {
+    "subtitle": "subtitles.abovethememe.dragon_haul",
+    "sounds": ["abovethememe:dragon_haul"]
+  },
+  "dragon_land": {
+    "subtitle": "subtitles.abovethememe.dragon_land",
+    "sounds": ["abovethememe:dragon_land"]
+  },
   "dayun_tires": {
     "subtitle": "subtitles.abovethememe.dayun_tires",
     "sounds": ["abovethememe:dayun_tires"]
@@ -13,6 +39,12 @@
     "subtitle": "subtitles.abovethememe.aimu_peel",
     "sounds": [
       "abovethememe:aimu_peel"
+    ]
+  },
+  "yulong_gate": {
+    "subtitle": "subtitles.abovethememe.yulong_gate",
+    "sounds": [
+      "abovethememe:yulong_gate"
     ]
   }
 }

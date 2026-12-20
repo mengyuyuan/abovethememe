@@ -1,0 +1,179 @@
+--- a/com/abovethememe/mixin/LivingEntityMixin.java
++++ b/com/abovethememe/mixin/LivingEntityMixin.java
+@@ -53,7 +53,7 @@
+ @Mixin(LivingEntity.class)
+ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, BorrowedUseAccess {
+-    @WrapMethod(method="randomTeleport(DDDZ)Z")
+-    private boolean above$randomBlink(double x,double y,double z,boolean particles,Operation<Boolean> original) {
+-        return BlinkTransfer.random((LivingEntity)(Object)this,x,y,z,particles,()->original.call(x,y,z,particles));
++    @WrapMethod(method="randomTeleport(DDDZLjava/util/function/Predicate;)Z")
++    private boolean above$randomBlink(double x,double y,double z,boolean particles,java.util.function.Predicate<net.minecraft.world.level.block.state.BlockState> avoid,Operation<Boolean> original) {
++        return BlinkTransfer.random((LivingEntity)(Object)this,x,y,z,particles,()->original.call(x,y,z,particles,avoid));
+     }
+ 
+@@ -63,18 +63,18 @@
+     }
+ 
+-    @WrapMethod(method="knockback")
+-    private void above$hitPush(double strength,double x,double z,Operation<Void> original) {
++    @WrapMethod(method="knockback(DDDLnet/minecraft/world/damagesource/DamageSource;FZ)V")
++    private void above$hitPush(double strength,double x,double z,DamageSource source,float hit,boolean fromEffect,Operation<Void> original) {
+         var entity=(LivingEntity)(Object)this;
+         int sign=HitEffects.pushSign(entity,strength,x,z);
+         if (sign==0) return;
+         var motion=HitEffects.motion(entity);
+-        if (motion==null) original.call(strength,sign*x,sign*z);
+-        else motion.knockback(()->original.call(strength,sign*x,sign*z));
+-    }
+-
+-    @WrapMethod(method="hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z")
+-    private boolean above$afterHitMotion(DamageSource source,float damage,Operation<Boolean> original) {
++        if (motion==null) original.call(strength,sign*x,sign*z,source,hit,fromEffect);
++        else motion.knockback(()->original.call(strength,sign*x,sign*z,source,hit,fromEffect));
++    }
++
++    @WrapMethod(method="hurtServer")
++    private boolean above$afterHitMotion(net.minecraft.server.level.ServerLevel level,DamageSource source,float damage,Operation<Boolean> original) {
+         var victim=(LivingEntity)(Object)this;
+-        return HitEffects.damage(victim,source,damage,()->HitMotion.damage(victim,source,()->original.call(source,damage)));
++        return HitEffects.damage(victim,source,damage,()->HitMotion.damage(victim,source,()->original.call(level,source,damage)));
+     }
+ 
+@@ -167,5 +167,5 @@
+ 
+ 
+-    @WrapOperation(method="travel",at=@At(value="INVOKE",
++    @WrapOperation(method="travelInAir",at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/level/Level;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"))
+     private net.minecraft.world.level.block.state.BlockState above$rememberGround(net.minecraft.world.level.Level level,
+@@ -176,5 +176,5 @@
+     }
+ 
+-    @WrapOperation(method="travel",at=@At(value="INVOKE",target="Lnet/minecraft/world/level/block/Block;getFriction()F"))
++    @WrapOperation(method="travelInAir",at=@At(value="INVOKE",target="Lnet/minecraft/world/level/block/Block;getFriction()F"))
+     private float above$friction(net.minecraft.world.level.block.Block block,Operation<Float> original,
+             @com.llamalad7.mixinextras.sugar.Share("ground") com.llamalad7.mixinextras.sugar.ref.LocalRef<net.minecraft.core.BlockPos> pos) {
+@@ -321,5 +321,5 @@
+ 
+     @Inject(method = "actuallyHurt", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$blockKindnessHurt(DamageSource source, float amount, CallbackInfo ci) {
++    private void abovethememe$blockKindnessHurt(net.minecraft.server.level.ServerLevel level,DamageSource source,float amount, CallbackInfo ci) {
+         LivingEntity self = (LivingEntity) (Object) this;
+         if (self.level() == null || self.level().isClientSide()) {
+@@ -369,77 +369,43 @@
+ 
+ 
+-    @WrapOperation(method="updateFallFlying",at=@At(value="INVOKE",target="Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/world/item/Item;)Z"))
+-    private boolean above$wings(ItemStack chest,net.minecraft.world.item.Item item,Operation<Boolean> op) {
+-        if (item!=net.minecraft.world.item.Items.ELYTRA) return op.call(chest,item);
++    // A borrowed glider has no physical slot to pick for vanilla durability loss.
++    @Inject(method="updateFallFlying",at=@At(value="FIELD",
++            target="Lnet/minecraft/world/entity/LivingEntity;fallFlyTicks:I"),cancellable=true)
++    private void above$borrowed(CallbackInfo ci) {
+         var pilot=(LivingEntity)(Object)this;
+-        if (com.abovethememe.fabric.Tools.fly(chest)) return true;
+-        return com.abovethememe.core.conceptknife.FlightInheritance.select(pilot)!=null;
+-    }
+-    @WrapOperation(method="updateFallFlying",at=@At(value="INVOKE",target="Lnet/minecraft/world/item/ElytraItem;isFlyEnabled(Lnet/minecraft/world/item/ItemStack;)Z"))
+-    private boolean above$borrowed(ItemStack chest,Operation<Boolean> op) {
+-        if (com.abovethememe.fabric.Tools.fly(chest)) return op.call(chest);
+-        var pilot=(LivingEntity)(Object)this;
++        for (var slot : net.minecraft.world.entity.EquipmentSlot.VALUES)
++            if (LivingEntity.canGlideUsing(pilot.getItemBySlot(slot),slot)) return;
++        if (pilot.onGround() || pilot.isPassenger() || pilot.hasEffect(net.minecraft.world.effect.MobEffects.LEVITATION)
++                || pilot instanceof net.minecraft.world.entity.player.Player p && p.getAbilities().flying) return;
+         var loan=com.abovethememe.core.conceptknife.FlightInheritance.select(pilot);
+-        return loan!=null && loan.tick(pilot.getFallFlyingTicks()+1);
+-    }
+-
+-
+-
+-    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Z)V",at=@At("HEAD"),cancellable=true)
+-    private void abovethememe$virtualSwing(net.minecraft.world.InteractionHand hand, boolean broadcast, CallbackInfo ci) {
+-        if (com.abovethememe.core.conceptknife.BorrowedItemCallbacks.swing((LivingEntity)(Object)this,hand)) ci.cancel();
+-    }
+-
+-
+-    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Z)V",at=@At("HEAD"),cancellable=true)
+-    private void above$itemSwing(net.minecraft.world.InteractionHand hand,boolean broadcast,CallbackInfo ci) {
++        if (loan==null) return;
++        int ticks=pilot.getFallFlyingTicks()+1;
++        if (!loan.tick(ticks)) pilot.stopFallFlying();
++        else if (ticks%10==0) pilot.gameEvent(net.minecraft.world.level.gameevent.GameEvent.ELYTRA_GLIDE);
++        ci.cancel();
++    }
++
++    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/component/SwingAnimation;Z)Z",at=@At("HEAD"),cancellable=true)
++    private void abovethememe$virtualSwing(net.minecraft.world.InteractionHand hand, net.minecraft.world.item.component.SwingAnimation animation, boolean broadcast, CallbackInfoReturnable<Boolean> ci) {
++        if (com.abovethememe.core.conceptknife.BorrowedItemCallbacks.swing((LivingEntity)(Object)this,hand)) ci.setReturnValue(false);
++    }
++
++
++    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/component/SwingAnimation;Z)Z",at=@At("HEAD"),cancellable=true)
++    private void above$itemSwing(net.minecraft.world.InteractionHand hand, net.minecraft.world.item.component.SwingAnimation animation, boolean broadcast, CallbackInfoReturnable<Boolean> ci) {
+         var user=(LivingEntity)(Object)this;
+         var stack=user.getItemInHand(hand);
+         if (stack.isEmpty() || ConceptItemGrafting.isInItemPowerProxy()) return;
+         if (ConceptItemGrafting.hasGraftedItemPower(stack) && ConceptItemGrafting.executeGraftedEntitySwing(user,stack)) {
+-            ci.cancel();
++            ci.setReturnValue(false);
+             return;
+         }
+         if (ItemMechanicInspector.isSpecialSevered(stack)) return;
+         if (UseEmissions.gesture(stack,user,UseEmissions.Gesture.SWING,null,null,
+-                ()->stack.getItem() instanceof com.abovethememe.fabric.ItemActions item && item.onEntitySwing(stack,user))) ci.cancel();
+-    }
+-
+-    @WrapOperation(method="eat(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/food/FoodProperties;)Lnet/minecraft/world/item/ItemStack;",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/LivingEntity;addEatEffect(Lnet/minecraft/world/food/FoodProperties;)V"))
+-    private void abovethememe$filterSeveredFoodEffects(LivingEntity living,FoodProperties applied,Operation<Void> original,
+-            Level level, ItemStack stack,FoodProperties foodInput) {
+-        boolean hasGraftedEffs = !ConceptItemGrafting.getGraftedEffectSpecs(stack).isEmpty();
+-        if (!ItemMechanicInspector.hasSeveredFoodEffects(stack)) {
+-            original.call(living,applied);
+-            if (hasGraftedEffs && !level.isClientSide() && applied!=null) {
+-                ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, living, stack);
+-            }
+-            return;
+-        }
+-        if (level.isClientSide() || !StackData.isEdible(stack)) {
+-            return;
+-        }
+-        FoodProperties food=applied;
+-        if (food != null) {
+-            java.util.Set<Integer> severedIdx = ItemMechanicInspector.getSeveredFoodEffectIndices(stack);
+-            var list = food.effects();
+-            for (int i = 0; i < list.size(); i++) {
+-                if (severedIdx.contains(i)) {
+-                    continue;
+-                }
+-                var pair = list.get(i);
+-                MobEffectInstance inst = pair.effect();
+-                if (inst != null && level.random.nextFloat() < pair.probability()) {
+-                    living.addEffect(new MobEffectInstance(inst));
+-                }
+-            }
+-        }
+-        if (hasGraftedEffs) {
+-            ConceptItemGrafting.applyAllGraftedEffectsOnConsume(level, living, stack);
+-        }
+-    }
+-
+-    @Inject(method = "randomTeleport(DDDZ)Z", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$blockPrisonRandomTeleport(double x, double y, double z, boolean showParticles,
++                ()->stack.getItem() instanceof com.abovethememe.fabric.ItemActions item && item.onEntitySwing(stack,user))) ci.setReturnValue(false);
++    }
++
++    @Inject(method = "randomTeleport(DDDZLjava/util/function/Predicate;)Z", at = @At("HEAD"), cancellable = true)
++    private void abovethememe$blockPrisonRandomTeleport(double x, double y, double z, boolean showParticles,java.util.function.Predicate<net.minecraft.world.level.block.state.BlockState> avoid,
+                                                         CallbackInfoReturnable<Boolean> cir) {
+         LivingEntity self = (LivingEntity) (Object) this;
+@@ -455,3 +421,9 @@
+     }
+ 
++
++    @Inject(method="setItemSlot",at=@At("RETURN"))
++    private void above$photoEquip(CallbackInfo ci) {
++        if ((Object)this instanceof net.minecraft.world.entity.Mob mob && com.abovethememe.photo.PhotoCues.watching(mob))
++            com.abovethememe.photo.PhotoFold.changed(mob);
++    }
+ }

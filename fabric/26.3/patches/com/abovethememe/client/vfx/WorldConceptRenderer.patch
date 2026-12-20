@@ -1,0 +1,22 @@
+--- a/com/abovethememe/client/vfx/WorldConceptRenderer.java
++++ b/com/abovethememe/client/vfx/WorldConceptRenderer.java
+@@ -221,6 +221,6 @@
+                                           float r, float g, float b) {
+         double pulse = 0.02 + 0.015 * Mth.sin(time * 0.16f);
+-        LevelRenderer.renderLineBox(poseStack, vc, new AABB(pos).inflate(pulse), r, g, b, 0.88f);
+-        LevelRenderer.renderLineBox(poseStack, vc, new AABB(pos.above()).inflate(-0.18 + pulse), b, r, 1.0f, 0.65f);
++        com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, vc, new AABB(pos).inflate(pulse), r, g, b, 0.88f);
++        com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, vc, new AABB(pos.above()).inflate(-0.18 + pulse), b, r, 1.0f, 0.65f);
+     }
+ 
+@@ -231,8 +231,8 @@
+         float g = thunder ? 0.42f : 0.75f;
+         float b = thunder ? 0.60f : 0.90f;
+-        LevelRenderer.renderLineBox(poseStack, vc,
++        com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, vc,
+                 new AABB(cx - 1.1, cy - 0.25 + bob, cz - 0.8, cx + 1.1, cy + 0.35 + bob, cz + 0.8),
+                 r, g, b, 0.75f);
+-        LevelRenderer.renderLineBox(poseStack, vc,
++        com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, vc,
+                 new AABB(cx - 0.7, cy + 0.15 + bob, cz - 1.05, cx + 0.7, cy + 0.55 + bob, cz + 1.05),
+                 r, g, b, 0.60f);

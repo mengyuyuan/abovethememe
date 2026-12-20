@@ -10,6 +10,7 @@ import com.abovethememe.core.authorbrush.AuthorEntityProfileManager;
 import com.abovethememe.core.authorbrush.AuthorFourthWallManager;
 import com.abovethememe.core.authorbrush.AuthorNbtAndAnomalyManager;
 import com.abovethememe.core.authorbrush.AuthorRollbackManager;
+import com.abovethememe.core.authorbrush.AuthorInk;
 import com.abovethememe.core.authorbrush.RealityLogRewriter;
 import com.abovethememe.core.authorbrush.WorldCodexEngine;
 import com.abovethememe.core.authorbrush.WorldCodexFileSync;
@@ -72,7 +73,8 @@ public record AuthorFeatureActionPacket(
         ANNOTATE_OFFHAND_EXTENDED,
         QUICK_UNDO_REGION,
         QUICK_CAPTURE_ENTITY,
-        QUICK_INSPECT_TARGET
+        QUICK_INSPECT_TARGET,
+        WRITE_SCENE
     }
 
     public AuthorFeatureActionPacket(Action action, int intParam, String strA, String strB) {
@@ -104,6 +106,10 @@ public record AuthorFeatureActionPacket(
     public static void handle(AuthorFeatureActionPacket msg, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer sp = ctx.get().getSender();
+            if (sp != null && msg.action == Action.WRITE_SCENE) {
+                com.abovethememe.core.authorbrush.SceneWriting.handle(sp, msg);
+                return;
+            }
             if (sp == null || !ServerConfig.AUTHOR_BRUSH_ENABLED.get() || !AuthorBrushItem.hasAuthorBrushInInventory(sp)) {
                 return;
             }
@@ -121,7 +127,7 @@ public record AuthorFeatureActionPacket(
                 case UNDO_REGION, QUICK_UNDO_REGION -> {
                     int radius = msg.intParam > 0 ? msg.intParam : 12;
                     AuthorRollbackManager.UndoResult res = AuthorRollbackManager.undoRegion(sl, sp.blockPosition(), radius, 180, sp);
-                    sp.displayClientMessage(Component.literal("✦ [Ctrl+Z 撤回底稿] 恢复方块 " + res.blocksRestored()
+                    sp.displayClientMessage(Component.literal("✦ [Shift+Z 撤回底稿] 恢复方块 " + res.blocksRestored()
                                     + " 个，复苏实体 " + res.entitiesRevived() + " 个！")
                             .withStyle(ChatFormatting.GOLD), true);
                 }
@@ -161,6 +167,7 @@ public record AuthorFeatureActionPacket(
 
                 case CAPTURE_ENTITY_PAGE, QUICK_CAPTURE_ENTITY -> {
                     LivingEntity target = findTargetEntity(sl, sp, msg.intParam);
+                    if (msg.intParam > 0 && (target == null || target.getId() != msg.intParam)) break;
                     if (target != null) {
                         AuthorEntityProfileManager.captureEntityToPage(sl, target, sp);
                     } else {
@@ -170,10 +177,12 @@ public record AuthorFeatureActionPacket(
                 }
                 case APPLY_ENTITY_PROFILE -> {
                     LivingEntity target = findTargetEntity(sl, sp, msg.intParam);
+                    if (msg.intParam > 0 && (target == null || target.getId() != msg.intParam)) break;
                     if (target != null && RealityLogRewriter.consumeTension(sp, 14)) {
                         AuthorEntityProfileManager.applyProfile(target, msg.strA, msg.strB, msg.strC, msg.strD, msg.strE, sp.getUUID());
+                        AuthorInk.mark(sp, AuthorInk.Kind.SUBJECT, target.getId(), 1, target.blockPosition());
                         inspectedEntity = target;
-                        sp.displayClientMessage(Component.literal("✦ [人设篡改] 已改写「" + target.getName().getString() + "」的叙事设定！")
+                        if (!com.abovethememe.core.authorbrush.BrushTraces.held(sp)) sp.displayClientMessage(Component.literal("✦ [人设篡改] 已改写「" + target.getName().getString() + "」的叙事设定！")
                                 .withStyle(ChatFormatting.GOLD), true);
                     }
                 }
@@ -182,7 +191,8 @@ public record AuthorFeatureActionPacket(
                     if (pos != null && RealityLogRewriter.consumeTension(sp, 12)) {
                         var ann = AuthorBlockAnnotationManager.annotateBlock(sl, pos, msg.strA, msg.strB, sp);
                         inspectedBlock = pos;
-                        sp.displayClientMessage(Component.literal("✦ [方块批注] 已写入「" + ann.mode() + "」@ " + pos.toShortString())
+                        AuthorInk.mark(sp, AuthorInk.Kind.BLOCK, -1, 1, pos);
+                        if (!com.abovethememe.core.authorbrush.BrushTraces.held(sp)) sp.displayClientMessage(Component.literal("✦ [方块批注] 已写入「" + ann.mode() + "」@ " + pos.toShortString())
                                 .withStyle(ChatFormatting.GOLD), true);
                     }
                 }
@@ -190,6 +200,7 @@ public record AuthorFeatureActionPacket(
                     BlockPos pos = resolveTargetBlock(sp, msg.strA);
                     if (pos != null) {
                         data.removeBlockAnnotation(sl.dimension().location().toString(), pos);
+                        AuthorInk.mark(sp, AuthorInk.Kind.ERASE, -1, 1, pos);
                     }
                 }
                 case ADD_CUSTOM_RECIPE -> {
@@ -270,7 +281,7 @@ public record AuthorFeatureActionPacket(
                     inspectedEntity = findTargetEntity(sl, sp, msg.intParam);
                     inspectedBlock = resolveTargetBlock(sp, "");
                     if (msg.action == Action.QUICK_INSPECT_TARGET) {
-                        WorldCodexNetworkHelper.openCodex(sp, 1, inspectedEntity, inspectedBlock);
+                        WorldCodexNetworkHelper.openCodex(sp, inspectedEntity != null ? 1 : inspectedBlock != null ? 2 : 0, inspectedEntity, inspectedBlock);
                         return;
                     }
                 }
@@ -298,11 +309,12 @@ public record AuthorFeatureActionPacket(
                         ItemStack target = sp.getItemInHand(noteHand);
                         if (!target.isEmpty() && !(target.getItem() instanceof AuthorBrushItem)) {
                             int flags = AuthorAnnotationManager.applyExtendedAnnotation(target, msg.strA, msg.strB, sp.getUUID());
+                            AuthorInk.mark(sp, AuthorInk.Kind.ITEM, -1, flags, null);
                             List<String> labels = AuthorAnnotationManager.describeFlags(flags);
                             sl.playSound(null, sp.blockPosition(), SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT,
                                     SoundSource.PLAYERS, 0.9f, 1.15f);
                             String summary = labels.isEmpty() ? "纯叙事批注" : String.join(" / ", labels);
-                            sp.displayClientMessage(Component.literal("✦ [朱批落印] " + target.getHoverName().getString() + " -> " + summary)
+                            if (!com.abovethememe.core.authorbrush.BrushTraces.held(sp)) sp.displayClientMessage(Component.literal("✦ [朱批落印] " + target.getHoverName().getString() + " -> " + summary)
                                     .withStyle(ChatFormatting.RED), true);
                         }
                     }

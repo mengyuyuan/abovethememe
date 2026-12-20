@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/vfx/ConceptSlashVfxRenderer.java
++++ b/com/abovethememe/client/vfx/ConceptSlashVfxRenderer.java
+@@ -1194,5 +1194,5 @@
+                         Color nightCol = nightObj instanceof Color nc ? nc : dayCol;
+                         float nightFromSky = Mth.clamp(level.getSkyDarken() / 11.0f, 0.0f, 1.0f);
+-                        float nightFromTime = Mth.clamp((-Mth.cos(level.getTimeOfDay(partialTick) * Mth.TWO_PI) + 0.2f) * 2.5f, 0.0f, 1.0f);
++                        float nightFromTime = Mth.clamp((-Mth.cos(com.abovethememe.fabric.client.render.Scene.sunAngle(partialTick)) + 0.2f) * 2.5f, 0.0f, 1.0f);
+                         float mix = Math.max(nightFromSky, nightFromTime);
+                         return new float[]{

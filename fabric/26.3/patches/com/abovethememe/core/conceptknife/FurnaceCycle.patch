@@ -1,0 +1,49 @@
+--- a/com/abovethememe/core/conceptknife/FurnaceCycle.java
++++ b/com/abovethememe/core/conceptknife/FurnaceCycle.java
+@@ -52,5 +52,5 @@
+         var timer=host.abovethememe$timer();
+         var recipe=host.abovethememe$lookup(level);
+-        int nativeTotal=recipe==null ? fallback : Math.max(1,recipe.value().getCookingTime());
++        int nativeTotal=recipe==null ? fallback : Math.max(1,recipe.value().cookingTime());
+         timer.set(DATA_COOKING_TOTAL_TIME,nativeTotal);
+         // Vanilla finishes only at equality. Leave an already paid batch one tick from completion.
+@@ -64,5 +64,5 @@
+         var nativeRecipe = host.abovethememe$lookup(level);
+         if (nativeRecipe != null || kept(missing,INPUT.first)) return nativeRecipe;
+-        var recipes = level.getRecipeManager();
++        var recipes = level.recipeAccess();
+         var regular = recipes.getRecipeFor(RecipeType.SMELTING,new net.minecraft.world.item.crafting.SingleRecipeInput(machine.getItem(0)),level);
+         if (regular.isPresent()) return regular.get();
+@@ -86,7 +86,7 @@
+         if (!kept(missing,FUEL.second)) return true;
+         // A mod may supply stackable fuels with a remainder. Never overwrite the other units.
+-        if (fuel.getItem().hasCraftingRemainingItem()) {
++        if (fuel.getItem().getCraftingRemainder()!=null) {
+             if (fuel.getCount()!=1) return false;
+-            machine.setItem(1,fuel.getRecipeRemainder());
++            machine.setItem(1,fuel.getItem().getCraftingRemainder().create());
+         } else {
+             fuel.shrink(1);
+@@ -105,5 +105,5 @@
+         }
+         // Settle this one recipe only. Never touch accumulated credit from earlier outputs.
+-        float xp = recipe.value().getExperience();
++        float xp = recipe.value().experience();
+         int points = Mth.floor(xp);
+         if (level.random.nextFloat() < xp - points) points++;
+@@ -159,6 +159,6 @@
+         var recipe = input.isEmpty() ? null : recipe(level,machine,host,missing);
+         boolean pass = recipe == null && !kept(missing,INPUT.second) && !input.isEmpty()
+-                && input.isStackable() && !StackData.hasTag(input) && !input.getItem().hasCraftingRemainingItem();
+-        var result = recipe != null ? recipe.value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(machine.getItem(0)),level.registryAccess())
++                && input.isStackable() && !StackData.hasTag(input) && input.getItem().getCraftingRemainder()==null;
++        var result = recipe != null ? recipe.value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(machine.getItem(0)))
+                 : pass ? input.copyWithCount(1) : ItemStack.EMPTY;
+         boolean ready = fits(machine,result,output);
+@@ -169,5 +169,5 @@
+         int next = progress;
+         if (running) {
+-            int total = recipe != null ? Math.max(1,recipe.value().getCookingTime()) : BURN_TIME_STANDARD;
++            int total = recipe != null ? Math.max(1,recipe.value().cookingTime()) : BURN_TIME_STANDARD;
+             var schedule=host.abovethememe$schedule();
+             int target = schedule!=null ? schedule.ticks() : (kept(missing,TIME.first) ? (total+1)/2 : 0)

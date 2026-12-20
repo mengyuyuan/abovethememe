@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/NativeGoalRun.java
++++ b/com/abovethememe/core/conceptknife/NativeGoalRun.java
+@@ -70,5 +70,5 @@
+         long[] values = new long[fields.size()];
+         try {
+-            for (int i = 0; i < values.length; i++) values[i] = Double.doubleToLongBits(fields.get(i).getDoubleOr(goal, 0d));
++            for (int i = 0; i < values.length; i++) values[i] = Double.doubleToLongBits(fields.get(i).getDouble(goal));
+             return values;
+         } catch (IllegalAccessException | RuntimeException ignored) {

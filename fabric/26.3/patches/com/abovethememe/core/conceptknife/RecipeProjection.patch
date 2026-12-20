@@ -1,0 +1,28 @@
+--- a/com/abovethememe/core/conceptknife/RecipeProjection.java
++++ b/com/abovethememe/core/conceptknife/RecipeProjection.java
+@@ -25,5 +25,7 @@
+         if (!IngredientPower.changed(grid) || (long) grid.width() * grid.height() != size) return grid;
+ 
+-        var ingredients = recipe.getIngredients();
++        var ingredients = recipe instanceof ShapedRecipe shaped
++                ? shaped.getIngredients().stream().map(slot -> slot.orElse(null)).toList()
++                : recipe.placementInfo().ingredients();
+         if (ingredients.isEmpty() || ingredients.size() > size) return grid;
+ 
+@@ -67,6 +69,7 @@
+             var ingredient = ingredients.get(row * w + (mirror ? w - 1 - col : col));
+             if (inputs[slot].isEmpty()) {
+-                if (!ingredient.test(ItemStack.EMPTY)) return false;
++                if (ingredient!=null && !ingredient.test(ItemStack.EMPTY)) return false;
+             } else {
++                if (ingredient==null) return false;
+                 chosen[slot] = IngredientPower.matching(ingredient, inputs[slot]);
+                 if (chosen[slot].isEmpty()) return false;
+@@ -87,5 +90,6 @@
+             if (inputs[slot].isEmpty()) continue;
+             var ingredient = ingredients.get(assignment[input++]);
+-            chosen[slot] = IngredientPower.matching(ingredient, inputs[slot]);
++            if (ingredient==null) return false;
++                chosen[slot] = IngredientPower.matching(ingredient, inputs[slot]);
+             if (chosen[slot].isEmpty()) return false;
+         }

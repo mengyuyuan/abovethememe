@@ -1,0 +1,23 @@
+--- a/com/abovethememe/core/conceptknife/WorldConceptHandler.java
++++ b/com/abovethememe/core/conceptknife/WorldConceptHandler.java
+@@ -311,5 +311,5 @@
+                         : "全服冻伤伤害已关闭；潜行仰望天空使用法则纸可恢复", !freezeDmg));
+ 
+-        boolean fireTick = rules.get(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER);
++        boolean fireTick = rules.get(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER) != 0;
+         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                 OpenTraitSeverScreenPacket.KIND_WORLD_TRAIT, 0, KEY_FIRE_TICK,
+@@ -1181,5 +1181,5 @@
+                                 && ConceptKnifeDispatcher.canPlayerConceptAttack(sp, e))) {
+                     if (!le.onGround() && (le.fallDistance >= 2.0f || le.getDeltaMovement().y < -0.25)) {
+-                        float fallDist = Math.max(4.0f, le.fallDistance);
++                        float fallDist = Math.max(4.0f, (float)le.fallDistance);
+                         le.causeFallDamage(fallDist, 1.0f, sl.damageSources().fall());
+                         le.fallDistance = 0.0f;
+@@ -1619,5 +1619,5 @@
+         }
+         // Nether-heat suppression allows placing Water Bucket in Nether inside the 32-block oasis zone
+-        if (mainHeld.is(Items.WATER_BUCKET) && sl.dimensionType().ultraWarm()
++        if (mainHeld.is(Items.WATER_BUCKET) && sl.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.WATER_EVAPORATES, event.getPos())
+                 && sp.mayBuild()
+                 && isClimateSuppressedAt(sl, event.getPos(), true)) {

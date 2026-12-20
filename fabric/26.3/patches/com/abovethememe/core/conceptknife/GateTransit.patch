@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/GateTransit.java
++++ b/com/abovethememe/core/conceptknife/GateTransit.java
+@@ -158,5 +158,5 @@
+         var state = dest.getBlockState(portal);
+         if (!state.is(Blocks.NETHER_PORTAL)) return null;
+-        var rect = net.minecraft.BlockUtil.getLargestRectangleAround(portal,state.getValue(NetherPortalBlock.AXIS),
++        var rect = net.minecraft.util.BlockUtil.getLargestRectangleAround(portal,state.getValue(NetherPortalBlock.AXIS),
+                 21,Direction.Axis.Y,21,pos -> dest.getBlockState(pos)==state);
+         var axis = state.getValue(NetherPortalBlock.AXIS);

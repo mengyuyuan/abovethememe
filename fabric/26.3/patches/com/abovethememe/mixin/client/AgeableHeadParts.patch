@@ -1,0 +1,23 @@
+--- a/com/abovethememe/mixin/client/AgeableHeadParts.java
++++ b/com/abovethememe/mixin/client/AgeableHeadParts.java
+@@ -1,17 +1,11 @@
+ package com.abovethememe.mixin.client;
+ 
+-import net.minecraft.client.model.AgeableListModel;
+ import net.minecraft.client.model.geom.ModelPart;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.gen.Accessor;
+-import org.spongepowered.asm.mixin.gen.Invoker;
+ 
+-/** Same head group and juvenile transform that vanilla renders before the body. */
+-@Mixin(AgeableListModel.class)
++/** Baby proportions are baked now. Traverse the scaled hierarchy of the actual model. */
++@Mixin(ModelPart.class)
+ public interface AgeableHeadParts {
+-    @Invoker("headParts") Iterable<ModelPart> abovethememe$heads();
+-    @Accessor("scaleHead") boolean abovethememe$scaleHead();
+-    @Accessor("babyHeadScale") float abovethememe$babyHeadScale();
+-    @Accessor("babyYHeadOffset") float abovethememe$babyHeadY();
+-    @Accessor("babyZHeadOffset") float abovethememe$babyHeadZ();
++    @Accessor("children") java.util.Map<String,ModelPart> abovethememe$children();
+ }

@@ -1,0 +1,12 @@
+--- a/com/abovethememe/client/ClientSetup.java
++++ b/com/abovethememe/client/ClientSetup.java
+@@ -40,8 +40,5 @@
+     @Listen
+     public static void eggModel(com.abovethememe.fabric.client.ClientEvents.FMLClientSetupEvent event) {
+-        event.enqueueWork(() -> net.minecraft.client.renderer.item.ItemProperties.register(
+-                com.abovethememe.registry.ModItems.QUANTUM_EGG.get(),
+-                Identifier.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "entangled"),
+-                (stack, level, user, seed) -> com.abovethememe.core.egg.EggBond.paired(stack) ? 1F : 0F));
++        event.enqueueWork(com.abovethememe.fabric.client.render.ItemDisplays::registerEgg);
+     }
+ 

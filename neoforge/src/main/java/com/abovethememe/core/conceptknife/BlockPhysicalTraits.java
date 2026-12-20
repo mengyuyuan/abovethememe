@@ -26,11 +26,22 @@ public final class BlockPhysicalTraits {
     private BlockPhysicalTraits() {}
 
     public static void installed(ServerLevel level, BlockPos pos, int before, boolean creative) {
-        if (!creative) return;
+        installed(level, pos, before, creative, ItemStack.EMPTY);
+    }
+
+    public static void installed(ServerLevel level, BlockPos pos, int before, boolean creative, ItemStack sheet) {
         int added = getGraftMask(level,pos) & ~before & ~(GRAFT_ABILITY | GRAFT_PORTAL_LINK);
         if (added != 0) {
             var data = BlockSeverSavedData.get(level);
-            data.creative(pos,data.creative(pos) | added);
+            if (creative) data.creative(pos,data.creative(pos) | added);
+            if (!sheet.isEmpty()) {
+                var source = CutOrigin.read(ConceptRules.data(sheet));
+                if (source != null) {
+                    int flag = Integer.lowestOneBit(added);
+                    if ((added & FLOW) != 0) flag = Integer.lowestOneBit(added & FLOW);
+                    data.returns.lend(pos.asLong(), flag, source);
+                }
+            }
         }
     }
 
@@ -41,6 +52,7 @@ public final class BlockPhysicalTraits {
         var result = new LinkedHashMap<Integer,ItemStack>();
         collectPhysicalPapers(result,ge,getBlockGravityKind(level,pos),getBlockSoundTrap(level,pos),
                 getBlockEdibleData(level,pos),level.getBlockState(pos).getBlock().getName().getString());
+        BlockSeverSavedData.get(level).returns.reissue(pos.asLong(), result);
         return result;
     }
 
@@ -89,12 +101,14 @@ public final class BlockPhysicalTraits {
         var ge = getGraft(level,pos);
         int creative = BlockSeverSavedData.get(level).creative(pos);
         sheets.forEach((flag,paper) -> {
-            String detail = (creative & flag) != 0 ? "创造模式印记，切下只会清除。"
+            boolean repair = BlockReturn.oldOptics(level, pos, flag, paper) != 0;
+            String detail = repair ? "旧版留下的同名光学特性。切开这一项即可还原方块自身的透光或遮光。"
+                    : (creative & flag) != 0 ? "创造模式印记，切下只会清除。"
                     : flag == GRAFT_EDIBLE ? "保留剩余口数、营养和食物自带的效果。另贴的效果可单独取回。"
                     : (flag & FLOW) != 0 ? "取回流动性及其附带的光照或穿透能力。"
                     : "单独取回这项特性，其他能力和机器仍留在原处。";
             entries.add(new OpenTraitSeverScreenPacket.TraitEntry(OpenTraitSeverScreenPacket.KIND_BLOCK_TRAIT,
-                    BLOCK_RECOVER_ABILITY,key(flag,paper),"[已赋予] " + label(flag,ge,paper,level,pos),detail,false));
+                    BLOCK_RECOVER_ABILITY,key(flag,paper),(repair ? "[可还原] " : "[已赋予] ") + label(flag,ge,paper,level,pos),detail,false));
         });
     }
 
@@ -104,7 +118,8 @@ public final class BlockPhysicalTraits {
             ItemStack paper = entry.getValue();
             if (!key.equals(key(flag,paper))) continue;
             var data = BlockSeverSavedData.get(level);
-            boolean refund = (data.creative(pos) & flag) == 0;
+            int repair = BlockReturn.oldOptics(level, pos, flag, paper);
+            boolean refund = repair == 0 && (data.creative(pos) & flag) == 0;
             var ge = getGraft(level,pos);
             int remaining = ge.graftMask() & ~flag;
             int remove = flag;
@@ -121,6 +136,7 @@ public final class BlockPhysicalTraits {
             if (flag == GRAFT_SOUND_TRAP) setBlockSoundTrap(level,pos,"");
             if (flag == GRAFT_EDIBLE) setBlockEdibleData(level,pos,null);
             clearSpecificGraftFlag(level,pos,remove);
+            if (repair != 0) clearSpecificBlockFlag(level, pos, repair);
             if ((remove & GRAFT_LIGHT) != 0 && light > 0) applyBlockGraft(level,pos,GRAFT_LIGHT,1.5f,light);
             if (flag == GRAFT_REDSTONE) level.updateNeighborsAt(pos,level.getBlockState(pos).getBlock());
             if (refund && (receiver == null || !receiver.getInventory().add(paper))) Block.popResource(level,pos,paper);

@@ -1,0 +1,21 @@
+--- a/com/abovethememe/mixin/client/TooltipRenderUtilMixin.java
++++ b/com/abovethememe/mixin/client/TooltipRenderUtilMixin.java
+@@ -12,9 +12,9 @@
+ public abstract class TooltipRenderUtilMixin {
+ 
+-    @Inject(method = "renderTooltipBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIIII)V",
++    @Inject(method = "extractTooltipBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIIILnet/minecraft/resources/Identifier;)V",
+             at = @At("HEAD"), cancellable = true, require = 0)
+     private static void abovethememe$renderOobOrnateTooltipFrame(
+             GuiGraphicsExtractor guiGraphics,
+-            int x, int y, int width, int height, int z,
++            int x, int y, int width, int height, net.minecraft.resources.Identifier style,
+             CallbackInfo ci) {
+         var colors=com.abovethememe.fabric.Platform.EVENT_BUS.fire(
+@@ -22,5 +22,5 @@
+                     com.abovethememe.client.gui.OobTooltipRenderer.getActiveTooltipStack()));
+         if (OobFancyTooltipFrameRenderer.tryRenderCustomFrame(
+-                guiGraphics, x, y, width, height, z, colors.backTop, colors.backBottom, colors.borderTop, colors.borderBottom)) {
++                guiGraphics, x, y, width, height, 0, colors.backTop, colors.backBottom, colors.borderTop, colors.borderBottom)) {
+             ci.cancel();
+         }

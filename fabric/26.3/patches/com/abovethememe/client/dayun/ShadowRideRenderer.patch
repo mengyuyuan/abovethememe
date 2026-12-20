@@ -1,0 +1,12 @@
+--- a/com/abovethememe/client/dayun/ShadowRideRenderer.java
++++ b/com/abovethememe/client/dayun/ShadowRideRenderer.java
+@@ -77,8 +77,5 @@
+         if (!attached(event.getEntity())) return;
+         var input = event.getInput();
+-        input.forwardImpulse=input.leftImpulse=0;
+-        input.left=input.right=input.up=input.down=false;
+-        // The ordinary 2D handler still reads the jump key to send DETACH_JUMP.
+-        input.jumping=false;
++        com.abovethememe.fabric.client.Controls.stop(input,true);
+     }
+ 

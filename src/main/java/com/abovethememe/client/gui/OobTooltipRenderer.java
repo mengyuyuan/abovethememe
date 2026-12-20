@@ -383,7 +383,7 @@ public final class OobTooltipRenderer {
             return new OobTooltipHeaderComponent.Data("OOB-实体方块", "物理固化", "实体形态标本", 0x9B8ABF, false);
         }
         if (item instanceof JsonTraitPaperItem) {
-            return new OobTooltipHeaderComponent.Data("OOB-特性样本纸", "解构切片", "可贴人/跨物嫁接", 0x9B8ABF, false);
+            return new OobTooltipHeaderComponent.Data("OOB-特性样本纸", "解构切片", "拿纸右键物品", 0x9B8ABF, false);
         }
         return new OobTooltipHeaderComponent.Data("OOB-概念嫁接体", "异变载体", "已铭刻概念", 0x9B8ABF, false);
     }
@@ -492,7 +492,8 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 左键挥毫「收录入志」：将生物/Boss/掉落物写入实时实录，并浓墨涂销 ████ 前方敌方弹幕（聊天栏死亡/爆炸可点击涂黑直接回溯）。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• [G] 或潜行+右键展开【OOB-宇宙法典终端】（右键挥毫施法）：将物理重力、全服生物族群规则、合成/掉落/物品方块、全Mod规则、因果律与事件实录全部转为可编辑中文法典，支持实时差分改写与一键撤回。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 电脑文件热同步：单人模式下自动把法典同步至桌面 OOB_宇宙法典.txt 与游戏目录 oob_world_codex.txt，用记事本/VSCode Ctrl+S 即可热修改整个游戏规则。", OOB_CONCEPT);
-            addWrapped(elements, font, wrapW, "• 快捷手势：[G] 直达宇宙法典 ｜ [Shift+Z] 局部撤回 ｜ [C] 收录进手稿页 ｜ [X] 直达生物NBT ｜ 潜行+右键生物/方块直达对应章节，副手持物写朱批。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• 对准人、物、地形或一行往事，按 [X] 就地改写。[Tab] 换目标，[Ctrl+F] 寻词，[Enter] 落笔。对着天空能写天气和时间。", OOB_BODY);
+            addWrapped(elements, font, wrapW, "• [G] 实录与法则 ｜ [Shift+Z] 局部撤回 ｜ [C] 收录手稿 ｜ [Shift+X] 涂掉眼前的经过。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 作者之笔默认可改回已完成的异化。若世界设置禁用此能力，终局记录会显示已锁定。普通【异常收容盒】无法封存本笔。", OOB_DANGER);
         }
 
@@ -513,7 +514,7 @@ public final class OobTooltipRenderer {
             addWrapped(elements, font, wrapW, "• 右键空气/自己：将该特性、生物被动、主动绝技或 Mod 法则【永久】铭刻到自己身上（死亡重进保留，按 X 随时剥回）。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 直接右键生物或其他玩家，把这张特性纸贴到目标身上。", OOB_BODY);
             addWrapped(elements, font, wrapW, "• 方块特性纸与 [方块UI] 纸：潜行右键世界任意方块，即可把硬度/光照/防爆/红石/完整功能UI与HUD嫁接上去；[方块UI] 纸对空气普通右键可装备到自身，潜行+右键空气切换远程链接模式。", OOB_BODY);
-            addWrapped(elements, font, wrapW, "• 跨载体嫁接：在工作台/2×2合成格与任意物品合成、或在背包中持纸右键点击目标物品、或在铁砧合并，即可把能力永久赋予该物品！", OOB_CONCEPT);
+            addWrapped(elements, font, wrapW, "• 背包里左键拿起纸，右键目标物品。一张纸只贴一件。也可以直接右键地上的物品。", OOB_CONCEPT);
         }
 
         if (item instanceof MinedEntityBlockItem) {

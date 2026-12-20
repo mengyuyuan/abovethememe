@@ -1,0 +1,16 @@
+--- a/com/abovethememe/core/conceptknife/RelationShots.java
++++ b/com/abovethememe/core/conceptknife/RelationShots.java
+@@ -77,5 +77,4 @@
+         var access=(RelationProjectileMixin)shot;
+         access.abovethememe$relationOwner(null);
+-        access.abovethememe$relationCache(null);
+         shot.setDeltaMovement(Vec3.ZERO);
+         shot.setNoGravity(true);
+@@ -103,6 +102,5 @@
+             if (shot instanceof AbstractArrow arrow) arrow.pickup=original;
+         } else if (hold.read("Owner", net.minecraft.core.UUIDUtil.CODEC).isPresent()) {
+-            access.abovethememe$relationOwner(hold.read("Owner", net.minecraft.core.UUIDUtil.CODEC).orElseThrow());
+-            access.abovethememe$relationCache(null);
++            access.abovethememe$relationOwner(net.minecraft.world.entity.EntityReference.of(hold.read("Owner", net.minecraft.core.UUIDUtil.CODEC).orElseThrow()));
+         }
+         access.abovethememe$relationLeft(false);

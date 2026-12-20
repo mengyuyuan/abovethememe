@@ -1,0 +1,16 @@
+--- a/com/abovethememe/photo/Photos.java
++++ b/com/abovethememe/photo/Photos.java
+@@ -281,5 +281,5 @@
+         if (f.loaded.size()==f.terrain.size()) return;
+         var here=p.chunkPosition();
+-        int x=here.x-(f.dx>>4),z=here.z-(f.dz>>4);
++        int x=here.x()-(f.dx>>4),z=here.z()-(f.dz>>4);
+         // On a seek the animal may be well ahead of the body. Its ground goes first.
+         int count=0;
+@@ -668,5 +668,5 @@
+             }
+             Collections.sort(area);
+-            tag.putLongArray("Area",area);
++            tag.putLongArray("Area",area.stream().mapToLong(Long::longValue).toArray());
+             PhotoMargin.write(f,studio().players(),p,tag);
+             tag.putInt("Horizon",f.center.getY());

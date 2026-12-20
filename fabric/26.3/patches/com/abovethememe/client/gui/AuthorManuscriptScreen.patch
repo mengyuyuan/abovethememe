@@ -1,0 +1,5 @@
+--- a/com/abovethememe/client/gui/AuthorManuscriptScreen.java
++++ b/com/abovethememe/client/gui/AuthorManuscriptScreen.java
+@@ -1,1 +1,1 @@
+-        if (file!=null && file.isFile()) Util.getPlatform().openFile(file);
++        if (file!=null && file.isFile()) com.mojang.blaze3d.Blaze3D.openPath(file.toPath());

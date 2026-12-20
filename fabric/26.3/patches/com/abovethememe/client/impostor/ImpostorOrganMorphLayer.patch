@@ -1,0 +1,19 @@
+--- a/com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
++++ b/com/abovethememe/client/impostor/ImpostorOrganMorphLayer.java
+@@ -15,5 +15,5 @@
+  * and recessed 3D eyeballs across Player, Villager, and Quadruped disguises.
+  */
+-public class ImpostorOrganMorphLayer extends RenderLayer<ImpostorEntity, PlayerModel> {
++public class ImpostorOrganMorphLayer extends com.abovethememe.fabric.client.render.Actors.Layer<net.minecraft.client.renderer.entity.state.AvatarRenderState,PlayerModel> {
+ 
+     private final ImpostorRenderer renderer;
+@@ -28,7 +28,8 @@
+      */
+     @Override
+-    public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, ImpostorEntity entity,
++    public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, net.minecraft.world.entity.LivingEntity actor,
+                        float limbSwing, float limbSwingAmount, float partialTicks, float ageInTicks,
+                        float netHeadYaw, float headPitch) {
++        var entity=(ImpostorEntity)actor;
+         int mask = entity.getMutationMask();
+         float p = entity.getMutationProgress();

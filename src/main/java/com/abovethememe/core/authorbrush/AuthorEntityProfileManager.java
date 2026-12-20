@@ -99,6 +99,7 @@ public final class AuthorEntityProfileManager {
         target.discard();
 
         if (actor != null) {
+            AuthorInk.mark(actor, AuthorInk.Kind.CAPTURE, target.getId(), 1, target.blockPosition());
             if (!actor.getInventory().add(page)) {
                 actor.drop(page, false);
             }

@@ -1,0 +1,101 @@
+--- a/com/abovethememe/client/desktop/DesktopEntityRenderer.java
++++ b/com/abovethememe/client/desktop/DesktopEntityRenderer.java
+@@ -86,17 +86,8 @@
+         Minecraft mc = Minecraft.getInstance();
+         g.nextStratum();
+-        GuiGraphicsExtractor isolatedG = new GuiGraphicsExtractor(mc, g.bufferSource());
+-        isolatedG.pose().last().pose().set(g.pose().last().pose());
+-        isolatedG.pose().last().normal().set(g.pose().last().normal());
+         try {
+-            InventoryScreen.renderEntityInInventory(isolatedG, drawX, drawY, scale, new org.joml.Vector3f(), poseRot, camRot, player);
++            com.abovethememe.fabric.client.render.GuiMeshes.entity(g, drawX, drawY, scale, new org.joml.Vector3f(), poseRot, camRot, player);
+         } catch (Throwable ignored) {
+         } finally {
+-            try {
+-                isolatedG.flush();
+-            } catch (Throwable ignoredFlush) {
+-            }
+-            mc.getEntityRenderDispatcher().setRenderShadow(true);
+-            Lighting.setupFor3DItems();
+             player.yBodyRot = prevBody;
+             player.yBodyRotO = prevBodyO;
+@@ -157,17 +148,8 @@
+             Minecraft mc = Minecraft.getInstance();
+             g.nextStratum();
+-            GuiGraphicsExtractor isolatedG = new GuiGraphicsExtractor(mc, g.bufferSource());
+-            isolatedG.pose().last().pose().set(g.pose().last().pose());
+-            isolatedG.pose().last().normal().set(g.pose().last().normal());
+             try {
+-                InventoryScreen.renderEntityInInventory(isolatedG, drawX, drawY, scale, new org.joml.Vector3f(), poseRot, camRot, remotePlayer);
++                com.abovethememe.fabric.client.render.GuiMeshes.entity(g, drawX, drawY, scale, new org.joml.Vector3f(), poseRot, camRot, remotePlayer);
+             } catch (Throwable ignored) {
+             } finally {
+-                try {
+-                    isolatedG.flush();
+-                } catch (Throwable ignoredFlush) {
+-                }
+-                mc.getEntityRenderDispatcher().setRenderShadow(true);
+-                Lighting.setupFor3DItems();
+                 remotePlayer.yBodyRot = prevBody;
+                 remotePlayer.yBodyRotO = prevBodyO;
+@@ -233,19 +215,10 @@
+         Minecraft mc = Minecraft.getInstance();
+         g.nextStratum();
+-        GuiGraphicsExtractor isolatedG = new GuiGraphicsExtractor(mc, g.bufferSource());
+-        isolatedG.pose().last().pose().set(g.pose().last().pose());
+-        isolatedG.pose().last().normal().set(g.pose().last().normal());
+         try {
+-            InventoryScreen.renderEntityInInventory(
+-                    isolatedG, Math.round(mob.x), Math.round(mob.y), scale, new org.joml.Vector3f(), poseRot, camRot, entity);
++            com.abovethememe.fabric.client.render.GuiMeshes.entity(
++                    g, Math.round(mob.x), Math.round(mob.y), scale, new org.joml.Vector3f(), poseRot, camRot, entity);
+         } catch (Throwable ignored) {
+             mobFailed = true;
+         } finally {
+-            try {
+-                isolatedG.flush();
+-            } catch (Throwable ignoredFlush) {
+-            }
+-            mc.getEntityRenderDispatcher().setRenderShadow(true);
+-            Lighting.setupFor3DItems();
+             entity.yBodyRot = prevBody;
+             entity.yBodyRotO = prevBodyO;
+@@ -272,26 +245,16 @@
+         int centerA = Math.round(135.0f * distFade);
+ 
+-        Matrix4f mat = g.pose().last().pose();
+-        com.abovethememe.fabric.client.render.Effects.enableBlend();
+-        com.abovethememe.fabric.client.render.Effects.defaultBlendFunc();
+-        com.abovethememe.fabric.client.render.Effects.setShader(com.abovethememe.fabric.client.render.Effects::getPositionColorShader);
+-        BufferBuilder bb = null;
+-        try {
+-            bb = Meshes.begin(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+-            int segs = 16;
+-            for (int i = 0; i < segs; i++) {
+-                float a0 = (i / (float) segs) * Mth.TWO_PI;
+-                float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
+-                Meshes.vertex(bb, mat, cx, cy, 0.0f).setColor(4, 6, 14, centerA);
+-                Meshes.vertex(bb, mat, cx + Mth.cos(a0) * rx, cy + Mth.sin(a0) * ry, 0.0f).setColor(4, 6, 14, 0);
+-                Meshes.vertex(bb, mat, cx + Mth.cos(a1) * rx, cy + Mth.sin(a1) * ry, 0.0f).setColor(4, 6, 14, 0);
+-            }
+-            com.abovethememe.fabric.client.render.Effects.drawWithShader(Meshes.end(bb));
+-        } finally {
+-            if (Meshes.building(bb)) {
+-                Meshes.abort();
+-            }
+-            com.abovethememe.fabric.client.render.Effects.disableBlend();
+-        }
++        Matrix4f mat = com.abovethememe.fabric.client.render.GuiMeshes.matrix(g);
++        com.abovethememe.fabric.client.render.MultiBufferSource.Recorded bb;
++        bb = new com.abovethememe.fabric.client.render.MultiBufferSource.Recorded();
++        int segs = 16;
++        for (int i = 0; i < segs; i++) {
++            float a0 = (i / (float) segs) * Mth.TWO_PI;
++            float a1 = ((i + 1) / (float) segs) * Mth.TWO_PI;
++            Meshes.vertex(bb, mat, cx, cy, 0.0f).setColor(4, 6, 14, centerA);
++            Meshes.vertex(bb, mat, cx + Mth.cos(a0) * rx, cy + Mth.sin(a0) * ry, 0.0f).setColor(4, 6, 14, 0);
++            Meshes.vertex(bb, mat, cx + Mth.cos(a1) * rx, cy + Mth.sin(a1) * ry, 0.0f).setColor(4, 6, 14, 0);
++        }
++        com.abovethememe.fabric.client.render.GuiMeshes.colors(g,bb,true);
+     }
+ }

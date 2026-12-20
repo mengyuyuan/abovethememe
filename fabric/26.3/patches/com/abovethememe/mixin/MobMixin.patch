@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/MobMixin.java
++++ b/com/abovethememe/mixin/MobMixin.java
+@@ -16,5 +16,5 @@
+ @Mixin(Mob.class)
+ public abstract class MobMixin {
+-    @org.spongepowered.asm.mixin.Shadow protected abstract void customServerAiStep();
++    @org.spongepowered.asm.mixin.Shadow protected abstract void customServerAiStep(net.minecraft.server.level.ServerLevel level);
+ 
+     @Inject(method="serverAiStep",at=@At("HEAD"),cancellable=true)
+@@ -24,5 +24,5 @@
+         if(self instanceof net.minecraft.world.entity.boss.wither.WitherBoss boss) {
+             // Preserve the birth countdown, regeneration and boss bar, but no hovering target.
+-            customServerAiStep();
++            customServerAiStep((net.minecraft.server.level.ServerLevel)self.level());
+             boss.setAlternativeTarget(0,0);
+         }

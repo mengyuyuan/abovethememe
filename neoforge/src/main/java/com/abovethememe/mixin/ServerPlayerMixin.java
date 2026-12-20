@@ -34,6 +34,8 @@ public abstract class ServerPlayerMixin {
     private void abovethememe$wireControls(float strafe, float ahead, boolean jump, boolean sneak, CallbackInfo ci) {
         if (((ServerPlayer)(Object)this).getVehicle() instanceof com.abovethememe.entity.WirePulseEntity pulse)
             pulse.drive(strafe,ahead,jump);
+        if (((ServerPlayer)(Object)this).getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart)
+            cart.drive(strafe,ahead,jump);
     }
 
     @WrapOperation(

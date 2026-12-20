@@ -1,0 +1,21 @@
+--- a/com/abovethememe/photo/PhotoPlayback.java
++++ b/com/abovethememe/photo/PhotoPlayback.java
+@@ -31,5 +31,5 @@
+         if (anchor.contains("SwingAt")) {
+             double phase=(frame-anchor.getIntOr("SwingAt", 0))/6;
+-            actor.attackAnim=actor.oAttackAnim=phase>=0 && phase<1?(float)phase:0;
++            Playback26.swing(actor,phase>=0 && phase<1?(float)phase:0);
+         }
+     }
+@@ -339,10 +339,5 @@
+             int u=(int)Math.round(d.dot(right)*sx/depth),v=(int)Math.round(d.dot(up)*sy/depth);
+             if (Math.abs(u)>=117+size || Math.abs(v)>=66+size) return;
+-            g.pose().pushMatrix();
+-            try {
+-                g.pose().translate((float)(x+u), (float)(y-v));
+-                g.pose().scale((float)(1), (float)(-1));
+-                quad(g.pose(),g.bufferSource(),image,size*.5f,color);
+-            } finally { g.pose().popMatrix(); }
++            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,image,x+u-size/2,y-v-size/2,0,0,size,size,1,1,1,1,color);
+         };
+     }

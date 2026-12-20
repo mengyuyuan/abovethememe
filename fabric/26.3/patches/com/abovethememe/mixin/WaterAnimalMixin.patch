@@ -1,0 +1,11 @@
+--- a/com/abovethememe/mixin/WaterAnimalMixin.java
++++ b/com/abovethememe/mixin/WaterAnimalMixin.java
+@@ -12,6 +12,6 @@
+ public abstract class WaterAnimalMixin {
+ 
+-    @Inject(method = "handleAirSupply(I)V", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$severAquaticAirRefill(int prevAir, CallbackInfo ci) {
++    @Inject(method = "handleAirSupply(Lnet/minecraft/server/level/ServerLevel;I)V", at = @At("HEAD"), cancellable = true)
++    private void abovethememe$severAquaticAirRefill(net.minecraft.server.level.ServerLevel level,int prevAir, CallbackInfo ci) {
+         if (NativeMobMechanicEngine.hasSeveredBio((WaterAnimal) (Object) this, NativeMobMechanicEngine.BIO_AQUATIC)) {
+             ci.cancel();

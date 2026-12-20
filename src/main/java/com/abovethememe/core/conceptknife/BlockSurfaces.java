@@ -180,18 +180,27 @@ public final class BlockSurfaces {
         }
         return false;
     }
-    static boolean give(Focus f,String key,UUID token,String source,boolean surface) {
+    static boolean hasCut(Focus f,UUID token,boolean surface) {
+        var site=at(f,false);
+        if (site==null) return false;
+        String field=surface ? ItemLooks.SKIN : ItemLooks.GESTURE;
+        for (var unit:site.units) if (unit.hasUUID(field) && token.equals(unit.getUUID(field))) return true;
+        return false;
+    }
+
+    static boolean give(Focus f,String key,UUID token,boolean surface) {
         var site=at(f,true);
-        if (site==null || mounted(f).contains(key)) return false;
-        if (donor(f.level().getBlockState(f.pos())).equals(source)) {
-            String field=surface ? ItemLooks.SKIN : ItemLooks.GESTURE;
-            for (var unit:site.units) if (unit.hasUUID(field) && token.equals(unit.getUUID(field))) {
-                unit.remove(field);
-                set(f.level(),f.pos(),site);
-                return true;
-            }
+        if (site==null) return false;
+        // A surface follows the unit across placement, state changes and piston moves.
+        // Check the cut UUID before considering a new layer, including in old saves.
+        String field=surface ? ItemLooks.SKIN : ItemLooks.GESTURE;
+        for (var unit:site.units) if (unit.hasUUID(field) && token.equals(unit.getUUID(field))) {
+            unit.remove(field);
+            for (var layer:site.units) ItemLooks.clearDuplicate(layer, token);
+            set(f.level(),f.pos(),site);
+            return true;
         }
-        if (!surface) return false;
+        if (!surface || mounted(f).contains(key)) return false;
         var unit=top(site);
         var list=unit.getList(ItemLooks.LIST,Tag.TAG_STRING);
         list.add(StringTag.valueOf(key));

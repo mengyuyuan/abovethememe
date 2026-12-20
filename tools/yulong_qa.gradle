@@ -1,0 +1,42 @@
+// Run from the repository root through tools/photo_desktop.py. Isolate both outputs and saves.
+gradle.beforeProject { pr ->
+    if (pr == pr.rootProject && gradle.startParameter.taskNames.contains('runClient')) {
+        def dir = pr.file('build/yulong/qa')
+        pr.layout.buildDirectory.set(pr.file('build/yulong/classes'))
+        pr.plugins.withId('java') {
+            pr.sourceSets.main.java.srcDir(pr.file('src/yulongTest/java'))
+            pr.sourceSets.main.java.destinationDirectory.set(pr.layout.buildDirectory.dir('classes/java/main'))
+        }
+        pr.afterEvaluate { pr.minecraft.runs.getByName('client').workingDirectory(dir) }
+        pr.tasks.withType(JavaExec).configureEach {
+            if (name=='runClient') {
+                doFirst {
+                    if (System.getenv('OOB_QA_BACKGROUND') != '1') throw new GradleException('Use the private desktop runner')
+                    dir.mkdirs()
+                    new File(dir,'options.txt').text='''lang:zh_cn
+renderDistance:10
+simulationDistance:5
+ao:true
+guiScale:3
+maxFps:60
+gamma:0.8
+fov:0.0
+pauseOnLostFocus:false
+soundCategory_master:0.0
+soundCategory_music:0.0
+soundCategory_record:0.0
+onboardAccessibility:false
+fullscreen:false
+enableVsync:false
+'''
+                    workingDir dir
+                    args '--width','1600','--height','900','--username','YulongTest'
+                    maxHeapSize='4g'
+                    jvmArgs '-XX:ActiveProcessorCount=6'
+                    def hidden = System.getenv('OOB_YULONG_OFFSTAGE')
+                    if(hidden) jvmArgs '--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED','-javaagent:'+hidden
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,60 @@
+--- a/com/abovethememe/photo/FilmStudio.java
++++ b/com/abovethememe/photo/FilmStudio.java
+@@ -2,5 +2,5 @@
+ import com.abovethememe.fabric.client.render.MultiBufferSource;
+ 
+-import com.abovethememe.client.egg.EggSurface;
++import com.abovethememe.fabric.client.render.Frames;
+ import com.mojang.blaze3d.pipeline.TextureTarget;
+ import com.mojang.blaze3d.systems.RenderSystem;
+@@ -59,28 +59,28 @@
+     }
+     private static List<FilmArt.Ink> render(int size,int count,float span,Painter painter) {
+-        var buffers=com.abovethememe.fabric.client.render.MultiBufferSource.current();
+-        buffers.endBatch();
+-        if (target==null) target=new TextureTarget(192,128,true,Minecraft.ON_OSX);
++        if (target==null) target=Frames.target("OOB exposure sheet",192,128,false);
+         float half=span*.5f;
+-        var projection=new Matrix4f().setOrtho(-half,half,-half,half,.01f,160);
+-        EggSurface.world(projection,()->{
+-            target.setClearColor(0,0,0,0);
+-            target.clear(Minecraft.ON_OSX);
+-            for (int side=0;side<count;side++) {
+-                target.bindWrite(false);
+-                RenderSystem.viewport(side%3*size,target.height-(1+side/3)*size,size,size);
+-                var pose=new PoseStack();
+-                pose.translate(0,0,-span-1);
+-                pose.rotate(side<4?Axis.YP.rotationDegrees(-90*side):Axis.XP.rotationDegrees(side==4?90:-90));
+-                try { painter.draw(pose,buffers); }
+-                finally { buffers.endBatch(); }
+-            }
+-        });
++        var projection=new Matrix4f().setOrtho(-half,half,-half,half,160,.01f,Frames.zeroToOne());
++        var single=Frames.target("OOB exposure",size,size,true);
++        try {
++            Frames.project(single,projection,()->{
++                try(var isolated=MultiBufferSource.enter(null)) {
++                    var buffers=isolated.source();
++                    for (int side=0;side<count;side++) {
++                        Frames.clear(single,0);
++                        var pose=new PoseStack();
++                        pose.translate(0,0,-span-1);
++                        pose.rotate(side<4?Axis.YP.rotationDegrees(-90*side):Axis.XP.rotationDegrees(side==4?90:-90));
++                        try { painter.draw(pose,buffers); }
++                        finally { buffers.endBatch(); }
++                        RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(single.getColorTexture(),
++                                target.getColorTexture(),0,side%3*size,target.height-(1+side/3)*size,0,0,size,size);
++                    }
++                }
++            });
++        } finally { single.destroyBuffers(); }
+         var result=new ArrayList<FilmArt.Ink>();
+-        // Vanilla screenshots force every pixel opaque, which would turn the visual hull into a cube.
+-        try (var image=new NativeImage(target.width,target.height,false)) {
+-            RenderSystem.bindTexture(com.abovethememe.fabric.client.render.TextureRefs.id(target));
+-            image.downloadTexture(0,false);
+-            image.flipY();
++        // Keep alpha for the visual hull. Vanilla screenshot callbacks force it opaque.
++        try (var image=Frames.read(target.getColorTexture(),true)) {
+             for (int side=0;side<count;side++) {
+                 var pixels=new int[size*size];

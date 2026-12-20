@@ -1,0 +1,20 @@
+--- a/com/abovethememe/mixin/HorseArmorMixin.java
++++ b/com/abovethememe/mixin/HorseArmorMixin.java
+@@ -14,12 +14,12 @@
+ import org.spongepowered.asm.mixin.injection.At;
+ 
+-@Mixin(Horse.class)
++@Mixin(net.minecraft.world.entity.LivingEntity.class)
+ public abstract class HorseArmorMixin {
+     // Menu validation, quick moves and the native protection cast must agree. Keep the
+     // original stack in both inventory[1] and CHEST for removal, saving and drops.
+-    @WrapOperation(method="isBodyArmorItem",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/ItemStack;getItem()Lnet/minecraft/world/item/Item;"))
+-    private Item abovethememe$horseArmor(ItemStack stack,Operation<Item> original) {
+-        return original.call(MountArmor.effective(stack));
++    @org.spongepowered.asm.mixin.injection.ModifyVariable(method="isEquippableInSlot",at=@At("HEAD"),argsOnly=true)
++    private ItemStack abovethememe$horseArmor(ItemStack stack,ItemStack input,net.minecraft.world.entity.EquipmentSlot slot) {
++        return (Object)this instanceof Horse && slot==net.minecraft.world.entity.EquipmentSlot.BODY
++            ? MountArmor.effective(stack) : stack;
+     }
+ }

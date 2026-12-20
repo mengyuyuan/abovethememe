@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/client/RosterMixin.java
++++ b/com/abovethememe/fabric/mixin/client/RosterMixin.java
+@@ -15,10 +15,10 @@
+ abstract class RosterMixin {
+ 
+-    @Inject(method="render",at=@At("HEAD"),cancellable=true)
++    @Inject(method="extractRenderState",at=@At("HEAD"),cancellable=true)
+     private void oob$Roster(CallbackInfo ci,@Local(argsOnly=true) GuiGraphicsExtractor gui) {
+         if(Hud.hidden(gui,PLAYER_LIST)) ci.cancel();
+     }
+ 
+-    @Inject(method="render",at=@At("RETURN"))
++    @Inject(method="extractRenderState",at=@At("RETURN"))
+     private void oob$RosterDone(CallbackInfo ci,@Local(argsOnly=true) GuiGraphicsExtractor gui) {
+         Hud.done(gui,PLAYER_LIST);

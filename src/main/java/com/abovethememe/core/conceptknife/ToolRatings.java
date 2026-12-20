@@ -215,6 +215,11 @@ public final class ToolRatings implements RuleLayer {
                 String participant=ReleaseSamples.id(slot);
                 return stage+" · "+(impact() ? UseImpact.title(channel(),participant) : HitStatuses.title(participant));
             }
+            if (channel()==SPAWN && activeUse() && this!=FINISH_SPAWN) {
+                String stage=release() ? title+" · "+ReleaseSamples.title(slot) : title;
+                if (continuous() && HeldWaves.tick(slot)>=0) stage="第 "+HeldWaves.tick(slot)+" 刻 · "+stage;
+                return stage+" · "+HitSpawns.name(ReleaseSamples.id(slot));
+            }
             if (continuous() && HeldWaves.tick(slot)>=0) {
                 var id=ReleaseSamples.id(slot);
                 var action=channel()==MOTION ? HitMotion.actionTitle(id) : title+" · "+id.substring(id.indexOf(':')+1);

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/longji/InchVfx.java
++++ b/com/abovethememe/client/longji/InchVfx.java
+@@ -78,5 +78,5 @@
+         var buffers=com.abovethememe.fabric.client.render.MultiBufferSource.current();
+         var scales=net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucentCull(SpineRenderer.ATLAS);
+-        var light=net.minecraft.client.renderer.rendertype.RenderTypes.eyes(SpineVisual.FIRE);
++        var light=com.abovethememe.fabric.client.render.SpineLight.layer();
+         boolean refracted=false;
+         for(int i=HITS.size()-1;i>=0;i--) {

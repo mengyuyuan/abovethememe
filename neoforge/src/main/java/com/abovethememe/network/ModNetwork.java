@@ -3,6 +3,14 @@ package com.abovethememe.network;
 import com.abovethememe.port.*;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.core.longji.InchStrike;
+import com.abovethememe.core.authorbrush.AuthorInk;
+import com.abovethememe.core.authorbrush.BrushTraces;
+import com.abovethememe.core.authorbrush.InkReply;
+import com.abovethememe.core.conceptknife.GraftWeave;
+import com.abovethememe.core.conceptknife.GraftSlot;
+import com.abovethememe.core.conceptknife.PaperDrop;
+import com.abovethememe.entity.DragonCarriage;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -14,7 +22,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "32";
+    private static final String PROTOCOL_VERSION = "41";
     public static final Channel CHANNEL = new Channel();
 
     private static int nextId = 0;
@@ -226,6 +234,52 @@ public class ModNetwork {
         CHANNEL.registerMessage(nextId(), FlightRhythmPacket.Trail.class,
                 FlightRhythmPacket.Trail::encode, FlightRhythmPacket.Trail::decode, FlightRhythmPacket.Trail::handle,
                 Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(), SpineAction.class,
+                SpineAction::encode, SpineAction::decode, SpineAction::handle, Optional.of(Channel.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), XiaoshiPacket.Call.class,
+                XiaoshiPacket.Call::write, XiaoshiPacket.Call::read, XiaoshiPacket::request, Optional.of(Channel.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(), XiaoshiPacket.Reply.class,
+                XiaoshiPacket.Reply::write, XiaoshiPacket.Reply::read, XiaoshiPacket::receive, Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),DragonCarriage.Toggle.class,(toggle,buf)->{},buf->new DragonCarriage.Toggle(),
+                (toggle,ctx)->{
+                    var rider=ctx.get().getSender();
+                    if(rider!=null) ctx.get().enqueueWork(()->DragonCarriage.toggle(rider));
+                },Optional.of(Channel.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),InchStrike.class,InchStrike::encode,InchStrike::decode,
+                (hit,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.longji.InchVfx.accept(hit)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),PaperDrop.class,PaperDrop::encode,PaperDrop::decode,
+                (request,ctx)->{
+                    var player=ctx.get().getSender();
+                    if(player!=null) ctx.get().enqueueWork(()->request.apply(player));
+                },Optional.of(Channel.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),GraftSlot.class,GraftSlot::encode,GraftSlot::decode,
+                (request,ctx)->{
+                    var player=ctx.get().getSender();
+                    if(player!=null) ctx.get().enqueueWork(()->request.apply(player));
+                },Optional.of(Channel.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId(),GraftWeave.class,GraftWeave::encode,GraftWeave::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.gui.PaperThreads.accept(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),AuthorInk.class,AuthorInk::encode,AuthorInk::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.gui.InkEcho.accept(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),BrushTraces.class,BrushTraces::encode,BrushTraces::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.gui.WorldWriting.accept(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),InkReply.class,InkReply::encode,InkReply::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.gui.WorldWriting.answer(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
     }
 
     public static int nextId() {

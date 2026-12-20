@@ -1,0 +1,12 @@
+--- a/com/abovethememe/mixin/SmithingTransformRecipeMixin.java
++++ b/com/abovethememe/mixin/SmithingTransformRecipeMixin.java
+@@ -12,8 +12,5 @@
+ @Mixin(SmithingTransformRecipe.class)
+ public abstract class SmithingTransformRecipeMixin {
+-    @ModifyVariable(method="isTemplateIngredient",at=@At("HEAD"),argsOnly=true)
+-    private ItemStack abovethememe$template(ItemStack host) { return SmithingParts.template(host); }
+-
+-    @ModifyVariable(method={"matches(Lnet/minecraft/world/item/crafting/SmithingRecipeInput;Lnet/minecraft/world/level/Level;)Z","assemble(Lnet/minecraft/world/item/crafting/SmithingRecipeInput;Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/world/item/ItemStack;"},at=@At("HEAD"),argsOnly=true)
++    @ModifyVariable(method="assemble(Lnet/minecraft/world/item/crafting/SmithingRecipeInput;)Lnet/minecraft/world/item/ItemStack;",at=@At("HEAD"),argsOnly=true)
+     private net.minecraft.world.item.crafting.SmithingRecipeInput abovethememe$recipe(net.minecraft.world.item.crafting.SmithingRecipeInput slots) { return (net.minecraft.world.item.crafting.SmithingRecipeInput) SmithingParts.inputs(slots); }
+ }

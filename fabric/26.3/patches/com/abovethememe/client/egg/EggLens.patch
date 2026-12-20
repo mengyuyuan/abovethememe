@@ -1,0 +1,249 @@
+--- a/com/abovethememe/client/egg/EggLens.java
++++ b/com/abovethememe/client/egg/EggLens.java
+@@ -1,4 +1,6 @@
+ package com.abovethememe.client.egg;
+ 
++import com.abovethememe.fabric.client.render.Frames;
++import com.abovethememe.fabric.client.render.GuiMeshes;
+ import com.abovethememe.AboveTheMemeMod;
+ import com.abovethememe.client.desktop.ClientSharedDesktopState;
+@@ -16,11 +18,6 @@
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+ import net.minecraft.client.renderer.texture.DynamicTexture;
+-import org.lwjgl.BufferUtils;
+-import org.lwjgl.opengl.GL11;
+-import org.lwjgl.opengl.GL12;
+-import org.lwjgl.opengl.GL30;
+ 
+ import java.io.IOException;
+-import java.nio.ByteBuffer;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+@@ -28,7 +25,4 @@
+ import java.util.concurrent.Executors;
+ import java.util.List;
+-import org.lwjgl.opengl.GL15;
+-import org.lwjgl.opengl.GL21;
+-import org.lwjgl.opengl.GL32;
+ 
+ 
+@@ -51,7 +45,5 @@
+     private static boolean encoding, decoding;
+     private static Capture pending;
+-    private static long fence;
+-    private static int pbo, pboSize, remoteW, remoteH;
+-    private static ByteBuffer pixels;
++    private static int remoteW, remoteH;
+     private static TextureTarget small;
+     private static DynamicTexture remote;
+@@ -67,5 +59,4 @@
+         stopSending();
+         stopReceiving();
+-        pixels = null;
+     }
+ 
+@@ -79,6 +70,4 @@
+         encoding = false;
+         flow.reset();
+-        if (fence != 0) { GL32.glDeleteSync(fence); fence = 0; }
+-        if (pbo != 0) { GL15.glDeleteBuffers(pbo); pbo = pboSize = 0; }
+         if (small != null) { small.destroyBuffers(); small = null; }
+     }
+@@ -103,10 +92,10 @@
+ 
+     static void show(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+-        EggSurface.blit(g,remote.getId(),-1,1,x,y,w,h);
++        EggSurface.blit(g,com.abovethememe.fabric.client.render.TextureRefs.id(remote),-1,1,x,y,w,h);
+     }
+ 
+     private static boolean safe(Minecraft mc) {
+         return EggHud.sending() && mc.level != null && mc.player != null && mc.player.isAlive()
+-                && mc.getOverlay() == null && !mc.gui.hud.isHidden() && !DesktopWalkController.isActive()
++                && mc.gui.overlay() == null && !mc.gui.hud.isHidden() && !DesktopWalkController.isActive()
+                 && !DesktopTearPass.isActive() && !DesktopTearPass.eggViewBlocked()
+                 && !ClientSharedDesktopState.isVisitingRemote();
+@@ -119,5 +108,4 @@
+ 
+     static void beginFrame() {
+-        if (pending != null) poll();
+         guarded = null;
+         inputs.clear();
+@@ -140,5 +128,5 @@
+     public static void input(GuiGraphicsExtractor g, EditBox field) {
+         if (guarded == null || !field.isVisible()) return;
+-        var matrix = g.pose().last().pose();
++        var matrix = GuiMeshes.matrix(g);
+         var a = matrix.transformPosition(new org.joml.Vector3f(field.getX(),field.getY(),0));
+         var b = matrix.transformPosition(new org.joml.Vector3f(field.getX()+field.getWidth(),field.getY()+field.getHeight(),0));
+@@ -168,9 +156,9 @@
+         long now = System.nanoTime();
+         var mc = Minecraft.getInstance();
+-        if (pending != null || !flow.ready(now)) return;
++        if (pending != null || encoding || !flow.ready(now)) return;
+         try {
+             g.nextStratum();
+             var target = mc.gameRenderer.mainRenderTarget();
+-            int srcW = target.viewWidth, srcH = target.viewHeight;
++            int srcW = target.width, srcH = target.height;
+             if (srcW < 4 || srcH < 2) return;
+             int limit = flow.width(screen != null);
+@@ -178,14 +166,7 @@
+             int w = Math.max(4,(int)(scale*srcW)&~3);
+             int h = Math.max(2,(int)Math.round(scale*srcH));
+-            if (small != null && (small.width != w || small.height != h)) {
+-                small.destroyBuffers();
+-                small = null;
+-            }
+-            if (small == null) {
+-                small = new TextureTarget(w,h,false,Minecraft.ON_OSX);
+-                target.bindWrite(true);
+-            }
+             var area = new Capture(screen,w,h,srcW,srcH,mc.getWindow().getGuiScale(),List.copyOf(inputs));
+-            read(mc,area);
++            pending=area;
++            GuiMeshes.after(g,()->read(mc,area));
+             flow.sampled(now);
+         } catch (RuntimeException ex) { failed(ex); }
+@@ -208,64 +189,35 @@
+     }
+ 
+-    // Queue the GPU copy. Poll its fence on a later render frame, never wait for a busy GPU.
++    // This executes at the GUI boundary, before chat, the tab list and our own view.
+     private static void read(Minecraft mc,Capture area) {
+-        int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+-        int prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+-        int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+-        boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+-        int stride = GL11.glGetInteger(GL11.GL_PACK_ROW_LENGTH);
+-        int skipX = GL11.glGetInteger(GL11.GL_PACK_SKIP_PIXELS);
+-        int skipY = GL11.glGetInteger(GL11.GL_PACK_SKIP_ROWS);
+-        int alignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
++        if (pending!=area) return;
++        var main=mc.gameRenderer.mainRenderTarget();
++        if (!safe(mc) || mc.gui.screen()!=area.screen || main.width!=area.srcW || main.height!=area.srcH) {
++            pending=null;
++            return;
++        }
+         try {
+-            if (scissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
+-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,mc.gameRenderer.mainRenderTarget().frameBufferId);
+-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER,small.frameBufferId);
+-            GL30.glBlitFramebuffer(0,0,area.srcW,area.srcH,0,0,area.width,area.height,
+-                    GL11.GL_COLOR_BUFFER_BIT,GL11.GL_LINEAR);
+-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,small.frameBufferId);
+-            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,0);
+-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,0);
+-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,0);
+-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,1);
+-            if (pbo == 0) pbo = GL15.glGenBuffers();
+-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
+-            if (pboSize < area.size()) {
+-                GL15.glBufferData(GL21.GL_PIXEL_PACK_BUFFER,area.size(),GL15.GL_STREAM_READ);
+-                pboSize = area.size();
++            if (small!=null && (small.width!=area.width || small.height!=area.height)) {
++                small.destroyBuffers();
++                small=null;
+             }
+-            GL11.glReadPixels(0,0,area.width,area.height,GL12.GL_BGR,GL11.GL_UNSIGNED_BYTE,0L);
+-            fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+-            pending = area;
+-        } finally {
+-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack);
+-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,alignment);
+-            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,stride);
+-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,skipX);
+-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,skipY);
+-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,prevRead);
+-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER,prevDraw);
+-            if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
+-        }
+-    }
+-
+-    private static void poll() {
+-        if (pending == null) return;
+-        int status = GL32.glClientWaitSync(fence,0,0);
+-        if (status == GL32.GL_TIMEOUT_EXPIRED) return;
+-        GL32.glDeleteSync(fence);
+-        fence = 0;
+-        var area = pending;
+-        pending = null;
+-        var mc = Minecraft.getInstance();
+-        if (status == GL32.GL_WAIT_FAILED || !safe(mc) || mc.gui.screen() != area.screen || encoding) return;
+-        var data = buffer(area.size());
+-        int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+-        try {
+-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
+-            GL15.glGetBufferSubData(GL21.GL_PIXEL_PACK_BUFFER,0,data);
+-        } finally { GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack); }
+-        byte[] raw = new byte[area.size()];
+-        data.get(raw);
++            if (small==null) small=Frames.target("OOB egg stream",area.width,area.height,false);
++            Frames.copy(main,small,0,0,1,1,-1);
++            Frames.readLater(small,bytes->{
++                if (pending!=area) return;
++                pending=null;
++                if (!safe(mc) || mc.gui.screen()!=area.screen || encoding) return;
++                var raw=new byte[area.size()];
++                for (int i=0,j=0;i<raw.length;i+=3,j+=4) {
++                    raw[i]=bytes.get(j+2);
++                    raw[i+1]=bytes.get(j+1);
++                    raw[i+2]=bytes.get(j);
++                }
++                encode(mc,area,raw);
++            });
++        } catch (RuntimeException ex) { pending=null;failed(ex); }
++    }
++
++    private static void encode(Minecraft mc,Capture area,byte[] raw) {
+         area.mask(raw);
+         int epoch = EggHud.session(), stamp = sendGeneration;
+@@ -339,9 +291,4 @@
+     }
+ 
+-    private static ByteBuffer buffer(int size) {
+-        if (pixels == null || pixels.capacity() < size) pixels = BufferUtils.createByteBuffer(size);
+-        return pixels.clear().limit(size);
+-    }
+-
+     private static void upload(EggCodec.Pixels frame) {
+         int w = frame.width(), h = frame.height();
+@@ -352,33 +299,10 @@
+             remoteH = h;
+         }
+-        int stride = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
+-        int skipX = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
+-        int skipY = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
+-        int texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+-        int alignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+-        int unpack = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
+-        try {
+-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER,0);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT,1);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH,0);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS,0);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS,0);
+-            GL11.glBindTexture(GL11.GL_TEXTURE_2D,remote.getId());
+-            GL11.glTexParameterf(GL11.GL_TEXTURE_2D,org.lwjgl.opengl.GL14.GL_TEXTURE_LOD_BIAS,-.35f);
+-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL12.GL_TEXTURE_MAX_LEVEL,3);
+-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL12.GL_TEXTURE_MAX_LOD,3);
+-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL11.GL_TEXTURE_MIN_FILTER,GL11.GL_LINEAR_MIPMAP_LINEAR);
+-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,GL11.GL_TEXTURE_MAG_FILTER,GL11.GL_LINEAR);
+-            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D,0,0,0,w,h,GL12.GL_BGR,
+-                    GL11.GL_UNSIGNED_BYTE,buffer(frame.bgr().length).put(frame.bgr()).flip());
+-            GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+-        } finally {
+-            GL11.glBindTexture(GL11.GL_TEXTURE_2D,texture);
+-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER,unpack);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT,alignment);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH,stride);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS,skipX);
+-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS,skipY);
+-        }
++        Frames.linear(remote,false);
++        var image=remote.getPixels();
++        var bytes=frame.bgr();
++        for (int y=0,i=0;y<h;y++) for (int x=0;x<w;x++,i+=3)
++            image.setPixelABGR(x,y,0xff000000 | (bytes[i]&255)<<16 | (bytes[i+1]&255)<<8 | (bytes[i+2]&255));
++        remote.upload();
+     }
+ }

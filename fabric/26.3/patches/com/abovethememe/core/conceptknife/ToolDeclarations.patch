@@ -1,0 +1,21 @@
+--- a/com/abovethememe/core/conceptknife/ToolDeclarations.java
++++ b/com/abovethememe/core/conceptknife/ToolDeclarations.java
+@@ -24,9 +24,9 @@
+ /** Data packs can describe an existing entry. Only the native dispatcher
+  * decides whether an action exists and can be extracted or executed. */
+-final class ToolDeclarations extends SimpleJsonResourceReloadListener {
++final class ToolDeclarations extends SimpleJsonResourceReloadListener<JsonElement> {
+     private static volatile Map<Identifier,List<Action>> byItem=Map.of();
+ 
+     ToolDeclarations() {
+-        super(new Gson(),"concept_knife/actions");
++        super(net.minecraft.util.ExtraCodecs.JSON,net.minecraft.resources.FileToIdConverter.json("concept_knife/actions"));
+     }
+ 
+@@ -109,5 +109,5 @@
+             for (var field:variants.entrySet()) {
+                 var actual=fields.get(field.getKey());
+-                if (actual==null || !actual.getAsString().equals(field.getValue())) return false;
++                if (actual==null || !actual.asString().orElse("").equals(field.getValue())) return false;
+             }
+             return true;

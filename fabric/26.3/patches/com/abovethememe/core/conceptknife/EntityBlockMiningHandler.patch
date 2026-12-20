@@ -1,0 +1,75 @@
+--- a/com/abovethememe/core/conceptknife/EntityBlockMiningHandler.java
++++ b/com/abovethememe/core/conceptknife/EntityBlockMiningHandler.java
+@@ -840,9 +840,9 @@
+         sl.gameEvent(eater, GameEvent.EAT, foodEntity.blockPosition());
+         if (eater != foodEntity) {
+             foodEntity.hurtOrSimulate(sl.damageSources().generic(), 1.0f);
+         }
+-        sl.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, particleItem),
++        sl.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(particleItem)),
+                 foodEntity.getX(), foodEntity.getY() + foodEntity.getBbHeight() * 0.6, foodEntity.getZ(),
+                 10, 0.25, 0.25, 0.25, 0.06);
+         sl.playSound(null, foodEntity.blockPosition(), SoundEvents.GENERIC_EAT.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
+ 
+@@ -884,16 +884,9 @@
+     }
+ 
+     private static SimpleContainer getOrCreatePortableChest(LivingEntity host, ISeveredCapability cap) {
+         return SHARED_PORTABLE_CHESTS.computeIfAbsent(host.getUUID(), id -> {
+-            SimpleContainer c = new SimpleContainer(27);
+-            CompoundTag saved = cap.getBorrowedContainerTag();
+-            if (saved.oob$contains("Items", Tag.TAG_LIST)) {
+-                c.fromTag(saved.oob$list("Items", Tag.TAG_COMPOUND),com.abovethememe.port.Port.registries());
+-            }
+-            c.addListener(changed -> {
+-                CompoundTag out = new CompoundTag();
+-                out.put("Items", c.createTag(com.abovethememe.port.Port.registries()));
++            SimpleContainer c = new com.abovethememe.fabric.InventoryIO.Chest(cap.getBorrowedContainerTag(),out -> {
+                 cap.setBorrowedContainerTag(out);
+                 SeveredCapabilityProvider.syncToPersistentData(host, cap);
+             });
+             return c;
+@@ -1000,9 +993,9 @@
+         ));
+     }
+ 
+     public static boolean usePortableBed(ServerLevel sl, ServerPlayer sp) {
+-        if (!sl.dimensionType().bedWorks()) {
++        if (!sl.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.BED_RULE, sp.blockPosition()).canSetSpawn(sl)) {
+             if (!sp.isShiftKeyDown()) {
+                 ConceptSight.tell(sp, Component.literal("🛏 非自然维度无法设置重生点（潜行按 G 将在当前位置触发原版「刻意的游戏设计」爆炸！）")
+                         .withStyle(ChatFormatting.YELLOW), true);
+                 return false;
+@@ -1704,9 +1697,9 @@
+             }
+             var match = sl.recipeAccess()
+                     .getRecipeFor(recipeType, new net.minecraft.world.item.crafting.SingleRecipeInput(st.copyWithCount(1)), sl);
+             if (match.isPresent()) {
+-                ItemStack res = match.get().value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(st.copyWithCount(1)), sl.registryAccess());
++                ItemStack res = match.get().value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(st.copyWithCount(1)));
+                 if (!res.isEmpty()) {
+                     st.shrink(1);
+                     if (st.isEmpty()) {
+                         ie.discard();
+@@ -1731,9 +1724,9 @@
+             }
+             var match = sl.recipeAccess()
+                     .getRecipeFor(recipeType, new net.minecraft.world.item.crafting.SingleRecipeInput(st.copyWithCount(1)), sl);
+             if (match.isPresent()) {
+-                ItemStack res = match.get().value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(st.copyWithCount(1)), sl.registryAccess());
++                ItemStack res = match.get().value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(st.copyWithCount(1)));
+                 if (!res.isEmpty()) {
+                     st.shrink(1);
+                     if (!sp.getInventory().add(res) && !res.isEmpty()) {
+                         sl.addFreshEntity(new ItemEntity(sl, sp.getX(), sp.getY() + 0.5, sp.getZ(), res));
+@@ -1760,9 +1753,9 @@
+                     SeveredCapabilityProvider.get(dead).ifPresent(cap -> {
+                         CompoundTag saved = cap.getBorrowedContainerTag();
+                         if (saved.oob$contains("Items", Tag.TAG_LIST)) {
+                             SimpleContainer sc = new SimpleContainer(27);
+-                            sc.fromTag(saved.oob$list("Items", Tag.TAG_COMPOUND),com.abovethememe.port.Port.registries());
++                            com.abovethememe.fabric.InventoryIO.restore(sc,saved);
+                             net.minecraft.world.Containers.dropContents(sl, dead.blockPosition(), sc);
+                             sc.clearContent();
+                             cap.setBorrowedContainerTag(new CompoundTag());
+                         }

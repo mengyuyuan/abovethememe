@@ -1,0 +1,33 @@
+--- a/com/abovethememe/client/render/MinedEntityItemRenderer.java
++++ b/com/abovethememe/client/render/MinedEntityItemRenderer.java
+@@ -4,5 +4,4 @@
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.model.geom.EntityModelSet;
+-import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+ import com.abovethememe.fabric.client.render.MultiBufferSource;
+ import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
+@@ -17,20 +16,9 @@
+ import java.util.UUID;
+ 
+-public final class MinedEntityItemRenderer extends BlockEntityWithoutLevelRenderer {
++public final class MinedEntityItemRenderer extends com.abovethememe.fabric.client.render.ItemDisplays {
+ 
+-    private static MinedEntityItemRenderer instance;
+-
+-    private MinedEntityItemRenderer(BlockEntityRenderDispatcher dispatcher, EntityModelSet models) {
+-        super(dispatcher, models);
+-    }
+-
+-    public static MinedEntityItemRenderer getInstance() {
+-        if (instance == null) {
+-            Minecraft mc = Minecraft.getInstance();
+-            instance = new MinedEntityItemRenderer(mc.getBlockEntityRenderDispatcher(), mc.getEntityModels());
+-        }
+-        return instance;
+-    }
+-
++    private static final MinedEntityItemRenderer INSTANCE = new MinedEntityItemRenderer();
++    private MinedEntityItemRenderer() {}
++    public static MinedEntityItemRenderer getInstance() { return INSTANCE; }
+     @Override
+     public void renderByItem(ItemStack stack, ItemDisplayContext displayContext, PoseStack poseStack,

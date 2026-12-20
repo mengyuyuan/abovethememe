@@ -1,0 +1,13 @@
+--- a/com/abovethememe/client/vfx/CalligraphyVfxTextures.java
++++ b/com/abovethememe/client/vfx/CalligraphyVfxTextures.java
+@@ -220,9 +220,5 @@
+         try {
+             DynamicTexture tex = new DynamicTexture(() -> "abovethememe/CalligraphyVfxTextures", img);
+-            tex.setFilter(true, false);
+-            tex.bind();
+-            int wrap = repeat ? GL11.GL_REPEAT : GL12.GL_CLAMP_TO_EDGE;
+-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, wrap);
+-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, wrap);
++            com.abovethememe.fabric.client.render.Frames.linear(tex,repeat);
+             Identifier rl = Identifier.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "vfx/" + name);
+             Minecraft.getInstance().getTextureManager().register(rl, tex);

@@ -1,0 +1,48 @@
+--- a/com/abovethememe/mixin/ItemEntityMixin.java
++++ b/com/abovethememe/mixin/ItemEntityMixin.java
+@@ -28,6 +28,6 @@
+ @Mixin(ItemEntity.class)
+ public abstract class ItemEntityMixin {
+-    @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
+-    private void above$eggShell(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
++    @Inject(method = "hurtServer", at = @At("HEAD"), cancellable = true)
++    private void above$eggShell(net.minecraft.server.level.ServerLevel level,DamageSource source,float amount, CallbackInfoReturnable<Boolean> cir) {
+         if (com.abovethememe.core.egg.EggBond.protectedItem(((ItemEntity)(Object)this).getItem()))
+             cir.setReturnValue(false);
+@@ -36,8 +36,8 @@
+     @org.spongepowered.asm.mixin.Shadow private int health;
+ 
+-    @Inject(method="hurt", at=@At(value="INVOKE",
++    @Inject(method="hurtServer", at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/item/ItemStack;onDestroyed(Lnet/minecraft/world/entity/item/ItemEntity;)V"),
+             cancellable=true)
+-    private void abovethememe$borrowRoot(DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
++    private void abovethememe$borrowRoot(net.minecraft.server.level.ServerLevel level,DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
+         if (com.abovethememe.core.anomaly.SeedReturn.rescueItem((ItemEntity)(Object)this)) {
+             health=5;
+@@ -54,7 +54,7 @@
+     }
+ 
+-    @Inject(method="hurt", at=@At(value="INVOKE",
++    @Inject(method="hurtServer", at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/entity/item/ItemEntity;discard()V"))
+-    private void above$destroyed(DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
++    private void above$destroyed(net.minecraft.server.level.ServerLevel level,DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
+         var self=(ItemEntity)(Object)this;
+         ActionCustody.destroyed(self,ActionCustody.watch(self.getItem()));
+@@ -102,6 +102,6 @@
+     }
+ 
+-    @Inject(method = "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$itemFireHurt(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
++    @Inject(method = "hurtServer", at = @At("HEAD"), cancellable = true)
++    private void abovethememe$itemFireHurt(net.minecraft.server.level.ServerLevel level,DamageSource source,float amount, CallbackInfoReturnable<Boolean> cir) {
+         ItemEntity selfCheck = (ItemEntity) (Object) this;
+         if (AuthorAnnotationManager.isSoulbound(selfCheck.getItem())) {
+@@ -146,5 +146,5 @@
+ 
+     @WrapOperation(
+-            method = "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
++            method = "hurtServer",
+             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;canBeHurtBy(Lnet/minecraft/world/damagesource/DamageSource;)Z")
+     )

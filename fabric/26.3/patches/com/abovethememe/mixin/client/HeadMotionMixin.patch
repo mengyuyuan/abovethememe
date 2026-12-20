@@ -1,0 +1,47 @@
+--- a/com/abovethememe/mixin/client/HeadMotionMixin.java
++++ b/com/abovethememe/mixin/client/HeadMotionMixin.java
+@@ -1,4 +1,13 @@
+ package com.abovethememe.mixin.client;
+ 
++import net.minecraft.client.renderer.blockentity.state.PistonHeadRenderState;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
++import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.client.renderer.texture.OverlayTexture;
++import net.minecraft.world.phys.Vec3;
++import org.spongepowered.asm.mixin.Unique;
+ import com.abovethememe.core.conceptknife.PistonMotion;
+ import com.mojang.blaze3d.vertex.PoseStack;
+@@ -14,11 +23,23 @@
+ @Mixin(PistonHeadRenderer.class)
+ public abstract class HeadMotionMixin {
+-    @Inject(method="render(Lnet/minecraft/world/level/block/piston/PistonMovingBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;II)V",at=@At("HEAD"),cancellable=true)
+-    private void above$instant(PistonMovingBlockEntity piston,float partial,PoseStack pose,
+-                               MultiBufferSource buffer,int light,int overlay,CallbackInfo ci) {
+-        if (!PistonMotion.instant(piston)) return;
+-        // Only the source jumps to its final position. The load still moves normally.
+-        com.abovethememe.fabric.client.render.Scene.block(piston.getMovedState(),pose,buffer,light,overlay);
+-        ci.cancel();
++    @Unique private static final RenderStateDataKey<BlockState> above$block=RenderStateDataKey.create(()->"abovethememe:PistonHeadRenderState_block");
++
++    @Inject(method="extractRenderState(Lnet/minecraft/world/level/block/piston/PistonMovingBlockEntity;Lnet/minecraft/client/renderer/blockentity/state/PistonHeadRenderState;FLnet/minecraft/world/phys/Vec3;Lnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;)V", at=@At("TAIL"))
++    private void above$extract(PistonMovingBlockEntity tile, PistonHeadRenderState state, float partial, Vec3 camera,
++            ModelFeatureRenderer.CrumblingOverlay overlay, CallbackInfo ci) {
++        if (PistonMotion.instant(tile)) state.setData(above$block,tile.getMovedState());
++    }
++
++    @Inject(method="submit(Lnet/minecraft/client/renderer/blockentity/state/PistonHeadRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V", at=@At("HEAD"), cancellable=true)
++    private void above$submit(PistonHeadRenderState state, PoseStack pose, SubmitNodeCollector out, CameraRenderState camera, CallbackInfo ci) {
++        var block=state.getData(above$block);
++        if (block==null) return;
++        pose.pushPose();
++        try (var scope=MultiBufferSource.enter(out)) {
++            ci.cancel();
++            com.abovethememe.fabric.client.render.Scene.block(block,pose,scope.source(),state.lightCoords,OverlayTexture.NO_OVERLAY);
++        } finally {
++            pose.popPose();
++        }
+     }
+ }

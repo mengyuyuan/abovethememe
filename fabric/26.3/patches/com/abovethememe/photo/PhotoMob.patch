@@ -1,0 +1,13 @@
+--- a/com/abovethememe/photo/PhotoMob.java
++++ b/com/abovethememe/photo/PhotoMob.java
+@@ -41,7 +41,7 @@
+             if (out==null) out=new CompoundTag();
+             var info=holder.getVillagerData();
+-            out.putString("Job",BuiltInRegistries.VILLAGER_PROFESSION.getKey(info.getProfession()).toString());
+-            out.putString("Region",BuiltInRegistries.VILLAGER_TYPE.getKey(info.getType()).toString());
+-            out.putInt("Rank",Mth.clamp(info.getLevel(),1,5));
++            out.putString("Job",BuiltInRegistries.VILLAGER_PROFESSION.getKey(info.profession().value()).toString());
++            out.putString("Region",BuiltInRegistries.VILLAGER_TYPE.getKey(info.type().value()).toString());
++            out.putInt("Rank",Mth.clamp(info.level(),1,5));
+             if (mob instanceof AbstractVillager villager && villager.getUnhappyCounter()>0)
+                 out.putInt("Shake",Math.min(200,villager.getUnhappyCounter()));

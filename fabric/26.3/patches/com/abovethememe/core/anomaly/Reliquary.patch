@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/anomaly/Reliquary.java
++++ b/com/abovethememe/core/anomaly/Reliquary.java
+@@ -87,5 +87,5 @@
+         for(int i=1;i<=10;i++) {
+             var at=start.add(dir.scale(.32*i));
+-            p.level().sendParticles(p,ParticleTypes.WAX_ON,false,at.x,at.y,at.z,1,.02,.02,.02,.01);
++            p.level().sendParticles(p,ParticleTypes.WAX_ON,false,false,at.x,at.y,at.z,1,.02,.02,.02,.01);
+         }
+     }

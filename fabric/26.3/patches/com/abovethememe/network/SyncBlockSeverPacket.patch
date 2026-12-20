@@ -1,0 +1,9 @@
+--- a/com/abovethememe/network/SyncBlockSeverPacket.java
++++ b/com/abovethememe/network/SyncBlockSeverPacket.java
+@@ -155,5 +155,5 @@
+                 mc.level.getChunkSource().getLightEngine().checkBlock(msg.pos);
+                 if (visChanged || repainted) {
+-                    mc.levelRenderer.setBlocksDirty(
++                    mc.levelExtractor.setBlocksDirty(
+                             msg.pos.getX() - 1, msg.pos.getY() - 1, msg.pos.getZ() - 1,
+                             msg.pos.getX() + 1, msg.pos.getY() + 1, msg.pos.getZ() + 1);

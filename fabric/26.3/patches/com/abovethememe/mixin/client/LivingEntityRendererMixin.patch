@@ -1,0 +1,42 @@
+--- a/com/abovethememe/mixin/client/LivingEntityRendererMixin.java
++++ b/com/abovethememe/mixin/client/LivingEntityRendererMixin.java
+@@ -1,4 +1,8 @@
+ package com.abovethememe.mixin.client;
+ 
++import com.abovethememe.fabric.client.render.Actors;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+ import com.abovethememe.client.render.PlayerAndLivingScaleHooks;
+ import com.abovethememe.client.render.ActorSurface;
+@@ -23,21 +27,15 @@
+ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
+     @ModifyExpressionValue(method="getRenderType",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;getTextureLocation(Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/resources/Identifier;"))
+-    private Identifier above$bodySurface(Identifier original,T actor) {
+-        return ActorSurface.texture(actor,original);
++            target="Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;getTextureLocation(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;)Lnet/minecraft/resources/Identifier;"))
++    private Identifier above$bodySurface(Identifier original,LivingEntityRenderState state) {
++        return Actors.owner(state) instanceof LivingEntity actor ? ActorSurface.texture(actor,original) : original;
+     }
+ 
+-    @Inject(
+-            method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lcom/abovethememe/fabric/client/render/MultiBufferSource;I)V",
+-            at = @At(
+-                    value = "INVOKE",
+-                    target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;scale(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;F)V",
+-                    shift = At.Shift.AFTER
+-            )
+-    )
+-    private void abovethememe$applyLiquefactionScale(T living, float entityYaw, float partialTick,
+-                                                     PoseStack poseStack, MultiBufferSource buffer,
+-                                                     int packedLight, CallbackInfo ci) {
+-        PlayerAndLivingScaleHooks.applyCustomLivingScale(living, poseStack, partialTick);
++    @Inject(method="submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
++            at=@At(value="INVOKE",target="Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;scale(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V",shift=At.Shift.AFTER))
++    private void abovethememe$applyLiquefactionScale(LivingEntityRenderState state,PoseStack pose,SubmitNodeCollector out,
++            CameraRenderState camera,CallbackInfo ci) {
++        if (Actors.owner(state) instanceof LivingEntity actor)
++            PlayerAndLivingScaleHooks.applyCustomLivingScale(actor,pose,Actors.partial(state));
+     }
+ }

@@ -1,0 +1,21 @@
+--- a/com/abovethememe/mixin/AreaCloudTargetsMixin.java
++++ b/com/abovethememe/mixin/AreaCloudTargetsMixin.java
+@@ -15,5 +15,5 @@
+ @Mixin(AreaEffectCloud.class)
+ public abstract class AreaCloudTargetsMixin {
+-    @WrapOperation(method = "tick", at = @At(value = "INVOKE",
++    @WrapOperation(method = "serverTick", at = @At(value = "INVOKE",
+             target = "Lnet/minecraft/world/entity/LivingEntity;isAffectedByPotions()Z"))
+     private boolean abovethememe$cloudRecipient(LivingEntity target, Operation<Boolean> original) {
+@@ -21,8 +21,8 @@
+     }
+ 
+-    @WrapOperation(method="tick",at=@At(value="INVOKE",target="Lnet/minecraft/world/effect/MobEffect;applyInstantenousEffect(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/LivingEntity;ID)V"))
+-    private void above$instantDose(MobEffect effect,Entity source,Entity owner,LivingEntity target,int amplifier,
++    @WrapOperation(method="serverTick",at=@At(value="INVOKE",target="Lnet/minecraft/world/effect/MobEffect;applyInstantaneousEffect(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/LivingEntity;ID)V"))
++    private void above$instantDose(MobEffect effect,net.minecraft.server.level.ServerLevel level,Entity source,Entity owner,LivingEntity target,int amplifier,
+                                    double scale,Operation<Void> original) {
+-        FlightImpact.instant(source,target,()->original.call(effect,source,owner,target,amplifier,scale));
++        FlightImpact.instant(source,target,()->original.call(effect,level,source,owner,target,amplifier,scale));
+     }
+ }

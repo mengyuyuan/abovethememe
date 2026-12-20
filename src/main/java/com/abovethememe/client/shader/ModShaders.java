@@ -6,6 +6,8 @@ import javax.annotation.Nullable;
 
 public final class ModShaders {
     @Nullable
+    public static ShaderInstance yulongOptics;
+    @Nullable
     public static ShaderInstance desktopRiftPortal;
     @Nullable
     public static ShaderInstance worldRiftHole;

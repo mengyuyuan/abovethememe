@@ -1,0 +1,17 @@
+--- a/com/abovethememe/fabric/mixin/client/RenderLayersMixin.java
++++ b/com/abovethememe/fabric/mixin/client/RenderLayersMixin.java
+@@ -17,4 +17,14 @@
+     @Shadow private Map<?,? extends EntityRenderer<?,?>> playerRenderers;
+ 
++    // The dispatcher treats every AvatarRenderState as a real player unless the disguised mob
++    // is routed back to the renderer that extracted it.
++    @Inject(method="getRenderer(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;)Lnet/minecraft/client/renderer/entity/EntityRenderer;",
++            at=@At("HEAD"),cancellable=true)
++    private void oob$disguise(net.minecraft.client.renderer.entity.state.EntityRenderState state,
++                              CallbackInfoReturnable<EntityRenderer<?,?>> ci) {
++        if (state instanceof com.abovethememe.client.impostor.ImpostorRenderer.State)
++            ci.setReturnValue(renderers.get(state.entityType));
++    }
++
+     @Inject(method="onResourceManagerReload",at=@At("TAIL"))
+     private void oob$layers(CallbackInfo ci) {

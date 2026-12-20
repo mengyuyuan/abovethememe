@@ -1,0 +1,88 @@
+--- a/com/abovethememe/photo/Viewer.java
++++ b/com/abovethememe/photo/Viewer.java
+@@ -153,5 +153,5 @@
+     static void folder() {
+         var path=PhotoPort.folder();
+-        try { java.nio.file.Files.createDirectories(path); net.minecraft.util.Util.getPlatform().openFile(path.toFile()); }
++        try { java.nio.file.Files.createDirectories(path); com.mojang.blaze3d.Blaze3D.openPath(path); }
+         catch (java.io.IOException e) { com.abovethememe.AboveTheMemeMod.LOGGER.warn("Photo folder",e); }
+     }
+@@ -331,6 +331,6 @@
+         if (PhotoView.active()) { PhotoView.freeze(input); return; }
+         if (lost()) { GrayRoad.move(input); return; }
+-        if (!facingEdge() || !input.up || clock.getBooleanOr("Open", false)) return;
+-        input.forwardImpulse=0;
++        if (!facingEdge() || !input.keyPresses.forward() || clock.getBooleanOr("Open", false)) return;
++        com.abovethememe.fabric.client.Controls.holdForward(input);
+     }
+     // Tracking may start just before the corresponding entity is added on the client.
+@@ -413,16 +413,22 @@
+         expose=false;
+         if (mc.gui.screen()!=null || mc.player==null || mc.level==null) return;
+-        try (NativeImage src=Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget())) {
+-            byte[] pixels=exposure(src);
+-            for (int part=0;part<4;part++) {
+-                CompoundTag n=new CompoundTag();
+-                n.store("Request", net.minecraft.core.UUIDUtil.CODEC, request);
+-                n.putDouble("Fov",mc.options.fov().get());
+-                n.putDouble("Aspect",src.getWidth()/(double)src.getHeight());
+-                n.putInt("Part",part);
+-                n.putByteArray("Pixels",Arrays.copyOfRange(pixels,part*PhotoCatalog.BYTES,(part+1)*PhotoCatalog.BYTES));
+-                send("cover",n);
+-            }
+-        }
++        var ticket=request;
++        var session=mc.getConnection();
++        double fov=mc.options.fov().get();
++        Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(),src->{
++            try (src) {
++                if (session==null || session!=mc.getConnection() || ticket==null || !ticket.equals(request)) return;
++                byte[] pixels=exposure(src);
++                for (int part=0;part<4;part++) {
++                    CompoundTag n=new CompoundTag();
++                    n.store("Request",net.minecraft.core.UUIDUtil.CODEC,ticket);
++                    n.putDouble("Fov",fov);
++                    n.putDouble("Aspect",src.getWidth()/(double)src.getHeight());
++                    n.putInt("Part",part);
++                    n.putByteArray("Pixels",Arrays.copyOfRange(pixels,part*PhotoCatalog.BYTES,(part+1)*PhotoCatalog.BYTES));
++                    send("cover",n);
++                }
++            }
++        });
+     }
+ 
+@@ -448,5 +454,5 @@
+         int w=full?256:128,h=full?144:72;
+         String key=full?"Print":"Cover";
+-        g.blit(texture(card,key,w,h),x,y,width,height,0,0,w,h,w,h);
++        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,texture(card,key,w,h), x, y, 0, 0, width, height, w, h, w, h);
+     }
+ 
+@@ -714,5 +720,5 @@
+                 }
+             }
+-            actor.attackAnim=actor.oAttackAnim=row.getFloatOr("SwingProgress", 0f);
++            Playback26.swing(actor,row.getFloatOr("SwingProgress", 0f));
+             if (row.getBooleanOr("PastAnimal", false) && actor instanceof Mob) continue;
+             var held=FilmDisplay.item(photo,row.getStringOr("Hand", ""));
+@@ -830,13 +836,16 @@
+                 } finally { g.pose().popMatrix(); }
+             }
+-            PistonDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
++            var preview=new com.abovethememe.fabric.client.render.GuiMeshes.Preview();
++            var platePose=new com.mojang.blaze3d.vertex.PoseStack();
++            PistonDisplay.project(clock,time,camera,ahead,right,platePose,preview,
+                     net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,false,x,y);
+             if (clock.contains(PhotoPistons.KEY)) g.nextStratum();
+-            PropDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),
++            PropDisplay.project(clock,time,camera,ahead,right,platePose,preview,
+                     net.minecraft.util.LightCoordsUtil.FULL_BRIGHT,g,x,y);
+             PhotoPlayback.sample(clock,time,camera,motes);
+             g.nextStratum();
+-            SparkDisplay.draw(clock,time,camera,g.pose(),g.bufferSource(),ahead,right,g,x,y);
+-            InkDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),g,x,y);
++            SparkDisplay.draw(clock,time,camera,platePose,preview,ahead,right,g,x,y);
++            InkDisplay.project(clock,time,camera,ahead,right,platePose,preview,g,x,y);
++            preview.finish(g,x-117,y-66,234,132);
+             PhotoSky.preview(clock,time,g,x,y);
+         } finally { g.disableScissor(); }

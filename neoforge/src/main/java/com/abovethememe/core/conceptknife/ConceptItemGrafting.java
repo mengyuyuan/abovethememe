@@ -269,6 +269,7 @@ public final class ConceptItemGrafting {
         if (FluidBody.occupied(target) || pTag == null || pTag.isEmpty()) {
             return false;
         }
+        if (ItemReturn.matches(target, pTag)) return true;
         if (!SkillAssessment.available(pTag)) return false;
         if (MealSkills.compatible(pTag.getString(JsonTraitPaperItem.TAG_PAPER_KIND),pTag.getString(JsonTraitPaperItem.TAG_KEY_ID))
                 && getGraftedTraitsTag(target).size()>=64) return false;
@@ -319,6 +320,8 @@ public final class ConceptItemGrafting {
         if (!canGraft(target, paper)) {
             return false;
         }
+        if (ItemReturn.matches(target, ConceptRules.data(paper)))
+            return ItemReturn.restore(target, ConceptRules.data(paper));
         if (EffectRoutes.prepared(paper)) return EffectRoutes.installItem(target,ConceptRules.data(paper));
         CompoundTag pTag = StackData.getTag(paper);
         if (pTag == null) {
@@ -1705,9 +1708,7 @@ public final class ConceptItemGrafting {
             pTag.remove("source_item_caps");
         }
         ItemStack proxy = new ItemStack(proxyItem);
-        if (!clean.isEmpty()) {
-            PowerComponents.restore(proxy, clean);
-        }
+        if (!clean.isEmpty() && !PowerComponents.restore(proxy, clean)) return ItemStack.EMPTY;
         return proxy;
     }
 

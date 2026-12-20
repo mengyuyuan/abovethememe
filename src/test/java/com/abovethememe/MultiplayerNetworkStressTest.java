@@ -310,7 +310,7 @@ class MultiplayerNetworkStressTest {
                 "PistonDisplay","PropDisplay","BladeDisplay","SparkDisplay","SparkRecorder",
                 "PhotoBookmarks","PhotoJournalScreen","PhotoView","PhotoFinder","PhotoRain","PhotoSky",
                 "PhotoRenderColumns","PhotoWindow","PhotoFade","PhotoPlayback","PhotoPlate","PhotoPass",
-                "PhotoCrossing","SkinExposure");
+                "PhotoCrossing","SkinExposure","ArchivePrints","ThreadGlass");
         try (Stream<Path> walk = Files.walk(classesRoot)) {
             List<Path> classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
             assertFalse(classFiles.isEmpty(), "Expected compiled .class files under " + classesRoot);
@@ -331,7 +331,7 @@ class MultiplayerNetworkStressTest {
                 boolean photoView = rel.startsWith("photo/") &&
                         photoViews.contains(rel.substring(6).split("[$.]",2)[0]);
                 boolean extension = rel.equals("photo/FilmItem$1.class");
-                if (rel.startsWith("photo/") && !photoView && !extension) {
+                if (!photoView && !extension) {
                     for (var view : photoViews) {
                         if (latin1.contains("com/abovethememe/photo/" + view))
                             violations.add(rel + " links to client view " + view);

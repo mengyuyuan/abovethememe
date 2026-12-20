@@ -1,0 +1,54 @@
+--- a/com/abovethememe/client/gui/ConceptBladeSlotOverlay.java
++++ b/com/abovethememe/client/gui/ConceptBladeSlotOverlay.java
+@@ -124,13 +124,13 @@
+ 
+         GuiGraphicsExtractor g = event.getGuiGraphics();
+-        PoseStack pose = g.pose();
++        var pose = g.pose();
+         boolean canSeeMods = OobTooltipRenderer.canClientSeeItemModifications();
+         for (int i = 0; i < 9; i++) {
+             ItemStack st = player.getInventory().getItem(i);
+             if (canSeeMods && ConceptBladeAttachment.isAttached(st)) {
+-                pose.pushPose();
+-                pose.translate(0.0f, 0.0f, 260.0f);
++                pose.pushMatrix();
++                pose.translate((float)(0.0f),(float)( 0.0f));
+                 drawGlassBladeCorner(g, startX + i * 20, y);
+-                pose.popPose();
++                pose.popMatrix();
+             }
+         }
+@@ -143,5 +143,5 @@
+         }
+         GuiGraphicsExtractor g = event.getGuiGraphics();
+-        PoseStack pose = g.pose();
++        var pose = g.pose();
+         Minecraft mc = Minecraft.getInstance();
+         Player player = mc.player;
+@@ -157,6 +157,6 @@
+                 int sx = left + slot.x;
+                 int sy = top + slot.y;
+-                pose.pushPose();
+-                pose.translate(0.0f, 0.0f, 300.0f);
++                pose.pushMatrix();
++                pose.translate((float)(0.0f),(float)( 0.0f));
+                 g.fill(sx, sy, sx + 16, sy + 16, 0xD8120618);
+                 g.fill(sx, sy, sx + 16, sy + 1, 0xEECC66FF);
+@@ -166,13 +166,13 @@
+                     g.fill(sx + 14 - k, sy + 1 + k, sx + 15 - k, sy + 2 + k, 0xFF55EEFF);
+                 }
+-                pose.popPose();
++                pose.popMatrix();
+                 continue;
+             }
+             ItemStack st = slot.getItem();
+             if (canSeeMods && ConceptBladeAttachment.isAttached(st)) {
+-                pose.pushPose();
+-                pose.translate(0.0f, 0.0f, 260.0f);
++                pose.pushMatrix();
++                pose.translate((float)(0.0f),(float)( 0.0f));
+                 drawGlassBladeCorner(g, left + slot.x, top + slot.y);
+-                pose.popPose();
++                pose.popMatrix();
+             }
+         }

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/conceptknife/ArmorShell.java
++++ b/com/abovethememe/core/conceptknife/ArmorShell.java
+@@ -65,5 +65,5 @@
+         // through equipment checks made by the source mod.
+         if (!com.abovethememe.fabric.Gear.slot(stack).isArmor()) return false;
+-        for (var entry : StackData.getAttributeModifiers(stack, com.abovethememe.fabric.Gear.slot(armor)).entries()) {
++        for (var entry : StackData.getAttributeModifiers(stack, com.abovethememe.fabric.Gear.slot(stack)).entries()) {
+             double n=entry.getValue().amount();
+             if (Double.isNaN(n) || Double.isInfinite(n) && !Double.isFinite(entry.getKey().sanitizeValue(n))) return false;

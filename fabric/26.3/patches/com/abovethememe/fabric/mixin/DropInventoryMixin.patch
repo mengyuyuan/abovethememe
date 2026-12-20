@@ -1,0 +1,12 @@
+--- a/com/abovethememe/fabric/mixin/DropInventoryMixin.java
++++ b/com/abovethememe/fabric/mixin/DropInventoryMixin.java
+@@ -11,7 +11,7 @@
+ import net.minecraft.world.entity.Entity;
+ 
+-@Mixin(net.minecraft.server.level.ServerPlayer.class)
++@Mixin(net.minecraft.world.entity.LivingEntity.class)
+ abstract class DropInventoryMixin {
+-    @WrapOperation(method="drop(Lnet/minecraft/world/item/ItemStack;ZZ)Lnet/minecraft/world/entity/item/ItemEntity;",at=@At(value="INVOKE",
++    @WrapOperation(method="drop(Lnet/minecraft/world/item/ItemStack;ZLnet/minecraft/util/Prediction;)Lnet/minecraft/world/entity/item/ItemEntity;",at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/level/Level;addFreshEntity(Lnet/minecraft/world/entity/Entity;)Z"))
+     private boolean oob$collect(Level level,Entity item,Operation<Boolean> next) {

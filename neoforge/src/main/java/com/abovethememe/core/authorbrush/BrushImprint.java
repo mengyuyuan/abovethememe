@@ -158,6 +158,7 @@ public final class BrushImprint {
         study.put("Effects", effects);
         actor.getPersistentData().put(KEY, study);
         RuleEcho.brush(actor.serverLevel(), source, type.toString());
+        AuthorInk.mark(actor, AuthorInk.Kind.STUDY, source.getId(), good + bad, source.blockPosition());
         actor.displayClientMessage(Component.literal("✦ 收录 " + type + " · " + (spec.isEmpty() ? "状态摹本" : "已摹得招式")
                 + " · 增益 " + good + " / 减益 " + bad + " ｜ 副手白纸右键复写").withStyle(ChatFormatting.GOLD), true);
         return true;
@@ -279,6 +280,7 @@ public final class BrushImprint {
             if (touched.isEmpty()) return warn(actor, "状态未改变，目标可能已免疫或持有更强效果。");
             RealityLogRewriter.consumeTension(actor, 8);
             actor.getPersistentData().putLong(NativeMobMechanicEngine.TAG_SKILL_COOLDOWN, level.getGameTime() + 20L);
+            AuthorInk.mark(actor, AuthorInk.Kind.REPLAY, touched.iterator().next(), touched.size(), null);
             actor.swing(InteractionHand.MAIN_HAND, true);
             return true;
         }
@@ -299,6 +301,8 @@ public final class BrushImprint {
             activeCast = previous;
         }
         if (fromPaper) RealityLogRewriter.consumeTension(actor, 8);
+        AuthorInk.mark(actor, AuthorInk.Kind.REPLAY, trace.hits.isEmpty() ? -1 : trace.hits.get(0).getId(),
+                trace.hits.size(), null);
         // A projectile launch or a movement skill is not a confirmed hit.
         pulse(actor, trace.hits.isEmpty() ? -1 : trace.hits.get(0).getId(), AuthorCalligraphySpell.LIGHTNING, "摹");
         if (trace.hits.isEmpty()) {

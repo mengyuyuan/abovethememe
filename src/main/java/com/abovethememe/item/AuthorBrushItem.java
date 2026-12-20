@@ -66,7 +66,7 @@ public class AuthorBrushItem extends Item {
         tooltip.add(Component.literal("• 右键凌空写字：" + activeSpell.shortHint()).withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.literal("• [G] 键 / 潜行+空手右键：打开【宇宙法典终端】（实录修订/世界法则/言出法随/源码）").withStyle(ChatFormatting.GREEN));
         tooltip.add(Component.literal("• 潜行+右键目标：生物第贰章 ｜ 方块第叁章 ｜ 副手持物写朱批 ｜ 特性纸立区").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("• 左键收录/涂销 ｜ [Shift+Z] 局部撤回 ｜ [C/X] 手稿/生物后台").withStyle(ChatFormatting.YELLOW));
+        tooltip.add(Component.literal("• 左键收录/涂销 ｜ [Shift+Z] 局部撤回 ｜ [C] 手稿 ｜ [X] 就地改写").withStyle(ChatFormatting.YELLOW));
         tooltip.add(Component.literal("• 摹本  左键收录生物的招式与状态，主手持笔、副手普通纸右键复写").withStyle(ChatFormatting.GOLD));
         tooltip.add(Component.literal("• 法典第贰章查看摹本，第伍章可驳回或改写模组负面状态").withStyle(ChatFormatting.DARK_AQUA));
     }

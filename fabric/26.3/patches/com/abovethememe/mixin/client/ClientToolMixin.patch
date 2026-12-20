@@ -1,0 +1,11 @@
+--- a/com/abovethememe/mixin/client/ClientToolMixin.java
++++ b/com/abovethememe/mixin/client/ClientToolMixin.java
+@@ -25,6 +25,6 @@
+ public abstract class ClientToolMixin {
+     @WrapOperation(method="destroyBlock",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/item/Item;canAttackBlock(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/player/Player;)Z"))
+-    private boolean above$observeCheck(Item item,BlockState state,Level level,BlockPos pos,Player player,
++            target="Lnet/minecraft/world/item/ItemStack;canDestroyBlock(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/player/Player;)Z"))
++    private boolean above$observeCheck(ItemStack item,BlockState state,Level level,BlockPos pos,Player player,
+                                        Operation<Boolean> original) {
+         return UseEmissions.gesture(player.getMainHandItem(),player,UseEmissions.Gesture.CHECK,null,pos,

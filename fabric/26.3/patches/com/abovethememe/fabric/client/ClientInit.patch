@@ -1,0 +1,111 @@
+--- a/com/abovethememe/fabric/client/ClientInit.java
++++ b/com/abovethememe/fabric/client/ClientInit.java
+@@ -1,5 +1,6 @@
+ package com.abovethememe.fabric.client;
+ 
+-import com.abovethememe.client.render.MinedEntityItemRenderer;
++import com.abovethememe.fabric.client.render.*;
++import net.fabricmc.fabric.api.client.rendering.v1.level.*;
+ import com.abovethememe.config.ClientConfig;
+ import com.abovethememe.fabric.*;
+@@ -9,6 +10,4 @@
+ import com.abovethememe.fabric.client.ClientEvents.RenderLevelStageEvent.Stage;
+ import com.abovethememe.network.ModNetwork;
+-import com.abovethememe.photo.FilmItemRenderer;
+-import com.abovethememe.registry.ModItems;
+ import com.mojang.blaze3d.vertex.PoseStack;
+ import net.fabricmc.api.ClientModInitializer;
+@@ -23,15 +22,8 @@
+ 
+ public final class ClientInit implements ClientModInitializer {
++    private static final java.util.List<Runnable> effects=new java.util.ArrayList<>();
+     private static final Bus BUS=Platform.EVENT_BUS;
+     @Override public void onInitializeClient() {
+-        for (var module : com.abovethememe.yulong.ModuleType.values()) {
+-            boolean cutout=switch (module) {
+-                case GATE, GLASS, HATCH, FILM -> true;
+-                default -> module.portal();
+-            };
+-            if (!cutout) continue;
+-            net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
+-                    com.abovethememe.registry.ModBlocks.station(module), net.minecraft.client.renderer.rendertype.RenderType.cutout());
+-        }
++        // Block cutout and translucent layers are selected from baked material opacity in 26.3.
+         ClientConfig.SPEC.load(Platform.Paths.CONFIGDIR.get().resolve("abovethememe-client.json"));
+         BUS.install("client");
+@@ -41,35 +33,36 @@
+         BUS.post(new EntityRenderersEvent.RegisterRenderers());
+         BUS.post(new RegisterClientTooltipComponentFactoriesEvent());
++        Reload.register(PackType.CLIENT_RESOURCES,(net.minecraft.server.packs.resources.ResourceManagerReloadListener)
++                manager -> com.abovethememe.client.render.ItemSurface.clear());
+         BUS.post(new RegisterClientReloadListenersEvent(listener->Reload.register(PackType.CLIENT_RESOURCES,listener)));
+         ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->BUS.post(new RegisterClientCommandsEvent(dispatcher)));
+-        CoreShaderRegistrationCallback.EVENT.register(ctx -> BUS.post(new RegisterShadersEvent(ctx)));
+-        BuiltinItemRendererRegistry.INSTANCE.register(ModItems.MINED_ENTITY_BLOCK.get(),
+-                (stack,mode,poses,buffers,light,overlay)->MinedEntityItemRenderer.getInstance().renderByItem(stack,mode,poses,buffers,light,overlay));
+-        BuiltinItemRendererRegistry.INSTANCE.register(ModItems.FILM_ITEM.get(),
+-                (stack,mode,poses,buffers,light,overlay)->FilmItemRenderer.instance().renderByItem(stack,mode,poses,buffers,light,overlay));
+-        ClientPlayConnectionEvents.DISCONNECT.register((net,mc)->BUS.post(new ClientPlayerNetworkEvent.LoggingOut()));
++        BUS.post(new RegisterShadersEvent());
++        ItemDisplays.register();
++        GuiMeshes.register();
++        com.abovethememe.fabric.client.render.SpineLight.register();
++        // Build the procedural brush textures on the render thread before the first spell.
++        ClientLifecycleEvents.CLIENT_STARTED.register(mc->com.abovethememe.client.vfx.CalligraphyVfxTextures.ensureInitialized());
++        ClientPlayConnectionEvents.DISCONNECT.register((net,mc)->mc.execute(()->BUS.post(new ClientPlayerNetworkEvent.LoggingOut())));
+         ClientEntityEvents.ENTITY_LOAD.register((entity,world)->BUS.post(new EntityJoinLevelEvent(entity,false)));
+         ClientEntityEvents.ENTITY_UNLOAD.register((entity,world)->BUS.post(new EntityLeaveLevelEvent(entity)));
+-        if (!GameVersion.MODERN) {
+-            ClientTickEvents.START_CLIENT_TICK.register(mc-> BUS.post(new TickEvent.ClientTickEvent(Phase.START)));
+-            ClientTickEvents.START_WORLD_TICK.register(world-> BUS.post(new TickEvent.LevelTickEvent(world,Phase.START)));
+-        }
+-        ClientTickEvents.END_CLIENT_TICK.register(mc-> BUS.post(new TickEvent.ClientTickEvent(Phase.END)));
+-        ClientTickEvents.END_WORLD_TICK.register(world-> BUS.post(new TickEvent.LevelTickEvent(world,Phase.END)));
+-        LevelRenderEvents.AFTER_SETUP.register(ctx->world(ctx,Stage.AFTER_SKY));
+-        LevelRenderEvents.BEFORE_ENTITIES.register(ctx-> world(ctx,Stage.AFTER_SOLID_BLOCKS));
+-        LevelRenderEvents.AFTER_ENTITIES.register(ctx-> world(ctx,Stage.AFTER_ENTITIES));
+-        LevelRenderEvents.AFTER_TRANSLUCENT.register(ctx-> world(ctx,Stage.AFTER_TRANSLUCENT_BLOCKS));
+-        LevelRenderEvents.LAST.register(ctx-> {
+-            world(ctx,Stage.AFTER_PARTICLES);
+-            world(ctx,Stage.AFTER_LEVEL);
++        ClientTickEvents.START_CLIENT_TICK.register(mc->BUS.post(new TickEvent.ClientTickEvent(Phase.START)));
++        ClientTickEvents.START_LEVEL_TICK.register(level->BUS.post(new TickEvent.LevelTickEvent(level,Phase.START)));
++        ClientTickEvents.END_CLIENT_TICK.register(mc->BUS.post(new TickEvent.ClientTickEvent(Phase.END)));
++        ClientTickEvents.END_LEVEL_TICK.register(level->BUS.post(new TickEvent.LevelTickEvent(level,Phase.END)));
++        LevelRenderEvents.COLLECT_SUBMITS.register(ctx-> {
++            Effects.defer(effects);
++            try (var scope=MultiBufferSource.enter(ctx.submitNodeCollector())) {
++                for (var stage:Stage.values()) world(ctx,stage);
++            }
+         });
+-        LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register((ctx,hit)-> !(hit instanceof net.minecraft.world.phys.BlockHitResult block)
++        LevelRenderEvents.AFTER_RENDER_PASS.register(ctx->Effects.flush(effects));
++        LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register((ctx,hit)->
++                !(Minecraft.getInstance().hitResult instanceof net.minecraft.world.phys.BlockHitResult block)
+                 || !BUS.post(new RenderHighlightEvent.Block(block)));
+         ScreenEvents.AFTER_INIT.register((mc,screen,w,h)->{
+-            ScreenKeyboardEvents.allowKeyPress(screen).register((s,k,sc,m)->!BUS.post(new ScreenEvent.KeyPressed.Pre(s,k,sc)));
+-            ScreenKeyboardEvents.allowKeyRelease(screen).register((s,k,sc,m)->!BUS.post(new ScreenEvent.KeyReleased.Pre(s,k,sc)));
+-            ScreenMouseEvents.allowMouseClick(screen).register((s,x,y,b)->!BUS.post(new ScreenEvent.MouseButtonPressed.Pre(s,x,y,b)));
+-            ScreenMouseEvents.allowMouseRelease(screen).register((s,x,y,b)->!BUS.post(new ScreenEvent.MouseButtonReleased.Pre(s,x,y,b)));
++            ScreenKeyboardEvents.allowKeyPress(screen).register((s,key)->!BUS.post(new ScreenEvent.KeyPressed.Pre(s,key.key(),key.keycode())));
++            ScreenKeyboardEvents.allowKeyRelease(screen).register((s,key)->!BUS.post(new ScreenEvent.KeyReleased.Pre(s,key.key(),key.keycode())));
++            ScreenMouseEvents.allowMouseClick(screen).register((s,mouse)->!BUS.post(new ScreenEvent.MouseButtonPressed.Pre(s,mouse.x(),mouse.y(),Ui26.button(mouse.button()))));
++            ScreenMouseEvents.allowMouseRelease(screen).register((s,mouse)->!BUS.post(new ScreenEvent.MouseButtonReleased.Pre(s,mouse.x(),mouse.y(),Ui26.button(mouse.button()))));
+             ScreenMouseEvents.allowMouseScroll(screen).register((s,x,y,horiz,vert)->!BUS.post(new ScreenEvent.MouseScrolled.Pre(s,x,y,vert)));
+         });
+@@ -79,11 +72,11 @@
+     public static void world(LevelRenderContext ctx,Stage stage) {
+         if (ctx==null || Minecraft.getInstance().level==null) return;
+-        var pose=ctx.matrixStack();
++        var pose=ctx.poseStack();
+         if (pose==null) pose=new PoseStack();
+         var view=ClientVersion.view(ctx,pose);
+         pose.pushPose();
+         try {
+-            BUS.post(new RenderLevelStageEvent(stage,ctx.camera(),pose,ctx.projectionMatrix(),view,
+-                    ctx.frustum(),ClientVersion.partial(ctx)));
++            BUS.post(new RenderLevelStageEvent(stage,ctx.gameRenderer().mainCamera(),pose,ctx.levelState().cameraRenderState.projectionMatrix,view,
++                    ctx.levelState().cameraRenderState.cullFrustum,ClientVersion.partial(ctx)));
+         } finally { pose.popPose(); }
+     }

@@ -1,0 +1,27 @@
+--- a/com/abovethememe/core/conceptknife/VillagerRelations.java
++++ b/com/abovethememe/core/conceptknife/VillagerRelations.java
+@@ -51,6 +51,6 @@
+     private static boolean canLend(ServerPlayer actor,RelationBook book,Villager v) {
+         return book.current(actor.getUUID(),PRICE)==null && duration(actor)>0 && v.getTradingPlayer()==null
+-                && !v.isBaby() && v.getVillagerData().getProfession()!=VillagerProfession.NONE
+-                && v.getVillagerData().getProfession()!=VillagerProfession.NITWIT && discount(book,v,actor.getUUID())==null;
++                && !v.isBaby() && v.getVillagerData().profession().is(VillagerProfession.NONE)==false
++                && v.getVillagerData().profession().is(VillagerProfession.NITWIT)==false && discount(book,v,actor.getUUID())==null;
+     }
+ 
+@@ -135,6 +135,6 @@
+         var type=pois.getType(p);
+         return type.isPresent() && type.equals(PoiTypes.forState(level.getBlockState(p)))
+-                && type.get().value().maxTickets()==1 && v.getVillagerData().getProfession().heldJobSite().test(type.get())
+-                && pois.getFreeTickets(p)==(vacant ? 1 : 0);
++                && type.get().value().maxTickets()==1 && v.getVillagerData().profession().value().heldJobSite().test(type.get())
++                && pois.getInRange(t->true,p,0,net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.ANY).filter(r -> r.getPos().equals(p)).mapToInt(r -> r.getFreeTickets()).findFirst().orElse(-1)==(vacant ? 1 : 0);
+     }
+ 
+@@ -157,5 +157,5 @@
+         // Both checks and the swap run synchronously on the level thread. Roll
+         // back the reservation if the original claim is no longer releasable.
+-        if (pois.take(v.getVillagerData().getProfession().heldJobSite(),(type,pos)->pos.equals(next),next,0).isEmpty())
++        if (pois.take(v.getVillagerData().profession().value().heldJobSite(),(type,pos)->pos.equals(next),next,0).isEmpty())
+             return false;
+         if (!pois.release(old)) {

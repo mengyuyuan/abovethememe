@@ -1,0 +1,9 @@
+--- a/com/abovethememe/client/desktop/DesktopSandboxState.java
++++ b/com/abovethememe/client/desktop/DesktopSandboxState.java
+@@ -333,5 +333,5 @@
+             }
+         } else {
+-            icon = new ItemStack(Items.LIGHT_BLUE_STAINED_GLASS);
++            icon = new ItemStack(Items.STAINED_GLASS.pick(net.minecraft.world.item.DyeColor.LIGHT_BLUE));
+         }
+         BLOCKS.add(new DesktopBlock(gx, gy, icon, kind));

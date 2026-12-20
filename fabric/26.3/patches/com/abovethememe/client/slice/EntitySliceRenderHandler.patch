@@ -1,0 +1,25 @@
+--- a/com/abovethememe/client/slice/EntitySliceRenderHandler.java
++++ b/com/abovethememe/client/slice/EntitySliceRenderHandler.java
+@@ -633,7 +633,5 @@
+         var input = event.getInput();
+         // A crystal can still slide out of a cold patch and reach a heat source.
+-        input.forwardImpulse *= .18f;
+-        input.leftImpulse *= .18f;
+-        input.jumping = false;
++        com.abovethememe.fabric.client.Controls.noJump(input,.18f);
+     }
+ 
+@@ -948,5 +946,5 @@
+             if (level != null) {
+                 try {
+-                    biomeRgb = BiomeColors.getAverageWaterColor(level, BlockPos.containing(lerpX, lerpY, lerpZ));
++                    biomeRgb = BiomeColors.getAverageWaterColor((net.minecraft.client.multiplayer.ClientLevel)level, BlockPos.containing(lerpX, lerpY, lerpZ));
+                 } catch (Throwable ignored) {
+                 }
+@@ -1702,5 +1700,5 @@
+             float b = critical ? (0.35f + 0.65f * pulse) : 0.10f + prog * 0.25f;
+             VertexConsumer lineVc = bufferSource.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.lines());
+-            LevelRenderer.renderLineBox(poseStack, lineVc,
++            com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, lineVc,
+                     new AABB(-hw - 0.01f, 0.0, -hw - 0.01f, hw + 0.01f, h + 0.01f, hw + 0.01f),
+                     r, g, b, lineAlpha);

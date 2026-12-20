@@ -1,0 +1,25 @@
+--- a/com/abovethememe/mixin/LoomMenuMixin.java
++++ b/com/abovethememe/mixin/LoomMenuMixin.java
+@@ -33,13 +33,17 @@
+     }
+ 
+-    @WrapOperation(method={"getSelectablePatterns(Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;","quickMoveStack"},
+-            at=@At(value="INVOKE",target="Lnet/minecraft/world/item/ItemStack;getItem()Lnet/minecraft/world/item/Item;"))
+-    private Item abovethememe$pattern(ItemStack stack,Operation<Item> original) {
+-        return LoomPattern.inLoom(stack,original.call(stack));
++    @org.spongepowered.asm.mixin.injection.ModifyVariable(method="isPatternItem",at=@At("HEAD"),argsOnly=true)
++    private static ItemStack above$virtualSlot(ItemStack stack) {
++        return LoomPattern.has(stack) ? LoomPattern.preview(stack) : LoomPattern.cut(stack) ? ItemStack.EMPTY : stack;
++    }
++
++    @org.spongepowered.asm.mixin.injection.ModifyVariable(method="getSelectablePatterns(Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;",at=@At("HEAD"),argsOnly=true)
++    private ItemStack above$virtualPattern(ItemStack stack) {
++        return LoomPattern.has(stack) ? LoomPattern.preview(stack) : stack;
+     }
+ 
+     @ModifyReturnValue(method="getSelectablePatterns(Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;",at=@At("RETURN"))
+     private List<Holder<BannerPattern>> abovethememe$options(List<Holder<BannerPattern>> base,ItemStack template) {
+-        return !template.isEmpty() || abovethememe$patterns==null ? base : abovethememe$patterns.options(base);
++        return LoomPattern.cut(template) ? List.of() : !template.isEmpty() || abovethememe$patterns==null ? base : abovethememe$patterns.options(base);
+     }
+ 

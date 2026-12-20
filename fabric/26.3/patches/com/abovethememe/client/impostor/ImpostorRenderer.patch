@@ -1,0 +1,529 @@
+--- a/com/abovethememe/client/impostor/ImpostorRenderer.java
++++ b/com/abovethememe/client/impostor/ImpostorRenderer.java
+@@ -24,9 +24,14 @@
+ import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
+ import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
+ import net.minecraft.client.renderer.texture.OverlayTexture;
+ import net.minecraft.client.resources.DefaultPlayerSkin;
+-import net.minecraft.client.resources.model.ModelManager;
++import net.minecraft.client.renderer.entity.state.*;
++import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
++import net.minecraft.client.renderer.entity.ArmorModelSet;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.state.level.CameraRenderState;
++import com.abovethememe.fabric.client.render.Actors;
+ import net.minecraft.resources.Identifier;
+ import net.minecraft.util.Mth;
+ import net.minecraft.world.entity.Entity;
+ import net.minecraft.world.entity.EntityType;
+@@ -47,9 +52,9 @@
+  * - Articulated Player (Steve/Alex), Villager, Sheep, and Cow models physically hide intact parts
+  *   and replace them with 3D UV-sliced cracked skulls, split chests, crooked necks, and jointed hyper-arms.
+  */
+ 
+-public class ImpostorRenderer extends MobRenderer<ImpostorEntity, PlayerModel> {
++public class ImpostorRenderer extends MobRenderer<ImpostorEntity,AvatarRenderState,PlayerModel> {
+ 
+     private static final Map<UUID, Identifier> SAFE_SKIN_CACHE = new ConcurrentHashMap<>();
+     private static final Map<UUID, Boolean> SAFE_SLIM_CACHE = new ConcurrentHashMap<>();
+     private static final Map<String, LivingEntity> MOB_PROXY_CACHE = new HashMap<>();
+@@ -58,17 +63,17 @@
+ 
+     private static final Identifier VILLAGER_BASE_TEX =
+             Identifier.fromNamespaceAndPath("minecraft", "textures/entity/villager/villager.png");
+     private static final Identifier WANDERING_TRADER_TEX =
+-            Identifier.fromNamespaceAndPath("minecraft", "textures/entity/wandering_trader.png");
++            Identifier.fromNamespaceAndPath("minecraft", "textures/entity/wandering_trader/wandering_trader.png");
+     private static final Identifier VILLAGER_PLAINS_TEX =
+             Identifier.fromNamespaceAndPath("minecraft", "textures/entity/villager/type/plains.png");
+     private static final Identifier SHEEP_TEX =
+             Identifier.fromNamespaceAndPath("minecraft", "textures/entity/sheep/sheep.png");
+     private static final Identifier SHEEP_FUR_TEX =
+-            Identifier.fromNamespaceAndPath("minecraft", "textures/entity/sheep/sheep_fur.png");
++            Identifier.fromNamespaceAndPath("minecraft", "textures/entity/sheep/sheep_wool.png");
+     private static final Identifier COW_TEX =
+-            Identifier.fromNamespaceAndPath("minecraft", "textures/entity/cow/cow.png");
++            Identifier.fromNamespaceAndPath("minecraft", "textures/entity/cow/cow_temperate.png");
+     private static final Identifier[] VILLAGER_PROFESSION_TEXS = {
+             null,
+             Identifier.fromNamespaceAndPath("minecraft", "textures/entity/villager/profession/farmer.png"),
+             Identifier.fromNamespaceAndPath("minecraft", "textures/entity/villager/profession/librarian.png"),
+@@ -90,17 +95,16 @@
+         this.steveModel = this.model;
+         this.alexModel = new ImpostorPlayerModel(ctx.bakeLayer(ModelLayers.PLAYER_SLIM), true);
+         this.villagerModel = new ImpostorVillagerModel(ctx.bakeLayer(ModelLayers.VILLAGER));
+         this.sheepModel = new ImpostorQuadrupedModel(ctx.bakeLayer(ModelLayers.SHEEP), true);
+-        this.sheepFurModel = new ImpostorQuadrupedModel(ctx.bakeLayer(ModelLayers.SHEEP_FUR), true);
++        this.sheepFurModel = new ImpostorQuadrupedModel(ctx.bakeLayer(ModelLayers.SHEEP_WOOL), true);
+         this.cowModel = new ImpostorQuadrupedModel(ctx.bakeLayer(ModelLayers.COW), false);
+         this.shadowRadius = 0.5f;
+-        this.addLayer(new MorphAwareArmorLayer(
+-                this,
+-                new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
+-                new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)),
+-                ctx.getModelManager()));
+-        this.addLayer(new ItemInHandLayer<>(this, ctx.getItemInHandRenderer()));
++        // Armor is baked by equipment slot. Give every piece the same moving, split skeleton.
++        this.addLayer(new HumanoidArmorLayer<>(this,ArmorModelSet.bake(
++                ModelLayers.PLAYER_ARMOR,ctx.getModelSet(),part -> new ImpostorPlayerModel(part,false)),
++                ctx.getEquipmentRenderer()));
++        this.addLayer(new ItemInHandLayer<>(this));
+         this.addLayer(new ImpostorOrganMorphLayer(this));
+     }
+ 
+     @Listen
+@@ -120,28 +124,49 @@
+     private static boolean isSlimSkin(ImpostorEntity entity) {
+         UUID mimicId = entity.getMimicProfileUuid();
+         Minecraft mc = Minecraft.getInstance();
+         if (mimicId == null) {
+-            return mc.player != null && "slim".equals(mc.player.getSkin().model().id());
++            return mc.player != null && "slim".equals(mc.player.getSkin().model().getSerializedName());
+         }
+         if (mc.player != null && mimicId.equals(mc.player.getUUID())) {
+-            boolean slim = "slim".equals(mc.player.getSkin().model().id());
++            boolean slim = "slim".equals(mc.player.getSkin().model().getSerializedName());
+             SAFE_SLIM_CACHE.put(mimicId, slim);
+             return slim;
+         }
+         ClientPacketListener conn = mc.getConnection();
+         if (conn != null) {
+             PlayerInfo info = conn.getPlayerInfo(mimicId);
+             if (info != null) {
+-                boolean slim = "slim".equals(info.getSkin().model().id());
++                boolean slim = "slim".equals(info.getSkin().model().getSerializedName());
+                 SAFE_SLIM_CACHE.put(mimicId, slim);
+                 return slim;
+             }
+         }
+-        return SAFE_SLIM_CACHE.computeIfAbsent(mimicId, id -> "slim".equals(DefaultPlayerSkin.get(id).model().id()));
+-    }
+-
+-    @Override
++        return SAFE_SLIM_CACHE.computeIfAbsent(mimicId, id -> "slim".equals(DefaultPlayerSkin.get(id).model().getSerializedName()));
++    }
++
++    public static final class State extends AvatarRenderState {
++        ImpostorEntity entity;
++        float partial;
++        boolean slim;
++        Identifier texture;
++    }
++    @Override public State createRenderState() { return new State(); }
++    @Override public void extractRenderState(ImpostorEntity entity,AvatarRenderState base,float partial) {
++        super.extractRenderState(entity,base,partial);
++        var state=(State)base;
++        HumanoidMobRenderer.extractHumanoidRenderState(entity,state,partial,itemModelResolver);
++        state.entity=entity;
++        state.partial=partial;
++        state.slim=isSlimSkin(entity);
++        state.texture=getTextureLocation(entity);
++        state.isCrouching=entity.isCrouchMimicking();
++        if (entity.getGazeFreezeTicks()>0 || entity.isExposed() || Math.abs(entity.getNeckTiltDeg())>10) {
++            state.bodyRot=entity.getLockedBodyYaw();
++            state.yRot=Mth.wrapDegrees(Mth.rotLerp(partial,entity.yHeadRotO,entity.yHeadRot)-state.bodyRot);
++        }
++    }
++    @Override public Identifier getTextureLocation(AvatarRenderState state) { return ((State)state).texture; }
+     public Identifier getTextureLocation(ImpostorEntity entity) {
+         UUID mimicId = entity.getMimicProfileUuid();
+         Minecraft mc = Minecraft.getInstance();
+         if (mimicId == null) {
+@@ -160,14 +185,23 @@
+                 SAFE_SKIN_CACHE.put(mimicId, onlineSkin);
+                 return onlineSkin;
+             }
+         }
+-        return SAFE_SKIN_CACHE.computeIfAbsent(mimicId, id -> DefaultPlayerSkin.get(id).texture());
+-    }
+-
+-    @Override
+-    public void render(ImpostorEntity entity, float entityYaw, float partialTick,
+-                       PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
++        return SAFE_SKIN_CACHE.computeIfAbsent(mimicId, id -> DefaultPlayerSkin.get(id).body().texturePath());
++    }
++
++    @Override public void submit(AvatarRenderState base,PoseStack poseStack,SubmitNodeCollector submits,CameraRenderState camera) {
++        var state=(State)base;
++        var entity=state.entity;
++        float partialTick=state.partial;
++        float entityYaw=entity.getYRot(partialTick);
++        int packedLight=state.lightCoords;
++        try (var scope=MultiBufferSource.enter(submits)) {
++            render(state,entity,entityYaw,partialTick,poseStack,scope.source(),packedLight,submits,camera);
++        }
++    }
++    private void render(State state,ImpostorEntity entity,float entityYaw,float partialTick,
++                        PoseStack poseStack,MultiBufferSource buffer,int packedLight,SubmitNodeCollector submits,CameraRenderState camera) {
+         float melt = entity.isMelting()
+                 ? Mth.clamp((entity.getMeltTicks() - 1.0f + partialTick) / 20.0f, 0.0f, 1.0f)
+                 : 0.0f;
+         boolean meltApplied = melt > 0.001f;
+@@ -180,46 +214,32 @@
+         try {
+             if (!entity.isPlayerDisguise() && !IN_PROXY_RENDER.get()) {
+                 if (entity.isVillagerDisguise()) {
+                     renderArticulatedVillagerDisguise(entity, partialTick, poseStack, buffer, packedLight);
++                    super.submitNameDisplay(state,poseStack,submits,camera);
+                     return;
+                 }
+                 String kind = entity.getDisguiseKind();
+                 if (kind.contains("sheep") || kind.contains("cow")) {
+                     renderArticulatedQuadrupedDisguise(entity, kind.contains("sheep"), partialTick, poseStack, buffer, packedLight);
++                    super.submitNameDisplay(state,poseStack,submits,camera);
+                     return;
+                 }
+                 if (tryRenderMobDisguiseProxy(entity, entityYaw, partialTick, poseStack, buffer, packedLight)) {
+-                    if (this.shouldShowName(entity)) {
+-                        this.renderNameTag(entity, entity.getDisplayName(), poseStack, buffer, packedLight, partialTick);
+-                    }
++                    super.submitNameDisplay(state,poseStack,submits,camera);
+                     return;
+                 }
+             }
+ 
+-            PlayerModel chosen = isSlimSkin(entity) ? this.alexModel : this.steveModel;
+-            this.model = chosen;
+-            chosen.crouching = entity.isCrouchMimicking();
+-
+-            boolean lockBody = entity.getGazeFreezeTicks() > 0 || entity.isExposed()
+-                    || Math.abs(entity.getNeckTiltDeg()) > 10.0f;
+-            float savedBodyYaw = entity.yBodyRot;
+-            float savedBodyYawO = entity.yBodyRotO;
++            this.model=state.slim?alexModel:steveModel;
+             poseStack.pushPose();
+             try {
+-                if (lockBody) {
+-                    entity.yBodyRot = entity.getLockedBodyYaw();
+-                    entity.yBodyRotO = entity.getLockedBodyYaw();
+-                }
+-                if (entity.getGazeFreezeTicks() > 0 && !entity.isExposed()) {
+-                    float jitter = ((entity.tickCount % 2) == 0 ? 0.01f : -0.01f);
+-                    poseStack.translate(jitter, 0.0f, 0.0f);
+-                }
+-                super.render(entity, entityYaw, partialTick, poseStack, buffer,
+-                        entity.isExposed() ? dimLight(packedLight) : packedLight);
++                if (entity.getGazeFreezeTicks()>0 && !entity.isExposed())
++                    poseStack.translate((entity.tickCount%2)==0?.01f:-.01f,0,0);
++                if (entity.isExposed()) state.lightCoords=dimLight(packedLight);
++                super.submit(state,poseStack,submits,camera);
+             } finally {
+-                entity.yBodyRot = savedBodyYaw;
+-                entity.yBodyRotO = savedBodyYawO;
++                state.lightCoords=packedLight;
+                 poseStack.popPose();
+             }
+         } finally {
+             if (meltApplied) {
+@@ -230,9 +250,9 @@
+ 
+     // The articulated models bypass MobRenderer.render, including its death roll.
+     private void rotateDisguise(ImpostorEntity entity, PoseStack pose, float age, float yaw, float partialTick, float tilt) {
+         if (entity.deathTime > 0) {
+-            super.setupRotations(entity, pose, age, yaw, partialTick,entity.getScale());
++            super.setupRotations(createRenderState(entity,partialTick),pose,yaw,entity.getScale());
+             return;
+         }
+         pose.rotate(Axis.YP.rotationDegrees(180.0f - yaw));
+         if (entity.isExposed()) pose.rotate(Axis.ZP.rotationDegrees(tilt));
+@@ -251,35 +271,34 @@
+         float ageInTicks = entity.tickCount + partialTick;
+         float limbSwingAmount = Math.min(1.0f, entity.walkAnimation.speed(partialTick));
+         float limbSwing = entity.walkAnimation.position(partialTick);
+         int light = entity.isExposed() ? dimLight(packedLight) : packedLight;
+-        int overlay = getOverlayCoords(entity, 0.0f);
++        int overlay = net.minecraft.client.renderer.texture.OverlayTexture.pack(0,net.minecraft.client.renderer.texture.OverlayTexture.v(entity.hurtTime>0 || entity.deathTime>0));
+ 
+         poseStack.pushPose();
+         try {
+             rotateDisguise(entity, poseStack, ageInTicks, bodyYaw, partialTick, 3.5f);
+             poseStack.scale(-1.0f, -1.0f, 1.0f);
+             poseStack.scale(0.9375f, 0.9375f, 0.9375f);
+             poseStack.translate(0.0f, -1.501f, 0.0f);
+ 
+-            this.villagerModel.prepareMobModel(entity, limbSwing, limbSwingAmount, partialTick);
+             this.villagerModel.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+ 
+             boolean trader = entity.getDisguiseKind().contains("wandering_trader");
+             Identifier baseTex = trader ? WANDERING_TRADER_TEX : VILLAGER_BASE_TEX;
+             VertexConsumer baseVc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(baseTex));
+             float cr = entity.isExposed() ? 0.88f : 1.0f;
+             float cg = entity.isExposed() ? 0.80f : 1.0f;
+             float cb = entity.isExposed() ? 0.80f : 1.0f;
+-            this.villagerModel.renderToBuffer(poseStack, baseVc, light, overlay, net.minecraft.util.FastColor.ARGB32.colorFromFloat(1f, cr, cg, cb));
++            this.villagerModel.renderToBuffer(poseStack, baseVc, light, overlay, net.minecraft.util.ARGB.colorFromFloat(1f, cr, cg, cb));
+ 
+             if (!trader) {
+                 VertexConsumer robeVc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(VILLAGER_PLAINS_TEX));
+-                this.villagerModel.renderToBuffer(poseStack, robeVc, light, overlay, net.minecraft.util.FastColor.ARGB32.colorFromFloat(1f, cr, cg, cb));
++                this.villagerModel.renderToBuffer(poseStack, robeVc, light, overlay, net.minecraft.util.ARGB.colorFromFloat(1f, cr, cg, cb));
+                 int profIdx = entity.getVillagerVariant();
+                 if (profIdx > 0 && profIdx < VILLAGER_PROFESSION_TEXS.length && VILLAGER_PROFESSION_TEXS[profIdx] != null) {
+                     VertexConsumer profVc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(VILLAGER_PROFESSION_TEXS[profIdx]));
+-                    this.villagerModel.renderToBuffer(poseStack, profVc, light, overlay, net.minecraft.util.FastColor.ARGB32.colorFromFloat(1f, cr, cg, cb));
++                    this.villagerModel.renderToBuffer(poseStack, profVc, light, overlay, net.minecraft.util.ARGB.colorFromFloat(1f, cr, cg, cb));
+                 }
+             }
+ 
+             Identifier torsoTex = trader ? baseTex
+@@ -292,11 +311,8 @@
+                     limbSwing, limbSwingAmount, partialTick, ageInTicks, poseStack, buffer, light);
+         } finally {
+             poseStack.popPose();
+         }
+-        if (this.shouldShowName(entity)) {
+-            this.renderNameTag(entity, entity.getDisplayName(), poseStack, buffer, packedLight, partialTick);
+-        }
+     }
+ 
+     private void renderArticulatedQuadrupedDisguise(ImpostorEntity entity, boolean isSheep, float partialTick,
+                                                      PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+@@ -311,43 +327,38 @@
+         float ageInTicks = entity.tickCount + partialTick;
+         float limbSwingAmount = Math.min(1.0f, entity.walkAnimation.speed(partialTick));
+         float limbSwing = entity.walkAnimation.position(partialTick);
+         int light = entity.isExposed() ? dimLight(packedLight) : packedLight;
+-        int overlay = getOverlayCoords(entity, 0.0f);
++        int overlay = net.minecraft.client.renderer.texture.OverlayTexture.pack(0,net.minecraft.client.renderer.texture.OverlayTexture.v(entity.hurtTime>0 || entity.deathTime>0));
+ 
+         poseStack.pushPose();
+         try {
+             rotateDisguise(entity, poseStack, ageInTicks, bodyYaw, partialTick, 2.5f);
+             poseStack.scale(-1.0f, -1.0f, 1.0f);
+             poseStack.translate(0.0f, -1.501f, 0.0f);
+ 
+             ImpostorQuadrupedModel baseModel = isSheep ? this.sheepModel : this.cowModel;
+-            baseModel.prepareMobModel(entity, limbSwing, limbSwingAmount, partialTick);
+             baseModel.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+ 
+             Identifier baseTex = isSheep ? SHEEP_TEX : COW_TEX;
+             VertexConsumer baseVc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(baseTex));
+             float cr = entity.isExposed() ? 0.88f : 1.0f;
+             float cg = entity.isExposed() ? 0.80f : 1.0f;
+             float cb = entity.isExposed() ? 0.80f : 1.0f;
+-            baseModel.renderToBuffer(poseStack, baseVc, light, overlay, net.minecraft.util.FastColor.ARGB32.colorFromFloat(1f, cr, cg, cb));
++            baseModel.renderToBuffer(poseStack, baseVc, light, overlay, net.minecraft.util.ARGB.colorFromFloat(1f, cr, cg, cb));
+ 
+             if (isSheep) {
+-                this.sheepFurModel.prepareMobModel(entity, limbSwing, limbSwingAmount, partialTick);
+                 this.sheepFurModel.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+                 VertexConsumer furVc = buffer.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(SHEEP_FUR_TEX));
+-                this.sheepFurModel.renderToBuffer(poseStack, furVc, light, overlay, net.minecraft.util.FastColor.ARGB32.colorFromFloat(1f, cr, cg, cb));
++                this.sheepFurModel.renderToBuffer(poseStack, furVc, light, overlay, net.minecraft.util.ARGB.colorFromFloat(1f, cr, cg, cb));
+             }
+ 
+             ImpostorOrganMorphLayer.renderQuadruped3dMutations(
+                     entity, baseModel.getHeadPart(), baseModel.getBodyPart(),
+                     baseTex, isSheep ? SHEEP_FUR_TEX : null, isSheep,
+                     ageInTicks, poseStack, buffer, light);
+         } finally {
+             poseStack.popPose();
+-        }
+-        if (this.shouldShowName(entity)) {
+-            this.renderNameTag(entity, entity.getDisplayName(), poseStack, buffer, packedLight, partialTick);
+         }
+     }
+ 
+     private boolean tryRenderMobDisguiseProxy(ImpostorEntity entity, float entityYaw, float partialTick,
+@@ -420,9 +431,9 @@
+         }
+     }
+ 
+     @Override
+-    protected boolean shouldShowName(ImpostorEntity entity) {
++    protected boolean shouldShowName(ImpostorEntity entity,double distance) {
+         if (entity.isMelting()) {
+             return false;
+         }
+         if (!entity.isExposed() && !entity.isPlayerDisguise()) {
+@@ -430,13 +441,14 @@
+         }
+         if (entity.isPlayerDisguise() && !entity.isExposed() && entity.isCrouchMimicking()) {
+             return false;
+         }
+-        return super.shouldShowName(entity);
++        return super.shouldShowName(entity,distance);
+     }
+ 
+     @Override
+-    protected void scale(ImpostorEntity entity, PoseStack poseStack, float partialTick) {
++    protected void scale(AvatarRenderState base, PoseStack poseStack) {
++        var entity=((State)base).entity;
+         boolean onlyDarkEyes = !entity.isExposed() && (entity.getMutationMask() & ~ImpostorEntity.MUT_DARK_EYES) == 0;
+         if (onlyDarkEyes || (!entity.isExposed() && entity.getMutationProgress() <= 0.05f)) {
+             poseStack.scale(0.9375f, 0.9375f, 0.9375f);
+             return;
+@@ -475,9 +487,9 @@
+     /**
+      * Articulated Quadruped model for Sheep/Cow disguises: hides intact head when splitting open,
+      * and articulates bones into a hunched stalker bipedal stance with hooves planted on the ground.
+      */
+-    private static final class ImpostorQuadrupedModel extends QuadrupedModel<ImpostorEntity> {
++    private static final class ImpostorQuadrupedModel extends QuadrupedModel<LivingEntityRenderState> {
+         private final boolean isSheep;
+         private final float initHeadX, initHeadY, initHeadZ;
+         private final float initBodyX, initBodyY, initBodyZ;
+         private final float initRHindX, initRHindY, initRHindZ;
+@@ -485,9 +497,9 @@
+         private final float initRFrontX, initRFrontY, initRFrontZ;
+         private final float initLFrontX, initLFrontY, initLFrontZ;
+ 
+         public ImpostorQuadrupedModel(ModelPart root, boolean isSheep) {
+-            super(root, false, 8.0f, 4.0f, 2.0f, 2.0f, 24);
++            super(root);
+             this.isSheep = isSheep;
+             this.initHeadX = this.head.x;
+             this.initHeadY = this.head.y;
+             this.initHeadZ = this.head.z;
+@@ -527,9 +539,8 @@
+             part.yScale = 1.0f;
+             part.zScale = 1.0f;
+         }
+ 
+-        @Override
+         public void setupAnim(ImpostorEntity entity, float limbSwing, float limbSwingAmount,
+                               float ageInTicks, float netHeadYaw, float headPitch) {
+             this.head.visible = true;
+             resetPart(this.head, this.initHeadX, this.initHeadY, this.initHeadZ);
+@@ -538,9 +549,15 @@
+             resetPart(this.leftHindLeg, this.initLHindX, this.initLHindY, this.initLHindZ);
+             resetPart(this.rightFrontLeg, this.initRFrontX, this.initRFrontY, this.initRFrontZ);
+             resetPart(this.leftFrontLeg, this.initLFrontX, this.initLFrontY, this.initLFrontZ);
+ 
+-            super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
++            var state=new LivingEntityRenderState();
++            state.walkAnimationPos=limbSwing;
++            state.walkAnimationSpeed=limbSwingAmount;
++            state.ageInTicks=ageInTicks;
++            state.yRot=netHeadYaw;
++            state.xRot=headPitch;
++            super.setupAnim(state);
+ 
+             int mask = entity.getMutationMask();
+             float p = entity.getMutationProgress();
+             float tiltDeg = entity.getNeckTiltDeg();
+@@ -603,9 +620,9 @@
+     /**
+      * Articulated Villager model for MEME-007: hides intact head/body/arms when splitting open
+      * so 3D cracked skull, split ribcage, and 2-segment hyper-arms replace them cleanly.
+      */
+-    private static final class ImpostorVillagerModel extends VillagerModel<ImpostorEntity> {
++    private static final class ImpostorVillagerModel extends VillagerModel {
+         final ModelPart vHead;
+         final ModelPart vBody;
+         final ModelPart vArms;
+         final ModelPart vNose;
+@@ -617,9 +634,8 @@
+             this.vArms = root.getChild("arms");
+             this.vNose = this.vHead.getChild("nose");
+         }
+ 
+-        @Override
+         public void setupAnim(ImpostorEntity entity, float limbSwing, float limbSwingAmount,
+                               float ageInTicks, float netHeadYaw, float headPitch) {
+             this.vHead.visible = true;
+             this.vBody.visible = true;
+@@ -628,9 +644,15 @@
+             this.vHead.y = 0.0f;
+             this.vHead.yScale = 1.0f;
+             this.vHead.zRot = 0.0f;
+ 
+-            super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
++            var state=new VillagerRenderState();
++            state.walkAnimationPos=limbSwing;
++            state.walkAnimationSpeed=limbSwingAmount;
++            state.ageInTicks=ageInTicks;
++            state.yRot=netHeadYaw;
++            state.xRot=headPitch;
++            super.setupAnim(state);
+ 
+             int mask = entity.getMutationMask();
+             float p = entity.getMutationProgress();
+             float tiltDeg = entity.getNeckTiltDeg();
+@@ -667,11 +689,11 @@
+         public ImpostorPlayerModel(ModelPart root, boolean slim) {
+             super(root, slim);
+         }
+ 
+-        @Override
+-        public void setupAnim(ImpostorEntity entity, float limbSwing, float limbSwingAmount,
+-                              float ageInTicks, float netHeadYaw, float headPitch) {
++        @Override public void setupAnim(AvatarRenderState state) {
++            var entity=((State)state).entity;
++            float ageInTicks=state.ageInTicks;
+             this.head.visible = true;
+             this.hat.visible = true;
+             this.body.visible = true;
+             this.jacket.visible = true;
+@@ -681,16 +703,15 @@
+             this.rightSleeve.visible = true;
+             this.head.zRot = 0.0f;
+             this.hat.zRot = 0.0f;
+ 
+-            super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
++            super.setupAnim(state);
+ 
+             int mask = entity.getMutationMask();
+             float p = entity.getMutationProgress();
+             float tiltDeg = entity.getNeckTiltDeg();
+             if (Math.abs(tiltDeg) > 1.0f) {
+                 this.head.zRot += (tiltDeg * Mth.DEG_TO_RAD) * Math.max(0.25f, p);
+-                this.hat.zRot = this.head.zRot;
+             }
+             if (p > 0.02f) {
+                 boolean headSplit = (mask & (ImpostorEntity.MUT_JAW_UNHINGE | ImpostorEntity.MUT_PETAL_MAW)) != 0
+                         || entity.isExposed();
+@@ -698,11 +719,9 @@
+                 boolean hyperArms = (mask & ImpostorEntity.MUT_HYPER_ARMS) != 0;
+ 
+                 if ((mask & ImpostorEntity.MUT_ELONGATED_NECK) != 0) {
+                     this.head.y -= 10.0f * p;
+-                    this.hat.y = this.head.y;
+                     this.head.zRot += (entity.isExposed() ? 0.55f : 0.32f) * p;
+-                    this.hat.zRot = this.head.zRot;
+                 }
+                 this.head.visible = !headSplit;
+                 this.hat.visible = !headSplit;
+                 this.body.visible = !torsoSplit;
+@@ -715,41 +734,8 @@
+             float twitchRad = computeHorrorTwitchDeg(entity, ageInTicks) * Mth.DEG_TO_RAD;
+             if (twitchRad != 0.0f) {
+                 this.head.zRot += twitchRad;
+                 this.head.yRot += twitchRad * 0.45f;
+-                this.hat.zRot = this.head.zRot;
+-                this.hat.yRot = this.head.yRot;
+-            }
+-        }
+-    }
+-
+-    private static final class MorphAwareArmorLayer
+-            extends HumanoidArmorLayer<ImpostorEntity, PlayerModel, HumanoidModel<ImpostorEntity>> {
+-
+-        MorphAwareArmorLayer(RenderLayerParent<ImpostorEntity, PlayerModel> parent,
+-                             HumanoidModel<ImpostorEntity> inner,
+-                             HumanoidModel<ImpostorEntity> outer,
+-                             ModelManager modelManager) {
+-            super(parent, inner, outer, modelManager);
+-        }
+-
+-        @Override
+-        protected void setPartVisibility(HumanoidModel<ImpostorEntity> armorModel, EquipmentSlot slot) {
+-            super.setPartVisibility(armorModel, slot);
+-            PlayerModel parent = this.getParentModel();
+-            if (slot == EquipmentSlot.HEAD && !parent.head.visible) {
+-                armorModel.head.visible = false;
+-                armorModel.hat.visible = false;
+-            } else if (slot == EquipmentSlot.CHEST) {
+-                if (!parent.body.visible) {
+-                    armorModel.body.visible = false;
+-                }
+-                if (!parent.leftArm.visible) {
+-                    armorModel.leftArm.visible = false;
+-                }
+-                if (!parent.rightArm.visible) {
+-                    armorModel.rightArm.visible = false;
+-                }
+             }
+         }
+     }
+ }

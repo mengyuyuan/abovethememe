@@ -214,6 +214,7 @@ public final class ConceptBladeClientHandler {
     private static void handleOpenDissectKey(Player player, boolean shift) {
         ActiveAnomaly active = resolveActiveAnomaly(player);
         if (active == ActiveAnomaly.AUTHOR_BRUSH) {
+            if (com.abovethememe.client.gui.WorldWriting.act(shift)) return;
             ModNetwork.sendToServer(new AuthorFeatureActionPacket(
                     AuthorFeatureActionPacket.Action.QUICK_INSPECT_TARGET, 0, "", ""));
             return;
@@ -363,6 +364,9 @@ public final class ConceptBladeClientHandler {
     public static void onManuscriptPick(InputEvent.InteractionKeyMappingTriggered event) {
         if ((event.isAttack() || event.isUseItem()) &&
                 com.abovethememe.client.gui.StoryProofScreen.pick(event.isUseItem())) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+        } else if (event.isUseItem() && com.abovethememe.core.conceptknife.PaperDrop.aim(Minecraft.getInstance().player)) {
             event.setCanceled(true);
             event.setSwingHand(false);
         }

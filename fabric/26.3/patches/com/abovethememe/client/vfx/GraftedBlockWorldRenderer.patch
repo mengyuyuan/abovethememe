@@ -1,0 +1,67 @@
+--- a/com/abovethememe/client/vfx/GraftedBlockWorldRenderer.java
++++ b/com/abovethememe/client/vfx/GraftedBlockWorldRenderer.java
+@@ -18,5 +18,5 @@
+ import net.minecraft.client.renderer.texture.OverlayTexture;
+ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+-import net.minecraft.client.resources.model.BakedModel;
++import com.abovethememe.fabric.client.render.ModelFaces;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Direction;
+@@ -153,5 +153,5 @@
+                 float g = remote ? 0.47f : 0.93f;
+                 float b = 1.0f;
+-                LevelRenderer.renderLineBox(poseStack, lineVc, new AABB(pos).inflate(0.004), r, g, b, alpha);
++                com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, lineVc, new AABB(pos).inflate(0.004), r, g, b, alpha);
+             }
+ 
+@@ -176,5 +176,5 @@
+                     AABB flowBox = new AABB(pos.getX(), pos.getY(), pos.getZ(),
+                             pos.getX() + 1.0, pos.getY() + fh, pos.getZ() + 1.0).inflate(0.004);
+-                    LevelRenderer.renderLineBox(poseStack, lineVc, flowBox,
++                    com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, lineVc, flowBox,
+                             isLavaFlow ? 1.0f : 0.30f, isLavaFlow ? 0.55f : 0.85f, isLavaFlow ? 0.20f : 1.0f, 0.38f);
+                     continue;
+@@ -192,5 +192,5 @@
+                 float g = isPlant ? 0.95f : 0.80f;
+                 float b = isPlant ? 0.55f : 0.25f;
+-                LevelRenderer.renderLineBox(poseStack, lineVc, new AABB(pos).inflate(inf), r, g, b, alpha);
++                com.abovethememe.fabric.client.render.Scene.lineBox(poseStack, lineVc, new AABB(pos).inflate(inf), r, g, b, alpha);
+             }
+ 
+@@ -429,13 +429,13 @@
+                                                           BlockState state, Direction face) {
+         FACE_SAMPLE_RAND.setSeed(pos.asLong() ^ (face == null ? 7L : face.ordinal()));
+-        BakedModel model = mc.getBlockRenderer().getBlockModel(state);
++        var model = ModelFaces.block(state,FACE_SAMPLE_RAND);
+         List<BakedQuad> quads = List.of();
+         try {
+-            quads = model.getQuads(state, face, FACE_SAMPLE_RAND);
++            quads = model.quads(face);
+             if ((quads == null || quads.isEmpty()) && face != Direction.UP) {
+-                quads = model.getQuads(state, Direction.UP, FACE_SAMPLE_RAND);
++                quads = model.quads(Direction.UP);
+             }
+             if (quads == null || quads.isEmpty()) {
+-                quads = model.getQuads(state, null, FACE_SAMPLE_RAND);
++                quads = model.quads(null);
+             }
+         } catch (Throwable ignored) {
+@@ -448,9 +448,9 @@
+                     continue;
+                 }
+-                TextureAtlasSprite qs = quad.getSprite();
++                TextureAtlasSprite qs = quad.materialInfo().sprite();
+                 if (qs == null) {
+                     continue;
+                 }
+-                int tint = quad.isTinted() ? mc.getBlockColors().getColor(state, level, pos, quad.getTintIndex()) : -1;
++                int tint = quad.materialInfo().isTinted() ? ModelFaces.tint(state, (net.minecraft.client.multiplayer.ClientLevel)level, pos, quad.materialInfo().tintIndex()) : -1;
+                 result.add(new SpriteAndTint(qs, tint));
+             }
+@@ -461,5 +461,5 @@
+         TextureAtlasSprite particle = null;
+         try {
+-            particle = model.getParticleIcon();
++            particle = model.particle();
+         } catch (Throwable ignored) {
+         }

@@ -1,0 +1,40 @@
+--- a/com/abovethememe/mixin/client/FlightInputMixin.java
++++ b/com/abovethememe/mixin/client/FlightInputMixin.java
+@@ -4,5 +4,4 @@
+ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+-import net.minecraft.client.player.LocalPlayer;
+ import net.minecraft.world.entity.LivingEntity;
+ import net.minecraft.world.item.ItemStack;
+@@ -11,20 +10,18 @@
+ 
+ /** Keep vanilla's input, climbing and flight packet handling intact. */
+-@Mixin(LocalPlayer.class)
++// Since 26.3 both LocalPlayer and ServerPlayer ask LivingEntity before takeoff.
++@Mixin(LivingEntity.class)
+ public abstract class FlightInputMixin {
++    @com.llamalad7.mixinextras.injector.ModifyReturnValue(method="canGlideUsing",at=@At("RETURN"))
++    private static boolean above$severedGlider(boolean allowed, ItemStack stack) {
++        return allowed && !com.abovethememe.core.conceptknife.ItemMechanicInspector.isSpecialSevered(stack);
++    }
+ 
+-    @WrapOperation(method="aiStep",at=@At(value="INVOKE",target="Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/world/item/Item;)Z"))
+-    private boolean above$wings(ItemStack chest,net.minecraft.world.item.Item item,Operation<Boolean> op) {
+-        if (item!=net.minecraft.world.item.Items.ELYTRA) return op.call(chest,item);
++    @com.llamalad7.mixinextras.injector.ModifyReturnValue(method="canGlide",at=@At("RETURN"))
++    private boolean above$wings(boolean equipped) {
++        if (equipped) return true;
+         var pilot=(LivingEntity)(Object)this;
+-        if (com.abovethememe.fabric.Tools.fly(chest)) return true;
+-        return com.abovethememe.core.conceptknife.FlightInheritance.select(pilot)!=null;
+-    }
+-    @WrapOperation(method="aiStep",at=@At(value="INVOKE",target="Lnet/minecraft/world/item/ElytraItem;isFlyEnabled(Lnet/minecraft/world/item/ItemStack;)Z"))
+-    private boolean above$borrowed(ItemStack chest,Operation<Boolean> op) {
+-        if (com.abovethememe.fabric.Tools.fly(chest)) return op.call(chest);
+-        var pilot=(LivingEntity)(Object)this;
+-        var loan=com.abovethememe.core.conceptknife.FlightInheritance.select(pilot);
+-        return loan!=null;
++        return !pilot.onGround() && !pilot.isPassenger() && !pilot.hasEffect(net.minecraft.world.effect.MobEffects.LEVITATION)
++            && FlightInheritance.select(pilot)!=null;
+     }
+ }

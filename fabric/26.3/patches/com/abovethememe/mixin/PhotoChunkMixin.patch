@@ -1,0 +1,20 @@
+--- a/com/abovethememe/mixin/PhotoChunkMixin.java
++++ b/com/abovethememe/mixin/PhotoChunkMixin.java
+@@ -18,7 +18,7 @@
+     // Only the two gameplay callbacks for this exact cell are skipped.
+     @WrapOperation(method="setBlockState",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/level/block/state/BlockState;onRemove(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Z)V"))
+-    private void above$photoRemove(BlockState state,Level level,BlockPos pos,BlockState next,boolean moving,Operation<Void> run) {
+-        if (!FrameHistory.projecting(level,pos)) run.call(state,level,pos,next,moving);
++            target="Lnet/minecraft/world/level/block/state/BlockState;affectNeighborsAfterRemoval(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Z)V"))
++    private void above$photoRemove(BlockState state,net.minecraft.server.level.ServerLevel level,BlockPos pos,boolean moving,Operation<Void> run) {
++        if (!FrameHistory.projecting(level,pos)) run.call(state,level,pos,moving);
+     }
+ 
+@@ -36,5 +36,5 @@
+ 
+     @Inject(method="setBlockState",at=@At("HEAD"))
+-    private void above$rememberChange(BlockPos pos, BlockState state, boolean moved, CallbackInfoReturnable<BlockState> ci) {
++    private void above$rememberChange(BlockPos pos, BlockState state, int flags, CallbackInfoReturnable<BlockState> ci) {
+         FrameHistory.change((LevelChunk)(Object)this,pos,state);
+     }

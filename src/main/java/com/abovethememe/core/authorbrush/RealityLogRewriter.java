@@ -78,6 +78,10 @@ public final class RealityLogRewriter {
     }
 
     public static boolean hasPermission(MinecraftServer server, @Nullable ServerPlayer actor) {
+        return canObserve(server, actor, true);
+    }
+
+    static boolean canObserve(MinecraftServer server, @Nullable ServerPlayer actor, boolean feedback) {
         if (!ServerConfig.AUTHOR_BRUSH_ENABLED.get()) {
             return false;
         }
@@ -88,7 +92,7 @@ public final class RealityLogRewriter {
                 || (server.isPublished() && !server.isSingleplayerOwner(actor.getGameProfile())));
         if (multiplayerRestricted && ServerConfig.AUTHOR_BRUSH_REQUIRE_OP_IN_MULTIPLAYER.get()) {
             if (!actor.hasPermissions(2)) {
-                if (!(actor instanceof FakePlayer)) {
+                if (feedback && !(actor instanceof FakePlayer)) {
                     actor.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.no_permission")
                             .withStyle(ChatFormatting.RED), true);
                 }
@@ -234,6 +238,10 @@ public final class RealityLogRewriter {
         ServerLevel level = resolveDim(server, entry.dimensionId());
         boolean ok = switch (entry.category()) {
             case ENV -> applyEnvEdit(server, actor, clean);
+            case TERRAIN -> {
+                try {yield TerrainTrace.apply(level,actor,entry,clean);}
+                catch (InkSentence.Mistake invalid) { yield false; }
+            }
             case ENTITY -> editEntityEntry(level, actor, entry, clean);
             case SPAWN -> editSpawnEntry(level, actor, entry, clean);
             case DAMAGE -> editDamageEntry(level, actor, entry, clean);
@@ -284,6 +292,10 @@ public final class RealityLogRewriter {
                 AuthorRealityWorldData.get(server).resetAllForDefaults();
                 yield true;
             }
+            case TERRAIN -> {
+                try {yield TerrainTrace.apply(level,actor,entry,"复原");}
+                catch (InkSentence.Mistake invalid) { yield false; }
+            }
             case ENTITY -> redactEntityEntry(level, actor, entry);
             case SPAWN -> redactSpawnEntry(level, actor, entry);
             case DAMAGE -> redactDamageEntry(level, actor, entry);
@@ -299,7 +311,9 @@ public final class RealityLogRewriter {
             entry.setTimestamp(RealityLogLedger.nowTimestamp());
             ExternalRealityLogWatcher.markDirty();
             if (actor != null) {
-                level.sendParticles(ParticleTypes.SQUID_INK, actor.getX(), actor.getY() + 1.0, actor.getZ(), 12, 0.35, 0.35, 0.35, 0.04);
+                // The held brush already crosses out the text at its origin. Keep ink out of the writer's eyes.
+                if (!BrushTraces.held(actor))
+                    level.sendParticles(ParticleTypes.SQUID_INK, actor.getX(), actor.getY() + 1.0, actor.getZ(), 12, 0.35, 0.35, 0.35, 0.04);
                 level.playSound(null, actor.blockPosition(), SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundSource.PLAYERS, 0.85f, 0.85f);
             }
         }
@@ -489,96 +503,7 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editSpawnEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        if (!consumeTension(actor, 20)) {
-            return false;
-        }
-        String firstToken = clean.split("\\s+")[0];
-        EntityType<?> desiredType = StoryDictionary.resolveEntityType(firstToken);
-        if (desiredType == null) {
-            // Try scanning words in clean
-            for (String tok : clean.split("\\s+")) {
-                desiredType = StoryDictionary.resolveEntityType(tok);
-                if (desiredType != null) break;
-            }
-        }
-        int desiredCount = 1;
-        Matcher cm = COUNT_PATTERN.matcher(clean);
-        if (cm.find()) {
-            desiredCount = Math.max(1, Math.min(8, safeParseInt(cm.group(1), 1)));
-        }
-        BlockPos pos = entry.originPos();
-        Matcher pm = POS_PATTERN.matcher(clean);
-        if (pm.find()) {
-            BlockPos parsed = new BlockPos(
-                    safeParseInt(pm.group(1), pos.getX()),
-                    safeParseInt(pm.group(2), pos.getY()),
-                    safeParseInt(pm.group(3), pos.getZ()));
-            if (parsed.distSqr(entry.originPos()) <= 128 * 128 && level.isInWorldBounds(parsed)) {
-                pos = parsed;
-            }
-        }
-        float wantHp = -1.0f;
-        Matcher hm = HP_PATTERN.matcher(clean);
-        if (hm.find()) {
-            wantHp = safeParseFloat(hm.group(1), -1.0f, 0.5f, 100000.0f);
-        }
-
-        String oldTypeStr = entry.meta().getString("entityType");
-        EntityType<?> finalType = desiredType;
-        if (finalType != null && !String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(finalType)).equals(oldTypeStr)) {
-            // Replace existing spawned entities with new species!
-            List<BlockPos> spawnSpots = new java.util.ArrayList<>();
-            for (UUID uid : entry.entityUuids()) {
-                LivingEntity old = findLivingByUuids(level.getServer(), List.of(uid));
-                if (old != null) {
-                    spawnSpots.add(old.blockPosition());
-                    old.discard();
-                }
-            }
-            if (spawnSpots.isEmpty()) {
-                spawnSpots.add(pos);
-            }
-            entry.entityUuids().clear();
-            int toSpawn = Math.max(desiredCount, spawnSpots.size());
-            toSpawn = Math.min(8, toSpawn);
-            final BlockPos fallbackPos = pos;
-            final EntityType<?> spawnType = finalType;
-            final float hpArg = wantHp;
-            final int totalSpawn = toSpawn;
-            AuthorWorldLawManager.withAuthorSpawning(() -> RealityLogLedger.withSuppressedRecording(() -> {
-                for (int i = 0; i < totalSpawn; i++) {
-                    BlockPos spSpot = i < spawnSpots.size() ? spawnSpots.get(i) : fallbackPos;
-                    Entity spawned = spawnType.create(level);
-                    if (spawned instanceof LivingEntity le) {
-                        le.moveTo(spSpot.getX() + 0.5, spSpot.getY(), spSpot.getZ() + 0.5, 0.0f, 0.0f);
-                        if (hpArg > 0) {
-                            le.setHealth(Math.min(le.getMaxHealth(), hpArg));
-                        }
-                        level.addFreshEntity(le);
-                        entry.entityUuids().add(le.getUUID());
-                        level.sendParticles(ParticleTypes.SQUID_INK, le.getX(), le.getY() + 0.7, le.getZ(), 14, 0.3, 0.4, 0.3, 0.05);
-                    }
-                }
-            }));
-            ResourceLocation newKey = ForgeRegistries.ENTITY_TYPES.getKey(finalType);
-            if (newKey != null) {
-                entry.meta().putString("entityType", newKey.toString());
-            }
-        } else {
-            for (UUID uid : entry.entityUuids()) {
-                LivingEntity cur = findLivingByUuids(level.getServer(), List.of(uid));
-                if (cur != null) {
-                    if (pm.reset().find()) {
-                        cur.teleportTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
-                    }
-                    if (wantHp > 0) {
-                        forceSetHealthOrKill(level, cur, actor, wantHp);
-                    }
-                }
-            }
-        }
-        entry.setText(clean);
-        return true;
+        return SceneHistory.legacySpawn(level,actor,entry,clean);
     }
 
     private static boolean redactSpawnEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry) {
@@ -611,6 +536,8 @@ public final class RealityLogRewriter {
         if (hm.find()) {
             float h = safeParseFloat(hm.group(1), 0.0f, 0.0f, 10000.0f);
             victim.heal(recordedDmg + h);
+            entry.meta().putFloat("damageAmount", 0.0F);
+            entry.meta().putString("inkResult", "healed");
             entry.setText(clean);
             return true;
         }
@@ -624,6 +551,7 @@ public final class RealityLogRewriter {
                 forceSetHealthOrKill(level, victim, actor, victim.getHealth() - delta);
             }
             entry.meta().putFloat("damageAmount", newDmg);
+            entry.meta().remove("inkResult");
             entry.setText(clean);
             return true;
         }
@@ -646,35 +574,9 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editDeathEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        if (!clean.toLowerCase(Locale.ROOT).contains("survived")) {
-            return false;
-        }
-        boolean isPlayerDeath = entry.meta().getBoolean("isPlayer");
-        if (isPlayerDeath && !entry.entityUuids().isEmpty()) {
-            ServerPlayer deadPlayer = resolvePlayer(level.getServer(), actor, entry.entityUuids().get(0));
-            if (deadPlayer != null && deadPlayer.isDeadOrDying()) {
-                return tryRewritePlayerDeathAndRevive(actor, deadPlayer);
-            }
-        }
-        String typeStr = entry.meta().getString("entityType");
-        EntityType<?> et = StoryDictionary.resolveEntityType(typeStr);
-        if (et != null && !consumeTension(actor, 24)) {
-            return false;
-        }
-        if (et != null) {
-            BlockPos bp = entry.originPos();
-            AuthorWorldLawManager.withAuthorSpawning(() -> {
-                Entity reborn = et.create(level);
-                if (reborn instanceof LivingEntity le) {
-                    le.moveTo(bp.getX() + 0.5, bp.getY(), bp.getZ() + 0.5, 0.0f, 0.0f);
-                    level.addFreshEntity(le);
-                    level.sendParticles(ParticleTypes.SQUID_INK, le.getX(), le.getY() + 0.8, le.getZ(), 18, 0.4, 0.5, 0.4, 0.05);
-                }
-            });
-            entry.setText(clean);
-            return true;
-        }
-        return false;
+        if (!clean.toLowerCase(Locale.ROOT).contains("survived")) return false;
+        try { return SceneHistory.revive(level,actor,entry,java.util.Map.of("复活","原身")); }
+        catch (InkSentence.Mistake invalid) { return false; }
     }
 
     private static boolean editTargetEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
@@ -688,10 +590,12 @@ public final class RealityLogRewriter {
         if (clean.toLowerCase(Locale.ROOT).contains("allied") && actor != null) {
             mob.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, actor.getUUID());
             mob.setTarget(null);
+            entry.meta().putString("inkDetail", "allied");
             entry.setText(clean);
             return true;
         }
         mob.setTarget(null);
+        entry.meta().putString("inkDetail", "clear");
         entry.setText(clean);
         return true;
     }
@@ -738,6 +642,23 @@ public final class RealityLogRewriter {
             return false;
         }
         ItemStack granted = new ItemStack(newItem, Math.min(newCount, newItem.getMaxStackSize()));
+        ItemStack sample=loggedSample(entry);
+        if (sample.is(newItem)) granted=sample.copyWithCount(granted.getCount());
+        return giveRevision(server,actor,entry,granted);
+    }
+
+    static ItemStack loggedSample(RealityLogEntry entry) {
+        CompoundTag meta=entry.meta();
+        Item old=StoryDictionary.resolveItem(meta.getString("itemId"));
+        if (old==null) throw InkSentence.error("找不到当时的物品");
+        ItemStack sample=meta.contains("sample",Tag.TAG_COMPOUND)
+                ? ItemStack.of(meta.getCompound("sample")):new ItemStack(old);
+        if (sample.isEmpty() || !sample.is(old)) throw InkSentence.error("原物已不在这一页");
+        return sample.copyWithCount(Math.max(1,meta.getInt("itemCount")));
+    }
+
+    static boolean giveRevision(MinecraftServer server,@Nullable ServerPlayer actor,RealityLogEntry entry,ItemStack granted) {
+        Item newItem=granted.getItem();
         if (granted.isEmpty() || AnomalyDepth.isMetaItem(granted) || newItem instanceof KindnessSwordItem) return false;
         int count = granted.getCount();
         CompoundTag sample = granted.copyWithCount(1).serializeNBT();
@@ -745,7 +666,7 @@ public final class RealityLogRewriter {
         entry.meta().putString("itemId", ForgeRegistries.ITEMS.getKey(newItem).toString());
         entry.meta().putInt("itemCount", count);
         entry.meta().put("sample", sample);
-        entry.setText(clean);
+        entry.setText("obtained "+entry.meta().getString("itemId")+" x"+count);
         return true;
     }
 
@@ -806,27 +727,35 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editExplosionEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        String low = clean.toLowerCase(Locale.ROOT);
-        if (low.contains("cancel") || low.contains("0 blocks") || low.contains("撤销")) {
-            if (restoreExplosionBlocks(level, actor, entry)) {
-                entry.setText(clean);
-                return true;
-            }
+        String low = clean.toLowerCase(Locale.ROOT).trim();
+        int keep=0;
+        if (!low.contains("cancel") && !low.contains("撤销") && !low.contains("复原")) {
+            Matcher n=Pattern.compile("^(?:保留|剩下|炸毁|留下|掀走)?\\s*([0-9]{1,4})(?:\\s*(?:格|个方块|blocks?))?$").matcher(low);
+            if (!n.matches() && !low.matches(".*\\b0 blocks?\\b.*")) return false;
+            if (n.matches()) keep=Integer.parseInt(n.group(1));
         }
-        return false;
+        if (!restoreExplosionBlocks(level, actor, entry, keep)) return false;
+        entry.setText(keep==0?"地貌已复原":"爆炸遗留 "+entry.meta().getInt("blockCount")+" 格缺口");
+        if (keep==0) entry.setRedacted(true);
+        return true;
     }
 
     private static boolean restoreExplosionBlocks(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry) {
-        if (!entry.meta().contains("explosionBlocks", Tag.TAG_LIST)) {
-            return false;
-        }
-        if (!consumeTension(actor, 20)) {
-            return false;
-        }
-        ListTag list = entry.meta().getList("explosionBlocks", Tag.TAG_COMPOUND);
+        return restoreExplosionBlocks(level, actor, entry, 0);
+    }
+
+    private static boolean restoreExplosionBlocks(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, int keep) {
+        if (!entry.meta().contains("explosionBlocks", Tag.TAG_LIST)) return false;
+        ListTag list=entry.meta().getList("explosionBlocks", Tag.TAG_COMPOUND);
+        if (keep<0 || keep>=list.size() || !consumeTension(actor, 20)) return false;
+        // Restore the rim first. Keep the still-missing states for the next edit or a final erasure.
+        var blocks=new java.util.ArrayList<CompoundTag>();
+        for (int i=0;i<list.size();i++) blocks.add(list.getCompound(i));
+        if (keep>0) blocks.sort(java.util.Comparator.comparingDouble(bt ->
+                entry.originPos().distSqr(new BlockPos(bt.getInt("x"),bt.getInt("y"),bt.getInt("z")))));
         var holderGetter = level.holderLookup(Registries.BLOCK);
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag bt = list.getCompound(i);
+        for (int i=keep;i<blocks.size();i++) {
+            CompoundTag bt = blocks.get(i);
             BlockPos bp = new BlockPos(bt.getInt("x"), bt.getInt("y"), bt.getInt("z"));
             BlockState st = NbtUtils.readBlockState(holderGetter, bt.getCompound("state"));
             level.setBlock(bp, st, 3);
@@ -837,8 +766,13 @@ public final class RealityLogRewriter {
                 }
             }
         }
+        ListTag remaining=new ListTag();
+        for (int i=0;i<keep;i++) remaining.add(blocks.get(i));
+        entry.meta().put("explosionBlocks",remaining);
+        entry.meta().putInt("blockCount",Math.max(0,entry.meta().getInt("blockCount")-(blocks.size()-keep)));
         BlockPos c = entry.originPos();
-        level.sendParticles(ParticleTypes.SQUID_INK, c.getX() + 0.5, c.getY() + 1.0, c.getZ() + 0.5, 28, 2.0, 1.0, 2.0, 0.05);
+        if (actor == null || !BrushTraces.held(actor))
+            level.sendParticles(ParticleTypes.SQUID_INK, c.getX() + 0.5, c.getY() + 1.0, c.getZ() + 0.5, 28, 2.0, 1.0, 2.0, 0.05);
         return true;
     }
 
@@ -988,7 +922,7 @@ public final class RealityLogRewriter {
         return line.replaceFirst("^\\[#\\d{4}]\\s*\\[[A-Z_]+]\\s*", "").trim();
     }
 
-    private static ServerLevel resolveDim(MinecraftServer server, String dimId) {
+    static ServerLevel resolveDim(MinecraftServer server, String dimId) {
         ResourceLocation rl = ResourceLocation.tryParse(dimId);
         if (rl != null) {
             ServerLevel sl = server.getLevel(ResourceKey.create(Registries.DIMENSION, rl));

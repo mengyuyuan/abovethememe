@@ -14,7 +14,7 @@ public class ClientConfig {
     public static final ForgeConfigSpec.BooleanValue SHARE_REAL_DESKTOP_SNAPSHOT;
     public static final ForgeConfigSpec.BooleanValue SHARE_DESKTOP_WINDOW_TITLES;
     public static final ForgeConfigSpec.DoubleValue OVERLOAD_GLITCH_INTENSITY;
-    public static final ForgeConfigSpec.IntValue VFX_DENSITY_LEVEL;
+    public static final ForgeConfigSpec.IntValue VFX_DENSITY_LEVEL, HUD_STYLE;
     public static final ForgeConfigSpec.BooleanValue ENABLE_RULE_ECHO;
     public static final ForgeConfigSpec.BooleanValue HIDE_MINED_ENTITY_BASE;
     public static final ForgeConfigSpec.BooleanValue ENABLE_FORM_SKINS;
@@ -41,6 +41,9 @@ public class ClientConfig {
         VFX_DENSITY_LEVEL = builder
                 .comment("Detail level for Concept Knife, rule echoes, Author Calligraphy and Dissolve VFX (1=Low, 2=Medium, 3=High).")
                 .defineInRange("vfxDensityLevel", 3, 1, 3);
+        HUD_STYLE = builder
+                .comment("HUD style. 1 = contextual, 2 = reduced motion, 3 = full instructions. Hold Alt to inspect.")
+                .defineInRange("hudStyle", 1, 1, 3);
         ENABLE_FORM_SKINS = builder
                 .comment("Show the player's skin on portal and liquid forms. Leave disabled for the original portal and fluid materials.")
                 .define("enableFormSkins", false);
@@ -65,6 +68,10 @@ public class ClientConfig {
         builder.pop();
 
         SPEC = builder.build();
+    }
+
+    public static int hudStyle() {
+        return SPEC.isLoaded() ? HUD_STYLE.get() : 1;
     }
 
     public static boolean useFormSkins() {

@@ -1,0 +1,15 @@
+--- a/com/abovethememe/client/gui/ConceptKnifeHudOverlay.java
++++ b/com/abovethememe/client/gui/ConceptKnifeHudOverlay.java
+@@ -73,8 +73,8 @@
+                 com.abovethememe.fabric.client.render.Effects.setShaderColor(1.0f, 1.0f, 1.0f, alpha);
+                 int tileSize = 48;
+-                g.blit(crackTex, 4, 4, tileSize, tileSize, 0.0f, 0.0f, 16, 16, 16, 16);
+-                g.blit(crackTex, sw - tileSize - 4, 4, tileSize, tileSize, 0.0f, 0.0f, 16, 16, 16, 16);
+-                g.blit(crackTex, 4, sh - tileSize - 4, tileSize, tileSize, 0.0f, 0.0f, 16, 16, 16, 16);
+-                g.blit(crackTex, sw - tileSize - 4, sh - tileSize - 4, tileSize, tileSize, 0.0f, 0.0f, 16, 16, 16, 16);
++                g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,crackTex, 4, 4, 0.0f, 0.0f, tileSize, tileSize, 16, 16, 16, 16);
++                g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,crackTex, sw - tileSize - 4, 4, 0.0f, 0.0f, tileSize, tileSize, 16, 16, 16, 16);
++                g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,crackTex, 4, sh - tileSize - 4, 0.0f, 0.0f, tileSize, tileSize, 16, 16, 16, 16);
++                g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,crackTex, sw - tileSize - 4, sh - tileSize - 4, 0.0f, 0.0f, tileSize, tileSize, 16, 16, 16, 16);
+                 com.abovethememe.fabric.client.render.Effects.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+                 com.abovethememe.fabric.client.render.Effects.disableBlend();

@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/client/LoomScreenMixin.java
++++ b/com/abovethememe/mixin/client/LoomScreenMixin.java
+@@ -19,5 +19,5 @@
+     @org.spongepowered.asm.mixin.Shadow private boolean displayPatterns;
+ 
+-    @org.spongepowered.asm.mixin.injection.Inject(method="render",at=@At("TAIL"))
++    @org.spongepowered.asm.mixin.injection.Inject(method="extractBackground",at=@At("TAIL"))
+     private void abovethememe$patternNames(net.minecraft.client.gui.GuiGraphicsExtractor g,int mouseX,int mouseY,float partial,
+             org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+@@ -39,5 +39,5 @@
+         var id=LoomSession.id(choices.get(chosen));
+         if (id==null) return;
+-        var dye=menu.getDyeSlot().getItem().getItem() instanceof net.minecraft.world.item.DyeItem d ? d.getDyeColor()
++        var dye=menu.getDyeSlot().getItem().getItem() instanceof net.minecraft.world.item.DyeItem d ? menu.getDyeSlot().getItem().getOrDefault(net.minecraft.core.component.DataComponents.DYE,net.minecraft.world.item.DyeColor.WHITE)
+                 : net.minecraft.world.item.DyeColor.WHITE;
+         String translation="block.minecraft.banner."+id.getPath()+"."+dye.getName();

@@ -1,0 +1,30 @@
+--- a/com/abovethememe/client/gui/ConceptDissectPromptComponent.java
++++ b/com/abovethememe/client/gui/ConceptDissectPromptComponent.java
+@@ -65,5 +65,5 @@
+ 
+         @Override
+-        public int getHeight() {
++        public int getHeight(Font font) {
+             return 17;
+         }
+@@ -76,5 +76,5 @@
+ 
+         @Override
+-        public void renderImage(Font font, int x, int y, GuiGraphicsExtractor g) {
++        public void extractImage(Font font, int x, int y, int boxWidth, int boxHeight, GuiGraphicsExtractor g) {
+             int w = getWidth(font);
+             boolean holding = data.holding();
+@@ -138,5 +138,5 @@
+ 
+         @Override
+-        public int getHeight() {
++        public int getHeight(Font font) {
+             return 13;
+         }
+@@ -152,5 +152,5 @@
+ 
+         @Override
+-        public void renderImage(Font font, int x, int y, GuiGraphicsExtractor g) {
++        public void extractImage(Font font, int x, int y, int boxWidth, int boxHeight, GuiGraphicsExtractor g) {
+             boolean shift = data.shiftDown();
+             boolean ctrl = data.ctrlDown();

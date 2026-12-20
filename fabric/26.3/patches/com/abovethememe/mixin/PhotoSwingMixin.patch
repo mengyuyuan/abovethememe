@@ -1,0 +1,14 @@
+--- a/com/abovethememe/mixin/PhotoSwingMixin.java
++++ b/com/abovethememe/mixin/PhotoSwingMixin.java
+@@ -45,8 +45,8 @@
+         PhotoCues.pickup((LivingEntity)(Object)this,object,count);
+     }
+-    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Z)V",at=@At("RETURN"))
+-    private void above$photoSwing(net.minecraft.world.InteractionHand hand,boolean broadcast,CallbackInfo ci) {
++    @Inject(method="swing(Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/component/SwingAnimation;Z)Z",at=@At("RETURN"))
++    private void above$photoSwing(net.minecraft.world.InteractionHand hand,net.minecraft.world.item.component.SwingAnimation animation,boolean broadcast,org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> ci) {
+         var actor=(LivingEntity)(Object)this;
+-        if (actor.swinging && actor.swingTime==-1) PhotoCues.action(actor,"Swing");
++        if (ci.getReturnValueZ()) PhotoCues.action(actor,"Swing");
+     }
+ }

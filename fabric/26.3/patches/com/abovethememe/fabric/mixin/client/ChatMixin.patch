@@ -1,0 +1,15 @@
+--- a/com/abovethememe/fabric/mixin/client/ChatMixin.java
++++ b/com/abovethememe/fabric/mixin/client/ChatMixin.java
+@@ -15,10 +15,10 @@
+ abstract class ChatMixin {
+ 
+-    @Inject(method="render",at=@At("HEAD"),cancellable=true)
++    @Inject(method="extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",at=@At("HEAD"),cancellable=true)
+     private void oob$Chat(CallbackInfo ci,@Local(argsOnly=true) GuiGraphicsExtractor gui) {
+         if(Hud.hidden(gui,CHAT_PANEL)) ci.cancel();
+     }
+ 
+-    @Inject(method="render",at=@At("RETURN"))
++    @Inject(method="extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",at=@At("RETURN"))
+     private void oob$ChatDone(CallbackInfo ci,@Local(argsOnly=true) GuiGraphicsExtractor gui) {
+         Hud.done(gui,CHAT_PANEL);

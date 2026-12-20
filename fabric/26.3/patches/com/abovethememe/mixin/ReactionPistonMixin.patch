@@ -1,0 +1,11 @@
+--- a/com/abovethememe/mixin/ReactionPistonMixin.java
++++ b/com/abovethememe/mixin/ReactionPistonMixin.java
+@@ -84,6 +84,6 @@
+ 
+     @WrapOperation(method="triggerEvent",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/level/Level;playSound(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/core/BlockPos;Lnet/minecraft/sounds/SoundEvent;Lnet/minecraft/sounds/SoundSource;FF)V"))
+-    private void above$stroke(Level level,Player player,BlockPos pos,SoundEvent sound,SoundSource src,
++            target="Lnet/minecraft/world/level/Level;playSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/BlockPos;Lnet/minecraft/sounds/SoundEvent;Lnet/minecraft/sounds/SoundSource;FF)V"))
++    private void above$stroke(Level level,net.minecraft.world.entity.Entity player,BlockPos pos,SoundEvent sound,SoundSource src,
+                               float volume,float pitch,Operation<Void> nativeCall,
+                               BlockState state,Level world,BlockPos base,int action,int data) {

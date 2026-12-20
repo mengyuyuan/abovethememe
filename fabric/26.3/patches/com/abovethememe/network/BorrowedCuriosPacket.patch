@@ -1,0 +1,31 @@
+--- a/com/abovethememe/network/BorrowedCuriosPacket.java
++++ b/com/abovethememe/network/BorrowedCuriosPacket.java
+@@ -53,14 +53,21 @@
+         buf.writeUUID(msg.uuid);
+         buf.writeIdentifier(msg.dimension);
+-        buf.writeCollection(msg.entries, (out, entry) -> {
+-            out.writeUtf(entry.identifier);
+-            out.writeVarInt(entry.index);
+-            StackData.write(out, entry.stack);
+-        });
++        buf.writeVarInt(msg.entries.size());
++        for (var entry : msg.entries) {
++            buf.writeUtf(entry.identifier);
++            buf.writeVarInt(entry.index);
++            StackData.write(buf,entry.stack);
++        }
+     }
+ 
+     public static BorrowedCuriosPacket decode(FriendlyByteBuf buf) {
+-        return new BorrowedCuriosPacket(buf.readVarInt(), buf.readUUID(), buf.readIdentifier(),
+-                buf.readList(in -> new Entry(in.readUtf(), in.readVarInt(), StackData.read(in))));
++        int id = buf.readVarInt();
++        var uuid = buf.readUUID();
++        var dimension = buf.readIdentifier();
++        var entries = new java.util.ArrayList<Entry>();
++        int size = buf.readVarInt();
++        if (size < 0 || size > buf.readableBytes()) throw new io.netty.handler.codec.DecoderException("Invalid accessory count");
++        for (int i = 0; i < size; i++) entries.add(new Entry(buf.readUtf(),buf.readVarInt(),StackData.read(buf)));
++        return new BorrowedCuriosPacket(id,uuid,dimension,entries);
+     }
+ 

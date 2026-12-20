@@ -111,7 +111,9 @@ public final class UseGrants {
             var part=direct(key,grants);
             if (part==null) continue;
             var state=grants.getCompound(key);
-            if (selected!=null && !selected.equals(spec(key,state,part))) continue;
+            // The grant key contains its UUID. The trailing localized title can
+            // differ on an existing save or after a resource/language change.
+            if (selected!=null && !selected.startsWith(CAST+key+"|")) continue;
             if (part.continuous() && PulseRuns.finite(state)) {
                 if (elapsed<=0) done|=trigger(actor,grants,key,part,null,null,true,host);
                 continue;

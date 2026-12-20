@@ -1,0 +1,16 @@
+--- a/com/abovethememe/client/gui/OobTooltipHeaderComponent.java
++++ b/com/abovethememe/client/gui/OobTooltipHeaderComponent.java
+@@ -23,5 +23,5 @@
+ 
+         @Override
+-        public int getHeight() {
++        public int getHeight(Font font) {
+             return 20;
+         }
+@@ -36,5 +36,5 @@
+ 
+         @Override
+-        public void renderImage(Font font, int x, int y, GuiGraphicsExtractor g) {
++        public void extractImage(Font font, int x, int y, int boxWidth, int boxHeight, GuiGraphicsExtractor g) {
+             int w = getWidth(font);
+             int rgb = data.accentRgb() & 0x00FFFFFF;

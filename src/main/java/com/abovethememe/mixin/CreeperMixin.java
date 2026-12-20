@@ -15,23 +15,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Creeper.class)
 public abstract class CreeperMixin {
 
+    private boolean above$boxing() {
+        return com.abovethememe.core.longji.SpineDuel.engaged((Creeper)(Object)this);
+    }
+
     @Inject(method = "explodeCreeper()V", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severCreeperExplode(CallbackInfo ci) {
-        if (NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast")) {
+        if (above$boxing() || NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast")) {
             ci.cancel();
         }
     }
 
     @Inject(method = "ignite()V", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severCreeperIgnite(CallbackInfo ci) {
-        if (NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast")) {
+        if (above$boxing() || NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast")) {
             ci.cancel();
         }
     }
 
     @Inject(method = "setSwellDir(I)V", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severCreeperSwell(int dir, CallbackInfo ci) {
-        if (dir > 0 && NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast")) {
+        if (dir > 0 && (above$boxing() || NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast"))) {
             ci.cancel();
         }
     }

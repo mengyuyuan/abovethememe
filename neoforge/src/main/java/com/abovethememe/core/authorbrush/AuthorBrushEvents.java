@@ -62,6 +62,11 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class AuthorBrushEvents {
+    @SubscribeEvent
+    public static void sendNearbyWriting(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof ServerPlayer writer) BrushTraces.update(writer);
+    }
+
 
     public static final String TAG_KEEP_BRUSH_ON_RESPAWN = "abovethememe:keep_author_brush_respawn";
     public static final String TAG_SAVED_BRUSH_NBT = "abovethememe:saved_author_brush_nbt";
@@ -253,7 +258,9 @@ public final class AuthorBrushEvents {
         if (zoneRule == null) {
             return false;
         }
-        RealityZoneManager.createZone(player.serverLevel(), player, zoneRule, label);
+        var zone = RealityZoneManager.createZone(player.serverLevel(), player, zoneRule, label);
+        if (zone.radius() > 0) AuthorInk.mark(player, AuthorInk.Kind.ZONE, -1, (int) zone.radius(),
+                net.minecraft.core.BlockPos.containing(zone.x(), zone.y(), zone.z()));
         player.serverLevel().sendParticles(ParticleTypes.SQUID_INK, player.getX(), player.getY() + 1.0, player.getZ(),
                 22, 0.8, 0.5, 0.8, 0.05);
         player.displayClientMessage(Component.translatable("message." + AboveTheMemeMod.MOD_ID + ".author_brush.paper_transcribed", label)

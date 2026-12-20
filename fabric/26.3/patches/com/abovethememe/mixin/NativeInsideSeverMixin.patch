@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/NativeInsideSeverMixin.java
++++ b/com/abovethememe/mixin/NativeInsideSeverMixin.java
+@@ -14,5 +14,5 @@
+ public abstract class NativeInsideSeverMixin {
+     @Inject(method = "entityInside", at = @At("HEAD"), cancellable = true)
+-    private void abovethememe$cutContact(Level level, BlockPos pos, Entity entity, CallbackInfo ci) {
++    private void abovethememe$cutContact(Level level, BlockPos pos, Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean moved, CallbackInfo ci) {
+         if (BlockEssence.severed(level,pos,BlockEssence.CONTACT)) ci.cancel();
+     }

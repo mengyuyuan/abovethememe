@@ -1,0 +1,23 @@
+--- a/com/abovethememe/core/conceptknife/HudConceptHandler.java
++++ b/com/abovethememe/core/conceptknife/HudConceptHandler.java
+@@ -232,5 +232,5 @@
+             if (cap.hasSeveredKey(KEY_HUD_HUNGER)) return ItemStack.EMPTY;
+             int food = sp.getFoodData().getFoodLevel();
+-            sp.getFoodData().setExhaustion(0.0f);
++            sp.getFoodData().exhaustionLevel = 0.0f;
+             cap.addSeveredKey(KEY_HUD_HUNGER);
+             ConceptKnifeDispatcher.syncAndPersist(sp, cap);
+@@ -479,5 +479,5 @@
+                 int food = tag.getIntOr(SeveredHudBarItem.TAG_FOOD_LEVEL, 0);
+                 sp.getFoodData().setFoodLevel(Math.min(20, Math.max(sp.getFoodData().getFoodLevel(), food)));
+-                sp.getFoodData().setExhaustion(0.0f);
++                sp.getFoodData().exhaustionLevel = 0.0f;
+                 if (!stealth) {
+                     ConceptSight.tell(sp, Component.literal("✦ 已将「饥饿条」缝回身体！").withStyle(ChatFormatting.GOLD), true);
+@@ -893,5 +893,5 @@
+         }
+         if (cap.hasSeveredKey(KEY_HUD_HUNGER)) {
+-            sp.getFoodData().setExhaustion(0.0f);
++            sp.getFoodData().exhaustionLevel = 0.0f;
+         }
+         if (cap.hasSeveredKey(KEY_HUD_AIR)) {

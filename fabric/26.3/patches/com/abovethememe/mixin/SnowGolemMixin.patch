@@ -1,0 +1,14 @@
+--- a/com/abovethememe/mixin/SnowGolemMixin.java
++++ b/com/abovethememe/mixin/SnowGolemMixin.java
+@@ -15,7 +15,8 @@
+ 
+     @WrapOperation(method="aiStep",at=@At(value="INVOKE",
+-            target="Lnet/minecraft/world/level/gamerules/GameRules;getBoolean(Lnet/minecraft/world/level/gamerules/GameRules$Key;)Z"))
+-    private boolean above$snow(net.minecraft.world.level.gamerules.GameRules rules,
+-            net.minecraft.world.level.gamerules.GameRules.Key<?> key,Operation<Boolean> original) {
++            target="Lnet/minecraft/world/level/gamerules/GameRules;get(Lnet/minecraft/world/level/gamerules/GameRule;)Ljava/lang/Object;"))
++    private Object above$snow(net.minecraft.world.level.gamerules.GameRules rules,
++            net.minecraft.world.level.gamerules.GameRule<?> key,Operation<Object> original) {
++        if (key != net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING) return original.call(rules,key);
+         var golem=(SnowGolem)(Object)this;
+         return !NativeMobMechanicEngine.hasSeveredBio(golem,NativeMobMechanicEngine.BIO_SNOW_TRAIL)

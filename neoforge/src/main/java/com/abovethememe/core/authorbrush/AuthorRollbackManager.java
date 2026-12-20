@@ -99,6 +99,7 @@ public final class AuthorRollbackManager {
         public final CompoundTag entityTag;
         @Nullable
         public final UUID playerUuid;
+        UUID formerId;
         public final String cause;
         public final long gameTime;
         public boolean redacted;
@@ -276,7 +277,7 @@ public final class AuthorRollbackManager {
         }
         BlockEntity be = sl.getBlockEntity(bp);
         CompoundTag beTag = be != null ? Port.saveWithFullMetadata(be) : null;
-        pushBlockRecord(new BlockChangeRecord(
+        BlockChangeRecord cell=new BlockChangeRecord(
                 sl.dimension().location().toString(),
                 bp.immutable(),
                 NbtUtils.writeBlockState(oldState),
@@ -284,7 +285,9 @@ public final class AuthorRollbackManager {
                 sl.getGameTime(),
                 "break",
                 0
-        ));
+        );
+        pushBlockRecord(cell);
+        if (event.getPlayer() instanceof ServerPlayer player) TerrainTrace.capture(player,oldState,cell);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -294,7 +297,7 @@ public final class AuthorRollbackManager {
         }
         BlockPos bp = event.getPos();
         BlockState replaced = event.getBlockSnapshot().getState();
-        pushBlockRecord(new BlockChangeRecord(
+        BlockChangeRecord cell=new BlockChangeRecord(
                 sl.dimension().location().toString(),
                 bp.immutable(),
                 NbtUtils.writeBlockState(replaced),
@@ -302,7 +305,9 @@ public final class AuthorRollbackManager {
                 sl.getGameTime(),
                 "place",
                 0
-        ));
+        );
+        pushBlockRecord(cell);
+        if (event.getEntity() instanceof ServerPlayer player) TerrainTrace.capture(player,event.getPlacedBlock(),cell);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -339,6 +344,7 @@ public final class AuthorRollbackManager {
                 eventId, dim, typeId, victim.getName().getString(),
                 victim.position(), snap, playerUuid, cause, sl.getGameTime()
         );
+        rec.formerId=victim.getUUID();
         synchronized (DEATH_HISTORY) {
             while (DEATH_HISTORY.size() >= MAX_DEATH_HISTORY) {
                 DEATH_HISTORY.removeFirst();
@@ -367,6 +373,9 @@ public final class AuthorRollbackManager {
             if (sp instanceof FakePlayer) {
                 continue;
             }
+            // In reach, the held brush already draws the editable sentence at its origin.
+            if (BrushTraces.held(sp) && sp.distanceToSqr(pos) <= BrushTraces.RANGE*BrushTraces.RANGE
+                    && RealityLogRewriter.canObserve(sl.getServer(), sp, false)) continue;
             if (sp.distanceToSqr(pos) <= 64.0 * 64.0 && AuthorBrushItem.hasAuthorBrushInInventory(sp)) {
                 sp.sendSystemMessage(msg);
             }
@@ -390,6 +399,7 @@ public final class AuthorRollbackManager {
     public static UndoResult undoRegion(ServerLevel level, BlockPos center, int radius, int maxSecondsBack,
                                         @Nullable ServerPlayer actor) {
         int clampedR = Math.max(4, Math.min(64, radius));
+        var inkSites = new java.util.ArrayList<BlockPos>();
         long minTick = level.getGameTime() - Math.max(10, maxSecondsBack) * 20L;
         String dim = level.dimension().location().toString();
         double rSq = clampedR * clampedR;
@@ -448,6 +458,7 @@ public final class AuthorRollbackManager {
                         }
                     }
                     restoredBatch[0]++;
+                    if (inkSites.size() < AuthorInk.MAX_SITES) inkSites.add(bp.immutable());
                 }
             });
             if (restoredBatch[0] > 0) {
@@ -456,6 +467,7 @@ public final class AuthorRollbackManager {
                         40, 12.0, 2.0, 12.0, 0.05);
                 level.playSound(null, bc, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 0.8f);
             }
+            AuthorInk.undo(actor, restoredBatch[0], 0, inkSites);
             return new UndoResult(restoredBatch[0], 0);
         }
 
@@ -526,6 +538,7 @@ public final class AuthorRollbackManager {
                     Clearable.tryClear(existingBe);
                 }
                 level.setBlock(rec.pos(), state, 2 | 16);
+                if (inkSites.size() < AuthorInk.MAX_SITES) inkSites.add(rec.pos().immutable());
                 if (rec.oldBeTag() != null) {
                     BlockEntity be = BlockEntity.loadStatic(rec.pos(), state, rec.oldBeTag(), com.abovethememe.port.Port.registries());
                     if (be != null) {
@@ -580,6 +593,7 @@ public final class AuthorRollbackManager {
         }
 
         if (restoredBlocks > 0 || revivedEntities > 0) {
+            AuthorInk.undo(actor, restoredBlocks, revivedEntities, inkSites);
             level.sendParticles(ParticleTypes.SQUID_INK, center.getX() + 0.5, center.getY() + 1.0, center.getZ() + 0.5,
                     36, clampedR * 0.25, 1.0, clampedR * 0.25, 0.05);
             level.playSound(null, center, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 0.8f);

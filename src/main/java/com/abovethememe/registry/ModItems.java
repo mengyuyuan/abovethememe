@@ -1,5 +1,6 @@
 package com.abovethememe.registry;
 
+import com.abovethememe.yulong.ModuleType;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.item.AbyssalSoilItem;
 import com.abovethememe.item.AimuTattooItem;
@@ -32,6 +33,7 @@ public class ModItems {
     public static final RegistryObject<Item> MEMORY_CAMERA = ITEMS.register("memory_camera", com.abovethememe.photo.CameraItem::new);
     public static final RegistryObject<Item> FILM_ITEM = ITEMS.register("film_item", com.abovethememe.photo.FilmItem::new);
     public static final RegistryObject<Item> LIVING_PHOTO = ITEMS.register("living_photo", com.abovethememe.photo.PhotoPaper::new);
+    public static final RegistryObject<Item> DRAGON_SPINE = ITEMS.register("dragon_spine", com.abovethememe.item.DragonSpineItem::new);
     public static final RegistryObject<Item> NIETZSCHE_FINGER = ITEMS.register("nietzsche_finger", com.abovethememe.photo.Finger::new);
     public static final RegistryObject<Item> KINDNESS_SWORD = ITEMS.register("kindness_sword", KindnessSwordItem::new);
     public static final RegistryObject<Item> CONTAINMENT_BOX = ITEMS.register("containment_box", ContainmentBoxItem::new);
@@ -55,6 +57,13 @@ public class ModItems {
             () -> new ForgeSpawnEggItem(ModEntities.IMPOSTOR, 0x14141A, 0xE6E6F2, new Item.Properties()));
     public static final RegistryObject<Item> IMPOSTOR_WATERING_CAN = ITEMS.register("impostor_watering_can", ImpostorWateringCanItem::new);
     public static final RegistryObject<Item> ABYSSAL_SOIL = ITEMS.register("abyssal_soil", AbyssalSoilItem::new);
+
+    public static final RegistryObject<Item> XIAOSHI_CHIP = ITEMS.register("xiaoshi_chip", com.abovethememe.yulong.XiaoshiChip::new);
+    static {
+        for (var type : ModuleType.values()) {
+            ITEMS.register(type.id(), () -> new net.minecraft.world.item.BlockItem(ModBlocks.station(type), new Item.Properties()));
+        }
+    }
 
     public static void register(IEventBus modEventBus) {
         ITEMS.register(modEventBus);

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/RespawnAnchorBlockMixin.java
++++ b/com/abovethememe/mixin/RespawnAnchorBlockMixin.java
+@@ -28,5 +28,5 @@
+                                                    CallbackInfoReturnable<InteractionResult> cir) {
+         if (BlockMechanicManager.hasFlag(level, pos, BlockMechanicManager.BLOCK_EXPLOSIVE)
+-                && !RespawnAnchorBlock.canSetSpawn(level)
++                && !level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, pos)
+                 && state.hasProperty(RespawnAnchorBlock.CHARGE)) {
+             int charge = state.getValue(RespawnAnchorBlock.CHARGE);

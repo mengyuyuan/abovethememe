@@ -1,0 +1,26 @@
+--- a/com/abovethememe/client/WirePulseRenderer.java
++++ b/com/abovethememe/client/WirePulseRenderer.java
+@@ -37,16 +37,11 @@
+ 
+     /** Emissive pass with normal world depth testing. Never write a transparent halo into the depth buffer. */
+-    private static final class Light extends RenderType {
+-        private Light() {
+-            super("abovethememe_wire_light", DefaultVertexFormat.POSITION_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS,
+-                    32768, false, false, () -> {}, () -> {});
+-        }
+-        static final RenderType TYPE = create("abovethememe_wire_light", DefaultVertexFormat.POSITION_COLOR,
+-                com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS, 32768, false, false, CompositeState.builder()
+-                        .setShaderState(RENDERTYPE_LIGHTNING_SHADER)
+-                        .setTransparencyState(LIGHTNING_TRANSPARENCY)
+-                        .setWriteMaskState(COLOR_WRITE)
+-                        .setCullState(NO_CULL)
+-                        .createCompositeState(false));
++    private static final class Light {
++        static final RenderType TYPE=RenderType.create("abovethememe_wire_light",
++                net.minecraft.client.renderer.rendertype.RenderSetup.builder(
++                    com.abovethememe.fabric.client.render.ShaderInstance.COLOR.pipeline(
++                      com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS,
++                      com.abovethememe.fabric.client.render.ShaderInstance.Blend.GLOW,true,false))
++                .sortOnUpload().createRenderSetup());
+     }
+ 

@@ -1,0 +1,9 @@
+--- a/com/abovethememe/core/kindness/KindnessStageHandler.java
++++ b/com/abovethememe/core/kindness/KindnessStageHandler.java
+@@ -390,5 +390,5 @@
+                 || stack.is(Items.REDSTONE)
+                 || stack.is(Items.COAL)
+-                || stack.is(ItemTags.FLOWERS);
++                || stack.is(net.minecraft.tags.BlockItemTags.FLOWERS.item());
+     }
+ 

@@ -45,6 +45,14 @@ public class ClientSetup {
                 (stack, level, user, seed) -> com.abovethememe.core.egg.EggBond.paired(stack) ? 1F : 0F));
     }
 
+    public static final KeyMapping XIAOSHI = new KeyMapping("key.abovethememe.xiaoshi",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, "key.categories.abovethememe");
+    public static final KeyMapping DRAGON_RUSH = new KeyMapping("key.abovethememe.dragon_rush",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.abovethememe");
+    public static final KeyMapping DRAGON_DRIVE = new KeyMapping("key.abovethememe.dragon_drive",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, "key.categories.abovethememe");
+    public static final KeyMapping DRAGON_NINE = new KeyMapping("key.abovethememe.dragon_nine",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Y, "key.categories.abovethememe");
     public static final KeyMapping PHOTO_VIEW = new KeyMapping("key.abovethememe.photo_view",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, "key.categories.abovethememe");
     public static final KeyMapping EGG_VIEW = new KeyMapping("key.abovethememe.egg_view",
@@ -111,6 +119,10 @@ public class ClientSetup {
         event.register(KEY_SPACE_CUT);
         event.register(KEY_CONCEPT_UTILITY);
         event.register(PHOTO_VIEW);
+        event.register(DRAGON_RUSH);
+        event.register(DRAGON_NINE);
+        event.register(XIAOSHI);
+        event.register(DRAGON_DRIVE);
         event.register(EGG_VIEW);
         event.register(EGG_ONE_WAY);
         event.register(EGG_TAP);
@@ -128,6 +140,12 @@ public class ClientSetup {
 
     @SubscribeEvent
     public static void onRegisterShaders(RegisterShadersEvent event) throws IOException {
+        event.registerShader(
+                new ShaderInstance(event.getResourceProvider(),
+                        ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "yulong_optics"),
+                        DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL),
+                shader -> ModShaders.yulongOptics = shader
+        );
         event.registerShader(
                 new ShaderInstance(event.getResourceProvider(),
                         ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "desktop_rift_portal"),
@@ -219,6 +237,10 @@ public class ClientSetup {
         event.registerEntityRenderer(ModEntities.KINDNESS_SWORD.get(), KindnessSwordEntityRenderer::new);
         event.registerEntityRenderer(ModEntities.SPATIAL_RIFT.get(), SpatialRiftRenderer::new);
         event.registerEntityRenderer(ModEntities.WIRE_PULSE.get(), WirePulseRenderer::new);
+        event.registerEntityRenderer(ModEntities.STATION_WITNESS.get(), com.abovethememe.client.yulong.WitnessRenderer::new);
+        event.registerEntityRenderer(ModEntities.STATION_STAFF.get(), com.abovethememe.client.yulong.WitnessRenderer::new);
+        event.registerEntityRenderer(ModEntities.SPINE_CARRIAGE.get(), com.abovethememe.client.longji.CarriageRenderer::new);
+        event.registerEntityRenderer(ModEntities.SPINE_PROJECTION.get(), com.abovethememe.client.longji.SpineRenderer::new);
         event.registerEntityRenderer(ModEntities.SLICED_BLOCK.get(), SlicedBlockRenderer::new);
         event.registerEntityRenderer(ModEntities.DAYUN_TRUCK.get(), DayunTruckRenderer::new);
         event.registerEntityRenderer(ModEntities.DAYUN_FLAT.get(), DayunFlatRenderer::new);
@@ -255,5 +277,6 @@ public class ClientSetup {
         renderer.addLayer(new MadubiaoVisualLayer<>(renderer));
         renderer.addLayer(new AimuLayer<>(renderer));
         renderer.addLayer(new com.abovethememe.photo.FingerLayer<>(renderer));
+        renderer.addLayer(new com.abovethememe.client.longji.SpineLayer<>(renderer));
     }
 }

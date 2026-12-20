@@ -24,6 +24,7 @@ public final class PlayerTraitRespawn {
             var mode = originalMode(source);
             fresh.getPersistentData().putString(RESTORE_MODE, mode == null ? "" : mode.getName());
         }
+        EntityReturn.forget(fresh);
         fresh.getPersistentData().remove("abovethememe:severed_flight");
 
         // ItemLooks stores attached appearance layers alongside the negative keys.

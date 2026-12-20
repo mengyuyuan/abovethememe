@@ -1,0 +1,18 @@
+--- a/com/abovethememe/mixin/RedStoneWireBlockMixin.java
++++ b/com/abovethememe/mixin/RedStoneWireBlockMixin.java
+@@ -17,12 +17,10 @@
+ 
+     @WrapOperation(method="getConnectingSide(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;Z)Lnet/minecraft/world/level/block/state/properties/RedstoneSide;",
+-        at=@At(value="INVOKE",target="Lnet/minecraft/world/level/block/RedstoneWireBlock;shouldConnectTo(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;)Z"))
+-    private boolean above$connection(BlockState state,Direction direction,Operation<Boolean> original,
+-                                      BlockGetter level,BlockPos origin,Direction side,boolean above) {
+-        var pos=origin.relative(side);
++        at=@At(value="INVOKE",target="Lnet/minecraft/world/level/block/RedstoneWireBlock;shouldConnectTo(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Z"))
++    private boolean above$connection(BlockState state,BlockGetter level,BlockPos pos,Direction direction,Operation<Boolean> original) {
+         if (BlockMechanicManager.hasGraftFlag(level,pos,BlockMechanicManager.GRAFT_REDSTONE)
+                 || BlockMechanicManager.isDynamicRedstonePos(level,pos)) return true;
+         if (BlockMechanicManager.hasFlag(level,pos,BlockMechanicManager.BLOCK_SPECIAL) && state.isSignalSource()) return false;
+-        return original.call(state,direction);
++        return original.call(state,level,pos,direction);
+     }
+ }

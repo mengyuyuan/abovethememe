@@ -29,6 +29,7 @@ public class MinedEntityConfigScreen extends Screen {
         }
     }
 
+    private final long opened=ThreadCanvas.clock();
     private final BlockPos pos;
     private final String entityName;
     private final boolean isPlayerStatue;
@@ -82,7 +83,8 @@ public class MinedEntityConfigScreen extends Screen {
 
         int bx = panelX + 12;
         int bw = panelW - 24;
-        int y = panelY + 30;
+        boolean compact=height<270;
+        int y = panelY + (compact?26:30);
 
         // 1. Per-statue base toggle
         buttons.add(new UiBtn(bx, y, bw, 16,
@@ -111,14 +113,14 @@ public class MinedEntityConfigScreen extends Screen {
                     playClickSound(1.25f);
                     rebuildLayout();
                 }));
-        y += 22;
+        y += compact?18:22;
 
         // 3. Scale slider (label drawn at y, bar at y + 10)
         scaleSliderX = bx;
         scaleSliderY = y + 10;
         scaleSliderW = bw;
         scaleSliderH = 11;
-        y += 24;
+        y += compact?21:24;
 
         // Quick scale preset buttons
         int gap = 3;
@@ -128,14 +130,14 @@ public class MinedEntityConfigScreen extends Screen {
         addScalePresetBtn(bx + (qw + gap) * 2, y, qw, "1.0x", () -> setScaleAndSync(1.0f));
         addScalePresetBtn(bx + (qw + gap) * 3, y, qw, "2.0x", () -> setScaleAndSync(2.0f));
         addScalePresetBtn(bx + (qw + gap) * 4, y, qw, "+0.25", () -> setScaleAndSync(modelScale + 0.25f));
-        y += 20;
+        y += compact?17:20;
 
         // 3b. Y-Offset slider (label at y, bar at y + 10)
         yOffsetSliderX = bx;
         yOffsetSliderY = y + 10;
         yOffsetSliderW = bw;
         yOffsetSliderH = 11;
-        y += 24;
+        y += compact?21:24;
 
         int yw = (bw - gap * 2) / 3;
         addScalePresetBtn(bx, y, yw, "下沉 -0.1", () -> {
@@ -150,14 +152,14 @@ public class MinedEntityConfigScreen extends Screen {
             yOffset = snapYOffset(yOffset + 0.1f);
             applyAndSync(true, false);
         });
-        y += 20;
+        y += compact?17:20;
 
         // 4. Facing Yaw slider (label drawn at y, bar at y + 10)
         yawSliderX = bx;
         yawSliderY = y + 10;
         yawSliderW = bw;
         yawSliderH = 11;
-        y += 24;
+        y += compact?21:24;
 
         addScalePresetBtn(bx, y, yw, "旋转 -45°", () -> {
             facingYaw = normalizeYaw(facingYaw - 45.0f);
@@ -171,7 +173,7 @@ public class MinedEntityConfigScreen extends Screen {
             facingYaw = normalizeYaw(facingYaw + 45.0f);
             applyAndSync(true, false);
         });
-        y += 20;
+        y += compact?17:20;
 
         // 5. Collision toggle (+ Pose button when player statue)
         if (isPlayerStatue) {
@@ -191,7 +193,7 @@ public class MinedEntityConfigScreen extends Screen {
                         applyAndSync(true, false);
                         rebuildLayout();
                     }));
-            y += 20;
+            y += compact?17:20;
         } else {
             buttons.add(new UiBtn(bx, y, bw, 16,
                     "碰撞箱：" + (solidCollision ? "实心阻挡" : "无碰撞可穿行"),
@@ -201,7 +203,7 @@ public class MinedEntityConfigScreen extends Screen {
                         applyAndSync(true, false);
                         rebuildLayout();
                     }));
-            y += 20;
+            y += compact?17:20;
             statusHintY = y;
             y += 13;
         }
@@ -285,64 +287,58 @@ public class MinedEntityConfigScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // Frosted OOB side panel (no full-screen dim so the live statue remains crisp in world!)
-        g.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xD60C1426);
-        g.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + panelH - 1, 0x2088D8FF);
-        g.fill(panelX, panelY, panelX + panelW, panelY + 1, 0xEEFFFFFF);
-        g.fill(panelX, panelY + 1, panelX + 1, panelY + panelH, 0xBB99E8FF);
-        g.fill(panelX + panelW - 1, panelY + 1, panelX + panelW, panelY + panelH, 0xBB99E8FF);
-        g.fill(panelX, panelY + panelH - 1, panelX + panelW, panelY + panelH, 0xDDC9A853);
+        boolean inspect=ConceptSight.canSee(Minecraft.getInstance().player);
+        var c=new ThreadCanvas(g,font,ThreadCanvas.clock()-opened);
+        c.opacity=ThreadCanvas.ease(c.time*4.5f);
+        int cx=panelX+panelW/2, cy=panelY+panelH/2;
+        c.tetherLight(cx,cy,panelW+28,panelH+25);
+        if (inspect) {
+            var focus=ThreadSight.project(com.abovethememe.network.OpenTraitSeverScreenPacket.MODE_BLOCK,-1,pos,width,height);
+            if (focus!=null && focus.x()<panelX-12) {
+                var path=new ThreadCanvas.Silk(focus.x(),focus.y(),panelX+4,panelY+11,6);
+                c.silk(path,0,c.opacity,ThreadCanvas.SILVER,.74f,1,true,.4f);
+                c.glint(focus.x(),focus.y(),4,ThreadCanvas.PEARL,.86f);
+            }
+        }
+        c.center(inspect?"实体方块 · 显形":"雕像外观",cx,panelY+9,ThreadCanvas.WARM,1);
+        if (inspect) c.center(c.fit(entityName,panelW-24),cx,panelY+20,ThreadCanvas.SILVER,.92f);
 
-        boolean inspect = ConceptSight.canSee(Minecraft.getInstance().player);
-        g.drawString(font, inspect ? "✦ 实体方块外观调整" : "雕像外观", panelX + 12, panelY + 8, 0xFFFFE082);
-        String nameLine = font.plainSubstrByWidth(inspect ? entityName : "", panelW - 24);
-        g.drawString(font, nameLine, panelX + 12, panelY + 19, 0xFF9CE4FF);
-
-        // Scale label + slider bar
         String scaleLbl = String.format(Locale.ROOT, "模型大小：%.2fx  (0.25x ~ 4.00x)", modelScale);
-        g.drawString(font, scaleLbl, scaleSliderX, scaleSliderY - 10, 0xFFF2FBFF);
+        c.text(c.fit(scaleLbl,scaleSliderW),scaleSliderX,scaleSliderY-10,ThreadCanvas.PEARL,1);
         float scaleRatio = Mth.clamp((modelScale - 0.25f) / 3.75f, 0.0f, 1.0f);
-        renderSliderBar(g, scaleSliderX, scaleSliderY, scaleSliderW, scaleSliderH, scaleRatio, 0xFF66EEFF,
+        renderSliderBar(c, scaleSliderX, scaleSliderY, scaleSliderW, scaleSliderH, scaleRatio, 0xFF66EEFF,
                 draggingSlider == 1 || inRect(mouseX, mouseY, scaleSliderX, scaleSliderY, scaleSliderW, scaleSliderH));
 
         // Y-offset label + slider bar
         String yOffLbl = String.format(Locale.ROOT, "高度微调：%+.2f 格 (-0.50 ~ +1.00)", yOffset);
-        g.drawString(font, yOffLbl, yOffsetSliderX, yOffsetSliderY - 10, 0xFFF2FBFF);
+        c.text(c.fit(yOffLbl,yOffsetSliderW),yOffsetSliderX,yOffsetSliderY-10,ThreadCanvas.PEARL,1);
         float yOffRatio = Mth.clamp((yOffset + 0.5f) / 1.5f, 0.0f, 1.0f);
-        renderSliderBar(g, yOffsetSliderX, yOffsetSliderY, yOffsetSliderW, yOffsetSliderH, yOffRatio, 0xFF66FFAA,
+        renderSliderBar(c, yOffsetSliderX, yOffsetSliderY, yOffsetSliderW, yOffsetSliderH, yOffRatio, 0xFF66FFAA,
                 draggingSlider == 3 || inRect(mouseX, mouseY, yOffsetSliderX, yOffsetSliderY, yOffsetSliderW, yOffsetSliderH));
 
         // Yaw label + slider bar
         String yawLbl = String.format(Locale.ROOT, "模型朝向：%d°  (0° ~ 360°)", Math.round(normalizeYaw(facingYaw)));
-        g.drawString(font, yawLbl, yawSliderX, yawSliderY - 10, 0xFFF2FBFF);
+        c.text(c.fit(yawLbl,yawSliderW),yawSliderX,yawSliderY-10,ThreadCanvas.PEARL,1);
         float yawRatio = Mth.clamp(normalizeYaw(facingYaw) / 360.0f, 0.0f, 1.0f);
-        renderSliderBar(g, yawSliderX, yawSliderY, yawSliderW, yawSliderH, yawRatio, 0xFFFFCC55,
+        renderSliderBar(c, yawSliderX, yawSliderY, yawSliderW, yawSliderH, yawRatio, 0xFFFFCC55,
                 draggingSlider == 2 || inRect(mouseX, mouseY, yawSliderX, yawSliderY, yawSliderW, yawSliderH));
 
         if (!isPlayerStatue && inspect) {
-            g.drawCenteredString(font, "完全方块形态 · 持概念刀右键可切回活体",
-                    panelX + panelW / 2, statusHintY, 0xFF8BE5FF);
+            c.center("持概念刀右键可切回活体",cx,statusHintY+4,ThreadCanvas.SILVER,.9f);
         }
-
         for (UiBtn btn : buttons) {
-            boolean hover = btn.hit(mouseX, mouseY);
-            int bg = hover ? 0xCC1E385C : 0x99122038;
-            g.fill(btn.x, btn.y, btn.x + btn.w, btn.y + btn.h, bg);
-            g.fill(btn.x, btn.y, btn.x + btn.w, btn.y + 1, 0xEE000000 | btn.accentRgb);
-            g.fill(btn.x, btn.y + btn.h - 1, btn.x + btn.w, btn.y + btn.h, 0x77000000 | btn.accentRgb);
-            g.drawCenteredString(font, btn.label, btn.x + btn.w / 2, btn.y + (btn.h - 8) / 2, 0xFFF5FAFF);
+            c.word(btn.label,btn.x+btn.w*.5f,btn.y+btn.h*.5f,btn.w,
+                    "完成".equals(btn.label),btn.hit(mouseX,mouseY));
         }
-
-        super.render(g, mouseX, mouseY, partialTick);
+        c.submit();
     }
 
-    private static void renderSliderBar(GuiGraphics g, int x, int y, int w, int h, float ratio, int fillCol, boolean active) {
-        g.fill(x, y, x + w, y + h, 0xAA080F1E);
-        g.fill(x, y, x + w, y + 1, active ? 0xFFFFFFFF : 0x998BE5FF);
-        g.fill(x, y + h - 1, x + w, y + h, 0x77557799);
-        int fillW = Math.max(2, Math.round((w - 2) * ratio));
-        g.fill(x + 1, y + 2, x + 1 + fillW, y + h - 2, fillCol);
-        int knobX = Mth.clamp(x + Math.round((w - 4) * ratio), x, x + w - 4);
-        g.fill(knobX, y - 1, knobX + 4, y + h + 1, 0xFFFFFFFF);
+    private static void renderSliderBar(ThreadCanvas c,int x,int y,int w,int h,float ratio,int tone,boolean active) {
+        float at=x+2+(w-4)*ratio,mid=y+h*.5f;
+        c.line(x,mid,x+w,mid,.8f,ThreadCanvas.SILVER,.53f);
+        if (at>x) c.line(x,mid,at,mid,1.06f,tone,.95f);
+        c.glow(at,mid,active?10:5,tone,active?.59f:.31f);
+        c.splinter(at,mid,-1.12f,active?5:4,1.6f,.35f,ThreadCanvas.PEARL,1);
     }
 
     private static boolean inRect(double mx, double my, int x, int y, int w, int h) {

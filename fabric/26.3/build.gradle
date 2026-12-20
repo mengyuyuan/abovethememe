@@ -1,0 +1,113 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
+}
+
+def modProps = new Properties()
+file('../../gradle.properties').withInputStream { modProps.load(it) }
+group = 'com.abovethememe'
+version = modProps.mod_version
+base { archivesName = 'abovethememe-MC26.3-Fabric' }
+repositories { mavenCentral() }
+java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
+loom {
+    accessWidenerPath = file('src/main/resources/abovethememe.accesswidener')
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
+}
+def tests = providers.gradleProperty('gameTests').isPresent() || providers.gradleProperty('featureTests').isPresent()
+def features = providers.gradleProperty('featureTests').isPresent()
+def clientTest = providers.gradleProperty('clientTest').isPresent()
+def suites = layout.buildDirectory.file('generated/feature-tests.txt')
+def modVersion = project.version.toString()
+loom.runs {
+    server {
+        runDir 'build/qa/server'
+        if (tests) {
+            vmArg '-Dfabric-api.gametest'
+            vmArg '-Dfabric-api.gametest.report-file=reports/tests.xml'
+        }
+    }
+    client {
+        runDir 'build/qa/client'
+        if (clientTest) {
+            programArgs '--username','PaperPilot','--width','1366','--height','768'
+            vmArg '-Xmx3G'
+        }
+    }
+}
+
+def prepare = tasks.register('prepareFabric', Exec) {
+    inputs.files(fileTree('.') { include '*.py', '*.json', 'patches/**' })
+    inputs.files(fileTree('..') { include '*.py','mixins.json' })
+    inputs.files(fileTree('../../src/main/java'),fileTree('../../neoforge/src/main/java'),
+                 fileTree('../shared/java'),fileTree('../1.21.1/src/main/java'),fileTree('src/main/java'))
+    inputs.files('../../neoforge/shared-sources.txt','../../neoforge/src/main/resources/abovethememe.mixins.json')
+    inputs.files(fileTree('../../src/main/resources/assets/abovethememe') { include 'models/item/**','shaders/**' })
+    inputs.files(fileTree('../../neoforge/src/main/resources/data') { include '**/*.json' })
+    inputs.properties(gameTests:tests,featureTests:features,clientTest:clientTest)
+    if (tests) {
+        inputs.files(fileTree('../tests'),fileTree('../../src/compatTest/shared'),
+                     fileTree('../../neoforge/src/compatTest/java'),fileTree('src/gameTest'))
+    }
+    if (features) {
+        inputs.files(fileTree('../../src/photoTest/java'),
+                     '../../src/compatTest/java/com/abovethememe/gametest/CarrierArena.java')
+        outputs.file(suites)
+    }
+    if (clientTest) inputs.files(fileTree('../clientTest'),fileTree('src/clientTest'))
+    environment 'FABRIC_ABOVE_TESTS', tests ? '1' : '0'
+    environment 'FABRIC_ABOVE_FEATURES', features ? '1' : '0'
+    environment 'FABRIC_ABOVE_CLIENT', clientTest ? '1' : '0'
+    outputs.dir(layout.buildDirectory.dir('generated/source'))
+    outputs.dir(layout.buildDirectory.dir('generated/resources'))
+    workingDir projectDir
+    commandLine providers.gradleProperty('python').getOrElse('python'), '-B', '-X', 'utf8', 'port.py'
+}
+sourceSets.main.java.srcDir(layout.buildDirectory.dir('generated/source'))
+if (tests) sourceSets.main.java.srcDir('src/gameTest/java')
+if (clientTest) sourceSets.main.java.srcDir('src/clientTest/java')
+
+tasks.withType(JavaCompile).configureEach {
+    dependsOn prepare
+    options.encoding = 'UTF-8'
+    options.release = 25
+    options.compilerArgs += ['-parameters', '-Xmaxerrs', '1000', '-Xmaxwarns', '10']
+}
+
+processResources {
+    dependsOn prepare
+    inputs.properties(modVersion:modVersion,gameTests:tests,featureTests:features,clientTest:clientTest)
+    if (features) inputs.file(suites)
+    filteringCharset = 'UTF-8'
+    filesMatching('fabric.mod.json') {
+        filter { String line ->
+            if (clientTest && line.contains('"com.abovethememe.fabric.client.ClientInit"')) {
+                return line+', "com.abovethememe.fabric.FabricClientTest"'
+            }
+            if (tests && line.contains('"entrypoints":')) {
+                def extra = features ? suites.get().asFile.readLines('UTF-8').collect { ', "' + it + '"' }.join('') : ''
+                return line+'\n    "fabric-gametest": ["com.abovethememe.core.longji.NineFormGameTest","com.abovethememe.fabric.FabricGameTests"'+extra+'],'
+            }
+            return line.replace('@VERSION@',modVersion)
+        }
+    }
+    if (tests) from('../../src/compatTest/resources/data/abovethememe/structures') {
+        include 'arena.nbt'
+        into 'data/abovethememe/structure'
+    }
+    from('../../src/main/resources') {
+        include 'assets/**'
+        exclude 'assets/abovethememe/models/item/**','assets/abovethememe/shaders/**'
+    }
+    from('../../neoforge/src/main/resources') {
+        include 'data/**'
+        exclude 'data/*/recipe/**','data/*/dimension_type/**','data/*/worldgen/biome/**','data/*/worldgen/configured_feature/**'
+    }
+    from('../1.21.1/src/main/resources') { include 'data/**' }
+    from('../shared/resources')
+    from(layout.buildDirectory.dir('generated/resources'))
+}
+if (tests || clientTest) tasks.named('jar') { enabled = false }

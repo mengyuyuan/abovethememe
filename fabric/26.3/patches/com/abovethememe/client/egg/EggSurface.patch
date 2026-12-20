@@ -1,0 +1,95 @@
+--- a/com/abovethememe/client/egg/EggSurface.java
++++ b/com/abovethememe/client/egg/EggSurface.java
+@@ -2,64 +2,38 @@
+ 
+ import com.abovethememe.client.shader.ModShaders;
+-import com.mojang.blaze3d.systems.RenderSystem;
++import com.abovethememe.fabric.client.render.*;
+ import com.mojang.blaze3d.vertex.*;
++import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import net.minecraft.client.renderer.GameRenderer;
+ import org.joml.Matrix4f;
+ 
+-/** Keep the separate framebuffer isolated from the player's level, projection and input. */
++/** Share the GUI's transform and ordering without touching the player's camera or input. */
+ public final class EggSurface {
+-    public static void world(Matrix4f projection, Runnable draw) {
+-        var mc = Minecraft.getInstance();
+-        var mv = RenderSystem.getModelViewStack();
+-        RenderSystem.backupProjectionMatrix();
+-        mv.pushMatrix();
+-        try {
+-            mv.identity();
+-            
+-            RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+-            com.abovethememe.fabric.client.render.Effects.enableDepthTest();
+-            com.abovethememe.fabric.client.render.Effects.depthMask(true);
+-            com.abovethememe.fabric.client.render.Effects.setShaderColor(1,1,1,1);
+-            draw.run();
+-        } finally {
+-            mv.popMatrix();
+-            
+-            RenderSystem.restoreProjectionMatrix();
+-            mc.gameRenderer.mainRenderTarget().bindWrite(true);
+-            com.abovethememe.fabric.client.render.Effects.setShaderColor(1,1,1,1);
+-            
+-            com.abovethememe.fabric.client.render.Effects.enableDepthTest();
+-            com.abovethememe.fabric.client.render.Effects.depthMask(true);
+-            com.abovethememe.fabric.client.render.Effects.defaultBlendFunc();
+-        }
+-    }
+-
+-    static void blit(GuiGraphicsExtractor gui, int tex, int vision, float age, int x, int y, int w, int h) {
+-        gui.nextStratum();
+-        var mat = gui.pose().last().pose();
+-        int texture = com.abovethememe.fabric.client.render.Effects.getShaderTexture(0);
+-        com.abovethememe.fabric.client.render.Effects.setShaderTexture(0, tex);
+-        com.abovethememe.fabric.client.render.Effects.disableDepthTest();
+-        
+-        try {
+-            var shader = ModShaders.eggVision;
+-            if (vision >= 0 && shader != null) {
+-                shader.safeGetUniform("Vision").set((float) vision);
+-                shader.safeGetUniform("Age").set(age);
+-                com.abovethememe.fabric.client.render.Effects.setShader(() -> shader);
+-            } else com.abovethememe.fabric.client.render.Effects.setShader(com.abovethememe.fabric.client.render.Effects::getPositionTexShader);
+-            BufferBuilder b = com.abovethememe.port.Meshes.begin(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX);
+-            b.addVertex(mat, x, y+h, 0).setUv(0,0);
+-            b.addVertex(mat, x+w, y+h, 0).setUv(1,0);
+-            b.addVertex(mat, x+w, y, 0).setUv(1,1);
+-            b.addVertex(mat, x, y, 0).setUv(0,1);
+-            com.abovethememe.fabric.client.render.Effects.drawWithShader(b.buildOrThrow());
+-        } finally {
+-            com.abovethememe.fabric.client.render.Effects.setShaderTexture(0, texture);
+-            com.abovethememe.fabric.client.render.Effects.enableDepthTest();
+-            
+-        }
++    private EggSurface() {}
++    static void blit(GuiGraphicsExtractor gui,int tex,int vision,float age,int x,int y,int w,int h) {
++        var matrix=GuiMeshes.matrix(gui);
++        var projection=new Matrix4f().setOrtho(0,gui.guiWidth(),gui.guiHeight(),0,1,-1,Frames.zeroToOne());
++        GuiMeshes.after(gui,()->{
++            var view=TextureRefs.lookup(tex);
++            if (view==null) return;
++            Frames.project(Minecraft.getInstance().gameRenderer.mainRenderTarget(),projection,()->{
++                Effects.setShaderTexture(0,tex);
++                var shader=ModShaders.eggVision;
++                if (vision>=0 && shader!=null) {
++                    shader.safeGetUniform("Vision").set((float)vision);
++                    shader.safeGetUniform("Age").set(age);
++                    Effects.setShader(()->shader);
++                } else Effects.setShader(Effects::getPositionTexShader);
++                try(var arena=new ByteBufferBuilder(256)) {
++                    var b=new BufferBuilder(arena,PrimitiveTopology.QUADS,DefaultVertexFormat.POSITION_TEX);
++                    b.addVertex(matrix,x,y+h,0).setUv(0,0);
++                    b.addVertex(matrix,x+w,y+h,0).setUv(1,0);
++                    b.addVertex(matrix,x+w,y,0).setUv(1,1);
++                    b.addVertex(matrix,x,y,0).setUv(0,1);
++                    Effects.draw(b.buildOrThrow(),ShaderInstance.Blend.OPAQUE,false,false);
++                }
++            });
++        });
+     }
+ }

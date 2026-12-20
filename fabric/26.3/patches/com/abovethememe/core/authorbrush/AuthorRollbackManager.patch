@@ -1,0 +1,11 @@
+--- a/com/abovethememe/core/authorbrush/AuthorRollbackManager.java
++++ b/com/abovethememe/core/authorbrush/AuthorRollbackManager.java
+@@ -362,6 +362,6 @@
+                         .withColor(ChatFormatting.RED)
+                         .withBold(true)
+-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/oob_author_redact " + eventId))
+-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hoverText)))));
++                        .withClickEvent(new ClickEvent.RunCommand("/oob_author_redact " + eventId))
++                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverText)))));
+         for (ServerPlayer sp : sl.players()) {
+             if (sp instanceof FakePlayer) {
