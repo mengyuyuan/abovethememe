@@ -33,7 +33,7 @@
 +        // Block cutout and translucent layers are selected from baked material opacity in 26.3.
          ClientConfig.SPEC.load(Platform.Paths.CONFIGDIR.get().resolve("abovethememe-client.json"));
          BUS.install("client");
-@@ -41,35 +33,34 @@
+@@ -41,35 +33,36 @@
          BUS.post(new EntityRenderersEvent.RegisterRenderers());
          BUS.post(new RegisterClientTooltipComponentFactoriesEvent());
 +        Reload.register(PackType.CLIENT_RESOURCES,(net.minecraft.server.packs.resources.ResourceManagerReloadListener)
@@ -50,6 +50,8 @@
 +        ItemDisplays.register();
 +        GuiMeshes.register();
 +        com.abovethememe.fabric.client.render.SpineLight.register();
++        // Build the procedural brush textures on the render thread before the first spell.
++        ClientLifecycleEvents.CLIENT_STARTED.register(mc->com.abovethememe.client.vfx.CalligraphyVfxTextures.ensureInitialized());
 +        ClientPlayConnectionEvents.DISCONNECT.register((net,mc)->mc.execute(()->BUS.post(new ClientPlayerNetworkEvent.LoggingOut())));
          ClientEntityEvents.ENTITY_LOAD.register((entity,world)->BUS.post(new EntityJoinLevelEvent(entity,false)));
          ClientEntityEvents.ENTITY_UNLOAD.register((entity,world)->BUS.post(new EntityLeaveLevelEvent(entity)));
@@ -92,7 +94,7 @@
 +            ScreenMouseEvents.allowMouseRelease(screen).register((s,mouse)->!BUS.post(new ScreenEvent.MouseButtonReleased.Pre(s,mouse.x(),mouse.y(),Ui26.button(mouse.button()))));
              ScreenMouseEvents.allowMouseScroll(screen).register((s,x,y,horiz,vert)->!BUS.post(new ScreenEvent.MouseScrolled.Pre(s,x,y,vert)));
          });
-@@ -79,11 +70,11 @@
+@@ -79,11 +72,11 @@
      public static void world(LevelRenderContext ctx,Stage stage) {
          if (ctx==null || Minecraft.getInstance().level==null) return;
 -        var pose=ctx.matrixStack();

@@ -55,6 +55,11 @@ def translate(name,s,calls):
         s = re.sub(r'(\b(?:g|gui|graphics|guiGraphics))\.flush\(\)',r'\1.nextStratum()',s)
         if 'extends Screen' in s:
             s = INPUT.sub(event,s)
+            # Screen now extracts its background before the content pass.
+            # Keep overrides (including the unblurred reading mode) and the
+            # manuscript's explicit super call, but never request blur twice.
+            if name in ('OobArchiveScreen', 'AuthorItemAnnotationScreen'):
+                s = re.sub(r'(?m)^[ \t]*(?:this\.)?extractBackground\(g, mouseX, mouseY, partialTick\);[ \t]*\n', '', s)
             if name == 'TraitSeverScreen':
                 s=s.replace('charTyped(char typed, int modifiers)', 'charTyped(net.minecraft.client.input.CharacterEvent typed)')
                 s=s.replace("typed=='f' || typed=='F'", "typed.codepoint()=='f' || typed.codepoint()=='F'")
