@@ -14,6 +14,49 @@ import static com.abovethememe.core.authorbrush.InkSentence.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class InkSentenceTest {
+    @Test void previewFollowsCurrentLifeWithoutInsertingAnUnrequestedMaximum() {
+        var draft=read("生命=5000","");
+        var preview=bodyFields(draft);
+        previewLife(preview,"20","20");
+        assertEquals("5000",preview.get("生命上限"));
+        assertFalse(draft.containsKey("生命上限"));
+
+        var raised=bodyFields(read("生命上限=60",""));
+        previewLife(raised,"20","20");
+        assertEquals("60",raised.get("生命"));
+        var wounded=bodyFields(read("生命上限=60",""));
+        previewLife(wounded,"8","20");
+        assertFalse(wounded.containsKey("生命"));
+        var lower=bodyFields(read("生命上限=5",""));
+        previewLife(lower,"8","20");
+        assertEquals("5",lower.get("生命"));
+    }
+
+    @Test void laterLifeOrLimitWinsWhenTheTwoNumbersDisagree() {
+        var grow=bodyFields(read("最大血量=20；血量=5000",""));
+        assertEquals("5000",grow.get("生命上限"));
+        assertEquals("5000",grow.get("生命"));
+        var shrink=bodyFields(read("生命=5000；生命上限=20",""));
+        assertEquals("20",shrink.get("生命"));
+        assertEquals("20",shrink.get("生命上限"));
+        var both=bodyFields(read("生命=75／120",""));
+        assertEquals("75",both.get("生命"));
+        assertEquals("120",both.get("生命上限"));
+        assertEquals("0",bodyFields(read("生命=0；生命上限=20","")).get("生命"));
+        assertThrows(Mistake.class,()->bodyFields(read("生命=1；血量=3","")));
+        assertThrows(Mistake.class,()->bodyFields(read("生命=无效；生命上限=10","")));
+    }
+
+    @Test void reopeningEitherNumberPreservesTheOtherAndUnrelatedWords() {
+        assertEquals(List.of("体型=2","生命=75","生命上限=120","位置=~,~5,~"),
+                lifeParts("体型=2；血量改成75/120；位置=~，~5，~"));
+        var edits=bodyFields(read("体型=20；跳跃=40；手长=96；实体交互距离=80",""));
+        assertEquals("20",edits.get("体型"));
+        assertEquals("40",edits.get("跳跃力"));
+        assertEquals("96",edits.get("方块交互距离"));
+        assertEquals("80",edits.get("实体交互距离"));
+    }
+
     @Test void readsOneStrokeWithoutEatingCoordinatesOrRegistryIds() {
         var fields=read("生命上限＝60；生命改成45，发光=开；位置=~，~5，~；other:fire_resistance=2.5。","名字");
         assertEquals(List.of("生命上限","生命","发光","位置","other:fire_resistance"),List.copyOf(fields.keySet()));

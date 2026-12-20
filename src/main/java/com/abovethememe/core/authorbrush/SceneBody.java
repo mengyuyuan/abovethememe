@@ -217,37 +217,8 @@ final class SceneBody {
     }
     static LivingEntity revise(ServerPlayer writer,LivingEntity original,Map<String,String> fields) {
         var level=(ServerLevel)original.level();
-        var input=new LinkedHashMap<String,String>();
-        for (var pair:fields.entrySet()) {
-            String key=switch(pair.getKey()) {
-                case "生命值","血量","血","hp","HP","当前生命","当前生命值","当前血量" -> "生命";
-                case "大小","缩放","体型倍率","体型大小" -> "体型";
-                case "跳跃","跳跃强度","跳跃力度" -> "跳跃力";
-                case "方块距离","方块交互范围","方块触及距离" -> "方块交互距离";
-                case "实体距离","实体交互范围","实体触及距离" -> "实体交互距离";
-                case "触及距离","交互范围","手长" -> "交互距离";
-                case "血量上限","最大生命","最大生命值","生命值上限" -> "生命上限";
-                case "移动速度","移速" -> "速度"; case "攻击","伤害" -> "攻击力";
-                case "防御","防御力" -> "护甲"; case "名称","称号" -> "名字";
-                case "坐标","传送" -> "位置"; case "目标","攻击目标" -> "追逐";
-                case "种类","生物","种族" -> "物种"; case "角色" -> "身份";
-                case "药水","状态效果" -> "效果"; case "ai","智能" -> "AI";
-                case "饱食度" -> "饥饿"; case "着火" -> "燃烧";
-                default -> pair.getKey();
-            };
-            if (input.putIfAbsent(key,pair.getValue())!=null) throw error("「"+key+"」写了两遍");
-        }
-        String reach=input.remove("交互距离");
-        if (reach!=null) {
-            input.putIfAbsent("方块交互距离",reach);
-            input.putIfAbsent("实体交互距离",reach);
-        }
+        var input=bodyFields(fields);
         String hp=input.remove("生命");
-        if (hp!=null && hp.contains("/")) {
-            int slash=hp.indexOf('/');
-            if (input.putIfAbsent("生命上限",hp.substring(slash+1).strip())!=null) throw error("「生命上限」写了两遍");
-            hp=hp.substring(0,slash).strip();
-        }
         var type=input.containsKey("物种")?species(input.remove("物种")):original.getType();
         if (type!=original.getType() && original instanceof Player)
             throw error("玩家的物种由概念刀改变，笔可以改写玩家的属性和称号");
@@ -409,7 +380,7 @@ final class SceneBody {
                 }
             }
         }
-        boolean full="满".equals(hp) || "回满".equals(hp);
+        boolean full=isFull(hp);
         float health=hp==null || full?0:(float)number(hp,0,Float.MAX_VALUE);
         specific.run();
         if (body!=original) introduce(level,List.of(body));
