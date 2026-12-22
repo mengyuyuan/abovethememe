@@ -14,6 +14,8 @@ final class PhotoTake {
     private boolean following;
     final Photo film;
     final UUID origin;
+    final String world;
+    final Set<String> worlds=new HashSet<>();
     final long taken;
     final int index, before, after;
     final int climate;
@@ -26,6 +28,8 @@ final class PhotoTake {
 
     PhotoTake(Photo film,CompoundTag row) {
         this.film=film;
+        this.world=PhotoAtlas.world(row);
+        worlds.add(world);
         this.index=film.takes.size();
         climate=row.contains(PhotoWeather.LANE)?row.getInt(PhotoWeather.LANE):film.weather.newLane(index);
         origin=row.hasUUID("Origin")?row.getUUID("Origin"):null;
@@ -43,7 +47,10 @@ final class PhotoTake {
                     localActors.add(data.getUUID("Key"));
             }
         }
-        for (long key:row.getLongArray("Area")) area.add(key);
+        for (long key:row.getLongArray("Area")) {
+            area.add(key);
+            worlds.add(film.atlas.dimension(key));
+        }
         for (Tag t:row.getList("Actors",10)) subjects.add(((CompoundTag)t).getUUID("Actor"));
         film.takes.add(this);
     }
@@ -69,34 +76,49 @@ final class PhotoTake {
     }
     boolean running(UUID world) { return world.equals(origin) && end<after; }
 
-    // Entering the studio removes the last overworld player ticket in singleplayer.
+    // Entering the studio removes the last local player ticket in singleplayer.
     // Keep only current subject positions ticking, never the whole recorded route.
     void followOutside(ServerLevel sl,boolean visiting) {
         if (!visiting || !outside) { following=false; return; }
         if (following && sl.getGameTime()%4!=0) return;
-        Set<ChunkPos> cells=new HashSet<>();
+        Map<ServerLevel,Set<ChunkPos>> cells=new HashMap<>();
         for (UUID id:subjects) {
-            var entity=sl.getEntity(id);
+            var entity=PhotoJourney.locate(sl,id);
             if (entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive()) {
-                cells.add(mob.chunkPosition());
+                cells.computeIfAbsent((ServerLevel)mob.level(),k->new HashSet<>()).add(mob.chunkPosition());
             } else if (entity==null && !following) {
                 // Resume a visit after a world reload. Never chase a missing animal indefinitely.
                 var track=animals.get(id);
                 ChunkPos last=track==null?null:track.lastChunk();
-                if (last!=null && area.contains(last.toLong())) cells.add(last);
+                if (last!=null && area.contains(last.toLong())) {
+                    for (var level:sl.getServer().getAllLevels()) if (level.dimension()!=Photos.STUDIO &&
+                            PhotoAtlas.name(level).equals(film.atlas.dimension(last.toLong())))
+                    {
+                        long cell=film.atlas.source(last.toLong());
+                        cells.computeIfAbsent(level,k->new HashSet<>()).add(new ChunkPos(ChunkPos.getX(cell),ChunkPos.getZ(cell)));
+                    }
+                }
             }
         }
         following=true;
-        if (cells.isEmpty()) return;
-        if (sl.players().isEmpty()) sl.resetEmptyTime();
-        for (var cell:cells) sl.getChunkSource().addRegionTicket(SUBJECT,cell,2,cell);
+        cells.forEach((level,columns)->{
+            if (level.players().isEmpty()) level.resetEmptyTime();
+            for (var cell:columns) level.getChunkSource().addRegionTicket(SUBJECT,cell,2,cell);
+        });
     }
 
     void subject(UUID who) { subjects.add(who); film.subject(who); }
-    boolean add(ServerLevel sl,long key,int cursor) {
+    long mapped(ServerLevel sl,long source) { return film.atlas.key(PhotoAtlas.name(sl),source); }
+    boolean covers(ServerLevel sl,long source) { return area.contains(mapped(sl,source)); }
+    boolean add(ServerLevel sl,long source,int cursor) {
+        String dim=PhotoAtlas.name(sl);
+        long key=film.atlas.key(dim,source);
         if (area.contains(key)) return false;
-        boolean fresh=!film.terrain.containsKey(key);
-        Scene.add(film,sl,key);
+        boolean fresh=key==PhotoAtlas.NONE;
+        if (fresh) {
+            Scene.add(film,sl,source);
+            key=film.atlas.key(dim,source);
+        }
         var col=film.terrain.get(key);
         if (col==null) return false;
         if (fresh) {
@@ -104,10 +126,11 @@ final class PhotoTake {
             col.putInt(PhotoWeather.LANE,climate);
             col.putInt("BaseTime",cursor);
         }
+        worlds.add(dim);
         area.add(key);
         return true;
     }
-    boolean owns(long key) { return area.contains(key) && film.terrain.get(key).getInt("Take")==index; }
+    boolean owns(long key) { return area.contains(key) && film.terrain.containsKey(key) && film.terrain.get(key).getInt("Take")==index; }
 
     void record(FrameHistory.Record r,int at) {
         if (at==0 && r.actor() && r.body().getBoolean("FilmObject")) return;
@@ -142,6 +165,7 @@ final class PhotoTake {
             if (shot.outside) t.putBoolean("Outside",true);
             for (var animal:shot.animals.values()) animal.flush();
             if (shot.end>=shot.after) shot.animals.clear();
+            t.putString("World",shot.world);
             t.putLong("Taken",shot.taken);
             t.putInt(PhotoWeather.LANE,shot.climate);
             t.putInt("Before",shot.before);

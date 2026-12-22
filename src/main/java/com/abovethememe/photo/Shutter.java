@@ -44,7 +44,7 @@ public final class Shutter {
 
     static boolean take(CompoundTag n) {
         checkWorld();
-        if (mc.player==null || world==null || !n.hasUUID("Id") || world.dimension()!=Level.OVERWORLD) return false;
+        if (mc.player==null || world==null || !n.hasUUID("Id") || world.dimension()==Photos.STUDIO) return false;
         boolean photographer=n.getInt("Operator")==mc.player.getId();
         var lens=new PhotoLens(new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ")),
                 n.getFloat("Yaw"),n.getFloat("Pitch"),n.getDouble("Tangent"),n.getDouble("Aspect"));
@@ -67,7 +67,7 @@ public final class Shutter {
             if (s.print!=null) Viewer.releasePreview(s.print);
             return true;
         });
-        if (world.dimension()!=Level.OVERWORLD) return;
+        if (world.dimension()==Photos.STUDIO) return;
         // Test only while someone uses a camera. Remote FOV is an estimate, never a capture decision.
         if (now%3!=0) return;
         Set<Entity> seen=null;

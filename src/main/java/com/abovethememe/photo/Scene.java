@@ -106,8 +106,9 @@ final class Scene {
         BlockState last=null;
         int len=0;
         for (int y=LOW;y<HIGH;y+=16) {
-            var section=chunk.getSection(chunk.getSectionIndex(y));
-            boolean empty=section.hasOnlyAir();
+            int index=chunk.getSectionIndex(y);
+            var section=index>=0 && index<chunk.getSections().length?chunk.getSection(index):null;
+            boolean empty=section==null || section.hasOnlyAir();
             for (int i=0;i<4096;i+=empty?4096:1) {
                 BlockState state=empty?Blocks.AIR.defaultBlockState():section.getBlockState(i&15,i>>8,(i>>4)&15);
                 if (state!=last) {
@@ -143,14 +144,15 @@ final class Scene {
     }
 
     static void add(Photo f, ServerLevel level, long key) {
-        if (f.terrain.containsKey(key)) return;
-        ChunkPos pos=new ChunkPos(key);
-        if (Math.abs(pos.x-(long)(f.center.getX()>>4))>=4094 || Math.abs(pos.z-(long)(f.center.getZ()>>4))>=4094) return;
+        long source=key;
+        key=f.atlas.place(PhotoAtlas.name(level),source);
+        if (key==PhotoAtlas.NONE || f.terrain.containsKey(key)) return;
+        ChunkPos pos=new ChunkPos(ChunkPos.getX(source),ChunkPos.getZ(source));
         var m=Photos.current;
-        var cached=m!=null && m.server.overworld()==level?m.history.footprints.find(level,pos):null;
+        var cached=m==null?null:m.history(level).footprints.find(level,pos);
         var c=cached==null?new CompoundTag():PhotoSegments.column(cached);
-        c.putInt("X",pos.x);
-        c.putInt("Z",pos.z);
+        c.putInt("X",ChunkPos.getX(key));
+        c.putInt("Z",ChunkPos.getZ(key));
         if (cached==null) {
             var chunk=level.getChunk(pos.x,pos.z);
             if (m!=null) m.history.step("getChunk");
@@ -161,7 +163,8 @@ final class Scene {
         f.data.getCompound("Rim").remove(Long.toString(key));
         f.list("Chunks").add(c);
         f.terrain.put(key,c);
-        captureObjects(f,level,pos);
+        f.atlas.register(level,source,key,c);
+        captureObjects(f,level,pos,PhotoAtlas.dx(key,source),PhotoAtlas.dz(key,source));
         if (m!=null) m.history.step(cached==null?"objects":"snapshot");
         f.dirty=true;
     }
@@ -173,9 +176,11 @@ final class Scene {
 
     // A neighbouring column contributes only a small height silhouette, never its block data.
     static void landscape(Photo f,ServerLevel sl) {
-        if (!f.data.contains("Skyline")) f.data.putIntArray("Skyline",PhotoRelief.skyline(sl,f.center));
+        if (!f.data.contains("Skyline") && PhotoAtlas.name(sl).equals(f.atlas.home))
+            f.data.putIntArray("Skyline",PhotoRelief.skyline(sl,f.center));
         CompoundTag rim=f.data.getCompound("Rim");
-        for (long key:f.terrain.keySet()) border(f,sl,key,rim);
+        String dim=PhotoAtlas.name(sl);
+        for (long key:f.terrain.keySet()) if (dim.equals(f.atlas.dimension(key))) border(f,sl,key,rim);
         f.data.put("Rim",rim);
     }
     // Crossing another boundary changes only the eight neighbours of the new footprint.
@@ -192,9 +197,11 @@ final class Scene {
             if (f.terrain.containsKey(k)) continue;
             String name=Long.toString(k);
             if (rim.contains(name)) continue;
-            var chunk=sl.getChunkSource().getChunkNow(x,z);
+            long source=f.atlas.source(key);
+            int sx=ChunkPos.getX(source)+i,sz=ChunkPos.getZ(source)+j;
+            var chunk=sl.getChunkSource().getChunkNow(sx,sz);
             int[] surface=chunk!=null?PhotoRelief.outline(chunk,f.center.getY()):
-                    m!=null && m.server.overworld()==sl?m.history.relief.copy(k,f.center.getY()):null;
+                    m!=null?m.history(sl).relief.copy(ChunkPos.asLong(sx,sz),f.center.getY()):null;
             if (surface!=null) rim.putIntArray(name,surface);
         }
     }
@@ -270,7 +277,7 @@ final class Scene {
 
     // Capture the loose contents of a new real column exactly once. These are part of
     // the scene and never become subjects whose movement expands the footprint.
-    private static void captureObjects(Photo f,ServerLevel level,ChunkPos column) {
+    private static void captureObjects(Photo f,ServerLevel level,ChunkPos column,int dx,int dz) {
         var bounds=new AABB(column.getMinBlockX(),LOW,column.getMinBlockZ(),
                 column.getMinBlockX()+16,HIGH,column.getMinBlockZ()+16);
         for (var e:level.getEntities((Entity)null,bounds,entity -> entity.isAlive() &&
@@ -286,7 +293,7 @@ final class Scene {
                 var a=(CompoundTag)raw;
                 return a.hasUUID("Role") && a.getUUID("Role").equals(e.getUUID());
             })) continue;
-            var saved=animal(e,0,0,false);
+            var saved=animal(e,dx,dz,false);
             if (saved==null) continue;
             if (vehicle) saved.putUUID("Role",e.getUUID());
             f.list("Creatures").add(saved);

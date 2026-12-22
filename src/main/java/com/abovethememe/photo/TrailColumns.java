@@ -29,8 +29,8 @@ final class TrailColumns {
     static void event(LevelChunk chunk,boolean unload) {
         var m=Photos.current;
         if (m==null || !(chunk.getLevel() instanceof ServerLevel sl) || !m.server.isSameThread()
-                || m.server.overworld()!=sl) return;
-        var pool=m.history.footprints;
+                || sl.dimension()==Photos.STUDIO || m.server!=sl.getServer()) return;
+        var pool=m.history(sl).footprints;
         if (pool.snapshots.isEmpty()) return;
         if (!unload || complex(chunk)) pool.invalidate(chunk.getPos().toLong());
     }

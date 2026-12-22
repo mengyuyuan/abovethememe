@@ -44,7 +44,7 @@ final class PhotoReel {
         Photos m=Photos.current;
         CompoundTag tag=new CompoundTag();
         for (String k:List.of("Center","EyeX","EyeY","EyeZ","Yaw","Pitch","Tangent","Aspect","Date","Day",
-                "DayTime","PrintDay","PrintRain","Background","Author","Cover","Print","Skyline",FilmArt.KEY))
+                "DayTime","PrintDay","PrintRain","Background","World","Author","Cover","Print","Skyline",FilmArt.KEY))
             if (f.data.contains(k)) tag.put(k,f.data.get(k).copy());
         tag.putString("Title","剪下的 "+((to-from)/20.0)+" 秒 · "+f.data.getString("Author"));
         tag.putInt("Before",0);
@@ -56,6 +56,10 @@ final class PhotoReel {
             var c=e.getValue();
             var col=new CompoundTag();
             col.putInt("X",c.getInt("X")); col.putInt("Z",c.getInt("Z"));
+            if (c.contains("SourceColumn")) {
+                col.putString("World",c.getString("World"));
+                col.putLong("SourceColumn",c.getLong("SourceColumn"));
+            }
             var base=c.getCompound("Base").copy();
             rebase(f,e.getKey(),base,c.getInt("BaseTime"),from);
             col.put("Base",base);

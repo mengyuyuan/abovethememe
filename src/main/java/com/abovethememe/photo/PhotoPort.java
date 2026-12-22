@@ -49,6 +49,22 @@ public final class PhotoPort {
     static boolean missingComponent(String key) {
         return false;
     }
+    static void appearance(ItemStack item,CompoundTag out) {
+        var n=tag(item);
+        if (n.contains("CustomModelData",3)) out.putInt("Model",n.getInt("CustomModelData"));
+        if (n.contains("display",10) && n.getCompound("display").contains("color",3))
+            out.putInt("Dye",n.getCompound("display").getInt("color")&0xffffff);
+    }
+    static void copyLook(CompoundTag from,CompoundTag out) {}
+    static void dress(ItemStack item,CompoundTag n) {
+        if (n.contains("Model",3)) edit(item).putInt("CustomModelData",n.getInt("Model"));
+        if (n.contains("Dye",3)) item.getOrCreateTagElement("display").putInt("color",n.getInt("Dye")&0xffffff);
+        if (n.getBoolean("Shine") && !item.hasFoil()) {
+            var list=new ListTag();
+            list.add(new CompoundTag());
+            edit(item).put("Enchantments",list);
+        }
+    }
     static CompoundTag stack(ItemStack stack) { return stack.save(new CompoundTag()); }
     static CompoundTag tag(ItemStack stack) {
         CompoundTag data = stack.getTag();

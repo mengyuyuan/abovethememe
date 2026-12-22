@@ -19,6 +19,10 @@ def translate(name,s,calls):
     if name in ('AuthorCalligraphyManager','BrushImprint'):
         s = re.sub(r'actor\.swing\(([\w.]+), true\)',r'actor.swing(\1, actor.getItemInHand(\1).getInteractAnimation(), true)',s)
     s = re.sub(r'ItemCallbacks\.swing\((\w+), net.minecraft.world.item.component.SwingAnimation.DEFAULT, true\)',r'ItemCallbacks.swing(\1)',s)
+    if name=='FrameHistory':
+        s=s.replace("e.swingingArm==","e.getCurrentSwing()!=null && e.getCurrentSwing().hand()==")
+    if name=='Viewer':
+        s=re.sub(r' *actor\.swingingArm=row\.[^;]+;\n','',s)
     if name in ('EggFrame','DayunHunt','FrameHistory'):
         s = s.replace('.swinging;', '.isSwinging();').replace('.swinging &&','.isSwinging() &&').replace('.swinging)', '.isSwinging())').replace('e.attackAnim)', 'e.getSwingAnimation(1f))')
     if name in ('ImpostorEntity','ImpostorManager'):

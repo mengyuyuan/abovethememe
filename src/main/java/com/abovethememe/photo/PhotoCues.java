@@ -24,8 +24,9 @@ public final class PhotoCues {
     static boolean known(String type) {
         if (type.equals("entity_effect")) return true;
         if (type.length()>128) return false;
-        var id=ResourceLocation.tryParse("minecraft:"+type);
-        return id!=null && BuiltInRegistries.PARTICLE_TYPE.containsKey(id) && simple(BuiltInRegistries.PARTICLE_TYPE.get(id));
+        var id=ResourceLocation.tryParse(type.indexOf(':')<0?"minecraft:"+type:type);
+        return id!=null && BuiltInRegistries.PARTICLE_TYPE.containsKey(id)
+                && (FilmObjects.foreign(id) || simple(BuiltInRegistries.PARTICLE_TYPE.get(id)));
     }
     private static int rgb(org.joml.Vector3f color) {
         return 0xff000000 | channel(color.x)<<16 | channel(color.y)<<8 | channel(color.z);
@@ -37,7 +38,7 @@ public final class PhotoCues {
         return switch (kind) {
             case "Graze" -> 40;
             case "Extend","Retract" -> PhotoPistons.SPAN;
-            case "Birth","Shear","Dye","Fleece","Strike" -> 1;
+            case "Birth","Shear","Dye","Fleece","Strike","Respawn","Dimension","Descend" -> 1;
             case "Bite","Spit","Join","Unjoin","Touch","Recoil","RestoreFace" -> 1;
             case "Lift","Graft","Arc" -> PhotoBlade.SPAN;
             case "Swing" -> 6;
@@ -58,7 +59,7 @@ public final class PhotoCues {
     static FrameHistory recording(Level level) {
         Photos m=Photos.current;
         return m!=null && level instanceof ServerLevel sl && m.server==sl.getServer() &&
-                sl.getServer().isSameThread() && sl==m.server.overworld()?m.history:null;
+                sl.getServer().isSameThread() && sl.dimension()!=Photos.STUDIO?m.history(sl):null;
     }
     static CompoundTag at(String kind,Vec3 pos) {
         var row=new CompoundTag();
@@ -171,10 +172,16 @@ public final class PhotoCues {
     }
     public static void dust(ServerLevel level,net.minecraft.core.particles.ParticleOptions options,
                             double x,double y,double z,int count,double dx,double dy,double dz,double speed) {
+        dust(level,options,x,y,z,count,dx,dy,dz,speed,speed,speed);
+    }
+    public static void dust(ServerLevel level,net.minecraft.core.particles.ParticleOptions options,
+                            double x,double y,double z,int count,double dx,double dy,double dz,
+                            double speed,double speedY,double speedZ) {
         var history=recording(level);
-        if (history==null || count<0 || !simple(options.getType())) return;
+        if (history==null || count<0 || options==null) return;
         var key=BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType());
-        if (key==null || !key.getNamespace().equals("minecraft")) return;
+        if (key==null || key.toString().length()>128 || !FilmObjects.foreign(key) &&
+                (!key.getNamespace().equals("minecraft") || !simple(options.getType()))) return;
         var row=at("Dust",new Vec3(x,y,z));
         if (options instanceof DustParticleOptions dust) {
             row.putInt("Tint",rgb(dust.getColor()));
@@ -184,10 +191,12 @@ public final class PhotoCues {
             row.putInt("Until",rgb(fade.getToColor()));
             row.putFloat("Size",fade.getScale());
         }
-        row.putString("Type",key.getPath());
+        row.putString("Type",FilmObjects.foreign(key)?key.toString():key.getPath());
         row.putInt("Count",count);
         row.putFloat("DX",(float)dx); row.putFloat("DY",(float)dy); row.putFloat("DZ",(float)dz);
         row.putFloat("Speed",(float)speed);
+        if (speed!=speedY) row.putFloat("SpeedY",(float)speedY);
+        if (speed!=speedZ) row.putFloat("SpeedZ",(float)speedZ);
         history.cue(level.getGameTime(),row);
     }
 
@@ -195,11 +204,20 @@ public final class PhotoCues {
     static boolean soundAllowed(ResourceLocation id,SoundSource source) {
         if (source==SoundSource.HOSTILE && id!=null && "abovethememe".equals(id.getNamespace())
                 && "dayun_tires".equals(id.getPath())) return true;
-        if (source==null || id==null || !id.getNamespace().equals("minecraft")) return false;
+        if (source==null || id==null || id.toString().length()>160) return false;
         var path=id.getPath();
         if (path.equals("block.chest.open") || path.equals("block.chest.close")) return false;
         if (path.contains("music") || path.contains("note_block") || path.contains("jukebox")
                 || path.contains("goat_horn") || path.contains("instrument")) return false;
+        if (FilmObjects.foreign(id)) {
+            if (path.contains("voice") || path.contains("stream") || path.contains("record") ||
+                    path.contains("radio") || path.contains("ambient") || path.contains("loop")) return false;
+            return switch (source) {
+                case BLOCKS,HOSTILE,NEUTRAL,PLAYERS,WEATHER -> true;
+                default -> false;
+            };
+        }
+        if (!id.getNamespace().equals("minecraft")) return false;
         return switch (source) {
             case BLOCKS,HOSTILE,NEUTRAL,PLAYERS,WEATHER -> path.startsWith("entity.")
                     || path.startsWith("block.") || path.startsWith("item.") || path.startsWith("weather.");
@@ -277,6 +295,9 @@ public final class PhotoCues {
             case "Hurt" -> "受伤";
             case "Strike" -> "击中";
             case "Death" -> "死亡";
+            case "Respawn" -> "重生";
+            case "Dimension" -> "进入"+PhotoAtlas.label(row.getString("World"));
+            case "Descend" -> "深入地下 · Y "+(int)Math.floor(row.getDouble("Y"));
             case "Love" -> "求偶";
             case "Birth" -> "幼崽出生";
             case "Shear" -> "剪毛";
@@ -461,7 +482,8 @@ public final class PhotoCues {
                 if (splash(kind)) row.putInt("Tint",r.getInt("Tint")&PhotoAlchemy.RGB);
                 if (kind.equals("Bolt")) row.putLong("Fork",r.getLong("Fork"));
                 if (kind.equals("Dust")) {
-                    if (!known(r.getString("Type"))) continue;
+                    String type=r.getString("Type");
+                    if (!known(type) || type.indexOf(':')>=0 && f.dust.near(t,r.getInt("Take"),r)) continue;
                     if (r.contains("Tint",3)) {
                         row.putInt("Tint",r.getInt("Tint")|0xff000000);
                         if (r.contains("Until",3)) row.putInt("Until",r.getInt("Until")|0xff000000);
@@ -470,7 +492,8 @@ public final class PhotoCues {
                     }
                     row.putString("Type",r.getString("Type"));
                     row.putInt("Count",r.getInt("Count"));
-                    for (String k:List.of("DX","DY","DZ","Speed")) row.putFloat(k,r.getFloat(k));
+                    for (String k:List.of("DX","DY","DZ","Speed","SpeedY","SpeedZ"))
+                        if (r.contains(k) && Float.isFinite(r.getFloat(k))) row.putFloat(k,r.getFloat(k));
                 }
             }
             list.add(row);

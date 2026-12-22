@@ -36,7 +36,7 @@ final class PhotoHands {
     }
 
     static BlockPos position(ServerPlayer p,ChestMenu menu,BlockPos clicked) {
-        if (p.level().dimension()!=Level.OVERWORLD) return null;
+        if (p.level().dimension()==Photos.STUDIO) return null;
         var inventory=menu.getContainer();
         if (inventory instanceof ChestBlockEntity chest && chest.getLevel()==p.level()) return chest.getBlockPos();
         if (clicked!=null && inventory instanceof net.minecraft.world.CompoundContainer both &&

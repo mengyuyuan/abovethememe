@@ -1,0 +1,18 @@
+--- a/com/abovethememe/mixin/PhotoSignalsMixin.java
++++ b/com/abovethememe/mixin/PhotoSignalsMixin.java
+@@ -22,8 +22,11 @@
+     }
+ 
+-    @Inject(method="sendParticles(Lnet/minecraft/core/particles/ParticleOptions;DDDIDDDD)I",at=@At("HEAD"))
+-    private void above$photoParticles(ParticleOptions particle,double x,double y,double z,int count,
+-            double dx,double dy,double dz,double speed,CallbackInfoReturnable<Integer> ci) {
+-        PhotoCues.dust((ServerLevel)(Object)this,particle,x,y,z,count,dx,dy,dz,speed);
++    // Every public broadcast overload delegates here. Per-recipient packets stay private.
++    @Inject(method="sendParticles(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDIDDDDDDLnet/minecraft/network/protocol/game/ClientboundLevelParticlesPacket$RandomizationType;)I",at=@At("HEAD"))
++    private void above$photoParticles(ParticleOptions particle,boolean force,boolean always,
++            double x,double y,double z,int count,double dx,double dy,double dz,double sx,double sy,double sz,
++            net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket.RandomizationType mode,
++            CallbackInfoReturnable<Integer> ci) {
++        PhotoCues.dust((ServerLevel)(Object)this,particle,x,y,z,count,dx,dy,dz,sx,sy,sz);
+     }
+ }

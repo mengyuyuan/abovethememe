@@ -12,7 +12,7 @@ public final class PhotoActions {
             net.minecraft.server.level.TicketType.create("abovethememe:photo_approach",java.util.Comparator.<UUID>naturalOrder(),30);
     private record Timer(long due,PhotoLens lens,net.minecraft.world.entity.item.ItemEntity stand,byte[] pixels) {}
     private static final Map<ServerPlayer,Timer> delayed=new WeakHashMap<>();
-    private record Exposure(ItemStack camera,boolean timed,UUID append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
+    private record Exposure(net.minecraft.server.level.ServerLevel world,ItemStack camera,boolean timed,UUID append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
     private static final Map<ServerPlayer,Exposure> pending=new WeakHashMap<>();
     // A sleeping print can leave the active album between shutter and the last image packet.
     static Photo appendTarget(Album album,UUID id,ItemStack offhand,long now) {
@@ -21,9 +21,9 @@ public final class PhotoActions {
         return live==null || live.flat() || live.suppressed>now?null:live;
     }
     static void begin(ServerPlayer p,ItemStack camera,boolean timed,UUID append) {
-        if (p.level()!=Photos.current.server.overworld()) { Photos.message(p,"请在主世界取景"); return; }
+        if (p.level().dimension()==Photos.STUDIO) { Photos.message(p,"请在相片外取景"); return; }
         var request=UUID.randomUUID();
-        pending.put(p,new Exposure(camera,timed,append,Photos.current.now()+30,new byte[4*PhotoCatalog.BYTES],
+        pending.put(p,new Exposure(p.serverLevel(),camera,timed,append,Photos.current.now()+30,new byte[4*PhotoCatalog.BYTES],
                 PhotoLens.of(p),request,new BitSet(4)));
         var tag=new CompoundTag();
         tag.putUUID("Request",request);
@@ -43,7 +43,7 @@ public final class PhotoActions {
     private static void finish(ServerPlayer p,Exposure r,CompoundTag optics) {
         pending.remove(p);
         if ((p.getMainHandItem()!=r.camera && p.getOffhandItem()!=r.camera) || !PhotoCuts.camera(r.camera) ||
-                p.level()!=Photos.current.server.overworld()) return;
+                p.level()!=r.world) return;
         var append=appendTarget(Photos.current.album,r.append,p.getOffhandItem(),Photos.current.now());
         if (r.append!=null && append==null) return;
         var lens=optics==null?r.lens:r.lens.optics(optics);

@@ -47,6 +47,9 @@ public final class PhotoPort {
         var id=net.minecraft.resources.ResourceLocation.tryParse(key.startsWith("!")?key.substring(1):key);
         return id==null || !net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE.containsKey(id);
     }
+    static void appearance(ItemStack item,CompoundTag out) { PhotoCostume.capture(item,out); }
+    static void copyLook(CompoundTag from,CompoundTag out) { PhotoCostume.copy(from,out); }
+    static void dress(ItemStack item,CompoundTag n) { PhotoCostume.apply(item,n); }
     static CompoundTag stack(ItemStack stack) { return StackData.serializeNBT(stack); }
     static CompoundTag tag(ItemStack stack) {
         CompoundTag data = StackData.getTag(stack);

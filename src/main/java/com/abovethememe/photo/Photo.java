@@ -9,6 +9,7 @@ import java.util.*;
 /** All coordinates in the file are source coordinates. Translation belongs to this session only. */
 final class Photo {
     final CompoundTag data;
+    final PhotoAtlas atlas;
     final FilmObjects film;
     final FilmMotion motion=new FilmMotion();
     final FilmDust dust;
@@ -50,6 +51,7 @@ final class Photo {
 
     Photo(CompoundTag tag, int slot) {
         data = tag;
+        atlas=new PhotoAtlas(this);
         film=new FilmObjects(tag);
         id = tag.getUUID("Id");
         avatarBytes=AvatarData.size(tag.getCompound(AvatarData.KEY));
@@ -66,6 +68,7 @@ final class Photo {
             if (Math.abs(x - (long)(center.getX() >> 4)) >= 4094 || Math.abs(z - (long)(center.getZ() >> 4)) >= 4094)
                 throw new IllegalArgumentException("Photo chunk outside studio region");
             if (terrain.put(ChunkPos.asLong(x,z),chunk)!=null) throw new IllegalArgumentException("Duplicate column");
+            atlas.index(ChunkPos.asLong(x,z),chunk);
         }
         dust=new FilmDust(this);
         for (Tag t : list("Actors")) subjects.add(((CompoundTag)t).getUUID("Actor"));
@@ -135,7 +138,7 @@ final class Photo {
     int after() { return data.getInt("After"); }
     CompoundTag card() {
         CompoundTag card = new CompoundTag();
-        for (String k : List.of("Id","Author","Title","Renamed","Cover","Mode","Ordinary","Before","After","Version","Day","DayTime","Date","Taken","Center"))
+        for (String k : List.of("Id","Author","Title","Renamed","Cover","Mode","Ordinary","Before","After","Version","Day","DayTime","Date","Taken","Center","World"))
             if (data.contains(k)) card.put(k,data.get(k).copy());
         card.putBoolean("Imprint",data.contains("Portrait"));
         card.putBoolean("Gap",PhotoReel.gap(this,time));

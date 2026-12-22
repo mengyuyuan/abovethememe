@@ -35,8 +35,9 @@ final class AnimalHistory {
         if (now%PERIOD==0) transition(animal,now);
     }
     void transition(LivingEntity animal,long now) {
-        if (!(animal instanceof Mob) ||
-                !BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType()).getNamespace().equals("minecraft")) return;
+        // The small rolling trail also covers modded mobs outside the renderer's
+        // budget. A recorded mesh, when available, still supplies the animation.
+        if (!(animal instanceof Mob) || animal instanceof com.abovethememe.entity.ImpostorEntity) return;
         looks.observe(animal,now);
         add(animal.getUUID(),(int)now,coord(animal.getX()),coord(animal.getY()),coord(animal.getZ()),flags(animal));
     }
@@ -118,16 +119,25 @@ final class AnimalHistory {
             return null;
         }
         void follow(int tick,LivingEntity e,boolean last) {
+            follow(tick,e,last,e==null?PhotoAtlas.NONE:e.chunkPosition().toLong());
+        }
+        void follow(int tick,LivingEntity e,boolean last,long dest) {
             row.putInt("Release",tick+1);
             // A dying body is still in the scene. A missing/unloaded entity has no death pose.
             boolean absent=e==null || e.isRemoved() || e.isInvisible();
             boolean hidden=!points.isEmpty() && points.getInt(points.size()-1)<0;
+            long src=absent?dest:e.chunkPosition().toLong();
+            int dx=PhotoAtlas.dx(src,dest),dz=PhotoAtlas.dz(src,dest);
+            if (!absent && !hidden && !points.isEmpty()) {
+                int i=points.size()-STRIDE;
+                if (points.getInt(i+1)>>10!=ChunkPos.getX(dest) || points.getInt(i+3)>>10!=ChunkPos.getZ(dest)) last=true;
+            }
             if (tick>0 && hidden==absent && (absent || !last && tick%PERIOD!=0)) return;
             if (!absent) PhotoLook.track(row,tick,e);
             points.add(tick);
-            points.add(e==null?0:coord(e.getX()));
-            points.add(e==null?0:coord(e.getY()));
-            points.add(e==null?0:coord(e.getZ()));
+            points.add(absent?0:coord(e.getX()+dx));
+            points.add(absent?0:coord(e.getY()));
+            points.add(absent?0:coord(e.getZ()+dz));
             points.add(absent?Integer.MIN_VALUE:flags(e));
         }
         void flush() {
@@ -156,6 +166,56 @@ final class AnimalHistory {
         return row;
     }
     private void history(PhotoTake take,UUID id,Track track,long zero,int end,boolean local) {
+        String dim=take.world;
+        var manager=Photos.current;
+        if (manager!=null && take.worlds.size()>1) {
+            for (var entry:manager.journey.histories.entrySet()) {
+                if (entry.getValue().animals==this) dim=entry.getKey();
+            }
+        }
+        historyPart(take,id,track,zero,end,local,dim);
+        if (local || manager==null || take.worlds.size()<2) return;
+        for (String other:take.worlds) {
+            var h=manager.journey.histories.get(other);
+            if (h==null || h.animals==this || !h.animals.trails.containsKey(id)) continue;
+            var extra=new Track(new CompoundTag());
+            h.animals.historyPart(take,id,extra,zero,end,false,other);
+            merge(track,extra);
+        }
+    }
+    private static void merge(Track track,Track extra) {
+        if (extra.points.isEmpty()) return;
+        var a=track.points;
+        var b=extra.points;
+        var merged=new IntArrayList(a.size()+b.size());
+        int i=0,j=0;
+        while (i<a.size() || j<b.size()) {
+            if (i<a.size() && j<b.size() && a.elements()[i]==b.elements()[j]) {
+                // Leave and arrival can share a tick. The real arrival wins over the missing pose.
+                if (b.elements()[j+4]<0) j+=STRIDE; else i+=STRIDE;
+                continue;
+            }
+            if (j>=b.size() || i<a.size() && a.elements()[i]<b.elements()[j]) {
+                merged.addElements(merged.size(),a.elements(),i,STRIDE);
+                i+=STRIDE;
+            } else {
+                merged.addElements(merged.size(),b.elements(),j,STRIDE);
+                j+=STRIDE;
+            }
+        }
+        a.clear();
+        a.addAll(merged);
+        if (!extra.row.contains(PhotoLook.KEY)) return;
+        var changes=new java.util.TreeMap<Integer,CompoundTag>();
+        for (var group:List.of(track,extra)) for (var raw:group.row.getList(PhotoLook.KEY,10)) {
+            var look=(CompoundTag)raw;
+            changes.put(look.getInt("T"),look);
+        }
+        var list=new ListTag();
+        list.addAll(changes.values());
+        track.row.put(PhotoLook.KEY,list);
+    }
+    private void historyPart(PhotoTake take,UUID id,Track track,long zero,int end,boolean local,String dim) {
         var pages=trails.get(id);
         if (pages==null || end<=-take.before) return;
         var out=track.points;
@@ -165,13 +225,19 @@ final class AnimalHistory {
             if (time< -take.before || time>=end) continue;
             // Positions are in 1/64 blocks. Arithmetic shift floors negative coordinates too.
             long key=ChunkPos.asLong(a[i+1]>>10,a[i+3]>>10);
-            if (a[i+4]<0 || !(local?take.owns(key):take.area.contains(key))) {
+            long dest=take.film.atlas.key(dim,key);
+            // A legacy track may be decoded before its terrain is materialised.
+            if (dest==PhotoAtlas.NONE && dim.equals(take.film.atlas.home) && take.area.contains(key)) dest=key;
+            if (a[i+4]<0 || !(local?take.owns(dest):take.area.contains(dest))) {
                 // Do not hold the last visible pose into an unloaded or out-of-frame column.
                 if (!out.isEmpty() && out.getInt(out.size()-1)>=0) track.follow(time,null,true);
                 continue;
             }
             out.add(time);
-            out.addElements(out.size(),a,i+1,STRIDE-1);
+            out.add(a[i+1]+PhotoAtlas.dx(key,dest)*64);
+            out.add(a[i+2]);
+            out.add(a[i+3]+PhotoAtlas.dz(key,dest)*64);
+            out.add(a[i+4]);
         }
         looks.write(id,track.row,zero,take.before,end);
     }
@@ -187,7 +253,8 @@ final class AnimalHistory {
         if (take.outside) {
             if (track.points.isEmpty() && current==null) return;
             row.putBoolean("Outside",true);
-            track.follow(end,current!=null && take.owns(current.chunkPosition().toLong())?current:null,true);
+            long dest=current==null?PhotoAtlas.NONE:take.mapped((net.minecraft.server.level.ServerLevel)current.level(),current.chunkPosition().toLong());
+            track.follow(end,current!=null && take.owns(dest)?current:null,true,dest);
             take.localActors.add(id);
         } else {
             if (track.points.isEmpty()) return;
@@ -209,7 +276,8 @@ final class AnimalHistory {
             take.localActors.add(actor.getUUID());
         } else history(take,actor.getUUID(),track,take.taken,0,false);
         if (resident!=null && track.points.isEmpty()) return;
-        track.follow(start,actor,true);
+        long dest=take.mapped((net.minecraft.server.level.ServerLevel)actor.level(),actor.chunkPosition().toLong());
+        track.follow(start,actor,true,dest==PhotoAtlas.NONE?actor.chunkPosition().toLong():dest);
         take.film.list(TRACKS).add(row);
         if (resident==null) take.animals.put(actor.getUUID(),track);
         else {

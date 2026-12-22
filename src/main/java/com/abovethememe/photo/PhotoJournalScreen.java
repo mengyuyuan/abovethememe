@@ -140,9 +140,17 @@ final class PhotoJournalScreen extends Screen {
                 if (group==PhotoJournal.BOOKS && mx>=x+75) {
                     marks.toggle(row.getInt("T"));request(page);
                 } else if (mx>=x+75 && row.contains("Pos")) {
-                    cell=ChunkPos.asLong(BlockPos.of(row.getLong("Pos")));request(0);
+                    cell=row.contains("Cell")?row.getLong("Cell"):ChunkPos.asLong(BlockPos.of(row.getLong("Pos")));request(0);
                 } else if (mx>=x && mx<x+75 && row.hasUUID("Subject")) {
                     actor=row.getUUID("Subject");take=row.getInt("Take");request(0);
+                } else if (row.getBoolean("Journey") && row.hasUUID("Subject") && !lead &&
+                        Viewer.clock().getBoolean("Inside") && id.equals(Viewer.clock().getUUID("Id"))) {
+                    var n=back.target();
+                    n.putUUID("Subject",row.getUUID("Subject"));
+                    n.putInt("Moment",row.getInt("T"));
+                    n.putInt("Take",row.getInt("Take"));
+                    Viewer.send("focus",n);
+                    minecraft.setScreen(null);
                 } else back.jump(row.getInt("T")-(lead && group!=PhotoJournal.BOOKS?20:0));
                 return true;
             }
@@ -164,6 +172,7 @@ final class PhotoJournalScreen extends Screen {
         g.drawString(font,total,x+140-font.width(total),y-60,0xffdbc8a9,false);
         if (rows.isEmpty()) g.drawCenteredString(font,waiting?(wait>80?"未收到记录，点此刻重试":"读取中"):
                 group==PhotoJournal.BOOKS?"点右上角标记此刻":"这段记录还没有匹配的事件",x,y+6,0xffc6d4d1);
+        String details="";
         for (int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
             if (row.getBoolean("Private") && !ConceptSight.canSee(minecraft.player)) continue;
@@ -180,6 +189,11 @@ final class PhotoJournalScreen extends Screen {
             }
             if (row.contains("Pos")) {
                 var pos=BlockPos.of(row.getLong("Pos"));
+                if (hover) {
+                    String action=row.getBoolean("Journey") && row.hasUUID("Subject") && !lead && Viewer.clock().getBoolean("Inside")?
+                            "  ·  点事件跟到现场":"";
+                    details=row.getString("World")+"  "+pos.getX()+" / "+pos.getY()+" / "+pos.getZ()+action;
+                }
                 String place=pos.getX()+"  "+pos.getZ();
                 g.drawString(font,font.plainSubstrByWidth(place,61),x+78,top+6,hover && mx>=x+75?0xffffffff:0xffb0c7d3,false);
             } else if (group==PhotoJournal.BOOKS) g.drawString(font,"移除",x+98,top+6,0xffdebaae,false);
@@ -187,6 +201,7 @@ final class PhotoJournalScreen extends Screen {
         String note=back.loopA<back.loopB?"循环  "+PhotoScreen.precise(back.loopA)+"  →  "+PhotoScreen.precise(back.loopB):
                 back.loopStart!=null?"A "+PhotoScreen.precise(back.loopStart)+"    选另一刻设置 B 点":
                 "书签仅自己可见   ·   播放和循环与同片访客同步";
+        if (!details.isEmpty()) note=font.plainSubstrByWidth(details,280);
         g.drawCenteredString(font,marks.error.isEmpty()?note:marks.error,x,y+75,0xffd5bf95);
         super.render(g,mx,my,partial);
     }

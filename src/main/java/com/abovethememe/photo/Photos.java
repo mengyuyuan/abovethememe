@@ -31,6 +31,8 @@ public final class Photos {
     final UUID origin;
     final PhotoSites sites=new PhotoSites();
     final FrameHistory history=new FrameHistory();
+    final PhotoJourney journey=new PhotoJourney(history);
+    FrameHistory history(ServerLevel level) { return journey.source(level); }
     final PhotoMotion motion;
     final Album album;
     final PhotoMemory memory;
@@ -147,9 +149,10 @@ public final class Photos {
         int before=minutes(p,true,defaults.before);
         int after=minutes(p,false,defaults.after);
         ServerLevel sl=p.serverLevel();
-        if (sl.dimension()!=Level.OVERWORLD || studio()==null) {
-            message(p,"请在主世界取景"); return;
+        if (sl.dimension()==STUDIO || studio()==null) {
+            message(p,"请在相片外取景"); return;
         }
+        var history=history(sl);
         boolean flat=PhotoPort.tag(camera).getLong("QuietUntil")>now();
         boolean seal=!flat && PhotoActions.sealing(camera);
         var subjects=lens.subjects(p,timed);
@@ -160,6 +163,7 @@ public final class Photos {
                 net.minecraft.sounds.SoundSource.PLAYERS,1.1f,.82f);
         CompoundTag tag=new CompoundTag();
         tag.putUUID("Origin",origin);
+        tag.putString("World",PhotoAtlas.name(sl));
         tag.putString("Author",p.getGameProfile().getName());
         tag.putString("Date",java.time.LocalDate.now().toString());
         tag.putLong("Day",sl.getDayTime()/24000+1);
@@ -183,7 +187,7 @@ public final class Photos {
             }
             tag.putByteArray("Cover",thumb);
         }
-        tag.putInt("Before",flat?0:Math.min(history.age,before*1200));
+        tag.putInt("Before",flat?0:Math.min(this.history.age,before*1200));
         tag.putInt("After",flat?0:after*1200);
         Photo f=(append==null || flat)?album.create(tag):append;
         exits.mark(f.id,sl,stand);
@@ -222,18 +226,18 @@ public final class Photos {
             // anyone behind the lens. Recording follows background animals from here.
             if (scenery) {
                 for (var e:sl.getAllEntities()) if (e instanceof LivingEntity living && !(e instanceof ServerPlayer)
-                        && living.isAlive() && take.owns(e.chunkPosition().toLong())) {
+                        && living.isAlive() && take.owns(take.mapped(sl,e.chunkPosition().toLong()))) {
                     subjects.add(living);
                     if (!seal) take.subject(e.getUUID());
                 }
             }
             if (seal) {
                 if (!scenery) result.putIntArray("Figures",subjects.stream()
-                        .filter(e->take.area.contains(e.chunkPosition().toLong())).mapToInt(Entity::getId).toArray());
+                        .filter(e->take.covers(sl,e.chunkPosition().toLong())).mapToInt(Entity::getId).toArray());
                 ModNetwork.sendToTracking(p,new PhotoPacket("shutter",result));
                 seal(p,take,subjects,scenery);
             } else {
-                for (var e:subjects) if (take.area.contains(e.chunkPosition().toLong()))
+                for (var e:subjects) if (take.covers(sl,e.chunkPosition().toLong()))
                     history.expose(take,e);
                 history.step("actors");
                 FilmLink.ask(p,f,false);
@@ -250,16 +254,23 @@ public final class Photos {
         }
         history.step("paper");
         for (ServerPlayer viewer:server.getPlayerList().getPlayers()) PhotoActions.card(viewer,f);
-        if (seal) for (var e:subjects) if (e instanceof ServerPlayer victim && f.terrain.containsKey(e.chunkPosition().toLong()))
-            enter(victim,f,e.position(),true);
+        if (seal) for (var e:subjects) if (e instanceof ServerPlayer victim) {
+            long src=e.chunkPosition().toLong(),dst=f.atlas.key(PhotoAtlas.name(sl),src);
+            if (dst!=PhotoAtlas.NONE)
+                enter(victim,f,e.position().add(PhotoAtlas.dx(src,dst),0,PhotoAtlas.dz(src,dst)),true);
+        }
     }
 
     private void seal(ServerPlayer p,PhotoTake take,List<LivingEntity> subjects,boolean scenery) {
         var f=take.film;
+        var sl=p.serverLevel();
+        var history=history(sl);
         var taken=new ArrayList<LivingEntity>();
         for (LivingEntity e:subjects) {
-            if (e instanceof ServerPlayer || !take.area.contains(e.chunkPosition().toLong())) continue;
-            CompoundTag a=Scene.animal(e,0,0,!scenery);
+            if (e instanceof ServerPlayer || !take.covers(sl,e.chunkPosition().toLong())) continue;
+            long src=e.chunkPosition().toLong(),dst=take.mapped(sl,src);
+            int dx=PhotoAtlas.dx(src,dst),dz=PhotoAtlas.dz(src,dst);
+            CompoundTag a=Scene.animal(e,-dx,-dz,!scenery);
             if (a==null) continue;
             if (!scenery) {
                 a.putUUID("Original",e.getUUID());
@@ -270,8 +281,8 @@ public final class Photos {
             history.animals.capture(take,e,a);
             f.list("Creatures").add(a);
             if (f.data.contains("Live")) f.list("Live").add(a.copy());
-            if (f.loaded.contains(e.chunkPosition().toLong()))
-                Scene.addResident(f,studio(),a,e.position().add(f.dx,0,f.dz));
+            if (f.loaded.contains(dst))
+                Scene.addResident(f,studio(),a,e.position().add(f.dx+dx,0,f.dz+dz));
             if (!scenery) taken.add(e);
         }
         FilmLink.ask(p,f,false);
@@ -715,7 +726,7 @@ public final class Photos {
             }
             for (var shot:developing) shot.followOutside(server.overworld(),visitors.contains(shot.film.id));
         }
-        history.tick(server.overworld(),developing);
+        journey.tick(this,developing);
         for (var shot:developing) if (shot.end==shot.after || tick%1200==0) album.save(shot.film);
 
         for (ServerPlayer p:List.copyOf(server.getPlayerList().getPlayers())) {

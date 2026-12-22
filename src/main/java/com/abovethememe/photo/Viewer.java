@@ -710,17 +710,19 @@ public final class Viewer {
             if (actor instanceof RemotePlayer || actor instanceof com.abovethememe.entity.ImpostorEntity) {
                 for (var slot:EquipmentSlot.values()) {
                     if (slot==EquipmentSlot.MAINHAND) continue;
-                    var item=FilmDisplay.item(photo,row.getString("Wear"+slot.name()));
+                    var item=FilmDisplay.worn(photo,row,slot);
                     if (!ItemStack.matches(actor.getItemBySlot(slot),item)) actor.setItemSlot(slot,item);
                 }
             }
             actor.attackAnim=actor.oAttackAnim=row.getFloat("SwingProgress");
             if (row.getBoolean("PastAnimal") && actor instanceof Mob) continue;
-            var held=FilmDisplay.item(photo,row.getString("Hand"));
+            var held=FilmDisplay.worn(photo,row,EquipmentSlot.MAINHAND);
             if (!ItemStack.matches(actor.getMainHandItem(),held)) actor.setItemInHand(InteractionHand.MAIN_HAND,held);
             if (actor instanceof com.abovethememe.entity.ImpostorEntity imp) imp.showPhotoPose(row);
-            if (row.getBoolean("Using") && !actor.isUsingItem()) actor.startUsingItem(InteractionHand.MAIN_HAND);
-            if (!row.getBoolean("Using") && actor.isUsingItem()) actor.stopUsingItem();
+            actor.swingingArm=row.getBoolean("OffSwing")?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND;
+            var hand=row.getBoolean("OffUse")?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND;
+            if (actor.isUsingItem() && (!row.getBoolean("Using") || actor.getUsedItemHand()!=hand)) actor.stopUsingItem();
+            if (row.getBoolean("Using") && !actor.isUsingItem()) actor.startUsingItem(hand);
         }
         ghosts.keySet().retainAll(present);
         animals.keySet().retainAll(mobs);

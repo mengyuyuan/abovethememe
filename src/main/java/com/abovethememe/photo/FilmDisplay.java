@@ -168,6 +168,12 @@ final class FilmDisplay {
         var sheet=sheets.get(photo);
         return sheet==null?0:sheet.items.size();
     }
+    static ItemStack worn(UUID photo,CompoundTag row,net.minecraft.world.entity.EquipmentSlot slot) {
+        String name=row.getString(PhotoMob.slot(slot));
+        var item=item(photo,name);
+        if (!item.isEmpty() && !FilmObjects.absent(name,BuiltInRegistries.ITEM)) PhotoWardrobe.dress(row,slot,item);
+        return item;
+    }
     static ItemStack item(UUID photo,String name) {
         if (name.isEmpty()) return ItemStack.EMPTY;
         var key=ResourceLocation.tryParse(name);

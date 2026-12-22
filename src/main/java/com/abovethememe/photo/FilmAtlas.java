@@ -84,6 +84,9 @@ public final class FilmAtlas {
         return layers.size()-1;
     }
     FilmFaces.Tiles pass(ResourceLocation id,TextureAtlas atlas) {
+        return pass(id,atlas,false);
+    }
+    FilmFaces.Tiles pass(ResourceLocation id,TextureAtlas atlas,boolean foreignOnly) {
         var map=tiles(atlas);
         var old=cache.get(atlas);
         // A resource reload can reuse the texture object while replacing every stitched rectangle.
@@ -91,7 +94,7 @@ public final class FilmAtlas {
         Index index=old;
         return (uv,count,face)->{
             var hit=index.find(uv,count);
-            if (hit==null) return -1;
+            if (hit==null || foreignOnly && !FilmObjects.foreign(hit.name)) return -1;
             var s=hit.sprite;
             for (int k=0;k<count;k++) {
                 face[k*5+3]=FilmArt.fixed((uv[k*2]-s.getU0())/(s.getU1()-s.getU0()),FilmUv.UNIT);

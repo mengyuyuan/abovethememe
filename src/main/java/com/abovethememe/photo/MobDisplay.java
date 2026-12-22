@@ -33,7 +33,7 @@ final class MobDisplay {
         if (!photo.equals(source) || art!=version || !state.equals(applied)) {
             source=photo; version=art; applied=state;
             for (var slot:PhotoMob.SLOTS) {
-                var item=FilmDisplay.item(photo,state.getString(PhotoMob.slot(slot)));
+                var item=FilmDisplay.worn(photo,state,slot);
                 if (!ItemStack.matches(mob.getItemBySlot(slot),item)) mob.setItemSlot(slot,item);
             }
             mob.setLeftHanded((flags&PhotoMob.LEFT)!=0);

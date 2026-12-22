@@ -54,7 +54,15 @@ final class PhotoFocus {
         var role=actors.byId.get(key);
         if (role==null) { Photos.message(p,"这段相片里已没有这个身影"); return; }
         int step=n.getInt("Part");
-        if (step!=0 || n.getBoolean("First")) {
+        if (n.contains("Moment")) {
+            int at=n.getInt("Moment");
+            if (!role.visible(at) || PhotoReel.gap(f,at) || f.cues.getOrDefault(at,List.of()).stream().noneMatch(row->
+                    PhotoJournal.journey(row) && row.hasUUID("Actor") && row.getUUID("Actor").equals(key) &&
+                    row.getInt("Take")==n.getInt("Take") && row.getInt("Age")==0)) return;
+            f.playing=false;
+            f.seekSerial++;
+            m.seek(f,at);
+        } else if (step!=0 || n.getBoolean("First")) {
             Integer target=n.getBoolean("First")?role.ranges.firstKey():
                     step<0?role.previous(f.time):role.next(f.time);
             if (target==null) return;
